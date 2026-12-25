@@ -81,10 +81,11 @@ GIT_SAFE = ("-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}")
 GIT_READS = {"GIT_NO_LAZY_FETCH": "1", "GIT_OPTIONAL_LOCKS": "0"}
 OWN_SCOPES = frozenset({"local", "worktree"})  # of `git config --show-scope`: the project's own
 # The first commit is toft's, made the same on every machine: toft's name, no signing, and
-# the files stored as written (LF), whatever the owner's line-end settings.
+# the files stored as written (LF), whatever the owner's line-end settings. No maintenance goes on
+# after it: there is nothing for it to do yet, and the project may be taken away at once.
 FIRST_COMMIT_SETTINGS = (
     "-c", "user.name=toft", "-c", "user.email=toft@localhost", "-c", "commit.gpgsign=false",
-    "-c", "core.autocrlf=false", "-c", "core.safecrlf=false",
+    "-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c", "maintenance.auto=false",
 )  # fmt: skip
 FIRST_COMMIT = "New project from toft's template"
 FIRST_OF_SOURCE = "First commit"  # of a project made of given files: nothing says whose

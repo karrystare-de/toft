@@ -29,6 +29,10 @@ GIT_GOES_ON = (
 INDEX_LOCK = "index.lock"
 # the commands above that never take the index's lock: one that came meanwhile is another git's
 _NO_INDEX = STOPPABLE - {"add", "diff", "stage", "status"}
+# of the maintenance that git starts by itself after a commit or a fetch. It goes on once that git
+# has ended, and no other git waits for its lock. On Windows alone a fetch waits for it to end
+_MAINTENANCE_LOCK = "maintenance.lock"
+_WITH_MAINTENANCE = frozenset({"fetch"} if sys.platform == "win32" else ())
 PASSING_S = 1.0  # a lock of another git's that is short has gone by then
 _LOOK_S = 0.05
 _OBJECTS = 2  # the length of a folder's name in .git/objects that holds objects alone
@@ -44,11 +48,13 @@ class GitLocks:
 
     def in_the_way(self) -> list[str]:
         """The locks that were there before and still are: git goes on past none of them."""
-        return self._said(self._before & self._there())
+        both = self._before & self._there()
+        return self._said({lock for lock in both if not _of_maintenance(lock)})
 
     def drop(self, command: str) -> None:
         """git `command` was ended part way: take away the locks it left. One that was there
-        before stays, as does one another git has open or that `command` never takes."""
+        before stays, as does one another git has open or that `command` never takes, such as
+        that of git's own maintenance."""
         until = time.monotonic() + PASSING_S
         while (left := self._left(command)) and time.monotonic() < until:
             time.sleep(_LOOK_S)
@@ -63,8 +69,10 @@ class GitLocks:
     def _left(self, command: str) -> set[Path]:
         since = self._there() - self._before
         if command in _NO_INDEX:
-            return {lock for lock in since if lock.name != INDEX_LOCK}
-        return since
+            since = {lock for lock in since if lock.name != INDEX_LOCK}
+        if command in _WITH_MAINTENANCE:
+            return since
+        return {lock for lock in since if not _of_maintenance(lock)}
 
     def _there(self) -> set[Path]:
         return set() if self._folder is None else set(_locks(self._folder))
@@ -72,6 +80,10 @@ class GitLocks:
     def _said(self, locks: set[Path]) -> list[str]:
         """Each by its path in the project; the whole path of one outside it (a worktree's)."""
         return sorted(Path(os.path.relpath(lock, self._root)).as_posix() for lock in locks)
+
+
+def _of_maintenance(lock: Path) -> bool:
+    return lock.name == _MAINTENANCE_LOCK and lock.parent.name == "objects"
 
 
 def _locks(folder: Path) -> Iterator[Path]:

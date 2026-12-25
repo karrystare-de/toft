@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -295,10 +297,29 @@ def test_a_lock_that_another_git_soon_lets_go_of_is_waited_for(d, project, ended
 
     ended_git(lock.touch)
     monkeypatch.setattr(halfway, "PASSING_S", 60.0)
-    monkeypatch.setattr(halfway.time, "sleep", slept)
+    # its clock alone: whatever else sleeps in this process sleeps on
+    clock = SimpleNamespace(monotonic=time.monotonic, sleep=slept)
+    monkeypatch.setattr(halfway, "time", clock)
     with pytest.raises(KeyboardInterrupt):
         d.dispatch("storage.git", scope="p", args=("add", "."))
     assert len(looks) == 1
+
+
+@pytest.mark.parametrize("command", ["add", "fetch"])
+def test_the_lock_of_gits_own_maintenance_is_not_the_ended_gits(d, project, ended_git, command):
+    """A commit starts one that goes on by itself, and holds up no other git. On Windows a fetch
+    waits for the one it starts, which then ended with it."""
+    lock = project / ".git/objects/maintenance.lock"
+    ended_git(lock.touch)
+    with pytest.raises(KeyboardInterrupt):
+        d.dispatch("storage.git", scope="p", args=(command,))
+    assert lock.is_file() is not (command == "fetch" and sys.platform == "win32")
+
+
+def test_a_git_that_fails_while_its_maintenance_runs_blames_no_lock(d, project):
+    (project / ".git/objects/maintenance.lock").touch()
+    e = err(d.dispatch("storage.git", scope="p", args=("add", "none-such")), "GIT_FAILED")
+    assert "lock" not in e.message and "delete" not in e.hint
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="elsewhere an open file can be deleted")

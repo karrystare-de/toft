@@ -1099,7 +1099,9 @@ would go on without it, so each runs in a job object of its own from its first m
   half taken out is taken away, so that the next sync puts it in (`halfway.py`). When toft's own
   process dies too, a dry run or a reset is made good by the next operation on the project.
 - **git leaves no lock of its own.** `.git/index.lock` of a git that was ended is deleted. One that was
-  there before, or that another git holds, stays: `GIT_FAILED` then names it, and says what to do.
+  there before, or that another git holds, stays: `GIT_FAILED` then names it, and says what to do. The
+  lock of the maintenance that git starts by itself (`objects/maintenance.lock`) is none of these: it
+  holds up no git, and toft leaves it.
 - **What can't be made good is not ended** (`NOT_CANCELLABLE`): a change of a runtime, `uv version`,
   the building step of `build`, `format` and `lint --fix`, and every git command but `add`, `fetch`,
   `push` and those that only read. Ctrl-C in a terminal still ends them.
