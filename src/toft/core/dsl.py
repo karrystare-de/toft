@@ -33,7 +33,9 @@ import ast
 import functools
 import hashlib
 import io
+import keyword
 import math
+import operator
 import re
 import tokenize
 import unicodedata
@@ -283,6 +285,16 @@ FUNCTIONS: dict[str, Function] = {
     "len": Function(1, 1),
 }
 
+# What takes many rows, and so is no function of an expression, which reads one: a pipeline's step
+# writes each as a call of its own (`outer_call`), with an expression for what it takes
+AGGREGATES = (
+    "sum", "avg", "min", "max", "count", "count_distinct", "median", "geomean", "product",
+)  # fmt: skip
+WINDOW_FUNCTIONS = (
+    "row_number", "rank", "dense_rank", "lag", "lead", "first", "last", "cumsum", "cumcount",
+    "cummin", "cummax", "cumprod", "moving_avg",
+)  # fmt: skip
+
 
 # -- variables --------------------------------------------------------------------------------
 
@@ -354,6 +366,23 @@ class Expression:
         calls.sort(key=lambda node: (node.lineno, node.col_offset))
         return tuple(dict.fromkeys(_lookup_name(node) for node in calls))
 
+    @property
+    def texts(self) -> tuple[str, ...]:
+        """The text literals in it, each once. One may hold a value: no message repeats it."""
+        return tuple(dict.fromkeys(filter(None, map(_text, ast.walk(self.tree)))))
+
+    @property
+    def columns(self) -> tuple[str, ...]:
+        """The names it takes for columns, each once, in the order they are written."""
+        calls = {id(node.func) for node in ast.walk(self.tree) if isinstance(node, ast.Call)}
+        names = [
+            node
+            for node in ast.walk(self.tree)
+            if isinstance(node, ast.Name) and id(node) not in calls and not self.variable(node)
+        ]
+        names.sort(key=lambda node: (node.lineno, node.col_offset))
+        return tuple(dict.fromkeys(node.id for node in names))
+
     def variable(self, node: ast.AST) -> str | None:
         """The variable `node` is, else None."""
         if isinstance(node, ast.Name):
@@ -412,6 +441,11 @@ _SHAPE_HINT = (
     + ", ".join(FUNCTIONS)
     + "."
 )
+_RENAME_FIRST = (
+    "An expression can't write a column's name with a blank or a sign in it, and in quotes it is a "
+    "text. In a pipeline, give the column another name in a step before this one: "
+    'rename(columns={"Unit price": "unit_price"}).'
+)
 _VARIABLE_HINT = "A variable is : and a name of a-z, 0-9 and _ that starts with a letter: :since."
 # SQL's words a person may write in upper case: the language's, like Python's, are lower case
 _SQL_WORDS = frozenset({"in", "not", "and", "or", "is"})
@@ -450,6 +484,16 @@ def parse(expr: str, *, lookups: bool = False, stored: bool = False) -> Expressi
     return expression
 
 
+def can_name(column: str) -> bool:
+    """Whether an expression can write the name `column`: one that can't, such as `Unit price`, is
+    given another name first."""
+    try:
+        tree = parse(column).tree
+    except ExpressionError:
+        return False
+    return isinstance(tree, ast.Name) and tree.id == column
+
+
 @_not_too_deep
 def to_sql(
     expr: str | Expression,
@@ -476,11 +520,91 @@ def to_sql(
     return _Compiler(expression, frozenset(columns), kinds, place, types, type_of).compiled()
 
 
-def _read(expr: object, stored: bool) -> Expression:
+@dataclass(frozen=True)
+class OuterCall:
+    """A text that is one call: the name it calls, and each argument as it is written, an
+    expression of its own or a `*`."""
+
+    name: str
+    args: tuple[str, ...]
+
+
+_ONE_CALL = (
+    "Write one call and nothing around it, such as sum(price * qty). Calculate with what it gives "
+    "in a step after this one."
+)
+_CLOSES = {")": "(", "]": "[", "}": "{"}
+_BLANK = frozenset(
+    {tokenize.NL, tokenize.NEWLINE, tokenize.COMMENT, tokenize.INDENT, tokenize.DEDENT}
+    | {tokenize.ENDMARKER}
+)
+
+
+def outer_call(expr: object) -> OuterCall:
+    """`expr` as the one call it is, for a caller that has functions of its own: whether there is
+    one of that name, and what it takes, is the caller's to say. An argument is not read here, but
+    for a call over many rows in it: that is of no use in another one."""
+    text = _source(expr)
+    tokens = [token for token in _tokens(text) if token.type not in _BLANK]
+    starts = [0]
+    for line in io.StringIO(text).readlines():  # the lines tokenize read: split at \n only
+        starts.append(starts[-1] + len(line))
+
+    def at(place: tuple[int, int]) -> int:
+        return starts[place[0] - 1] + place[1]
+
+    opened: list[str] = []
+    begins, args = 0, []
+    for n, token in enumerate(tokens):
+        mark = token.string if token.type == tokenize.OP else ""
+        if (n == 0 and token.type != tokenize.NAME) or (n == 1 and mark != "("):
+            break
+        if mark == "(" and n > 1:
+            _refuse_inner(tokens[n - 1])
+        if mark and mark in "([{":
+            opened.append(mark)
+            begins = begins or at(token.end)
+        elif mark in _CLOSES and opened.pop() != _CLOSES[mark]:
+            raise ExpressionError(
+                "a bracket is closed by one of another kind", "Close ( with ), and [ with ]."
+            )
+        if (mark == "," and len(opened) == 1) or (n > 1 and not opened):
+            args.append(_one_line(text[begins : at(token.start)]))
+            begins = at(token.end)
+        if n > 1 and not opened:
+            if n + 1 < len(tokens):
+                break
+            return OuterCall(tokens[0].string, () if args == [""] else tuple(args))
+    raise ExpressionError("that is not one call of a function", _ONE_CALL)
+
+
+def _refuse_inner(before: tokenize.TokenInfo) -> None:
+    """Refuse a call, whose bracket `before` stands before, of a function over many rows."""
+    name = before.string
+    if before.type == tokenize.NAME and name in (*AGGREGATES, *WINDOW_FUNCTIONS):
+        raise ExpressionError(
+            f"{name} takes the values of many rows, and stands inside another call that does",
+            f"Work out the {name} in a step before this one, and name here the column it gives.",
+        )
+
+
+def _one_line(text: str) -> str:
+    """An argument as an expression of its own: in brackets when it is on several lines, as the
+    brackets of the call were what kept them together."""
+    text = text.strip()
+    return f"({text}\n)" if "\n" in text else text
+
+
+def _source(expr: object) -> str:
+    """The text of an expression as Python reads one."""
     if not isinstance(expr, str) or not expr.strip():
         raise ExpressionError("the expression must be non-empty text", _SHAPE_HINT)
     # Python reads \r\n and \r as \n in source; the marks count lines as it does
-    text = expr.strip().replace("\r\n", "\n").replace("\r", "\n")
+    return expr.strip().replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _read(expr: object, stored: bool) -> Expression:
+    text = _source(expr)
     tokens = _tokens(text)
     source, marks = _mark_variables(text, tokens)
     _refuse_look_alikes(tokens)
@@ -505,8 +629,15 @@ def _tokens(text: str) -> list[tokenize.TokenInfo]:
 
 
 def _not_valid(why: str, tokens: list[tokenize.TokenInfo]) -> ExpressionError:
-    hint = _sql_word_hint(tokens) or "Close every bracket and quote. " + _SHAPE_HINT
+    hint = _sql_word_hint(tokens) or (_RENAME_FIRST if _two_words(tokens) else None)
+    hint = hint or "Close every bracket and quote. " + _SHAPE_HINT
     return ExpressionError(f"the expression is not valid: {why}", hint)
+
+
+def _two_words(tokens: list[tokenize.TokenInfo]) -> bool:
+    """Whether two names follow each other, as `Unit price` does: no expression has that."""
+    names = [t.type == tokenize.NAME and not keyword.iskeyword(t.string) for t in tokens]
+    return any(map(operator.and_, names, names[1:]))
 
 
 def _sql_word_hint(tokens: list[tokenize.TokenInfo]) -> str | None:
@@ -649,7 +780,7 @@ class _Reader:
                 raise ExpressionError(
                     "a calculation takes numbers and dates, and no text",
                     "Join text with concat(a, b), and cast a number or a date that is text: "
-                    "cast(amount, 'double').",
+                    f"cast(amount, 'double'). {_RENAME_FIRST}",
                 )
             if isinstance(operand, ast.Compare | ast.BoolOp) or (
                 isinstance(operand, ast.UnaryOp) and isinstance(operand.op, ast.Not)
@@ -761,6 +892,13 @@ def _called(node: ast.Call) -> str:
             f"Call a function by its name. The functions are {', '.join(FUNCTIONS)}.",
         )
     name = node.func.id
+    if name in AGGREGATES or name in WINDOW_FUNCTIONS:
+        step, arg = ("window", "outputs") if name in WINDOW_FUNCTIONS else ("group_by", "agg")
+        raise ExpressionError(
+            f"{name} takes the values of many rows, and this reads one row at a time",
+            f"In a pipeline, write it as a call of its own in the `{arg}` of a `{step}` step, and "
+            "calculate with what it gives in a step after that one.",
+        )
     if name not in FUNCTIONS:
         close = close_names(name, FUNCTIONS)
         hint = f"Did you mean {', '.join(close)}? " if close else ""
