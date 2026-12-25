@@ -859,7 +859,7 @@ it('a query says which pipelines run it, and again before it is renamed', async 
   expect(page.the('dialog button', 'Rename').textContent).toContain('Looking for the pipelines')
   found(uses)
   await settled()
-  expect(page.the('dialog [role=alert]', '').textContent).toBe('One pipeline uses it: `daily` runs it in step db. A run of one fails until it names the query’s new name.')
+  expect(page.the('dialog [role=alert]', '').textContent).toBe('One pipeline uses it: `daily` runs it in step db. A pipeline that runs it fails until it has the new name.')
   await page.press('Enter')
   expect(page.of('/orders/rename', 'POST')).toHaveLength(1)
 })

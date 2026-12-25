@@ -14,8 +14,8 @@ NAMED = 5  # pipelines that a sentence names
 # the calls that ask first which pipelines use what they are about: the field that names it, whether
 # it is a `table` or a `query`, and what comes of it
 _BEFORE = {
-    "dataset.drop": ("table", "table", "A run of one that reads it fails until it is there again."),
-    "query.rename": ("name", "query", "A run of one fails until it names the query's new name."),
+    "dataset.drop": ("table", "table", "A pipeline that reads it fails until it is there again."),
+    "query.rename": ("name", "query", "A pipeline that runs it fails until it has the new name."),
 }
 
 

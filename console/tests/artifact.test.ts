@@ -191,7 +191,7 @@ describe('a change', () => {
     const page = await show({ ...changes(`artifacts/${ID}/status`), [AT]: query, [`${LEVEL}/pipelines/uses`]: uses })
     await page.press('Delete')
     expect(page.of('/pipelines/uses').map((asked) => asked.query)).toEqual([{ query: 'orders' }])
-    expect(page.the('dialog', 'Archive it').textContent).toContain('`daily` runs it in step db. A run of one fails until the query is active again.')
+    expect(page.the('dialog', 'Archive it').textContent).toContain('`daily` runs it in step db. A pipeline that runs it fails until the query is active again.')
     await page.press('Enter') // the second of two quick presses
     expect(did(page)).toEqual([])
     await later(500)

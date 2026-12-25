@@ -182,7 +182,7 @@ const facts = computed(() => {
     </template>
     <p v-else-if="!failure" class="muted">Asking for the artifact…</p>
     <ConfirmBox v-if="asking" over :title="`${asking.does}: ${visible(asking.of)}?`" keep="Keep it active" :does="asking.does" @keep="asking = null" @act="goOn">
-      <span>{{ visible(asking.said) }} A run of one fails until the query is active again.</span>
+      <span>{{ visible(asking.said) }} A pipeline that runs it fails until the query is active again.</span>
     </ConfirmBox>
   </section>
 </template>

@@ -61,7 +61,7 @@ def test_the_question_before_a_drop_names_the_pipelines_and_what_comes_of_it(sta
     assert said == [
         *own,
         "One pipeline uses it: `daily` reads it in step orders.",
-        "A run of one that reads it fails until it is there again.",
+        "A pipeline that reads it fails until it is there again.",
     ]
     assert {how for how, *_ in up.calls} == {"read"}
     begun = begin(up.browser, "dataset.drop", "k2", said, table="sales.orders").json()
