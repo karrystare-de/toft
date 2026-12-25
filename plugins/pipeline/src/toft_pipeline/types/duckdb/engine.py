@@ -1,6 +1,6 @@
 """DuckDB for a run's steps. This folder is the only place the pipeline plugin imports it:
 `tables` runs the same SELECTs on Arrow tables in memory, for direct functions, with what is
-shared here (`limited`, `columns_of`, `ran`).
+shared here (`limited`, `columns_of`, `ran`), and `batches` a step in Python on either.
 
 A step's rows are a Parquet file in the run's temp scope, never a table: DuckDB writes the file
 as it reads the step's inputs (`COPY ... TO`), so no step is held in memory.
@@ -23,7 +23,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from toft.core.arrow import structs
+from toft.core.arrow import retyped, structs
 from toft.core.dsl import LIST_COLUMN, Compiled, TypeOf
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import needs
@@ -108,7 +108,16 @@ def limited(memory_bytes: int, threads: int) -> dict[str, str]:
         # by them COPY knows that a column holds no null now, and marks it required in the file;
         # a lake table keeps that, and refuses the next day's null
         "disabled_optimizers": "statistics_propagation",
+        "arrow_lossless_conversion": "true",  # else a UUID and JSON are plain text to Arrow
     }
+
+
+def plain_bool(type_: pa.DataType) -> pa.DataType:
+    """`type_`, or the plain type of a boolean, which comes with the lossless conversion as a number
+    that is called one."""
+    import pyarrow as pa
+
+    return pa.bool_() if type_ == pa.bool8() else type_
 
 
 class StepFiles:
@@ -269,6 +278,22 @@ class StepFiles:
         _, described = ran(self._con, f"DESCRIBE SELECT * FROM {_read(source)}")
         return {name: kind for name, kind, *_ in described}
 
+    def arrow_schema(self, step: str) -> pa.Schema:
+        """The columns of `step` with the Arrow types that a direct function gives them."""
+        import pyarrow as pa
+
+        sql = f"SELECT * FROM {_read(self._source(step))} LIMIT 0"
+        held = self._con.run(lambda db: db.sql(sql).to_arrow_table().schema)
+        return pa.schema([(field.name, retyped(field.type, plain_bool)) for field in held])
+
+    def file_of(self, step: str) -> ScopedPath:
+        """The file with the rows of `step`."""
+        return self._folder / self._files[step]
+
+    def new_file(self, name: str) -> ScopedPath:
+        """The file `name`, for a step that writes its own."""
+        return self._folder / name
+
     def sample(self, step: str, rows: int) -> list[dict[str, Any]]:
         """The first `rows` rows of `step`, as JSON holds them, with a long value cut."""
         sql = f"SELECT * FROM {_read(self._source(step))} LIMIT {int(rows)}"
@@ -276,7 +301,7 @@ class StepFiles:
         return [{n: self.shown(v) for n, v in zip(names, row, strict=True)} for row in held]
 
     def _source(self, step: str) -> Path:
-        return (self._folder / self._files[step]).os_path_to_read()
+        return self.file_of(step).os_path_to_read()
 
 
 def _read(file: Path) -> str:

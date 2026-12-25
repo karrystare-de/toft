@@ -2,8 +2,8 @@
 
 One runs in the caller's process, in a DuckDB of its own that opens no file
 (`types/duckdb/tables`). It dispatches nothing, so there is no run and no temp scope, and its rows
-stay in memory. What makes them is the op's own `select`, which a run's step uses too, over the
-same columns; so a step does to a table what it does in a pipeline.
+stay in memory. What makes them is the op's own `select`, or `batches` of one in Python, which a
+run's step uses too, over the same columns; so a step does to a table what it does in a pipeline.
 
 A source or a write works through an operation of another module, which only a run may call for it.
 So `toft.pipeline.lake("sales.orders")` is a step for a pipeline's list, and any other op called
@@ -13,7 +13,8 @@ Light: DuckDB is imported when a function runs."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+import warnings
+from collections.abc import Callable, Mapping, Sequence
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -38,8 +39,8 @@ from toft_pipeline.calls import (
 from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.document import Step
 from toft_pipeline.names import read_args, variables_named
-from toft_pipeline.ops import Op, OpKind
-from toft_pipeline.report import not_one_value
+from toft_pipeline.ops import Op, OpKind, Unread
+from toft_pipeline.report import not_one_value, not_read
 from toft_pipeline.validation import has_both
 
 if TYPE_CHECKING:
@@ -51,6 +52,7 @@ _TABLE_NOTE = (
     "Runs on {rows} you hold, in this process, and returns {gives}. Without a table it is a step "
     "for a pipeline: put it in `Pipeline(name, [...])`."
 )
+_ABOVE = 5  # the frames of a warning from the caller's line: `_warn`, `_run`, `call`, `made`
 _FINDINGS = "its findings: Rows, one verdict per rule, as `toft.dataset.check` gives them"
 
 
@@ -108,7 +110,7 @@ def _step(op: Op, asked: OpCall) -> Step:
 
 
 def _run(op: Op, asked: OpCall, config: PipelineConfig, operations: Operations) -> Any:
-    if op.select is None and op.check is None:
+    if op.select is None and op.batches is None and op.check is None:
         raise HandlerError(
             ErrorCategory.UNSUPPORTED,
             "STEP_NOT_RUNNABLE",
@@ -126,11 +128,17 @@ def _run(op: Op, asked: OpCall, config: PipelineConfig, operations: Operations) 
         if not all_unicode([value]):  # as no pipeline holds one
             raise bad_args(f"`{name}` {NOT_UNICODE}", WRITE_AGAIN)
     _refuse_variables(op, asked.args)
+    from toft_pipeline.types.duckdb import batches
     from toft_pipeline.types.duckdb import tables as memory
 
     with memory.opened(tables, memory_bytes=config.memory_bytes, threads=config.threads) as db:
         if op.columns is not None:  # what it refuses, as a pipeline is refused before it runs
             op.columns(args, tuple(frozenset(given.columns) for given in db.inputs))
+        if (make := op.batches) is not None:
+            (rows,) = db.inputs
+            made, missed = batches.in_memory(db, lambda held: make(args, rows, held))
+            _warn(op, missed)
+            return made
         if op.check is None:
             made = db.select(op.select(args, db.inputs, {}))
             kept = None if op.makes is None else op.makes(args)
@@ -139,6 +147,15 @@ def _run(op: Op, asked: OpCall, config: PipelineConfig, operations: Operations) 
             return made
         found = [verdict.to_dict() for verdict in db.verdicts(op.check(args))]
     return operations.as_rows(found, VERDICT_COLUMNS)
+
+
+def _warn(op: Op, unread: Sequence[Unread]) -> None:
+    """Tell the caller, as Python warns, of the rows whose text the function could not read."""
+    for issue in not_read(unread):
+        warnings.warn(
+            f"{issue.code}: pipeline.{op.name}: {issue.message} (hint: {issue.hint})",
+            stacklevel=_ABOVE,
+        )
 
 
 def _table(op: Op, place: int, given: Any) -> pa.Table:
