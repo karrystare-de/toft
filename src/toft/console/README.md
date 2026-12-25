@@ -602,6 +602,9 @@ time to close them: they show as open until they expire, or until **Finish now**
     it never takes the whole for a part. F1 says there that it waits. The yes to a question is
     `Enter`, and `Alt`+`Y` to one that is asked a second time or that deletes a secret: never the key
     that asked.
+  - A question, and a form that opens filled in, take no yes for their first half a second, by a key or a
+    click: a second press meant for what was there before agrees to nothing. What you have typed in takes
+    it at once.
   - What deletes for good (**Empty trash**, **Prune…**), and what is one of many alike, has no key: `Tab`
     goes to it and `Enter` presses it.
 - **Screens in grey are not built yet**, and say what they will be for.
