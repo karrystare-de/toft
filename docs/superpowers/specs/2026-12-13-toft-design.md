@@ -1174,9 +1174,17 @@ to one tenant, an environment, and the jobs it started.
 
 ### Tenants
 
-- `toft tenant create|list|show|archive|unarchive|settings|set-promote-words|undo-settings`.
+- `toft tenant create|list|show|archive|unarchive|set-colour|settings|set-promote-words|undo-settings`.
   These are the only operations without a tenant context, and they own `TenantCatalog`. The last
   three also run in a session of the tenant they name, which reaches no other tenant's settings.
+- **A number and a colour *(owner, ticket 112)*.** A tenant gets both as it is made, and an archived one
+  keeps them. The number is for good and is its key in the console: personal is 1, Global 0, and a new
+  tenant takes the lowest free one. The colour is one of eight, the first that no other tenant has;
+  after eight tenants, the one that the fewest active ones have. `set-colour` gives a tenant another,
+  and swaps when a tenant has it, in one transaction. Personal's colour is its own. *(call, ticket 134)*
+  The tenant's run says which colour it got and had, and never which tenant it swapped with, as no
+  tenant's history names another. A list from before got its numbers by name, personal first, which is
+  how the keys went until then. A backup has both, and a restore takes neither from another tenant.
   `tenant promote` runs in a session of the tenant it copies from.
 - **Tenant settings** hold the promote word list. They are records in `TenantCatalog`, set
   through operations, never a settings file. The words show in that tenant alone, where a change
@@ -8069,7 +8077,7 @@ place where every button registers its key. The keys it replaces are gone the sa
 | Find or do anything | Ctrl+K |
 | Quick capture | Ctrl+Shift+Space |
 | Go to a screen | G, then a letter, outside a field |
-| Change the level | Alt+1 to 9 |
+| Change the level | Alt+1 to 9, a level's own number |
 | All keys of this page | F1, or ? outside a field |
 | To the filter of a list | Alt+Q |
 | Walk a list | Down from the filter, then Up and Down |
@@ -8265,10 +8273,13 @@ criteria of the tickets that were still open.
   groups, by level. Words typed to find something are not kept, and open tabs are not brought back.
 - **The dark look follows the computer,** with a switch (light, dark, as the computer). JupyterLab
   inside the console follows it. A page of a document that is printed stays light.
-- **Levels are told apart:** each tenant has a colour that toft gives it and the owner can change, on its
-  dot, its name, a line under the header and the tab's icon. A tenant keeps its number; archived ones
-  stand under "More". The tab's icon is the tenant's letter, white on its colour. A colour that another
-  tenant has is swapped with it, with Undo *(owner, ticket 112)*.
+- **Levels are told apart:** each tenant has a number and a colour (see "Tenants"). The number stands on a
+  small square of the colour, before its name in the switcher; the round dot is a run's alone. Its name, a
+  line under the header and the tab's icon have the colour too. The icon is the tenant's letter, white on
+  its colour. Archived ones stand under "More", and Ctrl+K and their keys open them. A colour that
+  another tenant has is swapped with it, with Undo *(owner, ticket 112)*. The colours are eight, each in a
+  light and a dark tone, and a test holds that each can be read and that no two are near for eyes that
+  see no red or no green *(ticket 134)*.
 - **Capture from any program:** `toft capture --window` opens a small window that works without the
   console, on a key the owner gives its Start-menu shortcut (Ctrl+Alt+J is offered; Windows allows no
   Space there). One command makes the shortcut, and only on request. It names the level it saves to,
