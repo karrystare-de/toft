@@ -87,6 +87,20 @@ def test_what_its_writer_put_back_stays_in_the_title_as_it_stands(s):
     assert read(s, "Meet thu fri", keep=["thu"]) == ("Meet thu", FRI, None, [])
 
 
+@pytest.mark.parametrize(
+    ("line", "title", "due"),
+    [
+        ("Check the load 28 Dec", "Check the load 28 Dec", None),  # a week ago, not in a year
+        ("Check the load 24 Dec !high", "Check the load 24 Dec", None),
+        ("Check the load 11 Jan", "Check the load", "2027-01-11"),
+        ("Check the load 28 Dec 2027", "Check the load", "2027-12-28"),
+    ],
+)
+def test_a_day_that_went_before_new_year_is_over(s, clock, line, title, due):
+    clock.set(2027, 1, 4)
+    assert read(s, line)[:2] == (title, due)
+
+
 def test_each_word_that_was_read_is_said_as_it_was_typed(s):
     said = ok(s.read("work.read_line", line="Ask the DBA Thu, 24 Dec !High #oracle"))
     assert said["read"] == [

@@ -8330,9 +8330,10 @@ starts that time again *(owner, ticket 56)*.
     `toft.core.days`. `work.create` reads nothing off a title.
   - **In doubt a word stays in the title,** with all before it: after a word such as `by`, `for`,
     `last` or `-`; a weekday, `today` or `tomorrow` with a capital, which may be a name; `mon`, `sun`
-    and `thu` in a line with letters that English has not got; a day that is over; two days, or two
-    priorities; a tag without a letter; the first word. `keep` names words its writer put back.
-    `leave` has it say a day or a priority that stays in the title, as a note's does.
+    and `thu` in a line with letters that English has not got; a day that is over (one without a
+    year is the nearest of its date here, before today or after it; a date field means the next);
+    two days, or two priorities; a tag without a letter; the first word. `keep` names words its
+    writer put back. `leave` has it say a day or a priority that stays in the title, as a note's does.
   - **What was seen.** A list says each task's `edit`, and a change to many takes it as `seen`. One
     that changed since, or was archived or undone, is left and told, and the rest goes through. A new
     title or tag does not count, as those are the artifact's and say nothing against the change.

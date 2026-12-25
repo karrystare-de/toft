@@ -16,6 +16,7 @@ MONTHS = tuple(calendar.month_abbr[1:])
 _LONG_MONTHS = tuple(month.casefold() for month in calendar.month_name[1:])
 YEARS = range(1900, 3000)  # any other is a slip of the keys: 0026, 20266
 JUST_WENT = timedelta(days=60)  # a day typed without its year that is longer ago is next year's
+HALF_A_YEAR = timedelta(days=183)  # of 366: the nearest one of a date is never farther away
 _TYPED_MAX = 40  # no day takes more to type
 DAY_HINT = "Write it as 24 Dec, 2026-12-24, fri, tomorrow or next week."
 
@@ -67,12 +68,15 @@ def parse_day(text: str, field: str, today: date) -> date:
 
 def day_at_end(line: str, today: date) -> tuple[int, date] | None:
     """The day that ends `line` (in NFC), as `parse_day` reads one, with where in the line its
-    words begin; None when it ends in none, and where that is in doubt:
+    words begin. One without its year is the nearest of that date, before today or after it: who
+    writes a date field means a day to come, but `Notes of the outage 28 Dec` in January says what
+    was. None when the line ends in no day, and where that is in doubt:
 
     - a word that is a day by itself (`fri`, `today`) is one in small letters only: with a capital
       it may be a name (`USA Today`, `Black Friday`);
     - in a line with letters that English has not got, `mon`, `sun` and `thu` may be words of it;
-    - of a weekday beside a date that is another one's, one is a slip."""
+    - of a weekday beside a date that is another one's, one is a slip;
+    - 29 Feb, when none is near."""
     line = line.rstrip()
     after = max(0, len(line) - _TYPED_MAX)  # none begins before it
     words = list(re.finditer(r"\S+", line[after:]))[-_WORDS_MAX:]
@@ -89,8 +93,10 @@ def day_at_end(line: str, today: date) -> tuple[int, date] | None:
             continue
         if not dated and text != text.lower():
             return None
+        if (whole := _with_year(typed, today)) is None:
+            return None
         try:
-            return start, parse_day(text, "day", today)
+            return start, parse_day(whole, "day", today)
         except HandlerError:
             return None
     return None
@@ -114,6 +120,23 @@ def _is_dated(words: str) -> bool:
     if typed is None or _starting(typed[3], _LONG_MONTHS) is None:
         return False
     return not typed[1] or _starting(typed[1], _LONG_WEEKDAYS) is not None
+
+
+def _with_year(words: str, today: date) -> str | None:
+    """`words` of a day, with the year of the nearest one when they are a date without it; None
+    when that date is nowhere near."""
+    typed = _TYPED.fullmatch(words)
+    if typed is None or typed[4]:
+        return words
+    month = (_starting(typed[3], _LONG_MONTHS) or 0) + 1
+    of_date = (_that_day(today.year + off, month, int(typed[2])) for off in (1, 0, -1))
+    near = [day for day in of_date if day is not None and abs(day - today) <= HALF_A_YEAR]
+    # of two that are as far away `min` takes the first: the one to come
+    return f"{words} {min(near, key=lambda day: abs(day - today)).year}" if near else None
+
+
+def _that_day(year: int, month: int, day: int) -> date | None:
+    return date(year, month, day) if 1 <= day <= calendar.monthrange(year, month)[1] else None
 
 
 def _is_foreign(text: str) -> bool:

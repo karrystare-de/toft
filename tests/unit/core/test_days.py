@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
-from toft.core.days import day_at_end, day_text, monday, parse_day
+from toft.core.days import MONTHS, day_at_end, day_text, monday, parse_day
 from toft.core.errors import ErrorCategory, HandlerError
 
 MONDAY = date(2026, 12, 21)
@@ -131,3 +131,46 @@ def test_a_day_begins_at_a_word_and_not_where_the_last_forty_characters_do():
     line = "Read xfri" + " " * 27 + "1 Jan 2027"
     assert line[-40:].startswith("fri ")  # which that day is
     assert day_at_end(line, MONDAY) == (line.index("1 Jan"), date(2027, 1, 1))
+
+
+@pytest.mark.parametrize(
+    ("today", "words", "day"),
+    [
+        (date(2027, 1, 4), "28 Dec", None),  # over: it says what the title is about
+        (date(2027, 1, 1), "24 Dec", None),
+        (date(2026, 12, 28), "3 Jan", date(2027, 1, 3)),
+        (date(2026, 12, 28), "sun 3 Jan", date(2027, 1, 3)),
+        (date(2026, 12, 28), "sat 3 Jan", None),  # which it is not
+        (date(2027, 1, 4), "28 Dec 2027", date(2027, 12, 28)),  # who says the year means it
+        (date(2027, 1, 4), "2027-12-28", date(2027, 12, 28)),
+        (date(2026, 12, 21), "22 Jun", None),  # 182 days ago, and in 183
+        (date(2026, 12, 21), "21 Jun", date(2027, 6, 21)),
+        (date(2028, 7, 1), "31 Dec", date(2028, 12, 31)),  # as far either way: what is to come
+        (date(2028, 2, 20), "29 Feb", date(2028, 2, 29)),
+        (date(2028, 3, 1), "29 Feb", None),
+        (date(2027, 2, 20), "29 Feb", None),  # there is none near
+    ],
+)
+def test_a_day_without_a_year_at_a_line_s_end_is_the_nearest_one(today, words, day):
+    found = day_at_end(f"Plan the audit {words}", today)
+    if day is None:  # none is near, or it is over: who reads a title leaves both in it
+        assert found is None or found[1] < today
+    else:
+        assert found == (len("Plan the audit "), day)
+
+
+@pytest.mark.parametrize("turn", [date(2027, 1, 1), date(2028, 2, 29), date(2027, 2, 28),
+                                  date(2027, 7, 1), date(2028, 7, 1)])  # fmt: skip
+def test_the_nearest_day_is_found_for_each_day_of_the_year(turn):
+    """Held against another way to find it: to walk from today to both sides, a day at a time."""
+    for off in range(-4, 5):
+        today = turn + timedelta(days=off)
+        near = {}
+        for away in range(184):
+            for day in (today + timedelta(days=away), today - timedelta(days=away)):
+                near.setdefault((day.day, day.month), day)
+        for at in range(366):
+            day = date(2028, 1, 1) + timedelta(days=at)
+            line = f"Read it {day.day} {MONTHS[day.month - 1]}"
+            found, is_ = day_at_end(line, today), near.get((day.day, day.month))
+            assert found == (None if is_ is None else (len("Read it "), is_)), (line, today)

@@ -94,7 +94,7 @@ Plugin `toft-work` (import `toft_work`), module `work`.
   | `Meet Fri`, `Read USA Today` | the whole line | a day by itself is read in small letters: this may be a name |
   | `Fix #1234`, `Plan for May`, `Order 66` | the whole line | a number is no tag, a month or a number no day |
   | `Mua cá thu` | the whole line | `mon`, `sun` and `thu` are also words in Vietnamese; `thursday` and `24 Dec` are read |
-  | `Read the report 1 Dec` | the whole line | that day is over |
+  | `Read the report 1 Dec`; in January `Check the load 28 Dec` | the whole line | that day is over: one without a year is the nearest of its date, before today or after it |
   | `Meet thu fri`, `Set it !high !low` | the whole line | of two days or two priorities neither is read |
   | `fri` | `fri` | a task has a title |
 

@@ -2,7 +2,7 @@
 // shows as chips while one types, and one press puts each back into the title. The clock says
 // Tuesday 22 December 2026.
 import { afterEach, describe, expect, it } from 'vitest'
-import { saidOfAdded, saidOfRead } from '../src/screens/tasks/tasks'
+import { dueText, saidOfAdded, saidOfRead } from '../src/screens/tasks/tasks'
 import { initiativeOf, REAL, taskOf } from './answers'
 import { type Answers, type Asked, close, focused, later, open, refused, settled } from './page'
 
@@ -36,6 +36,8 @@ describe('the words', () => {
   it('say what was read, and what it came to', () => {
     expect(REAL.many.read.read.map((one) => saidOfRead(one as Parameters<typeof saidOfRead>[0], TODAY))).toEqual(['Due Fri 24 Jan 2031', 'High priority', '#oracle'])
     expect(saidOfAdded({ title: 'Ask', due: '2026-12-25', priority: 'low', tags: ['a', 'b/c'] }, TODAY)).toBe('Added “Ask”, due Fri 25 Dec, low priority, #a, #b/c (work.add).')
+    const next = '2027-12-21' // a year is said when it is another one than today's
+    expect([saidOfAdded({ title: 'Ask', due: next, priority: 'normal', tags: [] }, TODAY), dueText({ status: 'open', due: next }, TODAY)]).toEqual(['Added “Ask”, due Tue 21 Dec 2027 (work.add).', 'Tue 21 Dec 2027'])
     expect(saidOfAdded({ title: 'Ask', due: null, priority: 'normal', tags: [] }, TODAY)).toBe('Added “Ask” (work.add).')
   })
 })
