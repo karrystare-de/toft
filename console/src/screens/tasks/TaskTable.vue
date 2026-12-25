@@ -32,7 +32,8 @@ const ROWS = 200 // at first
 const all = computed(() => [...props.tasks].sort(inOrder))
 const most = ref(ROWS)
 const rows = computed(() => all.value.slice(0, most.value))
-/** Each with its `edit` as it was when it was ticked: one that changed since is told, and left. */
+/** Each with its `edit` as it was when it was ticked: one that changed since is told, and left. One
+ * that a filter hides stays ticked, and a change is for those that show. */
 const picked = ref(new Map<string, number>())
 const can = computed(() => rows.value.filter((task) => !props.fixed(task)))
 const chosen = computed(() => can.value.filter((task) => picked.value.has(task.id)))
@@ -65,7 +66,12 @@ function pick(task: Task): void {
 }
 const isAll = computed(() => !!can.value.length && chosen.value.length === can.value.length)
 function pickAll(): void {
-  picked.value = new Map(isAll.value ? [] : can.value.map((task) => [task.id, task.edit]))
+  const [all, now] = [isAll.value, new Map(picked.value)]
+  for (const task of can.value) {
+    if (all) now.delete(task.id)
+    else now.set(task.id, task.edit)
+  }
+  picked.value = now
   changed()
 }
 const box = useTemplateRef('box')
@@ -73,7 +79,7 @@ const allBox = useTemplateRef('allBox')
 function none(): void {
   picked.value = new Map()
   changed()
-  allBox.value?.focus() // the button goes with what was picked
+  allBox.value?.focus()
 }
 const seen = (tasks: Task[]): Seen => Object.fromEntries(tasks.map((task) => [task.id, picked.value.get(task.id) ?? task.edit]))
 async function ask(): Promise<void> {
@@ -85,13 +91,16 @@ async function ask(): Promise<void> {
 /** Those that were left as they are stay ticked, as they are now: the notice says why. */
 async function go(): Promise<void> {
   if (stopped.value) return
+  const those = chosen.value.map((task) => task.id)
   const left = await props.give(what.value, value.value, seen(will.value))
   if (!left) return
   await nextTick()
-  const still = can.value.filter((task) => left.includes(task.id) && !isClosed(task))
-  if (!still.length) return none()
-  picked.value = new Map(still.map((task) => [task.id, task.edit]))
+  const now = new Map(picked.value)
+  those.forEach((id) => now.delete(id))
+  can.value.filter((task) => left.includes(task.id) && !isClosed(task)).forEach((task) => now.set(task.id, task.edit))
+  picked.value = now
   changed()
+  if (!chosen.value.length) allBox.value?.focus() // the button goes with what was picked
 }
 /** How many it would change: the server's own word, once it was asked. */
 const count = computed(() => said.value?.changed ?? will.value.length)

@@ -731,6 +731,26 @@ describe('the list', () => {
     await settled()
     expect(page.all('.would')).toEqual([])
   })
+  it('keeps those ticked that a filter hides, and changes them not', async () => {
+    const page = await list()
+    const isTicked = (name: string) => (page.the('input[type=checkbox]', `Select Task ${name}`) as HTMLInputElement).checked
+    for (const name of ['late', 'today']) await tick(page, `Select Task ${name}`)
+    await page.fill('Priority', 'high')
+    expect(page.the('.picked', '').textContent).toContain('1 task selected') // what shows is what a change is for
+    await page.press('Alt+M')
+    expect(did(page).at(-1)?.[1]).toMatchObject({ tasks: ['late'] })
+    expect(page.all('.picked')).toEqual([])
+    expect((document.activeElement as HTMLElement).getAttribute('aria-label')).toBe('Select every task shown')
+    for (let i = 0; i < 2; i += 1) await tick(page, 'Select every task shown') // it is of what shows, too
+    await page.press('Alt+X')
+    expect([isTicked('late'), isTicked('today')]).toEqual([false, true])
+    expect(page.the('.picked', '').textContent).toContain('1 task selected')
+    await page.fill('Priority', 'high')
+    await tick(page, 'Select Task late')
+    await page.press('Alt+S')
+    await page.press('Alt+X')
+    expect(page.all('.picked')).toEqual([]) // none is none
+  })
   it('says of each how it was when all were picked', async () => {
     const page = await list([task('late', { due: '2026-12-18', edit: 4 }), task('none', { edit: 9 })])
     await tick(page, 'Select every task shown')
