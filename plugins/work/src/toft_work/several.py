@@ -33,7 +33,7 @@ from toft_work.catalog import TaskRow, WorkCatalog
 from toft_work.halfway import busy
 from toft_work.params import AT_ONCE, CLEARED, DueParams, PriorityParams, StatusParams, invalid
 from toft_work.repeating import moved_to, rule_of
-from toft_work.tasks import GONE, Left, Task, gone
+from toft_work.tasks import GONE, LeftAlone, Task, gone
 from toft_work.undo import changing, undo_id
 
 type Report = dict[str, Any]
@@ -75,11 +75,11 @@ class Several[P: SeveralParams, S: Step](WorkChange):
     WHAT: str  # the column it sets, and its name in the report
 
     @abstractmethod
-    def steps(self, p: P, found: Sequence[tuple[Task, TaskRow]]) -> list[S | Left]:
+    def steps(self, p: P, found: Sequence[tuple[Task, TaskRow]]) -> list[S | LeftAlone]:
         """What the change does to each task that is `found`, as it is now."""
 
     @abstractmethod
-    def write(self, request: Request[P], steps: list[S], left: list[Left]) -> Outcome:
+    def write(self, request: Request[P], steps: list[S], left: list[LeftAlone]) -> Outcome:
         """Make the change. `Stale` when a task is not as it was."""
 
     def on_handle(self, request: Request[P]) -> Outcome:
@@ -99,14 +99,14 @@ class Several[P: SeveralParams, S: Step](WorkChange):
                 if row is None:  # undone just now
                     if task.id not in p.seen:
                         raise gone()
-                    left.append(Left(task.id, task.title, GONE))
+                    left.append(LeftAlone(task.id, task.title, GONE))
                 elif p.seen.get(task.id, row.edit) != row.edit:
-                    left.append(Left(task.id, task.title, CHANGED, row))
+                    left.append(LeftAlone(task.id, task.title, CHANGED, row))
                 else:
                     found.append((task, row))
             worked_out = self.steps(p, found)
-            steps = [one for one in worked_out if not isinstance(one, Left)]
-            left += [one for one in worked_out if isinstance(one, Left)]
+            steps = [one for one in worked_out if not isinstance(one, LeftAlone)]
+            left += [one for one in worked_out if isinstance(one, LeftAlone)]
             if p.dry_run:
                 return Outcome(report=self.report(p, steps, left), warnings=told(left))
             try:
@@ -118,7 +118,7 @@ class Several[P: SeveralParams, S: Step](WorkChange):
     def begin(self, p: P) -> None:
         """Refuse what was given before any task is looked up."""
 
-    def report(self, p: P, steps: Sequence[S], left: Sequence[Left]) -> Report:
+    def report(self, p: P, steps: Sequence[S], left: Sequence[LeftAlone]) -> Report:
         changed = sum(step.changes for step in steps)
         lines = {step.task.id: self.line(step) for step in steps}
         lines |= {one.id: self.as_it_is(one) for one in left}
@@ -130,7 +130,7 @@ class Several[P: SeveralParams, S: Step](WorkChange):
             "tasks": list(lines.values()),
         }
 
-    def as_it_is(self, one: Left) -> Report:
+    def as_it_is(self, one: LeftAlone) -> Report:
         """What is said of a task that is left."""
         now = None if one.row is None else getattr(one.row, self.WHAT)
         said = {"id": one.id, "title": one.title, "was": now, self.WHAT: now}
@@ -148,7 +148,7 @@ class Several[P: SeveralParams, S: Step](WorkChange):
         }
 
 
-def told(left: Sequence[Left]) -> tuple[Issue, ...]:
+def told(left: Sequence[LeftAlone]) -> tuple[Issue, ...]:
     """That some were left as they are, and why; not which, as a title is the owner's."""
     if not left:
         return ()
@@ -164,7 +164,7 @@ def told(left: Sequence[Left]) -> tuple[Issue, ...]:
 class SetColumn[P: DueParams | PriorityParams](Several[P, Step]):
     """Base of a change that is one in the tasks' own rows alone."""
 
-    def write(self, request: Request[P], steps: list[Step], left: list[Left]) -> Outcome:
+    def write(self, request: Request[P], steps: list[Step], left: list[LeftAlone]) -> Outcome:
         tasks = self.tasks
         with tasks.to_write() as catalog, changing(catalog, request) as journal:
             still(catalog, {step.task.id: step.row for step in steps})
@@ -194,24 +194,24 @@ class SetDue(SetColumn[DueParams]):
     def begin(self, p: DueParams) -> None:
         self.day = asked_day(p)
 
-    def steps(self, p: DueParams, found: Sequence[tuple[Task, TaskRow]]) -> list[Step | Left]:
+    def steps(self, p: DueParams, found: Sequence[tuple[Task, TaskRow]]) -> list[Step | LeftAlone]:
         return [self.step(task, row) for task, row in found]
 
-    def step(self, task: Task, row: TaskRow) -> Step | Left:
+    def step(self, task: Task, row: TaskRow) -> Step | LeftAlone:
         if row.closed:
-            return Left(task.id, task.title, row.status, row)
+            return LeftAlone(task.id, task.title, row.status, row)
         rule = rule_of(row, clock.today())
         if self.day is None or rule is None:
             day = None if self.day is None else str(self.day)
             return Step(task=task, row=row, new={"due": day})
         if (to := moved_to(row, rule, self.day)) is None:
-            return Left(task.id, task.title, ENDS, row)
+            return LeftAlone(task.id, task.title, ENDS, row)
         new = {"due": str(to.due)}
         if to.repeat != rule:
             new["repeat"] = to.repeat.text
         return Step(task=task, row=row, new=new)
 
-    def report(self, p: DueParams, steps: Sequence[Step], left: Sequence[Left]) -> Report:
+    def report(self, p: DueParams, steps: Sequence[Step], left: Sequence[LeftAlone]) -> Report:
         return {
             "due": None if self.day is None else str(self.day),
             **super().report(p, steps, left),
@@ -242,15 +242,17 @@ class SetPriority(SetColumn[PriorityParams]):
     }  # fmt: skip
     WHAT = "priority"
 
-    def steps(self, p: PriorityParams, found: Sequence[tuple[Task, TaskRow]]) -> list[Step | Left]:
+    def steps(
+        self, p: PriorityParams, found: Sequence[tuple[Task, TaskRow]]
+    ) -> list[Step | LeftAlone]:
         return [
-            Left(task.id, task.title, row.status, row)
+            LeftAlone(task.id, task.title, row.status, row)
             if row.closed
             else Step(task=task, row=row, new={"priority": p.priority})
             for task, row in found
         ]
 
-    def report(self, p: PriorityParams, steps: Sequence[Step], left: Sequence[Left]) -> Report:
+    def report(self, p: PriorityParams, steps: Sequence[Step], left: Sequence[LeftAlone]) -> Report:
         return {"priority": p.priority, **super().report(p, steps, left)}
 
 

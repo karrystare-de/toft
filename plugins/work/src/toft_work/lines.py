@@ -35,15 +35,14 @@ from toft_work.catalog import PRIORITIES
 from toft_work.params import LineParams, Said
 
 # what a word after it belongs to
-_BEFORE = frozenset(
-    re.split(
-        r"\s+",
-        "a an the this that these those my our your his her its their every each next last past "
-        "by for on of in at to into from until till since before after about with without within "
-        "through between during against and or nor but than as is are was be vs via per not no "
-        "- \u2013 \u2014 & + / = > < | \u2192",
-    )
-)
+_BEFORE = frozenset({
+    "a", "an", "the", "this", "that", "these", "those", "my", "our", "your", "his", "her", "its",
+    "their", "every", "each", "next", "last", "past", "by", "for", "on", "of", "in", "at", "to",
+    "into", "from", "until", "till", "since", "before", "after", "about", "with", "without",
+    "within", "through", "between", "during", "against", "and", "or", "nor", "but", "than", "as",
+    "is", "are", "was", "be", "vs", "via", "per", "not", "no", "-", "\u2013", "\u2014", "&", "+",
+    "/", "=", ">", "<", "|", "\u2192",
+})  # fmt: skip
 _TAG = re.compile(r"#(?=.*[^\W\d_])[\w-]+(?:/[\w-]+)*")
 _PRIORITY = re.compile(rf"!({'|'.join(PRIORITIES)})", re.ASCII | re.IGNORECASE)
 

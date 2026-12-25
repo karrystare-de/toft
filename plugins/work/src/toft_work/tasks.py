@@ -33,7 +33,7 @@ class Task(Held[TaskRow]):
 
 
 @dataclass(frozen=True)
-class Left:
+class LeftAlone:
     """A task that a change to many leaves as it is: why, in a few words; and its title and its row
     as it is now, while it has them."""
 
@@ -71,7 +71,7 @@ class Tasks(Titled[TaskRow]):
 
     def all_to_change(
         self, tasks: Sequence[str], operation: str, seen: Collection[str] = ()
-    ) -> tuple[list[Task], list[Left]]:
+    ) -> tuple[list[Task], list[LeftAlone]]:
         """Each task `tasks` names, once, for `operation` to change. One that can't be named or
         changed refuses them all, and its message says which of them it is; but one whose id is in
         `seen` was there a moment ago: when it is gone or archived by now, it is left. A key of
@@ -82,7 +82,7 @@ class Tasks(Titled[TaskRow]):
         ids = [own_part(task) for task in tasks if is_id(own_part(task))]
         rows, about = self.rows(ids), self.about(ids)
         found: dict[str, Task] = {}
-        left: dict[str, Left] = {}
+        left: dict[str, LeftAlone] = {}
         for at, task in enumerate(tasks, 1):
             key = own_part(task)
             try:
@@ -94,7 +94,7 @@ class Tasks(Titled[TaskRow]):
             except HandlerError as exc:
                 if is_id(key) and key in seen and exc.code in _LEFT:
                     title = str(about[key]["name"]) if key in about else None
-                    left[key] = Left(key, title, _LEFT[exc.code], rows.get(key))
+                    left[key] = LeftAlone(key, title, _LEFT[exc.code], rows.get(key))
                     continue
                 if len(tasks) > 1:
                     exc.message = f"task {at} of {len(tasks)}: {exc.message}"

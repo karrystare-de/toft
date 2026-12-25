@@ -41,7 +41,7 @@ from toft_work.params import (
 )
 from toft_work.repeating import Made, Next, again, first_day, make_next, next_of, rule_of
 from toft_work.several import Report, Several, Step, still, told
-from toft_work.tasks import Left, Task, Tasks, gone, refuse_parent
+from toft_work.tasks import LeftAlone, Task, Tasks, gone, refuse_parent
 from toft_work.undo import changing, undo_id
 
 WAITING_MAX = 200
@@ -261,7 +261,9 @@ class SetStatus(Several[StatusParams, Move]):
                 )
             self.waiting_for = checked_waiting(self.tasks, p.waiting_for)
 
-    def steps(self, p: StatusParams, found: Sequence[tuple[Task, TaskRow]]) -> list[Move | Left]:
+    def steps(
+        self, p: StatusParams, found: Sequence[tuple[Task, TaskRow]]
+    ) -> list[Move | LeftAlone]:
         subs: dict[str, list[TaskRow]] = {}
         if p.status in CLOSED:
             with self.tasks.to_write() as catalog:
@@ -269,7 +271,7 @@ class SetStatus(Several[StatusParams, Move]):
         open_ = {id_: {sub.id for sub in each if not sub.closed} for id_, each in subs.items()}
         away = self.tasks.put_away() if any(open_.values()) else set()
         today = clock.today()
-        moves: list[Move | Left] = []
+        moves: list[Move | LeftAlone] = []
         for task, row in found:
             new: dict[str, Any] = {"status": p.status}
             if row.status != p.status:
@@ -283,7 +285,9 @@ class SetStatus(Several[StatusParams, Move]):
             moves.append(Move(task=task, row=row, new=new, following=following, subtasks_open=left))
         return moves
 
-    def write(self, request: Request[StatusParams], steps: list[Move], left: list[Left]) -> Outcome:
+    def write(
+        self, request: Request[StatusParams], steps: list[Move], left: list[LeftAlone]
+    ) -> Outcome:
         """Make the change, with every next task it makes, or nothing."""
         tasks, making = self.tasks, Making(self.tasks, request.run_id)
         to_make = {
@@ -331,7 +335,7 @@ class SetStatus(Several[StatusParams, Move]):
             "subtasks_open": step.subtasks_open,
         }
 
-    def report(self, p: StatusParams, steps: Sequence[Move], left: Sequence[Left]) -> Report:
+    def report(self, p: StatusParams, steps: Sequence[Move], left: Sequence[LeftAlone]) -> Report:
         report: Report = {
             "status": p.status,
             "made": sum(move.following is not None for move in steps),
