@@ -65,6 +65,9 @@ it.each([
 
 it.each([
   ['a letter', 'KeyK', 'k', {}],
+  ['the letter e', 'KeyE', 'e', {}],
+  ['a digit', 'Digit1', '1', {}],
+  ['AltGr and K, which types a sign', 'KeyK', 'ĸ', { altKey: true, ctrlKey: true }],
   ['Alt+0, which only the console’s page has', 'Digit0', '0', { altKey: true }],
   ['AltGr and E, which types €', 'KeyE', '€', { altKey: true, ctrlKey: true }],
   ['Alt with the number pad, which types a sign', 'Numpad1', '1', { altKey: true }],

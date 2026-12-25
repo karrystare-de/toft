@@ -69,6 +69,24 @@ def test_a_session_with_many_jobs_shows_the_newest_and_says_there_are_more(start
     assert [j["run_id"] for j in said["jobs"]] == [f"S{n}" for n in range(20)] and said["more"]
 
 
+@pytest.mark.parametrize(
+    ("listed", "shown"),
+    [
+        (["finished", "open", "open"], 1),  # open in VS Code too: the newest that is open
+        (["finished", "expired"], 0),
+    ],
+)
+def test_of_a_notebooks_sessions_it_is_the_newest_open_one(start, acme_and_beta, listed, shown):
+    """And none of another level's notebook, which may have the same name."""
+    tenants = toft_home() / "tenants"
+    theirs, ours = (str(tenants / t / "files/notebooks/a.ipynb") for t in ("beta", "acme"))
+    mine = [session(f"S{n}", status=s, notebook=ours) for n, s in enumerate(listed)]
+    sessions = [session("B", notebook=theirs), *mine]
+    up = start({"sessions.list": {"sessions": sessions}, "sessions.jobs": {"runs": []}})
+    said = up.browser.get(f"{ACME}notebooks/beside?notebook=a.ipynb").json()
+    assert said["session"]["token"] == f"S{shown}"
+
+
 # -- over toft's own sessions ----------------------------------------------------------------------
 
 

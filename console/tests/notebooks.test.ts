@@ -87,6 +87,21 @@ describe('opening it', () => {
     expect(page.text).toContain('rooted at the notebooks scope')
     expect(page.text).toContain('locked to acme')
   })
+  it('is not started twice when it is left and opened again meanwhile', async () => {
+    let done: (value: object) => void = () => undefined
+    const { answers } = levels({ more: { [`${at()}/notebooks`]: NONE, [`${at()}/started/S`]: () => new Promise<object>((ok) => { done = ok }) } })
+    const page = await go('/l/acme/notebooks', { run: new Set(), answers })
+    await page.click(page.the('nav a', 'Runs and jobs'))
+    await page.click(page.the('nav a', 'Notebooks'))
+    await vi.dynamicImportSettled()
+    await settled()
+    expect(page.text).toContain('Starting JupyterLab for acme')
+    page.answers[`${at()}/notebooks`] = RUNNING
+    done(ended('notebook.start'))
+    await settled()
+    expect(starts(page, 'notebook.start')).toHaveLength(1)
+    expect(frames(page)).toHaveLength(1)
+  })
   it('uses the one that runs, and says since when', async () => {
     const page = await go()
     expect(starts(page, 'notebook.start')).toEqual([])
@@ -168,6 +183,8 @@ describe('stopping it', () => {
     await page.press('Alt+Y', page.the('[role=alertdialog]', ''))
     await settled()
     expect(starts(page, 'notebook.stop')).toEqual([{}])
+    expect(frames(page)).toEqual([]) // it was said that it is lost
+    expect(page.text).not.toContain('JupyterLab has ended')
   })
   it('goes on when all is saved, and asks again when JupyterLab says nothing for a while', async () => {
     const page = await go()
@@ -238,6 +255,7 @@ it('each level shows its own, and one that is left stays as it is, out of sight 
   const { frame: borealis } = lab(page, 'borealis')
   expect(page.text).toContain('locked to borealis')
   expect([shows(acme), shows(borealis)]).toEqual([false, true])
+  expect([acme.inert, borealis.inert]).toEqual([true, false])
   await page.click(page.the('nav a', 'Runs and jobs'))
   expect([shows(acme), shows(borealis)]).toEqual([false, false])
   expect(acme.isConnected).toBe(true)
