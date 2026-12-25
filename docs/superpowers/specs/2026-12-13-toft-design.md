@@ -4081,6 +4081,9 @@ Ported from `git show dc3289409f21:src/debox/lake/` and `src/debox/datasets/qual
   "Cursors (`fetch_many`)") *(ticket 31's review)*.
 - `tables(lake=None)`: the lakes' folders that hold a Delta log (`storage.list(kind=lake)`,
   `storage.path`), joined with their `lake_table` artifacts.
+- `newest(tables)`: S0, hidden: the newest version of each table, or the version `@N` names, with its
+  `version_id` and when it was committed, from the log's folder and one commit. It opens no table,
+  so it takes 0.3 to 0.5 s for 500 *(ticket 129)*.
 - `annotate(table, note, was=None)`: a note kept with the table, shown by `dataset.show`. With
   `was` it is kept only in the place of that note (an empty one: of none), else it is
   `NOTE_CHANGED` and nothing changes: for who edits a note they read a while ago *(ticket 69)*.
@@ -7516,9 +7519,42 @@ can, otherwise in their own runtime.
   - `record_run`: hidden, what a run ends with: it writes the run index, as the run begins and
     ends (see "Execution");
   - `overview`: hidden, a read: what the console's list says of each pipeline *(ticket 102)*;
+  - `uses(table=None, query=None)`: hidden, a read: which steps of which pipelines read or write a
+    lake table, or run a saved query (see "Which pipelines are behind") *(ticket 129)*;
   - the direct functions.
 - **`run`:** in main when every step can, otherwise in the pipeline's runtime; a saved
   revision or, in a dry run, a draft.
+
+### Which pipelines are behind *(ticket 129)*
+
+The one thing that must not happen is that a pipeline is called up to date when it is not, or when
+nobody can tell. So nothing says "up to date". The best that is said is "no input is newer".
+
+- **A run keeps what it read** *(call)*: of each lake table its version and `version_id`, in the step's
+  line of the run index (`read`). An input is newer when the version there now is another one, and
+  not one that the run wrote itself. Comparing the commit's time with the run's start was the other
+  way: a clock that is put back, a table that is restored and one that is made anew each fool it. It
+  is used only for runs from before, which kept nothing. The line of a step is JSON, so no migration
+  is needed.
+- **What it is compared with** *(call)*: the steps of the latest revision, as a run of the name runs
+  those, and the newest real run that ended with `success`. A dry run is not in the run index. When
+  that run was of another revision and nothing is newer, the list says that this one has not run.
+- **Not known** are a database, an address, a file, a lookup, a table whose log can't be read, a slice
+  that the run was given the value of, and a step that this toft can't read. It is said beside whatever
+  is newer, and it wins over "no input is newer".
+- **One after another.** A pipeline that reads what another writes, while that other has to run, says
+  "Run first: …", also through several. A circle of them ends.
+- **What it costs.** `dataset.newest`, a hidden read of dataset's, answers for all tables in one call.
+  It lists the log's folder and reads the newest commit alone, so it opens no table; what it read of a
+  commit is kept by the file's time and size. A page of 200 pipelines over 500 tables took 0.5 to
+  0.6 s before, and 0.3 s since, as the documents are read more lightly (`Step.stored`).
+  `pipeline.list` takes 0.3 s more than it did; what needs names alone (completion, Global's count,
+  `runtimes.gc`) leaves the inputs out (`inputs=False`).
+- **Who uses a thing** goes by the latest revision of each active pipeline. One that can't be read is
+  told as one that may: a question that left it out would be answered with less than toft knows. No
+  link is made for it *(owner's review: "no new link type")*. The console asks before `dataset.drop`,
+  and before a query is renamed, archived or superseded, as a pipeline finds a query by its name while
+  that is active. Archiving a lake table's artifact changes nothing for a run, so it asks nothing.
 
 ## Backup (`toft-backup`)
 
@@ -8481,6 +8517,8 @@ once the owner has turned to something else.
   place of its page, with a way back to the list. The rows that had come stay, and a note that was
   typed can be copied. A table that can't be read says why in its line of the list, and the others
   show as they are.
+- **What uses it** has the pipelines that read or write the table, with the steps, above what is
+  linked to it *(ticket 129)*. Until both are known it says "none" of neither.
 - **Not on this screen:** dropping and restoring a table (`toft dataset drop`, `restore`), and
   making a lake (`toft storage create NAME --kind lake`), which the empty list names.
 
@@ -8488,8 +8526,9 @@ once the owner has turned to something else.
 
 - **What a look costs.** The list needs of each pipeline its latest revision, what its last run came
   to and the runs before that, and no operation gave that in one answer. `pipeline.overview` does: a
-  hidden read of the plugin's, with recording off *(call)*. It answers from the run index and the
-  documents alone. Each look is made by a reader of its own, beside the level's session
+  hidden read of the plugin's, with recording off *(call)*. It answers from the run index, the
+  documents and, of the lake tables they read, the newest version (see "Which pipelines are behind")
+  *(ticket 129)*. Each look is made by a reader of its own, beside the level's session
   (`Route.apart`). Measured: 60 pipelines take 0.3 s, and 300 of 20 steps and 30 runs each 2.3 s;
   a page of one 0.13 s. No look is a run. A look at one pipeline reads the revision that shows alone.
   To list a revision its document is read whole, and 200 of 60 steps took 2 to 7 s, so only the

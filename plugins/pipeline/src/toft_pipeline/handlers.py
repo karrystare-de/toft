@@ -179,7 +179,7 @@ class NamedIn(PipelineHandler):
 
 
 class List(PipelineHandler):
-    """List the pipelines by name, each with its latest revision and its last run.
+    """List the pipelines by name, each with its last run and whether what it reads is newer.
 
     `inputs` says which tables a pipeline reads that are newer than its last good run, or that
     this is not known, as of a database. From a tenant, personal's come after its own, as

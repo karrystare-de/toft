@@ -15,7 +15,7 @@ Plugin `toft-pipeline` (import `toft_pipeline`), module `pipeline`.
 | Operation | Runs in | Tier | Help |
 |---|---|---|---|
 | `pipeline.diff` | main | S0 | Compare two revisions of a pipeline: what changed in its document from A to B. |
-| `pipeline.list` | main | S0 | List the pipelines by name, each with its latest revision and its last run. |
+| `pipeline.list` | main | S0 | List the pipelines by name, each with its last run and whether what it reads is newer. |
 | `pipeline.load` | main | S0 | Load a pipeline's document, the latest or another revision, with why it can't run if so. |
 | `pipeline.named` | main | S0 | Say what a pipeline's document names, and write it with a level's own names (hidden). |
 | `pipeline.names_profile` | main | S0 | Tell the pipelines whose latest revision connects with a vault profile. |
@@ -883,7 +883,7 @@ skip     list    [3]          1
 **From the command line,** and as `toft.pipeline.<name>(...)` in Python:
 
 ```sh
-toft pipeline list                                  # each with its last run
+toft pipeline list                                  # each with its last run, and what is newer
 toft pipeline show big_orders                       # its steps, their args, its variables
 toft pipeline run big_orders --dry-run --rows 100   # what each step gives; writes nothing
 toft pipeline run big_orders --var since=2026-03-01
@@ -979,10 +979,10 @@ artifact of type `pipeline`, with no folder and no file.
 - **What is lost is said.** When the latest revision, all of them, or the record of which is
   the latest is gone from the catalog, loading by name is `PIPELINE_CORRUPT` and says which.
   The revisions there are still load by their numbers.
-- **A listing reads no document.** It says why a pipeline can't be loaded, with the code
-  loading it would give and a hint, when that shows without one (another schema version, an op
+- **A listing tests no document.** It says why a pipeline can't be loaded, with the code
+  loading it would give and a hint, when that shows without a test (another schema version, an op
   this toft does not have, no revision), and lists the rest as usual. Changed text shows once
-  the pipeline is shown or loaded. `show` reads its newest 20 revisions, or `limit`, and
+  the pipeline is shown or loaded; in a listing, its inputs are not known then. `show` reads its newest 20 revisions, or `limit`, and
   always the latest, which is an older one when an earlier document was saved again.
 - **A diff** goes step by step, by the steps' ids: `args.expr` of step `big`, before and
   after. A step nobody named is called by its place, so putting one in front of it changes
@@ -1098,6 +1098,39 @@ pipeline's last run. In `toft console`, Pipelines draws the steps of each run an
   mistyped name, revision or variable, which is no run of the pipeline.
 - **Each lake table it wrote is linked to the run** (`produced_by`), as soon as it is written: so
   the link is there when a later step fails (`toft artifacts related TABLE`).
+
+**Which pipelines are behind.** `toft pipeline list` says in `inputs` whether what a pipeline reads
+is newer than what its last good run read. The Pipelines list of `toft console` says the same, and
+**Inputs newer** shows those alone. It only looks: no table is opened, and nothing is started.
+
+| It says | When |
+|---|---|
+| `Inputs newer: sales.orders, 09:02` | the table has another version than the run read, committed at 09:02 today; an earlier day has its date |
+| `Run first: load_orders` | no input is newer yet, but the pipeline that writes one has to run |
+| `Not run to its end since it was saved` | the last good run was of another revision |
+| `Not known: database erp` | it reads something that toft has no version of |
+| `Never ran`, `No run ended well` | there is no good run to compare with |
+| `Shown in personal` | it is one of personal's, whose tables a tenant can't look at |
+| `No input is newer` | every input is a lake table, and none has another version |
+
+- **No line says that a pipeline is up to date.** What is not known is said beside the rest:
+  `Inputs newer: sales.orders, 09:02. Not known: database erp`. Not known are a database, an address
+  (`api`), a file, a lookup, and a lake table whose log can't be read.
+- **The latest revision counts,** as a run of the name runs that one, and the last real run that ended
+  with `success`. A dry run never counts, nor one that failed after it wrote something.
+- **It compares versions, not clocks.** A run keeps which version it read of each lake table (`read`
+  in its `steps`). So a table that is put back or made anew counts as newer too. The versions that the
+  run wrote itself do not. A run of an older toft kept none: then a table is newer when its version
+  was committed after that run began.
+- **A table read as `sales.orders@3`** is only newer when version 3 itself is another one now.
+- **A slice that was given its value** (`p.run(late=[2, 3])`) read no table: `Not known: what the last
+  run read of ref.late`.
+- **`--no-inputs`** leaves all of that out: the list then looks at no table.
+
+**Which pipelines use a table or a query.** In `toft console`, a table's page says under **What uses
+it** which pipelines read or write it, and in which steps, and a query's page which ones run it. So
+does the question before a table is dropped, and before a query is renamed, archived or superseded.
+It goes by the latest revisions. A pipeline that this toft can't read is named as one that may use it.
 - **What can't be written of this** is a warning (`START_NOT_RECORDED`, `STEPS_NOT_KEPT`,
   `RUN_NOT_LINKED`, `END_NOT_RECORDED`), and the run goes on. For a run that was a job, the
   session's next call writes the rest of its end.
