@@ -229,7 +229,7 @@ describe('a new project', () => {
 
 // -- the page of one -----------------------------------------------------------------------------
 
-const DOES = ['lint', 'format', 'test', 'run', 'debug', 'sync', 'lock', 'outdated', 'build', 'open', 'approve_secrets', 'project_reset', 'project_update', 'add', 'python_pin'].map((name) => `storage.${name}`)
+const DOES = ['lint', 'format', 'test', 'run', 'debug', 'sync', 'lock', 'outdated', 'context', 'build', 'open', 'approve_secrets', 'project_reset', 'project_update', 'add', 'python_pin'].map((name) => `storage.${name}`)
 async function show(project: Project = ONE, more: Answers = {}, query = '') {
   const calls = new Calls()
   const files = ({ query: { dir } }: Asked) => (dir ? said.inner : said.files)
@@ -322,7 +322,7 @@ describe('its files', () => {
     const { page } = await show()
     const files = () => textOf(card(page, 'Files'))
     expect(files()).toContain('read-only here')
-    expect(files()).toContain('2 left out: git ignores them, or toft made them.')
+    expect(files()).toContain('3 left out: git ignores them, or toft made them.')
     const before = page.of('/files').length
     await page.click(page.the('.project-file button', 'src/'))
     expect(page.of('/files').at(-1)?.query).toMatchObject({ dir: 'src' })
@@ -391,7 +391,7 @@ describe('its buttons', () => {
     await page.press(keys)
     expect(calls.started).toHaveLength(2)
   })
-  it.each([['S', 'storage.sync'], ['L', 'storage.lock'], ['O', 'storage.outdated']])('More, then %s starts %s', async (letter, operation) => {
+  it.each([['S', 'storage.sync'], ['L', 'storage.lock'], ['O', 'storage.outdated'], ['C', 'storage.context']])('More, then %s starts %s', async (letter, operation) => {
     const { page, calls } = await show()
     await page.press('Alt+M')
     expect(document.activeElement?.closest('.menu')).not.toBeNull()
@@ -399,6 +399,14 @@ describe('its buttons', () => {
     expect(calls.of(operation)?.params).toEqual({ scope: 'scn-extract' })
     expect(page.all('.menu')).toEqual([])
     expect(focused()).toContain('More')
+  })
+  it('the context package is written from More, and its line says what is in it', async () => {
+    const { page, calls } = await show()
+    calls.says['storage.context'] = { report: { folder: '.toft/docs', documents: 3, tasks: 1 } }
+    await page.press('Alt+M')
+    await page.press('C')
+    await later(800)
+    expect(page.text).toContain('3 documents and 1 open task are in .toft/docs, for the coding agents that work in it.')
   })
   it('only the button asks the index what is newer', async () => {
     const { page, calls } = await show()

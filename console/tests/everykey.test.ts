@@ -22,6 +22,7 @@ const DESIGN = DESIGNS.design.id
 const aDesign: Answers = {
   '/api/levels/acme/designs': { ...DESIGNS.list, found: 90 }, '/api/levels/acme/designs/templates': DESIGNS.templates, [`${DOCS}/words`]: REAL.documents.words,
   [`/api/levels/acme/designs/${DESIGN}`]: { ...DESIGNS.design, ticked: 1 }, [`${DOCS}/${DESIGN}`]: DESIGNS.document, [`${DOCS}/${DESIGN}/versions`]: { ...REAL.documents.versions, more: true },
+  [`/api/levels/acme/artifacts/${DESIGN}`]: REAL.starts.page, // no project implements it yet
 }
 const STORAGE = '/api/levels/acme/storage'
 const GRAPH = REAL.graph.level

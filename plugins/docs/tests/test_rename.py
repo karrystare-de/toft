@@ -363,6 +363,7 @@ def before_the_library() -> None:
                 "UPDATE renamings SET targets = ? WHERE change = ?", (json.dumps(old), change)
             )
         con.execute("DROP TABLE library_files")
+        con.execute("DROP TABLE starts")
         con.execute(f"PRAGMA user_version = {LIBRARY_IN - 1}")
         con.commit()
 

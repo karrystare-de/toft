@@ -1,4 +1,5 @@
 // What the console says of artifacts (src/toft/console/screens/artifacts.py).
+import type { Issue } from '../../api'
 import type { Count } from '../../counts'
 
 /** An artifact in a list, with its wide columns. A date is the server's, in UTC. */
@@ -85,7 +86,12 @@ export interface Link {
   /** `owner`, or the module that wrote it. */
   written_by: string
 }
+/** The projects among those that link to it, by which it is built: not those that are gone. */
+export const implementing = (links: readonly Link[]): Link[] => links.filter(({ direction, type, end_type, status }) =>
+  direction === '<-' && type === 'implements' && end_type === 'project' && !['missing', 'trashed'].includes(status))
 export interface ArtifactPage {
+  /** What is still open of it, as a move to a later stage warns of it. */
+  unfinished: Issue[]
   artifact: Artifact
   superseded_by: { id: string; name: string | null; type: string | null } | null
   links: Link[]

@@ -22,5 +22,6 @@ export const MORE: readonly More[] = [
   { label: 'Remove a package…', keys: 'R', operation: 'storage.remove', says: 'Remove a package', form: { act: 'Remove', shown: [] } },
   { label: 'Upgrade packages…', keys: 'U', operation: 'storage.upgrade', says: 'Upgrade packages', form: { act: 'Upgrade', shown: ['packages'], note: 'Left empty, every package is upgraded to its newest release that pyproject.toml allows.' } },
   { label: 'Pin the Python version…', keys: 'P', operation: 'storage.python_pin', says: 'Pin Python', form: { act: 'Pin', shown: [] } },
+  { label: 'Write the context package', keys: 'C', operation: 'storage.context', says: 'Context package' },
   { label: 'Run a uv command…', keys: 'V', operation: 'storage.uv', says: 'uv', form: { act: 'Run', shown: ['args'] } },
 ]

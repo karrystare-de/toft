@@ -730,6 +730,8 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`, with:
   folder only groups the runtimes and the store;
 - `artifact_types`: the artifact types it registers, and `shared_names`: those of them whose
   active artifacts may share a name *(ticket 57)*;
+- `stages`: those of them whose artifacts have a stage, each with the kinds that do and the hidden
+  read that says what is still open of one *(call, ticket 63)*;
 - `connector_configs`: platform → `ConnectorConfig` class. The plugin whose `connector_configs`
   contains a platform owns that platform's feature;
 - `run_store`: set by the module that keeps run history (`runs`); the session injects it;
@@ -6268,6 +6270,22 @@ then runs `git init` with one first commit. Without git installed it fails with
   linked designs, documents and decisions, and its open tasks with their descriptions (where a task's acceptance criteria go),
   into `.toft/docs/` (git-ignored), refreshed on request and never read back (ADR 0003). The
   copies come from `docs` and `work` through child dispatch.
+  - **Settled when it was built** *(calls, ticket 63)*: any link but `mentions` counts, whichever
+    way it leads. The copy is what the document's page shows, a draft too, with what looks like a
+    secret hidden. toft knows its own files by their first line and touches no other there.
+    "Read-only" is the mark on the file, taken off for the refresh: no lock. A new project has the
+    folder with a line on how to fill it, as its `AGENTS.md` sends agents there. A project whose
+    `.gitignore` does not name the folder is warned of, and toft leaves that file to the owner.
+  - **What is personal's is copied into a tenant's project only when the owner picked it**
+    *(owner, 2026-12-25, ticket 63)*: a document, a design, a decision or a task that is linked to
+    the project, or to a design it implements *(call)*. The box "Start a project" lists them with a
+    box each, not ticked, and says where the copy goes; `toft docs start-project` and
+    `toft storage context` take their names (`--bring`). What is not picked is said by name in the
+    answer, and the folder has no word of it, its title in a link included. The design a project is
+    started from always goes in. The choice is kept with the project in storage's catalog, never
+    read from the folder (ADR 0003): a refresh brings the same ones and no new one, `--take-out`
+    takes one out again, and a start that is gone on with after a kill keeps it. A copy says in its
+    first lines that it is personal's. In personal's own projects everything linked is copied.
 
 `uv run` installs the `dev` group the first time a task runs, from the index, as projects
 always do. A project's environment never installs from the package store *(owner: strict
@@ -6303,7 +6321,7 @@ project's venv and variables.
 | `storage.project_status SCOPE` | S0 | Python, packages, outdated ones, git branch and changes, and the last lint and test results |
 | `storage.command SCOPE ARGV...` | S2 | main's escape hatch: runs one command in the project's folder, recorded. uv and git stay on its PATH, so `command -- uv ...` goes around `storage.uv`'s refusals: that is what an escape hatch is for, and why it is S2 and recorded |
 | `storage.open SCOPE` | S0 | opens the project in VS Code |
-| `storage.context SCOPE` | S1 | writes the context package |
+| `storage.context SCOPE [--bring NAME] [--take-out NAME]` | S1 | writes the context package; `--bring` and `--take-out` say what of personal's goes into it |
 | `storage.project_update SCOPE [--dry-run]` | S1 | adds the template's missing parts to an existing project |
 
 - **They run with the project's clean environment** and record the exit code. The task-based
@@ -8390,8 +8408,11 @@ starts that time again *(owner, ticket 56)*.
     stays behind, as the versions do.
   - **The baseline and the ticks** are each a recorded change with an Undo for an hour. Who ticked
     is not kept: a level has one owner.
-  - **A stage that means the checklist is done** (`validated`, `reusable`, `in_use`) asks first
-    while lines are open, and never refuses.
+  - **Moving ahead with something open** *(widened in ticket 63)*: a design that moves to any later
+    stage with open questions or open checklist lines moves, and `artifacts.set_stage` warns which
+    they are. The console shows them first, with a "Move anyway" button. An **open question** is an
+    unticked checklist line under a heading "Open questions" of the text (the draft's, when there is
+    one). Only an idea, a design and a project have a stage.
   - **An idea becomes a design** with a link `derived_from`, and with what it says first put under
     Context. The idea stays as it is. Any document can be the start, one of personal's too.
 - **Start a project from this design:** creates a project of the right kind, linked to the
@@ -8401,6 +8422,34 @@ starts that time again *(owner, ticket 56)*.
     owner can leave some out;
   - names the project from the design's title in kebab case (lowercase, hyphens), which the
     owner can change before it is created.
+- **Settled when starting a project was built** *(calls, ticket 63)*:
+  - **The steps, in this order:** everything is looked at and refused first (the name, each task);
+    then the project, its link, the design's stage, the tasks, and the context package.
+  - **What a start made is known by its id,** never by a name, a title or a time, which the owner
+    may have given to something else. The project's id is chosen before it is made, and work says the
+    tasks' by the start's run; the docs catalog keeps both.
+  - **When a step fails,** or the owner stops it, the call takes back what it made, and the project
+    goes to the trash. Only the package can fail alone: the project stays, with a warning that says
+    how to write it.
+  - **When the computer stops halfway,** the docs catalog knows what was asked for, and the Design
+    page says what of it is there. The same call goes on with it, or `toft docs doctor --repair`
+    does. What an earlier call made is not taken back as a later one fails: the refusal says what
+    there is, how to go on, and how to take it back (`toft docs undo RUN`, at any time).
+  - **What the owner did meanwhile wins.** A stage they moved stays, an archived design stays
+    archived, a project they took away is not made again (what is left of the start goes too), and an
+    archived initiative gets nothing. The answer says each.
+  - **Undo** takes back the whole start for an hour. It looks at everything first, and refuses with
+    nothing changed once a task of it, the design's stage or a file of the project is not as toft
+    left it, or while a program has the project's folder open. Undo never moves a design back that
+    another project implements.
+  - **A design that is at `building` or further** keeps its stage.
+  - **The project and its tasks join the design's initiatives.** The dialog says so.
+  - **A question becomes a task** with the question as its title; what stands under it is in the
+    description. One that looks like it holds a secret is refused, with its line.
+  - **The page starts one project per design.** Once a project implements it, its button leads there;
+    `toft docs start-project` starts another.
+  - **What is personal's goes along only when it is ticked** *(owner, 2026-12-25, ticket 63)*: see
+    "The context package" under "The project template".
 
 ## Work: tasks, initiatives, the schedule and the day *(owner)*
 
@@ -8715,7 +8764,11 @@ Writing the tickets raised these questions; the owner accepted each answer.
   owner sets; it is dropped by `dropped` (a task) or by deleting it (an inbox item). Each
   finished review is kept as a document of kind `review`.
 - **Starting a project from a design** is `docs.start_project`, which child-dispatches
-  `storage.create`, `artifacts.link`, `work` task adds and `storage.context` under one run.
+  `storage.create`, `artifacts.relink`, `artifacts.set_stage`, `work.create_for` (all the tasks, or
+  none) and `storage.context` under one run. Going on and Undo ask `storage.since_made` what the
+  owner did in the project since, and `work.undo_for` takes the tasks back. A project that was
+  killed as it was made has files and no scope: they are known by what storage wrote down before
+  the first of them, and going on makes them anew, or `storage.clear_begun` takes them away.
   The kind defaults from the template (system, data pipeline, API: `component`; data model:
   `library`; decision record: the owner picks), and the owner can change it.
 - **`.ics` import** parses with `icalendar`, a pure-Python library in the `schedule` plugin's

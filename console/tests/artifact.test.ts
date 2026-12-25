@@ -327,6 +327,49 @@ it.each([['lake_table', '/l/acme/lakes/personal%3Akit'], ['project', '/l/persona
 })
 
 describe('its stage', () => {
+  const unfinished = REAL.starts.page.unfinished
+  const aDesign = { ...linked, artifact: { ...linked.artifact, type: 'document', kind: 'design', stage: 'designed' }, unfinished }
+  const pick = (page: Page, stage: string) => page.fill('Stage', stage)
+  it('says what is still open of a design before it goes ahead, and moves it all the same', async () => {
+    const warnings = [...unfinished, { code: 'SEARCH_BEHIND', message: 'the search is behind', hint: null }]
+    const page = await show({ [AT]: aDesign, [`POST ${AT}/stage`]: { undo: RUN, warnings } })
+    await pick(page, 'building')
+    window.document.querySelector<HTMLElement>('select')?.blur()
+    await page.press('Alt+M')
+    const said = page.the('dialog', '').textContent
+    expect(said).toContain('2 open questions: “Which <b>schema</b>?”, “UTC?”')
+    expect(said).toContain('10 lines of its review checklist are open')
+    expect(did(page)).toEqual([])
+    await later(600)
+    await page.press('Escape')
+    expect([did(page), page.all('dialog'), focused()?.includes('Move to building')]).toEqual([[], [], true])
+    await page.press('Alt+M')
+    await later(600)
+    page.answers[AT] = { ...aDesign, artifact: { ...aDesign.artifact, stage: 'building' } }
+    await page.press('Enter')
+    expect(did(page)).toEqual([[`artifacts/${ID}/stage`, { stage: 'building' }]])
+    expect(notice(page)).toContain('the search is behind')
+    expect(notice(page)).not.toContain('open questions')
+    expect(document.activeElement?.tagName).toBe('SELECT') // the button went with the move
+  })
+  it('asks nothing of a move back, nor of one that has nothing open', async () => {
+    const page = await show({ [AT]: aDesign, [`POST ${AT}/stage`]: { undo: RUN } })
+    await pick(page, 'captured')
+    await page.press('Alt+M')
+    expect(did(page)).toEqual([[`artifacts/${ID}/stage`, { stage: 'captured' }]])
+    close()
+    const other = await show({ [AT]: { ...aDesign, unfinished: [] }, [`POST ${AT}/stage`]: { undo: RUN } })
+    await pick(other, 'building')
+    await other.press('Alt+M')
+    expect(did(other)).toEqual([[`artifacts/${ID}/stage`, { stage: 'building' }]])
+  })
+  it('asks about the stage that is picked now', async () => {
+    const page = await show({ [AT]: aDesign })
+    await pick(page, 'building')
+    await page.press('Alt+M')
+    await pick(page, 'validated')
+    expect(page.all('dialog')).toEqual([])
+  })
   const stageOf = async (more: object) => {
     const page = await show({ [AT]: { ...linked, artifact: { ...linked.artifact, stage: null, ...more } } })
     return card(page, 'Details')
