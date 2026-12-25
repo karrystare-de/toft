@@ -845,6 +845,34 @@ it('a query is renamed, and Undo gives it its name back', async () => {
   expect(page.of('/changes/RUN1/undo', 'POST')).toHaveLength(1)
   expect(window.location.pathname).toBe('/l/acme/queries/orders')
 })
+it('a query says which pipelines run it, and again before it is renamed', async () => {
+  const uses = { pipelines: [{ id: 'P', name: 'daily', reads: ['db'], writes: [] }], may: [], said: ['One pipeline uses it: `daily` runs it in step db.'] }
+  const page = await edit({ [`${AT}/pipelines/uses`]: uses, [`POST ${ONE}/rename`]: () => ({ name: 'sales' }) })
+  expect(page.of('/pipelines/uses').map(({ query }) => query)).toEqual([{ query: 'orders' }])
+  expect(page.the('ul', 'Pipelines that use this query').textContent).toContain('daily runs it in step db')
+  let found: (answer: object) => void = () => undefined
+  page.answers[`${AT}/pipelines/uses`] = () => new Promise((done) => { found = done })
+  await page.press('F2')
+  await page.fill('The new name', 'sales')
+  await page.press('Enter') // before anybody could know
+  expect(page.of('/orders/rename', 'POST')).toEqual([])
+  expect(page.the('dialog button', 'Rename').textContent).toContain('Looking for the pipelines')
+  found(uses)
+  await settled()
+  expect(page.the('dialog [role=alert]', '').textContent).toBe('One pipeline uses it: `daily` runs it in step db. A run of one fails until it names the query’s new name.')
+  await page.press('Enter')
+  expect(page.of('/orders/rename', 'POST')).toHaveLength(1)
+})
+it('a query whose pipelines can’t be looked up says so, and is renamed all the same', async () => {
+  const page = await edit({ [`${AT}/pipelines/uses`]: refused(500, 'CATALOG_CORRUPT', 'the pipelines are damaged', 'Restore them.'), [`POST ${ONE}/rename`]: () => ({ name: 'sales' }) })
+  expect(page.text).toContain('Which pipelines use it is not known')
+  expect(page.text).not.toContain('No pipeline runs it')
+  await page.press('F2')
+  expect(page.the('dialog [role=alert]', '').textContent).toContain('Whether a pipeline uses it is not known: the pipelines are damaged.')
+  await page.fill('The new name', 'sales')
+  await page.press('Enter')
+  expect(page.of('/orders/rename', 'POST')).toHaveLength(1)
+})
 it('a query that is gone leaves its edited text to be copied', async () => {
   let here = true
   const page = await edit({ [ONE]: () => (here ? said.query.orders : refused(404, 'QUERY_NOT_FOUND', 'there is no query `orders`', 'See them: toft query list')) })

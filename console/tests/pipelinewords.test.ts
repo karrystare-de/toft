@@ -1,8 +1,8 @@
 // What the pages of the pipelines say of a run and of its steps.
 import { describe, expect, it } from 'vitest'
 import { type Mine, runOf } from '../src/screens/pipelines/mine'
-import type { Answer, Line, Run, Step, Went } from '../src/screens/pipelines/shapes'
-import { groupOf, inOrder, noteOf, resultOf, seconds, stepsOf, toldOf, tookOf, warningsOf } from '../src/screens/pipelines/words'
+import type { Answer, Inputs, Line, Run, Step, Went } from '../src/screens/pipelines/shapes'
+import { besidesNewer, groupOf, inOrder, inputsOf, isIn, noteOf, resultOf, seconds, stepsOf, toldOf, tookOf, warningsOf } from '../src/screens/pipelines/words'
 
 const step = (id: string, op: string, more: Partial<Step> = {}): Step => ({ id, op, inputs: [], sql_sha256: null, args: [], reads: null, writes: null, query: null, makes: null, ...more })
 const STEPS = [step('orders', 'lake', { reads: 'sales.orders' }), step('sane', 'check', { inputs: ['orders'] }), step('kept', 'write', { inputs: ['sane'], writes: 'sales.big' })]
@@ -182,9 +182,36 @@ it('the list of runs says what came of each', () => {
     'wrote sales.a version 1', 'nothing written', 'what it wrote is not known here',
   ])
 })
+const inputs = (state = 'never_ran', more: Partial<Inputs> = {}): Inputs => ({ state, last_good_at: null, newer: [], not_known: [], after: [], ...more })
+describe('what is newer than a pipeline’s last good run read', () => {
+  const now = new Date()
+  const today = (hour: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, 2, 33).toISOString()
+  const saidOf = (...given: Parameters<typeof inputs>) => inputsOf(inputs(...given)).map(({ text }) => text)
+  const orders = { table: 'sales.orders', at: today(9) }
+  const database = { kind: 'database', name: 'erp', version: null }
+  it('is said with the time, or the day, of each table, and how many more there are', () => {
+    expect(saidOf('newer', { newer: [orders] })).toEqual(['Inputs newer: sales.orders, 09:02'])
+    expect(saidOf('newer', { newer: [{ table: 'a.b', at: new Date(2025, 2, 4, 5, 6).toISOString() }, { table: 'a.c', at: null }] })).toEqual(['Inputs newer: a.b, 4 Mar 2025; a.c, at a time not known'])
+    expect(saidOf('newer', { newer: [1, 2, 3, 4, 5].map((n) => ({ ...orders, table: `s.t${n}` })) })[0]).toMatch(/s\.t3, 09:02; and 2 more$/)
+  })
+  it('never hides what is not known, nor says that all is well', () => {
+    expect(saidOf('newer', { newer: [orders], not_known: [database], after: ['load'] })).toEqual(['Inputs newer: sales.orders, 09:02', 'Run first: load', 'Not known: database erp'])
+    expect(saidOf('not_known', { not_known: [database, { kind: 'files', name: 'raw', version: null }, { kind: 'steps', name: '', version: null }, database] })).toEqual(['Not known: database erp; files in raw; its steps can’t be read; and 1 more'])
+    expect(saidOf('not_known', { not_known: [{ kind: 'of a newer toft', name: 's1', version: null }] })).toEqual(['Not known: step s1'])
+    expect(['none_newer', 'never_ran', 'no_good_run', 'not_run', 'in_personal'].flatMap((state) => saidOf(state))).toEqual(['No input is newer', 'Never ran', 'No run ended well', 'Not run to its end since it was saved', 'Shown in Personal'])
+    expect([saidOf('newer'), saidOf('of a newer toft'), saidOf('not_known')]).toEqual([['Not known'], ['Not known'], ['Not known']])
+  })
+  it('has a chip of its own, which says what it leaves out', () => {
+    const line = (...given: Parameters<typeof inputs>) => ({ last: null, inputs: inputs(...given) }) as Line
+    const lines = [line('newer', { newer: [orders], not_known: [database] }), line('not_known', { not_known: [database] }), line('never_ran'), line('no_good_run'), line('not_run'), line('after', { after: ['a'] }), line('none_newer')]
+    expect(lines.map((one) => isIn('newer', one))).toEqual([true, ...Array<boolean>(6).fill(false)])
+    expect(besidesNewer(lines)).toBe('Not among these: 1 with an input that is not known, 2 that never ran well, 1 not run since it was saved and 1 after another one that has to run.')
+    expect(besidesNewer([line('none_newer')])).toBe('')
+  })
+})
 it('the list has what needs a look first, and Personal’s last', () => {
   const last = (status: string, more = {}) => ({ last: { run_id: 'R', rev: 1, status, started_at: '', finished_at: null, done: 1, failed: null, broken: 0, warned: [], writes: [], error: null, ...more } })
-  const line = (name: string, more: Partial<Line> = {}): Line => ({ id: name, name, rev: 1, description: null, saved_at: '', problem: null, steps: 4, reads: [], writes: [], last: null, before: [], ...more })
+  const line = (name: string, more: Partial<Line> = {}): Line => ({ id: name, name, rev: 1, description: null, saved_at: '', problem: null, steps: 4, reads: [], writes: [], last: null, before: [], inputs: inputs(), ...more })
   const lines = [
     line('personal:x', last('failed')), line('none'), line('well', last('success')), line('off', last('interrupted')), line('goes', last('running')), line('bad', last('failed', { failed: 'sane', broken: 2 })),
   ]

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 // One artifact of any type: what it is, what it links to, the runs that touched it, and what its
 // owner may change of it. Personal's is read-only in a tenant.
-import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { get, inLevel, post } from '../../api'
+import { failureOf, get, inLevel, post } from '../../api'
 import { useChanges } from '../../changes'
+import ConfirmBox from '../../components/ConfirmBox.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
@@ -20,6 +21,7 @@ import { wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import { InitiativeField } from '../initiatives/load'
+import { askUses } from '../pipelines/uses'
 import MadeFrom from '../use/MadeFrom.vue'
 import { isUsed } from '../use/shapes'
 import UseHere from '../use/UseHere.vue'
@@ -69,12 +71,42 @@ watch(superseding, (open) => { if (!open) void nextTick(() => supersedeButton.va
 watch(adding, (open) => { if (!open) void nextTick(() => addButton.value?.focus()) })
 const to = (status: string, more: object, said: string) =>
   change(['artifacts', artifact.value?.id ?? '', 'status'], { status, ...more }, `${said} (artifacts.set_status).`)
-async function supersede(by: { id: string; name: string }): Promise<void> {
+const supersede = (by: { id: string; name: string }) => unlessUsed('Supersede it', async () => {
   if (await to('superseded', { superseded_by: by.id }, `${artifact.value?.name} is superseded by ${by.name}`)) superseding.value = false
-}
+})
 const active = computed(() => artifact.value?.status === 'active')
-const toggleArchive = () =>
-  active.value ? to('archived', {}, `Archived ${artifact.value?.name}`) : to('active', {}, `${artifact.value?.name} is active again`)
+const toggleArchive = () => (active.value
+  ? unlessUsed('Archive it', () => to('archived', {}, `Archived ${artifact.value?.name}`))
+  : to('active', {}, `${artifact.value?.name} is active again`))
+
+// a pipeline finds a query by its name while that is active: the reader hears which run it, first
+const asking = shallowRef<{ of: string; said: string; does: string; go: () => unknown } | null>(null)
+const looking = ref<string | null>(null)
+let here = true
+onBeforeUnmount(() => { here = false })
+watch(() => artifact.value?.id, () => { asking.value = null })
+async function unlessUsed(does: string, go: () => unknown): Promise<void> {
+  const of = artifact.value
+  if (!of || of.type !== 'query') return void await go()
+  if (looking.value) return
+  looking.value = 'Looking for the pipelines that use it'
+  let said: string
+  try {
+    said = (await askUses(props.level, { query: of.name })).said.join(' ')
+  } catch (error) {
+    said = `Whether a pipeline uses it is not known: ${failureOf(error).message}.`
+  } finally {
+    looking.value = null
+  }
+  if (!here || artifact.value?.id !== of.id || !active.value) return
+  if (said) asking.value = { of: of.name, said, does, go }
+  else await go()
+}
+function goOn(): void {
+  const asked = asking.value
+  asking.value = null
+  void asked?.go()
+}
 async function copyLink(): Promise<void> {
   const address = window.location.origin + pageIn(props.level, 'artifacts', artifact.value?.id ?? props.id)
   if (await attempt(() => navigator.clipboard.writeText(address))) tell('Copied the link to it.')
@@ -122,7 +154,7 @@ const facts = computed(() => {
         <RouterLink v-if="page && active && artifact.type === 'query'" class="button" :to="pageIn(level, 'queries', artifact.name)">Open the query</RouterLink>
         <KeyButton v-if="!adding" ref="addButton" act="addLink" look="main" :unavailable="fixed" @press="adding = true">Add link</KeyButton>
         <KeyButton v-if="!superseding" ref="supersedeButton" act="supersede" :unavailable="fixed ?? (active ? null : `It is ${artifact.status}`)" @press="superseding = true">Supersede…</KeyButton>
-        <KeyButton :act="active ? 'remove' : 'restore'" :unavailable="fixed ?? making" @press="toggleArchive">{{ active ? 'Archive' : artifact.status === 'archived' ? 'Unarchive' : 'Make active' }}</KeyButton>
+        <KeyButton :act="active ? 'remove' : 'restore'" :unavailable="fixed ?? making ?? looking" @press="toggleArchive">{{ active ? 'Archive' : artifact.status === 'archived' ? 'Unarchive' : 'Make active' }}</KeyButton>
         <KeyButton act="copyLink" @press="copyLink">Copy link</KeyButton>
       </div>
       <MadeFrom :id="artifact.id" :level="level" />
@@ -149,5 +181,8 @@ const facts = computed(() => {
       </div>
     </template>
     <p v-else-if="!failure" class="muted">Asking for the artifact…</p>
+    <ConfirmBox v-if="asking" over :title="`${asking.does}: ${visible(asking.of)}?`" keep="Keep it active" :does="asking.does" @keep="asking = null" @act="goOn">
+      <span>{{ visible(asking.said) }} A run of one fails until the query is active again.</span>
+    </ConfirmBox>
   </section>
 </template>

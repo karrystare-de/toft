@@ -185,6 +185,44 @@ describe('a change', () => {
     expect(did(page)).toEqual([[`artifacts/${ID}/status`, { status: 'archived' }]])
     expect(notice(page)).toContain('Undo')
   })
+  it('a query that pipelines run is archived or superseded after a question that names them', async () => {
+    const query = { ...linked, artifact: { ...linked.artifact, type: 'query', name: 'orders', status: 'active' } }
+    const uses = { pipelines: [], may: [], said: ['One pipeline uses it: `daily` runs it in step db.'] }
+    const page = await show({ ...changes(`artifacts/${ID}/status`), [AT]: query, [`${LEVEL}/pipelines/uses`]: uses })
+    await page.press('Delete')
+    expect(page.of('/pipelines/uses').map((asked) => asked.query)).toEqual([{ query: 'orders' }])
+    expect(page.the('dialog', 'Archive it').textContent).toContain('`daily` runs it in step db. A run of one fails until the query is active again.')
+    await page.press('Enter') // the second of two quick presses
+    expect(did(page)).toEqual([])
+    await later(500)
+    await page.press('Escape')
+    expect(page.all('dialog')).toEqual([])
+    expect(did(page)).toEqual([])
+    await page.press('Delete')
+    await later(500)
+    await page.press('Enter')
+    expect(did(page)).toEqual([[`artifacts/${ID}/status`, { status: 'archived' }]])
+    page.answers[`${LEVEL}/pipelines/uses`] = refused(500, 'CATALOG_CORRUPT', 'the pipelines are damaged', 'Restore them.')
+    await later(500)
+    await page.press('Alt+S')
+    await page.press('Enter')
+    await page.press('Enter')
+    expect(page.the('dialog', 'Supersede it').textContent).toContain('Whether a pipeline uses it is not known: the pipelines are damaged.')
+    await later(500)
+    await page.press('Enter')
+    expect(did(page)[1]?.[1]).toMatchObject({ status: 'superseded' })
+  })
+  it('a query that no pipeline runs is archived at once, and one press at a time', async () => {
+    const query = { ...linked, artifact: { ...linked.artifact, type: 'query', name: 'orders', status: 'active' } }
+    let found: (answer: object) => void = () => undefined
+    const page = await show({ ...changes(`artifacts/${ID}/status`), [AT]: query, [`${LEVEL}/pipelines/uses`]: () => new Promise((done) => { found = done }) })
+    await page.press('Delete')
+    await page.press('Delete')
+    expect(page.of('/pipelines/uses')).toHaveLength(1)
+    found({ pipelines: [], may: [], said: [] })
+    await settled()
+    expect(did(page)).toEqual([[`artifacts/${ID}/status`, { status: 'archived' }]])
+  })
   it('supersedes it with another of its type and level', async () => {
     const page = await show(changes(`artifacts/${ID}/status`))
     await page.press('Alt+S')

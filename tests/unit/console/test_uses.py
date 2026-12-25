@@ -41,7 +41,8 @@ def test_a_page_gets_the_pipelines_of_a_table_and_of_a_query(start):
         "and writes it in step store.",
         "toft can't read a pipeline that may use it: `old`.",
     ]
-    assert up.browser.get(f"{ACME}pipelines/uses?query=orders_of").status == 200
+    said = up.browser.get(f"{ACME}pipelines/uses?query=orders_of").json()["said"]
+    assert said[0].startswith("2 pipelines use it: `daily` runs it in step orders; `load` runs ")
     asked = [params for how, operation, params in up.calls if operation == USES]
     assert asked == [{"table": "sales.orders"}, {"query": "orders_of"}]
     assert {how for how, *_ in up.calls} == {"read"}
@@ -88,7 +89,8 @@ def test_a_rename_of_a_query_and_a_drop_ask_when_a_pipeline_uses_it(
 ):
     up = start(found(by("daily", ("db",))))
     said = asks(up, operation, **params)
-    assert "One pipeline uses it: `daily` reads it in step db." in said
+    does = "runs" if "query" in asked else "reads"
+    assert f"One pipeline uses it: `daily` {does} it in step db." in said
     assert [given for _, name, given in up.calls if name == USES] == [asked]
     begun = begin(start(found()).browser, "query.rename", name="a", to="b").json()
     assert begun["started"] and begun["asks"] == []  # as before, when none does

@@ -23,7 +23,7 @@ def uses(asked: Asked) -> Report:
     """The pipelines that use the `table` or the `query`, those that `may`, as they can't be read,
     and the same in sentences (`said`)."""
     found = asked.read("pipeline.uses", **asked.given)
-    return {**found, "said": in_sentences(found)}
+    return {**found, "said": in_sentences(found, "query" if "query" in asked.given else "table")}
 
 
 def before(asked: Asked, operation: str, params: Mapping[str, Any]) -> list[str]:
@@ -36,12 +36,13 @@ def before(asked: Asked, operation: str, params: Mapping[str, Any]) -> list[str]
         found = asked.read("pipeline.uses", **{kind: params.get(given)})
     except HandlerError as exc:
         return [f"Whether a pipeline uses it is not known: toft could not look ({exc.code})."]
-    said = in_sentences(found)
+    said = in_sentences(found, kind)
     return [*said, then] if said else []
 
 
-def in_sentences(found: Mapping[str, Any]) -> list[str]:
-    used = [f"`{one['name']}` {_how(one)}" for one in found["pipelines"]]
+def in_sentences(found: Mapping[str, Any], kind: str) -> list[str]:
+    """What `pipeline.uses` says of a `kind`: a table or a query."""
+    used = [f"`{one['name']}` {_how(one, kind)}" for one in found["pipelines"]]
     may = [f"`{one['name']}`" for one in found["may"]]
     said = []
     if used:
@@ -53,9 +54,9 @@ def in_sentences(found: Mapping[str, Any]) -> list[str]:
     return said
 
 
-def _how(one: Mapping[str, Any]) -> str:
+def _how(one: Mapping[str, Any], kind: str) -> str:
     """`reads it in step orders, and writes it in step store`."""
-    ways = [("reads", one["reads"]), ("writes", one["writes"])]
+    ways = [("runs" if kind == "query" else "reads", one["reads"]), ("writes", one["writes"])]
     return ", and ".join(
         f"{does} it in {'step' if len(steps) == 1 else 'steps'} {', '.join(steps)}"
         for does, steps in ways

@@ -19,6 +19,25 @@ export interface LastRun {
   error: Issue | null
 }
 export interface Before { run_id: string; status: string; started_at: string }
+/** An input of which nobody can say whether it is newer: `kind` says what `name` is. */
+export interface NotKnown {
+  kind: string // table, database, address, files, lookup, other, step, steps, not_kept
+  name: string
+  version: number | null
+}
+/** Whether what a pipeline reads is newer than what its last good run read. */
+export interface Inputs {
+  /** What is said first: in_personal, never_ran, no_good_run, newer, not_run, after, not_known or
+   * none_newer. */
+  state: string
+  /** When the run that it was compared with began. */
+  last_good_at: string | null
+  /** The tables with a newer version, and when that was committed. */
+  newer: { table: string; at: string | null }[]
+  not_known: NotKnown[]
+  /** The pipelines that write what it reads, and have to run first. */
+  after: string[]
+}
 export interface Line {
   id: string
   name: string // `personal:NAME` for one of personal's, seen from a tenant
@@ -33,6 +52,7 @@ export interface Line {
   writes: string[]
   last: LastRun | null
   before: Before[] // the newest first
+  inputs: Inputs
 }
 export interface Listed { pipelines: Line[]; more: number }
 

@@ -783,13 +783,15 @@ label.stack { gap: 4px; font-size: 12px; color: var(--ink-2); }
 .versions { min-width: 640px; }
 .linked-to { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
 .linked-to .small { margin-left: 6px; }
+.query-head .used-in { flex-flow: row wrap; gap: 2px 16px; }
 
 /* the pipelines */
-.pipelines { min-width: 700px; table-layout: fixed; }
-.pipelines td { vertical-align: top; }
-.pipelines th:nth-child(1) { width: 34%; }
-.pipelines th:nth-child(2) { width: 26%; }
-.pipelines th:nth-child(3) { width: 12%; }
+.pipelines { min-width: 800px; table-layout: fixed; }
+.pipelines td { vertical-align: top; overflow-wrap: anywhere; }
+.pipelines th:nth-child(1) { width: 26%; }
+.pipelines th:nth-child(2) { width: 23%; }
+.pipelines th:nth-child(3) { width: 24%; }
+.pipelines th:nth-child(4) { width: 9%; }
 .ran-bars { display: inline-flex; align-items: flex-end; gap: 3px; }
 .ran-bar { width: 9px; height: 18px; border: 1px solid #a3a5aa; border-radius: 2px; background: #d6d6cf; }
 .ran-bar.ran-success { border-color: #5fae7c; background: #8ccba3; }

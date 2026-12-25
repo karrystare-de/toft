@@ -4,7 +4,7 @@ import type { Issue } from '../../api'
 import { statusLabel } from '../../status'
 import { startedAt } from '../../time'
 import { many, number } from '../lakes/words'
-import type { LastRun, Line, Run, Step, Went, Wrote } from './shapes'
+import type { Inputs, LastRun, Line, NotKnown, Run, Step, Went, Wrote } from './shapes'
 
 export const NEVER = 'never'
 export const isRunning = ({ status }: { status: string }): boolean => status === 'running'
@@ -68,6 +68,48 @@ export function noteOf({ last, rev, steps, problem }: Line): { text: string; loo
   return { text: warnedOf(last), look }
 }
 const whyOf = ({ broken, error }: LastRun): string => (broken ? `${many(broken, 'rule')} broken` : error?.code ?? 'it failed')
+
+/** The lines whose inputs are newer than what their last good run read. */
+export const NEWER = 'newer'
+/** Whether the list has `line` under the chip of `group`. */
+export const isIn = (group: string, line: Line): boolean => (group === NEWER ? line.inputs.state === NEWER : groupOf(line) === group)
+const STATES: Record<string, string> = {
+  in_personal: 'Shown in Personal', never_ran: 'Never ran', no_good_run: 'No run ended well', not_run: 'Not run to its end since it was saved', none_newer: 'No input is newer',
+}
+const NOT_KNOWN: Record<string, (name: string) => string> = {
+  table: (name) => `table ${name}, which can’t be read`, not_kept: (name) => `what the last run read of ${name}`,
+  database: (name) => `database ${name}`, address: (name) => `address ${name}`, files: (name) => `files in ${name}`, lookup: (name) => `lookup ${name}`,
+  step: (name) => `step ${name}, which this toft can’t read`, steps: () => 'its steps can’t be read',
+}
+const notKnown = ({ kind, name }: NotKnown): string => (NOT_KNOWN[kind] ?? ((of: string) => `step ${of}`))(name)
+/** `09:02` for one of today. */
+const timeOf = (at: string | null): string => (at ? startedAt(at).replace(/^(\d\d:\d\d):\d\d$/, '$1') : 'at a time not known')
+const SOME = 3
+const few = (all: readonly string[]): string => [...all.slice(0, SOME), ...(all.length > SOME ? [`and ${number(all.length - SOME)} more`] : [])].join('; ')
+/** What the list says of a pipeline's inputs, a line for each thing, as `toft pipeline list` does.
+ * What is not known is said beside what is newer; no line says that a pipeline is up to date. */
+export function inputsOf({ state, newer, not_known, after }: Inputs): { text: string; look: string }[] {
+  const said = [
+    { text: STATES[state] ?? '', look: state === 'not_run' ? 'warned' : 'quiet' },
+    { text: newer.length ? `Inputs newer: ${few(newer.map(({ table, at }) => `${table}, ${timeOf(at)}`))}` : '', look: 'warned' },
+    { text: after.length ? `Run first: ${few(after)}` : '', look: 'warned' },
+    { text: not_known.length ? `Not known: ${few(not_known.map(notKnown))}` : '', look: 'quiet' },
+  ].filter(({ text }) => text)
+  return said.length ? said : [{ text: 'Not known', look: 'quiet' }]
+}
+/** Which of `lines` have no newer input that toft knows of, and may need a run all the same: a
+ * list of those with newer inputs is no word on them. */
+export function besidesNewer(lines: readonly Line[]): string {
+  const rest = lines.filter((line) => !isIn(NEWER, line)).map(({ inputs }) => inputs)
+  const said = [
+    [rest.filter(({ not_known }) => not_known.length).length, 'with an input that is not known'],
+    [rest.filter(({ state }) => state === 'never_ran' || state === 'no_good_run').length, 'that never ran well'],
+    [rest.filter(({ state }) => state === 'not_run').length, 'not run since it was saved'],
+    [rest.filter(({ state }) => state === 'after').length, 'after another one that has to run'],
+  ] as const
+  const some = said.filter(([count]) => count).map(([count, what]) => `${number(count)} ${what}`)
+  return some.length ? `Not among these: ${listed(some)}.` : ''
+}
 
 // -- a step of a run --------------------------------------------------------------------------------
 
