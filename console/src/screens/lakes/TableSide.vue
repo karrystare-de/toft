@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Beside a table: what it is linked to, the pipelines that read or write it, and where it is kept.
+// Beside a table: what it is linked to, the pipelines and the contracts that use it, and where it is kept.
 // Each is asked for once: the runs that wrote it are its history's to say.
 import { computed, shallowRef } from 'vue'
 import { RouterLink } from 'vue-router'
@@ -27,7 +27,7 @@ usePoll<Link[]>({
 const { uses, failure } = useUses(props.level, { table: props.table.table })
 const parts = computed(() => [
   { title: 'Where it comes from', none: 'It is linked to nothing. Its history has the runs that wrote it.', links: links.value?.filter(({ out }) => out) },
-  { title: 'What uses it', none: uses.value?.pipelines.length || uses.value?.may.length ? '' : 'Nothing is linked to it yet.', links: links.value?.filter(({ out }) => !out), pipelines: true },
+  { title: 'What uses it', none: [uses.value?.pipelines, uses.value?.may, uses.value?.contracts].some((of) => of?.length) ? '' : 'Nothing is linked to it yet.', links: links.value?.filter(({ out }) => !out), pipelines: true },
 ])
 const theirs = computed(() => props.table.level !== props.level)
 /** As this level names it: an id of personal's, read from a tenant, has `personal:` before it. */

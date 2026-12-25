@@ -200,13 +200,13 @@ def _newest(lakes: _Lakes, table: str) -> dict[str, Any]:
 
 
 class Contracts(DatasetHandler):
-    """Tell which lake tables have a contract that looks at other tables, and at which.
+    """Tell which lake tables have a contract that looks at tables, and at which.
 
     A write to such a table is refused once the other is gone, so who is about to drop that one
-    asks this. Each other table is told by the name it has now, with whether it is `there` for the
-    contract, which finds it by the alias its lake had, and whether a write `must` have it: a rule
-    of level warn lets the write pass. One that can't be read is not `readable`, and may look at
-    any table."""
+    asks this. Each table it looks at is told by the name it has now, with whether it is `there`
+    for the contract, which finds it by the alias its lake had, and whether a write `must` have it:
+    a rule of level warn lets the write pass. It may look at its own. One that can't be read is not
+    `readable`, and may look at any table."""
 
     name = "dataset.contracts"
     params_cls = ContractsParams
@@ -225,8 +225,8 @@ class Contracts(DatasetHandler):
 
 
 def _contract(lakes: _Lakes, stored: Stored) -> dict[str, Any] | None:
-    """What there is to say of a table's contract; None when it looks at no other table, or the
-    table went to the trash with its lake."""
+    """What there is to say of a table's contract; None when it looks at no table, or its own went
+    to the trash with its lake."""
     entry, alias = stored.entry, lakes.alias(stored.key.lake_id)
     if alias is None:
         return None
@@ -237,12 +237,11 @@ def _contract(lakes: _Lakes, stored: Stored) -> dict[str, Any] | None:
     for to, (_, level) in named_tables(entry.rules or []).items():
         ref, lake_id = refs.parse_table(to), entry.lakes.get(to)
         now = lakes.alias(lake_id)
-        if to == table and lake_id == stored.key.lake_id:
-            continue  # the table itself
+        itself = to == table and lake_id == stored.key.lake_id  # read as the write leaves it
         others.append(
             {
                 "table": f"{now or ref.alias}.{ref.table}",
-                "there": now == ref.alias and _is_there(lakes, ref),
+                "there": itself or (now == ref.alias and _is_there(lakes, ref)),
                 "must": level != RuleLevel.WARN,
             }
         )

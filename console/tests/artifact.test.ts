@@ -187,7 +187,7 @@ describe('a change', () => {
   })
   it('a query that pipelines run is archived or superseded after a question that names them', async () => {
     const query = { ...linked, artifact: { ...linked.artifact, type: 'query', name: 'orders', status: 'active' } }
-    const uses = { pipelines: [], may: [], said: ['One pipeline uses it: `daily` runs it in step db.'] }
+    const uses = { pipelines: [], may: [], contracts: [], said: ['One pipeline uses it: `daily` runs it in step db.'] }
     const page = await show({ ...changes(`artifacts/${ID}/status`), [AT]: query, [`${LEVEL}/pipelines/uses`]: uses })
     await page.press('Delete')
     expect(page.of('/pipelines/uses').map((asked) => asked.query)).toEqual([{ query: 'orders' }])

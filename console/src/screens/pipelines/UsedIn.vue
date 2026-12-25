@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// The pipelines that use a table or a query, each with its steps, on the page of that one. It never
-// says "none" before that is known, nor of one that toft can't read.
+// The pipelines that use a table or a query, each with its steps, on the page of that one, and the
+// tables whose contract looks at it. It never says "none" before that is known, nor of one that toft
+// can't read.
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
@@ -14,14 +15,18 @@ const props = defineProps<{ level: string; what: 'table' | 'query'; uses: Uses |
 const FIRST = 8 // that show before the rest is asked for
 const all = ref(false)
 const steps = (names: readonly string[]) => `${names.length === 1 ? 'step' : 'steps'} ${names.join(', ')}`
-const how = ({ reads, writes }: UsedBy) => [
+const how = ({ reads, writes, through }: UsedBy) => [
   reads.length ? `${props.what === 'query' ? 'runs' : 'reads'} it in ${steps(reads)}` : '',
   writes.length ? `writes it in ${steps(writes)}` : '',
+  ...through.map((one) => `writes ${one.table}, whose contract looks at it, in ${steps(one.steps)}`),
 ].filter(Boolean).join(', ')
 const lines = computed(() => [
   ...(props.uses?.pipelines ?? []).map((one) => ({ name: one.name, how: how(one) })),
   ...(props.uses?.may ?? []).map(({ name }) => ({ name, how: 'may use it: toft can’t read all of it' })),
 ])
+const contracts = computed(() => (props.uses?.contracts ?? []).map(({ table, readable }) => ({
+  table, how: readable ? 'its contract looks at it, and refuses a write once it is gone' : 'its contract may look at it: toft can’t read that',
+})))
 const shown = computed(() => (all.value || lines.value.length <= FIRST ? lines.value : lines.value.slice(0, FIRST)))
 const list = useTemplateRef('list')
 /** The button goes: the reader goes on at the first of those that came. */
@@ -40,4 +45,11 @@ function showAll(): void {
   </ul>
   <div v-if="shown.length < lines.length"><KeyButton alike small @press="showAll">Show all {{ number(lines.length) }} pipelines</KeyButton></div>
   <p v-if="!lines.length" class="muted small">{{ uses ? none : failed ? 'Which pipelines use it is not known: the console could not look.' : 'Looking for the pipelines that use it…' }}</p>
+  <ul v-if="contracts.length" class="linked-to" :aria-label="`Tables whose contract looks at this ${what}`">
+    <li v-for="line in contracts" :key="line.table">
+      <RouterLink class="mono" :to="pageIn(level, 'lakes', line.table)">{{ visible(line.table) }}</RouterLink>
+      <span class="muted small">{{ ` ${line.how}` }}</span>
+    </li>
+  </ul>
+  <p v-if="uses && !uses.contracts" class="muted small">Whether the contract of another table looks at it is not known here.</p>
 </template>

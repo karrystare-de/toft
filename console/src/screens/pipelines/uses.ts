@@ -4,11 +4,14 @@ import { shallowRef } from 'vue'
 import { get, inLevel } from '../../api'
 import { usePoll } from '../../poll'
 
-/** The steps of a pipeline that read a table (that run a query), and those that write it. */
-export interface UsedBy { id: string; name: string; reads: string[]; writes: string[] }
+/** The steps of a pipeline that read a table (that run a query), those that write it, and those that
+ * write another one `through` whose contract it is needed. */
+export interface UsedBy { id: string; name: string; reads: string[]; writes: string[]; through: { table: string; steps: string[] }[] }
 export interface Uses {
   pipelines: UsedBy[]
   may: { id: string; name: string }[]
+  /** The tables whose contract looks at it, or can't be read; null when nobody can tell here. */
+  contracts: { table: string; readable: boolean }[] | null
   /** The same in sentences, a few names at most; none when no pipeline uses it. */
   said: string[]
 }

@@ -170,6 +170,8 @@ def test_one_that_writes_a_table_whose_contract_looks_at_it_uses_it(lakes):
     assert contracts(lakes, table="sales.people") == {"sales.a": True}
     assert through(lakes, table="sales.a") == {"p": {}}  # its own contract is on its own page
     assert contracts(lakes, table="sales.a") == contracts(lakes, query="sales.people") == {}
+    look_at(lakes, "sales.b", of="sales.b")
+    assert through(lakes, table="sales.b") == {"p": {}} and contracts(lakes, table="sales.b") == {}
     save(lakes, LAKE, write("sales.b"))  # nobody writes it but by hand, and that is refused too
     assert through(lakes, table="sales.people") == {}
     assert contracts(lakes, table="sales.people") == {"sales.a": True}

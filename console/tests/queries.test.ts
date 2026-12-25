@@ -847,7 +847,7 @@ it('a query is renamed, and Undo gives it its name back', async () => {
   expect(window.location.pathname).toBe('/l/acme/queries/orders')
 })
 it('a query says which pipelines run it, and again before it is renamed', async () => {
-  const uses = { pipelines: [{ id: 'P', name: 'daily', reads: ['db'], writes: [] }], may: [], said: ['One pipeline uses it: `daily` runs it in step db.'] }
+  const uses = { pipelines: [{ id: 'P', name: 'daily', reads: ['db'], writes: [], through: [] }], may: [], contracts: [], said: ['One pipeline uses it: `daily` runs it in step db.'] }
   const page = await edit({ [`${AT}/pipelines/uses`]: uses, [`POST ${ONE}/rename`]: () => ({ name: 'sales' }) })
   expect(page.of('/pipelines/uses').map(({ query }) => query)).toEqual([{ query: 'orders' }])
   expect(page.the('ul', 'Pipelines that use this query').textContent).toContain('daily runs it in step db')

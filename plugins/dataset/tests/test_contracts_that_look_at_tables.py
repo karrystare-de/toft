@@ -42,7 +42,10 @@ def test_a_contract_is_told_with_the_tables_it_looks_at(t):
     look_at(t, "sales.customers", level="warn")
     assert contracts(t)["sales.orders"]["others"] == [other("sales.customers", must=False)]
     look_at(t, "sales.orders")  # its own table, as the write leaves it
-    assert contracts(t) == {}
+    assert contracts(t)["sales.orders"]["others"] == [other("sales.orders")]
+    shutil.rmtree(lake_folder(t) / "orders")
+    assert contracts(t)["sales.orders"]["others"] == [other("sales.orders")]
+    ok(write(t, "sales.orders", orders(2)))
 
 
 def test_one_that_is_gone_is_told_as_gone_and_a_dropped_table_s_contract_not_at_all(t):
@@ -66,6 +69,15 @@ def test_a_lake_s_new_alias_is_in_the_names_and_the_contract_no_longer_finds_its
     ok(t.dispatch("storage.create", scope="work/other", kind="lake", alias="sales"))
     ok(write(t, "sales.customers", orders(3)))  # another lake's, of the name the contract has
     assert contracts(t)["shop.orders"]["others"] == [other("shop.customers", there=False)]
+
+
+def test_a_contract_that_looks_at_its_own_table_no_longer_finds_it_by_the_old_alias(t):
+    look_at(t, "sales.orders")
+    assert contracts(t)["sales.orders"]["others"] == [other("sales.orders")]
+    ok(write(t, "sales.orders", orders(1)))
+    ok(t.dispatch("storage.mark", scope="work/sales", alias="shop"))
+    assert [e.code for e in write(t, "shop.orders", orders(1)).errors] == ["LAKE_NOT_FOUND"]
+    assert contracts(t)["shop.orders"]["others"] == [other("shop.orders", there=False)]
 
 
 def test_a_lake_in_the_trash_takes_its_contracts_along_and_leaves_the_others(t):

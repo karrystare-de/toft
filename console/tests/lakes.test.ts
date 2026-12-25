@@ -333,16 +333,29 @@ describe('a table', () => {
     expect(textOf(side)).not.toContain('No pipeline')
     expect(page.of('/pipelines/uses').map(({ query }) => query)).toEqual([{ table: ORDERS.table }])
     const [first] = uses.pipelines
-    found({ ...uses, pipelines: [{ ...first, writes: ['store', 'again'] }], may: [{ id: 'S', name: 'spoilt' }] })
+    const through = [{ table: 'sales.facts', steps: ['facts'] }]
+    const contracts = [{ table: 'sales.facts', readable: true }, { table: 'sales.bad', readable: false }]
+    found({ ...uses, pipelines: [{ ...first, writes: ['store', 'again'] }, { id: 'F', name: 'facts', reads: [], writes: [], through }], may: [{ id: 'S', name: 'spoilt' }], contracts })
     await settled()
     const list = page.the('ul', 'Pipelines that use this table')
     expect(textOf(side)).not.toContain('Nothing is linked')
-    expect([...list.children].map((line) => textOf(line))).toEqual(['by_region reads it in step orders, writes it in steps store, again', 'spoilt may use it: toft can’t read all of it'])
+    expect([...list.children].map((line) => textOf(line))).toEqual(['by_region reads it in step orders, writes it in steps store, again', 'facts writes sales.facts, whose contract looks at it, in step facts', 'spoilt may use it: toft can’t read all of it'])
     expect(page.link('by_region').getAttribute('href')).toBe('/l/acme/pipelines/by_region')
-    page.answers[USES] = { pipelines: [], may: [], said: [] } // one was changed in a terminal meanwhile
-    document.dispatchEvent(new Event('visibilitychange'))
-    await settled()
-    expect(textOf(side)).toContain('No pipeline reads or writes it.Nothing is linked to it yet.')
+    const looking = page.the('ul', 'Tables whose contract looks at this table')
+    expect([...looking.children].map((line) => textOf(line))).toEqual(['sales.facts its contract looks at it, and refuses a write once it is gone', 'sales.bad its contract may look at it: toft can’t read that'])
+    expect(page.link('sales.bad').getAttribute('href')).toBe('/l/acme/lakes/sales.bad')
+    const none = { pipelines: [], may: [], contracts: [], said: [] }
+    const nowSays = async (answer: object) => {
+      page.answers[USES] = answer
+      document.dispatchEvent(new Event('visibilitychange'))
+      await settled()
+      return textOf(side)
+    }
+    expect(await nowSays({ ...none, contracts: contracts.slice(0, 1) })).toContain('No pipeline reads or writes it.sales.facts its contract looks at it') // by hand alone
+    expect(textOf(side)).not.toContain('Nothing is linked')
+    expect(await nowSays({ ...none, contracts: null })).toContain('Whether the contract of another table looks at it is not known here.')
+    expect(await nowSays(none)).toContain('No pipeline reads or writes it.Nothing is linked to it yet.') // one was changed in a terminal meanwhile
+    expect(textOf(side)).not.toContain('contract')
     close()
     expect(textOf((await show(ORDERS)).the('section', 'Links and place'))).toContain('No pipeline reads or writes it.')
     close()
@@ -351,8 +364,8 @@ describe('a table', () => {
     expect(textOf(failed.the('section', 'Links and place'))).not.toContain('No pipeline')
   })
   it('shows the first of many pipelines, then all, and the reader goes on at the first that came', async () => {
-    const many = Array.from({ length: 30 }, (_, n) => ({ id: `P${n}`, name: `p${n}`, reads: ['s1'], writes: [] }))
-    const page = await show(ORDERS, { [`${AT}/pipelines/uses`]: { pipelines: many, may: [], said: [] } })
+    const many = Array.from({ length: 30 }, (_, n) => ({ id: `P${n}`, name: `p${n}`, reads: ['s1'], writes: [], through: [] }))
+    const page = await show(ORDERS, { [`${AT}/pipelines/uses`]: { pipelines: many, may: [], contracts: [], said: [] } })
     const lines = () => page.all('.used-in li').length
     expect(lines()).toBe(8)
     const more = page.button('Show all 30 pipelines')

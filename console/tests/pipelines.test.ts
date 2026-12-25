@@ -127,7 +127,7 @@ describe('the list', () => {
     expect(location.search).toBe('?show=newer')
     expect(rowsOf(page, 'Pipelines')).toHaveLength(1)
     expect(page.text).toContain('Not among these: 3 that never ran well.')
-    page.answers[`${AT}/pipelines`] = { pipelines: [lineOf('by_region', { inputs: { state: 'not_known', last_good_at: null, newer: [], not_known: [{ kind: 'database', name: 'erp', version: null }], after: [] } })], more: 0 }
+    page.answers[`${AT}/pipelines`] = { pipelines: [lineOf('by_region', { inputs: { state: 'not_known', last_good_at: null, last_good_rev: null, newer: [], not_known: [{ kind: 'database', name: 'erp', version: null }], after: [] } })], more: 0 }
     await later(16_000)
     expect(page.text).toContain('No pipelines match these filters') // which is no word on this one
     expect(page.text).toContain('Not among these: 1 with an input that is not known.')
