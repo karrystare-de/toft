@@ -261,6 +261,17 @@ def test_when_each_has_it_already_they_are_still_the_ones_that_were_named(s):
     assert show(s, "@last")["id"] == id_
 
 
+@pytest.mark.parametrize(("operation", "given"), EACH)
+def test_what_changed_comes_first_in_a_list_by_the_last_change(s, operation, given):
+    old = new(s, "a")
+    for title in ("b", "c"):
+        new(s, title)
+    rows("UPDATE artifacts SET updated_at = '2026-12-01T08:00:00.000+00:00'", module="artifacts")
+    ok(give(s, operation, old, **given))
+    found = ok(s.dispatch("artifacts.find", type="task"))["artifacts"]
+    assert found[0]["id"] == old
+
+
 def test_several_reasons_are_each_said_with_how_many(s):
     ids = [new(s, "a"), new(s, "b"), new(s, "c"), new(s, "d")]
     done(s, *ids[:2])
