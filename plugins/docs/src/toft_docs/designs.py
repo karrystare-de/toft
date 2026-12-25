@@ -33,7 +33,7 @@ from toft_docs.documents import Document, trashed_error
 from toft_docs.handlers import reading, text_of
 from toft_docs.params import DocParams, invalid
 from toft_docs.questions import questions_in
-from toft_docs.starts import BUILT_AS, stopped_at
+from toft_docs.starts import BUILT_AS, personal_of, unfinished_start
 from toft_docs.templates import design_template, lines_of
 
 LINE = {"line": int, "topic": str, "text": str, "ticked_at": str, "own": bool}
@@ -95,6 +95,7 @@ class Show(DocsRead):
         "checklist": LINE,
         "sections": {"title": str, "about": str},
         "questions": {"line": int, "text": str},
+        "personal": {"id": str, "type": str, "title": str, "name": str},
     }
 
     def on_handle(self, request: Request[DocParams]) -> Outcome:
@@ -103,7 +104,7 @@ class Show(DocsRead):
         refuse_other(found)
         with reading(documents, found) as catalog:
             design = design_of(catalog, found.id)
-            now, stopped = catalog.current(found.id), stopped_at(catalog, found.id)
+            now, stopped = catalog.current(found.id), catalog.open_start(found.id)
         kept, marked = design.kept, design.kept.baseline is not None
         report = {
             "id": found.ref,
@@ -132,7 +133,8 @@ class Show(DocsRead):
             ],
             "project_name": kebab(found.title) or None,
             "project_kind": BUILT_AS.get(design.template.name),
-            "unfinished_start": stopped,
+            "unfinished_start": unfinished_start(documents, stopped),
+            "personal": [] if found.personal else personal_of(documents, found.id),
             "read_only": found.personal
             or documents.tenant.read_only
             or documents.tenant.archived,

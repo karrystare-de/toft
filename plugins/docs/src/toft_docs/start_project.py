@@ -10,9 +10,10 @@ from typing import Any, Literal, get_args
 from toft.contracts import Issue
 from toft.core.ages import stamp
 from toft.core.descriptions import looks_secret
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import ErrorCategory, HandlerError, add_hint
+from toft.core.ids import new_id
 from toft.core.names import kebab
-from toft.core.personal import PREFIX, personal_part
+from toft.core.personal import PREFIX, not_copied, personal_part, picked
 from toft.core.titles import TITLE_MAX
 from toft.dispatch import Outcome, Request
 from toft_docs import clock
@@ -27,7 +28,10 @@ from toft_docs.starts import (
     BUILT_AS,
     IMPLEMENTS,
     Starting,
+    at_work,
     is_stopped,
+    new_row,
+    personal_of,
     running,
     stages,
     take_over,
@@ -35,6 +39,8 @@ from toft_docs.starts import (
 from toft_docs.starts_catalog import Plan
 
 # storage's kinds of a project (`tests/test_start_project.py` holds the two together)
+DESIGN_PERSONAL = "design_personal"  # what the shell completes: `docs.design_show` lists them
+PICK = {"id": str, "type": str, "title": str, "name": str}
 Kind = Literal["library", "component", "prototype", "experiment", "benchmark", "script"]
 NAME = "The project's name (default: the design's title in kebab case, like orders-extract)."
 
@@ -56,6 +62,16 @@ class StartProjectParams(DocParams):
             "gives it (default: each becomes a task)."
         },
     )
+    bring: list[str] = field(
+        default_factory=list,
+        metadata={
+            "help": "A document or a task of personal's that is linked to the design, by its "
+            "title, to copy into the project's folder too, for coding agents to read (default: "
+            "none, and those there are are said).",
+            "complete": DESIGN_PERSONAL,
+            "unrecorded": True,
+        },
+    )
     base: int | None = field(
         default=None,
         metadata={"help": "The edit of the text those lines are of: refused when it has another."},
@@ -72,14 +88,20 @@ class StartProject(DocsChange):
     """Start a project from a design: the project, its link to the design, and its first tasks.
 
     Each open question of the design becomes a task of the project, the design moves to building,
-    and the project gets a context package for coding agents. All of it is made, or nothing."""
+    and the project gets a context package for coding agents. All of it is made, or nothing.
+
+    What is personal's and linked to the design is copied into that package only when you --bring
+    it."""
 
     name = "docs.start_project"
     params_cls = StartProjectParams
     history_keys = (
         "id", "project", "project_id", "kind", "stage_was", "stage", "left_out", "dry_run",
     )  # fmt: skip
-    tables = {"tasks": {"line": int, "title": str, "id": str}}
+    tables = {
+        "tasks": {"line": int, "title": str, "id": str},
+        "personal": PICK, "personal_left_out": PICK,
+    }  # fmt: skip
 
     def change(self, request: Request[StartProjectParams]) -> Outcome:
         p, found = request.params, self.documents.to_change(request.params.doc, self.name)
@@ -91,11 +113,23 @@ class StartProject(DocsChange):
                 f"that design is {found.about['status']}",
                 f"Make it active again first: toft docs unarchive {found.id}",
             )
-        starting = self.stopped(p, found, request.run_id)
-        plan = self.planned(p, found) if starting is None else starting.plan
+        with at_work(request.run_id):
+            return self.started(p, found, request)
+
+    def started(
+        self, p: StartProjectParams, found: Document, request: Request[StartProjectParams]
+    ) -> Outcome:
+        starting, warnings = self.earlier(p, found, request.run_id)
+        try:
+            plan = self.planned(p, found) if starting is None else starting.plan
+        except HandlerError as exc:  # and what was ended before it
+            add_hint(exc, " ".join(f"{one.message}." for one in warnings))
+            raise
         report = self.report(p, found, plan)
-        warnings = () if starting is None else (resumed(starting),)
         if p.dry_run:
+            if left := report["personal_left_out"]:
+                said = not_copied(left, plan.name, f"toft docs start-project {found.id}")
+                warnings += (Issue.from_error(said),)
             return Outcome(report=report, warnings=warnings)
         if starting is None:
             starting = self.begun(found, plan, request.run_id)
@@ -103,12 +137,15 @@ class StartProject(DocsChange):
             starting = take_over(starting)
         warnings += starting.finish()
         report["tasks"] = [
-            one | {"id": id_} for one, id_ in zip(report["tasks"], starting.task_ids, strict=True)
+            one | {"id": id_}
+            for one, id_ in zip(report["tasks"], starting.made.task_ids or (), strict=True)
         ]
-        report["project_id"] = starting.plan.project_id
+        report["project_id"] = plan.project_id
+        report["context"] = starting.made.package
+        report["stage"] = self.documents.named(found.id).about["stage"]  # as it is by now
         if request.caller is None:
             report["undo"] = starting.row.run_id
-        return Outcome(report=report, warnings=warnings, artifacts=(str(starting.plan.project_id),))
+        return Outcome(report=report, warnings=warnings, artifacts=(plan.project_id,))
 
     # -- what it would make --------------------------------------------------------------------
 
@@ -147,8 +184,10 @@ class StartProject(DocsChange):
         plan = Plan(
             name=name,
             kind=kind,
+            project_id=new_id(),
             tasks=tasks,
             initiatives=tuple(one["id"] for one in self.initiatives(found)),
+            bring=tuple(picked(p.bring, personal_of(self.documents, found.id), "the design")),
             stage_was=was,
             moves=not p.keep_stage and order.index(was or order[0]) < order.index(BUILDING),
         )
@@ -174,6 +213,7 @@ class StartProject(DocsChange):
             now = catalog.current(found.id)
         there = 0 if now is None else len(questions_in(now.text))
         names = {one["id"]: one["name"] for one in self.initiatives(found)}
+        personal = personal_of(self.documents, found.id)
         return {
             "id": found.id,
             "title": found.title,
@@ -186,44 +226,63 @@ class StartProject(DocsChange):
             "left_out": max(there - len(plan.tasks), 0),
             "initiatives": [names[id_] for id_ in plan.initiatives if id_ in names],
             "context": True,
+            "personal": [one for one in personal if one["id"] in plan.bring],
+            "personal_left_out": [one for one in personal if one["id"] not in plan.bring],
             "dry_run": p.dry_run,
         }
 
     # -- the record of it ----------------------------------------------------------------------
 
-    def stopped(self, p: StartProjectParams, found: Document, run_id: str) -> Starting | None:
-        """The start from this design that a kill stopped, for this call to go on with."""
+    def earlier(
+        self, p: StartProjectParams, found: Document, run_id: str
+    ) -> tuple[Starting | None, tuple[Issue, ...]]:
+        """The start from this design that a kill stopped, for this call to go on with. One that is
+        to be taken back is: it stopped at that, or the owner took its project away."""
         with self.documents.to_write() as catalog:
             row = catalog.open_start(found.id)
         if row is None:
-            return None
+            return None, ()
         if not is_stopped(row):
             raise running()
-        name = row.plan.name
-        if row.state != "making" or p.name not in (None, name):
-            how = "" if row.state != "making" else f"Go on with it: --name {name}. Or "
+        starting, name = Starting(self.documents, row, run_id, resumed=True), row.plan.name
+        back = row.is_back or starting.is_gone(starting.there())
+        if back and not p.dry_run:
+            return None, (taken_back(name), *take_over(starting).ended_back())
+        if back or p.name not in (None, name):
+            ways = (
+                "The same call without --dry-run takes back what is left of it first. Or do that "
+                if back
+                else f"Go on with it: --name {name}. Or take it back "
+            )
             raise HandlerError(
                 ErrorCategory.CONFLICT,
                 "START_UNFINISHED",
                 f"starting the project {name} from this design stopped halfway",
-                f"{how}{'l' if how else 'L'}et toft put it right: {self.documents.repair}",
+                f"{ways}yourself: toft docs undo {row.run_id}",
             )
-        return Starting(self.documents, row, run_id, resumed=True)
+        return starting, (resumed(starting),)
 
     def begun(self, found: Document, plan: Plan, run_id: str) -> Starting:
         """Say what is to be made, before any of it is."""
-        now = clock.now()
+        now, row = clock.now(), new_row(run_id, found.id, plan)
         with self.documents.to_write() as catalog:
             with catalog.transaction():
                 erased = catalog.forget_starts_made(stamp(now - clock.UNDO_FOR))
                 if catalog.open_start(found.id) is not None:  # begun just now
                     raise running()
-                catalog.begin_start(run_id, found.id, stamp(now), plan)
-                row = catalog.start(run_id)
+                catalog.begin_start(row)
             if erased:
                 catalog.empty_log()
-        assert row is not None  # it was written just now
         return Starting(self.documents, row, run_id)
+
+
+def taken_back(name: str) -> Issue:
+    return Issue(
+        "START_TAKEN_BACK",
+        f"starting the project {name} from this design stopped halfway before: what was left of "
+        "it is taken back first",
+        category=ErrorCategory.CONFLICT,
+    )
 
 
 def resumed(starting: Starting) -> Issue:

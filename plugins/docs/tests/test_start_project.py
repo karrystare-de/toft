@@ -1,98 +1,39 @@
 """`docs.start_project`: a project made from a design, with what goes with it, all of it or
-nothing; and what a kill or a failure at any step leaves."""
+nothing. `test_start_stopped.py` has what a kill leaves, `test_start_undo.py` how it is undone, and
+`test_start_personal.py` what goes along of personal's."""
 
 from __future__ import annotations
 
-import itertools
-import shutil
-import sqlite3
-from collections.abc import Callable, Iterator
-from contextlib import closing, contextmanager
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, get_args
 
 import pytest
 
-import toft_docs
-from toft.contracts import ExecutionResult, Status
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.contracts import Status
+from toft.core.errors import HandlerError
 from toft.core.tenant import toft_home
 from toft.dispatch import HandlerContext
-from toft.modules import MODULES as EVERY
-from toft.session import Session
 from toft.storage.configs import ProjectKind
 from toft.testing import inline_session
-from toft_docs import clock
-from toft_docs.catalog import DocsCatalog
 from toft_docs.design_templates import DESIGNS
 from toft_docs.start_project import Kind
 
-from .conftest import catalog_file, new, ok, refused
-
-MODULES = (toft_docs.MODULE,)
-SECRET = "password=Hunter2-Zx91-marker"
-QUESTIONS = """## Context
-
-The reload takes 3 h 40 min.
-
-## Open questions
-
-- [ ] Who owns the vault entry?
-  Ana, or Bo.
-- [x] Which reader?
-- [ ] @ana: how long is a watermark kept?
-"""
-
-
-@pytest.fixture
-def design(s) -> str:
-    """The id of a design that is agreed on, with two open questions, in one initiative."""
-    id_ = new(s, "Orders extract, by SCN", kind="design", text=QUESTIONS)
-    for one in ok(s.dispatch("docs.design_show", doc=id_))["checklist"]:
-        ok(s.dispatch("docs.design_tick", doc=id_, line=one["line"]))
-    moved = s.dispatch("artifacts.set_stage", id=id_, stage="designed")
-    assert moved.ok
-    billing = s.dispatch("work.initiative_create", name="Billing", goal="Off the old one")
-    ok(s.dispatch("work.initiative_link", initiative=ok(billing)["id"], things=[id_]))
-    return id_
-
-
-def begin(s: Session, design: str, **params: Any) -> ExecutionResult:
-    return s.dispatch("docs.start_project", doc=design, **params)
-
-
-def stage(s: Session, id_: str) -> str:
-    return ok(s.dispatch("artifacts.get", id=id_))["stage"]
-
-
-def links(s: Session, id_: str) -> set[tuple[str, str, str]]:
-    """Its links, but those to what is put away."""
-    found = ok(s.dispatch("artifacts.linked", ids=[id_]))["links"]
-    away = ("trashed", "missing")
-    return {(x["type"], x["direction"], x["name"]) for x in found if x["status"] not in away}
-
-
-def tasks(s: Session) -> list[str]:
-    return [one["title"] for one in ok(s.dispatch("work.list", status="all"))["tasks"]]
-
-
-def projects(s: Session) -> list[str]:
-    return [x["name"] for x in ok(s.dispatch("storage.list"))["scopes"] if x["kind"] == "project"]
-
-
-def package(s: Session, name: str) -> dict[str, str]:
-    top = Path(ok(s.dispatch("storage.show", scope=name))["path"], ".toft/docs")
-    return {p.relative_to(top).as_posix(): p.read_text("utf-8") for p in top.rglob("*.md")}
-
-
-def state(s: Session, design: str) -> tuple[Any, ...]:
-    """What the owner sees of it all."""
-    return stage(s, design), sorted(links(s, design)), sorted(tasks(s)), projects(s)
-
-
-NAME = "orders-extract-by-scn"
-
+from .conftest import QUESTIONS, new, ok, refused
+from .start_kit import (
+    LOST,
+    MODULES,
+    NAME,
+    SECRET,
+    begin,
+    broken,
+    links,
+    package,
+    projects,
+    stage,
+    starts_kept,
+    state,
+    tasks,
+)  # fmt: skip
 
 # -- what it makes ----------------------------------------------------------------------------
 
@@ -246,33 +187,9 @@ def test_no_run_and_no_log_holds_the_owners_words(s, design):
         assert word.encode() not in kept
 
 
-# -- a step that fails --------------------------------------------------------------------------
+# -- a step that fails ----------------------------------------------------------------------
 
 STEPS = ("storage.create", "artifacts.relink", "artifacts.set_stage", "work.create_for")
-
-
-@contextmanager
-def broken(
-    monkeypatch: pytest.MonkeyPatch, operation: str, *, after: bool, by: BaseException, nth: int = 1
-) -> Iterator[None]:
-    """The `nth` call of `operation` (but a dry run) fails: before it does anything, or `after` all
-    of it."""
-    handler = next(h for spec in EVERY for h in spec.handlers if h.name == operation)
-    real, calls = handler.on_handle, itertools.count(1)
-
-    def failing(self: Any, request: Any) -> Any:
-        if getattr(request.params, "dry_run", False) or next(calls) != nth:
-            return real(self, request)
-        if after:
-            real(self, request)
-        raise by
-
-    with monkeypatch.context() as patch:
-        patch.setattr(handler, "on_handle", failing)
-        yield
-
-
-LOST = HandlerError(ErrorCategory.RESOURCE, "DISK_FULL", "the disk is full", "Free some room.")
 
 
 @pytest.mark.parametrize("by", [LOST, KeyboardInterrupt()], ids=["fails", "Ctrl-C"])
@@ -296,304 +213,8 @@ def test_a_context_package_that_can_not_be_written_is_a_warning(s, design, monke
         done = begin(s, design)
     assert done.ok and [w.code for w in done.warnings] == ["CONTEXT_NOT_WRITTEN"]
     assert f"toft storage context {NAME}" in done.warnings[0].hint
+    assert done.report["context"] is False
     assert len(tasks(s)) == 2 and stage(s, design) == "building"
-
-
-@pytest.mark.parametrize(("step", "nth"), [("storage.trash", 1), ("artifacts.set_stage", 2)])
-def test_what_can_not_be_taken_back_is_said_and_the_doctor_ends_it(
-    s, design, monkeypatch, step, nth
-):
-    was = state(s, design)
-    with (
-        broken(monkeypatch, "work.create_for", after=False, by=LOST),
-        broken(monkeypatch, step, after=False, by=LOST, nth=nth),
-    ):
-        e = refused(begin(s, design), "DISK_FULL")
-    assert "Free some room." in e.hint and "toft docs doctor --repair" in e.hint
-    later(monkeypatch)
-    assert found_by_doctor(s) == ["START_UNFINISHED"]
-    assert "doctor" in refused(begin(s, design), "START_UNFINISHED").hint
-    ok(s.dispatch("docs.doctor", repair=True))
-    assert state(s, design) == was and starts_kept() == []
-
-
-# -- a kill --------------------------------------------------------------------------------------
-
-
-def found_by_doctor(s: Session) -> list[str]:
-    return [one["code"] for one in s.dispatch("docs.doctor").report["findings"]]
-
-
-def later(monkeypatch: pytest.MonkeyPatch, **by: float) -> None:
-    """Two minutes later, or `by`."""
-    moment = datetime.now(UTC) + timedelta(**(by or {"minutes": 2}))
-    monkeypatch.setattr(clock, "now", lambda: moment)
-    monkeypatch.setattr("toft_work.clock.now", lambda: moment.astimezone())
-
-
-def starts_kept() -> list[tuple[Any, ...]]:
-    """The starts that are not at their end."""
-    with closing(sqlite3.connect(catalog_file())) as con:
-        return con.execute("SELECT state FROM starts WHERE state != 'made'").fetchall()
-
-
-class Kills:
-    """Copies of the home as a kill leaves it, after each step of a call: what may have changed one
-    of the catalogs, or the project's folder."""
-
-    def __init__(self, to: Path) -> None:
-        self.to, self.kept, self.seen = to, dict[str, Path](), set[tuple[Any, ...]]()
-
-    def keep(self, step: str) -> None:
-        folder = toft_home() / "tenants/t"
-        names = [f for f in (folder / "catalogs").iterdir() if not f.name.startswith("runs")]
-        held = tuple(f.read_bytes() for f in sorted(names) if not f.name.endswith("-shm"))
-        held += tuple(
-            sorted(str(p) for p in (folder / "files").rglob("*") if ".git" not in p.parts)
-        )
-        if held not in self.seen:
-            self.seen.add(held)
-            name = f"{len(self.kept)} {step}"
-            self.kept[name] = self.to / str(len(self.kept))
-            shutil.copytree(toft_home(), self.kept[name], ignore=shutil.ignore_patterns("*-shm"))
-
-
-@contextmanager
-def at_each_step(monkeypatch: pytest.MonkeyPatch, act: Callable[[str], None]) -> Iterator[None]:
-    transaction, dispatch = DocsCatalog.transaction, HandlerContext.dispatch
-
-    @contextmanager
-    def after_it(catalog: DocsCatalog) -> Iterator[None]:
-        with transaction(catalog):
-            yield
-        act("docs")
-
-    def then(self: HandlerContext, op: str, *args: Any, **kwargs: Any) -> Any:
-        result = dispatch(self, op, *args, **kwargs)
-        act(op)
-        return result
-
-    with monkeypatch.context() as patch:
-        patch.setattr(DocsCatalog, "transaction", after_it)
-        patch.setattr(HandlerContext, "dispatch", then)
-        yield
-
-
-@contextmanager
-def session_in(monkeypatch: pytest.MonkeyPatch, home: Path) -> Iterator[Session]:
-    monkeypatch.setenv("TOFT_HOME", str(home))
-    with inline_session(modules=MODULES) as s:
-        yield s
-
-
-def repaired(s: Session, design: str) -> tuple[Any, ...]:
-    """The state once `toft doctor --repair` ran, as often as it takes, twice at most: the tasks are
-    work's to put right, which comes after docs."""
-    for _ in range(2):
-        for module in ("artifacts", "docs", "storage", "work"):
-            s.dispatch(f"{module}.doctor", repair=True)
-    for module in ("docs", "work"):
-        assert ok(s.dispatch(f"{module}.doctor"))["findings"] == []
-    return state(s, design)
-
-
-def killed(s: Session, design: str, monkeypatch, tmp_path, act: Callable[[], Any]) -> list[Path]:
-    kills = Kills(tmp_path / "kills")
-    kills.keep("before")
-    with at_each_step(monkeypatch, kills.keep):
-        act()
-    kills.keep("after")
-    s.close()
-    return kills.kept
-
-
-def test_after_a_kill_at_any_step_repair_ends_it(s, design, monkeypatch, tmp_path):
-    before = state(s, design)
-    homes = killed(s, design, monkeypatch, tmp_path, lambda: ok(begin(s, design)))
-    assert len(homes) >= 6
-    later(monkeypatch)
-    ends = {}
-    for step, home in homes.items():
-        with session_in(monkeypatch, home) as after:
-            ends[step] = repaired(after, design)
-            if ends[step] != before:
-                assert "tasks.md" in package(after, NAME)
-    whole = list(ends.values())[-1]
-    assert whole != before and projects_of(whole) == [NAME]
-    wrong = {step: end for step, end in ends.items() if end not in (before, whole)}
-    assert wrong == {}
-    # from its first word on, which is before the project, it is gone on with
-    steps = [step.split(" ", 1)[1] for step, end in ends.items() if end == whole]
-    assert steps[0] == "docs"
-    made_by = {"storage.create", "artifacts.relink", "artifacts.set_stage", "work.create_for"}
-    assert made_by <= set(steps)
-
-
-def projects_of(state_: tuple[Any, ...]) -> list[str]:
-    return list(state_[-1])
-
-
-def test_after_a_kill_the_same_call_goes_on(s, design, monkeypatch, tmp_path):
-    homes = killed(s, design, monkeypatch, tmp_path, lambda: ok(begin(s, design, leave_out=[7])))
-    (made,) = [home for step, home in homes.items() if step.endswith("storage.create")]
-    with session_in(monkeypatch, made) as after:
-        refused(begin(after, design), "START_RUNNING")  # it may be under way still
-        later(monkeypatch)
-        assert found_by_doctor(after) == ["START_UNFINISHED"]
-        assert ok(after.dispatch("docs.design_show", doc=design))["unfinished_start"] == NAME
-        assert "--name" in refused(begin(after, design, name="other"), "START_UNFINISHED").hint
-        said = begin(after, design, dry_run=True)
-        assert [w.code for w in said.warnings] == ["START_RESUMED"] and said.report["dry_run"]
-        done = begin(after, design)
-        assert done.ok and [w.code for w in done.warnings] == ["START_RESUMED"]
-        assert [one["line"] for one in done.report["tasks"]] == [10]  # as it was asked for then
-        assert projects(after) == [NAME] and len(tasks(after)) == 1
-        assert ok(after.dispatch("docs.doctor"))["findings"] == []
-
-
-def test_one_that_took_too_long_is_not_done_twice(s, design, monkeypatch):
-    """Repair took it for a killed one, and went on with it in another window."""
-    real, waiting = HandlerContext.dispatch, [1]
-
-    def slow(self: HandlerContext, op: str, *args: Any, **kwargs: Any) -> Any:
-        result = real(self, op, *args, **kwargs)
-        if op == "storage.create" and not kwargs.get("dry_run") and waiting:
-            waiting.clear()
-            later(monkeypatch)
-            with inline_session(modules=MODULES) as other:
-                ok(other.dispatch("docs.doctor", repair=True))
-        return result
-
-    monkeypatch.setattr(HandlerContext, "dispatch", slow)
-    refused(begin(s, design), "START_TAKEN_OVER")
-    assert projects(s) == [NAME] and len(tasks(s)) == 2 and stage(s, design) == "building"
-
-
-def test_a_second_press_while_one_is_under_way_makes_no_second_project(s, design, monkeypatch):
-    real, seen = HandlerContext.dispatch, []
-
-    def pressing(self: HandlerContext, op: str, *args: Any, **kwargs: Any) -> Any:
-        if op == "storage.create" and not kwargs.get("dry_run") and not seen:
-            seen.append(None)
-            with inline_session(modules=MODULES) as other:
-                seen[0] = begin(other, design, name="second")
-        return real(self, op, *args, **kwargs)
-
-    monkeypatch.setattr(HandlerContext, "dispatch", pressing)
-    ok(begin(s, design))
-    assert "Wait" in refused(seen[0], "START_RUNNING").hint
-    assert projects(s) == [NAME]
-
-
-# -- undo ---------------------------------------------------------------------------------------
-
-
-def test_undo_takes_all_of_it_back_once(s, design):
-    was = state(s, design)
-    run = ok(begin(s, design))["undo"]
-    done = ok(s.dispatch("docs.undo", run_id=run))
-    assert (done["undone"], done["project"], done["tasks"]) == ("docs.start_project", NAME, 2)
-    assert state(s, design) == was
-    refused(s.dispatch("docs.undo", run_id=run), "CHANGE_NOT_FOUND")
-    assert ok(begin(s, design))["project"] == NAME  # its name is free again
-
-
-def test_a_project_that_comes_back_from_the_trash_after_undo_is_not_the_designs(s, design):
-    was = links(s, design)
-    ok(s.dispatch("docs.undo", run_id=ok(begin(s, design))["undo"]))
-    (item,) = ok(s.dispatch("storage.trash_list"))["trash"]
-    ok(s.dispatch("storage.restore", trash_id=item["trash_id"]))
-    assert projects(s) == [NAME] and links(s, design) == was
-
-
-def test_undo_is_refused_once_the_stage_was_changed(s, design):
-    run = ok(begin(s, design))["undo"]
-    s.dispatch("artifacts.set_stage", id=design, stage="validated")
-    after = state(s, design)
-    e = refused(s.dispatch("docs.undo", run_id=run), "CHANGED_SINCE")
-    assert f"toft storage trash {NAME}" in e.hint and state(s, design) == after
-    s.dispatch("artifacts.set_stage", id=design, stage="building")
-    ok(s.dispatch("docs.undo", run_id=run))
-
-
-def test_undo_is_refused_once_a_task_was_changed(s, design, monkeypatch):
-    done = ok(begin(s, design))
-    after = state(s, design)
-    ok(s.dispatch("work.set_status", status="done", tasks=[done["tasks"][0]["id"]]))
-    refused(s.dispatch("docs.undo", run_id=done["undo"]), "CHANGED_SINCE")
-    ok(s.dispatch("work.set_status", status="open", tasks=[done["tasks"][0]["id"]]))
-    assert state(s, design) == after and starts_kept() == []
-    later(monkeypatch, hours=2)
-    refused(s.dispatch("docs.undo", run_id=done["undo"]), "CHANGE_NOT_FOUND")
-
-
-def test_undo_takes_nothing_back_once_the_tasks_can_not_be(s, design, monkeypatch):
-    """Work lets go of what it can undo an hour after the tasks were made, and a refused Undo is
-    no new hour of the project alone."""
-    done = ok(begin(s, design))
-    after = state(s, design)
-    later(monkeypatch, minutes=50)
-    ok(s.dispatch("work.set_status", status="done", tasks=[done["tasks"][0]["id"]]))
-    refused(s.dispatch("docs.undo", run_id=done["undo"]), "CHANGED_SINCE")
-    ok(s.dispatch("work.set_status", status="open", tasks=[done["tasks"][0]["id"]]))
-    later(monkeypatch, minutes=70)
-    e = refused(s.dispatch("docs.undo", run_id=done["undo"]), "CHANGED_SINCE")
-    assert "toft storage trash" in e.hint
-    assert state(s, design) == after and starts_kept() == []
-
-
-@pytest.mark.parametrize("change", ["a task", "the time"])
-def test_a_killed_undo_that_can_no_longer_begin_leaves_the_project(
-    s, design, monkeypatch, tmp_path, change
-):
-    done = ok(begin(s, design))
-    made = state(s, design)
-    homes = killed(
-        s, design, monkeypatch, tmp_path, lambda: ok(s.dispatch("docs.undo", run_id=done["undo"]))
-    )
-    begun = {}
-    for step, home in homes.items():
-        with session_in(monkeypatch, home) as after:
-            if starts_kept() and state(after, design) == made:
-                begun[step] = home
-    assert begun
-    for home in begun.values():
-        with session_in(monkeypatch, home) as after:
-            if change == "a task":
-                first = done["tasks"][0]["id"]
-                ok(after.dispatch("work.set_status", status="done", tasks=[first]))
-                later(monkeypatch)
-            else:
-                later(monkeypatch, hours=2)
-            was = state(after, design)
-            repaired(after, design)
-            assert state(after, design) == was and starts_kept() == []
-
-
-def test_after_a_kill_of_the_undo_repair_ends_it(s, design, monkeypatch, tmp_path):
-    before = state(s, design)
-    run = ok(begin(s, design))["undo"]
-    made = state(s, design)
-    homes = killed(
-        s, design, monkeypatch, tmp_path, lambda: ok(s.dispatch("docs.undo", run_id=run))
-    )
-    assert len(homes) >= 5
-    later(monkeypatch)
-    begun, ends = [], []
-    for home in homes.values():
-        with session_in(monkeypatch, home) as after:
-            begun.append(bool(starts_kept()))
-            ends.append(repaired(after, design))
-    # the first thing it writes is that it is at it: from then on it is taken back
-    first = begun.index(True)
-    assert ends[:first] == [made] * first and ends[first:] == [before] * (len(ends) - first)
-
-
-def test_a_restore_forgets_what_can_be_undone(s, design):
-    ok(begin(s, design))
-    with DocsCatalog(catalog_file()) as catalog:
-        catalog.carry_over(None)
-        assert catalog.query("SELECT * FROM starts") == []
 
 
 def test_the_answer_of_a_design_says_how_a_project_would_start(s, design):
@@ -606,3 +227,33 @@ def test_the_answer_of_a_design_says_how_a_project_would_start(s, design):
 def test_a_start_that_fails_leaves_the_status_failed(s, design, monkeypatch):
     with broken(monkeypatch, "storage.create", after=False, by=LOST):
         assert begin(s, design).status is Status.FAILED
+
+
+def test_a_name_that_is_taken_between_the_look_and_the_making_is_the_others(s, design, monkeypatch):
+    real, seen = HandlerContext.dispatch, []
+
+    def taking(self: HandlerContext, op: str, *args: Any, **kwargs: Any) -> Any:
+        if op == "storage.create" and not kwargs.get("dry_run") and not seen:
+            seen.append(None)
+            with inline_session(modules=MODULES) as other:
+                ok(other.dispatch("storage.create", scope=NAME, kind="project"))
+        return real(self, op, *args, **kwargs)
+
+    was = stage(s, design), links(s, design)
+    monkeypatch.setattr(HandlerContext, "dispatch", taking)
+    refused(begin(s, design), "SCOPE_EXISTS")
+    assert projects(s) == [NAME] and tasks(s) == [] and starts_kept() == []
+    assert (stage(s, design), links(s, design)) == was
+
+
+def test_more_open_questions_than_tasks_at_once_are_refused_before_anything(s):
+    many = "".join(f"- [ ] Question {n}?\n" for n in range(501))
+    id_ = new(s, "Orders", kind="design", text=f"## Open questions\n\n{many}")
+    refused(begin(s, id_), "INVALID_PARAMS")
+    assert projects(s) == [] and starts_kept() == []
+
+
+def test_the_text_under_a_question_is_looked_at_for_a_secret_too(s):
+    text = f"## Open questions\n\n- [ ] Who?\n  With {SECRET}.\n"
+    e = refused(begin(s, new(s, "Orders", kind="design", text=text)), "SECRET_IN_TEXT")
+    assert "Hunter2" not in e.message + e.hint and projects(s) == []

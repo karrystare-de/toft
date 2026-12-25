@@ -24,6 +24,7 @@ from toft_docs.library_trash import HANDLERS as LIBRARY_TRASH
 from toft_docs.library_uses import HANDLERS as LIBRARY_USES
 from toft_docs.params import DOCUMENT, KIND, TEMPLATE
 from toft_docs.search import Search
+from toft_docs.start_project import DESIGN_PERSONAL
 from toft_docs.start_project import HANDLERS as STARTING
 from toft_docs.trash import HANDLERS as TRASH
 from toft_docs.undoing import Undo
@@ -70,6 +71,7 @@ MODULE = ModuleSpec(
         LIBRARY_FILE: NameSource("artifacts.names", key="artifacts", where={"type": LIBRARY_FILE}),
         KIND: NameSource("docs.kinds", key="kinds"),
         TEMPLATE: NameSource("docs.templates", key="templates"),
+        DESIGN_PERSONAL: NameSource("docs.design_show", key="personal", given=("doc",)),
     },
 )
 

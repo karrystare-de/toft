@@ -35,33 +35,34 @@ class DoctorNote(TypedDict):
 @dataclass(frozen=True)
 class Finding:
     """One thing out of step: its code, what is wrong, how to fix it, and what `--repair` does
-    about it (None: only a person can)."""
+    about it (None: only a person can). What `mend` gives back is not wrong, but is said: what
+    it left as it was, and why."""
 
     code: str
     what: str
     fix: str
-    mend: Callable[[], None] | None = None
+    mend: Callable[[], Iterable[Issue] | None] | None = None
 
     def issue(self) -> Issue:
         return Issue(self.code, self.what, self.fix)
 
-    def repaired(self) -> Issue | None:
-        """Mend it; what is still wrong, or None. A failure is its outcome, never the run's:
-        one bad thing keeps no other from being mended."""
+    def repaired(self) -> tuple[Issue | None, tuple[Issue, ...]]:
+        """Mend it; what is still wrong, or None, and what is to be said of it. A failure is its
+        outcome, never the run's: one bad thing keeps no other from being mended."""
         if self.mend is None:
-            return self.issue()
+            return self.issue(), ()
         try:
-            self.mend()
+            said = self.mend()
         except HandlerError as exc:
-            return Issue.from_error(exc)
-        return None
+            return Issue.from_error(exc), ()
+        return None, tuple(said or ())
 
 
 def report_of(
     findings: Iterable[Finding], *, repair: bool, notes: Iterable[DoctorNote] = ()
 ) -> Outcome:
     """A doctor's outcome: each finding a warning; with `repair`, what mending each came to
-    (`repaired`), PARTIAL when one is still there."""
+    (`repaired`), PARTIAL when one is still there; what mending one left is a warning."""
     found, noted = list(findings), list(notes)
     listed = [{"code": f.code, "what": f.what, "fix": f.fix} for f in found]
     report: dict[str, Any] = {"found": len(found), "findings": listed}
@@ -69,13 +70,15 @@ def report_of(
         report[NOTES] = noted
     if not repair:
         return Outcome(report=report, warnings=tuple(f.issue() for f in found))
-    done = [(f, f.repaired()) for f in found]
+    done = [(f, *f.repaired()) for f in found]
     report["repaired"] = [
         {"code": f.code, "outcome": "failed" if e else "fixed", "hint": e.hint if e else None}
-        for f, e in done
+        for f, e, _ in done
     ]
-    errors = tuple(e for _, e in done if e is not None)
-    return Outcome(Status.PARTIAL if errors else Status.SUCCESS, report, errors=errors)
+    errors = tuple(e for _, e, _ in done if e is not None)
+    said = tuple(one for _, _, its in done for one in its)
+    status = Status.PARTIAL if errors else Status.SUCCESS
+    return Outcome(status, report, errors=errors, warnings=said)
 
 
 def of_personal(cls: type[Catalog], upgrade: str, things: str) -> Iterator[Finding]:

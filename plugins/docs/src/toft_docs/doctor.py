@@ -51,7 +51,8 @@ class Doctor(DocsHandler):
     text said the new title; repair does the rest. DOCUMENT_MENTIONS_STALE: the mentions links of
     documents are not those their [[links]] ask for; repair makes them so. START_UNFINISHED:
     starting a project from a design stopped halfway; repair goes on with it, or takes back what is
-    left when it was being taken back. DOCUMENT_TEXT_UNSAVED: what docs edit could not keep in a
+    left when it was being taken back. What you changed since stays as it is, and is said
+    (START_LEFT). DOCUMENT_TEXT_UNSAVED: what docs edit could not keep in a
     document is still in its file, for you to open.
 
     In the library: LIBRARY_FILE_MISSING: the file of a library file is gone; give it back with
@@ -171,7 +172,8 @@ class Doctor(DocsHandler):
                 f"starting the project {row.plan.name} from the design {row.document_id} stopped "
                 f"halfway: the run {row.run_id}",
                 f"{documents.repair} "
-                + ("goes on with it" if row.state == "making" else "takes back what is left of it"),
+                + ("takes back what is left of it" if row.is_back else "goes on with it")
+                + f". Or take it back yourself: toft docs undo {row.run_id}",
                 partial(put_right, Starting(documents, row, by, resumed=True)),
             )
         if stale := out_of_step(documents):

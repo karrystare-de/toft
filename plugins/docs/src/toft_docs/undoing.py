@@ -37,7 +37,8 @@ class Undo(DocsChange):
     A design's tick, line or baseline; a log's carried lines; or a project started from a design,
     which goes to the trash: its tasks go, and the design has its stage back.
 
-    Once, for an hour, and only while what it changed is still as it left it."""
+    Once, for an hour, and only while what it changed is still as it left it. A start that stopped
+    halfway can be taken back at any time."""
 
     name = "docs.undo"
     params_cls = UndoParams
@@ -48,7 +49,7 @@ class Undo(DocsChange):
         after = stamp(clock.now() - clock.UNDO_FOR)
         with documents.to_write() as catalog:
             start = catalog.start(run_id)
-        if start is not None and start.state == "made" and start.held_at > after:
+        if start is not None and (start.state != "made" or start.held_at > after):
             report = undo(documents, start, request.run_id)
             return Outcome(report=report, artifacts=(start.document_id,))
         with documents.to_write() as catalog:
