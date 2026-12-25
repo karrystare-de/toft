@@ -4098,8 +4098,8 @@ Ported from `git show dc3289409f21:src/debox/lake/` and `src/debox/datasets/qual
 - `tables(lake=None)`: the lakes' folders that hold a Delta log (`storage.list(kind=lake)`,
   `storage.path`), joined with their `lake_table` artifacts.
 - `newest(tables)`: S0, hidden: the newest version of each table, or the version `@N` names, with its
-  `version_id` and when it was committed, from the log's folder and one commit. It opens no table,
-  so it takes 0.3 to 0.5 s for 500 *(ticket 129)*.
+  `version_id` and when it was committed, from the log's folder and one commit. It opens no table
+  (see "Which pipelines are behind" for what it costs) *(ticket 129)*.
 - `contracts()`: S0, hidden: the tables whose contract looks at a table (a relationship rule), each
   with those tables, whether they are there for it, and whether a write must have them. It reads the
   catalog, and looks at each of those tables' folder *(ticket 129)*.
@@ -7578,10 +7578,15 @@ nobody can tell. So nothing says "up to date". The best that is said is "no inpu
   list has `inputs_detail`, the state and the names, which plain output leaves out.
 - **What it costs.** `dataset.newest`, a hidden read of dataset's, answers for all tables in one call.
   It lists the log's folder and reads the newest commit alone, so it opens no table; what it read of a
-  commit is kept by the file's time and size. A page of 200 pipelines over 500 tables took 0.5 to
-  0.6 s before, and 0.3 s since, as the documents are read more lightly (`Step.stored`).
-  `pipeline.list` takes 0.3 s more than it did; what needs names alone (completion, Global's count,
-  `runtimes.gc`) leaves the inputs out (`inputs=False`).
+  commit is kept by the file's time and size. 500 tables take 0.3 s the first time and 0.2 s after
+  (1 s when Windows has none of the files in its memory). 200 pipelines that read 401 of those,
+  measured in turns with the code before it, medians of ten: the console's list 0.66 s as before at
+  first, and then 0.48 s for 0.67 s, as the documents are read more lightly (`Step.stored`).
+  `pipeline.list` 0.38 s for 0.04 s, and `toft pipeline list` as it is typed 3.9 s for 3.4 s. Most of
+  that is the look at the 401 logs (0.3 s) and at each step's args (0.1 s), which has no short cut:
+  args that this toft can't read may name any table. What needs names alone (completion, Global's
+  count, `runtimes.gc`) leaves the inputs out (`inputs=False`, `--no-inputs`), and takes no longer
+  than before.
 - **Who uses a thing** goes by the latest revision of each active pipeline. One that can't be read is
   told as one that may: a question that left it out would be answered with less than toft knows. No
   link is made for it *(owner's review: "no new link type")*. The console asks before `dataset.drop`,
