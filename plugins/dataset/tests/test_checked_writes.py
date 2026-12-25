@@ -420,7 +420,7 @@ def test_a_warn_rule_that_is_cut_short_still_refuses_the_write(t, monkeypatch):
             return self.con.execute(sql, *binds)
 
     real = engine.sandboxed
-    monkeypatch.setattr(engine, "sandboxed", lambda spill: Interrupted(real(spill)))
+    monkeypatch.setattr(engine, "sandboxed", lambda *a, **kw: Interrupted(real(*a, **kw)))
     rule = {"type": "sql", "sql": "SELECT * FROM data WHERE id < 0", "level": "warn"}
     ok(contract(t, rules=[rule]))
     e = error(write(t, "sales.orders", with_ids(2)))

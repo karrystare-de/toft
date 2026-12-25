@@ -24,6 +24,9 @@ width, numeric(p,s) is a decimal and numeric with no scale a decimal at `number_
 places (UNCONSTRAINED_NUMBER), timestamptz is UTC, date, time, bool and bytea map directly,
 and every other type (json, uuid, arrays, enums, ...) is read as PostgreSQL's own text of it.
 
+A text PostgreSQL cannot read is told by its line and its word (`_FAULTS`, `_place`), from the
+position the server gives in what psycopg sent it.
+
 Ported from debox (dc3289409f21, src/debox/modules/database/types/postgres/): the settings,
 the error codes (errors.py), the catalog queries (catalog.py) and the type policy of extracts
 (extract.py).
@@ -35,10 +38,23 @@ import contextlib
 import re
 import uuid
 from collections.abc import Iterator, Mapping
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from toft.contracts import Issue
-from toft.core.sql_text import POSTGRES
+from toft.core.sql_text import (
+    NO_COLUMN,
+    NO_FUNCTION,
+    NO_TABLE,
+    NOT_GROUPED,
+    NOT_READ,
+    OTHER_TYPES,
+    POSTGRES,
+    TWO_COLUMNS,
+    Fault,
+    name_at,
+    psycopg_at,
+)
 from toft_db import rows as arrow
 from toft_db import settings as profile_settings
 from toft_db.configs import PostgresConfig
@@ -46,9 +62,11 @@ from toft_db.engines import Access, DbObject, Login, TableColumn, config_of, fet
 from toft_db.errors import (
     Refusal,
     driver_missing,
+    placed_sql,
     refused,
     superuser_login,
     superuser_warning,
+    wrong_sql,
 )
 
 if TYPE_CHECKING:
@@ -66,6 +84,17 @@ _CODES: dict[str, tuple[Refusal, str]] = {
     "08006": (Refusal.NETWORK, "the connection to the server was lost"),
     "25001": (Refusal.READ_ONLY, "it tried to change the read-only transaction it runs in"),
     "25006": (Refusal.READ_ONLY, "it tried to write in a read-only transaction"),
+}
+# what is wrong with a caller's SQL, by its SQLSTATE
+_FAULTS: dict[str, Fault] = {
+    "42703": NO_COLUMN,
+    "42P01": NO_TABLE,
+    "3F000": replace(NO_TABLE, why="there is no such schema"),
+    "42883": NO_FUNCTION,  # an operator between two types too
+    "42601": NOT_READ,
+    "42702": TWO_COLUMNS,
+    "42803": NOT_GROUPED,  # an aggregate in WHERE too
+    "42804": OTHER_TYPES,
 }
 # the builtin types' oids read as an Arrow type of their own; every other is read as text
 _NUMERIC = 1700
@@ -215,10 +244,14 @@ class PostgresDatabase:
         ):
             _as_text(cur)
             cur.itersize = size
-            cur.execute(sql, dict(binds) or None)  # DECLARE ... CURSOR FOR, one statement
+            try:
+                cur.execute(sql, dict(binds) or None)  # DECLARE ... CURSOR FOR, one statement
+            except _driver().Error as exc:
+                at = _place(exc, sql, cursor_text(cur.name), with_binds=bool(binds))
+                raise _refused_sql(self._profile, exc, sql, at) from None
             scale = self._config.number_scale
             columns = [_column(d, scale, warnings) for d in cur.description or ()]
-            yield arrow.columns_batch(columns)
+            yield arrow.columns_batch(columns, sql, POSTGRES)
             while fetched := cur.fetchmany(size):
                 yield arrow.batch_of(fetched, columns)
         # closing it early leaves the block too: psycopg closes the cursor and rolls back
@@ -429,6 +462,36 @@ def _refused(profile: str, exc: BaseException) -> Exception:
             if pattern.search(text):
                 return refused(kind, profile, None, why)
     return refused(Refusal.OTHER, profile, said, "the call failed")
+
+
+def _refused_sql(profile: str, exc: BaseException, sql: str, at: int | None) -> Exception:
+    """What a refusal of the caller's `sql` is told as, about its letter `at` when the server
+    gave a place."""
+    code = sqlstate(exc) or ""
+    fault = _FAULTS.get(code)
+    if fault is None:
+        return placed_sql(_refused(profile, exc), sql, POSTGRES, at)
+    if fault is NO_FUNCTION and at is not None:
+        there = name_at(sql, POSTGRES, at)
+        fault = fault if there and there.called else OTHER_TYPES
+    return wrong_sql(sql, POSTGRES, profile, fault, at, f"SQLSTATE {code}")
+
+
+def cursor_text(name: str) -> str:
+    """What psycopg sends before the text of a query that the cursor `name` runs."""
+    return f'DECLARE "{name}" CURSOR FOR '
+
+
+def _place(exc: BaseException, sql: str, before: str, *, with_binds: bool) -> int | None:
+    """The letter of `sql`, from 0, that an error is about. The server counts letters from 1, in
+    what it was sent: `before`, then the text with `$1` for its first bind."""
+    position = getattr(getattr(exc, "diag", None), "statement_position", None)
+    if position is None or not str(position).isdigit():
+        return None
+    at = int(position) - 1 - len(before)
+    if at < 0:
+        return None
+    return psycopg_at(sql, at) if with_binds else at
 
 
 def _driver() -> Any:

@@ -115,7 +115,7 @@ async function run(): Promise<void> {
     </p>
     <p class="muted small">
       <template v-if="binds.length">The values reach only the database: no run, error or log keeps them. </template>
-      <template v-if="edited">The edited text runs as it is, saved or not, and Runs and jobs keeps it with the run: put values in binds, which are not kept.</template>
+      <template v-if="edited">The text runs as it is, saved or not, and Runs and jobs keeps it with the run: put values in binds, which are not kept.</template>
       <template v-else>Only what reads runs: the database refuses the rest.</template>
     </p>
   </section>

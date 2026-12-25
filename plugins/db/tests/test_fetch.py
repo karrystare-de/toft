@@ -495,10 +495,31 @@ def test_binds_that_are_no_json_values_or_names_are_invalid_params(s, erp, binds
             assert kept_out not in json.dumps(runs.query("SELECT * FROM runs"), default=str)
 
 
-def test_two_columns_of_one_name_are_duplicate_columns(s, local, app_db):
-    sql = "SELECT id, id FROM orders"
+@pytest.mark.parametrize(
+    ("sql", "said"),
+    [
+        ("SELECT id, note, id FROM orders", "1 and 3 of the query are both called `id`"),
+        ("SELECT * FROM orders a, orders b", "1 and 4 of the query are both called `id`"),
+        # what the SQL holds in quotes may be a value, and so may what a column has for its name
+        ('SELECT 1 AS "Marker7", 2 AS "Marker7"', "1 and 2 of the query have the same name"),
+        ("SELECT 1 AS 'Marker7', 2 AS 'Marker7'", "1 and 2 of the query have the same name"),
+        ("SELECT 'Marker7', 'Marker7'", "1 and 2 of the query have the same name"),
+        ("SELECT id + 70123, id + 70123 FROM orders", "1 and 2 of the query have the same name"),
+    ],
+)
+def test_two_columns_of_one_name_are_duplicate_columns(s, local, app_db, sql, said):
     e = failed(s.dispatch("db.fetch_all", profile=local, sql=sql), "DUPLICATE_COLUMNS")
-    assert "AS" in e.hint
+    assert e.message == f"columns {said}" and "AS" in e.hint
+
+
+def test_oracle_and_postgres_say_two_columns_of_one_name_too(s, erp, shop, oracle, postgres):
+    sql = 'SELECT a.id, 7 AS "Marker7", \'x\' AS "Marker7" FROM a'
+    oracle.queries[sql] = Result([("Marker7", NUMBER, 40, None, 9, 0, True)] * 2, [])
+    postgres.queries[sql] = Result([PgColumn("id", 23), PgColumn("id", 23)], [])
+    e = failed(s.dispatch("db.fetch_all", profile=erp, sql=sql), "DUPLICATE_COLUMNS")
+    assert e.message == "columns 1 and 2 of the query have the same name"
+    e = failed(s.dispatch("db.fetch_all", profile=shop, sql=sql), "DUPLICATE_COLUMNS")
+    assert e.message == "columns 1 and 2 of the query are both called `id`"
 
 
 def test_a_number_with_no_scale_warns_and_reads_at_number_scale(s, erp, oracle):

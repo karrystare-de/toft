@@ -10,6 +10,7 @@ import pytest
 from toft.core.errors import (
     ErrorCategory,
     HandlerError,
+    Place,
     add_hint,
     close_names,
     did_you_mean,
@@ -54,7 +55,7 @@ def test_a_code_that_is_not_upper_case_is_refused(code):
 
 
 def test_str_repr_pickle_and_copy_keep_every_part():
-    err = HandlerError(ErrorCategory.NOT_FOUND, "NOPE", "gone", hint="try x")
+    err = HandlerError(ErrorCategory.NOT_FOUND, "NOPE", "gone", hint="try x", at=Place(2, 7, 5))
 
     assert str(err) == "NOPE: gone"
     assert repr(err) == "HandlerError(NOT_FOUND, 'NOPE', 'gone')"
@@ -65,6 +66,7 @@ def test_str_repr_pickle_and_copy_keep_every_part():
             "gone",
             "try x",
         )
+        assert clone.at == Place(2, 7, 5)
 
 
 def test_did_you_mean_names_the_closest_name():
