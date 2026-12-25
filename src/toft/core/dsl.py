@@ -20,8 +20,8 @@ to the caller's when the expression compiles.
 DuckDB rounds one of two numbers to the other's type before it compares them or takes one. A caller
 that runs the SQL gives ``type_of``, which asks DuckDB what a part of it is, and then no digit is
 lost: the numbers are compared as they are, and one that the type of several has not fails. A value
-that ``json_get`` takes out of a text has all its digits too, and a text that is no JSON fails in
-toft's words.
+that ``json_get`` takes out of a text has all its digits too, as has all that ``parse_json`` gives,
+and a text that is no JSON fails in toft's words.
 
 Where the caller reads lookups (``lookups=True``: a pipeline's steps), ``lookup('vat_rate')`` is
 the value of the lookup of that name. The name is a text literal, so an expression says before
@@ -69,6 +69,7 @@ from toft.core.sql import (
     json_key_twice,
     json_value,
     json_value_of_ours,
+    json_whole,
     keys_of_path,
     list_has,
     literal,
@@ -1202,7 +1203,7 @@ class _Compiler:
         function = FUNCTIONS[name]
         args = [self.sql(a) for a in node.args]
         if self.type_of is not None:
-            of_json = name in ("json_get", "json_valid")
+            of_json = name in ("json_get", "json_valid", "parse_json")
             exact = self.of_json(node, args) if of_json else self.exact_call(name, node.args, args)
             if exact is not None:
                 return exact
@@ -1306,9 +1307,10 @@ class _Compiler:
     # -- JSON in a text
 
     def of_json(self, call: ast.Call, args: Sequence[str]) -> str | None:
-        """`call`, a `json_get` or a `json_valid`, with what DuckDB takes for JSON without a word
-        looked for; None when there is nothing to look for."""
-        node, valid = call.args[0], _called(call) == "json_valid"
+        """`call`, a `json_get`, a `json_valid` or a `parse_json`, with what DuckDB takes for JSON
+        without a word looked for; None when there is nothing to look for."""
+        node, name = call.args[0], _called(call)
+        valid = name == "json_valid"
         given = self.value(node, args[0])
         ours = given.type not in TEXTS  # of a struct or a number DuckDB writes the JSON itself
         if given.type == NO_TYPE or (ours and valid):
@@ -1320,16 +1322,20 @@ class _Compiler:
             text = self.once(node, given, held).sql
         if valid:
             return self.holding(held, json_is_valid(text))
+        item = f"{self.held}_one"
+        if name == "parse_json":
+            broken = "" if ours else self.error(self.no_json(given, "parse_json({})"))
+            return self.holding(held, json_whole(text, item, broken=broken))
         path, written = args[1], _text(call.args[1])
         keys = None if written is None else keys_of_path(written)
         many = keys is None and self.gives_many(call, args)
         if not many and not _is_plain(call.args[1]):  # one that gives many is the same in each row
             path = self.hold(path, held)
-        item = f"{self.held}_one"
         if ours:
             value = json_value_of_ours(text, path, item, many=many)
         else:
-            broken, twice = map(self.error, self.not_read(given, keys))
+            broken = self.error(self.no_json(given, "json_get({}, '$.a')"))
+            twice = self.error(self.key_twice(given, keys))
             value = json_value(text, path, keys, item, many=many, broken=broken, twice=twice)
         return self.holding(held, value)
 
@@ -1337,30 +1343,28 @@ class _Compiler:
         """Whether a `json_get` gives a list of values, as DuckDB does for a path with a `*`."""
         return self.type_said(call, f"json_extract_string({', '.join(args)})").endswith("[]")
 
-    def not_read(
-        self, given: Value, keys: Sequence[tuple[str, str]] | None
-    ) -> tuple[RaisedError, RaisedError]:
-        """The errors of `json_get` for a text that is no JSON, and for one with a key twice."""
-        text, of = given.sql, given.name or "x"
-        where = f"in `{given.name}`" if given.name else "it was given"
-        valid = json_is_valid(text)
-        two = f"CASE WHEN {valid} THEN {json_key_twice(text, keys)} END"
-        return (
-            RaisedError(
-                "JSON_INVALID",
-                f"{self.at}json_get takes JSON, and a text {where} is none",
-                f"For a null there, write case(json_valid({of}), json_get({of}, '$.a')). The "
-                f"condition `not json_valid({of})` finds these rows. NaN, Infinity and a comma "
-                "after the last value are no JSON either.",
-                self.count(f"NOT {valid}"),
-            ),
-            RaisedError(
-                "JSON_KEY_TWICE",
-                f"{self.at}json_get takes one value, and an object {where} has a key twice",
-                "Mend it where the JSON is made: one reader takes the first of the two, another "
-                f"the last. In SQL, json_extract_string({of}, '$.a') takes the first.",
-                self.count(two),
-            ),
+    def no_json(self, given: Value, call: str) -> RaisedError:
+        """The error of a text that is no JSON, for the function that `call` shows a call of."""
+        of, function = given.name or "x", call.partition("(")[0]
+        return RaisedError(
+            "JSON_INVALID",
+            f"{self.at}{function} takes JSON, and a text {_where(given)} is none",
+            f"For a null there, write case(json_valid({of}), {call.format(of)}). The "
+            f"condition `not json_valid({of})` finds these rows. NaN, Infinity and a comma "
+            "after the last value are no JSON either.",
+            self.count(f"NOT {json_is_valid(given.sql)}"),
+        )
+
+    def key_twice(self, given: Value, keys: Sequence[tuple[str, str]] | None) -> RaisedError:
+        """The error of `json_get` for a text with one of `keys` twice."""
+        text = given.sql
+        twice = f"CASE WHEN {json_is_valid(text)} THEN {json_key_twice(text, keys)} END"
+        return RaisedError(
+            "JSON_KEY_TWICE",
+            f"{self.at}json_get takes one value, and an object {_where(given)} has a key twice",
+            "Mend it where the JSON is made: one reader takes the first of the two, another "
+            f"the last. In SQL, json_extract_string({given.name or 'x'}, '$.a') takes the first.",
+            self.count(twice),
         )
 
     def count(self, test: str) -> str:
@@ -1509,6 +1513,11 @@ _A_TEXT = "a text"
 def _is_plain(node: ast.AST) -> bool:
     """Whether the SQL of `node` is a name or a literal, which may stand in it more than once."""
     return isinstance(node, ast.Name | ast.Constant) or _is_number(node) or _is_lookup(node)
+
+
+def _where(text: Value) -> str:
+    """Where a text is that an error speaks of: in its column, when it is one."""
+    return f"in `{text.name}`" if text.name else "it was given"
 
 
 def _said(value: Value) -> str:
