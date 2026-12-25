@@ -305,32 +305,41 @@ const problems = shallowRef<{ field: string; message: string; hint: string }[]>(
 const runFailure = shallowRef<Issue | null>(null)
 const asks = shallowRef<{ said: string[]; again: () => void } | null>(null)
 const starting = ref(false)
-async function run(given: Given, sent?: Sent, rev = query.value?.rev ?? 0, confirmed?: string[]): Promise<void> {
+/** What a run is of, as it was pressed. The question about production is answered later, and another
+ * revision may show by then: what was asked about is what runs, what its rows are called and what
+ * "Save all rows" writes. */
+interface Pressed extends Sent { name: string; engine: string; rev: number; text: string }
+function press(): Pressed {
+  const { name = '', engine = '', rev = 0, sql } = query.value ?? {}
+  const now = take()
+  return { ...now, name, engine, rev, text: now.sql ?? sql ?? '' }
+}
+async function run(given: Given, before?: Pressed, confirmed?: string[]): Promise<void> {
   if (starting.value) return
   starting.value = true
   problems.value = []
   runFailure.value = asks.value = null
-  const now = sent ?? take()
-  const { sql, called, placed } = now
-  const whole = sql ?? query.value?.sql ?? ''
+  const now = before ?? press()
+  const { sql, called, placed, rev } = now
   try {
     const begun = await start(
       ['query', props.name, 'rows'],
       { ...given, ...(sql === undefined ? { rev } : { sql }), once: crypto.randomUUID(), ...(confirmed ? { confirmed } : {}) },
-      { from: `${given.profile}, ${called ?? (sql === undefined ? `rev ${rev}` : 'the edited text')}`, what: 'query', size: given.size, placed, all: everything(whole, given) },
+      { from: `${given.profile}, ${called ?? (sql === undefined ? `rev ${rev}` : 'the edited text')}`, what: 'query', size: given.size, placed, all: everything(now, given) },
     )
     problems.value = begun.problems
-    // what is asked about is what runs, whatever is typed meanwhile
-    if (begun.asks.length) asks.value = { said: begun.asks, again: () => void run(given, now, rev, begun.asks) }
+    if (begun.asks.length) asks.value = { said: begun.asks, again: () => void run(given, now, begun.asks) }
   } catch (error) {
     runFailure.value = placed(failureOf(error))
   } finally {
     starting.value = false
   }
 }
-const everything = (text: string, { profile, binds: given }: Given): Everything => ({
-  operation: 'db.download', sent: { profile, sql: text, ...(given.length ? { binds: asJson(given) } : {}) }, file: query.value?.name ?? '',
-  sql: text, on: profile, values: given.map((one) => [bindIn(query.value?.engine ?? '', one.name), saidOf(one)]),
+// another query has the name now, and would run in the place of the one that was asked about
+watch(() => query.value?.id, () => { asks.value = null })
+const everything = ({ text, name, engine }: Pressed, { profile, binds: given }: Given): Everything => ({
+  operation: 'db.download', sent: { profile, sql: text, ...(given.length ? { binds: asJson(given) } : {}) }, file: name,
+  sql: text, on: profile, values: given.map((one) => [bindIn(engine, one.name), saidOf(one)]),
 })
 const act = computed(() => {
   if (part.value) return part.value.picked ? 'Run the picked text' : `Run statement ${part.value.no}`

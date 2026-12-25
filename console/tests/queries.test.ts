@@ -1179,6 +1179,38 @@ it('what is saved is what was run: the text, the values and the profile as they 
     [said.query.orders.query.sql, '{"region":"EU"}'], ['SELECT 1 AS other WHERE 1 = :region', '{"region":9007199254740993}'],
   ])
 })
+/** orders on production: its question is open, and the page asks for the query anew. */
+async function questioned(now: object) {
+  const asked = ({ body }: Asked) => ((body as { confirmed?: string[] }).confirmed ? { ...said.begun, started: 'C' } : said.asks)
+  const { page } = await runs(said.rows.opened, { ...downloads(), [`POST ${ONE}/rows`]: asked })
+  expect(page.all('dialog')).toHaveLength(1)
+  page.answers[ONE] = now
+  await later(11_000)
+  return page
+}
+it('a revision that is saved elsewhere while production is asked about is not the one that is saved whole', async () => {
+  const { query: was } = said.query.orders
+  const page = await questioned({ ...said.query.orders, query: { ...was, rev: 3, latest: 3, sql: 'SELECT 3 AS other WHERE 1 = :region', binds: ['region'] } })
+  expect(await sqlIn(page)).toContain('SELECT 3')
+  await page.press('Enter')
+  await later(500)
+  expect(page.of('/rows', 'POST').map(({ body }) => (body as { rev: number }).rev)).toEqual([2, 2])
+  expect(page.the('section[aria-label=Rows]', '').textContent).toContain('app, rev 2')
+  await page.press('Alt+S')
+  expect(page.the('dialog', 'Save all rows of orders').querySelector('pre')?.textContent).toBe(was.sql)
+  await page.fill('to_scope', 'out')
+  await page.press('Ctrl+Enter')
+  await later(500)
+  expect(saved(page).map(({ sql }) => sql)).toEqual([was.sql])
+})
+it('a question about a query whose name another one has now goes, and nothing runs', async () => {
+  const { query: was } = said.query.orders
+  const page = await questioned({ ...said.query.orders, query: { ...was, id: 'OTHER', sql: 'SELECT 9 AS other WHERE 1 = :region' } })
+  expect(page.all('dialog')).toEqual([])
+  await page.press('Enter')
+  await later(500)
+  expect(page.of('/rows', 'POST')).toHaveLength(1)
+})
 it('a file that is there already and stays is not said to be saved', async () => {
   const [file] = said.all_saved.report?.files as object[]
   const skipped = { ...said.all_saved, report: { profile: 'app', format: 'csv', dry_run: false, files: [{ ...file, action: 'skipped' }] } }
