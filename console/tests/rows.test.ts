@@ -202,6 +202,22 @@ describe('a list that changes under its reader', () => {
     expect(await went(page, 'ArrowDown')).toBe('A') // who walks on looks at it
     expect(press({ key: 'Enter' })).toBe(false)
   })
+  it('has the row again when the list was away for a while, unless its reader went on', async () => {
+    const { page, has } = await inRows('CBA')
+    await page.press('ArrowDown')
+    has.runs = []
+    await later(6000)
+    expect(at()).toBe('Filter runs')
+    has.runs = [...'DCBA']
+    await later(6000)
+    expect(at()).toBe('B')
+    has.runs = []
+    await later(6000)
+    await page.press('x', field(page))
+    has.runs = [...'CBA']
+    await later(6000)
+    expect([ids(page), at()]).toEqual(['CBA', 'Filter runs'])
+  })
   it('gives nothing the focus that a reader took away himself', async () => {
     const { page, has } = await inRows('CBA')
     ;(document.activeElement as HTMLElement).blur()

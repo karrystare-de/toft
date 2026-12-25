@@ -126,7 +126,7 @@ const cannot = computed(() => {
       <table class="written" :aria-label="`What you wrote in ${name}`">
         <thead><tr><th scope="col"><span class="hidden">Pick</span></th><th scope="col">What you wrote</th><th scope="col">Type</th><th scope="col">Last changed</th></tr></thead>
         <tbody>
-          <tr v-for="thing in rows" :key="thing.id" :class="{ picked: isPicked(thing.id) }">
+          <tr v-for="thing in rows" :key="thing.id" :data-row="thing.id" :class="{ picked: isPicked(thing.id) }">
             <td><input :id="`pick-${thing.id}`" type="checkbox" :checked="isPicked(thing.id)" @change="promote.pick(thing)"></td>
             <td>
               <label class="strong" :class="{ mono: !isTitle(thing.type) }" :for="`pick-${thing.id}`">{{ visible(thing.name) }}</label>
@@ -144,16 +144,16 @@ const cannot = computed(() => {
     </EmptyState>
     <p v-else-if="!failure" class="muted">Asking for what you wrote in {{ name }}…</p>
     <p class="muted small">
-      {{ shownLine }} Only what you wrote is listed. Lake tables, files in scopes, a project’s inputs and
+      <span data-rest>{{ shownLine }}</span> Only what you wrote is listed. Lake tables, files in scopes, a project’s inputs and
       outputs, and runs are data: they never leave {{ name }}. Reading this page records no run.
     </p>
-    <section v-if="past.copies.length && !filtered" class="group">
+    <section v-if="past.copies.length && !filtered" class="group" data-rows="before">
       <h2>Promoted from {{ name }} before</h2>
       <div class="scroll">
         <table class="past">
           <thead><tr><th scope="col">In Personal</th><th scope="col">Type</th><th scope="col">When</th></tr></thead>
           <tbody>
-            <tr v-for="copy in past.copies" :key="copy.id">
+            <tr v-for="copy in past.copies" :key="copy.id" :data-row="copy.id">
               <td>
                 <span class="named">
                   <LevelDot personal :read-only="copy.name !== null" />
@@ -167,7 +167,7 @@ const cannot = computed(() => {
           </tbody>
         </table>
       </div>
-      <p v-if="past.more" class="muted small">The last {{ past.copies.length }}. The run history of {{ name }} has every promote.</p>
+      <p v-if="past.more" class="muted small" data-rest>The last {{ past.copies.length }}. The run history of {{ name }} has every promote.</p>
     </section>
     <div class="pick-bar">
       <span class="grow" role="status">

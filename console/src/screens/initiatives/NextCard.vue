@@ -9,7 +9,6 @@ import { pageIn } from '../../levels'
 import { visible } from '../../text'
 import AddLine from '../tasks/AddLine.vue'
 import DuePill from '../tasks/DuePill.vue'
-import { useTaskFocus } from '../tasks/focus'
 import { closedDay, fixedAt, isClosed, isPersonals, lower, many, titleOf, type Typed } from '../tasks/tasks'
 import { wasMadeNow } from './fresh'
 import { isEnded, tally, type TaskLine, type Whole } from './initiatives'
@@ -48,14 +47,12 @@ const stopped = (task: TaskLine) => props.fixed ?? fixedAt(props.level, { id: ta
 
 const adds = useTemplateRef('adds')
 onMounted(() => { if (wasMadeNow(props.one.id)) focusFrom(adds.value?.field ?? null) })
-const box = useTemplateRef('box')
-useTaskFocus(() => box.value)
 </script>
 
 <template>
-  <section ref="box" class="card double rows" tabindex="-1" aria-label="Next">
+  <section class="card double rows" tabindex="-1" aria-label="Next" data-rows="next">
     <div class="row tight"><h2>Next</h2><span class="muted">{{ line }}</span></div>
-    <div v-for="task in shown" :key="task.id" class="next" :data-task="task.id">
+    <div v-for="task in shown" :key="task.id" class="next" :data-row="task.id">
       <input
         type="checkbox" :checked="task.status === 'done'" :disabled="!!stopped(task)" :title="stopped(task) ?? undefined" :aria-label="`${isClosed(task) ? 'Open again' : 'Mark done'}: ${titleOf(task)}`"
         @click.prevent="toggle(task)"
@@ -69,7 +66,7 @@ useTaskFocus(() => box.value)
       <DuePill v-else :task="task" :today="today" />
     </div>
     <p v-if="!shown.length">{{ none }}</p>
-    <div v-if="all || more"><KeyButton alike small @press="all = !all">{{ all ? 'Show only what is next' : `Show ${more}` }}</KeyButton></div>
+    <div v-if="all || more" :data-rest="all ? undefined : ''"><KeyButton alike small @press="all = !all">{{ all ? 'Show only what is next' : `Show ${more}` }}</KeyButton></div>
     <AddLine v-if="!fixed" ref="adds" :level="level" :today="today" label="Add a task to it" :placeholder="one.tasks.length ? 'Add a task to it, Enter saves' : 'Its first task, Enter saves'" :add="add" />
   </section>
 </template>

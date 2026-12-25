@@ -4,7 +4,7 @@
 // the server nothing, but for a text, a priority or an initiative: those look at every task there
 // ever was.
 import { computed, ref, shallowRef, useTemplateRef } from 'vue'
-import { get, inLevel, post } from '../../api'
+import { type Failure, get, inLevel, post } from '../../api'
 import { useChanges } from '../../changes'
 import ChoiceRow from '../../components/ChoiceRow.vue'
 import EmptyState from '../../components/EmptyState.vue'
@@ -118,6 +118,9 @@ const later = (task: Task) => {
   const asked = { due: plus(today.value, 1) }
   return change<Updated>(['tasks', task.id, 'update'], asked, (answer) => saidOfUpdate(asked, answer, today.value))
 }
+/** A day that was typed waits its turn, and says itself why it was refused. */
+const giveDay = (task: Task, day: string, refused: (failure: Failure) => void) =>
+  inTurn<Updated>(['tasks', task.id, 'update'], { due: day }, (answer) => saidOfUpdate({ due: day }, answer, today.value), refused)
 const move = (task: Task, to: Status) => inTurn(['tasks', 'status'], { status: to, tasks: [task.id] }, said)
 const waitFor = (task: Task, whom: string) => {
   const asked = { waiting_for: whom }
@@ -158,7 +161,7 @@ const added = (report: Record<string, unknown>) => saidOfNew(report as unknown a
         <span>A task needs only a title. Add one here, or with <TypedCommand :command="`--tenant ${level} work create &quot;Reply to the DBA&quot; --due fri`" />.</span>
       </EmptyState>
       <template v-else>
-        <NextTasks :level="level" :tasks="tasks" :today="today" :fixed="fixed" :making="making" @done="finish" @later="later" @all="moveAll" />
+        <NextTasks :level="level" :tasks="tasks" :today="today" :fixed="fixed" :making="making" :give="giveDay" @done="finish" @later="later" @all="moveAll" />
         <div class="row">
           <div class="segments" role="group" aria-label="Show as">
             <KeyButton alike look="segment" :current="!asList" @press="show('board')">Board</KeyButton>

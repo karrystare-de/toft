@@ -68,7 +68,7 @@ onUnmounted(followFocus(router, () => main.value, () => present.value))
 // two pages side by side
 const inSide = () => !!side.value?.here()
 async function openBeside(place: Place): Promise<void> {
-  if (!inSide()) leftAt.main = rowKept(() => main.value)
+  if (!inSide()) leftAt.main = rowKept(document.activeElement)
   leftAt.side = null // another page
   beside.value = { level: level.value, place }
   await nextTick()
@@ -79,7 +79,7 @@ const leftAt: Record<'main' | 'side', (() => boolean) | null> = { main: null, si
 /** Go to the page, or to the one beside it: to the row it was left at, else to its start, which scrolls
  * neither. */
 function toOther(aside: boolean): void {
-  if (aside !== inSide()) leftAt[aside ? 'main' : 'side'] = rowKept(() => (aside ? main.value : side.value?.box))
+  if (aside !== inSide()) leftAt[aside ? 'main' : 'side'] = rowKept(document.activeElement)
   if (!leftAt[aside ? 'side' : 'main']?.()) (aside ? side.value : main.value)?.focus({ preventScroll: true })
 }
 followLost(beside, () => ({ focus: () => toOther(false) })) // the side was closed by its own button

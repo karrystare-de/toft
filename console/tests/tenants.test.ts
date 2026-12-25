@@ -66,7 +66,7 @@ function waiting() {
 }
 const BUSY = () => refused(503, 'LEVEL_BUSY', 'another call of this level still runs', 'Try again when it has ended.')
 const FIELD = 'One word, name or code a line'
-const rowOf = (page: Awaited<ReturnType<typeof open>>, name: string) => page.the(`[data-tenant=${name}]`, '')
+const rowOf = (page: Awaited<ReturnType<typeof open>>, name: string) => page.the(`[data-row=${name}]`, '')
 const box = (page: Awaited<ReturnType<typeof open>>) => page.the('textarea', '') as HTMLTextAreaElement
 /** Press a button as a hand or a Tab and Enter does: it has the focus then. */
 async function pressOn(page: Awaited<ReturnType<typeof open>>, selector: string, name: string): Promise<void> {
@@ -82,9 +82,9 @@ describe('the tenants', () => {
   it('stand in their groups, with what each can be done with', async () => {
     const page = await open('/l/personal/tenants', server().answers)
     expect(page.text).toContain('2 active tenants, 1 finished and archived, and your own level. 1 has no words yet for promote to look for.')
-    const names = (group: string) => groupOf(page, group).querySelectorAll('[data-tenant]')
-    expect([...names('Active')].map((one) => (one as HTMLElement).dataset.tenant)).toEqual(['acme', 'borealis'])
-    expect([...names('Archived')].map((one) => (one as HTMLElement).dataset.tenant)).toEqual(['dunmore'])
+    const names = (group: string) => groupOf(page, group).querySelectorAll('[data-row]')
+    expect([...names('Active')].map((one) => (one as HTMLElement).dataset.row)).toEqual(['acme', 'borealis'])
+    expect([...names('Archived')].map((one) => (one as HTMLElement).dataset.row)).toEqual(['dunmore'])
     expect(rowOf(page, 'acme').textContent).toMatch(/Acme Retail.*acme.*2 Mar.*no.*2 words/)
     expect(rowOf(page, 'borealis').textContent).toContain('no words yet')
     const personal = rowOf(page, 'personal')
@@ -107,8 +107,8 @@ describe('the tenants', () => {
     world.change('acme', { display_name: '\u{1F33F}'.repeat(3000) })
     const page = await open('/l/personal/tenants', answers)
     const cut = `${'\u{1F33F}'.repeat(200)}…`
-    expect(page.the('[data-tenant=acme] a.strong', '').textContent).toBe(cut)
-    await page.click(page.the('[data-tenant=acme] button', ''))
+    expect(page.the('[data-row=acme] a.strong', '').textContent).toBe(cut)
+    await page.click(page.the('[data-row=acme] button', ''))
     expect(page.the('dialog.confirm b', '').textContent).toBe(`Archive ${cut}?`)
   })
 
@@ -117,7 +117,7 @@ describe('the tenants', () => {
     expect(page.text).toContain('Global is read-only.')
     expect(page.all('main button')).toEqual([])
     expect(page.link('Open in Personal').getAttribute('href')).toBe('/l/personal/tenants')
-    await page.click(page.the('[data-tenant=acme] td:first-child a', ''))
+    await page.click(page.the('[data-row=acme] td:first-child a', ''))
     expect(window.location.pathname).toBe('/global/tenants/acme')
     expect(page.text).toContain('2 words')
     expect(page.all('main button')).toEqual([])
@@ -146,7 +146,7 @@ describe('archiving', () => {
   it('asks first, says what still runs and that the secrets stay, and can be undone', async () => {
     const { answers, world } = server()
     const page = await open('/l/personal/tenants', { ...answers, [GOES_ON]: { running: 2, waiting: 0 } })
-    await pressOn(page, '[data-tenant=acme] button', 'Archive')
+    await pressOn(page, '[data-row=acme] button', 'Archive')
     const question = page.the('dialog', 'Archive Acme Retail?')
     expect(question.textContent).toContain('2 runs are still going in acme')
     expect(question.textContent).toContain('waits, with what it made, until you bring acme back')
@@ -157,7 +157,7 @@ describe('archiving', () => {
     expect(world.tenants[1]?.status).toBe('active')
     expect(focused()).toContain('Archive Acme Retail')
 
-    await pressOn(page, '[data-tenant=acme] button', 'Archive')
+    await pressOn(page, '[data-row=acme] button', 'Archive')
     await moment()
     await page.press('Enter')
     expect(page.of('/acme/archive', 'POST')).toHaveLength(1)
@@ -177,7 +177,7 @@ describe('archiving', () => {
   it('says how many jobs have ended and wait, as it is now', async () => {
     let now = { running: 0, waiting: 2 }
     const page = await open('/l/personal/tenants', { ...server().answers, [GOES_ON]: () => now })
-    await pressOn(page, '[data-tenant=acme] button', 'Archive')
+    await pressOn(page, '[data-row=acme] button', 'Archive')
     const said = () => page.the('dialog p[aria-live]', '').textContent
     expect(said()).toBe('2 jobs have ended and wait to be collected: they stay as they are until you bring acme back.')
     now = { running: 1, waiting: 1 }
@@ -189,23 +189,23 @@ describe('archiving', () => {
   })
   it('says when it can’t be told what still runs, in the dialog alone, as it covers the page', async () => {
     const page = await open('/l/personal/tenants', { ...server().answers, [GOES_ON]: refused(503, 'LEVEL_BUSY', 'acme is busy', 'Wait.') })
-    await pressOn(page, '[data-tenant=acme] button', 'Archive')
+    await pressOn(page, '[data-row=acme] button', 'Archive')
     expect(page.the('dialog', 'Archive').textContent).toContain('acme does not say what still runs in it: acme is busy')
     expect(page.text.split('acme is busy')).toHaveLength(2)
   })
   it('is done one at a time: no other is asked for while one is on its way', async () => {
     const back = waiting()
     const page = await open('/l/personal/tenants', { ...server().answers, 'POST /api/tenants/dunmore/unarchive': back.answer })
-    const bringBack = page.the('[data-tenant=dunmore] button', 'Bring back')
+    const bringBack = page.the('[data-row=dunmore] button', 'Bring back')
     bringBack.click()
     bringBack.click()
     await settled()
-    await pressOn(page, '[data-tenant=acme] button', 'Archive')
+    await pressOn(page, '[data-row=acme] button', 'Archive')
     expect(page.all('dialog')).toEqual([])
     await back.give({ ...tenant('dunmore'), already: false, run_id: 'RUN-BACK' })
     expect(page.of('/dunmore/unarchive', 'POST')).toHaveLength(1)
     await moment()
-    await pressOn(page, '[data-tenant=acme] button', 'Archive')
+    await pressOn(page, '[data-row=acme] button', 'Archive')
     await moment()
     const act = page.the('dialog button', 'Archive acme')
     act.click()
@@ -217,7 +217,7 @@ describe('archiving', () => {
     const { answers, world } = server()
     const page = await open('/l/personal/tenants', answers)
     world.tenants = world.tenants.map((one) => (one.name === 'acme' ? { ...one, status: 'archived' } : one))
-    await pressOn(page, '[data-tenant=acme] button', 'Archive')
+    await pressOn(page, '[data-row=acme] button', 'Archive')
     await moment()
     await page.press('Enter')
     expect(page.text).toContain('Acme Retail was archived already')
@@ -240,7 +240,7 @@ describe('archiving', () => {
   it('goes on asking nothing once its page was left', async () => {
     const { answers } = server()
     const page = await open('/l/personal/tenants', answers)
-    await pressOn(page, '[data-tenant=acme] button', 'Archive')
+    await pressOn(page, '[data-row=acme] button', 'Archive')
     await moment()
     await page.press('Enter')
     await page.click(page.the('nav a', 'Artifacts'))
@@ -673,9 +673,9 @@ describe('words', () => {
 describe('what the server really answers', () => {
   it('shows as the list, and as the page of a tenant', async () => {
     const page = await open('/l/acme/tenants', { '/api/start': REAL.start, '/api/tenants': REAL.tenants })
-    expect(page.all('[data-tenant]')).toHaveLength(REAL.tenants.tenants.length)
+    expect(page.all('[data-row]')).toHaveLength(REAL.tenants.tenants.length)
     expect(page.text).not.toMatch(/null|undefined/)
-    await page.click(page.the('[data-tenant=acme] a', 'Settings of'))
+    await page.click(page.the('[data-row=acme] a', 'Settings of'))
     close()
     for (const shown of [REAL.settings.set, REAL.settings.never_set]) {
       const own = await open('/l/acme/tenants/acme', { '/api/start': REAL.start, '/api/tenants': REAL.tenants, [WORDS]: shown })

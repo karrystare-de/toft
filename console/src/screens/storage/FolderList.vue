@@ -73,7 +73,7 @@ const crumbs = computed(() => {
     <table class="files" :aria-label="`In ${[name, ...crumbs.map(({ part }) => part)].map(visible).join('/')}`">
       <thead><tr><th scope="col">Name</th><th scope="col">Size</th><th scope="col">Modified</th><th v-if="!fixed" scope="col">Action</th></tr></thead>
       <tbody>
-        <tr v-for="entry in rows" :key="entry.name">
+        <tr v-for="entry in rows" :key="entry.name" :data-row="pathOf(entry)">
           <td>
             <div class="named mono">
               <ShapeIcon :shape="entry.kind === 'folder' ? 'folder' : entry.kind === 'file' ? 'file' : 'link'" />
@@ -94,6 +94,6 @@ const crumbs = computed(() => {
   <p v-else class="muted">Reading the folder…</p>
   <div v-if="more && rows.length" class="row">
     <KeyButton v-if="!full" act="showMore" :unavailable="loadingMore ? 'They are on their way' : null" @press="loadMore">More of this folder</KeyButton>
-    <span class="muted small">{{ rows.length }} of {{ total }} shown{{ full ? `: the list stops at ${MOST}, and a filter finds the others` : '' }}</span>
+    <span class="muted small" data-rest>{{ rows.length }} of {{ total }} shown{{ full ? `: the list stops at ${MOST}, and a filter finds the others` : '' }}</span>
   </div>
 </template>

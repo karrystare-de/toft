@@ -1,10 +1,9 @@
 <script setup lang="ts">
 // A task's subtasks, one level deep, and a line that adds one.
-import { computed, useTemplateRef } from 'vue'
+import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { pageIn } from '../../levels'
 import AddLine from './AddLine.vue'
-import { useTaskFocus } from './focus'
 import { dueText, isClosed, kindOf, lower, many, titleOf, type Typed, type Whole } from './tasks'
 
 type Sub = Whole['subtasks'][number]
@@ -23,15 +22,12 @@ const about = (sub: Sub) => [
   sub.due && !isClosed(sub) ? `due ${dueText(sub, props.today)}` : '',
   sub.repeats && !isClosed(sub) ? `repeats ${sub.repeats}` : '',
 ].filter(Boolean).join(', ')
-
-const box = useTemplateRef('box')
-useTaskFocus(() => box.value)
 </script>
 
 <template>
-  <section ref="box" class="card" tabindex="-1" aria-label="Subtasks">
+  <section class="card" tabindex="-1" aria-label="Subtasks" data-rows="subtasks">
     <div class="row tight"><h2>Subtasks</h2><span class="muted">{{ line }}</span></div>
-    <div v-for="sub in task.subtasks" :key="sub.id" class="row sub" :data-task="sub.id">
+    <div v-for="sub in task.subtasks" :key="sub.id" class="row sub" :data-row="sub.id">
       <input
         type="checkbox" :checked="sub.status === 'done'" :disabled="!!fixed" :title="fixed ?? undefined" :aria-label="`${isClosed(sub) ? 'Open again' : 'Mark done'}: ${titleOf(sub)}`"
         @click.prevent="toggle(sub)"

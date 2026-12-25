@@ -104,6 +104,7 @@ const HOT = /^(Shift\+)?(Ctrl|Alt)\+|^F\d+$/
 const SAME: Record<string, string> = {
   'In the rows Ctrl+C': 'it copies, the whole value', 'In the SQL Ctrl+Z': 'Undo, of what was typed', 'In the text Ctrl+Z': 'Undo, of what was typed',
   'In the text Ctrl+Enter': 'it opens a link, as on a row', 'In the SQL Ctrl+D': 'the browser’s bookmark is no use in a text', 'In the text Ctrl+D': 'as in the SQL',
+  'On the board Ctrl+Enter': 'it opens a row in a tab', 'On the board Alt+Enter': 'it opens a row beside', 'On a row Ctrl+Enter': 'the same', 'On a row Alt+Enter': 'the same',
   'On the board Tab': 'a card that is picked up stays with who holds it',
 }
 /** What a text does with these is what the browser does, there: all of it, and the next one found. */

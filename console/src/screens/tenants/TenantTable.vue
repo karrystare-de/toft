@@ -25,7 +25,7 @@ const page = ({ name }: Tenant) => pageIn(props.level ?? null, 'tenants', name)
         </tr>
       </thead>
       <tbody>
-        <tr v-for="one in tenants" :key="one.name" :data-tenant="one.name">
+        <tr v-for="one in tenants" :key="one.name" :data-row="one.name">
           <td>
             <span class="named">
               <LevelDot :personal="one.personal" />

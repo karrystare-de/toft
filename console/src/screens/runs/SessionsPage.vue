@@ -58,7 +58,7 @@ async function finish(): Promise<void> {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="one in sessions" :key="one.token">
+            <tr v-for="one in sessions" :key="one.token" :data-row="one.token">
               <td><span class="mono" :title="visible(one.token)">{{ short(one.token) }}</span><div class="muted under">opened {{ startedAt(one.opened_at) }}</div></td>
               <td><template v-if="one.current">this console</template><StartedFrom v-else :of="one" /><div v-if="one.notebook" class="muted under">{{ visible(openedBy(one.opened_by)) }}</div></td>
               <td>{{ visible(one.tenant ?? '–') }}</td>

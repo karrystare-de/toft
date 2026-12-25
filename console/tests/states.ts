@@ -198,6 +198,7 @@ export const FURTHER: State[] = [
   { name: 'a preset whose name is taken', address: '/l/acme/runs/A', answers: { [RUN]: { ...REAL.run.succeeded, run_id: 'A' }, [`POST ${AT}/presets`]: () => refused(409, 'PRESET_EXISTS', 'there is a preset of this name here already', 'Pick another name.') }, go: async (page) => { await click(page, 'Save as preset'); await later(500); await page.press('Ctrl+Enter') } },
   { name: 'a card that is picked up with the keys', address: '/l/acme/tasks', answers: SAMPLES.tasks?.answers ?? {}, go: async (page) => { page.all('.board a')[0]?.focus(); await page.press(' ') } },
   { name: 'tasks that are picked', address: '/l/acme/tasks?show=list', answers: { ...SAMPLES.tasks?.answers, [`POST ${AT}/tasks/priority`]: () => ({ ...REAL.many.priority, ...undoneBy() }), [`POST ${AT}/tasks/status`]: () => ({ ...REAL.tasks.done, ...undoneBy() }) }, go: async (page) => { for (const box of page.all<HTMLInputElement>('tbody input[type=checkbox]').slice(0, 2)) await page.click(box); await page.fill('Set the priority to', 'high').catch(() => undefined) } },
+  { name: 'a task of what comes next', address: '/l/acme/tasks', answers: SAMPLES.tasks?.answers ?? {}, go: (page) => page.press('Alt+F') },
   { name: 'a tenant that is archived', address: '/l/acme/tenants/dunmore', answers: { '/api/tenants': { tenants: REAL.tenants.tenants.map((one, at) => (at ? one : { ...one, name: 'dunmore', status: 'archived', personal: false })) }, '/api/start': { ...REAL.start, levels: [...REAL.start.levels, { name: 'dunmore', display_name: null, status: 'archived', current: false }] } }, go: () => undefined },
   { name: 'a tool that has no form', address: '/l/acme/commands/toolkit.x', answers: { [`${AT}/tools`]: { operations: [{ ...REAL.tools.list.operations.find(({ kit, no_form }) => kit && no_form), name: 'toolkit.x' }] }, [`${AT}/commands/toolkit.x`]: () => refused(403, 'OPERATION_NOT_OFFERED', 'no', 'Elsewhere.') }, go: () => undefined },
   { name: 'a copy of Personal’s to take', address: '/l/acme/presets/personal%3Afetch-rates', answers: { [`${AT}/presets/personal%3Afetch-rates`]: { ...REAL.preset, id: REAL.use.look.from, name: 'personal:fetch-rates' }, [`POST ${AT}/use/look`]: REAL.use.look }, go: (page) => page.press('Alt+N') },
@@ -210,7 +211,7 @@ export const FURTHER: State[] = [
 /** Each part of a page that takes keys itself (`usePartKeys`): its name, a state that has it, and where
  * the focus goes in it; none where it has the focus already. */
 export const PARTS: [name: string, state: string, box: string][] = [
-  ['In the rows', 'the rows of a query', '[role=grid]'], ['In the graph', 'graph', '.graph'], ['On the board', 'tasks', '.board a'], ['On the board', 'a card that is picked up with the keys', ''],
+  ['On a row', 'runs', '[data-row] a'], ['On a row', 'a task of what comes next', ''], ['In the rows', 'the rows of a query', '[role=grid]'], ['In the graph', 'graph', '.graph'], ['On the board', 'tasks', '.board a'], ['On the board', 'a card that is picked up with the keys', ''],
   ['In the diagram', 'pipelines/:name', '.steps-box button[tabindex="0"]'], ['In the SQL', 'queries/:name', '.sql'], ['In the text', 'documents/:id', '.editor'],
   ['In the list', 'what supersedes an artifact', '[role=combobox]'], ['In the list', 'Ctrl+K', ''],
 ]

@@ -133,7 +133,7 @@ function made(query: string): void {
       <table class="queries">
         <thead><tr><th scope="col">Query</th><th scope="col">Engine</th><th scope="col">Last change</th><th scope="col">Last run</th></tr></thead>
         <tbody>
-          <tr v-for="line in rows" :key="line.name">
+          <tr v-for="line in rows" :key="line.id" :data-row="line.id">
             <td>
               <div class="named">
                 <LevelDot :personal="isPersonals(line) || !inTenant" :read-only="isPersonals(line)" />
@@ -175,7 +175,7 @@ function made(query: string): void {
     </EmptyState>
     <p v-else-if="!failure" class="muted">Asking for the queries of {{ name }}…</p>
     <div v-if="more && rows.length" class="row">
-      <span class="muted small">{{ rows.length }} of {{ library?.found }} shown</span>
+      <span class="muted small" data-rest>{{ rows.length }} of {{ library?.found }} shown</span>
       <KeyButton v-if="!full" act="showMore" :unavailable="loadingMore ? 'They are on their way' : null" @press="loadMore">More queries</KeyButton>
       <span v-else class="muted">The list stops at {{ MOST }}: a search finds the others.</span>
     </div>

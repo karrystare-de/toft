@@ -1,11 +1,10 @@
 <script setup lang="ts">
 // Every tenant, active and archived, and personal: make one, archive one that is finished, and
 // bring it back. Global shows the same, and changes nothing.
-import { onBeforeUnmount, ref, shallowRef, useTemplateRef } from 'vue'
+import { onBeforeUnmount, ref, shallowRef } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { type Failure, failureOf, post } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
-import { followLost } from '../../focus'
 import { pageIn, withQuery } from '../../levels'
 import { changed } from '../../notices'
 import { takenBack, type Told } from '../../undos'
@@ -22,13 +21,6 @@ const { active, archived, mine, line } = useGroups(() => tenants.value)
 const { archive, bringBack, making } = useArchiving(now)
 
 const asking = shallowRef<Tenant | null>(null)
-const box = useTemplateRef('box')
-// the row of a tenant that was archived or brought back, here or elsewhere, is in another table
-followLost(tenants, (had) => {
-  const name = had.closest<HTMLElement>('[data-tenant]')?.dataset.tenant
-  const row = [...box.value?.querySelectorAll<HTMLElement>('[data-tenant]') ?? []].find((one) => one.dataset.tenant === name)
-  return row?.querySelector('a')
-})
 function archiveIt(tenant: Tenant): void {
   asking.value = null
   void archive(tenant)
@@ -59,7 +51,7 @@ async function make(given: NewNames): Promise<Failure | null> {
 </script>
 
 <template>
-  <section ref="box" class="page">
+  <section class="page">
     <div class="row">
       <div class="grow">
         <h1>Tenants and settings</h1>

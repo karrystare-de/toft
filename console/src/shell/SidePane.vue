@@ -91,7 +91,7 @@ function swap(): void {
   void main.push(mine)
   void router.push(there)
 }
-defineExpose({ box, focus: (how?: FocusOptions) => box.value?.focus(how), here, name })
+defineExpose({ focus: (how?: FocusOptions) => box.value?.focus(how), here, name })
 </script>
 
 <template>

@@ -7,8 +7,8 @@ import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import { pageIn } from '../../levels'
 import { visible } from '../../text'
+import { useKept } from '../../visits'
 import DayPick from './DayPick.vue'
-import { useTaskFocus } from './focus'
 import {
   type AnySet, dueText, inInitiatives, inOrder, isClosed, isPersonals, kindOf, lower, many, MOST, partOf, PRIORITIES, type Priority, saidOfOne, type Seen, type Status,
   STATUSES, type Task, titleOf, type What,
@@ -30,7 +30,8 @@ const emit = defineEmits<{ older: [] }>()
 const ROWS = 200 // at first
 
 const all = computed(() => [...props.tasks].sort(inOrder))
-const most = ref(ROWS)
+const most = shallowRef(ROWS)
+useKept('most', most)
 const rows = computed(() => all.value.slice(0, most.value))
 /** Each with its `edit` as it was when it was ticked: one that changed since is told, and left. One
  * that a filter hides, or that is behind the rows that show, stays ticked; a change is for those
@@ -75,7 +76,6 @@ function pickAll(): void {
   picked.value = now
   changed()
 }
-const box = useTemplateRef('box')
 const allBox = useTemplateRef('allBox')
 function none(): void {
   picked.value = new Map()
@@ -121,11 +121,10 @@ const about = (task: Task) => [
   task.subtasks && `${task.subtasks_done} of ${task.subtasks} subtasks done`,
   task.status === 'waiting' && task.waiting_for && `for ${visible(task.waiting_for)}`,
 ].filter(Boolean).join(' · ')
-useTaskFocus(() => box.value)
 </script>
 
 <template>
-  <div ref="box" class="stack" tabindex="-1" role="group" aria-label="List">
+  <div class="stack" tabindex="-1" role="group" aria-label="List" data-rows="tasks">
     <section v-if="chosen.length" class="card picked" aria-label="Change several">
       <div class="row">
         <b role="status">{{ many(chosen.length, 'task') }} selected</b>
@@ -166,7 +165,7 @@ useTaskFocus(() => box.value)
           </tr>
         </thead>
         <tbody>
-          <tr v-for="task in rows" :key="task.id" :data-task="task.id">
+          <tr v-for="task in rows" :key="task.id" :data-row="task.id">
             <td class="tick"><input type="checkbox" :checked="picked.has(task.id) && !fixed(task)" :disabled="!!fixed(task)" :title="fixed(task) ?? undefined" :aria-label="`Select ${titleOf(task)}`" @change="pick(task)"></td>
             <td>
               <div class="named">
@@ -184,7 +183,7 @@ useTaskFocus(() => box.value)
       </table>
     </div>
     <div class="row small muted">
-      <span class="grow">{{ rows.length < all.length ? `The first ${many(rows.length, 'task')} of ${all.length.toLocaleString('en')}.` : `${many(rows.length, 'task')} shown.` }} Subtasks show under their task’s page, and here when they have a due date you filter by.</span>
+      <span class="grow"><span data-rest>{{ rows.length < all.length ? `The first ${many(rows.length, 'task')} of ${all.length.toLocaleString('en')}.` : `${many(rows.length, 'task')} shown.` }}</span> Subtasks show under their task’s page, and here when they have a due date you filter by.</span>
       <KeyButton v-if="rows.length < all.length" alike small @press="most += ROWS">Show more</KeyButton>
       <KeyButton v-else-if="older > 0" alike small @press="emit('older')">Show {{ older.toLocaleString('en') }} closed before</KeyButton>
     </div>

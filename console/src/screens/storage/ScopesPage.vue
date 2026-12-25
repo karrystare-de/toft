@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Screen 33, Storage: every scope of a level with what it takes, and personal's beside a tenant's
 // own, by filters. The rows are filtered here: the level's whole list is what the server gives.
-import { computed, ref, useTemplateRef, watch } from 'vue'
+import { computed, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import ChoiceRow from '../../components/ChoiceRow.vue'
 import EmptyState from '../../components/EmptyState.vue'
@@ -15,6 +15,7 @@ import { useFilterKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { visible } from '../../text'
 import { ago, wholeMoment } from '../../time'
+import { useKept } from '../../visits'
 import CallBox from '../search/CallBox.vue'
 import { useLook } from './doctor'
 import { addressOf, answers, choicesOf, countAgain, oldestOf, ownerOf, PICKED, touch, useScopes, whyFixed } from './scopes'
@@ -40,7 +41,8 @@ const all = computed(() => [...found.value?.scopes ?? [], ...found.value?.person
 const personal = computed(() => new Set(found.value?.personal.map(({ id }) => id)))
 const matching = computed(() => all.value.filter((scope) => answers(scope, filters.value)))
 const PAGE = 100
-const shown = ref(PAGE)
+const shown = shallowRef(PAGE)
+useKept('shown', shown)
 watch(filters, () => { shown.value = PAGE })
 const rows = computed(() => matching.value.slice(0, shown.value).map((scope) => {
   const theirs = personal.value.has(scope.id)
@@ -76,7 +78,7 @@ const making = ref(false)
           <tr><th v-for="head in ['Scope', 'Kind', 'Status', 'Classification', 'Owner', 'Size', 'Updated']" :key="head" scope="col">{{ head }}</th></tr>
         </thead>
         <tbody>
-          <tr v-for="{ scope, theirs, fixed } in rows" :key="scope.id">
+          <tr v-for="{ scope, theirs, fixed } in rows" :key="scope.id" :data-row="scope.id">
             <td>
               <div class="named">
                 <LevelDot v-if="theirs" personal />
@@ -99,7 +101,7 @@ const making = ref(false)
     <EmptyState v-else-if="all.length" title="No scopes match these filters"><span>Clear them to see all {{ all.length }}.</span></EmptyState>
     <p v-else-if="!found && !failure" class="muted">Asking for the scopes of {{ name }}…</p>
     <div v-if="matching.length > rows.length" class="row">
-      <KeyButton act="showMore" @press="shown += PAGE">More scopes</KeyButton><span class="muted small">{{ rows.length }} of {{ matching.length }} shown</span>
+      <KeyButton act="showMore" @press="shown += PAGE">More scopes</KeyButton><span class="muted small" data-rest>{{ rows.length }} of {{ matching.length }} shown</span>
     </div>
     <SizesNote v-if="found && all.length" :left="found.left" :at="oldestOf(all)" @again="countAgain(level)" />
     <p class="muted small">
