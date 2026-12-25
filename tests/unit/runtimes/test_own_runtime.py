@@ -213,7 +213,8 @@ def test_two_first_runs_of_two_pipelines_that_want_one_name_get_two(make_d, stor
     def slow() -> None:
         assert waiting.wait(WAIT_S)
 
-    storage.hooks["storage.env_add"] = slow
+    # it has the name's lock and no row yet: one that found its row would not wait for it
+    storage.hooks["storage.create"] = slow
     start = threading.Barrier(2, timeout=WAIT_S)
 
     def call(disp: Any, key: str) -> str:
