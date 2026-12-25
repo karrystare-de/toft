@@ -6,6 +6,7 @@ its handlers: one core implementation, never a copy per plugin. The operation ch
 profile's connector values where the class lives (`from_dict`, with the core's close-name
 hint), and the names of its settings when the class says which there are
 (`profile_settings`), so the vault checks them by child dispatch, never by importing a plugin.
+It also gives what a form asks for a profile there (`profile_form`), for the console.
 A platform has one owner: a second module that names it is refused when it registers.
 `platform_owner` is the one owner lookup: the planner adds the owner's engine feature for a
 profile (`<plugin>[<platform>]`), and the vault finds the owner's schema and probe with it.
@@ -57,6 +58,7 @@ class ConnectorSchema(Handler):
     params_cls = ConnectorSchemaParams
     safety_tier = "S0"
     hidden = True  # the vault's child; a person sees the fields in vault errors and docs
+    reads_only = True
 
     def on_handle(self, request: Request) -> Outcome:
         p = request.params
@@ -68,7 +70,8 @@ class ConnectorSchema(Handler):
         if p.values is not None:
             cls.from_dict(p.values)  # INVALID_CONFIG with a close name, never the key
         fields = to_json(describe_config(cls), f"the fields of {cls.__name__}")
-        report: dict[str, Any] = {"platform": p.platform, "fields": fields}
+        form = to_json(dataclasses.asdict(cls.profile_form()), f"the form of {cls.__name__}")
+        report: dict[str, Any] = {"platform": p.platform, "fields": fields, "form": form}
         known = cls.profile_settings()
         if known is not None:
             _refuse_unknown(p.platform, p.settings or {}, known)

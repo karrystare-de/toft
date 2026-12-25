@@ -6,8 +6,8 @@ After a change to an answer, write the file again and commit it with the page's 
 
     TOFT_WRITE_ANSWERS=1 uv run pytest tests/unit/console/test_answers.py
 
-What differs each time (ids, moments, how long, pids) is replaced, each id by one that sorts as
-it did."""
+What differs each time (ids, moments, how long, pids), and from one machine to the next (the SQLite
+of its Python), is replaced, each id by one that sorts as it did."""
 
 from __future__ import annotations
 
@@ -34,7 +34,14 @@ from toft.dispatch.jobs import LOG_FILE
 from toft.session import Session, TenantCommands
 from toft.storage.catalog import StorageCatalog
 from toft.storage.temp_problems import BAD_NAME
-from toft.testing import add_profile, inline_session, make_tenants
+from toft.testing import (
+    MemoryClipboard,
+    MemorySecrets,
+    add_profile,
+    inline_session,
+    make_tenants,
+)
+from toft.vault.configs import VaultConfig
 
 from ..storage.test_temp import insert_temp_row
 from .conftest import Browser, over_own_sessions
@@ -89,6 +96,8 @@ OF_A_KIT = re.compile(rf'(?:\\")?{re.escape(CHECKOUT)}(/[\w/.-]+)(?:\\")?')
 BACKUP = re.compile(r"personal-\d{4}-\d\d-\d\dT\d{4}")  # its name has when it was made
 VERSION_ID = re.compile(r'"version_id": "([0-9a-f]{16})"')  # of a lake table's version
 STATE = re.compile(r'(?<="state": ")[0-9a-f]{64}')  # of a graph; a word anywhere else
+SQLITE = re.compile(r"(?<=\bSQLite )\d+(?:\.\d+)+")  # what a test of an sqlite profile says it met
+PLANTED = "typed-in-the-vault-8Kq"  # the vault's secret, and a credential typed as a setting
 FORMS = ("storage.create", "storage.trash", "vault.export", "runtimes.explain")
 OF_BACKUPS = ("backup.create", "backup.restore", "backup.prune")
 
@@ -110,6 +119,7 @@ def settled(value: Any) -> Any:
     for at, found in enumerate(dict.fromkeys(VERSION_ID.findall(text)), 1):
         text = text.replace(found, f"{at:016x}")  # in what a check was of too
     text = STATE.sub("0" * 64, text)
+    text = SQLITE.sub("3.53.1", text)
     ids = {found: f"01K{at:023d}" for at, found in enumerate(sorted(set(ID.findall(text))), 1)}
     return json.loads(ID.sub(lambda m: ids[m[0]], text))
 
@@ -947,6 +957,90 @@ def pipelines_of() -> dict[str, Any]:
         }
 
 
+def vault_of(folder: Path) -> dict[str, Any]:
+    """What is said of a vault: a profile that answered its last test, one whose secret is gone from
+    the keyring, one that could not be opened, one that was changed since it was tested, one that
+    was never tested, and an archived one; in a tenant of its own, whose secrets and clipboard are
+    the test's. The secret that is typed for each of them is in no answer."""
+    at = "/api/levels/lantern/vault"
+    secrets = MemorySecrets()
+    vault = VaultConfig(secret_store=secrets, clipboard=MemoryClipboard())
+
+    def session(level: str, environment: str | None = None) -> Session:
+        return inline_session(level, environment=environment, vault=vault)
+
+    folder.mkdir()
+    for name in ("shop", "tills"):
+        with closing(sqlite3.connect(folder / f"{name}.db")) as con, con:
+            con.execute("CREATE TABLE orders (id INTEGER)")
+    make_tenants("lantern")
+    with over_own_sessions(session, open_in=session, open_reader=session) as browser:
+
+        def get(path: str = "") -> Any:
+            return browser.get(f"{at}{path}").json()
+
+        def post(path: str, **body: Any) -> Any:
+            return browser.post(f"{at}{path}", body).json()
+
+        def tested(name: str) -> dict[str, Any]:
+            body: dict[str, Any] = {"params": {"name": name}, "once": new_id()}
+            start = "/api/levels/lantern/commands/vault.test/start"
+            begun = browser.post(start, body).json()
+            if begun["asks"]:
+                begun = browser.post(start, {**body, "confirmed": begun["asks"]}).json()
+            started = f"/api/levels/lantern/started/{begun['started']}"
+            return until(lambda: now if (now := browser.get(started).json())["ended"] else None)
+
+        def path(name: str) -> dict[str, str]:
+            return {"path": f"{folder.as_posix()}/{name}.db"}
+
+        dwh = {"dsn": "dwh-scan.lantern.example:1521/DWH", "user": "toft_reader"}
+        files = {"host": "files.partner.example", "user": "orders", "port": "2222"}
+        added = post(
+            "", name="old-dwh", platform="oracle", settings=dwh, tag="prod", secret=PLANTED
+        )
+        archived = post("/profile/old-dwh/archive", id=added["id"])
+        post("", name="dwh", platform="oracle", settings=dwh, tag="prod", secret=PLANTED)
+        secrets.entries.clear()
+        post("", name="shop", platform="sqlite", settings=path("shop"), tag="prod")
+        post("", name="tills", platform="sqlite", settings=path("tills"), tag="dev")
+        post("", name="lost-file", platform="sqlite", settings=path("lost"), tag="dev")
+        post("", name="partner", platform="sftp", settings=files, secret=PLANTED)
+        post("", name="api", platform="http", settings={"base_url": "https://api.example/v2"})
+        with session("lantern") as s:
+            for name in ("one", "two"):
+                s.dispatch(
+                    "runs.preset_save", name=name, operation="db.list", params={"profile": "shop"}
+                ).raise_for_error()
+            tuned = {"call_timeout_ms": 600000}
+            s.dispatch("vault.edit", name="dwh", connector=tuned).raise_for_error()
+        tests = {name: tested(name) for name in ("shop", "tills", "dwh", "lost-file")}
+        edited = post("/profile/tills/edit", classification="confidential")
+        listed = get()
+        copied = post("/profile/partner/copy")
+        found = {
+            "list": listed,
+            "one": {name: get(f"/profile/{name}") for name in ("shop", "tills", "dwh", "lost-file",
+                                                               "partner", "api")},
+            "archived": get(f"/profile/{added['id']}"),
+            "gone": get("/profile/dhw"),
+            "forms": get("/forms"),
+            "count": get("/count"),
+            "added": added,
+            "edited": edited,
+            "was_archived": archived,
+            "copied": copied,
+            "on": get("/copied"),
+            "tested": tests,
+            "taken": post("", name="SHOP", platform="sqlite", settings=path("shop")),
+            "in_settings": post("", name="b", platform="http", settings={"token": PLANTED}),
+            "command": post("/command", name="b", platform="http", has_secret=True),
+        }  # fmt: skip
+    text = json.dumps(found)
+    assert PLANTED not in text
+    return json.loads(text.replace(folder.as_posix(), "/data"))
+
+
 def daily_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """What is said of the daily logs: on Friday 11 December 2026 the first one is made, on Monday
     the next, and lines of the first are carried over into it."""
@@ -1070,7 +1164,8 @@ def answers(tmp_path, start_job, gone_session, monkeypatch) -> dict[str, Any]:
                 "promote": promotes(browser),
                 "designs": designs_of(browser),
                 "library": library_of(browser, tmp_path / "files"),
-                "pipelines": pipelines_of(),  # the last, so the other ids stay as they were
+                "pipelines": pipelines_of(),
+                "vault": vault_of(tmp_path / "vault"),  # the last: the other ids stay as they were
                 "changes": numbered(get("levels/acme/changes")["changes"]),
                 "calls": numbered(get("calls")["calls"]),
             }

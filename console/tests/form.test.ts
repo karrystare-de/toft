@@ -468,6 +468,16 @@ describe('a secret', () => {
     await typed(page)
     expect(everywhere(page)).not.toContain(SECRET)
   })
+  it('has a field that shows nothing, not even how long it is, and says beside it that something is typed', async () => {
+    const page = await show('vault.export')
+    const beside = () => page.all('.typed-hidden').map((one) => one.textContent)
+    expect(beside()).toEqual(['nothing typed', 'nothing typed'])
+    await page.fill('passphrase', SECRET)
+    expect(beside()).toEqual(['typed, hidden', 'nothing typed'])
+    expect(hidden(page).every((field) => field.classList.contains('no-ink'))).toBe(true)
+    const [said] = hidden(page).map((field) => field.getAttribute('aria-describedby')?.split(' ').at(-1) ?? '')
+    expect(document.getElementById(said ?? '')?.textContent).toBe('typed, hidden')
+  })
   it('is typed twice alike, or nothing is sent', async () => {
     const page = await show('vault.export')
     await typed(page, 'something else')
