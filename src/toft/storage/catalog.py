@@ -194,8 +194,9 @@ class StorageCatalog(Catalog):
         )""",
         # the moves out of a temp scope that a session took over, for the one after it
         "ALTER TABLE scopes ADD COLUMN moving TEXT",
-        # the files toft wrote in a project that another module had it make, each with the
-        # SHA-256 of what it wrote: any other file in it is the owner's (`storage.since_made`).
+        # what toft writes in a project that another module has it make, kept before it does: each
+        # file with the SHA-256 of what it will hold, and each folder with none. Any other file in
+        # it is the owner's (`toft.storage.begun`, `storage.since_made`).
         # And what the owner picked of personal's for a project's context package
         """CREATE TABLE project_made (
             scope_id TEXT NOT NULL,
@@ -431,10 +432,13 @@ class StorageCatalog(Catalog):
             )
 
     def made_files(self, scope_id: str) -> dict[str, str]:
-        """What toft wrote in project `scope_id` when it made it: each file's path, and the
-        SHA-256 of its bytes."""
+        """What toft wrote in project `scope_id` as it made it, or was about to: each file's path,
+        and the SHA-256 of its bytes; each folder's, and nothing."""
         sql = "SELECT path, sha256 FROM project_made WHERE scope_id = ?"
         return {r["path"]: r["sha256"] for r in self.query(sql, (scope_id,))}
+
+    def forget_made_files(self, scope_id: str) -> None:
+        self.execute("DELETE FROM project_made WHERE scope_id = ?", (scope_id,))
 
     def keep_made_files(self, scope_id: str, made: Mapping[str, str]) -> None:
         for path, sha256 in made.items():

@@ -16,13 +16,12 @@ from toft.core.scoped_paths import ScopedPath
 from toft.dispatch import Outcome, Request
 from toft.storage import scopes, trash
 from toft.storage.base import StorageHandler
+from toft.storage.begun import GIT, has_work
 from toft.storage.catalog import read_catalog
 from toft.storage.context import is_own
 from toft.storage.lifecycle import CACHE, TOP_CACHES
 from toft.storage.projects import digest
 from toft.storage.template import CONTEXT_FOLDER
-
-GIT = ".git"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -94,14 +93,6 @@ def is_tofts(file: ScopedPath, path: str, made: Mapping[str, str]) -> bool:
         return path in made and digest(file.read_bytes()) == made[path]
     except HandlerError:
         return False
-
-
-def has_work(git: ScopedPath) -> bool:
-    """Whether a repository has more than the one commit toft made: git's own log of where it stood
-    has a line for each commit and each switch, and a file for what was stashed."""
-    log = git / "logs/HEAD"
-    lines = log.read_bytes().count(b"\n") if log.is_file() else 0
-    return lines > 1 or (git / "refs/stash").lexists()
 
 
 HANDLERS = (SinceMade,)

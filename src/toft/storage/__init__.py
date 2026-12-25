@@ -7,6 +7,7 @@ from dataclasses import replace
 
 from toft.dispatch import ModuleSpec, NameSource, Staged
 from toft.storage import (
+    begun,
     browsing,
     context,
     copying,
@@ -40,6 +41,7 @@ HANDLERS = (
     + updating.HANDLERS
     + source.HANDLERS
     + since_made.HANDLERS
+    + begun.HANDLERS
 )
 
 # what the shell completes and a terminal lists for a scope field, a project's and its tasks,

@@ -41,6 +41,7 @@ from toft.dispatch import (
     refuse_unless_sessions_module,
 )
 from toft.storage import (
+    begun,
     doctor,
     envgc,
     projects,
@@ -280,11 +281,17 @@ class Create(StorageHandler):
             return Outcome(report={**shown, "dry_run": True})
         made = scopes.Made()
         with StorageCatalog.for_tenant(self.tenant) as cat:
-            setup = None
+            setup = what = None
+            if config is not None and p.id is not None:
+                to_be, _ = scopes.planned(
+                    cat, self.tenant, p.scope, p.kind, alias=p.alias,
+                    classification=classification, purpose=purpose, who=who, id_=p.id,
+                )  # fmt: skip
+                what = begun.begin(cat, self.tenant, to_be, config, source)
             if config is not None:
                 setup = partial(
                     projects.scaffold, tenant=self.tenant, config=config, found=found, cat=cat,
-                    source=source, remember=p.id is not None,
+                    source=source, what=what,
                 )  # fmt: skip
             report = scopes.create(
                 cat, self.tenant, p.scope, p.kind, alias=p.alias,

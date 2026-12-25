@@ -16,6 +16,7 @@ from toft.dispatch import HandlerContext
 from toft.session import Session
 from toft.testing import inline_session
 from toft_work.catalog import CHANGES_KEPT, WorkCatalog
+from toft_work.params import AT_ONCE
 
 from .conftest import MAKER, catalog_file, listed, new, ok, refused, start, titles
 
@@ -211,8 +212,18 @@ def test_one_that_fails_midway_makes_none(s, project, monkeypatch):
         patch.setattr(HandlerContext, "dispatch", failing)
         refused(create(s, project), "CATALOG_BUSY")
     assert titles(s) == [] and links(s, project) == set()
-    assert ok(s.dispatch("work.doctor"))["findings"] == []
+    assert ok(s.dispatch("work.doctor"))["findings"] == [] and begun() == []
+    found = ok(s.dispatch("artifacts.find", type="task", status="all", wide=True))
+    assert found["artifacts"] == []  # it left none for the doctor to find in a minute
     assert len(ok(create(s, project))["tasks"]) == 2
+
+
+def test_more_than_can_be_made_at_once_are_refused(s, project):
+    many = [{"title": "One"}] * (AT_ONCE + 1)
+    for dry_run in (True, False):
+        e = refused(create(s, project, many, dry_run=dry_run), "INVALID_PARAMS")
+        assert str(AT_ONCE) in e.message
+    assert titles(s) == []
 
 
 def test_only_a_module_calls_it(s, project):

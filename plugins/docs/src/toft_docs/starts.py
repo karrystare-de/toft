@@ -385,8 +385,17 @@ class Starting:
                     self.hold(was.state, at=was.held_at)
                 raise
             self.hold(state, trashed=True)
+        elif not self.is_gone(found):
+            self.unmade()
         self.rest()
         self.forget()
+
+    def unmade(self) -> None:
+        """Take away the files of a project whose making was killed: no scope has them."""
+        name = self.plan.name
+        its = {"scope": name, "id": self.plan.project_id}
+        if self.documents.context.dispatch("storage.clear_begun", **its).report["stays"]:
+            self.stays.append(f"the folder {name} stays: it holds what toft did not write")
 
     def rest(self) -> None:
         """What goes after the project. Each part finds nothing to do when it was done before."""

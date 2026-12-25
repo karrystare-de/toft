@@ -674,6 +674,28 @@ def refuse_filled(row: ScopeRow, root: Path) -> None:
         )
 
 
+@dataclass(frozen=True)
+class ToWrite:
+    """What a project is made of: its debug port, each file's path with its text, and those of them
+    that git is not to keep."""
+
+    port: int
+    files: dict[str, str]
+    local: frozenset[str]
+
+
+def to_write(
+    tenant: TenantContext,
+    row: ScopeRow,
+    config: ProjectConfig,
+    port: int,
+    source: dict[str, str] | None,
+) -> ToWrite:
+    made = buttons_template(tenant, row, config, port)
+    files = template.project_files(made) if source is None else template.files_of(made, source)
+    return ToWrite(port, files, frozenset(template.ignored_files(made) - set(source or ())))
+
+
 def scaffold(
     row: ScopeRow,
     *,
@@ -682,7 +704,7 @@ def scaffold(
     found: Tools,
     cat: StorageCatalog,
     source: dict[str, str] | None = None,
-    remember: bool = False,
+    what: ToWrite | None = None,
 ) -> scopes.Filled:
     """Choose the project's debug port, then write the template's files that are not there
     yet, then `git init` and one first commit of them: `scopes.create`'s setup for a project,
@@ -690,14 +712,14 @@ def scaffold(
     and an undo that removes what it made; when it fails, it undoes itself before it raises.
     A folder that already holds a git repository keeps it, and gets no commit. With `source`
     the project is made of those files instead of the template's, in a folder that holds
-    nothing yet. `remember`: the catalog keeps what each file it wrote held, so that another
-    one is told from it later (`storage.since_made`)."""
+    nothing yet. `what`: what to write, when it was chosen and kept before this
+    (`toft.storage.begun`)."""
     root = scopes.checked_folder(tenant, row.name)
     if source is not None:
         refuse_filled(row, root)
-    port = new_debug_port(cat)
-    cat.keep_debug_port(row.id, port)
-    made = buttons_template(tenant, row, config, port)
+    if what is None:
+        what = to_write(tenant, row, config, new_debug_port(cat), source)
+    cat.keep_debug_port(row.id, what.port)
     written: list[ScopedPath] = []
     folders: list[ScopedPath] = []
     repo = root / ".git"
@@ -719,8 +741,7 @@ def scaffold(
 
     try:
         kept = []
-        files = template.project_files(made) if source is None else template.files_of(made, source)
-        for rel, text in files.items():
+        for rel, text in what.files.items():
             path = scopes.scoped(tenant, row, rel, writable=True)
             if path.exists():
                 kept.append(rel)
@@ -730,13 +751,6 @@ def scaffold(
                 folders.append(folder)
             path.write_text(text)
             written.append(path)
-        if remember:  # one kept is toft's too when a call that was killed wrote it
-            ours = {rel: digest(text.encode()) for rel, text in files.items()}
-            for rel in kept:
-                file = scopes.scoped(tenant, row, rel, writable=False)
-                if not (file.is_file() and digest(file.read_bytes()) == ours[rel]):
-                    del ours[rel]
-            cat.keep_made_files(row.id, ours)
         report: dict[str, Any] = {
             "project_kind": config.kind.value if source is None else None,
             "package": template.package_name(row.name) if source is None else None,
@@ -754,8 +768,7 @@ def scaffold(
         else:
             made_repo = True
             env = git_variables(tenant, row, root)
-            local = template.ignored_files(made) - set(source or ())
-            kept_by_git = [p for p in report["files"] if p not in local]
+            kept_by_git = [p for p in report["files"] if p not in what.local]
             message = FIRST_COMMIT if source is None else FIRST_OF_SOURCE
             report["first_commit"] = first_commit(found.git, root, env, kept_by_git, message)
     except BaseException:

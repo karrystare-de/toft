@@ -5,8 +5,10 @@ made it, and never anything else."""
 from __future__ import annotations
 
 import os
+import shutil
 import sqlite3
 import subprocess
+from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
 from typing import Any
@@ -15,6 +17,7 @@ import pytest
 
 from toft.core.ids import new_id
 from toft.dispatch import Dispatcher
+from toft.storage import projects
 
 from .conftest import as_, err, ok
 
@@ -134,3 +137,95 @@ def test_made_again_it_gets_the_artifact_it_was_killed_before(d, home, project, 
 def test_only_a_module_gives_an_id(d, home):
     err(d.dispatch("storage.create", scope="orders", id=new_id()), "INVALID_PARAMS")
     err(as_(d, "notes", "storage.create", scope="orders", id="no id"), "INVALID_PARAMS")
+
+
+# -- one whose making was killed ------------------------------------------------------------------
+
+
+@pytest.fixture
+def killed(d, home, files, id_, monkeypatch, tmp_path) -> Callable[[str], Path]:
+    """Makes the home what a kill leaves of it, right before the file `last` is in its place, or
+    after git's commit (`.git`); the folder of the project that was being made."""
+
+    def at(last: str) -> Path:
+        copy, real, commit = tmp_path / "killed", os.replace, projects.first_commit
+
+        def keep() -> None:
+            if not copy.exists():
+                shutil.copytree(home, copy, ignore=shutil.ignore_patterns("*-shm"))
+
+        def replacing(source: Any, target: Any, *args: Any, **kwargs: Any) -> None:
+            if Path(str(target)).name == last:
+                keep()
+            real(source, target, *args, **kwargs)
+
+        def committing(*args: Any) -> str:
+            done = commit(*args)
+            keep()
+            return done
+
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "replace", replacing)
+            patch.setattr(projects, "first_commit", committing)
+            ok(as_(d, "notes", "storage.create", scope="orders", id=id_, **KIND))
+        home.rename(tmp_path / "was")  # git's files in it are read-only
+        copy.rename(home)
+        return files / "orders"
+
+    return at
+
+
+@pytest.mark.parametrize("last", ["CLAUDE.md", "launch.json", ".gitkeep", ".git"])
+def test_one_that_was_killed_is_made_anew_by_the_same_id(d, killed, id_, last):
+    folder = killed(last)
+    assert folder.is_dir() and bool(staged(folder)) == (last != ".git")
+    assert not since(d, id_)["there"]
+    ok(as_(d, "notes", "storage.create", scope="orders", id=id_, **KIND))
+    assert not staged(folder) and list(folder.rglob(last))
+    assert yours(d, id_) == [] and (folder / ".git/logs/HEAD").is_file()
+
+
+def staged(folder: Path) -> list[Path]:
+    return [p for p in folder.rglob(".*.tmp") if ".git" not in p.parts]
+
+
+def test_or_taken_away_but_for_what_the_owner_put_there(d, killed, id_):
+    folder = killed("launch.json")
+    (folder / "src/mine.py").write_text("x = 1")
+    with (folder / "README.md").open("a") as readme:
+        readme.write("Mine.\n")
+    assert clear(d, id_)["stays"]
+    left = {p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()}
+    assert left == {"src/mine.py", "README.md"}
+    assert not clear(d, id_)["stays"]  # it is known no more
+    assert {p.name for p in folder.iterdir()} == {"src", "README.md"}
+
+
+@pytest.mark.parametrize("last", [".gitkeep", ".git"])
+def test_with_nothing_of_the_owners_the_folder_goes(d, killed, id_, last):
+    folder = killed(last)
+    assert not clear(d, id_)["stays"] and not folder.exists() and folder.parent.is_dir()
+
+
+def test_a_project_that_was_made_is_not_taken_away(d, project, id_):
+    before = sorted(project.rglob("*"))
+    assert not clear(d, id_)["stays"] and sorted(project.rglob("*")) == before
+    assert yours(d, id_) == []
+
+
+def test_nor_what_is_the_owners_project_by_now(d, killed, id_):
+    folder = killed("launch.json")
+    ok(d.dispatch("storage.create", scope="orders", **KIND))
+    before = sorted(folder.rglob("*"))
+    assert not clear(d, id_)["stays"] and sorted(folder.rglob("*")) == before
+
+
+def test_what_was_in_the_folder_before_stays_the_owners(d, files, id_):
+    (files / "orders/src").mkdir(parents=True)
+    (files / "orders/README.md").write_text("Mine.\n")
+    ok(as_(d, "notes", "storage.create", scope="orders", id=id_, **KIND))
+    assert yours(d, id_) == ["README.md"]
+
+
+def clear(d: Dispatcher, id_: str) -> dict[str, Any]:
+    return ok(as_(d, "notes", "storage.clear_begun", scope="orders", id=id_))

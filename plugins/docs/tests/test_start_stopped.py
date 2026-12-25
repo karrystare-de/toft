@@ -4,6 +4,7 @@ as a later one fails, and what is not theirs is never taken for theirs."""
 
 from __future__ import annotations
 
+import os
 import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -13,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from toft.core.tenant import toft_home
 from toft.dispatch import HandlerContext
 from toft.session import Session
 from toft.testing import inline_session
@@ -152,6 +154,41 @@ def test_undo_takes_a_halfway_one_back_too(at, monkeypatch, step):
         ok(after.dispatch("docs.undo", run_id=run))
         assert (stage(after, design), tasks(after), projects(after)) == ("designed", [], [])
         assert starts_kept() == []
+
+
+@pytest.mark.parametrize("by", ["the same call", "Undo"])
+@pytest.mark.parametrize("last", ["CLAUDE.md", ".gitkeep"])
+def test_one_that_was_killed_in_the_middle_of_the_project_leaves_no_file(
+    s, design, monkeypatch, tmp_path, last, by
+):
+    """No scope has the files yet, and one is half written: they are toft's all the same."""
+    was = state(s, design)
+    with session_in(monkeypatch, killed_before(last, s, design, monkeypatch, tmp_path)) as after:
+        folder = toft_home() / "tenants/t/files" / NAME
+        assert [p for p in folder.rglob(".*.tmp") if ".git" not in p.parts]
+        if by == "Undo":
+            row = ok(after.dispatch("docs.design_show", doc=design))["unfinished_start"]
+            assert ok(after.dispatch("docs.undo", run_id=row["run_id"]))["stays"] == []
+            assert not folder.exists()
+        done = begin(after, design)
+        assert done.ok and not [p for p in folder.rglob(".*.tmp") if ".git" not in p.parts]
+        ok(after.dispatch("docs.undo", run_id=done.report["undo"]))  # nothing there is another's
+        assert state(after, design) == was
+
+
+def killed_before(last: str, s: Session, design: str, monkeypatch, tmp_path) -> Path:
+    """The home as a kill leaves it right before the project's file `last` is in its place."""
+    copy, real = tmp_path / "killed", os.replace
+
+    def replacing(source: Any, target: Any, *args: Any, **kwargs: Any) -> None:
+        if Path(str(target)).name == last and not copy.exists():
+            shutil.copytree(toft_home(), copy, ignore=shutil.ignore_patterns("*-shm"))
+        real(source, target, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", replacing)
+        ok(begin(s, design))
+    return copy
 
 
 # -- a later state of the owner's wins -----------------------------------------------------------

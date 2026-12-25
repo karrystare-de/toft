@@ -567,9 +567,12 @@ gone while it stayed active) is taken over: storage archives it when `artifacts.
 it as `ARTIFACT_ORPHANED`, the one place that rule is kept.
 
 Another module may make a project under an id it chose before (`storage.create` with `id`, child
-calls only): asked again, it is the same project, whatever it is called by then. storage keeps what
-the template wrote into each new project, so the hidden, child-only `storage.since_made` can say
-which files are the owner's, before that module takes the project back.
+calls only): asked again, it is the same project, whatever it is called by then. Before the first
+file is written, storage keeps by that id what each will hold. So the hidden, child-only
+`storage.since_made` can say which files are the owner's, before that module takes the project back.
+And a making that is killed leaves nothing for good: the next call of that id takes its files away
+and makes them anew, and the hidden, child-only `storage.clear_begun` takes them away when there is
+to be no project. A file that was there before, or that was changed since, stays.
 
 ## Temp scopes and the sweep
 

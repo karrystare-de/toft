@@ -269,3 +269,4 @@ def test_the_text_under_a_question_is_looked_at_for_a_secret_too(s):
     text = f"## Open questions\n\n- [ ] Who?\n  With {SECRET}.\n"
     e = refused(begin(s, new(s, "Orders", kind="design", text=text)), "SECRET_IN_TEXT")
     assert "Hunter2" not in e.message + e.hint and projects(s) == []
+    assert "the open question on line 3 " in e.message and "--leave-out 3" in e.hint
