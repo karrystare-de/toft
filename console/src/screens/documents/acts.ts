@@ -33,41 +33,41 @@ export function useActs({ level, document, keeper, now }: Page) {
     const sent = () => first().catch(() => {})
     return to === was || await change<Renamed>(id(), ['rename', { to }], ({ changed }) => ({
       text: `“${was}” is called “${to}” now${changed ? `, in the text of ${changed} document${changed === 1 ? '' : 's'} too` : ''} (docs.rename).`,
-      back: ['rename', { to: was }],
+      back: ['rename', { to: was }], left: { title: to },
     }), { first: sent, rewrites: true })
   }
   const setKind = (kind: string) => change<{ was: string }>(
     id(), ['kind', { kind }],
-    ({ was }) => ({ text: `“${title()}” is ${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind} now (docs.set_kind).`, back: ['kind', { kind: was }] }),
+    ({ was }) => ({ text: `“${title()}” is ${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind} now (docs.set_kind).`, back: ['kind', { kind: was }], left: { kind } }),
     { first, rewrites: true },
   )
   function setFields(fields: Record<string, string>) {
     const was = Object.fromEntries(Object.keys(fields).map((field) => [field, document.value?.fields[field] ?? '']))
     const said = Object.entries(fields).map(([field, value]) => `${field} ${value}`).join(', ')
-    return change(id(), ['fields', { fields }], () => ({ text: `“${title()}”: ${said} (docs.set_fields).`, back: ['fields', { fields: was }] }))
+    return change(id(), ['fields', { fields }], () => ({ text: `“${title()}”: ${said} (docs.set_fields).`, back: ['fields', { fields: was }], left: { fields } }))
   }
   /** Move a design to a stage, after a move that is being made: who presses two means the second. */
   function moveTo(stage: string): Promise<boolean> {
     let was = ''
     const first = async () => { was = document.value?.fields.stage ?? '' }
-    return inTurn(id(), ['fields', { fields: { stage } }], () => ({ text: `“${title()}”: stage ${inWords(stage)} (docs.set_fields).`, back: ['fields', { fields: { stage: was } }] }), { first })
+    return inTurn(id(), ['fields', { fields: { stage } }], () => ({ text: `“${title()}”: stage ${inWords(stage)} (docs.set_fields).`, back: ['fields', { fields: { stage: was } }], left: { fields: { stage } } }), { first })
   }
   const toggleArchive = () => (document.value?.status === 'archived'
-    ? change(id(), ['unarchive'], () => ({ text: `“${title()}” is in lists again (docs.unarchive).`, back: ['archive'] }))
-    : change(id(), ['archive'], () => ({ text: `Archived “${title()}”: it leaves the lists, and keeps its links (docs.archive).`, back: ['unarchive'] })))
+    ? change(id(), ['unarchive'], () => ({ text: `“${title()}” is in lists again (docs.unarchive).`, back: ['archive'], left: { status: 'active' } }))
+    : change(id(), ['archive'], () => ({ text: `Archived “${title()}”: it leaves the lists, and keeps its links (docs.archive).`, back: ['unarchive'], left: { status: 'archived' } })))
   const trash = () => change(
     id(), ['delete'],
-    () => ({ text: `Moved “${title()}” to the trash: it can be restored for 30 days (docs.delete).`, back: ['restore'] }), { first },
+    () => ({ text: `Moved “${title()}” to the trash: it can be restored for 30 days (docs.delete).`, back: ['restore'], left: { status: 'trashed' } }), { first },
   )
   async function restore(as_?: string): Promise<boolean> {
-    const done = await change(id(), ['restore', as_ ? { as_ } : {}], () => ({ text: `“${as_ ?? title()}” is back (docs.restore).`, back: ['delete'] }))
+    const done = await change(id(), ['restore', as_ ? { as_ } : {}], () => ({ text: `“${as_ ?? title()}” is back (docs.restore).`, back: ['delete'], left: { status: 'active' } }))
     if (done) keeper.value?.again().catch(() => {}) // what was typed before it went
     return done
   }
   const restoreVersion = (version: number) => change<Saved>(
     id(), ['save', { from_version: version }],
     (saved) => (saved.new
-      ? { text: `The document has the text of version ${version} again, as version ${saved.version} (docs.save).`, back: ['save', { from_version: saved.version - 1 }] }
+      ? { text: `The document has the text of version ${version} again, as version ${saved.version} (docs.save).`, back: ['save', { from_version: saved.version - 1 }], left: { latest: saved.version, draft: false } }
       : { text: `The document has the text of version ${version} already.`, same: true }),
     { first, rewrites: true },
   )

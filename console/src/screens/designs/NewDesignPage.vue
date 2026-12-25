@@ -14,6 +14,7 @@ import { labelOf, notActive, pageIn } from '../../levels'
 import { changed, tellFailure } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
+import { unmake } from '../documents/changes'
 import { madeNow } from '../documents/fresh'
 import { type Document, type Found, type Line, titleOf } from '../documents/shapes'
 import { saidOf as saidOfInitiative, useInitiatives } from './initiatives'
@@ -95,7 +96,7 @@ async function make(): Promise<void> {
     const notIn = into && await post(inLevel(level, 'initiatives', into.id, 'link'), { things: [made.id] }).then(() => null, failureOf)
     const besides = notIn ? [{ ...notIn, message: `It is not in “${into.name}”: ${notIn.message}` }] : []
     const open = () => { madeNow(made.id); return router.push(pageIn(level, 'design', made.id)) }
-    const undo = () => post(inLevel(level, 'documents', made.id, 'delete'))
+    const undo = unmake(level, made.id)
     const act = left ? { label: 'Open it', run: open } : undefined // nobody is taken away from where they went
     if (!act) await open()
     const where = into && !notIn ? `, in “${into.name}” (docs.new, work.initiative_link).` : ' (docs.new).'

@@ -35,7 +35,7 @@ const save = async ({ name, filter, columns, sort, pinned }: View) => {
 }
 /** Take a change of a view back while the view is as the change left it (`left`; undefined for one
  * that is gone): a later change is not taken back with it. */
-const undoing = (name: string, left: View | undefined, back: () => Promise<unknown>) => async () => {
+const undoing = (name: string, left: View | undefined, back: () => Promise<unknown>) => ({ level: props.level, back: async () => {
   const there = (await ask()).views.find((view) => view.name === name)
   const said = (view: View | undefined) => JSON.stringify(view && [view.filter, view.columns, view.sort, view.pinned])
   if (said(there) !== said(left)) {
@@ -43,7 +43,7 @@ const undoing = (name: string, left: View | undefined, back: () => Promise<unkno
   }
   await back()
   await now()
-}
+} })
 
 const { alone, making } = useOneAtATime()
 const naming = ref(false)

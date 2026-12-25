@@ -192,21 +192,21 @@ describe('a notice', () => {
   it('offers Undo for what can be undone, by its key too, then goes away', async () => {
     const page = await open('/l/acme/runs')
     const undo = vi.fn(async () => {})
-    changed('Moved to raw', undo)
+    changed('Moved to raw', { level: 'acme', back: undo })
     await settled()
-    expect(page.the('[role=status]', '').textContent).toContain('Moved to raw')
+    expect(page.the('.notice', '').textContent).toContain('Moved to raw')
     await page.press('Alt+Z')
     expect(undo).toHaveBeenCalledTimes(1)
-    expect(page.text).toContain('Undone.')
+    expect(page.text).toContain('Undone: Moved to raw')
     await later(7000)
-    expect(page.text).not.toContain('Undone.')
+    expect(page.text).not.toContain('Undone: Moved to raw')
   })
   it('says so when a change can’t be undone', async () => {
     const page = await open('/l/acme/runs')
     changed('Finished session T')
     await settled()
-    expect(page.the('[role=status]', '').textContent).toContain('This can\'t be undone')
-    expect(page.all('[role=status] button').length).toBe(1) // to close it
+    expect(page.the('.notice', '').textContent).toContain('This can\'t be undone')
+    expect(page.all('.notice button').length).toBe(1) // to close it
     await page.press('Alt+H')
     expect(page.text).not.toContain('Finished session')
   })

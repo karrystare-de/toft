@@ -753,7 +753,7 @@ it('Undo of a discard never goes over a newer edit', async () => {
   await page.press('Alt+X')
   const undo = notice.value?.undo
   await write(page, 'SELECT 2')
-  await expect(undo?.()).rejects.toMatchObject({ code: 'EDITED_SINCE' })
+  await expect(undo?.back()).rejects.toMatchObject({ code: 'EDITED_SINCE' })
   expect(await sqlIn(page)).toBe('SELECT 2')
 })
 it('a save that fails once its reader is elsewhere says so there', async () => {

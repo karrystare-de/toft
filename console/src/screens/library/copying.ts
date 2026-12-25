@@ -2,13 +2,14 @@
 // opens another page of the console; only the browser's own page has to stay, as it hands over the
 // files that were dropped, picked or pasted.
 import { shallowReactive, shallowRef } from 'vue'
-import { Failure, failureOf, inLevel, type Issue, post } from '../../api'
+import { Failure, failureOf, get, inLevel, type Issue, post } from '../../api'
 import { askBeforeLosing } from '../../unsaved'
 import { labelOf } from '../../levels'
 import { changed, partly, tell, tellFailure } from '../../notices'
+import { changedSince } from '../../undos'
 import { follow } from '../search/started'
 import { sendFile, Stopped } from './sending'
-import { type Added, briefly, counted } from './shapes'
+import { type Added, briefly, counted, type Use } from './shapes'
 
 /** A file that is to be added: one the browser has, or one at a path of this computer. */
 export interface Coming {
@@ -168,11 +169,21 @@ export async function addFiles(level: string, files: readonly Coming[], details:
   ].filter(Boolean).join(' ')
   const [one] = all
   const act = all.length === 1 && one ? { label: 'Open it', run: () => open(one.id) } : undefined
-  const undo = made.length && !moved ? () => queue.takeBack(made.map(({ id }) => id)) : undefined
+  const undo = made.length && !moved ? { level, back: async () => {
+    for (const { id } of made) await unused(level, id)
+    return await queue.takeBack(made.map(({ id }) => id))
+  } } : undefined
   if (why.length && !all.length && why.length === 1 && outcomes.length === 1) tellFailure(why[0] as Issue)
   else if (why.length) partly(text, why, undo)
   else if (made.length || back.length) changed(text, undo, act)
   else tell(text, { act })
+}
+
+/** Refuse to put a file that was added in the trash once a document shows it, or it is there already. */
+async function unused(level: string, id: string): Promise<void> {
+  const { uses, status, title } = await get<{ uses?: Use[]; status: string; title: string }>(inLevel(level, 'library', id))
+  if (status === 'trashed') throw changedSince(`${briefly(title)} is in the trash already`)
+  if (uses?.some(({ shows }) => shows)) throw changedSince(`a document shows ${briefly(title)} now`)
 }
 
 /** Why some were not added, each with its title: the same reason of several is said once. */

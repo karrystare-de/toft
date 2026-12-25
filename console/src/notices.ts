@@ -1,13 +1,15 @@
+// What the page says of what was done, one notice at a time, and how the last changes are taken back.
 import { shallowRef } from 'vue'
 import { type Failure, failureOf, type Issue, warningsIn } from './api'
+import { labelOf } from './levels'
+import { type Change, inTurn, keep, newest, others, type Undo } from './undos'
 
 export interface Notice {
   text: string
   hint?: string | null
   failed?: boolean
-  /** How to take the change back, when it can be. Without it the notice of a change says so. A text
-   * that it gives is said with "Undone.": what of the change stays, and why. */
-  undo?: () => Promise<unknown>
+  /** The change it tells of, when that can be taken back. Without it the notice of a change says so. */
+  undo?: Change
   /** What the reader may want next, such as to open what was made. */
   act?: { label: string; run: () => unknown }
   /** What the change said besides. */
@@ -17,19 +19,32 @@ export interface Notice {
 const SHOWN_MS = 6000
 export const notice = shallowRef<Notice | null>(null)
 let timer: number | undefined
+const held = new Set<'mouse' | 'focus'>() // what is on it
 let besides: Issue[] = [] // of the change that was just done: the notice of it shows them
 
 function show(now: Notice): void {
-  clearTimeout(timer)
   notice.value = { ...now, warnings: [...besides, ...now.warnings ?? []] }
   besides = []
-  // what failed stays until it is read
-  if (!now.failed) timer = window.setTimeout(hide, SHOWN_MS)
+  count()
+}
+/** Have it go in its time: not while the mouse or the focus is on it, nor while nobody sees the
+ * page. What failed stays until it is read. */
+function count(): void {
+  clearTimeout(timer)
+  if (notice.value && !notice.value.failed && !held.size && !document.hidden) timer = window.setTimeout(hide, SHOWN_MS)
+}
+document.addEventListener('visibilitychange', count)
+/** The mouse or the focus is on the notice now, or has left it. */
+export function hold(by: 'mouse' | 'focus', on: boolean): void {
+  if (on) held.add(by)
+  else held.delete(by)
+  count()
 }
 
 export function hide(): void {
-  clearTimeout(timer)
+  held.clear() // it is gone from under them
   notice.value = null
+  count()
 }
 
 const failedWith = ({ message, hint }: Issue): Notice => ({ text: message, hint, failed: true })
@@ -39,15 +54,16 @@ export const tell = (text: string, more: Pick<Notice, 'hint' | 'act' | 'warnings
 /** Say what went wrong with something nobody waits for any more; it stays until it is read. */
 export const tellFailure = (failure: Issue, act?: Notice['act']): void => show({ ...failedWith(failure), act })
 
-/** After every change: what was done, with Undo when it can be undone. `warnings`: what it said
- * besides, for one that `attempt` did not make. */
-export function changed(text: string, undo?: () => Promise<unknown>, act?: Notice['act'], warnings?: Issue[]): void {
-  show({ text, undo, act, warnings, hint: undo ? null : "This can't be undone." })
+/** After every change: what was done, with Undo when it can be undone, which Ctrl+Z does for an hour
+ * after the notice went. `warnings`: what it said besides, for one that `attempt` did not make. */
+export function changed(text: string, undo?: Undo, act?: Notice['act'], warnings?: Issue[]): void {
+  show({ text, undo: undo && keep(text, undo), act, warnings, hint: undo ? null : "This can't be undone." })
 }
 
 /** What came of several changes when some were not made (`warnings` say why): it stays until it is
  * read. Its Undo takes back those that were. */
-export const partly = (text: string, warnings: Issue[], undo?: () => Promise<unknown>): void => show({ text, warnings, undo, failed: true })
+export const partly = (text: string, warnings: Issue[], undo?: Undo): void =>
+  show({ text, warnings, undo: undo && keep(text, undo), failed: true })
 
 /** Do a change, and say how it went: true when it was done. Its answer's warnings are shown by
  * the notice that says what was done. `refused` shows why not where the reader is, in place of
@@ -71,10 +87,39 @@ export function actNow(): void {
   act?.run()
 }
 
-export async function undoNow(): Promise<void> {
-  const undo = notice.value?.undo
-  if (!undo) return
-  hide()
+// the change may still be taken back once these are over: the next press tries it again
+const PASSING = new Set(['CONSOLE_STOPPED', 'LEVEL_BUSY', 'LEVEL_BEING_RESTORED', 'TENANT_LOCKED'])
+const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}${/[.!?]$/.test(text) ? '' : '.'}`
+
+async function takeBack(change: Change, here: string | null): Promise<void> {
+  const where = change.level && change.level !== here ? ` in ${labelOf(change.level)}` : ''
   let more: unknown
-  if (await attempt(async () => { more = await undo() })) show({ text: 'Undone.', hint: typeof more === 'string' ? more : null })
+  let why: Failure | undefined
+  const done = await attempt(async () => (more = await change.back()), (failure) => { why = failure })
+  change.over = done || !PASSING.has(why?.code ?? '')
+  if (done) return show({ text: `Undone${where}: ${change.text}`, hint: typeof more === 'string' ? more : null })
+  const next = change.over && newest() ? 'Ctrl+Z again takes back the change before it.' : ''
+  show({ text: `Not undone${where}: ${change.text}`, hint: [sentence(why?.message ?? ''), why?.hint, next].filter(Boolean).join(' '), failed: true })
+}
+
+/** Take back what the notice tells of. */
+export function undoNow(here: string | null): Promise<void> {
+  const change = notice.value?.undo
+  hide()
+  return change ? inTurn(() => takeBack(change, here)) : Promise.resolve()
+}
+
+/** Take back the newest change that can be, wherever it was made. `here`: the level of the page, in
+ * which another tab may have made one since; `after` shows what there is once that is undone. */
+export function undoLast(here: string | null, after: () => void): Promise<void> {
+  hide()
+  return inTurn(async () => {
+    const unknown = here === null ? undefined : await others(here, after).then(() => undefined, failureOf)
+    const change = newest()
+    if (change) return takeBack(change, here)
+    if (unknown) return show(failedWith(unknown))
+    tell(here === null ? 'Nothing to undo' : `Nothing to undo in ${labelOf(here)}`, {
+      hint: 'Ctrl+Z takes back the last ten changes of an hour. A run that can still be undone has Undo on its page.',
+    })
+  })
 }

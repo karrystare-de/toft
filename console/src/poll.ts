@@ -31,6 +31,10 @@ export const failing = shallowReactive(new Map<object, { failure: Failure; now: 
 /** What the answers on the page said besides, by poll: shown the same way (`shell/LeftOut.vue`). */
 export const warned = shallowReactive(new Map<object, Issue[]>())
 
+const polls = new Map<object, () => Promise<void>>() // those that ask again by themselves
+/** Ask all that the page asks again by itself, now: something changed that the page did not do. */
+export const askAgain = (): void => { for (const now of [...polls.values()]) void now() }
+
 /** Ask the server now and again while the component is on the page: never twice at once, and
  * not while nobody sees the page. */
 export function usePoll<T>({ ask, got, every, whenShown, soon, key, own }: Poll<T>) {
@@ -85,6 +89,7 @@ export function usePoll<T>({ ask, got, every, whenShown, soon, key, own }: Poll<
   }
   onMounted(() => {
     document.addEventListener('visibilitychange', seen)
+    polls.set(me, async () => { if (whenShown || every() !== null) await now() })
     void now()
   })
   onBeforeUnmount(() => {
@@ -94,6 +99,7 @@ export function usePoll<T>({ ask, got, every, whenShown, soon, key, own }: Poll<
     asked?.abort()
     failing.delete(me)
     warned.delete(me)
+    polls.delete(me)
   })
   return { failure, warnings, now }
 }

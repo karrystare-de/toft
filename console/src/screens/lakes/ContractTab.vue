@@ -82,7 +82,7 @@ const clear = () => alone(async () => {
   try {
     const { warnings } = await setContract(level, table, { clear: true, replaces: was.id })
     const undo = () => setContract(level, table, { replaces: '', rules: was.text }).finally(() => emit('changed'))
-    changed(saysCleared(table), was.text ? undo : undefined, undefined, warnings)
+    changed(saysCleared(table), was.text ? { level, back: undo } : undefined, undefined, warnings)
   } catch (error) {
     refuse(failureOf(error), `The contract of ${visible(table)} was not cleared`)
   }

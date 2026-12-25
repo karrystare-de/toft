@@ -15,7 +15,7 @@ import { notActive, pageIn } from '../../levels'
 import { attempt, changed, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { useTitle } from '../../title'
-import { useDocumentChanges } from '../documents/changes'
+import { NEW, stillSo, useDocumentChanges } from '../documents/changes'
 import { madeNow } from '../documents/fresh'
 import { flushed } from '../documents/keeper'
 import TrashNote from '../documents/TrashNote.vue'
@@ -52,26 +52,28 @@ async function openToday(): Promise<void> {
 /** Why there is no next one. */
 const noNext = computed(() => (isToday.value ? 'Tomorrow’s log opens tomorrow, from the template' : 'No later day has a log yet'))
 
-/** To the trash with it, and what was typed in it meanwhile. */
-async function takeBack(id: string): Promise<void> {
-  await flushed(props.level, id)
-  await post(inLevel(props.level, 'documents', id, 'delete')).finally(now)
+/** To the trash with it, while it is as it was started. */
+async function takeBack(level: string, id: string): Promise<void> {
+  await flushed(level, id)
+  await stillSo(level, 'documents', id, NEW)
+  await post(inLevel(level, 'documents', id, 'delete')).finally(now)
 }
 const { alone, making } = useOneAtATime()
 const start = () => alone(async () => {
   let done: Started | undefined
-  if (await attempt(async () => (done = await post<Started>(inLevel(props.level, 'daily', 'start'), {}))) && done) {
+  const { level } = props
+  if (await attempt(async () => (done = await post<Started>(inLevel(level, 'daily', 'start'), {}))) && done) {
     const { id, day, made } = done
     madeNow(id)
     shown.value = day // another one when it began just now
-    if (made) changed('Started today’s log from the daily log template (docs.daily).', () => takeBack(id))
+    if (made) changed('Started today’s log from the daily log template (docs.daily).', { level, back: () => takeBack(level, id) })
     else tell('Today’s log was started elsewhere already: this is it.')
   }
   await now()
 })
 const { change, making: restoring } = useDocumentChanges(() => props.level, now)
 const restore = (as_?: string) => change(said.value?.id ?? '', ['restore', as_ ? { as_ } : {}], () => ({
-  text: `The log of ${name.value} is back (docs.restore).`, back: ['delete'],
+  text: `The log of ${name.value} is back (docs.restore).`, back: ['delete'], left: { status: 'active' },
 }))
 const fixed = computed(() => notActive(props.level) ?? making.value ?? restoring.value)
 

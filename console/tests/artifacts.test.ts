@@ -267,7 +267,7 @@ describe('saved views', () => {
     kept.set('mine', view('mine', { filter: { type: 'lake' } })) // in a notebook, meanwhile
     await page.press('Alt+Z')
     expect(kept.get('mine')).toMatchObject({ filter: { type: 'lake' } })
-    expect(page.text).toContain('the view mine was changed since')
+    expect(page.text).toContain('The view mine was changed since')
   })
   it('one this toft can’t run says ?, and the others show', async () => {
     const { answers } = keeping(view('old', { artifacts: null }), view('new'))

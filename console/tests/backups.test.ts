@@ -114,7 +114,7 @@ describe('making a backup', () => {
     await page.press('Alt+Z')
     await later(1000)
     expect(asked(page, 'backup.delete').at(-1)).toMatchObject({ params: { name: 'personal-2026-12-22T1400' }, confirmed: ['Gone for good.', 'It asks twice.'] })
-    expect(notice(page)).toContain('Undone.')
+    expect(notice(page)).toContain('Undone: ')
   })
   it('holds the form back until the dry run has said something, and shows why one failed', async () => {
     let ended = false

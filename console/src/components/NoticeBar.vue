@@ -1,20 +1,34 @@
 <script setup lang="ts">
 // The notice of the last change, with Undo when it can be undone (`changed` in notices.ts), and
-// with what may come next.
-import { nextTick, useTemplateRef, watch } from 'vue'
+// with what may come next. Ctrl+Z and Alt+Z take back the last changes when it is gone, too.
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { focusIfLost } from '../focus'
-import { actNow, hide, notice, undoNow } from '../notices'
+import { isTyping, useKey } from '../keys'
+import { actNow, hide, hold, notice, undoLast, undoNow } from '../notices'
+import { askAgain } from '../poll'
 import { visible } from '../text'
 import KeyButton from './KeyButton.vue'
 import WarningList from './WarningList.vue'
+
+/** The level the page is in; null in Global. */
+const props = defineProps<{ level: string | null }>()
+const undo = () => void (notice.value?.undo ? undoNow(props.level) : undoLast(props.level, askAgain))
+// the notice's own button has Ctrl+Z while it is there. Alt+Z switches a Vietnamese keyboard, also in
+// the middle of a word: in a field it takes back no more than what the reader sees
+useKey(() => (notice.value?.undo ? undefined : 'Ctrl+Z'), undo, () => !isTyping())
+useKey(() => 'Alt+Z', undo, () => !!notice.value?.undo || !isTyping())
 
 // a notice goes with the button that was pressed in it: the focus is then where it was before
 const box = useTemplateRef('box')
 let before: HTMLElement | null = null
 function entered({ relatedTarget }: FocusEvent): void {
+  hold('focus', true)
   if (relatedTarget instanceof Node && box.value?.contains(relatedTarget)) return
   const had = relatedTarget as HTMLElement | null
   before = had?.shadowRoot?.querySelector<HTMLElement>('[contenteditable=true]') ?? had // an editor's text
+}
+function gone({ relatedTarget }: FocusEvent): void {
+  if (!(relatedTarget instanceof Node && box.value?.contains(relatedTarget))) hold('focus', false)
 }
 watch(notice, async () => {
   if (!box.value?.contains(document.activeElement)) return
@@ -22,18 +36,57 @@ watch(notice, async () => {
   focusIfLost(before)
   focusIfLost(document.querySelector<HTMLElement>('#main')) // that one is gone, or takes no focus itself
 })
+
+// it is read out by a place that is always there: what comes with its own words may not be heard. Once,
+// and without its buttons
+const said = computed(() => {
+  if (!notice.value) return null
+  const { text, hint, warnings, act, undo: change, failed } = notice.value
+  const parts = [text, hint, ...(warnings ?? []).map(({ message }) => message), act && `Alt+D: ${act.label}.`, change && 'Ctrl+Z takes it back.']
+  return { text: visible(parts.filter(Boolean).join(' ')), failed }
+})
+let times = 0
+watch(said, () => { times += 1 }, { flush: 'sync' }) // the same words again are said again
+
+// it is at the bottom, but not over the line that is typed in
+const up = ref(false)
+/** Where the reader types: the line of the cursor in a text, or the field. */
+function typedAt(): DOMRect | null {
+  if (!isTyping()) return null
+  const at = document.activeElement as HTMLElement
+  const cursor = at.shadowRoot?.querySelector('.cm-cursor-primary') ?? at.querySelector('.cm-cursor-primary')
+  return (cursor ?? at).getBoundingClientRect()
+}
+function giveWay(): void {
+  const [typed, mine] = [typedAt(), box.value?.querySelector('.notice')?.getBoundingClientRect()]
+  if (!typed || !mine) return
+  if (typed.bottom > mine.top && typed.top < mine.bottom && typed.right > mine.left && typed.left < mine.right) up.value = !up.value
+}
+watch(notice, async (now) => {
+  up.value = false
+  if (!now) return
+  await nextTick()
+  giveWay()
+})
+const WHEN = ['focusin', 'input'] as const
+const look = () => { if (notice.value) void nextTick(giveWay) }
+onMounted(() => { for (const what of WHEN) document.addEventListener(what, look) })
+onBeforeUnmount(() => { for (const what of WHEN) document.removeEventListener(what, look) })
 </script>
 
 <template>
-  <div ref="box" class="notice-place" @focusin="entered">
-    <div v-if="notice" class="notice" :class="{ failed: notice.failed }" :role="notice.failed ? 'alert' : 'status'">
+  <div v-for="failed in [false, true]" :key="String(failed)" class="hidden" :aria-live="failed ? 'assertive' : 'polite'" aria-atomic="true">
+    <span v-if="said && !!said.failed === failed" :key="times">{{ said.text }}</span>
+  </div>
+  <div ref="box" class="notice-place" :class="{ up }" @focusin="entered" @focusout="gone">
+    <div v-if="notice" class="notice" :class="{ failed: notice.failed }" role="group" aria-label="Notice" @mouseenter="hold('mouse', true)" @mouseleave="hold('mouse', false)">
       <span class="notice-said">
         {{ visible(notice.text) }}
         <span v-if="notice.hint" class="notice-hint">{{ visible(notice.hint) }}</span>
         <WarningList :warnings="notice.warnings ?? []" />
       </span>
       <KeyButton v-if="notice.act" keys="Alt+D" look="link" @press="actNow">{{ notice.act.label }}</KeyButton>
-      <KeyButton v-if="notice.undo" keys="Alt+Z" look="link" @press="undoNow">Undo</KeyButton>
+      <KeyButton v-if="notice.undo" keys="Ctrl+Z" look="link" :key-when="() => !isTyping()" @press="undo">Undo</KeyButton>
       <KeyButton keys="Alt+H" look="link" @press="hide">Hide</KeyButton>
     </div>
   </div>

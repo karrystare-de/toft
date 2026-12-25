@@ -42,15 +42,15 @@ export function useActs({ level, file, now }: { level: () => string; file: () =>
   async function rename(to: string, takeOver = false): Promise<boolean> {
     const was = title()
     forgive()
-    return to === was || await change<Renamed>(id(), ['rename', { to, ...(takeOver && { take_over: true }) }], ({ changed }) => ({
-      text: `${briefly(was)} is called ${briefly(to)} now${changed ? `, in the text of ${counted(changed, 'document')} too` : ''} (docs.library_rename).`,
-      ...(!takeOver && { back: ['rename', { to: was }] }),
-    }), { refused: (failure) => void refuse(failure, to) })
+    return to === was || await change<Renamed>(id(), ['rename', { to, ...(takeOver && { take_over: true }) }], ({ changed }) => {
+      const text = `${briefly(was)} is called ${briefly(to)} now${changed ? `, in the text of ${counted(changed, 'document')} too` : ''} (docs.library_rename).`
+      return takeOver ? { text } : { text, back: ['rename', { to: was }], left: { title: to } }
+    }, { refused: (failure) => void refuse(failure, to) })
   }
   /** After what is being changed: it was typed, and is not to be lost. */
   const setSource = (source: string) => inTurn<{ was: string | null; changed: boolean }>(id(), ['source', { source }], ({ was, changed }) => ({
     text: source ? `The source of ${briefly(title())} is “${source.length > 80 ? `${source.slice(0, 78)}…` : source}” now (docs.library_set_source).` : `${briefly(title())} has no source any more (docs.library_set_source).`,
-    back: ['source', { source: was ?? '' }], same: !changed,
+    back: ['source', { source: was ?? '' }], left: { source }, same: !changed,
   }))
   const toggleArchive = () => (file()?.status === 'archived'
     ? changeArtifact(['artifacts', id(), 'status'], { status: 'active' }, `${briefly(title())} is in the list again (artifacts.set_status).`)
@@ -59,13 +59,13 @@ export function useActs({ level, file, now }: { level: () => string; file: () =>
     const uses = showing(file()?.uses ?? []).length
     const place = uses ? ` ${counted(uses, 'document')} ${uses === 1 ? 'shows it, and says' : 'show it, and say'} so in its place.` : ''
     return change(id(), ['delete'], () => ({
-      text: `Moved ${briefly(title())} to the trash: it can be restored for 30 days.${place} (docs.library_delete)`, back: ['restore'],
+      text: `Moved ${briefly(title())} to the trash: it can be restored for 30 days.${place} (docs.library_delete)`, back: ['restore'], left: { status: 'trashed' },
     }))
   }
   function restore(as_?: string, takeOver = false): Promise<boolean> {
     const to = as_ ?? title()
     forgive()
-    return change(id(), ['restore', { ...(as_ && { as_ }), ...(takeOver && { take_over: true }) }], () => ({ text: `${briefly(to)} is back (docs.library_restore).`, back: ['delete'] }), {
+    return change(id(), ['restore', { ...(as_ && { as_ }), ...(takeOver && { take_over: true }) }], () => ({ text: `${briefly(to)} is back (docs.library_restore).`, back: ['delete'], left: { status: 'active' } }), {
       refused: (failure) => void refuse(failure, to),
     })
   }

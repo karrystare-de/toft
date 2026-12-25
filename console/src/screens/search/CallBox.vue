@@ -7,13 +7,14 @@
 // that is there.
 import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { failureOf, get, inLevel, post } from '../../api'
+import { failureOf, get, inLevel } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
 import FormBox from '../../components/FormBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import { pageIn } from '../../levels'
 import { changed, tell, tellFailure } from '../../notices'
 import { visible } from '../../text'
+import { takenBack, type Undo } from '../../undos'
 import type { Form, Started, Values } from './form'
 import type { Left } from './left'
 import RunForm from './RunForm.vue'
@@ -104,18 +105,21 @@ function say(now: Started, { level, operation, then, said, undo: takeBack }: Of)
   const act = run ? { label: 'Open its run', run: () => router.push(pageIn(level, 'runs', run)) } : undefined
   const [error] = now.errors ?? []
   if (error) return tellFailure({ ...error, message: `${operation} failed: ${error.message}` }, act)
-  const undo = takeBack?.(now) ?? undoOf(now, level)
+  const back = takeBack?.(now)
+  const undo: Undo | null = back ? { level, back } : undoOf(now, level)
   const well = report && said ? said(report) : `${operation} ended well.`
-  if (undo) return changed(operation === 'storage.trash' ? `Moved it to the trash (${operation}).` : well, () => undo().finally(() => { void then?.() }), act, now.warnings)
+  if (undo) return changed(operation === 'storage.trash' ? `Moved it to the trash (${operation}).` : well, { ...undo, back: () => undo.back().finally(() => { void then?.() }) }, act, now.warnings)
   const [warning, ...more] = now.warnings
   if (warning) return tellFailure({ ...warning, message: `${operation} ended, and says: ${warning.message}${more.length ? ` (and ${more.length} more: its run has them all)` : ''}` }, act)
   tell(well, { act })
 }
 /** What takes the call back, when it can be: its report says which run is undone, as every change
  * of the console does, or what waits in the trash. */
-function undoOf({ operation, report }: Started, level: string): (() => Promise<unknown>) | null {
-  if (report?.undo) return () => post(inLevel(level, 'changes', String(report.undo), 'undo'))
-  return operation === 'storage.trash' && report?.trash_id ? () => make(level, 'storage.restore', { trash_id: String(report.trash_id) }) : null
+function undoOf({ operation, report, run_id }: Started, level: string): Undo | null {
+  if (report?.undo) return takenBack(level, String(report.undo), () => undefined)
+  return operation === 'storage.trash' && report?.trash_id
+    ? { level, run: run_id ?? undefined, back: () => make(level, 'storage.restore', { trash_id: String(report.trash_id) }) }
+    : null
 }
 </script>
 

@@ -103,7 +103,7 @@ describe('a change', () => {
     expect(focused()).toContain('Tag')
     await page.press('Alt+Z')
     expect(did(page)).toEqual([[`artifacts/${ID}/tag`, { tags: ['eu'] }], [`changes/${RUN}/undo`, {}]])
-    expect(notice(page)).toContain('Undone.')
+    expect(notice(page)).toContain('Undone: ')
   })
   it('offers the tags there are as they are, and shows what one hides', async () => {
     const bad = 'x\u202Ey'
@@ -126,7 +126,7 @@ describe('a change', () => {
     await page.fill('A tag; it may be nested: orders/daily', 'eu')
     await page.press('Enter')
     await page.press('Alt+Z')
-    expect(notice(page)).toContain('it was changed since')
+    expect(notice(page)).toContain('It was changed since')
     expect(notice(page)).toContain('Change it by hand.')
   })
   it('removes a tag', async () => {

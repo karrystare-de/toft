@@ -59,7 +59,7 @@ async function save(words: string[], base: number): Promise<Failure | null> {
     // shown at once, so that nothing takes the list from before for a change by somebody else
     settings.value = { promote_words: wordsIn(words.join('\n')), changed_at: new Date().toISOString(), edit: answer.edit }
     const run = answer.undo
-    const undo = run ? () => post(inLevel(name, 'settings', 'undo'), { run_id: run }).finally(again) : undefined
+    const undo = run ? { level: name, run, back: () => post(inLevel(name, 'settings', 'undo'), { run_id: run }).finally(again) } : undefined
     // the page said which words are short before they were saved
     const warnings = warningsIn(answer).filter(({ code }) => code !== 'WORD_SHORT')
     changed(`Saved ${name}'s word list: ${counted(answer.word_count, 'word')}`, undo, run ? openRun(router, name, run) : undefined, warnings)

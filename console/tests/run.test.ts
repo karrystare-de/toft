@@ -169,7 +169,7 @@ describe('a running job', () => {
     await page.press('Enter')
     expect(page.of('/cancel', 'POST')).toHaveLength(1)
     expect(page.the('h1 + *', '').textContent + page.text).toContain('cancelled')
-    expect(page.the('[role=status]', '').textContent).toContain('This can\'t be undone')
+    expect(page.the('.notice', '').textContent).toContain('This can\'t be undone')
     expect(page.all('button').some((b) => b.textContent?.includes('Cancel job'))).toBe(false)
   })
   it('says why when it can’t be cancelled', async () => {
@@ -179,7 +179,7 @@ describe('a running job', () => {
     await page.press('Alt+C')
     await later(500)
     await page.press('Enter')
-    expect(page.the('[role=status], [role=alert]', 'it ended just now').textContent).toContain('Look at its result.')
+    expect(page.the('.notice', 'it ended just now').textContent).toContain('Look at its result.')
   })
   it('says how far it got, when the job tells', async () => {
     const steps = [{ id: 'rates', op: 'file', rows: 2 }]
@@ -208,6 +208,6 @@ describe('copying the log', () => {
     vi.stubGlobal('navigator', { clipboard: { writeText: () => Promise.reject(new Error('denied')) } })
     const page = await show({})
     await page.press('Alt+Y')
-    expect(page.the('[role=alert]', '').textContent).toContain('Select the text and copy it')
+    expect(page.the('.notice', '').textContent).toContain('Select the text and copy it')
   })
 })

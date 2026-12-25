@@ -176,7 +176,7 @@ async function all(address: string, answers: Answers, typed?: Record<string, str
   const page = await open(address, { [`${RUNS}/counts`]: refused(500, 'X', 'no counts', 'Look.'), ...answers }, typed)
   await vi.dynamicImportSettled() // some pages come in a file of their own
   await settled()
-  changed('Moved', async () => {}, { label: 'Open', run: () => undefined })
+  changed('Moved', { level: 'acme', back: async () => {} }, { label: 'Open', run: () => undefined })
   await settled()
   return page
 }

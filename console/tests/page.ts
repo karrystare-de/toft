@@ -6,6 +6,7 @@ import { vi } from 'vitest'
 import App from '../src/App.vue'
 import { broken, opened } from '../src/opened'
 import { hide } from '../src/notices'
+import { forgetChanges } from '../src/undos'
 import { start } from '../src/levels'
 import { newRouter } from '../src/router'
 import '../src/screens/designs/pages' // loaded late by the page, and here before any test
@@ -82,6 +83,7 @@ const NOTHING: Record<string, object> = {
   '/promote': { things: [], counts: [], words: 1 },
   '/promote/before': { copies: [], more: false },
   '/promote/count': { things: 0 },
+  '/changes': { changes: [] },
 }
 
 let app: VueApp | undefined
@@ -340,6 +342,7 @@ export function close(): void {
   forgetPromotes()
   awaited.clear()
   hide()
+  forgetChanges()
   document.body.replaceChildren()
   vi.useRealTimers()
   vi.unstubAllGlobals()

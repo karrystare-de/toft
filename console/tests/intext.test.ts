@@ -189,10 +189,10 @@ describe('a file that comes into a text', () => {
     expect(notice.value).toMatchObject({ text: 'Added 2 files to acme’s library, and the text shows them.' })
     await later(3000)
     expect(now.text).toBe('One ![[board.png]]\n![[plan.pdf]]two.') // it is kept as anything that is typed
-    await undoNow()
+    await undoNow('acme')
     await settled()
     expect([textIn(page), trashed]).toEqual(['One two.', ['NEW1', 'NEW2']])
-    expect(notice.value).toMatchObject({ text: 'Undone.', hint: 'The files are in the library’s trash for 30 days.' })
+    expect(notice.value).toMatchObject({ text: 'Undone: Added 2 files to acme’s library, and the text shows them.', hint: 'The files are in the library’s trash for 30 days.' })
   })
   it('gets the moment as its name when it is a picture without one', async () => {
     const page = await show(served(''))
@@ -216,7 +216,7 @@ describe('a file that comes into a text', () => {
     await give(page, 'drop', [file('board.png')])
     expect([textIn(page), page.sent]).toEqual(['![[the board.png]]', []])
     expect(notice.value?.text).toBe('“the board.png” is in acme’s library already, and the text shows it.')
-    await undoNow()
+    await undoNow('acme')
     expect([textIn(page), page.of('/delete', 'POST')]).toEqual(['', []])
   })
   it('that is in the trash comes back from there, and goes back with Undo', async () => {
@@ -227,7 +227,7 @@ describe('a file that comes into a text', () => {
     await give(page, 'drop', [file('old.csv')])
     expect(textIn(page)).toBe('![[old.csv]]')
     expect(notice.value?.text).toBe('“old.csv” is back from the trash of acme’s library, and the text shows it.')
-    await undoNow()
+    await undoNow('acme')
     expect([textIn(page), page.of('/OLD/delete', 'POST').length]).toEqual(['', 1])
   })
   it('that one of the library is missing goes back to it', async () => {
@@ -261,9 +261,9 @@ describe('a file that comes into a text', () => {
     const page = await show(served(''))
     await give(page, 'drop', [file('a.png')])
     view(page).dispatch({ changes: { from: 4, insert: 'b' } })
-    await undoNow()
+    await undoNow('acme')
     expect(textIn(page)).toBe('![[ab.png]]')
-    expect(notice.value).toMatchObject({ failed: true, text: expect.stringContaining('the text was changed there') })
+    expect(notice.value).toMatchObject({ failed: true, hint: expect.stringContaining('the text was changed there') })
     expect(page.of('/delete', 'POST')).toEqual([])
   })
   it('is refused by a text that is read-only, with why', async () => {
@@ -300,7 +300,7 @@ describe('a file that comes into a text', () => {
       await settled()
     }
     expect(textIn(page)).toBe('One ![[a.png]]![[b.png]]![[c.png]]and two.')
-    await undoNow()
+    await undoNow('acme')
     expect(textIn(page)).toBe('One ![[a.png]]![[b.png]]and two.')
   })
   it('stops when the page is left; what was added by then is said, and can be taken back', async () => {
@@ -320,7 +320,7 @@ describe('a file that comes into a text', () => {
     expect(page.sent.map(({ stopped }) => stopped)).toEqual([false, true])
     expect(now.text).toBe('x')
     expect(notice.value).toMatchObject({ text: 'Added “a.png” to acme’s library, but its page was left before the text showed it. 1 other was stopped.' })
-    await undoNow()
+    await undoNow('acme')
     expect(page.of('/library/a.png/delete', 'POST')).toHaveLength(1)
   })
 })

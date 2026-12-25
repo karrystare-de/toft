@@ -139,6 +139,14 @@ export function openedBy(): HTMLElement | null {
   return by instanceof HTMLElement ? by : null
 }
 
+/** Whether the focus is in a field that takes text, which has an undo of its own. */
+export function isTyping(): boolean {
+  let at = document.activeElement
+  while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement // an editor's
+  return at instanceof HTMLElement && (at.isContentEditable || at.matches(TEXT))
+}
+const TEXT = `textarea, input${['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file'].map((type) => `:not([type=${type}])`).join('')}`
+
 function matches(event: KeyboardEvent, keys: string): boolean {
   const parts = keys.split('+')
   const key = parts.pop() ?? ''

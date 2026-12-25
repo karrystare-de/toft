@@ -117,8 +117,8 @@ export function useBringing(level: string, fixed: () => string | null | undefine
       ? `, and the text shows ${all.length === 1 ? 'it' : 'them'}.`
       : left.signal.aborted ? ', but its page was left before the text showed it.' : ', but the text could not take the link: it is read-only now.'
     const text = said(ready) + end + (stopped ? ` ${counted(stopped, 'other')} ${stopped === 1 ? 'was' : 'were'} stopped.` : '')
-    if (issues.length) partly(text, issues, undo)
-    else changed(text, undo)
+    if (issues.length) partly(text, issues, { level, back: undo })
+    else changed(text, { level, back: undo })
   }
   /** What came of them, by how they came. */
   function said(ready: Ready[]): string {

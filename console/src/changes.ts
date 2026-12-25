@@ -3,6 +3,7 @@
 import { onBeforeUnmount, ref, shallowRef } from 'vue'
 import { type Failure, inLevel, post } from './api'
 import { attempt, changed, tell, tellFailure } from './notices'
+import { takenBack } from './undos'
 
 /** What a change says: the run that `changes/RUN_ID/undo` takes back, when it can be. */
 export interface Changed { undo?: string | null }
@@ -87,9 +88,8 @@ export function useChanges(level: () => string, then: () => Promise<unknown>) {
       return answer
     }, refused)
     if (done && run) {
-      const id = run
       // what there is now shows also when it was not undone: something else changed it since
-      changed(said, () => post(inLevel(there, 'changes', id, 'undo')).finally(then))
+      changed(said, takenBack(there, run, then))
     } else if (done) tell('Nothing changed: it was so already.')
     await then()
     return done

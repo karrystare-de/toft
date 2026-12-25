@@ -8,6 +8,7 @@ import FormBox from '../../components/FormBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import { pageIn } from '../../levels'
 import { changed } from '../../notices'
+import { unmake } from './changes'
 import { madeNow } from './fresh'
 import type { Kind } from './shapes'
 
@@ -32,7 +33,7 @@ async function make(): Promise<void> {
     madeNow(id)
     emit('cancel')
     await router.push(pageIn(level, 'documents', id))
-    changed(`Made “${called}” (docs.new).`, () => post(inLevel(level, 'documents', id, 'delete')))
+    changed(`Made “${called}” (docs.new).`, unmake(level, id))
   } catch (error) {
     refused.value = failureOf(error)
   } finally {

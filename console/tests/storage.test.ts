@@ -351,7 +351,7 @@ describe('Doctor', () => {
     const looks = page.of('/storage/doctor', 'POST').length
     await page.press('Alt+Z')
     expect(page.of('/changes/R/undo', 'POST')).toHaveLength(1)
-    expect(page.the('.notice', '').textContent).toContain('Undone.')
+    expect(page.the('.notice', '').textContent).toContain('Undone: ')
     await later(3000)
     expect(page.of('/storage/doctor', 'POST')).toHaveLength(looks + 1)
   })
@@ -543,7 +543,7 @@ describe('one scope', () => {
     expect(document.activeElement).not.toBe(document.body)
     await page.press('Alt+Z')
     await later(1000)
-    expect(page.the('.notice', '').textContent).toContain('Undone.')
+    expect(page.the('.notice', '').textContent).toContain('Undone: ')
     expect(names(page)).toEqual(['raw', 'sales']) // at once, not at the next poll
     expect(page.of('/storage/sizes', 'POST').map(({ body }) => body)).toEqual([{ scope: 'sales' }])
   })
@@ -561,7 +561,7 @@ describe('one scope', () => {
     const undo = (page: ShownPage) => page.all('.notice button').filter((b) => b.textContent?.startsWith('Undo'))
     it('that failed: why and how to fix it, and no Undo', async () => {
       const page = await trashed({ status: 'failed', report: null, errors: [issue('another program holds it')] })
-      expect(page.the('.notice[role=alert]', '').textContent).toMatch(/storage.trash failed: another program holds it.*Do this\./)
+      expect(page.the('.notice.failed', '').textContent).toMatch(/storage.trash failed: another program holds it.*Do this\./)
       expect(undo(page)).toHaveLength(0)
       await later(60_000)
       expect(page.all('.notice')).toHaveLength(1) // until it is read
@@ -573,7 +573,7 @@ describe('one scope', () => {
     })
     it('with a warning, and nothing to take back', async () => {
       const page = await trashed({ report: { dry_run: true }, warnings: [issue('one folder is left')] })
-      expect(page.the('.notice[role=alert]', '').textContent).toMatch(/storage.trash ended, and says: one folder is left.*Do this\./)
+      expect(page.the('.notice.failed', '').textContent).toMatch(/storage.trash ended, and says: one folder is left.*Do this\./)
       expect(undo(page)).toHaveLength(0)
     })
     it('whose Undo failed: why, and what there is now', async () => {
@@ -581,8 +581,8 @@ describe('one scope', () => {
       const counts = page.of('/storage/sizes', 'POST').length
       await page.press('Alt+Z')
       await later(1000)
-      expect(page.the('.notice[role=alert]', '').textContent).toMatch(/something is in its place.*Do this\./)
-      expect(page.text).not.toContain('Undone.')
+      expect(page.the('.notice.failed', '').textContent).toMatch(/Something is in its place.*Do this\./)
+      expect(page.text).not.toContain('Undone: ')
       expect(page.of('/storage/sizes', 'POST')).toHaveLength(counts + 1)
     })
   })

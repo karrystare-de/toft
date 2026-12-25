@@ -189,6 +189,8 @@ const NEW: Answers = {
   [`${TEXTS}/${IDEA}`]: idea,
   [`POST ${TEXTS}/new`]: made,
 }
+/** What its text is while nobody wrote in it. */
+const asMade: Answers = { [`${TEXTS}/${ID}`]: { ...DOCS.document, id: ID, kind: 'design', status: 'active', latest: 1, draft: false } }
 const fresh = (at = '', more: Answers = {}) => show(`/l/acme/designs/new${at}`, { ...ofDesign(), ...NEW, ...more })
 const template = (page: ShownPage, name: string) => page.all('.template-card').find((one) => one.querySelector('b')?.textContent === name)?.querySelector('input') as HTMLElement
 const isAt = (path: string) => vi.waitFor(async () => { await settled(); expect(window.location.pathname).toBe(path) }, { timeout: 5000 })
@@ -207,7 +209,7 @@ it('offers the five templates, and shows the sections, diagrams and checklist of
 })
 
 it('makes one from a template and opens it; its Undo puts it in the trash', async () => {
-  const page = await fresh('', { [`POST ${TEXTS}/${ID}/delete`]: {} })
+  const page = await fresh('', { [`POST ${TEXTS}/${ID}/delete`]: {}, ...asMade })
   expect(page.button('Create and open').getAttribute('aria-disabled')).toBe('true')
   await change(template(page, 'api'))
   await page.press('Alt+Q')
@@ -265,7 +267,7 @@ it('leads to the one that has the title already, and keeps what was typed', asyn
 })
 
 it('puts it in an initiative of the level that goes on, and its Undo takes the design alone back', async () => {
-  const page = await fresh('', { [NAMES]: REALS.initiatives, [`POST /api/levels/acme/initiatives/${AUDIT}/link`]: {}, [`POST ${TEXTS}/${ID}/delete`]: {} })
+  const page = await fresh('', { [NAMES]: REALS.initiatives, [`POST /api/levels/acme/initiatives/${AUDIT}/link`]: {}, [`POST ${TEXTS}/${ID}/delete`]: {}, ...asMade })
   expect(choices(page, 'Initiative')).toEqual(['None', 'Audit · paused']) // not one that is done, nor personal's
   await page.fill('Title', 'Orders extract')
   await page.fill('Initiative', AUDIT ?? '')
@@ -661,6 +663,7 @@ it('has one baseline: another version takes it over, it can be taken off, and wh
   expect(page.all('.version .pill')[0]?.closest('.version')?.textContent).toContain('v3')
   expect(page.the('.design-base', '').textContent).toContain('the last version')
   await page.press('Alt+Z')
+  await settled()
   expect(page.the('.version', 'Take it off').textContent).toContain('v2')
   await later(1000)
   await page.click(page.button('Take it off: version 2'))
@@ -698,6 +701,7 @@ it('keeps the focus in its place when the key that had it goes with what it did'
   await page.click(page.button('Mark version 4'))
   expect(focused()).toContain('See what changed')
   await page.press('Alt+Z')
+  await settled()
   expect(focused()).toContain('Mark version 4')
 })
 

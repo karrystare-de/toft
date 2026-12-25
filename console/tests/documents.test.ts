@@ -41,6 +41,8 @@ function served(more: Answers = {}): Answers {
     ...more,
   }
 }
+/** What a change of the document leaves it as. */
+const leaves = (left: object) => () => { now = { ...now, ...left }; return {} }
 const editor = (page: ShownPage): EditorView => {
   const view = EditorView.findFromDOM(page.all('.editor')[0]?.shadowRoot?.querySelector('.cm-content') as HTMLElement)
   if (!view) throw new Error(`no editor: ${page.text}`)
@@ -96,6 +98,7 @@ it('lists the documents of the level, and personal’s read-only beside them', a
 
 it('makes a new one of a kind, and opens it with the cursor in its text', async () => {
   const page = await home('', { [`POST ${AT}/new`]: { ...DOCS.made, id: ID }, [`POST ${AT}/${ID}/delete`]: DOCS.deleted })
+  now = { ...now, latest: 1, draft: false }
   await page.press('Alt+N')
   expect(page.the('dialog', 'New document').textContent).toContain('Its template fills the page: Notes.')
   await page.fill('Title', '  Keep orders ')
@@ -119,7 +122,7 @@ it('says in the form why one was not made, and keeps what was typed', async () =
 })
 
 it('shows the trash, says when each goes for good, and brings one back', async () => {
-  const page = await home('?status=trashed', { [AT]: DOCS.trash, [`POST ${AT}/${OLD}/restore`]: {}, [`POST ${AT}/${OLD}/delete`]: {} })
+  const page = await home('?status=trashed', { [AT]: DOCS.trash, [`${AT}/${OLD}`]: { ...DOCS.document, id: OLD, status: 'active' }, [`POST ${AT}/${OLD}/restore`]: {}, [`POST ${AT}/${OLD}/delete`]: {} })
   expect(page.text).toContain('2027-01-21')
   const asked = page.of('/documents').length
   await page.click(page.button('Restore'))
@@ -441,7 +444,7 @@ it('can be written in no more once it can’t be changed, and again when it can'
 })
 
 it('asks for a document no more once its page is left, also when something is undone', async () => {
-  const page = await show({ [`POST ${AT}/${ID}/archive`]: {}, [`POST ${AT}/${ID}/unarchive`]: {} })
+  const page = await show({ [`POST ${AT}/${ID}/archive`]: leaves({ status: 'archived' }), [`POST ${AT}/${ID}/unarchive`]: {} })
   await page.press('Alt+M')
   await page.press('E')
   await page.click(page.link('Knowledge base'))
@@ -449,7 +452,7 @@ it('asks for a document no more once its page is left, also when something is un
   await page.press('Alt+Z')
   await later(20_000)
   expect(page.of(`${ID}/unarchive`, 'POST').length).toBe(1)
-  expect(page.of(ID).length).toBe(asked)
+  expect(page.of(ID).length).toBe(asked + 1) // whether it is still as it was left
 })
 
 it('opens no editor on a page that was left before it came', async () => {
@@ -525,8 +528,13 @@ it('says nothing of a change that was made here, nor of its Undo', async () => {
 })
 
 it('changes its title, kind, fields and place, each with its Undo', async () => {
-  const answers = Object.fromEntries(['rename', 'fields', 'archive', 'unarchive', 'delete', 'restore'].map((what) => [`POST ${AT}/${ID}/${what}`, {}]))
-  const page = await show({ ...answers, [`POST ${AT}/${ID}/kind`]: { ...DOCS.kinded, was: 'decision', edit: 5 } })
+  const left = { archive: 'archived', unarchive: 'active', delete: 'trashed', restore: 'active' }
+  const page = await show({
+    ...Object.fromEntries(Object.entries(left).map(([what, status]) => [`POST ${AT}/${ID}/${what}`, leaves({ status })])),
+    [`POST ${AT}/${ID}/rename`]: ({ body }: Asked) => leaves({ title: (body as { to: string }).to })(),
+    [`POST ${AT}/${ID}/fields`]: ({ body }: Asked) => leaves({ fields: { ...now.fields, ...(body as { fields: object }).fields } })(),
+    [`POST ${AT}/${ID}/kind`]: ({ body }: Asked) => { leaves(body as object)(); return { ...DOCS.kinded, was: 'decision', edit: 5 } },
+  })
   const rest = () => later(500) // two quick presses are one
   await page.press('Alt+M')
   await page.press('Alt+R')

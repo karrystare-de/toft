@@ -6,6 +6,7 @@ import { computed, type ComputedRef, effectScope, ref, type Ref, shallowRef, wat
 import { Failure, failureOf, inLevel, type Issue, post, sayLast } from '../../api'
 import { changed, tell } from '../../notices'
 import { visible } from '../../text'
+import { changedSince } from '../../undos'
 import { followAt } from '../search/started'
 import { fromField, inField } from './lines'
 import type { Call, Finding, Made, Thing } from './shapes'
@@ -64,13 +65,13 @@ function newPromote(level: string) {
     const before = mineOf(work.value, id)
     work.value = to
     const after = mineOf(to, id)
-    changed(text, async () => {
+    changed(text, { level, back: async () => {
       if (!sameMine(mineOf(work.value, id), after)) {
         throw new Failure({ code: 'CHANGED_SINCE', message: 'the copy was changed since, so this was not taken back', hint: 'Edit the copy to change it back.' })
       }
       work.value = change(work.value, id, { name: undefined, ...before })
       selected.value = id
-    })
+    } })
   }
   const called = (id: string) => visible(nameOf(work.value, id))
 
@@ -94,11 +95,13 @@ function newPromote(level: string) {
     const lost = !!typed && now.value !== work.value && !sameMine(mineOf(now.value, typed.id), mineOf(work.value, typed.id))
     draft.value = null
     if (lost) {
-      changed('What you typed was left out', async () => {
+      const was = mineOf(work.value, typed.id)
+      changed('What you typed was left out', { level, back: async () => {
+        if (!sameMine(mineOf(work.value, typed.id), was)) throw changedSince('the copy was changed since')
         if (draft.value) keepDraft()
         draft.value = typed
         selected.value = typed.id
-      })
+      } })
     }
   }
   function show(id: string): void {
@@ -205,8 +208,12 @@ function newPromote(level: string) {
       const lost = unsaved(before)
       draft.value = null
       failure.value = null
-      work.value = nothing()
-      if (lost) changed(`Picked none: ${counted(lost, 'changed copy', 'changed copies')} left out`, async () => { work.value = before })
+      const none = work.value = nothing()
+      if (!lost) return
+      changed(`Picked none: ${counted(lost, 'changed copy', 'changed copies')} left out`, { level, back: async () => {
+        if (work.value !== none) throw changedSince('others were picked')
+        work.value = before
+      } })
     },
     drop: (id: string) => { work.value = without(work.value, [id]) },
     show, edit, keepDraft, cancelDraft, rename, replaceIt, toggle, scan, confirm,

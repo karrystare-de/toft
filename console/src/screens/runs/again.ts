@@ -72,7 +72,7 @@ const besides = ({ warnings }: Started, dry: boolean): string | null => [
 export function saidSaved(level: string, { name, id, replaced }: Saved, then: () => unknown = () => undefined): void {
   if (replaced) return changed(`Replaced the preset ${name} (runs.preset_save).`)
   changed(`Saved the preset ${name} (runs.preset_save).`,
-    () => post(inLevel(level, 'artifacts', id, 'status'), { status: 'archived' }).finally(then))
+    { level, back: () => post(inLevel(level, 'artifacts', id, 'status'), { status: 'archived' }).finally(then) })
 }
 
 /** What a preset of this call is called until its owner says otherwise: `storage_list_raw`. */

@@ -108,12 +108,12 @@ function discard(): void {
   const [of, was, level] = [query.value, draft.value, props.level]
   if (!of || !was) return
   keepDraft(level, of.id, null)
-  changed(`Discarded the edit of ${of.name}`, async () => {
+  changed(`Discarded the edit of ${of.name}`, { level, back: async () => {
     if (draftOf(level, of.id)) {
       throw new Failure({ code: 'EDITED_SINCE', message: `${of.name} was edited again since`, hint: 'Discard that edit first, or go on with it.' })
     }
     keepDraft(level, of.id, was)
-  })
+  } })
 }
 
 const { alone } = useOneAtATime()
@@ -140,11 +140,11 @@ const saveOver = (over?: number) => alone(async () => {
     const typed = was && draftOf(level, of.id)
     if (typed) keepDraft(level, of.id, typed.sql === was.sql ? null : { ...typed, after: saved.latest, from: saved.rev })
     if (!saved.new && saved.latest !== before) {
-      changed(`Rev ${saved.rev} of ${of.name} ${was ? 'has this text already, and is' : 'is'} the latest now`, async () => {
+      changed(`Rev ${saved.rev} of ${of.name} ${was ? 'has this text already, and is' : 'is'} the latest now`, { level, back: async () => {
         const { query: last } = await get<QueryAnswer>(inLevel(level, 'query', of.name), { rev: before })
         await post(inLevel(level, 'query', of.name, 'save'), { sql: last.sql, engine: of.engine, after: saved.latest })
         if (here) void now()
-      }, undefined, saved.warnings)
+      } }, undefined, saved.warnings)
     } else {
       tell(saved.new ? `Saved ${of.name} as rev ${saved.rev}` : `Rev ${saved.rev} of ${of.name} has this text already`, {
         hint: saved.new ? `Rev ${before} is kept, and what used it still has it.` : null, warnings: saved.warnings,
@@ -171,10 +171,10 @@ function renamed(name: string): void {
   const at = (which: string) => pageIn(level, 'queries', which)
   const follow = (old: string, next: string) => (router.currentRoute.value.path === at(old) ? router.replace(at(next)) : undefined)
   renaming.value = false
-  changed(`Renamed ${was} to ${name}`, async () => {
+  changed(`Renamed ${was} to ${name}`, { level, back: async () => {
     await post(inLevel(level, 'query', name, 'rename'), { to: was })
     await follow(name, was)
-  })
+  } })
   void follow(was, name)
 }
 

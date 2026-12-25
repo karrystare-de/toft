@@ -6,6 +6,7 @@ import { useOneAtATime } from '../../changes'
 import { labelOf, loadStart, pageIn, start } from '../../levels'
 import { attempt, changed, tell } from '../../notices'
 import { usePoll } from '../../poll'
+import { changedSince } from '../../undos'
 import { useKept } from '../../visits'
 import type { Changed, Tenant } from './shapes'
 
@@ -59,8 +60,11 @@ export function useArchiving(then: () => Promise<unknown>) {
     const done = await attempt(async () => (answer = await ask(name, act)))
     if (done && answer?.already) tell(act === 'archive' ? `${called} was archived already` : `${called} was active already`)
     else if (done && answer) {
-      const back = () => ask(name, act === 'archive' ? 'unarchive' : 'archive').finally(then)
-      changed(act === 'archive' ? `Archived ${called}` : `${called} is active again`, back, openRun(router, name, answer.run_id))
+      const back = async () => {
+        const { already } = await ask(name, act === 'archive' ? 'unarchive' : 'archive').finally(then)
+        if (already) throw changedSince(act === 'archive' ? `${called} is active again` : `${called} was archived again`)
+      }
+      changed(act === 'archive' ? `Archived ${called}` : `${called} is active again`, { level: null, back }, openRun(router, name, answer.run_id))
     }
     await then()
   }
