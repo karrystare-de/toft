@@ -227,6 +227,7 @@ MIGRATIONS = (
         typed_at TEXT,
         texts TEXT,
         was TEXT,
+        run_id TEXT,
         PRIMARY KEY (save, of)
     ) STRICT
     """,
@@ -378,7 +379,8 @@ class ChangeRow:
 class DraftRow:
     """What was typed for the operation `save` on the artifact `of` ("" for one it would make), and
     what that said when it was begun (`was`); None for both when there is no draft now. `edit` goes
-    up with each change, and `writer` and `number` say who wrote last (`toft.dispatch.writing`)."""
+    up with each change, and `writer` and `number` say who wrote last (`toft.dispatch.writing`).
+    `run_id`: the run that was started to save this very text."""
 
     save: str
     of: str
@@ -388,6 +390,7 @@ class DraftRow:
     typed_at: str | None = None
     texts: Texts | None = None
     was: Texts | None = None
+    run_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -982,19 +985,21 @@ class ArtifactCatalog(IndexedCatalog):
         was: Texts | None,
         writer: str | None,
         number: int | None,
+        run_id: str | None = None,
     ) -> None:
-        """Make `texts` the draft in the place of `row`, or drop it (None). Run it in the
-        transaction that read `row`. When one who names no writer drops it, the last one stays
-        known: an older text of its may still come."""
+        """Make `texts` the draft in the place of `row`, or drop it (None); `run_id` is saving
+        them. Run it in the transaction that read `row`. When one who names no writer drops it, the
+        last one stays known: an older text of its may still come."""
         if texts is None and writer is None:
             writer, number = row.writer, row.number
         changed = texts != row.texts
         at = row.typed_at if not changed else None if texts is None else now()
         told = [None if one is None else json.dumps(one) for one in (texts, was)]
         self.execute(
-            "INSERT OR REPLACE INTO drafts (save, of, edit, writer, number, typed_at, texts, was) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (row.save, row.of, row.edit + changed, writer, number, at, *told),
+            "INSERT OR REPLACE INTO drafts "
+            "(save, of, edit, writer, number, typed_at, texts, was, run_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (row.save, row.of, row.edit + changed, writer, number, at, *told, run_id),
         )
 
     def has_draft(self, artifact_id: str) -> bool:

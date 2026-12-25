@@ -6,6 +6,7 @@ be taken back (`toft.console.screens.undoing`)."""
 
 from __future__ import annotations
 
+from toft.console.screens import drafts
 from toft.console.screens.base import Action, Asked, Report, Route, limit_of, limited
 from toft.core.params import describe as params_of
 
@@ -75,7 +76,7 @@ def untag(asked: Action) -> Report:
 
 
 def set_description(asked: Action) -> Report:
-    return asked.do("artifacts.describe", id=asked.path["id"], **asked.given)
+    return drafts.saved(asked, "artifacts.describe", id=asked.path["id"], **asked.given)
 
 
 def stage(asked: Action) -> Report:
@@ -126,7 +127,7 @@ ROUTES = (
     Route("POST", "artifacts/{id}/visit", visit),
     Route("POST", "artifacts/{id}/tag", tag, takes=("tags",)),
     Route("POST", "artifacts/{id}/untag", untag, takes=("tags",)),
-    Route("POST", "artifacts/{id}/describe", set_description, takes=("text", "was")),
+    Route("POST", "artifacts/{id}/describe", set_description, takes=("text", "was", drafts.DRAFT)),
     Route("POST", "artifacts/{id}/stage", stage, takes=("stage",)),
     Route("POST", "artifacts/{id}/status", status, takes=("status", "superseded_by")),
     Route("POST", "artifacts/{id}/link", link, takes=("type", "target")),

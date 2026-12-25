@@ -14,6 +14,12 @@ other is refused as DRAFT_STALE. An artifact that is archived keeps its draft. O
 is marked by it (`artifacts.marks`), so the undo of its making does not take the draft away
 unseen.
 
+**A save takes its draft along.** Whoever saves a text drops the draft of it, with the number after
+that text's: so a text that comes late does not bring it back. The text that a run is about to save
+is made the draft first, with that run (`run_id`): when nobody was left to drop it, history says
+whether it is saved. The console looks there (`toft.console.screens.drafts`), and this module does
+not.
+
 **No password.** The lines of a text that hold a credential are not kept, or the whole text when it
 still holds one without them; what is left is the draft, and the answer says both (`left_out`). A
 password that is typed slowly costs its own line and no more, and what was kept of it before goes
@@ -75,6 +81,9 @@ class DraftParams(Writing):
         default=None,
         metadata={"help": "What they were when it was begun, by name.", "unrecorded": True},
     )
+    run_id: str | None = field(
+        default=None, metadata={"help": "The run that was started to save these texts."}
+    )
 
 
 @dataclass(frozen=True)
@@ -118,6 +127,8 @@ class Draft(ArtifactsHandler):
         cat, of = self.catalog(levels), p.of if personal is None else personal
         params = self.params_of(p.save)
         refuse_unknown(cat, of)
+        if p.run_id is not None and (p.texts is None or not is_id(p.run_id)):
+            raise invalid("`run_id` is the run that saves `texts`", "Pass both, or neither.")
         rest, was, left_out = None, None, None
         if p.texts is not None:
             fields = {f.name: f for f in describe(params)}
@@ -177,6 +188,9 @@ class TypedTexts(Read):
             "was": row.was,
             "edit": row.edit,
             "typed_at": row.typed_at,
+            "writer": row.writer,
+            "number": row.number,
+            "run_id": row.run_id,
         }
 
 
@@ -195,7 +209,12 @@ def refuse_unknown(cat: ArtifactCatalog, of: str) -> None:
 
 
 def keep(
-    cat: ArtifactCatalog, save: str, of: str, texts: Texts | None, was: Texts | None, sent: Writing
+    cat: ArtifactCatalog,
+    save: str,
+    of: str,
+    texts: Texts | None,
+    was: Texts | None,
+    sent: DraftParams,
 ) -> tuple[DraftRow, bool, bool, bool]:
     """Make `texts` the draft, or drop the one there is (None or none), by the rules above. The
     draft then; whether it is that text, or is dropped as it asked; whether it came late; and
@@ -208,8 +227,9 @@ def keep(
             return row, same, True, False
         if row.texts is not None and not (same or goes_over(sent, row)):
             raise _stale(row)
-        if not same or follows(sent, row) or row.texts is None:
-            cat.put_draft(row, texts, was if texts else None, sent.writer, sent.number)
+        if not same or follows(sent, row) or row.texts is None or sent.run_id:
+            run_id = sent.run_id if texts else None
+            cat.put_draft(row, texts, was if texts else None, sent.writer, sent.number, run_id)
         return cat.draft(save, of), True, False, row.texts is not None and not same
 
 

@@ -75,3 +75,106 @@ def test_it_is_there_after_a_restart_and_in_no_run():
     with over_own_sessions() as again:
         typed = again.get(f"{at}/typed").json()["typed"]
     assert (typed["texts"], typed["edit"]) == ({"title": TYPED}, 1)
+
+
+# -- what a save does with the draft it saves (the fix list of ticket 119, point 8) ----------------
+
+NEW = f"{ACME}work.create"
+START = "/api/levels/acme/commands/work.create/start"
+WRITING = {"base": 0, "writer": "page", "number": 7}
+
+
+def make(browser, title: str, draft: dict[str, Any] | None = None, **params: Any) -> dict[str, Any]:
+    """Start `work.create` as a form does, and wait until it ended."""
+    given = {"params": {"title": title, **params}, "once": f"{title}{params}{draft}"[:64]}
+    if draft is not None:
+        given["draft"] = {**WRITING, "texts": {"title": title}, "was": {"title": ""}, **draft}
+    started = browser.post(START, given).json()
+    if not started.get("started"):
+        return started
+
+    def ended() -> dict[str, Any] | None:
+        said = browser.get(f"/api/levels/acme/started/{started['started']}").json()
+        return said if said["ended"] else None
+
+    return until(ended)
+
+
+def texts(browser) -> dict[str, Any] | None:
+    return browser.get(f"{NEW}/typed").json()["typed"]["texts"]
+
+
+@pytest.fixture
+def browser():
+    make_tenants("acme")
+    with over_own_sessions() as opened:
+        yield opened
+
+
+def test_a_call_that_ends_well_drops_the_draft_it_saved_whether_its_page_is_there_or_not(browser):
+    browser.post(f"{NEW}/draft", {"texts": {"title": "Call"}, "writer": "page", "number": 5})
+    assert make(browser, "Call the bank", {})["status"] == "success"
+    assert texts(browser) is None
+    # the page that closed meanwhile sends what it was typing: that text, which is saved by now
+    left = {"texts": {"title": "Call the bank"}, "writer": "page", "number": 6}
+    assert browser.post(f"{NEW}/left", left).status == 200
+    assert texts(browser) is None
+
+
+def test_a_text_that_was_typed_since_or_elsewhere_stays(browser):
+    browser.post(f"{NEW}/draft", {"texts": {"title": "The next"}, "writer": "page", "number": 9})
+    assert make(browser, "Call the bank", {})["status"] == "success"
+    assert texts(browser) == {"title": "The next"}
+    assert make(browser, "Another", {"writer": "another", "number": 1})["status"] == "success"
+    assert texts(browser) == {"title": "The next"}
+
+
+def test_a_call_that_fails_leaves_its_text_as_the_draft_also_one_that_was_not_kept_yet(browser):
+    said = make(
+        browser, "Call the bank", {"texts": {"title": "Call", "due": "fryday"}}, due="fryday"
+    )
+    assert said.get("problems") or said["status"] == "failed"
+    assert texts(browser) == {"title": "Call", "due": "fryday"}
+    make(browser, "Under nothing", {"number": 20}, parent="01JF3ZK8Q2N4V6W8Y0A2C4E6G8")
+    assert texts(browser) == {"title": "Under nothing"}
+
+
+def test_a_console_that_ends_before_it_drops_the_draft_knows_from_history_that_it_is_saved(
+    browser, monkeypatch
+):
+    from toft.console.screens import drafts
+
+    monkeypatch.setattr(drafts.Saves, "saved", lambda self, session: None)  # it ended just there
+    assert make(browser, "Call the bank", {})["status"] == "success"
+    assert texts(browser) is None
+    make(browser, "Under nothing", {"number": 20}, parent="01JF3ZK8Q2N4V6W8Y0A2C4E6G8")
+    assert texts(browser) == {"title": "Under nothing"}  # that run failed
+    assert browser.post(f"{NEW}/draft", {"texts": {"title": "x"}, "writer": "page", "number": 30})
+    assert texts(browser) == {"title": "x"}
+
+
+@pytest.mark.parametrize(
+    "draft", ["x", {"writer": "page"}, {**WRITING, "save": "work.update"}, {**WRITING, "of": 1}]
+)
+def test_what_says_no_draft_starts_nothing(browser, draft):
+    said = browser.post(START, {"params": {"title": "x"}, "once": "o", "draft": draft})
+    assert (said.status, said.json()["error"]["code"]) == (400, "INVALID_REQUEST")
+
+
+def test_the_saves_of_one_text_drop_their_draft_too(browser):
+    task = make(browser, "Call the bank")["report"]["id"]
+    at = {"update": ("work.update", "description"), "describe": ("artifacts.describe", "text")}
+    for path, (save, param) in at.items():
+        place = f"{ACME}{save}:{task}"
+        browser.post(f"{place}/draft", {"texts": {param: path}, "writer": "page", "number": 5})
+        to = f"/api/levels/acme/{'tasks' if path == 'update' else 'artifacts'}/{task}/{path}"
+        saved = browser.post(to, {param: path, "was": "", "draft": {**WRITING, "of": task}})
+        assert saved.status == 200, saved.text
+        assert browser.get(f"{place}/typed").json()["typed"]["texts"] is None
+        browser.post(f"{place}/draft", {"texts": {param: "more"}, "writer": "page", "number": 20})
+        refused = browser.post(
+            to, {param: "more", "was": "another", "draft": {**WRITING, "number": 21, "of": task}}
+        )
+        assert refused.status == 409
+        assert browser.get(f"{place}/typed").json()["typed"]["texts"] == {param: "more"}
+        browser.post(to, {param: "", "was": path})
