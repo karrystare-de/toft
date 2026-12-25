@@ -329,7 +329,7 @@ function keepTyped<T extends { sql: string }>(level: string, of: string, read: (
     },
     still(now) {
       if (isSame(state.text, now)) return
-      throw new Failure({ code: 'EDITED_SINCE', message: `${name} was edited again since`, hint: 'Discard that edit first, or go on with it.' })
+      throw new Failure({ code: 'EDITED_SINCE', message: `an edit of ${name} that began since is not saved`, hint: 'Discard that edit first, or go on with it.' })
     },
     async back(text, now) {
       me.still(now)
