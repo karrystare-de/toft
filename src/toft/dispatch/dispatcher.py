@@ -797,21 +797,23 @@ class Dispatcher:
             opener=self._opener,
             handed_by=handed_by.run_id if handed_by is not None else None,
         )
-        note = self._record("started", lambda: self._store.started(start))
         shown = followed(run_id, call) if frame.owns_log else contextlib.nullcontext()
-        try:
-            with shown, self._in(cls.module, frame), _caught(frame):
-                result = self._outcome(cls, request, handed_by, at_once)
-            if handed_by is not None and handed_by.capture is not None:
-                handed_by.capture.add_secrets(call.secrets)
-            result, given = self._open_handed(result, HandedBy(run_id, call))
-            if not self._keep_if_open(cls, result, frame, recorded=True):
-                note = self._finished(result, cls.history_keys, frame, cls.result_names) or note
-            left = self._after_end(frame)
-        except BaseException as exc:  # Ctrl-C, SIGTERM: the run did not finish
-            self._cancelled(run_id, frame, exc)
-            self._after_end(frame)
-            raise
+        # `runs.cancel` names the outermost recorded run, until history has its end
+        with contextlib.nullcontext() if recorded else programs.call(run_id):
+            note = self._record("started", lambda: self._store.started(start))
+            try:
+                with shown, self._in(cls.module, frame), _caught(frame):
+                    result = self._outcome(cls, request, handed_by, at_once)
+                if handed_by is not None and handed_by.capture is not None:
+                    handed_by.capture.add_secrets(call.secrets)
+                result, given = self._open_handed(result, HandedBy(run_id, call))
+                if not self._keep_if_open(cls, result, frame, recorded=True):
+                    note = self._finished(result, cls.history_keys, frame, cls.result_names) or note
+                left = self._after_end(frame)
+            except BaseException as exc:  # Ctrl-C, SIGTERM: the run did not finish
+                self._cancelled(run_id, frame, exc)
+                self._after_end(frame)
+                raise
         return _noted(given, note, *left)
 
     def _open_handed(
@@ -954,7 +956,7 @@ class Dispatcher:
                 call.capture.add_secrets((value,))
 
     def waits_for(
-        self, context: HandlerContext, stop: Callable[[], None]
+        self, context: HandlerContext, stop: Callable[[], None], keeps: str | None = None
     ) -> AbstractContextManager[None]:
         """What `HandlerContext.waits_for` calls: the call's outermost recorded run is the one
         that can be cancelled. A call that is not recorded has none to name."""
@@ -963,7 +965,7 @@ class Dispatcher:
         frame = self._frame.get()
         if frame is None or not frame.recorded:
             return contextlib.nullcontext()
-        return programs.waits_for(frame.recorded[0], stop)
+        return programs.waits_for(frame.recorded[0], stop, keeps)
 
     def mark_open(self, context: HandlerContext, values: Iterable[Any]) -> None:
         """What `HandlerContext.mark_open` calls, for the call `context` acts in; nothing on a

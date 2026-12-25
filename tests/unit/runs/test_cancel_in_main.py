@@ -4,11 +4,13 @@ recorded cancelled, as Ctrl-C in a terminal leaves it."""
 
 from __future__ import annotations
 
+import contextlib
 import os
+import sqlite3
 import sys
 import threading
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from queue import Queue
@@ -17,8 +19,10 @@ from typing import ClassVar
 import pytest
 
 from toft import modules
+from toft.contracts import ErrorCategory
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
+from toft.core.processes import ProcessIdentity, start_or_empty
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request, programs
 from toft.session import Session
 from toft.storage import procs
@@ -70,7 +74,7 @@ class Holds(Handler):
 
 @pytest.fixture(autouse=True)
 def program(home, monkeypatch) -> None:
-    spec = ModuleSpec("main", ModuleConfig, (Program, Holds))
+    spec = ModuleSpec("main", ModuleConfig, (Program, Holds, Keeps, Gap))
     monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, PROBE, spec), raising=False)
     Program.starts, Program.began, Program.went_on = (), Queue(), []
 
@@ -139,9 +143,176 @@ def test_one_that_waits_for_no_program_is_not_stopped(s):
 
 
 def test_a_failure_that_came_of_the_stop_is_the_cancel_and_any_other_is_itself():
-    with pytest.raises(KeyboardInterrupt), programs.waits_for("R1", lambda: None):
+    nothing = programs.waits_for("R1", lambda: None)
+    with pytest.raises(KeyboardInterrupt), programs.call("R1"), nothing:
         assert programs.cancel("R1") and not programs.cancel("R2")
         raise OSError("the pipe is broken")
-    with pytest.raises(OSError), programs.waits_for("R1", lambda: None):
+    with pytest.raises(OSError), programs.call("R1"), programs.waits_for("R1", lambda: None):
         raise OSError("its own")
     assert not programs.waiting("R1")
+
+
+def test_a_cancel_between_two_programs_holds_for_the_call():
+    """Each task syncs first, so a call has gaps in which it waits for nothing."""
+    ended: list[str] = []
+    with pytest.raises(KeyboardInterrupt), programs.call("R1"):
+        assert not programs.waiting("R1") and programs.cancel("R1") is None  # none so far
+        with programs.waits_for("R1", lambda: ended.append("first")):
+            pass
+        assert programs.waiting("R1") and programs.cancel("R1") is not None
+        with programs.waits_for("R1", lambda: ended.append("second")):
+            ended.append("it began")
+    assert ended == []
+
+
+def test_a_program_that_goes_on_to_its_end_is_not_cancelled_nor_what_follows_it():
+    with programs.call("R1"):
+        with programs.waits_for("R1", pytest.fail, keeps="it would be half made."):
+            assert not programs.waiting("R1")
+            with pytest.raises(programs.CantCancel, match="half made"):
+                programs.cancel("R1")
+        with pytest.raises(programs.CantCancel):  # the next one would leave it half made too
+            programs.cancel("R1")
+        with programs.waits_for("R1", lambda: None):
+            assert programs.waiting("R1")
+
+
+def test_a_process_that_ends_ends_every_program_and_starts_no_other():
+    """As the console stops: nobody would follow them, and they hold a project's secrets."""
+    ended: list[str] = []
+
+    def waits(run_id: str, began: threading.Event, go: threading.Event) -> None:
+        stop = threading.Event()
+
+        def end() -> None:
+            ended.append(run_id)
+            stop.set()
+
+        program = programs.waits_for(run_id, end, "goes on" if run_id == "R2" else None)
+        with contextlib.suppress(KeyboardInterrupt), programs.call(run_id), program:
+            began.set()
+            stop.wait(WAIT_S)
+        go.set()
+
+    def between(began: threading.Event, go: threading.Event) -> None:
+        with contextlib.suppress(KeyboardInterrupt), programs.call("R3"):
+            with programs.waits_for("R3", lambda: None):
+                pass
+            began.set()
+            go.wait(WAIT_S)
+            with programs.waits_for("R3", lambda: None):
+                ended.append("R3 went on")
+
+    assert not programs.cancel_all()
+    go, threads = threading.Event(), []
+    for work, *given in ((waits, "R1"), (waits, "R2"), (between,)):
+        began = threading.Event()
+        threads.append(threading.Thread(target=work, args=(*given, began, go)))
+        threads[-1].start()
+        assert began.wait(WAIT_S)
+    assert programs.cancel_all()
+    for thread in threads:
+        thread.join(WAIT_S)
+        assert not thread.is_alive()
+    assert ended == ["R1", "R2"]
+
+
+class Keeps(Handler):
+    """Wait for a program whose end would leave something half changed."""
+
+    name = "main.keeps"
+    module = "main"
+    safety_tier = "S0"
+    began: ClassVar[threading.Event]
+    go: ClassVar[threading.Event]
+
+    def on_handle(self, request: Request) -> Outcome:
+        with self.context.waits_for(pytest.fail, "it is half made until it ends."):
+            self.began.set()
+            assert self.go.wait(WAIT_S)
+        return Outcome()
+
+
+def test_a_run_whose_program_goes_on_says_why_and_ends_by_itself():
+    Keeps.began, Keeps.go = threading.Event(), threading.Event()
+    thread = threading.Thread(target=lambda: _dispatched("main.keeps"))
+    thread.start()
+    assert Keeps.began.wait(WAIT_S)
+    with Session("acme", opened_by="console") as other:
+        run_id = ok(other.read("runs.list", operation="main.keeps"))["runs"][0]["run_id"]
+        assert show(other, run_id)["can_cancel"] is False
+        e = err(other.dispatch("runs.cancel", run_id=run_id))
+        assert (e.code, e.category) == ("NOT_CANCELLABLE", ErrorCategory.CONFLICT)
+        assert "it is half made until it ends" in e.message and "ends by itself" in e.hint
+        Keeps.go.set()
+        thread.join(WAIT_S)
+        assert not thread.is_alive() and show(other, run_id)["status"] == "success"
+
+
+def _dispatched(operation: str) -> None:
+    with Session("acme", opened_by="console") as own:
+        ok(own.dispatch(operation))
+
+
+class Gap(Handler):
+    """Wait for a program, then for the test, and make no other wait."""
+
+    name = "main.gap"
+    module = "main"
+    safety_tier = "S0"
+    began: ClassVar[threading.Event]
+
+    def on_handle(self, request: Request) -> Outcome:
+        with self.context.waits_for(lambda: None):
+            pass
+        self.began.set()
+        while not programs._CALLS[request.run_id].cancelled:  # until the cancel has come
+            threading.Event().wait(0.01)
+        return Outcome(report={"done": True})
+
+
+def test_a_call_that_came_to_its_end_first_is_said_to_have_ended():
+    Gap.began = threading.Event()
+    thread = threading.Thread(target=lambda: _dispatched("main.gap"))
+    thread.start()
+    assert Gap.began.wait(WAIT_S)
+    with Session("acme", opened_by="console") as other:
+        run_id = ok(other.read("runs.list", operation="main.gap"))["runs"][0]["run_id"]
+        got = ok(other.dispatch("runs.cancel", run_id=run_id))
+        assert (got["status"], got["stopped"]) == ("success", False)
+    thread.join(WAIT_S)
+    assert not thread.is_alive()
+
+
+@pytest.mark.parametrize(
+    ("opener", "where"),
+    [
+        ("console", "in the console"),
+        ("cli", "Ctrl-C there"),
+        ("notebook", "kernel"),
+        ("script", "script"),
+    ],
+)
+def test_a_run_of_another_process_says_where_it_can_be_stopped(s, home, opener, where):
+    """Only the process that waits for a program can end it: a terminal's `toft runs cancel` of a
+    run of the console's."""
+    alive = ProcessIdentity(os.getppid(), start_or_empty(os.getppid()))
+    run_id = s.dispatch("main.program", seconds=0).run_id
+    with closing(sqlite3.connect(home / "tenants" / "acme" / "catalogs" / "runs.sqlite")) as db, db:
+        db.execute(
+            "UPDATE runs SET status = 'running', finished_at = NULL, pid = ?, process_started = ?, "
+            "opened_by = ? WHERE id = ?",
+            (alive.pid, alive.started, opener, run_id),
+        )
+    e = err(s.dispatch("runs.cancel", run_id=run_id))
+    assert e.code == "NOT_A_RUNNING_JOB" and where in e.hint
+    assert "runs in another process" in e.message
+
+
+def test_a_run_that_is_part_of_another_names_that_one():
+    with running("main.holds") as (other, run_id, _):
+        child = show(other, run_id)["children"][0]["run_id"]
+        e = err(other.dispatch("runs.cancel", run_id=child))
+        assert f"is part of run {run_id}" in e.message
+        assert f"toft runs cancel {run_id}" in e.hint
+        ok(other.dispatch("runs.cancel", run_id=run_id))
