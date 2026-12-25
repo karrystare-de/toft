@@ -111,6 +111,18 @@ describe('the tenants', () => {
     await page.click(page.the('[data-row=acme] button', ''))
     expect(page.the('dialog.confirm b', '').textContent).toBe(`Archive ${cut}?`)
   })
+  it('leave the focus to the next one when the one a question is about went meanwhile', async () => {
+    const { world, answers } = server()
+    const page = await open('/l/personal/tenants', answers)
+    const button = page.the('[data-row=acme] button', '')
+    button.focus()
+    await page.click(button)
+    world.tenants = world.tenants.filter(({ name }) => name !== 'acme')
+    await later(40_000)
+    expect([page.all('[data-row=acme]').length, page.all('dialog.confirm').length]).toEqual([0, 1])
+    await page.press('Escape')
+    expect([page.all('dialog.confirm').length, document.activeElement?.closest<HTMLElement>('[data-row]')?.dataset.row]).toEqual([0, 'borealis'])
+  })
 
   it('change nothing in Global, which has them too', async () => {
     const page = await open('/global/tenants', server().answers)
