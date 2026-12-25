@@ -5,7 +5,7 @@ are no run (the console's screen 30 is made from them).
   it has a secret, and how its last test went.
 - `vault.named_by`: the pipelines, presets and projects that name a profile, and would fail
   without it. Each module says what it keeps itself (`<module>.names_profile`,
-  `toft.dispatch.profiles.NamesProfile`).
+  `toft.dispatch.profiles.NamesProfile`), and what of it it can't read: a warning, never "nothing".
 - `vault.forms`: what a form asks for a profile on each platform, in the platform's own words
   (`<module>.connector_schema`).
 - `vault.check_settings`: whether settings that are typed in a form may be kept, by the rule that
@@ -26,7 +26,7 @@ from typing import Any
 from toft.contracts import Issue
 from toft.core.params import Params
 from toft.dispatch import Handler, HandlerContext, Outcome, Request
-from toft.dispatch.profiles import NAMES_PROFILE
+from toft.dispatch.profiles import NAMES_NOT_TOLD, NAMES_PROFILE
 from toft.vault.catalog import ProfileRow, VaultCatalog
 from toft.vault.handlers import NameParams, NoParams, VaultHandler
 from toft.vault.profiles import check_settings, merged
@@ -176,6 +176,7 @@ class NamedBy(_PageRead):
             if said.ok:
                 named += said.report["named"]
                 total += said.report["total"]
+                warnings += said.warnings  # of what it could not read
             else:  # never told as nothing: the profile may be named there
                 warnings.append(_not_told(spec.name, said.errors))
         return Outcome(
@@ -186,7 +187,7 @@ class NamedBy(_PageRead):
 def _not_told(module: str, errors: Iterable[Issue]) -> Issue:
     why = next(iter(errors))
     return Issue(
-        "NAMES_NOT_TOLD",
+        NAMES_NOT_TOLD,
         f"{module} can't say whether something of its own names the profile: {why.message}",
         why.hint,
     )

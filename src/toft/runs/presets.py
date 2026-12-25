@@ -54,7 +54,7 @@ from toft.core.tenant import TenantContext
 from toft.dispatch import Handler, HandlerContext, OperationInfo, Outcome, Request
 from toft.dispatch.asking import operation_named
 from toft.dispatch.named import NamedArtifact, NamedArtifacts
-from toft.dispatch.profiles import NamesProfile, Naming
+from toft.dispatch.profiles import NamesProfile, Naming, Unread
 from toft.runs.again import (
     KEPT,
     PRESET_RUN,
@@ -690,22 +690,28 @@ class NamesProfileOfPresets(NamesProfile):
 
     name = "runs.names_profile"
     module = "runs"
+    show = "toft runs preset_show NAME"
 
     def naming(self, profile: str) -> Iterator[Naming]:
         for at in Presets(self.context).levels([]):
-            if at.artifact.name.personal or at.row is None:
+            if at.artifact.name.personal:
                 continue
-            given = at.params or {}
-            if profile in {text.lower() for text in _profiles_in(self.context, at.row, given)}:
-                yield Naming(ARTIFACT_TYPE, at.artifact.name.name)
+            name = at.artifact.name.name
+            if at.row is None:  # its save did not finish
+                yield Unread(ARTIFACT_TYPE, name)
+                continue
+            try:
+                operation = operation_named(self.context, at.row.operation)
+            except HandlerError:  # its plugin is gone, which alone knew what is a profile
+                if profile in at.row.params_json.lower():
+                    yield Unread(ARTIFACT_TYPE, name)
+                continue
+            if profile in {text.lower() for text in _profiles_in(operation, at.params or {})}:
+                yield Naming(ARTIFACT_TYPE, name)
 
 
-def _profiles_in(context: HandlerContext, row: PresetRow, given: Report) -> Iterator[str]:
+def _profiles_in(operation: OperationInfo, given: Report) -> Iterator[str]:
     """The profiles a preset's params name: those its operation completes with a profile's name."""
-    try:
-        operation = operation_named(context, row.operation)
-    except HandlerError:  # its plugin is gone: a listing of the presets warns of it
-        return
     for one in describe(operation.params_cls):
         value = given.get(one.name)
         if one.complete == "profile":

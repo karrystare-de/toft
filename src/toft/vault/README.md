@@ -66,8 +66,10 @@ run and asks the keyring nothing:
   `needs_none` (its platform has none), `gone` (its last test found none in the keyring) or
   `deleted` (with an archived profile).
 - `named_by NAME`: the pipelines, presets and projects that name it, and would fail without it.
-  Each module tells its own (`<module>.names_profile`); one that can't is a `NAMES_NOT_TOLD`
-  warning, never "nothing". A saved query names a platform and no profile, so none is there.
+  Each module tells its own (`<module>.names_profile`). One that can't, and what a module keeps
+  but can't read, is a `NAMES_NOT_TOLD` warning that counts it and names the first, never
+  "nothing": a pipeline that is damaged, of a newer toft or with a step this one lacks, and a
+  preset of a plugin that is gone. A saved query names a platform and no profile, so none is there.
 - `forms`: what a form asks for on each platform, in the platform's own words.
 - `check_settings`: whether settings that are typed may be kept, by the rule below.
 

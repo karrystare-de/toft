@@ -705,9 +705,24 @@ def test_a_preset_names_the_profile_its_call_is_given(s):
     ]
 
 
-def test_a_preset_whose_plugin_is_gone_names_none_and_stops_no_other(s, monkeypatch):
-    ok(save(s, "gone", "shop.order"))
+def test_a_preset_whose_plugin_is_gone_may_name_what_it_was_given(s, monkeypatch):
+    """Which of its params is a profile, only its plugin knew."""
+    ok(save(s, "gone", "shop.order", {"name": "Erp"}))
+    ok(save(s, "far", "shop.order", {"name": "ink"}))  # it says the name nowhere
     ok(save(s, "kept", "vault.test", {"name": "erp"}))
     monkeypatch.setattr(modules, "MODULES", modules.MANAGING, raising=False)
     with toft.init(tenant="acme") as later:
-        assert ok(later.read("runs.names_profile", profile="erp"))["total"] == 1
+        result = later.read("runs.names_profile", profile="erp")
+        assert ok(result) == {"named": [{"type": "preset", "name": "kept"}], "total": 1}
+        (warning,) = result.warnings
+        assert warning.code == "NAMES_NOT_TOLD"
+        assert warning.message.endswith("that may name the profile: preset gone")
+        assert "toft runs preset_show NAME" in (warning.hint or "")
+
+
+def test_a_preset_whose_save_did_not_finish_may_name_any(s, monkeypatch):
+    ok(save(s, "half", "vault.test", {"name": "erp"}))
+    monkeypatch.setattr(RunCatalog, "presets", lambda self: {})
+    result = s.read("runs.names_profile", profile="erp")
+    assert ok(result)["total"] == 0
+    assert [w.message.rpartition(": ")[2] for w in result.warnings] == ["preset half"]

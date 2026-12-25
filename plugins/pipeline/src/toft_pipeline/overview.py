@@ -21,7 +21,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.personal import PREFIX, personal_part, read_levels
 from toft.dispatch import Handler, Outcome, Request
-from toft.dispatch.profiles import NamesProfile, Naming
+from toft.dispatch.profiles import NamesProfile, Naming, Unread
 from toft_pipeline.catalog import LastRun, PipelineCatalog, RevisionRow, RunRow
 from toft_pipeline.document import PipelineDocument, Step, digest, read_json
 from toft_pipeline.saved import UPGRADE, PipelineLine, SavedPipelines
@@ -122,18 +122,24 @@ class NamesProfileOfPipelines(NamesProfile):
 
     name = "pipeline.names_profile"
     module = "pipeline"
+    show = "toft pipeline show NAME"
 
     def naming(self, profile: str) -> Iterator[Naming]:
         saved = SavedPipelines(self.context)
+        listed = saved.named.every(personal=False)[0]
         catalog = PipelineCatalog.existing(saved.tenant)
         if catalog is None:
+            yield from (Unread("pipeline", one.name.name) for one in listed)
             return
         with catalog:
             of, latest = _Level(saved, catalog, personal=False), catalog.every_latest()
-            for one in saved.named.every(personal=False)[0]:
+            for one in listed:
                 steps = of.steps(latest.get(one.id, (None, None))[1])
-                if any((connects_with(step) or "").lower() == profile for step in steps or ()):
+                told = [None] if steps is None else [connects_with(s, profile) for s in steps]
+                if any(told):
                     yield Naming("pipeline", one.name.name)
+                elif None in told:
+                    yield Unread("pipeline", one.name.name)
 
 
 def _is_personals(line: PipelineLine) -> bool:

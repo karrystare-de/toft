@@ -13,7 +13,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.tenant import toft_home
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request, connector_schema_handler
-from toft.dispatch.profiles import NAMED_SHOWN, NamesProfile, Naming
+from toft.dispatch.profiles import NAMED_SHOWN, NamesProfile, Naming, Unread
 from toft.session import Session
 from toft.testing import MemorySecrets, add_profile, inline_session
 
@@ -68,7 +68,7 @@ class Keeps(NamesProfile):
     kept: tuple[Naming, ...] = ()
 
     def naming(self, profile: str):
-        return [Naming(one.type, one.name) for one in self.kept if profile == "erp"]
+        return [one for one in self.kept if profile == "erp"]
 
 
 class Breaks(NamesProfile):
@@ -240,6 +240,30 @@ def test_a_module_that_can_t_tell_is_named_and_hides_no_other():
         (warning,) = result.warnings
         assert warning.code == "NAMES_NOT_TOLD" and "breaks" in warning.message
         assert warning.hint == "Open it."
+
+
+def test_what_can_t_be_read_is_counted_and_named_and_never_told_as_nothing():
+    kept = (Naming("pipeline", "daily"), Unread("pipeline", "b"), Unread("preset", "a"))
+    with session(modules=(keeping(*kept),)) as s:
+        result = s.read("vault.named_by", name="erp")
+        assert ok(result) == {
+            "name": "erp", "named": [{"type": "pipeline", "name": "daily"}], "total": 1,
+        }  # fmt: skip
+        (warning,) = result.warnings
+        assert warning.code == "NAMES_NOT_TOLD"
+        assert warning.message == (
+            "keeps has 2 that can't be read, and that may name the profile: preset a, pipeline b"
+        )
+        assert "before you archive the profile" in (warning.hint or "")
+        assert not s.read("vault.named_by", name="other").warnings
+
+
+def test_of_many_that_can_t_be_read_the_first_are_named_and_the_rest_counted():
+    kept = [Unread("pipeline", f"p{n}") for n in range(8)]
+    with session(modules=(keeping(*kept),)) as s:
+        (warning,) = s.read("vault.named_by", name="erp").warnings
+    assert warning.message.startswith("keeps has 8 that")
+    assert warning.message.endswith(": pipeline p0, pipeline p1, pipeline p2 and 5 more")
 
 
 # -- what a form asks ------------------------------------------------------------------------------

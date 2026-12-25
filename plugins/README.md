@@ -153,6 +153,8 @@ duties, so the vault can keep profiles on it (see [the vault README](../src/toft
 **Keeping a profile's name.** A plugin that saves something which names a profile (a pipeline's
 steps, say) tells the vault so: it lists a subclass of `toft.dispatch.profiles.NamesProfile` as
 `<module>.names_profile`. A profile's page says what would fail without it, before it is archived.
+What it can't read (a pipeline of a newer toft, say) it gives as `Unread`, never leaves out: the
+page then says that not everything could be read, and which.
 
 **Using a profile.** `plan()` calls `planner.profile(params.profile)`: main resolves the
 profile, puts its secret in the ticket and adds the engine feature. The job asks the same two
