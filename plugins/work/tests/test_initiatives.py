@@ -75,7 +75,8 @@ def test_a_new_one_has_a_name_a_goal_a_status_and_its_days(s):
 )
 def test_what_an_initiative_can_t_be_is_refused(s, given):
     call = {"name": "Migrate billing", "goal": GOAL, **given}
-    refused(s.dispatch("work.initiative_create", **call), "INVALID_PARAMS")
+    error = refused(s.dispatch("work.initiative_create", **call), "INVALID_PARAMS")
+    assert error.param == next(reversed(given))
     assert names(s) == []
 
 
@@ -120,7 +121,7 @@ def test_a_change_changes_what_is_given_and_nothing_else(s):
     same = ok(update(s, id_, goal="Another", name="Billing, again"))
     assert same["changed"] is False and "undo" not in same
     refused(update(s, id_), "INVALID_PARAMS")
-    refused(update(s, id_, end="30 Nov 2026"), "INVALID_PARAMS")
+    assert refused(update(s, id_, end="30 Nov 2026"), "INVALID_PARAMS").param == "end"
     assert initiative(s, id_)["end"] is None
 
 

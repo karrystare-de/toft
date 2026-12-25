@@ -9,7 +9,9 @@ import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import TextForm from '../../components/TextForm.vue'
 import { near } from '../../days'
+import { focusIfLost } from '../../focus'
 import GraphCard from '../../graph/GraphCard.vue'
 import { labelOf, pageIn } from '../../levels'
 import { attempt, tell } from '../../notices'
@@ -21,7 +23,6 @@ import { useKept } from '../../visits'
 import LinksCard from '../artifacts/LinksCard.vue'
 import NameForm from '../artifacts/NameForm.vue'
 import TagsRow from '../artifacts/TagsRow.vue'
-import TextForm from '../artifacts/TextForm.vue'
 import TouchedBy from '../artifacts/TouchedBy.vue'
 import { useWords } from '../artifacts/words'
 import { InitiativeField } from '../initiatives/load'
@@ -75,11 +76,11 @@ const addSubtask = (typed: Typed) =>
 const renaming = ref(false)
 const writing = ref(false)
 const adding = ref(false)
-const buttons = { rename: useTemplateRef('renameButton'), write: useTemplateRef('writeButton'), add: useTemplateRef('addButton') }
+const writeButton = useTemplateRef('writeButton')
+const buttons = { rename: useTemplateRef('renameButton'), add: useTemplateRef('addButton') }
 /** A form that is done gives the focus back to what opened it. */
 async function close(which: keyof typeof buttons): Promise<void> {
   if (which === 'rename') renaming.value = false
-  else if (which === 'write') writing.value = false
   else adding.value = false
   await nextTick()
   buttons[which].value?.focus()
@@ -87,9 +88,9 @@ async function close(which: keyof typeof buttons): Promise<void> {
 async function rename(to: string): Promise<void> {
   if (to === title.value || await update({ title: to })) await close('rename')
 }
-async function write(description: string): Promise<void> {
-  if (description === task.value?.description || await update({ description })) await close('write')
-}
+/** Where its description is typed; personal's in Personal alone. */
+const place = computed(() => (task.value && !personal.value
+  ? { level: props.level, save: 'work.update', of: task.value.id, name: `the description of ${title.value}` } : null))
 async function copyLink(): Promise<void> {
   const address = window.location.origin + pageIn(props.level, 'tasks', task.value?.id ?? props.id)
   if (await attempt(() => navigator.clipboard.writeText(address))) tell('Copied the link to it.')
@@ -157,9 +158,14 @@ const facts = computed(() => {
               <KeyButton v-if="!writing" ref="writeButton" act="edit" small :unavailable="fixed" @press="writing = true">Edit</KeyButton>
             </div>
             <p v-if="task.status === 'waiting' && task.waiting_for" class="waits-note"><b>Waiting for</b> {{ visible(task.waiting_for) }}</p>
-            <TextForm v-if="writing" :text="task.description" :maxlength="100_000" @save="write" @cancel="close('write')" />
-            <p v-else-if="task.description" class="described">{{ visible(task.description) }}</p>
-            <p v-else class="muted">{{ fixed ? 'Nothing is written about it.' : 'Nothing written yet. A line on when it is done saves you working it out again.' }}</p>
+            <TextForm
+              v-model:open="writing" :place="place" param="description" :now="task.description" :at="['tasks', task.id, 'update']" :said="() => 'Saved the description (work.update).'"
+              :then="now" label="Description" opens="Edit" :maxlength="100_000" :fixed="fixed" @closed="focusIfLost(writeButton)"
+            />
+            <template v-if="!writing">
+              <p v-if="task.description" class="described">{{ visible(task.description) }}</p>
+              <p v-else class="muted">{{ fixed ? 'Nothing is written about it.' : 'Nothing written yet. A line on when it is done saves you working it out again.' }}</p>
+            </template>
           </section>
           <SubtasksCard :level="level" :task="task" :today="today" :fixed="fixed" :toggle="(sub) => setStatus(sub.id, isClosed(sub) ? 'open' : 'done')" :add="addSubtask" />
           <LinksCard

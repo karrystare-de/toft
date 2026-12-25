@@ -1,40 +1,36 @@
-<script setup lang="ts" generic="T extends { sql: string }">
+<script setup lang="ts" generic="T extends object, Its">
 // What keeps a text that was typed from being kept, and what can be done: another one was typed
 // elsewhere meanwhile, and its writer says which goes on; or the server did not take it.
 import { computed, ref } from 'vue'
-import { useOneAtATime } from '../../changes'
-import ErrorBox from '../../components/ErrorBox.vue'
-import KeyButton from '../../components/KeyButton.vue'
-import SqlEditor from '../../components/SqlEditor.vue'
-import { followLost } from '../../focus'
-import { attempt, changed } from '../../notices'
-import { visible } from '../../text'
-import { startedAt } from '../../time'
-import { inPage } from '../../undos'
-import type { Keeper } from './keeper'
+import { useOneAtATime } from '../changes'
+import { followLost } from '../focus'
+import { attempt, changed } from '../notices'
+import { visible } from '../text'
+import { startedAt } from '../time'
+import type { Keeper } from '../typed'
+import { inPage } from '../undos'
+import ErrorBox from './ErrorBox.vue'
+import KeyButton from './KeyButton.vue'
 
 const props = defineProps<{
-  keeper: Keeper<T>
+  keeper: Keeper<T, Its>
   /** Of what the text is, to begin a sentence with: `This query`. */
   what: string
   /** The same in a notice, which is read elsewhere: its name. */
   name: string
-  /** Whose SQL it is, where the text does not say so itself. */
-  engine?: string
   /** Why nothing of it can be changed here. */
   fixed?: string | null
+  /** It is one part of a page whose own buttons have the keys: Tab leads to these. */
+  among?: boolean
 }>()
 /** What had the focus here is gone, as one was chosen or the text is kept now. */
 const emit = defineEmits<{ gone: [] }>()
+/** The text that was typed elsewhere. */
+defineSlots<{ default: (other: { text: T }) => unknown }>()
 const state = computed(() => props.keeper.state)
 const calledElsewhere = computed(() => {
   const text = state.value.other?.text
   return text && 'name' in text && typeof text.name === 'string' ? text.name : ''
-})
-
-const writtenFor = computed(() => {
-  const text = state.value.other?.text
-  return text && 'engine' in text && typeof text.engine === 'string' ? text.engine : props.engine ?? ''
 })
 
 const { alone, making } = useOneAtATime()
@@ -65,8 +61,12 @@ async function again(): Promise<void> {
       The other text<template v-if="calledElsewhere">, of <span class="mono">{{ visible(calledElsewhere) }}</span>,</template> is its draft.
       Yours is on this page only until you say which one goes on.
     </p>
-    <SqlEditor :model-value="state.other.text.sql" label="The text that was typed elsewhere" :engine="writtenFor" read-only />
-    <div class="row">
+    <slot :text="state.other.text" />
+    <div v-if="among" class="row">
+      <KeyButton alike look="main" :unavailable="fixed || making" @press="choose('mine')">Go on with mine</KeyButton>
+      <KeyButton alike :unavailable="fixed || making" @press="choose('other')">Go on with the other</KeyButton>
+    </div>
+    <div v-else class="row">
       <KeyButton act="mine" look="main" :unavailable="fixed || making" @press="choose('mine')">Go on with mine</KeyButton>
       <KeyButton act="other" :unavailable="fixed || making" @press="choose('other')">Go on with the other</KeyButton>
     </div>

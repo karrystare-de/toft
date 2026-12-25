@@ -7,7 +7,11 @@ import type { Values } from './form'
 export const LEFT: InjectionKey<Map<string, Values>> = Symbol('what was typed in the forms that were left')
 
 /** What one form keeps for who comes back to it. */
-export interface Left { now: () => Values; keep: (values: Values) => void; drop: () => void }
+export interface Left {
+  now: () => Values; keep: (values: Values) => void; drop: () => void
+  /** It is a draft on the server: closing the form keeps it, and only Discard throws it away, with Undo. */
+  isDraft?: boolean
+}
 
 /** What was left in the form that `at` starts at `level`; `saved`: in that of a preset, when it was
  * saved, as one that was saved again since makes another call. */

@@ -1,0 +1,123 @@
+// What is typed for a task, an initiative, a description or a table's note, and is not saved: its
+// draft on the server, as a query has one (`typed.ts`), by the operation that would save it and by
+// what that is of (src/toft/artifacts/drafts.py). It is there two seconds after the first letter
+// that the server does not have yet: such a text is short, so all of it is sent each time.
+import { computed, nextTick, onBeforeUnmount, proxyRefs, ref, shallowReactive, shallowRef, watch } from 'vue'
+import { get, inLevel } from './api'
+import { attempt, changed, heard } from './notices'
+import { usePoll } from './poll'
+import { visible } from './text'
+import { type Keeper as KeeperOf, keepTyped, type Now } from './typed'
+import { inPage, takenBack, type Told, type Undo } from './undos'
+
+const LONGEST = 2000 // ms
+
+/** What is typed for the params of an operation, each by its name. */
+export type Texts = Readonly<Record<string, string | string[]>>
+/** What was typed, and what each of it said when that was begun. */
+export interface Typing { texts: Texts; was: Texts }
+/** What the server says of it. */
+export interface NowTyped extends Now { save: string; of: string; texts: Texts | null; was: Texts | null }
+interface LeftOut { lines: Record<string, number[]>; texts: string[]; rest: Texts }
+export type Keeper = KeeperOf<Typing, NowTyped>
+
+/** Where something is typed: the operation that saves it, what it is of (none: what that operation
+ * makes), and how a notice calls it (`a new task`). */
+export interface Place { level: string; save: string; of?: string; name: string }
+type Where = Omit<Place, 'name'>
+
+const pathOf = ({ save, of }: Where) => ['drafts', of ? `${save}:${of}` : save]
+const keyOf = (place: Where) => JSON.stringify([place.level, ...pathOf(place)])
+const all = shallowReactive(new Map<string, Keeper>())
+export function draftOf(place: Where): Keeper {
+  const { level, save, of = '' } = place
+  const found = all.get(keyOf(place)) ?? keepTyped<Typing, NowTyped, LeftOut>({
+    level, path: pathOf(place), longest: LONGEST, none: {},
+    isIts: (now) => now.save === save && now.of === of,
+    read: ({ texts, was }) => texts && { texts, was: was ?? {} },
+    without: ({ was }, { rest }) => ({ texts: rest, was }),
+    words: ({ texts }) => JSON.stringify(Object.entries(texts).sort(([a], [b]) => (a < b ? -1 : 1))),
+  })
+  all.set(keyOf(place), found)
+  return found
+}
+
+const NOTHING: Typing = { texts: {}, was: {} }
+/** What was typed is saved, or was never another text: it is no draft any more. It is told to the
+ * server until that has it, as any text is. */
+export function settle(keeper: Keeper): void {
+  keeper.typed({ ...NOTHING }, true)
+  keeper.hurry()
+}
+/** The Undo of a save of what was `typed`, by its answer: that is not saved any more, so it is the
+ * draft again. `then` shows what there is, which is first: a draft that says what is saved is none. */
+export const savedUndo = (keeper: Keeper, typed: Typing, saved: Told, then: () => unknown): Undo => takenBack(saved, undefined, async (undo) => {
+  await undo().finally(then)
+  await nextTick()
+  return await keeper.reopen(typed) ? undefined : 'What was typed since is still the draft, so the text that was saved is not back as one.'
+})
+
+export type Draft = ReturnType<typeof useDraft>
+/** The draft of the place that a component shows, for as long as it shows it; null when nothing is
+ * typed there, such as one of personal's in a tenant. */
+export function useDraft(place: () => Place | null) {
+  const key = () => { const now = place(); return now && keyOf(now) }
+  const called = () => visible(place()?.name ?? '')
+  const keeper = shallowRef<Keeper | null>(null)
+  const isKnown = ref(false)
+  watch(key, () => {
+    const now = place()
+    keeper.value?.leave()
+    keeper.value = now && draftOf(now)
+    keeper.value?.shows(called())
+    isKnown.value = false
+  }, { immediate: true, flush: 'sync' })
+  onBeforeUnmount(() => keeper.value?.leave())
+  const { failure } = usePoll<{ typed: NowTyped } | null>({
+    ask: async (signal) => {
+      const now = place()
+      return now && get(inLevel(now.level, ...pathOf(now), 'typed'), {}, signal)
+    },
+    got: (answer) => {
+      const its = keeper.value
+      const was = answer && its?.seen(answer.typed)
+      isKnown.value = true
+      if (!was) return
+      const now = its?.state.text ?? null
+      heard(
+        now ? `Another text was typed elsewhere for ${called()}, and shows now` : `What was typed for ${called()} was saved or thrown away elsewhere`,
+        inPage(its?.level ?? '', async () => its?.back(was, now)),
+      )
+    },
+    every: () => (key() ? 10_000 : null),
+    key,
+    own: 'failure',
+  })
+  const text = computed(() => keeper.value?.state.text ?? null)
+
+  /** Throw it away, with Undo; `then` once it is there again. */
+  async function discard(then: () => void = () => undefined): Promise<boolean> {
+    const [its, name] = [keeper.value, called()]
+    let was: Typing | null = null
+    if (!its || !await attempt(async () => { was = await its.discard() })) return false
+    const [back, now] = [was as Typing | null, its.state.text]
+    if (back) {
+      changed(`Discarded what was typed for ${name}${now ? ': what was typed elsewhere shows now' : ''}`, inPage(its.level, async () => {
+        await its.back(back, now)
+        then()
+      }))
+    }
+    return true
+  }
+  return proxyRefs({
+    keeper, text, discard, called,
+    /** Whether the server said what it has; or it can't, and what this page knows is all there is. */
+    isKnown: computed(() => isKnown.value || !!failure.value || !place()),
+  })
+}
+
+/** For a test: a page that starts anew has none. */
+export function forgetDrafts(): void {
+  for (const one of all.values()) one.drop()
+  all.clear()
+}

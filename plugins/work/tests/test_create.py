@@ -79,6 +79,17 @@ def test_what_is_no_day_or_no_rule_is_refused_before_anything_is_made(s, given, 
     assert ok(s.dispatch("artifacts.find", type="task"))["artifacts"] == []
 
 
+@pytest.mark.parametrize(
+    ("param", "value"),
+    [("title", "two\nlines"), ("due", "fryday"), ("repeat", "each full moon"),
+     ("description", "a" * 100_001), ("description", "password=hunter2-hunter2"),
+     ("parent", "Nothing"), ("initiative", "Nothing")],
+)  # fmt: skip
+def test_a_refusal_says_which_param_it_is_about_for_a_form_to_say_it_there(s, param, value):
+    result = s.dispatch("work.create", **{"title": "x", param: value})
+    assert [error.param for error in result.errors] == [param]
+
+
 def test_a_rule_is_kept_whole_with_its_first_day(s):
     """Without a date, a task that repeats is due on the rule's first day from today."""
     weekly = show(s, new(s, "Read the alerts", repeat="FREQ=WEEKLY;BYDAY=TH"))

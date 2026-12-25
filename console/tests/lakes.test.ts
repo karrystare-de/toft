@@ -5,7 +5,6 @@ import { start } from '../src/levels'
 import { forgetTyped } from '../src/screens/lakes/contract'
 import { forgetFacts } from '../src/screens/lakes/facts'
 import { endOf, forgetJobs } from '../src/screens/lakes/jobs'
-import { forgetNotes } from '../src/screens/lakes/notes'
 import type { Answer, Fact, Lake, Last, Summary, Table, Write } from '../src/screens/lakes/shapes'
 import type { Form } from '../src/screens/search/form'
 import { REAL } from './answers'
@@ -15,7 +14,6 @@ afterEach(() => {
   close()
   forgetFacts()
   forgetJobs()
-  forgetNotes()
   forgetTyped()
 })
 const said = REAL.lakes
@@ -442,20 +440,16 @@ describe('the note', () => {
     await page.press('Alt+Z')
     expect(kept.note).toBe('Theirs.')
   })
-  it('that is typed is there when its reader comes back, and Escape discards it with an Undo', async () => {
+  it('that is typed is there when its reader comes back', async () => {
     const page = await show(LOOSE, { ...LIST, ...noted('Old.').more })
     await page.press('Alt+E')
     await page.fill('Note', 'Half a')
     await page.click(page.the('.crumbs a', 'Lakes'))
     window.history.back()
     await later(100)
-    expect(page.the('textarea', 'Note')).toHaveProperty('value', 'Half a')
-    const leaving = new Event('beforeunload', { cancelable: true })
-    window.dispatchEvent(leaving)
-    expect(leaving.defaultPrevented).toBe(true)
-    await page.press('Escape', page.the('textarea', 'Note'))
-    expect(page.all('textarea')).toHaveLength(0)
-    await page.press('Alt+Z')
+    expect(page.the('.draft-line', '').textContent).toContain('What you typed for the note of sales.loose is not saved: “Half a” Kept')
+    expect(page.drafts.texts(`dataset.annotate:${LOOSE.table}`)).toEqual({ note: 'Half a' })
+    await page.press('Alt+E')
     expect(page.the('textarea', 'Note')).toHaveProperty('value', 'Half a')
   })
   it('that was not kept says why after its reader left', async () => {
@@ -467,7 +461,7 @@ describe('the note', () => {
     await page.click(page.the('.crumbs a', 'Lakes'))
     answer(refused(409, 'TABLE_BUSY', 'a write goes on', 'Wait for it.'))
     await settled()
-    expect(notice.value).toMatchObject({ failed: true, text: 'The note of sales.loose was not kept: a write goes on' })
+    expect(notice.value).toMatchObject({ failed: true, text: 'The note of sales.loose was not saved: a write goes on' })
   })
   it('is started once by two presses', async () => {
     let answer: (said: unknown) => void = () => undefined

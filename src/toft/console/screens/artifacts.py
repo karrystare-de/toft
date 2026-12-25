@@ -126,7 +126,7 @@ ROUTES = (
     Route("POST", "artifacts/{id}/visit", visit),
     Route("POST", "artifacts/{id}/tag", tag, takes=("tags",)),
     Route("POST", "artifacts/{id}/untag", untag, takes=("tags",)),
-    Route("POST", "artifacts/{id}/describe", set_description, takes=("text",)),
+    Route("POST", "artifacts/{id}/describe", set_description, takes=("text", "was")),
     Route("POST", "artifacts/{id}/stage", stage, takes=("stage",)),
     Route("POST", "artifacts/{id}/status", status, takes=("status", "superseded_by")),
     Route("POST", "artifacts/{id}/link", link, takes=("type", "target")),

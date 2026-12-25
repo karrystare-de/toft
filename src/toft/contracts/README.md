@@ -29,7 +29,7 @@ Every call returns an `ExecutionResult`:
 | `operation` | `<module>.<operation>`, such as `storage.write_files`. |
 | `status` | `Status.SUCCESS`, `PARTIAL` or `FAILED` (`"success"`, `"partial"`, `"failed"`). |
 | `report` | What the call did, as JSON values. Read-only. |
-| `warnings`, `errors` | `Issue`s: `code`, `message`, `hint` and `category`. One about a text that the call was given (its SQL) also has `at`: the `line`, the `column` and the `length` of the words that it is about, in letters. A line and a column count from 1. |
+| `warnings`, `errors` | `Issue`s: `code`, `message`, `hint` and `category`. One about a text that the call was given (its SQL) also has `at`: the `line`, the `column` and the `length` of the words that it is about, in letters. A line and a column count from 1. One about a param of the call may have its name as `param`. |
 | `metrics` | Numbers about the run, such as `{"rows": 3}`. Read-only. |
 | `classification` | How sensitive the data the call gave is, or None when it gave none. |
 | `artifacts` | The ids of the artifacts the call touched. |

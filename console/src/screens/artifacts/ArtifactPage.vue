@@ -129,7 +129,7 @@ const facts = computed(() => {
       <SupersedeForm v-if="superseding" :level="level" :artifact="artifact" @pick="supersede" @cancel="superseding = false" />
       <div class="cards">
         <div class="stack double-card">
-          <DescriptionCard :level="level" :artifact="artifact" :fixed="fixed" :change="change" />
+          <DescriptionCard :level="level" :artifact="artifact" :fixed="fixed" :change="change" :then="now" />
           <LinksCard v-model:adding="adding" :level="level" :artifact="artifact" :links="page?.links ?? []" :types="words.links" :fixed="fixed" :change="change" />
           <GraphCard :id="artifact.id" :level="level" :name="artifact.name" :links="page?.links ?? null" />
           <TouchedBy :id="artifact.id" :level="level" :name="artifact.name" />

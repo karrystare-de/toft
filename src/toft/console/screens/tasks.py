@@ -81,5 +81,7 @@ ROUTES = (
     Route("POST", "tasks/due", set_due, takes=("due", *MANY)),
     Route("POST", "tasks/priority", set_priority, takes=("priority", *MANY)),
     Route("POST", "tasks/{id}/update", update,
-          takes=("title", "due", "priority", "repeat", "waiting_for", "description", "parent")),
+          takes=(
+              "title", "due", "priority", "repeat", "waiting_for", "description", "was", "parent",
+          )),
 )  # fmt: skip

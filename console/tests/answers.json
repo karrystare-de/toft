@@ -11035,7 +11035,8 @@
             "message": "revision 1 of the pipeline `spoilt`: it uses ops this toft does not have: `teleport`",
             "hint": "Upgrade toft if a newer one saved it, or save it with the ops this one has: add, api, blank_to_null, cagr, cast, check, dedupe, drop, drop_empty_rows, explode, file, fill_null, filter, group_by, join, json_explode, json_flatten, lake, limit, lookup, map, pct_change, pivot, ratio_to_total, rename, reorder, sample, select, slice, sort, source, sql, standardize_case, top_n, trim, union, unpivot, var, window, write, xml_explode, xml_get.",
             "category": "INVALID_INPUT",
-            "at": null
+            "at": null,
+            "param": null
           },
           "steps": 2,
           "reads": [
@@ -11388,7 +11389,8 @@
           "message": "revision 1 of the pipeline `spoilt`: step `store`: `teleport` is no op",
           "hint": "In step `store`: The ops are add, api, blank_to_null, cagr, cast, check, dedupe, drop, drop_empty_rows, explode, file, fill_null, filter, group_by, join, json_explode, json_flatten, lake, limit, lookup, map, pct_change, pivot, ratio_to_total, rename, reorder, sample, select, slice, sort, source, sql, standardize_case, top_n, trim, union, unpivot, var, window, write, xml_explode, xml_get.",
           "category": "INVALID_INPUT",
-          "at": null
+          "at": null,
+          "param": null
         },
         "warnings": []
       },
@@ -16334,6 +16336,150 @@
       }
     }
   },
+  "new_task": {
+    "form": {
+      "name": "work.create",
+      "usage": "toft work create TITLE",
+      "help": "Add a task: what is to be done, and if you like by when and how it repeats.",
+      "about": "",
+      "tier": "S1",
+      "does": "changes",
+      "changes_with": [],
+      "in": "main",
+      "dry_run": false,
+      "fields": [
+        {
+          "name": "title",
+          "flag": "TITLE",
+          "kind": "text",
+          "required": true,
+          "default": null,
+          "help": "What is to be done: one line.",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": true,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
+          "name": "due",
+          "flag": "--due",
+          "kind": "text",
+          "required": false,
+          "default": null,
+          "help": "The day it is due: 24 Dec, 2026-12-24, fri, tomorrow or next week. Default: no date.",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
+          "name": "priority",
+          "flag": "--priority",
+          "kind": "choice",
+          "required": false,
+          "default": "normal",
+          "help": "high, normal or low.",
+          "choices": [
+            "high",
+            "normal",
+            "low"
+          ],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
+          "name": "repeat",
+          "flag": "--repeat",
+          "kind": "text",
+          "required": false,
+          "default": null,
+          "help": "How it comes back once it is done: daily, weekly, monthly, yearly, or a rule such as FREQ=WEEKLY;BYDAY=MO,TH or FREQ=MONTHLY;BYMONTHDAY=-1;UNTIL=20270331 (in quotes). Without --due, its first day is the rule's next one.",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
+          "name": "parent",
+          "flag": "--parent",
+          "kind": "text",
+          "required": false,
+          "default": null,
+          "help": "The task it is a subtask of: subtasks go one level deep.",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": true,
+          "names_need": [],
+          "names_typed": true
+        },
+        {
+          "name": "initiative",
+          "flag": "--initiative",
+          "kind": "text",
+          "required": false,
+          "default": null,
+          "help": "The initiative it belongs to (toft work initiatives): its name or its id.",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": true,
+          "names_need": [],
+          "names_typed": true
+        },
+        {
+          "name": "description",
+          "flag": "--description",
+          "kind": "text",
+          "required": false,
+          "default": null,
+          "help": "What there is to say about it, in Markdown: when it is done, say.",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        }
+      ],
+      "warnings": []
+    },
+    "refused": {
+      "operation": "work.create",
+      "ended": true,
+      "run_id": "01K00000000000000000000270",
+      "progress": null,
+      "can_cancel": false,
+      "status": "failed",
+      "report": {},
+      "cut": {},
+      "errors": [
+        {
+          "code": "INVALID_PARAMS",
+          "message": "`due` is no day",
+          "hint": "Write it as 24 Dec, 2026-12-24, fri, tomorrow or next week.",
+          "field": "due"
+        }
+      ],
+      "warnings": []
+    }
+  },
   "changes": [
     {
       "run_id": "run_id-0",
@@ -17014,6 +17160,22 @@
           "undoable": false
         }
       ]
+    },
+    {
+      "id": "id-12",
+      "level": "acme",
+      "operation": "work.create",
+      "dry_run": false,
+      "run_id": "run_id-12",
+      "began_at": "2026-12-22T14:00:00.000+00:00",
+      "ended_at": "2026-12-22T14:00:07.000+00:00",
+      "status": "failed",
+      "error": {
+        "code": "INVALID_PARAMS"
+      },
+      "progress": null,
+      "can_cancel": false,
+      "runs_made": []
     }
   ]
 }

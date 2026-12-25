@@ -5,6 +5,7 @@ import { createApp, nextTick, type App as VueApp } from 'vue'
 import { vi } from 'vitest'
 import { forgetSent, type Issue } from '../src/api'
 import App from '../src/App.vue'
+import { forgetDrafts } from '../src/drafts'
 import { broken, opened } from '../src/opened'
 import { hide } from '../src/notices'
 import { forgetPresses } from '../src/undoing'
@@ -26,6 +27,7 @@ import { forgetPromotes } from '../src/screens/promote/store'
 import { awaited } from '../src/screens/search/started'
 import { forgetHeld } from '../src/screens/vault/clipboard'
 import { foundIn } from '../src/shell/findings'
+import { DraftServer } from './typing'
 
 export interface Asked {
   method: string
@@ -216,11 +218,14 @@ export class SentFile {
 export class ShownPage {
   readonly asked: Asked[] = []
   readonly answers: Answers
+  /** What was typed on the page's forms and is not saved, as the server keeps it. */
+  readonly drafts: DraftServer
   /** The files that were sent, in order. */
   readonly sent: SentFile[] = []
 
-  constructor(answers: Answers) {
+  constructor(answers: Answers, drafts = new DraftServer()) {
     this.answers = { '/api/start': START, ...answers }
+    this.drafts = drafts
     vi.stubGlobal('fetch', (path: string, init?: RequestInit) => this.#answer(path, init))
     const { sent } = this
     const answer = (asked: Asked) => this.#say(asked)
@@ -252,6 +257,7 @@ export class ShownPage {
     if (answer === undefined && name.includes('/made-from/')) answer = { original: null }
     if (answer === undefined && name.includes('/initiatives/of/')) answer = { initiatives: [] }
     if (answer === undefined) answer = NOTHING[name.replace(/^\/api\/levels\/[^/]+/, '')]
+    if (answer === undefined) answer = this.drafts.answer(asked.path, asked.body as object ?? {})
     if (answer === undefined) answer = takenBack(asked)
     if (answer === undefined) answer = refused(404, 'NOT_FOUND', `no answer for ${name}`, 'Add it.')
     const said = await (typeof answer === 'function' ? answer(asked) : answer)
@@ -392,12 +398,12 @@ export function addressesSeen(): () => string {
 }
 
 /** Open the page at `address`; `typed` is what was typed on it to look for something, as a reload
- * finds it. */
-export async function open(address: string, answers: Answers = {}, typed: Record<string, string> = {}): Promise<ShownPage> {
+ * finds it; `drafts`: what was typed on its forms before that. */
+export async function open(address: string, answers: Answers = {}, typed: Record<string, string> = {}, drafts?: DraftServer): Promise<ShownPage> {
   forgetConsole(true) // this console proves nothing: `recognise.test.ts` is of one that does
   vi.useFakeTimers({ now: new Date('2026-12-22T15:00:00Z') })
   pace.first = 0
-  const page = new ShownPage(answers)
+  const page = new ShownPage(answers, drafts)
   const step = { back: null, current: address, forward: null, position: window.history.length - 1, replaced: true, scroll: null }
   window.history.replaceState(Object.keys(typed).length ? { ...step, typed } : null, '', address)
   const place = document.createElement('div')
@@ -414,6 +420,7 @@ export async function open(address: string, answers: Answers = {}, typed: Record
 
 /** After each test, which fails when the page threw something. */
 export function close(): void {
+  forgetDrafts() // nothing is sent as the page goes
   app?.unmount()
   const error = broken.value
   broken.value = null

@@ -985,6 +985,20 @@ def drafts_of(browser: Browser) -> dict[str, Any]:
     return {**said, "after": browser.get(f"{at}/typed").json()}
 
 
+def new_task_of(browser: Browser) -> dict[str, Any]:
+    """The form of a new task, and what it is told of a day that is none."""
+    at, name = "/api/levels/acme", "work.create"
+    asked = {"params": {"title": "Call the bank", "due": "fryday"}, "once": "a-day-that-is-none"}
+    begun = browser.post(f"{at}/commands/{name}/start", asked).json()
+    return {
+        "form": browser.get(f"{at}/commands/{name}").json(),
+        "refused": until(
+            lambda: s if (s := browser.get(f"{at}/started/{begun['started']}").json())["ended"]
+            else None
+        ),
+    }  # fmt: skip
+
+
 def many_of(browser: Browser) -> dict[str, Any]:
     """What is said of a line that is typed, of the task it makes, and of a change to many tasks:
     one that would be made, one that is, with a task that repeats and one that is over, and one of
@@ -1625,6 +1639,7 @@ def answers(tmp_path, start_job, gone_session, monkeypatch, notebook_machine) ->
                 "use": used_here(browser),
                 "projects": projects_of(monkeypatch),
                 "runtimes": runtimes_of(monkeypatch) | {"resetting": resetting(monkeypatch)},
+                "new_task": new_task_of(browser),
                 # the last two, so the other ids stay as they were
                 "changes": numbered(get("levels/acme/changes")["changes"]),
                 "calls": numbered(get("calls")["calls"]),

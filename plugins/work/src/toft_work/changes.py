@@ -22,7 +22,7 @@ from toft.contracts import Issue
 from toft.core.ages import stamp
 from toft.core.days import day_text, parse_day
 from toft.core.descriptions import refuse_secret
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import ErrorCategory, HandlerError, about
 from toft.core.repeats import Repeat, parse_repeat
 from toft.dispatch import Outcome, Request
 from toft_work import clock
@@ -132,15 +132,19 @@ class MakesTask(WorkChange):
     def make(self, request: Request[Any], asked: Asked) -> tuple[str, Report]:
         """Make the task; its id, and what is said of it."""
         tasks = self.tasks
-        title = tasks.new_title(asked.title, self.name)
-        parent = tasks.to_change(asked.parent, self.name) if asked.parent else None
-        within = (
-            self.initiatives.to_change(asked.initiative, self.name) if asked.initiative else None
-        )
+        parent = within = None
+        with about("title"):
+            title = tasks.new_title(asked.title, self.name)
+        with about("parent"):
+            if asked.parent:
+                parent = tasks.to_change(asked.parent, self.name)
+        with about("initiative"):
+            if asked.initiative:
+                within = self.initiatives.to_change(asked.initiative, self.name)
         making = Making(tasks, request.run_id)
         try:
             if parent is not None:  # before anything is made
-                with tasks.to_write() as catalog:
+                with about("parent"), tasks.to_write() as catalog:
                     refuse_parent(catalog, parent.id)
             making.begin([title])
             row = TaskRow(
@@ -183,9 +187,12 @@ class Create(MakesTask):
 
     def on_handle(self, request: Request[CreateParams]) -> Outcome:
         p, today = request.params, clock.today()
-        due = parse_day(p.due, "due", today) if p.due else None
-        due, rule = scheduled(today, due, p.repeat or None)
-        description = checked_description(self.tasks, p.description or "")
+        with about("due"):
+            due = parse_day(p.due, "due", today) if p.due else None
+        with about("repeat"):
+            due, rule = scheduled(today, due, p.repeat or None)
+        with about("description"):
+            description = checked_description(self.tasks, p.description or "")
         id_, report = self.make(
             request,
             Asked(p.title, due, p.priority, rule, description, (), p.parent, p.initiative),

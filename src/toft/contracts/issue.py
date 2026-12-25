@@ -13,13 +13,14 @@ from toft.core.errors import ErrorCategory, HandlerError, Place
 class Issue:
     """A warning or an error. An error made from a `HandlerError` carries its category and
     hint; a warning may leave both out. `at` is the place in the call's own text (its SQL) that
-    it is about."""
+    it is about, and `param` the name of the call's param that it is about."""
 
     code: str
     message: str
     hint: str | None = None
     category: ErrorCategory | None = None
     at: Place | None = None
+    param: str | None = None
 
     def __post_init__(self) -> None:
         if self.category is not None:
@@ -27,12 +28,14 @@ class Issue:
 
     @classmethod
     def from_error(cls, error: HandlerError) -> Issue:
-        return cls(error.code, error.message, error.hint, error.category, error.at)
+        return cls(error.code, error.message, error.hint, error.category, error.at, error.param)
 
     def to_error(self) -> HandlerError:
         """The error it was made from, to raise it again."""
         category = self.category or ErrorCategory.INTERNAL
-        return HandlerError(category, self.code, self.message, self.hint, at=self.at)
+        return HandlerError(
+            category, self.code, self.message, self.hint, at=self.at, param=self.param
+        )
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"code": self.code, "message": self.message}
@@ -42,6 +45,8 @@ class Issue:
             out["category"] = self.category.value
         if self.at is not None:
             out["at"] = asdict(self.at)
+        if self.param is not None:
+            out["param"] = self.param
         return out
 
     @classmethod
@@ -56,4 +61,5 @@ class Issue:
             at=None
             if at is None
             else Place(*(field_of(at, f.name, int, where) for f in fields(Place))),
+            param=field_of(data, "param", str | None, where, None),
         )

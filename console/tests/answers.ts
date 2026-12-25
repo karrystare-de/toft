@@ -238,6 +238,7 @@ interface Real {
     changed: DueSet & Warned
     priority: Told<PrioritySet> & Warned
   }
+  new_task: { form: Told<Form> & Warned; refused: Told<Started> & Warned }
   tasks: {
     found: Told<Tasks> & Warned
     counts: TaskCounts & Warned

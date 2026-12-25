@@ -150,6 +150,13 @@ export const FURTHER: State[] = [
   { name: 'another initiative for a design', address: `/l/acme/design/${DESIGN}`, answers: { ...aDesign(), [`${AT}/initiatives/names`]: { initiatives: REAL.initiatives.found.initiatives }, [`${AT}/initiatives/of/${DESIGN}`]: { ...REAL.initiatives.of_a_task, id: DESIGN } }, go: (page) => page.press('Alt+N') },
   { name: 'no column that fits', address: '/l/acme/lakes/sales.returns', answers: LAKES, go: (page) => page.type('Filter columns', 'zz') },
   { name: 'a note that another one was saved over', address: '/l/acme/lakes/sales.returns', answers: noted, go: async (page) => { await page.press('Alt+E'); await page.fill('Note', 'mine'); await page.press('Ctrl+Enter'); await later(100) } },
+  { name: 'a table that is gone, and the note that was typed for it', address: '/l/acme/lakes/sales.returns', answers: LAKES, go: async (page) => {
+    await page.press('Alt+E')
+    await page.fill('Note', 'mine')
+    page.answers[TABLE] = refused(404, 'TABLE_NOT_FOUND', 'the lake has no such table', 'See them: toft dataset list')
+    await later(12_000)
+  } },
+  { name: 'a new task that is typed', address: '/l/acme/tasks', answers: { ...SAMPLES.tasks?.answers, [`${AT}/commands/work.create`]: REAL.new_task.form }, go: async (page) => { await page.press('Alt+N'); await page.fill('title', 'Call'); await later(2000) } },
   { name: 'a file to add by its path', address: '/l/acme/library', answers: { ...SAMPLES.library?.answers, [`POST ${AT}/library/plan`]: REAL.library.plan, [`POST ${AT}/library/look`]: REAL.library.looked }, go: async (page) => {
     await click(page, 'Add files')
     await page.press('Alt+P')
