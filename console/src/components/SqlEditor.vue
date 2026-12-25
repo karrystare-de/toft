@@ -28,14 +28,20 @@ const missed = ref(false)
 const chosen = shallowRef<Chosen | null>(null)
 let editor: Editor | null = null
 
+/** Say what a run would send, once there is an editor to ask for it: it says so first while it is made. */
+function choose(now: Chosen | null): void {
+  chosen.value = now
+  if (editor) emit('chooses', now)
+}
 onMounted(async () => {
   try {
     editor = await openWhenLoaded(() => box.value && {
       box: box.value, text: text.value, name: props.label, language: 'sql', engine: props.engine, readOnly: props.readOnly,
-      chooses: props.runs ? (now) => { emit('chooses', chosen.value = now) } : undefined,
+      chooses: props.runs ? choose : undefined,
       typed() { if (editor) text.value = editor.text() }, untaken(is) { missed.value = is },
     })
     open.value = !!editor
+    if (props.runs) choose(chosen.value)
   } catch (error) {
     failure.value = failureOf(error)
   }
