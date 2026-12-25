@@ -1652,10 +1652,10 @@ after it.
   wait for the end: a killed call must be seen as left behind, and a restore and an archive read
   the `running` rows of other processes. No lock may be held while the work runs. But to open and
   close the catalog for each of the two took half of a short call. Options, with the time of a
-  short call and of one that makes ten (on a Linux runner; before: 5.1 and 42 ms):
+  short call and of one that makes ten (on a Linux runner; before: 4.2 and 35 ms):
   - A: the call's thread keeps the connection open from its start to its end, for the calls it makes
-    there too, with no transaction between two writes. 3.8 and 14 ms.
-  - B: the session keeps one. It saves the last opening too (1.6 ms), but an idle notebook then has
+    there too, with no transaction between two writes. 3.1 and 12 ms.
+  - B: the session keeps one. It saves the last opening too (1.3 ms), but an idle notebook then has
     the file open for days, and so has each thread of the console: SQLite's connections belong to
     their threads, so a restore could not close those before it moves the folder.
   - C: a read is written at its end only. No quicker than A, and a read that is killed, or runs for
