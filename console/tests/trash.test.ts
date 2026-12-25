@@ -296,6 +296,30 @@ describe('an entry whose place is taken', () => {
     await page.click(document.activeElement as HTMLElement)
     expect(names(page)).toHaveLength(0)
   })
+  it('says so when its scope was restored by somebody else, and offers that no more', async () => {
+    const gone = { code: 'TRASH_NOT_FOUND', message: 'nothing in the trash has this id', hint: 'toft storage trash lists it.' }
+    const { now, answers } = consoleWith([{ ...OLD, name: 'work/raw/a.csv' }, SCOPE], { [`${TRASH}/T1/place`]: { free: null, scope_trash_id: 'T2' } }, ({ params }) => (params.trash_id === 'T1' ? MISSING : gone))
+    const page = await open(AT, answers)
+    await page.click(restoreOf(page, 'work/raw/a.csv'))
+    now.trash = now.trash.filter(({ trash_id }) => trash_id !== 'T2')
+    await later(500)
+    await page.press('Enter')
+    expect(notice.value).toMatchObject({ text: gone.message, failed: true })
+    expect(page.all('.trash-refused')).toHaveLength(0)
+    expect(names(page)).toEqual(['work/raw/a.csv'])
+  })
+  it('is back where it was when its own name is given again', async () => {
+    let there = true // what has its name
+    const { calls, answers } = consoleWith(FOUR, { [`${TRASH}/T1/place`]: { free: 'november-2.csv', scope_trash_id: null } }, () => (there ? TAKEN : undefined))
+    const page = await open(AT, answers)
+    await page.click(restoreOf(page, OLD.name))
+    there = false
+    await later(500)
+    await page.fill('Bring it back as', 'november.csv')
+    await page.press('Enter')
+    expect(calls.at(-1)?.params).toEqual({ trash_id: 'T1' })
+    expect(notice.value?.text).toBe('old-exports/november.csv is back where it was (storage.restore).')
+  })
   it('says why without help when no other name or scope would help', async () => {
     const { answers } = consoleWith(FOUR, { [`${TRASH}/T3/place`]: refused(403, 'PATH_OUTSIDE_SCOPE', 'it leads out', 'Look at it.') }, () => TAKEN)
     const page = await open(AT, answers)

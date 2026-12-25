@@ -538,7 +538,8 @@ time to close them: they show as open until they expire, or until **Finish now**
   free name to bring it back under; when its scope is in the trash too, it offers to restore that
   first. A lake table comes back with its note and contract, under its own name only.
   **Empty the trash…** asks first how much goes, and names it: what is past its 7 days, or
-  everything. It deletes for good what the question named, and nothing that came to the trash since.
+  everything. Nothing takes that back, so its yes is `Alt`+`Y`. It deletes what the question counted,
+  and nothing that came to the trash since.
 - **Doctor** runs every module's doctor when you press **Run Doctor** (`Alt`+`R`), as `toft doctor`
   does and with the same code, and shows each finding with its code, what is wrong and the commands
   that fix it. **Copy** gives the command as it shows, for bash and PowerShell alike; **Run…** opens
@@ -609,12 +610,12 @@ time to close them: they show as open until they expire, or until **Finish now**
   - `Del` asks first or leaves an **Undo**. It takes what the page is about, and only while nothing or that
     thing's own title and buttons have the focus: in a list, a card, a panel or a text it does nothing, so
     it never takes the whole for a part. F1 says there that it waits. The yes to a question is
-    `Enter`, and `Alt`+`Y` to one that is asked a second time or that deletes a secret: never the key
-    that asked.
+    `Enter`, and `Alt`+`Y` to one that is asked a second time, that deletes a secret or that empties the
+    trash: never the key that asked.
   - A question, and a form that opens filled in, take no yes for their first half a second, by a key or a
     click: a second press meant for what was there before agrees to nothing. What you have typed in takes
     it at once.
-  - What deletes for good (**Empty trash**, **Prune…**), and what is one of many alike, has no key: `Tab`
+  - What deletes for good (**Empty the trash…**, **Prune…**), and what is one of many alike, has no key: `Tab`
     goes to it and `Enter` presses it.
 - **Screens in grey are not built yet**, and say what they will be for.
 

@@ -1334,8 +1334,20 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
     `storage.restore`, which refuses anyone else's restore of a lake table.
     `storage.trash_list` (S0) lists every trash item, oldest first, as `gc` lists one, with
     `lake_table` true for a table trashed from a lake, which only dataset restores
-    *(ticket 31, call)*, and `scope_id`, the id of the scope it is or came from: a name can
-    be used again, so `dataset.doctor` tells a lake in the trash by its id *(ticket 34)*.
+    *(ticket 31, call)*, `lake`, that lake's alias, and `scope_id`, the id of the scope it is or
+    came from: a name can be used again, so `dataset.doctor` tells a lake in the trash by its id
+    *(ticket 34)*.
+- **Looking into the trash** *(ticket 130)*. `toft storage trash` with nothing after it is `trash_list`,
+  with `--json` too; it keeps no run, as `runs.list` keeps none.
+  - `days_left` counts to the day that a plain `gc` would take the entry, by `gc`'s own rule, a day that
+    has begun among them; 0 is one it would take now. Nothing empties the trash by itself, so such an
+    entry stays until somebody does. `restored_by` names the module whose `restore` brings it back:
+    `storage`, `dataset` for a lake's table, or nothing for a module's own (a runtime).
+  - `gc(only=[…])` takes only the entries with these ids, and of them only those that are old enough. So
+    a page empties what its question named: what went to the trash while the question stood there stays,
+    and one that was restored meanwhile is skipped and counted (`skipped`).
+  - A name that was taken meanwhile is `RESTORE_CONFLICT`, which says what is there now, a free name in
+    its hint. An entry whose scope is in the trash too gets the command that restores the scope first.
 - **Classification is enforced, not just stored.**
   - **Carrying it:** `Outcome.classification` carries the strictest level of the data a call
     returns: the profile's level for a fetch from a source (part of the `vault.resolve`
@@ -8044,7 +8056,7 @@ viewer and a data grid.
 - **Safety and admin:** 30 Vault, 31 Promote, 32 Tenants and settings (each tenant's promote
   word list, which can be read only in that tenant; the global schedule always shows tenants as
   busy-only), 33 Storage, Doctor and
-  backups (browse scopes and their files, storage usage, Doctor's findings, backups).
+  backups (browse scopes and their files, storage usage, Doctor's findings, backups, the trash).
 - **Global:** 34 Global schedule and metrics.
 
 The clickable mockups of each batch are linked from the PR that adds this design. They are
@@ -8231,7 +8243,8 @@ criteria of the tickets that were still open.
     earlier revision, where the one that was the latest before is it again, and a first save archives the
     query; a query's name; a saved view; a table's note and contract; a preset, where the one it replaced comes
     back; a tenant that was archived or brought back; a backup that was just made; a copy that Use here
-    took of something of personal's, which is archived.
+    took of something of personal's, which is archived; and *(ticket 130)* what was restored from the trash,
+    which goes there again, and a lake table that a page dropped.
   - **What is asked before it.** The console reads the thing again right before, by its id, and refuses
     with `CHANGED_SINCE` when what the change changed is no longer as it left it. When taking it back puts
     the whole thing away, all of it must be so: a document that was written in since stays, and so does a
@@ -8306,7 +8319,17 @@ criteria of the tickets that were still open.
 - **Copy as update** gives plain lines under Done, In progress, Waiting and Next, titles as they are
   written; lines can be unticked first.
 - **Doctor warns of old backups:** none in seven days (a config field), or a folder on the same physical
-  disk as `TOFT_HOME`.
+  disk as `TOFT_HOME` (see "Backup").
+- **The trash of a level is a tab of screen 33** *(ticket 130)*, and Usage's card leads there. It lists the
+  entries, the oldest first, with the days that each is still kept, and Restore on each row; the filters are
+  words of the name or the kind, and whether its days are over.
+  - A name that is taken, and a scope that is in the trash too, are answered under the entry's row: a free
+    name filled in, or the scope restored first.
+  - **Emptying** asks how much: what is past its days, picked first, or everything. The question says how
+    many, what becomes free and the first six by name. *(call)* Nothing takes it back, so its yes is Alt+Y
+    and not Enter, and it passes the ids of what it named.
+  - The entries of a module (a runtime) have no Restore. Library files and documents have a trash of their
+    own (30 days, see "Documents").
 - **The shared pieces come first** (keys, walking a list, one rule for words, Undo, drafts), so that the
   editor's comforts, the Inbox and Today are built on them once.
 

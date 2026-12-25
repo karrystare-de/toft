@@ -87,6 +87,7 @@ async function focusOn(at: number): Promise<void> {
 
 /** An entry that was not put back, and what helps. */
 const asked = shallowRef<{ entry: TrashEntry; why: Failure; help: Help } | null>(null)
+const GONE = 'TRASH_NOT_FOUND' // it was restored or emptied meanwhile
 const NO_HELP: Help = { free: null, scope_trash_id: null }
 const placeOf = (entry: TrashEntry) => rows.value.findIndex(({ trash_id }) => trash_id === entry.trash_id)
 
@@ -97,7 +98,7 @@ async function restore(entry: TrashEntry, as?: string): Promise<void> {
   await alone(async () => {
     const at = placeOf(entry)
     const why = await returned(back, entry.trash_id, other)
-    if (why?.code === 'TRASH_NOT_FOUND') tellFailure(why) // it was restored or emptied meanwhile
+    if (why?.code === GONE) tellFailure(why)
     else if (why) return refuse(entry, why)
     asked.value = null
     await again()
@@ -108,7 +109,8 @@ async function restore(entry: TrashEntry, as?: string): Promise<void> {
 async function restoreScope({ entry, help }: { entry: TrashEntry; help: Help }): Promise<void> {
   await alone(async () => {
     const why = await returned('storage.restore', help.scope_trash_id ?? '')
-    if (why) return tellFailure(why)
+    if (why) tellFailure(why)
+    if (why && why.code !== GONE) return
     asked.value = null
     await again()
     await focusOn(placeOf(entry))
