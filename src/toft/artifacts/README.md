@@ -367,15 +367,17 @@ toft --tenant acme artifacts undo 01K...
 It takes back that change and no other. Tags added since stay, and a dropped link comes back as
 it was, with its id. A description, stage or status that was changed again since is
 `CHANGED_SINCE`, and nothing happens: undoing it would take the later change back too. The
-catalog keeps what the last 100 changes of a level replaced, each until it is undone and for an
-hour at most; run history never holds it. What a module changed for a call of its own (a trashed scope's artifact is
-archived) is taken back by that module (`storage restore`), so it is not kept.
+catalog keeps what the last 100 changes of a level replaced, each until it is undone; the first
+change to the level's artifacts after its hour erases it. Run history never holds it. What a module
+changed for a call of its own (a trashed scope's artifact is archived) is taken back by that module
+(`storage restore`), so it is not kept.
 
 **A password typed into a description** is refused when it looks like one (`password=...`,
 SECRET_IN_TEXT). One that does not is on disk like any text. Describe it again without it: the old
 text goes from the row and the search index at once (`secure_delete`), and from what Undo keeps
-after the hour, at the next use of the level's artifacts, also one that only reads. An archived
-tenant is not written, so its last hour's changes wait until it is active again. The catalog's
+with the first change to the level's artifacts after the hour, a module's too. To look at them
+erases nothing, as a read writes nothing: `artifacts doctor --repair` does it if no change comes.
+An archived tenant is not written, so its last changes wait until it is active again. The catalog's
 `-wal` file may hold old pages until the last session of the level closes. Copies elsewhere (a
 backup, the text in your shell's history) are not toft's to clean: change the password.
 

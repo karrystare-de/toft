@@ -186,9 +186,24 @@ def test_a_password_typed_in_a_description_is_in_no_file_once_it_can_not_be_undo
     ok(s.dispatch("artifacts.describe", id=a, text="what it is for"))
     assert typed.encode() in catalog_bytes(home)
     aged(UNDO_FOR)
-    ok(s.dispatch("artifacts.find"))  # any use of the level's artifacts, also one that reads
     assert ok(s.dispatch("artifacts.search", text=typed))["artifacts"] == []
+    assert typed.encode() in catalog_bytes(home)  # a read writes nothing
+    ok(s.dispatch("artifacts.tag", id=a, tags=["x"]))  # any change to the level's artifacts
     assert typed[:6].encode() not in catalog_bytes(home)
+
+
+@pytest.mark.parametrize("how", ["a change of a module's", "doctor --repair", "an undo"])
+def test_whatever_writes_erases_what_can_not_be_undone(s, a, home, how):
+    ok(s.dispatch("artifacts.describe", id=a, text=f"typed by mistake: {MARKER}"))
+    made = s.dispatch("artifacts.describe", id=a, text="what it is for")
+    aged(UNDO_FOR)
+    if how == "an undo":
+        err(s.dispatch("artifacts.undo", run_id=made.run_id), "CHANGE_NOT_FOUND")
+    elif how == "doctor --repair":
+        ok(s.dispatch("artifacts.doctor", repair=True))
+    else:
+        reg(s, "b")
+    assert MARKER.encode() not in catalog_bytes(home)
 
 
 def test_an_archived_tenant_is_left_as_it_is(home):
