@@ -7,7 +7,7 @@ questions, and artifacts not looked at for a while, each one a click from being 
 sorted or archived.
 
 **Blocked by:** 52 Document search and mentions, 56 Mockups: tasks, schedule, initiatives,
-templates, review queue, 59 Quick capture and the inbox
+templates, review queue, 59 Quick capture and the inbox, 114 Walk every list by keyboard
 
 **Status:** ready-for-agent
 
@@ -35,6 +35,8 @@ templates, review queue, 59 Quick capture and the inbox
 - [ ] Each entry in the Review queue opens its artifact, and can be sorted or archived from
       the list with an Undo notice, after which it leaves the list.
 - [ ] Loading either screen records no run.
+- [ ] Alt+Enter opens an entry of the Review queue beside the list and leaves the focus there;
+      Up and Down then show the next one, and Space, sort and archive act on the row.
 - [ ] Matches the approved mockup (ticket 56).
 - [ ] The plugin's README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
 
@@ -52,3 +54,4 @@ templates, review queue, 59 Quick capture and the inbox
   `initiative` fill-in can offer, the ones that go on first, and personal's as `personal:NAME`. It is
   hidden and records no run. To link the new document to the one that was picked:
   `work.initiative_link(initiative, things)`.
+- 2026-12-25, from the screen review: point 56 is a criterion now.
