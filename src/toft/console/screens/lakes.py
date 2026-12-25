@@ -317,12 +317,15 @@ def annotate(asked: Action) -> Report:
 def contract(asked: Action) -> Report:
     """Start a change of the table's contract: `rules` as JSON text, or a file of a scope, or
     `clear`; in the place of the one the page shows (`replaces`). It may wait for a write to end,
-    so the page asks how it went (`started/ID`)."""
+    so the page asks how it went (`started/ID`). Rules given here are put back as they were: new
+    ones are typed in the operation's form."""
     _, level, name = reached(asked, asked.path["table"])
     params: Report = {"table": name, "replaces": _text_of(asked, "replaces")}
     if asked.given.get("clear") is True:
         params["clear"] = True
     given = {key: _text_of(asked, key) for key in _RULES if asked.given.get(key)}
+    if given:
+        params["put_back"] = True
     call = asked.start(
         "dataset.contract", {**params, **given}, once_of(asked), personal=level != asked.level
     )

@@ -10,6 +10,7 @@ clean_variables`); a debug run gets the approved secrets too, as a task does."""
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import re
 import subprocess
@@ -24,7 +25,6 @@ from typing import Any, cast
 
 from toft.contracts import Issue, Status
 from toft.core import jupyter
-from toft.core.checkout import LOCK
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.programs import find_on_path
@@ -33,13 +33,13 @@ from toft.core.tenant import TenantContext
 from toft.core.terminal import ask, interactive
 from toft.dispatch import Outcome, Request
 from toft.dispatch.profiles import NamesProfile, Naming
-from toft.storage import scopes, temp_problems, template, tree, uv
+from toft.storage import rebuilding, scopes, template, tree, uv
 from toft.storage.catalog import ScopeRow, StorageCatalog, read_catalog
 from toft.storage.configs import split_command
+from toft.storage.looking import Standing, git_state, issue_of, the_rest_shows
 from toft.storage.packages import PackageHandler
 from toft.storage.projects import (
     APPROVE,
-    KEPT_TASKS,
     PROJECT_FIELD,
     PYPROJECT,
     ProjectFolder,
@@ -48,9 +48,6 @@ from toft.storage.projects import (
     ScopeParams,
     Variables,
     find_uv,
-    git_command,
-    git_output,
-    git_variables,
     launcher_folder,
     link_tool,
     not_installed,
@@ -58,7 +55,7 @@ from toft.storage.projects import (
     port_taken,
     project_debug_port,
     read_toml,
-    refuse_config_commands,
+    reset_folder,
     rest_field,
     run_variables,
     without_own_venv,
@@ -75,6 +72,13 @@ class ApproveParams(Params):
     confirm: bool = field(
         default=False,
         metadata={"help": "Approve without the question (needed off a terminal)."},
+    )
+    seen: dict[str, str] | None = field(
+        default=None,
+        metadata={
+            "help": "What the owner was shown, each variable prefix with its vault profile: "
+            "refused when the project asks for anything else by now."
+        },
     )
 
 
@@ -99,6 +103,15 @@ class ApproveSecrets(ProjectHandler):
         row = self.project(p.scope)
         self.refuse_changes()
         wanted = self.settings(row).secrets
+        if p.seen is not None and p.seen != wanted:
+            changed = sorted(k for k in p.seen.keys() | wanted if p.seen.get(k) != wanted.get(k))
+            raise HandlerError(
+                ErrorCategory.CONFLICT,
+                "SECRETS_CHANGED",
+                f"{row.name} asks for other secrets by now: {', '.join(changed)}",
+                f"Nothing was approved. Look at its [tool.toft.secrets] again, then: "
+                f"{APPROVE.format(scope=row.name)}",
+            )
         with StorageCatalog.for_tenant(self.tenant) as cat:
             before = cat.approvals(row.id)
         added = {name for name, profile in wanted.items() if before.get(name) != profile}
@@ -285,38 +298,8 @@ def debug_failure(row: ScopeRow, task: str, code: int, port: int, output: str) -
 
 # -- project_status ------------------------------------------------------------------------------
 
-VENV_CONFIG = f"{VENV}/pyvenv.cfg"  # the venv's Python: `version_info` (uv), `version` (venv)
 
-
-def issue_of(e: HandlerError) -> Issue:
-    return Issue(e.code, e.message, e.hint, e.category)
-
-
-def venv_version(text: str) -> str | None:
-    """The Python version a venv's `pyvenv.cfg` names."""
-    found = dict(
-        (key.strip().lower(), value.strip())
-        for key, sep, value in (line.partition("=") for line in text.splitlines())
-        if sep
-    )
-    return found.get("version_info") or found.get("version")
-
-
-def locked_packages(lock: dict[str, Any]) -> list[dict[str, str]]:
-    """The packages a `uv.lock` holds (`uv.lock_packages`), name and version, by name: the
-    project's own (an editable or virtual source, with no version) left out."""
-    found = []
-    for package in uv.lock_packages(lock):
-        source = package.get("source")
-        if "version" not in package or (
-            isinstance(source, Mapping) and {"editable", "virtual"} & source.keys()
-        ):
-            continue
-        found.append({"name": str(package["name"]), "version": str(package["version"])})
-    return sorted(found, key=lambda p: p["name"].lower())
-
-
-class ProjectStatus(ProjectHandler):
+class ProjectStatus(Standing):
     """Show where the project stands: Python, packages, outdated ones, git, last lint and test.
 
     Its Python, its locked packages and the outdated ones, its git branch and changes, and
@@ -330,53 +313,16 @@ class ProjectStatus(ProjectHandler):
     def on_handle(self, request: Request) -> Outcome:
         p: ScopeParams = request.params
         row = self.project(p.scope)
-        root = scopes.checked_folder(self.tenant, row.name)
         problems: list[Issue] = []
         report = {
             "scope": row.name,
             "python": self.python_state(row, problems),
             "packages": self.packages(row, problems),
             "outdated": self.outdated(row, problems),
-            "git": self.git_state(row, root, problems),
+            "git": self.git_state(row, problems),
             "last": self.last_results(row),
         }
         return Outcome(report=report, warnings=tuple(problems))
-
-    def python_state(self, row: ScopeRow, problems: list[Issue]) -> dict[str, str | None]:
-        """The Python its `.python-version` pins, and the one its venv has (None before a
-        sync made it)."""
-        pinned = venv = None
-        try:
-            pinned = self.python(row)
-        except HandlerError as e:
-            problems.append(issue_of(e))
-        try:
-            config = scopes.scoped(self.tenant, row, VENV_CONFIG, writable=False)
-            venv = venv_version(config.read_text())
-        except FileNotFoundError:
-            pass  # no venv yet: outdated says so, with how to make it
-        except HandlerError as e:  # a link out of the project, say
-            problems.append(issue_of(e))
-        return {"pinned": pinned, "venv": venv}
-
-    def packages(self, row: ScopeRow, problems: list[Issue]) -> list[dict[str, str]] | None:
-        lock = scopes.scoped(self.tenant, row, LOCK, writable=False)
-        try:
-            found = read_toml(lock, f"Lock it again: toft storage lock {row.name}")
-        except HandlerError as e:
-            problems.append(issue_of(e))
-            return None
-        if found is None:
-            problems.append(
-                Issue(
-                    "NOT_LOCKED",
-                    f"{row.name} has no {LOCK} yet",
-                    f"Lock its packages: toft storage lock {row.name}",
-                    ErrorCategory.NOT_FOUND,
-                )
-            )
-            return None
-        return locked_packages(found)
 
     def outdated(self, row: ScopeRow, problems: list[Issue]) -> list[dict[str, Any]] | None:
         """`storage.outdated`'s packages, or None, with its reason, when it failed."""
@@ -386,42 +332,20 @@ class ProjectStatus(ProjectHandler):
         problems.extend(result.errors)
         return None
 
-    def git_state(self, row: ScopeRow, root: Path, problems: list[Issue]) -> dict[str, Any] | None:
-        """Its branch and its changes (`git status --porcelain`), with nothing the project's
-        own git config names run."""
-        try:
-            git = git_command()
-            env = git_variables(self.tenant, row, root)
-            refuse_config_commands(git, root, env, row.name, submodules=False)
-        except HandlerError as e:
-            problems.append(issue_of(e))
-            return None
-        branch = git_output(git, root, env, "branch", "--show-current")
-        # `dirty`: to look for changes in a submodule, git would run what its own config names
-        looked = ("--untracked-files=all", "--ignore-submodules=dirty")
-        listed = git_output(git, root, env, "status", "--porcelain", *looked)
-        if branch is None or listed is None:
-            problems.append(
-                Issue(
-                    "GIT_FAILED",
-                    f"git could not read the state of {row.name}",
-                    f"See git's own message: toft storage git {row.name} -- status",
-                    ErrorCategory.EXTERNAL,
-                )
-            )
-            return None
-        return {"branch": branch.strip() or None, "changes": listed.splitlines()}
-
-    def last_results(self, row: ScopeRow) -> dict[str, dict[str, Any] | None]:
-        with read_catalog(self.tenant) as cat:
-            kept = {} if cat is None else cat.task_results(row.id)
-        return {task: kept[task].report() if task in kept else None for task in KEPT_TASKS}
+    def git_state(self, row: ScopeRow, problems: list[Issue]) -> dict[str, Any] | None:
+        """Its branch and its changes, each as `git status --short` says it."""
+        with the_rest_shows(row, problems):
+            found = git_state(self.tenant, row, last=False)
+            problems += [found.unseen] if found.unseen else []
+            return {"branch": found.branch, "changes": [change.line for change in found.changes]}
+        return None
 
 
 # -- project_reset and build ---------------------------------------------------------------------
 
 TOP_CACHES = (VENV, ".pytest_cache", ".ruff_cache")  # at the project's top
 CACHE = "__pycache__"  # anywhere in it
+OLD_VENV = "The venv is the one it had before the reset."
 NOT_WALKED = (".git", *TOP_CACHES)
 
 
@@ -449,41 +373,18 @@ class ResetParams(Params):
     )
 
 
-# how a cache toft could not remove goes, by the problem it had (temp_problems.problem_of)
-RESET_FIXES = {
-    temp_problems.BUSY: "A program holds a file in it (VS Code's Python, a terminal or a "
-    "kernel on the venv?): close it",
-    temp_problems.ACCESS_DENIED: "Check that you may delete the files in it (their "
-    "permissions, or a read-only folder)",
-    temp_problems.READ_ONLY_LINK: "A read-only file in it is a hard link, whose mark is the "
-    "other file's too: delete that file by hand (`del /f`)",
-    temp_problems.OUTSIDE: "A link in it led elsewhere, and toft followed none: delete the "
-    "link by hand",
-}
-
-
-def reset_blocked(scope: str, path: str, e: OSError | HandlerError) -> HandlerError:
-    """RESET_BLOCKED: cache `path` (relative to the project) could not be removed; the
-    message says why, the hint how to free it. No full path: the project names it."""
-    problem = temp_problems.problem_of(e)
-    why = temp_problems.PROBLEMS[problem].why if problem in temp_problems.PROBLEMS else ""
-    fix = RESET_FIXES.get(problem, "Close what uses it, or delete it by hand")
-    return HandlerError(
-        ErrorCategory.RESOURCE,
-        "RESET_BLOCKED",
-        f"{path} of {scope} could not be removed: {why or 'deleting it failed'}",
-        f"{fix}, then retry: toft storage project_reset {scope}",
-    )
-
-
 class ProjectReset(ProjectHandler):
     """Clear the project's caches and make its venv again from uv.lock.
 
-    The caches: its venv, pytest's, ruff's and each __pycache__. The venv is made again by
-    toft's own sync; --dry-run lists the caches and removes nothing."""
+    The caches: pytest's, ruff's and each __pycache__. toft's own sync makes the venv. When it
+    can't (without a network, say), or is cancelled, the old venv is back and works as before.
+    --dry-run lists what would be deleted, and deletes nothing."""
 
     name = "storage.project_reset"
-    asks_first = "The project's caches and its venv are deleted; then the venv is made again."
+    asks_first = (
+        "The project's caches are deleted, and its venv is made again. The old venv stays when "
+        "that can't be done."
+    )
     params_cls = ResetParams
     history_keys = ("dry_run", "removed", "exit_code")
 
@@ -496,27 +397,38 @@ class ProjectReset(ProjectHandler):
             files = scopes.scoped(self.tenant, row, writable=False)
             return Outcome(report={**report, "removed": caches(files)})
         project = self.prepare(row, root)
+        left: list[Issue] = []
         report["removed"] = self.removed(project)
+        kept = reset_folder(self.tenant, row)
         try:
-            report["exit_code"] = uv.sync(self, project)
+            with rebuilding.venv_anew(row.name, project.files, kept, left) as there:
+                report["exit_code"] = uv.sync(self, project)
         except uv.UvFailed as e:
             failed = {**report, "exit_code": e.exit_code}
+            issue = dataclasses.replace(e.issue(), hint=f"{e.issue().hint} {OLD_VENV}")
             return Outcome(
-                status=Status.FAILED, report=failed, errors=(e.issue(),), warnings=project.warnings
+                status=Status.FAILED,
+                report=failed,
+                errors=(issue if there else e.issue(),),
+                warnings=project.warnings,
             )
-        return Outcome(report=report, warnings=project.warnings)
+        report["removed"] = sorted([*report["removed"], *([VENV] if there else [])])
+        return Outcome(report=report, warnings=(*project.warnings, *left))
 
     def removed(self, project: uv.Project) -> list[str]:
-        """Remove each cache of the project: RESET_BLOCKED at the first that stays, before
-        any sync over a venv half removed."""
-        found = caches(project.files)
+        """Remove each cache of the project but its venv: RESET_BLOCKED at the first that stays,
+        with the venv as it was."""
+        found = [path for path in caches(project.files) if path != VENV]
         for path in found:
             holder, _, name = path.rpartition("/")
             try:
                 tree.remove_tree(project.files / holder if holder else project.files, name)
             except OSError as e:
-                raise reset_blocked(project.scope, path, e) from None
+                raise rebuilding.blocked(project.scope, path, e) from None
         return found
+
+
+BUILD_GOES_ON = "the project is being built, and dist/ would be left with a part of it."
 
 
 class Build(PackageHandler):
@@ -550,7 +462,7 @@ class Build(PackageHandler):
                 "build", str(project.root), "--python", str(self.venv_python(project)),
                 "--out-dir", str(project.root / DIST), "--offline", "--no-build-isolation",
             ]  # fmt: skip
-            return uv.run_uv(self, project, words, failed, index=False)
+            return uv.run_uv(self, project, words, failed, index=False, keeps=BUILD_GOES_ON)
 
         was = written(project.files / DIST)
         code = uv.sync(self, project, with_backends=build)

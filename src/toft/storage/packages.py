@@ -20,8 +20,8 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import plain_packages
 from toft.core.params import Params
 from toft.dispatch import Outcome, Request
-from toft.storage import scopes, template, uv
-from toft.storage.catalog import ScopeRow
+from toft.storage import putback, scopes, template, uv
+from toft.storage.catalog import OutdatedThen, ScopeRow, StorageCatalog, now
 from toft.storage.configs import PYTHON_VERSION
 from toft.storage.projects import (
     PROJECT_FIELD,
@@ -39,6 +39,9 @@ _PACKAGES = {
     "help": "Packages from the index, each with an optional version, e.g. polars 'httpx>=0.27'.",
     "positional": True,
 }
+
+
+VERSION_GOES_ON = "uv is writing the project's new version in its files."
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -101,7 +104,8 @@ class PackageHandler(ProjectHandler):
         first = self.before(p, row, self.folder(row, root))
         project = self.prepare(row, root)
         try:
-            report = self.act(p, project, first)
+            with putback.as_it_was(project, self.asks(p, first)):
+                report = self.act(p, project, first)
         except uv.UvFailed as e:
             failed = {"scope": row.name, **self.call_report(p, first), "exit_code": e.exit_code}
             return Outcome(
@@ -118,8 +122,13 @@ class PackageHandler(ProjectHandler):
         anything starts, and before the run's variables are made."""
         return None
 
+    def asks(self, p: Any, first: Any) -> putback.Asked:
+        """What the call asks uv to write in the project's files."""
+        return putback.NOTHING
+
     def act(self, p: Any, project: uv.Project, first: Any) -> dict[str, Any]:
-        """Run uv on the project: the report, after the scope."""
+        """Run uv on the project: the report, after the scope. Ended part way (Cancel, Ctrl-C),
+        the project's files are put back as they were (`putback.as_it_was`)."""
         raise NotImplementedError
 
     def uv_on_project(self, project: uv.Project, command: str, *flags: str) -> int:
@@ -135,13 +144,14 @@ class PackageHandler(ProjectHandler):
         self, p: PackagesParams, project: uv.Project, command: str, *flags: str
     ) -> dict[str, Any]:
         """`uv COMMAND` on the project, then toft's own sync; with `dry_run`, only what it
-        would change in uv.lock (`uv.dry_run`)."""
+        would change in uv.lock (`putback.dry_run`)."""
         words = on_project(project, command, *flags)
         failed = partial(uv.uv_failed, project.scope, command)
         report: dict[str, Any] = {"packages": list(p.packages)}
         if p.dry_run:
             kept = dry_run_folder(self.tenant, project.row)
-            changes = uv.dry_run(self, project, words, failed, kept)
+            asked = self.asks(p, None)
+            changes = putback.dry_run(self, project, words, failed, kept, asked)
             return {**report, "dry_run": True, "changes": changes, "exit_code": 0}
         uv.run_uv(self, project, words, failed)
         return {**report, "exit_code": uv.sync(self, project)}
@@ -187,10 +197,11 @@ def _need_packages(p: PackagesParams, scope: str, operation: str) -> None:
 
 
 class Uv(PackageHandler):
-    """Run a uv command on the project, and on nothing beyond it: tree, export, lock
-    --upgrade-package NAME, pip list and the like. toft gives it the project and its Python
-    (uv pip the project's venv); what could reach beyond the project (uv tool, uv self, uv
-    cache, uv python install, another folder, another index) is refused."""
+    """Run a uv command on the project, and on nothing beyond it.
+
+    Such as tree, export, lock --upgrade-package NAME or pip list. toft gives it the project and
+    its Python (uv pip the project's venv); what could reach beyond the project (uv tool, uv self,
+    uv cache, uv python install, another folder, another index) is refused."""
 
     name = "storage.uv"
     params_cls = UvParams
@@ -201,6 +212,12 @@ class Uv(PackageHandler):
 
     def call_report(self, p: UvParams, first: uv.UvCommand) -> dict[str, Any]:
         return {"command": first.name}
+
+    def asks(self, p: UvParams, first: uv.UvCommand) -> putback.Asked:
+        named = tuple(word for word in first.rest if not word.startswith("-"))
+        if first.name == "python pin":
+            return putback.Asked(python=named[0] if named else None)
+        return putback.Asked(named if first.name in ("add", "remove") else ())
 
     def act(self, p: UvParams, project: uv.Project, first: uv.UvCommand) -> dict[str, Any]:
         command = first
@@ -215,7 +232,8 @@ class Uv(PackageHandler):
             given.append("--no-sync")  # toft syncs: the project's code never sees the index
         words = [*command.words, *given, *command.rest]
         failed = partial(uv.uv_failed, project.scope, command.name)
-        code = uv.run_uv(self, project, words, failed)
+        keeps = VERSION_GOES_ON if command.name == "version" else None
+        code = uv.run_uv(self, project, words, failed, keeps=keeps)
         if command.name in ("add", "remove") and not {"--no-sync", "--frozen"} & command.options:
             uv.sync(self, project)
         return {"command": command.name, "exit_code": code}
@@ -231,6 +249,9 @@ class Add(PackageHandler):
     def before(self, p: PackagesParams, row: ScopeRow, folder: ProjectFolder) -> None:
         _need_packages(p, row.name, "add")
 
+    def asks(self, p: PackagesParams, first: None) -> putback.Asked:
+        return putback.Asked(p.packages)
+
     def act(self, p: PackagesParams, project: uv.Project, first: None) -> dict[str, Any]:
         return self.change(p, project, "add")
 
@@ -245,13 +266,17 @@ class Remove(PackageHandler):
     def before(self, p: PackagesParams, row: ScopeRow, folder: ProjectFolder) -> None:
         _need_packages(p, row.name, "remove")
 
+    def asks(self, p: PackagesParams, first: None) -> putback.Asked:
+        return putback.Asked(p.packages)
+
     def act(self, p: PackagesParams, project: uv.Project, first: None) -> dict[str, Any]:
         return self.change(p, project, "remove")
 
 
 class Sync(PackageHandler):
-    """Make or update the project's venv from its uv.lock (uv sync, on the project's own
-    Python): the same sync a task runs first."""
+    """Make or update the project's venv from its uv.lock, as a task does first.
+
+    It is uv sync, on the project's own Python."""
 
     name = "storage.sync"
     params_cls = ScopeParams
@@ -273,8 +298,9 @@ class Lock(PackageHandler):
 
 
 class Upgrade(PackageHandler):
-    """Upgrade the packages in the project's uv.lock to their newest allowed releases, every
-    one or only those named, then sync its venv."""
+    """Upgrade the packages in the project's uv.lock to their newest allowed releases.
+
+    Every one, or only those named; then its venv is synced."""
 
     name = "storage.upgrade"
     params_cls = UpgradeParams
@@ -286,13 +312,25 @@ class Upgrade(PackageHandler):
 
 
 class Outdated(PackageHandler):
-    """List the packages in the project's venv that have newer releases on the index, with
-    the installed and the newest version."""
+    """List the packages in the project's venv that have newer releases on the index.
+
+    Each with the installed and the newest version."""
 
     name = "storage.outdated"
     params_cls = ScopeParams
     safety_tier = "S0"
     history_keys = ("exit_code",)
+
+    def on_handle(self, request: Request) -> Outcome:
+        """Its answer is kept, with when it was, for a page that only looks: not where the
+        tenant takes no change."""
+        outcome = super().on_handle(request)
+        if outcome.status is Status.SUCCESS and not (self.tenant.read_only or self.tenant.archived):
+            row = self.project_row(request.params.scope)
+            found = OutdatedThen(request.run_id, now(), outcome.report["packages"])
+            with StorageCatalog.for_tenant(self.tenant) as cat, cat.transaction():
+                cat.keep_outdated(row.id, found)
+        return outcome
 
     def act(self, p: ScopeParams, project: uv.Project, first: None) -> dict[str, Any]:
         python = self.venv_python(project)
@@ -320,27 +358,28 @@ def _outdated(listed: Any) -> list[dict[str, Any]]:
 
 
 class PythonPin(PackageHandler):
-    """Pin the project's Python (uv python pin, which holds it against requires-python),
-    then sync its venv on it; .python-version holds the new version."""
+    """Pin the project's Python, and sync its venv on it.
+
+    It is uv python pin, which holds the version against requires-python; .python-version keeps
+    it."""
 
     name = "storage.python_pin"
     params_cls = PinParams
     history_keys = ("python", "exit_code")
 
+    def asks(self, p: PinParams, first: None) -> putback.Asked:
+        return putback.Asked(python=p.python)
+
     def act(self, p: PinParams, project: uv.Project, first: None) -> dict[str, Any]:
         self.refuse_unknown_python(project, p.python)
-        version = project.files / PYTHON_FILE
-        kept = version.read_bytes() if version.is_file() else None
+        before = putback.Before(project, self.asks(p, first))
         failed = partial(uv.uv_failed, project.scope, "python pin")
         uv.run_uv(self, project, ["python", "pin", p.python], failed)
         pinned = dataclasses.replace(project, python=self.python(project.row))  # uv's own
         try:
             code = uv.sync(self, pinned)
         except uv.UvFailed as e:  # the pin goes back: the project is left as it was
-            if kept is None:
-                version.unlink(missing_ok=True)
-            else:
-                version.write_bytes(kept)
+            before.put_back()
             hint = f"toft put {PYTHON_FILE} back to {project.python}. {e.hint}"
             raise uv.UvFailed(e.code, e.message, hint, e.exit_code) from None
         return {"python": pinned.python, "exit_code": code}

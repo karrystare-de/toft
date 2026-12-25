@@ -24,7 +24,7 @@ import {
 } from './form'
 import FormField from './FormField.vue'
 import { type Left, useLeft } from './left'
-import { awaited } from './started'
+import { awaited, failureIn } from './started'
 
 const props = defineProps<{
   level: string
@@ -244,7 +244,7 @@ const { failure: lost } = usePoll<Started | null>({
       if (answer.ended && !before?.ended) saw(call.value)
     }
     if (answer.run_id !== (before?.run_id ?? null) || answer.ended !== !!before?.ended) emit('went')
-    if (answer.ended && !answer.errors?.length && ran === JSON.stringify(kept.value)) left?.drop()
+    if (answer.ended && !failureIn(answer) && ran === JSON.stringify(kept.value)) left?.drop()
     if (answer.ended) void show((answer.errors ?? []).flatMap(({ field, message, hint }) => (field ? [{ field, message, hint: hint ?? null }] : [])), true)
   },
   every: (): number | null => (running.value ? 1000 : null),

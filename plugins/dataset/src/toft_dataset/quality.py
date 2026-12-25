@@ -31,7 +31,7 @@ from toft.dispatch import Outcome, Request
 from toft.dispatch.values import temp_scope
 from toft_dataset import refs
 from toft_dataset.catalog import checked_as
-from toft_dataset.handlers import DatasetHandler, Locating, Planning
+from toft_dataset.handlers import DatasetHandler, Locating, Planning, column_names
 from toft_dataset.params import CheckParams, ReadRulesParams, ReconcileParams, StatsParams
 from toft_dataset.rulesets import (
     UNABLE,
@@ -39,6 +39,7 @@ from toft_dataset.rulesets import (
     broken,
     contract_of,
     given_rules,
+    refuse_constant,
     relationship_targets,
     rules_forms,
     rules_in_file,
@@ -100,10 +101,11 @@ class Check(DatasetHandler):
     or a TOML file of [[rules]] tables (`rules_scope` and `rules_file`). `alias.table@3`
     checks version 3. The types are not_null, unique, accepted_values, range, relationship,
     freshness, sql, row_count, columns and expect; a rule's `level` is error (default) or
-    warn. A `sql` rule selects the violating rows from view `data`, the checked table, and may
-    read the views of the relationship targets the same check reads (`__to_0`, `__to_1`, ...
-    in the order the rules name them); it never sees another lake table. The result is as
-    strict as the strictest of the table's lake and its targets' lakes.
+    warn. An `expect` rule names a column without quotes: one with a condition that names none is
+    refused, as it is the same for each row. A `sql` rule selects the violating rows from view
+    `data`, the checked table, and may read the views of the relationship targets the same check
+    reads (`__to_0`, `__to_1`, ... in the order the rules name them); it never sees another lake
+    table. The result is as strict as the strictest of the table's lake and its targets' lakes.
 
     With no rules, the table's contract is checked (`dataset.contract`), as its writes check
     it: over the table as it is now. RULES_REQUIRED when it has none.
@@ -259,6 +261,7 @@ def _setup(ask: refs.Locator, params: CheckParams) -> tuple[refs.Located, Tested
         params, command="check", read=lambda scope, path: _read_rules(ask, scope, path)
     )
     if rules is not None:
+        refuse_constant(rules, lambda: column_names(found))
         return found, Tested(rules, relationship_targets(ask, rules)), False
     contract = contract_of(ask, found.ref, found.lake_id)
     if not contract.rules:

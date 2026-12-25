@@ -32,6 +32,8 @@ ACME = "/api/levels/acme/"
 UNIQUE = [{"type": "unique", "columns": ["id"], "level": "error"}]
 NOT_NULL = [{"type": "not_null", "column": "id", "level": "error"}]
 TABLE = "sales.orders"
+# the same for each row, as its column is in quotes: no new contract may have it
+CONSTANT = {"type": "expect", "expr": "\"id\" != 'x'", "level": "error"}
 ITS = "ITS"  # stands for the id of what the change is of, as the pages give it
 WHO = "Plän"  # a name with an accent, whose letters may come in two ways
 
@@ -200,7 +202,7 @@ def lake(s: Hand, note: str | None = None, rules: Any = None) -> None:
     if note:
         do(s, "dataset.annotate", table=TABLE, note=note)
     if rules:
-        do(s, "dataset.contract", table=TABLE, rules=rules)
+        do(s, "dataset.contract", table=TABLE, rules=rules, put_back=True)
 
 
 def fresh_table(s: Hand) -> None:
@@ -348,7 +350,7 @@ KINDS: dict[str, Kind] = {
     ),
     "a contract cleared": Kind(
         ("dataset.contract", {"table": TABLE, "clear": True}), table,
-        before=lambda s: lake(s, rules=NOT_NULL),
+        before=lambda s: lake(s, rules=[*NOT_NULL, CONSTANT]),
         since=lambda s: do(s, "dataset.contract", table=TABLE, rules=UNIQUE),
         first=("dataset.contract", {"table": TABLE, "rules": UNIQUE}),
     ),

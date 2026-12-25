@@ -2,6 +2,7 @@
 import { Failure, failureOf, get, inLevel, post, sayLast } from '../../api'
 import { type Call, atOnce, claim, news, saw, turn } from '../../following'
 import { humanSize } from '../../size'
+import { statusLabel, wentWell } from '../../status'
 import type { Begun, Started } from './form'
 
 const PASSING = new Set(['CONSOLE_STOPPED', 'LEVEL_BUSY'])
@@ -65,6 +66,14 @@ export async function followAt<T extends { ended: boolean }>(path: string, id: s
 }
 
 const over = ({ ended }: Started) => ended
+/** Why a call that ended did not do what it was asked for; null when it did. One that was stopped
+ * names no error of its own. */
+export function failureIn({ operation, errors, status = 'success' }: Started): Failure | null {
+  if (errors?.[0]) return new Failure(errors[0])
+  if (wentWell(status)) return null
+  const hint = 'Its log, on the page of its run, says how far it came. Start it again if it is still needed.'
+  return new Failure({ code: 'CALL_STOPPED', message: `${operation} was ${statusLabel(status)} before its end`, hint })
+}
 /** Make a call that needs no form, wait until it has ended, and give its answer; throws why when it
  * was not done. What it asks first is taken as said: the press that makes it was the answer. */
 export async function make(level: string, operation: string, params: Record<string, unknown>): Promise<Started> {
@@ -75,7 +84,7 @@ export async function make(level: string, operation: string, params: Record<stri
   const [problem] = begun.problems
   if (problem) throw new Failure({ code: 'INVALID_PARAMS', message: `${problem.field}: ${problem.message}`, hint: problem.hint })
   const now = await follow(level, begun.started ?? '', over)
-  const [error] = now.errors ?? []
-  if (error) throw new Failure(error)
+  const failure = failureIn(now)
+  if (failure) throw failure
   return now
 }

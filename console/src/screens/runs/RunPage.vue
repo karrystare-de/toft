@@ -2,8 +2,7 @@
 // One run: what it was given, what came of it, what it touched, and its log.
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { failureOf, get, inLevel, post } from '../../api'
-import ConfirmBox from '../../components/ConfirmBox.vue'
+import { failureOf, get, inLevel } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import StatusPill from '../../components/StatusPill.vue'
@@ -11,15 +10,16 @@ import ValueTable from '../../components/ValueTable.vue'
 import WarningList from '../../components/WarningList.vue'
 import { useClaim } from '../../following'
 import { notActive, pageIn } from '../../levels'
-import { attempt, changed, tellFailure } from '../../notices'
+import { tellFailure } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { undoRun } from '../../undoing'
-import { takenBack, type Told } from '../../undos'
 import { useKept } from '../../visits'
 import { copyCommand, nameFor, saidSaved, shortId, useRerun } from './again'
+import { cancelRun } from './cancel'
+import CancelBox from './CancelBox.vue'
 import { ranIn } from './filters'
 import RerunRun from './RerunRun.vue'
 import RunLog from './RunLog.vue'
@@ -60,14 +60,11 @@ const summary = computed(() => {
 })
 
 const asking = ref(false)
+const cancelling = computed(() => (run.value?.job ? 'Cancel job' : 'Cancel run'))
 async function cancel(): Promise<void> {
   asking.value = false
-  const operation = run.value?.operation
-  let answer: Told = {}
-  const done = await attempt(async () => (answer = await post<Told>(inLevel(props.level, 'runs', props.runId, 'cancel'))))
   const { level, runId } = props
-  const again = { label: 'Re-run', run: () => (gone ? router.push(pageIn(level, 'runs', runId)) : rerun(runId)) }
-  if (done) changed(`Cancelled ${operation}.`, takenBack(answer), again)
+  await cancelRun(level, runId, { label: 'Re-run', run: () => (gone ? router.push(pageIn(level, 'runs', runId)) : rerun(runId)) })
   await now()
 }
 
@@ -127,7 +124,7 @@ async function copy(): Promise<void> {
           <span v-if="run.about" class="muted">{{ visible(run.about) }}</span>
           <StatusPill :status="run.status" />
         </div>
-        <KeyButton v-if="running && run.job" keys="Alt+C" look="danger" @press="asking = true">Cancel job</KeyButton>
+        <KeyButton v-if="running && run.can_cancel" keys="Alt+C" look="danger" @press="asking = true">{{ cancelling }}</KeyButton>
         <KeyButton v-if="run.undo" keys="Alt+U" :unavailable="archived ?? (undoing ? 'It is being taken back' : null)" @press="undo(run)">Undo</KeyButton>
         <KeyButton keys="Alt+R" look="main" :unavailable="cannotRerun" @press="rerun(runId)">Re-run</KeyButton>
         <KeyButton keys="Alt+P" :unavailable="never ?? archived" @press="saving = true">Save as preset</KeyButton>
@@ -138,12 +135,7 @@ async function copy(): Promise<void> {
         v-if="saving" :level="level" title="Save as preset" :called="nameFor(run.operation, run.about)" :operation="run.operation" :params="run.params ?? {}" :asks="run.asks_for" :from="{ run_id: run.run_id }"
         @saved="saved" @cancel="saving = false"
       />
-      <ConfirmBox
-        v-if="asking && running" danger :title="`Cancel ${visible(run.operation)}?`" keep="Keep running" act="Cancel job"
-        @keep="asking = false" @act="cancel"
-      >
-        <span>Its worker is told to stop, then ended, and the run is recorded as cancelled. What it wrote before stays.</span>
-      </ConfirmBox>
+      <CancelBox v-if="asking && running" :of="run.operation" :job="run.job" @keep="asking = false" @act="cancel" />
       <div class="cards">
         <section class="card" aria-label="Summary">
           <h2>Summary</h2>
@@ -173,6 +165,7 @@ async function copy(): Promise<void> {
           <p v-if="running">
             Running for {{ visible(run.duration ?? '') }}. {{ usuallyTakes(run.usually_takes) }}
             <template v-if="run.job">The result arrives when the job ends; follow the log below.</template>
+            <template v-else-if="run.can_cancel">It waits for a program: follow the log below.</template>
             <template v-else>It runs in main: stop it where it was started (Ctrl-C, or the notebook's stop button).</template>
           </p>
           <template v-if="running && run.progress">

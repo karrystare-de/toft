@@ -52,6 +52,8 @@ def is_change(operation: str, params: Mapping[str, Any], report: Mapping[str, An
 def _nothing(operation: str, report: Mapping[str, Any]) -> bool:
     if report.get("already"):
         return True
+    if operation == "runs.cancel":  # `status` is how that run ended: maybe before the cancel came
+        return report.get("status", "cancelled") != "cancelled"
     said = [report[key] for key in FLAGS if key in report and operation not in OF_OTHERS]
     return bool(said) and not any(said)
 

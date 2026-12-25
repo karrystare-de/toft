@@ -7,7 +7,10 @@ real here; each case sets a command that would leave a marker file."""
 from __future__ import annotations
 
 import subprocess
+import sys
+import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -15,7 +18,8 @@ from toft.artifacts import MODULE as ARTIFACTS
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
-from toft.storage import projects
+from toft.storage import halfway, projects
+from toft.testing import act_as_looked_up
 
 from .conftest import err, ok, remove_git
 
@@ -237,3 +241,153 @@ def test_git_never_climbs_out_of_the_project_to_a_repo_above(monkeypatch, tmp_pa
         remove_git(inner_home / "tenants/acme/files/p")
         e = err(d.dispatch("storage.git", scope="p", args=("log",)), "GIT_FAILED")
     assert "log" in e.message  # not a repository: the outer one is never reached
+
+
+# -- the locks of a git that was ended -------------------------------------------------------
+
+
+@pytest.fixture
+def ended_git(monkeypatch):
+    """`storage.git` runs what the test gives in git's place, and that is ended part way."""
+
+    def ends(does) -> None:
+        def spawn(argv, **kwargs) -> int:
+            does()
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(projects, "spawn", spawn)
+        monkeypatch.setattr(halfway, "PASSING_S", 0.0)
+
+    return ends
+
+
+def test_a_git_that_is_ended_leaves_no_lock_of_its_own(d, project, ended_git, capsys):
+    """Every later git would fail on it. One that was there before is another git's."""
+    folder = project / ".git"
+    (folder / "config.lock").touch()
+    held = folder / "refs/remotes/origin/main.lock"
+    held.parent.mkdir(parents=True)
+
+    def makes() -> None:
+        (folder / "index.lock").touch()
+        held.touch()
+
+    ended_git(makes)
+    with pytest.raises(KeyboardInterrupt):
+        d.dispatch("storage.git", scope="p", args=("add", "."))
+    assert sorted(p.name for p in folder.rglob("*.lock")) == ["config.lock"]
+    said = capsys.readouterr().err
+    assert ".git/index.lock" in said and "refs/remotes/origin/main.lock" in said
+
+
+def test_a_lock_that_the_ended_git_never_takes_is_another_gits(d, project, ended_git):
+    lock = project / ".git/index.lock"
+    ended_git(lock.touch)
+    with pytest.raises(KeyboardInterrupt):
+        d.dispatch("storage.git", scope="p", args=("fetch", "origin"))
+    assert lock.is_file()
+
+
+def test_a_lock_that_another_git_soon_lets_go_of_is_waited_for(d, project, ended_git, monkeypatch):
+    lock = project / ".git/index.lock"
+    looks = []
+
+    def slept(seconds: float) -> None:
+        looks.append(seconds)
+        lock.unlink()
+
+    ended_git(lock.touch)
+    monkeypatch.setattr(halfway, "PASSING_S", 60.0)
+    # its clock alone: whatever else sleeps in this process sleeps on
+    clock = SimpleNamespace(monotonic=time.monotonic, sleep=slept)
+    monkeypatch.setattr(halfway, "time", clock)
+    with pytest.raises(KeyboardInterrupt):
+        d.dispatch("storage.git", scope="p", args=("add", "."))
+    assert len(looks) == 1
+
+
+@pytest.mark.parametrize("command", ["add", "fetch"])
+def test_the_lock_of_gits_own_maintenance_is_not_the_ended_gits(d, project, ended_git, command):
+    """A commit starts one that goes on by itself, and holds up no other git. On Windows a fetch
+    waits for the one it starts, which then ended with it."""
+    lock = project / ".git/objects/maintenance.lock"
+    ended_git(lock.touch)
+    with pytest.raises(KeyboardInterrupt):
+        d.dispatch("storage.git", scope="p", args=(command,))
+    assert lock.is_file() is not (command == "fetch" and sys.platform == "win32")
+
+
+def test_a_git_that_fails_while_its_maintenance_runs_blames_no_lock(d, project):
+    (project / ".git/objects/maintenance.lock").touch()
+    e = err(d.dispatch("storage.git", scope="p", args=("add", "none-such")), "GIT_FAILED")
+    assert "lock" not in e.message and "delete" not in e.hint
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="elsewhere an open file can be deleted")
+def test_a_lock_another_git_has_open_stays_and_is_said(d, project, ended_git, capsys):
+    lock = project / ".git/index.lock"
+    held = []
+    ended_git(lambda: held.append(lock.open("wb")))
+    with pytest.raises(KeyboardInterrupt):
+        d.dispatch("storage.git", scope="p", args=("add", "."))
+    held[0].close()
+    assert lock.is_file() and "delete it by hand" in capsys.readouterr().err
+
+
+def test_a_git_that_fails_on_a_lock_says_which_file_and_what_to_do(d, project):
+    (project / ".git/index.lock").touch()
+    e = err(d.dispatch("storage.git", scope="p", args=("add", ".")), "GIT_FAILED")
+    assert ".git/index.lock was there already" in e.message
+    assert "delete it" in e.hint and (project / ".git/index.lock").is_file()
+    (project / ".git/index.lock").unlink()
+    e = err(d.dispatch("storage.git", scope="p", args=("checkout", "no-such")), "GIT_FAILED")
+    assert "fix what it says" in e.hint and "lock" not in e.message
+
+
+@pytest.mark.parametrize(
+    ("args", "goes_on"),
+    [(("add", "."), False), (("fetch", "origin"), False), (("checkout", "main"), True),
+     (("commit", "-m", "x"), True)],
+)  # fmt: skip
+def test_a_git_that_changes_the_files_goes_on_to_its_end(d, project, monkeypatch, args, goes_on):
+    said = []
+
+    def spawn(argv, *, waits_for, **kwargs) -> int:
+        said.append(waits_for.keywords["keeps"])
+        return 0
+
+    monkeypatch.setattr(projects, "spawn", spawn)
+    ok(d.dispatch("storage.git", scope="p", args=args))
+    assert [why is not None for why in said] == [goes_on]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="how Windows says where a file is")
+@pytest.mark.parametrize("after", [False, True], ids=["as it is asked", "right after"])
+def test_an_include_that_goes_as_toft_looks_is_still_one_of_the_project(
+    tmp_path, monkeypatch, after
+):
+    """git writes its config by a rename; an include from outside is still refused."""
+    git_folder = tmp_path / "p/.git"
+    git_folder.mkdir(parents=True)
+    more = git_folder / "more.cfg"
+    more.write_text("[user]\n\tname = me\n", encoding="utf-8")
+    act_as_looked_up(monkeypatch, more, lambda: more.rename(tmp_path / "gone.cfg"), after=after)
+    assert not projects.runs_command("include.path", "more.cfg", tmp_path / "p", git_folder)
+    assert not more.exists()
+    assert projects.runs_command("include.path", "../../gone.cfg", tmp_path / "p", git_folder)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="how Windows says where a file is")
+@pytest.mark.parametrize("after", [False, True], ids=["as it is asked", "right after"])
+def test_a_submodule_that_goes_as_toft_looks_is_listed_once(tmp_path, monkeypatch, after):
+    top = tmp_path / "p/.git"
+    kept = top / "modules/lib"
+    kept.mkdir(parents=True)
+    (kept / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (tmp_path / "p/lib").mkdir()
+    (tmp_path / "p/lib/.git").write_text("gitdir: ../.git/modules/lib\n", encoding="utf-8")
+    index = {tmp_path / "p": "160000 " + "0" * 40 + " 0\tlib\0"}
+    monkeypatch.setattr(projects, "git_output", lambda _git, at, *_: index.get(at))
+    act_as_looked_up(monkeypatch, kept, lambda: kept.rename(tmp_path / "gone"), after=after)
+    listed = list(projects._submodules("git", {}, tmp_path / "p", top))
+    assert [name for name, _ in listed] == ["lib"] and not kept.exists()

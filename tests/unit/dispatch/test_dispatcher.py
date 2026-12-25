@@ -805,6 +805,9 @@ def test_only_a_context_the_dispatcher_gave_can_dispatch_a_child(tenant):
     with pytest.raises(HandlerError) as raised:
         d.dispatch_child(forged, "a.echo", name="x").raise_for_error()
     assert raised.value.code == "NOT_A_HANDLER_CONTEXT"
+    with pytest.raises(HandlerError) as raised, forged.waits_for(lambda: None):
+        pass  # nor say that the call can be cancelled
+    assert raised.value.code == "NOT_A_HANDLER_CONTEXT"
     assert SEEN == []
 
 

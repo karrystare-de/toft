@@ -953,18 +953,18 @@ class ArtifactCatalog(IndexedCatalog):
         )
 
     def forget_changes(self) -> None:
-        """Drop the changes that can't be undone any more: what they replaced is kept for nothing
-        else. It waits for no writer when there are none, as a read does this too."""
-        old = (stamp(datetime.now(UTC) - UNDO_FOR),)
-        if self.one("SELECT 1 FROM changes WHERE made_at <= ? LIMIT 1", old):
-            self.execute("DELETE FROM changes WHERE made_at <= ?", old)
+        """Erase the changes that can't be undone any more, as what they replaced is kept for
+        nothing else. Each call that may write does it: a read writes nothing, and so waits for
+        no writer."""
+        old = stamp(datetime.now(UTC) - UNDO_FOR)
+        self.execute("DELETE FROM changes WHERE made_at <= ?", (old,))
 
     def kept_change(self, run_id: str) -> ChangeRow | None:
         return self.one("SELECT * FROM changes WHERE run_id = ?", (run_id,), row=ChangeRow)
 
     def kept_changes(self) -> list[ChangeRow]:
-        """Those that can be undone, the newest first. An archived tenant's are never dropped
-        (`forget_changes`), so their hour is looked at too."""
+        """Those that can be undone, the newest first: older ones stay until the next call that
+        may write (`forget_changes`), so their hour is looked at too."""
         sql = "SELECT * FROM changes WHERE made_at > ? ORDER BY run_id DESC"
         return self.query(sql, (stamp(datetime.now(UTC) - UNDO_FOR),), row=ChangeRow)
 

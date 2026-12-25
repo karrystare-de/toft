@@ -12,7 +12,8 @@ with no params, stays offline and starts nothing:
 - the dataset catalog: a note or contract whose table is gone (CONTRACT_ORPHAN), a dropped
   table's whose trash item is gone (ENTRY_TRASH_GONE), a contract whose relationship rule
   names a table that is not there (CONTRACT_TARGET_GONE), a contract that can't be read
-  (CONTRACT_UNREADABLE). Contracts are never repaired: the user sets them.
+  (CONTRACT_UNREADABLE), one with a rule that is the same for each row, from before a new one was
+  refused (CONTRACT_RULE_CONSTANT). Contracts are never repaired: the user sets them.
 - lake_table artifacts: an archived one whose trash item is gone (ARTIFACT_TRASH_GONE), an
   active one named after an alias no lake has (ALIAS_ORPHAN, or ALIAS_ORPHAN_AMBIGUOUS when
   two lakes could be its own: never repaired).

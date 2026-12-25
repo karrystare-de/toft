@@ -39,7 +39,7 @@ import operator
 import re
 import tokenize
 import unicodedata
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from enum import StrEnum
@@ -582,6 +582,18 @@ def can_name(column: str) -> bool:
     except ExpressionError:
         return False
     return isinstance(tree, ast.Name) and tree.id == column
+
+
+def meant_columns(texts: Iterable[str], columns: Iterable[str]) -> tuple[str, ...]:
+    """The `columns` that `texts`, those of an expression, are the names of, each once: in quotes a
+    name is a text. They are found in whatever case, and with an accent as a letter of its own or
+    not, as a file's heading may have either."""
+
+    def folded(name: str) -> str:
+        return unicodedata.normalize("NFC", name).casefold()
+
+    by_name = {folded(column): column for column in columns}
+    return tuple(dict.fromkeys(by_name[folded(t)] for t in texts if folded(t) in by_name))
 
 
 @_not_too_deep

@@ -476,7 +476,7 @@ describe('beside it', () => {
     expect(page.asked.filter(({ method }) => method === 'POST')).toEqual([]) // it recorded nothing
   })
   it('one that runs is cancelled once that is confirmed', async () => {
-    const page = await go('/l/acme/notebooks', levels({ on: ['acme'], jobs, more: { [`POST ${at()}/runs/${RUN.run_id}/cancel`]: {} } }))
+    const page = await go('/l/acme/notebooks', levels({ on: ['acme'], jobs, more: { [`POST ${at()}/runs/${RUN.run_id}/cancel`]: { run_id: RUN.run_id, operation: RUN.operation, status: 'cancelled' } } }))
     await lab(page).says({ notebook: 'q3/orders.ipynb', unsaved: [] })
     await page.press('Alt+C')
     expect(page.the('[role=alertdialog]', '').textContent).toContain('Cancel echo.register?')

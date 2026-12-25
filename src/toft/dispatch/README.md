@@ -12,6 +12,7 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `dispatcher.py` | The `Dispatcher`, `RunStore`, `RunStart` and `NullRunStore`. |
 | `scrubbing.py` | What of a result goes through the scrubber of its call's secrets, and the names that never do. |
 | `runlog.py` | `RunLog` and how a call's log is caught: what it writes to `sys.stderr`, redacted, its end kept. |
+| `programs.py` | The programs that calls in this process wait for (a project's tests): `HandlerContext.waits_for(stop, keeps=None)` around the start and the wait says how to end one, and `runs.cancel` from another session of the process does. With `keeps`, the reason why it can't be ended, a cancel is refused and says that: give it where a forced end would leave something half changed that the handler can't make good. A cancel holds for the whole call, so that its next program does not start. `cancel_all` ends them as the process is about to end. |
 | `executor.py` | The `Executor` interface and `RuntimeCall`, for `runs_in="runtime"` operations, with a cursor's steps; `no_executor`, the refusal where no module provides one. |
 | `handoff.py` | `HandOff`: what a `fetch_many` that runs in main gives instead of a cursor, for the Dispatcher to open one with a call of its own ("Cursors" below). |
 | `asking.py` | What a call made for a person by another name (a run's id, a preset's, a form) needs of its operation first: `operation_named`, what it declares, and `asked_first`, what the call deletes, stops or replaces, a sentence each. |
@@ -299,7 +300,8 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   back after. The tee is found by identity: never put on twice, and a wrapper a library leaves over it never
   doubles a line. The outermost recorded run hands the log to `finished` or `cancelled` as
   a `RunLog(text, written, cut)`: redacted first (`toft.core.redact`, with the secrets of
-  every run in the call and what handlers marked secret), then cut to the store's
+  every run in the call and what handlers marked secret; one `Scrubber` for the whole call,
+  `Capture.scrubber`, made again only for a new secret), then cut to the store's
   `max_log_bytes`, keeping the end from a line start; `cut` says how many bytes were left
   out. Memory holds the raw end only; where it dropped the front, a further `reach`
   characters go too, so a secret the drop cut through leaves no piece. A store with

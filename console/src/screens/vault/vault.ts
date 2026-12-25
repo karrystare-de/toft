@@ -12,7 +12,7 @@ import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { takenBack, type Told } from '../../undos'
 import type { Begun, Started } from '../search/form'
-import { follow } from '../search/started'
+import { failureIn, follow } from '../search/started'
 import { resume, took, unsure } from './clipboard'
 import type { Changed, Copied, Forms, OnClipboard, Profile } from './shapes'
 import { isProd } from './words'
@@ -84,11 +84,12 @@ export function useActs(level: () => string, then: () => Promise<unknown>) {
       await then()
     }
   }
-  function sayTested(there: string, one: Profile, { run_id: run, errors, warnings, report }: Started): void {
+  function sayTested(there: string, one: Profile, now: Started): void {
+    const { run_id: run, warnings, report } = now
     const name = visible(one.name)
     const act = run ? openRun(router, there, run) : undefined
-    const [error] = errors ?? []
-    if (error) tellFailure({ ...error, message: `${name} failed its test (${error.code}): ${error.message}` }, act)
+    const error = failureIn(now)
+    if (error) tellFailure({ code: error.code, message: `${name} failed its test (${error.code}): ${error.message}`, hint: error.hint }, act)
     else if (report?.ok === false) tellFailure({ code: 'TEST_FAILED', message: `${name} failed its test: its platform says no`, hint: 'Its run has what the platform said.' }, act)
     else tell(`${name} is good: it ${{ set: 'logged in and ', needs_none: 'opened and ' }[one.secret as string] ?? ''}answered`, { act, warnings })
   }

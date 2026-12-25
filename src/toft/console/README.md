@@ -33,8 +33,9 @@ Run the scripts from your work folder: inside the checkout they are refused
 session of any other tenant is refused, in the console too.
 
 Ctrl-C, or `SIGTERM`, stops the console and closes its sessions. A job that runs goes on, as when
-a kernel ends. Closing the window it runs in on Windows gives it no time to close them: they show
-as open until they expire, or until **Finish now**.
+a kernel ends. A project's tests or debug run don't: the console ran them, so what has not ended 10 s
+later is ended, and its run says `cancelled`. Closing the window it runs in on Windows gives it no
+time to close them: they show as open until they expire, or until **Finish now**.
 
 ## The page
 
@@ -133,6 +134,39 @@ as open until they expire, or until **Finish now**.
   itself, and `Alt`+`V` goes to the other side. Each side has its own back, and the keys work on
   the side you are in. The tabs of a level show in that level only. They are in the page's memory:
   a reload leaves the page you are on.
+- **Projects** (screen 24) lists the level's own projects: kind, stage, purpose, how the last lint
+  and test ended, where git stands and the Python. Filter by kind or stage, or type part of a name.
+  What git says comes a moment after the rest. **New project** (`Alt`+`N`) is a form of a project's
+  config: only the name is needed, and what the template lays down is said below it. When a folder of
+  that name is there already, the form says that the project takes it over, and what is kept.
+- **A project's page** has its status, read from its own files as `toft storage project_status` reads
+  it, its README, its files to look through, what it is linked to, and the secrets it asks for. Looking
+  records no run and asks nothing of the network: which packages have newer releases is what you last
+  asked for, with when that was (**More**, **Show outdated packages**). A project is worked on in
+  VS Code: **Open in VS Code** (`Alt`+`O`), and without its `code` command it says how to have it.
+- **What a project's buttons do** is one operation of storage each: lint, format, the tests, a task you
+  pick, a debug run, a build, a sync, a lock, packages, the Python, the
+  context package for coding agents (**More**). **Update from template…** (`Alt`+`I`) and **Reset…** (`Alt`+`W`) show first what they would add or delete. Each is a run, and
+  shows below the buttons with its log as it is written, until you put it away; two may go on at
+  once. Leave the page, or load it again, and what still runs is there when you come back, also what
+  a terminal or a notebook started. **Cancel…** (`Alt`+`C`) ends what waits for a program, and toft
+  puts the project's `pyproject.toml`, `uv.lock` and `.python-version` back. It is not there while an
+  end would leave files half changed, as in a build or a format. A reset keeps the venv it has until
+  the new one is whole. What fails, or was stopped, says so with how to fix it. A git command or any
+  other command is on Tools, or in a terminal.
+- **Approve secrets…** (`Alt`+`K`) shows each variable's name beside its vault profile's name, and
+  approves those once you say so: no value is ever in the page. When the project's file asks for
+  others by then, nothing is approved, and the page shows what it asks for now.
+- **Runtimes** (screen 27) lists the level's runtimes: whose each is (made by hand, by a call, or for
+  a pipeline, which it links to), its features, status, last use and expiry, and its size, which is
+  counted beside the page. Below them is what Doctor finds wrong with each, with the command that
+  fixes it, and beside them the package store. **Doctor** (`Alt`+`K`) runs it as `toft runtimes doctor`
+  does, **What would go…** (`Alt`+`U`) shows what a clean-up would remove, with why, and **Download
+  ahead…** (`Alt`+`L`) fills the store before you go offline.
+- **A runtime's page** has its `runtime.toml`, the packages in it with whether a lock pins each, and its
+  last runs. **Doctor** starts the runtime and looks inside it. **Reset…** (`Alt`+`R`) shows what it
+  would rebuild first, then waits a minute at most for the runs in it (`RUNTIME_BUSY`: nothing was
+  changed). No change of a runtime can be cancelled: ended halfway, it would be broken. **Remove…** asks twice; the default runtime can only be reset.
 - **Runs and jobs** (screen 28) lists a level's runs, live and past, 50 at a time. Filter by
   status, where a run ran, module, environment, what started it and when; or type part of an
   operation, of what it was about, or of a run id. Text with `=` is a param that run history
@@ -141,9 +175,12 @@ as open until they expire, or until **Finish now**.
 - **A run's page** has its params (sanitized before they were kept), its result or why it failed
   and how to fix it, its child runs, the artifacts it touched, and its log. A running job's log
   follows it; **Earlier** goes back through a long one. **Cancel job** is `toft runs cancel`,
-  whichever session started the job. A run that goes on says how long it usually takes, once its
-  operation ran three times on the same thing and those took about as long. **Undo** (`Alt`+`U`) is
-  there for as long as what it changed can be taken back, also when a terminal or a notebook made it.
+  whichever session started the job. A call that this console started and that waits for a program,
+  such as a project's tests, has its log and **Cancel run** there too. The notice says how the run
+  ended, which may be before the cancel came. A run that goes on says how long it usually takes,
+  once its operation ran three times on the same thing and those took about as long. **Undo**
+  (`Alt`+`U`) is there for as long as what it changed can be taken back, also when a terminal or a
+  notebook made it.
 - **Re-run** (`Alt`+`R`) is `toft runs rerun`: the same call, as a new run, which the notice opens.
   It starts at once when run history kept all of it, and otherwise shows the operation's form with
   what was kept filled in and what was dropped to give again: a secret, bind values. What deletes or
@@ -843,7 +880,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/commands/OPERATION/names` | what the command line completes a field with |
 | `POST …/commands/OPERATION/command` | `runs.kept`: the call a form holds as a command, or its `problems`. No run |
 | `POST …/commands/OPERATION/start` | the operation, once its params are valid and, where it asks, confirmed |
-| `GET …/started/ID` | how a started call goes, how much it has copied (`progress`), what a job says it did so far (`report`), and its answer |
+| `GET …/started/ID` | how a started call goes, how much it has copied (`progress`), whether it waits for a program (`can_cancel`), what a job says it did so far (`report`), and its answer |
 | `POST …/started/ID/left` | nobody will ask for that answer: the browser's page goes while the call runs |
 | `GET …/tasks` | `work.list`: what is to do, and what was closed in the last 7 days (`closed=all`: ever), up to 2,000; `work.counts` of the level, and of personal |
 | `GET …/tasks/counts` | `work.counts`, for Global |
@@ -895,10 +932,17 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/lakes/last` | `runs.latest`: the last write of each table by the table's id (`writes`), or by the name it was given when it kept no id (`named`), and the last check of each contract at a version (`checks`), each with how the rules went |
 | `GET …/lakes/table/TABLE` | `dataset.show`; with its `mark`, nothing while the table is as it was. Personal's is `personal:TABLE` |
 | `GET …/lakes/table/TABLE/history`, `…/links` | `dataset.history`, with who made each version (`runs.makers`); `artifacts.graph` |
-| `POST …/lakes/table/TABLE/note`, `…/contract` | `dataset.annotate`, in the place of the note that was read (`was`); `dataset.contract`, of the contract that was (`replaces`) |
+| `POST …/lakes/table/TABLE/note`, `…/contract` | `dataset.annotate`, in the place of the note that was read (`was`); `dataset.contract`, of the contract that was (`replaces`): to clear it, or to put rules back as they were (`put_back`) |
 | `POST …/lakes/table/TABLE/job/summary`, `…/job/check` | `dataset.stats`, `dataset.check`, each a started job; `of` is what the page shows, and one that runs for a page that shows the same is that one; a `GET` says why an archived tenant can't start it (`runtimes.explain`) |
 | `GET …/lakes/answer/ID` | how that job goes, and what it found |
 | `POST …/lakes/table/TABLE/rows` | `dataset.fetch_many`, in a session and a thread of its own |
+| `GET …/projects`, `…/projects/git` | `storage.projects`, with each one's stage (`artifacts.find`); `storage.projects_git`: where git stands in each, asked after it |
+| `GET …/projects/count`, `…/projects/form` | how many projects, and how many whose last tests failed, for Global; none: the fields of a new project, from `ProjectConfig` |
+| `GET …/projects/place` | `storage.project_place`: what is at the place of a new project called `scope` |
+| `GET …/projects/project/SCOPE`, `…/files` | `storage.project_look`, `artifacts.related`; `storage.project_files`: one folder (`dir`), `limit` of what is in it |
+| `GET …/runtimes`, `…/runtimes/sizes`, `…/runtimes/count` | `runtimes.overview`; the sizes known so far, and how many are `left` to count; how many, with how many something is wrong and what they take, for Global |
+| `GET …/runtimes/runtime/NAME` | `runtimes.show`, with what Doctor finds wrong with it (`runtimes.overview`) |
+| `GET …/runs/about` | `runs.list`: the last 20 of a `module` about the thing called `name`, or without one about none: what a project's or a runtime's page finds again |
 | `GET …/pipelines`, `…/pipelines/count` | `pipeline.overview`: each pipeline with its last runs, personal's too; `pipeline.list`: how many, and how many failed, for Global |
 | `GET …/pipelines/pipeline/NAME` | `pipeline.show`, at the revision `rev`: `REVISION_NOT_FOUND` when the pipeline has no such one. Personal's is `personal:NAME` |
 | `GET …/pipelines/pipeline/NAME/revisions` | its newest revisions, `limit` of them |
@@ -927,6 +971,8 @@ It is for the console's own page, which is built with it, and changes with it.
 | `NOT_THIS_ADDRESS`, `ANOTHER_SITE` | Use the address the console printed, not `localhost`. |
 | `TOKEN_MISPLACED` | The token was in an address. Leave it out: the browser sends it. |
 | `CONSOLE_STOPPING` | The console was stopped (Ctrl-C) before the request had its turn: it was not done. Start the console again, then do it again. |
+| `CALL_CANCELLED` | Its Cancel was pressed, on this page or another: the program it waited for was ended, and its run says `cancelled`. Start it again if it is still needed. |
+| `CALL_STOPPED` | The page's own word for a call that ended before it was done and names no error, such as one that Ctrl-C stopped. Its run's log says how far it came. |
 | `LEVEL_BUSY` | A call of the level still runs, and the page asks again a few seconds later. `toft --tenant NAME runs list --status running` shows what runs meanwhile. While a restore has the level to itself, wait for it: Backups shows how far it is. |
 | `LAST_TEXT_WAITS` | A restore was not made, as what was typed last on a closed page is not kept yet, and the reason stands beside it. The console goes on trying: restore again a moment later. |
 | `OPERATION_NOT_OFFERED` | It takes or gives rows for code, or opens a program in your terminal (`docs edit`): run it in a notebook or a terminal, as the hint says. A re-run or a preset is no way around it. |

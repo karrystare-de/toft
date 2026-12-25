@@ -24,12 +24,12 @@ from toft.console.screens.fields import (
 )
 from toft.console.screens.production import weighed
 from toft.console.starts import Started, progress_of
-from toft.contracts import ExecutionResult, Issue, Status
+from toft.contracts import ExecutionResult, Issue
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.kept import given_again
 from toft.core.params import FieldInfo, Wrong, describe, parse, parse_part, problems_in
 from toft.core.redact import redact
-from toft.dispatch import Handler, OperationInfo, Returns, asked_first
+from toft.dispatch import Handler, OperationInfo, Returns, asked_first, programs
 
 NAMES_SHOWN = 50  # names in one answer
 GIVEN_ONCE = ("tenant.promote",)  # its answer may hold whole texts of the owner's
@@ -301,6 +301,8 @@ def _said(call: Started) -> Report:
         "ended": call.ended,
         "run_id": call.run_id,
         "progress": progress_of(call),
+        # it waits for a program, which `runs.cancel` ends; a job's own run says that of it
+        "can_cancel": call.run_id is not None and programs.waiting(call.run_id),
     }
 
 
@@ -319,7 +321,7 @@ def started(asked: Asked) -> Report:
     said["run_id"] = call.run_id
     if call.failure is not None:
         said |= {
-            "status": Status.FAILED,
+            "status": call.status,
             "report": {},
             "cut": {},
             "errors": [error_said(call.failure, ())],

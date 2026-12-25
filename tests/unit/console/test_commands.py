@@ -842,3 +842,23 @@ def test_a_runtime_operation_started_here_is_a_job_on_the_runs_screen(acme_and_b
         finally:
             go.set()
         ended(browser, started)
+
+
+def test_a_cancelled_call_says_so_and_the_next_one_runs(start):
+    """`runs.cancel` ends the program a call waits for, and the call as Ctrl-C ends one."""
+    cancelled = iter([True, False, True, False])
+
+    def answer(session: FakeSession, **params: Any) -> dict[str, Any]:
+        if next(cancelled):
+            raise KeyboardInterrupt
+        return {"scope": "projects/sales", "artifacts": []}
+
+    up = start({"storage.lint": answer, "artifacts.find": answer})
+    stopped = ended(up.browser, begin(up.browser, "storage.lint", scope="sales").json()["started"])
+    assert stopped["status"] == "cancelled" and stopped["errors"][0]["code"] == "CALL_CANCELLED"
+    (told,) = up.browser.get("/api/calls").json()["calls"]  # as the notice of its end says it
+    assert (told["status"], told["error"]["code"]) == ("cancelled", "CALL_CANCELLED")
+    again = begin(up.browser, "storage.lint", "k2", scope="sales").json()
+    assert ended(up.browser, again["started"])["status"] == "success"
+    assert up.browser.get(f"{ACME}artifacts").error["code"] == "CALL_CANCELLED"
+    assert "error" not in up.browser.get(f"{ACME}artifacts").json()

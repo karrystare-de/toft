@@ -188,7 +188,10 @@ before it reached the disk; a session that finishes the job after its kernel is 
 the whole file and keeps it the same way: redacted first, then cut, and `cut` says how much.
 While the job runs, `toft runs log` reads that file as it is, from any session or a terminal,
 redacted again by names and shapes (the values a call marked secret are known to its worker
-only, which has scrubbed them).
+only, which has scrubbed them). A call that runs in main shows its log while it runs to the
+sessions of its own process only: that is how a page of the console follows a project's tests.
+It gives whole lines, scrubbed of what the call marked secret so far too, and `first` says where
+what is still held of a long one begins.
 
 **A part at a time.** `runs.log` with `after`, `before` or `limit` reads one part, live or kept,
 and says where it starts and ends in bytes, how long the log is now (`size`) and whether the job
@@ -248,10 +251,10 @@ and a child process writing to the file descriptor itself, reaches the terminal 
 |---|---|---|
 | `runs.list` | S0 | Top-level runs, newest first, with status, start, duration, how many child runs and the parent. Filters below. |
 | `runs.counts` | S0 | How many runs each filter would leave: `total`, and for `status`, `module`, `in_environment`, `runtime` and `opened_by` each value with its runs. Takes the filters below but `--before`, `--wide` and `--limit`; a filter's own counts leave that filter out. |
-| `runs.show RUN_ID` | S0 | One run: what it was about, its params, result, artifacts and child runs as a tree (each level indented, with what it was about and where it ran); `job` says it is a running job, which `runs cancel` stops, and `progress`, there only when such a job says it, what it has done so far (a pipeline's steps). `usually_takes` is there for a run that goes on: the middle of the last ten runs of its operation about the same thing (dry runs by themselves), from the third on, and not when more than a third of them took under half or over twice as long. |
-| `runs.log RUN_ID` | S0 | The run's log, live for a running job, with how many bytes it wrote and how many were cut, or a note saying why there is none. `--after`, `--before` and `--limit` read a part. |
+| `runs.show RUN_ID` | S0 | One run: what it was about, its params, result, artifacts and child runs as a tree (each level indented, with what it was about and where it ran); `job` says it is a running job, `can_cancel` that `runs cancel` stops it (a running job, or a call of this process that waits for a program), and `progress`, there only when such a job says it, what it has done so far (a pipeline's steps). `usually_takes` is there for a run that goes on: the middle of the last ten runs of its operation about the same thing (dry runs by themselves), from the third on, and not when more than a third of them took under half or over twice as long. |
+| `runs.log RUN_ID` | S0 | The run's log, live for a running job and for a call this process runs, with how many bytes it wrote and how many were cut, or a note saying why there is none. `--after`, `--before` and `--limit` read a part. |
 | `runs.recent` | S0 | The latest runs, child runs too, with the artifacts they touched (`--top-level` leaves child runs out). What `@last-run` and completion read. |
-| `runs.cancel RUN_ID` | S1 | Cancels a running job, from any session or a terminal: its worker is told to stop (the call is interrupted), ended with what it started after 5 s, and the run is recorded `cancelled`, keeping where it ran (`runtime`, `installed`, `ticket_id` under `result.report`, as `--where` reads them) and what its worker wrote, though its kernel is gone; nothing it would have written is applied. |
+| `runs.cancel RUN_ID` | S1 | Cancels a running job, from any session or a terminal: its worker is told to stop (the call is interrupted), ended with what it started after 5 s, and the run is recorded `cancelled`, keeping where it ran (`runtime`, `installed`, `ticket_id` under `result.report`, as `--where` reads them) and what its worker wrote, though its kernel is gone; toft applies nothing that it made, and what it changed itself, in a database say, stays changed. A call that runs in main and waits for a program (a project's tests, a debug run) is cancelled from another session of the same process, as the console's pages have: its program is ended with what it started, on Windows at once. What it wrote stays, but toft puts a project's `pyproject.toml`, `uv.lock` and `.python-version` back. One whose end would leave something half changed is `NOT_CANCELLABLE`. From another process, the refusal says where to stop it: in a terminal, press Ctrl-C where it runs. `status` in the report is how the run ended: it may have come to its end first. |
 | `runs.rerun RUN_ID` | its operation's | Makes a run's call again as a new run (see "Run it again"). `--confirm` says yes to what the call deletes, stops or replaces; the operation's own flags after RUN_ID give or change a param. |
 | `runs.preset_save NAME OPERATION` | S1 | Keeps a call under a name; the operation's own flags after OPERATION. `--description`, `--if-exists overwrite`; `--dry-run` only says whether it would be kept, and what it asks. |
 | `runs.preset_run NAME` | its operation's | Runs a preset; the operation's own flags after NAME take the place of what it saved. `--saved-at` refuses one that was saved again since. |
@@ -339,7 +342,8 @@ latest run ids and `@last-run`.
 | `PERSONAL_NOT_COPIED` | Personal's preset was run in a tenant. | Take a copy, and run that: `toft use personal:NAME`. |
 | `SECRET_IN_TEXT` | A preset's name or description holds a secret or a bound value of its call. | Leave it out. |
 | `INVALID_CONFIG` | `RunsConfig` out of range (`max_log_bytes` below 0, `keep_log_days` below 1). | The range, with an example. |
-| `NOT_A_RUNNING_JOB` | `runs cancel` of a run that is no running job: it ended, or it is a cursor (which closes with its session). A conflict: the run is there, in another state. | `toft runs show RUN_ID`; the running jobs: `toft sessions list`. |
+| `NOT_A_RUNNING_JOB` | `runs cancel` of a run that is no running job: it ended, it is a cursor (which closes with its session), it runs in main and waits for no program, or another process runs it. A conflict: the run is there, in another state. | What the hint says: where the run can be stopped (the console's page, the other terminal, the notebook), or `toft runs show RUN_ID`. |
+| `NOT_CANCELLABLE` | `runs cancel` of a call whose program would leave something half changed: a runtime's reset or install, a build, a format, a git checkout. The message says which. | Wait: it ends by itself. Follow it: `toft runs log RUN_ID`. |
 
 ## For module authors
 

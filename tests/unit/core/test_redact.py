@@ -10,6 +10,7 @@ import string
 import time
 from collections.abc import Callable
 from typing import Any
+from urllib.parse import quote, quote_plus, unquote, unquote_plus
 
 import pytest
 
@@ -19,6 +20,7 @@ from toft.core.redact import (
     REDACTED,
     Scrubber,
     StreamScrubber,
+    forms,
     holds_credential,
     holds_unmistakable_credential,
     is_secret_name,
@@ -122,6 +124,10 @@ def test_a_long_name_is_read_in_time_that_grows_with_its_length(piece):
         ("__Password:__ hunter2", "__Password:__ <redacted>"),
         ("`password`: `hunter2 x` y", "`password`: `<redacted>` y"),
         ("**`password`**: `hunter2`", "**`password`**: `<redacted>`"),
+        ("| password | hunter2 |", "| password | <redacted> |"),  # a row of a table
+        ("| 1 | **Password** | `hunter2 x` | y |", "| 1 | **Password** | `<redacted> x` | y |"),
+        ("|`DB_PASSWORD`|hunter2|", "|`DB_PASSWORD`|<redacted>|"),
+        ("password | hunter2\nuser | scott", "password | <redacted>\nuser | scott"),
         ("Authorization: Bearer abcdefgh12345", "Authorization: Bearer <redacted>"),
         ("authorization: Basic dXNlcjpwdw==", "authorization: Basic <redacted>"),
         ("sent Bearer abcdefgh12345 to it", "sent Bearer <redacted> to it"),
@@ -134,6 +140,85 @@ def test_the_value_after_a_secrets_name_is_redacted(text, said):
 def test_backticks_after_a_name_in_code_take_no_more_than_before():
     said = "the `password=` key of `profiles.toml`"
     assert redact(said) == "the `password=<redacted> key of `profiles.toml`"
+
+
+@pytest.mark.parametrize(
+    ("row", "said"),
+    [
+        ("| password | kP9(x2Lm#qz7Tw |", "| password | <redacted> |"),  # marks of code in it
+        ("| password | aB3=x9{Lq}2!Zt |", "| password | <redacted> |"),
+        ("| password | q7`x9Lm2`Tz4 |", "| password | <redacted> |"),
+        (r"| password | q7x\|9Lm2Tz4 |", "| password | <redacted> |"),  # a bar in a cell
+        ("| password | A92NV-LM1RK-8YPFF-UBSB5 |", "| password | <redacted> |"),
+        ("| password | 12345678 |", "| password | <redacted> |"),
+        ("| DB password | q7x9Lm2Tz4Kp |", "| DB password | <redacted> |"),
+        ("| **Access token** | q7x9Lm2Tz4Kp |", "| **Access token** | <redacted> |"),
+        ("| token | 3f2a9c1e-4a57-8d0f-b1c2 |", "| token | <redacted> |"),
+        ("| **Password:** | hunter2x9 |", "| **Password:** | <redacted> |"),  # a colon in the cell
+        ("| **Password**: | sunshine |", "| **Password**: | <redacted> |"),
+        ("| Password : | hunter2x9 |", "| Password : | <redacted> |"),
+        ("  |password|hunter2x9|", "  |password|<redacted>|"),  # set in, as in a list
+    ],
+)
+def test_the_cell_beside_a_secrets_name_is_redacted(row, said):
+    assert redact(row) == said
+
+
+@pytest.mark.parametrize(
+    "row",
+    [  # a report of tests, and tables about tokens, about code and about what is allowed
+        "| PASS | test_orders_v2 |",
+        "| PASS | 3f2a9c1e4a578d0f |",  # the commit that passed
+        "| pass | tests/unit/test_x1.py |",
+        "pass | sha256sum",
+        "| auth | service-v2 |",
+        "| auth | OAuth2Client |",
+        "| token | base64url |",
+        "| token | openid,profile,email |",
+        "| token | ann.smith@example.com |",
+        "| Token | gpt-4o-mini-2024 |",
+        "| token | https://x.example.com/v2/reset?for=ann |",
+        "| signature | ed25519 |",
+        "| signature | hmac-sha256 |",
+        "| password | [A-Za-z0-9]{8,64} |",
+        r"| password | ^[A-Za-z\d@$!%*?&]{12,}$ |",
+        "| password | secrets['A1b2C3d4E5'] |",
+        "| token | https://x.example.com/t3st?x9=A1b2C3d4 |",
+        r"| token | C:\Keys\9a8b7c\x1y2z3.txt |",
+        "| token | a1b2c3.d4e5f6@x9y8z7.example.com |",
+        "| password | os.environ['PG_PASSWORD_1'] |",
+        "| password | vault://team/reader-2 |",
+        "| password | 128 |",
+        "| reset the password | step-2 |",
+        "| Password: | <your password> |",
+    ],
+)
+def test_the_cell_beside_a_secrets_name_that_is_none_is_kept(row):
+    assert redact(row) == row
+
+
+@pytest.mark.parametrize(
+    ("letters", "k"),
+    [
+        (string.ascii_letters + string.digits + "-_", 32),
+        (string.ascii_lowercase + string.digits, 24),  # its runs of letters are no words
+        ("0123456789abcdef", 32),
+    ],
+)
+def test_few_random_tokens_beside_a_name_are_missed(letters, k):
+    rng = random.Random(2)
+    made = ["".join(rng.choices(letters, k=k)) for _ in range(1_000)]
+    for before in ("| token | ", "/back?code="):
+        assert sum(REDACTED not in redact(f"{before}{one} |") for one in made) < 60
+
+
+def test_few_random_passwords_in_a_row_of_a_table_are_missed():
+    """The scrubber leans to keeping there, but not much: of 2,000 made with a password maker's
+    marks it kept 700."""
+    rng = random.Random(5)
+    letters = string.ascii_letters + string.digits + "!@#$%^&*()-_=+"
+    made = ["".join(rng.choices(letters, k=16)) for _ in range(2_000)]
+    assert sum(p[-8:] in redact(f"| password | {p} |") for p in made) < 100
 
 
 # -- connection strings ----------------------------------------------------------------------
@@ -172,6 +257,16 @@ def test_a_connection_string_is_replaced_whole(text):
         "a `password` and a `token`: both",
         "- `password`: what the user types, `*` for none",
         "| password | text |\n|---|---|\n",
+        "| `password` | varchar2(30) | the password of the profile |",
+        "| token | sha-256 | 2026-12-25 |",
+        "| password | `:pw` |",
+        "| password | ${DB_PASSWORD_2} |",
+        "| secret | DB2_PASSWORD |",
+        "| password | |",
+        "| password |\nhunter2 |",  # another row
+        "echo my password | sha512sum",
+        "| password_hint | hunter2 |",
+        "match='Expired|InvalidToken|TransportError.*401'",  # a pattern, and no row
         "2 ** 3: **bold** `code`",
     ],
 )
@@ -212,6 +307,10 @@ JWT = "eyJ" + "hbGciOiJIUzI1NiJ9." + "eyJzdWIiOiIxIn0." + "c2lnbmF0dXJlLXNpZ25hd
         "hooks.slack.com" + "/services/T0A1B2C3D/B0A1B2C3D4/" + "a1B2" * 6,
         "h" + "f_" + "a1B2" * 8,
         "S" + "G." + "a1B2c3D4e5F6g7H8i9J0kL" + "." + "m1N2" * 10 + "o3P",  # SendGrid
+        "AGE-SECRET" + "-KEY-1" + "QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L" + "QPZRY9X8GF2TVDW0S3JN54KHCE",
+        "AGE-SECRET" + "-KEY-PQ-1" + "QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L" * 2,
+        "a1B8" + "Q~" + "x9Y_~.-" * 4 + "z8W7v6",  # Azure, a client's secret
+        ".~c7" + "Q~" + "x9Yw" * 8 + "z8",
     ],
 )
 def test_a_token_known_by_its_shape_is_redacted_anywhere(token):
@@ -234,9 +333,56 @@ def test_a_token_known_by_its_shape_is_redacted_anywhere(token):
         "AIza alone",
         "dapi" + "0a1b" * 9,  # longer than a token of Databricks is
         "SG.a.b and e.g. SG.X",
+        "AGE-SECRET-KEY-1... and AGE-SECRET-KEY-1QPZRY",
+        "age1" + "qpzry9x8gf2tvdw0s3jn54khce6mua7l" * 2,  # a public key
+        "8Q~ marks one of Azure's, as in abc8Q~def",
     ],
 )
 def test_what_only_starts_like_a_token_is_kept(text):
+    assert redact(text) == text
+
+
+CODE = "SplxlOBe" + "ZQQYbYS6" + "WxSbIA"  # a code for a token, as an address brings it
+
+
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        (f"GET /back?code={CODE}&state=1", f"GET /back?code={REDACTED}&state=1"),
+        (
+            f"https://app.example/back?a=1&code={CODE}",
+            f"https://app.example/back?a=1&code={REDACTED}",
+        ),
+        (f"href='/back?a=1&amp;code={CODE}'", f"href='/back?a=1&amp;code={REDACTED}'"),
+        (f"'/back?a=1\\u0026code={CODE}'", f"'/back?a=1\\u0026code={REDACTED}'"),  # in JSON
+        (f"https://app.example/#code={CODE} now", f"https://app.example/#code={REDACTED} now"),
+        (
+            f"https://f.example/api/load?Code={CODE * 2}==",
+            f"https://f.example/api/load?Code={REDACTED}",
+        ),
+        (f"/back?code=4%2F0{CODE}&scope=x", f"/back?code={REDACTED}&scope=x"),
+    ],
+)
+def test_a_code_in_an_address_that_opens_something_is_redacted(text, said):
+    assert redact(text) == said
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "/x?code=200",
+        "/x?code=DE&country=1",
+        "/x?code=INVALID_PARAMS_OF_THE_CALL",
+        "/x?code=12345678901234567890",
+        "/x?code=orders-by-region-and-by-day-2026",
+        "/x?code=CS1061ArgumentException",
+        "/x?code=Order%20not%20found%20in%20the%20table",
+        "/x?code={code}&zip_code=" + CODE,
+        f"code={CODE}",  # in no address
+        f"/x?barcode={CODE}",
+    ],
+)
+def test_a_code_in_an_address_that_opens_nothing_is_kept(text):
     assert redact(text) == text
 
 
@@ -525,6 +671,138 @@ def test_ten_thousand_values_over_a_mebibyte_are_found_without_a_scan_per_value(
     assert few.finds > 0  # the count sees the scrubber's scans: each of a few values is one
 
 
+def test_of_many_values_that_begin_alike_the_longer_one_goes_whole():
+    """No end of it is left behind when another value is its beginning."""
+    values = {f"ORD-{n}" for n in range(1000, 2000)} | {"ORD-1500-north"}
+    text = "ORD-1500-north, ORD-1500 and ORD-7"
+    assert redact(text, values) == f"{REDACTED}, {REDACTED} and ORD-7"
+
+
+def test_a_value_at_the_end_of_a_text_ends_there():
+    """One look for each length finds a shorter value where a longer one would go on."""
+    scrubber = Scrubber({f"ORD-{n}" for n in range(1000, 2000)} | {"ORD-1500-north"})
+    assert scrubber.values_in("see ORD-1500") == [(4, 12)]
+    stream = StreamScrubber(lambda: {f"ORD-{n}" for n in range(1000, 2000)} | {"ORD-1500-north"})
+    assert stream.feed("rows 5\npassword=ORD-1500") + stream.finish() == (
+        f"rows 5\npassword={REDACTED}"
+    )
+
+
+def test_many_values_that_begin_alike_are_found_as_fast_as_others():
+    """100,000 ids such as `ORD-1000001` took 56 seconds over 60,000 characters: each was tried
+    wherever one could begin. The bound is far above what a slow machine needs."""
+    values = [f"ORD-{n}" for n in range(1_000_000, 1_050_000)]
+    text = "\n".join(f"line {n} of ORD-{1_000_000 + n} and ORD-7" for n in range(2_000))
+    started = time.perf_counter()
+    scrubber = Scrubber(values)
+    out = scrubber.scrub(text)
+    assert time.perf_counter() - started < 5
+    assert out == "\n".join(f"line {n} of {REDACTED} and ORD-7" for n in range(2_000))
+    assert scrubber.scrub("xORD-10000019") == f"x{REDACTED}9"  # the longest there, in a word too
+
+
+def test_many_values_and_many_short_texts_take_little_time_for_each():
+    """Each text of a result is scrubbed by itself: each took 5 ms with 100,000 values."""
+    scrubber = Scrubber([str(n) for n in range(1_000_000, 1_100_000)])
+    texts = [f"loaded {n} rows of 1000{n:03d}" for n in range(1_000)]
+    started = time.perf_counter()
+    assert [scrubber.scrub(text) for text in texts][7] == f"loaded 7 rows of {REDACTED}"
+    assert time.perf_counter() - started < 2
+
+
+@pytest.mark.parametrize(
+    "value", ["1000001", "a-b_c.d~e", "a b", "a+b", "50%", "a%20b", "é", "it's", 'say "x"', "\x7f"]
+)
+def test_the_forms_of_a_value_are_all_there_whatever_is_in_it(value):
+    """Most values are written one way, and only those that are not are worked out."""
+    wanted = {value, repr(value)[1:-1], json.dumps(value)[1:-1], quote(value, safe="")}
+    wanted |= {json.dumps(value, ensure_ascii=False)[1:-1], quote_plus(value)}
+    assert forms(value) == wanted | {unquote(value), unquote_plus(value)}
+
+
+# -- a value that a text shows in part ---------------------------------------------------------
+
+LONG = "Qz7Kp2mV9xRb" + "4LwP8sNc6HfJ3dG" + "aE1uQo0iXzWq3"
+
+
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [  # how pytest shortens a failure: in its middle, then the line at the terminal's width
+        (
+            f"assert '{LONG[:12]}...{LONG[-13:]}' == 'x'",
+            f"assert '{REDACTED}...{REDACTED}' == 'x'",
+        ),
+        (f"cannot log in with {LONG[:20]}...", f"cannot log in with {REDACTED}..."),
+        (f"assert '{LONG[:12]}...{LONG[-13:-6]}...", f"assert '{REDACTED}...{REDACTED}..."),
+        (f"{{'a': 1, 'pas...{LONG[-9:]}'}}", f"{{'a': 1, 'pas...{REDACTED}'}}"),
+        (f"| {LONG[:9]}… |", f"| {REDACTED}… |"),  # a table's cell
+        (f"'{LONG[:5]}[33 chars]{LONG[-5:]}' != 'x'", f"'{REDACTED}[33 chars]{REDACTED}' != 'x'"),
+        (f"a value{LONG[:4]}... b", f"a value{REDACTED}... b"),
+        (f"'{LONG[:12]}'... is long", f"'{REDACTED}'... is long"),
+        (f"{LONG[:12]}[...]{LONG[-9:]} x", f"{REDACTED}[...]{REDACTED} x"),
+    ],
+)
+def test_a_piece_of_a_value_beside_what_shortens_it_is_redacted(text, said):
+    assert redact(text, {LONG}) == said
+    many = {LONG, *(f"other-{n}" for n in range(100))}
+    assert redact(text, many) == said
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"assert '{LONG[:3]}...{LONG[-3:]}' == 'x'",  # too short to tell anything
+        "loading... done ... and so on",
+        f"{LONG[:12]} ... {LONG[-13:]}",  # nothing is cut there
+        f"{LONG[2:12]}...",  # no text is cut before the value begins
+    ],
+)
+def test_what_stands_beside_dots_and_is_no_piece_of_a_value_is_kept(text):
+    assert redact(text, {LONG}) == text
+
+
+def test_a_piece_of_a_value_that_repeats_itself_goes_whole():
+    value = "7Qz9" * 3 + "kW" + "4Lp2" * 3
+    text = f"'{value[:8]}...{value[-8:]}'"
+    assert redact(text, {value}) == f"'{REDACTED}...{REDACTED}'"
+
+
+def test_a_piece_of_a_value_is_no_whole_one():
+    """Who asks where a value is (promote's scan, a preset) asks for the whole one."""
+    scrubber = Scrubber({LONG})
+    assert not scrubber.holds(f"{LONG[:12]}...") and scrubber.values_in(f"{LONG[:12]}...") == []
+    assert scrubber.spans(f"{LONG[:12]}...") == [(0, 12)]
+
+
+@pytest.mark.parametrize("unit", ["abcd...", "...", "abcd" * 50 + "...", "…abcd"])
+def test_a_text_full_of_dots_is_scrubbed_in_time_that_grows_with_its_length(unit):
+    values = {"abcd" * 100 + str(n) for n in range(300)}
+    text = unit * (200_000 // len(unit))
+    started = time.perf_counter()
+    Scrubber(values).scrub(text)
+    assert time.perf_counter() - started < 5
+
+
+def test_a_long_value_that_repeats_itself_is_looked_for_in_time():
+    """Each place where a piece may begin was compared whole: 7 seconds for 160,000 letters."""
+    value = "a" * 160_000
+    started = time.perf_counter()
+    for text in (f"...b{value[1:]}", f"{value[1:]}b..."):
+        assert "aaaa" not in redact(text, {value})
+    assert time.perf_counter() - started < 2
+
+
+def test_a_log_full_of_dots_is_scrubbed_in_little_more_time_as_it_is_written():
+    """Each piece that comes has what came before looked at again: 1,000 lines took 22 seconds."""
+    rng = random.Random(3)
+    values = {rng.randbytes(16).hex() for _ in range(500)}
+    stream = StreamScrubber(lambda: values)
+    started = time.perf_counter()
+    said = "".join(stream.feed(f"Loading table_{n:04d}... done\n") for n in range(500))
+    assert time.perf_counter() - started < 6
+    assert (said + stream.finish()).count("... done\n") == 500
+
+
 # -- text that comes in pieces: StreamScrubber -------------------------------------------------
 
 
@@ -551,6 +829,28 @@ def test_a_secret_written_in_pieces_is_scrubbed_whole():
     for cut in range(1, len(named)):
         said = _streamed([named[:cut], named[cut:]], idle_after=0)
         assert marker[:6] not in said and said == redact(named)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "| password | hunter2 |",  # a row of a table
+        f"GET /back?code={LONG} 200",
+        f"assert '{LONG[:12]}...{LONG[-13:-6]}... 1 failed",
+    ],
+)
+def test_what_is_told_by_what_stands_beside_it_is_scrubbed_wherever_the_text_is_cut(text):
+    whole = redact(text, (LONG,))
+    assert whole != text
+    for cut in range(1, len(text)):
+        assert _streamed([text[:cut], text[cut:]], (LONG,)) == whole
+
+
+def test_no_row_of_a_table_is_replaced_by_more_than_one_pattern_may():
+    """What reads a text in parts keeps `MAX_SPAN` characters of it before a cut."""
+    assert redact(f"| password{' ' * 900}|{' ' * 900}hunter2 |").endswith(f"{REDACTED} |")
+    far = f"| password{' ' * MAX_SPAN}| hunter2 |"
+    assert redact(far) == far
 
 
 def test_what_is_given_back_is_final_and_the_end_is_held_until_more_comes():

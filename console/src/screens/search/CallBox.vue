@@ -18,7 +18,7 @@ import { takenBack } from '../../undos'
 import type { Form, Started, Values } from './form'
 import type { Left } from './left'
 import RunForm from './RunForm.vue'
-import { follow } from './started'
+import { failureIn, follow } from './started'
 
 const props = defineProps<{
   level: string; operation: string; filled: Values; then?: (ended?: Started) => unknown
@@ -85,7 +85,8 @@ async function started(id: string): Promise<void> {
   see?.({ operation, ended: false, run_id: null, warnings: [] })
   try {
     now = await follow(level, id, ended, see)
-    if (stays && !left) refused.value = now.errors ?? []
+    const why = failureIn(now)
+    if (stays && !left && why) refused.value = now.errors?.length ? now.errors : [{ ...why, message: why.message, field: null }]
     if (!refused.value?.length) {
       if (stays) emit('done')
       say(now, { level, operation, then, said })
@@ -101,8 +102,8 @@ type Of = Pick<typeof props, 'level' | 'operation' | 'then' | 'said'>
 function say(now: Started, { level, operation, then, said }: Of): void {
   const { run_id: run, report } = now
   const act = run ? { label: 'Open its run', run: () => router.push(pageIn(level, 'runs', run)) } : undefined
-  const [error] = now.errors ?? []
-  if (error) return tellFailure({ ...error, message: `${operation} failed: ${error.message}` }, act)
+  const error = failureIn(now)
+  if (error) return tellFailure({ code: error.code, hint: error.hint, message: error.code === 'CALL_STOPPED' ? error.message : `${operation} failed: ${error.message}` }, act)
   const undo = takenBack(now, () => { void then?.() })
   const well = report && said ? said(report) : `${operation} ended well.`
   if (undo.undoable) return changed(operation === 'storage.trash' ? `Moved it to the trash (${operation}).` : well, undo, act, now.warnings)

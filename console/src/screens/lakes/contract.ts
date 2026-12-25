@@ -1,11 +1,11 @@
 // The one change of a table's contract that no form asks for, Clear; and the
 // rules that were typed in the form and not set, in the page's memory.
 import { shallowReactive } from 'vue'
-import { Failure, inLevel, post, sending } from '../../api'
+import { inLevel, post, sending } from '../../api'
 import { askBeforeLosing } from '../../unsaved'
 import type { Begun, Started, Values } from '../search/form'
 import type { Left } from '../search/left'
-import { follow } from '../search/started'
+import { follow, failureIn } from '../search/started'
 
 /** Clear it as a run of the level, and wait for its end: a write of the table goes first. `replaces`:
  * the id of the contract that was seen, or '' for none: another one is never lost. */
@@ -14,8 +14,8 @@ async function clear(level: string, table: string, replaces: string): Promise<St
   const body = { clear: true, replaces, once: crypto.randomUUID() }
   const { started } = await post<Begun>(inLevel(level, 'lakes', 'table', table, 'contract'), body)
   const now = await follow(level, started ?? '', ({ ended }) => ended)
-  const [error] = now.errors ?? []
-  if (error) throw new Failure(error)
+  const failure = failureIn(now)
+  if (failure) throw failure
   return now
 }
 

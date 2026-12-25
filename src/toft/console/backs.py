@@ -339,7 +339,8 @@ def _contract_back(did: Did) -> list[Call] | None:
         return [("dataset.contract", {**given, "clear": True})]
     if not (rules := was.more["rules"]):  # a newer toft kept them, and this one can't read them
         return None
-    return [("dataset.contract", {**given, "rules": json.dumps(rules)})]
+    # one from before may have a rule that a new contract may not
+    return [("dataset.contract", {**given, "rules": json.dumps(rules), "put_back": True})]
 
 
 def _put_away(did: Did) -> list[Call]:

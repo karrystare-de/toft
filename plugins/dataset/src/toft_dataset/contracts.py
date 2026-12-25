@@ -5,8 +5,9 @@ driver).
 write to it must keep; `dataset.show` says both. They live in the tenant's dataset catalog
 (`DatasetCatalog`), keyed by the lake's scope id and the table's folder, so an alias change or
 a scope rename keeps them. The rules are validated when they are set, and each relationship
-rule's other table must be there then. Setting them opens no table, so a column the table
-does not have is found by a trial `dataset.check(table, rules=...)`, or by the next write. A
+rule's other table must be there then. Setting them opens no table, but for the hint of a rule
+that names no column, which is refused; so a column the table does not have is found by a trial
+`dataset.check(table, rules=...)`, or by the next write. A
 write asks `dataset.contract_rules` for the rules, in a job while it is planned, and tests them
 where it runs; `locking.py` keeps them the live ones until it has committed.
 """
@@ -24,11 +25,12 @@ from toft.core.redact import holds_unmistakable_credential
 from toft.dispatch import Handler, Outcome, Request
 from toft_dataset import locking, refs
 from toft_dataset.catalog import Change, DatasetCatalog, Key, contract_unreadable, key_of
-from toft_dataset.handlers import DatasetHandler, Locating
+from toft_dataset.handlers import DatasetHandler, Locating, column_names
 from toft_dataset.params import AnnotateParams, ContractParams, ContractRulesParams
 from toft_dataset.rulesets import (
     MAX_RULES_BYTES,
     given_rules,
+    refuse_constant,
     relationship_targets,
     rules_forms,
     rules_in_file,
@@ -76,8 +78,10 @@ class Contract(DatasetHandler):
     (CONTRACT_FAILED); a failed warn-level rule is a CONTRACT_WARNING. A write under way keeps
     the contract it began with, so a change waits for it, then is refused (TABLE_BUSY, naming
     the write's run). The rules are validated now, and a relationship rule's other table must
-    be there. A column the table does not have is not looked for: try the rules first, with
-    `toft dataset check TABLE --rules ...`."""
+    be there. An `expect` rule with a condition that names no column (in quotes a name is a text)
+    is refused, as it is the same for each row; `put_back=True` sets the rules of a contract that
+    the table had, with such a one. A column the table does not have is not looked for: try the
+    rules first, with `toft dataset check TABLE --rules ...`."""
 
     name = "dataset.contract"
     asks_first = (
@@ -91,7 +95,7 @@ class Contract(DatasetHandler):
         p: ContractParams = request.params
         ask = Locating(self.context)
         found, artifact = _table(ask, p.table, "a contract is every version's", write=True)
-        rules = _cleared(p) if p.clear else self._rules(ask, p, found.ref.name)
+        rules = _cleared(p) if p.clear else self._rules(ask, p, found)
         # a missing other table is refused now, not at every write; each one's lake is kept
         # with the rules, as its alias may be another lake's one day
         others = relationship_targets(ask, rules or [], own=found.ref.name)
@@ -118,13 +122,17 @@ class Contract(DatasetHandler):
         )
 
     @staticmethod
-    def _rules(ask: refs.Locator, p: ContractParams, table: str) -> list[dict[str, Any]]:
+    def _rules(ask: refs.Locator, p: ContractParams, found: refs.Located) -> list[dict[str, Any]]:
         """The rules given, read and validated here: RULES_REQUIRED when there are none,
         RULES_TOO_LARGE past the size a rules file may have, as every write reads them."""
+        table, old = found.ref.name, p.put_back
         rules = given_rules(
             p,
             command="contract",
-            read=lambda scope, path: rules_in_file(ask, scope, path, command="contract"),
+            read=lambda scope, path: rules_in_file(
+                ask, scope, path, command="contract", stored=old
+            ),
+            stored=old,
         )
         if rules is None:
             raise HandlerError(
@@ -134,6 +142,8 @@ class Contract(DatasetHandler):
                 f"{rules_forms('contract', _UNIQUE, table)}; or remove the contract: toft "
                 f"dataset contract {table} --clear.",
             )
+        if not old:
+            refuse_constant(rules, lambda: column_names(found))
         if len(json.dumps(rules).encode()) > MAX_RULES_BYTES:
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,

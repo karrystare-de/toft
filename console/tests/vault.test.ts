@@ -234,6 +234,14 @@ describe('a test', () => {
     expect(notice(page)).toContain('lost-file failed its test (FILE_NOT_FOUND): the database file of profile')
     expect(notice(page)).toContain('toft vault edit lost-file --settings path=FILE')
   })
+  it('that was stopped before its end is not said to be good', async () => {
+    const { world, answers } = server()
+    world.ends = { ...ENDED.tills, status: 'killed', errors: null, report: null } as never
+    const page = await show('vault', { answers })
+    await page.click(inRow(page, 'tills', 'Test'))
+    expect(notice(page)).toContain('tills failed its test (CALL_STOPPED)')
+    expect(notice(page)).not.toContain('is good')
+  })
   it('is started once by two quick presses', async () => {
     const page = await show('vault', server())
     const button = inRow(page, 'tills', 'Test')

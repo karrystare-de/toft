@@ -21,7 +21,7 @@ from toft.core.paths import (
     shown_home,
     write_atomic,
 )
-from toft.testing import held_open
+from toft.testing import act_as_looked_up, held_open
 
 
 @pytest.fixture
@@ -294,3 +294,12 @@ def test_the_clock_is_read_before_the_file_is_looked_at(monkeypatch):
 
     before = seen(late)
     assert not before.surely(before)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="how Windows says where a file is")
+@pytest.mark.parametrize("after", [False, True], ids=["as it is asked", "right after"])
+def test_a_file_that_goes_as_toft_looks_is_still_whose_it_was(home, monkeypatch, after):
+    file = home / "tenants/bee/files/x.csv"
+    file.write_bytes(b"x")
+    act_as_looked_up(monkeypatch, file, file.unlink, after=after)
+    assert locate(home, "acme", file) == paths.Place("tenant", "bee", "files/x.csv")

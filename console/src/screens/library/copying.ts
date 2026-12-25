@@ -7,7 +7,7 @@ import { askBeforeLosing } from '../../unsaved'
 import { labelOf } from '../../levels'
 import { changed, partly, tell, tellFailure } from '../../notices'
 import { takenBack, type Told, type Undo } from '../../undos'
-import { follow } from '../search/started'
+import { follow, failureIn } from '../search/started'
 import { sendFile, Stopped } from './sending'
 import { type Added, briefly, counted } from './shapes'
 
@@ -130,9 +130,10 @@ export class Queue {
 /** Start a call that copies a file, and follow it to its end: its report, or why there is none. */
 export async function ended<Report>(level: string, path: string[], body: object, told: (gone: number) => void = () => undefined): Promise<Report & Told> {
   const begun = await post<{ started: string }>(inLevel(level, ...path), body)
-  const { errors, report, runs_made } = await follow(level, begun.started, (now) => now.ended, ({ progress }) => { if (progress) told(progress.done) })
-  if (errors?.[0]) throw new Failure(errors[0])
-  return { ...report as Report, runs_made }
+  const now = await follow(level, begun.started, ({ ended: over }) => over, ({ progress }) => { if (progress) told(progress.done) })
+  const failure = failureIn(now)
+  if (failure) throw failure
+  return { ...now.report as Report, runs_made: now.runs_made }
 }
 
 const queues = shallowReactive(new Map<string, Queue>())

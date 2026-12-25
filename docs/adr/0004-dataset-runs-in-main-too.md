@@ -30,3 +30,7 @@ operation two places to run. The check uses the sandbox the SQL fetch uses, on a
 of its own; a rule's own SQL sees the table and its relationship targets only. A write to a
 table with no contract still opens no DuckDB. `stats`, `check` and `reconcile`, which read
 whole tables because someone asked for just that, still run in a runtime.
+
+*Amended 2026-12-25:* the hint of a refused rule names the table's columns, so main opens the
+table's Delta log for it, as `show` does: while it plans a `check`, and as a contract is set. A rule
+that is not refused opens nothing.

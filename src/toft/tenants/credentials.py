@@ -16,7 +16,16 @@ from collections.abc import Iterable, Iterator
 from urllib.parse import unquote
 
 from toft.core.private_keys import PUTTY_KEY
-from toft.core.redact import Shape, Sight, is_random, is_secret_name, pairs, sights
+from toft.core.redact import (
+    Shape,
+    Sight,
+    is_no_word,
+    is_placeholder,
+    is_random,
+    is_secret_name,
+    pairs,
+    sights,
+)
 from toft.tenants.addresses import is_tag
 from toft.tenants.named import named_secrets
 from toft.tenants.rewritten import Rewritten, unescaped
@@ -26,8 +35,6 @@ from toft.tenants.values import (
     Credential,
     Kind,
     Told,
-    looks_secret,
-    placeholder,
     said_in_code,
     stands_for_one,
     value_at,
@@ -106,7 +113,7 @@ def secrets_of(text: str, one: Credential) -> Iterator[tuple[str, Kind]]:
     else:
         found = [here.partition("/")[2].rpartition("@")[0]]
     for password in found:
-        if not placeholder(password):
+        if not is_placeholder(password):
             yield password, Kind.PASSWORD
 
 
@@ -156,10 +163,13 @@ def _of(text: str, sight: Sight, code: bool) -> Iterator[Credential]:
             yield Credential(sight.first, sight.last, Kind.PRIVATE_KEY)
         case Shape.TOKEN:
             if not here.startswith("sk-") or is_random(here):
-                yield Credential(sight.first, sight.last, Kind.TOKEN)
+                kind = Kind.PRIVATE_KEY if here.startswith("AGE-") else Kind.TOKEN
+                yield Credential(sight.first, sight.last, kind)
         case Shape.BEARER:
             if is_random(here):
                 yield Credential(sight.first, sight.last, Kind.TOKEN)
+        case Shape.CODE:
+            yield Credential(sight.first, sight.last, Kind.SECRET)
         case Shape.URL:
             if _logs_in(here):
                 yield Credential(sight.first, sight.last, Kind.CONNECTION)
@@ -186,7 +196,7 @@ def _logs_in(url: str) -> bool:
 def _written(password: str) -> bool:
     """Whether a connection string's password is one, and not what stands for any
     (`user/password@host`)."""
-    return not (placeholder(password) or is_secret_name(password) or password == "pw")
+    return not (is_placeholder(password) or is_secret_name(password) or password == "pw")
 
 
 def _connects(text: str, code: bool) -> bool:
@@ -196,7 +206,7 @@ def _connects(text: str, code: bool) -> bool:
     if code and any(value.endswith((",", ")")) for _, value in found):
         return False
     values = [(key, _bare(value)) for key, value in found]
-    if any(is_secret_name(key) and not placeholder(value) for key, value in values):
+    if any(is_secret_name(key) and not is_placeholder(value) for key, value in values):
         return True
     away = [v for k, v in values if k in _HOST_KEYS and not stands_for_one(v, code=code)]
     if any(not _HERE.fullmatch(value) for value in away):
@@ -253,7 +263,7 @@ def _is_login(text: str, login: re.Match[str], host: re.Match[str], code: bool) 
         return False
     if is_tag(host[0]) and host[0].count(".") != 3:
         return False
-    if looks_secret(password):
+    if is_no_word(password):
         return True
     if code and not said_in_code(text, login.start()):
         return False

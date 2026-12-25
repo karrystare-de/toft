@@ -84,6 +84,8 @@ export interface Started extends Told {
   run_id: string | null
   /** Bytes copied, and of how many, while it copies something large. */
   progress?: { done: number; total: number } | null
+  /** While it waits for a program in main, which a cancel ends. */
+  can_cancel?: boolean
   status?: string
   /** What it answered; of a job that says how far it got, before it ended, its report so far. */
   report?: Record<string, unknown> | null
