@@ -5,7 +5,7 @@ is a list from which things are restored.
 
 **Blocked by:** 112 Mockups: what the screen review adds
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "What the screen review settled", "Backup", "Storage", "Doctor"
 
