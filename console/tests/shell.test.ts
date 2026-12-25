@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { changed } from '../src/notices'
 import { inPage } from '../src/undos'
 import { GLOBAL, GROUPS } from '../src/screens'
-import { type Asked, close, counts, later, open, refused, row, settled, START } from './page'
+import { type Asked, close, counts, later, level, open, refused, row, settled, START } from './page'
 
 afterEach(close)
 const at = () => location.pathname + location.search
@@ -106,9 +106,9 @@ describe('the level switcher', () => {
     await page.click(page.the('main a', 'borealis'))
     expect(at()).toBe('/l/borealis/runs')
   })
-  it('marks an archived tenant', async () => {
-    const levels = [...START.levels, { name: 'old', display_name: 'Old Co', status: 'archived', current: false }]
-    const page = await open('/l/acme/runs', { '/api/start': { ...START, levels } })
+  it('marks an archived tenant', async () => { // the others: tests/levels.test.ts
+    const levels = [...START.levels, level('old', 4, 'teal', { display_name: 'Old Co', status: 'archived' })]
+    const page = await open('/l/old/runs', { '/api/start': { ...START, levels } })
     expect(page.button('old').textContent).toContain('archived')
   })
 })

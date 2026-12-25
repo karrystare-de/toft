@@ -315,19 +315,17 @@ class TenantCatalog(Catalog):
         )
 
     def add(self, name: str, display_name: str | None) -> None:
-        """Write a new tenant's row: active, created now, with the lowest number that is free and
-        a colour (`_next_colour`). Both are picked by what is there, so it belongs in `changing`:
-        of two that are made at once, one waits for the other."""
-        records = self.records()
-        taken = {PERSONAL_NUMBER, *(r.number for r in records)}
+        """Write a new tenant's row: active, created now, with the number and the colour that are
+        next. Both are picked by what is there, so it belongs in `changing`: of two that are made
+        at once, one waits for the other."""
         number, colour = PERSONAL_NUMBER, None
         if name != PERSONAL:
-            number = next(n for n in count(1) if n not in taken)
-            colour = _next_colour(records).value
+            number, colour = next_marks(self.records())
+        status, given = TenantStatus.ACTIVE.value, colour and colour.value
         self.execute(
             "INSERT INTO tenants (name, display_name, number, colour, status, created_at) "
             "VALUES (?, ?, ?, ?, ?, ?)",
-            (name, display_name, number, colour, TenantStatus.ACTIVE.value, _now()),
+            (name, display_name, number, given, status, _now()),
         )
 
     def set_number(self, name: str, number: int) -> None:
@@ -391,12 +389,15 @@ class TenantCatalog(Catalog):
         )
 
 
-def _next_colour(records: Sequence[TenantRecord]) -> TenantColour:
-    """The colour of a new tenant: the first that nobody has. Once each is somebody's, the one
-    that the fewest active tenants have, as only those stand side by side."""
+def next_marks(records: Sequence[TenantRecord]) -> tuple[int, TenantColour]:
+    """What a new tenant gets beside those of `records`: the lowest number that is free, and the
+    first colour that nobody has. Once each is somebody's, the one that the fewest active tenants
+    have, as only those stand side by side."""
+    taken = {PERSONAL_NUMBER, *(r.number for r in records)}
     active = Counter(r.colour for r in records if not r.archived)
     every = Counter(r.colour for r in records)
-    return min(TenantColour, key=lambda colour: (active[colour], every[colour]))
+    colour = min(TenantColour, key=lambda one: (active[one], every[one]))
+    return next(n for n in count(1) if n not in taken), colour
 
 
 def _now() -> str:

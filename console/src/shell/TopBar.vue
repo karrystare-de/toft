@@ -1,17 +1,19 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { LEVELS } from '../acts'
 import KeyButton from '../components/KeyButton.vue'
 import ShapeIcon from '../components/ShapeIcon.vue'
-import { labelOf, pageIn, start } from '../levels'
+import { type Level, levelNamed, pageIn, start } from '../levels'
 import { FIRST, screenAt } from '../screens'
 import { placeOf } from '../looking'
 import { beside, openTab } from '../tabs'
 import { visible } from '../text'
+import { toneOf } from '../tones'
+import ArchivedLevels from './ArchivedLevels.vue'
+import LevelButton from './LevelButton.vue'
 import RunningNow from './RunningNow.vue'
 
-defineProps<{ level: string | null; known: boolean }>()
+const props = defineProps<{ level: string | null; known: boolean }>()
 const emit = defineEmits<{ search: []; beside: []; other: [] }>()
 const router = useRouter()
 const route = useRoute()
@@ -26,6 +28,10 @@ look()
 router.afterEach(look)
 
 const levels = computed(() => start.value?.levels ?? [])
+const isArchived = ({ status }: Level) => status !== 'active'
+/** Those that stand in the row: an archived one only while it is open. */
+const inRow = computed(() => levels.value.filter((one) => !isArchived(one) || one.name === props.level))
+const archived = computed(() => levels.value.filter(isArchived))
 /** The same screen in another level: its first page, as a run or a filter is of its own level. */
 function go(level: string | null): void {
   const path = route.path.split('/').slice(level === null || route.path.startsWith('/l/') ? 3 : 2)
@@ -35,7 +41,7 @@ function go(level: string | null): void {
 </script>
 
 <template>
-  <header>
+  <header :class="toneOf(level === null ? null : levelNamed(level))">
     <div class="row tight">
       <KeyButton act="back" look="icon" label="Back" :unavailable="back ? null : 'Nothing to go back to'" @press="router.back()">
         <ShapeIcon shape="back" />
@@ -52,15 +58,11 @@ function go(level: string | null): void {
       <KeyButton v-if="beside" act="otherSide" small @press="emit('other')">Other side</KeyButton>
     </div>
     <div class="segments" role="group" aria-label="Level">
-      <template v-for="(one, at) in levels" :key="one.name">
-        <KeyButton
-          v-bind="LEVELS[at] ? { act: LEVELS[at] } : { alike: true }" look="segment" tip
-          :current="one.name === level" @press="go(one.name)"
-        >
-          {{ visible(labelOf(one.name)) }}<span v-if="one.status !== 'active'" class="muted"> {{ visible(one.status) }}</span>
-        </KeyButton>
-      </template>
-      <KeyButton act="global" look="segment" tip :current="level === null" @press="go(null)">Global</KeyButton>
+      <LevelButton v-for="one in inRow" :key="one.name" :of="one" in-row :current="one.name === level" @go="go">
+        <span v-if="isArchived(one)" class="muted">{{ visible(one.status) }}</span>
+      </LevelButton>
+      <ArchivedLevels v-if="archived.length" :levels="archived" :current="level" @go="go" />
+      <LevelButton :of="null" in-row :current="level === null" @go="go" />
     </div>
     <KeyButton act="search" look="search" @press="emit('search')">
       <ShapeIcon shape="search" /><span class="grow">Search and commands</span>

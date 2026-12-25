@@ -172,7 +172,7 @@ const words = (one: Bound): string => {
   const label = button.getAttribute('aria-label')
   if (label) return label
   const text = button.cloneNode(true) as Element
-  for (const other of text.querySelectorAll('.keys, .tip, .count')) other.remove()
+  for (const other of text.querySelectorAll('.keys, .tip, .count, .level-square')) other.remove()
   return (text.textContent ?? '').replace(/\s+/g, ' ').trim()
 }
 const ORDER = Object.keys(ACTS)

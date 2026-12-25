@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import dataclasses
 import unicodedata
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -24,6 +24,7 @@ from toft.core.tenant import (
     default_tenant,
     locked_out,
     locked_tenant,
+    next_marks,
     read_tenants,
     tenant_not_found,
 )
@@ -57,22 +58,27 @@ def create(home: Path, name: str, display_name: str | None = None) -> Report:
     return {**report_of(home, record), "personal_created": personal_created}
 
 
-def list_tenants(home: Path) -> list[Report]:
+def list_tenants(home: Path) -> Report:
     """Every tenant, personal first, or while `TOFT_TENANT` is set its tenant and personal.
-    `current` marks the tenant toft takes when none is named."""
+    `current` marks the tenant toft takes when none is named. `next`: the number and the colour
+    that the next new one gets; None where not every tenant is said."""
+    records: Sequence[TenantRecord] = ()
+    sizes: Mapping[str, int] = {}
     catalog = TenantCatalog.existing(home)
-    if catalog is None:
-        return []
-    with catalog:
-        records, sizes = catalog.records(), catalog.setting_sizes(PROMOTE_WORDS)
+    if catalog is not None:
+        with catalog:
+            records, sizes = catalog.records(), catalog.setting_sizes(PROMOTE_WORDS)
+    number, colour = next_marks(records)
     current = default_tenant(records)
     locked = locked_tenant()
     if locked:
         records = [r for r in records if r.name in (locked, PERSONAL)]
-    return [
+    listed = [
         {**report_of(home, r), "word_count": sizes.get(r.name, 0), "current": r.name == current}
         for r in records
     ]
+    coming = {"number": number, "colour": colour.value}
+    return {"tenants": listed, "next": None if locked else coming}
 
 
 def show(home: Path, name: str) -> Report:

@@ -21,8 +21,10 @@ ASKED_FIRST = {"RUNS_GO_ON", "JOBS_WAIT", "SECRETS_STAY"}  # what archiving warn
 
 
 def tenants(asked: Asked) -> Report:
-    listed = asked.read("tenant.list")["tenants"]
-    return {"tenants": [{key: tenant[key] for key in SHOWN} for tenant in listed]}
+    """Every tenant, and the number and colour that the `next` new one gets."""
+    listed = asked.read("tenant.list")
+    shown = [{key: tenant[key] for key in SHOWN} for tenant in listed["tenants"]]
+    return {"tenants": shown, "next": listed["next"]}
 
 
 def create(asked: Action) -> Report:

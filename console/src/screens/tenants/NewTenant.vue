@@ -1,20 +1,27 @@
 <script setup lang="ts">
 // Make a tenant: a name for good, and what to call it. What a name may be is the server's to say.
 import { computed, ref, shallowRef, useId, useTemplateRef } from 'vue'
+import { LEVELS } from '../../acts'
 import { type Failure, failureOf, get, type Issue } from '../../api'
 import { useRefused } from '../../changes'
 import ErrorBox from '../../components/ErrorBox.vue'
 import FormBox from '../../components/FormBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import KeyHint from '../../components/KeyHint.vue'
+import LevelSquare from '../../components/LevelSquare.vue'
 import { copyText } from '../../copy'
 import { visible } from '../../text'
-import type { NewNames, Tenant } from './shapes'
+import { toneOf } from '../../tones'
+import type { Coming, NewNames, Tenant } from './shapes'
 import { isActive, ofTenants } from './tenants'
 
-/** `make` makes it, and says so; what it gives is why it was not made. */
-const props = defineProps<{ tenants: Tenant[]; make: (given: NewNames) => Promise<Failure | null> }>()
+/** `next`: what it gets, when that is known. `make` makes it, and says so; what it gives is why it was
+ * not made. */
+const props = defineProps<{ tenants: Tenant[]; next: Coming | null; make: (given: NewNames) => Promise<Failure | null> }>()
 const emit = defineEmits<{ cancel: [] }>()
 const name = ref('')
+const mark = computed(() => props.next && { name: '', ...props.next })
+const its = computed(() => props.next && LEVELS[props.next.number - 1])
 const called = ref('')
 const id = useId()
 const given = (): NewNames => ({ name: name.value.trim(), display_name: called.value.trim() || null })
@@ -91,6 +98,10 @@ async function copy(): Promise<void> {
         >
         <div :id="`${id}-called-help`" class="muted small">What the console calls it. The name itself when left out.</div>
       </div>
+    </div>
+    <div v-if="mark" class="stack coming" :class="toneOf(mark)">
+      <span class="row tight">It gets <LevelSquare :of="mark" /> <b class="level-name">{{ visible(mark.colour) }}</b> <template v-if="its">and the key <KeyHint :act="its" said /></template><template v-else>and no key: they end at 9, and Ctrl+K finds it</template></span>
+      <span class="muted small">toft gives the first free colour and the lowest free number. The number is for good; the colour can be changed later.</span>
     </div>
     <ErrorBox v-if="refused && !wrongName" :issue="refused" />
     <ErrorBox v-if="notCopied" :issue="notCopied" />

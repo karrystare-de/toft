@@ -1,6 +1,7 @@
 // The tenants there are, and the two changes of one that the list and its page both make.
 import { computed, shallowRef } from 'vue'
 import { type Router, useRouter } from 'vue-router'
+import { LEVELS } from '../../acts'
 import { get, post } from '../../api'
 import { useOneAtATime } from '../../changes'
 import { labelOf, loadStart, pageIn, start } from '../../levels'
@@ -8,7 +9,7 @@ import { attempt, changed, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { takenBack, type Told } from '../../undos'
 import { useKept } from '../../visits'
-import type { Changed, Tenant } from './shapes'
+import type { Changed, Coloured, Coming, Tenant } from './shapes'
 
 /** The address of something about the tenants, which is in no level: `ofTenants('acme', 'archive')`. */
 export const ofTenants = (...path: string[]): string => ['/api/tenants', ...path.map(encodeURIComponent)].join('/')
@@ -31,10 +32,11 @@ export const wordsOf = ({ personal, word_count }: Tenant): string => {
  * see the levels as they are too: a tenant that was made has its place in the switcher. */
 export function useTenants() {
   const tenants = shallowRef<Tenant[] | null>(null)
+  const next = shallowRef<Coming | null>(null)
   useKept('tenants', tenants)
-  const poll = usePoll<{ tenants: Tenant[] }>({
+  const poll = usePoll<{ tenants: Tenant[]; next: Coming | null }>({
     ask: (signal) => get(ofTenants(), {}, signal),
-    got: (answer) => { tenants.value = answer.tenants },
+    got: (answer) => { [tenants.value, next.value] = [answer.tenants, answer.next] },
     every: () => 15_000,
   })
   async function now(): Promise<void> {
@@ -42,15 +44,19 @@ export function useTenants() {
     // one that got no answer is asked again soon by the shell, which says so
     await Promise.allSettled([poll.now(), levels])
   }
-  return { tenants, now, read: poll.now, failure: poll.failure }
+  return { tenants, next, now, read: poll.now, failure: poll.failure }
 }
 
 /** What opens a tenant's run, from a notice: in the tenant, whose history has it. */
 export const openRun = (router: Router, name: string, runId: string) =>
   ({ label: 'Open the run', run: () => router.push(pageIn(name, 'runs', runId)) })
 
-/** Archive a tenant, or bring it back, each the other's Undo; `then` shows what there is now. */
-export function useArchiving(then: () => Promise<unknown>) {
+/** What opens a level: the key of its number, to nine. */
+export const opensIt = (number: number): string => (LEVELS[number - 1] ? `Alt+${number} opens it.` : 'Ctrl+K opens it: the keys end at 9.')
+
+/** Archive a tenant, or bring it back, each the other's Undo, or give it another colour; `then` shows
+ * what there is now. */
+export function useTenantChanges(then: () => Promise<unknown>) {
   const router = useRouter()
   const { alone, making } = useOneAtATime()
   const ask = (name: string, act: 'archive' | 'unarchive') => post<Changed & Told>(ofTenants(name, act))
@@ -64,9 +70,20 @@ export function useArchiving(then: () => Promise<unknown>) {
     }
     await then()
   }
+  const paint = async (tenant: Tenant, colour: string): Promise<void> => {
+    let answer: (Coloured & Told) | undefined
+    const done = await attempt(async () => (answer = await post<Coloured & Told>(ofTenants(tenant.name, 'colour'), { colour })))
+    if (done && answer && !answer.changed) tell(`${calledOf(tenant)} is ${colour} already`)
+    else if (done && answer) {
+      const other = answer.swapped_with
+      changed(`${calledOf(tenant)} is ${colour} now${other ? `, and ${other} is ${answer.was}` : ''}`, takenBack(answer, then), { hint: 'Open tabs change at once.' })
+    }
+    await then()
+  }
   return {
     making,
     archive: (tenant: Tenant) => alone(() => make(tenant, 'archive')),
+    paint: (tenant: Tenant, colour: string) => alone(() => paint(tenant, colour)),
     bringBack: (tenant: Tenant) => alone(() => make(tenant, 'unarchive')),
   }
 }

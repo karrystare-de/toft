@@ -183,7 +183,7 @@ class Create(_TenantHandler):
 
 
 class ListTenants(_TenantHandler):
-    """List the tenants, personal first, and mark the current one."""
+    """List the tenants by their numbers, personal first, and mark the current one."""
 
     name = "tenant.list"
     params_cls = Params
@@ -191,7 +191,7 @@ class ListTenants(_TenantHandler):
     reads_only = True
 
     def on_handle(self, request: Request) -> Outcome:
-        return Outcome(report={"tenants": service.list_tenants(toft_home())})
+        return Outcome(report=service.list_tenants(toft_home()))
 
 
 class Show(_TenantHandler):

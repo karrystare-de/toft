@@ -118,14 +118,14 @@ Each tenant has a **number** and a **colour** of its own, so that a note or a ru
 wrong employer. In the console both are on the tenant's square, and its name is in its colour.
 
 ```sh
-toft tenant list                      # each tenant's number and colour
+toft tenant list                      # each tenant's number and colour, and what the next one gets
 toft tenant set-colour acme brown     # another colour; Tab completes their names
 ```
 
 - **The number is for good.** Personal is 1, and the first tenant 2. A new one takes the lowest
-  number that is free. An archived tenant keeps its own, so `Alt`+`2` opens the same tenant next
-  year. From 10 on there is no key: `Ctrl`+`K` finds each level by its name. (0 is the console's
-  global view.)
+  number that is free. An archived tenant keeps its own, so a tenant's key in the console, which is
+  its number, opens the same one next year. From 10 on there is no key: `Ctrl`+`K` finds each level
+  by its name. (0 is the console's global view.)
 - **The colours** are blue, brown, teal, pink, olive, wine, navy and slate. A new tenant gets the
   first one that no other tenant has, an archived one included, so no two of the first eight are
   alike. After that they repeat: the new one gets the colour that the fewest active tenants have.
