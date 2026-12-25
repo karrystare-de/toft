@@ -7,9 +7,13 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import gc
 import http.client
 import json
+import socket
+import struct
 import threading
+import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
@@ -19,8 +23,13 @@ import pytest
 from tornado.httpserver import HTTPServer
 from tornado.netutil import bind_sockets
 from tornado.web import Application, RequestHandler
-from tornado.websocket import WebSocketHandler, websocket_connect
+from tornado.websocket import WebSocketClosedError, WebSocketHandler, websocket_connect
 
+from toft.console import labs
+from toft.console.guard import Guard
+from toft.console.labs import Lab, Labs
+from toft.console.pages import Pages
+from toft.console.server import Limits
 from toft.core.errors import ErrorCategory
 from toft.core.jupyter import Server
 
@@ -43,6 +52,7 @@ class FakeLab:
     asked: list[dict[str, Any]] = field(default_factory=list)
     messages: list[str | bytes] = field(default_factory=list)
     left: threading.Event = field(default_factory=threading.Event)  # a web socket was closed
+    code: int | None = None  # and with this
     stop: Callable[[], None] = lambda: None
 
     @property
@@ -57,6 +67,8 @@ class FakeLab:
         path, request = handler.request.path, handler.request
         handler.set_header("Set-Cookie", "username-127-0-0-1=me; HttpOnly")
         handler.set_header("Content-Security-Policy", "frame-ancestors 'self'; report-uri /r")
+        for name in ("Origin", "Cookie"):
+            handler.add_header("Vary", name)
         if path.startswith("/lab"):
             config = {"token": self.token, "baseUrl": "/", "disabledExtensions": ["a:b"]}
             said = f"<html><head>{CONFIG}{json.dumps(config)}</script></head></html>"
@@ -74,6 +86,14 @@ class FakeLab:
             handler.write("<" + self.token[:20])
             handler.flush()
             handler.finish(self.token[20:] + ">")
+        elif path == "/files/ends":  # as the token begins
+            handler.finish("the end: " + self.token[:6])
+        elif path in ("/files/half", "/files/none"):  # it ends while it answers, or before
+            handler.set_header("Content-Length", "100")
+            if path == "/files/half":
+                handler.write("x" * 10)
+                handler.flush()
+            handler.request.connection.stream.close()
         elif path == "/moved":
             handler.redirect(f"http://127.0.0.1:{self.port}/lab?token={self.token}")
         elif path == "/gone":
@@ -127,21 +147,28 @@ def lab_running(**fields: Any) -> Iterator[FakeLab]:
         def select_subprotocol(self, subprotocols: list[str]) -> str | None:
             return subprotocols[-1] if subprotocols else None
 
-        def on_message(self, message: str | bytes) -> None:
+        async def on_message(self, message: str | bytes) -> None:
             lab.messages.append(message)
             if message == "bye":
                 self.close(4001, "the kernel is gone")
             elif message == "big":
                 self.write_message(b"y" * (12 * 1024 * 1024), binary=True)
+            elif message == "flood":
+                with contextlib.suppress(WebSocketClosedError):
+                    for _ in range(64):
+                        await self.write_message(b"y" * 1024 * 1024, binary=True)
             else:
                 self.write_message(message, binary=isinstance(message, bytes))
 
         def on_close(self) -> None:
+            lab.code = self.close_code
             lab.left.set()
 
     async def serve() -> None:
         application = Application(
-            [(r"/api/kernels/k/channels", Channels), (r".*", Any_)], log_function=lambda h: None
+            [(r"/api/kernels/k/channels", Channels), (r".*", Any_)],
+            log_function=lambda h: None,
+            websocket_max_message_size=2**26,
         )
         server = HTTPServer(application)
         (listener,) = bind_sockets(0, "127.0.0.1")
@@ -170,7 +197,42 @@ def lab() -> Iterator[FakeLab]:
         yield lab
 
 
-def reached(*labs: FakeLab, **by_level: FakeLab | None) -> dict[str, Any]:
+@dataclass
+class Hanging:
+    """A JupyterLab that takes every connection and answers none: a computer that sleeps."""
+
+    port: int
+    got: list[bytearray] = field(default_factory=list)  # what came, a connection each
+    closed: int = 0
+
+    @property
+    def server(self) -> Server:
+        return Server(77, self.port, f"http://127.0.0.1:{self.port}/", "/n", TOKEN)
+
+    def keep(self, one: socket.socket) -> None:
+        said = bytearray()
+        self.got.append(said)
+        with one, contextlib.suppress(OSError):
+            while part := one.recv(2**16):
+                said += part
+        self.closed += 1
+
+    def take(self, listener: socket.socket) -> None:
+        with contextlib.suppress(OSError):  # the listener was closed
+            while True:
+                one, _ = listener.accept()
+                threading.Thread(target=self.keep, args=(one,), daemon=True).start()
+
+
+@pytest.fixture
+def hanging() -> Iterator[Hanging]:
+    with socket.create_server(("127.0.0.1", 0), backlog=128) as listener:
+        lab = Hanging(listener.getsockname()[1])
+        threading.Thread(target=lab.take, args=(listener,), daemon=True).start()
+        yield lab
+
+
+def reached(*labs: FakeLab | Hanging, **by_level: FakeLab | None) -> dict[str, Any]:
     """The answers of a level whose JupyterLab is `labs[0]`, or the one named for the level."""
 
     def reach(session: Any):
@@ -210,6 +272,15 @@ class Inside:
     def get(self, target: str, **changed: Any) -> Reply:
         return self.ask("GET", target, **changed)
 
+    def send(self, method: str, target: str, *headers: str, body: bytes = b"") -> socket.socket:
+        """A request whose answer nobody waits for here."""
+        cookie = f"Cookie: {self.browser.cookie}"
+        origin, site = f"Origin: {self.origin}", "Sec-Fetch-Site: same-origin"
+        head = [f"{method} {target} HTTP/1.1", f"Host: {self.host}", cookie, origin, site, *headers]
+        one = socket.create_connection(("127.0.0.1", self.port), timeout=START_S)
+        one.sendall("\r\n".join([*head, "", ""]).encode() + body)
+        return one
+
 
 def inside(browser: Browser, level: str = "acme") -> Inside:
     reply = browser.get(f"/lab/{level}")
@@ -232,6 +303,38 @@ def test_the_frame_is_an_address_of_the_levels_own_and_its_page_may_show_that_on
     assert "frame-ancestors 'self'" in policy and not any("script-src" in p for p in policy)
     assert "<script" not in page.text and TOKEN not in page.text
     assert inside(up.browser) == acme  # the same as long as the console runs
+
+
+def test_the_page_in_it_can_not_replace_the_console_and_has_all_else_that_jupyterlab_needs(
+    start, lab
+):
+    """What a cell shows is code of JupyterLab's page: without a sandbox `top.location = …` in one
+    replaced the console's whole tab, as its notebook was opened."""
+    page = start(reached(lab)).browser.get("/lab/acme").text
+    sandbox = set(page.partition('sandbox="')[2].partition('"')[0].split())
+    assert not {one for one in sandbox if one.startswith("allow-top-navigation")}
+    assert {
+        "allow-same-origin", "allow-scripts", "allow-forms", "allow-modals", "allow-popups",
+        "allow-popups-to-escape-sandbox", "allow-downloads",
+    } <= sandbox  # fmt: skip
+
+
+def test_two_that_open_it_at_once_get_the_same_address():
+    server = Server(77, 1, "http://127.0.0.1:1/", "/n", TOKEN)
+
+    async def go() -> tuple[Any, Any]:
+        async def reach(level: str) -> Server:
+            await asyncio.sleep(0.01)
+            return server
+
+        both = Labs(Guard(1), Pages({}), 10, 1.0, reach)
+        try:
+            return tuple(await asyncio.gather(both.page("acme"), both.page("acme")))
+        finally:
+            both.stop()
+
+    one, other = asyncio.run(go())
+    assert one == other
 
 
 def test_the_consoles_own_page_shows_nothing_but_pages_of_the_console(start):
@@ -281,6 +384,7 @@ def test_what_toft_says_of_it_reaches_the_page(start):
         {"sec_fetch_site": "same-site"},  # another program's page on this machine
         {"sec_fetch_site": "cross-site"},
         {"sec_fetch_site": "same-site", "sec_fetch_dest": "image", "sec_fetch_mode": "no-cors"},
+        {"sec_fetch_site": "same-site", "sec_fetch_dest": "iframe", "sec_fetch_mode": "no-cors"},
         {"sec_fetch_site": "same-site", "sec_fetch_dest": "document", "sec_fetch_mode": "navigate"},
     ],
 )  # fmt: skip
@@ -302,7 +406,8 @@ def test_a_change_names_the_page_it_comes_from(start, lab):
         # with no body: it is refused before one is read, which would end the connection
         assert acme.ask(method, "/api/contents/a.ipynb", origin=None).status == 403
         assert acme.ask(method, "/api/contents/a.ipynb", b"{}").json()["method"] == method
-    assert acme.ask("OPTIONS", "/api/contents").status == 405
+    refused = acme.ask("OPTIONS", "/api/contents")
+    assert (refused.status, refused.body) == (405, b"")  # its number alone, no words of an error
     assert acme.ask("HEAD", "/files/big").headers["Content-Length"] == str(BIG)
 
 
@@ -329,7 +434,28 @@ def test_every_page_of_it_is_shown_by_itself_and_the_console_alone(start, lab):
         policy = [p.strip() for p in acme.get(target).headers["Content-Security-Policy"].split(";")]
         assert around in policy and "frame-ancestors 'self'" not in policy, target
         assert ("sandbox allow-scripts" in policy) == (target == "/files/page.html")
-    assert around in acme.get("/lab", cookie=None).headers["Content-Security-Policy"]
+    refused = acme.get("/lab", cookie=None).headers["Content-Security-Policy"]
+    assert around in refused and "default-src 'none'" in refused
+
+
+def test_no_answer_says_more_than_the_page_that_asked_may_know(start, lab):
+    acme = inside(start(reached(lab)).browser)
+    for reply in (acme.get("/api/status"), acme.get("/gone"), acme.get("/lab", cookie=None)):
+        assert reply.headers["X-Content-Type-Options"] == "nosniff"
+        assert reply.headers["Referrer-Policy"] == "no-referrer"
+        assert reply.headers["Cross-Origin-Resource-Policy"] == "same-origin"
+
+
+def test_one_client_gets_as_much_of_it_as_of_the_console(start, lab):
+    up = start(reached(lab), limits=Limits(connections=2, wait_s=1.0))
+    acme = inside(up.browser)
+    until(lambda: acme.get("/api/status").status == 200)
+    held = [socket.create_connection(("127.0.0.1", acme.port), START_S) for _ in range(3)]
+    began = time.monotonic()
+    assert held[2].recv(1) == b"" and time.monotonic() - began < 0.9  # one too many
+    assert held[0].recv(1) == held[1].recv(1) == b""  # and these said nothing for so long
+    for one in held:
+        one.close()
 
 
 def test_a_level_gets_its_own_jupyterlab_and_never_anothers(start, lab):
@@ -368,13 +494,17 @@ def test_a_text_that_ends_the_script_in_its_page_stays_text(start, lab):
     assert json.loads(said)["name"] == "</script><script>"
 
 
-@pytest.mark.parametrize("page", ["<html><head></head></html>", f"<html>{CONFIG}[]</script>",
-                                  f"<html>{CONFIG}{{</script></html>"])  # fmt: skip
+@pytest.mark.parametrize("page", [
+    "<html><head></head></html>", f"<html>{CONFIG}[]</script>", f"<html>{CONFIG}{{</script></html>",
+    f"<html><head>{CONFIG}{{}}</script></head><body data-token={TOKEN}></html>",
+    f"<html><head>{CONFIG}{{}}</script></head>" + " " * labs.PAGE,
+], ids=["none", "a list", "broken", "the token elsewhere", "too large"])  # fmt: skip
 def test_a_page_the_console_can_not_read_is_not_shown(start, lab, page):
     """A JupyterLab that writes its page in another way: the token could be anywhere in it."""
     lab.page = page
     reply = inside(start(reached(lab)).browser).get("/lab")
     assert reply.status == 502 and "JupyterLab" in reply.text and CONFIG not in reply.text
+    assert TOKEN not in reply.text
 
 
 def test_no_other_answer_has_the_token(start, lab):
@@ -383,10 +513,12 @@ def test_no_other_answer_has_the_token(start, lab):
     assert html.status == 200 and TOKEN not in html.text and "data-token=***" in html.text
     parts = acme.get("/files/parts")  # it comes in two parts, the token across them
     assert parts.text == "<" + "*" * len(TOKEN) + ">"
+    assert acme.get("/files/ends").text == "the end: " + TOKEN[:6]  # no token, so it comes whole
     moved = acme.get("/moved")
     assert moved.status == 302 and moved.headers["Location"] is None
     for reply in (html, parts, moved, acme.get("/lab"), acme.get("/api/status")):
         assert TOKEN not in str(reply.headers) and reply.headers["Set-Cookie"] is None
+        assert reply.headers.get_all("Vary") == ["Origin", "Cookie"]
 
 
 def test_the_browser_hands_it_nothing_of_the_consoles(start, lab):
@@ -395,11 +527,13 @@ def test_the_browser_hands_it_nothing_of_the_consoles(start, lab):
     acme.ask(
         "POST", "/api/sessions?x=1", b'{"a": 1}', authorization="token other",
         referer=acme.origin + "/lab", x_xsrftoken="x", content_type="application/json",
+        accept_encoding="gzip",
     )  # fmt: skip
     assert (lab.last["uri"], lab.last["body"]) == ("/api/sessions?x=1", b'{"a": 1}')
     sent = {k.lower(): v for k, v in lab.last["headers"].items()}
     assert sent["authorization"] == f"token {TOKEN}" and sent["host"] == f"127.0.0.1:{lab.port}"
     assert sent["content-type"] == "application/json"
+    assert sent["accept-encoding"] == "identity"  # the token is looked for in what comes
     assert not {"cookie", "origin", "referer", "sec-fetch-site"} & set(sent)
     assert up.browser.cookie.partition("=")[2] not in str(lab.last)
 
@@ -421,6 +555,82 @@ def test_large_files_go_both_ways(start, lab):
     up = acme.ask("PUT", "/api/contents/big.csv", b"z" * BIG)
     assert up.json() == {"method": "PUT", "bytes": BIG}
     assert acme.get("/gone").status == 404 and acme.get("/gone").text == "no such thing"
+
+
+def test_a_request_as_large_as_jupyterlab_takes_goes_through_and_no_larger(start, hanging):
+    acme, most = inside(start(reached(hanging)).browser), 512 * 1024 * 1024
+    with acme.send("PUT", "/api/contents/a", f"Content-Length: {most}", body=b"it begins"):
+        until(lambda: hanging.got and hanging.got[0].endswith(b"it begins"))
+    with acme.send("PUT", "/api/contents/a", f"Content-Length: {most + 1}", body=b"x") as one:
+        assert one.recv(64).startswith(b"HTTP/1.1 400 ")
+
+
+def test_a_body_without_its_length_is_refused(start, lab):
+    """JupyterLab would take the body of a DELETE for a request of its own."""
+    acme = inside(start(reached(lab)).browser)
+    inner = b"GET /api/contents/secret HTTP/1.1\r\nHost: x\r\n\r\n"
+    body = b"%x\r\n%s\r\n0\r\n\r\n" % (len(inner), inner)
+    for method in ("DELETE", "GET", "POST"):
+        with acme.send(method, "/api/x", "Transfer-Encoding: chunked", body=body) as one:
+            assert one.recv(64).startswith(b"HTTP/1.1 411 "), method
+    assert acme.get("/api/status").status == 200 and len(lab.asked) == 1
+
+
+def test_one_that_ends_while_it_answers_leaves_no_half_an_answer(start, lab):
+    acme = inside(start(reached(lab)).browser)
+    with pytest.raises(http.client.IncompleteRead):
+        acme.get("/files/half")
+    reply = acme.get("/files/none")
+    assert reply.status == 502 and "ended before it answered" in reply.text
+
+
+def test_a_browser_that_goes_leaves_nothing_behind(start, hanging):
+    acme = inside(start(reached(hanging)).browser)
+    with acme.send("GET", "/api/x"):  # it waits for its answer, and goes
+        until(lambda: hanging.got and hanging.got[0].endswith(b"\r\n\r\n"))
+    until(lambda: hanging.closed == 1)
+    for _ in range(60):  # and it goes at once, while the console connects to JupyterLab
+        one = acme.send("GET", "/api/x")
+        one.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh", 1, 0))  # no farewell
+        one.close()
+    until(lambda: len(hanging.got) > 1 and hanging.closed == len(hanging.got))
+
+
+def test_a_jupyterlab_that_takes_no_connection_is_not_waited_for_without_end(
+    start, lab, monkeypatch
+):
+    silent = dataclasses.replace(lab.server, answers=False)
+    said = result("notebook.reach", {"server": silent.public()}, value=silent)
+    acme = inside(start({"notebook.reach": said}).browser)
+    closed: list[Any] = []
+
+    class Never(labs.IOStream):
+        def connect(self, address: Any, server_hostname: str | None = None) -> Any:
+            return asyncio.get_running_loop().create_future()
+
+        def close(self, *args: Any, **kwargs: Any) -> None:
+            closed.append(self)
+            super().close(*args, **kwargs)
+
+    monkeypatch.setattr(labs, "IOStream", Never)
+    monkeypatch.setattr(labs, "CONNECT_S", 0.05)
+    reply = acme.get("/lab")
+    assert reply.status == 503 and "does not answer" in reply.text and len(closed) == 2
+
+
+def test_requests_at_once_look_for_it_once():
+    server, looks = Server(77, 1, "http://127.0.0.1:1/", "/n", TOKEN), []
+
+    async def reach() -> Server:
+        looks.append(1)
+        await asyncio.sleep(0.01)
+        return server
+
+    async def go() -> list[Server]:
+        lab = Lab(reach)
+        return await asyncio.gather(*(lab.server() for _ in range(9)))
+
+    assert asyncio.run(go()) == [server] * 9 and len(looks) == 1
 
 
 def test_a_jupyterlab_that_was_started_again_is_found(start, lab):
@@ -500,6 +710,9 @@ def test_one_that_ended_says_so_in_words(start, lab):
     now[0] = None
     reply = until(lambda: (r := acme.get("/lab")).status == 503 and r)
     assert "JupyterLab" in reply.text and "not running" in reply.text
+    now[0] = lab  # it was found, and is gone before it is asked
+    reply = acme.get("/lab")
+    assert reply.status == 503 and "not running" in reply.text
 
 
 # -- web sockets -----------------------------------------------------------------------------------
@@ -523,7 +736,7 @@ def talk[T](acme: Inside, say: Callable[[Any], Any], **changed: Any) -> T:
         try:
             return await asyncio.wait_for(say(ws), START_S)
         finally:
-            ws.close()
+            ws.close(4002)
 
     return asyncio.run(go())
 
@@ -542,17 +755,48 @@ def test_a_kernels_web_socket_goes_through(start, lab):
     assert lab.last["uri"] == "/api/kernels/k/channels?session_id=1"
     sent = {k.lower() for k in lab.last["headers"]}
     assert not {"cookie", "origin"} & sent
-    assert lab.left.wait(START_S)  # the browser's end closed the other
+    assert lab.left.wait(START_S) and lab.code == 4002  # the browser's end closed the other
+
+
+def test_a_page_that_goes_as_its_web_socket_opens_is_let_go_of(start, lab):
+    up = start(reached(lab))
+    acme = inside(up.browser)
+    web = ("Upgrade: websocket", "Connection: Upgrade", "Sec-WebSocket-Version: 13",
+           "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==")  # fmt: skip
+    for _ in range(40):
+        one = acme.send("GET", "/api/kernels/k/channels", *web)
+        one.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh", 1, 0))
+        one.close()
+    until(lambda: acme.get("/api/status").status == 200)
+    until(lambda: not up.console.labs._labs["acme"].sockets)
 
 
 def test_a_large_output_comes_whole(start, lab):
     acme = inside(start(reached(lab)).browser)
 
-    async def say(ws: Any) -> int:
+    async def say(ws: Any) -> list[int]:
         await ws.write_message("big")
-        return len(await ws.read_message())
+        out = len(await ws.read_message())
+        await ws.write_message(b"z" * (out + 1), binary=True)  # and so does what a page sends
+        return [out, len(await ws.read_message())]
 
-    assert talk(acme, say) == 12 * 1024 * 1024
+    assert talk(acme, say) == [12 * 1024 * 1024, 12 * 1024 * 1024 + 1]
+
+
+def test_a_page_that_goes_during_a_large_output_says_nothing_in_the_terminal(start, lab, caplog):
+    acme = inside(start(reached(lab)).browser)
+
+    async def say(ws: Any) -> None:
+        await ws.write_message("flood")
+        await ws.read_message()
+        ws.protocol.stream.close()  # no farewell, as a browser that was closed
+
+    for _ in range(3):
+        lab.left.clear()
+        talk(acme, say)
+        assert lab.left.wait(START_S)
+    gc.collect()  # what asyncio says of a task that failed, it says as that is let go
+    assert [r.getMessage() for r in caplog.records if r.name == "asyncio"] == []
 
 
 def test_its_page_is_told_why_a_web_socket_closed(start, lab):
@@ -587,8 +831,8 @@ def test_a_console_that_stops_lets_go_of_it_all(start, lab):
         await ws.write_message("hello")
         assert await ws.read_message() == "hello"
         await asyncio.to_thread(up.stop)
-        return await ws.read_message()
+        return await ws.read_message(), ws.close_code
 
-    assert talk(acme, say) is None and lab.left.wait(START_S)
+    assert talk(acme, say) == (None, 1001) and lab.left.wait(START_S)
     with pytest.raises(OSError):
         acme.get("/lab")

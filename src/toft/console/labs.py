@@ -11,8 +11,9 @@ console's page and ask for any level's data. On its own it reaches its own Jupyt
 console's address, and every other level's, refuse it (`toft.console.guard`).
 
 - **The token.** JupyterLab writes it into its page, for its own script: it is taken out there
-  (`_Page`), and a page where that can't be done is not shown. In every other answer it is covered,
-  JupyterLab's own login cookie is left out, and nothing the browser sends as a login goes on.
+  (`_page_of`), and a page where that can't be done is not shown. In every other answer it is
+  covered, JupyterLab's own login cookie is left out, and nothing the browser sends as a login
+  goes on.
 - **What the page tells the console**: `lab.js` (`console/public/`) is put into JupyterLab's page.
   It hands over the console's keys, and says which notebook is open and what is not saved.
 - **Which JupyterLab**: the level's running one, asked for as its page is opened, and when one that
@@ -24,6 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import hashlib
 import html
 import json
@@ -42,10 +44,11 @@ from tornado.httputil import (
     RequestStartLine,
     ResponseStartLine,
 )
-from tornado.iostream import IOStream
+from tornado.iostream import IOStream, StreamClosedError
 from tornado.web import Application, stream_request_body
 from tornado.websocket import (
     WebSocketClientConnection,
+    WebSocketClosedError,
     WebSocketHandler,
     websocket_connect,
 )
@@ -61,6 +64,14 @@ SCRIPT = "/toft/lab.js"  # on JupyterLab's address: no path of its own begins so
 SCRIPT_FILE = "/lab.js"  # of the built front end
 ANNOUNCES = "@jupyterlab/apputils-extension:announcements"  # it asks the internet for news
 STYLE = "html,body{margin:0;height:100%}iframe{display:block;border:0;width:100%;height:100%}"
+# All that a page may do, but one thing: take the place of the console in its tab, which code that
+# a cell shows could do as its notebook is opened.
+SANDBOX = " ".join(
+    [
+        *("allow-same-origin", "allow-scripts", "allow-forms", "allow-modals", "allow-popups"),
+        *("allow-popups-to-escape-sandbox", "allow-downloads", "allow-pointer-lock"),
+    ]
+)
 STYLE_HASH = base64.b64encode(hashlib.sha256(STYLE.encode()).digest()).decode()
 CONFIG = re.compile(
     r'(<script id="jupyter-config-data" type="application/json">)(.*?)(</script>)', re.DOTALL
@@ -70,6 +81,7 @@ ANSWER = 2**40  # and of an answer: a file of any size
 MESSAGE = 512 * 1024 * 1024  # of a web socket's message: a cell's output comes in one
 PAGE = 8 * 1024 * 1024  # of JupyterLab's page, which is held whole
 PART = 64 * 1024
+CONNECT_S = 10.0  # for a connection to JupyterLab: it is on this machine
 # what a request says of its own way here, and what would let another in: none goes on
 NOT_SENT = frozenset(
     {
@@ -79,7 +91,7 @@ NOT_SENT = frozenset(
     }
 )
 NOT_GIVEN = frozenset(
-    {"connection", "content-security-policy", "server", "set-cookie", "transfer-encoding"}
+    {"connection", "content-security-policy", "date", "server", "set-cookie", "transfer-encoding"}
 )
 AROUND = re.compile(r"frame-ancestors[^;]*")
 NO_CLOSE_CODES = frozenset({1005, 1006, 1015})  # what an end sees, and never sends
@@ -122,6 +134,7 @@ class Labs:
         page = (
             '<!doctype html><html lang="en"><meta charset="utf-8"><title>JupyterLab</title>'
             f'<style>{STYLE}</style><iframe src="{origin}/lab" title="JupyterLab" '
+            f'sandbox="{SANDBOX}" '
             'allow="clipboard-read; clipboard-write; fullscreen"></iframe></html>'
         )
         policy = (
@@ -198,6 +211,15 @@ class Lab:
             self._found = None
 
 
+def no_answer() -> HandlerError:
+    return HandlerError(
+        ErrorCategory.EXTERNAL,
+        "NOTEBOOK_SILENT",
+        "JupyterLab runs for this level and does not answer now",
+        "A busy computer can do that: wait a moment, then try again.",
+    )
+
+
 def _refused(status: int, headers: HTTPHeaders) -> bool:
     """Whether a JupyterLab did not know the token: it refuses, or shows a page that asks for it."""
     moved = urlsplit(headers.get("Location", "")).path if 300 <= status < 400 else ""
@@ -206,8 +228,13 @@ def _refused(status: int, headers: HTTPHeaders) -> bool:
 
 async def _connected(port: int) -> IOStream:
     stream = IOStream(socket.socket(socket.AF_INET, socket.SOCK_STREAM))
-    await stream.connect((HERE, port))
-    stream.set_nodelay(True)
+    try:
+        async with asyncio.timeout(CONNECT_S):
+            await stream.connect((HERE, port))
+        stream.set_nodelay(True)
+    except BaseException:
+        stream.close()
+        raise
     return stream
 
 
@@ -380,6 +407,8 @@ class _Handler(WebSocketHandler):
         refusal = self.guard.refusal(request.method, request.uri, request.headers)
         if refusal is not None:
             await self.say(403, refusal.message, refusal.hint)
+        elif "Transfer-Encoding" in request.headers:  # no browser sends one here
+            await self.say(411, "This request does not say how long it is", "Send its length.")
         elif request.path == SCRIPT:
             self.set_header("Content-Type", "text/javascript; charset=utf-8")
             await self.finish(self._script)
@@ -388,6 +417,12 @@ class _Handler(WebSocketHandler):
                 self._up = await self._reached(self._begin)
             except HandlerError as exc:
                 await self.say(503, html.escape(exc.message), html.escape(exc.hint or ""))
+
+    @property
+    def _gone(self) -> bool:
+        """Whether the browser closed the connection."""
+        stream = self.request.connection.stream  # type: ignore[union-attr]
+        return stream is None or stream.closed()
 
     @property
     def _socket(self) -> bool:
@@ -404,7 +439,7 @@ class _Handler(WebSocketHandler):
         try:
             return await begin(server)
         except OSError:
-            raise not_running() from None
+            raise (not_running() if server.answers else no_answer()) from None
 
     def _sent(self, server: Server) -> HTTPHeaders:
         """The request's headers as JupyterLab gets them."""
@@ -441,9 +476,13 @@ class _Handler(WebSocketHandler):
         """Hand the request over whole, and its answer back."""
         assert self._up is not None  # `prepare` ends every other request
         server, up = self._up
+        if self._gone:  # while it was connected, and then nothing tells of it any more
+            up.close()
+            return
         answer = _Answer(self, server)
         up.finish()
-        await up.read_response(answer)
+        with contextlib.suppress(StreamClosedError):  # it ended before its answer did
+            await up.read_response(answer)
         if answer.whole:
             await answer.end()
         elif self._headers_written:  # half an answer is none
@@ -464,8 +503,9 @@ class _Handler(WebSocketHandler):
             self.set_status(503)
             await self.finish()
         else:
-            await super().get(*args, **kwargs)
-            if self.ws_connection is None:  # it was no web socket after all
+            if not self._gone:
+                await super().get(*args, **kwargs)
+            if self.ws_connection is None:  # it was no web socket after all, or has gone
                 self._far.close()
 
     async def head(self) -> None:
@@ -512,13 +552,17 @@ class _Handler(WebSocketHandler):
         far = self._far
         assert far is not None
         while (message := await far.read_message()) is not None:
-            await self.write_message(message, binary=isinstance(message, bytes))
+            # once the browser is gone, `on_close` closes this end: until then what comes is read,
+            # as an end that nobody reads never closes
+            with contextlib.suppress(WebSocketClosedError):
+                await self.write_message(message, binary=isinstance(message, bytes))
         code = far.close_code
         self.close(code if code not in NO_CLOSE_CODES else None, far.close_reason)
 
     async def on_message(self, message: str | bytes) -> None:
         if self._far is not None:
-            await self._far.write_message(message, binary=isinstance(message, bytes))
+            with contextlib.suppress(WebSocketClosedError):  # `_from_far` says so to the page
+                await self._far.write_message(message, binary=isinstance(message, bytes))
 
     def on_close(self) -> None:
         self.lab.sockets.discard(self)
