@@ -485,7 +485,7 @@ say which group a row is in; without it all rows are one.
   A million documents of 130 bytes took 70 s. A thousand of 1 MB took 95 s with `xml_get`, and 275 s
   with `xml_explode`, which made 12 million rows of them with five fields each. Neither held more than
   some 200 MB. One very large document, of 50 MB, takes up to 50 s and 600 MB. Leave out the rows
-  you don't need in a `filter` before.
+  you don't need in a `filter` before. A `TIMETZ` column is the `TIME` in UTC after such a step.
 
 *Your own SQL.*
 

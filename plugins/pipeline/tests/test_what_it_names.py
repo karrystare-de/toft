@@ -57,6 +57,8 @@ NAMES_NOTHING = {
     "var": ("name", "value"),
     "window": ("order_by", "per", "descending"),
     "write": ("mode", "keys"),
+    "xml_explode": ("column", "path", "fields"),
+    "xml_get": ("column", "path", "out"),
 }
 REAL = dict(OPS)
 ARGS = [(op, one) for op in REAL.values() for one in describe(op.args)]
