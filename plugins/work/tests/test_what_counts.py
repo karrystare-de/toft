@@ -129,6 +129,16 @@ CASES: dict[str, tuple[Callable[[Session], str], Call, Call | None]] = {
         call("work.set_status", status="done", tasks=["Load"]),
         call("work.set_status", status="done", tasks=["Load"]),
     ),
+    "work.set_due": (
+        lambda s: new(s, "Load"),
+        call("work.set_due", due="2027-01-04", tasks=["Load"]),
+        call("work.set_due", due="2027-01-04", tasks=["Load"]),
+    ),
+    "work.set_priority": (
+        lambda s: new(s, "Load"),
+        call("work.set_priority", priority="high", tasks=["Load"]),
+        call("work.set_priority", priority="high", tasks=["Load"]),
+    ),
     "work.initiative_update": (
         lambda s: new(s, "Load"),
         call("work.initiative_update", initiative="Billing", goal="Off the old one"),

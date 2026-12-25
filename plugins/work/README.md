@@ -32,6 +32,8 @@ Plugin `toft-work` (import `toft_work`), module `work`.
 | `work.list` | main | S0 | List the tasks left to do, the soonest due first; filter by status, due date or priority. |
 | `work.names` | main | S0 | List the titles of the tasks left to do, for completion: each once. |
 | `work.read_line` | main | S0 | Read a day, a priority and tags off a line's end, as `toft work add` does. |
+| `work.set_due` | main | S1 | Give many tasks one day, or none, in one change. |
+| `work.set_priority` | main | S1 | Give many tasks one priority in one change. |
 | `work.set_status` | main | S1 | Set the status of one task or of several, all of them or none. |
 | `work.show` | main | S0 | Show a task: what it says, its subtasks, its links both ways, and when it comes back. |
 | `work.undo` | main | S1 | Undo one of your last changes to tasks and initiatives. |

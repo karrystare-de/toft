@@ -5,6 +5,7 @@ the length of each, never the words (`unrecorded`)."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -18,6 +19,7 @@ TASK_NAMES = "work_task"  # the `complete` type `work.names` lists: `task` is a 
 LISTED = 100
 AT_ONCE = 500  # tasks one call changes
 NONE = "none"  # what clears a date, a rule or a parent
+CLEARED = ("", NONE)
 
 DUE_HELP = "The day it is due: 24 Dec, 2026-12-24, fri, tomorrow or next week."
 REPEAT_HELP = (
@@ -41,6 +43,29 @@ def invalid(message: str, hint: str) -> HandlerError:
 
 def _words(help: str, **more: Any) -> Any:
     return field(default=None, metadata={"help": help, "unrecorded": True, **more})
+
+
+def _tasks() -> Any:
+    return field(
+        metadata={
+            **TASK_FIELD,
+            "help": f"The tasks to change, up to {AT_ONCE}: each an id, @last, or a title one "
+            "task has.",
+        }
+    )
+
+
+def _seen() -> Any:
+    help = (
+        "How you saw each: its id, and its `edit` in the list (toft --json work list). One that "
+        "changed since is left as it is and told, and the rest goes through."
+    )
+    return field(default_factory=dict, metadata={"help": help})
+
+
+def _dry_run() -> Any:
+    help = "Say what would change, and change nothing."
+    return field(default=False, metadata={"help": help})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -178,17 +203,32 @@ class StatusParams(Params):
             "positional": True,
         }
     )
-    tasks: list[str] = field(
+    tasks: list[str] = _tasks()
+    waiting_for: str | None = _words(f"With waiting: {WAITING_HELP[0].lower()}{WAITING_HELP[1:]}")
+    seen: Mapping[str, int] = _seen()
+    dry_run: bool = _dry_run()
+
+
+@dataclass(frozen=True, kw_only=True)
+class DueParams(Params):
+    due: str = field(
         metadata={
-            **TASK_FIELD,
-            "help": f"The tasks to change, up to {AT_ONCE}: each an id, @last, or a title one "
-            "task has.",
+            "help": f"{DUE_HELP} none takes it away. A task that repeats goes to its rule's first "
+            "day from then on.",
+            "positional": True,
         }
     )
-    waiting_for: str | None = _words(f"With waiting: {WAITING_HELP[0].lower()}{WAITING_HELP[1:]}")
-    dry_run: bool = field(
-        default=False, metadata={"help": "Say what would change, and change nothing."}
-    )
+    tasks: list[str] = _tasks()
+    seen: Mapping[str, int] = _seen()
+    dry_run: bool = _dry_run()
+
+
+@dataclass(frozen=True, kw_only=True)
+class PriorityParams(Params):
+    priority: Priority = field(metadata={"help": "high, normal or low.", "positional": True})
+    tasks: list[str] = _tasks()
+    seen: Mapping[str, int] = _seen()
+    dry_run: bool = _dry_run()
 
 
 @dataclass(frozen=True, kw_only=True)

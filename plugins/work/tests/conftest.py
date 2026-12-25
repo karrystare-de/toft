@@ -171,6 +171,26 @@ def rows(sql: str, *args: Any, level: str = "t", module: str = "work") -> list[t
         return con.execute(sql, args).fetchall()
 
 
+def many_more(count: int, status: str = "'open'") -> list[str]:
+    """The ids of `count` new tasks beside the one there is, each with the `status` that this SQL
+    says of number `i`. They are made in SQL, as one by one it takes minutes."""
+    ids = f"WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {count})"
+    of = "'01ARZ3NDEKTSV4RRFFQ' || printf('%07d', i)"
+    rows(
+        f"""INSERT INTO tasks (id, status, closed_at) {ids} SELECT {of}, {status},
+        iif({status} IN ('done', 'dropped'), '2026-12-20T08:00:00.000+00:00', NULL) FROM n"""
+    )
+    columns = [c for _, c, *_ in rows("PRAGMA table_info(artifacts)", module="artifacts")]
+    taken = {"id": of, "name": "'Task ' || i", "name_key": "'task ' || i"}
+    rows(
+        f"""INSERT INTO artifacts ({", ".join(columns)}) {ids}
+        SELECT {", ".join(taken.get(c, f"a.{c}") for c in columns)} FROM n, artifacts a
+        WHERE a.type = 'task'""",
+        module="artifacts",
+    )
+    return [f"01ARZ3NDEKTSV4RRFFQ{n:07}" for n in range(1, count + 1)]
+
+
 def runs(level: str = "t") -> list[tuple[Any, ...]]:
     """Every run of the level: its operation and its caller, oldest first."""
     return rows("SELECT operation, caller FROM runs ORDER BY rowid", level=level, module="runs")

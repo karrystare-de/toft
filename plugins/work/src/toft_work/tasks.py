@@ -32,6 +32,21 @@ class Task(Held[TaskRow]):
     )
 
 
+@dataclass(frozen=True)
+class Left:
+    """A task that a change to many leaves as it is: why, in a few words, and its title when it has
+    one still."""
+
+    id: str
+    title: str | None
+    why: str
+
+
+ARCHIVED = "archived meanwhile"
+GONE = "gone"  # making it was undone
+_LEFT = {"TASK_ARCHIVED": ARCHIVED, "TASK_NOT_FOUND": GONE}
+
+
 class Tasks(Titled[TaskRow]):
     """The tasks a call reaches: its level's own and, from a tenant, personal's."""
 
@@ -53,14 +68,18 @@ class Tasks(Titled[TaskRow]):
         self.refuse_personal(task, operation)
         return self.named(task).to_change
 
-    def all_to_change(self, tasks: Sequence[str], operation: str) -> list[Task]:
+    def all_to_change(
+        self, tasks: Sequence[str], operation: str, seen: Collection[str] = ()
+    ) -> tuple[list[Task], list[Left]]:
         """Each task `tasks` names, once, for `operation` to change. One that can't be named or
-        changed refuses them all, and its message says which of them it is."""
+        changed refuses them all, and its message says which of them it is; but one whose id is in
+        `seen` was there a moment ago: when it is gone or archived by now, it is left."""
         for task in tasks:
             self.refuse_personal(task, operation)
         ids = [own_part(task) for task in tasks if is_id(own_part(task))]
         rows, about = self.rows(ids), self.about(ids)
         found: dict[str, Task] = {}
+        left: dict[str, Left] = {}
         for at, task in enumerate(tasks, 1):
             key = own_part(task)
             try:
@@ -70,10 +89,14 @@ class Tasks(Titled[TaskRow]):
                     one = self.named(task)
                 found.setdefault(one.id, one.to_change)
             except HandlerError as exc:
+                if key in seen and exc.code in _LEFT:
+                    title = str(about[key]["name"]) if key in about else None
+                    left[key] = Left(key, title, _LEFT[exc.code])
+                    continue
                 if len(tasks) > 1:
                     exc.message = f"task {at} of {len(tasks)}: {exc.message}"
                 raise
-        return list(found.values())
+        return list(found.values()), list(left.values())
 
     def each(self, refs: Collection[str]) -> tuple[dict[str, ListedTask], tuple[Issue, ...]]:
         """The tasks of `refs` (ids as the call's level names them), by those, with how many

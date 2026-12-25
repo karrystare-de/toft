@@ -13,8 +13,8 @@ what a task waits for are the owner's words: no run, log or error message holds 
 from __future__ import annotations
 
 import unicodedata
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
@@ -27,28 +27,24 @@ from toft.dispatch import Outcome, Request
 from toft_work import clock
 from toft_work.base import WorkChange
 from toft_work.belonging import link_of
-from toft_work.catalog import CLOSED, TaskRow, WorkCatalog
-from toft_work.halfway import Making, busy
+from toft_work.catalog import CLOSED, TaskRow
+from toft_work.halfway import Making
 from toft_work.lines import read_line
 from toft_work.params import (
-    AT_ONCE,
-    NONE,
+    CLEARED,
     AddParams,
     CreateParams,
     StatusParams,
     UpdateParams,
     invalid,
 )
-from toft_work.repeating import Made, Next, again, make_next, next_of, rule_of
-from toft_work.tasks import Task, Tasks, gone, refuse_parent
+from toft_work.repeating import Made, Next, again, first_day, make_next, next_of, rule_of
+from toft_work.several import Report, Several, Step, still, told
+from toft_work.tasks import Left, Task, Tasks, gone, refuse_parent
 from toft_work.undo import changing, undo_id
-
-type Report = dict[str, Any]
 
 WAITING_MAX = 200
 DESCRIPTION_MAX = 100_000  # characters: a document holds more
-TRIES = 5  # how often a change is worked out again when someone else made one meanwhile
-CLEARED = ("", NONE)  # what takes a date, a rule or a parent away
 
 
 # -- what a value may be -----------------------------------------------------------------------
@@ -107,26 +103,6 @@ def refuse_after_end(due: date, rule: Repeat | None) -> None:
             "`due` is after the last day the task repeats on",
             f"That is {day_text(rule.until)}: give an earlier day, or another rule with --repeat.",
         )
-
-
-def first_day(rule: Repeat, today: date) -> date:
-    """The rule's first day from today on, whatever its end."""
-    endless = replace(rule.on(today), until=None, count=None)
-    before = date.fromordinal(today.toordinal() - 1)
-    days = endless.dates(before)
-    next(days)  # the day before, which `dates` gives as it was given
-    return next(days)
-
-
-class Stale(Exception):
-    """A task was changed since the change to it was worked out."""
-
-
-def still(catalog: WorkCatalog, rows: Mapping[str, TaskRow]) -> None:
-    """Refuse with `Stale` unless each task is as it was found. Call it in the transaction."""
-    now = catalog.tasks(rows)
-    if any(id_ not in now or now[id_].edit != row.edit for id_, row in rows.items()):
-        raise Stale
 
 
 # -- the operations ----------------------------------------------------------------------------
@@ -237,105 +213,68 @@ class Add(MakesTask):
         return Outcome(report=report | {"tags": tags}, artifacts=(id_,))
 
 
-@dataclass(frozen=True)
-class Move:
-    """What a status change does to one task: its new columns (none: it is so already), and the
-    next one it makes."""
+@dataclass(frozen=True, kw_only=True)
+class Move(Step):
+    """What a status change does to one task, with the next one it makes."""
 
-    task: Task
-    row: TaskRow
-    new: Mapping[str, Any]
     following: Next | None
     subtasks_open: int
 
-    @property
-    def changes(self) -> bool:
-        return any(getattr(self.row, column) != value for column, value in self.new.items())
 
-    def line(self, made: Made | None) -> Report:
-        return {
-            "id": self.task.id,
-            "title": self.task.title,
-            "was": self.row.status,
-            "status": self.new["status"],
-            "changes": self.changes,
-            "next_id": None if made is None else made.rows[0].id,
-            "next_due": None if self.following is None else str(self.following.due),
-            "subtasks_open": self.subtasks_open,
-        }
-
-
-class SetStatus(WorkChange):
+class SetStatus(Several[StatusParams, Move]):
     """Set the status of one task or of several, all of them or none.
 
     A repeating task that is done makes its next one, once. --dry-run says what would change."""
 
     name = "work.set_status"
     params_cls = StatusParams
-    history_keys = ("status", "changed", "unchanged", "made", "dry_run")
+    history_keys = ("status", "changed", "unchanged", "left", "made", "dry_run")
     tables = {
         "tasks": {
-            "id": str, "title": str, "was": str, "status": str, "changes": bool, "next_id": str,
-            "next_due": str, "subtasks_open": int,
+            "id": str, "title": str, "was": str, "status": str, "changes": bool, "why": str,
+            "next_id": str, "next_due": str, "subtasks_open": int,
         }
     }  # fmt: skip
+    WHAT = "status"
 
-    def on_handle(self, request: Request[StatusParams]) -> Outcome:
-        p, tasks = request.params, self.tasks
-        if not 0 < len(p.tasks) <= AT_ONCE:
-            raise invalid(
-                f"`tasks` takes 1 to {AT_ONCE} tasks", "Pass the id of each: toft work list"
-            )
-        waiting_for = None
+    def begin(self, p: StatusParams) -> None:
+        self.waiting_for = None
         if p.waiting_for is not None:
             if p.status != "waiting":
                 raise invalid(
                     f"`waiting_for` goes with waiting, not with {p.status}",
                     "Leave it out, or set the status to waiting.",
                 )
-            waiting_for = checked_waiting(tasks, p.waiting_for)
-        found = tasks.all_to_change(p.tasks, self.name)
-        for _ in range(TRIES):
-            moves = self.worked_out(found, p, waiting_for)
-            if p.dry_run:
-                return Outcome(report=self.report(p, moves, {}))
-            try:
-                return self.made(request, moves)
-            except Stale:
-                continue
-        raise busy(tasks.words)
+            self.waiting_for = checked_waiting(self.tasks, p.waiting_for)
 
-    def worked_out(self, found: list[Task], p: StatusParams, waiting_for: str | None) -> list[Move]:
-        """What the change does to each task, as it is now."""
-        ids = [task.id for task in found]
-        with self.tasks.to_write() as catalog:
-            rows = catalog.tasks(ids)
-            subs = {id_: catalog.subtasks(id_) for id_ in rows} if p.status in CLOSED else {}
+    def steps(self, p: StatusParams, found: Sequence[tuple[Task, TaskRow]]) -> list[Move | Left]:
+        subs: dict[str, list[TaskRow]] = {}
+        if p.status in CLOSED:
+            with self.tasks.to_write() as catalog:
+                subs = {task.id: catalog.subtasks(task.id) for task, _ in found}
         open_ = {id_: {sub.id for sub in each if not sub.closed} for id_, each in subs.items()}
         away = self.tasks.put_away() if any(open_.values()) else set()
-        today, moves = clock.today(), []
-        for task in found:
-            row = rows.get(task.id)
-            if row is None:  # undone just now
-                raise gone()
+        today = clock.today()
+        moves: list[Move | Left] = []
+        for task, row in found:
             new: dict[str, Any] = {"status": p.status}
             if row.status != p.status:
                 new["waiting_for"] = None
                 new["closed_at"] = stamp(clock.now()) if p.status in CLOSED else None
             if p.waiting_for is not None:
-                new["waiting_for"] = waiting_for
+                new["waiting_for"] = self.waiting_for
             done = p.status == "done" and row.status != "done"
             following = next_of(row, today) if done else None
             left = len(open_.get(task.id, set()) - away)
-            moves.append(Move(task, row, new, following, left))
+            moves.append(Move(task=task, row=row, new=new, following=following, subtasks_open=left))
         return moves
 
-    def made(self, request: Request[StatusParams], moves: list[Move]) -> Outcome:
+    def write(self, request: Request[StatusParams], steps: list[Move], left: list[Left]) -> Outcome:
         """Make the change, with every next task it makes, or nothing."""
         tasks, making = self.tasks, Making(self.tasks, request.run_id)
         to_make = {
             move.task.id: again(tasks, move.task, move.row, move.following)
-            for move in moves
+            for move in steps
             if move.following is not None
         }
         made: dict[str, Made] = {}
@@ -346,9 +285,9 @@ class SetStatus(WorkChange):
                 made[id_] = make_next(making, id_, each)
             marks = tasks.marks(making.ids)
             with tasks.to_write() as catalog, changing(catalog, request, making) as journal:
-                still(catalog, {move.task.id: move.row for move in moves})
+                still(catalog, {move.task.id: move.row for move in steps})
                 journal.made = marks
-                for move in moves:
+                for move in steps:
                     new = dict(move.new)
                     if (after := made.get(move.task.id)) is not None:
                         for row in after.rows:
@@ -358,36 +297,43 @@ class SetStatus(WorkChange):
         except BaseException:
             making.take_back()
             raise
-        found = [move.task.id for move in moves]
-        changed = [move.task.id for move in moves if move.changes]
+        found = [move.task.id for move in steps]
+        changed = [move.task.id for move in steps if move.changes]
         warnings = tuple(w for after in made.values() for w in after.warnings)
-        report = self.report(request.params, moves, made) | undo_id(journal, request)
+        report = self.report(request.params, steps, left) | undo_id(journal, request)
+        for one in report["tasks"]:
+            if one["id"] in made:
+                one["next_id"] = made[one["id"]].rows[0].id
         # those it changed, and when it changed none those it named: `@last` is one of them still
         touched = (*(changed or found), *(a.rows[0].id for a in made.values()))
-        return Outcome(report=report, warnings=warnings + tasks.tell(changed), artifacts=touched)
+        warnings += told(left) + tasks.tell(changed)
+        return Outcome(report=report, warnings=warnings, artifacts=touched)
 
-    @staticmethod
-    def report(p: StatusParams, moves: list[Move], made: Mapping[str, Made]) -> Report:
-        changed = sum(move.changes for move in moves)
+    def line(self, step: Move) -> Report:
+        following = step.following
+        return super().line(step) | {
+            "next_id": None,
+            "next_due": None if following is None else str(following.due),
+            "subtasks_open": step.subtasks_open,
+        }
+
+    def report(self, p: StatusParams, steps: Sequence[Move], left: Sequence[Left]) -> Report:
         report: Report = {
             "status": p.status,
-            "changed": changed,
-            "unchanged": len(moves) - changed,
-            "made": sum(move.following is not None for move in moves),
-            "dry_run": p.dry_run,
-            "tasks": [move.line(made.get(move.task.id)) for move in moves],
+            "made": sum(move.following is not None for move in steps),
+            **super().report(p, steps, left),
         }
-        if p.status == "waiting" and p.waiting_for is None and len(moves) == 1:
-            row = moves[0].row
+        if p.status == "waiting" and p.waiting_for is None and len(steps) == 1:
+            row = steps[0].row
             if row.status != "waiting" or row.waiting_for is None:
                 report["note"] = (
                     "it does not say what it waits for: toft work update "
-                    f'{moves[0].task.id} --waiting-for "the DBA team"'
+                    f'{steps[0].task.id} --waiting-for "the DBA team"'
                 )
-        elif p.status == "dropped" and any(m.row.repeat and not m.row.next_id for m in moves):
+        elif p.status == "dropped" and any(m.row.repeat and not m.row.next_id for m in steps):
             report["note"] = "a repeating task that is dropped does not come back"
-        elif p.status in CLOSED and (left := sum(move.subtasks_open for move in moves)):
-            report["note"] = f"{left} subtask(s) still open: toft work list --subtasks"
+        elif p.status in CLOSED and (still_open := sum(move.subtasks_open for move in steps)):
+            report["note"] = f"{still_open} subtask(s) still open: toft work list --subtasks"
         return report
 
 
