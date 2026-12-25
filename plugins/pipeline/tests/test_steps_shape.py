@@ -223,7 +223,7 @@ def test_doubles_are_added_in_the_order_of_the_rows(lakes):
     """As one thread does that reads them all. Beside 1e34 nothing of a third is left, so the sum is
     of what was lost, added one by one. This many rows are read by several threads, and the sum of
     their sums has other last digits."""
-    values = [1e34, *[1 / 3] * 200_000, -1e34]
+    values = [1e34, *[1 / 3] * 300_000, -1e34]  # one thread alone reads 200,000
     lost = 0.0
     for value in values[1:-1]:
         lost += value
