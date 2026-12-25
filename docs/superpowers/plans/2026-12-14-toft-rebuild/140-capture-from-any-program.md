@@ -21,6 +21,8 @@
       Linux and macOS it says how to do it there.
 - [ ] Vietnamese can be typed with UniKey, and a paste, a picture too, is read as in Quick
       capture.
+- [ ] After it saved, it says where the thing went, with Undo, and closes itself after 2.5
+      seconds; "Keep it open" leaves it there, empty, for the next one.
 - [ ] What was typed survives Esc and a crash; a second press brings the open window to the
       front.
 - [ ] Matches the approved mockup (ticket 112).
@@ -31,3 +33,5 @@
 
 - 2026-12-25: Windows gives a shortcut Ctrl+Alt+letter and no Space. Tests make no real shortcut
   and open no window on the owner's screen; the report names what the owner should try once.
+- 2026-12-25, from the approved mockup (ticket 112, board `Capture`): an archived tenant is shown
+  and refused, and the level stays as it was. The letters of the kinds are those of ticket 59.

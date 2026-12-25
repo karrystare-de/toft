@@ -1118,8 +1118,11 @@ def test_the_front_ends_answers_are_the_servers_own(answers):
     )
 
 
-def test_they_are_of_every_kind_of_run(answers):
-    """The runs that broke the page once: one that reached no runtime, an artifact that is gone."""
+def test_they_are_of_every_kind_of_run():
+    """The runs that broke the page once: one that reached no runtime, an artifact that is gone.
+    They are read from the file, which the test above holds to the server's own: asking the server
+    for all of them again takes ten seconds and more."""
+    answers = json.loads(FILE.read_text(encoding="utf-8"))
     by_status = {name: run["status"] for name, run in answers["run"].items()}
     assert by_status["failed"] == by_status["reached_no_runtime"] == "failed"
     assert by_status["cancelled"] == "cancelled" and by_status["running"] == "running"

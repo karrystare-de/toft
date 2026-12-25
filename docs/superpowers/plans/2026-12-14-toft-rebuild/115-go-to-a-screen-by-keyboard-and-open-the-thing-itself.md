@@ -29,3 +29,7 @@ typed, and opens a query, a preset or a scope on its own page.
 - 2026-12-25: `SearchPalette.vue` adds operations before screens; `goto.ts` matches the bare
   label; `address.ts` `PAGES` lacks query, preset and scope; `RunPage.vue` links touched
   artifacts to the generic page.
+- 2026-12-25, from the approved mockup (ticket 112): the letters are in the design under
+  "One set of keys". The list of letters opens a third of a second after G, so who knows the letter
+  never sees it. They belong in one column of `console/src/screens.ts`, from which the menu, the F1
+  sheet and that list are made.

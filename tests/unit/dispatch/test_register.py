@@ -21,6 +21,7 @@ from toft.dispatch import (
     Outcome,
     Request,
     Shortcut,
+    dispatcher,
     is_doctor,
 )
 
@@ -71,6 +72,22 @@ def test_register_takes_a_module_and_its_handlers():
     spec = ModuleSpec("a", ModuleConfig, (Echo, Write))
     d.register(spec)
     assert d.modules() == [spec]
+
+
+def test_a_handler_is_checked_once_and_a_bad_one_refused_each_time(monkeypatch):
+    """Each session registers toft's hundreds of handlers more than once, so what is found of a
+    class is kept."""
+    checked: list[str] = []
+    monkeypatch.setattr(dispatcher, "refuse_reserved_params", lambda name, _: checked.append(name))
+    good = ModuleSpec("y", ModuleConfig, (handler(),))
+    for _ in range(3):
+        Dispatcher(None, {}, NullRunStore()).register(good)
+    assert checked == ["y.x"]
+    bad = ModuleSpec("y", ModuleConfig, (handler(runs_in="cloud"),))
+    for _ in range(3):
+        refused(bad, "INVALID_RUNS_IN")
+    # a class is checked again for another module: it says which one it is of
+    refused(ModuleSpec("z", ModuleConfig, good.handlers), "HANDLER_MODULE_MISMATCH")
 
 
 def test_another_runs_in_is_refused():

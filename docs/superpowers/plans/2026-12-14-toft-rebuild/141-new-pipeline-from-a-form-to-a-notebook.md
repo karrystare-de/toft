@@ -27,3 +27,8 @@ the screen review adds
 ## Comments
 
 - 2026-12-25: The empty Pipelines page shows two lines of code and opens Notebooks.
+- 2026-12-25, from the approved mockup (ticket 112, board `NewPipeline`): the table's name follows
+  the pipeline's until it is changed. A table that is there is no mistake: the field says so, and the
+  notebook appends to it. A production profile is allowed, and the form says that the notebook opens a
+  production session. A cell each for the session, the source, the steps, the rules and the table, the
+  dry run and `p.save()`; `p.run()` is only named in the text, so "Run all" writes to no table.
