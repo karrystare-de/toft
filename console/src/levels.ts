@@ -6,7 +6,12 @@ import { visible } from './text'
 export interface Level {
   name: string
   display_name: string | null
+  /** Its key: Alt and the number, to nine. Personal is 1, and Global, which is no level, 0. */
+  number: number
+  /** Of a tenant alone: one of `TONES`. */
+  colour: string | null
   status: string
+  archived_at: string | null
   current: boolean
 }
 export interface Start {
@@ -39,12 +44,13 @@ export function withQuery(address: string, query: Record<string, unknown>): stri
   return given ? `${address}?${given}` : address
 }
 
+export const levelNamed = (name: string): Level | undefined => start.value?.levels.find((one) => one.name === name)
 export const labelOf = (level: string): string => (level === 'personal' ? 'Personal' : level)
 
 /** Why nothing in a level can be changed, and the command that ends it: it is archived, say; null
  * while it can. */
 export function notActive(level: string): string | null {
-  const status = start.value?.levels.find((one) => one.name === level)?.status
+  const status = levelNamed(level)?.status
   if (!status || status === 'active') return null
   const until = status === 'archived' ? ` until you run ${start.value?.toft ?? 'toft'} tenant unarchive ${level}` : ''
   return visible(`${labelOf(level)} is ${status}: nothing in it can be changed${until}`)

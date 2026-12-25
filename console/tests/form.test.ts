@@ -2,7 +2,7 @@
 // what it asks first and what it never shows is the sharpest part of the console.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { formOf, REAL } from './answers'
-import { type Answers, type Asked, close, later, open, refused, settled } from './page'
+import { type Answers, type Asked, close, later, level, open, refused, settled } from './page'
 
 afterEach(close)
 const LEVEL = '/api/levels/acme'
@@ -187,7 +187,7 @@ describe('a run form', () => {
     expect(page.link('Find another operation')).toBeTruthy()
   })
   it('can’t change a level that is archived', async () => {
-    const page = await show('storage.create', { '/api/start': { ...REAL.start, levels: [{ name: 'acme', display_name: null, status: 'archived', current: true }] } })
+    const page = await show('storage.create', { '/api/start': { ...REAL.start, levels: [level('acme', 2, 'blue', { status: 'archived', current: true })] } })
     expect(run(page).textContent).toContain('acme is archived')
     await page.press('Ctrl+Enter')
     expect(sent(page)).toEqual([])

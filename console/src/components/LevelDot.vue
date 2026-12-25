@@ -1,12 +1,18 @@
 <script setup lang="ts">
-// Which level an artifact is of: personal's has its own colour in a tenant, and a lock where it
-// is read-only.
+// Which level an artifact in a row is of, by its sign: the page's own, or personal's, which has a lock
+// too where it is read-only.
+import { computed } from 'vue'
+import { useRoute } from 'vue-router'
+import { levelNamed } from '../levels'
+import LevelSquare from './LevelSquare.vue'
 import ShapeIcon from './ShapeIcon.vue'
 
-defineProps<{ personal: boolean; readOnly?: boolean }>()
+const props = defineProps<{ personal: boolean; readOnly?: boolean }>()
+const route = useRoute() // of its own side, of two pages side by side
+const of = computed(() => (props.personal ? { name: 'personal', colour: null } : levelNamed(String(route.params.level))))
 </script>
 
 <template>
-  <span class="level-dot" :class="{ personal }"><span class="hidden">{{ personal ? 'Personal' : '' }}</span></span>
+  <LevelSquare :of="of" plain /><span class="hidden">{{ personal ? 'Personal' : '' }}</span>
   <span v-if="readOnly" class="lock" title="Personal: read-only in a tenant"><ShapeIcon shape="lock" /><span class="hidden">read-only here</span></span>
 </template>

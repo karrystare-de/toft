@@ -54,7 +54,8 @@ def test_a_backup_has_the_level_s_own_words_and_says_only_how_many(filled):
     made = filled.dispatch("backup.create", passphrase="a passphrase")
     assert would["holds"]["settings"] == ok(made)["holds"]["settings"] == {"promote_words": 2}
     folder = place() / made.report["name"]
-    assert json.loads((folder / "settings.json").read_bytes()) == {"promote_words": THEN}
+    # just so: a toft from before there were numbers and colours takes all in it for settings
+    assert (folder / "settings.json").read_bytes() == b'{"promote_words": ["Acme Retail", "ORA7"]}'
 
     files = {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*.*")}
     for word in ("BETA-BANK", "TAKEN-OFF"):
@@ -96,11 +97,15 @@ def test_words_that_only_come_are_no_warning(filled, name):
 
 
 def old_list() -> None:
-    """Make the tenant list one that an earlier toft made, with no settings in it."""
+    """Make the tenant list one that an earlier toft made, with no settings, number or colour."""
     with closing(sqlite3.connect(toft_home() / "tenants.sqlite")) as con, con:
         con.execute("DROP TABLE settings")
+        con.execute("DROP TRIGGER tenants_marked")
+        con.execute("DROP INDEX tenants_number")
+        for column in ("number", "colour"):
+            con.execute(f"ALTER TABLE tenants DROP COLUMN {column}")
         con.execute("PRAGMA user_version = 1")
-    assert len(TenantCatalog.MIGRATIONS) == 2
+    assert len(TenantCatalog.MIGRATIONS) == 3
 
 
 def test_a_home_whose_tenant_list_an_earlier_toft_made_takes_the_words(filled, name):
@@ -150,3 +155,113 @@ def test_settings_that_are_refused_leave_the_level_restored_and_say_so(filled, n
     assert warning.code == "RESTORE_UNFINISHED" and "settings" in warning.message
     restore(filled, name).raise_for_error()
     assert words(filled) == THEN and filled.dispatch("backup.doctor").warnings == ()
+
+
+# -- the tenant's number and colour ----------------------------------------------------------------
+
+
+def mark(name: str = "t") -> tuple[int, str]:
+    with TenantCommands() as tenants:
+        shown = ok(tenants.dispatch("tenant.show", name=name))
+    return shown["number"], shown["colour"]
+
+
+def set_colour(name: str, colour: str) -> None:
+    with TenantCommands() as tenants:
+        ok(tenants.dispatch("tenant.set_colour", name=name, colour=colour))
+
+
+def manifest(name: str) -> dict[str, Any]:
+    return json.loads((place() / name / "backup.json").read_bytes())
+
+
+def says(name: str, **changes: Any) -> None:
+    """Have the manifest of the backup say something else; `...` takes the field out."""
+    body = {k: v for k, v in (manifest(name) | changes).items() if v is not ...}
+    (place() / name / "backup.json").write_text(json.dumps(body), encoding="utf-8")
+
+
+def test_the_colour_it_had_comes_back_with_the_level_and_goes_with_it_again(filled):
+    made = back_up(filled)
+    assert (manifest(made)["number"], manifest(made)["colour"]) == (2, "blue")
+    set_colour("t", "wine")
+    assert codes(restore(filled, made, dry_run=True)) == ["COLOUR_CHANGED"] and mark() == (
+        2,
+        "wine",
+    )
+    done = restore(filled, made)
+    assert codes(done) == ["COLOUR_CHANGED"] and mark() == (2, "blue")
+    ok(restore(filled, ok(done)["replaced_level"]))
+    assert mark() == (2, "wine")
+
+
+def test_a_colour_that_another_tenant_has_by_then_stays_with_it_and_that_is_said(filled):
+    make_tenants("beta")
+    made = back_up(filled)
+    set_colour("t", "brown")  # beta's, which is blue from now on
+    would = restore(filled, made, dry_run=True)
+    done = restore(filled, made)
+    assert codes(would) == codes(done) == ["COLOUR_KEPT"]
+    (kept,) = done.warnings
+    assert "stays brown" in kept.message and "toft tenant set-colour t blue" in kept.hint
+    assert "beta" not in str(done)  # a level is told of no other
+    assert (mark(), mark("beta")) == ((2, "brown"), (3, "blue"))
+
+
+def test_a_level_brought_to_another_home_has_its_number_and_colour_again(filled, monkeypatch):
+    """The tenants were made there in another order, so one has the number that another had here."""
+    make_tenants("beta", "cobalt")
+    set_colour("t", "navy")
+    made = back_up(filled)
+    filled.close()
+    monkeypatch.setenv("TOFT_HOME", str(toft_home().parent / "another"))
+    make_tenants("beta", "t")
+    assert (mark("beta"), mark()) == ((2, "blue"), (3, "brown"))
+    with session() as s:
+        result = restore(s, made)
+        assert result.ok, result.errors
+    assert {"NUMBER_KEPT", "COLOUR_CHANGED"} <= {*codes(result)}
+    assert not {"NUMBER_CHANGED", "COLOUR_KEPT"} & {*codes(result)}
+    assert (mark("beta"), mark()) == ((2, "blue"), (3, "navy"))
+
+
+def test_a_backup_of_a_toft_that_had_no_colours_leaves_the_tenant_its_own(filled):
+    made = back_up(filled)
+    says(made, number=..., colour=...)
+    set_colour("t", "wine")
+    assert codes(restore(filled, made)) == [] and mark() == (2, "wine")
+
+
+@pytest.mark.parametrize(
+    ("number", "colour"), [(0, "gold"), ("2", ["blue"]), (True, 7), (10**30, "blue " * 50)]
+)
+def test_a_number_or_colour_that_is_none_keeps_nothing_else_from_coming_back(
+    filled, name, number, colour
+):
+    """A later toft may have more colours, and the file may say anything."""
+    says(name, number=number, colour=colour)
+    set_colour("t", "wine")
+    for how in ({"dry_run": True}, {}):
+        said = restore(filled, name, **how)
+        assert codes(said) == ["PROMOTE_WORDS_TAKEN_OFF", "NUMBER_KEPT", "COLOUR_KEPT"], how
+        assert "gold" not in str(said) and "blue" not in str(said)
+    assert mark() == (2, "wine") and words(filled) == THEN
+
+
+def test_a_backup_names_no_other_tenant(filled):
+    """The history in it has each call that changed the tenant's colour."""
+    others = ("zanzibar", "quokkabank")
+    make_tenants(*others)
+    with TenantCommands() as tenants:
+        for colour, other, went in (
+            ("brown", "zanzibar", True),
+            ("teal", "quokkabank", True),
+            ("blue", "quokkabank", False),
+        ):
+            given = {"name": "t", "colour": colour, "swap_with": other}
+            assert tenants.dispatch("tenant.set_colour", **given).ok is went
+    ok(restore(filled, back_up(filled)))
+    made = place() / back_up(filled)
+    files = [p for p in made.rglob("*") if p.is_file()]
+    assert [p.name for p in files if b"tenant.set_colour" in p.read_bytes()] == ["runs.sqlite"]
+    assert not [(p.name, n) for p in files for n in others if n.encode() in p.read_bytes()]
