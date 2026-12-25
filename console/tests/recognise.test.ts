@@ -190,11 +190,16 @@ const closes = (type: 'beforeunload' | 'pagehide') => {
 }
 it('keeps knowing its console while something waits, so that what was typed last goes with a page that closes', async () => {
   const one = typed()
+  // a proof is worked out beside the clock of the test, and the next question waits for it
+  const verify = crypto.subtle.verify.bind(crypto.subtle)
+  let proven = 0
+  const spy = vi.spyOn(crypto.subtle, 'verify').mockImplementation((...given) => verify(...given).finally(() => { proven += 1 }))
   for (let i = 0; i < 9; i += 1) { // three seconds with nothing else asked
     await vi.advanceTimersByTimeAsync(350)
-    await vi.waitFor(() => { expect(came.every(({ cookie }) => !cookie)).toBe(true) })
-    await new Promise((over) => setImmediate(over))
+    do await new Promise((over) => setImmediate(over)); while (proven < came.length)
   }
+  spy.mockRestore()
+  expect(came.every(({ cookie }) => !cookie)).toBe(true)
   expect(came.length).toBeGreaterThan(3)
   came = []
   expect(closes('beforeunload')).toBe(false)

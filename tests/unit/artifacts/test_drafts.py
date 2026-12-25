@@ -5,6 +5,9 @@ unnoticed."""
 from __future__ import annotations
 
 import shutil
+import sqlite3
+from collections.abc import Iterator
+from contextlib import closing
 from typing import Any
 
 import pytest
@@ -94,7 +97,16 @@ def test_a_text_of_elsewhere_is_not_replaced_unseen(s, a):
     assert typed(s, a)["texts"] == {"text": "three"}
 
 
-def test_a_line_with_a_password_is_left_out_and_said_and_is_in_no_file(s, a, home):
+@pytest.fixture
+def reader(s, home) -> Iterator[None]:
+    """Another program has the catalog open: so SQLite doesn't empty its log by itself."""
+    path = home / "tenants" / "acme" / "catalogs" / "artifacts.sqlite"
+    with closing(sqlite3.connect(path)) as con:
+        con.execute("SELECT count(*) FROM links").fetchall()
+        yield
+
+
+def test_a_line_with_a_password_is_left_out_and_said_and_is_in_no_file(s, a, home, reader):
     draft(s, a, texts={"text": "one\npassword=hunt"}, writer="p", number=1)  # not one yet
     assert b"password=hunt" in catalog_bytes(home)
     text = f"one\npassword={MARKER}\nthree"

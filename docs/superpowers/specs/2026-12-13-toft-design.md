@@ -8344,8 +8344,9 @@ criteria of the tickets that were still open.
 
 ### SQL that is being typed *(ticket 120)*
 
-- **One keeper for each draft** in a page (`console/src/typed.ts`) outlives the query's page. It sends two seconds after the last letter, every 15 seconds while the typing goes on, and at
-  once when the page is left. A page that closes sends its text too, up to about 60 KB for all of them.
+- **One keeper for each draft** in a page (`console/src/typed.ts`) outlives the query's page. It sends two
+  seconds after the last letter, every 15 seconds while the typing goes on, and at once when the page
+  is left. A page that closes sends its text too, up to about 60 KB for all of them.
   "Kept" is said once the server has the text, and never before; the browser asks before it closes a
   page only while something is not kept.
 - **Two pages** *(call)*. SQL has no version `Kept aside`, as a document has: a revision is what runs. So
@@ -8379,8 +8380,8 @@ criteria of the tickets that were still open.
 - **When it goes:** saved, thrown away, or typed back to what is saved; each of the first two has Undo,
   by the list of ticket 118. `Esc`, closing the form and leaving the page keep it. It goes with its
   thing, and stays while that is archived: the page shows it, to go on with once the thing is active
-  again. The undo
-  that would take away a thing that was just made is refused while something is typed for it.
+  again. The undo that would take away a thing that was just made is refused while something is typed
+  for it.
 - **Two tabs** are as with SQL: the one that comes second shows both, and its reader picks. A tab in
   which nothing waits takes over the newer text, says so and has Undo.
 - **Somebody changed the text meanwhile** (another tab saved, a terminal): the form shows what it says

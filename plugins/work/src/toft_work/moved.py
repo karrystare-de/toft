@@ -47,7 +47,8 @@ _NEVER = (
 _UPKEEP = (
     "rename", "undo", "undo_*", "doctor", "restore", "restore_*", "archive", "unarchive", "delete",
     "drop", "trash", "gc", "move", "mark", "sync_artifact", "annotate", "env_*",
-    "library_rename", "library_delete", "library_restore", "library_put_back",
+    "name_version", "library_rename", "library_delete", "library_restore",
+    "library_put_back",
     "initiative_link", "initiative_unlink",  # the links say it
 )  # fmt: skip
 UPKEEP: dict[str, dict[str, Any]] = {
