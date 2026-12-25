@@ -6,12 +6,14 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import http.client
 import json
 import threading
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlencode
 
 import pytest
 from tornado.httpserver import HTTPServer
@@ -31,7 +33,9 @@ BIG = 3 * 1024 * 1024
 
 @dataclass
 class FakeLab:
-    """JupyterLab: it answers only who sends its token, and keeps every request."""
+    """JupyterLab: it answers only who sends its token, and keeps every request. Who does not is
+    refused as a real one refuses: 403 for its API and a web socket, and a page moves to `/login`,
+    which asks for the token."""
 
     token: str = TOKEN
     port: int = 0
@@ -97,7 +101,15 @@ def lab_running(**fields: Any) -> Iterator[FakeLab]:
 
     class Any_(RequestHandler):
         def prepare(self) -> None:
-            if not keep(self):
+            known, path = keep(self), self.request.path
+            if path == "/login":
+                if known:
+                    self.redirect(self.get_query_argument("next", "/lab"))
+                else:
+                    self.finish("<html><body>Password or token:</body></html>")
+            elif not known and self.request.method in ("GET", "HEAD") and "/api/" not in path:
+                self.redirect("/login?" + urlencode({"next": self.request.uri}))
+            elif not known:
                 self.set_status(403)
                 self.finish("Forbidden")
 
@@ -424,15 +436,60 @@ def test_a_jupyterlab_that_was_started_again_is_found(start, lab):
         assert again.last["uri"] == "/api/status"
 
 
-def test_a_port_that_another_server_took_is_looked_for_again(start, lab):
-    """The one that was killed left its port to another level's, which refuses its token."""
-    wrong = FakeLab(token="the-token-of-the-one-that-is-gone-000", port=lab.port)
-    now = [wrong]
-    up = start({"notebook.reach": lambda s: reached(now[0])["notebook.reach"](s)})
-    acme = inside(up.browser)
-    assert acme.get("/api/status").status == 403
-    now[0] = lab
-    assert acme.get("/api/status").status == 200
+GONE = "the-token-of-the-one-that-is-gone-000"
+
+
+@pytest.fixture
+def moved(start, lab) -> Callable[[], tuple[Any, Inside]]:
+    """`moved()`: acme's page, open since before its JupyterLab ended, its port taken by another
+    level's (`lab`), which does not know its token, and acme's started again on another port."""
+
+    def move() -> tuple[Any, Inside]:
+        now = [FakeLab(token=GONE, port=lab.port)]
+        up = start({"notebook.reach": lambda s: reached(now[0])["notebook.reach"](s)})
+        acme = inside(up.browser)
+        now[0] = again
+        return up, acme
+
+    with lab_running(token="another-token-00000000000000000000000") as again:
+        yield move
+        assert all(a["headers"]["Authorization"] == f"token {again.token}" for a in again.asked)
+
+
+@pytest.mark.parametrize("target", ["/api/contents", "/lab", "/files/page.html"])
+def test_a_port_that_another_levels_took_is_looked_for_again(moved, target):
+    """That one refuses the token of the one that is gone: a page of it goes to a login page, and
+    anything else is refused. The next request finds the level's own."""
+    _, acme = moved()
+    assert acme.get(target).status == (403 if "/api/" in target else 302)
+    assert acme.get(target).status == 200
+    assert "Password" not in acme.get("/lab").text
+
+
+def test_a_page_that_is_opened_shows_the_levels_own_at_once(moved):
+    up, _ = moved()
+    acme = inside(up.browser)  # reloaded, or started again
+    assert acme.get("/lab").status == 200
+
+
+def test_a_web_socket_that_another_levels_refuses_has_it_looked_for_again(moved):
+    from tornado.httpclient import HTTPClientError
+
+    async def say(ws: Any) -> Any:
+        await ws.write_message("hello")
+        return await ws.read_message()
+
+    _, acme = moved()
+    with pytest.raises(HTTPClientError):
+        talk(acme, say)
+    assert talk(acme, say) == "hello"
+
+
+def test_a_level_whose_jupyterlab_gives_no_answer_keeps_its_page(start, lab):
+    """A computer that is busy, or wakes up: what is open there goes on once it answers."""
+    silent = dataclasses.replace(lab.server, answers=False)
+    said = result("notebook.reach", {"server": silent.public()}, value=silent)
+    assert inside(start({"notebook.reach": said}).browser).get("/lab").status == 200
 
 
 def test_one_that_ended_says_so_in_words(start, lab):

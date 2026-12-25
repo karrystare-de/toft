@@ -1,7 +1,8 @@
 """What the console asks of a tenant's JupyterLab: since when it runs, where it is and the token
 that lets the console's server in (`notebook.reach`: in the value, never in the report); and that
-two starts at once make one server, a stop is over once the server is gone, and a server that
-refuses the token is another one, on the port of one that is gone."""
+two starts at once make one server, a stop is over once the server is gone, a server that refuses
+the token is another one, on the port of one that is gone, and one that gives no answer for a while
+is not gone: only its process tells that."""
 
 from __future__ import annotations
 
@@ -145,6 +146,91 @@ def test_a_start_waits_for_a_stopping_server_to_let_go_of_its_folder(d, lab, mon
 
     monkeypatch.setattr(jupyter.shutil, "rmtree", held)
     assert ok(d.dispatch("notebook.start"))["pid"] == 77 and refusals == []
+
+
+# -- one that gives no answer --------------------------------------------------------------------
+
+
+@pytest.fixture
+def silent(d, lab) -> dict[str, object]:
+    """A server that runs and gives no answer now: a busy computer, or one that wakes up."""
+    report = ok(d.dispatch("notebook.start"))
+    lab.silent.add(77)
+    return report
+
+
+def files(runtime: Path) -> list[str]:
+    return sorted(f.name for f in runtime.glob("jpserver-*.json"))
+
+
+def test_a_server_that_gives_no_answer_still_runs(d, lab, silent):
+    (server,) = ok(d.dispatch("notebook.list"))["servers"]
+    assert (server["pid"], server["answers"]) == (77, False)
+    reached = d.read("notebook.reach")
+    assert ok(reached)["server"] == server and reached.value.pid == 77
+    lab.silent.clear()
+    (server,) = ok(d.dispatch("notebook.list"))["servers"]
+    assert (server["pid"], server["answers"]) == (77, True)
+
+
+@pytest.mark.parametrize("operation", ["notebook.start", "notebook.open"])
+def test_nothing_is_started_beside_it_and_it_is_not_forgotten(d, lab, silent, runtime, operation):
+    e = err(d.dispatch(operation), "NOTEBOOK_SILENT")
+    assert "process 77" in e.message and "does not answer" in e.message
+    assert "toft --tenant acme notebook stop" in e.hint
+    assert len(lab.starts) == 1 and files(runtime) == ["jpserver-77.json"]
+    lab.silent.clear()
+    assert ok(d.dispatch("notebook.start"))["pid"] == 77 and len(lab.starts) == 1
+
+
+def test_a_stop_ends_it_by_its_process(d, lab, silent):
+    report = ok(d.dispatch("notebook.stop"))
+    assert [s["pid"] for s in report["stopped"]] == [77] and lab.ended == [77]
+    assert ok(d.dispatch("notebook.list"))["servers"] == []
+    assert ok(d.dispatch("notebook.start"))["pid"] == 78
+
+
+def test_once_its_process_is_gone_it_is_forgotten(d, lab, silent, runtime):
+    lab.crashed.add(77)
+    assert ok(d.dispatch("notebook.list"))["servers"] == []
+    assert ok(d.dispatch("notebook.stop"))["stopped"] == [] and files(runtime) == []
+
+
+def test_another_process_with_its_id_is_not_it(d, lab, silent, runtime, monkeypatch):
+    """The system gives an id again once its process is gone: a program that has it now is neither
+    waited for nor ended."""
+    monkeypatch.setattr(lab, "started", lambda pid: "later")
+    assert ok(d.dispatch("notebook.list"))["servers"] == []
+    assert ok(d.dispatch("notebook.stop"))["stopped"] == [] and lab.ended == []
+
+
+def test_one_whose_process_can_not_be_told_is_left_to_the_reader(d, lab, silent, runtime):
+    """Started by an older toft, say: it may be this one, or any program that got its id."""
+    (runtime / "toft-running.json").unlink()
+    assert ok(d.dispatch("notebook.list"))["servers"][0]["answers"] is False
+    for operation in ("notebook.stop", "notebook.start"):
+        e = err(d.dispatch(operation), "NOTEBOOK_SILENT")
+        assert "process 77" in e.message and str(runtime / "jpserver-77.json") in e.hint
+    assert lab.ended == [] and files(runtime) == ["jpserver-77.json"] and len(lab.starts) == 1
+
+
+def test_a_start_that_finds_one_keeps_what_tells_its_process(d, lab, runtime):
+    """The start that made it was stopped before it could, as the console was."""
+    ok(d.dispatch("notebook.start"))
+    (runtime / "toft-running.json").unlink()
+    ok(d.dispatch("notebook.start"))
+    lab.silent.add(77)
+    assert [s["pid"] for s in ok(d.dispatch("notebook.stop"))["stopped"]] == [77]
+
+
+def test_a_file_that_is_still_written_is_not_removed_while_its_process_runs(d, lab, runtime):
+    ok(d.dispatch("notebook.start"))
+    (runtime / "jpserver-77.json").write_text("{", encoding="utf-8")
+    ok(d.dispatch("notebook.stop"))
+    assert files(runtime) == ["jpserver-77.json"]
+    lab.crashed.add(77)
+    ok(d.dispatch("notebook.stop"))
+    assert files(runtime) == []
 
 
 # -- who answers on the port -----------------------------------------------------------------------

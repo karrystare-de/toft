@@ -166,7 +166,7 @@ def test_stop_stops_them_and_says_so_when_none_runs(d, lab):
 
 def test_a_server_that_stopped_by_itself_is_not_listed_and_its_file_goes(d, lab, home):
     ok(d.dispatch("notebook.start"))
-    lab.stopped.append(77)  # it crashed: its runtime file stays, nothing answers there
+    lab.crashed.add(77)  # its runtime file stays, nothing answers there
     assert ok(d.dispatch("notebook.list"))["servers"] == []
     ok(d.dispatch("notebook.start"))  # a start clears what is stale
     runtime = home / "tenants/acme/temp/notebook"

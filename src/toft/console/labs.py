@@ -15,9 +15,10 @@ console's address, and every other level's, refuse it (`toft.console.guard`).
   JupyterLab's own login cookie is left out, and nothing the browser sends as a login goes on.
 - **What the page tells the console**: `lab.js` (`console/public/`) is put into JupyterLab's page.
   It hands over the console's keys, and says which notebook is open and what is not saved.
-- **Which JupyterLab**: the level's running one, asked for when one that was found answers no more,
-  or refuses the token (one that was killed leaves its port to anyone). So one that was started
-  again is found, and a page that is still open goes on with it."""
+- **Which JupyterLab**: the level's running one, asked for as its page is opened, and when one that
+  was found is not there any more or refuses the token (one that ended leaves its port to anyone,
+  another level's say). So one that was started again is found, and a page that is still open goes
+  on with it."""
 
 from __future__ import annotations
 
@@ -31,6 +32,7 @@ import socket
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlsplit
 
 from tornado.http1connection import HTTP1Connection, HTTP1ConnectionParameters
 from tornado.httpclient import HTTPClientError, HTTPRequest
@@ -111,7 +113,7 @@ class Labs:
         """The page around `level`'s JupyterLab, and its policy: that address, and nothing else.
         NOTEBOOK_NOT_RUNNING when none runs."""
         lab = self._labs.get(level) or Lab(lambda: self._reach(level))
-        await lab.server()
+        await lab.look()
         lab = self._labs.setdefault(level, lab)  # another page may have asked meanwhile
         if lab.guard is None:
             self._listen(lab)
@@ -173,12 +175,16 @@ class Lab:
 
     async def server(self, but: Server | None = None) -> Server:
         """The level's running JupyterLab, as it was found before; found again when that was `but`,
-        which did not answer. NOTEBOOK_NOT_RUNNING when none runs."""
+        which was not there. NOTEBOOK_NOT_RUNNING when none runs."""
         if self._found is None or self._found is but:
-            self._found = None
-            if self._looks is None or self._looks.done():  # many ask at once: one look is enough
-                self._looks = asyncio.ensure_future(self._look())
-            self._found = await asyncio.shield(self._looks)
+            return await self.look()
+        return self._found
+
+    async def look(self) -> Server:
+        """The one that runs now, whichever was found before."""
+        if self._looks is None or self._looks.done():  # many ask at once: one look is enough
+            self._looks = asyncio.ensure_future(self._look())
+        self._found = await asyncio.shield(self._looks)
         if self._found is None:
             raise not_running()
         return self._found
@@ -190,6 +196,12 @@ class Lab:
         """`server` refused the token, so it may be another's by now: it is found again."""
         if self._found is server:
             self._found = None
+
+
+def _refused(status: int, headers: HTTPHeaders) -> bool:
+    """Whether a JupyterLab did not know the token: it refuses, or shows a page that asks for it."""
+    moved = urlsplit(headers.get("Location", "")).path if 300 <= status < 400 else ""
+    return status in (401, 403) or moved.endswith("/login")
 
 
 async def _connected(port: int) -> IOStream:
@@ -256,7 +268,7 @@ class _Answer(HTTPMessageDelegate):
     ) -> None:
         assert isinstance(start_line, ResponseStartLine)
         handler = self._handler
-        if start_line.code in (401, 403):
+        if _refused(start_line.code, headers):
             handler.lab.forget(self._server)
         handler.set_status(start_line.code, start_line.reason)
         handler.clear_header("Content-Type")
@@ -266,8 +278,8 @@ class _Answer(HTTPMessageDelegate):
                 handler.add_header(name, value)
         handler.set_policy(headers.get("Content-Security-Policy", ""))
         kind = headers.get("Content-Type", "").partition(";")[0].strip().lower()
-        path = handler.request.path
-        if kind == "text/html" and (path == "/lab" or path.startswith("/lab/")):
+        path, moves = handler.request.path, 300 <= start_line.code < 400
+        if kind == "text/html" and not moves and (path == "/lab" or path.startswith("/lab/")):
             self._page = bytearray()
             handler.clear_header("Content-Length")
             handler.set_header("Cache-Control", "no-store")
@@ -476,11 +488,17 @@ class _Handler(WebSocketHandler):
     async def _far_end(self, server: Server) -> WebSocketClientConnection:
         """The web socket to JupyterLab, open before the browser's is."""
         said = ",".join(self.request.headers.get_list("Sec-WebSocket-Protocol"))
-        return await websocket_connect(
-            HTTPRequest(f"ws://{HERE}:{server.port}{self.request.uri}", headers=self._sent(server)),
-            subprotocols=[one for part in said.split(",") if (one := part.strip())] or None,
-            max_message_size=MESSAGE,
-        )
+        url = f"ws://{HERE}:{server.port}{self.request.uri}"
+        try:
+            return await websocket_connect(
+                HTTPRequest(url, headers=self._sent(server), follow_redirects=False),
+                subprotocols=[one for part in said.split(",") if (one := part.strip())] or None,
+                max_message_size=MESSAGE,
+            )
+        except HTTPClientError as exc:
+            if _refused(exc.code, exc.response.headers if exc.response else HTTPHeaders()):
+                self.lab.forget(server)
+            raise
 
     def select_subprotocol(self, subprotocols: list[str]) -> str | None:
         return None if self._far is None else self._far.selected_subprotocol
