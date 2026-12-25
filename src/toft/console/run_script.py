@@ -11,7 +11,7 @@ from pathlib import Path
 
 from toft.core.checkout import checkout
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.paths import is_within, resolved
+from toft.core.paths import really_within
 from toft.core.tenant import toft_home
 
 RUN_SCRIPT = "TOFT_RUN_SCRIPT"  # run.bat's or run.sh's own path, when it started toft
@@ -44,7 +44,7 @@ def refuse_checkout(home: Path) -> None:
     """The run scripts take the folder they are run in as toft's home: never the checkout,
     where what toft keeps would end in the repository."""
     root = checkout()
-    if root is not None and is_within(resolved(home), root):
+    if root is not None and really_within(home, root):
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "HOME_IN_CHECKOUT",

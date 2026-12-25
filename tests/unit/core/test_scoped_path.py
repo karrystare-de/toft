@@ -898,10 +898,18 @@ def test_a_write_over_a_file_that_goes_as_toft_looks_is_made(work, monkeypatch, 
 def test_a_file_of_another_tenant_that_goes_as_toft_looks_is_refused_as_theirs(
     home, monkeypatch, after
 ):
-    theirs = home / "tenants/beta/files/x.csv"
+    theirs, real = home / "tenants/beta/files/x.csv", scoped_paths.refuse_other_tenant
     theirs.write_bytes(b"x")
-    act_as_looked_up(monkeypatch, theirs, theirs.unlink, after=after)
+
+    def asked(*args):
+        """It goes at the look that says whose it is: one outside TOFT_HOME would be let in."""
+        with monkeypatch.context() as m:
+            act_as_looked_up(m, theirs, theirs.unlink, after=after)
+            return real(*args)
+
+    monkeypatch.setattr(scoped_paths, "refuse_other_tenant", asked)
     refused("OTHER_TENANT_PATH", bound, theirs)
+    assert not theirs.exists()
 
 
 def as_opened(monkeypatch, act) -> None:
@@ -961,4 +969,4 @@ def test_a_shared_file_that_never_rests_is_refused_and_no_endless_wait(work, mon
         scoped_paths, "final_path_of_file", lambda fd: opened.append(fd) or "D:\\elsewhere"
     )
     refused("PATH_OUTSIDE_SCOPE", scoped(work, "raw/a.csv").open, "rb", shared=True)
-    assert len(opened) < 10
+    assert len(opened) < 50

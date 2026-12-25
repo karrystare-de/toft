@@ -11,6 +11,7 @@ import threading
 import time
 from collections import Counter
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -118,12 +119,69 @@ def test_a_link_leads_where_it_leads_though_its_target_goes_meanwhile(
 
 
 @windows
+@pytest.mark.parametrize("way", ["plain", "through a link"])
+def test_files_that_each_go_to_one_place_are_where_they_were(folder, link, monkeypatch, way):
+    """A program that empties a folder as fast as it fills: every look but the last finds a file
+    that goes to `out/a.txt`, so the looks agree with each other, and with no link on the way."""
+    link(folder / "door", folder / "in", "junction")
+    file = folder / ("in" if way == "plain" else "door") / "a.txt"
+    real, left = ntpath._getfinalpathname, [None] * 5
+
+    def looked(asked: str) -> str:
+        if left and ntpath.basename(asked) == "a.txt":
+            left.pop()
+            return str(long_form(folder / "out/a.txt"))
+        return real(asked)
+
+    monkeypatch.setattr(ntpath, "_getfinalpathname", looked)
+    assert real_path(file) == str(folder / "in/a.txt") and not left
+
+
+@windows
 def test_a_file_that_never_rests_gives_an_answer_and_no_endless_wait(folder, monkeypatch):
     """Each look finds it somewhere else: the last answer is given, for the caller to refuse."""
     looks = iter(range(1000))
     monkeypatch.setattr(ntpath, "_getfinalpathname", lambda _: rf"\\?\D:\gone\{next(looks)}")
     assert not is_within(real_path(folder / "in/a.txt"), folder)
     assert next(looks) < 50
+
+
+@windows
+def test_a_short_name_and_a_drive_that_stands_for_a_folder_are_followed(folder, monkeypatch):
+    """What leads elsewhere with no link on the way: `LONGNA~1`, and a `subst` or mapped drive."""
+    real, long = ntpath._getfinalpathname, folder / "long name/a.txt"
+    long.parent.mkdir()
+    long.write_bytes(b"")
+
+    def looked(asked: str) -> str:
+        asked = asked.replace("LONGNA~1", "long name")
+        return real(asked.replace("Q:\\", str(folder) + "\\"))
+
+    monkeypatch.setattr(ntpath, "_getfinalpathname", looked)
+    assert real_path(folder / "LONGNA~1" / "a.txt") == str(long)
+    assert real_path("Q:/long name/a.txt") == str(long)
+    assert real_path("Q:/none/a.txt") == str(folder / "none/a.txt")
+
+
+@windows
+def test_a_folder_a_server_keeps_elsewhere_is_followed_without_looking_again(folder, monkeypatch):
+    """A DFS folder is no link by its mark, and leads to another place all the same."""
+    real, lstat, looks = ntpath._getfinalpathname, os.lstat, []
+
+    def looked(asked: str) -> str:
+        looks.append(asked)
+        return real(asked.replace("shared", "out"))
+
+    def marked(path, *args, **kwargs):
+        if ntpath.basename(path) == "shared":
+            return SimpleNamespace(st_reparse_tag=0x8000000A)  # IO_REPARSE_TAG_DFS
+        return lstat(path, *args, **kwargs)
+
+    monkeypatch.setattr(ntpath, "_getfinalpathname", looked)
+    monkeypatch.setattr(os, "lstat", marked)
+    (folder / "out/a.txt").write_bytes(b"")
+    assert real_path(folder / "shared/a.txt") == str(folder / "out/a.txt")
+    assert len(looks) == 2  # the file, and the folder that leads there
 
 
 # -- one spelling ------------------------------------------------------------------------------

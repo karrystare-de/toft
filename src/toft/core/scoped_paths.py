@@ -124,7 +124,7 @@ _NEW_MODES = frozenset({"x", "xb", "xt"})  # as Python's: only where nothing is
 _WRITE_MODES = frozenset({"w", "wb", "wt"}) | _NEW_MODES
 
 
-_OPENS = 3  # how often a file that is moved right after it is opened is opened again
+_OPENS = 10  # how often a file that is moved right after it is opened is opened again
 _NAME_KEPT = 200  # bytes of a file's name that the one it is moved aside to starts with
 
 

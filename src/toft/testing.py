@@ -20,11 +20,11 @@ tenant and commands that run in inline sessions. `ok` and `failed` assert a call
 the smallest example of one. `refused_imports` makes packages missing for a block, as a runtime
 without a plugin's driver has them. `on_each_move` acts just before each file is moved into
 place, to fail a move or to make what came meanwhile, and `act_before` just before a method is
-called, as another process may; `act_as_looked_up` acts as Windows is asked where a path really
-is. `killed_mid_job` and `finish_left_jobs` are the two halves of a
-job that outlives its kernel, for a call whose job writes files, and `finish_dead_sessions` ends
-the sessions of the processes a test killed. `ArrowHeld` says how much Arrow
-held while a block ran, for a test that rows are never all in memory; `ctrl_c` presses Ctrl-C
+called, as another process may; `act_as_looked_up` acts as Windows is asked where a path
+really is. `killed_mid_job` and `finish_left_jobs` are the two halves of a job that outlives its
+kernel, for a call whose job writes files, and `finish_dead_sessions` ends the sessions of the
+processes a test killed. `ArrowHeld` says how much Arrow held while a block ran, for a test that
+rows are never all in memory; `ctrl_c` presses Ctrl-C
 while one runs, and `ctrl_c_at` at each step of one that a test asks for. `SlowDisk` makes each
 flush of a catalog take long, and counts those one lock is held for; `wait_for_all` lets a test's
 processes start at once. `FakeServer` answers a plugin's HTTP requests (`toft.dispatch.http`) with

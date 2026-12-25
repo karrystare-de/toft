@@ -30,7 +30,7 @@ tenant a call runs in:
 | `diff.py` | `text_diff`: what changed between two texts, line by line, as a unified diff (`TextDiff`), in seconds at most whatever they hold. |
 | `editor.py` | The person's own text editor: `find_editor` (what `$VISUAL`, else `$EDITOR`, names; `NO_EDITOR`), and `run_editor`, which runs it on a file in a folder until it ends, and looks at the file meanwhile. |
 | `tenant.py` | `toft_home`, `TenantContext`, the tenant list (`TenantCatalog`), `resolve_tenant`, `locked_out`, and `default_environment` (`TOFT_ENVIRONMENT`). |
-| `paths.py` | `TOFT_HOME`'s layout names, `locate` (where a path lies under `TOFT_HOME`, by file identity), `refuse_other_tenant`, `make_private_folder`, `same_name_key` (one key for one name: NFC, then casefolded on Windows and macOS), `path_too_long` / `held_open` for Windows' errors, `while_held` to try again what one of them refuses for a moment, and `seen`: a file as it was when a read of it began, which tells whether a later write shows, surely did not come, or can be told by the content alone (a file saved twice within a tick of its disk's clock has one time). |
+| `paths.py` | `TOFT_HOME`'s layout names, `locate` (where a path lies under `TOFT_HOME`, by file identity), `real_path` and `resolved` (where a path really is, in one spelling) with `is_within`, `really_within` and `same_path` to compare two of them, `refuse_other_tenant`, `make_private_folder`, `same_name_key` (one key for one name: NFC, then casefolded on Windows and macOS), `path_too_long` / `held_open` for Windows' errors, `while_held` to try again what one of them refuses for a moment, and `seen`: a file as it was when a read of it began, which tells whether a later write shows, surely did not come, or can be told by the content alone (a file saved twice within a tick of its disk's clock has one time). |
 | `scoped_paths.py` | The three kinds of path a handler holds (`ScopedPath`, `OutsidePath`, `ReadOnlyPath`) and `relative_parts`. |
 | `packages.py` | `check_packages`: the rule for a plain package a person names (a requirement from the index: no path, URL, option or toft itself, refused by position, never by value), and `normal`, a package name's comparable form. `needs` runs a package's lazy import: `NOT_INSTALLED`, saying what can't run without it and how to get it, when it is missing. |
 | `personal.py` | `PERSONAL`, the personal level's name; `PREFIX` (`personal:`), `personal_part`, `own_part` and `from_tenant`, how a call from a tenant names one of personal's things; `level_name`, the name a call gives (a lookup's, a pipeline's) held to the row name rule, with whether it is personal's; `personal_read_only` and `refuse_change`, the error a tenant session gets for changing one; and `personal_catalog`, personal's catalog opened read-only from a tenant, `CATALOG_OUTDATED` with the command that brings it up to date when it is older than this toft; `level_catalog`, the call's own catalog or personal's; `read_levels`, the catalogs a list reads, the call's own then personal's, an outdated personal left out with why; and what the owner picks of personal's to copy into a tenant: `linked_personal`, `picked`, and `not_copied`, what is said of the rest. |
@@ -619,6 +619,15 @@ except HandlerError as e:
   tenant: every tenant may read it. It asks `locate`, which decides by file identity and
   on-disk names, links followed: on a case-insensitive volume `TENANTS/Acme` is acme's
   folder.
+- **Where a path really is.** To compare two real paths, take each from
+  `toft.core.paths.real_path(path)` (text; `resolved(path)` gives a `Path`, and refuses a link
+  that leads to itself) and ask `is_within(path, folder)` or `same_path(a, b)`.
+  `really_within(path, folder)` does both for two paths as given. Never compare what
+  `os.path.realpath` or `Path.resolve` says: on Windows a file that is moved or deleted as it
+  is looked at is said to be where it went, or in another spelling (`\\?\C:\x`), and a file
+  inside a folder reads as outside. `real_path` believes that a path leads elsewhere only when
+  a link, a short name or a drive on its way leads there. Elsewhere than on Windows it is
+  `os.path.realpath`.
 
 ## Paths
 
@@ -640,7 +649,9 @@ makes or removes a file any other way.
     name like any other (`会议记录：2026.docx`, `Q＆A？.txt`), and every name is kept composed
     (Unicode NFC), so `é` typed as `e` and an accent names the same file;
   - a link or junction that leads out of the scope's folder, whenever it was made, is
-    `PATH_OUTSIDE_SCOPE` at the use it would redirect: every use resolves the path again;
+    `PATH_OUTSIDE_SCOPE` at the use it would redirect: every use resolves the path again. A
+    file that another program moves or deletes just then is gone, not outside: the use says
+    so as for any missing file (`FileNotFoundError`);
   - a hard-linked file is not read (`HARD_LINKED_FILE`): its other name may be in another
     tenant's folder;
   - a pipe or a device is not read (`NOT_A_FILE`), and opening one never waits for whoever

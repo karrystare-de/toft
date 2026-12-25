@@ -4,7 +4,9 @@ folder as `tenants/acme`, and a link is followed to where it leads (`locate`,
 `refuse_other_tenant`). Also `TOFT_HOME`'s layout names, `make_private_folder`,
 `write_atomic`, `path_too_long` / `held_open` for Windows' errors, `while_held` to try again
 what one of them refuses for a moment, `seen` to tell whether a file was written to since it was
-read, and `shown_home` for a path in a message. The kinds of path a handler holds are in
+read, and `shown_home` for a path in a message. Two real paths are compared by `real_path` or
+`resolved` and `is_within` or `same_path`, never by `os.path.realpath` or `Path.resolve`, which
+on Windows can be wrong while a file changes. The kinds of path a handler holds are in
 `toft.core.scoped_paths`."""
 
 from __future__ import annotations
@@ -66,7 +68,8 @@ DENIED_POLL_S = 0.005
 # seconds, every other file system finer; and some more, as a clock is read in steps.
 RESTS_S = 3.0
 OTHER_CLOCK_S = 600.0  # the same on a server, whose clock may be slow (Windows lets in 5 minutes)
-_LOOKS = 10  # how often `real_path` asks where a file is that is elsewhere at each look
+_WINDOWS = sys.platform == "win32"  # which system this is, however a test names it later
+_LOOKS = 10  # how often `real_path` looks up a file that moves at each look
 _WIN_LINK_LOOP = 1921  # Windows' "can't resolve the name": a link that leads to itself
 PRIVATE = 0o700  # a folder toft makes: only its owner reads it
 
@@ -230,38 +233,61 @@ def real_path(path: str | os.PathLike[str]) -> str:
     file. So here:
 
     - The system is asked by the long form, which takes one look, and follows a link past 260
-      characters whatever the system's setting.
-    - An answer that is the path asked for is right. Any other is a link's, a short name's, or
-      that of a file that went meanwhile, and only another look tells: a link leads to the same
-      place again, a file that went is found where it was asked for, as any missing one is.
-      Its place is never guessed from its folder and its name: that name may be a link by now.
-      One that never comes to rest gives the last answer, for the caller to refuse.
+      characters whatever its setting.
+    - An answer that is the path asked for is right. Any other is believed only when something
+      on the way leads there (`_led`); else the file went as it was looked at, and it is looked
+      up again: one that went is found where it was asked for, as any missing one is. One that
+      never comes to rest gives the last answer, for the caller to refuse.
     - The answer is spelled plain (`C:\\x`, `\\\\host\\share\\x`), but in the long form where the
       plain one would not lead to it: longer than this process may use, or a name Windows
       changes (`x `)."""
-    if sys.platform != "win32":
+    if not _WINDOWS:
         return os.path.realpath(path)
     asked = os.fspath(path)
-    if not asked.startswith("\\\\?\\"):
+    if asked.startswith("\\\\?\\"):
+        asked = os.path.normpath(asked)
+    else:
         asked = os.path.abspath(asked)  # as Windows reads it: without a last dot or space
         if not asked.startswith("\\\\.\\"):  # a device has no long form
-            asked = str(long_form(Path(asked)))
-    found = os.path.realpath(asked)
+            asked = _long(asked)
     for _ in range(_LOOKS):
-        if same_path(found, asked):
-            break
-        before, found = found, os.path.realpath(asked)
-        if same_path(found, before):
+        found = os.path.realpath(asked)
+        if same_path(found, asked) or same_path(found, _led(asked, found)):
             break
     plain = plain_spelling(found)
     leads = os.path.abspath(plain) == plain and (len(plain) < MAX_PATH or _takes_long_paths())
     return plain if leads else found
 
 
+def _led(asked: str, found: str) -> str:
+    """Where the way of `asked` leads, one name after the other from its drive: only a link
+    (`_may_lead`) or a short name (`LONGNA~1`) leads elsewhere, or a drive that stands for a
+    folder (`subst`, a mapped one), which `found`, the system's answer, is never on."""
+    drive, root, names = os.path.splitroot(asked)
+    here = drive + root
+    if not is_within(found, here):
+        here = os.path.realpath(here)
+    for name in names.split(os.sep):
+        here = os.path.join(here, name)
+        if "~" in name or _may_lead(here):
+            here = os.path.realpath(here)
+    return here
+
+
+def _may_lead(path: str) -> bool:
+    """Whether what is at `path` itself is a link, a junction, or anything else Windows may follow
+    elsewhere (a reparse point: a mounted volume, a server's DFS folder); not when nothing is
+    there, or it can't be looked at."""
+    try:
+        return os.lstat(path).st_reparse_tag != 0
+    except OSError:
+        return False
+
+
 def resolved(path: str | os.PathLike[str]) -> Path:
     """`Path(path).resolve()`, but where `real_path` says it is: as there, a link that leads to
     itself is a RuntimeError, and a name with a null a ValueError."""
-    if sys.platform != "win32":
+    if not _WINDOWS:
         return Path(path).resolve()
     real = Path(real_path(path))
     try:
@@ -295,11 +321,11 @@ def plain_spelling(path: str) -> str:
 def long_form(path: Path) -> Path:
     """Absolute `path` in Windows' long form (`\\\\?\\C:\\x`), which takes any name as it is and
     more than 260 characters whatever the system's setting; as it is on other systems."""
-    if sys.platform != "win32":
-        return path
-    plain = plain_spelling(str(path))
-    unc = plain.startswith("\\\\")
-    return Path("\\\\?\\UNC\\" + plain[2:] if unc else "\\\\?\\" + plain)
+    return path if not _WINDOWS else Path(_long(plain_spelling(str(path))))
+
+
+def _long(plain: str) -> str:
+    return "\\\\?\\UNC\\" + plain[2:] if plain.startswith("\\\\") else "\\\\?\\" + plain
 
 
 def same_path(a: str | os.PathLike[str], b: str | os.PathLike[str]) -> bool:
@@ -312,6 +338,11 @@ def is_within(path: str | os.PathLike[str], folder: str | os.PathLike[str]) -> b
     whichever form each is in."""
     p, f = _compared(path), _compared(folder)
     return p == f or p.startswith(f.rstrip(os.sep) + os.sep)
+
+
+def really_within(path: str | os.PathLike[str], folder: str | os.PathLike[str]) -> bool:
+    """`is_within` for two paths as they are given: links followed (`resolved`)."""
+    return is_within(resolved(path), resolved(folder))
 
 
 def _compared(path: str | os.PathLike[str]) -> str:
