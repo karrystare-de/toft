@@ -15,7 +15,7 @@ import { useFilters } from '../../filters'
 import { useFilterKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { useSortedList } from '../../list'
-import { attempt, changed, tellFailure } from '../../notices'
+import { attempt, changed, partly, tellFailure } from '../../notices'
 import { humanSize } from '../../size'
 import { visible } from '../../text'
 import { ago, wholeMoment } from '../../time'
@@ -27,7 +27,7 @@ import NotBack from './NotBack.vue'
 import { touch, useScopes } from './scopes'
 import type { Emptying, Help, TrashEntry, TrashFound } from './shapes'
 import StorageHead from './StorageHead.vue'
-import { type Back, counted, days, empty, nameOf, partsOf, putBack, sizeOf } from './trash'
+import { type Back, counted, days, empty, type Gone, nameOf, partsOf, putBack, sizeOf } from './trash'
 
 const props = defineProps<{ level: string }>()
 const { level } = props // the page is made anew for each
@@ -159,16 +159,22 @@ async function ask(): Promise<void> {
     tellFailure(failureOf(error))
   }
 }
+function say(gone: Gone): void {
+  const { entries, bytes, stopped } = gone
+  const what = `Emptied the trash of ${counted(entries)}, ${humanSize(bytes)}`
+  if (stopped) partly(`${what}, and stopped there (storage.gc).`, [stopped], takenBack(gone))
+  else changed(entries ? `${what} (storage.gc).` : 'Nothing was deleted: what was to go is not in the trash any more (storage.gc).', takenBack(gone))
+}
 async function emptyIt(much: 'past' | 'all'): Promise<void> {
   const going = question.value
   question.value = null
   if (!going) return
   await alone(async () => {
     emptying.value = true
-    let gone: Awaited<ReturnType<typeof empty>> | undefined
+    let gone: Gone | undefined
     await attempt(async () => (gone = await empty(level, much, going)))
     emptying.value = false
-    if (gone) changed(gone.entries ? `Emptied the trash of ${counted(gone.entries)}, ${humanSize(gone.bytes)} (storage.gc).` : 'Nothing was deleted: what was to go is not in the trash any more (storage.gc).', takenBack(gone))
+    if (gone) say(gone)
     await again()
     await focusOn(-1)
   })

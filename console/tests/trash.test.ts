@@ -428,6 +428,39 @@ describe('emptying the trash', () => {
     expect(notice.value?.text).toBe('Emptied the trash of 4,500 entries, 4.4 MiB (storage.gc).')
     expect(page.text).toContain('Nothing is in the trash')
   })
+  it('says how many are gone when it is stopped on the way', async () => {
+    const { calls, now, answers } = consoleWith(Array.from({ length: 2500 }, (_, at) => entry(`T${at}`, `raw/${at}.csv`)), {},
+      ({ params }) => ((params.only as string[]).includes('T2000') ? { code: 'CATALOG_BUSY', message: 'the catalog is busy', hint: 'Try again.' } : undefined))
+    const page = await open(AT, answers)
+    await page.click(page.button('Empty the trash'))
+    await later(500)
+    await page.press('Alt+Y')
+    expect(calls).toHaveLength(2)
+    expect(now.trash).toHaveLength(500)
+    expect(notice.value).toMatchObject({ text: 'Emptied the trash of 2,000 entries, 2.0 MiB, and stopped there (storage.gc).', failed: true })
+    expect(notice.value?.warnings?.map(({ code }) => code)).toEqual(['CATALOG_BUSY'])
+    expect(page.text).toContain('500 entries')
+  })
+  it('names what a program held open, which stays', async () => {
+    const held = { code: 'TRASH_NOT_EMPTIED', message: 'another program has trash item T2 open', hint: 'Close it.', category: 'RESOURCE' }
+    const { answers } = consoleWith(FOUR)
+    const page = await open(AT, { ...answers, [`${LEVEL}/started/0`]: { operation: 'storage.gc', ended: true, run_id: 'G0', status: 'success', errors: [], warnings: [held], cut: {}, report: { emptied: [OLD], total_bytes: 3072 }, ...madeBy('G0', { undoable: false }) } })
+    await page.click(page.button('Empty the trash'))
+    await later(500)
+    await page.press('Alt+Y')
+    expect(notice.value?.text).toBe('Emptied the trash of 1 entry, 3.0 KiB (storage.gc).')
+    expect(notice.value?.warnings?.map(({ message }) => message)).toEqual([held.message])
+  })
+  it('says that nothing was deleted when all of it was restored while the question stood', async () => {
+    const { now, answers } = consoleWith(FOUR)
+    const page = await open(AT, answers)
+    await page.click(page.button('Empty the trash'))
+    now.trash = [SCOPE]
+    await later(500)
+    await page.press('Alt+Y')
+    expect(notice.value?.text).toContain('Nothing was deleted: what was to go is not in the trash any more')
+    expect(names(page)).toEqual([SCOPE.name])
+  })
   it('keeps them all with Esc', async () => {
     const { calls, answers } = consoleWith(FOUR)
     const page = await open(AT, answers)
