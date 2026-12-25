@@ -1,11 +1,12 @@
 <script setup lang="ts" generic="T extends { sql: string }">
 // What keeps a text that was typed from being kept, and what can be done: another one was typed
 // elsewhere meanwhile, and its writer says which goes on; or the server did not take it.
-import { computed, nextTick, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useOneAtATime } from '../../changes'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import SqlEditor from '../../components/SqlEditor.vue'
+import { followLost } from '../../focus'
 import { attempt, changed } from '../../notices'
 import { visible } from '../../text'
 import { startedAt } from '../../time'
@@ -20,8 +21,8 @@ const props = defineProps<{
   /** Why nothing of it can be changed here. */
   fixed?: string | null
 }>()
-/** One was chosen: this box is gone, and the focus with it. */
-const emit = defineEmits<{ chosen: [] }>()
+/** What had the focus here is gone, as one was chosen or the text is kept now. */
+const emit = defineEmits<{ gone: [] }>()
 const state = computed(() => props.keeper.state)
 const calledElsewhere = computed(() => {
   const text = state.value.other?.text
@@ -38,9 +39,8 @@ const choose = (which: 'mine' | 'other') => alone(async () => {
     which === 'mine' ? `Your text of ${name} goes on, in place of the other one` : `The other text of ${name} goes on, in place of yours`,
     back ? () => keeper.back(back, now) : undefined,
   )
-  await nextTick()
-  emit('chosen')
 })
+followLost(() => [state.value.other, state.value.phase], () => ({ focus: () => emit('gone') }))
 
 const trying = ref(false)
 async function again(): Promise<void> {

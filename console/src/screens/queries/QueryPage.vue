@@ -14,6 +14,7 @@ import KeysWhile from '../../components/KeysWhile.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import SqlEditor from '../../components/SqlEditor.vue'
 import { useFilters } from '../../filters'
+import { followLost } from '../../focus'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
 import { attempt, changed, notice, tell } from '../../notices'
 import { usePoll } from '../../poll'
@@ -146,6 +147,8 @@ const edited = computed(() => draft.value?.sql)
  * save would leave out what it changed. */
 const meanwhile = computed(() =>
   (draft.value && query.value && query.value.latest !== draft.value.after ? query.value.latest : null))
+// what is pressed for a text that waits goes with it, and the reader goes on in the text
+followLost(() => [editing.value, meanwhile.value, left.value?.keeper.state.text], () => editor.value)
 /** What a new text becomes: the latest revision may be an earlier one again. */
 const nextRev = computed(() => Math.max(query.value?.latest ?? 0, query.value?.revisions[0]?.rev ?? 0) + 1)
 const showRev = (rev: string) => pick({ rev: rev === 'edited' || (!draft.value && rev === String(query.value?.latest)) ? '' : rev })
@@ -348,7 +351,7 @@ async function copyEdited(): Promise<void> {
         </RouterLink>
       </div>
       <LeftText v-if="left" :level="level" :left="left" :fixed="fixed" />
-      <KeptBox v-if="keeper" :keeper="keeper" what="This query" :name="query.name" :fixed="fixed" @chosen="toText" />
+      <KeptBox v-if="keeper" :keeper="keeper" what="This query" :name="query.name" :fixed="fixed" @gone="toText" />
       <div v-if="meanwhile && !keeper?.state.other" class="row changed-since" role="alert">
         <span class="grow"><b>Rev {{ meanwhile }} is the latest now, and your edit began from rev {{ draft?.after }}.</b> Your text has none of what changed.</span>
         <RouterLink class="button" :to="withQuery(pageIn(level, 'queries', name), { tab: 'revisions', from: draft?.after, to: meanwhile })">See what it changed</RouterLink>
