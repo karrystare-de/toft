@@ -308,10 +308,6 @@ class _Frame:
         return self.capture.log() if self.owns_log and self.capture is not None else None
 
     @property
-    def secrets(self) -> frozenset[str]:
-        return self.capture.secrets if self.capture is not None else frozenset()
-
-    @property
     def scrub(self) -> Scrub:
         """What takes the call's secrets out of a text."""
         return (self.capture.scrubber if self.capture is not None else Scrubber()).scrub
