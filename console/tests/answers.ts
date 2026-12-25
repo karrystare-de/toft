@@ -25,6 +25,7 @@ import type { Backups, Folder, Look, OneScope, Scopes, Used } from '../src/scree
 import type { Added as AddedTask, Counts as TaskCounts, DueSet, Found as Tasks, LineRead, PrioritySet, StatusSet, Task, Updated, Whole } from '../src/screens/tasks/tasks'
 import type { Changed as TenantChanged, Settings, Tenant, WordsChanged } from '../src/screens/tenants/shapes'
 import type { Tool } from '../src/screens/tools/tools'
+import type { Copied as UsedHere, Look as UseLook, Original } from '../src/screens/use/shapes'
 import type { Changed as ProfileChanged, Copied, Forms, OnClipboard, OneProfile, Profile } from '../src/screens/vault/shapes'
 import type { Issue } from '../src/api'
 import type { Start } from '../src/levels'
@@ -37,6 +38,8 @@ type Told<T> = T extends string ? string : T extends readonly (infer One)[] ? To
 type SavedProfile = Omit<Told<Profile>, 'settings' | 'connector'> & { settings: object; connector: object }
 type SavedOne = Omit<Told<OneProfile>, 'profile'> & { profile: SavedProfile }
 interface Real {
+  use: Record<'look' | 'again' | 'pinned', UseLook & { from: string }> & Record<'copy' | 'query' | 'document', UsedHere> & Record<'taken' | 'refused', { error: Issue }>
+    & Record<'of_unchanged' | 'of_query' | 'of_document' | 'of_preset', { original: Original | null }>
   start: Start
   runs: RunPage & Warned
   counts: Counts & Warned

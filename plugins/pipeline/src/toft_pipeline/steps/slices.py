@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from toft.core.dsl import Compiled, VariableKind
 from toft.core.params import Params
 from toft.core.sql import ident
+from toft.dispatch.fetch import LAKE_TABLE
 from toft_pipeline._common import VARIABLE_RULE, bad_args, is_variable_name
 from toft_pipeline.ops import Columns, Input, Made, Op, OpKind, register
 from toft_pipeline.steps.shared import (
@@ -56,7 +57,8 @@ class SliceArgs(Params):
         default=None,
         metadata={
             "help": "The lake table to cut, as alias.table or alias.table@N, instead of the rows "
-            "of a step."
+            "of a step.",
+            "complete": LAKE_TABLE,
         },
     )
     where: str | None = field(

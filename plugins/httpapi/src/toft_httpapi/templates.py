@@ -32,12 +32,11 @@ from toft.core.errors import HandlerError, did_you_mean
 from toft.core.redact import holds_unmistakable_credential, is_secret_name, redact
 from toft.core.shell import word
 from toft.dispatch.fetch import Ask
+from toft.dispatch.given_names import HOLE, lookup_in
 from toft_httpapi.errors import invalid
 from toft_httpapi.params import RequestParams
 
 LOOKUP_GET = "lookups.get"
-_LOOKUP = "lookup:"
-_HOLE = re.compile(r"\{\{([^{}]*)\}\}")
 _BIND = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,99}")
 _PLAIN_NAME = re.compile(r"[A-Za-z_$][A-Za-z0-9_.$\[\]-]{0,63}")
 # where a page begins (`pageToken`, `next_token`): a token by name alone
@@ -95,9 +94,8 @@ class _Values:
         self.used: set[str] = set()
 
     def of(self, hole: str, where: str) -> Any:
-        name = hole.strip()
-        if name.startswith(_LOOKUP):
-            lookup = name.removeprefix(_LOOKUP).strip()
+        name, lookup = hole.strip(), lookup_in(hole)
+        if lookup is not None:
             if lookup not in self._lookups:
                 self._lookups[lookup] = self._ask(LOOKUP_GET, name=lookup)["value"]
             return self._lookups[lookup]
@@ -117,10 +115,10 @@ class _Values:
     def fill(self, text: str, where: str) -> Any:
         """`text` filled: the value itself when the text is one hole and no more."""
         _refuse_open(text, where)
-        whole = _HOLE.fullmatch(text)
+        whole = HOLE.fullmatch(text)
         if whole is not None:
             return self.of(whole[1], where)
-        return _HOLE.sub(lambda m: scalar_text(self.of(m[1], where), where), text)
+        return HOLE.sub(lambda m: scalar_text(self.of(m[1], where), where), text)
 
 
 # -- the path ---------------------------------------------------------------------------------
@@ -187,7 +185,7 @@ def _segment(part: str, values: _Values) -> tuple[str, str]:
     """One segment, encoded and as text: what is written there with its reserved characters
     kept, a value with none."""
     encoded, text, at = [], [], 0
-    for hole in _HOLE.finditer(part):
+    for hole in HOLE.finditer(part):
         literal = part[at : hole.start()]
         value = scalar_text(values.of(hole[1], "the path"), "the path")
         encoded += [_quoted(literal, _SEGMENT_CHARS), _quoted(value, "")]
@@ -317,7 +315,7 @@ def _refuse_bad_binds(binds: Mapping[str, Any]) -> None:
 
 def _refuse_open(text: str, where: str) -> None:
     """INVALID_TEMPLATE for a `{{` that opens no hole: a misspelt one would be sent as text."""
-    if text.count("{{") != len(_HOLE.findall(text)):
+    if text.count("{{") != len(HOLE.findall(text)):
         raise _bad_template(where)
 
 

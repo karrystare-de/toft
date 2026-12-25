@@ -244,7 +244,8 @@ two types have an artifact of the source's name (a saved query and a lake table 
 
 Any other type is `INVALID_PARAMS`, with the closest one. `related ID` shows an artifact's links
 both ways (`--direction out|in`, `--depth 1-5`), each with its link id, the type and kind of its
-other end, who wrote it (`owner`, or the module that did) and when; `unlink LINK_ID` (or its first
+other end, who wrote it (`owner`, or the module that did) and when, and the `revision` of the target
+it means, when a module that made a copy of it said so (`toft use`); `unlink LINK_ID` (or its first
 characters) removes one (`LINK_NOT_FOUND`). From a tenant, a link personal's catalog keeps is shown
 as `personal:LINK_ID`, and is read-only there like personal's artifacts (`unlink` is
 `PERSONAL_READ_ONLY`). `set_status ID superseded --superseded-by NEW` and the `supersedes` link are
@@ -265,7 +266,8 @@ personal's text never a tenant's.
 **Many links at once.** Two more hidden operations are for a module that gathers things by their
 links, as the work plugin's initiatives do. `artifacts.linked` gives the links of up to a whole
 list of artifacts in one read, each with what its other end is (`trashed` for one in the trash,
-`missing` for one that is gone, `run` for a run, which `runs.named` names). `artifacts.relink` makes
+`missing` for one that is gone, `run` for a run, which `runs.named` names), and with the `revision`
+that a copy was made of, on the link that Use here wrote. `artifacts.relink` makes
 some links and takes others away, and takes things out of the inbox or puts them back, all of it or
 none. Those links are the owner's (`written_by`), and `artifacts.undo` has nothing to do with them:
 the report holds what they replaced, and the module's own undo gives it back (`restore`, `unsort`).

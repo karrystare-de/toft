@@ -50,6 +50,11 @@ _CHILD_RUN = re.compile(
 )
 
 
+def without_child_run(hint: str) -> str:
+    """A hint without that note, for one that is told as a sentence and is nobody's failed run."""
+    return _CHILD_RUN.sub("", hint)
+
+
 class Tenant(Protocol):
     """What the Dispatcher reads of the tenant it runs for: its name, its environment, whether
     it is archived, and whether it is personal read from a tenant session (`read_only`).

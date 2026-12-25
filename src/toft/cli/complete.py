@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 
 from toft.api import command_groups
-from toft.cli.commands import TOP_COMMANDS, top_command
+from toft.cli.commands import SHORT, TOP_COMMANDS, short_for, top_command
 from toft.cli.flags import (
     GLOBALS,
     PASS_ON,
@@ -185,9 +185,11 @@ def _candidates(words: list[str], ops: list[OperationInfo], finder: NameFinder) 
             rest.append(w)
     tree = command_groups(ops)
     if not rest:
-        return [*sorted(tree), *(c.name for c in TOP_COMMANDS), *TOP_FLAGS]
+        return [*sorted(tree), *(c.name for c in TOP_COMMANDS), *SHORT, *TOP_FLAGS]
     if (command := top_command(rest[0])) is not None:
         return command.offered(rest[1:])
+    if (short := short_for(rest[0], ops)) is not None:
+        return _for_operation(short, rest[1:], cur, prev, ops, finder)
     if rest[0] not in tree:
         return []
     if len(rest) == 1:  # `fetch-many` is an alias of `fetch_many`: offered once a dash is typed

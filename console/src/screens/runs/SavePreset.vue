@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Keep a call under a name: a run's (`from: { run_id }`), its operation and what history kept of
-// its params; the one a form holds (`{ operation, params }`); or that of one of personal's presets
-// (`{ of }`) as one of the tenant's own. A name that is taken is replaced only when that is asked for.
+// its params; or the one a form holds (`{ operation, params }`). A name that is taken is replaced
+// only when that is asked for.
 import { computed, ref, shallowRef, useId } from 'vue'
 import { Failure, failureOf, inLevel } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
@@ -20,13 +20,11 @@ const props = defineProps<{
   operation: string
   params: Record<string, unknown>
   asks: Pick<ToGive, 'field'>[]
-  from: { run_id: string } | { of: string } | { operation: string; params: Record<string, unknown> }
-  /** The description to begin with. */
-  described?: string | null
+  from: { run_id: string } | { operation: string; params: Record<string, unknown> }
 }>()
 const emit = defineEmits<{ saved: [Saved]; cancel: [] }>()
 const name = ref(props.called)
-const description = ref(props.described ?? '')
+const description = ref('')
 const id = useId()
 const given = computed(() => Object.fromEntries(Object.entries(props.params).filter(([, value]) => value !== null)))
 const saving = ref(false)
