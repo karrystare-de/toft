@@ -1,7 +1,7 @@
 // Screen 29: the list of a level's artifacts, its filters, its saved views, and Global's counts.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { REAL } from './answers'
-import { addressesSeen, type Answers, type Asked, close, focused, later, open, refused, settled } from './page'
+import { addressesSeen, type Answers, type Asked, close, focused, later, open, refused, settled, undoneBy } from './page'
 
 afterEach(close)
 const LEVEL = '/api/levels/acme'
@@ -161,18 +161,29 @@ describe('saved views', () => {
     const kept = new Map(first.map((view) => [(view as { name: string }).name, view]))
     const [views] = REAL.views.views
     const took = (body: unknown) => body as { name: string }
+    /** Do it; an undo gives back what was there, unless it was changed since. */
+    const doing = (name: string, to: object | null) => {
+      const was = kept.get(name)
+      if (to) kept.set(name, to)
+      else kept.delete(name)
+      return undoneBy(() => {
+        if (kept.get(name) !== (to ?? undefined)) return refused(409, 'CHANGED_SINCE', `the view ${name} was changed since`, 'Change it.', true)
+        if (was) kept.set(name, was)
+        else kept.delete(name)
+        return {}
+      }, { operation: 'artifacts.views' })
+    }
     return {
       kept,
       answers: {
         [`${LEVEL}/views`]: () => ({ views: [...kept.values()], pins: [], recent: [] }),
         [`POST ${LEVEL}/views/save`]: ({ body }: Asked) => {
           const pinned = (kept.get(took(body).name) as { pinned?: boolean } | undefined)?.pinned ?? false
-          kept.set(took(body).name, { ...views, ...took(body), pinned })
-          return {}
+          return doing(took(body).name, { ...views, ...took(body), pinned })
         },
-        [`POST ${LEVEL}/views/delete`]: ({ body }: Asked) => { kept.delete(took(body).name); return {} },
-        [`POST ${LEVEL}/views/pin`]: ({ body }: Asked) => { kept.set(took(body).name, { ...kept.get(took(body).name), pinned: true }); return {} },
-        [`POST ${LEVEL}/views/unpin`]: ({ body }: Asked) => { kept.set(took(body).name, { ...kept.get(took(body).name), pinned: false }); return {} },
+        [`POST ${LEVEL}/views/delete`]: ({ body }: Asked) => doing(took(body).name, null),
+        [`POST ${LEVEL}/views/pin`]: ({ body }: Asked) => doing(took(body).name, { ...kept.get(took(body).name), pinned: true }),
+        [`POST ${LEVEL}/views/unpin`]: ({ body }: Asked) => doing(took(body).name, { ...kept.get(took(body).name), pinned: false }),
       } as Answers,
     }
   }

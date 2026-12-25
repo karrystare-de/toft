@@ -3,10 +3,8 @@
 import { onBeforeUnmount, ref, shallowRef } from 'vue'
 import { type Failure, inLevel, post } from './api'
 import { attempt, changed, tell, tellFailure } from './notices'
-import { takenBack } from './undos'
+import { takenBack, type Told } from './undos'
 
-/** What a change says: the run that `changes/RUN_ID/undo` takes back, when it can be. */
-export interface Changed { undo?: string | null }
 /** What was done, in words: said before the answer comes, or made of it. */
 type Said<Answer> = string | ((answer: Answer) => string)
 type Body = object | (() => Promise<object>)
@@ -64,33 +62,32 @@ export function useChanges(level: () => string, then: () => Promise<unknown>) {
   /** Do one: true when it was done. `what` says what was done, and by which operation; `refused`
    * shows why not in place of a notice. A `body` that has to be made first can do something before
    * it, and when that fails nothing is changed. */
-  const change = async <Answer extends Changed>(
+  const change = async <Answer extends object>(
     path: string[], body: Body, what: Said<Answer>, refused?: (failure: Failure) => void,
   ): Promise<boolean> => await alone(() => inTurn(path, body, what, refused)) ?? false
 
   /** The same after the one that is being made, and never instead of it: for what nobody does
    * twice by a slip of the hand, such as a text they typed or a card they moved. */
-  function inTurn<Answer extends Changed>(
+  function inTurn<Answer extends object>(
     path: string[], body: Body, what: Said<Answer>, refused?: (failure: Failure) => void,
   ): Promise<boolean> {
     const there = level() // where it was made, wherever the reader is by the time of an undo
     return queued(() => make(there, path, body, what, refused))
   }
-  async function make<Answer extends Changed>(
+  async function make<Answer extends object>(
     there: string, path: string[], body: Body, what: Said<Answer>, refused?: (failure: Failure) => void,
   ): Promise<boolean> {
     let said = ''
-    let run: string | null | undefined
+    let told: Told = {}
     const done = await attempt(async () => {
-      const answer = await post<Answer>(inLevel(there, ...path), typeof body === 'function' ? await body() : body)
-      run = answer.undo
+      const answer = await post<Answer & Told>(inLevel(there, ...path), typeof body === 'function' ? await body() : body)
+      told = answer
       said = typeof what === 'string' ? what : what(answer)
       return answer
     }, refused)
-    if (done && run) {
-      // what there is now shows also when it was not undone: something else changed it since
-      changed(said, takenBack(there, run, then))
-    } else if (done) tell('Nothing changed: it was so already.')
+    // what there is now shows also when it was not undone: something else changed it since
+    if (done && told.runs_made?.length) changed(said, takenBack(told, then))
+    else if (done) tell('Nothing changed: it was so already.')
     await then()
     return done
   }

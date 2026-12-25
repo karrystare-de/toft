@@ -5,6 +5,7 @@ import { defineComponent, h, ref } from 'vue'
 import readme from '../README.md?raw'
 import { useKey } from '../src/keys'
 import { changed } from '../src/notices'
+import { inPage } from '../src/undos'
 import { GLOBAL, GROUPS } from '../src/screens'
 import { artifactOf, formOf, initiativeOf, LOOK, madeOf, REAL, taskOf, TASKS } from './answers'
 import './drawing'
@@ -185,7 +186,7 @@ async function all(address: string, answers: Answers, typed?: Record<string, str
   const page = await open(address, { [`${RUNS}/counts`]: refused(500, 'X', 'no counts', 'Look.'), ...answers }, typed)
   await vi.dynamicImportSettled() // some pages come in a file of their own
   await settled()
-  changed('Moved', { level: 'acme', back: async () => {} }, { label: 'Open', run: () => undefined })
+  changed('Moved', inPage('acme', async () => {}), { label: 'Open', run: () => undefined })
   await settled()
   return page
 }

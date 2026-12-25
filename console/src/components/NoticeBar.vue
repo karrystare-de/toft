@@ -4,15 +4,18 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { focusIfLost } from '../focus'
 import { isTyping, useKey } from '../keys'
-import { actNow, hide, hold, notice, undoLast, undoNow } from '../notices'
+import { actNow, hide, hold, notice } from '../notices'
 import { askAgain } from '../poll'
 import { visible } from '../text'
+import { undoNow } from '../undoing'
 import KeyButton from './KeyButton.vue'
 import WarningList from './WarningList.vue'
 
 /** The level the page is in; null in Global. */
 const props = defineProps<{ level: string | null }>()
-const undo = () => void (notice.value?.undo ? undoNow(props.level) : undoLast(props.level, askAgain))
+const undo = () => void undoNow(props.level, askAgain)
+/** What it says on this page: a level's own names are said in that level alone. */
+const words = computed(() => notice.value?.on?.(props.level) ?? notice.value)
 // the notice's own button has Ctrl+Z while it is there. Alt+Z switches a Vietnamese keyboard, also in
 // the middle of a word: in a field it takes back no more than what the reader sees
 useKey(() => (notice.value?.undo ? undefined : 'Ctrl+Z'), undo, () => !isTyping())
@@ -41,7 +44,8 @@ watch(notice, async () => {
 // and without its buttons
 const said = computed(() => {
   if (!notice.value || notice.value.quiet) return null
-  const { text, hint, warnings, act, undo: change, failed } = notice.value
+  const { act, undo: change, failed } = notice.value
+  const { text = '', hint, warnings } = words.value ?? {}
   const parts = [text, hint, ...(warnings ?? []).map(({ message }) => message), act && `Alt+D: ${act.label}.`, change && 'Ctrl+Z takes it back.']
   return { text: visible(parts.filter(Boolean).join(' ')), failed }
 })
@@ -81,9 +85,9 @@ onBeforeUnmount(() => { for (const what of WHEN) document.removeEventListener(wh
   <div ref="box" class="notice-place" :class="{ up }" @focusin="entered" @focusout="gone">
     <div v-if="notice" class="notice" :class="{ failed: notice.failed }" role="group" aria-label="Notice" @mouseenter="hold('mouse', true)" @mouseleave="hold('mouse', false)">
       <span class="notice-said">
-        {{ visible(notice.text) }}
-        <span v-if="notice.hint" class="notice-hint">{{ visible(notice.hint) }}</span>
-        <WarningList :warnings="notice.warnings ?? []" />
+        {{ visible(words?.text ?? '') }}
+        <span v-if="words?.hint" class="notice-hint">{{ visible(words.hint) }}</span>
+        <WarningList :warnings="words?.warnings ?? []" />
       </span>
       <KeyButton v-if="notice.act" keys="Alt+D" look="link" @press="actNow">{{ notice.act.label }}</KeyButton>
       <KeyButton v-if="notice.undo" keys="Ctrl+Z" look="link" :key-when="() => !isTyping()" @press="undo">Undo</KeyButton>

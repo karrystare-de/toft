@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { changed } from '../src/notices'
+import { inPage } from '../src/undos'
 import { GLOBAL, GROUPS } from '../src/screens'
 import { type Asked, close, counts, later, open, refused, row, settled, START } from './page'
 
@@ -192,7 +193,7 @@ describe('a notice', () => {
   it('offers Undo for what can be undone, by its key too, then goes away', async () => {
     const page = await open('/l/acme/runs')
     const undo = vi.fn(async () => {})
-    changed('Moved to raw', { level: 'acme', back: undo })
+    changed('Moved to raw', inPage('acme', undo))
     await settled()
     expect(page.the('.notice', '').textContent).toContain('Moved to raw')
     await page.press('Alt+Z')

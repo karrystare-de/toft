@@ -1,0 +1,146 @@
+// What a press of Ctrl+Z does (design, "Undo reaches back"): it takes back the newest change, as it was
+// left, or nothing, and says which. A newer one that can't be taken back is said first; the press
+// after that goes past it. One press is done after the other, and after what is being sent.
+import { allSent, Failure, failureOf, inLevel, isSending, type Issue, post, warningsIn } from './api'
+import { labelOf } from './levels'
+import { notice, show, tell, type Words } from './notices'
+import { follow } from './screens/search/started'
+import { areBack, type Change, changesFrom, inItsLevel, isAnyBefore, isAway, nextOf, ofRun, type Run, sayOf } from './undos'
+
+const LONGEST = 20_000 // ms that a press waits for a change that is being sent
+const NAMED = 2 // of the changes that can't be taken back, when there are more
+
+const ended = (text: string) => `${text}${/[.!?…]$/.test(text) ? '' : '.'}`
+const why = ({ message, hint }: Issue, ...more: string[]) =>
+  [ended(`${message.charAt(0).toUpperCase()}${message.slice(1)}`), hint, ...more].filter(Boolean).join(' ')
+/** Say why nothing was undone. It stays until it is read. */
+const refuse = (words: Words, on?: (here: string | null) => Words): void => {
+  toRead += 1
+  show({ ...words, on, failed: true })
+}
+
+// -- one after the other --------------------------------------------------------------------------
+
+let line: Promise<void> = Promise.resolve()
+let presses = 0 // that wait, or are being done
+let toRead = 0 // how often something was said that the next press is to come after
+/** Of two quick presses the second is for the change before: it waits for the first, and does nothing
+ * when that one said something its reader could not know as they pressed. */
+function inTurn(work: () => Promise<void>): Promise<void> {
+  const before = toRead
+  presses += 1
+  sayUndoing()
+  return (line = line.then(async () => {
+    try {
+      if (toRead === before) await work()
+    } catch (error) {
+      refuse({ text: 'Nothing was undone', hint: why(failureOf(error)) })
+    }
+    presses -= 1
+    if (presses && toRead === before) sayUndoing()
+  }))
+}
+const sayUndoing = (): void => show({
+  text: 'Undoing…', stays: true, quiet: presses < 2,
+  hint: presses < 2 ? null : `Ctrl+Z was pressed again: ${presses === 2 ? 'the change before it is next' : `${presses - 1} changes before it are next`}.`,
+})
+
+// -- one change -----------------------------------------------------------------------------------
+
+type Begun = { started?: string } & Record<string, unknown>
+/** Have the console take its runs back, the last one first; what it says of that. */
+async function askFor({ level, runs }: Change): Promise<Record<string, unknown>> {
+  const [last = '', ...others] = runs.map(({ run_id }) => run_id).reverse()
+  const path = level === null ? `/api/tenants/changes/${encodeURIComponent(last)}/undo` : inLevel(level, 'changes', last, 'undo')
+  const said = await post<Begun>(path, others.length ? { with: others } : {})
+  if (!said.started || level === null) return said
+  const { errors, report } = await follow(level, said.started, ({ ended }) => ended) // it may take long
+  if (errors?.[0]) throw new Failure(errors[0])
+  return report ?? {}
+}
+
+async function takeBack(change: Change): Promise<void> {
+  const its = { ...change } // as it is before its runs are taken back
+  const words = (how: string, hint: string | null, away: string | null, warnings: Issue[] = []) => (here: string | null): Words => ({
+    text: `${how}${inItsLevel(its, here)}: ${sayOf(its, here)}`,
+    ...(isAway(change, here) ? { hint: away } : { hint, warnings }),
+  })
+  let failure: Failure
+  try {
+    let warnings: Issue[] = []
+    const more = await change.back(async () => {
+      const said = await askFor(change)
+      warnings = warningsIn(said)
+      return said
+    })
+    change.over = true
+    areBack(its.runs)
+    const on = words('Undone', typeof more === 'string' ? more : null, null, warnings)
+    return show({ ...on(change.level), on })
+  } catch (error) {
+    failure = failureOf(error)
+  }
+  change.over = failure.over
+  const next = !change.over ? 'Ctrl+Z again tries it once more.' : isAnyBefore(change) ? 'Ctrl+Z again takes back the change before it.' : ''
+  const on = words('Not undone', why(failure, next), [`A page of ${labelOf(change.level ?? '')} can show why.`, next].filter(Boolean).join(' '))
+  refuse(on(change.level), on)
+}
+
+// -- what is pressed ------------------------------------------------------------------------------
+
+let promised: Change | undefined // what a notice said the next press takes back
+/** Take back what the notice tells of; `then` shows what there is after another change. */
+export function undoNow(here: string | null, then: () => void): Promise<void> {
+  const change = notice.value?.undo
+  return change && !isSending() ? inTurn(() => takeBack(change)) : undoLast(here, then)
+}
+
+/** Take back the change of a run, from that run's page. */
+export function undoRun(run: Run, about: string | null, then: () => unknown): Promise<void> {
+  return inTurn(() => takeBack(ofRun(run, about)).finally(then))
+}
+
+/** Take back the newest change that can be, wherever this page made it, or anyone in the level of the
+ * page (`here`); `then` shows what there is once one is undone whose page does not. */
+export function undoLast(here: string | null, then: () => void): Promise<void> {
+  return inTurn(async () => {
+    if (!await allSent(LONGEST)) return refuse({ text: 'Nothing was undone: a change is still being made', hint: 'Press Ctrl+Z again once it is there.' })
+    let changes: Change[]
+    try {
+      changes = await changesFrom(here)
+    } catch (error) {
+      return refuse({ text: "Nothing was undone: toft can't tell now what was changed last", hint: why(failureOf(error)) })
+    }
+    const { next, newer } = nextOf(changes)
+    const other = promised && next && !next.own && next !== promised && next.at > promised.at
+    promised = undefined
+    if (newer.length || other) {
+      for (const one of newer) one.told = true
+      promised = next
+      const on = saysNewer(newer, next)
+      return refuse(on(here), on)
+    }
+    if (next) return await takeBack(next).finally(next.text ? undefined : then)
+    tell(here === null ? 'Nothing to undo' : `Nothing to undo in ${labelOf(here)}`, {
+      hint: 'Ctrl+Z takes back the last ten changes of an hour. A run that can still be undone has Undo on its page.',
+    })
+  })
+}
+/** That nothing was undone yet, as something newer is there, and what the next press is for. */
+const saysNewer = (newer: readonly Change[], next?: Change) => (here: string | null): Words => {
+  const said = (one: Change) => ended(sayOf(one, here)) + (isAway(one, here) ? ` It was${inItsLevel(one, here)}.` : '')
+  const more = newer.length - NAMED
+  const named = [...newer.slice(0, NAMED).map(said), more > 0 ? `And ${more} more.` : ''].filter(Boolean).join(' ')
+  const what = newer.length === 1 ? 'the last change' : `the last ${newer.length} changes`
+  return {
+    text: newer.length ? `Nothing was undone: ${what} can't be. ${named}` : 'Nothing was undone: something newer was changed meanwhile.',
+    hint: next ? `Ctrl+Z again takes back${inItsLevel(next, here)}: ${sayOf(next, here)}` : 'Nothing before that can be undone.',
+  }
+}
+
+/** For a test: a page that starts anew has pressed nothing. */
+export function forgetPresses(): void {
+  line = Promise.resolve()
+  presses = 0
+  promised = undefined
+}

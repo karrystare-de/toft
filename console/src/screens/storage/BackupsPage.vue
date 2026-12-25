@@ -10,8 +10,7 @@ import { humanSize } from '../../size'
 import { visible } from '../../text'
 import { ago, wholeMoment } from '../../time'
 import CallBox from '../search/CallBox.vue'
-import type { Started, Values } from '../search/form'
-import { make } from '../search/started'
+import type { Values } from '../search/form'
 import BackupPlan from './BackupPlan.vue'
 import { goingOn, holdsOf, telling, underWay, useBackups } from './backups'
 import { useLook } from './doctor'
@@ -51,10 +50,6 @@ const said = (operation: string) => (report: Record<string, unknown>): string =>
   if (operation === 'backup.prune') return `Pruned ${counted(Number(report.deleted ?? 0))} (backup.prune). Deleted backups can’t be restored.`
   return `Deleted ${its} (backup.delete).`
 }
-/** A backup that was just made is taken back by deleting it. */
-function undo({ operation, report }: Started): (() => Promise<unknown>) | null {
-  return operation === 'backup.create' && report?.name ? () => make(level, 'backup.delete', { name: String(report.name) }) : null
-}
 </script>
 
 <template>
@@ -62,7 +57,7 @@ function undo({ operation, report }: Started): (() => Promise<unknown>) | null {
     <StorageHead :level="level" :storage="storage" :doctor="doctor" :backups="backups" />
     <CallBox
       v-if="asked" :key="asked.title" :level="level" :operation="asked.operation" :title="asked.title" :act="asked.act" :filled="asked.filled" :shown="asked.shown" fixed :waits="!ready"
-      :then="touch" :said="said(asked.operation)" :undo="undo" :see="telling(level, asked.operation)" @done="asked = null"
+      :then="touch" :said="said(asked.operation)" :see="telling(level, asked.operation)" @done="asked = null"
     >
       <BackupPlan :level="level" :operation="asked.operation" :params="asked.filled" @ready="ready = true" />
     </CallBox>

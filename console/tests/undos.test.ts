@@ -1,172 +1,453 @@
 // Undo for an hour: which change a press takes back, what it says, and what keeps one from going.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Failure } from '../src/api'
-import { changed, hide, tell } from '../src/notices'
-import { changedSince } from '../src/undos'
+import { post } from '../src/api'
+import { attempt, changed, hide, tell } from '../src/notices'
+import { changedSince, inPage, type Listed, takenBack } from '../src/undos'
 import { type Answers, type Asked, close, later, open, refused, settled, type ShownPage } from './page'
 
 afterEach(close)
-const ACME = '/api/levels/acme'
 const text = (page: ShownPage) => page.all('.notice').map((one) => one.textContent?.replace(/\s+/g, ' ').trim()).join()
-/** Make a change that is said as `what`; what was taken back, in order, is in `back`. */
-const back: string[] = []
-const make = (what: string, level: string | null = 'acme') => changed(what, { level, back: async () => void back.push(what) })
-const shown = (answers: Answers = {}, address = '/l/acme/runs') => {
-  back.length = 0
-  return open(address, answers)
+
+/** The console, with the changes that it lists of each level, the newest first; `back` has the runs
+ * that were taken back, in order. */
+const world = { of: {} as Record<string, Listed[]>, back: [] as string[], made: 0 }
+let page: ShownPage
+async function shown(answers: Answers = {}, address = '/l/acme/runs'): Promise<ShownPage> {
+  Object.assign(world, { of: { acme: [], borealis: [] }, back: [], made: 0 })
+  const lists = Object.fromEntries(['acme', 'borealis'].map((level) => [`/api/levels/${level}/changes`, () => ({ changes: world.of[level] })]))
+  return (page = await open(address, { ...lists, ...answers }))
 }
-const made = (run_id: string, operation: string, about: string | null, at: string) => ({ run_id, operation, about, at })
+interface More { level?: string; operation?: string; about?: string | null; undoable?: boolean }
+/** Something is changed in a level, by any page: the console lists it, and takes it back. */
+function change({ level = 'acme', operation = 'artifacts.tag', about = 'sales', undoable = true }: More = {}): Listed {
+  const run = `R${(world.made += 1)}`
+  const one = { run_id: run, operation, about, undoable, at: new Date(Date.now() + world.made).toISOString() }
+  world.of[level] = [one, ...(world.of[level] ?? [])]
+  page.answers[`POST /api/levels/${level}/changes/${run}/undo`] = ({ body }: Asked) => {
+    const all = [run, ...(body as { with?: string[] }).with ?? []]
+    world.back.push(all.join(' '))
+    world.of[level] = (world.of[level] ?? []).filter(({ run_id }) => !all.includes(run_id))
+    return {}
+  }
+  return one
+}
+/** This page changes something, and says it as `what`. */
+function make(what: string, more: More = {}, then?: () => void): Listed {
+  const one = change(more)
+  changed(what, takenBack({ runs_made: [{ ...one, level: more.level ?? 'acme' }] }, then))
+  return one
+}
+const refuse = (one: Listed, code: string, message: string, over = false) => {
+  const its = `POST /api/levels/acme/changes/${one.run_id}/undo`
+  const before = page.answers[its] ?? {}
+  page.answers[its] = refused(409, code, message, 'Look at it.', over)
+  return () => { page.answers[its] = before }
+}
+/** Its answer comes when that is called. */
+function slowly(name: string): () => Promise<void> {
+  const answer = page.answers[name] ?? {}
+  let give: () => void = () => undefined
+  page.answers[name] = (asked: Asked) => new Promise((done) => {
+    give = () => done(typeof answer === 'function' ? answer(asked) : answer)
+  })
+  return async () => { give(); await settled() }
+}
+/** The notice of the change goes: its button and Ctrl+Z beside it would take that one back. */
+const gone = () => later(7000)
 
 describe('Ctrl+Z and Alt+Z', () => {
   it('take back the newest change, say which, and then the one before it', async () => {
-    const page = await shown()
+    await shown()
     make('Moved to raw.')
     make('Renamed it.')
     await later(10_000)
     expect(text(page)).toBe('') // its notice is long gone
     await page.press('Ctrl+Z')
-    expect(back).toEqual(['Renamed it.'])
+    expect(world.back).toEqual(['R2'])
     expect(text(page)).toContain('Undone: Renamed it.')
     await page.press('Alt+Z')
-    expect(back).toEqual(['Renamed it.', 'Moved to raw.'])
+    expect(world.back).toEqual(['R2', 'R1'])
     await page.press('Ctrl+Z')
-    expect(back).toHaveLength(2)
-    expect(text(page)).toContain('Nothing to undo')
+    expect(world.back).toHaveLength(2)
+    expect(text(page)).toContain('Nothing to undo in acme')
   })
   it('go no further back than ten changes, nor than an hour', async () => {
-    const page = await shown()
+    await shown()
     for (let nth = 1; nth <= 12; nth += 1) make(`Change ${nth}.`)
     for (let press = 0; press < 11; press += 1) await page.press('Ctrl+Z')
-    expect(back).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4, 3].map((nth) => `Change ${nth}.`))
-    make('Another.')
-    await later(7000) // its notice goes
+    expect(world.back).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4, 3].map((nth) => `R${nth}`))
+  })
+  it('forget a change of the page after an hour', async () => {
+    await shown()
+    const back = vi.fn(async () => undefined)
+    changed('Left it out.', inPage('acme', back))
+    await gone()
     vi.setSystemTime(Date.now() + 3_600_000)
     await page.press('Ctrl+Z')
-    expect(back).toHaveLength(10)
+    expect(back).not.toHaveBeenCalled()
+    expect(text(page)).toContain('Nothing to undo')
   })
-  it('take two back for two quick presses, one after the other', async () => {
-    const page = await shown()
-    make('One.')
-    let over: () => void = () => {}
-    changed('Two.', { level: 'acme', back: () => new Promise<void>((done) => { over = () => { back.push('Two.'); done() } }) })
+  it('take back the runs of one act together, the last one first', async () => {
+    await shown()
+    const runs = [change(), change()].map((one) => ({ ...one, level: 'acme' }))
+    changed('Made a design, and linked it.', takenBack({ runs_made: runs }))
     await page.press('Ctrl+Z')
-    await page.press('Ctrl+Z')
-    expect(back).toEqual([])
-    over()
-    await settled()
-    expect(back).toEqual(['Two.', 'One.'])
+    expect(world.back).toEqual(['R2 R1'])
   })
-  it('say why a change is not taken back that something later changed, and go on to the one before', async () => {
-    const page = await shown()
-    make('One.')
-    changed('Two.', { level: 'acme', back: () => Promise.reject(changedSince('its title was changed again')) })
+  it('take back what is about a tenant itself, in no level', async () => {
+    await shown({ 'POST /api/tenants/changes/T1/undo': () => { world.back.push('T1'); return {} } }, '/global')
+    changed('Archived borealis.', takenBack({ runs_made: [{ run_id: 'T1', level: null, operation: 'tenant.archive', at: new Date().toISOString(), undoable: true }] }))
+    await gone()
     await page.press('Ctrl+Z')
-    expect(text(page)).toMatch(/Not undone: Two\. It can't be undone any more: its title was changed again.*Ctrl\+Z again takes back the change before it/)
-    await later(20_000)
-    expect(text(page)).toContain('Not undone') // until it is read
-    await page.press('Ctrl+Z')
-    expect(back).toEqual(['One.'])
-  })
-  it('try the same change again when the console did not answer', async () => {
-    let up = false
-    const page = await shown()
-    make('One.')
-    const busy = new Failure({ code: 'LEVEL_BUSY', message: 'something else writes in acme', hint: 'Wait.' })
-    changed('Two.', { level: 'acme', back: () => (up ? Promise.resolve(back.push('Two.')) : Promise.reject(busy)) })
-    page.answers[`${ACME}/changes`] = () => refused(503, 'LEVEL_BUSY', 'something else writes in acme', 'Wait.')
-    await page.press('Ctrl+Z')
-    expect(text(page)).toContain('Not undone: Two.')
-    expect(text(page)).not.toContain('the change before it')
-    up = true
-    await page.press('Ctrl+Z')
-    expect(back).toEqual(['Two.'])
+    expect(world.back).toEqual(['T1'])
+    expect(text(page)).toContain('Undone: Archived borealis.')
   })
   it('do nothing in a text field, whose own undo it is; elsewhere in a form they do', async () => {
-    const page = await shown({}, '/l/acme/artifacts')
+    await shown({}, '/l/acme/artifacts')
     make('One.')
     await later(10_000)
     const field = page.all<HTMLInputElement>('input[type=search], input:not([type])')[0] as HTMLInputElement
     field.focus()
     for (const keys of ['Ctrl+Z', 'Alt+Z']) await page.press(keys)
-    expect([back, text(page)]).toEqual([[], ''])
+    expect([world.back, text(page)]).toEqual([[], ''])
     field.blur()
     await page.press('Ctrl+Z')
-    expect(back).toEqual(['One.'])
+    expect(world.back).toEqual(['R1'])
   })
   it('take back what the notice shows with Alt+Z in a field too, as its button does', async () => {
-    const page = await shown({}, '/l/acme/artifacts')
+    await shown({}, '/l/acme/artifacts')
     make('One.')
     await settled()
     const field = page.all<HTMLInputElement>('input[type=search], input:not([type])')[0] as HTMLInputElement
     field.focus()
     await page.press('Ctrl+Z')
-    expect(back).toEqual([])
+    expect(world.back).toEqual([])
     expect(page.button('Undo').textContent).toContain('CtrlZ') // Alt+Z switches a Vietnamese keyboard
     await page.press('Alt+Z')
-    expect(back).toEqual(['One.'])
+    expect(world.back).toEqual(['R1'])
   })
-  it('take back what another tab changed here, or this one before it was loaded again', async () => {
-    let of: string[] = []
-    const undo = ({ path }: Asked) => { of.push(path.split('/').at(-2) ?? ''); return {} }
-    const page = await shown({
-      [`${ACME}/changes`]: { changes: [
-        made('R8', 'docs.set_stage', 'Orders <b>design', '2026-12-22T14:58:00Z'),
-        made('R7', 'work.update', null, '2026-12-22T14:57:00Z'),
-      ] },
-      [`POST ${ACME}/changes/R8/undo`]: undo, [`POST ${ACME}/changes/R7/undo`]: undo,
-    })
+  it('wait until a question over the page is answered', async () => {
+    await shown()
     make('One.')
-    await page.press('Ctrl+Z')
-    expect([back, of]).toEqual([['One.'], []])
-    await page.press('Ctrl+Z')
-    expect(of).toEqual(['R8'])
-    expect(text(page)).toMatch(/Undone: docs\.set_stage of Orders <b>design, at \d\d:58/)
-    await page.press('Ctrl+Z')
-    expect(of).toEqual(['R8', 'R7'])
-    of = []
-    await page.press('Ctrl+Z')
-    expect(of).toEqual([])
-    expect(text(page)).toContain('Nothing to undo')
+    await page.press('Ctrl+K')
+    await page.press('Ctrl+Z', document.body)
+    expect(world.back).toEqual([])
   })
-  it('go past a change that was taken back in another tab, or on the page of its run', async () => {
-    const page = await shown({ [`${ACME}/changes`]: { changes: [made('R7', 'work.update', null, '2026-12-22T14:57:00Z')] } })
-    const by = (run: string) => changed(run, { level: 'acme', run, back: async () => void back.push(run) })
-    for (const run of ['R7', 'R8']) by(run)
-    await later(7000) // the notice of R8 is gone: its button would undo that one
-    let asked: (() => void) | undefined
-    const answer = page.answers[`${ACME}/changes`]
-    page.answers[`${ACME}/changes`] = () => new Promise((done) => { asked = () => done(answer) })
+  it('have the page show what there is, once its own change is taken back, and once another’s is', async () => {
+    await shown()
+    const then = vi.fn()
+    make('One.', {}, then)
     await page.press('Ctrl+Z')
-    by('R9') // made while the console was asked, so it can't say it
-    asked?.()
-    await settled()
-    expect(back).toEqual(['R9'])
-    page.answers[`${ACME}/changes`] = answer ?? {}
-    await page.press('Ctrl+Z')
-    expect(back).toEqual(['R9', 'R7']) // R8 is over
-  })
-  it('name the level of a change that was made in another one, and undo it there', async () => {
-    const page = await shown({}, '/l/borealis/runs')
-    make('Moved to raw.')
-    await page.press('Ctrl+Z')
-    expect(back).toEqual(['Moved to raw.'])
-    expect(text(page)).toContain('Undone in acme: Moved to raw.')
-  })
-  it('ask the page what there is now, once a change of another tab is taken back', async () => {
-    const page = await shown({
-      [`${ACME}/changes`]: { changes: [made('R8', 'artifacts.tag', 'sales', '2026-12-22T14:58:00Z')] },
-      [`POST ${ACME}/changes/R8/undo`]: {},
-    })
+    expect(then).toHaveBeenCalledTimes(1)
+    change()
+    await gone()
     const before = page.of('/acme/runs').length
     await page.press('Ctrl+Z')
     expect(page.of('/acme/runs').length).toBe(before + 1)
   })
-  it('wait until a question over the page is answered', async () => {
-    const page = await shown()
+})
+
+describe('a press that is refused', () => {
+  it('says why a change is not taken back that something later changed, and goes on to the one before', async () => {
+    await shown()
     make('One.')
-    await page.press('Ctrl+K')
-    await page.press('Ctrl+Z', document.body)
-    expect(back).toEqual([])
+    refuse(make('Two.'), 'CHANGED_SINCE', "it can't be undone any more: its title was changed since", true)
+    await page.press('Ctrl+Z')
+    expect(text(page)).toMatch(/Not undone: Two\. It can't be undone any more: its title was changed since.*Ctrl\+Z again takes back the change before it/)
+    await later(20_000)
+    expect(text(page)).toContain('Not undone') // until it is read
+    await page.press('Ctrl+Z')
+    expect(world.back).toEqual(['R1'])
+  })
+  it('tries the same change again unless the console said that it is over', async () => {
+    await shown()
+    make('One.')
+    const free = refuse(make('Two.'), 'CATALOG_BUSY', 'something else writes in work.sqlite')
+    await page.press('Ctrl+Z')
+    expect(text(page)).toMatch(/Not undone: Two\..*Ctrl\+Z again tries it once more\./)
+    expect(text(page)).not.toContain('the change before it')
+    await page.press('Ctrl+Z')
+    expect(world.back).toEqual([])
+    free()
+    await page.press('Ctrl+Z')
+    expect(world.back).toEqual(['R2'])
+  })
+  it('does so of a change in the page alone', async () => {
+    await shown()
+    make('One.')
+    changed('Left it out.', inPage('acme', () => Promise.reject(changedSince('it is typed in again'))))
+    await page.press('Ctrl+Z')
+    expect(text(page)).toContain("Not undone: Left it out. It can't be undone any more: it is typed in again")
+    await page.press('Ctrl+Z')
+    expect(world.back).toEqual(['R1'])
+  })
+  it('names no change before it when there is none', async () => {
+    await shown()
+    refuse(make('One.'), 'CHANGED_SINCE', 'its title was changed since', true)
+    await page.press('Ctrl+Z')
+    expect(text(page)).toContain('Not undone: One.')
+    expect(text(page)).not.toContain('Ctrl+Z again')
+  })
+  it('changes nothing when the level can’t say what was changed last', async () => {
+    await shown()
+    make('One.')
+    await gone()
+    const list = page.answers['/api/levels/acme/changes']
+    page.answers['/api/levels/acme/changes'] = refused(503, 'CATALOG_BUSY', 'something else writes in runs.sqlite', 'Try again.')
+    await page.press('Ctrl+Z')
+    expect(world.back).toEqual([])
+    expect(text(page)).toContain("Nothing was undone: toft can't tell now what was changed last Something else writes in runs.sqlite. Try again.")
+    page.answers['/api/levels/acme/changes'] = list ?? {}
+    await page.press('Ctrl+Z')
+    expect(world.back).toEqual(['R1'])
+  })
+  it('follows an undo that takes long to its end, and says why it failed', async () => {
+    await shown()
+    const one = make('Made a backup.')
+    let ended = false
+    page.answers[`POST /api/levels/acme/changes/${one.run_id}/undo`] = { started: 'S' }
+    page.answers['/api/levels/acme/started/S'] = () => (ended
+      ? { ended: true, operation: 'backup.delete', run_id: 'R9', status: 'failed', report: null, warnings: [], errors: [{ code: 'FILE_BUSY', message: 'a program has it open', hint: 'Close it.' }] }
+      : { ended: false, operation: 'backup.delete', run_id: 'R9', status: 'running' })
+    await page.press('Ctrl+Z')
+    expect(text(page)).toContain('Undoing…')
+    ended = true
+    page.answers['/api/calls'] = { calls: [] }
+    await later(5000)
+    expect(text(page)).toMatch(/Not undone: Made a backup\. A program has it open\. Close it\. Ctrl\+Z again tries it once more/)
+  })
+})
+
+describe('what was changed by another tab, or before the page was loaded again', () => {
+  it('is taken back in its own level, the newest first of all', async () => {
+    await shown()
+    change({ operation: 'work.update', about: null })
+    make('One.')
+    change({ operation: 'docs.set_stage', about: 'Orders <b>design' })
+    await gone()
+    await page.press('Ctrl+Z')
+    expect(world.back).toEqual(['R3'])
+    expect(text(page)).toMatch(/Undone: docs\.set_stage of Orders <b>design, at \d\d:\d\d:\d\d/)
+    await page.press('Ctrl+Z')
+    await page.press('Ctrl+Z')
+    expect(world.back).toEqual(['R3', 'R2', 'R1'])
+    await page.press('Ctrl+Z')
+    expect(text(page)).toContain('Nothing to undo')
+  })
+  it('is left alone from another level, and from Global, also once its own was asked', async () => {
+    for (const [address, name] of [['/l/borealis/runs', 'Borealis'], ['/global/runs', '']] as const) {
+      await shown()
+      make('Mine.')
+      change({ about: 'theirs' })
+      await gone()
+      await page.press('Ctrl+Z') // it is R2, of another tab, and the page has heard of it now
+      change({ about: 'theirs' })
+      const free = refuse(world.of.acme?.[0] as Listed, 'CATALOG_BUSY', 'busy')
+      await page.press('Ctrl+Z')
+      free()
+      window.history.pushState(null, '', address)
+      window.dispatchEvent(new PopStateEvent('popstate'))
+      await later(1000)
+      await page.press('Ctrl+Z')
+      expect(world.back, name).toEqual(['R2', 'R1'])
+      await page.press('Ctrl+Z')
+      expect(world.back, name).toHaveLength(2)
+      expect(text(page)).toContain('Nothing to undo')
+      close()
+    }
+  })
+  it('is over once another tab took it back, or the page of its run', async () => {
+    await shown()
+    make('One.')
+    make('Two.')
+    await gone()
+    world.of.acme = world.of.acme?.filter(({ run_id }) => run_id !== 'R2') ?? []
+    await page.press('Ctrl+Z')
+    expect(world.back).toEqual(['R1'])
+  })
+  it('does not hide what this page made while it asked', async () => {
+    await shown()
+    make('One.')
+    await gone()
+    const answered = slowly('/api/levels/acme/changes')
+    await page.press('Ctrl+Z')
+    const one = change()
+    world.of.acme = world.of.acme?.filter((other) => other !== one) ?? [] // the answer was on its way
+    changed('Two.', takenBack({ runs_made: [{ ...one, level: 'acme' }] }))
+    await answered()
+    expect(world.back).toEqual(['R2'])
+  })
+})
+
+describe('a newer change that nothing takes back', () => {
+  it('is said first, with what the next press takes back', async () => {
+    await shown()
+    change({ about: 'Alpha' })
+    change({ operation: 'docs.save', about: 'Beta', undoable: false })
+    await page.press('Ctrl+Z')
+    expect(world.back).toEqual([])
+    expect(text(page)).toMatch(/Nothing was undone: the last change can't be\. docs\.save of Beta, at \d\d:\d\d:\d\d\. ?Ctrl\+Z again takes back: artifacts\.tag of Alpha, at \d\d:\d\d:\d\d\./)
+    await later(60_000)
+    expect(text(page)).toContain('Nothing was undone') // until it is read
+    await page.press('Ctrl+Z')
+    expect(world.back).toEqual(['R1'])
+  })
+  it('costs one press, however many there are, and is said once', async () => {
+    await shown()
+    make('One.')
+    make('Two.')
+    for (const about of ['a', 'b', 'c', 'd', 'e']) change({ operation: 'docs.save', about, undoable: false })
+    await gone()
+    await page.press('Ctrl+Z')
+    expect(text(page)).toMatch(/the last 5 changes can't be\. docs\.save of e, at \S+ docs\.save of d, at \S+ And 3 more\. ?Ctrl\+Z again takes back: Two\./)
+    expect(text(page)).not.toContain('of c')
+    await page.press('Ctrl+Z')
+    await page.press('Ctrl+Z')
+    expect(world.back).toEqual(['R2', 'R1'])
+  })
+  it('is said too when this page made it', async () => {
+    await shown()
+    make('One.')
+    make('Saved a version.', { undoable: false })
+    await settled()
+    expect(text(page)).toContain("Saved a version. This can't be undone.")
+    await page.press('Ctrl+Z')
+    expect(world.back).toEqual([])
+    expect(text(page)).toContain("the last change can't be. Saved a version.")
+    await page.press('Ctrl+Z')
+    expect(world.back).toEqual(['R1'])
+  })
+  it('is all there is to say when nothing before it can be', async () => {
+    await shown()
+    change({ undoable: false })
+    await page.press('Ctrl+Z')
+    expect(text(page)).toContain('Nothing before that can be undone.')
+    await page.press('Ctrl+Z')
+    expect(text(page)).toContain('Nothing to undo in acme')
+  })
+  it('is said anew of one that came meanwhile, and so is any other change', async () => {
+    await shown()
+    change()
+    change({ undoable: false })
+    await page.press('Ctrl+Z')
+    change({ operation: 'runs.cancel', undoable: false })
+    await page.press('Ctrl+Z')
+    expect(text(page)).toContain('the last change can\'t be. runs.cancel')
+    change({ operation: 'work.update', about: 'a task' })
+    await page.press('Ctrl+Z') // another tab made it since: the reader was told of R1
+    expect(world.back).toEqual([])
+    expect(text(page)).toMatch(/something newer was changed meanwhile\. ?Ctrl\+Z again takes back: work\.update of a task/)
+    await page.press('Ctrl+Z')
+    expect(world.back).toEqual(['R4'])
+  })
+})
+
+describe('a press while something is on its way', () => {
+  it('is for the change that is being sent', async () => {
+    await shown()
+    make('One.')
+    await gone()
+    page.answers['POST /api/levels/acme/tag'] = () => ({ runs_made: [{ ...change(), level: 'acme' }] })
+    const answered = slowly('POST /api/levels/acme/tag')
+    let said: object = {}
+    void attempt(async () => (said = await post('/api/levels/acme/tag'))).then(() => changed('Two.', takenBack(said)))
+    await settled()
+    await page.press('Ctrl+Z')
+    await later(3000)
+    expect([world.back, text(page)]).toEqual([[], expect.stringContaining('Undoing…')])
+    await answered()
+    expect(world.back).toEqual(['R2'])
+    expect(text(page)).toContain('Undone: Two.')
+  })
+  it('waits no longer than 20 s, and then changes nothing', async () => {
+    await shown()
+    make('One.')
+    await gone()
+    slowly('POST /api/levels/acme/tag')
+    void attempt(() => post('/api/levels/acme/tag'))
+    await page.press('Ctrl+Z')
+    await later(21_000)
+    expect(world.back).toEqual([])
+    expect(text(page)).toContain('Nothing was undone: a change is still being made')
+  })
+  it('is said at once, also a second one, which is for the change before', async () => {
+    await shown()
+    make('One.')
+    make('Two.')
+    const answered = slowly('POST /api/levels/acme/changes/R2/undo')
+    await page.press('Ctrl+Z')
+    expect(text(page)).toContain('Undoing…')
+    await later(10_000)
+    expect(text(page)).toContain('Undoing…') // as long as it takes
+    await page.press('Ctrl+Z')
+    expect(text(page)).toContain('Ctrl+Z was pressed again: the change before it is next.')
+    expect(world.back).toEqual([])
+    await answered()
+    expect(world.back).toEqual(['R2', 'R1'])
+    expect(text(page)).toContain('Undone: One.')
+  })
+  it('is nothing once the one before it said something to read', async () => {
+    await shown()
+    make('One.')
+    const two = make('Two.')
+    refuse(two, 'CHANGED_SINCE', 'its title was changed since', true)
+    const answered = slowly('POST /api/levels/acme/changes/R2/undo')
+    await page.press('Ctrl+Z')
+    await page.press('Ctrl+Z')
+    await answered()
+    expect(world.back).toEqual([])
+    expect(text(page)).toContain('Not undone: Two.')
+    await page.press('Ctrl+Z')
+    expect(world.back).toEqual(['R1'])
+  })
+})
+
+describe('on a page of another level, and in Global', () => {
+  const goTo = async (address: string) => {
+    window.history.pushState(null, '', address)
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    await later(500)
+  }
+  it.each(['/l/borealis/runs', '/global/runs'])('%s: says the operation, the level and the time, and no name', async (address) => {
+    await shown()
+    make('Tagged Zebra with quagga.', { about: 'Zebra' })
+    make('Renamed Zebra.', { operation: 'docs.rename', about: 'Zebra' })
+    await settled()
+    await goTo(address) // with the notice of it still there
+    expect(text(page)).toMatch(/In acme: docs\.rename, at \d\d:\d\d:\d\d\./)
+    expect(page.shown).not.toMatch(/Zebra|quagga/)
+    await page.press('Ctrl+Z')
+    expect(world.back).toEqual(['R2'])
+    expect(text(page)).toMatch(/Undone in acme: docs\.rename, at \d\d:\d\d:\d\d\./)
+    expect(page.shown).not.toMatch(/Zebra|quagga/)
+    await goTo('/l/acme/runs')
+    expect(text(page)).toContain('Undone: Renamed Zebra.')
+  })
+  it('says why a change was not taken back in its own level alone', async () => {
+    await shown()
+    make('Tagged Zebra.', { about: 'Zebra' })
+    refuse(world.of.acme?.[0] as Listed, 'CHANGED_SINCE', 'Zebra has other tags now', true)
+    await goTo('/l/borealis/runs')
+    await page.press('Ctrl+Z')
+    expect(text(page)).toMatch(/Not undone in acme: artifacts\.tag, at \d\d:\d\d:\d\d\. ?A page of acme can show why\./)
+    expect(page.shown).not.toContain('Zebra')
+  })
+  it('names what can’t be taken back by its operation and level', async () => {
+    await shown()
+    make('Tagged Zebra.', { about: 'Zebra' })
+    make('Saved Zebra.', { operation: 'docs.save', about: 'Zebra', undoable: false })
+    await goTo('/l/borealis/runs')
+    await page.press('Alt+H')
+    await page.press('Ctrl+Z')
+    expect(text(page)).toMatch(/the last change can't be\. docs\.save, at \d\d:\d\d:\d\d\. It was in acme\. ?Ctrl\+Z again takes back in acme: artifacts\.tag, at \d\d:\d\d:\d\d\./)
+    expect(page.shown).not.toContain('Zebra')
+  })
+  it('says of what was only in the page no more than that', async () => {
+    await shown()
+    changed('Left out the note of Zebra.', inPage('acme', async () => undefined))
+    await goTo('/l/borealis/runs')
+    expect(text(page)).toMatch(/In acme: What was typed and left out, at \d\d:\d\d:\d\d\./)
+    expect(page.shown).not.toContain('Zebra')
   })
 })
 

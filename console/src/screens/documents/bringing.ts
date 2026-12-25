@@ -9,16 +9,18 @@ import { changed, partly, tell, tellFailure } from '../../notices'
 import { humanSize } from '../../size'
 import { visible } from '../../text'
 import { wholeMoment } from '../../time'
+import { inPage, type Told, type Undo } from '../../undos'
 import { type Coming, queueOf, whyNot } from '../library/copying'
 import { briefly, counted } from '../library/shapes'
 import { AT_ONCE, type Given, givenOf, weigh } from '../library/weighing'
+import { flushed } from './keeper'
 
 export interface Bringing extends Brought {
   spot: Spot
   how: 'pasted' | 'dropped'
 }
 /** A file that the text is to show, and how it came to be in the library. */
-interface Ready { id: string; title: string; embed: string | null; came: 'added' | 'there' | 'restored' | 'back' }
+interface Ready extends Told { id: string; title: string; embed: string | null; came: 'added' | 'there' | 'restored' | 'back' }
 
 const pictures = /^image\.(\w+)$/i // what a browser calls a picture that is no file
 /** The name of a file: a pasted picture has none of its own, so it is the moment. */
@@ -27,7 +29,8 @@ const nameOf = (file: File, how: Bringing['how']): string => {
   return ending ? `Pasted image ${wholeMoment(new Date().toISOString()).replaceAll(':', '.')}.${ending.toLowerCase()}` : file.name
 }
 
-export function useBringing(level: string, fixed: () => string | null | undefined) {
+/** `id`: the document whose text they come to. */
+export function useBringing(level: string, id: string, fixed: () => string | null | undefined) {
   const queue = queueOf(level)
   const library = `${labelOf(level)}’s library`
   const mine = shallowRef<readonly Coming[]>([])
@@ -93,32 +96,40 @@ export function useBringing(level: string, fixed: () => string | null | undefine
   /** Have the text show those that are `ready`, and say what came of all. */
   function show(spot: Spot, ready: Ready[], issues: Issue[], stopped: number): void {
     const links = [...new Set(ready.flatMap(({ embed }) => embed ?? []))]
-    const out = !left.signal.aborted && links.length ? spot.put(links.join('\n')) : null
+    const put = !left.signal.aborted && links.length ? spot.put(links.join('\n')) : null
     // what goes back to the trash with Undo
-    const fresh = ready.filter(({ came }) => came === 'added' || came === 'restored').map(({ id }) => id)
-    const undo = async (): Promise<string | undefined> => {
-      if (out && !out()) {
+    const fresh = ready.filter(({ came }) => came === 'added' || came === 'restored')
+    const unlink = () => {
+      if (put && !put.out()) {
         throw new Failure({
-          code: 'TEXT_CHANGED',
+          code: 'TEXT_CHANGED', over: true,
           message: 'Nothing was undone: the text was changed there since, or its page is closed',
           hint: `Take ${links.length === 1 ? 'the link' : 'the links'} out of the text, and move ${fresh.length === 1 ? 'the file' : 'the files'} to the trash on the Library page.`,
         })
       }
-      if (!fresh.length) return undefined
-      await queue.takeBack(fresh)
-      return `${fresh.length === 1 ? 'The file is' : 'The files are'} in the library’s trash for 30 days.`
     }
+    const back = queue.unadd(fresh, `${fresh.length === 1 ? 'The file is' : 'The files are'} in the library’s trash for 30 days.`)
+    const undo: Undo = !back.runs.length ? inPage(level, async () => unlink()) : { ...back, async back(trash) {
+      unlink()
+      try {
+        await flushed(level, id) // the console asks whether a text shows them still
+        return await back.back(trash)
+      } catch (error) {
+        put?.again()
+        throw error
+      }
+    } }
     if (!ready.length) {
       if (issues.length) return partly(`Nothing was added to ${library}, and the text is as it was.`, issues)
       return tell(left.signal.aborted ? 'The page was left before a file was added: nothing was kept.' : 'Stopped: nothing was added, and the text is as it was.')
     }
     const all = ready.map(({ title }) => title)
-    const end = out
+    const end = put
       ? `, and the text shows ${all.length === 1 ? 'it' : 'them'}.`
       : left.signal.aborted ? ', but its page was left before the text showed it.' : ', but the text could not take the link: it is read-only now.'
     const text = said(ready) + end + (stopped ? ` ${counted(stopped, 'other')} ${stopped === 1 ? 'was' : 'were'} stopped.` : '')
-    if (issues.length) partly(text, issues, { level, back: undo })
-    else changed(text, { level, back: undo })
+    if (issues.length) partly(text, issues, undo)
+    else changed(text, undo)
   }
   /** What came of them, by how they came. */
   function said(ready: Ready[]): string {
@@ -133,8 +144,8 @@ export function useBringing(level: string, fixed: () => string | null | undefine
   }
   async function restored(id: string, title: string, embed: string | null, issues: Issue[]): Promise<Ready | null> {
     try {
-      await post(inLevel(level, 'library', id, 'restore'), {})
-      return { id, title, embed, came: 'restored' }
+      const { runs_made } = await post<Told>(inLevel(level, 'library', id, 'restore'), {})
+      return { id, title, embed, came: 'restored', runs_made }
     } catch (error) {
       const { code, message, hint } = failureOf(error)
       issues.push({ code, message: `${briefly(title)} is in the trash, and could not be restored: ${message}`, hint })

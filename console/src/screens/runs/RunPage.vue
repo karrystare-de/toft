@@ -11,11 +11,13 @@ import ValueTable from '../../components/ValueTable.vue'
 import WarningList from '../../components/WarningList.vue'
 import { useClaim } from '../../following'
 import { notActive, pageIn } from '../../levels'
-import { attempt, changed, tellFailure, undoRun } from '../../notices'
+import { attempt, changed, tellFailure } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { wholeMoment } from '../../time'
 import { useTitle } from '../../title'
+import { undoRun } from '../../undoing'
+import { takenBack, type Told } from '../../undos'
 import { useKept } from '../../visits'
 import { copyCommand, nameFor, saidSaved, shortId, useRerun } from './again'
 import { ranIn } from './filters'
@@ -61,10 +63,11 @@ const asking = ref(false)
 async function cancel(): Promise<void> {
   asking.value = false
   const operation = run.value?.operation
-  const done = await attempt(() => post(inLevel(props.level, 'runs', props.runId, 'cancel')))
+  let answer: Told = {}
+  const done = await attempt(async () => (answer = await post<Told>(inLevel(props.level, 'runs', props.runId, 'cancel'))))
   const { level, runId } = props
   const again = { label: 'Re-run', run: () => (gone ? router.push(pageIn(level, 'runs', runId)) : rerun(runId)) }
-  if (done) changed(`Cancelled ${operation}.`, undefined, again)
+  if (done) changed(`Cancelled ${operation}.`, takenBack(answer), again)
   await now()
 }
 
@@ -85,14 +88,14 @@ const undoing = ref(false)
 async function undo({ run_id, operation, about, started_at, finished_at }: Run): Promise<void> {
   if (undoing.value) return
   undoing.value = true
-  await undoRun(props.level, { run_id, operation, about, at: finished_at ?? started_at }, now)
+  await undoRun({ level: props.level, run_id, operation, at: finished_at ?? started_at, undoable: true }, about, now)
   undoing.value = false
 }
 
 const saving = ref(false)
 function saved(preset: Saved): void {
   saving.value = false
-  saidSaved(props.level, preset)
+  saidSaved(preset)
 }
 
 const copying = ref(false)

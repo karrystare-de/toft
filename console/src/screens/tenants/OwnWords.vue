@@ -11,6 +11,7 @@ import { changed, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
+import { takenBack, type Told } from '../../undos'
 import type { Settings, Tenant, WordsChanged } from './shapes'
 import { counted, isActive, openRun } from './tenants'
 import WordEditor from './WordEditor.vue'
@@ -47,9 +48,9 @@ async function same(): Promise<void> {
 /** Save the list and say so, wherever the reader is by then: the editor, or this page, may have
  * been left meanwhile. Gives why it was not saved. */
 async function save(words: string[], base: number): Promise<Failure | null> {
-  let answer: WordsChanged
+  let answer: WordsChanged & Told
   try {
-    answer = await post<WordsChanged>(inLevel(name, 'settings', 'words'), { words, base })
+    answer = await post<WordsChanged & Told>(inLevel(name, 'settings', 'words'), { words, base })
   } catch (error) {
     const failure = failureOf(error)
     if (failure.code === 'CHANGED_SINCE') await now()
@@ -59,10 +60,9 @@ async function save(words: string[], base: number): Promise<Failure | null> {
     // shown at once, so that nothing takes the list from before for a change by somebody else
     settings.value = { promote_words: wordsIn(words.join('\n')), changed_at: new Date().toISOString(), edit: answer.edit }
     const run = answer.undo
-    const undo = run ? { level: name, run, back: () => post(inLevel(name, 'settings', 'undo'), { run_id: run }).finally(again) } : undefined
     // the page said which words are short before they were saved
     const warnings = warningsIn(answer).filter(({ code }) => code !== 'WORD_SHORT')
-    changed(`Saved ${name}'s word list: ${counted(answer.word_count, 'word')}`, undo, run ? openRun(router, name, run) : undefined, warnings)
+    changed(`Saved ${name}'s word list: ${counted(answer.word_count, 'word')}`, takenBack(answer, again), run ? openRun(router, name, run) : undefined, warnings)
   } else tell(`Nothing was changed in ${name}'s word list`)
   void again()
   return null

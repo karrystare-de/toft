@@ -9,7 +9,7 @@ import { KEPT } from '../src/screens/queries/rows'
 import type { Cell, Told } from '../src/screens/queries/shapes'
 import { beside } from '../src/tabs'
 import { REAL } from './answers'
-import { type Answers, type Asked, close, later, open, refused, settled, type ShownPage, START } from './page'
+import { type Answers, type Asked, close, later, open, refused, settled, type ShownPage, START, undoneBy } from './page'
 
 afterEach(() => {
   close()
@@ -285,18 +285,18 @@ it('an edit typed back to what is saved is no edit', async () => {
   expect(page.text).not.toContain('edited, not saved')
 })
 it('an earlier revision is read, made the latest again, or edited', async () => {
-  const page = await edit({ [`POST ${ONE}/save`]: { ...said.saved, rev: 1, latest: 1, new: false } }, '/l/acme/queries/orders?rev=1')
+  const page = await edit({ [`POST ${ONE}/save`]: () => ({ ...said.saved, rev: 1, latest: 1, new: false, ...undoneBy() }) }, '/l/acme/queries/orders?rev=1')
   expect(await sqlIn(page)).toBe(said.earlier.query.sql)
   expect(page.text).toContain('Not the latest text.')
   await page.press('Ctrl+S')
   expect(page.of('/save', 'POST')[0]?.body).toEqual({ sql: said.earlier.query.sql, engine: 'sqlite', after: 2 })
   expect(window.location.search).toBe('')
   expect(notice.value?.text).toBe('Rev 1 of orders is the latest now')
-  await page.press('Alt+Z') // the one that was the latest is again, from the text that the server has of it
-  expect(page.of('/save', 'POST')[1]?.body).toEqual({ sql, engine: 'sqlite', after: 1 })
+  await page.press('Alt+Z') // the one that was the latest is again
+  expect(page.of('/changes/RUN1/undo', 'POST')).toHaveLength(1)
 })
 it('an edit that says what an earlier revision has makes that one the latest', async () => {
-  const page = await edit({ [`POST ${ONE}/save`]: { ...said.saved, rev: 1, latest: 1, new: false } })
+  const page = await edit({ [`POST ${ONE}/save`]: () => ({ ...said.saved, rev: 1, latest: 1, new: false, ...undoneBy() }) })
   await write(page, said.earlier.query.sql ?? '')
   await page.press('Ctrl+S')
   expect(notice.value?.text).toBe('Rev 1 of orders has this text already, and is the latest now')
@@ -323,14 +323,14 @@ it('an edit of an earlier revision goes on while the address follows', async () 
   expect(await sqlIn(page)).toBe('SELECT 1, 2')
 })
 it('a query is renamed, and Undo gives it its name back', async () => {
-  const page = await edit({ [`POST ${ONE}/rename`]: { name: 'sales' }, [`${AT}/query/sales`]: said.query.orders, [`POST ${AT}/query/sales/rename`]: { name: 'orders' } })
+  const page = await edit({ [`POST ${ONE}/rename`]: () => ({ name: 'sales', ...undoneBy() }), [`${AT}/query/sales`]: said.query.orders })
   await page.press('Alt+E')
   await page.fill('The new name', 'sales')
   await page.press('Enter')
   expect(page.of('/orders/rename', 'POST')[0]?.body).toEqual({ to: 'sales' })
   expect(window.location.pathname).toBe('/l/acme/queries/sales')
   await page.press('Alt+Z')
-  expect(page.of('/sales/rename', 'POST')[0]?.body).toEqual({ to: 'orders' })
+  expect(page.of('/changes/RUN1/undo', 'POST')).toHaveLength(1)
   expect(window.location.pathname).toBe('/l/acme/queries/orders')
 })
 it('a query that is gone leaves its edited text to be copied', async () => {
@@ -753,7 +753,7 @@ it('Undo of a discard never goes over a newer edit', async () => {
   await page.press('Alt+X')
   const undo = notice.value?.undo
   await write(page, 'SELECT 2')
-  await expect(undo?.back()).rejects.toMatchObject({ code: 'EDITED_SINCE' })
+  await expect(undo?.back(async () => ({}))).rejects.toMatchObject({ code: 'EDITED_SINCE' })
   expect(await sqlIn(page)).toBe('SELECT 2')
 })
 it('a save that fails once its reader is elsewhere says so there', async () => {

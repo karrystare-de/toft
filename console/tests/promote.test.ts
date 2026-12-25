@@ -227,7 +227,7 @@ describe('a dry run', () => {
     await put(page, 0, 'the team')
     await type(page.the('.name-field', ''), 'Rules')
     await page.click(page.the('.notice button', 'Undo'))
-    expect(page.text).toContain('The copy was changed since, so this was not taken back')
+    expect(page.text).toContain("It can't be undone any more: the copy was changed since")
     expect(copyLines(page)[1]).toBe('2Ask the team first.')
     expect((page.the('.name-field', '') as HTMLInputElement).value).toBe('Rules')
   })

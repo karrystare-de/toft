@@ -20,12 +20,15 @@ const LONG_AGO = '2026-12-22T14:00:00+00:00'
 const call = (id: string, more: Partial<Call> = {}): Call => ({
   id, level: 'acme', operation: 'dataset.write', dry_run: false, run_id: `R${id}`, began_at: LONG_AGO, status: 'running', error: null, progress: null, ...more,
 })
-const failed = (id: string, more: Partial<Call> = {}) => call(id, { status: 'failed', error: { code: 'DISK_FULL', message: 'the disk is full', hint: 'Make room.' }, ...more })
+const failed = (id: string, more: Partial<Call> = {}) => call(id, { status: 'failed', error: { code: 'DISK_FULL' }, ...more })
+/** Its run, which alone has the words. */
+const full = { ...REAL.run.failed, result: { errors: [{ code: 'DISK_FULL', message: 'the disk is full', hint: 'Make room.' }] } }
 /** The console, with what it says of the calls; it forgets those that a page has seen. */
 function console_(first: Call[] = []) {
   const now = { calls: first }
   const seen: string[] = []
   const answers: Answers = {
+    ...Object.fromEntries(['1', '2', 'f1', 'f2', 'a', 'b', 'c', 'd', 'e'].map((id) => [`/api/levels/acme/runs/R${id}`, full])),
     '/api/calls': () => ({ calls: now.calls }),
     'POST /api/calls/seen': ({ body }) => {
       const { ids } = body as { ids: string[] }
@@ -93,7 +96,9 @@ describe('a call that ended', () => {
     ['of a dry run', { status: 'success', dry_run: true }, 'The dry run of dataset.write ended. Open its run'],
     ['of another level', { status: 'success', level: 'borealis' }, 'dataset.write in borealis ended well. Open its run'],
     ['of Personal', { status: 'success', level: 'personal' }, 'dataset.write in Personal ended well. Open its run'],
-    ['refused before history had a run', { ...failed('1'), run_id: null }, 'dataset.write failed: the disk is full Make room.Hide'],
+    ['refused before history had a run', { ...failed('1'), run_id: null }, 'dataset.write failed (DISK_FULL). Hide'],
+    ['of a dry run that failed', failed('1', { dry_run: true }), 'The dry run of dataset.write failed: the disk is full Make room.Open its run'],
+    ['whose run can’t be read', failed('9'), 'dataset.write failed. Its run says why.Open its run'],
   ])('says so: %s', async (_, how, words) => {
     const page = await open('/l/acme/runs', console_([call('1', how)]).answers)
     await later(4000)
@@ -104,6 +109,7 @@ describe('a call that ended', () => {
     await later(4000)
     expect(said(page)).toContain('dataset.write in acme failed. Its run says why.Open its run')
     expect(page.shown).not.toContain('the disk is full')
+    expect(page.of('/runs/R1')).toEqual([]) // it is not even asked for
     await page.press('Alt+D')
     expect(at()).toBe('/l/acme/runs/R1')
   })
@@ -129,9 +135,10 @@ describe('a call that ended', () => {
     const { now, answers } = console_([failed('1')])
     const page = await open('/l/acme/tools', answers)
     await later(4000)
-    now.calls = [failed('1'), failed('2', { level: 'borealis', error: { code: 'X', message: 'a word of borealis', hint: null } })]
+    now.calls = [failed('1'), failed('2', { level: 'borealis', error: { code: 'X' } })]
     await later(14_000)
     expect(said(page)).toContain('2 runs ended: 2 failed. dataset.write failed: the disk is full. dataset.write in borealis failed.Open the run that failed')
+    expect(page.asked.filter(({ path }) => path.includes('borealis'))).toEqual([])
   })
   it('waits for the notice that is there, and one that failed comes back after it without a word', async () => {
     const { answers } = console_([failed('1')])
@@ -146,6 +153,27 @@ describe('a call that ended', () => {
     await later(9000)
     expect(said(page)).toContain('failed: the disk is full')
     expect(page.the('[aria-live=assertive]', '').textContent).toBe('')
+  })
+  it('is said in Global by its operation and level alone, once its reader goes there', async () => {
+    const page = await open('/l/acme/runs', console_([failed('1')]).answers)
+    await later(4000)
+    expect(said(page)).toContain('the disk is full')
+    window.history.pushState(null, '', '/global/runs')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    await later(500)
+    expect(said(page)).toContain('dataset.write in acme failed. Its run says why.')
+    expect(page.shown).not.toContain('the disk is full')
+  })
+  it('that failed is still there to be read after Ctrl+Z took something back', async () => {
+    const { seen, answers } = console_([failed('1')])
+    const page = await open('/l/acme/runs', { ...answers, '/api/levels/acme/changes': { changes: [{ run_id: 'T', operation: 'artifacts.tag', about: null, at: new Date('2026-12-22T14:59:00Z').toISOString(), undoable: true }] }, 'POST /api/levels/acme/changes/T/undo': {} })
+    await later(4000)
+    expect(said(page)).toContain('the disk is full')
+    await page.press('Ctrl+Z')
+    expect(said(page)).toContain('Undone: artifacts.tag')
+    await later(12_000)
+    expect(said(page)).toContain('dataset.write failed: the disk is full')
+    expect(seen).toEqual([]) // no other tab takes it for read either
   })
   it('that another tab says first is not said here', async () => {
     const { now, answers } = console_([call('1')])

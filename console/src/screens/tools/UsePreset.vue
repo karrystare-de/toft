@@ -23,7 +23,7 @@ onMounted(async () => {
   }
 })
 function saved(one: Saved): void {
-  saidSaved(props.level, one)
+  saidSaved(one)
   emit('saved')
   emit('done')
 }

@@ -14,11 +14,11 @@ import KeyButton from '../../components/KeyButton.vue'
 import { pageIn } from '../../levels'
 import { changed, tell, tellFailure } from '../../notices'
 import { visible } from '../../text'
-import { takenBack, type Undo } from '../../undos'
+import { takenBack } from '../../undos'
 import type { Form, Started, Values } from './form'
 import type { Left } from './left'
 import RunForm from './RunForm.vue'
-import { follow, make } from './started'
+import { follow } from './started'
 
 const props = defineProps<{
   level: string; operation: string; filled: Values; then?: (ended?: Started) => unknown
@@ -41,10 +41,8 @@ const props = defineProps<{
   fixed?: boolean
   /** What is filled in is what there is: only what is changed goes with the call. */
   edits?: boolean
-  /** What was done, in words, made of the call's report; and what takes it back, when the page knows
-   * better than the report. */
+  /** What was done, in words, made of the call's report. */
   said?: (report: Record<string, unknown>) => string
-  undo?: (now: Started) => (() => Promise<unknown>) | null
   /** Told how the call goes, from its start until it has ended (null). */
   see?: (now: Started | null) => void
 }>()
@@ -74,7 +72,7 @@ onBeforeUnmount(() => { left = true })
 
 const ended = ({ ended: over }: Started) => over
 async function started(id: string): Promise<void> {
-  const { level, operation, then, said, undo, see, stays } = props // the box is gone when it ends
+  const { level, operation, then, said, see, stays } = props // the box is gone when it ends
   emit('begun')
   if (stays) {
     going.value = true
@@ -90,7 +88,7 @@ async function started(id: string): Promise<void> {
     if (stays && !left) refused.value = now.errors ?? []
     if (!refused.value?.length) {
       if (stays) emit('done')
-      say(now, { level, operation, then, said, undo })
+      say(now, { level, operation, then, said })
     }
   } catch (error) {
     tellFailure(failureOf(error))
@@ -99,27 +97,18 @@ async function started(id: string): Promise<void> {
   see?.(null)
   await then?.(now)
 }
-type Of = Pick<typeof props, 'level' | 'operation' | 'then' | 'said' | 'undo'>
-function say(now: Started, { level, operation, then, said, undo: takeBack }: Of): void {
+type Of = Pick<typeof props, 'level' | 'operation' | 'then' | 'said'>
+function say(now: Started, { level, operation, then, said }: Of): void {
   const { run_id: run, report } = now
   const act = run ? { label: 'Open its run', run: () => router.push(pageIn(level, 'runs', run)) } : undefined
   const [error] = now.errors ?? []
   if (error) return tellFailure({ ...error, message: `${operation} failed: ${error.message}` }, act)
-  const back = takeBack?.(now)
-  const undo: Undo | null = back ? { level, back } : undoOf(now, level)
+  const undo = takenBack(now, () => { void then?.() })
   const well = report && said ? said(report) : `${operation} ended well.`
-  if (undo) return changed(operation === 'storage.trash' ? `Moved it to the trash (${operation}).` : well, { ...undo, back: () => undo.back().finally(() => { void then?.() }) }, act, now.warnings)
+  if (undo.undoable) return changed(operation === 'storage.trash' ? `Moved it to the trash (${operation}).` : well, undo, act, now.warnings)
   const [warning, ...more] = now.warnings
   if (warning) return tellFailure({ ...warning, message: `${operation} ended, and says: ${warning.message}${more.length ? ` (and ${more.length} more: its run has them all)` : ''}` }, act)
   tell(well, { act })
-}
-/** What takes the call back, when it can be: its report says which run is undone, as every change
- * of the console does, or what waits in the trash. */
-function undoOf({ operation, report, run_id }: Started, level: string): Undo | null {
-  if (report?.undo) return takenBack(level, String(report.undo), () => undefined)
-  return operation === 'storage.trash' && report?.trash_id
-    ? { level, run: run_id ?? undefined, back: () => make(level, 'storage.restore', { trash_id: String(report.trash_id) }) }
-    : null
 }
 </script>
 

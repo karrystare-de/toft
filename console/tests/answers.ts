@@ -1,7 +1,6 @@
 // The server's own answers of real runs and artifacts (answers.json:
 // tests/unit/console/test_answers.py writes them, and fails when they differ), held to the page's
 // types.
-import type { Changed } from '../src/changes'
 import type { Counts } from '../src/counts'
 import type { GraphAnswer } from '../src/graph/shapes'
 import type { ArtifactCount, ArtifactPage, Found, Hits, Saved, Words } from '../src/screens/artifacts/shapes'
@@ -26,10 +25,11 @@ import type { Changed as ProfileChanged, Copied, Forms, OnClipboard, OneProfile,
 import type { Issue } from '../src/api'
 import type { Call as FollowedCall } from '../src/following'
 import type { Start } from '../src/levels'
-import type { Made as Undoable } from '../src/undos'
+import type { Listed as Undoable, Told as Made_ } from '../src/undos'
 import answers from './answers.json'
 
-type Warned = { warnings: Issue[] }
+/** What each answer may say besides. */
+type Warned = { warnings: Issue[] } & Made_
 /** `T` as JSON's own type has it: one of a few words is any text. */
 type Told<T> = T extends string ? string : T extends readonly (infer One)[] ? Told<One>[] : T extends object ? { [Key in keyof T]: Told<T[Key]> } : T
 /** Each has settings of its own: JSON's type of several has them all, some undefined. */
@@ -48,7 +48,7 @@ interface Real {
   words: Words & Warned
   artifact: Record<keyof typeof answers.artifact, Omit<ArtifactPage, 'links'> & { links: object[] }>
   touched: RunPage & Warned
-  changed: Changed & Warned
+  changed: Warned
   search: Hits & Warned
   matches: { artifacts: number; more: boolean } & Warned
   graph: { level: GraphAnswer & Warned; near: GraphAnswer & Warned }

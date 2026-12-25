@@ -5,7 +5,7 @@ import type { Call } from './following'
 import { labelOf } from './levels'
 import type { Notice } from './notices'
 
-const NAMED = 3 // of those that failed
+export const NAMED = 3 // of those that failed
 const HOW: [string, string][] = [['success', 'well'], ['partial', 'in part'], ['cancelled', 'cancelled'], ['failed', 'failed']]
 type Said = Pick<Notice, 'text' | 'hint' | 'failed'>
 
@@ -14,12 +14,15 @@ const nameOf = ({ operation, dry_run: dry }: Call) => (dry ? `The dry run of ${o
 function one(call: Call, here: string | null): Said {
   const mine = call.level === here
   const what = `${nameOf(call)}${mine ? '' : ` in ${labelOf(call.level)}`}`
-  const why = mine && call.error ? `: ${call.error.message}` : '.'
-  const instead = mine ? call.error?.hint : call.run_id && 'Its run says why.'
+  const { message, hint, code } = call.error ?? {}
+  const known = mine && message !== undefined
+  // one that was refused before history had its run has nothing but the code
+  const why = known ? `: ${message}` : code && !call.run_id ? ` (${code}).` : '.'
+  const instead = known ? hint : call.run_id && 'Its run says why.'
   switch (call.status) {
     case 'failed': return { text: `${what} failed${why}`, hint: instead, failed: true }
     case 'cancelled': return { text: `${what} was cancelled.` }
-    case 'partial': return { text: `${what} ended, but not all of it was done${why}`, hint: instead ?? 'Its run says what was not.', failed: true }
+    case 'partial': return { text: `${what} ended, but not all of it was done${why}`, hint: known ? hint : 'Its run says what was not.', failed: true }
     default: return { text: `${what} ended${call.dry_run ? '' : ' well'}.` }
   }
 }

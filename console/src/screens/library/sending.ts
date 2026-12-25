@@ -2,6 +2,7 @@
 // its bytes, which the browser reads as they go (src/toft/console/transfers.py). Only an
 // XMLHttpRequest tells how far it is.
 import { Failure, get, heard, inLevel } from '../../api'
+import type { Told } from '../../undos'
 import type { Added } from './shapes'
 
 const SENT = 'application/vnd.toft.file'
@@ -9,7 +10,7 @@ const READ_WHOLE = 256 * 1024 * 1024 // a file no larger is read to see whether 
 
 /** What is said of a file as it comes: `file` is the id of the one that is missing it. */
 export interface Said { name: string; title?: string; source?: string; tags?: string[]; confirm?: boolean; file?: string }
-export interface Sending { answer: Promise<Added>; stop: () => void }
+export interface Sending { answer: Promise<Added & Told>; stop: () => void }
 
 /** Its reader stopped it: nothing of it is kept, and nothing went wrong. */
 export class Stopped extends Error {}
@@ -18,12 +19,12 @@ export class Stopped extends Error {}
 export function sendFile(level: string, file: Blob, said: Said, told: (gone: number) => void = () => undefined): Sending {
   const request = new XMLHttpRequest()
   const head = new Blob([JSON.stringify(said), '\n'])
-  const answer = new Promise<Added>((done, failed) => {
+  const answer = new Promise<Added & Told>((done, failed) => {
     request.upload.onprogress = ({ loaded }) => told(Math.min(file.size, Math.max(0, loaded - head.size)))
     request.onload = () => {
       try {
         const said = readOf(request.responseText)
-        done(heard<Added>(said !== null && request.status === 200, said))
+        done(heard<Added & Told>(said !== null && request.status === 200, said))
       } catch (error) {
         failed(error as Error)
       }

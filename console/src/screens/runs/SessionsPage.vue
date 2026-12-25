@@ -11,6 +11,7 @@ import { attempt, changed } from '../../notices'
 import { usePoll } from '../../poll'
 import { fileName, visible } from '../../text'
 import { startedAt, until, wholeMoment } from '../../time'
+import { takenBack, type Told } from '../../undos'
 import { useKept } from '../../visits'
 import { openedBy } from './filters'
 import RunsTabs from './RunsTabs.vue'
@@ -34,8 +35,9 @@ async function finish(): Promise<void> {
   const one = asked.value
   asked.value = null
   if (!one) return
-  if (await attempt(() => post(inLevel(props.level, 'sessions', one.token, 'finish')))) {
-    changed(`Finished the session of ${whose(one)}.`)
+  let answer: Told = {}
+  if (await attempt(async () => (answer = await post<Told>(inLevel(props.level, 'sessions', one.token, 'finish'))))) {
+    changed(`Finished the session of ${whose(one)}.`, takenBack(answer))
   }
   await now()
 }

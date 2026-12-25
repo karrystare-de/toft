@@ -3,13 +3,14 @@
 // the list shows now, pin one for Ctrl+K, or delete it.
 import { computed, nextTick, ref, shallowRef, toRef, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
-import { Failure, get, inLevel, post } from '../../api'
+import { get, inLevel, post } from '../../api'
 import { useOneAtATime } from '../../changes'
 import KeyButton from '../../components/KeyButton.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import { attempt, changed } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
+import { takenBack, type Told } from '../../undos'
 import { useKept } from '../../visits'
 import NameForm from './NameForm.vue'
 import { useReady } from './ready'
@@ -28,22 +29,13 @@ const views = computed(() => [...saved.value.views].sort((a, b) => Number(b.pinn
 const open = computed(() => views.value.find((view) => shows(props.filters, view, props.level)))
 const apply = (view: View) => void router.push(placeOfView(view, props.level))
 
-const change = (what: string, body: object) => post(inLevel(props.level, 'views', what), body)
-const save = async ({ name, filter, columns, sort, pinned }: View) => {
-  await change('save', { name, filter, columns, sort })
-  if (pinned) await change('pin', { name })
+/** Do a change of a view, and say it: true when it was done. */
+async function change(what: string, body: object, said: string): Promise<boolean> {
+  let answer: Told = {}
+  if (!await attempt(async () => (answer = await post<Told>(inLevel(props.level, 'views', what), body)))) return false
+  changed(`${said} (artifacts.views).`, takenBack(answer, now))
+  return true
 }
-/** Take a change of a view back while the view is as the change left it (`left`; undefined for one
- * that is gone): a later change is not taken back with it. */
-const undoing = (name: string, left: View | undefined, back: () => Promise<unknown>) => ({ level: props.level, back: async () => {
-  const there = (await ask()).views.find((view) => view.name === name)
-  const said = (view: View | undefined) => JSON.stringify(view && [view.filter, view.columns, view.sort, view.pinned])
-  if (said(there) !== said(left)) {
-    throw new Failure({ code: 'CHANGED_SINCE', message: `the view ${name} was changed since`, hint: 'Change it yourself: what it was is in the notice only.' })
-  }
-  await back()
-  await now()
-} })
 
 const { alone, making } = useOneAtATime()
 const naming = ref(false)
@@ -55,27 +47,21 @@ async function done(): Promise<void> {
 }
 async function saveNow(name: string): Promise<void> {
   const before = (await ask().catch(() => saved.value)).views.find((view) => view.name === name)
-  const view: View = { name, pinned: before?.pinned ?? false, ...viewOf(props.filters) }
-  if (!await attempt(() => change('save', { name, filter: view.filter, columns: view.columns, sort: view.sort }))) return
-  changed(before ? `Saved the view ${name} again (artifacts.views).` : `Saved the view ${name} (artifacts.views).`,
-    undoing(name, view, () => (before ? save(before) : change('delete', { name }))))
+  const { filter, columns, sort } = viewOf(props.filters)
+  if (!await change('save', { name, filter, columns, sort }, `Saved the view ${name}${before ? ' again' : ''}`)) return
   await done()
   await now()
 }
 async function remove(view: View): Promise<void> {
-  if (!await attempt(() => change('delete', { name: view.name }))) return
-  changed(`Deleted the view ${view.name} (artifacts.views).`, undoing(view.name, undefined, () => save(view)))
+  if (!await change('delete', { name: view.name }, `Deleted the view ${view.name}`)) return
   await now()
   await nextTick()
   // the button that did it went with the view, and the focus with it
   if (document.activeElement === document.body) saveButton.value?.focus()
 }
 async function togglePin(view: View): Promise<void> {
-  const what = view.pinned ? 'unpin' : 'pin'
-  if (!await attempt(() => change(what, { name: view.name }))) return
-  changed(`${view.pinned ? 'Unpinned' : 'Pinned'} the view ${view.name} (artifacts.views).`,
-    undoing(view.name, { ...view, pinned: !view.pinned }, () => change(view.pinned ? 'pin' : 'unpin', { name: view.name })))
-  await now()
+  const [what, said] = view.pinned ? ['unpin', 'Unpinned'] : ['pin', 'Pinned']
+  if (await change(what, { name: view.name }, `${said} the view ${view.name}`)) await now()
 }
 const pinned = (view: View) => alone(() => togglePin(view))
 const deleted = (view: View) => alone(() => remove(view))

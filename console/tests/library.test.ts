@@ -4,7 +4,7 @@ import { notice } from '../src/notices'
 import { queueOf } from '../src/screens/library/copying'
 import type { LibraryFile, Line, Offered, Planned } from '../src/screens/library/shapes'
 import { REAL } from './answers'
-import { addressesSeen, type Answers, type Asked, carrying, close, focused, hand, later, open, refused, settled, type ShownPage, START } from './page'
+import { addressesSeen, type Answers, type Asked, carrying, close, focused, hand, later, madeBy, open, refused, settled, type ShownPage, START, undoneBy } from './page'
 
 afterEach(() => {
   close()
@@ -35,7 +35,8 @@ const adding = (more: Answers = {}): Answers => ({
   ...planning(),
   [`POST ${AT}/send`]: ({ body }: Asked) => {
     const { name, title = name } = body as { name: string; title?: string }
-    return { ...said.added, id: `NEW${(made += 1)}`, name, title, added: true, moved: false }
+    const id = `NEW${(made += 1)}`
+    return { ...said.added, id, name, title, added: true, moved: false, ...madeBy(id, { operation: 'docs.library_put' }) }
   },
   ...more,
 })
@@ -193,7 +194,7 @@ describe('the trash of the list', () => {
   const TRASH = '/l/acme/library?status=trashed'
 
   it('says when each goes for good, and brings one back', async () => {
-    const page = await show({ [`POST ${AT}/${OLD.id}/restore`]: { id: OLD.id, title: 'old.csv', warnings: [] }, [`POST ${AT}/${OLD.id}/delete`]: said.deleted, [`${AT}/${OLD.id}`]: { ...of('trashed'), status: 'active' } }, TRASH)
+    const page = await show({ [`POST ${AT}/${OLD.id}/restore`]: () => ({ id: OLD.id, title: 'old.csv', warnings: [], ...undoneBy() }), [`${AT}/${OLD.id}`]: { ...of('trashed'), status: 'active' } }, TRASH)
     expect(titles(page)).toEqual(['old.csv'])
     expect(page.text).toContain('can be restored for 30 days. Then the file goes for good.')
     expect(page.the('th', 'Goes for good')).toBeTruthy()
@@ -202,7 +203,7 @@ describe('the trash of the list', () => {
     expect(bodies(page, '/restore')).toEqual([{}])
     expect(said_()).toContain('“old.csv” is back (docs.library_restore).')
     await page.press('Alt+Z')
-    expect(page.of('/delete', 'POST')).toHaveLength(1)
+    expect(page.of('/undo', 'POST')).toHaveLength(1)
   })
 
   it('leads to the page of one whose title is taken by now', async () => {
@@ -220,7 +221,7 @@ describe('the trash of the list', () => {
 })
 
 /** Files that were added, and that no document shows. */
-const unused = (...ids: string[]) => Object.fromEntries(ids.map((id) => [`${AT}/${id}`, { ...of('pdf'), id, uses: [] }]))
+const UNDO = '/api/levels/acme/changes'
 describe('adding files', () => {
   it('opens a form for what is dropped, and adds all with Ctrl+Enter', async () => {
     const page = await show(adding())
@@ -245,21 +246,20 @@ describe('adding files', () => {
 
   it('leaves a file that was added where it is once a document shows it', async () => {
     made = 0
-    const page = await show(adding({ [`${AT}/NEW1`]: { ...of('pdf'), uses: [{ id: 'D', title: 'Plan', status: 'active', shows: true }] } }))
+    const page = await show(adding({ [`POST ${UNDO}/NEW1/undo`]: refused(409, 'CHANGED_SINCE', "it can't be undone any more: a document shows it now", 'Look at it.', true) }))
     await drop(page, [file('a.pdf')])
     await page.press('Ctrl+Enter')
     await page.press('Alt+Z')
-    expect(page.of('/delete', 'POST')).toEqual([])
-    expect(said_()).toMatch(/Not undone.*a document shows “.*” now/)
+    expect(said_()).toMatch(/Not undone.*a document shows it now/)
   })
 
   it('takes back what was added with one Undo', async () => {
     made = 0
-    const page = await show(adding({ [`POST ${AT}/NEW1/delete`]: said.deleted, [`POST ${AT}/NEW2/delete`]: said.deleted, ...unused('NEW1', 'NEW2') }))
+    const page = await show(adding({ [`POST ${UNDO}/NEW2/undo`]: said.deleted }))
     await drop(page, [file('a.pdf'), file('b.pdf')])
     await page.press('Ctrl+Enter')
     await page.press('Alt+Z')
-    expect(page.asked.filter(({ path }) => path.endsWith('/delete')).map(({ path }) => path)).toEqual([`${AT}/NEW1/delete`, `${AT}/NEW2/delete`])
+    expect(page.asked.filter(({ path }) => path.endsWith('/undo')).map(({ path, body }) => [path, body])).toEqual([[`${UNDO}/NEW2/undo`, { with: ['NEW1'] }]])
     expect(said_()).toBe('Undone: Added 2 files to acme’s library. They are in the library’s trash for 30 days. What you gave is where it was.')
   })
 
@@ -524,14 +524,14 @@ describe('adding files', () => {
     const send = adding()[`POST ${AT}/send`] as (asked: Asked) => object
     const page = await show(adding({
       [`POST ${AT}/send`]: (asked: Asked) => ((asked.body as { name: string }).name === 'b.pdf' ? refused(400, 'DISK_FULL', 'the disk is full', 'Free some.') : send(asked)),
-      [`POST ${AT}/NEW1/delete`]: said.deleted, ...unused('NEW1'),
+      [`POST ${UNDO}/NEW1/undo`]: said.deleted,
     }))
     await drop(page, [file('a.pdf'), file('b.pdf')])
     await page.press('Ctrl+Enter')
     await later(20_000)
     expect(notice.value).toMatchObject({ text: 'Added “a.pdf” to acme’s library.', failed: true, warnings: [{ code: 'DISK_FULL', message: '“b.pdf”: the disk is full' }] })
     await page.press('Alt+Z')
-    expect(page.of('/delete', 'POST')).toHaveLength(1)
+    expect(page.of('/undo', 'POST')).toHaveLength(1)
   })
 
   it('says that the console is gone, or that the file could not be read', async () => {
@@ -582,7 +582,7 @@ describe('a file at a path', () => {
     expect(textOf(page.all('.copying')[0])).toContain('5 B of 17 B (29%)')
     expect(textOf(page.all('.copying')[0])).toContain('It goes on when you leave this page.')
     expect(asksToStay()).toBe(false)
-    now = started({ ended: true, report: added })
+    now = started({ ended: true, report: added, ...madeBy('R') })
     await later(1000)
     expect(notice.value?.text).toBe('Added “dba answers.pdf” to acme’s library.')
     expect(notice.value?.undo).toBeTruthy()
@@ -781,7 +781,7 @@ describe('the page of a file', () => {
   it('is renamed, with the documents that name it, and back again', async () => {
     const page = await view(PDF, { [post(PDF, 'rename')]: () => {
       page.answers[`${AT}/${PDF.id}`] = { ...PDF, title: 'Number types' }
-      return said.renamed
+      return { ...said.renamed, ...undoneBy(() => { page.answers[`${AT}/${PDF.id}`] = PDF; return {} }) }
     } })
     await page.press('Alt+R')
     await page.fill('Title', ' Number types ')
@@ -790,7 +790,7 @@ describe('the page of a file', () => {
     expect(notice.value?.text).toBe('“Number <b>types</b>” is called “Number types” now, in the text of 2 documents too (docs.library_rename).')
     expect(focused()).toContain('Rename')
     await page.press('Alt+Z')
-    expect(bodies(page, '/rename').at(-1)).toEqual({ to: 'Number <b>types</b>' })
+    expect(page.the('h1', '').textContent).toContain('Number <b>types</b>')
   })
 
   it('says at the field that a title is taken, and offers a free one', async () => {
@@ -836,8 +836,7 @@ describe('the page of a file', () => {
     let now: LibraryFile = PDF
     const page = await view(PDF, {
       [`${AT}/${PDF.id}`]: () => now,
-      [post(PDF, 'delete')]: () => { now = { ...PDF, status: 'trashed', restore_by: said.deleted.restore_by }; return said.deleted },
-      [post(PDF, 'restore')]: () => { now = PDF; return { id: PDF.id } },
+      [post(PDF, 'delete')]: () => { now = { ...PDF, status: 'trashed', restore_by: said.deleted.restore_by }; return { ...said.deleted, ...undoneBy(() => { now = PDF; return {} }) } },
     })
     await page.press('Alt+M')
     await page.press('Alt+X')

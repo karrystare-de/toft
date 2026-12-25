@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Whole } from '../src/screens/tasks/tasks'
 import { REAL, setOf, taskOf } from './answers'
-import { type Answers, type Asked, close, focused, later, open, refused, settled, START } from './page'
+import { type Answers, type Asked, close, focused, later, madeBy, open, refused, settled, START } from './page'
 
 afterEach(close)
 const LEVEL = '/api/levels/acme'
@@ -25,14 +25,14 @@ async function show(task: Whole = waiting, more: Answers = {}): Promise<Page> {
       if (asked.title) now = { ...now, title: asked.title }
       if (asked.due) now = { ...now, due: asked.due === 'none' ? null : /^\d/.test(asked.due) ? asked.due : '2026-12-25' }
       if (asked.repeat) now = { ...now, repeat: asked.repeat === 'none' ? null : asked.repeat }
-      return { ...REAL.tasks.renamed, title: now.title, due: now.due, repeats: now.repeat && 'every so often', undo: RUN }
+      return { ...REAL.tasks.renamed, title: now.title, due: now.due, repeats: now.repeat && 'every so often', ...madeBy(RUN) }
     },
     [`POST ${LEVEL}/tasks/status`]: ({ body }: Asked) => {
       const { status } = body as Pick<Whole, 'status'>
       now = { ...now, status }
       return { ...setOf('done'), status, tasks: setOf('done').tasks.map((one) => ({ ...one, title: now.title, status })) }
     },
-    [`POST ${LEVEL}/tasks/create`]: ({ body }: Asked) => ({ title: (body as { title: string }).title, due: null, undo: RUN }),
+    [`POST ${LEVEL}/tasks/create`]: ({ body }: Asked) => ({ title: (body as { title: string }).title, due: null, ...madeBy(RUN) }),
     [`POST ${LEVEL}/changes/${RUN}/undo`]: {},
     ...more,
   })
@@ -169,7 +169,7 @@ describe('a task’s page', () => {
   it('has its tags, and puts one on or takes one off', async () => {
     const page = await show({ ...waiting, tags: ['erp', 'dba'] }, {
       [`${LEVEL}/artifacts/counts`]: { counts: [{ filter: 'tag', value: 'lake', artifacts: 2 }, { filter: 'tag', value: 'erp', artifacts: 1 }] },
-      [`POST ${LEVEL}/artifacts/${waiting.id}/tag`]: { undo: RUN }, [`POST ${LEVEL}/artifacts/${waiting.id}/untag`]: { undo: RUN },
+      [`POST ${LEVEL}/artifacts/${waiting.id}/tag`]: madeBy(RUN), [`POST ${LEVEL}/artifacts/${waiting.id}/untag`]: madeBy(RUN),
     })
     const details = page.the('section[aria-label=Details]', '')
     expect([...details.querySelectorAll('.tag')].map((e) => said(e).split(/[\s×]/)[0])).toEqual(['#erp', '#dba'])

@@ -9,7 +9,7 @@ import { forgetNotes } from '../src/screens/lakes/notes'
 import type { Answer, Fact, Lake, Last, Summary, Table, Write } from '../src/screens/lakes/shapes'
 import type { Form } from '../src/screens/search/form'
 import { REAL } from './answers'
-import { type Answers, type Asked, close, focused, later, open, refused, settled, type ShownPage, START } from './page'
+import { type Answers, type Asked, close, focused, later, madeBy, open, refused, settled, type ShownPage, START, undoneBy } from './page'
 
 afterEach(() => {
   close()
@@ -381,13 +381,14 @@ describe('the note', () => {
       [NOTE]: ({ body }: Asked) => {
         const { note: text, was } = body as { note: string; was: string }
         if (was !== (kept.note ?? '')) return refused(409, said.note_conflict.error.code, said.note_conflict.error.message, said.note_conflict.error.hint ?? '')
+        const before = kept.note
         kept.note = text.trim() || null
-        return { ...said.noted, note: kept.note }
+        return { ...said.noted, note: kept.note, ...undoneBy(() => { kept.note = before; return {} }) }
       },
     }
     return { kept, more }
   }
-  it('is saved as it is typed, with an Undo that is a change of its own', async () => {
+  it('is saved as it is typed, with an Undo that shows the one before', async () => {
     const { kept, more } = noted('Old.')
     const page = await show(LOOSE, more)
     await page.press('Alt+W')
@@ -400,9 +401,7 @@ describe('the note', () => {
     expect(notice.value?.text).toBe('Kept the note of sales.loose (dataset.annotate).')
     await page.press('Alt+Z')
     expect(kept.note).toBe('Old.')
-    expect(page.of('/note', 'POST').map(({ body }) => body)).toEqual([
-      { note: '  What nobody asked for.\nYet. ', was: 'Old.' }, { note: 'Old.', was: 'What nobody asked for.\nYet.' },
-    ])
+    expect(page.of('/note', 'POST').map(({ body }) => body)).toEqual([{ note: '  What nobody asked for.\nYet. ', was: 'Old.' }])
     expect(textOf(page.all('.described')[0])).toBe('Old.')
   })
   it('is cleared by an empty one', async () => {
@@ -761,8 +760,8 @@ describe('the contract', () => {
   })
   it('is set in a form that holds the rules there are, in the place of those only, with an Undo', async () => {
     const page = await show(ORDERS, {
-      [COMMAND]: form, [`${AT}/started/S2`]: said.set, [`POST ${COMMAND}/start`]: starts,
-      [contractOf(ORDERS.table)]: { started: 'S3' }, [`${AT}/started/S3`]: said.set,
+      [COMMAND]: form, [`${AT}/started/S2`]: { ...said.set, ...madeBy('SET') }, [`POST ${COMMAND}/start`]: starts,
+      [`POST ${AT}/changes/SET/undo`]: { started: 'S3' }, [`${AT}/started/S3`]: said.set,
     }, '?tab=contract')
     await page.press('Alt+R')
     expect(page.text).toContain('Contract of sales.orders')
@@ -778,7 +777,8 @@ describe('the contract', () => {
     expect(notice.value?.text).toBe('Set the contract of sales.orders: 1 rule (dataset.contract).')
     await page.press('Alt+Z')
     await later(1000)
-    expect(page.of('/contract', 'POST')[0]?.body).toMatchObject({ rules: ORDERS.contract.text, replaces: said.set.report?.id })
+    expect(page.of('/changes/SET/undo', 'POST')).toHaveLength(1)
+    expect(notice.value?.text).toBe('Undone: Set the contract of sales.orders: 1 rule (dataset.contract).')
   })
   it('that is refused says why with the hint, and keeps what was typed', async () => {
     const page = await show(LOOSE, { [COMMAND]: form, [`POST ${COMMAND}/start`]: { problems: [], asks: [], started: 'S2' }, [`${AT}/started/S2`]: said.refused }, '?tab=contract')
@@ -794,14 +794,16 @@ describe('the contract', () => {
     expect(notice.value).toBeNull()
   })
   it('is cleared with an Undo that brings its rules back', async () => {
-    const page = await show(ORDERS, { [contractOf(ORDERS.table)]: { started: 'S3' }, [`${AT}/started/S3`]: { ...said.set, report: { cleared: true } } }, '?tab=contract')
+    const page = await show(ORDERS, {
+      [contractOf(ORDERS.table)]: { started: 'S3' }, [`${AT}/started/S3`]: { ...said.set, report: { cleared: true }, ...madeBy('CLEARED') }, [`POST ${AT}/changes/CLEARED/undo`]: {},
+    }, '?tab=contract')
     await page.press('Alt+X')
     await later(1000)
     expect(page.of('/contract', 'POST')[0]?.body).toMatchObject({ clear: true, replaces: ORDERS.contract.id })
     expect(notice.value?.text).toBe('Cleared the contract of sales.orders (dataset.contract).')
     await page.press('Alt+Z')
     await later(1000)
-    expect(page.of('/contract', 'POST')[1]?.body).toMatchObject({ rules: ORDERS.contract.text, replaces: '' })
+    expect(page.of('/changes/CLEARED/undo', 'POST')).toHaveLength(1)
   })
   it('has the focus on the button that sets another, once the one that had it is gone', async () => {
     const page = await show(ORDERS, { [contractOf(ORDERS.table)]: { started: 'S3' }, [`${AT}/started/S3`]: { ...said.set, report: { cleared: true } } }, '?tab=contract')
@@ -842,7 +844,7 @@ describe('the contract', () => {
     expect(page.of('/commands/dataset.contract/start', 'POST')).toHaveLength(1)
   })
   it('that can’t be read is cleared only after a yes, as no Undo brings it back', async () => {
-    const page = await show({ ...ORDERS, contract: { unreadable: true } }, { [contractOf(ORDERS.table)]: { started: 'S3' }, [`${AT}/started/S3`]: { ...said.set, report: { cleared: true } } }, '?tab=contract')
+    const page = await show({ ...ORDERS, contract: { unreadable: true } }, { [contractOf(ORDERS.table)]: { started: 'S3' }, [`${AT}/started/S3`]: { ...said.set, report: { cleared: true }, ...madeBy('CLEARED', { undoable: false }) } }, '?tab=contract')
     await page.press('Alt+X')
     expect(page.text).toContain('no Undo brings them back')
     await later(600)

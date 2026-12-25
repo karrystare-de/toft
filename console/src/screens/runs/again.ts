@@ -1,10 +1,11 @@
 // What a run is made again with, and what becomes of it once it was started.
 import { computed, onBeforeUnmount, ref } from 'vue'
 import type { Router } from 'vue-router'
-import { failureOf, inLevel, post } from '../../api'
+import { failureOf } from '../../api'
 import { copyText } from '../../copy'
 import { pageIn } from '../../levels'
 import { changed, tell, tellFailure } from '../../notices'
+import { takenBack, type Told } from '../../undos'
 import type { Started } from '../search/form'
 import { follow } from '../search/started'
 import { watchOver } from '../storage/backups'
@@ -67,13 +68,9 @@ const besides = ({ warnings }: Started, dry: boolean): string | null => [
   ...warnings.filter(({ code }) => TOLD.includes(code)).map(({ message }) => message),
 ].join(' ') || null
 
-/** Say that a preset was saved, with an Undo that archives it: not of one that took the place of
- * another call, which would be back no more. */
-export function saidSaved(level: string, { name, id, replaced }: Saved, then: () => unknown = () => undefined): void {
-  if (replaced) return changed(`Replaced the preset ${name} (runs.preset_save).`)
-  changed(`Saved the preset ${name} (runs.preset_save).`,
-    { level, back: () => post(inLevel(level, 'artifacts', id, 'status'), { status: 'archived' }).finally(then) })
-}
+/** Say that a preset was saved. Its Undo archives it, or gives its name the call that it had. */
+export const saidSaved = (saved: Saved & Told): void =>
+  changed(`${saved.replaced ? 'Replaced' : 'Saved'} the preset ${saved.name} (runs.preset_save).`, takenBack(saved))
 
 /** What a preset of this call is called until its owner says otherwise: `storage_list_raw`. */
 export function nameFor(operation: string, about: string | null): string {

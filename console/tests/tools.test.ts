@@ -5,7 +5,7 @@ import type { Started } from '../src/screens/search/form'
 import { ABOUT, grouped, groupOf } from '../src/screens/tools/groups'
 import { matching, type Tool } from '../src/screens/tools/tools'
 import { formOf, REAL } from './answers'
-import { type Answers, type Asked, close, focused, later, open, refused, row, settled } from './page'
+import { type Answers, type Asked, close, focused, later, open, refused, row, settled, undoneBy } from './page'
 
 afterEach(close)
 const LEVEL = '/api/levels/acme'
@@ -689,7 +689,7 @@ describe('a form', () => {
   const looked = `POST ${at('storage.create')}/command`
   const saves = (page: Page) => page.of('/presets', 'POST').map(({ body }) => body)
   it('is saved as a preset under a name, with what it is for', async () => {
-    const page = await show('storage.create', { [looked]: COMMAND, [`POST ${LEVEL}/presets`]: SAVED, [`POST ${LEVEL}/artifacts/P1/status`]: {} })
+    const page = await show('storage.create', { [looked]: COMMAND, [`POST ${LEVEL}/presets`]: () => ({ ...SAVED, ...undoneBy() }) })
     await page.fill('scope', 'raw')
     page.button('Save as preset').focus()
     await page.press('Alt+S')
@@ -705,7 +705,7 @@ describe('a form', () => {
     expect(focused()).toContain('Save as preset')
     expect(sent(page)).toEqual([]) // nothing ran
     await page.press('Alt+Z')
-    expect(page.of('/artifacts/P1/status', 'POST').map(({ body }) => body)).toEqual([{ status: 'archived' }])
+    expect(page.of('/changes/RUN1/undo', 'POST')).toHaveLength(1)
   })
   it('with something wrong in it says so on the field, and keeps nothing', async () => {
     const page = await show('storage.create', { [looked]: REAL.tools.wrong })

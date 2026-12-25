@@ -5,10 +5,11 @@
 // since many have ended by then, and once it ended. That page says how it ended, in any tab, and
 // else a notice does (`tellEnds`), until one of them was seen.
 import { onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
-import { get, type Issue, post, sayLast } from './api'
-import { endOf } from './ends'
+import { get, inLevel, type Issue, post, sayLast } from './api'
+import { endOf, NAMED } from './ends'
 import { labelOf } from './levels'
 import { hide, notice, showEnds } from './notices'
+import { hearCalls, type Run } from './undos'
 
 export interface Call {
   id: string
@@ -19,10 +20,13 @@ export interface Call {
   run_id: string | null
   began_at: string
   status: string
-  /** Why it failed. */
-  error: Issue | null
+  /** Why it failed: the console says the code alone, as every level's pages ask. The words come from
+   * the run, on a page of its own level (`askWhy`). */
+  error: { code: string; message?: string; hint?: string | null } | null
   /** Bytes copied, and of how many, while it copies something large. */
   progress: { done: number; total: number } | null
+  /** What it changed, once it ended. */
+  runs_made?: Run[]
 }
 
 const GAP = 1000 // ms between two questions about calls
@@ -114,6 +118,7 @@ async function read(): Promise<void> {
 function heard(now: Call[]): void {
   const before = new Map(calls.value.map((call) => [call.id, JSON.stringify(call)]))
   calls.value = now.filter(({ id }) => !seen.has(id))
+  hearCalls(now)
   for (const { id, status } of now) if (status !== RUNNING && !endedAt.has(id)) endedAt.set(id, performance.now())
   for (const one of [...waiting]) {
     const call = now.find(({ id }) => id === one.id)
@@ -213,6 +218,20 @@ export function goingOn(level: string | null): string | null {
 // -- the notice ---------------------------------------------------------------------------------
 
 const readOut = new Set<string>()
+const whys = new Map<string, Issue | null>() // of those that failed; null when their run does not say
+/** Ask the runs of the page's own level why these failed; true when that is to be waited for. */
+function askWhy(ended: readonly Call[]): boolean {
+  const asked = ended.slice(0, NAMED).filter(({ id, level, error, run_id: run }) => error && run && level === here() && !whys.has(id))
+  const mine = asking
+  void Promise.all(asked.map(async ({ id, level, run_id: run }) => {
+    whys.set(id, null)
+    try {
+      const { result } = await get<{ result: { errors?: Issue[] } | null }>(inLevel(level, 'runs', run ?? ''))
+      whys.set(id, result?.errors?.[0] ?? null)
+    } catch { /* the notice leads to the run */ }
+  })).then(() => { if (asked.length && mine === asking) tellEnds() })
+  return asked.length > 0
+}
 const stays = ({ status }: Call) => status === 'failed' || status === 'partial'
 /** Say how those ended that no page waits for: in one notice, once nothing else is said. One that
  * failed stays until it is hidden, and comes back when another notice took its place. */
@@ -227,7 +246,9 @@ function tellEnds(): void {
   if (!more.length && still.length === (mine?.length ?? 0)) return
   const all = [...still, ...more]
   if (!all.length) return hide()
-  showEnds(all, endOf(all, here(), (level, ...path) => open(level, ...path)), all.every(({ id }) => readOut.has(id)))
+  if (askWhy(all.filter(stays))) return
+  const said = (level: string | null) => endOf(all.map((call) => ({ ...call, error: whys.get(call.id) ?? call.error })), level, (to, ...path) => open(to, ...path))
+  showEnds(all, { ...said(here()), on: said }, all.every(({ id }) => readOut.has(id)))
   for (const { id } of all) readOut.add(id)
   saw(...more.filter((call) => !stays(call)).map(({ id }) => id))
 }
@@ -262,6 +283,6 @@ export function forgetCalls(): void {
   titled = -Infinity
   calls.value = []
   toSee = new Set()
-  for (const each of [endedAt, seen, waiting, claimed, readOut]) each.clear()
+  for (const each of [endedAt, seen, waiting, claimed, readOut, whys]) each.clear()
   count()
 }

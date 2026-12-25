@@ -9,7 +9,7 @@ const LEVEL = '/api/levels/acme'
 const linked = artifactOf('linked')
 const ID = linked.artifact.id
 const AT = `${LEVEL}/artifacts/${ID}`
-const RUN = REAL.changed.undo ?? ''
+const RUN = REAL.changed.runs_made?.[0]?.run_id ?? ''
 const project = { ...linked, artifact: { ...linked.artifact, type: 'project' } }
 const ANSWERS: Answers = {
   [AT]: linked, [`${AT}/runs`]: REAL.touched, [`${LEVEL}/artifacts/words`]: REAL.words, [`POST ${AT}/visit`]: {},
@@ -113,7 +113,7 @@ describe('a change', () => {
     expect([option?.getAttribute('value'), option?.getAttribute('label')]).toEqual([bad, 'x⟨202E⟩y'])
   })
   it('that was so already is no change, and has no Undo', async () => {
-    const page = await show(changes(`artifacts/${ID}/tag`, { undo: null }))
+    const page = await show(changes(`artifacts/${ID}/tag`, { runs_made: undefined }))
     await page.press('Alt+G')
     await page.fill('A tag; it may be nested: orders/daily', 'orders')
     await page.press('Enter')

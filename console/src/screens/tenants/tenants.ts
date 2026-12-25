@@ -6,7 +6,7 @@ import { useOneAtATime } from '../../changes'
 import { labelOf, loadStart, pageIn, start } from '../../levels'
 import { attempt, changed, tell } from '../../notices'
 import { usePoll } from '../../poll'
-import { changedSince } from '../../undos'
+import { takenBack, type Told } from '../../undos'
 import { useKept } from '../../visits'
 import type { Changed, Tenant } from './shapes'
 
@@ -53,18 +53,14 @@ export const openRun = (router: Router, name: string, runId: string) =>
 export function useArchiving(then: () => Promise<unknown>) {
   const router = useRouter()
   const { alone, making } = useOneAtATime()
-  const ask = (name: string, act: 'archive' | 'unarchive') => post<Changed>(ofTenants(name, act))
+  const ask = (name: string, act: 'archive' | 'unarchive') => post<Changed & Told>(ofTenants(name, act))
   const make = async (tenant: Tenant, act: 'archive' | 'unarchive'): Promise<void> => {
     const [name, called] = [tenant.name, calledOf(tenant)]
-    let answer: Changed | undefined
+    let answer: (Changed & Told) | undefined
     const done = await attempt(async () => (answer = await ask(name, act)))
     if (done && answer?.already) tell(act === 'archive' ? `${called} was archived already` : `${called} was active already`)
     else if (done && answer) {
-      const back = async () => {
-        const { already } = await ask(name, act === 'archive' ? 'unarchive' : 'archive').finally(then)
-        if (already) throw changedSince(act === 'archive' ? `${called} is active again` : `${called} was archived again`)
-      }
-      changed(act === 'archive' ? `Archived ${called}` : `${called} is active again`, { level: null, back }, openRun(router, name, answer.run_id))
+      changed(act === 'archive' ? `Archived ${called}` : `${called} is active again`, takenBack(answer, then), openRun(router, name, answer.run_id))
     }
     await then()
   }

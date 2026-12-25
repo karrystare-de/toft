@@ -42,7 +42,7 @@ const { failure: cannotRun } = usePoll<Made | null>({
 const copying = ref(false)
 function copied(saved: Saved): void {
   copying.value = false
-  saidSaved(props.level, saved)
+  saidSaved(saved)
   void router.push(pageIn(props.level, 'presets', saved.name))
 }
 </script>

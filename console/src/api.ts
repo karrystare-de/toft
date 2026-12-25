@@ -5,6 +5,9 @@ export interface Issue {
   code: string
   message: string
   hint?: string | null
+  /** Of a change that is not taken back: whether it can't be any more. The server says which of its
+   * refusals are such an end; after any other one it can be tried again. */
+  over?: boolean
 }
 export type Query = Record<string, string | number | boolean | null | undefined>
 
@@ -12,11 +15,13 @@ export type Query = Record<string, string | number | boolean | null | undefined>
 export class Failure extends Error implements Issue {
   readonly code: string
   readonly hint: string | null
+  readonly over: boolean
 
-  constructor({ code, message, hint }: Issue) {
+  constructor({ code, message, hint, over }: Issue) {
     super(message)
     this.code = code
     this.hint = hint ?? null
+    this.over = over ?? false
   }
 }
 
@@ -63,12 +68,40 @@ export function get<T>(path: string, query: Query = {}, signal?: AbortSignal): P
 /** Change something, or start a job: a recorded run of the level. `how` it is sent: until a
  * signal, or so that it outlives the page. */
 export function post<T>(path: string, body: object = {}, how: Pick<RequestInit, 'signal' | 'keepalive'> = {}): Promise<T> {
-  return ask<T>(path, {
+  const answer = ask<T>(path, {
     ...how,
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
+  return how.signal ? answer : sending(answer) // one that can be given up changes nothing
+}
+
+// -- what is on its way to change something ------------------------------------------------------
+
+const sent = new Set<Promise<unknown>>()
+/** Count `work` among what is being sent, until it is over: Ctrl+Z is for what comes of it. */
+export function sending<T>(work: Promise<T>): Promise<T> {
+  const over = () => sent.delete(work)
+  sent.add(work)
+  work.then(over, over)
+  return work
+}
+export const isSending = (): boolean => sent.size > 0
+/** For a test: a page that starts anew has sent nothing. */
+export const forgetSent = (): void => sent.clear()
+/** Wait until nothing is on its way any more: false when that takes longer than `most` ms. */
+export async function allSent(most: number): Promise<boolean> {
+  let timer: number | undefined
+  const late = new Promise<false>((over) => { timer = window.setTimeout(() => over(false), most) })
+  const all = async () => {
+    while (sent.size) {
+      await Promise.allSettled([...sent])
+      await new Promise((over) => setTimeout(over)) // what follows an answer may send more
+    }
+    return true
+  }
+  return Promise.race([all(), late]).finally(() => clearTimeout(timer))
 }
 
 /** Say something as the page goes, and wait for no answer: the request outlives the page. */
@@ -98,9 +131,16 @@ async function ask<T>(path: string, init: RequestInit): Promise<T> {
   return heard<T>(answer.ok, said)
 }
 
+/** Told of each answer: what was changed for it is kept for Ctrl+Z (`undos.ts`). */
+let hear: (said: unknown) => void = () => undefined
+export const onAnswer = (told: typeof hear): void => { hear = told }
+
 /** What the server said, or why it did not do it. */
 export function heard<T>(ok: boolean, said: unknown): T {
-  if (ok) return said as T
+  if (ok) {
+    hear(said)
+    return said as T
+  }
   const error = (said as { error?: Issue } | null)?.error
   throw new Failure(error?.code ? error : UNREADABLE)
 }

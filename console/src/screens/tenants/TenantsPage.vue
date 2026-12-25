@@ -8,6 +8,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import { followLost } from '../../focus'
 import { pageIn, withQuery } from '../../levels'
 import { changed } from '../../notices'
+import { takenBack, type Told } from '../../undos'
 import ArchiveBox from './ArchiveBox.vue'
 import NewTenant from './NewTenant.vue'
 import type { Changed, NewNames, Tenant } from './shapes'
@@ -42,15 +43,15 @@ onBeforeUnmount(() => { left = true })
  * waited for it at the form. Gives why it was not made. */
 async function make(given: NewNames): Promise<Failure | null> {
   const form = adding.value
-  let made: Changed
+  let made: Changed & Told
   try {
-    made = await post<Changed>(ofTenants(), given)
+    made = await post<Changed & Told>(ofTenants(), given)
   } catch (error) {
     return failureOf(error)
   }
   const waited = adding.value === form
   if (waited) adding.value = 0
-  changed(`Made ${made.name}. It has a place in the level switcher now`, undefined, openRun(router, made.name, made.run_id))
+  changed(`Made ${made.name}. It has a place in the level switcher now`, takenBack(made), openRun(router, made.name, made.run_id))
   await now()
   if (waited && !adding.value && !left) await router.push(withQuery(pageIn(props.level ?? null, 'tenants', made.name), { new: 'yes' }))
   return null

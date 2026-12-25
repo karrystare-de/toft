@@ -6,7 +6,7 @@ import EditorBox from '../src/screens/documents/EditorBox.vue'
 import { type Keeper, keepers } from '../src/screens/documents/keeper'
 import type { Document } from '../src/screens/documents/shapes'
 import { artifactOf, REAL } from './answers'
-import { type Answers, type Asked, close, later, open, refused, settled, type ShownPage, START } from './page'
+import { type Answers, type Asked, close, later, open, refused, settled, type ShownPage, START, undoneBy } from './page'
 
 const { documents: DOCS } = REAL
 const AT = '/api/levels/acme/documents'
@@ -32,17 +32,22 @@ function served(more: Answers = {}): Answers {
     [`POST ${AT}/${ID}/draft`]: ({ body }: Asked) => { take(body as object); return { ...DOCS.drafted, ...about() } },
     [`POST ${AT}/${ID}/save`]: ({ body }: Asked) => {
       const { from_version, name = null, ...text } = body as { from_version?: number; name?: string }
+      const back = from_version ? undoneBy(() => { now = { ...now, text: `the text of ${from_version + 3}\n`, edit: now.edit + 1 }; return {} }) : {}
       take(from_version ? { text: `the text of ${from_version}\n` } : text)
       now = { ...now, latest: now.latest + (now.draft ? 1 : 0), draft: false }
-      return { ...DOCS.saved, ...about(), version: now.latest, name }
+      return { ...DOCS.saved, ...about(), version: now.latest, name, ...back }
     },
     [`POST /api/levels/acme/artifacts/${ID}/visit`]: {},
     [`/api/levels/acme/artifacts/${ID}`]: { ...artifactOf('linked'), artifact: { ...artifactOf('linked').artifact, id: ID, type: 'document' } },
     ...more,
   }
 }
-/** What a change of the document leaves it as. */
-const leaves = (left: object) => () => { now = { ...now, ...left }; return {} }
+/** What a change of the document leaves it as, until it is taken back. */
+const leaves = (left: object) => () => {
+  const was = now
+  now = { ...now, ...left }
+  return undoneBy(() => { now = was; return {} })
+}
 const editor = (page: ShownPage): EditorView => {
   const view = EditorView.findFromDOM(page.all('.editor')[0]?.shadowRoot?.querySelector('.cm-content') as HTMLElement)
   if (!view) throw new Error(`no editor: ${page.text}`)
@@ -97,7 +102,7 @@ it('lists the documents of the level, and personal’s read-only beside them', a
 })
 
 it('makes a new one of a kind, and opens it with the cursor in its text', async () => {
-  const page = await home('', { [`POST ${AT}/new`]: { ...DOCS.made, id: ID }, [`POST ${AT}/${ID}/delete`]: DOCS.deleted })
+  const page = await home('', { [`POST ${AT}/new`]: () => ({ ...DOCS.made, id: ID, ...undoneBy() }) })
   now = { ...now, latest: 1, draft: false }
   await page.press('Alt+N')
   expect(page.the('dialog', 'New document').textContent).toContain('Its template fills the page: Notes.')
@@ -109,7 +114,7 @@ it('makes a new one of a kind, and opens it with the cursor in its text', async 
   expect(window.location.pathname).toBe(`/l/acme/documents/${ID}`)
   await vi.waitFor(async () => { await settled(); expect(document.activeElement?.className).toBe('editor') }, { timeout: 5000 })
   await page.click(page.button('Undo'))
-  expect(posted(page, 'delete')).toEqual([{}])
+  expect(page.of('/changes/RUN1/undo', 'POST')).toHaveLength(1)
 })
 
 it('says in the form why one was not made, and keeps what was typed', async () => {
@@ -122,7 +127,7 @@ it('says in the form why one was not made, and keeps what was typed', async () =
 })
 
 it('shows the trash, says when each goes for good, and brings one back', async () => {
-  const page = await home('?status=trashed', { [AT]: DOCS.trash, [`${AT}/${OLD}`]: { ...DOCS.document, id: OLD, status: 'active' }, [`POST ${AT}/${OLD}/restore`]: {}, [`POST ${AT}/${OLD}/delete`]: {} })
+  const page = await home('?status=trashed', { [AT]: DOCS.trash, [`${AT}/${OLD}`]: { ...DOCS.document, id: OLD, status: 'active' }, [`POST ${AT}/${OLD}/restore`]: () => undoneBy() })
   expect(page.text).toContain('2027-01-21')
   const asked = page.of('/documents').length
   await page.click(page.button('Restore'))
@@ -130,7 +135,7 @@ it('shows the trash, says when each goes for good, and brings one back', async (
   expect(page.of(`${OLD}/restore`, 'POST').length).toBe(1)
   expect(page.of('/documents').length).toBeGreaterThan(asked)
   await page.press('Alt+Z')
-  expect(page.of(`${OLD}/delete`, 'POST').length).toBe(1)
+  expect(page.of('/changes/RUN1/undo', 'POST').length).toBe(1)
 })
 
 it('is not offered at the global level, and says which levels have one', async () => {
@@ -444,15 +449,15 @@ it('can be written in no more once it can’t be changed, and again when it can'
 })
 
 it('asks for a document no more once its page is left, also when something is undone', async () => {
-  const page = await show({ [`POST ${AT}/${ID}/archive`]: leaves({ status: 'archived' }), [`POST ${AT}/${ID}/unarchive`]: {} })
+  const page = await show({ [`POST ${AT}/${ID}/archive`]: leaves({ status: 'archived' }) })
   await page.press('Alt+M')
   await page.press('E')
   await page.click(page.link('Knowledge base'))
   const asked = page.of(ID).length
   await page.press('Alt+Z')
   await later(20_000)
-  expect(page.of(`${ID}/unarchive`, 'POST').length).toBe(1)
-  expect(page.of(ID).length).toBe(asked + 1) // whether it is still as it was left
+  expect(now.status).toBe('active')
+  expect(page.of(ID).length).toBe(asked)
 })
 
 it('opens no editor on a page that was left before it came', async () => {
@@ -514,7 +519,7 @@ it('says nothing of a change that was made here, nor of its Undo', async () => {
     const { kind } = body as { kind: string }
     const was = now.kind
     now = { ...now, kind, text: `the template of ${kind}`, edit: now.edit + 1 }
-    return { ...DOCS.kinded, was, edit: now.edit }
+    return { ...DOCS.kinded, was, edit: now.edit, ...undoneBy(() => { now = { ...now, kind: was, text: `the template of ${was}`, edit: now.edit + 1 }; return {} }) }
   } })
   await type(page, '!')
   await later(2500)
@@ -528,12 +533,12 @@ it('says nothing of a change that was made here, nor of its Undo', async () => {
 })
 
 it('changes its title, kind, fields and place, each with its Undo', async () => {
-  const left = { archive: 'archived', unarchive: 'active', delete: 'trashed', restore: 'active' }
+  const left = { archive: 'archived', delete: 'trashed' }
   const page = await show({
     ...Object.fromEntries(Object.entries(left).map(([what, status]) => [`POST ${AT}/${ID}/${what}`, leaves({ status })])),
     [`POST ${AT}/${ID}/rename`]: ({ body }: Asked) => leaves({ title: (body as { to: string }).to })(),
     [`POST ${AT}/${ID}/fields`]: ({ body }: Asked) => leaves({ fields: { ...now.fields, ...(body as { fields: object }).fields } })(),
-    [`POST ${AT}/${ID}/kind`]: ({ body }: Asked) => { leaves(body as object)(); return { ...DOCS.kinded, was: 'decision', edit: 5 } },
+    [`POST ${AT}/${ID}/kind`]: ({ body }: Asked) => ({ ...DOCS.kinded, was: 'decision', edit: 5, ...leaves(body as object)() }),
   })
   const rest = () => later(500) // two quick presses are one
   await page.press('Alt+M')
@@ -541,29 +546,31 @@ it('changes its title, kind, fields and place, each with its Undo', async () => 
   await page.fill('Its title', 'Kept')
   await page.press('Enter')
   await page.press('Alt+Z')
-  expect(posted(page, 'rename')).toEqual([{ to: 'Kept' }, { to: 'Keep <b>orders</b>' }])
+  expect([posted(page, 'rename'), now.title]).toEqual([[{ to: 'Kept' }], 'Keep <b>orders</b>'])
   await rest()
   await type(page, '!') // not sent yet: it is kept before the kind changes
   await page.fill('Kind', 'idea')
   await page.press('Alt+K')
   expect(page.asked.filter(({ path }) => /(draft|kind)$/.test(path)).map(({ path }) => path.split('/').at(-1))).toEqual(['draft', 'kind'])
   await page.press('Alt+Z')
-  expect(posted(page, 'kind')).toEqual([{ kind: 'idea' }, { kind: 'decision' }])
+  expect([posted(page, 'kind'), now.kind]).toEqual([[{ kind: 'idea' }], 'decision'])
   await rest()
-  await page.fill('Kind', 'decision')
   await page.fill('Status', 'rejected')
   await page.press('Alt+F')
   await page.press('Alt+Z')
-  expect(posted(page, 'fields')).toEqual([{ fields: { status: 'rejected' } }, { fields: { status: 'accepted' } }])
+  expect([posted(page, 'fields'), now.fields.status]).toEqual([[{ fields: { status: 'rejected' } }], 'accepted'])
   await rest()
   await page.press('Alt+M')
   await page.press('E')
+  expect(now.status).toBe('archived')
   await page.press('Alt+Z')
+  expect(now.status).toBe('active')
   await rest()
   await page.press('Alt+M')
   await page.press('Alt+X')
+  expect(now.status).toBe('trashed')
   await page.press('Alt+Z')
-  expect(['archive', 'unarchive', 'delete', 'restore'].map((what) => posted(page, what).length)).toEqual([1, 1, 1, 1])
+  expect(now.status).toBe('active')
 })
 
 it('compares two versions, only the lines that changed, and brings the older one back', async () => {
@@ -584,7 +591,6 @@ it('compares two versions, only the lines that changed, and brings the older one
   expect(editor(page).state.doc.toString()).toBe('the text of 2\n')
   expect(page.text).not.toContain('was changed elsewhere')
   await page.press('Alt+Z')
-  expect(posted(page, 'save').at(-1)).toEqual({ from_version: 5 })
   expect(editor(page).state.doc.toString()).toBe('the text of 5\n')
 })
 

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { longDay, monday, monthDay, monthsOf, near, plus, shortDay, stripDay, wholeDay } from '../src/days'
 import { dueText, kindOf, partsOf, ruleOf, saidOfStatus, type Status, type StatusSet, type Task } from '../src/screens/tasks/tasks'
 import { REAL } from './answers'
-import { type Answers, type Asked, close, focused, later, open, refused, settled, START } from './page'
+import { type Answers, type Asked, close, focused, later, madeBy, open, refused, settled, START } from './page'
 
 afterEach(close)
 const LEVEL = '/api/levels/acme'
@@ -33,7 +33,7 @@ const found = (tasks: Task[], more = {}) => ({
   tasks, total: tasks.length, counts: { acme: countsOf(tasks.filter((one) => !one.read_only), more), personal: countsOf(tasks.filter((one) => one.read_only)) },
 })
 const setTo = (status: Status, ids: string[], more: Partial<StatusSet['tasks'][number]> = {}): StatusSet => ({
-  status, changed: ids.length, unchanged: 0, made: more.next_due ? 1 : 0, undo: RUN,
+  status, changed: ids.length, unchanged: 0, made: more.next_due ? 1 : 0, ...madeBy(RUN),
   tasks: ids.map((id) => ({ id, title: `Task ${id}`, was: 'open' as const, status, changes: true, next_id: null, next_due: null, subtasks_open: 0, ...more })),
 })
 /** A server that keeps the tasks it is told of: what is changed shows the next time it is asked. */
@@ -49,7 +49,7 @@ function server(tasks: Task[], more: Answers = {}): Answers {
     },
     ...Object.fromEntries(tasks.map(({ id }) => [`POST ${TASKS}/${encodeURIComponent(id)}/update`, ({ body }: Asked) => {
       put([id], body as Partial<Task>)
-      return { title: `Task ${id}`, due: null, repeats: null, ...body as object, undo: RUN }
+      return { title: `Task ${id}`, due: null, repeats: null, ...body as object, ...madeBy(RUN) }
     }])),
     ...more,
   }
@@ -611,7 +611,7 @@ describe('a new task', () => {
     const page = await show(SOME, {
       [`${LEVEL}/commands/work.create`]: FORM,
       [`POST ${LEVEL}/commands/work.create/start`]: { problems: [], asks: [], started: 'S1' },
-      [`${LEVEL}/started/S1`]: { operation: 'work.create', ended: true, run_id: RUN, status: 'success', errors: [], warnings: [], report: { title: 'Reply', due: '2026-12-25', undo: RUN } },
+      [`${LEVEL}/started/S1`]: { operation: 'work.create', ended: true, run_id: RUN, status: 'success', errors: [], warnings: [], report: { title: 'Reply', due: '2026-12-25' }, ...madeBy(RUN) },
     })
     page.button('New task…').focus()
     await page.press('Alt+N')

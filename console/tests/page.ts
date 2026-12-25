@@ -3,10 +3,12 @@
 import nodes from 'node:console' // the one that happy-dom writes to
 import { createApp, nextTick, type App as VueApp } from 'vue'
 import { vi } from 'vitest'
+import { forgetSent } from '../src/api'
 import App from '../src/App.vue'
 import { broken, opened } from '../src/opened'
 import { hide } from '../src/notices'
-import { forgetChanges } from '../src/undos'
+import { forgetPresses } from '../src/undoing'
+import { forgetChanges, type Run } from '../src/undos'
 import { forgetCalls, pace } from '../src/following'
 import { start } from '../src/levels'
 import { newRouter } from '../src/router'
@@ -30,8 +32,9 @@ type Answer = object | ((asked: Asked) => unknown)
 /** Answers by `METHOD /path` or `/path` (a GET). */
 export type Answers = Record<string, Answer>
 
-export const refused = (status: number, code: string, message: string, hint: string) =>
-  new Response(JSON.stringify({ error: { code, message, hint } }), { status })
+/** `over`: the console says that there is no use in trying it again. */
+export const refused = (status: number, code: string, message: string, hint: string, over = false) =>
+  new Response(JSON.stringify({ error: { code, message, hint, ...(over ? { over } : {}) } }), { status })
 
 const level = (name: string, more = {}) => ({
   name, display_name: null, status: 'active', current: false, ...more,
@@ -92,6 +95,23 @@ const NOTHING: Record<string, object> = {
   '/promote/count': { things: 0 },
   '/changes': { changes: [] },
   '/api/calls': { calls: [] },
+}
+
+/** What an answer says of the run that changed something, for Ctrl+Z. */
+export const madeBy = (run_id: string, more: Partial<Run> = {}): { runs_made: Run[] } =>
+  ({ runs_made: [{ run_id, level: 'acme', operation: 'artifacts.tag', at: new Date().toISOString(), undoable: true, ...more }] })
+const backs = new Map<string, () => unknown>()
+/** The same of a run of its own, which the console takes back by `back`. */
+export function undoneBy(back: () => unknown = () => ({}), more: Partial<Run> = {}): { runs_made: Run[] } {
+  const run = `RUN${backs.size + 1}`
+  backs.set(run, back)
+  return madeBy(run, more)
+}
+/** What the console says when it takes back the runs that are asked for, if `undoneBy` made them. */
+function takenBack({ method, path, body }: Asked): unknown {
+  const [, run = ''] = /\/changes\/([^/]+)\/undo$/.exec(path) ?? []
+  if (method !== 'POST' || !backs.has(run)) return undefined
+  return [run, ...(body as { with?: string[] }).with ?? []].map((one) => backs.get(one)?.()).at(-1) ?? {}
 }
 
 let app: VueApp | undefined
@@ -195,6 +215,7 @@ export class ShownPage {
     if (answer === undefined && name.endsWith('/sessions')) answer = { sessions: [] }
     if (answer === undefined && name.includes('/initiatives/of/')) answer = { initiatives: [] }
     if (answer === undefined) answer = NOTHING[name.replace(/^\/api\/levels\/[^/]+/, '')]
+    if (answer === undefined) answer = takenBack(asked)
     if (answer === undefined) answer = refused(404, 'NOT_FOUND', `no answer for ${name}`, 'Add it.')
     const said = await (typeof answer === 'function' ? answer(asked) : answer)
     signal?.throwIfAborted()
@@ -353,6 +374,9 @@ export function close(): void {
   awaited.clear()
   hide()
   forgetChanges()
+  forgetPresses()
+  forgetSent()
+  backs.clear()
   forgetCalls()
   document.body.replaceChildren()
   vi.useRealTimers()

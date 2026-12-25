@@ -3,6 +3,7 @@
 // has none of its own but what only it can know: that a secret was typed twice alike.
 import { Failure, type Issue, post } from '../../api'
 import { humanSize } from '../../size'
+import type { Told } from '../../undos'
 
 export interface Field {
   name: string
@@ -77,7 +78,7 @@ export interface Made extends Form {
 export const isDry = (form: Form | Made | null): boolean => !!form && isMade(form) && form.values[DRY_RUN] === 'yes'
 export const isMade = (form: Form | Made): form is Made => 'again' in form
 export interface Problem { field: string; message: string; hint: string | null }
-export interface Started {
+export interface Started extends Told {
   operation: string
   ended: boolean
   run_id: string | null

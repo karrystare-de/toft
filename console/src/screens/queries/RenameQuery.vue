@@ -7,9 +7,10 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import FormBox from '../../components/FormBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
+import type { Told } from '../../undos'
 
 const props = defineProps<{ level: string; name: string; live: boolean }>()
-const emit = defineEmits<{ cancel: []; done: [name: string] }>()
+const emit = defineEmits<{ cancel: []; done: [name: string, answer: Told] }>()
 const to = ref(props.name)
 const failure = shallowRef<Issue | null>(null)
 const { alone, making } = useOneAtATime()
@@ -19,8 +20,7 @@ const rename = () => alone(async () => {
   failure.value = null
   if (!name || name === props.name) return
   try {
-    await post(inLevel(props.level, 'query', props.name, 'rename'), { to: name })
-    emit('done', name)
+    emit('done', name, await post<Told>(inLevel(props.level, 'query', props.name, 'rename'), { to: name }))
   } catch (error) {
     failure.value = failureOf(error)
   }

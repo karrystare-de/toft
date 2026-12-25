@@ -8,6 +8,7 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import { changed, tell, tellFailure } from '../../notices'
 import { visible } from '../../text'
+import { inPage, takenBack, type Told } from '../../undos'
 import TextForm from '../artifacts/TextForm.vue'
 import { draftOf, keepDraft } from './notes'
 
@@ -36,10 +37,10 @@ function cancel(): void {
   const [was, level, table] = [draft.value, props.level, props.table]
   keepDraft(level, table, null)
   if (!was || was.text.trim() === was.was) return
-  changed(`Discarded the edit of the note of ${visible(table)}`, { level, back: async () => {
+  changed(`Discarded the edit of the note of ${visible(table)}`, inPage(level, async () => {
     if (draftOf(level, table)) throw new Failure({ code: 'EDITED_SINCE', message: 'the note is edited again', hint: 'Discard that edit first, or go on with it.' })
     keepDraft(level, table, was)
-  } })
+  }))
 }
 
 const { alone } = useOneAtATime()
@@ -47,8 +48,6 @@ const refused = shallowRef<Issue | null>(null)
 /** Keep what is typed, in the place of the note `was`. */
 const save = (was: string) => alone(async () => {
   const [level, table, text] = [props.level, props.table, draft.value?.text ?? '']
-  const put = async (note: string, before: string) =>
-    (await post<{ note: string | null }>(inLevel(level, 'lakes', 'table', table, 'note'), { note, was: before })).note ?? ''
   refused.value = null
   if (text.trim() === was) {
     keepDraft(level, table, null)
@@ -56,13 +55,12 @@ const save = (was: string) => alone(async () => {
     return
   }
   try {
-    const kept = await put(text, was)
+    const answer = await post<{ note: string | null } & Told>(inLevel(level, 'lakes', 'table', table, 'note'), { note: text, was })
+    const kept = answer.note ?? ''
     // what was typed while it was saved is an edit of what was
     const since = draftOf(level, table)
     keepDraft(level, table, since && since.text !== text ? { text: since.text, was: kept } : null)
-    changed(kept ? `Kept the note of ${visible(table)} (dataset.annotate).` : `Cleared the note of ${visible(table)} (dataset.annotate).`, { level, back: async () => {
-      try { emit('now', await put(was, kept) || null) } catch (error) { emit('now'); throw error }
-    } })
+    changed(kept ? `Kept the note of ${visible(table)} (dataset.annotate).` : `Cleared the note of ${visible(table)} (dataset.annotate).`, takenBack(answer, () => emit('now')))
     emit('now', kept || null)
   } catch (error) {
     const why = failureOf(error)
