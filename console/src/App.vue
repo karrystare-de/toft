@@ -9,6 +9,7 @@ import { followFocus } from './focus'
 import { goingOn, useFollowing } from './following'
 import { firstLevel, labelOf, loadStart, pageIn, start } from './levels'
 import { type Place, placeOf } from './looking'
+import { show } from './notices'
 import { usePoll } from './poll'
 import { FIRST } from './screens'
 import { labs } from './screens/notebooks/frames'
@@ -49,7 +50,10 @@ const known = computed(
 // tenants come and go while the console runs
 usePoll({
   ask: loadStart,
-  got: (answer) => { start.value = answer },
+  got: (answer) => {
+    if (!start.value && answer.address?.said) show({ text: answer.address.said, stays: true })
+    start.value = answer
+  },
   every: () => 30_000,
 })
 

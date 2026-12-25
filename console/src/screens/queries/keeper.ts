@@ -382,6 +382,9 @@ function keepTyped<T extends { sql: string }>(level: string, of: string, read: (
     hurry() {
       if (isChanged() && !turns && state.phase === 'typing') void send().catch(() => {})
     },
+    goOn() {
+      if (state.failure && isNotRun(state.failure) && !state.stuck && !turns) void send().catch(() => {})
+    },
     leftAt: () => at('left'),
     closing(room) {
       if (!isChanged() && !state.other) return { body: null, safe: true }
@@ -395,6 +398,7 @@ function keepTyped<T extends { sql: string }>(level: string, of: string, read: (
       unsure = true
     },
     told: () => toldNo === typedNo,
+    waits: isChanged,
   }
   return me
 }

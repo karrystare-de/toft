@@ -5,6 +5,7 @@
 import { type Component, defineComponent, h, onBeforeUnmount, shallowRef } from 'vue'
 import { Failure } from './api'
 import { failing } from './poll'
+import { fromConsole } from './recognise'
 
 const SOON = 200 // ms, before it is said that it is on its way
 
@@ -24,7 +25,7 @@ export function lazily(load: () => Promise<Component>, part?: string): Component
       async function now(): Promise<void> {
         const soon = window.setTimeout(() => { says.value ||= `Opening ${what}…` }, SOON)
         try {
-          loaded = await load()
+          loaded = await fromConsole(load)
           component.value = loaded
           failing.delete(me)
         } catch {

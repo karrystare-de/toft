@@ -259,7 +259,8 @@ it('says what becomes of a text once the console does not answer, or would refus
   await type(page, ' More.')
   await later(6000)
   const box = page.the('.unkept', 'not in the document yet')
-  expect(box.textContent).toContain('One that was started again has another address: copy the text first.')
+  expect(box.textContent).toContain('It stays here, and is sent once the console answers again.')
+  expect(page.the('.save-line', '').textContent).toBe('The console does not answer: what you typed is only on this page')
   expect(page.the('.page', 'Keep').textContent?.split('the console does not answer').length).toBe(2) // once
   gone = false
   no = () => Promise.resolve(refused(400, 'TEXT_TOO_LARGE', 'the text is over 10,000,000 bytes', 'Split it.'))
@@ -267,6 +268,27 @@ it('says what becomes of a text once the console does not answer, or would refus
   await later(500)
   expect(box.textContent).toContain('sent again once you change it')
   expect(box.textContent).not.toContain('by itself')
+})
+
+it('goes on with a console that was started again, once its link was opened, and sends what it holds', async () => {
+  const answers = served()
+  const taken = answers[`POST ${AT}/${ID}/draft`] as (asked: Asked) => unknown
+  let console_: () => Response | Promise<Response> | null = () => null
+  const page = await show({ [`${AT}/${ID}`]: () => console_() ?? now, [`POST ${AT}/${ID}/draft`]: (asked: Asked) => console_() ?? taken(asked) })
+  console_ = () => Promise.reject<Response>(new TypeError('Failed to fetch'))
+  await type(page, ' More.')
+  await later(60_000)
+  console_ = () => refused(403, 'NO_TOKEN', 'this browser was not let in here', 'Open it.')
+  await type(page, ' And more.')
+  await later(30_000)
+  expect(page.the('.save-line', '').textContent).toBe('The console was started again, and waits for its link: what you typed is only on this page')
+  expect(page.the('.unkept', '').textContent).toMatch(/newest link of the terminal .* this page then goes on/)
+  expect(now.text).toBe(TEXT)
+  console_ = () => null
+  document.dispatchEvent(new Event('visibilitychange')) // the reader comes back from the tab of the link
+  await settled()
+  expect(now.text).toBe(`${TEXT} More. And more.`)
+  expect([page.all('.unkept'), page.the('.save-line', '').textContent]).toEqual([[], 'Saved just now · a version is kept when you pause'])
 })
 
 it('takes what is typed along while a new document is made of it', async () => {

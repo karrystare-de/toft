@@ -37,6 +37,15 @@ a kernel ends. A project's tests or debug run don't: the console ran them, so wh
 later is ended, and its run says `cancelled`. Closing the window it runs in on Windows gives it no
 time to close them: they show as open until they expire, or until **Finish now**.
 
+**Its address stays the same.** The port is chosen at the first start and kept in
+`TOFT_HOME/console.json`, so each home has its own, and a bookmark or a link to a page goes on working. A
+tab that was open goes on too: open the link of the new start in the same browser. Until then what you
+typed stays in the tab, and it says that the console does not answer.
+
+While the port is taken, the console answers on another one, says why in the terminal and on the page,
+and tries the first one again at its next start. A second console of the same home does that. For another
+address for good, stop the console and delete `console.json`.
+
 ## The page
 
 - **Levels.** The switcher has personal, every tenant, and Global. The page's address names the
@@ -627,20 +636,22 @@ session that keeps no record of itself (`levels.reader`) and leaves the level as
 
 ## Who can use it
 
-It listens on `127.0.0.1` only, on a port the system picks. Each start makes a token of 256 random
+It listens on `127.0.0.1` only, on the port that its home keeps. Each start makes a token of 256 random
 bits, which a browser holds in a cookie (`HttpOnly`, `SameSite=Strict`).
 
 A browser gets that cookie from the link it is opened with. The link has a token of its own, and
 **works once**: then it is worth nothing, also in the browser's history, and another takes its
 place. The terminal shows each fresh link, for another browser, or for the same one when it was
-closed and dropped its cookie. A browser that has the cookie is let in by a used link too.
+closed and dropped its cookie. A browser that has the cookie is let in by a used link too. With the
+answer to a link the browser drops all that it keeps of the address but its cookies, and a link that a page
+or a service worker opens lets nobody in: both are for what another program may have left there.
 
 ```text
-The console runs at http://127.0.0.1:53124/. It is open in your browser. Ctrl-C stops it.
+The console runs at http://127.0.0.1:23124/. It is open in your browser. Ctrl-C stops it.
 For another browser, or for this one once you closed it, open this link. It works once:
-  http://127.0.0.1:53124/?token=...
-A browser came in by that link. A fresh one, for another browser or this one once closed:
-  http://127.0.0.1:53124/?token=...
+  http://127.0.0.1:23124/?token=...
+That link was used. A fresh one, for another browser or this one once closed:
+  http://127.0.0.1:23124/?token=...
 ```
 
 Before anything reads a request further, a file's too, it is refused unless:
@@ -650,6 +661,14 @@ Before anything reads a request further, a file's too, it is refused unless:
 - its `Origin`, if it has one, and its `Sec-Fetch-Site` are the console's own. A change must have
   an `Origin`;
 - it carries the cookie, or opens a link that was not used. A token anywhere else is refused.
+
+**A page knows its console again.** While the console is stopped, any program of this computer can listen on
+its port, and a tab that is still open would send it what you typed. So a page is given a number and a
+key by its first answer, and asks for a proof with every request (`Toft-Page`), which the answer has to
+hold (`Toft-Here`). Only a console of the same home at the same address can give it. When the last proof is
+over a second old, or a request failed, the page asks for one first, without the cookie and with nothing
+that was typed. It believes no answer without a proof, and says `NOT_THE_CONSOLE`. A proof lets nobody in.
+The design says what this stops and what not ("The console's address").
 
 The page itself may run only the console's own files (`Content-Security-Policy`), and no other page
 may frame it. All a run stored is shown as text: HTML stays as it was typed, a terminal code shows
@@ -701,6 +720,11 @@ refused, so that none is kept.
 - *Another program that listens on `127.0.0.1`.* Cookies ignore ports, so the browser sends it the
   console's cookie if you open its page. Its page cannot ask the console anything, but the program
   has seen the token. Two consoles do not mix: the cookie's name has the port.
+- *Another program at the console's own address*, while the console is stopped or had to take another. An
+  open tab sends it nothing, but a bookmark, a reload or a download goes to it: you see its page. Don't leave
+  that open: once the console is back at the address, a page of that program that is still open in a browser you let
+  in can ask what the console's page can. Close it before you open the console's link. When the console says that
+  another program has its address, look which one it is.
 - *Another user of this machine* who can reach your `127.0.0.1` still needs the token.
 - *A program that keeps the console busy.* Any program of this machine can connect without a
   token. The console holds 100 connections at once and closes each that says nothing for 15 s, so
@@ -714,6 +738,11 @@ own, never on the console's: `http://127.0.0.1:PORT`, another port for each leve
 console's server listens from the first time a page shows that level's JupyterLab until the console
 stops. What comes there it hands on to the level's JupyterLab, which runs beside it on a port of
 its own with a token of its own (see [notebook](../notebook/README.md)).
+
+**These ports are not kept.** After the console was started again, JupyterLab is where it was with its
+kernels, and at a new address in the page: a reload finds it, and a tab that was open shows it anew within
+seconds. What was not saved in it then can't be saved from there: the tab keeps that page, and says to
+copy it.
 
 - **Its token stays with the server.** It reads it as `toft notebook open` does (`notebook.reach`, which
   is no run) and puts it on what it hands on. JupyterLab writes it in its page: it is taken out there, and covered in every
@@ -896,7 +925,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 
 | Request | Operation |
 | --- | --- |
-| `GET /api/start` | `tenant.list`: the levels, and the one to open at |
+| `GET /api/start` | `tenant.list`: the levels, and the one to open at; what a page knows this console again by, and why it is not at its usual address |
 | `GET /api/tenants` | `tenant.list`: every tenant and personal, with how many promote words each has |
 | `POST /api/tenants`, `GET /api/tenants/command` | `tenant.create`; none: the same as a command |
 | `POST /api/tenants/NAME/archive`, `…/unarchive` | `tenant.archive`, `tenant.unarchive` |
@@ -1029,6 +1058,8 @@ It is for the console's own page, which is built with it, and changes with it.
 | Code | What to do |
 | --- | --- |
 | `NO_TOKEN` | The link was used before, or the browser was closed and its cookie is gone. Open the newest link in the terminal the console runs in, or start it again. |
+| `LINK_PASSED_ON` | A page or a service worker opened the link, of another program that had this address before. What it left in the browser is removed: close its tabs, and open the newest link. |
+| `NOT_THE_CONSOLE` | Something else answers at the console's address, which the page sent nothing to. Stop that program, start the console again, and open its link. |
 | `NOT_THIS_ADDRESS`, `ANOTHER_SITE` | Use the address the console printed, not `localhost`. |
 | `TOKEN_MISPLACED` | The token was in an address. Leave it out: the browser sends it. |
 | `CONSOLE_STOPPING` | The console was stopped (Ctrl-C) before the request had its turn: it was not done. Start the console again, then do it again. |
@@ -1068,6 +1099,7 @@ It is for the console's own page, which is built with it, and changes with it.
 | `guard.py` | Which requests are answered, the link and the cookie; and which on JupyterLab's addresses. |
 | `levels.py` | A session and a thread for each level, opened again when its tenant is archived or brought back; and the tenant commands. |
 | `labs.py` | The address of each level's JupyterLab: what it hands on, and what it takes out. |
+| `address.py` | The port that the home keeps, what takes its place while it is taken, and the proof by which a page knows its console again. |
 | `listener.py` | How the console listens, on its own address and on those. |
 | `sizes.py` | What each scope takes, counted beside the page. |
 | `doctors.py` | Doctor, run beside the page when the owner asks. |

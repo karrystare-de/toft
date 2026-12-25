@@ -22,7 +22,16 @@
     ],
     "selected": "acme",
     "toft": "toft",
-    "version": "1.2.3"
+    "version": "1.2.3",
+    "page": {
+      "id": "00000000000000000000000000000000",
+      "key": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "address": {
+      "usual": null,
+      "why": null,
+      "said": null
+    }
   },
   "runs": {
     "runs": [
@@ -13636,6 +13645,7 @@
     "none": {
       "server": null,
       "stopped": false,
+      "console": "2026-12-22T14:00:00.000+00:00",
       "warnings": []
     },
     "alone": {
@@ -13695,6 +13705,7 @@
         "answers": true
       },
       "stopped": false,
+      "console": "2026-12-22T14:00:00.000+00:00",
       "warnings": []
     },
     "silent": {
@@ -13707,11 +13718,13 @@
         "answers": false
       },
       "stopped": false,
+      "console": "2026-12-22T14:00:00.000+00:00",
       "warnings": []
     },
     "stopped": {
       "server": null,
       "stopped": true,
+      "console": "2026-12-22T14:00:00.000+00:00",
       "warnings": []
     },
     "not_installed": {

@@ -49,7 +49,7 @@ const { failure, now } = usePoll<Table | { same: true }>({
   own: 'failure',
 })
 /** What says nothing of the table: it is asked again, and what is known of it still shows. */
-const PASSES = ['CONSOLE_STOPPED', 'CONSOLE_STOPPING', 'UNREADABLE_ANSWER', 'LEVEL_BUSY', 'PAGE_FAILED']
+const PASSES = ['CONSOLE_STOPPED', 'NOT_THE_CONSOLE', 'NO_TOKEN', 'CONSOLE_STOPPING', 'UNREADABLE_ANSWER', 'LEVEL_BUSY', 'PAGE_FAILED']
 const gone = computed(() => !!failure.value && !PASSES.includes(failure.value.code))
 const table = computed(() => (gone.value ? null : page.value))
 useTitle(() => props.name)

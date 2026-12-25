@@ -34,11 +34,11 @@ COMMAND = "console"
 HELP = "start the console, toft's web app, and open it in your browser"
 DESCRIPTION = """\
 Start the console, toft's web app, and open it in your browser. It answers on 127.0.0.1 only, on
-a port the system picks, and only a browser that was let in by its link. Each link works once, and
-the terminal shows a fresh one when it was used. --tenant picks the level it opens at; the switcher
-in its page has every other. Ctrl-C stops it and closes its sessions; the jobs and the JupyterLab
-it started go on. More:
-src/toft/console/README.md.
+the same port at each start, and only a browser that was let in by its link. While that port is
+taken it answers on another, and says so. Each link works once, and the terminal shows a fresh one
+when it was used. --tenant picks the level it opens at; the switcher in its page has every other.
+Ctrl-C stops it and closes its sessions; the jobs and the JupyterLab it started go on. A tab that
+was open goes on once you opened the link of the next start. More: src/toft/console/README.md.
 """
 OPENED = "It is open in your browser. Ctrl-C stops it."
 IF_CLOSED = (
@@ -47,7 +47,7 @@ IF_CLOSED = (
 NOT_OPENED = "Ctrl-C stops it."
 OPEN = "Open this link in your browser. It works once, and lets in whoever opens it first:"
 SAID_S = 2.0  # how long a stopped console waits for a print that is under way
-USED = "A browser came in by that link. A fresh one, for another browser or this one once closed:"
+USED = "That link was used. A fresh one, for another browser or this one once closed:"
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -97,7 +97,7 @@ def _console(args: argparse.Namespace) -> Console:
             "Install main's packages: uv sync --extra main (in a checkout: uv sync "
             "--all-packages --extra all).",
         ) from None
-    from toft.console import pages
+    from toft.console import address, pages
     from toft.console.tidy import Tidy
 
     home = toft_home()
@@ -127,6 +127,7 @@ def _console(args: argparse.Namespace) -> Console:
         selected=selected,
         toft=toft_here(),
         environment=environment,
+        at=address.take(home),  # last: what is refused before keeps no address
     )
 
 
@@ -194,9 +195,16 @@ def _open(
     link = console.link  # a fresh one, when the browser was quick
     where: dict[str, Any] = {"address": f"{console.origin}/"}
     if args.json:
-        links.print(json_text({**where, "opened": opened, **({"link": link} if shown else {})}))
+        told = console.at.told()
+        usual = {"why": told["why"], "said": told["said"]} if told["why"] else {}
+        if told["usual"]:
+            usual["usual_address"] = told["usual"]
+        first = {**where, **usual, "opened": opened, **({"link": link} if shown else {})}
+        links.print(json_text(first))
     else:
         lines = [f"The console runs at {where['address']}. {OPENED if opened else NOT_OPENED}"]
+        if console.at.said:
+            lines.append(console.at.said)
         if shown:
             lines += [IF_CLOSED if opened else OPEN, f"  {link}"]
         links.print("\n".join(lines))

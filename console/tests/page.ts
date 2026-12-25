@@ -11,6 +11,7 @@ import { forgetPresses } from '../src/undoing'
 import { forgetChanges, type Run } from '../src/undos'
 import { type Call, forgetCalls, pace } from '../src/following'
 import { start } from '../src/levels'
+import { forgetConsole } from '../src/recognise'
 import { newRouter } from '../src/router'
 import '../src/screens/designs/pages' // loaded late by the page, and here before any test
 import '../src/screens/initiatives/pages'
@@ -393,6 +394,7 @@ export function addressesSeen(): () => string {
 /** Open the page at `address`; `typed` is what was typed on it to look for something, as a reload
  * finds it. */
 export async function open(address: string, answers: Answers = {}, typed: Record<string, string> = {}): Promise<ShownPage> {
+  forgetConsole(true) // this console proves nothing: `recognise.test.ts` is of one that does
   vi.useFakeTimers({ now: new Date('2026-12-22T15:00:00Z') })
   pace.first = 0
   const page = new ShownPage(answers)

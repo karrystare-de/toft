@@ -1,6 +1,7 @@
 // The levels there are: personal and every tenant. Which one the page is in is in its address.
 import { shallowRef } from 'vue'
-import { get } from './api'
+import { Failure, get, UNREADABLE } from './api'
+import { isPassing, meet, type PageKey } from './recognise'
 import { visible } from './text'
 
 export interface Level {
@@ -15,12 +16,20 @@ export interface Start {
   /** What a toft command starts with, as the owner types it (`TypedCommand`). */
   toft: string
   version: string
+  /** What the page knows this console again by. */
+  page?: PageKey
+  /** Why the console is not at its usual address, or why that is another from now on: `usual`, the
+   * one it takes when it can, and what is said of it. */
+  address?: { usual: string | null; why: string | null; said: string | null }
 }
 
 export const start = shallowRef<Start | null>(null)
 
 export async function loadStart(signal?: AbortSignal): Promise<Start> {
-  return get<Start>('/api/start', {}, signal)
+  const said = await get<Start>('/api/start', {}, signal)
+  if (!meet(said.page)) throw new Failure(UNREADABLE)
+  isPassing.value = !!said.address?.why && said.address.why !== 'unread'
+  return said
 }
 
 /** The level the page opens in: the one named at the start, the one the shell is in, or the

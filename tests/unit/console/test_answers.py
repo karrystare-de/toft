@@ -98,6 +98,7 @@ SAME = {
     "read_on": "2026-12-22",
     "oldest": "2026-12-22T14:00:00.000+00:00",
     "discard_failed": "2026-12-22T14:00:00.000+00:00",
+    "console": "2026-12-22T14:00:00.000+00:00",
     "dir": "/home/me/.toft-backups",
     "seconds": 1.5,
 }  # fmt: skip
@@ -122,6 +123,8 @@ def settled(value: Any) -> Any:
 
     def same(value: Any, key: str = "") -> Any:
         if isinstance(value, dict):
+            if value.keys() == {"id", "key"}:  # of a page
+                return {"id": "0" * 32, "key": "0" * 64}
             return {k: same(v, k) for k, v in value.items()}
         if isinstance(value, list):
             return [same(v) for v in value]

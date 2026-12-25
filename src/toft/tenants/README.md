@@ -17,6 +17,7 @@ Everything toft keeps is under `TOFT_HOME` (`.toft` in your user folder when it 
 
 ```
 TOFT_HOME/
+  console.json              # the console's port and key (see console), once it was started
   tenants.sqlite            # the tenant list: name, display name, status, created, archived,
                             #   and each tenant's settings
   tenants/personal/         # your own level, laid out like a tenant

@@ -162,6 +162,22 @@ describe('one that fails', () => {
     await later(2000)
     expect([keeper.state.phase, keeper.state.failure, server.text?.sql]).toEqual(['kept', null, 'a'])
   })
+  it('is sent as soon as the page is seen again, but not what would be refused again', async () => {
+    const keeper = begin()
+    server.fail = 'down'
+    type(keeper, 'a')
+    await later(60_000)
+    server.fail = null
+    document.dispatchEvent(new Event('visibilitychange'))
+    await later(0)
+    expect(server.text?.sql).toBe('a')
+    type(keeper, 'password')
+    await later(2000)
+    const asked = server.asked.length
+    document.dispatchEvent(new Event('visibilitychange'))
+    await later(0)
+    expect([keeper.state.stuck, server.asked.length]).toEqual([true, asked])
+  })
   it('is sent no more when it would be refused again, until it is another text', async () => {
     const keeper = begin()
     type(keeper, 'password')

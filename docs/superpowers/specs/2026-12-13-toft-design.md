@@ -440,6 +440,7 @@ Builders port them to the new shape; they don't reinvent them.
 
 ```
 TOFT_HOME/
+  console.json                 # the console's port, and the key it proves itself with to an open page
   tenants.sqlite               # TenantCatalog: name, display_name, status (active|archived),
                                #   created_at, archived_at, settings (promote word list)
   tenants/personal/            # the personal level, kept like a tenant (see "Levels")
@@ -8001,7 +8002,7 @@ CLI stays for small lookups, record changes and triggers.
 
 ### The console's address *(ticket 119)*
 
-The port is picked at random between 20000 and 32767, where no system hands out ports by itself, and
+The port is picked at random between 20000 and 29999, where no system hands out ports by itself, and
 kept with a random key in `TOFT_HOME/console.json`. So each home has an address of its own, and a
 second console of one home takes another one for as long as it runs: only the first address is kept.
 
@@ -8021,7 +8022,7 @@ rows are no worse than before, and better; the fifth and the sixth are what a la
 | The texts that open tabs still hold | The same: nothing that was typed goes out before the console was recognised. |
 | Belief: a tab that shows its answers, or says "kept" for it | No answer counts that doesn't prove whose it is. |
 | The owner's visit, by a bookmark or a reload while it answers there | Its own page shows, and the browser sends it the cookies, as it does for any page on `127.0.0.1`. *Not stopped.* The console says when another program has its address, and not to go there. |
-| What its page leaves in the browser for later: a kept page or a service worker, which would show in the console's place, let in by the console's own link *(tried in Edge)* | The answer to the link has the browser drop all it holds for the address (`Clear-Site-Data`). A link that comes through a service worker, which the browser says (`Sec-Fetch-Dest`), is refused and used up, and the terminal shows another. |
+| What its page leaves in the browser for later: a kept page or a service worker, which would show in the console's place, let in by the console's own link *(tried in Edge)* | The answer to the link has the browser drop all it holds for the address (`Clear-Site-Data`). A link that a page or a service worker opens, which the browser says (`Sec-Fetch-Site`, `Sec-Fetch-Dest`), is refused and used up, and the terminal shows another. |
 | Its page itself, still open in a tab when the console is back | *Not stopped.* It is at the console's own address, so once the browser is let in it can ask what the console's page can. It takes a program that answered there and an owner who opened its page and left it open. |
 
 **How a tab recognises its console.** With its first answer a page gets a number and a key, which the
@@ -8046,8 +8047,9 @@ cookie. Until then what it can't send stays in it, and it says that the console 
 an address that was not the kept one can't go on, and says that too.
 
 **JupyterLab's addresses are not kept** *(ticket 48)*: each level's is picked as a page first shows it. After a
-restart the page asks for the address again when it is loaded, and finds the JupyterLab that ran on. A
-frame that was open before can't reach it any more.
+restart a reload finds the JupyterLab that ran on, with its kernels, at a new address, and a tab that was
+open makes its frame anew. One with something that is not saved stays, to be copied from: it can't
+reach its JupyterLab any more.
 
 ### Screens
 

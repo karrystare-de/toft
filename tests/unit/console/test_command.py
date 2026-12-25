@@ -25,7 +25,9 @@ import pytest
 import toft.console
 from toft.cli import main
 from toft.console import pages
+from toft.console.address import take
 from toft.console.command import OPENED
+from toft.console.listener import listen
 from toft.core.tenant import TenantContext, toft_home
 from toft.sessions.catalog import SessionsCatalog
 from toft.testing import make_tenants, refused_imports
@@ -244,7 +246,7 @@ def test_its_help_says_what_it_does_and_how_to_stop_it(capsys):
     with pytest.raises(SystemExit):
         main(["console", "--help"])
     text = " ".join(capsys.readouterr().out.split())
-    for said in ("127.0.0.1", "Ctrl-C", "--no-browser", "--tenant", "README"):
+    for said in ("127.0.0.1", "same port", "Ctrl-C", "--no-browser", "--tenant", "README"):
         assert said in text
 
 
@@ -285,6 +287,42 @@ def test_each_link_works_once_and_a_fresh_one_is_printed_when_it_was_used(launch
     assert len(set(links)) == 3
     assert [Browser(_At.of(link)).enter().status for link in links] == [403, 403, 303]
     _stop(process)
+
+
+def test_it_takes_the_port_it_had_before_and_another_while_that_is_taken(launch, tmp_path):
+    """Criterion 4: a console started again is where it was; with one running, the second has an
+    address of its own, says so, and the next start tries the first one again."""
+    code = "import sys; from toft.cli import main; sys.exit(main())"
+    argv = [sys.executable, "-c", code, "console", "--no-browser"]
+    first = launch(argv, tmp_path)
+    usual = _At.of(_link(first))
+    beside = launch([*argv, "--json"], tmp_path)
+    said = _json(beside)
+    assert said["usual_address"] == f"{usual.origin}/" and said["why"] == "console"
+    assert "another console of this home" in str(said["said"])
+    assert said["address"] != said["usual_address"]
+    browser = Browser(_At.of(str(said["link"])))
+    browser.enter()
+    assert browser.get("/api/start").json()["address"] == {
+        "usual": f"{usual.origin}/", "why": "console", "said": said["said"]
+    }  # fmt: skip
+    assert _stop(first).count("usual") == 0
+    _stop(beside)
+    again = launch([*argv, "--json"], tmp_path)
+    said = _json(again)
+    assert said["address"] == f"{usual.origin}/" and not {"why", "usual_address"} & {*said}
+    _stop(again)
+
+
+def test_an_address_that_another_program_has_is_said_in_the_terminal(visit, capsys):
+    """And not to go there: it gets the browser's cookies."""
+    kept = take(toft_home())
+    kept.socket.close()
+    with contextlib.closing(listen(kept.port)):
+        (told,) = visit(ask=lambda b: b.get("/api/start").json()["address"]).got
+    out = capsys.readouterr().out
+    assert told["why"] == "program" and told["said"] in out and OPENED in out
+    assert f"http://127.0.0.1:{kept.port}/" in told["said"] and "Don't open" in told["said"]
 
 
 def test_with_json_each_link_is_a_json_object(launch, tmp_path):
@@ -417,7 +455,7 @@ class Held(io.RawIOBase):
         return True
 
     def write(self, data):
-        if b"A browser came in" in bytes(data):
+        if b"That link was used" in bytes(data):
             self.real.write(b"held\\n")
             time.sleep(1)
         return self.real.write(data)

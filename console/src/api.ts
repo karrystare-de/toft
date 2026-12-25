@@ -1,5 +1,7 @@
 // What the page asks of the console's server. The cookie the browser holds is sent by itself;
-// the page never reads the token.
+// the page never reads the token. No answer is believed that is not of this page's own console, and
+// nothing is sent to anybody else (`recognise.ts`).
+import { isPassing, isSure, lost, PROOF, question, sure, Unknown } from './recognise'
 
 export interface Issue {
   code: string
@@ -30,16 +32,35 @@ export class Failure extends Error implements Issue {
   }
 }
 
-const STOPPED: Issue = {
-  code: 'CONSOLE_STOPPED',
-  message: 'the console does not answer',
-  hint: 'Start it again with toft console (or run.bat, run.sh), and use the page that opens: each start has its own address.',
+const AGAIN = 'Start it again with toft console (or run.bat, run.sh), and open its link in this browser: '
+/** What to do about a console that is gone: a tab at its usual address goes on. */
+const reopen = (): string => AGAIN + (isPassing.value
+  ? 'it answers at another address then, so copy to that page what is typed here and not kept yet.'
+  : 'this page then goes on, and sends what is typed here and not kept yet.')
+const STOPPED = (): Issue => ({ code: 'CONSOLE_STOPPED', message: 'the console does not answer', hint: reopen() })
+const STRANGER = (): Issue => ({
+  code: 'NOT_THE_CONSOLE',
+  message: 'the console does not answer: another program does at its address, or a console of another home',
+  hint: `Nothing you typed was sent there. Stop that one, and don't open its page. ${reopen()}`,
+})
+/** The console was started again, and knows no browser yet. */
+const NOT_LET_IN: Issue = {
+  code: 'NO_TOKEN',
+  message: 'the console was started again, and this browser is not let in yet',
+  hint: 'Open the newest link of the terminal toft console runs in, in this browser: this page then goes on, and sends what is typed here and not kept yet.',
 }
-const UNREADABLE: Issue = {
+export const UNREADABLE: Issue = {
   code: 'UNREADABLE_ANSWER',
   message: 'the console answered with something this page cannot read',
   hint: 'Reload the page: it may be older than the console.',
 }
+
+/** Whether the console is away: this page goes on once it is back. */
+const AWAY = new Set(['CONSOLE_STOPPED', 'NOT_THE_CONSOLE', 'NO_TOKEN'])
+export const isAwayNow = (why: Issue | null | undefined): boolean => !!why && AWAY.has(why.code)
+/** That in a few words, for a line that says whether something is kept. */
+export const awayIn = (why: Issue): string =>
+  (why.code === 'NO_TOKEN' ? 'The console was started again, and waits for its link' : 'The console does not answer')
 
 export const failureOf = (error: unknown): Failure =>
   error instanceof Failure
@@ -111,21 +132,49 @@ export async function allSent(most: number): Promise<boolean> {
 
 /** Say something as the page goes, and wait for no answer: the request outlives the page. */
 export function sayLast(path: string, body: object): void {
+  if (!isSure()) return // there is no time to ask who is there
   void fetch(path, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-    credentials: 'same-origin', redirect: 'error', keepalive: true,
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...question().headers }, body: JSON.stringify(body),
+    credentials: 'same-origin', redirect: 'error', cache: 'no-store', keepalive: true,
   }).catch(() => undefined) // nobody is there to be told: the server lets go by itself, in time
 }
 
-async function ask<T>(path: string, init: RequestInit): Promise<T> {
-  let answer: Response
-  let said: unknown
+/** Why the console did not prove itself, as the reader is told it. */
+export const unknownTo = (error: unknown): unknown =>
+  (error instanceof Unknown ? new Failure(error.stranger ? STRANGER() : STOPPED()) : error)
+/** What the server said to `request`, once it was asked who it is; and it is believed only when its
+ * answer proves that as well. */
+export async function recognised<Said>(request: (headers: Record<string, string>) => Promise<Said>, proof: (said: Said) => string | null, signal?: AbortSignal | null): Promise<Said> {
   try {
-    answer = await fetch(path, { credentials: 'same-origin', redirect: 'error', ...init })
-  } catch {
-    init.signal?.throwIfAborted()
-    throw new Failure(STOPPED)
+    const first = sure()
+    if (first) await Promise.race([first, ...(signal ? [aborted(signal)] : [])])
+    signal?.throwIfAborted()
+    const { headers, check } = question()
+    const said = await request(headers)
+    if (check) await check(proof(said))
+    return said
+  } catch (error) {
+    throw unknownTo(error)
   }
+}
+
+const aborted = (signal: AbortSignal) => new Promise<never>((_, failed) => {
+  const now = () => failed(signal.reason as Error)
+  if (signal.aborted) now()
+  else signal.addEventListener('abort', now, { once: true })
+})
+
+async function ask<T>(path: string, init: RequestInit): Promise<T> {
+  let said: unknown
+  const answer = await recognised(async (headers) => {
+    try {
+      return await fetch(path, { credentials: 'same-origin', redirect: 'error', cache: 'no-store', ...init, headers: { ...init.headers, ...headers } })
+    } catch {
+      init.signal?.throwIfAborted()
+      lost()
+      throw new Unknown(false)
+    }
+  }, (given) => given.headers.get(PROOF), init.signal)
   try {
     said = await answer.json()
   } catch {
@@ -147,5 +196,5 @@ export function heard<T>(ok: boolean, said: unknown): T {
     return said as T
   }
   const error = (said as { error?: Issue } | null)?.error
-  throw new Failure(error?.code ? error : UNREADABLE)
+  throw new Failure(error?.code === NOT_LET_IN.code ? NOT_LET_IN : error?.code ? error : UNREADABLE)
 }
