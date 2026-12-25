@@ -19,7 +19,9 @@ to the caller's when the expression compiles.
 
 DuckDB rounds one of two numbers to the other's type before it compares them or takes one. A caller
 that runs the SQL gives ``type_of``, which asks DuckDB what a part of it is, and then no digit is
-lost: the numbers are compared as they are, and one that the type of several has not fails.
+lost: the numbers are compared as they are, and one that the type of several has not fails. A value
+that ``json_get`` takes out of a text has all its digits too, and a text that is no JSON fails in
+toft's words.
 
 Where the caller reads lookups (``lookups=True``: a pipeline's steps), ``lookup('vat_rate')`` is
 the value of the lookup of that name. The name is a text literal, so an expression says before
@@ -63,6 +65,11 @@ from toft.core.sql import (
     in_one_type,
     is_number,
     item_of,
+    json_is_valid,
+    json_key_twice,
+    json_value,
+    json_value_of_ours,
+    keys_of_path,
     list_has,
     literal,
     loses_digits,
@@ -278,6 +285,7 @@ FUNCTIONS: dict[str, Function] = {
     "sha256": Function(1, 1),
     # JSON
     "json_get": Function(2, 2, "json_extract_string"),
+    "json_valid": Function(1, 1, condition=True),
     "to_json": Function(1, 1),
     "parse_json": Function(1, 1, "json"),
     # lists (and `slice`)
@@ -576,6 +584,7 @@ def to_sql(
     lookups: bool = False,
     place: str = "",
     type_of: TypeOf | None = None,
+    rows: str = "",
 ) -> Compiled:
     """`expr`, a text or what `parse` gave for one, as DuckDB SQL over `columns`, with
     `variables` (name -> kind; its text, `scalar` or `list`, is taken too) as parameters, and
@@ -586,11 +595,13 @@ def to_sql(
     The SQL is to run only where `type_of` says what DuckDB makes of its parts, with `columns` a
     mapping of each one's name to its type: two numbers of which DuckDB's one type would round one
     are then compared as they are, and one of several keeps all its digits or is VALUE_NOT_TAKEN.
-    Without it the SQL says whether the names are right, and no more."""
+    Without it the SQL says whether the names are right, and no more. `rows` is what the SQL runs
+    over, as SQL has it: an error of a text that is no JSON then says how many there are."""
     kinds = _kinds(variables)
     expression = expr if isinstance(expr, Expression) else parse(expr, lookups=lookups)
     types = dict(columns) if isinstance(columns, Mapping) else {}
-    return _Compiler(expression, frozenset(columns), kinds, place, types, type_of).compiled()
+    compiler = _Compiler(expression, frozenset(columns), kinds, place, types, type_of, rows)
+    return compiler.compiled()
 
 
 @dataclass(frozen=True)
@@ -1027,9 +1038,10 @@ class _Compiler:
         place: str,
         types: Mapping[str, str],
         type_of: TypeOf | None,
+        rows: str,
     ) -> None:
         self.expression, self.columns, self.kinds = expression, columns, kinds
-        self.type_of = type_of
+        self.type_of, self.rows = type_of, rows
         self.types = {ident(name): type_ for name, type_ in types.items()}  # by a part's SQL
         self.used: dict[str, None] = {}  # in the order first used: dicts keep it
         self.lookups: dict[str, None] = {}
@@ -1160,9 +1172,11 @@ class _Compiler:
         name = _called(node)
         function = FUNCTIONS[name]
         args = [self.sql(a) for a in node.args]
-        exact = self.exact_call(name, node.args, args) if self.type_of is not None else None
-        if exact is not None:
-            return exact
+        if self.type_of is not None:
+            of_json = name in ("json_get", "json_valid")
+            exact = self.of_json(node, args) if of_json else self.exact_call(name, node.args, args)
+            if exact is not None:
+                return exact
         word = ""
         if function.literal is not None and function.literal[0] < len(node.args):
             index, kind = function.literal
@@ -1223,10 +1237,12 @@ class _Compiler:
 
     def once(self, node: ast.expr, value: Value, held: list[str]) -> Value:
         """`value`, under a name of its own when it is more than one: `held` has what that is."""
-        if _is_plain(node):
-            return value
-        held.append(value.sql)
-        return replace(value, sql=f"{self.held}.a{len(held) - 1}")
+        return value if _is_plain(node) else replace(value, sql=self.hold(value.sql, held))
+
+    def hold(self, sql: str, held: list[str]) -> str:
+        """The name of `sql` in what `holding` writes."""
+        held.append(sql)
+        return f"{self.held}.a{len(held) - 1}"
 
     def holding(self, held: Sequence[str], sql: str) -> str:
         """`sql`, which names each of `held` by its place, `a0`: they are worked out once, in a list
@@ -1257,6 +1273,74 @@ class _Compiler:
         if texts == [*args]:
             return None
         return _case(texts, "") if name == "case" else f"{name}({', '.join(texts)})"
+
+    # -- JSON in a text
+
+    def of_json(self, call: ast.Call, args: Sequence[str]) -> str | None:
+        """`call`, a `json_get` or a `json_valid`, with what DuckDB takes for JSON without a word
+        looked for; None when there is nothing to look for."""
+        node, valid = call.args[0], _called(call) == "json_valid"
+        given = self.value(node, args[0])
+        ours = given.type not in TEXTS  # of a struct or a number DuckDB writes the JSON itself
+        if given.type == NO_TYPE or (ours and valid):
+            return None
+        held: list[str] = []
+        if ours:
+            text = self.hold(f"CAST(to_json({given.sql}) AS VARCHAR)", held)
+        else:
+            text = _as_varchar(self.once(node, given, held))
+        if valid:
+            return self.holding(held, json_is_valid(text))
+        path, written = args[1], _text(call.args[1])
+        keys = None if written is None else keys_of_path(written)
+        many = keys is None and self.gives_many(call, args)
+        if not many and not _is_plain(call.args[1]):  # one that gives many is the same in each row
+            path = self.hold(path, held)
+        item = f"{self.held}_one"
+        if ours:
+            value = json_value_of_ours(text, path, item, many=many)
+        else:
+            broken, twice = map(self.error, self.not_read(node, given, keys, item))
+            value = json_value(text, path, keys, item, many=many, broken=broken, twice=twice)
+        return self.holding(held, value)
+
+    def gives_many(self, call: ast.Call, args: Sequence[str]) -> bool:
+        """Whether a `json_get` gives a list of values, as DuckDB does for a path with a `*`."""
+        return self.type_said(call, f"json_extract_string({', '.join(args)})").endswith("[]")
+
+    def not_read(
+        self, node: ast.expr, given: Value, keys: Sequence[tuple[str, str]] | None, item: str
+    ) -> tuple[RaisedError, RaisedError]:
+        """The errors of `json_get` for a text that is no JSON, and for one with a key twice."""
+        text, of = _as_varchar(given), given.name or "x"
+        where = f"in `{given.name}`" if given.name else "it was given"
+        valid = json_is_valid(text)
+        two = f"CASE WHEN {valid} THEN {json_key_twice(text, keys, item)} END"
+        return (
+            RaisedError(
+                "JSON_INVALID",
+                f"{self.at}json_get takes JSON, and a text {where} is none",
+                f"For a null there, write case(json_valid({of}), json_get({of}, '$.a')). The "
+                f"condition `not json_valid({of})` finds these rows. NaN, Infinity and a comma "
+                "after the last value are no JSON either.",
+                self.count(node, given, f"NOT {valid}"),
+            ),
+            RaisedError(
+                "JSON_KEY_TWICE",
+                f"{self.at}json_get takes one value, and an object {where} has a key twice",
+                "Mend it where the JSON is made: one reader takes the first of the two, another "
+                f"the last. In SQL, json_extract_string({of}, '$.a') takes the first.",
+                self.count(node, given, two),
+            ),
+        )
+
+    def count(self, node: ast.expr, given: Value, test: str) -> str:
+        """The SELECT of how many rows `test`, which names `given`, the value of `node`, is true
+        for; "" where that takes a variable or may fail itself."""
+        bound = any(self.expression.variable(one) or _is_lookup(one) for one in ast.walk(node))
+        if not self.rows or bound or any(raised.sql in given.sql for raised in self.raises):
+            return ""
+        return f"SELECT count(*) FILTER ({test}), count(*) FROM {self.rows}"
 
     def value(self, node: ast.expr, text: str) -> Value:
         """The part `node`, whose SQL is `text`, with its type."""
@@ -1391,6 +1475,11 @@ class _Calculation:
 def _finite_sql(value: str) -> str:
     """Whether `value` is no infinity and no NaN: true for a type that has none, such as a date."""
     return f"coalesce(isfinite(TRY_CAST({value} AS DOUBLE)), true)"
+
+
+def _as_varchar(value: Value) -> str:
+    """The SQL of a text, which DuckDB may call JSON, as one."""
+    return value.sql if value.type == "VARCHAR" else f"CAST({value.sql} AS VARCHAR)"
 
 
 _A_TEXT = "a text"

@@ -6564,7 +6564,7 @@ recorded run.
   - **conditions:** `case`/`when` (`case(when, then, ..., otherwise)`), `coalesce`, `nullif`,
     `in`, `between`; kept from the old DSL: `is_null`;
   - **hashing:** md5, sha256;
-  - **JSON:** `json_get`, `to_json`, `parse_json`;
+  - **JSON:** `json_get`, `json_valid`, `to_json`, `parse_json`;
   - **lists:** contains (`list_contains`), length (`len`), distinct (`list_distinct`), slice.
 - **Arithmetic: `+ - * /` and `-x`** *(owner, 2026-12-23: "Add arithmetic", asked by ticket 86)*,
   and not `%`, `//` or `**`: the question named only these four. An `expect` rule has them too.
@@ -6597,6 +6597,19 @@ recorded run.
     each DECIMAL(38,2) and DECIMAL(12,4); and refusing every pair of types that could lose a digit,
     as each `sum` is a DECIMAL(38,s). *Measured:* on two million rows a comparison costs 0.1 to 0.3 s
     more, and the slowest `coalesce`, a DECIMAL(38,2) with a DOUBLE, 1.6 s.
+  - **`json_get` loses nothing without a word** *(found in ticket 90's review, calls)*. DuckDB makes a
+    DOUBLE of a number with a point, takes the first of two equal keys, and ends the query on one text
+    that is no JSON, whose cause can't be told as its words have the text. Now a value has each digit of
+    the text; a text that is no JSON is `JSON_INVALID`, and a key twice on the path `JSON_KEY_TWICE`,
+    each with the number of rows. `json_valid(x)`, which is new, guards a row in a `case`.
+    *Rejected:* null for a broken row, as the steps `json_flatten` and `json_explode` give. A step
+    counts what it made null of and warns; an expression stands in a filter, a sum or a rule, where a
+    null leaves the row out and nobody hears of it. It is what a division by zero does, and the way
+    on is one call. The count is asked for after the failure alone, so it costs a good run nothing.
+    *Rejected:* the first of two equal keys, said in the docs: refusing them costs under 0.1 s for a
+    million rows, as one pattern looks for all that is rare. `NaN`, `Infinity` and `[1,]` are no
+    JSON, as in the steps. *Measured:* on a million rows of 200 characters a `json_get` takes 0.6 s,
+    and took 0.2 s; when each row has a long number, 2 to 4 s.
   - **Toft's own SQL raises them** with DuckDB's `error('...')`, and `Compiled.raises` lists
     what it may raise, so `sql_error` keeps those words and no others: a query a person wrote can
     raise any text, a row's value too.

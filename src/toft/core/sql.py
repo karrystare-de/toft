@@ -1,6 +1,7 @@
 """What every DuckDB caller shares: one SELECT only, errors safe to keep, the sandbox, a query
 that Ctrl-C stops (`Stoppable`), quoting (`ident` for a name, `literal` for text), and numbers of
-several types compared or made one without losing a digit (`compared`, `in_one_type`).
+several types compared or made one without losing a digit (`compared`, `in_one_type`), and a value
+taken out of JSON in the same way (`json_value`).
 
 The `sql` rule (`toft.core.rules`), dataset's DuckDB and the pipeline's steps use it. Core
 imports no driver: `sandboxed` is given the driver's `connect`, `single_select` takes the
@@ -252,11 +253,14 @@ def _parts(tree: Any) -> Iterator[str]:
 class RaisedError:
     """An error that SQL of toft's own raises, where a value is one toft refuses. DuckDB gives
     its message back word for word, so it is known again (`sql_error`): it is toft's, and holds
-    no value. SQL that a person wrote may raise any text, so nothing it raises is one of these."""
+    no value. SQL that a person wrote may raise any text, so nothing it raises is one of these.
+    `count` is a SELECT of how many rows it is raised for, and of how many: a query ends at the
+    first, and the error says them all when the caller of `sql_error` can ask."""
 
     code: str
     message: str
     hint: str
+    count: str = ""
 
     @property
     def sql(self) -> str:
@@ -264,12 +268,21 @@ class RaisedError:
         return f"error({literal(self.message)})"
 
 
+# The rows that a SELECT of toft's own gives
+type Look = Callable[[str], Sequence[Sequence[Any]]]
+
+
 def sql_error(
-    exc: BaseException, sql: str, bound: Iterable[Any] = (), raises: Iterable[RaisedError] = ()
+    exc: BaseException,
+    sql: str,
+    bound: Iterable[Any] = (),
+    raises: Iterable[RaisedError] = (),
+    look: Look | None = None,
 ) -> HandlerError:
     """The DuckDB error of `sql`, run with the values `bound`, as a HandlerError that is safe
     to keep in run history. One of `raises`, which `sql` raises itself, is that error, in its
-    own words. Errors about the SQL text and the schema keep DuckDB's words,
+    own words, and with how many rows it is raised for when it can be asked where `sql` ran
+    (`look`). Errors about the SQL text and the schema keep DuckDB's words,
     without the query excerpt and what they repeat of its texts and values
     (`without_literals`); the sandbox's refusal is SQL_SANDBOX_REFUSED, and a number that grew too
     large NUMBER_OVERFLOW; any other error names
@@ -280,9 +293,9 @@ def sql_error(
     words = str(exc)
     for raised in raises:
         if words == f"Invalid Input Error: {raised.message}":
-            return HandlerError(
-                ErrorCategory.INVALID_INPUT, raised.code, raised.message, raised.hint
-            )
+            message = raised.message + _of_rows(raised, look)
+            return HandlerError(ErrorCategory.INVALID_INPUT, raised.code, message, raised.hint)
+        sql = sql.replace(raised.sql, "error()")  # toft's words are no text of the query's to hide
     if kind in SQL_TEXT_ERRORS:
         hint = calculation_hint(words)
         if hint is not None:  # every type `+` takes, a line each, says less than the hint
@@ -325,6 +338,17 @@ def sql_error(
         "can hold row values",
         _hint_of(_stream_kind(exc) or kind),
     )
+
+
+def _of_rows(raised: RaisedError, look: Look | None) -> str:
+    """How many rows an error is raised for, as its message ends: "" when that is not known."""
+    if look is None or not raised.count:
+        return ""
+    try:
+        ((wrong, every),) = look(raised.count)
+    except Exception:  # the driver's boundary: what went wrong is told, if not how often
+        return ""
+    return f" ({wrong:,} of {every:,} rows)" if wrong else ""
 
 
 def calculation_hint(words: str) -> str | None:
@@ -1094,3 +1118,147 @@ def list_has(function: str, values: Value, of: str, one: Value) -> str:
         f"CASE WHEN {values.sql} IS NOT NULL AND {one.sql} IS NOT NULL AND ({same}) IS NULL "
         f"THEN false ELSE {function}({values.sql}, {same}) END"
     )
+
+
+# -- JSON in a text ---------------------------------------------------------------------------
+
+# DuckDB reads the JSON, and takes without a word what is looked for here: a number with a point or
+# an exponent, which it makes a DOUBLE and so rounds; `NaN`, `Infinity` and a comma after the last
+# value, which JSON has not; and a key that an object has twice, of which it gives the first and
+# other readers the last. What a text may have of these one pattern finds, so most are read as fast
+# as DuckDB reads them; only a text that has it is gone over.
+_BEFORE_A_VALUE = r"(?:^|[:,\[])\s*"
+_TEXT_BEGINS = r'"(?:[^"\\]|\\.)*'
+_OUT_OF_TEXTS = rf'^(?:[^"]|{_TEXT_BEGINS}")*'  # all of a text of JSON up to there
+_MAY_BE_LAX = rf"{_BEFORE_A_VALUE}-?(?i:nan|inf)|,\s*[\]}}]"
+_LAX = rf"{_OUT_OF_TEXTS}(?:(?i:nan|inf)|,\s*[\]}}])"
+# the numbers that a DOUBLE may not hold: of 16 signs and more, or with an exponent past its range
+_LONG = r"-?[0-9.]{16,}(?:[eE][-+]?[0-9]+)?|-?[0-9.]+[eE][-+]?[0-9]{3,}"
+_MAY_BE_LONG = rf"{_BEFORE_A_VALUE}(?:{_LONG})"
+_VALUE_LONG = rf"({_BEFORE_A_VALUE})({_LONG})"
+_TEXT_OR_LONG = rf'({_TEXT_BEGINS}")|({_LONG})'
+_LONG_IN_A_TEXT = rf"{_OUT_OF_TEXTS}{_TEXT_BEGINS}[:,\[]\s*(?:{_LONG})"
+# a key that stands in a text of JSON as it is, or with a `\u` in it
+_PLAIN_KEY = re.compile(r'[^"\\/\x00-\x1f]{1,200}')
+_PATH_PART = re.compile(
+    r"""\.(?P<plain>[^.\[\]"*\\\0]+) | \."(?P<quoted>(?:[^"\\\0]|\\["\\])+)" | \[\#?-?[0-9]+\]""",
+    re.VERBOSE,
+)
+
+
+def json_is_valid(text: str) -> str:
+    """The SQL of whether `text` is JSON as the standard has it: null for a null. DuckDB's own
+    `json_valid` takes `NaN`, `Infinity` and a comma after the last value too."""
+    return f"(json_valid({text}) AND NOT {_matches(text, _LAX)})"
+
+
+def keys_of_path(path: str) -> list[tuple[str, str]] | None:
+    """Each key on DuckDB's way along `path`, after the path of the object it is in: `$.a.b` goes
+    through `a` in `$` and `b` in `$.a`. None for a path that this can't be said of: one with a
+    `*`, a JSON pointer, or what DuckDB refuses."""
+    if path and path[0] not in "$/":  # the whole of it is one key, `a.b` too
+        return None if set(path) & {'"', "\\", "\0"} else [("$", path)]
+    keys: list[tuple[str, str]] = []
+    at = len(path[:1])
+    while at < len(path):
+        part = _PATH_PART.match(path, at)
+        if part is None or path[0] == "/":
+            return None
+        if key := part["plain"] or re.sub(r"\\(.)", r"\1", part["quoted"] or ""):
+            keys.append((path[:at], key))
+        at = part.end()
+    return keys
+
+
+def json_key_twice(text: str, keys: Sequence[tuple[str, str]] | None, item: str) -> str:
+    """The SQL of whether an object in the JSON `text` has one of `keys` (`keys_of_path`) twice, or,
+    when they are not known, any key. `item` is a name that the parameter of a lambda may have."""
+    if keys is None:
+        objects = f"list_concat([json_keys({text})], json_keys({text}, '$..*'))"
+        test = f"len({item}) <> len(list_distinct({item}))"
+        return f"len(list_filter({objects}, lambda {item}: {test})) > 0"
+    tests = (
+        f"coalesce(len(list_filter(json_keys({text}, {literal(place)}), "
+        f"lambda {item}: {item} = {literal(key)})) > 1, false)"
+        for place, key in keys
+    )
+    return " OR ".join(tests) or "false"
+
+
+def json_value(
+    text: str,
+    path: str,
+    keys: Sequence[tuple[str, str]] | None,
+    item: str,
+    *,
+    many: bool,
+    broken: str,
+    twice: str,
+) -> str:
+    """The SQL of the value at `path`, SQL too, in the JSON `text`, as a text with every digit; a
+    list of them when `many`, as for a path with a `*`. `broken` is the SQL of the error for a text
+    that is no JSON (`json_is_valid`), and `twice` of that for a key that is there twice
+    (`json_key_twice`)."""
+    plain = f"json_extract_string({text}, {path})"
+    looked = (
+        f"WHEN {_matches(text, _MAY_BE_LAX)} AND {_matches(text, _LAX)} THEN {broken} "
+        f"WHEN {json_key_twice(text, keys, item)} THEN {twice} "
+        f"WHEN {_rounded(text, path, many)} THEN {_exact(text, path, item, many)}"
+    )
+    if keys is not None and all(_PLAIN_KEY.fullmatch(key) for _, key in keys):
+        # an object with a key twice has it twice in its text, or one of the two with a \u in it
+        names = dict.fromkeys(re.escape(key) for _, key in keys)
+        two = [rf'"{name}"(?s:.*)"{name}"' for name in names] + [r"\\u"] * bool(names)
+        odd = _matches(text, "|".join((_MAY_BE_LAX, _MAY_BE_LONG, *two)))
+        looked = f"WHEN {odd} THEN (CASE {looked} ELSE {plain} END)"
+    return f"(CASE WHEN NOT json_valid({text}) THEN {broken} {looked} ELSE {plain} END)"
+
+
+def json_value_of_ours(text: str, path: str, item: str, *, many: bool) -> str:
+    """`json_value` of a `text` that DuckDB wrote itself (`to_json`), in which only the digits of a
+    number can be lost as it is read again."""
+    exact = _exact(text, path, item, many)
+    plain = f"json_extract_string({text}, {path})"
+    return f"(CASE WHEN {_rounded(text, path, many)} THEN {exact} ELSE {plain} END)"
+
+
+def _matches(text: str, pattern: str) -> str:
+    return f"regexp_matches({text}, {literal(pattern)})"
+
+
+def _rounded(text: str, path: str, many: bool) -> str:
+    """Whether DuckDB may round a number at `path` in the JSON `text`."""
+    long = _matches(text, _MAY_BE_LONG)
+    if many:
+        return long
+    return f"{long} AND json_type({text}, {path}) IN ('DOUBLE', 'OBJECT', 'ARRAY')"
+
+
+def _exact(text: str, path: str, item: str, many: bool) -> str:
+    """What is at `path` in the JSON `text`, with each long number in it in quotes as DuckDB reads
+    it, between two marks by which the quotes are taken off again. The mark is the text's own MD5,
+    and nobody knows how to write a text that holds its own. It is worked out once, not for each
+    value of `many`."""
+    mark = f"{item}_mark"
+    opened, closed = f"'\"' || {mark}", f"{mark} || '\"'"
+
+    def quoted(pattern: str) -> str:
+        """The text with quotes and marks round the second group of `pattern`, after the first."""
+        return (
+            f"regexp_replace({text}, {literal(pattern)}, "
+            rf"'\1' || {opened} || '\2' || {closed}, 'g')"
+        )
+
+    # A text in the JSON may have such a number after a comma of its own. Then the texts are gone
+    # over as wholes, each with both marks behind it, which takes some five times as long.
+    whole = f"replace({quoted(_TEXT_OR_LONG)}, {opened} || {closed}, '')"
+    marked = (
+        f"CASE WHEN {_matches(text, _LONG_IN_A_TEXT)} THEN {whole} ELSE {quoted(_VALUE_LONG)} END"
+    )
+    taken = f"json_extract_string({marked}, {path})"
+
+    def bare(one: str) -> str:
+        return f"replace(replace(replace({one}, {opened}, ''), {closed}, ''), {mark}, '')"
+
+    value = f"list_transform({taken}, lambda {item}: {bare(item)})" if many else bare(taken)
+    return f"list_transform([md5({text})], lambda {mark}: {value})[1]"

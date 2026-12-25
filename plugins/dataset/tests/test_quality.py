@@ -560,6 +560,19 @@ def test_an_expect_expression_calculates_and_a_division_by_zero_is_the_rule_s_er
     assert (e.code, e.message) == ("DIVISION_BY_ZERO", "rule 1 (expect): a division by zero")
 
 
+def test_an_expect_expression_reads_json_and_says_how_many_rows_have_none(t):
+    texts = ['{"no": "A-1"}', "{broken", '{"no": "A-2"}', ""]
+    ok(write(t, "sales.sent", pa.table({"body": texts})))
+    read = "json_get(body, '$.no') != 'A-9'"
+    e = error(check(t, "sales.sent", rules=[{"type": "expect", "expr": read}]))
+    said = "rule 1 (expect): json_get takes JSON, and a text in `body` is none (2 of 4 rows)"
+    assert (e.code, e.message) == ("JSON_INVALID", said) and "json_valid(body)" in e.hint
+    found = check(t, "sales.sent", rules=[{"type": "expect", "expr": "json_valid(body)"}])
+    assert [row["body"] for row in verdicts(found)[0]["sample"]] == ["{broken", ""]
+    guarded = [{"type": "expect", "expr": f"case(json_valid(body), {read}, body != None)"}]
+    assert verdicts(check(t, "sales.sent", rules=guarded))[0]["passed"]
+
+
 def test_check_without_rules_says_how_to_give_them(t):
     e = error(check(t))
     assert (e.code, e.category) == ("RULES_REQUIRED", ErrorCategory.INVALID_INPUT)

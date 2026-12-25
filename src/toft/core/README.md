@@ -903,13 +903,40 @@ them, with the column's name in the hint. `dataset.check` and a contract take on
 | Types and dates | `cast(x, 'decimal(12,2)')` (varchar, integer, bigint, double, boolean, date, timestamp or decimal(p,s), in any case, with `p` from 1 to 38 and `s` from 0 to `p`), `parse_date(x, '%Y%m%d')` (a date), `parse_timestamp(x, '%Y-%m-%d %H:%M')`, `strftime(x, '%Y-%m')` (a date as text), `date_trunc('month', x)`, `date_add(x, n, 'day')` (a timestamp), `date_diff('day', start, end)`, `extract('year', x)`. A format is a text literal; a unit is one of `year`, `quarter`, `month`, `week`, `day`, `hour`, `minute`, `second`, and `extract` also takes `dayofweek` (Sunday is 0), `dayofyear` and `epoch` |
 | Conditions | `case(when, then, ...)` and `case(when, then, ..., otherwise)` (`case(amount > 100, 'big', amount > 0, 'small', 'none')`), `coalesce(a, ...)` (one or more), `nullif(a, b)`, `between(x, low, high)` (both ends kept), `is_null(x)`, and `in` |
 | Hashing | `md5(x)`, `sha256(x)` (hex text) |
-| JSON | `json_get(x, '$.a.b')` (the value as text), `to_json(x)`, `parse_json(x)` (text read as JSON) |
+| JSON | `json_get(x, '$.a.b')` (the value as text, see "JSON in a text" below), `json_valid(x)` (whether a text is JSON), `to_json(x)`, `parse_json(x)` (text read as JSON) |
 | Lists | `list_contains(l, value)`, `list_distinct(l)` (in no set order), `len(l)` (and `slice`) |
 
 A call becomes its DuckDB function (`split` is `string_split`, `json_get` is
 `json_extract_string`, `slice` is `array_slice`) and gives what DuckDB gives: `date_add` on
-a date gives a timestamp, for one. Only where DuckDB would round a number to the type of another is
-the SQL toft's own:
+a date gives a timestamp, for one. The SQL is toft's own only where DuckDB would round a number to the
+type of another, and where it takes a value out of JSON.
+
+### JSON in a text
+
+`json_get(body, '$.customer.id')` is the value at that path, as a text: null when there is none, or a
+null. A list or an object comes as JSON.
+
+- **A value has every digit that it has in the text.** DuckDB reads a number with a point as a
+  DOUBLE: `19.990000000000000000001` became `19.99`. A number of less than 16 signs loses nothing and
+  is written as DuckDB writes it: `1.50` is `1.5`, and `1e3` is `1000.0`.
+- **A text that is no JSON ends the step or the rule** with `JSON_INVALID`, and the error says how many
+  rows have one. To go on, say what such a row is to be: `case(json_valid(body), json_get(body, '$.no'))`
+  is null for it. The condition `not json_valid(body)` finds these rows. DuckDB works out the
+  `json_get` for no row that the `case` keeps from it. `json_valid(body) and json_get(body, '$.no')
+  == 'A-1'` is not safe, as DuckDB may work out both sides of an `and` for each row: write
+  `case(json_valid(body), json_get(body, '$.no') == 'A-1')`.
+- **JSON is what the standard has.** `NaN`, `Infinity`, a comma after the last value, a byte order mark
+  and an empty text are no JSON, though DuckDB takes the first three. `json_valid` of a null is null.
+- **A key that an object has twice** ends the step or the rule too, with `JSON_KEY_TWICE`: one reader
+  takes the first of the two, another the last. Only the keys on the path count, but with a `*` in the
+  path, or a path that is no text literal, no object in the text may have one twice. `json_valid` says
+  nothing of it. Where the first is the right one, say so in SQL, where `json_extract_string` takes it.
+- **A path** goes from the whole text, `$`, down: `$.a.b`, `$.lines[0].sku`, `$."order lines"` for a key
+  with a blank or a sign in it. One with a `*`, `$.lines[*].sku`, gives a list of texts.
+- **What it costs:** some 0.4 s more for a million rows of 200 characters, for each `json_get`.
+
+`parse_json(x)` is DuckDB's own: a number with a point is a DOUBLE in it, and a text that is no JSON
+fails without its cause. So take a value out of the text itself, not out of what `parse_json` gives.
 
 ### Numbers of two types
 

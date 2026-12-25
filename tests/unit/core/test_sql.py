@@ -14,6 +14,7 @@ import subprocess
 import sys
 import threading
 from collections.abc import Iterator, Sequence
+from dataclasses import replace
 from pathlib import Path
 from types import FrameType
 from typing import Any
@@ -331,6 +332,38 @@ def test_an_error_toft_s_own_sql_raises_keeps_its_words_and_no_other_does():
     for words in (f"{own.message} {SENTINEL}", SENTINEL):
         other = sql_error(InvalidInputException(f"Invalid Input Error: {words}"), "", raises=[own])
         assert other.code == "SQL_ERROR" and SENTINEL not in other.message
+
+
+def test_duckdb_s_words_stay_where_an_error_of_toft_s_has_the_same_ones():
+    """A text of the query is not kept, and toft's own errors stand in the SQL as texts too."""
+    own = RaisedError("NO_JSON", "this is a text of type DATE, and an explicit cast is none", "-")
+    words = "Binder Error: Cannot compare values of type DATE and type INTEGER, an explicit cast is"
+    sql = f"SELECT CASE WHEN a THEN {own.sql} END, b = 'INTEGER'"
+    assert "Cannot compare values of type DATE and type ..., an explicit cast is (" in (
+        sql_error(BinderException(words), sql, raises=[own]).message
+    )
+
+
+def test_an_error_says_of_how_many_rows_it_is_when_that_can_be_asked():
+    own = RaisedError("NO_JSON", "a text is none", "Mend it.", count="SELECT 3, 1200")
+    exc = InvalidInputException(f"Invalid Input Error: {own.message}")
+    asked = []
+
+    def look(sql):
+        asked.append(sql)
+        return [(3, 1200)]
+
+    assert sql_error(exc, "", raises=[own], look=look).message == "a text is none (3 of 1,200 rows)"
+    assert asked == [own.count]
+    assert sql_error(exc, "", raises=[own]).message == own.message
+
+    def fails(sql):
+        raise RuntimeError(SENTINEL)
+
+    e = sql_error(exc, "", raises=[own], look=fails)
+    assert (e.code, e.message, e.hint) == (own.code, own.message, own.hint)
+    uncounted = replace(own, count="")
+    assert sql_error(exc, "", raises=[uncounted], look=fails).message == own.message
 
 
 def test_types_a_calculation_does_not_take_are_said_without_every_type_it_does():

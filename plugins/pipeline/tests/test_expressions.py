@@ -92,6 +92,7 @@ CASES: list[tuple[str, Any]] = [
     ("sha256('abc')", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"),
     # JSON
     ("json_get(j, '$.a.b')", "1"),
+    ("json_valid(j)", True),
     ("to_json(l)", "[1,2,2,3]"),
     ("parse_json(j)", '{"a":{"b":1}}'),
     # lists

@@ -377,7 +377,8 @@ works too. An operand is a column, text, a number, `None` (`x == None` is SQL's 
 call to one of the language's functions, such as `trim`, `coalesce`,
 `cast(x, 'decimal(12,2)')`, `between(x, 0, 100)` or `length`, or a calculation with
 `+ - * /` (`net + tax == gross`). A row that divides by zero or overflows is no violation: the
-rule fails to run, with `DIVISION_BY_ZERO` or `NUMBER_OVERFLOW`. An `expect` rule
+rule fails to run, with `DIVISION_BY_ZERO` or `NUMBER_OVERFLOW`. So does a `json_get` of a text that
+is no JSON (`JSON_INVALID`), unless a `case` asks `json_valid` first. An `expect` rule
 has no variables (one with `:since` is refused when the rules load). A bad expression is
 `EXPRESSION_INVALID`, naming the functions or the close column names.
 
