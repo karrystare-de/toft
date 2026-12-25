@@ -1,11 +1,19 @@
-"""Which file a program's name stands for. Not `shutil.which`, which on Windows looks in main's
-own current folder first: a folder from elsewhere may hold a `git.exe` or a `code.cmd`."""
+"""Which file a program's name stands for, and a script of toft's own started as a program
+(`start_script`). A name is never looked up with `shutil.which`: on Windows that looks in main's
+own current folder first, and a folder from elsewhere may hold a `git.exe` or a `code.cmd`."""
 
 from __future__ import annotations
 
 import os
 import re
+import subprocess
+import sys
+from dataclasses import dataclass
 from pathlib import PureWindowsPath
+from typing import Any
+
+from toft.core.paths import WIN_ACCESS_DENIED
+from toft.core.processes import CREATE_BREAKAWAY_FROM_JOB
 
 UNFILLED = re.compile(r"%[^%]+%")  # a variable nothing filled in: `%TOOLS%`
 
@@ -38,3 +46,38 @@ def find_in(folder: str, name: str) -> str | None:
         if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
             return candidate
     return None
+
+
+@dataclass(frozen=True)
+class Started:
+    """A script that runs. `ends_with_main`: the Windows job object that this process runs in (a
+    launcher's, an IDE's) lets none out, so what closes that ends the script too."""
+
+    process: subprocess.Popen[bytes]
+    ends_with_main: bool = False
+
+
+def start_script(script: str, *args: str) -> Started:
+    """Start `script`, a file of toft's own that needs the standard library alone, as a
+    program that goes on when this process ends: closing the terminal, Ctrl-C and the end of a
+    job object this one runs in don't reach it, but for one that lets no process out
+    (`Started.ends_with_main`). It is talked to over its stdin and stdout, never by arguments,
+    which every program can read; what it writes to stderr is dropped. It takes nothing from the
+    folder it is started in, nor from PYTHONPATH."""
+    argv = [sys.executable, "-I", "-S", script, *args]
+    options: dict[str, Any] = {
+        "stdin": subprocess.PIPE,
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.DEVNULL,
+        "cwd": os.path.dirname(sys.executable),
+    }
+    if sys.platform != "win32":
+        return Started(subprocess.Popen(argv, start_new_session=True, **options))
+    flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
+    try:
+        away = flags | CREATE_BREAKAWAY_FROM_JOB
+        return Started(subprocess.Popen(argv, creationflags=away, **options))
+    except PermissionError as exc:
+        if exc.winerror != WIN_ACCESS_DENIED:
+            raise
+        return Started(subprocess.Popen(argv, creationflags=flags, **options), ends_with_main=True)

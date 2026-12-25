@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,7 @@ import pytest
 from toft.contracts import ExecutionResult
 from toft.core.tenant import toft_home
 from toft.runs.catalog import RunCatalog
+from toft.testing import add_profile
 
 from .conftest import PASSPHRASE, SECRET, ask, run_rows, session
 
@@ -49,6 +51,8 @@ def test_no_vault_operation_writes_a_secret_anywhere(tmp_path, caplog):
             "show": s.dispatch("vault.show", name="erp"),
             "list": s.dispatch("vault.list"),
             "test": s.dispatch("vault.test", name="erp"),
+            "copy": s.dispatch("vault.copy", profile="erp"),
+            "copied": s.dispatch("vault.copied"),
             "platforms": s.dispatch("vault.platforms"),
             "doctor": s.dispatch("vault.doctor"),
             "resolve": ask(s, "vault.resolve", name="erp"),
@@ -87,6 +91,28 @@ def test_no_vault_operation_writes_a_secret_anywhere(tmp_path, caplog):
     written = every_byte(tmp_path)  # catalogs, logs, temp scopes, the encrypted export
     assert not [m for m in MARKERS if m.encode() in written]
     assert not [m for m in MARKERS if m in caplog.text]
+
+
+class BrokenClipboard:
+    """One that breaks, by a bug, with the secret in its hand."""
+
+    def hold(self, read: Callable[[], str], seconds: float) -> None:
+        raise OSError(f"no room for {read()}")
+
+
+def test_a_clipboard_that_breaks_half_way_writes_the_secret_nowhere(
+    tmp_path, caplog, capsys, monkeypatch
+):
+    caplog.set_level(logging.DEBUG)
+    monkeypatch.setenv("TOFT_DEBUG", "1")  # it prints where a bug is
+    with session("t", clipboard=BrokenClipboard()) as s:
+        add_profile(s, "erp", "echo", secret=SECRET)
+        res = s.dispatch("vault.copy", profile="erp")
+        assert [e.code for e in res.errors] == ["UNEXPECTED_ERROR"]
+        rows = run_rows(s)
+    printed = "".join(capsys.readouterr())
+    for text in (text_of(res), rows, printed, caplog.text, every_byte(tmp_path).decode("latin-1")):
+        assert SECRET not in text
 
 
 # a secret typed where it does not belong: refused, and kept nowhere

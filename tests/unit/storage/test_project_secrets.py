@@ -298,3 +298,23 @@ def test_a_debug_run_gets_the_approved_secrets(s, spawned, monkeypatch):
     ok(result)
     assert spawned.last.env["API_SECRET"] == MARKER and MARKER in spawned.last.hide
     assert MARKER not in text_of(result) + run_rows(s)
+
+
+# -- what names a profile --------------------------------------------------------------------------
+
+
+def names(s: Session, profile: str) -> dict:
+    return ok(s.read("storage.names_profile", profile=profile))
+
+
+def test_a_project_names_the_profiles_approved_for_it(s, project):
+    assert names(s, "erp") == {"named": [], "total": 0}  # asked for, and not approved
+    approve(s)
+    assert names(s, "ERP") == {"named": [{"type": "project", "name": "s"}], "total": 1}
+    assert names(s, "er")["total"] == 0
+
+
+def test_an_archived_project_runs_nothing_so_it_names_none(s, project):
+    approve(s)
+    ok(s.dispatch("storage.mark", scope="s", status="archived"))
+    assert names(s, "erp")["total"] == 0

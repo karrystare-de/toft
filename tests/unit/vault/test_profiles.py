@@ -53,6 +53,17 @@ def test_add_show_list_and_archive(s):
     }
 
 
+def test_an_archive_can_name_the_very_profile_it_is_for(s):
+    """Who saw it before another took its name says yes to neither."""
+    old = add_profile(s, "erp", "echo")["id"]
+    ok(s.dispatch("vault.archive", name="erp", id=old))
+    new = add_profile(s, "erp", "echo")["id"]
+    e = failed(s.dispatch("vault.archive", name="erp", id=old), "PROFILE_CHANGED")
+    assert "toft vault show erp" in (e.hint or "")
+    assert ok(s.dispatch("vault.show", name="erp"))["id"] == new
+    ok(s.dispatch("vault.archive", name="ERP", id=new))
+
+
 def test_the_profile_artifact_has_the_profiles_classification(s):
     rep = add_profile(s, "erp", "echo", environment="prod")
     artifact = ok(s.dispatch("artifacts.get", id=rep["artifact_id"]))

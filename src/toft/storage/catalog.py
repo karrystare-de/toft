@@ -351,6 +351,15 @@ class StorageCatalog(Catalog):
         )
         return {r["name"]: r["profile"] for r in found}
 
+    def approved_for(self, profile: str) -> list[str]:
+        """The projects, but archived ones, with a secret of `profile` (in lower case) approved."""
+        found = self.query(
+            "SELECT DISTINCT s.name FROM project_secrets p JOIN scopes s ON s.id = p.scope_id"
+            " WHERE lower(p.profile) = ? AND s.status != 'archived' ORDER BY s.name",
+            (profile,),
+        )
+        return [r["name"] for r in found]
+
     def approve(self, scope_id: str, approved: Mapping[str, str]) -> None:
         """Make `approved` project `scope_id`'s approved secrets, every earlier one dropped."""
         self.execute("DELETE FROM project_secrets WHERE scope_id = ?", (scope_id,))

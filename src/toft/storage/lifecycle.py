@@ -20,7 +20,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path, PurePath, PureWindowsPath
-from typing import Any
+from typing import Any, cast
 
 from toft.contracts import Issue, Status
 from toft.core import jupyter
@@ -32,6 +32,7 @@ from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
 from toft.core.terminal import ask, interactive
 from toft.dispatch import Outcome, Request
+from toft.dispatch.profiles import NamesProfile, Naming
 from toft.storage import scopes, temp_problems, template, tree, uv
 from toft.storage.catalog import ScopeRow, StorageCatalog, read_catalog
 from toft.storage.configs import split_command
@@ -141,6 +142,18 @@ class ApproveSecrets(ProjectHandler):
                 "the secrets were not approved",
                 f"Nothing changed. Answer y to approve them, or: {again}",
             )
+
+
+class NamesProfileOfProjects(NamesProfile):
+    """Tell the projects a profile's secret was approved for: their tasks fail without it."""
+
+    name = "storage.names_profile"
+    module = "storage"
+
+    def naming(self, profile: str) -> list[Naming]:
+        with read_catalog(cast(TenantContext, self.context.tenant)) as cat:
+            names = [] if cat is None else cat.approved_for(profile)
+        return [Naming("project", name) for name in names]
 
 
 # -- debug ---------------------------------------------------------------------------------------
@@ -785,4 +798,7 @@ def open_failed(message: str, hint: str) -> HandlerError:
     return HandlerError(ErrorCategory.EXTERNAL, "OPEN_FAILED", message, hint)
 
 
-HANDLERS = (ApproveSecrets, Debug, ProjectStatus, ProjectReset, Build, Command, Open)
+HANDLERS = (
+    ApproveSecrets, Debug, ProjectStatus, ProjectReset, Build, Command, Open,
+    NamesProfileOfProjects,
+)  # fmt: skip
