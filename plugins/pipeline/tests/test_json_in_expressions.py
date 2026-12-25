@@ -230,7 +230,7 @@ def test_a_text_that_is_worked_out_first_is_told_without_a_name(lakes):
     table = bodies('{"a": "{\\"b\\": 5}"}', '{"a": "{b"}')
     inner = "json_get(json_get(body, '$.a'), '$.b')"
     said = "json_get takes JSON, and a text it was given is none"
-    assert refused(lakes, table, inner) == ("JSON_INVALID", said)
+    assert refused(lakes, table, inner) == ("JSON_INVALID", f"{said} (1 of 2 rows)")
     changed = "json_get(replace(body, ':', ';'), '$.a')"
     assert refused(lakes, table, changed) == ("JSON_INVALID", f"{said} (2 of 2 rows)")
     guarded = f"case(json_valid(json_get(body, '$.a')), {inner}, 'none')"

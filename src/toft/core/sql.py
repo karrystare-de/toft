@@ -1172,14 +1172,15 @@ def keys_of_path(path: str) -> list[tuple[str, str]] | None:
 
 def json_key_twice(text: str, keys: Sequence[tuple[str, str]] | None, item: str) -> str:
     """The SQL of whether an object in the JSON `text` has one of `keys` (`keys_of_path`) twice, or,
-    when they are not known, any key. `item` is a name that the parameter of a lambda may have."""
+    when they are not known, any key: true, or else false or null. `item` is a name that the
+    parameter of a lambda may have."""
     if keys is None:
         objects = f"list_concat([json_keys({text})], json_keys({text}, '$..*'))"
         test = f"len({item}) <> len(list_distinct({item}))"
         return f"len(list_filter({objects}, lambda {item}: {test})) > 0"
     tests = (
-        f"coalesce(len(list_filter(json_keys({text}, {literal(place)}), "
-        f"lambda {item}: {item} = {literal(key)})) > 1, false)"
+        f"len(list_filter(json_keys({text}, {literal(place)}), "
+        f"lambda {item}: {item} = {literal(key)})) > 1"
         for place, key in keys
     )
     return " OR ".join(tests) or "false"

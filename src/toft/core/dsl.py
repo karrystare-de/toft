@@ -1300,7 +1300,7 @@ class _Compiler:
         if ours:
             value = json_value_of_ours(text, path, item, many=many)
         else:
-            broken, twice = map(self.error, self.not_read(node, given, keys, item))
+            broken, twice = map(self.error, self.not_read(given, keys, item))
             value = json_value(text, path, keys, item, many=many, broken=broken, twice=twice)
         return self.holding(held, value)
 
@@ -1309,7 +1309,7 @@ class _Compiler:
         return self.type_said(call, f"json_extract_string({', '.join(args)})").endswith("[]")
 
     def not_read(
-        self, node: ast.expr, given: Value, keys: Sequence[tuple[str, str]] | None, item: str
+        self, given: Value, keys: Sequence[tuple[str, str]] | None, item: str
     ) -> tuple[RaisedError, RaisedError]:
         """The errors of `json_get` for a text that is no JSON, and for one with a key twice."""
         text, of = _as_varchar(given), given.name or "x"
@@ -1323,24 +1323,21 @@ class _Compiler:
                 f"For a null there, write case(json_valid({of}), json_get({of}, '$.a')). The "
                 f"condition `not json_valid({of})` finds these rows. NaN, Infinity and a comma "
                 "after the last value are no JSON either.",
-                self.count(node, given, f"NOT {valid}"),
+                self.count(f"NOT {valid}"),
             ),
             RaisedError(
                 "JSON_KEY_TWICE",
                 f"{self.at}json_get takes one value, and an object {where} has a key twice",
                 "Mend it where the JSON is made: one reader takes the first of the two, another "
                 f"the last. In SQL, json_extract_string({of}, '$.a') takes the first.",
-                self.count(node, given, two),
+                self.count(two),
             ),
         )
 
-    def count(self, node: ast.expr, given: Value, test: str) -> str:
-        """The SELECT of how many rows `test`, which names `given`, the value of `node`, is true
-        for; "" where that takes a variable or may fail itself."""
-        bound = any(self.expression.variable(one) or _is_lookup(one) for one in ast.walk(node))
-        if not self.rows or bound or any(raised.sql in given.sql for raised in self.raises):
-            return ""
-        return f"SELECT count(*) FILTER ({test}), count(*) FROM {self.rows}"
+    def count(self, test: str) -> str:
+        """The SELECT of how many rows `test` is true for. Where `test` takes a variable, or fails
+        itself, it can't run, and the error says no number."""
+        return f"SELECT count(*) FILTER ({test}), count(*) FROM {self.rows}" if self.rows else ""
 
     def value(self, node: ast.expr, text: str) -> Value:
         """The part `node`, whose SQL is `text`, with its type."""
