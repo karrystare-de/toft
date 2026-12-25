@@ -117,6 +117,7 @@ NEEDS_NO_QUESTION = {
     "tenant.set_promote_words": "tenant.undo_settings takes it back, for an hour",
     "tenant.undo_settings": PUT_BACK,
     "tenant.unarchive": PUT_BACK,
+    "tenant.use_here": "it makes a copy, and refuses a name that the tenant has",
     "transfer.download": MAKES,
     "vault.add": MAKES,
     "vault.export": MAKES,

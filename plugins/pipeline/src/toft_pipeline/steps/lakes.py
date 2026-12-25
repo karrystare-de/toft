@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from toft.core.params import Params
+from toft.dispatch.fetch import LAKE_TABLE
 from toft_pipeline._common import bad_args
 from toft_pipeline.ops import LAKE_READ, Call, Columns, Op, OpKind, register
 from toft_pipeline.steps.shared import finds, hint_of
@@ -21,7 +22,10 @@ class LakeArgs(Params):
     """Read a lake table."""
 
     table: str = field(
-        metadata={"help": "The table, as alias.table; alias.table@N reads its version N."}
+        metadata={
+            "help": "The table, as alias.table; alias.table@N reads its version N.",
+            "complete": LAKE_TABLE,
+        }
     )
 
 
@@ -29,7 +33,7 @@ class LakeArgs(Params):
 class WriteArgs(Params):
     """Write the rows to a lake table; the first write makes it."""
 
-    table: str = field(metadata={"help": "The table, as alias.table."})
+    table: str = field(metadata={"help": "The table, as alias.table.", "complete": LAKE_TABLE})
     mode: Literal["append", "overwrite", "merge"] = field(
         default="append",
         metadata={

@@ -18,14 +18,14 @@ from typing import Any, ClassVar
 
 from toft.contracts import Issue
 from toft.core.diff import TextDiff, text_diff
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import HandlerError
 from toft.core.personal import LevelName, from_tenant
 from toft.core.search import INDEX_STALE, check_limit, search_words
 from toft.core.sql_text import bind_names, match_binds, refuse_other_platform
 from toft.dispatch import Handler, HandOff, Outcome, Planner, Request, Returns
 from toft.dispatch.fetch import FetchAll, FetchMany, FetchOne
 from toft.dispatch.handler import raised_or_errors
-from toft.dispatch.named import ranges
+from toft.dispatch.named import ranges, to_run
 from toft_query.catalog import INDEX, RevisionRow
 from toft_query.configs import QueriesConfig
 from toft_query.listing import LINE, found, levels
@@ -44,7 +44,7 @@ from toft_query.params import (
     ShowParams,
     TextParams,
 )
-from toft_query.saved import NOT_LISTED, SAVE_AGAIN, QueryAt, SavedQueries, sql_in
+from toft_query.saved import NOT_LISTED, QueryAt, SavedQueries, sql_in
 from toft_query.saving import Saved, TypedAs
 
 type Report = dict[str, Any]
@@ -119,7 +119,7 @@ class Show(QueryHandler):
         p, saved = request.params, self.saved
         check_limit(p.limit)
         name = saved.name(p.name)
-        refuse_uncopied(name, request)
+        refuse_uncopied(saved, name, request)
         at = saved.at(name, p.rev)
         catalog = saved.catalog(personal=name.personal)
         assert catalog is not None  # `at` was read from it
@@ -164,7 +164,7 @@ class Text(QueryHandler):
     def on_handle(self, request: Request[TextParams]) -> Outcome:
         p, saved = request.params, self.saved
         name = saved.name(p.name)
-        refuse_uncopied(name, request)
+        refuse_uncopied(saved, name, request)
         at = saved.at(name, p.rev)
         sql = saved.text(at)
         report = {
@@ -231,7 +231,7 @@ class Diff(QueryHandler):
     def on_handle(self, request: Request[DiffParams]) -> Outcome:
         p, saved = request.params, self.saved
         name = saved.name(p.name)
-        refuse_uncopied(name, request)
+        refuse_uncopied(saved, name, request)
         one, other = saved.at(name, p.a), saved.at(name, p.b)
         diff = text_diff(
             saved.text(one),
@@ -265,7 +265,7 @@ class Compare(QueryHandler):
     def on_handle(self, request: Request[CompareParams]) -> Outcome:
         p, saved = request.params, self.saved
         name = saved.name(p.name)
-        refuse_uncopied(name, request)
+        refuse_uncopied(saved, name, request)
         at = saved.at(name, p.rev)
         rev = at.revision.rev
         diff = text_diff(
@@ -356,7 +356,7 @@ class QueryFetch(QueryHandler):
         prefix or through `s.personal`: a tenant's runs use only its own (Copy to use)."""
         tenant = self.saved.tenant
         if name.personal or (not from_tenant(tenant) and tenant.read_only):
-            raise not_copied(LevelName(name.name, personal=True))
+            raise self.saved.named.not_copied(name)
 
     def source(self, at: QueryAt) -> Report:
         """What a fetch's report says of the query it ran."""
@@ -487,22 +487,11 @@ def revision_line(row: RevisionRow) -> Report:
     return {**line, **vars(row.change)}
 
 
-def refuse_uncopied(name: LevelName, request: Request) -> None:
+def refuse_uncopied(saved: SavedQueries, name: LevelName, request: Request) -> None:
     """PERSONAL_NOT_COPIED for one of personal's queries asked for by another operation or a
     job's plan in a tenant, as lookups refuse it: a person reads it, and nothing runs it."""
-    if name.personal and request.caller is not None:
-        raise not_copied(name)
-
-
-def not_copied(name: LevelName) -> HandlerError:
-    return HandlerError(
-        ErrorCategory.PERMISSION,
-        "PERSONAL_NOT_COPIED",
-        f"a tenant's runs and jobs use only its own queries, and `{name.shown}` is personal's",
-        "Take a copy into this tenant and run that. Its SQL and engine: "
-        f"toft query show {name.shown}. Keep them here: "
-        f"{SAVE_AGAIN.format(name=name.name, engine='ENGINE')}",
-    )
+    if name.personal and to_run(request.caller):
+        raise saved.named.not_copied(name)
 
 
 HANDLERS: tuple[type[Handler], ...] = (

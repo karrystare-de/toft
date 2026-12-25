@@ -23,6 +23,8 @@ import { startedAt, wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
+import MadeFrom from '../use/MadeFrom.vue'
+import UseHere from '../use/UseHere.vue'
 import { type Edit, editOf, type Keeper, type Left, type Writing } from './keeper'
 import KeptBox from './KeptBox.vue'
 import KeptLine from './KeptLine.vue'
@@ -319,9 +321,9 @@ async function copyEdited(): Promise<void> {
     </div>
     <template v-if="query && !gone">
       <div v-if="personal" class="personal-note">
-        <span class="grow"><b>Personal · read-only in {{ levelName }}.</b> Change and run it at the Personal level: every tenant then sees it as it is there.</span>
+        <span class="grow"><b>Personal · read-only in {{ levelName }}.</b> It is changed and run at the Personal level. To run it here, take a copy: that one is {{ levelName }}’s own.</span>
         <RouterLink class="button" :to="pageIn('personal', 'queries', bare)">Open in Personal</RouterLink>
-        <KeyButton keys="Alt+U" unavailable="Not built yet: take a copy of it into this level">Use here</KeyButton>
+        <UseHere :level="level" :of="{ ...query, type: 'query' }" />
       </div>
       <div class="row">
         <div class="stack grow query-head">
@@ -339,6 +341,7 @@ async function copyEdited(): Promise<void> {
             <template v-if="page?.links.length">Used by <template v-for="(link, at) in page.links" :key="link.id">{{ at ? ', ' : '' }}<RouterLink :to="openIn(level, { ...link, type: link.end_type })">{{ visible(link.name) }}</RouterLink></template>. </template>
             <RouterLink :to="pageIn(level, 'artifacts', query.id)">Its artifact page</RouterLink> <span class="muted">has its tags and links, and archives it.</span>
           </p>
+          <MadeFrom :id="query.id" :level="level" />
         </div>
         <KeyButton ref="renameButton" keys="Alt+E" :unavailable="fixed" @press="renaming = true">Rename…</KeyButton>
       </div>

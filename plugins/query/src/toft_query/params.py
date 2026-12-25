@@ -35,6 +35,10 @@ def _invalid(message: str, hint: str) -> HandlerError:
     return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", message, hint)
 
 
+def _rev() -> Any:
+    return field(default=None, metadata={"help": REV_HELP, "revision_of": "name"})
+
+
 @dataclass(frozen=True, kw_only=True)
 class SaveParams(Writing):
     base: int | None = field(
@@ -223,7 +227,7 @@ class TypedParams(Params):
 @dataclass(frozen=True, kw_only=True)
 class ShowParams(Params):
     name: str = _name()
-    rev: int | None = field(default=None, metadata={"help": REV_HELP})
+    rev: int | None = _rev()
     limit: int = field(
         default=SHOWN_REVISIONS,
         metadata={"help": f"List at most this many revisions (default {SHOWN_REVISIONS})."},
@@ -233,14 +237,18 @@ class ShowParams(Params):
 @dataclass(frozen=True, kw_only=True)
 class TextParams(Params):
     name: str = _name()
-    rev: int | None = field(default=None, metadata={"help": REV_HELP})
+    rev: int | None = _rev()
+
+
+def _compared(help: str) -> Any:
+    return field(metadata={"help": help, "positional": True, "revision_of": "name"})
 
 
 @dataclass(frozen=True, kw_only=True)
 class DiffParams(Params):
     name: str = _name()
-    a: int = field(metadata={"help": "The revision to compare from.", "positional": True})
-    b: int = field(metadata={"help": "The revision to compare it with.", "positional": True})
+    a: int = _compared("The revision to compare from.")
+    b: int = _compared("The revision to compare it with.")
 
 
 def _edited() -> Any:
@@ -256,7 +264,7 @@ def _edited() -> Any:
 class CompareParams(Params):
     name: str = _name()
     sql: str = _edited()
-    rev: int | None = field(default=None, metadata={"help": REV_HELP})
+    rev: int | None = _rev()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -328,7 +336,7 @@ class FetchParams(Params):
             "errors never keep them."
         },
     )
-    rev: int | None = field(default=None, metadata={"help": REV_HELP})
+    rev: int | None = _rev()
 
 
 def _fetch_params(verb: type[FetchOne] | type[FetchMany] | type[FetchAll]) -> type[FetchParams]:

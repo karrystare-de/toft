@@ -747,7 +747,8 @@ it('personal’s query is read-only in a tenant, under its prefix', async () => 
   expect(page.text).toContain('Personal · read-only in acme.')
   expect(page.link('Open in Personal').getAttribute('href')).toBe('/l/personal/queries/days')
   expect([await nameOf(page), await isFixed(page)]).toEqual(['The SQL of personal:days', true])
-  for (const name of ['Rename…', 'Use here']) expect(page.button(name).getAttribute('aria-disabled')).toBe('true')
+  expect(page.button('Rename…').getAttribute('aria-disabled')).toBe('true')
+  expect(page.button('Use here').getAttribute('aria-disabled')).toBeNull()
   expect(page.all('button').map((button) => button.textContent).join()).not.toMatch(/Run|Save/)
 })
 const ARCHIVED = { ...START, levels: START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived' } : one)) }

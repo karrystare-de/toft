@@ -284,7 +284,10 @@ class SearchParams(Params):
 class ShowParams(DocParams):
     from_version: int | None = field(
         default=None,
-        metadata={"help": "The text of version N (default: the draft, or the last version)."},
+        metadata={
+            "help": "The text of version N (default: the draft, or the last version).",
+            "revision_of": "doc",
+        },
     )
     unless_edit: int | None = field(
         default=None,
@@ -317,6 +320,7 @@ class DiffParams(DocParams):
         metadata={
             "help": "The older version (default: the one before b).",
             "positional": True,
+            "revision_of": "doc",
         },
     )
     b: int | None = field(
@@ -324,6 +328,7 @@ class DiffParams(DocParams):
         metadata={
             "help": "The newer version (default: the last).",
             "positional": True,
+            "revision_of": "doc",
         },
     )
     context: int = field(
@@ -364,7 +369,8 @@ class SaveParams(DocParams, Writing):
         },
     )
     from_version: int | None = field(
-        default=None, metadata={"help": "Make the text of version N the last one again."}
+        default=None,
+        metadata={"help": "Make the text of version N the last one again.", "revision_of": "doc"},
     )
     aside: bool = field(
         default=False,

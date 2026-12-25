@@ -257,11 +257,13 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
     name, and its artifacts no former names: those came with ticket 52. Nor has it daily logs,
     which came with ticket 55, nor what is kept of a design beside its text (ticket 62), nor a
     library, which came with ticket 53, nor projects started from a design (ticket 63), nor
-    drafts of queries (ticket 120)."""
+    drafts of queries (ticket 120). Nor do its links say which revision they mean (ticket 98), and
+    one that the owner made is there afterwards all the same."""
     orders = new(filled, "Orders")
     a = new(filled, "A", "alpha, see [[Orders]]")
     query = {"name": "orders", "engine": "sqlite"}
-    ok(filled.dispatch("query.save", sql="SELECT 1", **query))
+    saved = ok(filled.dispatch("query.save", sql="SELECT 1", **query))
+    ok(filled.dispatch("artifacts.link", source=saved["id"], type="supports", target=orders))
     name = back_up(filled)
     ok(filled.dispatch("query.save", sql="SELECT 2", **query))
     older = {
@@ -292,10 +294,14 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
             "DROP TABLE design_lines",
             "DROP TABLE designs",
         ],
-        "artifacts": ["DROP TABLE former_names", "DELETE FROM links WHERE type = 'mentions'"],
+        "artifacts": [
+            "DROP TABLE former_names",
+            "DELETE FROM links WHERE type = 'mentions'",
+            "ALTER TABLE links DROP COLUMN revision",
+        ],
     }
     # how many the steps take back, where it is not one
-    migrations = {"runs": 3, "docs": 5, "query": 2}
+    migrations = {"runs": 3, "docs": 5, "artifacts": 2, "query": 2}
     manifest = json.loads((place() / name / "backup.json").read_bytes())
     versions = {}
     for catalog in manifest["catalogs"]:
@@ -316,6 +322,8 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
     assert ok(filled.dispatch("query.show", name="orders"))["sql"] == "SELECT 1"
     saved = ok(filled.dispatch("query.save", sql="SELECT 1\nFROM t", **query))
     assert saved["rev"] == 2
+    (link,) = ok(filled.dispatch("artifacts.related", id=saved["id"], direction="out"))["links"]
+    assert (link["type"], link["id"], link["revision"]) == ("supports", orders, None)
     assert set(versions) == set(older)
     assert found(filled, "alpha") == {a}
     assert wrong(filled) == ["DOCUMENT_MENTIONS_STALE"]  # as in any home that toft is updated in
