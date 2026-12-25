@@ -5,6 +5,7 @@ the length of each, never the words (`unrecorded`)."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -18,6 +19,7 @@ TASK_NAMES = "work_task"  # the `complete` type `work.names` lists: `task` is a 
 LISTED = 100
 AT_ONCE = 500  # tasks one call changes
 NONE = "none"  # what clears a date, a rule or a parent
+CLEARED = ("", NONE)
 
 DUE_HELP = "The day it is due: 24 Dec, 2026-12-24, fri, tomorrow or next week."
 REPEAT_HELP = (
@@ -43,6 +45,30 @@ def _words(help: str, **more: Any) -> Any:
     return field(default=None, metadata={"help": help, "unrecorded": True, **more})
 
 
+def _tasks() -> Any:
+    return field(
+        metadata={
+            **TASK_FIELD,
+            "help": f"The tasks to change, up to {AT_ONCE}: each an id, @last, or a title one "
+            "task has.",
+        }
+    )
+
+
+def _seen() -> Any:
+    help = (
+        "How you saw each: its id, and its `edit` in the list (toft --json work list). One that "
+        "changed since is left as it is and told, and the rest goes through."
+    )
+    # a key may be a title by mistake; and 500 of them would be 16 kB in each run
+    return field(default_factory=dict, metadata={"help": help, "unrecorded": True})
+
+
+def _dry_run() -> Any:
+    help = "Say what would change, and change nothing."
+    return field(default=False, metadata={"help": help})
+
+
 @dataclass(frozen=True, kw_only=True)
 class TaskParams(Params):
     task: str = field(metadata=TASK_FIELD)
@@ -66,6 +92,64 @@ class CreateParams(Params):
         "The initiative it belongs to (toft work initiatives): its name or its id."
     )
     description: str | None = _words(DESCRIPTION_HELP, piped=True)
+
+
+Said = Literal["day", "priority", "tag"]  # what a line's end can say of a task
+
+
+@dataclass(frozen=True, kw_only=True)
+class AddParams(Params):
+    line: str = field(
+        metadata={
+            "help": 'What is to be done, in double quotes: "Ask the DBA fri !high #oracle". A day, '
+            "!high, !normal or !low and #tags are read at its end; of several lines the first "
+            "counts. A bash or zsh you type into reads a ! itself: put it in single quotes there.",
+            "positional": True,
+            "unrecorded": True,
+        }
+    )
+    keep: tuple[str, ...] = field(
+        default=(),
+        metadata={
+            "help": "Words at its end that belong to the title, as they are typed there: fri.",
+            "unrecorded": True,
+        },
+    )
+    read_on: str | None = _words(
+        "The day it was read on, for a program that showed what it says first: fri is the one "
+        "after that day (today)."
+    )
+    parent: str | None = _words(
+        "The task it is a subtask of: subtasks go one level deep.", complete=TASK_NAMES
+    )
+    initiative: str | None = named_initiative(
+        "The initiative it belongs to (toft work initiatives): its name or its id."
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class LineParams(Params):
+    line: str = field(
+        metadata={
+            "help": "What was typed; of several lines the first is read.",
+            "positional": True,
+            "unrecorded": True,
+        }
+    )
+    keep: tuple[str, ...] = field(
+        default=(),
+        metadata={
+            "help": "Words at its end that belong to the title, as they are typed there: fri.",
+            "unrecorded": True,
+        },
+    )
+    leave: tuple[Said, ...] = field(
+        default=(),
+        metadata={
+            "help": "What is told but stays in the title: day and priority for a note, as only "
+            "a task has them."
+        },
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -124,17 +208,32 @@ class StatusParams(Params):
             "positional": True,
         }
     )
-    tasks: list[str] = field(
+    tasks: list[str] = _tasks()
+    waiting_for: str | None = _words(f"With waiting: {WAITING_HELP[0].lower()}{WAITING_HELP[1:]}")
+    seen: Mapping[str, int] = _seen()
+    dry_run: bool = _dry_run()
+
+
+@dataclass(frozen=True, kw_only=True)
+class DueParams(Params):
+    due: str = field(
         metadata={
-            **TASK_FIELD,
-            "help": f"The tasks to change, up to {AT_ONCE}: each an id, @last, or a title one "
-            "task has.",
+            "help": f"{DUE_HELP} none takes it away. A task that repeats goes to its rule's first "
+            "day from then on.",
+            "positional": True,
         }
     )
-    waiting_for: str | None = _words(f"With waiting: {WAITING_HELP[0].lower()}{WAITING_HELP[1:]}")
-    dry_run: bool = field(
-        default=False, metadata={"help": "Say what would change, and change nothing."}
-    )
+    tasks: list[str] = _tasks()
+    seen: Mapping[str, int] = _seen()
+    dry_run: bool = _dry_run()
+
+
+@dataclass(frozen=True, kw_only=True)
+class PriorityParams(Params):
+    priority: Priority = field(metadata={"help": "high, normal or low.", "positional": True})
+    tasks: list[str] = _tasks()
+    seen: Mapping[str, int] = _seen()
+    dry_run: bool = _dry_run()
 
 
 @dataclass(frozen=True, kw_only=True)

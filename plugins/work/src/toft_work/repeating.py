@@ -30,7 +30,7 @@ from toft_work.titled import Titled
 
 @dataclass(frozen=True)
 class Next:
-    """When a repeating task comes back, and the rule from then on."""
+    """When a repeating task comes back, or the day it is moved to, and the rule from then on."""
 
     due: date
     repeat: Repeat
@@ -56,6 +56,32 @@ def next_of(row: TaskRow, today: date) -> Next | None:
     first = date.fromisoformat(row.due) if row.due else today
     for passed, day in enumerate(rule.dates(first)):
         if passed and day > today:
+            return Next(day, rule.left(passed))
+    return None
+
+
+def first_day(rule: Repeat, from_: date) -> date:
+    """The rule's first day from `from_` on, whatever its end."""
+    endless = replace(rule.on(from_), until=None, count=None)
+    days = endless.dates(date.fromordinal(from_.toordinal() - 1))
+    next(days)  # the day before, which `dates` gives as it was given
+    return next(days)
+
+
+def moved_to(row: TaskRow, rule: Repeat, to: date) -> Next | None:
+    """Where a repeating task goes when it is moved to `to` or the rule's first day after it; None
+    when the rule has ended by then. The dates it passes over use up a rule's `COUNT`, as those of
+    one that is done late do."""
+    due = date.fromisoformat(row.due) if row.due else None
+    if due == to:
+        return Next(to, rule)
+    day = first_day(rule, to)
+    if rule.until is not None and day > rule.until:
+        return None
+    if due is None or day <= due or rule.count is None:
+        return Next(day, rule)
+    for passed, one in enumerate(rule.dates(due)):
+        if one == day:
             return Next(day, rule.left(passed))
     return None
 

@@ -158,6 +158,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "work.initiatives_of": {"things": ["{task}", "{artifact}"]},
     "work.list": {"status": "all", "due": "2026-12-01..2027-01-31", "title": "raw"},
     "work.names": {},
+    "work.read_line": {"line": "Load raw again fri !high #raw", "keep": ["fri"]},
     "work.show": {"task": "{task}"},
 }
 MARKED = {h.name: h for m in MODULES for h in m.handlers if h.reads_only}

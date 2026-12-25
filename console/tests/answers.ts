@@ -22,7 +22,7 @@ import type { Answer as PipelineAnswer, Diff as PipelineDiff, Listed as Pipeline
 import type { Folder as Files, GitLine, Listed as Projects, Place, Project } from '../src/screens/projects/shapes'
 import type { Listed as Runtimes, Runtime, Sizes } from '../src/screens/runtimes/shapes'
 import type { Backups, Folder, Look, OneScope, Scopes, Used } from '../src/screens/storage/shapes'
-import type { Counts as TaskCounts, Found as Tasks, StatusSet, Task, Updated, Whole } from '../src/screens/tasks/tasks'
+import type { Added as AddedTask, Counts as TaskCounts, DueSet, Found as Tasks, LineRead, PrioritySet, StatusSet, Task, Updated, Whole } from '../src/screens/tasks/tasks'
 import type { Changed as TenantChanged, Settings, Tenant, WordsChanged } from '../src/screens/tenants/shapes'
 import type { Tool } from '../src/screens/tools/tools'
 import type { Changed as ProfileChanged, Copied, Forms, OnClipboard, OneProfile, Profile } from '../src/screens/vault/shapes'
@@ -210,6 +210,15 @@ interface Real {
     contract_form: Told<Omit<Form, 'fields'>> & { fields: object[] }
     set: Started
     refused: Started
+  }
+  many: {
+    read: Told<LineRead> & Warned
+    kept: Told<LineRead> & Warned
+    added: Told<AddedTask> & Warned
+    dry: DueSet & Warned
+    day: DueSet & Warned
+    changed: DueSet & Warned
+    priority: Told<PrioritySet> & Warned
   }
   tasks: {
     found: Told<Tasks> & Warned

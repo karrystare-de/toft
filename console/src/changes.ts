@@ -2,11 +2,16 @@
 // alone (the `undo` of the module that made it), and one at a time.
 import { onBeforeUnmount, ref, shallowRef } from 'vue'
 import { type Failure, inLevel, post, warningsIn } from './api'
-import { attempt, changed, tell, tellFailure } from './notices'
+import { attempt, changed, partly, tell, tellFailure } from './notices'
 
 /** What a change says: the run that `changes/RUN_ID/undo` takes back, when it can be; or which
  * operation this one took back itself. */
-export interface Changed { undo?: string | null; undone?: string }
+export interface Changed {
+  undo?: string | null
+  undone?: string
+  /** Of a change to many: how many it left as they are. Its warnings say why. */
+  left?: number
+}
 /** `answer` without the warnings that the reader was shown before it was made. */
 export const butFor = <Answer>(known: readonly string[], answer: Answer): Answer =>
   (known.length ? { ...answer, warnings: warningsIn(answer).filter(({ code }) => !known.includes(code)) } : answer)
@@ -85,17 +90,21 @@ export function useChanges(level: () => string, then: () => Promise<unknown>) {
     let said = ''
     let run: string | null | undefined
     let undone: string | undefined
+    let left = 0
     const done = await attempt(async () => {
       const answer = await post<Answer>(inLevel(there, ...path), typeof body === 'function' ? await body() : body)
-      ;({ undo: run, undone } = answer)
+      ;({ undo: run, undone, left = 0 } = answer)
       said = typeof what === 'string' ? what : what(answer)
       return butFor(known, answer)
     }, refused)
     if (done && run) {
       const id = run
       // what there is now shows also when it was not undone: something else changed it since
-      changed(said, () => post(inLevel(there, 'changes', id, 'undo')).finally(then))
-    } else if (done) tell(undone ? said : 'Nothing changed: it was so already.')
+      const undo = () => post(inLevel(there, 'changes', id, 'undo')).finally(then)
+      if (left) partly(said, [], undo)
+      else changed(said, undo)
+    } else if (done && left) partly(said, [])
+    else if (done) tell(undone ? said : 'Nothing changed: it was so already.')
     await then()
     return done
   }

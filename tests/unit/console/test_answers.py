@@ -92,6 +92,7 @@ SAME = {
     "asked_at": "2026-12-22T14:00:00+00:00",
     "sized_at": "2026-12-22T14:00:00.000+00:00",
     "modified": "2026-12-22T14:00:00.000+00:00",
+    "read_on": "2026-12-22",
     "oldest": "2026-12-22T14:00:00.000+00:00",
     "discard_failed": "2026-12-22T14:00:00.000+00:00",
     "dir": "/home/me/.toft-backups",
@@ -865,6 +866,34 @@ def tasks_of(browser: Browser) -> dict[str, Any]:
     }  # fmt: skip
 
 
+def many_of(browser: Browser) -> dict[str, Any]:
+    """What is said of a line that is typed, of the task it makes, and of a change to many tasks:
+    one that would be made, one that is, with a task that repeats and one that is over, and one of
+    tasks that changed meanwhile."""
+
+    def post(path: str, **body: Any) -> Any:
+        return browser.post(f"/api/levels/acme/tasks/{path}", body).json()
+
+    line = "Time a full load 2031-01-24 !high #oracle"
+    added = post("add", line=line)
+    weekly = post("create", title="Look at the alerts", due="2031-01-06", repeat="weekly")["id"]
+    over = post("create", title="Order the disks")["id"]
+    post("status", status="done", tasks=[over])
+    all_ = [added["id"], weekly, over]
+    listed = browser.get("/api/levels/acme/tasks").json()["tasks"]
+    seen = {one["id"]: one["edit"] for one in listed if one["id"] in all_}
+    day = {"due": "2031-01-28", "tasks": all_, "seen": seen}
+    return {
+        "read": post("line", line=line),
+        "kept": post("line", line=line, keep=["2031-01-24"]),
+        "added": added,
+        "dry": post("due", **day, dry_run=True),
+        "day": post("due", **day),
+        "changed": post("due", **day | {"due": "2031-01-30"}),
+        "priority": post("priority", priority="low", tasks=all_),
+    }
+
+
 def initiatives_of(browser: Browser) -> dict[str, Any]:
     """What is said of initiatives: one with a task, a document, a project, a query and a run, one
     that is paused, one that is archived and one of personal's, and each change of one."""
@@ -1463,6 +1492,7 @@ def answers(tmp_path, start_job, gone_session, monkeypatch, notebook_machine) ->
                 # the last ones, so the other ids stay as they were
                 "notebooks": notebooks_of(browser, start_job, notebook_machine, monkeypatch),
                 "starts": starts_of(browser),
+                "many": many_of(browser),
                 "projects": projects_of(monkeypatch),
                 "runtimes": runtimes_of(monkeypatch) | {"resetting": resetting(monkeypatch)},
             }

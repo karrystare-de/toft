@@ -129,6 +129,16 @@ CASES: dict[str, tuple[Callable[[Session], str], Call, Call | None]] = {
         call("work.set_status", status="done", tasks=["Load"]),
         call("work.set_status", status="done", tasks=["Load"]),
     ),
+    "work.set_due": (
+        lambda s: new(s, "Load"),
+        call("work.set_due", due="2027-01-04", tasks=["Load"]),
+        call("work.set_due", due="2027-01-04", tasks=["Load"]),
+    ),
+    "work.set_priority": (
+        lambda s: new(s, "Load"),
+        call("work.set_priority", priority="high", tasks=["Load"]),
+        call("work.set_priority", priority="high", tasks=["Load"]),
+    ),
     "work.initiative_update": (
         lambda s: new(s, "Load"),
         call("work.initiative_update", initiative="Billing", goal="Off the old one"),
@@ -220,8 +230,7 @@ CASES: dict[str, tuple[Callable[[Session], str], Call, Call | None]] = {
 # What makes a new thing, which was in no initiative before.
 MAKES = {
     "docs.add", "docs.library_add", "docs.library_put", "docs.new", "docs.start_project",
-    "storage.create",
-    "work.create", "work.create_for", "work.initiative_create",
+    "storage.create", "work.add", "work.create", "work.create_for", "work.initiative_create",
 }  # fmt: skip
 # What only another module calls, once it has changed something: a pipeline's run, for a table its
 # job wrote (`tests/unit/runtimes/test_pipeline_jobs.py`).
