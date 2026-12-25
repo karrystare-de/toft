@@ -5,7 +5,7 @@ line and word it is about.
 
 **Blocked by:** None (can start at once)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "One set of keys", "What the screen review settled", "db (`toft-db`)"
 
