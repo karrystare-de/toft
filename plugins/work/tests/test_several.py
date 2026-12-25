@@ -137,6 +137,7 @@ def test_what_is_over_gets_no_day_and_what_waits_goes_on_waiting(s):
         said = ok(give(s, operation, over, dropped, waits, **given))
         assert (said["changed"], said["left"]) == (1, 2)
         assert lines(said)["Over"]["why"] == "done"
+        assert lines(said)["Waits"]["why"] is None
         assert lines(said)["Dropped"]["why"] == "dropped"
     task = show(s, waits)
     assert (task["status"], task["waiting_for"], task["due"]) == ("waiting", "the DBA", FRI)
@@ -165,6 +166,9 @@ def test_one_that_changed_since_it_was_seen_is_told_and_the_rest_goes_through(s,
             None, "changed meanwhile", "changed meanwhile", "archived meanwhile",
             "gone",
         ]  # fmt: skip
+        now = {one["id"]: one["was"] for one in said["tasks"]}
+        if operation == "set_due":  # one that is left is said as it is now
+            assert [now[id_] for id_ in ids[1:]] == ["2027-01-04", None, None, None]
         (warning,) = result.warnings
         assert "4 tasks" in warning.message and "meanwhile" in warning.message
         assert not any(name in warning.message for name in names)

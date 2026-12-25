@@ -14,6 +14,7 @@ from toft.core.errors import HandlerError
 from toft.core.personal import PERSONAL
 
 SHOWN = 2_000  # tasks in one answer
+MANY = ("tasks", "seen", "dry_run")  # what each change to many takes
 LATELY = "7d"  # how long a closed task stays on the page, until those from before are asked for
 
 
@@ -42,8 +43,26 @@ def create(asked: Action) -> Report:
     return asked.do("work.create", **asked.given)
 
 
+def line(asked: Action) -> Report:
+    """What is read off the end of a line while it is typed. No run, and a POST, as the words of a
+    title are to be in no address."""
+    return asked.read("work.read_line", from_cli=False, **asked.given)
+
+
+def add(asked: Action) -> Report:
+    return asked.do("work.add", from_cli=False, **asked.given)
+
+
 def set_status(asked: Action) -> Report:
     return asked.do("work.set_status", **asked.given)
+
+
+def set_due(asked: Action) -> Report:
+    return asked.do("work.set_due", **asked.given)
+
+
+def set_priority(asked: Action) -> Report:
+    return asked.do("work.set_priority", **asked.given)
 
 
 def update(asked: Action) -> Report:
@@ -56,7 +75,11 @@ ROUTES = (
     Route("GET", "tasks/{id}", task),
     Route("POST", "tasks/create", create,
           takes=("title", "due", "priority", "repeat", "parent", "initiative", "description")),
-    Route("POST", "tasks/status", set_status, takes=("status", "tasks", "waiting_for", "dry_run")),
+    Route("POST", "tasks/line", line, takes=("line", "keep")),
+    Route("POST", "tasks/add", add, takes=("line", "keep", "parent", "initiative")),
+    Route("POST", "tasks/status", set_status, takes=("status", "waiting_for", *MANY)),
+    Route("POST", "tasks/due", set_due, takes=("due", *MANY)),
+    Route("POST", "tasks/priority", set_priority, takes=("priority", *MANY)),
     Route("POST", "tasks/{id}/update", update,
           takes=("title", "due", "priority", "repeat", "waiting_for", "description", "parent")),
 )  # fmt: skip

@@ -101,7 +101,7 @@ class Several[P: SeveralParams, S: Step](WorkChange):
                         raise gone()
                     left.append(Left(task.id, task.title, GONE))
                 elif p.seen.get(task.id, row.edit) != row.edit:
-                    left.append(Left(task.id, task.title, CHANGED))
+                    left.append(Left(task.id, task.title, CHANGED, row))
                 else:
                     found.append((task, row))
             worked_out = self.steps(p, found)
@@ -121,11 +121,7 @@ class Several[P: SeveralParams, S: Step](WorkChange):
     def report(self, p: P, steps: Sequence[S], left: Sequence[Left]) -> Report:
         changed = sum(step.changes for step in steps)
         lines = {step.task.id: self.line(step) for step in steps}
-        lines |= {
-            one.id: dict.fromkeys(self.tables["tasks"])
-            | {"id": one.id, "title": one.title, "changes": False, "why": one.why}
-            for one in left
-        }
+        lines |= {one.id: self.as_it_is(one) for one in left}
         return {
             "changed": changed,
             "unchanged": len(steps) - changed,
@@ -134,8 +130,14 @@ class Several[P: SeveralParams, S: Step](WorkChange):
             "tasks": list(lines.values()),
         }
 
+    def as_it_is(self, one: Left) -> Report:
+        """What is said of a task that is left."""
+        now = None if one.row is None else getattr(one.row, self.WHAT)
+        said = {"id": one.id, "title": one.title, "was": now, self.WHAT: now}
+        return {**dict.fromkeys(self.tables["tasks"]), **said, "changes": False, "why": one.why}
+
     def line(self, step: S) -> Report:
-        """What is said of one task."""
+        """What is said of a task that is found as it was."""
         return {
             "id": step.task.id,
             "title": step.task.title,
@@ -155,7 +157,7 @@ def told(left: Sequence[Left]) -> tuple[Issue, ...]:
     many = (
         "1 task was left as it is" if len(left) == 1 else f"{len(left)} tasks were left as they are"
     )
-    hint = "The answer's `tasks` say which; see one as it is now: toft work show TASK"
+    hint = "See them as they are now: toft work list --status all"
     return (Issue("TASKS_LEFT", f"{many}: {why}", hint, ErrorCategory.CONFLICT),)
 
 
@@ -197,13 +199,13 @@ class SetDue(SetColumn[DueParams]):
 
     def step(self, task: Task, row: TaskRow) -> Step | Left:
         if row.closed:
-            return Left(task.id, task.title, row.status)
+            return Left(task.id, task.title, row.status, row)
         rule = rule_of(row, clock.today())
         if self.day is None or rule is None:
             day = None if self.day is None else str(self.day)
             return Step(task=task, row=row, new={"due": day})
         if (to := moved_to(row, rule, self.day)) is None:
-            return Left(task.id, task.title, ENDS)
+            return Left(task.id, task.title, ENDS, row)
         new = {"due": str(to.due)}
         if to.repeat != rule:
             new["repeat"] = to.repeat.text
@@ -242,7 +244,7 @@ class SetPriority(SetColumn[PriorityParams]):
 
     def steps(self, p: PriorityParams, found: Sequence[tuple[Task, TaskRow]]) -> list[Step | Left]:
         return [
-            Left(task.id, task.title, row.status)
+            Left(task.id, task.title, row.status, row)
             if row.closed
             else Step(task=task, row=row, new={"priority": p.priority})
             for task, row in found

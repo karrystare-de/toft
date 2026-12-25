@@ -3379,10 +3379,10 @@
           "no_form": null
         },
         {
-          "name": "work.counts",
-          "help": "Count the level's tasks by status, and those late or due today.",
-          "tier": "S0",
-          "does": "reads",
+          "name": "work.add",
+          "help": "Add a task in one line, with a day, a priority and tags at its end if you like.",
+          "tier": "S1",
+          "does": "changes",
           "changes_with": [],
           "in": "main",
           "kit": null,
@@ -5560,6 +5560,7 @@
           "initiative_ids": [],
           "tags": [],
           "closed_at": null,
+          "edit": 2,
           "id": "01K00000000000000000000086",
           "level": "tenant",
           "read_only": false
@@ -5580,6 +5581,7 @@
           "initiative_ids": [],
           "tags": [],
           "closed_at": null,
+          "edit": 1,
           "id": "01K00000000000000000000094",
           "level": "tenant",
           "read_only": false
@@ -5600,6 +5602,7 @@
           "initiative_ids": [],
           "tags": [],
           "closed_at": null,
+          "edit": 1,
           "id": "01K00000000000000000000089",
           "level": "tenant",
           "read_only": false
@@ -5620,6 +5623,7 @@
           "initiative_ids": [],
           "tags": [],
           "closed_at": null,
+          "edit": 1,
           "id": "personal:01K00000000000000000000095",
           "level": "personal",
           "read_only": true
@@ -5640,6 +5644,7 @@
           "initiative_ids": [],
           "tags": [],
           "closed_at": null,
+          "edit": 1,
           "id": "01K00000000000000000000091",
           "level": "tenant",
           "read_only": false
@@ -5660,6 +5665,7 @@
           "initiative_ids": [],
           "tags": [],
           "closed_at": null,
+          "edit": 1,
           "id": "personal:01K00000000000000000000096",
           "level": "personal",
           "read_only": true
@@ -5680,6 +5686,7 @@
           "initiative_ids": [],
           "tags": [],
           "closed_at": "2026-12-22T14:00:00.000+00:00",
+          "edit": 2,
           "id": "01K00000000000000000000088",
           "level": "tenant",
           "read_only": false
@@ -5700,6 +5707,7 @@
           "initiative_ids": [],
           "tags": [],
           "closed_at": "2026-12-22T14:00:00.000+00:00",
+          "edit": 2,
           "id": "01K00000000000000000000090",
           "level": "tenant",
           "read_only": false
@@ -5959,9 +5967,10 @@
     },
     "waits": {
       "status": "waiting",
+      "made": 0,
       "changed": 1,
       "unchanged": 0,
-      "made": 0,
+      "left": 0,
       "dry_run": false,
       "tasks": [
         {
@@ -5970,6 +5979,7 @@
           "was": "open",
           "status": "waiting",
           "changes": true,
+          "why": null,
           "next_id": null,
           "next_due": null,
           "subtasks_open": 0
@@ -5980,9 +5990,10 @@
     },
     "dry": {
       "status": "done",
+      "made": 1,
       "changed": 1,
       "unchanged": 1,
-      "made": 1,
+      "left": 0,
       "dry_run": true,
       "tasks": [
         {
@@ -5991,6 +6002,7 @@
           "was": "open",
           "status": "done",
           "changes": true,
+          "why": null,
           "next_id": null,
           "next_due": "2031-01-13",
           "subtasks_open": 0
@@ -6001,6 +6013,7 @@
           "was": "done",
           "status": "done",
           "changes": false,
+          "why": null,
           "next_id": null,
           "next_due": null,
           "subtasks_open": 0
@@ -6010,9 +6023,10 @@
     },
     "done": {
       "status": "done",
+      "made": 1,
       "changed": 1,
       "unchanged": 0,
-      "made": 1,
+      "left": 0,
       "dry_run": false,
       "tasks": [
         {
@@ -6021,6 +6035,7 @@
           "was": "open",
           "status": "done",
           "changes": true,
+          "why": null,
           "next_id": "01K00000000000000000000094",
           "next_due": "2031-01-13",
           "subtasks_open": 0
@@ -7143,6 +7158,7 @@
         "initiative_ids": [],
         "tags": [],
         "closed_at": null,
+        "edit": 2,
         "id": "01K00000000000000000000086",
         "level": "tenant",
         "read_only": false
@@ -7349,6 +7365,7 @@
           "initiative_ids": [],
           "tags": [],
           "closed_at": null,
+          "edit": 1,
           "id": "01K00000000000000000000131",
           "level": "tenant",
           "read_only": true
@@ -7369,6 +7386,7 @@
           "initiative_ids": [],
           "tags": [],
           "closed_at": null,
+          "edit": 1,
           "id": "personal:01K00000000000000000000095",
           "level": "personal",
           "read_only": true
@@ -7389,6 +7407,7 @@
           "initiative_ids": [],
           "tags": [],
           "closed_at": null,
+          "edit": 1,
           "id": "01K00000000000000000000132",
           "level": "tenant",
           "read_only": true
@@ -7409,6 +7428,7 @@
           "initiative_ids": [],
           "tags": [],
           "closed_at": null,
+          "edit": 1,
           "id": "personal:01K00000000000000000000096",
           "level": "personal",
           "read_only": true
@@ -11717,6 +11737,243 @@
         "message": "the console no longer holds that call's answer",
         "hint": "Its run is in Runs and jobs."
       }
+    }
+  },
+  "many": {
+    "read": {
+      "title": "Time a full load",
+      "due": "2031-01-24",
+      "priority": "high",
+      "tags": [
+        "oracle"
+      ],
+      "read": [
+        {
+          "what": "day",
+          "words": "2031-01-24",
+          "value": "2031-01-24"
+        },
+        {
+          "what": "priority",
+          "words": "!high",
+          "value": "high"
+        },
+        {
+          "what": "tag",
+          "words": "#oracle",
+          "value": "oracle"
+        }
+      ],
+      "left": [],
+      "warnings": []
+    },
+    "kept": {
+      "title": "Time a full load 2031-01-24",
+      "due": null,
+      "priority": "high",
+      "tags": [
+        "oracle"
+      ],
+      "read": [
+        {
+          "what": "priority",
+          "words": "!high",
+          "value": "high"
+        },
+        {
+          "what": "tag",
+          "words": "#oracle",
+          "value": "oracle"
+        }
+      ],
+      "left": [],
+      "warnings": []
+    },
+    "added": {
+      "id": "01K00000000000000000000181",
+      "title": "Time a full load",
+      "status": "open",
+      "due": "2031-01-24",
+      "priority": "high",
+      "repeats": null,
+      "part_of": null,
+      "initiative": null,
+      "undo": "01K00000000000000000000180",
+      "tags": [
+        "oracle"
+      ],
+      "warnings": []
+    },
+    "dry": {
+      "due": "2031-01-28",
+      "changed": 2,
+      "unchanged": 0,
+      "left": 1,
+      "dry_run": true,
+      "tasks": [
+        {
+          "id": "01K00000000000000000000181",
+          "title": "Time a full load",
+          "was": "2031-01-24",
+          "due": "2031-01-28",
+          "changes": true,
+          "why": null,
+          "repeats": null
+        },
+        {
+          "id": "01K00000000000000000000182",
+          "title": "Look at the alerts",
+          "was": "2031-01-06",
+          "due": "2031-02-03",
+          "changes": true,
+          "why": null,
+          "repeats": "every Mon"
+        },
+        {
+          "id": "01K00000000000000000000183",
+          "title": "Order the disks",
+          "was": null,
+          "due": null,
+          "repeats": null,
+          "changes": false,
+          "why": "done"
+        }
+      ],
+      "warnings": [
+        {
+          "code": "TASKS_LEFT",
+          "message": "1 task was left as it is: done",
+          "hint": "See them as they are now: toft work list --status all"
+        }
+      ]
+    },
+    "day": {
+      "due": "2031-01-28",
+      "changed": 2,
+      "unchanged": 0,
+      "left": 1,
+      "dry_run": false,
+      "tasks": [
+        {
+          "id": "01K00000000000000000000181",
+          "title": "Time a full load",
+          "was": "2031-01-24",
+          "due": "2031-01-28",
+          "changes": true,
+          "why": null,
+          "repeats": null
+        },
+        {
+          "id": "01K00000000000000000000182",
+          "title": "Look at the alerts",
+          "was": "2031-01-06",
+          "due": "2031-02-03",
+          "changes": true,
+          "why": null,
+          "repeats": "every Mon"
+        },
+        {
+          "id": "01K00000000000000000000183",
+          "title": "Order the disks",
+          "was": null,
+          "due": null,
+          "repeats": null,
+          "changes": false,
+          "why": "done"
+        }
+      ],
+      "undo": "01K00000000000000000000184",
+      "warnings": [
+        {
+          "code": "TASKS_LEFT",
+          "message": "1 task was left as it is: done",
+          "hint": "See them as they are now: toft work list --status all"
+        }
+      ]
+    },
+    "changed": {
+      "due": "2031-01-30",
+      "changed": 0,
+      "unchanged": 0,
+      "left": 3,
+      "dry_run": false,
+      "tasks": [
+        {
+          "id": "01K00000000000000000000181",
+          "title": "Time a full load",
+          "was": "2031-01-28",
+          "due": "2031-01-28",
+          "repeats": null,
+          "changes": false,
+          "why": "changed meanwhile"
+        },
+        {
+          "id": "01K00000000000000000000182",
+          "title": "Look at the alerts",
+          "was": "2031-02-03",
+          "due": "2031-02-03",
+          "repeats": null,
+          "changes": false,
+          "why": "changed meanwhile"
+        },
+        {
+          "id": "01K00000000000000000000183",
+          "title": "Order the disks",
+          "was": null,
+          "due": null,
+          "repeats": null,
+          "changes": false,
+          "why": "done"
+        }
+      ],
+      "warnings": [
+        {
+          "code": "TASKS_LEFT",
+          "message": "3 tasks were left as they are: 2 changed meanwhile, 1 done",
+          "hint": "See them as they are now: toft work list --status all"
+        }
+      ]
+    },
+    "priority": {
+      "priority": "low",
+      "changed": 2,
+      "unchanged": 0,
+      "left": 1,
+      "dry_run": false,
+      "tasks": [
+        {
+          "id": "01K00000000000000000000181",
+          "title": "Time a full load",
+          "was": "high",
+          "priority": "low",
+          "changes": true,
+          "why": null
+        },
+        {
+          "id": "01K00000000000000000000182",
+          "title": "Look at the alerts",
+          "was": "normal",
+          "priority": "low",
+          "changes": true,
+          "why": null
+        },
+        {
+          "id": "01K00000000000000000000183",
+          "title": "Order the disks",
+          "was": "normal",
+          "priority": "normal",
+          "changes": false,
+          "why": "done"
+        }
+      ],
+      "undo": "01K00000000000000000000185",
+      "warnings": [
+        {
+          "code": "TASKS_LEFT",
+          "message": "1 task was left as it is: done",
+          "hint": "See them as they are now: toft work list --status all"
+        }
+      ]
     }
   }
 }

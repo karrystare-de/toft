@@ -160,6 +160,7 @@ NEEDS_NO_QUESTION |= {
     "toolkit.doctor": FINDS,
     "toolkit.show": FINDS,
     "toolkit.verify": FINDS,
+    "work.add": MAKES,
     "work.create": MAKES,
     "work.doctor": "its repair brings the tasks and their artifacts in step, and takes away only "
     "a repeat rule that nothing can read",
@@ -168,6 +169,8 @@ NEEDS_NO_QUESTION |= {
     "work.initiative_set_status": "work.undo takes it back; tasks still open are warned about",
     "work.initiative_unlink": "work.undo takes it back; the things stay as they are",
     "work.initiative_update": "work.undo takes it back",
+    "work.set_due": "work.undo takes it back",
+    "work.set_priority": "work.undo takes it back",
     "work.set_status": "work.undo takes it back",
     "work.undo": PUT_BACK,
     "work.update": "work.undo takes it back",

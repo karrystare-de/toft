@@ -34,12 +34,13 @@ class Task(Held[TaskRow]):
 
 @dataclass(frozen=True)
 class Left:
-    """A task that a change to many leaves as it is: why, in a few words, and its title when it has
-    one still."""
+    """A task that a change to many leaves as it is: why, in a few words; and its title and its row
+    as it is now, while it has them."""
 
     id: str
     title: str | None
     why: str
+    row: TaskRow | None = None
 
 
 ARCHIVED = "archived meanwhile"
@@ -91,7 +92,7 @@ class Tasks(Titled[TaskRow]):
             except HandlerError as exc:
                 if key in seen and exc.code in _LEFT:
                     title = str(about[key]["name"]) if key in about else None
-                    left[key] = Left(key, title, _LEFT[exc.code])
+                    left[key] = Left(key, title, _LEFT[exc.code], rows.get(key))
                     continue
                 if len(tasks) > 1:
                     exc.message = f"task {at} of {len(tasks)}: {exc.message}"
