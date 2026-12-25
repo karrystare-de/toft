@@ -36,6 +36,7 @@ from toft.core.sql import (
     SQL_TEXT_ERRORS,
     TEXTS,
     VALUE_NOT_TAKEN,
+    Look,
     RaisedError,
     Statements,
     Value,
@@ -496,7 +497,7 @@ def compile_rule(
         return _rows(without_end(rule["sql"], DUCKDB))
     if kind is RuleType.EXPECT:
         asked = None if type_of is None else lambda part: type_of(part.sql, src)
-        test = _condition(rule, columns, asked)
+        test = _condition(rule, columns, asked, src)
         query = _rows(f"SELECT * FROM {src} WHERE NOT COALESCE({test.sql}, false)")
         return replace(query, raises=test.raises)
     if kind is RuleType.ROW_COUNT:
@@ -505,10 +506,13 @@ def compile_rule(
 
 
 def _condition(
-    rule: Mapping[str, Any], columns: Collection[str], type_of: dsl.TypeOf | None = None
+    rule: Mapping[str, Any],
+    columns: Collection[str],
+    type_of: dsl.TypeOf | None = None,
+    rows: str = "",
 ) -> dsl.Compiled:
     """An `expect` rule's: `load_rules` let it through, and a rule has no variables to bind."""
-    return dsl.to_sql(dsl.parse(rule["expr"], stored=True), columns, type_of=type_of)
+    return dsl.to_sql(dsl.parse(rule["expr"], stored=True), columns, type_of=type_of, rows=rows)
 
 
 _BOUND_NOT_TOLD = RaisedError(
@@ -700,7 +704,9 @@ def evaluate(
         except (AttributeError, TypeError):  # the caller's bug, not the rule's: let it show
             raise
         except Exception as exc:  # the driver's boundary: core cannot name its classes
-            safe = _driver_error(exc, rule, columns, raises)
+            safe = _driver_error(
+                exc, rule, columns, raises, lambda sql: con.execute(sql).fetchall()
+            )
             not_run = RuleNotRun(safe, n, rule, rule_is_wrong=type(exc).__name__ in _RULE_ERRORS)
         else:
             verdicts.append(verdict(n, rule, not failed, count, rows, detail))
@@ -840,11 +846,12 @@ def _driver_error(
     rule: Mapping[str, Any],
     columns: Mapping[str, str],
     raises: Iterable[RaisedError],
+    look: Look,
 ) -> HandlerError:
     """A driver error as a HandlerError safe to keep. Errors about the SQL text or the schema
     keep the driver's first line, without the rule's own texts (INVALID_RULES); the sandbox's
     refusal and any other error go through `sql_error`, which keeps no row values. `raises` are the
-    errors that the rule's query raises itself."""
+    errors that the rule's query raises itself, and `look` counts the rows one is raised for."""
     kind, sql = rule["type"], rule.get("sql", "")
     if kind == "expect":
         sql = _condition(rule, columns).sql
@@ -854,7 +861,7 @@ def _driver_error(
         line = without_literals(first, sql)[:MESSAGE_CHARS]
         hint = calculation_hint(first) or _text_error_hint(line, kind, columns)
         return _invalid(line, hint)
-    safe = sql_error(exc, sql, raises=raises)
+    safe = sql_error(exc, sql, raises=raises, look=look)
     hint = safe.hint
     if name == SANDBOX_ERROR:
         hint = "A rule reads only the table it checks (as `data` in a sql rule): no files, "

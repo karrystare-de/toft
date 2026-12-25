@@ -415,6 +415,7 @@ class Parts:
                 lookups=True,
                 place=place,
                 type_of=self._rows.type_of,
+                rows=self._rows.view,
             )
         self._parts.append(part)
         return part.sql

@@ -115,7 +115,12 @@ class Tables:
                     "Give each key of a map one value, or leave the column out. DuckDB takes "
                     "such a map from a file alone, as in a pipeline.",
                 ) from None
-            error = sql_error(exc, query.sql, raises=query.raises)
+            error = sql_error(
+                exc,
+                query.sql,
+                raises=query.raises,
+                look=lambda sql: self._con.execute(sql).fetchall(),
+            )
             if "Out of Memory Error" in str(exc) or isinstance(exc, duckdb.OutOfMemoryException):
                 error.hint = _MORE_MEMORY
             raise error from None

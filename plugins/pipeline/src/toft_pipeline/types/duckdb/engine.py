@@ -30,6 +30,7 @@ from toft.core.packages import needs
 from toft.core.rules import Verdict, evaluate, json_safe
 from toft.core.scoped_paths import ScopedPath
 from toft.core.sql import (
+    Look,
     RaisedError,
     Stoppable,
     ident,
@@ -40,7 +41,7 @@ from toft.core.sql import (
     sql_error,
 )
 from toft_pipeline._common import views
-from toft_pipeline.ops import Check, Look
+from toft_pipeline.ops import Check
 from toft_pipeline.types.duckdb.variables import exactly, typed
 from toft_pipeline.values import list_column
 
@@ -508,7 +509,9 @@ def ran(
             cursor = con.execute(sql, dict(bound))
             return [column[0] for column in cursor.description or ()], list(cursor.fetchall())
     except duckdb.Error as exc:
-        error = sql_error(exc, sql, bound.values(), raises)
+        error = sql_error(
+            exc, sql, bound.values(), raises, lambda asked: con.execute(asked).fetchall()
+        )
         if _OTHER_TYPE in str(exc):
             error.hint = _AS_THEY_ARE
         raise error from None

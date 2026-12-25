@@ -26,6 +26,7 @@ TOO_MUCH, BY_ZERO = "sum(n * 3000000000000000000)", "cummax(length(note) / (n - 
         ("cast", {"columns": {"note": "date"}}, 1, "CAST_FAILED"),
         ("map", {"columns": {"x": "cast(note, 'integer') + 1"}}, 1, "SQL_ERROR"),
         ("map", {"columns": {"x": "length(note) / (n - 2)"}}, 1, "DIVISION_BY_ZERO"),
+        ("map", {"columns": {"x": "json_get(note, '$.a')"}}, 1, "JSON_INVALID"),
         ("filter", {"expr": "cast(note, 'double') > 1"}, 1, "SQL_ERROR"),
         ("group_by", {"keys": [], "agg": {"x": "sum(cast(note, 'bigint'))"}}, 1, "SQL_ERROR"),
         ("group_by", {"keys": [], "agg": {"x": TOO_MUCH}}, 1, "NUMBER_OVERFLOW"),
