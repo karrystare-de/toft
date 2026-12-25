@@ -118,7 +118,7 @@ describe('keys', () => {
       return one
     }
     const button = make('button')
-    const its = [make('h1'), button, make('button')]
+    const its: Element[] = [make('h1'), button, make('button')]
     const page = make(
       'main', {}, make('div', { 'data-del': '' }, ...its, make('input'), make('a', { href: '/other' })), make('ul', {}, make('li', {}, make('button'), make('a', { href: '/row' }))),
       make('div', { role: 'grid' }), make('div', { role: 'listbox' }), make('div', { contenteditable: 'true' }), make('div', { role: 'radiogroup' }, make('button')),
