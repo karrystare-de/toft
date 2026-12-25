@@ -790,7 +790,6 @@ def test_a_swap_goes_back_with_the_same_tenant_when_several_have_the_colour(page
     with TenantCommands() as commands:
         for name in more:
             ok(commands.dispatch("tenant.create", name=name))
-        ok(commands.dispatch("tenant.set_colour", name="acme", colour="brown"))  # t0 is blue
 
     def colours() -> list[tuple[str, str]]:
         with TenantCommands() as commands:
@@ -798,9 +797,9 @@ def test_a_swap_goes_back_with_the_same_tenant_when_several_have_the_colour(page
         return [(t["name"], t["colour"]) for t in listed]
 
     was = colours()
-    assert [name for name, colour in was if colour == "blue"] == ["t0", "t7"]
-    said = page.post(f"{TENANTS}t7/colour", {"colour": "brown"}).json()
-    assert said["swapped_with"] == "acme" and colours() != was
+    assert [name for name, colour in was if colour == "blue"] == ["acme", "t7"]
+    said = page.post(f"{TENANTS}t7/colour", {"colour": "wine"}).json()
+    assert said["swapped_with"] == "t4" and colours() != was  # acme is the first that is blue now
     assert undo(page, said["runs_made"][0]["run_id"], of=TENANTS) is None and colours() == was
 
 

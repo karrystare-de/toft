@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 
 from toft.contracts import ExecutionResult, Issue, Status
-from toft.core.errors import ErrorCategory
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import TenantCatalog, TenantColour, toft_home
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.session import Session, TenantCommands
@@ -103,6 +103,14 @@ def test_a_number_nobody_has_any_more_is_given_again_the_lowest_first(tenants, c
     assert colours(tenants)["ember"] == "brown"
 
 
+def test_no_number_is_ever_that_of_two(tenants, create):
+    create("acme", "beta")
+    with TenantCatalog.at(toft_home()) as catalog, pytest.raises(HandlerError) as refused:
+        catalog.set_number("beta", 2)
+    assert refused.value.code == "CATALOG_DUPLICATE"
+    assert numbers(tenants) == {"personal": 1, "acme": 2, "beta": 3}
+
+
 def test_the_list_says_what_the_next_tenant_gets_and_so_it_does(tenants, create, monkeypatch):
     def coming() -> Any:
         return ok(tenants.dispatch("tenant.list"))["next"]
@@ -158,6 +166,21 @@ def test_a_colour_that_another_tenant_has_is_swapped_with_it(tenants, create, ar
     # the same again, the other way round, is as it was
     assert ok(tenants.dispatch(SET, name="acme", colour="blue"))["swapped_with"] == "beta"
     assert colours(tenants) == {"acme": "blue", "beta": "brown", "cobalt": "teal"}
+
+
+def test_a_swap_that_fails_half_way_leaves_both_as_they_were(tenants, create, monkeypatch):
+    create("acme", "beta")
+    paint = TenantCatalog.set_colour
+
+    def fail_at_the_second(catalog: TenantCatalog, name: str, colour: TenantColour) -> None:
+        if name == "beta":
+            raise OSError("no room on the disk")
+        paint(catalog, name, colour)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(TenantCatalog, "set_colour", fail_at_the_second)
+        assert tenants.dispatch(SET, name="acme", colour="brown").status is Status.FAILED
+    assert colours(tenants) == {"acme": "blue", "beta": "brown"}
 
 
 def test_an_archived_tenant_can_be_given_another_colour_too(tenants, create):
