@@ -49,14 +49,14 @@ export function fieldsFor(level: string, id: string, names: string[]): void {
 }
 
 /** Keep with the query what its runs are given now, but for the values; `binds` are those that its
- * text names. */
+ * text names now. A date stays one while its bind is out of the text, or not read yet. */
 export async function remember(level: string, id: string, binds: string[]): Promise<void> {
   const one = find(level, id, null)
   const { given, kinds } = one
   for (const name of binds) if (isKind(given.values[name]?.kind)) kinds[name] = given.values[name].kind
   const now: Remembered = {
     profile: given.profile || null, size: given.size,
-    kinds: Object.fromEntries(binds.flatMap((name) => (kinds[name] ? [[name, kinds[name]]] : []))),
+    kinds: Object.fromEntries(Object.entries(kinds).filter(([name, kind]) => binds.includes(name) || kind !== 'text')),
   }
   await one.inTurn(async () => { // so an older one never comes after a newer one
     if (one.said === wordsOf(now)) return

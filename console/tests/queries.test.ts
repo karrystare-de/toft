@@ -762,6 +762,12 @@ it('a page that is opened anew runs with what the query was run with last', asyn
   expect([field(page, 'What :region is').value, field(page, 'What :day is').value, field(page, ':day').type]).toEqual(['text', 'date', 'date'])
   expect(page.of(REMEMBER, 'POST')).toEqual([])
 })
+it('how a value is typed is kept while its bind is not in the text for a moment', async () => {
+  const page = await edit({ [ONE]: said.typed.query }) // the saved text has no :day, which a run had as a date
+  await page.fill('Rows at a time', '500')
+  await settled()
+  expect(page.of(REMEMBER, 'POST').at(-1)?.body).toEqual({ profile: 'app-prod', size: 500, kinds: { region: 'text', day: 'date' } })
+})
 it('the profile a query was run with is said when it is there no more, and no other takes its place', async () => {
   const gone = { ...said.typed.query, profiles: said.query.orders.profiles.slice(0, 1) }
   const page = await edit({ ...served(said.rows.opened).answers, [ONE]: gone })
