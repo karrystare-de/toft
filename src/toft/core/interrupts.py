@@ -2,8 +2,8 @@
 
 Python raises KeyboardInterrupt between any two steps of the main thread's code, in an `except`
 or a `finally` too. So a person who presses three times can stop the very code that answers the
-first press. `finishes` marks a function that a press waits for; `interruptible` marks what it
-calls that a press stops at once, as ever:
+first press. `finishes` marks a function that a press waits for, from the moment it is called;
+`interruptible` marks what it calls that a press stops at once, as ever:
 
     @finishes
     def call(self): ...   # starts the record, calls work, ends the record
@@ -111,21 +111,19 @@ def finishes[**P, R](work: Callable[P, R]) -> Callable[P, R]:
 
     @functools.wraps(work)
     def call(*args: P.args, **kwargs: P.kwargs) -> R:
+        # keep to calls of these two: `_waits` tells by them which part of this a press comes in
         try:
             result = _finishing(work, args, kwargs)
-        except Exception:
-            _raise_what_waits()
-            raise
-        except BaseException as exc:  # Ctrl-C ends it already, however often it was pressed
-            what = _what_waits()
-            if signal.SIGTERM in what and isinstance(exc, KeyboardInterrupt):
-                # it ends more than this call
-                _answer(signal.SIGTERM, sys._getframe(), what.pop(signal.SIGTERM))
+        except BaseException as exc:
+            _raise_what_waits(exc)
             raise
         _raise_what_waits()
         return result
 
     return call
+
+
+_CALL = finishes(lambda: None).__code__  # what each function that `finishes` begins with
 
 
 def interruptible[**P, R](work: Callable[P, R]) -> Callable[P, R]:
@@ -263,11 +261,15 @@ def _waits(frame: FrameType | None) -> bool:
     """Whether a press at `frame` waits for something that is to reach its end."""
     if any(at.f_code is _whole.__code__ for at in _stack(frame)):
         return True
+    calls = None  # what `at` has called
     for at in _stack(frame):
         if at.f_code is _finishing.__code__:
             return True
         if at.f_code is _open.__code__:
             return _cleans_up()
+        if at.f_code is _CALL and calls is not _raise_what_waits.__code__:
+            return True  # it is called, and about to begin: not over yet, so not to be left out
+        calls = at.f_code
     return False
 
 
@@ -467,11 +469,18 @@ def _in_ignored(frame: FrameType | None) -> bool:
     return False
 
 
-def _raise_what_waits() -> None:
-    """Raise it here, as if it was pressed now: it waits on where this is in a `_finishing`."""
+def _raise_what_waits(ended_in: BaseException | None = None) -> None:
+    """Raise it here, as if it was pressed now: it waits on where this is in a `_finishing`. Not
+    after a call that `ended_in` Ctrl-C: that ends it already, however often it was pressed. But
+    SIGTERM ends more than this call."""
     what = _what_waits()
-    for signum in list(what):  # taken out: this is on the traceback of what is raised
-        _answer(signum, sys._getframe(), what.pop(signum))
+    if ended_in is None or isinstance(ended_in, Exception):
+        raised = list(what)
+    else:
+        raised = [signal.SIGTERM] if isinstance(ended_in, KeyboardInterrupt) else []
+    for signum in raised:
+        if signum in what:  # taken out: this is on the traceback of what is raised
+            _answer(signum, sys._getframe(), what.pop(signum))
 
 
 def _what_waits() -> dict[int, BaseException | None]:

@@ -22,6 +22,7 @@ import errno
 import functools
 import os
 import sqlite3
+import sys
 import threading
 import time
 import urllib.parse
@@ -356,7 +357,8 @@ class Catalog:
         _remove_abandoned(self.path.parent)
         if not self.path.exists():
             self._make()
-        return sqlite3.connect(self.path, autocommit=True)
+        with _held_to_write(self.path):
+            return sqlite3.connect(self.path, autocommit=True)
 
     def _make(self) -> None:
         """Make the new catalog: whole, in a file beside its place, flushed to disk once and
@@ -546,31 +548,10 @@ class Catalog:
 
     # -- transactions, queries and writes -----------------------------------------------------
 
-    @contextmanager
-    def transaction(self) -> Iterator[None]:
+    def transaction(self) -> contextlib.AbstractContextManager[None]:
         """Run the block as one transaction: all its writes are committed, or none when it
         raises. Transactions do not nest."""
-        con = self._connection()
-        if self._in_transaction:
-            raise HandlerError(
-                ErrorCategory.INTERNAL,
-                "NESTED_TRANSACTION",
-                "a catalog transaction cannot start inside another",
-                "Do the work inside the transaction that is already open.",
-            )
-        self._attempt(functools.partial(con.execute, "BEGIN IMMEDIATE"), self._statement_failed)
-        self._in_transaction = True
-        _held.catalogs.append(self)
-        try:
-            yield
-            self._attempt(functools.partial(con.execute, "COMMIT"), self._statement_failed)
-        except BaseException:
-            if con.in_transaction:
-                con.execute("ROLLBACK")
-            raise
-        finally:
-            self._in_transaction = False
-            _held.catalogs.remove(self)
+        return _Transaction(self)
 
     @overload
     def query(self, sql: str, args: Sequence[Any] = (), *, row: None = None) -> list[Row]: ...
@@ -615,6 +596,57 @@ class Catalog:
         self.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
 
+class _Transaction:
+    """The block of `Catalog.transaction`. In a call (`finishes`), a Ctrl-C at any step of its
+    beginning or its end leaves none open: what the call's clean-up writes next would be part of
+    it, and be lost with it. No `@contextmanager` can promise that: `contextlib` runs Python code
+    of its own around it, where a press can come too."""
+
+    def __init__(self, catalog: Catalog) -> None:
+        self._catalog = catalog
+
+    def __enter__(self) -> None:
+        catalog = self._catalog
+        self._con = catalog._connection()
+        if catalog._in_transaction:
+            raise HandlerError(
+                ErrorCategory.INTERNAL,
+                "NESTED_TRANSACTION",
+                "a catalog transaction cannot start inside another",
+                "Do the work inside the transaction that is already open.",
+            )
+        try:
+            self._run("BEGIN IMMEDIATE")
+            catalog._in_transaction = True
+            _held.catalogs.append(catalog)
+        except BaseException:
+            self._leave()
+            raise
+        # no call from here on: a press after one would leave open what has begun
+
+    @unbroken
+    def __exit__(self, _kind: object, exc: BaseException | None, _where: object) -> None:
+        try:
+            if exc is None:
+                self._run("COMMIT")
+        finally:
+            self._leave()
+
+    def _run(self, statement: str) -> None:
+        run = functools.partial(self._con.execute, statement)
+        self._catalog._attempt(run, self._catalog._statement_failed)
+
+    def _leave(self) -> None:
+        """With what is not committed by now undone."""
+        try:
+            if self._con.in_transaction:
+                self._con.execute("ROLLBACK")
+        finally:
+            self._catalog._in_transaction = False
+            if self._catalog in _held.catalogs:
+                _held.catalogs.remove(self._catalog)
+
+
 # -- running a statement ----------------------------------------------------------------------
 
 # A statement may call a function of ours (`create_function`). SQLite drops what is raised in one
@@ -645,6 +677,35 @@ def _make_private_file(path: Path) -> None:
     connection's of SQLite too, when any handle to it closes."""
     with contextlib.suppress(FileExistsError):
         os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+
+
+@contextmanager
+def _held_to_write(path: Path) -> Iterator[None]:
+    """Hold the catalog at `path` open to write in the block, in which SQLite opens it. Windows
+    refuses that while another process holds the file in a way that shares no write: who has
+    just moved it into its place does so for a moment (`_move_in`), a backup program may.
+    SQLite then opens it to read only and says nothing: each write to come fails. It asks for just
+    what this asks for, so it is not refused once this was not.
+
+    A file that nobody may write is left to SQLite, which can still read it. POSIX refuses nobody,
+    and a handle more would harm there (`_make_private_file`)."""
+    if sys.platform != "win32":
+        yield
+        return
+    import _winapi  # Windows' own CreateFile, which keeps the Windows error
+
+    share_read_write = 1 | 2
+    access = _winapi.GENERIC_READ | _winapi.GENERIC_WRITE
+    place = (str(path), access, share_read_write, 0, _winapi.OPEN_EXISTING, 0, 0)
+    try:
+        held = while_held(lambda: _winapi.CreateFile(*place))
+    except OSError:
+        held = None
+    try:
+        yield
+    finally:
+        if held is not None:
+            _winapi.CloseHandle(held)
 
 
 @contextmanager
