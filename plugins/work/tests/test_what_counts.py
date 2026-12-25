@@ -230,7 +230,7 @@ CALLED_FOR_A_CHANGE = {"dataset.register"}
 NAMES_NOTHING = (
     "db.*", "docs.draft", "files.*", "httpapi.*", "lookups.*", "mail.*", "pipeline.prepare",
     "storage.add",
-    "storage.approve_secrets", "storage.build", "storage.command",
+    "storage.approve_secrets", "storage.build", "storage.clear_begun", "storage.command",
     "storage.context", "storage.copy_in",
     "storage.debug", "storage.format", "storage.git", "storage.lock", "storage.mkdir",
     "storage.project_reset", "storage.project_update", "storage.python_pin", "storage.remove",
