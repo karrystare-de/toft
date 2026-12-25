@@ -1712,25 +1712,24 @@ after it.
   code that Python runs of its own accord: a `__del__`, a weakref's callback, one of the garbage
   collector's *(found after ticket 53: a source of a billion rows was read on, and a CI job
   hung)*. While a call runs, `sys.unraisablehook` is therefore toft's. It prints nothing for such
-  a press, and has it raised again at the next step of the code that Python broke into. It is not
-  raised in the rest of what Python runs in that same step, such as the `__del__` of all that a
-  list held: that would drop it again, and cost each of them its clean-up. A step may go on for
-  good, though, so after 0.1 s (`STEP_S`) the press is raised in whatever code has not dropped it
-  yet: each kind of clean-up is cut short once at most. To see when the step is over, toft asks at
-  each step of what Python runs, in bursts of 2 ms with a rest of 5 ms between them, as asking
-  takes longer than a small `__del__` does. A thread ends each rest: it sends the signal, never
-  after the call. What the press raised first is what is raised again, so a handler of the
-  person's own is not asked twice; and a press that the work caught is not raised again when an
-  error from its clean-up is dropped later. The hook that was there (pytest's, a notebook's) is
-  told of all else, and is put back as the call ends. So it is in a kernel, in the CLI and in a
-  worker that is told to stop; the console runs its calls in threads, which no signal reaches.
-  SIGTERM is treated the same. Accepted gaps: Python drops a press as ever outside any call of
-  toft's; in the few places in C that tell nobody (the `close()` that Python calls for a file
-  object nobody holds any more); and, once the work has put a hook of its own in place of toft's,
-  while that hook runs, or when it does not tell the one it found. The next press is then the one
-  that is answered. On Windows a `time.sleep` that comes right after such a press ends first: two
-  real signals at the same moment end the process there, so the thread uses Python's
-  `interrupt_main`.
+  a press, and has it raised again once the code that Python broke into goes on. Before that,
+  Python may run more of its own in the same step, such as the `__del__` of all that a list held:
+  it would drop the press again, and each of them would lose its clean-up. But that step may hang,
+  or never end. So after 0.1 s (`STEP_S`) the press is raised in it all the same; dropped again,
+  it waits twice as long for the next try, 1 s at most. To ask at each step of Python's whether
+  that code goes on takes longer than a small `__del__` does, so toft asks for 10 ms at a time. A
+  thread ends the rest after that: it sends the signal, never after the call. So a press may come
+  some ms late. What the press raised first is what is raised again, so a handler of the person's
+  own is not asked twice; and a press that the work caught is not raised again when an error from
+  its clean-up is dropped later. The hook that was there (pytest's, a notebook's) is told of all
+  else, and is put back as the call ends. So it is in a kernel, in the CLI and in a worker that is
+  told to stop; the console runs its calls in threads, which no signal reaches. SIGTERM is treated
+  the same. Accepted gaps: Python drops a press as ever outside any call of toft's; in the few
+  places in C that tell nobody (the `close()` that Python calls for a file object nobody holds any
+  more); and, once the work has put a hook of its own in place of toft's, while that hook runs, or
+  when it does not tell the one it found. The next press is then the one that is answered. On
+  Windows a `time.sleep` that comes right after such a press ends first: two real signals at the
+  same moment end the process there, so the thread uses Python's `interrupt_main`.
 - A pipeline's write that was committed as Ctrl-C came is the run's all the same: dataset says on
   the exception which version it made (`say_committed`), and the run keeps it in its index and
   links the table to itself before it ends, which Ctrl-C waits for (`unbroken`) *(ticket 85)*.
