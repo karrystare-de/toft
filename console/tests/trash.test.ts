@@ -72,7 +72,7 @@ function consoleWith(all: TrashEntry[], more: Answers = {}, refuse: (call: Call)
   const answers: Answers = {
     [TRASH]: (asked: Asked) => trashOf(now.trash, asked),
     [`${TRASH}/emptying`]: () => emptyingOf(now.trash),
-    [`${LEVEL}/storage/scopes`]: () => ({ scopes: [], personal: [], trash: { entries: now.trash.length, bytes: 0, oldest: null }, left: 0, warnings: [] }),
+    [`${LEVEL}/storage/scopes`]: () => ({ scopes: [], personal: [], trash: { entries: now.trash.length, bytes: 0, oldest: null, trash_days: 7 }, left: 0, warnings: [] }),
     [`${LEVEL}/changes`]: () => ({ changes: ended.flatMap((one) => one.runs_made ?? []).map((run) => ({ ...run, about: null })) }),
     ...back('storage.restore'), ...back('dataset.restore'),
     ...start('storage.gc', ({ only }) => {
@@ -136,6 +136,15 @@ describe('what is in the trash', () => {
     expect(names(page)).toHaveLength(100)
     await page.press('Alt+M')
     expect(names(page)).toHaveLength(120)
+    expect(page.text).not.toContain('More entries')
+  })
+  it('says how many of those it was filtered to are shown', async () => {
+    const all = Array.from({ length: 120 }, (_, at) => entry(`T${at}`, `raw/${at}.csv`, { days_left: at < 60 ? 0 : 5 }))
+    const page = await open(AT, consoleWith(all).answers)
+    await page.click(page.the('label.choice', 'Past 7 days'))
+    expect(page.text).toContain('50 of 60 shown')
+    await page.press('Alt+M')
+    expect(names(page)).toHaveLength(60)
     expect(page.text).not.toContain('More entries')
   })
   it('is there at once for who comes back to it', async () => {
@@ -240,6 +249,14 @@ describe('an entry that is put back', () => {
     await page.click(restoreOf(page, one.name))
     await page.press('Alt+D')
     expect(window.location.pathname + window.location.search).toBe(path + query)
+  })
+  it('says so when a lake’s alias is another one than it was', async () => {
+    const note = "the alias 'erp' is taken, so the lake's alias is now 'erp-2'"
+    const report = { trash_id: 'T1', kind: 'scope', scope: 'erp', path: null, note }
+    const { answers } = consoleWith([entry('T1', 'erp', { kind: 'scope' })])
+    const page = await open(AT, { ...answers, [`${LEVEL}/started/0`]: { operation: 'storage.restore', ended: true, run_id: 'R0', status: 'success', errors: [], warnings: [], cut: {}, report, ...madeBy('R0') } })
+    await page.click(restoreOf(page, 'erp'))
+    expect(notice.value).toMatchObject({ text: 'The scope erp is back where it was (storage.restore).', hint: "The alias 'erp' is taken, so the lake's alias is now 'erp-2'." })
   })
   it('says so when it is not in the trash any more', async () => {
     const gone = { code: 'TRASH_NOT_FOUND', message: 'nothing in the trash has this id', hint: 'toft storage trash lists it.' }
@@ -415,6 +432,34 @@ describe('emptying the trash', () => {
     await page.press('Alt+Y')
     expect(calls).toEqual([{ operation: 'storage.gc', params: { only: ['T1'] } }])
     expect(names(page)).toHaveLength(3)
+  })
+  it('closes the question with its yes, and takes no other while it empties', async () => {
+    const { calls, answers } = consoleWith(FOUR)
+    let done = false
+    const ended = answers[`${LEVEL}/started/0`] as () => object
+    const page = await open(AT, { ...answers, [`${LEVEL}/started/0`]: () => (done ? ended() : { operation: 'storage.gc', ended: false }) })
+    await page.click(page.button('Empty the trash'))
+    await later(500)
+    await page.press('Alt+Y')
+    expect(page.all('[role=alertdialog]')).toHaveLength(0)
+    expect(page.button('Emptying…').getAttribute('aria-disabled')).toBe('true')
+    await page.click(page.button('Emptying…'))
+    expect(page.of('/emptying')).toHaveLength(1)
+    done = true
+    await later(3000)
+    expect(notice.value?.text).toBe('Emptied the trash of 1 entry, 3.0 KiB (storage.gc).')
+    expect(page.button('Empty the trash…').getAttribute('aria-disabled')).not.toBe('true')
+    expect(calls).toHaveLength(1)
+  })
+  it('counts those too that the answer leaves out of a long list', async () => {
+    const all = Array.from({ length: 1800 }, (_, at) => entry(`T${at}`, `raw/${at}.csv`))
+    const { answers } = consoleWith(all)
+    const report = { emptied: all.slice(0, 200), total_bytes: 1800 * 1024, skipped: 0 }
+    const page = await open(AT, { ...answers, [`${LEVEL}/started/0`]: { operation: 'storage.gc', ended: true, run_id: 'G0', status: 'success', errors: [], warnings: [], cut: { emptied: 1800 }, report, ...madeBy('G0', { undoable: false }) } })
+    await page.click(page.button('Empty the trash'))
+    await later(500)
+    await page.press('Alt+Y')
+    expect(notice.value?.text).toBe('Emptied the trash of 1,800 entries, 1.8 MiB (storage.gc).')
   })
   it('names a great many in several calls, and tells of them as one', async () => {
     const { calls, answers } = consoleWith(Array.from({ length: 4500 }, (_, at) => entry(`T${at}`, `raw/${at}.csv`)))

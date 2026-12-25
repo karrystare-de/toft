@@ -122,10 +122,10 @@ async function returned(operation: string, trash_id: string, as?: string): Promi
   let answer: Awaited<ReturnType<typeof putBack>> | undefined
   await attempt(async () => (answer = await putBack(level, operation, trash_id, as)), (failure) => { why = failure })
   if (answer) {
-    const { back } = answer
+    const { back, note } = answer
     const what = `${back.path || back.table ? '' : 'The scope '}${visible(nameOf(back))}`
     changed(`${what} is back ${as === undefined ? 'where it was' : 'under its new name'} (${operation}).`, takenBack(answer, again), {
-      act: { label: 'Open it', run: () => open(back) },
+      hint: note && `${note.charAt(0).toUpperCase()}${visible(note.slice(1))}.`, act: { label: 'Open it', run: () => open(back) },
     })
   }
   return why

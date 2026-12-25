@@ -18,11 +18,12 @@ export const partsOf = (name: string): [folders: string, last: string] => {
 
 /** Where something came back to: a scope, what is at `path` in one, or a lake table. */
 export interface Back { scope: string; path: string | null; table: string | null }
-/** Put an entry back where it was, or under another last name (`as`). */
-export async function putBack(level: string, operation: string, trash_id: string, as?: string): Promise<Told & { back: Back; warnings: Issue[] }> {
+/** Put an entry back where it was, or under another last name (`as`). `note`: what is another than it
+ * was, of a lake whose alias was taken. */
+export async function putBack(level: string, operation: string, trash_id: string, as?: string): Promise<Told & { back: Back; note: string | null; warnings: Issue[] }> {
   const { report, runs_made, warnings = [] } = await make(level, operation, { trash_id, ...(as === undefined ? {} : { as_: as }) })
   const text = (value: unknown) => (typeof value === 'string' ? value : null)
-  return { runs_made, warnings, back: { scope: text(report?.scope) ?? '', path: text(report?.path), table: text(report?.table) } }
+  return { runs_made, warnings, note: text(report?.note), back: { scope: text(report?.scope) ?? '', path: text(report?.path), table: text(report?.table) } }
 }
 export const nameOf = ({ scope, path, table }: Back): string => table ?? [scope, path].filter(Boolean).join('/')
 

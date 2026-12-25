@@ -10,7 +10,7 @@ const AT = '/api/levels/acme/storage'
 const { scopes: LISTED, scope: SCOPE, files: FILES } = REAL.storage
 const [first] = LISTED.scopes
 const line = (name: string, more = {}) => ({ ...first, id: `I${name}`, name, kind: 'folder', owner: null, purpose: null, bytes: 10, size_problem: null, ...more })
-const storageOf = (scopes: object[], more = {}): object => ({ scopes, personal: [], trash: { entries: 0, bytes: 0, oldest: null }, left: 0, warnings: [], ...more })
+const storageOf = (scopes: object[], more = {}): object => ({ scopes, personal: [], trash: { entries: 0, bytes: 0, oldest: null, trash_days: 7 }, left: 0, warnings: [], ...more })
 const list = (scopes: object[], more = {}) => ({ [`${AT}/scopes`]: storageOf(scopes, more) })
 /** The one button of `card` that is called `name`. */
 const buttonIn = (card: HTMLElement, name: string): HTMLElement => {
@@ -159,7 +159,7 @@ describe('storage usage', () => {
   it('adds up each kind, the trash and the level', async () => {
     const page = await open('/l/acme/storage/usage', list(
       [line('a', { bytes: 1024 }), line('b', { bytes: 2048 }), line('erp', { kind: 'lake', bytes: 5120 })],
-      { trash: { entries: 2, bytes: 1024, oldest: '2026-12-01T00:00:00Z' } },
+      { trash: { entries: 2, bytes: 1024, oldest: '2026-12-01T00:00:00Z', trash_days: 7 } },
     ))
     expect(page.the('.total', '').textContent).toBe('9.0 KiB')
     const bars = Object.fromEntries(page.all('.bars tbody tr').map((row) => [row.querySelector('th')?.textContent?.trim(), row.lastElementChild?.textContent]))
@@ -168,8 +168,9 @@ describe('storage usage', () => {
     expect(page.the('section.card', 'Trash Trash').textContent).toContain('the oldest from 21 days ago')
   })
   it('leads to the trash, where it is emptied, and says the command that does it', async () => {
-    const trash = { entries: 2, bytes: 1024, oldest: '2026-12-01T00:00:00Z' }
+    const trash = { entries: 2, bytes: 1024, oldest: '2026-12-01T00:00:00Z', trash_days: 30 }
     const page = await open('/l/acme/storage/usage', list([line('a')], { trash }))
+    expect(page.text).toContain('This empties it of what is older than 30 days:')
     expect(page.text).toContain('toft --tenant acme storage gc')
     expect(page.link('Open the trash').getAttribute('href')).toBe('/l/acme/storage/trash')
     close()

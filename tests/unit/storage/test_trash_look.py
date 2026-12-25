@@ -276,11 +276,8 @@ def test_an_id_that_the_trash_does_not_hold_is_said_with_the_closest(d, home, wo
 
 def test_the_closest_is_never_an_entry_that_is_only_as_old(d, home, work):  # noqa: F811
     """What `gc` is given goes for good: a hint names no other entry than the one that was meant."""
-    gone, other = trash(d, path="raw/a.csv"), trash(d, path="raw")
-    ok(restore(d, other))
-    ok(restore(d, gone))
-    trash(d, path="raw")
-    (warning,) = d.dispatch("storage.gc", older_than="0s", only=(gone,)).warnings
+    as_old = trash(d, path="raw/a.csv")[:18] + "U" * 8  # its time, and two letters by chance
+    (warning,) = d.dispatch("storage.gc", older_than="0s", only=(as_old,)).warnings
     assert warning.message == "nothing in the trash has the id given"
     assert "Did you mean" not in warning.hint
 

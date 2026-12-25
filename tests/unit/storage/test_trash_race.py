@@ -97,8 +97,18 @@ def test_of_two_tables_of_one_name_one_comes_back(d, other, home, files, monkeyp
 def test_one_entry_restored_twice_at_once_comes_back_once(d, other, work, monkeypatch):  # noqa: F811
     tid = trash(d, path="raw/a.csv")
     between(monkeypatch, lambda: ok(restore(other, tid)))
-    err(restore(d, tid), "TRASH_NOT_FOUND")
+    e = err(restore(d, tid), "TRASH_NOT_FOUND")
     assert (work / "raw/a.csv").read_bytes() == b"12345"
+    assert e.message == err(restore(d, tid), "TRASH_NOT_FOUND").message  # as one that is gone
+
+
+def test_a_scope_restored_twice_at_once_makes_no_empty_one_beside_it(
+    d, other, files, work, monkeypatch  # noqa: F811
+):  # fmt: skip
+    tid = trash(d)
+    between(monkeypatch, lambda: ok(restore(other, tid)))
+    err(restore(d, tid, as_="q3-2"), "TRASH_NOT_FOUND")
+    assert os.listdir(files / "work") == ["q3"] and (work / "raw/a.csv").exists()
 
 
 def test_what_another_program_saves_at_the_last_moment_stays(d, home, work, monkeypatch):  # noqa: F811

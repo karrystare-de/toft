@@ -12,6 +12,7 @@ import { useLook } from './doctor'
 import { countAgain, KINDS, oldestOf, useScopes } from './scopes'
 import SizesNote from './SizesNote.vue'
 import StorageHead from './StorageHead.vue'
+import { days } from './trash'
 
 const props = defineProps<{ level: string }>()
 const name = computed(() => visible(labelOf(props.level)))
@@ -81,7 +82,7 @@ const gc = computed(() => `${start.value?.toft ?? 'toft'} --tenant ${props.level
           </p>
           <p v-else class="muted">Nothing is in the trash. What <code>toft storage trash</code> takes away waits here until it is emptied.</p>
           <template v-if="!notActive(level)">
-            <p class="muted">This empties it of what is older than 7 days:</p>
+            <p class="muted">This empties it of what is older than {{ days(found.trash.trash_days) }}:</p>
             <CommandLine :command="gc" />
           </template>
           <div><RouterLink class="button" :to="pageIn(level, 'storage', 'trash')">Open the trash</RouterLink></div>

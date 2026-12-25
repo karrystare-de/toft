@@ -6,31 +6,106 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from toft.core import paths
 from toft.core.paths import disks_of
 
+windows = pytest.mark.skipif(sys.platform != "win32", reason="Windows tells it of a volume")
 posix = pytest.mark.skipif(sys.platform != "linux", reason="Linux tells it in /sys and /proc")
 
 
-@pytest.mark.skipif(sys.platform == "linux", reason="a container's file system names no disk")
-def test_a_folder_is_on_the_disk_that_its_neighbour_is_on(tmp_path):
+def test_this_system_tells_the_disk_of_a_folder_and_the_same_of_its_neighbour(tmp_path):
+    """The real one, on each system that the tests run on."""
+    found = disks_of(tmp_path)
+    if found is None and sys.platform == "linux":
+        pytest.skip("a container's file system, or one in memory, names no disk")
+    assert found and all(found)
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()
-    found = disks_of(tmp_path / "a")
-    assert found and found == disks_of(tmp_path / "b") == disks_of(tmp_path)
+    assert disks_of(tmp_path / "a") == disks_of(tmp_path / "b") == found
 
 
 def test_what_is_not_there_is_on_no_disk_that_can_be_told(tmp_path):
     assert disks_of(tmp_path / "gone" / "x\0y") is None
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="a share is a path of its own on Windows only")
+# -- Windows: a volume, and what its system answers ------------------------------------------------
+
+
+class Volume:
+    """The system's own library, but for what it answers of a volume: the disks that its parts are
+    on. `closed`: the handles that were given back."""
+
+    def __init__(self, *disks: int) -> None:
+        import ctypes
+
+        self.disks, self.opened, self.closed = disks, [], []
+        self.real = ctypes.WinDLL("kernel32")
+
+    def __call__(self, _name: str, **_how: object) -> SimpleNamespace:
+        names = ("GetVolumePathNameW", "GetVolumeNameForVolumeMountPointW")
+        asked = {name: getattr(self.real, name) for name in names}
+        return SimpleNamespace(
+            **asked, CreateFileW=lambda *a: self._open(*a), CloseHandle=lambda h: self._close(h),
+            DeviceIoControl=lambda *a: self._answer(*a),
+        )  # fmt: skip
+
+    def _open(self, volume: str, *_how: object) -> int:
+        assert volume.startswith("\\\\?\\Volume{")
+        self.opened.append(77)
+        return 77
+
+    def _close(self, handle: int) -> int:
+        self.closed.append(handle)
+        return 1
+
+    def _answer(self, handle: int, _what: int, _in: None, _size: int, out, *_rest: object) -> int:
+        assert handle == 77 and not self.closed
+        parts = out._obj
+        parts.count = len(self.disks)
+        for at, disk in enumerate(self.disks):
+            parts.each[at].disk = disk
+        return len(self.disks)
+
+
+@windows
+def test_a_volume_is_on_every_disk_that_has_a_part_of_it(tmp_path, monkeypatch):
+    volume = Volume(3, 5, 3)
+    monkeypatch.setattr("ctypes.WinDLL", volume)
+    assert disks_of(tmp_path) == {"3", "5"}
+    assert volume.opened == volume.closed == [77]
+
+
+@windows
+def test_a_volume_that_does_not_say_is_on_no_disk_that_can_be_told(tmp_path, monkeypatch):
+    volume = Volume()
+    monkeypatch.setattr("ctypes.WinDLL", volume)
+    assert disks_of(tmp_path) is None
+    assert volume.closed == [77]
+
+
+def _never(*_given: object, **_how: object) -> None:
+    raise AssertionError("the system was asked")
+
+
+@windows
 @pytest.mark.parametrize("share", [r"\\nosuch.invalid\share\x", r"\\?\UNC\nosuch.invalid\share\x"])
-def test_a_share_is_not_asked_for(share):
+def test_a_share_is_not_asked_for(share, monkeypatch):
     """What a server keeps on which disk it does not say; and one that is gone takes seconds."""
-    assert disks_of(share) is None
+    with monkeypatch.context() as asked:
+        asked.setattr(paths.os, "stat", _never)
+        assert disks_of(share) is None
+
+
+@windows
+def test_nor_is_a_letter_that_stands_for_one(tmp_path, monkeypatch):
+    with monkeypatch.context() as asked:
+        asked.setattr(paths, "real_path", lambda _path: r"\\server\share\x")
+        asked.setattr("ctypes.WinDLL", _never)
+        assert disks_of(tmp_path) is None
 
 
 # -- Linux: a tree as its kernel has it ------------------------------------------------------------

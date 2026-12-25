@@ -3729,7 +3729,8 @@
       "trash": {
         "entries": 1,
         "bytes": 0,
-        "oldest": "2026-12-22T14:00:00.000+00:00"
+        "oldest": "2026-12-22T14:00:00.000+00:00",
+        "trash_days": 7
       },
       "left": 0,
       "warnings": []

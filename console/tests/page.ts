@@ -64,7 +64,7 @@ const NOTHING: Record<string, object> = {
   '/commands': { operations: [] },
   '/presets': { presets: [] },
   '/tools': { operations: [] },
-  '/storage/scopes': { scopes: [], personal: [], trash: { entries: 0, bytes: 0, oldest: null }, left: 0 },
+  '/storage/scopes': { scopes: [], personal: [], trash: { entries: 0, bytes: 0, oldest: null, trash_days: 7 }, left: 0 },
   '/storage/doctor': { look: null },
   '/storage/backups': { backups: [], dir: '/home/me/.toft-backups', keep_last: 10 },
   '/storage/trash': { trash: [], more: false, counts: { all: 0, past: 0, kept: 0 }, entries: 0, bytes: 0, past: 0, trash_days: 7 },

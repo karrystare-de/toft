@@ -490,8 +490,6 @@ def _restore_path(
         if not data.lexists():
             raise _no_data(item.id)
         refuse_file_on_the_way(path)
-        if path.lexists():
-            raise conflict()
         cat.untrashed(item.id)
         try:
             written(path, lambda p: p.create_from(data.os_path_itself()))

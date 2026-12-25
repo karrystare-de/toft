@@ -7,11 +7,12 @@ import json
 import shutil
 import sys
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
 from toft.contracts import Issue
-from toft.core import level_backup
+from toft.core import level_backup, paths
 from toft.core.ages import stamp
 from toft.core.errors import HandlerError
 from toft.core.tenant import TenantCatalog, toft_home
@@ -124,8 +125,11 @@ def test_a_level_that_a_restore_replaced_is_no_backup(filled):
     assert codes(filled) == ["BACKUP_OLD"]
 
 
-def test_a_folder_that_is_not_there_says_nothing_of_how_old_its_backups_are(s):
+def test_a_folder_that_is_not_there_says_nothing_of_how_old_its_backups_are(s, disks):
+    """Nor of the disk they are on: it may be the one that was taken out."""
+    disks |= {"": frozenset({"0"})}  # everything that is there is on one disk
     made(back_up(s), timedelta(days=20))
+    assert codes(s) == ["BACKUP_OLD", "BACKUP_SAME_DISK"]
     place().rename(place().with_name("taken out"))
     assert codes(s) == ["BACKUPS_NOT_THERE"]
 
@@ -186,15 +190,31 @@ def test_an_archived_tenant_without_a_backup_is_named(secrets):
     assert warning.message == "t is archived, and has no backup"
 
 
+def test_one_that_was_archived_nobody_knows_when_is_judged_by_today(secrets):
+    with session(secrets=secrets) as s:
+        name = back_up(s)
+    archive()
+    with TenantCatalog.at(toft_home()) as catalog, catalog.changing():
+        catalog.execute("UPDATE tenants SET archived_at = NULL WHERE name = 't'")
+    with session(secrets=secrets) as s:
+        assert found(s) == []
+        made(name, timedelta(days=20))
+        (warning,) = found(s)
+    assert warning.message == f"the newest whole backup of t is 20 days old: {name}"
+    assert "tenant unarchive t" in warning.hint
+
+
 # -- the same disk ---------------------------------------------------------------------------------
 
 
 @pytest.fixture
 def disks(monkeypatch):
-    """Which disks each folder is on, as a test says it: by a part of its path."""
+    """Which disks each folder is on, as a test says it: by a part of its path. As the system, it
+    can say nothing of a folder that is not there."""
     told: dict[str, frozenset[str] | None] = {}
 
     def of(path):
+        assert Path(path).is_dir(), f"asked of {path}, which is not there"
         return next((on for part, on in told.items() if part in str(path)), None)
 
     monkeypatch.setattr(level_backup, "disks_of", of)
@@ -218,6 +238,17 @@ def test_a_disk_that_can_t_be_told_is_not_spoken_of(s, disks, unknown):
         known = place().name if unknown == "tenants" else "tenants"
         disks[known] = frozenset({"0"})
     assert found(s) == []
+
+
+def test_what_the_system_itself_says_is_what_is_told(s, monkeypatch):
+    """The test's level and its backups lie side by side, before the first backup and after it."""
+    monkeypatch.setattr(level_backup, "disks_of", paths.disks_of)
+    if paths.disks_of(place().parent) is None:
+        assert sys.platform == "linux"
+        pytest.skip("a container's file system, or one in memory, names no disk")
+    assert codes(s) == ["BACKUP_OLD", "BACKUP_SAME_DISK"]
+    back_up(s)
+    assert codes(s) == ["BACKUP_SAME_DISK"]
 
 
 def test_a_folder_that_the_first_backup_makes_is_judged_by_where_it_will_be(s, disks):

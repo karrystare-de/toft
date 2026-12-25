@@ -20,7 +20,7 @@ export interface ScopeLine extends Sized {
   /** Why a temp scope could not be removed. */
   discard_problem?: string | null
 }
-export interface Trash { entries: number; bytes: number; oldest: string | null }
+export interface Trash { entries: number; bytes: number; oldest: string | null; trash_days: number }
 export interface Scopes {
   scopes: ScopeLine[]
   /** Personal's, beside a tenant's own. */
