@@ -4,7 +4,7 @@ here."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
@@ -406,6 +406,20 @@ class StorageCatalog(Catalog):
 
     def keep_debug_port(self, scope_id: str, port: int) -> None:
         self.execute("INSERT INTO project_ports (scope_id, port) VALUES (?, ?)", (scope_id, port))
+
+    def picked(self, scope_id: str) -> set[str]:
+        """What the owner picked of personal's for project `scope_id`'s context package, by id."""
+        sql = "SELECT artifact_id FROM project_personal WHERE scope_id = ?"
+        return {r["artifact_id"] for r in self.query(sql, (scope_id,))}
+
+    def pick(self, scope_id: str, ids: Collection[str]) -> None:
+        """Make `ids` what is picked for it, and nothing else."""
+        self.execute("DELETE FROM project_personal WHERE scope_id = ?", (scope_id,))
+        for id_ in sorted(ids):
+            self.execute(
+                "INSERT INTO project_personal (scope_id, artifact_id) VALUES (?, ?)",
+                (scope_id, id_),
+            )
 
     def made_files(self, scope_id: str) -> dict[str, str]:
         """What toft wrote in project `scope_id` when it made it: each file's path, and the

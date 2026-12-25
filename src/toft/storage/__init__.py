@@ -55,6 +55,9 @@ NAMES = {
     "file": replace(_ENTRIES, params={"deep": True}),
     "scope_path": _ENTRIES,
     "dir_entry": replace(_ENTRIES, field="name"),
+    context.PERSONAL_CHOICE: NameSource(
+        "storage.context_choices", key="personal", given=("scope",)
+    ),
 }
 
 MODULE = ModuleSpec(

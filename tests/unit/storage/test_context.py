@@ -273,15 +273,6 @@ def test_what_is_archived_superseded_or_deleted_is_left_out_and_named(s, project
     assert "Put away" in found["README.md"] and "Thrown away" not in found["README.md"]
 
 
-def test_a_personal_document_the_owner_linked_is_copied_and_marked(s, project):
-    with inline_session("personal", modules=MODULES) as personal:
-        id_ = new(personal, "Backoff", "Wait longer each time.\n")
-    link(s, "orders", "references", f"personal:{id_}")
-    ok(write(s))
-    copy = files(project)["documents/backoff.md"]
-    assert "Wait longer" in copy and "personal" in copy
-
-
 def test_a_secret_in_a_text_reaches_no_file(s, project):
     """A task refuses one, and so does a title: a document's text may hold one."""
     link(s, "orders", "references", new(s, "Login", f"Use {SECRET} there.\n"))

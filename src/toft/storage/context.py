@@ -11,6 +11,12 @@ to its design, `part_of` from a task. A text that only mentions the project is n
 texts come from `docs` and `work` through child dispatch, as their pages show them (a draft too),
 and what looks like a secret in one is hidden (`toft.core.redact`).
 
+**What is personal's stays out of a tenant's project** unless the owner picked it for this one
+(`Choice`): a document or a task that is linked to the project, or to a design it implements. The
+folder says of the others only how many there are, no title. What is picked is kept with the project
+in storage's catalog, so a refresh brings the same ones, and never one that was linked since. A
+copy of one says that it is personal's.
+
 **toft never reads them back.** Asked again it writes every file anew and takes away those of what
 is linked no more. It knows its own files by their first line (`template.context_head`), and leaves
 any other file alone. Each file is marked read-only, so that an editor says so before somebody
@@ -19,9 +25,10 @@ types into a copy. It is no lock: the owner, and an agent, may take the mark off
 from __future__ import annotations
 
 import os
+import re
 import stat
 from collections import Counter
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -30,14 +37,30 @@ from typing import Any
 from toft.contracts import Issue
 from toft.core import locks
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.mentions import readings
 from toft.core.names import kebab
-from toft.core.personal import own_part, personal_part
+from toft.core.personal import (
+    COPIED,
+    PREFIX,
+    from_tenant,
+    linked_personal,
+    own_part,
+    personal_part,
+    picked,
+)
 from toft.core.redact import redact
 from toft.core.scoped_paths import ScopedPath
+from toft.core.shell import quoted
 from toft.dispatch import HandlerContext, Outcome, Request
 from toft.storage import scopes, temp_folders
-from toft.storage.catalog import ScopeRow
-from toft.storage.projects import ProjectHandler, ScopeParams
+from toft.storage.catalog import ScopeRow, StorageCatalog, read_catalog
+from toft.storage.projects import (
+    ProjectHandler,
+    ScopeParams,
+    find_git,
+    git_output,
+    git_variables,
+)
 from toft.storage.template import CONTEXT_FOLDER, CONTEXT_MARK, context_head
 
 INDEX, TASKS = "README.md", "tasks.md"
@@ -47,13 +70,40 @@ MOST_DOCUMENTS, MOST_TASKS = 200, 500  # an agent reads no more, and nobody link
 MOST_BYTES = 20_000_000  # of all the documents together
 WAIT_S = 10.0  # for another call that writes the same project's
 LOCK = "context.lock"
-MENTIONS = "mentions"
+MENTIONS, IMPLEMENTS = "mentions", "implements"
 CLOSED = ("done", "dropped")
+SHOWN = 5  # titles that a warning names
+PICK = {"id": str, "type": str, "title": str, "name": str}
+PERSONAL_CHOICE = "context_personal"  # what the shell completes: `Choices`
+FROM_PERSONAL = "Copied from the owner's personal level, as they picked it for this project"
 READ_ONLY = stat.S_IREAD | stat.S_IRGRP | stat.S_IROTH
+
+
+# a link to one of personal's in a tenant's text, up to what its name may hold
+_TO_PERSONAL = re.compile(r"!?\[\[\s*personal:((?:[^\[\]\r\n]|\\[\[\]])*)\]\]")
+NOT_COPIED = "[one of personal's, not copied]"
 
 
 @dataclass(frozen=True, kw_only=True)
 class ContextParams(ScopeParams):
+    bring: list[str] = field(
+        default_factory=list,
+        metadata={
+            "help": "A document or a task of personal's to copy too, by its title: one linked to "
+            "the project, or to a design it implements. It is brought again at each refresh "
+            "(default: those brought before).",
+            "complete": PERSONAL_CHOICE,
+            "unrecorded": True,
+        },
+    )
+    take_out: list[str] = field(
+        default_factory=list,
+        metadata={
+            "help": "One of personal's that was brought before, to take out again with its copy.",
+            "complete": PERSONAL_CHOICE,
+            "unrecorded": True,
+        },
+    )
     dry_run: bool = field(
         default=False, metadata={"help": "List the files it would write, and write none."}
     )
@@ -70,10 +120,38 @@ class Copy:
     hidden: bool = False  # whether something in it looked like a secret
 
 
+@dataclass(frozen=True)
+class Choice:
+    """What of personal's a tenant's project may have a copy of (`linked`, each as `linked_personal`
+    says it), and which of them the owner picked, by their ids."""
+
+    linked: Sequence[dict[str, str]] = ()
+    ids: frozenset[str] = frozenset()
+    in_tenant: bool = True
+
+    def of(self, *, picked: bool) -> list[dict[str, str]]:
+        return [one for one in self.linked if (one["id"] in self.ids) is picked]
+
+    def without_others(self, text: str) -> str:
+        """A tenant's text without the titles of personal's that its links to them hold, but those
+        that are picked. At personal itself they are its own."""
+        if not self.in_tenant:
+            return text
+        titles = {one["title"].casefold() for one in self.of(picked=True)}
+
+        def shown(link: re.Match[str]) -> str:
+            its = {one.name.casefold() for one in readings(PREFIX + link[1])}
+            return link[0] if its & titles else NOT_COPIED
+
+        return _TO_PERSONAL.sub(shown, text)
+
+
 @dataclass
 class Package:
     """What a project's package holds, before anything is written."""
 
+    choice: Choice = field(default_factory=Choice)
+    personal: int = 0  # how many of personal's are linked and not copied
     documents: list[Copy] = field(default_factory=list)
     tasks: Copy | None = None
     open_tasks: int = 0
@@ -88,12 +166,15 @@ class Context(ProjectHandler):
 
     They are for the coding agents that work in the project, in its git-ignored .toft/docs/. What is
     copied is what is linked to the project (toft artifacts link). Run it again to refresh them:
-    toft never reads them back, so an edit there is lost."""
+    toft never reads them back, so an edit there is lost.
+
+    In a tenant, what is personal's is left out, and said, unless you --bring it; it stays picked
+    until you --take-out it."""
 
     name = "storage.context"
     params_cls = ContextParams
     history_keys = ("name", "documents", "tasks", "removed", "dry_run")
-    tables = {"files": {"path": str, "title": str}}
+    tables = {"files": {"path": str, "title": str}, "personal": PICK, "personal_left_out": PICK}
 
     def on_handle(self, request: Request[ContextParams]) -> Outcome:
         p = request.params
@@ -101,7 +182,9 @@ class Context(ProjectHandler):
         with self.alone(row):
             top = scopes.scoped(self.tenant, row, CONTEXT_FOLDER, writable=True)
             there = Place(top)
-            package = gather(self.context, row, there.others)
+            links = linked_to(self.context, row, from_tenant(self.tenant))
+            choice = self.chosen(row, links, p)
+            package = gather(self.context, row, there.others, links, choice)
             files = [*package.documents, *([package.tasks] if package.tasks else [])]
             files.append(Copy(INDEX, f"The context package of {row.name}", index(row, package), ""))
             report: dict[str, Any] = {
@@ -115,11 +198,28 @@ class Context(ProjectHandler):
                     {"path": f"{CONTEXT_FOLDER}/{one.path}", "title": one.title}
                     for one in sorted(files, key=lambda one: one.path)
                 ],
+                "personal": choice.of(picked=True),
+                "personal_left_out": choice.of(picked=False),
                 "dry_run": p.dry_run,
             }
             if not p.dry_run:
+                with StorageCatalog.for_tenant(self.tenant) as cat, cat.transaction():
+                    cat.pick(row.id, choice.ids)  # first: a write that fails is done again
                 self.write(row, there, files)
         return Outcome(report=report, warnings=tuple(self.warnings(row, there, package)))
+
+    def chosen(self, row: ScopeRow, links: Links, p: ContextParams) -> Choice:
+        """What was picked before and is linked still, with what this call brings and without what
+        it takes out."""
+        among = linked_personal(links.every)
+        for one in among:
+            self.context.mark_secret(one["title"])
+        with read_catalog(self.tenant) as cat:
+            before = set() if cat is None else cat.picked(row.id)
+        before &= {one["id"] for one in among}
+        bring = picked(p.bring, among, row.name)
+        out = picked(p.take_out, [one for one in among if one["id"] in {*before, *bring}], row.name)
+        return Choice(among, frozenset({*before, *bring} - {*out}), from_tenant(self.tenant))
 
     @contextmanager
     def alone(self, row: ScopeRow) -> Iterator[None]:
@@ -168,6 +268,27 @@ class Context(ProjectHandler):
                 "Take it out of the text in toft too, and keep it in the vault: toft vault add",
                 ErrorCategory.PERMISSION,
             )
+        if left := package.choice.of(picked=False):
+            names = ", ".join(f"“{one['title']}”" for one in left[:SHOWN])
+            more = f" and {len(left) - SHOWN} more" if len(left) > SHOWN else ""
+            its = "document or task" if len(left) == 1 else "documents and tasks"
+            yield Issue(
+                "CONTEXT_PERSONAL_LEFT_OUT",
+                f"{len(left)} {its} of personal's linked to {row.name} "
+                f"{'is' if len(left) == 1 else 'are'} not copied into its folder: {names}{more}",
+                f"Copy one there if you want it: {again(row)} --bring {quoted(left[0]['name'])}",
+                ErrorCategory.PERMISSION,
+            )
+        if self.is_kept_by_git(row):
+            yield Issue(
+                "CONTEXT_NOT_IGNORED",
+                f"git does not ignore {CONTEXT_FOLDER} in {row.name}, so a commit would take the "
+                "copies with it",
+                f"Add this line to the project's .gitignore: {CONTEXT_FOLDER.split('/')[0]}/ "
+                f"(toft does not change that file). What git has of it already goes with: toft "
+                f"storage git {row.name} -- rm -r --cached {CONTEXT_FOLDER}",
+                ErrorCategory.CONFLICT,
+            )
         if package.cut:
             yield Issue(
                 "CONTEXT_CUT",
@@ -188,6 +309,15 @@ class Context(ProjectHandler):
                 f"{CONTEXT_FOLDER}.",
                 ErrorCategory.CONFLICT,
             )
+
+    def is_kept_by_git(self, row: ScopeRow) -> bool:
+        """Whether git would commit the package, or has: it lists a file of the folder that it
+        follows, or that nothing tells it to ignore."""
+        root, git = scopes.checked_folder(self.tenant, row.name), find_git()
+        if git is None or not (root / ".git").exists():
+            return False
+        listed = ("ls-files", "--cached", "--others", "--exclude-standard", "--", CONTEXT_FOLDER)
+        return bool(git_output(git, root, git_variables(self.tenant, row, root), *listed))
 
 
 def again(row: ScopeRow) -> str:
@@ -268,23 +398,59 @@ def replaced(path: ScopedPath, text: str) -> None:
 # -- what goes into it ---------------------------------------------------------------------------
 
 
-def gather(context: HandlerContext, row: ScopeRow, others: set[str]) -> Package:
+@dataclass(frozen=True)
+class Links:
+    """The lines of `artifacts.linked`: those of the project, and of the designs it implements
+    those that lead to something of personal's, by the design."""
+
+    own: Sequence[dict[str, Any]]
+    of_designs: Mapping[str, Sequence[dict[str, Any]]] = field(default_factory=dict)
+
+    @property
+    def every(self) -> list[dict[str, Any]]:
+        return [*self.own, *(line for lines in self.of_designs.values() for line in lines)]
+
+
+def linked_to(context: HandlerContext, row: ScopeRow, in_tenant: bool) -> Links:
+    own = context.dispatch("artifacts.linked", ids=[row.id]).report["links"]
+    designs = {
+        one["id"]: str(one["name"])
+        for one in own
+        if (one["type"], one["direction"], one["end_type"]) == (IMPLEMENTS, "->", "document")
+        and one["status"] == "active" and personal_part(one["id"]) is None
+    }  # fmt: skip
+    if not (in_tenant and designs):
+        return Links(own)
+    of_designs: dict[str, list[dict[str, Any]]] = {}
+    for line in context.dispatch("artifacts.linked", ids=list(designs)).report["links"]:
+        if personal_part(line["id"]) is not None and line["end_type"] in COPIED:
+            of_designs.setdefault(designs[line["of"]], []).append(line)
+    return Links(own, of_designs)
+
+
+def gather(
+    context: HandlerContext, row: ScopeRow, others: set[str], links: Links, choice: Choice
+) -> Package:
     """What is linked to the project, read from docs and work; `others` are the paths that somebody
     else's files have."""
-    links = context.dispatch("artifacts.linked", ids=[row.id]).report["links"]
     ends: dict[str, dict[str, Any]] = {}
     said: dict[str, list[str]] = {}
-    mentioned = set()
-    for link in links:
-        if link["type"] == MENTIONS:
-            mentioned.add(link["id"])
-            continue
-        ends.setdefault(link["id"], link)
-        way = link["type"].replace("_", " ")
-        said.setdefault(link["id"], []).append(
-            f"{row.name} {way} it" if link["direction"] == "->" else f"it {way} {row.name}"
-        )
-    package = Package(mentions=len(mentioned - ends.keys()))
+    mentioned, personal = set(), set()
+    for of, lines in ((row.name, links.own), *links.of_designs.items()):
+        for link in lines:
+            if link["type"] == MENTIONS:
+                mentioned |= {link["id"]} if of == row.name else set()
+                continue
+            if personal_part(link["id"]) is not None and link["id"] not in choice.ids:
+                personal |= {link["id"]} if link["status"] != "trashed" else set()
+                continue
+            ends.setdefault(link["id"], link)
+            way = link["type"].replace("_", " ")
+            by = of if of == row.name else f"the design “{of}”"
+            said.setdefault(link["id"], []).append(
+                f"{by} {way} it" if link["direction"] == "->" else f"it {way} {by}"
+            )
+    package = Package(choice, len(personal), mentions=len(mentioned - ends.keys() - personal))
     has = {spec.name for spec in context.dispatcher.modules()}
     documents = [one for one in ends.values() if one["end_type"] == "document"]
     tasks = [one for one in ends.values() if one["end_type"] == "task"]
@@ -298,7 +464,7 @@ def gather(context: HandlerContext, row: ScopeRow, others: set[str]) -> Package:
             why = "too many documents are linked"
         copy = None
         if why is None:
-            copy, why = document(context, found, head, names)
+            copy, why = document(context, found, head, names, choice)
         if copy is not None and size + len(copy.text.encode()) > MOST_BYTES:
             copy, why = None, "the documents are too large together"
         if copy is None:
@@ -365,7 +531,7 @@ class Names:
 
 
 def document(
-    context: HandlerContext, found: Found, head: str, names: Names
+    context: HandlerContext, found: Found, head: str, names: Names, choice: Choice
 ) -> tuple[Copy | None, str | None]:
     """The copy of a document, or why there is none."""
     result = context.dispatch("docs.show", doc=found.id, check=False)
@@ -375,13 +541,16 @@ def document(
     if said["status"] != "active":
         return None, "" if said["status"] == "trashed" else said["status"]
     title = own_part(said["title"])
-    about = [said["kind"], *said["fields"].values()]
-    if personal_part(found.id) is not None:
+    about, text, mark = [said["kind"], *said["fields"].values()], said["text"], ""
+    if found.id in choice.ids:
         about.append("personal")
+        mark = f"> **Personal.** {FROM_PERSONAL}.\n>\n"
+    else:
+        text = choice.without_others(text)
     about.append("a draft, not saved as a version yet" if said["draft"]
                  else f"version {said['version']}")  # fmt: skip
     line = ", ".join(str(one).replace("_", " ") for one in about)
-    whole = f"{head}\n\n# {title}\n\n> {line}. {found.how}.\n\n{said['text']}"
+    whole = f"{head}\n\n# {title}\n\n{mark}> {line}. {found.how}.\n\n{text}"
     text = redact(whole)
     path = names.of(FOLDERS.get(said["kind"], DOCUMENTS), title, found.id)
     return Copy(path, title, text, f"{line}. {found.how}", hidden=text != whole), None
@@ -407,7 +576,9 @@ def read_tasks(
             leave_out(package, found, f"it can't be read ({result.errors[0].code})")
             continue
         if result.report["status"] not in CLOSED:
-            parts.append(told(context, result.report))
+            picked = found.id in package.choice.ids
+            text = told(context, result.report, picked=picked)
+            parts.append(text if picked else package.choice.without_others(text))
     package.open_tasks = len(parts)
     if parts:
         whole = "\n\n".join((head, "# Open tasks", *parts)) + "\n"
@@ -416,9 +587,13 @@ def read_tasks(
         package.tasks = Copy(TASKS, "Open tasks", text, many, hidden=text != whole)
 
 
-def told(context: HandlerContext, task: dict[str, Any]) -> str:
-    """A task as `tasks.md` says it."""
-    parts = [f"## {own_part(task['title'])}", f"> {about_task(task)}. Its id is {task['id']}."]
+def told(context: HandlerContext, task: dict[str, Any], *, picked: bool) -> str:
+    """A task as `tasks.md` says it; `picked`: one of personal's."""
+    mark = f"> **Personal.** {FROM_PERSONAL}.\n>\n" if picked else ""
+    parts = [
+        f"## {own_part(task['title'])}",
+        f"{mark}> {about_task(task)}. Its id is {task['id']}.",
+    ]
     if task["description"].strip():
         parts.append(task["description"].strip("\n"))
     for sub in task["subtasks"]:
@@ -469,13 +644,18 @@ def index(row: ScopeRow, package: Package) -> str:
         parts += ["## Also linked", "\n".join(package.others)]
     if package.left_out:
         parts += ["## Not copied", "\n".join(package.left_out)]
+    if package.personal:
+        parts.append(
+            f"{package.personal} more of what is linked is the owner's own, from their personal "
+            "level, and is not copied here."
+        )
     if package.mentions:
         one = package.mentions == 1
         parts.append(
             f"{package.mentions} document{' only mentions' if one else 's only mention'} this "
             f"project: `toft artifacts related {row.name}` lists {'it' if one else 'them'}."
         )
-    if not (package.documents or package.tasks or package.others):
+    if not (package.documents or package.tasks or package.others or package.personal):
         parts.append(
             "Nothing to copy is linked to this project yet: `toft artifacts link "
             f"{row.name} implements DESIGN` links it to its design."
@@ -487,4 +667,27 @@ def _in_brackets(title: str) -> str:
     return title.replace("[", "\\[").replace("]", "\\]")
 
 
-HANDLERS = (Context,)
+# -- what of personal's can be picked --------------------------------------------------------------
+
+
+class Choices(ProjectHandler):
+    """What of personal's a project's context package can have a copy of, and has."""
+
+    name = "storage.context_choices"
+    params_cls = ScopeParams
+    safety_tier = "S0"
+    reads_only = True
+    recorded = False
+    hidden = True
+    tables = {"personal": PICK | {"picked": bool}}
+
+    def on_handle(self, request: Request[ScopeParams]) -> Outcome:
+        row = self.project(request.params.scope)
+        among = linked_personal(linked_to(self.context, row, from_tenant(self.tenant)).every)
+        with read_catalog(self.tenant) as cat:
+            ids = set() if cat is None else cat.picked(row.id)
+        listed = [one | {"picked": one["id"] in ids} for one in among]
+        return Outcome(report={"name": row.name, "personal": listed})
+
+
+HANDLERS = (Context, Choices)
