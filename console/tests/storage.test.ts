@@ -177,7 +177,7 @@ describe('storage usage', () => {
     close()
     const none = await open('/l/acme/storage/usage', { ...list([line('a')]), ...forms })
     expect(none.button('Empty trash').textContent).toContain('It is empty')
-    await none.press('Alt+E')
+    await none.click(none.button('Empty trash')) // which opens the form above
     expect(none.all('.form-box')).toHaveLength(0)
     close()
     const archived = await open('/l/acme/storage/usage', { ...list([line('a')], { trash }), '/api/start': ARCHIVED })

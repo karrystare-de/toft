@@ -596,7 +596,8 @@ it('says which initiatives it belongs to, and puts it in one, in place of the on
   // the key is the menu's while that is open
   const copied = vi.fn(() => Promise.resolve())
   vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: copied } })
-  await page.press('Alt+M')
+  await page.press('Alt+U')
+  expect(page.the('.menu button', 'Copy link')).toBeTruthy()
   await page.press('Alt+C')
   expect(copied).toHaveBeenCalledTimes(1)
   expect(page.all('.form-row')).toEqual([])
@@ -821,7 +822,7 @@ it('shows personal’s read-only in a tenant: nothing of it can be changed', asy
   expect(page.all('.add-line, .checklist-line button')).toEqual([])
   expect(page.the('[role=group]', 'Initiative').querySelectorAll('button').length).toBe(0)
   expect(page.all('.design-stages button').every((one) => one.getAttribute('aria-disabled') === 'true')).toBe(true)
-  await page.press('Alt+W')
+  await page.press('Alt+W') // marks a version of one's own
   await page.press('Alt+S')
   expect(page.all('.version-mark button')).toEqual([])
   expect(page.asked.filter(({ method, path }) => method === 'POST' && !path.endsWith('/visit'))).toEqual([])

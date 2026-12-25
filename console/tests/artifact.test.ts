@@ -287,6 +287,13 @@ describe('a change', () => {
   })
 })
 
+/** The keys that change one where it may be changed. */
+const CHANGES = ['Delete', 'Alt+S', 'Alt+E', 'Alt+G', 'Alt+L']
+it.each(CHANGES)('one’s own is changed, or a form for it opened, by %s', async (keys) => {
+  const page = await show({ [`POST ${AT}/archive`]: REAL.changed })
+  await page.press(keys)
+  expect(did(page).length + page.all('main .form-row, main textarea').length).toBeGreaterThan(0)
+})
 describe('personal’s, in a tenant', () => {
   const PERSONAL = `personal:${ID}`
   const mine = { ...project, artifact: { ...project.artifact, id: PERSONAL, name: 'personal:sales' }, links: [] }
@@ -294,7 +301,7 @@ describe('personal’s, in a tenant', () => {
   it('is read-only: nothing changes it, by a button or a key', async () => {
     const page = await show({ [there]: mine, [`${there}/runs`]: { runs: [], more: false }, [`POST ${there}/visit`]: {} }, PERSONAL)
     expect(page.the('.personal-note', '').textContent).toContain('read-only in acme')
-    for (const keys of ['Delete', 'Alt+W', 'Alt+S', 'Alt+E', 'Alt+G', 'Alt+L', 'Alt+K']) await page.press(keys)
+    for (const keys of CHANGES) await page.press(keys)
     expect(page.all('main .form-row, main textarea')).toEqual([])
     expect(page.all('main .tag button')).toEqual([])
     expect((page.the('main select', '') as HTMLSelectElement).disabled).toBe(true)
@@ -305,7 +312,7 @@ describe('personal’s, in a tenant', () => {
 
 it('of a level that is archived offers no change, by a button or a key', async () => {
   const page = await show({ [AT]: project, '/api/start': { ...REAL.start, levels: [{ name: 'acme', display_name: null, status: 'archived', current: true }] } })
-  for (const keys of ['Delete', 'Alt+W', 'Alt+S', 'Alt+E', 'Alt+G', 'Alt+L', 'Alt+K']) await page.press(keys)
+  for (const keys of CHANGES) await page.press(keys)
   expect(page.all('main .form-row, main textarea, main .tag button, main .link button')).toEqual([])
   expect((page.the('main select', '') as HTMLSelectElement).disabled).toBe(true)
   for (const name of ['Add link', 'Supersede…', 'Archive', 'Edit', 'Tag']) {
