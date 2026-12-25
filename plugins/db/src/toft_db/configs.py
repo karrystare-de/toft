@@ -10,11 +10,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from toft.core.config import ConnectorConfig, at_least, typed_default
+from toft.core.config import (
+    ConnectorConfig,
+    ProfileForm,
+    ProfileSetting,
+    at_least,
+    typed_default,
+)
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import FetchConfig
 
 MAX_SCALE = 38  # the most digits a decimal128 holds, so the most a scale may be
+_READER = "Best a login that may only read."
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -58,6 +65,26 @@ class OracleConfig(ConnectorConfig):
         },
     )
 
+    @classmethod
+    def profile_form(cls) -> ProfileForm:
+        return ProfileForm(
+            settings=(
+                ProfileSetting(
+                    "dsn",
+                    "host:port/service, or a TNS alias. It never holds a login.",
+                    "db1.example:1521/ORCL",
+                    required=True,
+                ),
+                ProfileSetting("user", _READER, "toft_reader", required=True),
+            ),
+            more=(
+                ProfileSetting("host", "The server, with `service`, instead of dsn."),
+                ProfileSetting("port", "1521 when left out."),
+                ProfileSetting("service", "The database's service name, with `host`."),
+            ),
+            secret="the password",
+        )
+
     def __post_init__(self) -> None:
         super().__post_init__()
         at_least(self, "arraysize", 1)
@@ -88,6 +115,19 @@ class PostgresConfig(ConnectorConfig):
         },
     )
 
+    @classmethod
+    def profile_form(cls) -> ProfileForm:
+        return ProfileForm(
+            settings=(
+                ProfileSetting("host", "The server.", "db2.example", required=True),
+                ProfileSetting("database", "The database on it.", "shop", required=True),
+                ProfileSetting("user", _READER, "toft_reader", required=True),
+                ProfileSetting("port", "5432 when left out.", "5432"),
+            ),
+            more=(ProfileSetting("dsn", "host:port/database, instead of the three."),),
+            secret="the password",
+        )
+
     def __post_init__(self) -> None:
         super().__post_init__()
         at_least(self, "itersize", 1)
@@ -98,6 +138,12 @@ class PostgresConfig(ConnectorConfig):
 @dataclass(frozen=True, kw_only=True)
 class SqliteConfig(ConnectorConfig):
     """The `sqlite` platform has no knobs: its file is the profile's `path` setting."""
+
+    @classmethod
+    def profile_form(cls) -> ProfileForm:
+        said = "The full path of the file. It has no user and no password."
+        path = ProfileSetting("path", said, "C:/data/app.db", required=True)
+        return ProfileForm(settings=(path,), secret=None)
 
 
 def _invalid(config: ConnectorConfig, name: str, rule: str) -> HandlerError:

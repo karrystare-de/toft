@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from toft.core.config import ConnectorConfig, at_least, up_to
+from toft.core.config import ConnectorConfig, ProfileForm, ProfileSetting, at_least, up_to
 from toft.dispatch import FetchConfig
 
 MODULE, SFTP = "transfer", "sftp"  # the module's name, and its platform's
@@ -55,6 +55,22 @@ class SftpConfig(ConnectorConfig):
             "(a file's next 64 KiB)."
         },
     )
+
+    @classmethod
+    def profile_form(cls) -> ProfileForm:
+        key = "The server's key. Leave it out: the first test shows it, to compare and set."
+        return ProfileForm(
+            settings=(
+                ProfileSetting("host", "The server.", "sftp.example", required=True),
+                ProfileSetting("user", "Who logs in.", "reports", required=True),
+                ProfileSetting("fingerprint", key, "SHA256:…"),
+                ProfileSetting("port", "22 when left out.", "22"),
+            ),
+            more=(
+                ProfileSetting("base_dir", "The folder paths start from, if not the login's own."),
+            ),
+            secret="the password or a private key",
+        )
 
     def __post_init__(self) -> None:
         super().__post_init__()

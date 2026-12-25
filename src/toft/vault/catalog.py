@@ -124,6 +124,15 @@ class VaultCatalog(Catalog):
             row=ProfileRow.from_db,
         )
 
+    def every(self) -> list[ProfileRow]:
+        """Every profile there is or was, by name; of those one name had, the active one first,
+        then the one archived last."""
+        return self.query(
+            "SELECT * FROM profiles ORDER BY lower(name), archived_at IS NOT NULL,"
+            " archived_at DESC, id DESC",
+            row=ProfileRow.from_db,
+        )
+
     def names(self) -> list[str]:
         return [r.name for r in self.all()]
 
