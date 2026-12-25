@@ -1,18 +1,26 @@
-"""An Arrow column's type, rewritten part by part.
+"""An Arrow column's type, rewritten part by part, and the rows of a Parquet file, a few at a time.
 
 A lake keeps fewer types than Arrow has, and so does a step's file. Dataset and the pipeline each
 say what theirs makes of a type that holds no others, a function for `retyped`, which does the
 lists, maps, structs and dictionaries around it.
 
+Both read a step's file too, however many rows it has and however wide they are, and hold a few MiB
+of it at a time (`parquet_reader`).
+
 Light: pyarrow is imported when it is used."""
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Iterator
-from typing import TYPE_CHECKING
+from contextlib import contextmanager
+from typing import TYPE_CHECKING, BinaryIO
 
 if TYPE_CHECKING:
     import pyarrow as pa
+    import pyarrow.parquet as pq
+
+PIECE_BYTES = 16 * 2**20  # of rows in a batch; a row that is wider is one by itself
 
 
 def retyped(type_: pa.DataType, leaf: Callable[[pa.DataType], pa.DataType]) -> pa.DataType:
@@ -91,3 +99,85 @@ def inner_types(type_: pa.DataType) -> list[pa.DataType]:
     if t.is_dictionary(type_) or is_list(type_):
         return [type_.value_type]
     return []
+
+
+# -- a Parquet file, a few rows at a time -------------------------------------------------------
+
+
+@contextmanager
+def parquet_reader(raw: BinaryIO, rows: int) -> Iterator[pa.RecordBatchReader]:
+    """The rows of the open Parquet file `raw` in their order, in batches of up to `rows`, fewer
+    where they are wide: about `PIECE_BYTES`. What is not taken yet is not read, and what was read
+    is let go of, which a dataset's scanner does neither of. A file that is not Parquet is
+    refused here, by pyarrow's own error, and a damaged page as its rows are read."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    def opened(**more: object) -> pq.ParquetFile:
+        # `pre_buffer` would keep the bytes of every row group it has read until it is closed
+        return pq.ParquetFile(raw, pre_buffer=False, buffer_size=2**20, **more)
+
+    with opened() as file:
+        schema, repeated = file.schema_arrow, _may_repeat(file, rows)
+        if not repeated:
+            yield pa.RecordBatchReader.from_batches(schema, _batches(file, rows, schema))
+            return
+        with opened(metadata=file.metadata, read_dictionary=repeated) as again:
+            yield pa.RecordBatchReader.from_batches(schema, _batches(again, rows, schema))
+
+
+def _may_repeat(file: pq.ParquetFile, rows: int) -> list[str]:
+    """The columns of text or bytes that may hold a wide value in many rows. The file keeps it once,
+    in a dictionary, so its own numbers don't say how much `rows` rows of them are."""
+    import pyarrow as pa
+
+    t, meta = pa.types, file.metadata
+    kinds = (t.is_string, t.is_large_string, t.is_string_view)
+    kinds += (t.is_binary, t.is_large_binary, t.is_binary_view)
+    plain = {field.name for field in file.schema_arrow if any(is_(field.type) for is_ in kinds)}
+    # a field `b` of a struct `a`, and a column `a.b`, are called the same
+    called = Counter(file.schema.column(n).path for n in range(meta.num_columns))
+    found: dict[str, None] = {}
+    for group in map(meta.row_group, range(meta.num_row_groups)):
+        for column in map(group.column, range(group.num_columns)):
+            name = column.path_in_schema
+            wide = column.has_dictionary_page and column.total_uncompressed_size * rows
+            if wide > PIECE_BYTES and name in plain and called[name] == 1:
+                found[name] = None
+    return [*found]
+
+
+def _batches(file: pq.ParquetFile, rows: int, schema: pa.Schema) -> Iterator[pa.RecordBatch]:
+    for n in range(file.metadata.num_row_groups):
+        group = file.metadata.row_group(n)
+        fit = PIECE_BYTES * group.num_rows // max(group.total_byte_size, 1) + 1
+        for batch in file.iter_batches(min(rows, fit), row_groups=[n]):
+            yield from _spelled_out(batch, schema)
+
+
+def _spelled_out(batch: pa.RecordBatch, schema: pa.Schema) -> Iterator[pa.RecordBatch]:
+    """`batch` with the columns `schema` has, in pieces of about `PIECE_BYTES`: a column that was
+    read as a dictionary holds its values once, and each row holds one here."""
+    import pyarrow as pa
+    import pyarrow.compute as pc
+
+    short = [n for n, field in enumerate(schema) if batch.schema.field(n).type != field.type]
+    if not short:
+        yield batch
+        return
+    weights = pa.repeat(pa.scalar(0, pa.int64()), batch.num_rows)
+    for n in short:
+        lengths = pc.binary_length(batch.column(n).dictionary).cast(pa.int64())
+        weights = pc.add(weights, pc.fill_null(lengths.take(batch.column(n).indices), 0))
+    ends = pc.cumulative_sum(weights)
+    start = before = 0
+    while start < batch.num_rows:
+        fit = pc.sum(pc.less_equal(ends, before + PIECE_BYTES)).as_py()
+        stop = max(fit, start + 1)
+        piece = batch.slice(start, stop - start)
+        columns = [
+            column.dictionary_decode().cast(field.type) if n in short else column
+            for n, (column, field) in enumerate(zip(piece.columns, schema, strict=True))
+        ]
+        yield pa.RecordBatch.from_arrays(columns, schema=schema)
+        start, before = stop, ends[stop - 1].as_py()

@@ -24,6 +24,7 @@ from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, TypeVar
 
+from toft.core.arrow import parquet_reader
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.packages import needs
@@ -50,7 +51,7 @@ PART_BYTES = 32 * 2**20  # of a table's row groups, that one scan reads; two go 
 QUEUED = 3  # batches of a write that may be held at once before its next rows are read
 DRAIN_S = 10.0  # the longest wait for one of them to be let go
 TURN = 128  # batches a task of deltalake's takes before it lets another have its thread (tokio)
-READ_ROWS = 10_000  # of a Parquet file at a time: its own numbers don't say how wide they are
+READ_ROWS = 10_000  # of a Parquet file at a time, and fewer when they are wide
 EXACT_DIGITS = 15  # of a decimal, that a 64-bit float gives back as they were
 GROUP_ROWS = 2**20  # the most rows of a row group: deltalake's own default
 GROUP_BYTES = 64 * 2**20  # about the most of it, of rows of up to `WIDE_ROW` bytes
@@ -369,13 +370,11 @@ def parquet_rows(file: ScopedPath) -> Iterator[pa.RecordBatchReader]:
     VALUE_NOT_FOUND, and one that is no Parquet file VALUE_UNREADABLE; what fails as its rows
     are read is the write's to say (VALUE_STREAM_FAILED)."""
     import pyarrow as pa
-    import pyarrow.parquet as pq
 
     with contextlib.ExitStack() as held:
         try:
             raw = held.enter_context(file.open("rb"))
-            # or it keeps the bytes of every row group it has read until it is closed
-            rows = held.enter_context(pq.ParquetFile(raw, pre_buffer=False, buffer_size=2**20))
+            rows = held.enter_context(parquet_reader(raw, READ_ROWS))
         except FileNotFoundError:
             raise HandlerError(
                 ErrorCategory.NOT_FOUND,
@@ -392,7 +391,7 @@ def parquet_rows(file: ScopedPath) -> Iterator[pa.RecordBatchReader]:
                 "Nothing was written. Run the operation again; if it repeats, report it with the "
                 "run id.",
             ) from None
-        yield pa.RecordBatchReader.from_batches(rows.schema_arrow, rows.iter_batches(READ_ROWS))
+        yield rows
 
 
 def read_batches(read: Whole, size: int) -> Iterator[pa.RecordBatch]:

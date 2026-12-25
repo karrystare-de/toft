@@ -1,8 +1,14 @@
-"""An Arrow type rewritten part by part, for what keeps fewer types than Arrow has."""
+"""An Arrow type rewritten part by part, for what keeps fewer types than Arrow has, and a Parquet
+file read a few rows at a time."""
 
 from __future__ import annotations
 
+import datetime as dt
+import decimal
+import io
+
 import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
 from toft.core.arrow import (
@@ -11,6 +17,7 @@ from toft.core.arrow import (
     is_list,
     is_list_view,
     no_file_holds,
+    parquet_reader,
     retyped,
     structs,
 )
@@ -78,3 +85,83 @@ def test_a_type_no_parquet_file_holds(type_):
     odd = pa.field("odd", type_)
     assert no_file_holds(pa.schema([("n", pa.int8()), odd])) == odd
     assert no_file_holds(pa.schema([("n", pa.int8()), ("u", pa.uuid()), ("z", pa.null())])) is None
+
+
+# -- a Parquet file read a few rows at a time ---------------------------------------------------
+
+MIB = 2**20
+TEXTS = ["a", None, "", "b" * 40]
+EVERY = {
+    "int": pa.array([1, None, 3, 4]),
+    "text": pa.array(TEXTS),
+    "large text": pa.array(TEXTS, pa.large_string()),
+    "text view": pa.array(TEXTS, pa.string_view()),
+    "binary": pa.array([b"a", None, b"", b"\x00" * 40]),
+    "large binary": pa.array([b"a", None, b"", b"b"], pa.large_binary()),
+    "dictionary": pa.array(TEXTS).dictionary_encode(),
+    "json": pa.array(["1", None, "2", "3"], pa.json_()),
+    "decimal": pa.array([decimal.Decimal("1.10"), None, None, None], pa.decimal128(38, 2)),
+    "zoned": pa.array([dt.datetime(2026, 1, 1), None, None, None], pa.timestamp("us", "UTC")),
+    "list": pa.array([["a", None], [], None, ["b"]]),
+    "struct": pa.array([{"x": "a"}, {"x": None}, None, {"x": "b"}]),
+}
+
+
+def file_of(table: pa.Table, **more: object) -> io.BytesIO:
+    raw = io.BytesIO()
+    pq.write_table(table, raw, **more)
+    return raw
+
+
+def batches_of(table: pa.Table, rows: int = 10_000, **more: object) -> list[pa.RecordBatch]:
+    """`table` read back from a file, once its rows are those that went in."""
+    with parquet_reader(file_of(table, **more), rows) as reader:
+        batches = list(reader)
+        assert reader.schema == pq.read_schema(file_of(table, **more))
+    assert pa.Table.from_batches(batches, reader.schema).equals(table)
+    return batches
+
+
+@pytest.mark.parametrize("most", [1, 3, 10_000])
+def test_a_file_s_rows_come_as_they_went_in(most):
+    table = pa.table({**EVERY, "a.b": EVERY["text"], "": EVERY["text"]})
+    several = pa.concat_tables([table] * 5)
+    batches = batches_of(several, most, row_group_size=7)
+    assert max(batch.num_rows for batch in batches) <= most
+    assert batches_of(several.slice(0, 0), most) == []
+
+
+def test_a_batch_of_wide_rows_has_few_of_them():
+    table = pa.table({"n": range(48), "note": [f"{n:0{MIB}}" for n in range(48)]})
+    assert max(batch.nbytes for batch in batches_of(table)) <= 18 * MIB
+
+
+@pytest.mark.parametrize("type_", [pa.string(), pa.large_string(), pa.string_view()])
+def test_one_wide_value_in_many_rows_is_counted_in_each(type_):
+    """The file has it once, so its own numbers say that the rows are a few bytes wide."""
+    note = pa.array(["x" * MIB] * 40 + ["y"] * 20_000 + [None, "x" * MIB]).cast(type_)
+    table = pa.table({"n": range(20_042), "note": note, "name": ["z"] * 20_042})
+    with parquet_reader(file_of(table), 10_000) as reader:
+        batches = [(b.num_rows, sum(len(v or "") for v in b["note"].to_pylist())) for b in reader]
+        assert reader.schema.field("note").type == type_
+    assert max(weight for _, weight in batches) <= 17 * MIB
+    assert sum(rows for rows, _ in batches) == 20_042
+    assert max(rows for rows, _ in batches) <= 10_000 and len(batches) < 10
+
+
+def test_what_was_read_is_let_go_of():
+    wide = [f"{n:0{MIB}}" for n in range(128)]
+    raw = file_of(pa.table({"note": wide}), row_group_size=16, compression="none")
+    before = pa.total_allocated_bytes()
+    with parquet_reader(raw, 10_000) as reader:
+        held = 0
+        for batch in reader:
+            held = max(held, pa.total_allocated_bytes() - before)
+            del batch
+    assert held < 96 * MIB  # of 128: a row group's dictionary, and a batch as it is made
+    assert pa.total_allocated_bytes() - before < MIB
+
+
+def test_no_parquet_file_is_refused_as_it_is_opened():
+    with pytest.raises(pa.ArrowInvalid), parquet_reader(io.BytesIO(b"no parquet"), 10):
+        raise AssertionError("it was opened")
