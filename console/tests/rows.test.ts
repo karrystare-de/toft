@@ -297,7 +297,7 @@ describe('opening', () => {
     const { page } = await inRows('CBA')
     const other = document.createElement('a')
     other.href = '/l/acme/runtimes'
-    page.all('[data-row=C] td')[0]?.append(other)
+    page.all('[data-row=C] td').at(-1)?.append(other)
     other.focus()
     await page.press('Alt+Enter')
     expect(beside.value).toEqual({ level: 'acme', place: '/l/acme/runtimes' })
@@ -410,7 +410,8 @@ describe('a list that changes under its reader', () => {
     await went(page, 'ArrowDown', 'ArrowDown')
     has.runs = [...'EDBA']
     await later(5000)
-    expect([at(), await went(page, 'ArrowUp')]).toEqual(['B', 'D'])
+    expect([at(), await went(page, 'ArrowUp'), await went(page, 'ArrowDown'), took({ key: 'Enter' })]).toEqual(['B', 'D', 'B', false])
+    await went(page, 'ArrowUp')
     has.runs = [...'EBA']
     await later(5600)
     expect([at(), await went(page, 'ArrowDown')]).toEqual(['B', 'A'])
@@ -591,6 +592,13 @@ describe('back', () => {
     shut.focus()
     await page.click(shut)
     expect([location.pathname, document.activeElement?.id]).toEqual(['/l/acme/artifacts', 'main'])
+  })
+  it('has nothing of a list on the page that one of its rows opened', async () => {
+    const page = await open('/global/runs', level('CBA').answers)
+    page.the('[data-row=acme]', '').focus()
+    await page.click(document.activeElement as HTMLElement)
+    await settled()
+    expect([location.pathname, ids(page), document.activeElement?.id]).toEqual(['/l/acme/runs', 'CBA', 'main'])
   })
   it('has it on no link that the page was left by some other time', async () => {
     const { page } = await inRows('EDCBA')

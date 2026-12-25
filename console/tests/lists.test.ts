@@ -150,6 +150,20 @@ describe.each(Object.entries(LISTS))('%s', (_, list) => {
 })
 const router = () => `${location.pathname}${location.search}`
 
+it('the link that had the focus has it again, not the first one of its row', async () => {
+  const page = await open('/l/acme/lakes', of('lakes'))
+  await vi.dynamicImportSettled()
+  await later(100)
+  page.all('.lake [data-row] a[href*="/artifacts/"]')[1]?.focus()
+  const had = now().getAttribute('href')
+  page.answers[`${AT}/lakes`] = { ...REAL.lakes.list, lakes: [] }
+  await later(61_000)
+  expect(page.all('.lake [data-row]')).toEqual([])
+  page.answers[`${AT}/lakes`] = REAL.lakes.list
+  await later(61_000)
+  expect(now().getAttribute('href')).toBe(had)
+})
+
 const manyTasks = (many: number, status: string) => ({ [`${AT}/tasks`]: { ...TASKS, tasks: Array.from({ length: many }, (_, at) => ({ ...task, id: `T${1000 + at}`, due: '2026-12-01', status })) } })
 const [lake] = REAL.lakes.list.lakes
 const wide = { ...REAL.lakes.list, lakes: [{ ...lake, tables: Array.from({ length: 60 }, (_, at) => ({ table: `sales.t${100 + at}`, artifact_id: `T${at}` })) }] }

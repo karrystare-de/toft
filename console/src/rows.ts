@@ -222,7 +222,7 @@ function useKeptFocus(pane: () => HTMLElement | null | undefined, asked: Readonl
     for (const kind of ['keydown', 'pointerdown']) document.removeEventListener(kind, acted)
   })
   return () => {
-    const [box, place] = [pane(), last?.page.isConnected ? last.place : null]
+    const [box, place] = [pane(), last?.place]
     const found = box && place ? foundAt(box, place) : null
     if (!found) return false
     go(found.to)
