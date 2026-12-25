@@ -1,7 +1,7 @@
 """What every DuckDB caller shares: one SELECT only, errors safe to keep, the sandbox, a query
 that Ctrl-C stops (`Stoppable`), quoting (`ident` for a name, `literal` for text), and numbers of
-several types compared or made one without losing a digit (`compared`, `in_one_type`), and a value
-taken out of JSON in the same way (`json_value`).
+several types compared or made one without losing a digit (`compared`, `in_one_type`), and JSON read
+in the same way, one value of it (`json_value`) or the whole (`json_whole`).
 
 The `sql` rule (`toft.core.rules`), dataset's DuckDB and the pipeline's steps use it. Core
 imports no driver: `sandboxed` is given the driver's `connect`, `single_select` takes the
@@ -1257,6 +1257,61 @@ def json_value_of_ours(text: str, path: str, item: str, *, many: bool) -> str:
     plain, value = f"json_extract_string({text}, {path})", f"{item}_value"
     exact = f"WHEN {_rounded(text, value, many)} THEN {_exact(text, path, item, many)}"
     return f"list_transform([{plain}], lambda {value}: CASE {exact} ELSE {value} END)[1]"
+
+
+def json_whole(text: str, item: str, *, broken: str = "") -> str:
+    """The SQL of the whole JSON `text` as DuckDB's `json` writes it, which leaves the blanks out,
+    but with every digit: a number that DuckDB would round stands as it is written. `broken` is as
+    in `json_value`, and "" for a text that DuckDB wrote itself (`to_json`). `item` is what the
+    names of the lambdas' parameters may begin with.
+
+    As there, the text is read once and first, and looked at after that."""
+    read, value = f"json({text})", f"{item}_value"
+    kept = f"WHEN {json_has_long(text)} THEN CAST({_whole_exact(text, item)} AS JSON)"
+    if broken:
+        odd = _matches(text, f"{_MAY_BE_LAX}|{_MAY_BE_LONG}")
+        read = f"TRY({read})"
+        kept = (
+            f"WHEN {value} IS NULL AND {text} IS NOT NULL THEN {broken} WHEN {odd} THEN "
+            f"(CASE WHEN {_matches(text, _LAX)} THEN {broken} {kept} ELSE {value} END)"
+        )
+    return f"list_transform([{read}], lambda {value}: CASE {kept} ELSE {value} END)[1]"
+
+
+def _whole_exact(text: str, item: str) -> str:
+    """The JSON `text` as DuckDB writes it, but for the numbers that it would round. Each number
+    that may be one comes out of `json_marked` as it is written. The text is cut there, so each is
+    asked about on its own, and one that loses no digit is as DuckDB writes it."""
+    mark, part, written = f"{item}_mark", f"{item}_part", f"{item}_written"
+    whole = f"CAST(json({json_marked(text, mark)}) AS VARCHAR)"
+    bare = f"replace(replace({whole}, '\"' || {mark}, {mark}), {mark} || '\"', {mark})"
+    number = (
+        f"list_transform([CAST(json({part}) AS VARCHAR)], lambda {written}: "
+        f"CASE WHEN {_same_number(part, written)} THEN {written} ELSE {part} END)[1]"
+    )
+    parts = (
+        f"list_transform(string_split({bare}, {mark}), "
+        f"lambda {part}, n: CASE WHEN n % 2 = 0 THEN {number} ELSE {part} END)"
+    )
+    # not array_to_string, which is a macro that works its list out twice
+    joined = f"list_aggregate({parts}, 'string_agg', '')"
+    return f"list_transform([md5({text})], lambda {mark}: {joined})[1]"
+
+
+def _same_number(one: str, other: str) -> str:
+    """Whether two numbers as JSON writes them are the same: they have the same digits, from the
+    first to the last that is no 0, and the first stands as far before or after the point."""
+
+    def digits(number: str) -> str:
+        return f"ltrim(replace(regexp_extract({number}, '[0-9.]+'), '.', ''), '0')"
+
+    def place(number: str) -> str:
+        exponent = f"TRY_CAST(regexp_extract({number}, '[eE](.+)', 1) AS BIGINT)"
+        after = rf"length(regexp_extract({number}, '\.([0-9]+)', 1))"
+        return f"coalesce({exponent}, 0) - {after} + length({digits(number)})"
+
+    first, second = (f"rtrim({digits(number)}, '0')" for number in (one, other))
+    return f"{first} = {second} AND ({first} = '' OR {place(one)} = {place(other)})"
 
 
 def _matches(text: str, pattern: str) -> str:

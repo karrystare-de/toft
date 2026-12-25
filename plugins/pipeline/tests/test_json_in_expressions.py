@@ -1,5 +1,6 @@
-"""`json_get` and `json_valid` in an expression: a value keeps every digit of the text, and a text
-from which none can be taken for sure ends the step with a cause, or is guarded by a `case`.
+"""`json_get`, `parse_json` and `json_valid` in an expression: a value keeps every digit of the
+text, and a text from which none can be taken for sure ends the step with a cause, or is guarded by
+a `case`.
 
 What is right is what Python's own `json` reads, with each number as the text it is written as."""
 
@@ -8,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import random
+import re
 import time
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -282,6 +284,147 @@ def test_two_equal_keys_that_the_path_does_not_go_through_are_none_of_its_busine
 
 def test_json_valid_says_nothing_of_two_equal_keys(lakes):
     assert taken(lakes, bodies('{"a": 1, "a": 2}'), "json_valid(body)") == [True]
+
+
+# -- the whole of a text ----------------------------------------------------------------------
+
+LOSING = [  # numbers that DuckDB's `json` writes as others
+    LONG,
+    f"-{LONG}",
+    "0.12345678901234567890123456789",
+    "0.10000000000000001",
+    "9007199254740993.0",
+    "12345678901234567890.5",
+    "123456789012345678e2",
+    "1.234567890123456789E-7",
+    "1.2345678901234567e-07",
+    "1e-400",
+]
+KEEPING = {  # and those that it only writes in another way, or in no other
+    "1.50": "1.5",
+    "1e3": "1000.0",
+    "19.9900000000000000": "19.99",
+    "-0.0000000000000000": "-0.0",
+    "0e400": "0.0",
+    "0.00000000000000012": "1.2e-16",
+    "1E+007": "10000000.0",
+    "1.2345678901234567e5": "123456.78901234567",
+    "-1.2345678901234567e+20": "-123456789012345670000.0",
+    "0.30000000000000004": "0.30000000000000004",
+    "1E400": "1E400",
+    "12345678901234567890123456789012345678901234567890": "1234567890" * 5,
+    "-9223372036854775809": "-9223372036854775809",
+}
+
+
+def test_parse_json_keeps_every_digit(lakes):
+    texts = [f'{{ "a": {number},\n"b": [0.50, {{"c" : {number}}}] }}' for number in LOSING]
+    want = [f'{{"a":{number},"b":[0.5,{{"c":{number}}}]}}' for number in LOSING]
+    assert taken(lakes, bodies(*texts, *LOSING), "parse_json(body)") == [*want, *LOSING]
+
+
+def test_parse_json_writes_a_number_that_loses_no_digit_as_it_always_did(lakes):
+    """A contract that compares or hashes what it gave goes on as it was; beside a number that lost
+    digits too, so how one is written hangs on no other."""
+    table = bodies(*KEEPING, *[f"[{number}, {LONG}]" for number in KEEPING])
+    want = [*KEEPING.values(), *[f"[{written},{LONG}]" for written in KEEPING.values()]]
+    assert taken(lakes, table, "parse_json(body)") == want
+
+
+_PIECE = re.compile(r'"(?:[^"\\]|\\.)*"|(-?[0-9][0-9.eE+-]*)')
+
+
+def _numbers(text: str) -> list[str]:
+    """The numbers in the JSON `text` as they are written, in their order."""
+    return [found[1] for found in _PIECE.finditer(text) if found[1]]
+
+
+def test_parse_json_differs_from_duckdb_s_own_only_in_numbers_that_lost_digits(lakes):
+    rng = random.Random(166)
+    texts = [_any_value(rng) for _ in range(6000)]
+    table = bodies(*texts)
+    before = lakes.pipeline.raw(table, sql="SELECT id, json(body) AS x FROM {0} ORDER BY id")
+    got = lakes.pipeline.map(table, columns={"x": "parse_json(body)"})
+    assert got.schema.field("x") == before.schema.field("x")
+    lost = 0
+    for text, was, now in zip(texts, before["x"].to_pylist(), got["x"].to_pylist(), strict=True):
+        numbers = zip(_numbers(text), _numbers(was), strict=True)
+        want = [old if Decimal(old) == Decimal(given) else given for given, old in numbers]
+        rest = iter(want)
+        assert now == _PIECE.sub(lambda m, rest=rest: next(rest) if m[1] else m[0], was), text
+        assert _read(now) == _read(text), text
+        lost += now != was
+    assert 1000 < lost < 5000  # so both kinds are many
+
+
+def test_parse_json_keeps_all_else_that_a_text_holds(lakes):
+    given = {
+        " null ": "null",
+        '{"a": 1, "a": 2}': '{"a":1,"a":2}',  # nothing is taken, so nothing is lost
+        r'["\u0061\/", "\u0001", "é"]': r'["a/","\u0001","é"]',
+        f'{{"n": {LONG}, "t": ": {LONG}, "}}': f'{{"n":{LONG},"t":": {LONG}, "}}',
+        f'["{LONG}", {LONG}, "NaN, ,]"]': f'["{LONG}",{LONG},"NaN, ,]"]',
+        f'["\\"", {LONG}, "\\u0001toft:5"]': f'["\\"",{LONG},"\\u0001toft:5"]',
+    }
+    assert taken(lakes, bodies(*given, None), "parse_json(body)") == [*given.values(), None]
+
+
+def test_parse_json_of_a_text_that_is_no_json_ends_the_step_with_its_cause(lakes):
+    for text in NO_JSON:
+        table = bodies('{"a": 1}', text, None, '{"b": 1}', text)
+        assert refused(lakes, table, "parse_json(body)") == (
+            "JSON_INVALID",
+            "parse_json takes JSON, and a text in `body` is none (2 of 5 rows)",
+        ), text
+
+
+def test_parse_json_is_guarded_as_its_hint_says(lakes):
+    table = bodies(*NO_JSON, "[7.0]", None)
+    direct, ran = both_refuse(lakes, table, "map", columns={"x": "parse_json(body)"})
+    said = "parse_json takes JSON, and a text in `body` is none (13 of 15 rows)"
+    assert (direct.message, ran.message) == (
+        AT + said,
+        f"step `over` (map): `columns`, `x`: {said}",
+    )
+    guarded = "case(json_valid(body), parse_json(body))"
+    assert guarded in direct.hint and ran.hint == direct.hint
+    assert taken(lakes, table, guarded) == [None] * len(NO_JSON) + ["[7.0]", None]
+
+
+def test_a_value_is_taken_out_of_what_parse_json_gives_with_its_digits(lakes):
+    table = bodies(f'{{"a": {LONG}, "b": "{{\\"c\\": {LONG}}}"}}')
+    want = {
+        "json_get(parse_json(body), '$.a')": LONG,
+        "parse_json(json_get(body, '$.b'))": f'{{"c":{LONG}}}',
+        "parse_json(parse_json(body))": f'{{"a":{LONG},"b":"{{\\"c\\": {LONG}}}"}}',
+        "json_valid(parse_json(body))": True,
+    }
+    assert {expr: taken(lakes, table, expr) for expr in want} == {e: [v] for e, v in want.items()}
+
+
+def test_parse_json_of_what_is_no_text_keeps_its_digits(lakes):
+    kind = pa.struct([("a", pa.decimal128(38, 21)), ("b", pa.decimal128(38, 21))])
+    rows = [{"a": Decimal(LONG), "b": Decimal("1.5")}, None]
+    table = pa.table({"s": pa.array(rows, kind), "n": [5, None], "f": [0.1, None]})
+    assert taken(lakes, table, "parse_json(s)") == [f'{{"a":{LONG},"b":1.5}}', None]
+    assert taken(lakes, table, "parse_json(n)") == ["5", None]
+    assert taken(lakes, table, "parse_json(f)") == ["0.1", None]
+    assert taken(lakes, table, "parse_json(None)") == [None, None]
+
+
+def test_parse_json_of_a_variable_says_its_cause(lakes):
+    asked = step("it", "map", {"columns": {"x": "parse_json(:v)"}}, "t1")
+    assert seen(lakes, (bodies("1"),), asked, v=f"[ {LONG} ]")[0]["x"] == f"[{LONG}]"
+    e = refusal(lambda: seen(lakes, (bodies("1"),), asked, v=f"{{{SECRET}"))
+    assert "parse_json takes JSON, and a text it was given is none" in str(e)
+
+
+def test_parse_json_of_a_long_list_takes_no_longer_than_its_length_asks_for(lakes):
+    items = ",".join([LONG, "19.9900000000000000"] * 100_000)
+    start = time.perf_counter()
+    (got,) = lakes.pipeline.map(bodies(f"[{items}]"), columns={"x": "parse_json(body)"})["x"]
+    assert got.as_py() == "[" + ",".join([LONG, "19.99"] * 100_000) + "]"
+    assert time.perf_counter() - start < 10
 
 
 # -- the guarded side -------------------------------------------------------------------------
