@@ -280,6 +280,18 @@ describe('Next, with the keys', () => {
     await page.press('ArrowDown')
     expect([inList(), row()]).toEqual(['tasks', 'waits'])
   })
+  it('is one of the lists that a screen on goes through, and Home and End stay in', async () => {
+    const page = await show(SOME, {}, '?show=list')
+    await page.press('Alt+F')
+    const went = []
+    for (const key of ['End', 'PageDown', 'Home', 'PageUp']) {
+      await page.press(key)
+      went.push(`${inList()} ${row()}`)
+    }
+    const last = page.all('table.tasks tbody tr').at(-1)?.dataset.row
+    const first = page.all('table.tasks tbody tr')[0]?.dataset.row
+    expect(went).toEqual(['next today', `tasks ${last}`, `tasks ${first}`, 'next late'])
+  })
   it('marks one done with Space, moves it to tomorrow with Alt+O, each with its Undo, and goes to the next one', async () => {
     let taken = 0
     const page = await show(SOME, { [`POST ${LEVEL}/changes/${RUN}/undo`]: () => { taken += 1; return {} } })

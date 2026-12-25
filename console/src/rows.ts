@@ -50,6 +50,11 @@ function inSight(to: HTMLElement): void {
   for (const one of [rowOf(to), to]) one?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
 }
 
+/** What scrolls the page in `pane`: the window, or the side that it is. */
+const scrollerOf = (pane: Element): Element =>
+  (/auto|scroll/.test(getComputedStyle(pane).overflowY) ? pane : document.scrollingElement ?? document.documentElement)
+const heightOf = (scroller: Element) => (scroller === document.scrollingElement ? window.innerHeight : scroller.clientHeight)
+
 // -- where the focus is, to find it again
 
 /** Where in a list the focus is: the row, and those around it as they were. */
@@ -86,18 +91,39 @@ let movedAt = -Infinity // when the focus went to another row by itself
 const isUnseen = () => performance.now() - movedAt < MOMENT
 
 /** Know where the focus is in the rows of `pane`, and give it back when the list changes under it: a
- * row that is moved loses it, one that is gone leaves it to its neighbour. It scrolls nothing. */
+ * row that is moved loses it, one that is gone leaves it to its neighbour. It scrolls nothing, but to
+ * keep the row where it was on the screen. */
 function useKeptFocus(pane: () => HTMLElement | null | undefined): void {
-  interface Had { at: Element; page: Element | null; place: Place | null; list: HTMLElement | null }
+  /** `deep`: how far down in the page its row is, however far that is scrolled. */
+  interface Had { at: Element; page: Element | null; place: Place | null; list: HTMLElement | null; deep: number }
   let had: Had | null = null
   let gone: { place: Place; at: Element } | null = null // the list is empty: for now, it may be
   const pageOf = (at: Element) => [...pane()?.children ?? []].find((one) => one.contains(at)) ?? null
+  function deepOf(at: Element): number {
+    const [box, row] = [pane(), rowOf(at)]
+    return box && row ? row.getBoundingClientRect().top + scrollerOf(box).scrollTop : 0
+  }
+  /** What comes above a row pushes it down: scroll by as much, where the row was in sight. A page at its
+   * start stays there, for as long as that shows the row. The browser would do it for some lists, and not
+   * for a table that scrolls sideways: `style.css` has it leave this alone (`overflow-anchor`). */
+  function hold(box: HTMLElement, { at, deep }: Had): void {
+    const [row, scroller] = [rowOf(at), scrollerOf(box)]
+    const [by, top] = [deepOf(at) - deep, deep - scroller.scrollTop]
+    if (!row || !by || top < 0 || top > heightOf(scroller)) return
+    if (scroller.scrollTop) scroller.scrollTop += by
+    else row.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }
+  // its page is as high or wide as it was not, and no row came or went
+  const sized = new ResizeObserver(() => { if (had) had.deep = deepOf(had.at) })
   function note(): void {
     if (gone?.at !== document.activeElement) gone = null
     const [box, at] = [pane(), document.activeElement]
     const list = at && box?.contains(at) ? listOf(at) : null
     const place = box ? placeIn(box, at) : null
-    had = at && (place || list) ? { at, page: pageOf(at), place, list } : null
+    const page = at && (place || list) ? pageOf(at) : null
+    if (page !== had?.page) sized.disconnect()
+    if (page) sized.observe(page)
+    had = at && (place || list) ? { at, page, place, list, deep: deepOf(at) } : null
   }
   /** It went from there: by a press elsewhere, or as the list was drawn again, which is known by then. */
   function left(): void {
@@ -109,9 +135,13 @@ function useKeptFocus(pane: () => HTMLElement | null | undefined): void {
     if (!box) return
     if (gone && at === gone.at) return void comeBack(box, gone.place)
     if (!was) return
-    if (at && at !== document.body) return void (at === was.at && note())
+    if (at && at !== document.body && at !== was.at) return
     if (!was.page?.isConnected) return // it is another page
-    if (box.contains(was.at)) return give(was.at as HTMLElement) // it was moved
+    if (box.contains(was.at)) {
+      if (at !== was.at) give(was.at as HTMLElement) // it was moved
+      hold(box, was)
+      return note()
+    }
     if (was.place && comeBack(box, was.place)) return
     const to = was.list?.isConnected && was.list.matches('[tabindex]') ? was.list : filterIn(box) ?? box
     give(to)
@@ -136,6 +166,7 @@ function useKeptFocus(pane: () => HTMLElement | null | undefined): void {
   })
   onBeforeUnmount(() => {
     seen.disconnect()
+    sized.disconnect()
     document.removeEventListener('focusin', note)
     document.removeEventListener('focusout', left)
     for (const kind of ['keydown', 'pointerdown']) document.removeEventListener(kind, acted)
@@ -156,9 +187,11 @@ export async function toRow(box: Element | null | undefined, id?: string): Promi
  * go to the first one, and whether that is the way in: there is one, and no filter. */
 export function useRows(pane: () => HTMLElement | null | undefined): { toFirst: () => void; isWayIn: () => boolean } {
   const open = inject(ELSEWHERE, null)
+  /** Those that are walked from here. */
+  const walked = (box: Element) => rowsOf(box).filter((row) => !row.closest('[data-walks]'))
   const first = () => {
     const box = pane()
-    return box ? rowsOf(box).find((row) => !row.closest('[data-walks]')) : undefined
+    return box ? walked(box)[0] : undefined
   }
   useKeptFocus(pane)
 
@@ -187,21 +220,22 @@ export function useRows(pane: () => HTMLElement | null | undefined): { toFirst: 
     }
     go(main)
   }
-  /** The row a screen on, or back: the last one that shows together with `row`. */
-  function screenFrom(box: HTMLElement, rows: HTMLElement[], here: number, by: 1 | -1): HTMLElement | undefined {
-    const row = rows[here] as HTMLElement
+  /** The row a screen on, or back, in whichever list of the page: the last one that shows together with
+   * `row`. */
+  function screenFrom(box: HTMLElement, row: HTMLElement, by: 1 | -1): HTMLElement | undefined {
+    const rows = walked(box)
+    const here = rows.indexOf(row)
     const { top, height } = row.getBoundingClientRect()
     if (!height) return rows[Math.min(rows.length - 1, Math.max(0, here + by * SOME))]
     const { scrollMarginTop, scrollMarginBottom } = getComputedStyle(row)
-    const own = /auto|scroll/.test(getComputedStyle(box).overflowY) ? box.clientHeight : window.innerHeight
-    const view = own - (parseFloat(scrollMarginTop) || 0) - (parseFloat(scrollMarginBottom) || 0)
+    const view = heightOf(scrollerOf(box)) - (parseFloat(scrollMarginTop) || 0) - (parseFloat(scrollMarginBottom) || 0)
     const isNear = (one: HTMLElement) => {
       const its = one.getBoundingClientRect()
       return by > 0 ? its.bottom - top <= view : top + height - its.top <= view
     }
     let to = here + by
     while (rows[to + by] && isNear(rows[to + by] as HTMLElement)) to += by
-    return rows[to]
+    return rows[to] ?? row
   }
 
   function step(box: HTMLElement, from: HTMLElement, key: string): HTMLElement | undefined {
@@ -211,10 +245,9 @@ export function useRows(pane: () => HTMLElement | null | undefined): { toFirst: 
     if (key === 'ArrowDown') return all[all.indexOf(from) + 1]
     if (key === 'ArrowUp') return all[all.indexOf(from) - 1]
     if (!from.matches(ROW)) return undefined
-    const rows = order(box, nameOf(from))
-    if (key === 'Home') return rows[0]
-    if (key === 'End') return rows.at(-1)
-    if (key === 'PageDown' || key === 'PageUp') return screenFrom(box, rows, rows.indexOf(from), key === 'PageDown' ? 1 : -1)
+    if (key === 'Home') return order(box, nameOf(from))[0]
+    if (key === 'End') return order(box, nameOf(from)).at(-1)
+    if (key === 'PageDown' || key === 'PageUp') return screenFrom(box, from, key === 'PageDown' ? 1 : -1)
     return undefined
   }
   const isPlain = ({ altKey, ctrlKey, metaKey, shiftKey }: KeyboardEvent) => !altKey && !ctrlKey && !metaKey && !shiftKey

@@ -1181,7 +1181,9 @@ div.to-add { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px
 @media (max-width: 720px) { .vault-fields { grid-template-columns: minmax(0, 1fr); } }
 
 /* the row that has the focus */
-/* clear of the header, of its list's own head where that stays (`--list-head`), and of a notice */
-:where([data-row]) { scroll-margin: calc(var(--header, 53px) + var(--list-head, 0px) + 10px) 0 90px; }
-.beside-page :where([data-row]:not(.task-card)) { scroll-margin-top: calc(var(--list-head, 0px) + 54px); }
-tr[data-row]:has(:focus-visible) > *, [data-row]:not(tr):has(:focus-visible), [data-row]:focus-visible { background: #eef3ff; }
+/* clear of the header, of its list's own head where that stays (`--list-head`), and of a notice; so is
+   the filter over it */
+:where([data-row], main input[type=search]) { scroll-margin: calc(var(--header, 53px) + var(--list-head, 0px) + 10px) 0 90px; }
+.beside-page :where([data-row]:not(.task-card), input[type=search]) { scroll-margin-top: calc(var(--list-head, 0px) + 54px); }
+tr[data-row]:is(:focus-visible, :has(:focus-visible)) > *, [data-row]:not(tr):is(:focus-visible, :has(:focus-visible)) { background: #eef3ff; }
+:root:has(main [data-row]:focus-within), .beside-page:has([data-row]:focus-within) { overflow-anchor: none; } /* `rows.ts` keeps it in its place */

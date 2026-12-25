@@ -67,6 +67,15 @@ describe('walking', () => {
     // happy-dom lays nothing out: ten rows are a screen then
     expect(await went(page, 'End', 'Home', 'PageDown', 'PageDown', 'PageDown', 'PageUp', 'PageUp', 'PageUp')).toBe('A Z P F A K U Z')
   })
+  it('goes on as far as both rows still show, where a page has a size', async () => {
+    const { page } = await inRows('ZYXWVUTSRQPONMLKJIHGFEDCBA')
+    window.innerHeight = 500
+    page.all('[data-row]').forEach((one, at) => { one.getBoundingClientRect = () => new DOMRect(0, 300 + at * 100, 900, 100) })
+    expect(await went(page, 'PageDown', 'PageDown', 'PageUp', 'End', 'PageUp', 'PageDown', 'PageDown')).toBe('V R V A E A A')
+    const event = new KeyboardEvent('keydown', { key: 'PageDown', bubbles: true, cancelable: true })
+    document.activeElement?.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true) // the page does not scroll away from it
+  })
   it('goes on from whatever has the focus in a row', async () => {
     const { page } = await inRows('CBA')
     const cell = document.createElement('button')
@@ -190,6 +199,35 @@ describe('a list that changes under its reader', () => {
     await later(6000)
     expect(at()).toBe(to)
     expect(document.activeElement?.matches('a.strong')).toBe(true)
+  })
+  it('stays where it is on the screen as rows come and go above it', async () => {
+    const { page, has } = await inRows('MLKJIHGFEDCBA')
+    window.innerHeight = 400
+    const scroller = document.scrollingElement as HTMLElement
+    const lay = (of: HTMLElement[]) => { for (const one of of) one.getBoundingClientRect = () => new DOMRect(0, 200 + page.all('[data-row]').indexOf(one) * 50 - scroller.scrollTop, 900, 50) }
+    const onScreen = () => document.activeElement?.closest('tr')?.getBoundingClientRect().top
+    const next = async (...runs: string[]) => {
+      has.runs = runs
+      const append = Element.prototype.insertBefore
+      Element.prototype.insertBefore = function insertBefore<T extends Node>(this: Element, node: T, before: Node | null): T {
+        if (node instanceof HTMLElement && node.matches('[data-row]')) lay([node])
+        return append.call(this, node, before) as T
+      }
+      await later(6000)
+      Element.prototype.insertBefore = append
+    }
+    lay(page.all('[data-row]'))
+    for (let n = 0; n < 6; n += 1) await page.press('ArrowDown')
+    scroller.scrollTop = 300
+    window.dispatchEvent(new Event('scroll'))
+    expect([at(), onScreen()]).toEqual(['G', 200])
+    await next(...'PONMLKJIHGFEDCBA')
+    expect([at(), onScreen(), scroller.scrollTop]).toEqual(['G', 200, 450])
+    await next(...'PONGFEDCBA')
+    expect([at(), onScreen(), scroller.scrollTop]).toEqual(['G', 200, 150])
+    scroller.scrollTop = 0 // at its start a page stays there: the new one is what shows
+    await next(...'QPONGFEDCBA')
+    expect([at(), scroller.scrollTop]).toEqual(['G', 0])
   })
   it('goes to the filter when no row is left', async () => {
     const { page, has } = await inRows('CBA')
