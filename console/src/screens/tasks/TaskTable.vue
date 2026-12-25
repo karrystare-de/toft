@@ -39,6 +39,7 @@ const rows = computed(() => all.value.slice(0, most.value))
 const picked = ref(new Map<string, number>())
 const can = computed(() => rows.value.filter((task) => !props.fixed(task)))
 const chosen = computed(() => can.value.filter((task) => picked.value.has(task.id)))
+const hidden = computed(() => picked.value.size - chosen.value.length)
 const what = ref<What>('status')
 const to = ref<Record<What, string>>({ status: 'waiting' satisfies Status, due: '', priority: 'high' satisfies Priority })
 const value = computed(() => to.value[what.value])
@@ -128,6 +129,7 @@ const about = (task: Task) => [
     <section v-if="chosen.length" class="card picked" aria-label="Change several">
       <div class="row">
         <b role="status">{{ many(chosen.length, 'task') }} selected</b>
+        <span v-if="hidden" class="muted small">{{ hidden }} more {{ hidden === 1 ? 'stays ticked, but does not show: it is' : 'stay ticked, but do not show: they are' }} not changed.</span>
         <div class="segments" role="group" aria-label="What to set">
           <KeyButton alike small look="segment" :current="what === 'status'" @press="turnTo('status')">Status</KeyButton>
           <KeyButton alike small look="segment" :current="what === 'due'" @press="turnTo('due')">Day</KeyButton>

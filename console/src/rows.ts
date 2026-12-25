@@ -101,10 +101,11 @@ export function foundAt(pane: Element, { list, id, order: was, tick, link }: Pla
 
 let rests = 0 // two pages side by side may have the same list
 /** When the focus went to another row by itself, and by which arrow its reader would have gone there. */
-let moved: { at: number; by: Found['by'] } | null = null
-const wentTo = ({ by }: Found) => { if (by) moved = { at: performance.now(), by } }
+let moved: { to: Element | null; at: number; by: Found['by'] } | null = null
+const itWent = (by: Found['by']) => { moved = { to: document.activeElement, at: performance.now(), by } }
+const wentTo = ({ by }: Found) => { if (by) itWent(by) }
 /** Whether nobody has seen yet where the focus is: a second press was meant for the row before it. */
-const isUnseen = () => !!moved && performance.now() - moved.at < MOMENT
+const isUnseen = () => !!moved && document.activeElement === moved.to && performance.now() - moved.at < MOMENT
 
 /** How many rows show at most while one that others pushed down is looked for. */
 const REACH = 500
@@ -187,10 +188,10 @@ function useKeptFocus(pane: () => HTMLElement | null | undefined, asked: Readonl
   function comeBack(box: HTMLElement, was: Had): boolean {
     const found = was.place && foundAt(box, was.place)
     if ((!found || found.isPushed) && isSought(box, was) || !found) return false
-    wentTo(found)
     if (found.to.matches(ROW)) found.to.tabIndex = -1
     const wasAway = !!gone
     give(found.to)
+    wentTo(found)
     if (wasAway) inSight(found.to)
     return true
   }
@@ -276,7 +277,7 @@ export function useRowKeys(pane: () => HTMLElement | null | undefined): RowKeys 
     const to = all[Math.min(all.indexOf(now.at as HTMLElement) + now.down, all.length - 1)]
     if (!to || to === now.at) return
     goTo(box, to)
-    if (now.isIn) moved = { at: performance.now(), by: null }
+    if (now.isIn) itWent(null)
   }, { flush: 'post' })
   /** A key in the filter: down to the rows. */
   function fromFilter(event: KeyboardEvent, box: HTMLElement, at: HTMLElement): void {

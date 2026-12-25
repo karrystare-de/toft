@@ -1,10 +1,10 @@
 // The rows of a list with the keyboard: `rows.ts`, which every page that marks its rows has. The runs
 // stand for them here; that each page has it is in tests/lists.test.ts.
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { beside, shownTabs } from '../src/tabs'
 import { type Answers, type Asked, close, counts, later, open, refused, row, settled, type ShownPage } from './page'
 
-afterEach(() => { beside.value = null; close() })
+afterEach(() => { beside.value = null; close(); vi.unstubAllGlobals() })
 const RUNS = '/api/levels/acme/runs'
 
 /** A level with the runs `has.runs`, `size` to a page, each answer after `has.after` ms, or none. */
@@ -42,6 +42,22 @@ function took(init: KeyboardEventInit): boolean {
   const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })
   document.activeElement?.dispatchEvent(event)
   return event.defaultPrevented
+}
+/** A browser that says it when what it is asked to look at has another height: that is said here. */
+function sizes(): (what: string, height: number) => void {
+  type Said = (entries: { borderBoxSize: { blockSize: number }[] }[]) => void
+  const all = new Set<{ say: Said; of: Set<Element> }>()
+  vi.stubGlobal('ResizeObserver', class {
+    of = new Set<Element>()
+    say: Said
+    constructor(say: Said) {
+      this.say = say
+      all.add(this)
+    }
+    observe(one: Element) { this.of.add(one) }
+    disconnect() { this.of.clear() }
+  })
+  return (what, blockSize) => { for (const { say, of } of all) if ([...of].some((one) => one.matches(what))) say([{ borderBoxSize: [{ blockSize }] }]) }
 }
 const ids = (page: ShownPage) => page.all('[data-row]').map((one) => one.dataset.row).join('')
 /** What the focus was on after each of `keys`. */
@@ -89,6 +105,25 @@ describe('walking', () => {
     const event = new KeyboardEvent('keydown', { key: 'PageDown', bubbles: true, cancelable: true })
     document.activeElement?.dispatchEvent(event)
     expect(event.defaultPrevented).toBe(true) // the page does not scroll away from it
+  })
+  it('goes over a row that does not show', async () => {
+    const { page } = await inRows('CBA')
+    Object.assign(page.the('[data-row=B]', ''), { checkVisibility: () => false })
+    expect(await went(page, 'ArrowDown')).toBe('A')
+  })
+  it('brings each row into sight, and its link where the list is scrolled sideways', async () => {
+    const { page } = await inRows('CBA')
+    const seen: unknown[] = []
+    page.all('[data-row], [data-row] a.strong').forEach((one) => { one.scrollIntoView = (how) => { seen.push([one, how]) } })
+    await page.press('ArrowDown')
+    const least = { block: 'nearest', inline: 'nearest' }
+    expect(seen).toEqual([[page.the('[data-row=B]', ''), least], [document.activeElement, least]])
+  })
+  it('leaves room for the head, however many lines that has', async () => {
+    const resized = sizes()
+    await inRows('CBA')
+    resized('header', 97.4)
+    expect(document.documentElement.style.getPropertyValue('--header')).toBe('98px') // `scroll-margin` in style.css
   })
   it('goes on from whatever has the focus in a row', async () => {
     const { page } = await inRows('CBA')
@@ -279,6 +314,19 @@ describe('a list that changes under its reader', () => {
     expect([ids(page), at(), window.scrollY]).toEqual(['EDCBA', 'B', 340])
     expect(document.activeElement?.isConnected).toBe(true)
   })
+  it('keeps it in a row that goes to another place', async () => {
+    const { page, has } = await inRows('EDCBA')
+    const row = page.the('[data-row=E]', '')
+    has.runs = [...'DCBAE'] // none has another id, or another place, but this one
+    const put = Element.prototype.insertBefore
+    Element.prototype.insertBefore = function insertBefore<T extends Node>(this: Element, node: T, before: Node | null): T {
+      if (node === (row as Node)) (document.activeElement as HTMLElement).blur() // as in a browser
+      return put.call(this, node, before) as T
+    }
+    await later(6000)
+    Element.prototype.insertBefore = put
+    expect([ids(page), at(), page.the('[data-row=E]', '') === row]).toEqual(['DCBAE', 'E', true])
+  })
   it.each([['the next one', 'C', 'EDBA', 'B'], ['the one before, of the last', 'A', 'EDC', 'C'], ['the next that is still there', 'D', 'EA', 'A']])('goes to %s when the row is gone', async (_, from, now, to) => {
     const { page, has } = await inRows('EDCBA')
     while (at() !== from) await page.press('ArrowDown')
@@ -315,6 +363,21 @@ describe('a list that changes under its reader', () => {
     scroller.scrollTop = 0 // at its start a page stays there: the new one is what shows
     await next(...'QPONGFEDCBA')
     expect([at(), scroller.scrollTop]).toEqual(['G', 0])
+  })
+  it('scrolls nothing for a page that has another width since', async () => {
+    const resized = sizes()
+    const { page, has } = await inRows('EDCBA')
+    const scroller = document.scrollingElement as HTMLElement
+    const lay = (from: number) => page.all('[data-row]').forEach((one, n) => { one.getBoundingClientRect = () => new DOMRect(0, from + n * 50 - scroller.scrollTop, 900, 50) })
+    window.innerHeight = 800
+    lay(200)
+    await page.press('ArrowDown')
+    scroller.scrollTop = 100
+    lay(260) // its head takes another line
+    resized('.page', 0)
+    has.runs = [...'EDCB'] // below it
+    await later(6000)
+    expect([at(), scroller.scrollTop]).toEqual(['D', 100])
   })
   it.each([['no row is left', ''], ['none is left that stood beside it', 'ZY']])('goes to the filter when %s', async (_, now) => {
     const { page, has } = await inRows('CBA')
@@ -377,6 +440,22 @@ describe('a list that changes under its reader', () => {
     expect(document.activeElement).toBe(document.body)
     expect(ids(page)).toBe('BA')
   })
+})
+
+it('hears no key and no focus of a side that is closed', async () => {
+  const heard = new Map<string, number>()
+  const count = (kind: string, by: number) => heard.set(kind, (heard.get(kind) ?? 0) + by)
+  const [add, remove] = [document.addEventListener.bind(document), document.removeEventListener.bind(document)]
+  const { page } = await inRows('CBA')
+  document.addEventListener = (kind: string, ...how: [never, never]) => { count(kind, 1); add(kind, ...how) }
+  document.removeEventListener = (kind: string, ...how: [never, never]) => { count(kind, -1); remove(kind, ...how) }
+  await page.press('Alt+J')
+  await settled()
+  expect([...heard].filter(([, many]) => many > 0).map(([kind]) => kind)).toEqual(expect.arrayContaining(['keydown', 'focusin', 'focusout', 'input', 'pointerdown']))
+  await page.press('Alt+J')
+  await settled()
+  expect([...heard].filter(([, many]) => many > 0)).toEqual([])
+  Object.assign(document, { addEventListener: add, removeEventListener: remove })
 })
 
 describe('back', () => {

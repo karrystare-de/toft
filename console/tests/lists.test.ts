@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { shownTabs } from '../src/tabs'
 import { addresses, SAMPLES, SCREENS } from './addresses'
 import { REAL, taskOf, TASKS } from './answers'
-import { type Answers, type Asked, close, later, open, row, settled, type ShownPage } from './page'
+import { type Answers, type Asked, close, counts, later, open, row, settled, type ShownPage } from './page'
 
 afterEach(close)
 
@@ -21,6 +21,8 @@ interface List {
   typed?: string
   /** It has every level, each a way out of Global. */
   levels?: true
+  /** What is said at the last row of those that do not show, or of how many do. */
+  rest?: string
   /** What has the focus in a row: the link that opens it, when nothing else is said. */
   on?: 'checkbox' | 'row'
 }
@@ -31,30 +33,31 @@ const tasks = { ...TASKS, tasks: ['N1', 'N2', 'N3', 'W1', 'W2'].map((id) => ({ .
 const parent = taskOf('with_subtasks')
 const before = { ...REAL.promote.before, copies: ['P1', 'P2'].map((id) => ({ ...REAL.promote.before.copies[0], id: `personal:${id}` })) }
 const LISTS: Record<string, List> = {
-  Runs: { at: 'runs', answers: { [`${AT}/runs`]: { runs: [...'CBA'].map((id) => row(id)), more: true } }, rows: 'table.runs tbody tr', filter: 'Filter runs' },
-  Artifacts: { at: 'artifacts', answers: of('artifacts'), rows: 'table.artifacts tbody tr', filter: 'Filter artifacts' },
-  Knowledge: { at: 'knowledge', answers: of('knowledge'), rows: '.with-aside table tbody tr', filter: 'Filter documents' },
-  Library: { at: 'library', answers: of('library'), rows: 'table.library-files tbody tr', filter: 'Find a file' },
+  Runs: { at: 'runs', answers: { [`${AT}/runs`]: { runs: [...'CBA'].map((id) => row(id)), more: true }, [`${AT}/runs/counts`]: counts(40) }, rows: 'table.runs tbody tr', filter: 'Filter runs', rest: '3 of 40 shown' },
+  Artifacts: { at: 'artifacts', answers: of('artifacts'), rows: 'table.artifacts tbody tr', filter: 'Filter artifacts', rest: '4 of 4 shown' },
+  Knowledge: { at: 'knowledge', answers: of('knowledge'), rows: '.with-aside table tbody tr', filter: 'Filter documents', rest: '3 of 0 shown' },
+  Library: { at: 'library', answers: of('library'), rows: 'table.library-files tbody tr', filter: 'Find a file', rest: '100 of 120 shown' },
   Lakes: { at: 'lakes', answers: of('lakes'), rows: '.lake tbody tr', filter: 'Find a table or a column' },
-  Queries: { at: 'queries', answers: of('queries'), rows: 'table.queries tbody tr', filter: 'Search queries' },
+  Queries: { at: 'queries', answers: of('queries'), rows: 'table.queries tbody tr', filter: 'Search queries', rest: '3 of 120 shown' },
   Pipelines: { at: 'pipelines', answers: of('pipelines'), rows: 'table.pipelines tbody tr', filter: 'Filter pipelines' },
   'Tools, by module': { at: 'tools', answers: { [`${AT}/tools`]: REAL.tools.list }, rows: '.tool-groups section', filter: 'Find an operation' },
   'Presets to run': { at: 'tools', answers: of('tools'), rows: '.preset-cards article', filter: 'Find an operation', named: 'presets' },
-  'Tools of a module': { at: 'tools?of=alone', answers: of('tools'), rows: 'table.tools tbody tr', filter: 'Find an operation' },
-  'Tasks, as a list': { at: 'tasks?show=list', answers: { [`${AT}/tasks`]: tasks }, rows: 'table.tasks tbody tr', filter: 'Find a task', named: 'tasks' },
+  'Used lately': { at: 'tools', answers: { ...of('tools'), [`${AT}/tools`]: REAL.tools.list, [`${AT}/runs`]: { runs: REAL.tools.list.operations.slice(0, 3).map(({ name }, at) => row(`U${at}`, { operation: name })), more: false } }, rows: '.lately a', named: 'lately', under: true },
+  'Tools of a module': { at: 'tools?of=alone', answers: of('tools'), rows: 'table.tools tbody tr', filter: 'Find an operation', rest: '60 of 70 shown' },
+  'Tasks, as a list': { at: 'tasks?show=list', answers: { [`${AT}/tasks`]: tasks }, rows: 'table.tasks tbody tr', filter: 'Find a task', named: 'tasks', rest: '5 tasks shown.' },
   Next: { at: 'tasks?show=list', answers: { [`${AT}/tasks`]: tasks }, rows: 'section[aria-label=Next] .next', named: 'next' },
   'What waits on others': { at: 'tasks?show=list', answers: { [`${AT}/tasks`]: tasks }, rows: 'section[aria-label="Waiting on others"] .next', named: 'waiting', under: true },
   Subtasks: { at: `tasks/${parent.id}`, answers: { [`${AT}/tasks/${parent.id}`]: parent }, rows: 'section[aria-label=Subtasks] .sub', named: 'subtasks' },
-  Designs: { at: 'designs', answers: of('designs'), rows: 'table.designs tbody tr', filter: 'Filter designs' },
-  'Designs by stage': { at: 'designs?show=stages', answers: of('designs'), rows: '.design-card', filter: 'Filter designs' },
+  Designs: { at: 'designs', answers: of('designs'), rows: 'table.designs tbody tr', filter: 'Filter designs', rest: '6 of 90 shown' },
+  'Designs by stage': { at: 'designs?show=stages', answers: of('designs'), rows: '.design-card', filter: 'Filter designs', rest: '6 of 90 shown' },
   Initiatives: { at: 'initiatives', answers: of('initiatives'), rows: '.initiative' },
-  'What is next in an initiative': { at: SAMPLES['initiatives/:id']?.at ?? '', answers: of('initiatives/:id'), rows: 'section[aria-label=Next] .next', named: 'next' },
+  'What is next in an initiative': { at: SAMPLES['initiatives/:id']?.at ?? '', answers: of('initiatives/:id'), rows: 'section[aria-label=Next] .next', named: 'next', rest: 'Show 1 done or droppedEnter' },
   Projects: { at: 'projects', answers: of('projects'), rows: 'table.projects-list tbody tr', filter: 'Filter projects' },
   Runtimes: { at: 'runtimes', answers: of('runtimes'), rows: 'table.runtimes-list tbody tr' },
   Vault: { at: 'vault', answers: of('vault'), rows: '.vault-group tbody tr', filter: 'Find a profile' },
-  Storage: { at: 'storage', answers: of('storage'), rows: 'table.scopes tbody tr', filter: 'Filter scopes' },
-  'The files of a scope': { at: 'storage/scopes/sales', answers: of('storage/scopes/:scope'), rows: 'table.files tbody tr', filter: 'Filter this folder' },
-  Backups: { at: 'storage/backups', answers: of('storage/backups'), rows: 'table.backups tbody tr', on: 'row' },
+  Storage: { at: 'storage', answers: of('storage'), rows: 'table.scopes tbody tr', filter: 'Filter scopes', rest: '100 of 121 shown' },
+  'The files of a scope': { at: 'storage/scopes/sales', answers: of('storage/scopes/:scope'), rows: 'table.files tbody tr', filter: 'Filter this folder', rest: '3 of 3 shown' },
+  Backups: { at: 'storage/backups', answers: of('storage/backups'), rows: 'table.backups tbody tr', on: 'row', rest: '50 of 60 shown' },
   Presets: { at: 'presets', answers: of('presets'), rows: 'table.presets tbody tr' },
   Sessions: { at: 'sessions', answers: { [`${AT}/sessions`]: { sessions: ['T', 'U'].map((token) => ({ token, jobs: [], expires_at: null })) } }, rows: 'table.sessions tbody tr', on: 'row' },
   Tenants: { at: 'tenants', answers: of('tenants'), rows: 'table.tenants tbody tr' },
@@ -71,6 +74,8 @@ const shown = async (list: List): Promise<ShownPage> => {
   return page
 }
 const now = () => document.activeElement as HTMLElement
+/** What a screen reader says of `one` besides its name. */
+const saidOf = (one: HTMLElement) => document.getElementById(one.getAttribute('aria-describedby') ?? '')?.textContent?.replace(/\s+/g, ' ').trim()
 const inRow = () => now().closest<HTMLElement>('[data-row]')
 const linkOf = (one: HTMLElement | undefined) => (one?.matches('a') ? one : one?.querySelector<HTMLElement>('a[href]'))
 const kind = () => (now().matches('a[href]') ? undefined : now().matches('[type=checkbox]') ? 'checkbox' : now().matches('[data-row]') ? 'row' : now().tagName)
@@ -93,6 +98,7 @@ describe.each(Object.entries(LISTS))('%s', (_, list) => {
     expect(inRow() === rows[1]).toBe(true)
     await page.press('End')
     expect(inRow() === rows.at(-1)).toBe(true)
+    expect(saidOf(now())).toBe(list.rest)
     await page.press('Home')
     await page.press('ArrowUp')
     if (list.filter) expect(now().getAttribute('aria-label') ?? now().title).toContain(list.filter)
@@ -143,6 +149,36 @@ describe.each(Object.entries(LISTS))('%s', (_, list) => {
   })
 })
 const router = () => `${location.pathname}${location.search}`
+
+const manyTasks = (many: number, status: string) => ({ [`${AT}/tasks`]: { ...TASKS, tasks: Array.from({ length: many }, (_, at) => ({ ...task, id: `T${1000 + at}`, due: '2026-12-01', status })) } })
+const [lake] = REAL.lakes.list.lakes
+const wide = { ...REAL.lakes.list, lakes: [{ ...lake, tables: Array.from({ length: 60 }, (_, at) => ({ table: `sales.t${100 + at}`, artifact_id: `T${at}` })) }] }
+/** The lists that begin with some of what they hold, where that is no matter of the server: what shows
+ * the others, in the list of which name. */
+const LONGER: [list: string, at: string, answers: Answers, more: string, rows: string][] = [
+  ['the library', 'library', of('library'), 'More files', 'table.library-files tbody tr'],
+  ['the scopes', 'storage', of('storage'), 'More scopes', 'table.scopes tbody tr'],
+  ['a lake', 'lakes', { ...of('lakes'), [`${AT}/lakes`]: wide }, 'More tables', '.lake tbody tr'],
+  ['the tasks', 'tasks?show=list', manyTasks(205, 'open'), 'Show more', 'table.tasks tbody tr'],
+  ['Next', 'tasks', manyTasks(12, 'open'), 'Show 4 more', '[data-rows=next] [data-row]'],
+  ['what waits', 'tasks', manyTasks(12, 'waiting'), 'Show 4 more', '[data-rows=waiting] [data-row]'],
+]
+it.each(LONGER)('back in %s has the row again that showed once more were asked for', async (_, at, answers, more, rows) => {
+  const page = await open(`/l/acme/${at}`, answers)
+  await vi.dynamicImportSettled()
+  await later(100)
+  const first = page.all(rows).length
+  await page.click(page.button(more))
+  const last = page.all(rows).at(-1)
+  expect(page.all(rows).length).toBeGreaterThan(first)
+  linkOf(last)?.focus()
+  await page.click(now())
+  expect(page.all(rows)).toEqual([])
+  await page.press('Alt+ArrowLeft')
+  await settled()
+  expect(inRow()?.dataset.row).toBe(last?.dataset.row)
+  page.threw()
+}, 20_000) // 205 rows
 
 /** The filters that no row stands under: of a picture, of what opens nothing, and of a sample that holds
  * nothing (its lists are above). */
