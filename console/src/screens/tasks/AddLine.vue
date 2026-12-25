@@ -23,7 +23,7 @@ const read = shallowRef<Read[]>([])
 const said = computed(() => read.value.map((one) => saidOfRead(one, props.today)).join(', '))
 const field = useTemplateRef('field')
 let readOn: string | undefined // the day the chips are of; none while nothing is read
-let asked = '' // the line that they, or the answer to come, are of
+let asked: string | null = null // the line that they, or the answer to come, are of
 let question = 0 // what an answer is to: a late one says nothing of what was typed since
 let timer: number | undefined
 
@@ -36,7 +36,7 @@ function forget(): void {
 function stop(): void {
   clearTimeout(timer)
   question += 1
-  asked = ''
+  asked = null
 }
 async function ask(): Promise<void> {
   stop()

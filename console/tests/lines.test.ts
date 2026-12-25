@@ -143,6 +143,9 @@ describe('a line that adds a task', () => {
   })
   it('asks nothing of one word, as that is a title', async () => {
     const page = await show()
+    await page.fill(FIELD, LINE)
+    await typed(page, '') // emptied before it was asked
+    expect(lines(page)).toEqual([])
     await typed(page, 'fri')
     await typed(page, 'fri ')
     expect(lines(page)).toEqual([])
