@@ -174,11 +174,11 @@ jobs:
           echo "The Windows parts: $RESULT"
           [ "$RESULT" = success ]
 
-  # macOS runs them in eight parts: its runners vary as much, and have three cores, not four. In
-  # seven, a part took about 240 s on a usual runner and 370 s on a slow one. GitHub gives the
+  # macOS runs them in nine parts: its runners vary as much, and have three cores, not four. In
+  # eight, a part took about 200 s on a usual runner and 270 s on a slow one. GitHub gives the
   # account five macOS runners at once, and in working hours they are all busy: each part more
   # makes every pull request wait longer, for the 31 s or so that it takes to set up. So make
-  # the tests quicker before you add a ninth.
+  # the tests quicker before you add a tenth.
   macos-parts:
     name: test (${{ matrix.os }}, part ${{ matrix.part }} of ${{ matrix.parts }})
     timeout-minutes: 15
@@ -187,8 +187,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest]
-        part: [1, 2, 3, 4, 5, 6, 7, 8]
-        parts: [8]
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        parts: [9]
     defaults:
       run:
         shell: bash
