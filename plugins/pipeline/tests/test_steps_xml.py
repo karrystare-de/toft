@@ -446,7 +446,7 @@ def test_a_document_gives_no_more_than_a_number_of_its_own(monkeypatch):
     assert reader._MOST == 512 * 2**20
     monkeypatch.setattr(reader, "_MOST", 8 * 2**20)
     documents = reader.Documents(read_path("x", "//a"), [read_path("x", "text()", in_element=True)])
-    lines = [pa.py_buffer(f"<r>{'<a>one</a>' * n}</r>".encode()) for n in (50_000, 80_000)]
+    lines = [pa.py_buffer(f"<r>{'<a>one</a>' * n}</r>".encode()) for n in (50_000, 60_000)]
     assert documents.read(lines[0])[0] == 50_000 and documents.found.too_much == 0
     assert documents.read(lines[1]) == documents.none and documents.found.too_much == 1
 

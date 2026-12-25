@@ -273,6 +273,20 @@ def test_the_rows_of_one_document_come_a_few_at_a_time(wide):
     assert rows == (25_001 if wide is None else 1001)
 
 
+def test_wide_values_of_one_document_come_a_few_at_a_time():
+    """And so do those of many small documents that are in one batch."""
+    documents = reader.Documents(
+        reader.XmlPath(((True, "b"),)), [reader.XmlPath((), own_text=True)]
+    )
+    many, wide = f"<a>{f'<b>{"x" * 20_000}</b>' * 5_000}</a>", f"<b>{'x' * 20_000}</b>"
+    table = pa.table({"body": [many, *[wide] * 2_000]})
+    held = pa.RecordBatchReader.from_batches(table.schema, table.to_batches())
+    _, batches = reader.rows(held, "body", documents, {"b": 0})
+    sizes = [(batch.nbytes, batch.num_rows) for batch in batches]
+    assert max(size for size, _ in sizes) <= 17 * 2**20 and len(sizes) < 15
+    assert sum(rows for _, rows in sizes) == 7_000
+
+
 def test_a_step_s_file_is_read_and_written_in_row_groups_that_fit(lakes):
     text = f"<a>{'<b>1</b>' * 2000}</a>"
     Numbers.held = (pa.table({"note": ["x" * 50_000] * 2, "body": [text] * 2}),)
