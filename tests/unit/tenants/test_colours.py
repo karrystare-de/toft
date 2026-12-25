@@ -111,20 +111,6 @@ def test_no_number_is_ever_that_of_two(tenants, create):
     assert numbers(tenants) == {"personal": 1, "acme": 2, "beta": 3}
 
 
-def test_the_list_says_what_the_next_tenant_gets_and_so_it_does(tenants, create, monkeypatch):
-    def coming() -> Any:
-        return ok(tenants.dispatch("tenant.list"))["next"]
-
-    assert coming() == {"number": 2, "colour": "blue"}  # before there is any, too
-    for name in NAMES:
-        said = coming()
-        made = ok(tenants.dispatch("tenant.create", name=name))
-        assert {key: made[key] for key in said} == said
-    with monkeypatch.context() as held:  # one that may not see the others is not told of them
-        held.setenv("TOFT_TENANT", "acme")
-        assert coming() is None
-
-
 def test_tenants_made_at_once_get_a_number_and_a_colour_each():
     def make(name: str) -> None:
         with Dispatcher(None, {}, NullRunStore()) as d:

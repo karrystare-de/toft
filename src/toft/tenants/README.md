@@ -118,7 +118,7 @@ Each tenant has a **number** and a **colour** of its own, so that a note or a ru
 wrong employer. In the console both are on the tenant's square, and its name is in its colour.
 
 ```sh
-toft tenant list                      # each tenant's number and colour, and what the next one gets
+toft tenant list                      # each tenant's number and colour
 toft tenant set-colour acme brown     # another colour; Tab completes their names
 ```
 

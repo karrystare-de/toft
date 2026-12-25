@@ -191,7 +191,7 @@ class ListTenants(_TenantHandler):
     reads_only = True
 
     def on_handle(self, request: Request) -> Outcome:
-        return Outcome(report=service.list_tenants(toft_home()))
+        return Outcome(report={"tenants": service.list_tenants(toft_home())})
 
 
 class Show(_TenantHandler):

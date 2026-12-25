@@ -75,6 +75,24 @@ def test_a_home_with_no_tenant_has_an_empty_list_and_stays_unmade():
         assert [t["name"] for t in said(browser.get(ALL))["tenants"]] == ["personal", "acme"]
 
 
+def test_the_list_says_what_the_next_tenant_gets_and_so_it_does(monkeypatch):
+    with over_own_sessions() as browser:
+
+        def coming():
+            return said(browser.get(ALL))["next"]
+
+        assert coming() == {"number": 2, "colour": "blue"}  # before there is any, too
+        for name in ("acme", "beta", "cobalt"):
+            expected = coming()
+            made = said(browser.post(ALL, {"name": name}))
+            assert {key: made[key] for key in expected} == expected
+            said(browser.post(f"{ALL}/{name}/archive"))  # it keeps both
+        assert coming() == {"number": 5, "colour": "pink"}
+        with monkeypatch.context() as held:  # one that may not see the others is not told of them
+            held.setenv("TOFT_TENANT", "acme")
+            assert coming() is None
+
+
 def test_loading_the_screen_records_no_run_in_any_level(real):
     for address in (ALL, "/api/start", *(f"{level}/settings" for level in (ACME, BETA, PERSONAL))):
         said(real.get(address))

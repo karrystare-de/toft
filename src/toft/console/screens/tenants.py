@@ -7,9 +7,13 @@ answer or page ever holds one: what is said of the tenants together counts them.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from dataclasses import fields
+
 from toft.cli import spell
 from toft.console.screens.again import started_by
 from toft.console.screens.base import Action, Asked, Report, Route
+from toft.core.tenant import TenantRecord, locked_tenant, next_marks
 from toft.session import goes_on, operations
 
 # where toft's folders are is not the page's to know
@@ -22,9 +26,20 @@ ASKED_FIRST = {"RUNS_GO_ON", "JOBS_WAIT", "SECRETS_STAY"}  # what archiving warn
 
 def tenants(asked: Asked) -> Report:
     """Every tenant, and the number and colour that the `next` new one gets."""
-    listed = asked.read("tenant.list")
-    shown = [{key: tenant[key] for key in SHOWN} for tenant in listed["tenants"]]
-    return {"tenants": shown, "next": listed["next"]}
+    listed = asked.read("tenant.list")["tenants"]
+    return {
+        "tenants": [{key: tenant[key] for key in SHOWN} for tenant in listed],
+        "next": _next(listed),
+    }
+
+
+def _next(listed: Sequence[Report]) -> Report | None:
+    """None while `TOFT_TENANT` is set: the others are not listed, and none can be made."""
+    if locked_tenant():
+        return None
+    of = [field.name for field in fields(TenantRecord)]
+    number, colour = next_marks([TenantRecord(**{name: t[name] for name in of}) for t in listed])
+    return {"number": number, "colour": colour.value}
 
 
 def create(asked: Action) -> Report:

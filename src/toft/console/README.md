@@ -910,7 +910,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | Request | Operation |
 | --- | --- |
 | `GET /api/start` | `tenant.list`: the levels with their numbers and colours, and the one to open at |
-| `GET /api/tenants` | `tenant.list`: every tenant and personal, with how many promote words each has, and the number and colour that the `next` one gets |
+| `GET /api/tenants` | `tenant.list`: every tenant and personal, with how many promote words each has; and the number and colour that the `next` one gets, by the rule that `tenant.create` has |
 | `POST /api/tenants`, `GET /api/tenants/command` | `tenant.create`; none: the same as a command |
 | `POST /api/tenants/NAME/archive`, `…/unarchive` | `tenant.archive`, `tenant.unarchive` |
 | `POST /api/tenants/NAME/colour` | `tenant.set_colour`: the colour it had (`was`), and the tenant that has it now (`swapped_with`) |
