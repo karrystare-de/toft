@@ -1121,9 +1121,9 @@ class _StagedWrite:
             return
         self._done = True
         try:
-            if self._file is not None:
+            if self._file is not None:  # else it was made at most: an encoding nobody knows
                 self._file.close()
-                self._drop()
+            self._drop()
         finally:
             self._held.close()
 

@@ -688,6 +688,15 @@ def test_ctrl_c_at_any_step_leaves_no_file_and_no_folder_open(
     assert step > 20
 
 
+def test_a_write_that_can_not_begin_leaves_nothing(work):
+    folder, before = work / "sub", files_open()
+    folder.mkdir()
+    with pytest.raises(LookupError, match="unknown encoding"):
+        scoped(work, "sub/a.txt").open("w", encoding="nope")
+    assert os.listdir(folder) == []
+    assert not left_open(folder, before)
+
+
 # -- outside paths -----------------------------------------------------------------------------
 
 
