@@ -4,6 +4,7 @@
 import { expect, it } from 'vitest'
 import type { GridColumn } from '../src/components/DataGrid.vue'
 import { clipOf, notedOf } from '../src/gridcopy'
+import { visible } from '../src/text'
 
 const column = (kind: string, type = '', name = 'C'): GridColumn => ({ name, type, kind })
 const TEXT = column('text', 'string')
@@ -61,6 +62,10 @@ it('a floating number stays one, with all its digits, and that Excel rounds it i
   expect(cellsOf(clip.html)[0]).toMatchObject({ number: '0.30000000000000004', format: null })
   expect(notedOf(clip)).toBe('RATIO has numbers of more than 15 digits: Excel rounds them.')
 })
+it.each(['halffloat', 'float', 'double', 'FLOAT', 'DOUBLE'])('%s, in Arrow’s name or a pipeline’s, is a floating number: rounded, and not made text', (type) => {
+  const { asText, rounded } = clipOf([column('number', type)], [['0.30000000000000004']], false)
+  expect([asText, rounded]).toEqual([[], ['C']])
+})
 it('a day and a moment are Excel’s own, in the words they were in; one with a zone, or finer than it keeps, is text', () => {
   const at = column('time', 'timestamp[us]')
   expect(cell(at, '2026-12-01')).toMatchObject({ text: '2026-12-01', format: 'yyyy-mm-dd' })
@@ -82,6 +87,9 @@ it('a tab, a line break, a quote and spaces are in the cell, and nothing in it i
   expect(clip.html).toContain('xmlns:x="urn:schemas-microsoft-com:office:excel"') // whose words `x:num` and `x:str` are
   expect(read(clip.text)).toEqual(texts.map((text) => [text, '|']))
 })
+it.each(['one\rtwo', 'one\r\ntwo', 'one\ntwo'])('%j is two lines of one cell', (text) => {
+  expect(cell(TEXT, text)).toMatchObject({ breaks: 1, whole: text })
+})
 it('a null and an empty text are both an empty cell', () => {
   const clip = clipOf([TEXT, NUMBER, TEXT], [[null, null, ''], ['', '1', null]], false)
   expect(clip.text).toBe('\t\t\r\n\t1\t')
@@ -91,6 +99,15 @@ it('one cell alone is its value, with no quotes round it', () => {
   expect(clipOf([TEXT], [['a "b"\n\tc']], false).text).toBe('a "b"\n\tc')
   expect(clipOf([TEXT], [['"x"']], false).text).toBe('"x"')
   expect(clipOf([TEXT], [['"x"']], true).text).toBe('C\r\n"""x"""')
+})
+it.each([
+  ['=1+1', true], ['+1+1', true], ['-1+1', true], ['@SUM(A1)', true], ['\t=1+1', true], ['\r=1+1', true], ['\n+A1', true], ['-A1', true],
+  ['-5', false], ['-', false], ['1+1', false], ['a=b', false], ['\ta', false],
+])('that a paste of the text alone would run %j is said: %s', (text, runs) => {
+  expect(clipOf([TEXT], [[text], ['x']], false).formulas).toEqual(runs ? ['C'] : [])
+})
+it('the name of a column that is said shows what the eye can’t see in it', () => {
+  expect(notedOf(clipOf([column('number', 'int64', 'I\u202eD')], [['1234567890123456']], false))).toContain(`${visible('I\u202eD')} has numbers`)
 })
 it('what Excel makes otherwise is said once for each column, and of many names the first three', () => {
   const long = column('text', '', 'NOTE')

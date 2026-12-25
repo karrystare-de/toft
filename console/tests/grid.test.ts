@@ -168,6 +168,25 @@ it('rows stay picked as more come and the first ones go; what is picked of those
   await page.set({ rows: [['12', 'l', null], ['13', 'm', null]], before: 5 })
   expect(page.picked()).toEqual([['12']])
 })
+it('a pick goes on from the row where it began, also once that one is elsewhere', async () => {
+  const page = await show()
+  await page.press('ArrowDown', 'ArrowDown', 'Shift+ArrowDown')
+  await page.set({ rows: [...ROWS.slice(1), ['11', 'k', null]], before: 1 })
+  await page.press('Shift+ArrowDown')
+  expect(page.picked()).toEqual([['2'], ['10'], ['11']])
+  // one that began at a column's name began at the first row, and that one is the third here
+  await page.set({ rows: ROWS, before: 0 })
+  await page.press('Escape', 'Ctrl+Home', 'ArrowUp', 'Shift+ArrowDown', 'Shift+ArrowDown')
+  expect(page.picked()).toEqual([['3'], ['1']])
+  await page.click(page.head(0))
+  await page.press('Shift+ArrowDown')
+  expect(page.picked()).toEqual([['2'], ['3']])
+})
+it('after Ctrl+A an arrow picks one cell, and Shift with an arrow two', async () => {
+  const page = await show()
+  await page.press('Ctrl+A', 'ArrowDown', 'Shift+ArrowDown')
+  expect(page.picked()).toEqual([['1'], ['2']])
+})
 it('other columns begin anew', async () => {
   const page = await show()
   await page.click(page.head(1))
@@ -308,6 +327,18 @@ it('a press on a column’s name sorts the rows that came, says so, and the thir
   await page.click(page.head(1))
   expect(page.says()).toMatch(/Sorted by Name, A to Z: only the 4 rows that came\.(?! There)/)
 })
+it('a sort begins at the top, and a reader of the page is told the rows in the order they show in', async () => {
+  const page = await show({ rows: Array.from({ length: 300 }, (_, at): Row => [String(300 - at), 'a', null]), before: 500 })
+  await page.press('Ctrl+End')
+  expect(page.grid.scrollTop).toBeGreaterThan(0)
+  await page.click(page.head(0))
+  expect(page.grid.scrollTop).toBe(0)
+  expect(page.ids()[0]).toBe('1')
+  const places = page.all('.grid-row').slice(0, 3).map((row) => [row.getAttribute('aria-rowindex'), row.querySelector('.grid-number')?.textContent])
+  expect(places).toEqual([['502', '800'], ['503', '799'], ['504', '798']])
+  await page.press('Home', 'ArrowRight', 'Enter')
+  expect(page.says()).toContain('Name, row 800') // the number it came with, of all that did
+})
 it('each row keeps the number it came with, and stays picked', async () => {
   const page = await show()
   await page.press('ArrowDown', 'Shift+ArrowDown')
@@ -389,6 +420,9 @@ it('it goes to the first one from where its reader is, and as letters are added 
   expect([page.at(), page.says()]).toEqual(['abc', expect.stringContaining('2 of 2')])
   await page.find('ab')
   expect(page.at()).toBe('ab')
+  await page.press('Enter') // and it begins from where a step took its reader
+  await page.find('a')
+  expect([page.at(), page.says()]).toEqual(['abc', expect.stringContaining('3 of 3')])
 })
 it('of several words a cell that is marked holds each, in any order', async () => {
   const page = await show({ rows: [['1', 'red apple', null], ['2', 'apple', null], ['3', 'Apple, dark red', null], ['4', 'red', null]] })
@@ -428,7 +462,7 @@ it('@ and a column’s name goes to it, and on to the next that begins so', asyn
   expect([page.at(), page.says()]).toEqual(['f', expect.stringContaining('Größe is column 2 of 4, 1 of 2 that begin so.')])
   await page.press('Enter')
   expect([page.at(), page.says()]).toEqual(['g', expect.stringContaining('gross is column 3 of 4, 2 of 2 that begin so.')])
-  await page.find('@y')
+  await page.find('@oss') // in the middle of one
   expect(page.says()).toContain('No column’s name begins with that.')
 })
 it('that a long text is found only as far as it shows is said while there is one', async () => {

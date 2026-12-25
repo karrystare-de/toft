@@ -48,5 +48,6 @@ function said(report: Record<string, unknown>): string {
     <pre v-if="all.sql" class="whole what-runs" tabindex="0" aria-label="What runs">{{ visible(all.sql) }}</pre>
     <p v-if="all.on" class="small">Runs on <b>{{ visible(all.on) }}</b></p>
     <p v-if="all.values?.length" class="small">With the values you gave: <template v-for="([bind, value], at) in all.values" :key="bind">{{ at ? ', ' : '' }}<code>{{ visible(bind) }}</code> is <code>{{ visible(value) }}</code></template></p>
+    <template #typed="{ typed }"><p v-if="typed.format === 'csv'" class="small">Excel runs a text that begins like a formula, such as <code>=1+1</code>, when it opens a CSV file.</p></template>
   </CallBox>
 </template>

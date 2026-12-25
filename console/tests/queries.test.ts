@@ -11,6 +11,7 @@ import { forgetKeepers } from '../src/screens/queries/keeper'
 import { KEPT } from '../src/screens/queries/rows'
 import type { Cell, Told, Typed } from '../src/screens/queries/shapes'
 import { beside } from '../src/tabs'
+import { visible } from '../src/text'
 import type { Run } from '../src/undos'
 import { REAL } from './answers'
 import { type Answers, type Asked, close, later, open, refused, settled, type ShownPage, START, undoneBy } from './page'
@@ -1145,6 +1146,30 @@ it('Save all rows opens the form of the download, with the query, its profile, i
   expect(cells(page)).toHaveLength(3) // what came is as it was, and so is its cursor
   expect(page.of('/cursors/C/end', 'POST')).toEqual([])
 })
+it('that Excel runs what looks like a formula in a CSV file is said where CSV is picked, and there alone', async () => {
+  const { page } = await runs(said.rows.opened, downloads())
+  const warned = () => page.the('dialog', '').textContent?.includes('Excel runs a text that begins like a formula, such as =1+1, when it opens a CSV file.')
+  await page.press('Alt+S')
+  expect(warned()).toBe(false)
+  await page.fill('format', 'csv')
+  expect(warned()).toBe(true)
+  await page.press('Escape')
+  await page.press('Alt+S')
+  expect(warned()).toBe(true) // it opened as it was left
+  await page.click(page.button('Start over'))
+  expect(warned()).toBe(false)
+})
+it('a value of the save shows what the eye can’t see in it, and an archived tenant saves nothing', async () => {
+  const { page } = await runs(said.rows.opened, downloads())
+  await page.fill(':region', 'E\u202eU')
+  await page.press('Ctrl+Enter')
+  await later(500)
+  await page.press('Alt+S')
+  expect(page.the('dialog', '').textContent).toContain(`:region is ${visible('E\u202eU')}`)
+  close()
+  const archived = await runs(said.rows.opened, { ...downloads(), '/api/start': ARCHIVED })
+  expect(archived.page.button('Save all rows').getAttribute('aria-disabled')).toBe('true')
+})
 it('the name’s ending goes with the format, and what was typed is there when the form opens again', async () => {
   const { page } = await runs(said.rows.opened, downloads())
   await page.press('Alt+S')
@@ -1402,6 +1427,36 @@ it('the rows in sight and the picked one stay where they are as the first rows g
   expect(cells(page)[0]).toEqual(first)
   expect(isIn(page)).toBe(picked)
   expect(top - grid.scrollTop).toBe(500 * ROW)
+})
+it('a cut text is asked for by the batch it came in, also once the first rows went', async () => {
+  const cutted = (number: number, first: number, rows: number) => {
+    const batch = numbered(number, first, rows)
+    return { ...batch, columns: [...batch.columns, { name: 'note', type: 'string', kind: 'text' }], rows: batch.rows.map(([n]): Cell[] => [n ?? '', { cut: `text ${n}`, size: 900 }]) }
+  }
+  const { page, cursor } = await runs([told('open', { batches: 1, rows: KEPT, batch: cutted(1, 1, KEPT) })], { [`POST ${CURSOR}/cells`]: ({ body }: Asked) => ({ texts: (body as { cells: number[][] }).cells.map(() => 'all of it') }) })
+  cursor.now = told('open', { batches: 2, rows: KEPT + 500, batch: cutted(2, KEPT + 1, 500) })
+  await page.press('Alt+M')
+  await later(300)
+  const asked = () => page.of('/cells', 'POST').at(-1)?.body
+  theGrid(page).focus()
+  await page.press('Ctrl+Home')
+  await page.press('ArrowRight')
+  await page.press('Enter')
+  expect(page.the('dialog', '').textContent).toContain('note, row 501')
+  expect(asked()).toEqual({ cells: [[1, 500, 1]] })
+  await page.press('Escape')
+  await page.press('Ctrl+End')
+  await page.press('Enter')
+  expect(asked()).toEqual({ cells: [[2, 499, 1]] })
+})
+it('that the rows that came are not all is said of a sort, while there may be more', async () => {
+  const { page, cursor } = await runs([told('open', { batches: 1, rows: 3, batch: numbered(1, 1, 3) })])
+  await page.click(page.the('[role=columnheader].is-number', ''))
+  expect(page.text).toContain('only the 3 rows that came, not the rest.')
+  cursor.now = told('ended', { how: 'done', batches: 1, rows: 3 })
+  await page.press('Alt+M')
+  await later(300)
+  expect(page.text).toContain('only the 3 rows that came.')
 })
 it('a reader of rows that went is at the first that are left', async () => {
   const { page, cursor } = await runs([told('open', { batches: 1, rows: KEPT, batch: numbered(1, 1, KEPT) })])

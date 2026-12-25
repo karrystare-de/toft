@@ -29,7 +29,7 @@ const NUMBER = /^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i
 const SHORT = /^-?\d{1,11}$/ // Excel shows a longer one as 1.23457E+11 where no format says otherwise
 const FLOAT = /^(half_?float|float|double)$|^(DOUBLE|FLOAT|REAL)$/
 const digitsOf = (text: string) => text.replace(/e.*$/i, '').replace(/[-.]/g, '').replace(/^0+|0+$/g, '').length
-const FORMULA = /^[=@+-](?!$)/
+const FORMULA = /^[\t\r\n]*[=@+-](?!$)/
 const DAY = /^(?:19|[2-9]\d)\d\d-\d\d-\d\d$/
 const MOMENT = /^(?:19|[2-9]\d)\d\d-\d\d-\d\d \d\d:\d\d:\d\d(\.\d{1,3})?$/ // it has no zones, and thousandths at the finest
 
