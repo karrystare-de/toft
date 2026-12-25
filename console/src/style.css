@@ -729,8 +729,19 @@ aside.of-operation { width: 260px; }
 .grid-cell.is-none { font-family: inherit; }
 .grid-number { position: sticky; left: 0; z-index: 2; height: 100%; padding: 0 8px; background: var(--soft); color: #6a6c72; text-align: right; user-select: none; }
 .grid-head .grid-number { line-height: 43px; }
-.grid:focus .grid-cell[aria-selected=true] { background: #e3e9fb; box-shadow: inset 0 0 0 2px var(--accent); }
-.whole { margin: 0; max-height: 50vh; padding: 10px 12px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--soft); font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.grid-head .grid-cell { cursor: pointer; }
+.grid-head .grid-cell:hover { background: #f1f1ed; }
+.grid-head .grid-cell.is-sorted { background: #e3e9fb; }
+.grid-head .grid-cell.is-sorted .grid-type { color: var(--accent-dark); }
+.grid-cell.is-hit { background: #ffe9a8; }
+.grid-cell.is-picked, .grid:focus .grid-cell.is-at { background: #e3e9fb; }
+.grid-cell.is-picked.is-hit, .grid .grid-cell.is-at.is-hit { background: #ffd24d; }
+.grid:focus .grid-cell.is-at, .grid.is-finding .grid-cell.is-at { box-shadow: inset 0 0 0 2px var(--accent); }
+.grid-part { gap: 8px; }
+.grid-find { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.grid-find .field { flex: 0 1 280px; height: 30px; }
+.whole { flex: none; margin: 0; max-height: 50vh; padding: 10px 12px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--soft); font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.what-runs { max-height: 160px; } /* the fields under it stay in sight */
 
 /* queries */
 .queries { min-width: 700px; table-layout: fixed; }

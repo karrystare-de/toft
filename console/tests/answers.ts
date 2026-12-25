@@ -199,7 +199,9 @@ interface Real {
     asks: BegunRows & Warned
     wrong: BegunRows & Warned
     rows: Record<keyof typeof answers.queries.rows, RowsTold & Warned>
-    cell: { text: string } & Warned
+    cells: { texts: string[] } & Warned
+    save_form: Told<Omit<Form, 'fields'>> & { fields: object[] }
+    all_saved: Started
     typed: {
       [asked in 'none' | 'some' | 'new']: { typed: Typed } & Warned
     } & {
@@ -227,6 +229,9 @@ interface Real {
     summary: JobAnswer
     checked: JobAnswer
     contract_form: Told<Omit<Form, 'fields'>> & { fields: object[] }
+    save_form: Told<Omit<Form, 'fields'>> & { fields: object[] }
+    not_saved: Started
+    all_saved: Started
     set: Started
     refused: Started
   }

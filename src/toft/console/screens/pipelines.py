@@ -246,7 +246,7 @@ def answer(asked: Asked) -> Report:
         "steps": steps if "steps" in report else None,
         "writes": report.get("writes"),
         "samples": {
-            step: rows_shown(rows, columns.get(step, ()))
+            step: rows_shown(rows, columns.get(step, ()), sampled=True)
             for step, rows in (report.get("samples") or {}).items()
         },
         "verdicts": _verdicts(report.get("verdicts") or ()),

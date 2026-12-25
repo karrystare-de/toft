@@ -1,5 +1,5 @@
 """The rows of a cursor that a page opened (`Action.open`): how it goes and its next batch, the
-request for the one after, its end, and the whole text of a cell that was cut. Any screen that
+request for the one after, its end, and the whole texts of cells that were cut. Any screen that
 shows rows asks these; which call opens the cursor is the screen's own route.
 
 They are answered beside the level's session, so a level that is busy keeps no cursor open."""
@@ -38,9 +38,20 @@ def end(asked: Action) -> Report:
     return {}
 
 
-def cell(asked: Asked) -> Report:
-    batch, row, column = (_number(asked.given.get(name)) for name in ("batch", "row", "column"))
-    return {"text": asked.cursor(asked.path["cursor_id"]).cell(batch, row, column)}
+def cells(asked: Action) -> Report:
+    """The whole texts of cells that were cut. They are asked for in a body: a copy takes many."""
+    given = asked.given.get("cells")
+    if not isinstance(given, list):
+        raise invalid("the cells are a list of places", "Reload the page.")
+    places = [_place(one) for one in given]
+    return {"texts": asked.cursor(asked.path["cursor_id"]).cells(places)}
+
+
+def _place(given: Any) -> tuple[int, int, int]:
+    if not isinstance(given, list) or len(given) != 3:
+        raise invalid("the place of a cell is its batch, row and column", "Reload the page.")
+    batch, row, column = (_number(part) for part in given)
+    return batch, row, column
 
 
 def _number(given: Any) -> int:
@@ -54,5 +65,5 @@ ROUTES = (
     Route("GET", "cursors/{cursor_id}", told, takes=("have",), beside=True),
     Route("POST", "cursors/{cursor_id}/next", next_batch, takes=("after",), beside=True),
     Route("POST", "cursors/{cursor_id}/end", end, takes=("why",), beside=True),
-    Route("GET", "cursors/{cursor_id}/cell", cell, takes=("batch", "row", "column"), beside=True),
+    Route("POST", "cursors/{cursor_id}/cells", cells, takes=("cells",), beside=True),
 )
