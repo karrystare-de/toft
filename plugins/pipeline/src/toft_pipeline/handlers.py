@@ -77,6 +77,7 @@ LINE = {
     "last_status": str,
     "last_started": str,
     "inputs": str,
+    "inputs_detail": dict,
 }
 STEP = {
     "id": str,
@@ -182,8 +183,8 @@ class List(PipelineHandler):
     """List the pipelines by name, each with its last run and whether what it reads is newer.
 
     `inputs` says which tables a pipeline reads that are newer than its last good run, or that
-    this is not known, as of a database. From a tenant, personal's come after its own, as
-    personal:NAME."""
+    this is not known, as of a database. With --json, `inputs_detail` has all of it for a program:
+    the state, and each name. From a tenant, personal's come after its own, as personal:NAME."""
 
     name = "pipeline.list"
     params_cls = ListParams

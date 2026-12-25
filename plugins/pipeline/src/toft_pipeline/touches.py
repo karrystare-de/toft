@@ -12,6 +12,7 @@ it says what is wrong (light: no driver)."""
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
@@ -22,9 +23,10 @@ from toft.core.errors import HandlerError
 from toft.core.names import same_name_key
 from toft.core.personal import own_part
 from toft.dispatch.fetch import LAKE_TABLE
-from toft.dispatch.given_names import LOOKUP, GivenName, named_by, names_any, own_names
+from toft.dispatch.given_names import LOOKUP, GivenName, named_by, own_names
 from toft_pipeline._common import entries, is_text
 from toft_pipeline.document import Step
+from toft_pipeline.names import expressions
 from toft_pipeline.ops import OPS, Op, OpKind
 
 
@@ -58,6 +60,7 @@ class SourceKind(StrEnum):
     ADDRESS = "address"  # of an API, by its profile
     FILES = "files"  # by their scope
     LOOKUP = "lookup"
+    CONTRACT = "contract"  # of a table it writes, which can't be tested: the write is refused
     OTHER = "other"  # another source, by its step
     STEP = "step"  # a step this toft can't read, which may read anything
     STEPS = "steps"  # a pipeline whose steps can't be read
@@ -99,11 +102,10 @@ def sources(step: Step) -> list[Source]:
         name = next((one.name for one in named if one.type == by), None)
         found[Source(kind, name or step.id or "")] = None
     lookups = [one.name for one in named if one.type == LOOKUP]
-    for text in _expressions(op, step.args):
-        read = _lookups(text)
-        if not read and "lookup" in text.lower() and not _is_expression(text):
-            found[Source(SourceKind.STEP, step.id or "")] = None
-        lookups += read
+    read = _lookups_read(op, step.args)
+    if read is None:
+        found[Source(SourceKind.STEP, step.id or "")] = None
+    lookups += read or ()
     return [*found, *(Source(SourceKind.LOOKUP, name) for name in dict.fromkeys(lookups))]
 
 
@@ -127,18 +129,17 @@ def connects_with(step: Step, profile: str) -> bool | None:
 
 
 def can_be_read(step: Step) -> bool:
-    """Whether this toft has the op of `step` and can read what it names."""
-    return _named(step) is not None
+    """Whether this toft has the op of `step`, and can read its args and each expression in them."""
+    op = OPS.get(step.op)
+    return op is not None and _named(step) is not None and _lookups_read(op, step.args) is not None
 
 
 def _named(step: Step) -> list[GivenName] | None:
-    """What the args of `step` name; None for an op this toft lacks, or args it can't read. One
-    whose args can name nothing is not read, as most of a pipeline's steps are."""
+    """What the args of `step` name; None for an op this toft lacks, or args it can't read: an arg
+    of a later toft may name anything, in an op whose own args name nothing too."""
     op = OPS.get(step.op)
     if op is None:
         return None
-    if not names_any(op.args):
-        return []
     try:
         _ = step.read
     except HandlerError:
@@ -258,17 +259,24 @@ def _own_call(call: str) -> str:
 
 def _lookups(expression: str) -> tuple[str, ...]:
     """The lookups an expression reads; none when it can't be read."""
-    if not is_text(expression) or "lookup" not in expression.lower():
+    if not is_text(expression):
         return ()
     try:
-        return parse(expression, lookups=True, stored=True).lookups
+        return _parsed_lookups(expression)
     except ExpressionError:
         return ()
 
 
-def _is_expression(expression: str) -> bool:
+def _lookups_read(op: Op, args: Mapping[str, Any]) -> list[str] | None:
+    """The lookups that the expressions in an op's args read; None when one of them can't be read:
+    it may be a later toft's, and read anything."""
     try:
-        parse(expression, lookups=True, stored=True)
-    except ExpressionError:
-        return False
-    return True
+        return [name for _, text in expressions(op, args) for name in _parsed_lookups(text)]
+    except HandlerError:
+        return None
+
+
+@functools.lru_cache(maxsize=4096)
+def _parsed_lookups(expression: str) -> tuple[str, ...]:
+    """The lookups of an expression, once: a list of pipelines asks for those of every step."""
+    return parse(expression, lookups=True, stored=True).lookups

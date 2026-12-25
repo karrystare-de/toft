@@ -46,6 +46,7 @@ def of(s: Any, name: str = "p") -> dict[str, Any]:
 
 def words(s: Any, name: str = "p") -> str:
     lines = {line["name"]: line for line in ok(s.read("pipeline.list"))["pipelines"]}
+    assert lines[name]["inputs_detail"] == overview(s)[name]["inputs"]  # for a program, all of it
     return lines[name]["inputs"]
 
 
@@ -107,6 +108,7 @@ def test_nothing_is_newer_right_after_a_run_and_something_once_it_is_written(lak
     assert of(lakes) == {
         "state": "none_newer",
         "last_good_at": kept["started_at"],
+        "last_good_rev": 1,
         "newer": [],
         "not_known": [],
         "after": [],
@@ -207,6 +209,24 @@ def test_what_another_wrote_between_a_run_s_read_and_its_own_write_is_newer(lake
     assert of(lakes)["newer"] == [{"table": "sales.orders", "at": then["at"]}]
 
 
+def test_what_another_wrote_is_newer_though_its_log_entry_is_gone(lakes):
+    ok(run(lakes, LAKE, ("limit", {"n": 1}), write("sales.orders")))
+    put(lakes)  # version 2
+    put(lakes)  # and 3
+    wrote = [{"step": "s3", "table": "sales.orders", "version": 3, "rows": 1}]
+    later = stamp(datetime.now(UTC) + timedelta(minutes=1))
+    edit("UPDATE runs SET writes = ?, finished_at = ?", json.dumps(wrote), later)
+    (table_folder(lakes) / "_delta_log" / f"{2:020}.json").unlink()
+    assert of(lakes)["newer"] == [{"table": "sales.orders", "at": None}]
+    assert words(lakes) == "Inputs newer: sales.orders, at a time not known"
+
+
+def test_an_own_write_of_a_run_that_says_no_end_is_not_known(lakes):
+    ok(run(lakes, LAKE, ("limit", {"n": 1}), write("sales.orders")))
+    edit("UPDATE runs SET finished_at = NULL")
+    assert (of(lakes)["state"], not_known(lakes)) == ("not_known", [("not_kept", "sales.orders")])
+
+
 def test_a_failed_run_s_own_write_is_newer_than_the_last_good_run(lakes):
     """It wrote a part, so its table is not as a good run leaves it."""
     steps = (LAKE, ("limit", {"n": 1}), write("sales.orders"))
@@ -251,17 +271,27 @@ def test_a_dry_run_and_a_failed_run_do_not_make_an_input_read(lakes):
     assert newer(lakes) == ["sales.orders"]
 
 
-def test_a_revision_that_has_not_run_says_so(lakes):
+def test_a_good_run_of_another_revision_says_of_which(lakes):
     ok(run(lakes, LAKE, write()))
     ok(lakes.dispatch("pipeline.save", document=chain(LAKE, ("limit", {"n": 1}), write())))
-    assert (of(lakes)["state"], newer(lakes)) == ("not_run", [])
-    assert words(lakes) == "Not run to its end since it was saved"
+    assert (of(lakes)["state"], newer(lakes)) == ("other_revision", [])
+    assert words(lakes) == "Its last good run was of revision 1"
     put(lakes)
     assert newer(lakes) == ["sales.orders"]
-    ok(lakes.dispatch("pipeline.run", name="p", rev=1))  # another one than its name runs
-    assert of(lakes)["state"] == "not_run"
     ok(lakes.dispatch("pipeline.run", name="p"))
     assert of(lakes)["state"] == "none_newer"
+    ok(lakes.dispatch("pipeline.run", name="p", rev=1))  # another one than its name runs, again
+    assert (of(lakes)["state"], of(lakes)["last_good_rev"]) == ("other_revision", 1)
+    assert words(lakes) == "Its last good run was of revision 1"
+
+
+def test_every_read_of_another_revision_s_run_counts(lakes):
+    """Which of them the new steps stand for, nobody can tell."""
+    put(lakes)
+    older = ("lake", {"table": "sales.orders@0"})
+    ok(run(lakes, LAKE, older, write()))
+    ok(lakes.dispatch("pipeline.save", document=chain(LAKE, write())))
+    assert newer(lakes) == ["sales.orders"]
 
 
 def test_a_table_that_only_the_new_revision_reads_is_told_by_its_time(lakes):
@@ -269,9 +299,16 @@ def test_a_table_that_only_the_new_revision_reads_is_told_by_its_time(lakes):
     ok(run(lakes, LAKE, write()))
     people = ("lake", {"table": "sales.people"})
     ok(lakes.dispatch("pipeline.save", document=chain(people, write())))
-    assert of(lakes)["state"] == "not_run"
+    assert (of(lakes)["state"], not_known(lakes)) == ("other_revision", [])
     put(lakes, "sales.people")
     assert newer(lakes) == ["sales.people"]
+    ok(run(lakes, people, write("sales.b")))
+    ok(lakes.dispatch("pipeline.save", document=chain(LAKE, write())))
+    kept_no_version()  # so it may have read any table
+    assert (of(lakes)["state"], not_known(lakes)) == (
+        "other_revision",
+        [("not_kept", "sales.orders")],
+    )
 
 
 def test_a_slice_that_was_given_its_values_read_nothing(lakes):
@@ -293,12 +330,33 @@ def test_a_slice_that_was_given_its_values_read_nothing(lakes):
 # -- a run that kept no version -------------------------------------------------------------------
 
 
-def test_a_run_of_an_older_toft_is_compared_by_time(lakes):
+def test_a_run_of_an_older_toft_may_be_behind_and_never_says_that_it_is_not(lakes):
     ok(run(lakes, LAKE, write()))
     kept_no_version()
-    assert of(lakes)["state"] == "none_newer"
+    assert (of(lakes)["state"], not_known(lakes)) == ("not_known", [("not_kept", "sales.orders")])
+    assert words(lakes) == "Not known: what the last run read of sales.orders"
     put(lakes)
     assert newer(lakes) == ["sales.orders"]
+    ok(lakes.dispatch("pipeline.run", name="p"))  # and one run settles it
+    assert of(lakes)["state"] == "none_newer"
+
+
+def test_an_older_table_put_back_after_an_older_run_is_not_known(lakes):
+    """Its commit is older than the run, and the run read another version."""
+    folder = table_folder(lakes)
+    shutil.copytree(folder, folder.with_name("before"))
+    put(lakes)
+    ok(run(lakes, LAKE, write()))
+    kept_no_version()
+    shutil.rmtree(folder)
+    folder.with_name("before").rename(folder)
+    assert (of(lakes)["state"], not_known(lakes)) == ("not_known", [("not_kept", "sales.orders")])
+
+
+def test_a_pinned_version_of_an_older_run_is_not_known_either(lakes):
+    ok(run(lakes, ("lake", {"table": "sales.orders@0"}), write()))
+    kept_no_version()
+    assert (of(lakes)["state"], not_known(lakes)) == ("not_known", [("not_kept", "sales.orders")])
 
 
 def test_what_was_committed_as_an_older_run_began_is_newer(lakes):
@@ -310,13 +368,13 @@ def test_what_was_committed_as_an_older_run_began_is_newer(lakes):
     edit("UPDATE runs SET started_at = ?", began)
     assert newer(lakes) == ["sales.orders"]
     edit("UPDATE runs SET started_at = ?", stamp(datetime.now(UTC) + timedelta(days=1)))
-    assert of(lakes)["state"] == "none_newer"
+    assert (newer(lakes), not_known(lakes)) == ([], [("not_kept", "sales.orders")])
 
 
 def test_an_older_run_s_own_writes_are_not_newer_and_what_another_wrote_meanwhile_is(lakes):
     ok(run(lakes, LAKE, ("limit", {"n": 1}), write("sales.orders")))
     kept_no_version()
-    assert of(lakes)["state"] == "none_newer"
+    assert (newer(lakes), not_known(lakes)) == ([], [("not_kept", "sales.orders")])
     put(lakes)
     put(lakes)
     wrote = [{"step": "s3", "table": "sales.orders", "version": 3, "rows": 1}]
@@ -410,6 +468,34 @@ def test_a_step_this_toft_can_t_read_may_read_anything(lakes):
     assert words(lakes) == "Not known: step s2, which this toft can't read"
 
 
+def stored(s: Any, *steps: Any) -> None:
+    """The latest revision of p, as another toft may have left it: this one saves no such steps."""
+    text = json.dumps(chain(*steps))
+    edit("UPDATE revisions SET document = ?, sha256 = ?", text, digest(text.encode()))
+
+
+@pytest.mark.parametrize(
+    ("op", "args"),
+    [
+        ("filter", {"expr": "amount > 1", "not_in": "sales.people"}),  # an arg of a later toft
+        ("filter", {"expr": "amount > newest_of('sales.people')"}),
+        ("filter", {"expr": "amount > lookup('least', 'sales.people', 7)"}),
+        ("group_by", {"keys": ["id"], "agg": {"n": "sum(amount) + lookup('sales.people')"}}),
+    ],
+)
+def test_a_step_that_can_t_be_read_in_full_may_read_anything(lakes, op, args):
+    ok(run(lakes, LAKE, ("filter", {"expr": "amount > 1"}), write()))
+    assert of(lakes)["state"] == "none_newer"
+    stored(lakes, LAKE, (op, args), write())
+    assert (of(lakes)["state"], not_known(lakes)) == ("not_known", [("step", "s2")])
+    assert words(lakes) == "Not known: step s2, which this toft can't read"
+    assert not lakes.dispatch("pipeline.run", name="p").ok
+    told = ok(lakes.read("pipeline.uses", table="sales.people"))
+    assert (told["pipelines"], [one["name"] for one in told["may"]]) == ([], ["p"])
+    told = ok(lakes.read("pipeline.uses", table="sales.other"))  # which it does not say
+    assert (told["pipelines"], told["may"]) == ([], [])
+
+
 def test_a_pipeline_that_can_t_be_read_is_not_known_and_hides_no_other(lakes):
     for name in ("good", "p", "other"):
         ok(lakes.dispatch("pipeline.save", document=chain(LAKE, write(), name=name)))
@@ -437,7 +523,7 @@ def test_pipelines_whose_catalog_is_gone_are_not_known(lakes):
 
 def test_personal_s_are_told_in_personal(lakes, personals):  # noqa: F811
     assert of(lakes, "personal:p")["state"] == "in_personal"
-    assert words(lakes, "personal:p") == "Shown in personal"
+    assert words(lakes, "personal:p") == "Shown in Personal"
     assert of(personals)["state"] == "none_newer"
     ok(personals.dispatch("dataset.write", orders(1), table="mine.days"))
     assert newer(personals) == ["mine.days"]
@@ -478,42 +564,119 @@ def test_a_circle_of_pipelines_is_told_once_and_ends(lakes):
     assert of(lakes, "one")["after"] == ["two"]
 
 
+def test_one_whose_last_run_failed_has_to_run_first_though_no_input_is_newer(lakes):
+    made(lakes, "first", "sales.orders", "sales.a")
+    made(lakes, "second", "sales.a", "sales.b")
+    ok(lakes.dispatch("pipeline.run", name="first"))
+    ok(lakes.dispatch("pipeline.run", name="second"))
+    for status in ("failed", "cancelled", "interrupted"):
+        edit("UPDATE runs SET status = ? WHERE run_id = ?",
+             status, past(lakes, name="first")[0]["run_id"])  # fmt: skip
+        assert words(lakes, "second") == "Run first: first"
+    ok(lakes.dispatch("pipeline.run", name="first"))
+    assert newer(lakes, "second") == ["sales.a"]
+
+
+def test_one_whose_every_run_failed_has_to_run_first_and_one_nobody_ran_is_a_draft(lakes):
+    put(lakes, "sales.a")
+    made(lakes, "second", "sales.a", "sales.b")
+    draft = chain(LAKE, write(), name="draft")
+    ok(lakes.dispatch("pipeline.save", document=draft))
+    assert words(lakes, "second") == "No input is newer"
+    ok(lakes.dispatch("pipeline.run", name="draft"))
+    ok(lakes.dispatch("pipeline.run", name="second"))
+    edit("UPDATE runs SET status = 'failed' WHERE pipeline_id = ?", overview(lakes)["draft"]["id"])
+    assert of(lakes, "draft")["state"] == "no_good_run"
+    assert (of(lakes, "second")["state"], of(lakes, "second")["after"]) == ("after", ["draft"])
+
+
+def test_one_that_reads_a_pinned_version_waits_for_nobody_and_none_waits_for_itself(lakes):
+    made(lakes, "first", "sales.orders", "sales.a")
+    made(lakes, "pinned", "sales.a@0", "sales.b")
+    made(lakes, "itself", "sales.a", "sales.a")
+    ok(lakes.dispatch("pipeline.run", name="itself"))
+    put(lakes)
+    assert words(lakes, "pinned") == "No input is newer"
+    ok(lakes.dispatch("artifacts.set_status", id=overview(lakes)["first"]["id"], status="archived"))
+    put(lakes, "sales.a")
+    assert (newer(lakes, "itself"), of(lakes, "itself")["after"]) == (["sales.a"], [])
+
+
+# -- a table it writes, whose contract looks at another -------------------------------------------
+
+
+def look_at(s: Any, to: str, of: str, **more: Any) -> None:
+    rule = {"type": "relationship", "column": "id", "to": to, "to_column": "id", **more}
+    ok(s.dispatch("dataset.contract", table=of, rules=[rule]))
+
+
+def test_a_pipeline_whose_write_would_be_refused_is_not_known(lakes):
+    put(lakes, "sales.people", 6)
+    ok(run(lakes, LAKE, write()))
+    look_at(lakes, "sales.people", of="sales.a")
+    assert (
+        of(lakes)["state"] == "none_newer"
+    )  # a table that its contract alone looks at is no input
+    put(lakes, "sales.people")
+    assert of(lakes)["state"] == "none_newer"
+    ok(lakes.dispatch("dataset.drop", table="sales.people"))
+    assert (of(lakes)["state"], not_known(lakes)) == ("not_known", [("contract", "sales.a")])
+    assert words(lakes) == "Not known: the contract of sales.a, which can't be tested"
+    refused(lakes.dispatch("pipeline.run", name="p"), "TABLE_NOT_FOUND")
+    look_at(lakes, "sales.orders", of="sales.a", level="warn")
+    assert of(lakes)["state"] == "none_newer"
+
+
+def test_a_rule_that_only_warns_lets_the_write_pass(lakes):
+    put(lakes, "sales.people", 6)
+    ok(run(lakes, LAKE, write()))
+    look_at(lakes, "sales.people", of="sales.a", level="warn")
+    ok(lakes.dispatch("dataset.drop", table="sales.people"))
+    assert of(lakes)["state"] == "none_newer"
+    assert lakes.dispatch("pipeline.run", name="p").ok
+
+
+def test_a_contract_that_can_t_be_read_or_asked_about_is_not_known(lakes, monkeypatch):
+    ok(run(lakes, LAKE, write()))
+
+    def broken(*_: Any) -> Any:
+        raise RuntimeError(MARKER)
+
+    with monkeypatch.context() as patch:
+        patch.setattr("toft_dataset.facts.Contracts.on_handle", broken)
+        assert (of(lakes)["state"], not_known(lakes)) == ("not_known", [("contract", "sales.a")])
+    look_at(lakes, "sales.orders", of="sales.a")
+    with closing(sqlite3.connect(catalog_file().with_name("dataset.sqlite"))) as db, db:
+        db.execute("UPDATE entries SET rules_json = '{'")
+    assert (of(lakes)["state"], not_known(lakes)) == ("not_known", [("contract", "sales.a")])
+
+
 # -- as it is said --------------------------------------------------------------------------------
 
 
-def test_a_line_names_a_few_and_says_how_many_more():
-    now = datetime(2026, 12, 26, 12, tzinfo=UTC)
-    tables = tuple(NewerTable(table=f"s.t{n}", at=None) for n in range(5))
-    said = in_words(Inputs(state=InputState.NEWER, newer=tables), now)
-    none = "at a time not known"
-    assert said == f"Inputs newer: s.t0, {none}; s.t1, {none}; s.t2, {none}; and 2 more"
-    old = NewerTable(table="s.t", at="2026-12-01T12:00:00+00:00")
-    said = in_words(Inputs(state=InputState.NEWER, newer=(old,)), now)
-    assert said == "Inputs newer: s.t, " + datetime(2026, 12, 1, 12, tzinfo=UTC).astimezone(
-    ).strftime("%Y-%m-%d %H:%M")  # fmt: skip
+CASES = Path(__file__).parents[3] / "console" / "tests" / "inputs.json"
 
 
-def test_what_is_not_known_is_said_beside_what_is_newer():
-    now = datetime.now(UTC)
-    local, first = (Source(SourceKind.DATABASE, "local"),), ("load",)
-    for state, head in (
-        (InputState.NEWER, "Inputs newer: a.b, at a time not known. Run first: load"),
-        (InputState.NOT_RUN, "Not run to its end since it was saved. Run first: load"),
-        (InputState.AFTER, "Run first: load"),
-    ):
-        newer = (NewerTable(table="a.b", at=None),) if state is InputState.NEWER else ()
-        inputs = Inputs(state=state, newer=newer, not_known=local, after=first)
-        assert in_words(inputs, now) == f"{head}. Not known: database local"
+def test_the_console_says_it_in_the_same_words():
+    """`console/tests/pipelinewords.test.ts` reads these cases with the page's own words. A time in
+    them is of the clock of who reads it."""
 
+    def moment(at: str | None) -> str | None:
+        return at and datetime.fromisoformat(at).astimezone(UTC).isoformat()
 
-def test_every_kind_of_input_has_words():
-    now = datetime.now(UTC)
-    for kind in SourceKind:
-        unknown = Inputs(state=InputState.NOT_KNOWN, not_known=(Source(kind, "it"),))
-        assert in_words(unknown, now).startswith("Not known: ")
-    named = {InputState.NEWER, InputState.AFTER, InputState.NOT_KNOWN}  # each by what it lists
-    for state in set(InputState) - named:
-        assert in_words(Inputs(state=state), now)
+    told = json.loads(CASES.read_text("utf-8"))
+    now, states, kinds = datetime.fromisoformat(moment(told["now"])), set(), set()
+    for case in told["cases"]:
+        given = case["inputs"]
+        newer = [NewerTable(table=t["table"], at=moment(t["at"])) for t in given.pop("newer", [])]
+        unknown = [Source(**{**one, "kind": SourceKind(one["kind"])})
+                   for one in given.pop("not_known", [])]  # fmt: skip
+        given |= {"state": InputState(given["state"]), "after": tuple(given.get("after", ()))}
+        inputs = Inputs(**given, newer=tuple(newer), not_known=tuple(unknown))
+        assert in_words(inputs, now) == case["said"]
+        states.add(inputs.state)
+        kinds |= {one.kind for one in unknown}
+    assert (states, kinds) == (set(InputState), set(SourceKind))  # each of them has words
 
 
 def test_it_starts_nothing_and_leaves_no_run(lakes):
@@ -524,7 +687,7 @@ def test_it_starts_nothing_and_leaves_no_run(lakes):
     after = ok(lakes.dispatch("runs.list", limit=100))["runs"]
     assert len(after) == len(before) and len(past(lakes)) == 1
     lines = ok(lakes.dispatch("pipeline.list", inputs=False))["pipelines"]
-    assert [line["inputs"] for line in lines] == [None]
+    assert [(line["inputs"], line["inputs_detail"]) for line in lines] == [(None, None)]
 
 
 def test_a_value_of_a_pipeline_is_in_no_line(lakes):

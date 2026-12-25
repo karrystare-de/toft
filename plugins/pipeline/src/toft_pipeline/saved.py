@@ -122,7 +122,8 @@ class PipelineLine:
     """A pipeline as a listing shows it: its latest revision, or why it can't be loaded
     (`problem`, with the code loading it gives and a hint), as far as that is known without
     reading its document; its last real run, None when it never ran; and what is known of its
-    `inputs` (`toft_pipeline.inputs`), when that was asked for."""
+    `inputs` (`toft_pipeline.inputs`) when that was asked for: in a line for people, and all of it,
+    by kind and by name, for programs (`inputs_detail`)."""
 
     id: str
     name: str
@@ -134,6 +135,7 @@ class PipelineLine:
     last_status: str | None = None
     last_started: str | None = None
     inputs: str | None = None
+    inputs_detail: Inputs | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -427,9 +429,10 @@ class SavedPipelines:
             read = [(one, catalog.steps(rows.get(one.id, (None, None))[1])) for one in lines]
             known = inputs_of(self.context, catalog, read)
         other, now = IN_PERSONAL if personal else UNREAD, datetime.now(UTC)
+        told = [(one, known.get(one.id, other)) for one in lines]
         return [
-            dataclasses.replace(one, inputs=in_words(known.get(one.id, other), now))
-            for one in lines
+            dataclasses.replace(one, inputs=in_words(inputs, now), inputs_detail=inputs)
+            for one, inputs in told
         ]
 
     def _line(

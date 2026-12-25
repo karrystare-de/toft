@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from .conftest import ok, real_session, refused
-from .running import NoArgs, chain, run
+from .running import NoArgs, chain, orders, run
 from .test_overview import overview, personals  # noqa: F401
 from .test_saved import catalog_file, edit
 
@@ -29,7 +29,22 @@ def uses(s: Any, **what: str) -> dict[str, tuple[list[str], list[str]]]:
     """The steps of each pipeline that read it, and that write it."""
     report = ok(s.read("pipeline.uses", **what))
     assert report["may"] == []
+    assert {one["name"]: one["through"] for one in report["pipelines"] if one["through"]} == {}
     return {one["name"]: (one["reads"], one["writes"]) for one in report["pipelines"]}
+
+
+def through(s: Any, **what: str) -> dict[str, dict[str, list[str]]]:
+    """The tables of each pipeline whose contract looks at it, with the steps that write them."""
+    report = ok(s.read("pipeline.uses", **what))
+    return {
+        one["name"]: {t["table"]: t["steps"] for t in one["through"]} for one in report["pipelines"]
+    }
+
+
+def contracts(s: Any, **what: str) -> dict[str, bool]:
+    """The tables whose contract looks at it, and whether that can be read."""
+    report = ok(s.read("pipeline.uses", **what))
+    return {one["table"]: one["readable"] for one in report["contracts"]}
 
 
 def may(s: Any, **what: str) -> list[str]:
@@ -117,7 +132,10 @@ def test_a_step_that_can_t_be_read_may_use_what_it_says(lakes):
     edit("UPDATE revisions SET document = ?, sha256 = ?", text, digest(text.encode()))
     del OPS["teleport"]
     assert may(lakes, table="sales.orders") == ["p"]
-    assert ok(lakes.read("pipeline.uses", table="sales.b")) == {"pipelines": [], "may": []}
+    none = {"pipelines": [], "may": [], "contracts": []}
+    assert ok(lakes.read("pipeline.uses", table="sales.b")) == none
+    assert may(lakes, lake="sales") == ["p"]
+    assert ok(lakes.read("pipeline.uses", lake="sale")) == none
 
 
 def test_personal_s_own_table_of_the_same_name_is_another(lakes, personals):  # noqa: F811
@@ -135,7 +153,89 @@ def test_personal_s_own_table_of_the_same_name_is_another(lakes, personals):  # 
     assert uses(personals, table="personal:mine.days") == {"p": (["s1"], [])}
 
 
-@pytest.mark.parametrize("given", [{}, {"table": "sales.a", "query": "a"}])
-def test_it_takes_a_table_or_a_query(lakes, given):
+# -- through a contract ---------------------------------------------------------------------------
+
+
+def look_at(s: Any, to: str, of: str) -> None:
+    rule = {"type": "relationship", "column": "id", "to": to, "to_column": "id"}
+    ok(s.dispatch("dataset.contract", table=of, rules=[rule]))
+
+
+def test_one_that_writes_a_table_whose_contract_looks_at_it_uses_it(lakes):
+    ok(lakes.dispatch("dataset.write", orders(6), table="sales.people"))
+    save(lakes, LAKE, write("sales.a"), LAKE, write("sales.a"), write("sales.b"))
+    ok(lakes.dispatch("pipeline.run", name="p"))
+    look_at(lakes, "sales.people", of="sales.a")
+    assert through(lakes, table="sales.people") == {"p": {"sales.a": ["s2", "s4"]}}
+    assert contracts(lakes, table="sales.people") == {"sales.a": True}
+    assert through(lakes, table="sales.a") == {"p": {}}  # its own contract is on its own page
+    assert contracts(lakes, table="sales.a") == contracts(lakes, query="sales.people") == {}
+    save(lakes, LAKE, write("sales.b"))  # nobody writes it but by hand, and that is refused too
+    assert through(lakes, table="sales.people") == {}
+    assert contracts(lakes, table="sales.people") == {"sales.a": True}
+    ok(lakes.dispatch("dataset.drop", table="sales.people"))
+    error = refused(lakes.dispatch("dataset.write", orders(1), table="sales.a"), "TABLE_NOT_FOUND")
+    assert "sales.people" in error.message
+    assert contracts(lakes, table="sales.people") == {"sales.a": True}
+
+
+def test_a_contract_that_can_t_be_read_may_look_at_any_table(lakes):
+    save(lakes, LAKE, write())
+    ok(lakes.dispatch("pipeline.run", name="p"))
+    look_at(lakes, "sales.orders", of="sales.a")
+    edit("UPDATE entries SET rules_json = '{'", module="dataset")
+    assert contracts(lakes, table="sales.people") == {"sales.a": False}
+    assert uses(lakes, table="sales.people") == {}
+    assert contracts(lakes, table="sales.a") == contracts(lakes, query="daily") == {}
+
+
+def test_contracts_that_can_t_be_asked_about_are_no_none(lakes, monkeypatch):
+    save(lakes, LAKE, write())
+
+    def broken(*_: Any) -> Any:
+        raise RuntimeError("PLANTED")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("toft_dataset.facts.Contracts.on_handle", broken)
+        told = ok(lakes.read("pipeline.uses", table="sales.orders"))
+    assert told["contracts"] is None and len(told["pipelines"]) == 1
+    assert "PLANTED" not in json.dumps(told)
+
+
+def test_personal_s_contracts_are_not_a_tenant_s_to_tell(lakes, personals):  # noqa: F811
+    ok(personals.dispatch("dataset.write", orders(3), table="mine.people"))
+    ok(run(personals, ("lake", {"table": "mine.days"}), write("mine.a")))
+    look_at(personals, "mine.people", of="mine.a")
+    assert through(personals, table="mine.people") == {"p": {"mine.a": ["s2"]}}
+    told = ok(lakes.read("pipeline.uses", table="personal:mine.people"))
+    assert told == {"pipelines": [], "may": [], "contracts": None}
+
+
+# -- a whole lake ---------------------------------------------------------------------------------
+
+
+def test_the_pipelines_of_a_lake_are_those_that_use_a_table_of_it(lakes):
+    ok(lakes.dispatch("dataset.write", orders(6), table="hr.people"))
+    save(lakes, LAKE, write("hr.a"), name="both")
+    save(lakes, ("lake", {"table": "hr.people@0"}), write("hr.b"), name="within")
+    ok(lakes.dispatch("pipeline.run", name="both"))
+    look_at(lakes, "hr.people", of="hr.a")
+    look_at(lakes, "hr.people", of="sales.orders")
+    save(lakes, ("lake", {"table": "sales.b"}), write("sales.orders"), name="through")
+    report = ok(lakes.read("pipeline.uses", lake="HR"))
+    assert [(one["name"], one["reads"], one["writes"]) for one in report["pipelines"]] == [
+        ("both", [], ["s2"]),
+        ("through", [], []),
+        ("within", ["s1"], ["s2"]),
+    ]
+    assert through(lakes, lake="hr")["through"] == {"sales.orders": ["s2"]}
+    assert contracts(lakes, lake="hr") == {"hr.a": True, "sales.orders": True}
+    assert uses(lakes, lake="sal") == uses(lakes, lake="hr.a") == {}
+
+
+@pytest.mark.parametrize(
+    "given", [{}, {"table": "sales.a", "query": "a"}, {"lake": "a", "query": "a"}]
+)
+def test_it_takes_a_table_a_query_or_a_lake(lakes, given):
     error = refused(lakes.read("pipeline.uses", **given), "INVALID_PARAMS")
     assert "table=" in error.hint

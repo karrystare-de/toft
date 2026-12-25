@@ -52,11 +52,6 @@ def lookup_in(hole: str) -> str | None:
     return text.removeprefix(_READS).strip() if text.startswith(_READS) else None
 
 
-def names_any(cls: type[Params]) -> bool:
-    """Whether params of `cls` can name anything at all."""
-    return any(one.complete is not None or one.lookups for one in _fields(cls))
-
-
 def named_by(cls: type[Params], given: Mapping[str, Any]) -> list[GivenName]:
     """What `given`, params of `cls`, name, each once and in the order of the fields."""
     fields, revisions = _fields(cls), _revisions(cls, given)

@@ -27,7 +27,7 @@ Plugin `toft-pipeline` (import `toft_pipeline`), module `pipeline`.
 | `pipeline.runs` | main | S0 | List a pipeline's real runs, the newest first, each with what its steps did and wrote. |
 | `pipeline.save` | main | S1 | Keep a pipeline's document: a new pipeline, or a new revision of the one of its name. |
 | `pipeline.show` | main | S0 | Show a pipeline: its steps, what each takes and does, its variables and its revisions. |
-| `pipeline.uses` | main | S0 | Tell which pipelines read or write a lake table, or run a saved query. |
+| `pipeline.uses` | main | S0 | Tell which pipelines use a lake table, a table of a lake, or a saved query. |
 
 ## Features
 

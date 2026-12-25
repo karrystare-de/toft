@@ -311,6 +311,37 @@ def test_names_revisions_and_variables_complete(cli):
     ]
 
 
+def test_the_list_says_inputs_in_a_line_for_people_and_by_name_for_a_program(cli):
+    daily()
+    assert cli("pipeline", "run", "daily")[0] == 0
+    with inline_session("acme") as s:
+        ok(s.dispatch("dataset.write", orders(1), table="sales.orders"))
+    (line,) = report(cli, "pipeline", "list")["pipelines"]
+    detail = line["inputs_detail"]
+    assert (detail["state"], detail["last_good_rev"]) == ("newer", 1)
+    ((table, at),) = [one.values() for one in detail["newer"]]
+    assert table == "sales.orders" and at.endswith("+00:00")
+    code, out, _ = cli("pipeline", "list")
+    assert code == 0 and line["inputs"] in out and "inputs_detail" not in out and at not in out
+
+
+def test_names_complete_with_no_look_at_a_table(cli, monkeypatch):
+    """Tab waits for them, and a lake may be slow to look at."""
+    daily()
+    assert cli("pipeline", "run", "daily")[0] == 0
+    looked = []
+
+    def look(self: Any, request: Any) -> Any:
+        looked.append(request.params)
+        raise RuntimeError(MARKER)
+
+    monkeypatch.setattr("toft_dataset.facts.Newest.on_handle", look)
+    monkeypatch.setattr("toft_dataset.facts.Contracts.on_handle", look)
+    assert complete(cli, "pipeline", "show", "") == ["daily", "@last"]
+    assert looked == []
+    assert cli("pipeline", "list")[0] == 0 and len(looked) == 2
+
+
 def test_prepare_says_that_there_is_nothing_to_build(cli):
     daily()
     code, out, err = cli("pipeline", "prepare", "daily")

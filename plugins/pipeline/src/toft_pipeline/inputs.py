@@ -4,13 +4,15 @@ pipelines (`pipeline.list` and `pipeline.overview`). It looks, and starts nothin
 **A run keeps which version it read** of each lake table (`report.read_from`), so an input is newer
 when the version there now is another one. No clock can hide that, nor a table that was put back or
 made anew. The versions that the run wrote itself are not newer than it. A run of an older toft
-kept no version: then an input is newer when it was committed after that run began.
+kept no version: then an input that was committed after that run began is newer, and of any other
+nobody can tell, as a clock may have been wrong, or an older table of the name put back.
 
 **What can't be known is said, and never taken for "nothing is newer".** toft knows no version of a
 database, an address, a file or a lookup, nor of a table whose log can't be read. A pipeline that
-reads one of them has `not_known`, whatever its other inputs say.
+reads one of them has `not_known`, whatever its other inputs say, and so has one that writes a
+table whose contract can't be tested, as its next run is refused.
 
-The run it goes by is the newest real one that ended well: one that failed may have written a part.
+The run it goes by is the last real one that ended well: one that failed may have written a part.
 The steps are the latest revision's, as a run of the pipeline's name runs those (light: no
 driver)."""
 
@@ -25,7 +27,7 @@ from typing import TYPE_CHECKING, Any
 from toft.core.names import same_name_key
 from toft.core.personal import own_part
 from toft.dispatch import HandlerContext
-from toft_pipeline.catalog import PipelineCatalog, RunRow
+from toft_pipeline.catalog import ENDED_WELL, RUNNING, PipelineCatalog, RunRow
 from toft_pipeline.document import Step
 from toft_pipeline.touches import Source, SourceKind, sources, touched
 
@@ -42,7 +44,7 @@ class InputState(StrEnum):
     NEVER_RAN = "never_ran"
     NO_GOOD_RUN = "no_good_run"  # it ran, and no run ended well
     NEWER = "newer"
-    NOT_RUN = "not_run"  # its latest revision has not run to its end since it was saved
+    OTHER_REVISION = "other_revision"  # its last good run was not of its latest revision
     AFTER = "after"  # a pipeline that writes one of its inputs has to run first
     NOT_KNOWN = "not_known"
     NONE_NEWER = "none_newer"
@@ -61,10 +63,12 @@ class NewerTable:
 class Inputs:
     """What is known of a pipeline's inputs: its `state`, the tables that are `newer` than its last
     good run, what is `not_known` of the rest, the pipelines it should run `after` as they write
-    what it reads, and when that good run began (`last_good_at`; None: there was none)."""
+    what it reads, and when that good run began (`last_good_at`; None: there was none) and of which
+    revision it was (`last_good_rev`)."""
 
     state: InputState
     last_good_at: str | None = None
+    last_good_rev: int | None = None
     newer: tuple[NewerTable, ...] = ()
     not_known: tuple[Source, ...] = ()
     after: tuple[str, ...] = ()
@@ -86,19 +90,18 @@ def inputs_of(
     """What is known of the inputs of a level's `pipelines`, each with its latest revision's steps
     (None: they can't be read), by the pipelines' ids."""
     good, found = catalog.every_last_good_run(), {}
-    compared: list[_Ran] = []
+    ran: list[_Ran] = []
     for line, steps in pipelines:
         if steps is None:
             found[line.id] = UNREAD
-        elif (run := good.get(line.id)) is None:
-            ran = line.last_run is not None
-            found[line.id] = Inputs(state=InputState.NO_GOOD_RUN if ran else InputState.NEVER_RAN)
+        elif line.last_run is None:
+            found[line.id] = Inputs(state=InputState.NEVER_RAN)
         else:
-            compared.append(_Ran(line, steps, run))
-    versions = _Versions(context)
-    for one in _judged(compared, versions):
-        found[one.line.id] = one.inputs
-    _told_after(compared, found)
+            ran.append(_Ran(line, steps, good.get(line.id)))
+    compared = [one for one in ran if one.run is not None]
+    _judged(compared, _Versions(context), _untested(context, compared))
+    found |= {one.line.id: one.inputs for one in ran}
+    _told_after(ran, found)
     return found
 
 
@@ -129,18 +132,43 @@ class _Versions:
         return bool(asked)
 
 
+def _untested(context: HandlerContext, ran: Iterable[_Ran]) -> Mapping[str, Source]:
+    """The tables that no pipeline can write now, as their contract can't be tested: it can't be
+    read, or a table that it looks at is gone. By each one's key."""
+    written = {key: name for one in ran for key, name in one.writes.items()}
+    if not written:
+        return {}
+    told = context.read("dataset.contracts", check=False)
+    if not told.ok:
+        return {key: Source(SourceKind.CONTRACT, name) for key, name in written.items()}
+    return {
+        _key(one["table"]): Source(SourceKind.CONTRACT, one["table"])
+        for one in told.report["contracts"]
+        if not one["readable"] or any(o["must"] and not o["there"] for o in one["others"])
+    }
+
+
 class _Ran:
-    """A pipeline with a good run, and what its latest revision reads."""
+    """A pipeline that ran, with its last good `run` if it has one, and what its latest revision
+    reads and writes."""
 
-    def __init__(self, line: PipelineLine, steps: Sequence[Step], run: RunRow) -> None:
+    def __init__(self, line: PipelineLine, steps: Sequence[Step], run: RunRow | None) -> None:
         self.line, self.run = line, run
-        self.reads = [(step.id, source) for step in steps for source in sources(step)]
-        self.writes = {_key(name) for step in steps if (name := touched(step).writes) is not None}
-        self.inputs = UNREAD
+        self.reads = [] if run is None else [(s.id, one) for s in steps for one in sources(s)]
+        written = [name for step in steps if (name := touched(step).writes) is not None]
+        self.writes = {_key(name): name for name in written}
+        self.inputs = Inputs(state=InputState.NO_GOOD_RUN)
 
-    def judge(self, versions: _Versions) -> None:
+    @property
+    def goes_first(self) -> bool:
+        """Whether its own last run left it to run again, whatever its inputs are."""
+        return self.run is None or self.line.last_status not in (ENDED_WELL, RUNNING)
+
+    def judge(self, versions: _Versions, untested: Mapping[str, Source]) -> None:
         newer: dict[str, NewerTable] = {}
-        not_known: dict[Source, None] = {}
+        not_known: dict[Source, None] = {
+            untested[key]: None for key in self.writes if key in untested
+        }
         for step, source in self.reads:
             found = source
             if source.kind is SourceKind.TABLE:
@@ -152,6 +180,7 @@ class _Ran:
         self.inputs = Inputs(
             state=self._state(newer, not_known),
             last_good_at=self.run.started_at,
+            last_good_rev=self.run.rev,
             newer=tuple(newer.values()),
             not_known=tuple(not_known),
         )
@@ -160,7 +189,7 @@ class _Ran:
         if newer:
             return InputState.NEWER
         if self.run.rev != self.line.rev:
-            return InputState.NOT_RUN
+            return InputState.OTHER_REVISION
         return InputState.NOT_KNOWN if not_known else InputState.NONE_NEWER
 
     def _newer(
@@ -174,26 +203,31 @@ class _Ran:
         reads = self._read(step, source.name)
         if reads is None:
             return _not_told(source)
-        for read in reads or [None]:
+        for read in reads:
             found = _newer_than(read, source, now, self.run, versions)
             if found is not None:
                 return found
-        return None
+        if reads:
+            return None
+        told = _committed(source, now, self.run)  # another revision's run, which did not read it
+        return told if isinstance(told, NewerTable) else None
 
-    def _read(self, step: str | None, table: str) -> list[Mapping[str, Any]] | None:
+    def _read(self, step: str | None, table: str) -> list[Mapping[str, Any] | None] | None:
         """What the run kept of its reads of the table: the step's own when it ran these steps, and
-        all of them when it ran another revision's. Nothing in it: it kept none, as an older toft
-        didn't. None: the step read nothing, as the run was given the value it makes, or what was
-        kept can't be read."""
+        all of them when it ran another revision's. A None in it: the run kept no version, as an
+        older toft didn't. None for it all: the step read nothing, as the run was given the value
+        it makes, or what was kept can't be read."""
         lines = self.run.steps
         if self.run.rev != self.line.rev:
+            if not any("read" in line for line in lines):
+                return [None]
             kept = [line["read"] for line in lines if _is_read(line.get("read"))]
             return [one for one in kept if _key(one["table"]) == _key(table)]
         line = next((one for one in lines if one.get("id") == step), None)
         if line is None or type(line.get("rows")) is not int:
             return None
         if "read" not in line:
-            return []
+            return [None]
         return [line["read"]] if _is_read(line["read"]) else None
 
 
@@ -251,12 +285,14 @@ def _another(
     return NewerTable(table=source.name, at=now["at"])
 
 
-def _committed(source: Source, now: Mapping[str, Any], run: RunRow) -> NewerTable | Source | None:
-    """The table when its version was committed since the run began: of one that kept no version."""
+def _committed(source: Source, now: Mapping[str, Any], run: RunRow) -> NewerTable | Source:
+    """The table when its version was committed since the run began, for a run that kept none; else
+    nobody can tell: the clock that wrote either time may have been wrong, and an older table may
+    have been put back."""
     at = _when(now["at"])
-    if at is None:
+    if at is None or at < _when(run.started_at):
         return _not_told(source)
-    return NewerTable(table=source.name, at=now["at"]) if at >= _when(run.started_at) else None
+    return NewerTable(table=source.name, at=now["at"])
 
 
 def _not_told(source: Source) -> Source:
@@ -264,26 +300,27 @@ def _not_told(source: Source) -> Source:
     return replace(source, kind=SourceKind.NOT_KEPT, version=None)
 
 
-def _judged(compared: Sequence[_Ran], versions: _Versions) -> Sequence[_Ran]:
-    """Each with its `inputs`. What it asks of the tables is known only once it is judged, and a
+def _judged(compared: Sequence[_Ran], versions: _Versions, untested: Mapping[str, Source]) -> None:
+    """Give each its `inputs`. What it asks of the tables is known only once it is judged, and a
     second look may need a version that the first one named."""
     asked = True
     while asked:
         for one in compared:
-            one.judge(versions)
+            one.judge(versions, untested)
         asked = versions.ask()
-    return compared
 
 
 # what a pipeline is in that has to run, before one that reads what it writes
-_STALE = (InputState.NEWER, InputState.NOT_RUN, InputState.AFTER)
+_STALE = (InputState.NEWER, InputState.OTHER_REVISION, InputState.AFTER)
 
 
-def _told_after(compared: Sequence[_Ran], found: dict[str, Inputs]) -> None:
+def _told_after(ran: Sequence[_Ran], found: dict[str, Inputs]) -> None:
     """Say of each pipeline which others it should run after: those that write a table it reads,
-    and have to run themselves. That goes on from one to the next, and round a circle once."""
+    and have to run themselves, as their inputs are newer or their last run did not end well. That
+    goes on from one to the next, and round a circle once. One that nobody ever ran is a draft, and
+    no other waits for it."""
     writers: dict[str, list[_Ran]] = {}
-    for one in compared:
+    for one in ran:
         for table in one.writes:
             writers.setdefault(table, []).append(one)
     before = {
@@ -297,18 +334,19 @@ def _told_after(compared: Sequence[_Ran], found: dict[str, Inputs]) -> None:
             for other in writers.get(table, ())
             if other is not one
         ]
-        for one in compared
+        for one in ran
     }
+    stale = {one.line.id for one in ran if one.goes_first or one.inputs.state in _STALE}
     went_on = True
     while went_on:
         went_on = False
-        for one in compared:
+        for one in ran:
             id_, inputs = one.line.id, found[one.line.id]
-            first = {o.line.name for o in before[id_] if found[o.line.id].state in _STALE}
+            first = {other.line.name for other in before[id_] if other.line.id in stale}
             if len(first) != len(inputs.after):
-                stale = inputs.state in _STALE
-                state = inputs.state if stale else InputState.AFTER
+                state = inputs.state if inputs.state in _STALE else InputState.AFTER
                 found[id_] = replace(inputs, state=state, after=tuple(sorted(first)))
+                stale.add(id_)
                 went_on = True
 
 
@@ -338,6 +376,7 @@ _KINDS = {
     SourceKind.ADDRESS: "address {}",
     SourceKind.FILES: "files in {}",
     SourceKind.LOOKUP: "lookup {}",
+    SourceKind.CONTRACT: "the contract of {}, which can't be tested",
     SourceKind.OTHER: "step {}",
     SourceKind.STEP: "step {}, which this toft can't read",
     SourceKind.STEPS: "its steps can't be read",
@@ -345,18 +384,19 @@ _KINDS = {
 
 
 _STATES = {
-    InputState.IN_PERSONAL: "Shown in personal",
+    InputState.IN_PERSONAL: "Shown in Personal",
     InputState.NEVER_RAN: "Never ran",
     InputState.NO_GOOD_RUN: "No run ended well",
-    InputState.NOT_RUN: "Not run to its end since it was saved",
+    InputState.OTHER_REVISION: "Its last good run was of revision {}",
     InputState.NONE_NEWER: "No input is newer",
 }
 
 
 def in_words(inputs: Inputs, now: datetime) -> str:
     """What a list of pipelines says of one's inputs, a line, with times as this computer's clock
-    shows them. What is not known is said beside what is newer."""
-    said = [_STATES[inputs.state]] if inputs.state in _STATES else []
+    shows them. What is not known is said beside what is newer. The console says it in the same
+    words (`inputsOf`, console/src/screens/pipelines/words.ts), by the cases both are held to."""
+    said = [_STATES[inputs.state].format(inputs.last_good_rev)] if inputs.state in _STATES else []
     if inputs.newer:
         newer = [f"{one.table}, {_clock(one.at, now)}" for one in inputs.newer]
         said.append(f"Inputs newer: {_few(newer)}")
@@ -373,9 +413,16 @@ def _few(named: Sequence[str]) -> str:
     return "; ".join([*named[:SHOWN], *([f"and {more} more"] if more > 0 else [])])
 
 
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
 def _clock(at: str | None, now: datetime) -> str:
-    """A moment as a clock shows it: the time alone for one of today."""
+    """A moment as the console shows it: `09:02` for one of today, `4 Mar 09:02` for one of this
+    year, and else `4 Mar 2025`."""
     if at is None:
         return "at a time not known"
     then, today = datetime.fromisoformat(at).astimezone(), now.astimezone()
-    return then.strftime("%H:%M" if then.date() == today.date() else "%Y-%m-%d %H:%M")
+    if then.date() == today.date():
+        return f"{then:%H:%M}"
+    day = f"{then.day} {_MONTHS[then.month - 1]}"
+    return f"{day} {then:%H:%M}" if then.year == today.year else f"{day} {then.year}"
