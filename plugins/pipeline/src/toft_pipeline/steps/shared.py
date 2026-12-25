@@ -23,7 +23,7 @@ from toft.core.params import Params
 from toft.core.sql import VALUE_NOT_TAKEN, RaisedError, fitted, ident
 from toft_pipeline._common import bad_args, expression_at, is_text, place_of
 from toft_pipeline.names import expressions
-from toft_pipeline.ops import Columns, Input, Op, OpKind, Select, register
+from toft_pipeline.ops import Columns, Input, Op, OpKind, Reading, Select, register
 from toft_pipeline.over_rows import RowsCall, rows_call
 from toft_pipeline.steps.types import common, said
 
@@ -35,7 +35,7 @@ def sql_op(
     name: str,
     args: type[Params],
     columns: Callable[[Any, tuple[Columns, ...]], Columns],
-    select: Callable[[Any, tuple[Input, ...]], Compiled],
+    select: Callable[[Any, tuple[Input, ...]], Compiled | Reading],
     **more: Any,
 ) -> Op:
     """Register an SQL op. `columns` refuses what is wrong with the args for its inputs' columns;
@@ -69,7 +69,7 @@ def expression_op(
 
     def refusing(
         given: Any, inputs: tuple[Input, ...], kinds: Mapping[str, VariableKind]
-    ) -> Compiled:
+    ) -> Compiled | Reading:
         known_columns(given, tuple(frozenset(rows.columns) for rows in inputs))
         return select(given, inputs, kinds)
 
@@ -295,6 +295,18 @@ def numbered(rows: Input, row: str) -> str:
     file's order through a scan, a projection and this window, and through no join, group or sort
     of rows that tie: a step that does one of those puts its rows in order by `row` again."""
     return f"(SELECT *, row_number() OVER () AS {ident(row)} FROM {rows.view})"
+
+
+def several(rows: Input, columns: Mapping[str, str], count: str) -> str:
+    """A SELECT that makes `count` rows of each, side by side out of each `unnest` in `columns`, in
+    the order of the input's rows."""
+    row = free_name("_row", rows)
+    inner = "".join(f"{sql} AS _c{n}, " for n, sql in enumerate(columns.values(), 1))
+    outer = ", ".join(f"_each._c{n} AS {ident(name)}" for n, name in enumerate(columns, 1))
+    return (
+        f"SELECT {outer} FROM (SELECT {inner}_in.{ident(row)} AS _row, unnest(range({count})) AS "
+        f"_place FROM {numbered(rows, row)} AS _in) AS _each ORDER BY _each._row, _each._place"
+    )
 
 
 def ways(by: Sequence[str], descending: bool | Sequence[bool]) -> list[tuple[str, bool]]:

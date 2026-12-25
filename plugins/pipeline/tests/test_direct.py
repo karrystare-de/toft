@@ -478,6 +478,8 @@ def test_ctrl_c_stops_it(lakes):
     with ctrl_c(lambda: bool(working())) as stopped:
         lakes.pipeline.raw(orders(1), sql=sql)
     assert stopped.after < 15  # seconds, on a loaded machine
+    for thread in working():  # told to end, by a press that came before anyone could wait for it
+        thread.join(10)
     assert working() == []
     assert lakes.pipeline.filter(orders(3), "id > 1").num_rows == 1
 

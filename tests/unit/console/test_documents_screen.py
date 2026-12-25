@@ -21,6 +21,7 @@ from toft.console.server import Limits, Room, _Handler
 from toft.core.errors import ErrorCategory
 from toft.core.tenant import toft_home
 from toft.session import Session, TenantCommands
+from toft.testing import read_all
 
 from .conftest import failed, until
 
@@ -383,9 +384,8 @@ def test_a_documents_text_is_kept_where_documents_are_and_nowhere_else(real):
     ok(real.post(f"{at}/save", {"text": f"{marker} 6"}))
     holding = {
         path.relative_to(toft_home()).as_posix()
-        for path in toft_home().rglob("*")
-        # the lock of a session that is open, which holds nothing, lets nobody read it
-        if path.is_file() and path.suffix != ".lock" and marker.encode() in path.read_bytes()
+        for path, held in read_all(toft_home()).items()
+        if marker.encode() in held
     }
     assert holding and all("/catalogs/docs.sqlite" in path for path in holding), holding
 
