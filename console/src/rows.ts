@@ -25,8 +25,9 @@ import { tell } from './notices'
 
 const ROW = '[data-row]'
 const LIST = '[data-rows]'
-/** What in a row takes its keys itself: a field, and a list that a button in it opened. */
+/** In a list that a button in a row opened. */
 const OPENED = '.pop-list *'
+/** What in a row takes its keys itself. */
 const FIELD = `input:not([type=checkbox]), select, textarea, [contenteditable], ${OPENED}`
 const SOME = 10 // rows a screen has, where nothing says how high one is
 
