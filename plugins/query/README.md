@@ -101,6 +101,29 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   ```sh
   toft query save orders --file orders.sql --engine postgres --after 3
   ```
+- **What was typed and is not saved.** The console keeps SQL as it is typed, as the query's one
+  **draft**, and one more for the new query. It is no revision: `show`, `search`, a fetch, a pipeline
+  and promote never see it. Saving it or throwing it away drops it, and no draft makes a run.
+
+  ```sh
+  toft query drafts                 # each with its query's id; new is the query that is not there yet
+  toft query typed new              # its text and its `edit` (a query's: toft query typed ID)
+  toft query draft new --discard --base 1    # throw it away: the text that is edit 1, and no later one
+  ```
+
+  - **Two who type in one query.** A text that was not made from the draft there is now is refused,
+    `DRAFT_STALE`, and changes nothing. The console then shows both, and you pick one. Its save says
+    which draft it was, so that one of another page stays.
+  - **A credential** is not kept, as in no revision (`SECRET_IN_TEXT`). The draft from before goes
+    too, as it may hold the beginning of it; it stays when the credential was pasted whole.
+  - **It is a row of the catalog,** in the clear, so a backup has it. Bringing a backup back brings
+    its drafts back. An archived tenant takes none (`TENANT_ARCHIVED`), and personal's can be read
+    from a tenant but not changed there.
+  - **A query that was archived or deleted** keeps its draft: the doctor notes it (`DRAFT_LEFT`), and
+    how to read it and throw it away.
+- **What a query was run with last**: the console's page also keeps the profile, the rows at a time
+  and whether each value is a text, a number, a date or true or false. It makes no revision and no
+  run, and no value is in it.
 - **What changed last.** `toft query list --wide` (`search` too) adds how many lines the latest
   revision added to the one saved before it and removed from it (`added`, `removed`), and the first
   of them (`changed`). `show` says it of each revision. One that was saved before toft counted has

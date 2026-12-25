@@ -305,22 +305,41 @@ as open until they expire, or until **Finish now**.
   tenant: what each answers, its engine, tags, what its last save changed, and when it last ran,
   from where, and how that went if it did not succeed ("no run since 4 March" when only the newest
   part of a long history was looked at). The search (`Alt`+`Q`) finds words in names, tags and the SQL itself.
-  **New query** (`Alt`+`N`) keeps a first text. A query that is archived or superseded is among the
-  artifacts only.
+  **New query** (`Alt`+`N`) keeps a first text: its form has what you typed there last, until you save
+  it or press **Discard it** (`Alt`+`X`). A query that is archived or superseded is among the artifacts
+  only; the list names one that still has an edit.
 - **A query's page** has its SQL in an editor, with colours, kept to the letter as a document's is.
   **Save** (`Ctrl`+`S`) makes a new revision, and **Revisions** lists them with what each changed
   and shows what differs between any two, or in your edit (`Alt`+`S`). An earlier one can be made
   the latest again, with **Undo**. When another revision is the latest since your edit began, a new
   one or an earlier one again, the page says so, shows what changed, and saves over it only when you
-  say so. What you edited and did not save is in the page's memory only: it is there when you
-  come back from another screen, and the browser asks before a reload or a closed tab throws it
-  away.
+  say so.
+- **SQL you type is kept as you go,** two seconds after the last letter, as the query's draft: the line
+  above the text says when, and `edited, not saved` stands beside the name, in the list too. It is
+  there after a reload, a crash of the browser and a restart of the console. A save or **Discard the
+  edit** (`Alt`+`X`) drops it, each with an **Undo** that brings it back.
+  - **Typed in two places at once** (two tabs, say), neither text is lost: the page that comes second
+    shows both, and **Go on with mine** (`Alt`+`Y`) or **Go on with the other** (`Alt`+`G`) says which
+    one stays, with an **Undo**. Yours is on that page only until then. A page where you typed nothing
+    new shows the newer text, says so, and has an **Undo** too.
+  - **A password or a token in the text** is not kept: the page says so, and has the text only until you
+    reload it. Use a profile and a bind instead.
+  - **When it can't be kept** (the console was stopped, the tenant is archived), the page says why and
+    tries again by itself, or at once with `Alt`+`K`. The browser asks before it closes such a page. A
+    console that was started again has another address, which the old page can't reach: copy the text
+    first. When the browser itself is killed, what you typed in the last two seconds is lost (up to 15
+    while you type on without a pause).
 - **Run a query** (`Ctrl`+`Enter`), saved or edited, with a profile and a value for each bind: a
   text, a number, a date, true or false, an empty text, or null. Only what reads runs: `db` refuses
   the rest (`READ_ONLY_SQL`). A profile of the environment `prod` asks first, each time. The rows
   come 200 at a time (or 50, or 500), the next ones with `Alt`+`N`, and the page keeps the last
   5,000. A value shows as it is, a number to its last digit, and a null apart from an empty text.
   The arrows go through the cells, and `Enter` shows a long one whole.
+
+  The profile, the rows at a time and how each value is typed (a date, say) come back with the query,
+  the next day too. When that profile was archived or renamed the page says so, and picks no other.
+  The values are in the page's memory only: there when you come back from another screen, and gone
+  with a reload. A date offers **Today** and **Yesterday**.
 
   The rows come from a cursor, which stays open at the database while there may be more. It closes
   when they run out, when you press **Close the cursor** (`Alt`+`C`) or leave the page, and after 8
@@ -735,7 +754,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/storage/sizes` | `storage.show --size` of each scope, or of one (`scope`), beside the page |
 | `GET …/storage/backups` | `backup.list` |
 | `GET …/storage/doctor`, `POST` the same | none: what the last look found; every `<module>.doctor`, once |
-| `GET …/queries`, `…/queries/count` | `query.list` and `query.search`; how many, for Global |
+| `GET …/queries`, `…/queries/count` | `query.list` and `query.search`, with `query.drafts`; how many, for Global |
 | `GET …/queries/last` | `runs.latest`: when each query last ran, asked as its page opens or is shown again |
 | `GET …/queries/ready` | `runtimes.explain`: whether an archived tenant has the runtime that a run with this profile needs |
 | `GET …/lakes`, `…/lakes/count` | `storage.list`, `dataset.tables`: the lakes with their tables' names, and personal's; how many, for Global |
@@ -759,7 +778,10 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/vault/copied` | `vault.copied`: what became of the last secret that was copied, never the secret |
 | `POST …/vault`, `…/vault/profile/NAME/edit`, `…/archive`, `…/copy` | `vault.add`, `vault.edit`, `vault.archive`, `vault.copy`. A secret is in the body of the first two and in no answer |
 | `POST …/vault/command` | the command that does what a form holds. It says that there is a secret (`--secret=-`), and is not given it |
-| `GET …/query/NAME`, `…/query/NAME/diff` | `query.show`, `artifacts.related` and `vault.list`; `query.diff` |
+| `GET …/query/NAME`, `…/query/NAME/diff` | `query.show`, `query.typed`, `artifacts.related` and `vault.list`; `query.diff` |
+| `GET …/queries/ID/typed` | `query.typed`: the draft of the query with this id, or of the new one (`new`), and what its runs were given |
+| `POST …/queries/ID/draft`, `…/queries/ID/left` | `query.draft`: what was typed, or `discard`; what a closing page had. No run |
+| `POST …/queries/ID/remember` | `query.remember`: the profile, the rows at a time and the kind of each value, never a value. No run |
 | `POST …/queries/binds`, `…/query/NAME/compare` | `query.binds`, `query.compare`: of an edited text, which only a body can hold. They read, and are no runs |
 | `POST …/query/NAME/save`, `…/query/NAME/rename` | `query.save`, `query.rename` |
 | `POST …/query/NAME/rows` | `query.fetch_many`, or `db.fetch_many` for an edited text, in a session and a thread of its own |

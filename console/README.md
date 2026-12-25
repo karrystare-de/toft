@@ -38,6 +38,9 @@ CI builds the page again and fails when it is not what is committed.
 | `src/drops.ts` | Whether what is dragged or pasted has files. |
 | `src/components/` | The parts screens are made from. A `toft` command is a `TypedCommand`, so it works as it is typed. `SqlEditor`: SQL to read and to edit. `DataGrid`: rows of data by the thousand, with the arrows, of which only what is in sight is drawn (`src/grid.ts`). `DiffTable`: what changed between two texts, by line. `KeysWhile`: the keys of a part of a page, only while it shows. `OwnKeys`: a menu's, before the page's until it goes. |
 | `src/diff.ts` | `diffLines`: the server's diff as lines to show; `changeSaid`: `3 lines added, 1 removed`. |
+| `src/screens/queries/keeper.ts` | `editOf`, `newOf`: what keeps the SQL of a query, or of the new one, as it is typed, also once its page was left; one for each at a level. The one place that sends one. `KeptLine.vue` says how it is with it, `KeptBox.vue` why it is not kept and which of two texts goes on. |
+| `src/screens/queries/given.ts` | What a query's runs are given. The profile, the rows at a time and the kind of each value are kept with the query; the values are in the page's memory, by level and query. |
+| `src/sending.ts` | What the keepers share: how long they wait, how much a closing page may send (`Closing`), and that nothing waits when it closes (`leaveAll`). |
 | `src/screens/queries/rows.ts` | `useRows`: the rows of a cursor that the console holds, and that it is closed when their reader goes. |
 | `src/screens/lakes/` | `trust.ts`: how far a table's rows can be trusted, of its newest version, the last write and the last check. `facts.ts`: what a list says of each table, asked a part at a time, by marks. `jobs.ts`: `useJob`, a job of a table that its page finds again; what it found is asked of the console each time. |
 | `src/lazy.ts` | `lazily`: a page, or a part of one, that is loaded when it is first opened, so that the console's own file stays small. Export a screen's pages from one file, and give the list of screens `lazily(async () => (await import('./pages')).PipelinesPage)` for each (`src/screens/pipelines/load.ts`); a part has a second argument, what it is in words. One that can't be had is among what the shell could not ask: its **Try again** loads it where it is, and so does the next visit. No other loader for a component is needed. |
@@ -213,10 +216,13 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   page would go on saying "Saved". So `untaken.ts` compares what the page shows with the text as an
   exception comes, and again a moment later: a page that opens an editor has to say what it is told
   there (`Opening.untaken`).
-- **A text that is being typed is never replaced, nor dropped, without a word**: ask the keeper
+- **A text that is being typed is never replaced, nor dropped, without a word**: ask a document's keeper
   (`flush`) before a change that is about the text, and have it show another one (`seen`). Only
   toft's own changes are made in it: the new title of what it links to (`State.renames`), and the
-  lines that are carried over into a daily log (`State.carries`).
+  lines that are carried over into a daily log (`State.carries`). SQL has a keeper of its own
+  (`screens/queries/keeper.ts`): a save goes through it (`saving`), a text that came from elsewhere is
+  shown by it (`seen`, which gives the one it took the place of, for the notice's Undo), and no page
+  says "Kept" but by its `state`.
 - **The operations are one list** (`screens/tools/tools.ts`), by module (`groups.ts`): a new module needs
   its few words there, with the path of the screen that shows what it works on. A test says when one
   has none.
