@@ -55,10 +55,10 @@ def test_a_day_a_priority_and_tags_are_read_in_any_order(s, line, title, due, pr
         "Read #a.b", "Look at it !!", "Look at it !hi", "Look at it high!",
         "fri", "24 Dec", "thu 24 Dec", "next week", "!high", "#oracle", "today",
         "Mua cá thu", "Ask fri about the lock", "Ask #oracle about the lock", "Set !high up",
-        "Reply by fri", "Report for 24 Dec", "Notes of the meeting on fri", "Clean up next fri",
-        "Read the alerts every mon", "Read what came last fri", "Put it in the sun",
-        "Meeting notes - 24 Dec", "Deadline: fri", "News of today", "Look into #oracle",
-        "Read the report 1 Dec",  # which is over: it says what the report is of
+        "Reply by fri", "Reply By fri", "Report for 24 Dec", "Notes of the meeting on fri",
+        "Clean up next fri", "Read the alerts every mon", "Read what came last fri",
+        "Put it in the sun", "Meeting notes - 24 Dec", "Deadline: fri", "News of today",
+        "Look into #oracle", "Read the report 1 Dec",  # that day is over
         "Work sat, sun", "Move it from thu to fri", "Meet thu fri", "Set it !high !low",
         "Pay the bill fri 14:00", "Reply tue 24 Dec",
     ],
@@ -78,6 +78,9 @@ def test_what_its_writer_put_back_stays_in_the_title_as_it_stands(s):
     assert read(s, line, keep=["#oracle"]) == ("Ask the DBA #oracle", FRI, HIGH, [])
     assert read(s, line, keep=["#oracle", "fri"]) == ("Ask the DBA fri #oracle", None, HIGH, [])
     assert read(s, line, keep=["fri", "!high", "#oracle"]) == (line, None, None, [])
+    assert read(s, line, keep=["Fri", "#ORACLE"]) == ("Ask the DBA fri #oracle", None, HIGH, [])
+    capitals = "Ask the DBA Thu, 24 Dec !High"  # as `read` says them, and as they are typed
+    assert read(s, capitals, keep=["Thu, 24 Dec", "!High"]) == (capitals, None, None, [])
     assert read(s, line, keep=["thu", "Ask"]) == ("Ask the DBA", FRI, HIGH, ORACLE)
     assert read(s, "Ask Ann, fri #q3", keep=["fri"]) == ("Ask Ann, fri", None, None, ["q3"])
     # of two days one is put back: the other is the only one

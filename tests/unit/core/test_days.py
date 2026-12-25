@@ -125,3 +125,9 @@ def test_a_day_that_ends_a_line_is_found_with_where_it_begins(line, words, day):
 )  # fmt: skip
 def test_what_may_be_no_day_is_found_at_no_line_s_end(line):
     assert day_at_end(line, MONDAY) is None
+
+
+def test_a_day_begins_at_a_word_and_not_where_the_last_forty_characters_do():
+    line = "Read xfri" + " " * 27 + "1 Jan 2027"
+    assert line[-40:].startswith("fri ")  # which that day is
+    assert day_at_end(line, MONDAY) == (line.index("1 Jan"), date(2027, 1, 1))
