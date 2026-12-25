@@ -39,6 +39,7 @@ class Tidy:
         self._open_commands, self._open_reader = open_commands, open_reader
         self._open_session, self._tell = open_session, tell
         self.failed: dict[str, Issue] = {}
+        self.made: Callable[[str, str], None] = lambda level, run_id: None  # told of each run
         self._stopped = False
         self._session: Calls | None = None  # the one that is open now
         self._in_level = threading.Lock()
@@ -106,5 +107,7 @@ class Tidy:
         if not (waiting["deleted"] or waiting["files"]) or self._stopped:
             return None
         with self._open(self._open_session(level)) as session:
-            done = session.dispatch(GC).raise_for_error()
+            done = session.dispatch(GC)
+            self.made(level, done.run_id)
+            done.raise_for_error()
         return next(iter((*done.errors, *done.warnings)), None)

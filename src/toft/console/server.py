@@ -33,6 +33,7 @@ from tornado.httpserver import HTTPServer
 from tornado.web import Application, RequestHandler, stream_request_body
 
 from toft import __version__
+from toft.console.backs import Backs
 from toft.console.cursors import Cursors, OpenIn
 from toft.console.doctors import Doctors
 from toft.console.guard import HERE, Guard, Refusal
@@ -188,13 +189,16 @@ class Console:
         self.toft = toft  # what a command line starts with, as the owner types it
         waits = {"busy_s": limits.busy_s, "alone_s": limits.alone_s}
         self.levels = Levels(open_session, open_reader, open_passing, open_commands, **waits)
-        self.starts = Starts(open_session, open_in)
+        self.backs = Backs()
+        self.starts = Starts(open_session, open_in, self.backs)
         self.cursors = Cursors(open_in)
         self.sizes = Sizes(open_reader)
         self.doctors = Doctors(open_passing, open_commands)
         self.environment = environment  # what every session of it was given, else None
         self.large = Room(limits.large)
         self.tidy = tidy  # what it does by itself once it answers
+        if tidy is not None:
+            tidy.made = self.backs.by_itself
         # each try is a session, and there may be many: they leave no record of themselves
         self.leaving = Leaving(open_passing, unkept)
         self._open_reader = open_reader
@@ -291,19 +295,23 @@ class Console:
             self.levels.give_way(level)
             yield
 
-    def place(self, level: str) -> Place:
+    def place(self, level: str | None) -> Place:
+        """What it has for a request to a level, or for one about the tenants themselves (None):
+        that is no level's, and asks for nothing of its place."""
         return Place(
-            level,
+            level or PERSONAL,
             self._open_reader,
-            lambda: self.levels.worker(level),
+            lambda: self.levels.worker(level or PERSONAL),
             self.starts,
             self.cursors,
             self.sizes,
             self.doctors,
             self.environment,
             self.leaving,
-            lambda: self._held(level),
-            untidied=self.tidy.failed.get(level) if self.tidy is not None else None,
+            lambda: self._held(level or PERSONAL),
+            self.backs,
+            of_tenants=level is None,
+            untidied=self.tidy.failed.get(level or PERSONAL) if self.tidy is not None else None,
         )
 
 
@@ -763,11 +771,12 @@ class _Handler(RequestHandler):
         file = self._file
 
         def work(session: Any) -> dict[str, Any]:
-            # what is about the levels themselves is no level's: it asks for nothing of its place
-            asked = kind(session, named, given, console.place(level or PERSONAL))
+            asked = kind(session, named, given, console.place(level))
             if file is not None and isinstance(asked, Action):
                 asked.file = file
             report = route.answer(asked)
+            if isinstance(asked, Action) and asked.runs_made:
+                report = {**report, "runs_made": asked.runs_made}
             return {**report, "warnings": [problem_shown(w) for w in asked.warnings]}
 
         return work

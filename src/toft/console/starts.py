@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from toft.console.backs import ENDED_WELL, Backs, reads_in
 from toft.console.levels import LevelSession, OpenSession, Worker, bug, stopping
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.ages import stamp
@@ -67,6 +68,8 @@ class Started:
     status: str = RUNNING
     error: Issue | None = None  # why it failed: the first of its errors
     seen: bool = False  # a page showed how it ended, or nobody wants to know
+    # the changes its run made, for Ctrl+Z
+    runs_made: tuple[dict[str, Any], ...] = ()
 
     @property
     def ended(self) -> bool:
@@ -87,8 +90,8 @@ def progress_of(call: Started) -> dict[str, int] | None:
 class Starts:
     """Every call the console's pages started, by the level it was started in."""
 
-    def __init__(self, open_session: OpenSession, open_in: OpenIn) -> None:
-        self._open_session = open_session
+    def __init__(self, open_session: OpenSession, open_in: OpenIn, backs: Backs) -> None:
+        self._open_session, self._backs = open_session, backs
         self._open_in = open_in
         self._lock = threading.Lock()
         self._started: dict[tuple[str, str], Started] = {}  # by its level and `once`, in order
@@ -108,12 +111,14 @@ class Starts:
         personal: bool = False,
         alike: str | None = None,
         dry: bool = False,
+        undoing: tuple[str, ...] | None = None,
     ) -> Started:
         """Start a call, or find the one this `once` started, or one of the level's that still
         runs and is `alike` (what another page asked for in the same words); in `environment`, or
         in the console's own. `own`: the level's worker, for a call that must have the level to
         itself, and is made in the block `held` gives. `personal`: at personal, as `level`
-        reaches it; the run is the level's. `dry`: it changes nothing."""
+        reaches it; the run is the level's. `dry`: it changes nothing. `undoing`: the runs that it
+        takes back."""
         with self._lock:
             if self._closed:
                 raise stopping()
@@ -158,8 +163,19 @@ class Starts:
             if own is None:
                 started.token = session.token
             where = session.personal if personal else session
-            with held(), watched(copied), runs_told(began):
-                return where.dispatch(operation, from_cli=True, **params)
+
+            def make() -> ExecutionResult:
+                with runs_told(began):
+                    return where.dispatch(operation, from_cli=True, **params)
+
+            with held(), watched(copied):
+                made = self._backs.call(level, operation, params, reads_in(where), make, undoing)
+                for run_id in undoing or () if made.status in ENDED_WELL else ():
+                    self._backs.taken_back(run_id, reads_in(where))
+            change = self._backs.change_of(level, started.ran or operation, params, made)
+            if change is not None and run and not dry:
+                started.runs_made = ({**change, "run_id": run[0]},)
+            return made
 
         def ended(future: Future[ExecutionResult]) -> None:
             exc = future.exception()
@@ -200,12 +216,10 @@ class Starts:
         return given
 
     def leave(self, level: str, started_id: str) -> None:
-        """Nobody will ask for this one's answer: the call goes on, and its answer goes. How a dry
-        run ends is nobody's then: it only had that to say."""
+        """Nobody will ask for this one's answer: the call goes on, and its answer goes."""
         with self._lock:
             held = self._of(level, started_id)
             held.result, held.gone = None, True
-            held.seen = held.seen or held.dry
 
     def followed(self) -> list[Started]:
         """The calls of every level that run, and those that ended and no page has shown yet: each

@@ -57,6 +57,7 @@ def test_what_the_page_reads_is_dispatched_with_recording_off(start, target, cal
             "docs.list": {"documents": []},
             "docs.versions": {"versions": []},
             "docs.kinds": {"kinds": []},
+            "docs.show": {},
         }
     )
     assert up.browser.get(ACME + target).status == 200
@@ -88,7 +89,7 @@ def test_what_the_page_reads_is_dispatched_with_recording_off(start, target, cal
 def test_what_changes_something_is_a_dispatch(start, target, body, operation, params):
     up = start({"docs.save": {"version": 2, "edit": 4}})
     assert up.browser.post(ACME + target, body).status == 200
-    assert up.session("acme").calls == [("dispatch", operation, params)]
+    assert up.session("acme").dispatched == [(operation, params)]
 
 
 def test_the_page_says_whether_there_are_more_and_asks_for_no_more_than_it_may(start):
@@ -412,7 +413,7 @@ def test_a_text_kept_aside_is_a_version_and_the_documents_text_stays(real):
     aside = ok(real.post(f"{at}/aside", {"text": "mine"}))
     assert (aside["mine"], aside["theirs"], aside["edit"]) == (2, 3, made["edit"])
     again = ok(real.post(f"{at}/aside", {"text": "mine"}))  # its answer was lost
-    assert again == aside
+    assert {**again, "runs_made": []} == {**aside, "runs_made": []}
     ok(real.post(f"{at}/draft", {**WRITES, "text": "their draft", "base": aside["edit"]}))
     aside = ok(real.post(f"{at}/aside", {"text": "mine again"}))
     assert (aside["mine"], aside["theirs"]) == (5, 6)

@@ -7,6 +7,8 @@ import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import pytest
+
 from toft.core.errors import ErrorCategory
 from toft.session import Session, operations
 
@@ -140,10 +142,15 @@ def test_the_page_of_a_run_asks_only_the_module_that_made_the_change(start):
     assert [one for one in asked if one.endswith(".undoable")] == ["work.undoable"]
 
 
-def test_that_a_catalog_can_t_be_read_does_not_say_that_nothing_can_be_undone(start):
-    """The page takes what is missing in the list for a change that is over."""
-    busy = failed("work.undoable", "CATALOG_BUSY", ErrorCategory.RESOURCE)
-    up = start({"work.undoable": busy, **NO_CHANGE})
+@pytest.mark.parametrize(
+    "read", ["runs.ended", "work.undoable", "tenant.settings", "storage.trash_list"]
+)
+def test_that_a_catalog_can_t_be_read_does_not_say_that_nothing_can_be_undone(start, read):
+    """The page takes what is missing in the list for a change that is over, and what is newest in
+    it for the last change there is."""
+    busy = failed(read, "CATALOG_BUSY", ErrorCategory.RESOURCE)
+    others = {"work.undoable": {"changes": []}, "tenant.settings": {"changes": []}}
+    up = start({**NO_CHANGE, **others, read: busy})
     assert up.browser.get(ACME + "changes").error["code"] == "CATALOG_BUSY"
 
 

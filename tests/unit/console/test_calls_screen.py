@@ -73,15 +73,15 @@ def test_a_call_is_told_while_it_runs_and_how_it_ended_until_that_was_seen(start
         (result("storage.create", {}, status="partial"), "partial", None),
         (
             failed("storage.create", "SCOPE_EXISTS", ErrorCategory.CONFLICT, "it is there", "Go."),
-            "failed", {"code": "SCOPE_EXISTS", "message": "it is there", "hint": "Go."},
+            "failed", {"code": "SCOPE_EXISTS"},
         ),
         (
             failed("storage.create", "JOB_CANCELLED", ErrorCategory.CONFLICT, "stopped", None),
-            "cancelled", {"code": "JOB_CANCELLED", "message": "stopped", "hint": None},
+            "cancelled", {"code": "JOB_CANCELLED"},
         ),
     ],
 )  # fmt: skip
-def test_how_it_ended_is_said_with_why(start, answer, status, error):
+def test_how_it_ended_is_said_with_the_code_of_why(start, answer, status, error):
     up = start({"storage.create": answer})
     begin(up.browser, "storage.create", scope="raw")
     (one,) = over(up.browser)
@@ -177,18 +177,17 @@ def test_a_running_call_that_was_left_is_not_let_go_of_with_the_ended_ones(
     assert id_ in [one["id"] for one in calls(up.browser)]
 
 
-def test_a_dry_run_that_the_page_left_is_nobodys(start, slow):  # noqa: F811
-    """It changed nothing, and whoever wanted to know went away."""
+def test_a_dry_run_that_the_page_left_is_told_as_one(start, slow):  # noqa: F811
+    """Its form was loaded anew, say, and whoever pressed it wants to know that it failed."""
     runs, go, answer = slow
     up = start({"storage.gc": answer})
     id_ = begin(up.browser, "storage.gc", dry_run="true").json()["started"]
     assert runs.wait(START_S)
     assert [one["dry_run"] for one in calls(up.browser)] == [True]
     up.browser.post(f"{ACME}started/{id_}/left", {})
-    assert calls(up.browser) == []
     go.set()
-    until(lambda: up.opened[-1].closed)
-    assert calls(up.browser) == []
+    (one,) = over(up.browser)
+    assert (one["id"], one["dry_run"], one["runs_made"]) == (id_, True, [])
 
 
 def test_the_same_call_that_two_pages_asked_for_is_told_once(start, slow):  # noqa: F811
@@ -199,15 +198,18 @@ def test_the_same_call_that_two_pages_asked_for_is_told_once(start, slow):  # no
     assert one is two and len(calls(up.browser)) == 1
 
 
-def test_why_it_failed_is_all_that_is_told_of_it(start):
-    """Neither its params, nor what it answered, nor a detail of the error."""
-    up = start({"vault.export": failed("vault.export", "X", ErrorCategory.INTERNAL, "no", "Do.")})
+def test_only_the_code_of_why_it_failed_is_told_of_it(start):
+    """Neither its params, nor what it answered, nor the words of the error: a page of another level
+    asks this too, and they may name what is in this one. A page of this one has the run."""
+    why = failed("vault.export", "X", ErrorCategory.INTERNAL, "no plan for Ada", "Ask Ada.")
+    up = start({"vault.export": why})
     begin(up.browser, "vault.export", passphrase="Zq7-plum", path="x")
     said = over(up.browser)
-    assert "Zq7-plum" not in json.dumps(said)
+    assert "Zq7-plum" not in json.dumps(said) and "Ada" not in json.dumps(said)
+    assert said[0]["error"] == {"code": "X"}
     assert set(said[0]) == {
         "id", "level", "operation", "dry_run", "run_id", "began_at", "ended_at", "status", "error",
-        "progress",
+        "progress", "runs_made",
     }  # fmt: skip
 
 

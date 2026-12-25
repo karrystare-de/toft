@@ -46,6 +46,7 @@ from toft.runs.catalog import (
     status_of,
     utc_now,
 )
+from toft.runs.ended import EndedRuns
 from toft.runs.latest import LatestRuns
 from toft.runs.listing import CountRuns, ListRuns, wide
 from toft.runs.logs import Log
@@ -474,6 +475,6 @@ def _not_cancelled(row: RunRow, refused: Issue) -> HandlerError:
 
 
 HANDLERS: tuple[type[Handler], ...] = (
-    ListRuns, CountRuns, LatestRuns, RunMakers, Touching, NamedRuns, Show, Recent, Log, Cancel,
-    Rerun, *presets.HANDLERS, SessionFinished, JobRunning, JobUnbegun, JobCancelled,
+    ListRuns, CountRuns, LatestRuns, RunMakers, Touching, NamedRuns, EndedRuns, Show, Recent, Log,
+    Cancel, Rerun, *presets.HANDLERS, SessionFinished, JobRunning, JobUnbegun, JobCancelled,
 )  # fmt: skip

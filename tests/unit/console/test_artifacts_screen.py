@@ -76,7 +76,7 @@ def test_what_the_page_reads_is_dispatched_with_recording_off(start, target, cal
 def test_what_changes_something_is_a_dispatch(start, target, body, operation, params):
     up = start()
     assert up.browser.post(ACME + target, body).status == 200
-    assert up.session("acme").calls == [("dispatch", operation, params)]
+    assert up.session("acme").dispatched == [(operation, params)]
 
 
 def test_the_page_says_whether_there_are_more_and_asks_for_no_more_than_it_may(start):

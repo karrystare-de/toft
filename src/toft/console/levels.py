@@ -33,6 +33,7 @@ from collections.abc import AsyncIterator, Callable
 from concurrent.futures import Future
 from typing import Any, Protocol
 
+from toft.console.changing import ENDS
 from toft.console.run_script import toft_here
 from toft.contracts import ExecutionResult
 from toft.core.errors import ErrorCategory, HandlerError
@@ -79,8 +80,9 @@ class Problem(Protocol):
 
 
 def problem_shown(problem: Problem) -> dict[str, Any]:
-    """`problem` as a page reads it."""
-    return {"code": problem.code, "message": problem.message, "hint": problem.hint}
+    """`problem` as a page reads it. `over`: there is no use in trying the same again."""
+    said = {"code": problem.code, "message": problem.message, "hint": problem.hint}
+    return said | {"over": True} if problem.code in ENDS else said
 
 
 class Reads(Protocol):

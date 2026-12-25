@@ -1,11 +1,13 @@
 """The calls that this console's pages started, in every level: which run, and how those ended that
 no page has shown yet. Any page follows them by one question, wherever its reader is by then and
 after a reload. They are in the console's memory, so asking opens no session, waits for no level
-and is no run; a call of a terminal or a notebook is none of them."""
+and is no run; a call of a terminal or a notebook is none of them.
+
+Every page of every level gets this, so it says of one that failed its error's code alone: the words
+of an error may name what its level alone may show. A page of that level has them from the run."""
 
 from __future__ import annotations
 
-from toft.console.levels import problem_shown
 from toft.console.screens.base import Action, Asked, Report, Route
 from toft.console.screens.fields import invalid
 from toft.console.starts import Started, progress_of
@@ -34,8 +36,9 @@ def _told(call: Started) -> Report:
         "began_at": call.began_at,
         "ended_at": call.ended_at,
         "status": call.status,
-        "error": None if call.error is None else problem_shown(call.error),
+        "error": None if call.error is None else {"code": call.error.code},
         "progress": progress_of(call),
+        "runs_made": list(call.runs_made),
     }
 
 

@@ -173,7 +173,7 @@ def test_an_archived_profile_is_reached_by_its_id_and_has_its_own_runs(page):
 def test_an_add_gives_what_the_command_would(page):
     given = {"host": "db1", "port": "1521", "ssl": "true", "note": "a=b, c"}
     made = add(page, settings=given, tag="", classification="restricted", secret="")
-    assert made.keys() == {"name", "id", "has_secret", "run_id", "warnings"}
+    assert made.keys() == {"name", "id", "has_secret", "run_id", "runs_made", "warnings"}
     one = listed(page)["erp"]
     assert one["settings"] == {"host": "db1", "port": 1521, "ssl": True, "note": "a=b, c"}
     assert (one["environment"], one["classification"]) == (None, "restricted")
@@ -314,7 +314,7 @@ def test_a_production_profile_is_tested_after_a_yes_in_a_session_of_production(p
 def test_a_copy_is_on_the_clipboard_and_the_page_is_told_how_long(page, clipboard):
     add(page, secret=SECRET)
     done = said(page.post(f"{VAULT}/profile/erp/copy"))
-    assert done.keys() == {"profile", "copy", "clears_in_s", "run_id", "warnings"}
+    assert done.keys() == {"profile", "copy", "clears_in_s", "run_id", "runs_made", "warnings"}
     assert clipboard.text == SECRET and done["clears_in_s"] == 30
     clipboard.pass_time(12)
     now = said(page.get(f"{VAULT}/copied"))

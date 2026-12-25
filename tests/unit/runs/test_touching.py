@@ -4,6 +4,7 @@ is. The work plugin's initiatives ask both: what moved last, and which runs belo
 from __future__ import annotations
 
 import json
+import sqlite3
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -272,3 +273,37 @@ def test_a_history_of_an_older_toft_tells_what_its_runs_changed(older, home):
     assert touching(older, {"g": ["A"], "h": ["B"]}) == {
         "g": [(first, ["A"])], "h": [(first, ["B"])],
     }  # fmt: skip
+
+
+def ended(s, **params) -> list[str]:
+    return [one["run_id"] for one in ok(s.read("runs.ended", **{"since": "1h", **params}))["runs"]]
+
+
+def test_the_runs_that_ended_well_are_told_the_last_to_end_first(s, home):
+    first = make(s, "A", says={"changed": 0, "other": "y"}, dry_run=False)
+    make(s, "A", dry_run=True)
+    partly = make(s, "B", fails=True)
+    err(s.dispatch("maker.write", ids="not a list"))
+    parent = make(s, of_child=["C"])
+    with Session("acme", opened_by="console") as console:
+        page = make(console, "D", by="read")
+    assert ended(s) == [page, parent, partly, first]  # the child is a part of its parent
+    assert ended(s, opened_by="console") == [page] and ended(s, limit=2) == [page, parent]
+    line = ok(s.read("runs.ended", since="1h"))["runs"][-1]
+    assert (line["operation"], line["artifacts"]) == ("maker.write", ["A"])
+    assert line["report"] == {"changed": 0} and line["params"]["ids"] == ["A"]
+    assert line["at"] == rows(home)[0]["finished_at"]
+
+
+def test_what_ended_before_the_moment_is_left_out(s, home):
+    make(s, "A")
+    with sqlite3.connect(home / "tenants/acme/catalogs/runs.sqlite") as cat:
+        cat.execute("UPDATE runs SET finished_at = '2026-12-01T00:00:00.000+00:00'")
+    long = make(s, "B")  # it began before the moment, and ended since
+    with sqlite3.connect(home / "tenants/acme/catalogs/runs.sqlite") as cat:
+        cat.execute("UPDATE runs SET started_at = '2026-12-01T00:00:00.000+00:00'")
+    assert ended(s) == [long]
+
+
+def test_a_level_with_no_history_yet_has_none_that_ended(s):
+    assert ended(s) == []

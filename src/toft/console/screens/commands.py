@@ -328,6 +328,8 @@ def started(asked: Asked) -> Report:
         asked.warnings += call.result.warnings
         fields = next(i.params_cls for i in asked.operations() if i.name == call.operation)
         said |= answer(call.result, describe(fields))
+    if call.runs_made:
+        said["runs_made"] = list(call.runs_made)
     if call.operation in GIVEN_ONCE:
         asked.taken(call.id)
     return said

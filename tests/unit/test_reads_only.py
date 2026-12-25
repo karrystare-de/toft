@@ -98,6 +98,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "runs.kept": {"run_id": "{run}"},
     "runs.latest": {"operations": ["query.save"], "key": "id"},
     "runs.list": {"all": True, "wide": True},
+    "runs.ended": {"since": "1h"},
     "runs.log": {"run_id": "{job}"},
     "runs.names_profile": {"profile": "app"},
     "runs.preset_show": {"name": "raw"},

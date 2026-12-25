@@ -1,58 +1,102 @@
-"""Which changes of a level can still be taken back, and by what: the one place that says it, for
-Undo on a run's page, for Ctrl+Z, and for the undo itself.
+"""What was changed in a level in the last hour, what of it can still be taken back, and by what:
+the one place that says it, for Ctrl+Z, for Undo on a run's page, and for the undo itself. The rule
+is the design's ("Undo reaches back").
 
 toft keeps what a change replaced for an hour, and the module that made it says which of its runs it
 still has that of: `<module>.undo` takes one back, and `<module>.undoable`, which is beside every
 such one, lists them. So a module is found here without being named. Two changes are taken back in
 another way: the settings of the level, by `tenant.undo_settings`, and what went to the trash, by
-`storage.restore`."""
+`storage.restore`. For what no module keeps, the console itself does (`toft.console.backs`)."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from toft.console.backs import BACKS, reads_in
+from toft.console.changing import is_change
 from toft.console.screens.base import Action, Asked, Report, Route
+from toft.console.screens.fields import invalid
 from toft.contracts import Issue
-from toft.core.errors import HandlerError
+from toft.core.ages import stamp
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.ids import new_id
 
-UNDO_FOR = timedelta(hours=1)  # as the modules have it, for what went to the trash
+UNDO_FOR = timedelta(hours=1)  # as the modules have it
 CHANGED = ("success", "partial")  # how a run that changed something ended
 SET_WORDS, UNDO_WORDS = "tenant.set_promote_words", "tenant.undo_settings"
 TRASH = "storage.trash"
 NAMED = 10  # as many changes as Ctrl+Z goes back through say what they were of by its name
+AT_ONCE = 200  # runs that one press takes back: as many files as are added at once, and more
 
 
 def changes(asked: Asked) -> Report:
-    """The changes that a console made in the level and that can still be undone, the newest
-    first: what Ctrl+Z goes back through. The list is whole, or this fails: a change that is not
-    in it can't be undone any more."""
+    """What the console's pages changed in the level in the last hour and is in effect, the newest
+    first, each with whether it can be taken back: what Ctrl+Z goes back through. The list is
+    whole, or this fails: a page that can't tell what is newest takes nothing back."""
+    since = stamp(datetime.now(UTC) - UNDO_FOR)
+    ran = asked.read("runs.ended", since=since, opened_by="console")["runs"]
+    mine = [run for run in in_effect(asked, ran) if run["operation"] not in (UNDO_WORDS,)]
     of = {run: thing for m in sorted(_modules(asked)) for run, thing in _of_module(asked, m)}
-    ids = [*of, *_of_settings(asked), *_of_trash(asked)]
-    named = asked.read("runs.named", ids=ids)["runs"] if ids else []
-    # an undo is no change to go back through: Ctrl+Z again would only do it over
-    mine = [r for r in named if r["opened_by"] == "console" and r["operation"] != UNDO_WORDS]
-    mine.sort(key=lambda run: run["run_id"], reverse=True)
-    things = [thing for run in mine[:NAMED] if (thing := of.get(run["run_id"]))]
-    shown = asked.read("artifacts.named", ids=things)["artifacts"] if things else []
-    names = dict(zip(things, (one["name"] for one in shown), strict=True))
+    can = {*of, *_of_settings(asked), *_of_trash(asked)}
+    named = [_thing_of(run, of) for run in mine[:NAMED]]
+    ids = list(dict.fromkeys(thing for thing in named if thing))
+    shown = asked.read("artifacts.named", ids=ids)["artifacts"] if ids else []
+    names = dict(zip(ids, (one["name"] for one in shown), strict=True))
     told = [
-        {"run_id": r["run_id"], "operation": r["operation"],
-         "about": names.get(of.get(r["run_id"])) or r["about"],
-         "at": r["finished_at"] or r["started_at"]}
-        for r in mine
+        {"run_id": run["run_id"], "operation": run["operation"],
+         "about": names.get(thing) if thing else run["about"],
+         "at": run["at"], "undoable": run["run_id"] in can or _here(asked, run["run_id"])}
+        for run, thing in zip(mine, [*named, *[None] * len(mine)], strict=False)
     ]  # fmt: skip
     return {"changes": told}
+
+
+def in_effect(asked: Asked, ran: Sequence[Report]) -> list[Report]:
+    """Those of the runs, the last to end first, that changed something which nothing took back.
+    An undo is no change to go back through: Ctrl+Z again would only do it over."""
+    gone: set[str] = set()
+    found = []
+    for run in ran:
+        run_id, kept = run["run_id"], asked.backs.of(run["run_id"])
+        undoes = _undone_by(run) if kept is None or kept.undoes is None else kept.undoes
+        if undoes is not None:
+            if run_id not in gone:  # an undo that was undone took nothing back in the end
+                gone.update(undoes)
+        elif run_id in gone or (kept is not None and kept.same):
+            continue
+        elif is_change(run["operation"], run["params"], run["report"]):
+            found.append(run)
+    return found
+
+
+def _undone_by(run: Mapping[str, Any]) -> tuple[str, ...] | None:
+    """The run that this one took back, by run history; None of one that is no undo."""
+    if not run["operation"].endswith(".undo") and run["operation"] != UNDO_WORDS:
+        return None
+    return (str(run["params"].get("run_id") or "").strip().upper(),)
+
+
+def _thing_of(run: Mapping[str, Any], of: Mapping[str, str | None]) -> str | None:
+    return of.get(run["run_id"]) or next(iter(run["artifacts"]), None)
+
+
+def _here(asked: Asked, run_id: str) -> bool:
+    """Whether the console itself can take the level's run back."""
+    kept = asked.backs.of(run_id)
+    return kept is not None and kept.level == asked.kept_as and asked.backs.can(run_id)
 
 
 def can_be_undone(asked: Asked, shown: Mapping[str, Any]) -> bool:
     """Whether the change of a run, as `runs.show` shows it, can be taken back now: whoever made
     it, in a terminal or a notebook too. When that can't be read, the run's page is without it, and
     says why."""
-    operation, run_id = str(shown.get("operation", "")), shown.get("run_id")
+    operation, run_id = str(shown.get("operation", "")), str(shown.get("run_id"))
     if shown.get("status") not in CHANGED:
         return False
+    if _here(asked, run_id):
+        return True
     try:
         if operation == TRASH:
             return run_id in _of_trash(asked)
@@ -66,8 +110,45 @@ def can_be_undone(asked: Asked, shown: Mapping[str, Any]) -> bool:
 
 
 def undo(asked: Action) -> Report:
-    """Take back what a run changed: the run says whose it was. That module says why it can't."""
-    run_id = asked.path["run_id"]
+    """Take back what a run changed, and the runs `with` it, which were made in one act: all of
+    them or, when one can't be, none, and the module or the console says why."""
+    runs = [asked.path["run_id"], *_with(asked)]
+    here = [run_id for run_id in runs if _here(asked, run_id)]
+    if len(runs) > 1:  # none is taken back before each is known to be as it was left
+        for run_id in here:
+            asked.backs.calls(run_id, reads_in(asked.session))
+    report: Report = {}
+    for run_id in runs:
+        asked.undoing = (run_id,)
+        report = _undo_here(asked, run_id) if run_id in here else _undo_there(asked, run_id)
+    return report
+
+
+def _with(asked: Asked) -> list[str]:
+    given = asked.given.get("with") or []
+    if not isinstance(given, list) or len(given) > AT_ONCE or not all(
+        isinstance(one, str) for one in given
+    ):  # fmt: skip
+        raise invalid("`with` is a list of runs' ids", "Reload the page.")
+    return given
+
+
+def _undo_here(asked: Action, run_id: str) -> Report:
+    """What the console keeps of it says how; what may take long is started, and followed."""
+    backs, read = asked.backs, reads_in(asked.session)
+    report: Report = {}
+    for operation, params in backs.calls(run_id, read):
+        if backs.waits(run_id):
+            return {"started": asked.start(operation, params, new_id()).id}
+        report = asked.do(operation, from_cli=False, **params)
+    backs.taken_back(run_id, read)
+    return report
+
+
+def _undo_there(asked: Action, run_id: str) -> Report:
+    """Its module keeps what it replaced: the run says whose it was."""
+    if asked.kept_as is None:  # a tenant's own runs are read in the tenant alone
+        raise forgotten()
     try:
         run = asked.read("runs.show", run_id=run_id)
     except HandlerError as exc:
@@ -79,8 +160,20 @@ def undo(asked: Action) -> Report:
         return asked.do(UNDO_WORDS, name=asked.level, run_id=run_id)
     if operation == TRASH and (trash_id := _report(run).get("trash_id")):
         return asked.do("storage.restore", trash_id=trash_id)
+    if operation in BACKS:
+        raise forgotten()
     module = operation.partition(".")[0]
     return asked.do(f"{module if module in _modules(asked) else 'artifacts'}.undo", run_id=run_id)
+
+
+def forgotten() -> HandlerError:
+    return HandlerError(
+        ErrorCategory.NOT_FOUND,
+        "CHANGE_NOT_FOUND",
+        "it can't be undone any more: toft keeps what it replaced for an hour, while the console "
+        "runs, and until it is undone",
+        "Look at it, and change it as you want it now.",
+    )
 
 
 def _modules(asked: Asked) -> set[str]:
@@ -123,5 +216,7 @@ def _of_trash(asked: Asked) -> Iterable[str]:
 
 ROUTES = (
     Route("GET", "changes", changes),
-    Route("POST", "changes/{run_id}/undo", undo),
+    Route("POST", "changes/{run_id}/undo", undo, takes=("with",)),
+    # of a tenant itself, which is in no level
+    Route("POST", "tenants/changes/{run_id}/undo", undo, of="tenants"),
 )
