@@ -2,6 +2,7 @@
 // stand for them here; that each page has it is in tests/lists.test.ts.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { beside, shownTabs } from '../src/tabs'
+import { REAL } from './answers'
 import { type Answers, type Asked, close, counts, later, open, refused, row, settled, type ShownPage } from './page'
 
 afterEach(() => { beside.value = null; close(); vi.unstubAllGlobals() })
@@ -591,7 +592,10 @@ describe('back', () => {
     await went(page, 'Tab')
     page.all('main [data-row=B] a')[0]?.focus()
     side.focus()
+    page.answers['/api/levels/acme/artifacts'] = { ...REAL.artifacts, artifacts: [{ ...REAL.artifacts.artifacts[0], id: 'B' }] } // known by the same name
     await page.click(page.the('nav a', 'Artifacts'))
+    await settled()
+    expect(page.all('main [data-row=B]')).toHaveLength(1)
     const shut = page.button('Close this side')
     shut.focus()
     await page.click(shut)
