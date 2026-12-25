@@ -218,7 +218,8 @@ time to close them: they show as open until they expire, or until **Finish now**
   many jobs have ended and wait to be collected: they wait until the tenant is back. A new tenant gets
   the lowest free number and the first free colour, which its form says beforehand. **Colour** gives a
   tenant another one, archived or not: the arrows and `Enter` pick it. One that another tenant has is
-  swapped with it in one step, and **Undo** swaps them back, unless a third tenant took part since. The
+  swapped with it in one step, and **Undo** swaps them back, unless either colour
+  changed hands again since. The
   tabs that are open follow at once; a change made in a terminal reaches them within half a minute.
   A tenant's page has its **promote word list**, in the tenant's own level only: any other level has
   how many words there are. When another page or a terminal changed the list while you typed, nothing

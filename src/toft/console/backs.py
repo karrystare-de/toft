@@ -213,7 +213,7 @@ HAVE = "who has "  # before a colour: the names of the tenants that have it
 
 def _colours(read: Read, at: str) -> Thing:
     """A tenant by who has each colour, as a change of one swaps it with another tenant's: it is
-    as it was left while no third tenant came to have either."""
+    as it was left while both colours are with the tenants that had them then."""
     listed = read("tenant.list")["tenants"]
     mine = next((tenant for tenant in listed if tenant["name"] == at), None)
     if mine is None:
