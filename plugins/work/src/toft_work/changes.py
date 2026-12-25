@@ -18,6 +18,7 @@ from dataclasses import asdict, dataclass
 from datetime import date
 from typing import Any
 
+from toft.contracts import Issue
 from toft.core.ages import stamp
 from toft.core.days import day_text, parse_day
 from toft.core.descriptions import refuse_secret
@@ -29,7 +30,7 @@ from toft_work.base import WorkChange
 from toft_work.belonging import link_of
 from toft_work.catalog import CLOSED, TaskRow
 from toft_work.halfway import Making
-from toft_work.lines import read_line
+from toft_work.lines import lines_after, read_line
 from toft_work.params import (
     CLEARED,
     AddParams,
@@ -213,7 +214,17 @@ class Add(MakesTask):
         )  # fmt: skip
         id_, report = self.make(request, asked)
         report |= {"tags": tags, "read": [asdict(one) for one in line.read]}
-        return Outcome(report=report, artifacts=(id_,))
+        warnings = _no_task(lines_after(p.line), id_)
+        return Outcome(report=report, warnings=warnings, artifacts=(id_,))
+
+
+def _no_task(lines: int, id_: str) -> tuple[Issue, ...]:
+    """That this many lines after the first are in no task; not what they say."""
+    if not lines:
+        return ()
+    more = "1 more line is" if lines == 1 else f"{lines} more lines are"
+    hint = f'Add each by itself, or keep them with it: toft work update {id_} --description "..."'
+    return (Issue("LINES_LEFT", f"only the first line was added: {more} in no task", hint),)
 
 
 @dataclass(frozen=True, kw_only=True)

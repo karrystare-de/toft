@@ -100,7 +100,8 @@ Plugin `toft-work` (import `toft_work`), module `work`.
   | `fri` | `fri` | a task has a title |
 
   `--keep fri` leaves a word in the title that would be read; `Watch the film fri` needs that. Of
-  several lines only the first is read. `work create` reads nothing: its title is what you give it.
+  several lines only the first is added, and a warning says how many were not. `work create` reads
+  nothing: its title is what you give it.
 - **Status** is `open`, `in_progress`, `waiting`, `done` or `dropped`. A waiting task says who or what it waits for, on one line
   (`--waiting-for`), and forgets it when it goes on. Setting a task done with subtasks still open
   is allowed, and says how many are left.

@@ -109,6 +109,11 @@ def read_line(
     )
 
 
+def lines_after(line: str) -> int:
+    """How many lines with words come after the first one, which alone is read."""
+    return sum(1 for one in line.strip().split("\n")[1:] if one.strip())
+
+
 def _as_words(text: str) -> str:
     """`text` as it is compared: which space, comma or full stop stands between two words, or how
     a letter with a mark was typed, says nothing. The console's AddLine.vue does the same."""

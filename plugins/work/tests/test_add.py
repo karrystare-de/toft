@@ -54,6 +54,21 @@ def test_a_line_that_was_read_before_midnight_means_the_same_after_it(s, clock):
     assert "`read_on`" in error.message and "Atreyu" not in error.message
 
 
+@pytest.mark.parametrize(
+    ("line", "more"),
+    [("Ask the DBA fri\nabout Atreyu\n\n  \nand the lock", "2 more lines are"),
+     ("\n Ask the DBA fri\r\nabout Atreyu", "1 more line is"), ("Ask the DBA fri\n \n", None)],
+)  # fmt: skip
+def test_lines_after_the_first_are_in_no_task_and_it_says_so(s, line, more):
+    result = s.dispatch("work.add", line=line)
+    made = ok(result)
+    assert (made["title"], made["due"]) == ("Ask the DBA", "2026-12-25")
+    assert [w.code for w in result.warnings] == (["LINES_LEFT"] if more else [])
+    for warning in result.warnings:
+        assert more in warning.message and "Atreyu" not in warning.message + warning.hint
+        assert f"toft work update {made['id']} --description" in warning.hint
+
+
 def test_it_may_be_a_subtask_or_belong_to_an_initiative(s):
     parent, billing = new(s, "Compare the engines"), start(s, "Billing")
     sub = ok(s.dispatch("work.add", line="Time a full load fri", parent=parent))
@@ -85,6 +100,11 @@ def test_a_title_that_can_t_be_one_is_refused_as_ever(s, line, code):
     error = refused(s.dispatch("work.add", line=line), code)
     assert "hunter2" not in error.message
     assert listed(s) == []
+
+
+def test_a_refusal_says_the_name_of_the_operation_that_was_called(s):
+    error = refused(s.dispatch("work.add", line="personal:Reply fri"), "PERSONAL_READ_ONLY")
+    assert "work.add" in error.message
 
 
 def test_run_history_keeps_no_word_of_the_line(s):
