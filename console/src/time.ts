@@ -49,6 +49,16 @@ export function lasting(seconds: number): string {
   return `${n} ${unit}${n === 1 ? '' : 's'}`
 }
 
+/** How long something took from `from` to `to` (a moment, or the page's own clock), as run history
+ * says it: `7s`, `1m05s`, `2h03m`. */
+export function lasted(from: string, to: string | number | null): string {
+  const [began, ended] = [read(from), typeof to === 'number' ? new Date(to) : read(to)]
+  if (!began || !ended) return NONE
+  const s = Math.max(0, Math.floor((ended.getTime() - began.getTime()) / 1000)) // two clocks may differ
+  if (s < 60) return `${s}s`
+  return s < 3600 ? `${Math.floor(s / 60)}m${two(s % 60)}s` : `${Math.floor(s / 3600)}h${two(Math.floor((s % 3600) / 60))}m`
+}
+
 /** How long until `iso`. */
 export function until(iso: string | null | undefined, now = new Date()): string {
   const at = read(iso)
