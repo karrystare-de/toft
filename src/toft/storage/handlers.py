@@ -18,6 +18,7 @@ from toft.contracts import Issue
 from toft.core.ages import parse_age
 from toft.core.classification import DEFAULT_LEVEL, Classification, strictest
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.ids import is_id
 from toft.core.names import validate_segment
 from toft.core.params import Params
 from toft.core.personal import (
@@ -98,6 +99,14 @@ class CreateParams(Params):
     )
     dry_run: bool = field(
         default=False, metadata={"help": "Only say whether the scope would be made."}
+    )
+    id: str | None = field(
+        default=None,
+        metadata={
+            "help": "The id it gets, which the module that asks chose and kept before: asked "
+            "again, this is the scope that has it.",
+            "internal": True,
+        },
     )
 
 
@@ -239,6 +248,8 @@ class Create(StorageHandler):
 
     def on_handle(self, request: Request) -> Outcome:
         p: CreateParams = request.params
+        if p.id is not None and (made_before := self.with_id(p.id)) is not None:
+            return made_before
         purpose, classification, config = p.purpose, p.classification, None
         source = self._source(p, request.value)
         if p.kind == "project":
@@ -273,16 +284,34 @@ class Create(StorageHandler):
             if config is not None:
                 setup = partial(
                     projects.scaffold, tenant=self.tenant, config=config, found=found, cat=cat,
-                    source=source,
+                    source=source, remember=p.id is not None,
                 )  # fmt: skip
             report = scopes.create(
                 cat, self.tenant, p.scope, p.kind, alias=p.alias,
                 classification=classification, purpose=purpose, who=who, setup=setup, made=made,
+                id_=p.id,
             )  # fmt: skip
             row = scopes.find_scope(cat, report["name"])
             warnings = registration.created(self.context, cat, self.tenant, row, made)
         made_one = row.artifact_type is not None and not warnings
         return Outcome(report=report, warnings=warnings, artifacts=(row.id,) if made_one else ())
+
+    def with_id(self, id_: str) -> Outcome | None:
+        """The scope that an earlier call made under `id_`, its artifact with it if that call was
+        killed before it had one; None when there is none."""
+        if not is_id(id_):
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                "`id` is not an id that toft makes",
+                "Pass one of toft.core.ids.new_id().",
+            )
+        with read_catalog(self.tenant) as cat:
+            row = None if cat is None else cat.scope_with_id(id_)
+        if row is None:
+            return None
+        registration.sync(self.context, row)
+        return Outcome(report=scopes.describe(self.tenant, row), artifacts=(row.id,))
 
     @staticmethod
     def _source(p: CreateParams, value: Any) -> dict[str, str] | None:

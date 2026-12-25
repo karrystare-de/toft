@@ -15,6 +15,7 @@ from __future__ import annotations
 import contextlib
 import difflib
 import functools
+import hashlib
 import os
 import posixpath
 import random
@@ -681,6 +682,7 @@ def scaffold(
     found: Tools,
     cat: StorageCatalog,
     source: dict[str, str] | None = None,
+    remember: bool = False,
 ) -> scopes.Filled:
     """Choose the project's debug port, then write the template's files that are not there
     yet, then `git init` and one first commit of them: `scopes.create`'s setup for a project,
@@ -688,7 +690,8 @@ def scaffold(
     and an undo that removes what it made; when it fails, it undoes itself before it raises.
     A folder that already holds a git repository keeps it, and gets no commit. With `source`
     the project is made of those files instead of the template's, in a folder that holds
-    nothing yet."""
+    nothing yet. `remember`: the catalog keeps what each file it wrote held, so that another
+    one is told from it later (`storage.since_made`)."""
     root = scopes.checked_folder(tenant, row.name)
     if source is not None:
         refuse_filled(row, root)
@@ -727,6 +730,13 @@ def scaffold(
                 folders.append(folder)
             path.write_text(text)
             written.append(path)
+        if remember:  # one kept is toft's too when a call that was killed wrote it
+            ours = {rel: digest(text.encode()) for rel, text in files.items()}
+            for rel in kept:
+                file = scopes.scoped(tenant, row, rel, writable=False)
+                if not (file.is_file() and digest(file.read_bytes()) == ours[rel]):
+                    del ours[rel]
+            cat.keep_made_files(row.id, ours)
         report: dict[str, Any] = {
             "project_kind": config.kind.value if source is None else None,
             "package": template.package_name(row.name) if source is None else None,
@@ -752,6 +762,10 @@ def scaffold(
         undo()
         raise
     return scopes.Filled(report, undo)
+
+
+def digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
 
 
 def _missing_folders(path: ScopedPath) -> list[ScopedPath]:
