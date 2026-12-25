@@ -491,7 +491,7 @@ def _place(exc: BaseException, sql: str, before: str, *, with_binds: bool) -> in
     at = int(position) - 1 - len(before)
     if at < 0:
         return None
-    return psycopg_at(sql, at) if with_binds else min(at, len(sql))
+    return psycopg_at(sql, at) if with_binds else at
 
 
 def _driver() -> Any:

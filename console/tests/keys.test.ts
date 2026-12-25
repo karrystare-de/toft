@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { onKey, openedBy, shownKeys } from '../src/keys'
+import { createApp, nextTick } from 'vue'
+import { onKey, openedBy, shownKeys, useTakenKey } from '../src/keys'
+import { broken } from '../src/opened'
 
 const offs: (() => void)[] = []
 const on = (keys: string, run: () => void) => offs.push(onKey(keys, run))
@@ -71,6 +73,26 @@ describe('keys', () => {
     expect(run).not.toHaveBeenCalled()
     press({ key: 'Enter', code: 'Enter' })
     expect(run).toHaveBeenCalledTimes(1)
+  })
+  it('knows a key that the editor takes itself: nothing else in the view may have it', async () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const ran = vi.fn()
+    const app = createApp({
+      setup() {
+        useTakenKey(() => 'Ctrl+/', 'comments lines')
+        return () => null
+      },
+    })
+    app.mount(document.body.appendChild(document.createElement('div')))
+    await nextTick()
+    // the page does nothing for it, and leaves it to who has the focus
+    expect([press({ key: '/', code: 'Slash', ctrlKey: true }).defaultPrevented, broken.value]).toEqual([false, null])
+    on('Ctrl+/', ran)
+    await nextTick()
+    expect(String(broken.value)).toContain('Ctrl+/ is for two things in one view')
+    app.unmount()
+    broken.value = null
+    said.mockRestore()
   })
   it('shows keys as they are on the keyboard', () => {
     expect(shownKeys('Alt+ArrowLeft')).toEqual(['Alt', '←'])

@@ -60,7 +60,7 @@ const goesOn = (part: string, engine: string): boolean => (tokensOf(`${part}.`, 
 const pairs = EditorView.inputHandler.of((view, from, to, typed) => {
   const { state } = view
   const { main } = state.selection
-  if (view.composing || state.readOnly || from !== main.from || to !== main.to || state.doc.length > COLOURED_MAX) return false
+  if (view.compositionStarted || state.readOnly || from !== main.from || to !== main.to || state.doc.length > COLOURED_MAX) return false
   const next = state.sliceDoc(to, to + 1)
   if (from === to && next === typed && isClosed(state, to)) {
     view.dispatch({ selection: { anchor: to + 1 }, scrollIntoView: true, userEvent: 'select' })

@@ -38,6 +38,12 @@ it.each<[string, string, string[]]>([
   ['oracle', `<<main>>\nDECLARE n NUMBER; ${BLOCK}\n/\nSELECT 2`, [`<<main>>\nDECLARE n NUMBER; ${BLOCK}`, 'SELECT 2']],
   ['oracle', `CREATE OR REPLACE PROCEDURE p IS ${BLOCK}\r\n/\r\nSELECT 2`, [`CREATE OR REPLACE PROCEDURE p IS ${BLOCK}`, 'SELECT 2']],
   ['oracle', `${FUNCTION}\n/\nSELECT 2;`, [FUNCTION, 'SELECT 2']],
+  ...['PACKAGE p IS', 'package body p is', 'TYPE t AS OBJECT (a INT);', 'EDITIONABLE FUNCTION f RETURN INT IS', 'noneditionable trigger t before insert on o', 'EDITIONABLE PACKAGE BODY p IS']
+    .flatMap((what) => ['CREATE', 'create or replace'].map((creates): [string, string, string[]] =>
+      ['oracle', `${creates} ${what} ${BLOCK}\n/\nSELECT 2`, [`${creates} ${what} ${BLOCK}`, 'SELECT 2']])),
+  ['oracle', 'BEGIN WORK; SELECT 2', ['BEGIN WORK', 'SELECT 2']],
+  ['oracle', 'SELECT 8\n/ 2\nFROM dual; SELECT 2', ['SELECT 8\n/ 2\nFROM dual', 'SELECT 2']], // a division
+  ['oracle', 'SELECT 8\n/ -- half\n2 FROM dual; SELECT 2', ['SELECT 8\n/ -- half\n2 FROM dual', 'SELECT 2']],
   ['oracle', 'WITH function AS (SELECT 1 FROM dual) SELECT 2 FROM function; SELECT 3', ['WITH function AS (SELECT 1 FROM dual) SELECT 2 FROM function', 'SELECT 3']],
   ['oracle', 'SELECT 1 FROM dual\n/\nSELECT 4 / 2 FROM dual', ['SELECT 1 FROM dual', 'SELECT 4 / 2 FROM dual']],
   ['oracle', 'CREATE TABLE t (a INT); SELECT 2', ['CREATE TABLE t (a INT)', 'SELECT 2']],

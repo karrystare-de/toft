@@ -92,12 +92,20 @@ def test_the_place_is_right_after_tabs_and_letters_of_more_than_a_byte(
         ("00923", "orders", "SQL_NOT_READ", "orders: FROM is missing, or stands in the wrong"),
         ("00911", ",", "SQL_NOT_READ", "`,`: the SQL cannot be read on from here"),
         ("00907", "orders", "BRACKET_MISSING", "orders: a closing bracket is missing"),
+        ("00906", "regin", "BRACKET_MISSING", "regin: an opening bracket is missing"),
+        ("00900", "SELECT", "SQL_NOT_READ", "SELECT: the SQL cannot be read on from here"),
+        ("00905", "regin", "SQL_NOT_READ", "regin: a keyword is missing before this"),
+        ("00920", "FROM", "SQL_NOT_READ", "FROM: a comparison is missing before this"),
+        ("00921", "orders", "SQL_NOT_READ", "orders: the SQL ends too early"),
+        ("03048", "regin", "SQL_NOT_READ", "regin: the SQL cannot be read on from here"),
+        ("03049", "FROM", "SQL_NOT_READ", "FROM: the SQL cannot be read on from here"),
+        ("01756", "regin", "SQL_NOT_READ", "regin: a text in single quotes never ends"),
         # a code toft has no sentence for says what it always said, and where
         ("00998", "regin", "DB_FAILED", "regin: the database of profile 'erp' failed the call"),
     ],
 )
 def test_oracle_s_commonest_codes_in_plain_words(s, erp, oracle, ora, word, code, why):
-    sql = "SELECT foo(id),\n regin\nFROM orders"
+    sql = "-- why\nSELECT foo(id),\n regin\nFROM orders"
     oracle.fail[sql] = refused_at(f"ORA-{ora}: {SAID}", sql, word)
     e = failed(s.dispatch("db.fetch_all", profile=erp, sql=sql), code)
     line = sql[: sql.rindex(word)].count("\n") + 1
@@ -258,6 +266,32 @@ def test_an_oracle_error_of_the_rows_has_no_place(s, erp, oracle):
     oracle.fail[sql] = OracleDatabaseError(OracleFault(f"ORA-01722: {SAID}", 8))
     e = failed(s.dispatch("db.fetch_all", profile=erp, sql=sql), "DB_FAILED")
     assert e.at is None and e.message.startswith("the database of profile 'erp'")
+
+
+def test_a_place_that_oracle_can_not_say_in_two_bytes_is_none(s, erp, oracle):
+    """Its offset is the rest of a division then: another place."""
+    sql = f"SELECT '{'x' * 65_600}',\n regin FROM orders"
+    oracle.fail[sql] = OracleDatabaseError(OracleFault(f"ORA-00904: {SAID}", 12))
+    e = failed(s.dispatch("db.fetch_all", profile=erp, sql=sql), "NO_SUCH_COLUMN")
+    assert e.at is None and "line" not in e.message
+
+
+@pytest.mark.parametrize("position", ["3", "0", "", "x", None])
+def test_a_place_before_the_query_that_postgres_was_sent_is_none(s, shop, postgres, position):
+    """In the DECLARE ... CURSOR FOR that psycopg puts there."""
+    sql = "SELECT regin\nFROM orders"
+    postgres.fail[sql] = PgError(SAID, "42703")
+    postgres.fail[sql].diag.statement_position = position
+    e = failed(s.dispatch("db.fetch_all", profile=shop, sql=sql), "NO_SUCH_COLUMN")
+    assert e.at is None and "line" not in e.message
+
+
+def test_a_place_past_the_end_is_the_end(s, shop, postgres):
+    sql = "SELECT regin\nFROM"
+    postgres.fail[sql] = PgError(SAID, "42601")
+    postgres.fail[sql].diag.statement_position = "999"
+    e = failed(s.dispatch("db.fetch_all", profile=shop, sql=sql), "SQL_NOT_READ")
+    assert e.at == Place(2, 1, 4) and e.message.startswith("line 2, at the end: ")
 
 
 def test_an_oracle_offset_in_letters_is_read_too(s, erp, oracle):

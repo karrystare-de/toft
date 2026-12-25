@@ -71,6 +71,20 @@ it.each([
   press(view, 'Enter')
   expect(now(view)).toBe(after)
 })
+it('Shift+Enter is Enter here', () => {
+  const view = opened('  a,|')
+  press(view, 'Enter', { shiftKey: true })
+  expect(now(view)).toBe('  a,\n  |')
+})
+it('what an input method composes gets no second bracket, and neither does a very long text', () => {
+  const view = opened('SELECT |')
+  view.contentDOM.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+  type(view, '(')
+  expect(editor.text()).toBe('SELECT (')
+  editor.close()
+  type(opened(`${'x'.repeat(COLOURED_MAX)} |`), '(')
+  expect(editor.text().endsWith(' (')).toBe(true)
+})
 it('Ctrl+] and Ctrl+[ move lines in and out', () => {
   const view = opened('|a\n  b|')
   press(view, ']', { ctrlKey: true })

@@ -16,6 +16,7 @@ import pytest
 from toft.core.errors import ErrorCategory, HandlerError, Place
 from toft.core.sql_text import (
     DUCKDB,
+    NO_BRACKET,
     NO_COLUMN,
     NOT_READ,
     ORACLE,
@@ -322,6 +323,8 @@ def test_the_name_that_starts_at_a_letter():
 def test_a_word_that_history_would_hide_is_not_said():
     text, place = at("SELECT ^eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9.c2lnbmF0dXJlMTIzNDU FROM t")
     assert refused_sql(text, SQLITE, NO_COLUMN, place).message.startswith("line 1: there is")
+    text, place = at(f"SELECT ^{'x' * 128} FROM t")
+    assert refused_sql(text, SQLITE, NO_COLUMN, place).message.startswith(f"line 1: {'x' * 128}: ")
     text, place = at(f"SELECT ^{'x' * 129} FROM t")
     assert refused_sql(text, SQLITE, NO_COLUMN, place).message.startswith("line 1: there is")
 
@@ -347,7 +350,15 @@ def test_a_text_that_can_not_be_read_says_which_bracket_is_missing(sql, code, wh
     text, place = at(sql)
     e = refused_sql(text, POSTGRES, NOT_READ, place, "42601")
     assert e.code == code and (why or NOT_READ.why) in e.message
-    assert e.message.endswith(" (42601)") and e.hint
+    assert e.message.endswith(" (42601)") and e.hint == (NO_BRACKET if why else NOT_READ).hint
+
+
+def test_of_two_statements_the_place_is_the_driver_s_and_else_the_second_s():
+    text, place = at("SELECT a ^b c FROM t; SELECT 2")
+    e = refused_sql(text, SQLITE, NOT_READ, place)
+    assert e.at == Place(1, 10, 1) and "only one statement runs at a time" in e.message
+    e = refused_sql(text, SQLITE, NOT_READ, None)
+    assert e.at == Place(1, 22, 6) and "only one statement runs at a time" in e.message
 
 
 def test_the_letters_that_so_many_bytes_hold():
@@ -355,6 +366,7 @@ def test_the_letters_that_so_many_bytes_hold():
     assert letters_in(sql, len(sql[:20].encode())) == 20
     assert letters_in(sql, len(sql.encode())) == len(sql)
     assert letters_in(sql, 9) == 9 and letters_in(sql, 11) == 10 and sql[9] == "à"
+    assert letters_in("'\ud800' x", 6) == 4  # half a pair, as a file's name may have it: 3 bytes
     for no_place in (-1, len(sql.encode()) + 1, 10):  # inside the à
         assert letters_in(sql, no_place) is None
 

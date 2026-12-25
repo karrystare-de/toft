@@ -260,6 +260,13 @@ def test_what_follows_the_last_semicolon_is_no_statement(lakes, end):
     assert e.at == Place(2, 2, 5)
 
 
+def test_a_calculation_with_a_text_says_what_one_takes(lakes):
+    e = refused(lakes, f"SELECT id,\n note + note {SALES}", "TYPES_DO_NOT_FIT")
+    assert e.message.startswith("line 2: `+`: ") and "Cast text to a number first" in e.hint
+    e = refused(lakes, f"SELECT sum(note) {SALES}", "TYPES_DO_NOT_FIT")
+    assert e.hint == sql_text.OTHER_TYPES.hint
+
+
 def test_the_place_is_kept_with_the_run(lakes):
     res = lakes.dispatch("dataset.fetch_all", sql=f"SELECT id,\n regin {SALES}")
     kept = ok(lakes.dispatch("runs.show", run_id=res.run_id)).report["result"]["errors"][0]
