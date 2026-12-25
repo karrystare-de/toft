@@ -36,6 +36,7 @@ from toft.core.dsl import VariableKind
 from toft.core.errors import HandlerError, did_you_mean
 from toft.core.names import is_reserved
 from toft.core.params import MAX_NESTING, Params, nested_too_deep
+from toft.dispatch.given_names import GivenName, named_by
 from toft_pipeline._common import (
     MAX_DOCUMENT_BYTES,
     NOT_UNICODE,
@@ -125,6 +126,13 @@ class Step(_AsJson):
     def read(self) -> Params:
         """Its args as its op takes them. Args it does not take are refused each time."""
         return read_args(OPS[self.op], self.args)
+
+    @cached_property
+    def named(self) -> tuple[GivenName, ...]:
+        """What its args name, by what their fields hold. Args its op does not take are refused, as
+        `read` refuses them: they may name anything."""
+        _ = self.read
+        return tuple(named_by(OPS[self.op].args, self.args))
 
     @cached_property
     def no_id(self) -> str | None:

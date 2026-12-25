@@ -13,7 +13,7 @@ it says what is wrong (light: no driver)."""
 from __future__ import annotations
 
 import functools
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any
@@ -134,17 +134,15 @@ def can_be_read(step: Step) -> bool:
     return op is not None and _named(step) is not None and _lookups_read(op, step.args) is not None
 
 
-def _named(step: Step) -> list[GivenName] | None:
+def _named(step: Step) -> Sequence[GivenName] | None:
     """What the args of `step` name; None for an op this toft lacks, or args it can't read: an arg
     of a later toft may name anything, in an op whose own args name nothing too."""
-    op = OPS.get(step.op)
-    if op is None:
+    if step.op not in OPS:
         return None
     try:
-        _ = step.read
+        return step.named
     except HandlerError:
         return None
-    return named_by(op.args, step.args)
 
 
 # -- of a document, for a copy in another level --------------------------------------------------
