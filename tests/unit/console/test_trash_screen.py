@@ -70,7 +70,7 @@ def test_the_trash_lists_each_entry_by_name_kind_size_and_age_the_oldest_first(f
     assert {row["back"] for row in said["trash"]} == {"storage.restore"}
     assert all(row["deleted_at"].startswith("20") for row in said["trash"])
     assert said["counts"] == {"all": 4, "past": 2, "kept": 2}
-    assert (said["entries"], said["bytes"], said["trash_days"]) == (4, 1060, 7)
+    assert (said["entries"], said["past"], said["bytes"], said["trash_days"]) == (4, 2, 1060, 7)
 
 
 def test_an_empty_trash_says_so(real):
@@ -99,7 +99,7 @@ def test_it_is_filtered_by_words_of_a_name_or_kind_and_by_its_days(full, asked, 
     said = got(full[0], f"storage/trash?{asked}")
     assert names(said) == found
     assert tuple(said["counts"].values()) == counts
-    assert (said["entries"], said["bytes"]) == (4, 1060)
+    assert (said["entries"], said["past"], said["bytes"]) == (4, 2, 1060)
 
 
 def test_it_comes_a_page_at_a_time(full):
@@ -162,16 +162,16 @@ def runs() -> int:
 
 
 def test_a_lake_table_is_one_and_says_what_brings_it_back(page, hand):  # noqa: F811
-    ok(hand.dispatch("storage.create", scope="sales", kind="lake", alias="sales"))
+    ok(hand.dispatch("storage.create", scope="work/2026", kind="lake", alias="sales"))
     ok(hand.dispatch("dataset.write", pa.table({"id": [1]}), table="sales.orders"))
     ok(hand.dispatch("dataset.drop", table="sales.orders"))
     (row,) = got(page, "storage/trash")["trash"]
     assert (row["name"], row["kind"], row["back"]) == (
-        "sales/orders",
+        "sales.orders",
         "lake table",
         "dataset.restore",
     )
-    assert names(got(page, "storage/trash?text=lake+table")) == ["sales/orders"]
+    assert names(got(page, "storage/trash?text=lake+table")) == ["sales.orders"]
 
 
 # -- the Undo of a restore -------------------------------------------------------------------------

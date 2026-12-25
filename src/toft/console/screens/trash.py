@@ -20,7 +20,7 @@ NAMED = 6  # entries that the question before the trash is emptied says by their
 
 def trash(asked: Asked) -> Report:
     """The entries whose name or kind has every word of `text`, the oldest first, up to `limit`,
-    and `which` of them: how many there are of each, and what the whole trash takes."""
+    and `which` of them: how many there are of each, and what there is in the whole trash."""
     every = _entries(asked)
     left = _found(every, str(asked.given.get("text", "")))
     of = {ALL: left, **_by_days(left)}
@@ -29,6 +29,7 @@ def trash(asked: Asked) -> Report:
         **limited("trash", {"trash": of.get(str(which), left)}, limit_of(asked)),
         "counts": {name: len(rows) for name, rows in of.items()},
         "entries": len(every),
+        "past": len(_by_days(every)[PAST]),
         "bytes": _bytes(every),
         "trash_days": _days(asked),
     }
@@ -58,15 +59,21 @@ def _entries(asked: Asked) -> list[Report]:
 
 
 def _entry(row: Report) -> Report:
-    """`name` is where it was. `back`: the operation that restores it; None for one that its own
-    module alone brings back."""
+    """`name` is where it was, and of a lake table what it was called. `back`: the operation that
+    restores it; None for one that its own module alone brings back."""
     module = row["restored_by"]
     return {
         **{key: row[key] for key in ("trash_id", "bytes", "deleted_at", "days_left")},
-        "name": "/".join(part for part in (row["scope"], row["path"]) if part),
+        "name": _name(row),
         "kind": "lake table" if row["lake_table"] else row["kind"],
         "back": f"{module}.restore" if module else None,
     }
+
+
+def _name(row: Report) -> str:
+    if row["lake_table"] and row["lake"]:
+        return f"{row['lake']}.{row['path']}"
+    return "/".join(part for part in (row["scope"], row["path"]) if part)
 
 
 def _found(rows: Sequence[Report], text: str) -> list[Report]:

@@ -80,6 +80,7 @@ def test_the_list_says_which_module_brings_an_entry_back(d, files, work):  # noq
     trash(d, scope="erp")
     ok(as_(d, "notes", "storage.trash", scope="notes", path="a.md"))
     ok(as_(d, "runtimes", "storage.trash", scope="runtimes/dev"))
+    assert [i["lake"] for i in listed(d)] == [None, "erp", None, None, None]
     assert [(i["scope"], i["path"], i["restored_by"]) for i in listed(d)] == [
         ("work/q3", "raw/a.csv", "storage"),
         ("erp", "orders", "dataset"),
@@ -105,12 +106,6 @@ def test_a_conflict_says_what_is_there_now(d, work):  # noqa: F811
         "work/q3:raw/a.csv is taken again, by a file of 96.0 KiB, changed 2026-11-03 16:20"
     )
     there = place(d, tid)
-    assert there["taken"] == {
-        "kind": "file",
-        "bytes": 98304,
-        "size": "96.0 KiB",
-        "at": at.astimezone(UTC).isoformat(timespec="seconds"),
-    }
     assert (there["free"], there["scope_trash_id"]) == ("a-2.csv", None)
     ok(restore(d, tid, as_=there["free"]))
     assert (work / "raw/a-2.csv").read_bytes() == b"12345"
@@ -120,21 +115,17 @@ def test_a_folder_and_a_link_in_its_place_are_named(d, work, link, link_kind):  
     tid = trash(d, path="raw")
     (work / "raw").mkdir()
     assert "by a folder, changed " in err(restore(d, tid), "RESTORE_CONFLICT").message
-    assert place(d, tid)["taken"]["kind"] == "folder" and place(d, tid)["taken"]["bytes"] is None
     os.rmdir(work / "raw")
     (work / "other").mkdir()
     link(work / "raw", work / "other", link_kind)
     assert "by a link, changed " in err(restore(d, tid), "RESTORE_CONFLICT").message
-    assert place(d, tid)["taken"]["kind"] == "link"
 
 
 def test_a_scope_in_its_place_is_named_by_when_it_was_made(d, work):  # noqa: F811
     tid = trash(d)
     ok(d.dispatch("storage.create", scope="work/q3"))
     made = ok(d.dispatch("storage.show", scope="work/q3"))["created_at"]
-    there = place(d, tid)
-    assert there["taken"] == {"kind": "scope", "bytes": None, "size": None, "at": made}
-    assert there["free"] == "q3-2"
+    assert place(d, tid)["free"] == "q3-2"
     here = f"{datetime.fromisoformat(made).astimezone():%Y-%m-%d %H:%M}"
     message = err(restore(d, tid), "RESTORE_CONFLICT").message
     assert message == f"scope 'work/q3' is taken again, by a scope, made {here}"
@@ -144,16 +135,12 @@ def test_a_folder_in_a_scopes_place_is_named(d, files, work):  # noqa: F811
     tid = trash(d)
     (files / "work/q3").mkdir()
     assert "by a folder, changed " in err(restore(d, tid), "RESTORE_CONFLICT").message
-    assert place(d, tid)["taken"]["kind"] == "folder"
 
 
 def test_a_free_place_is_told_and_nothing_is_made(d, home, work):  # noqa: F811
     tid = trash(d, path="raw/a.csv")
     os.rmdir(work / "raw")
-    assert place(d, tid) == {
-        "trash_id": tid, "scope": "work/q3", "path": "raw/a.csv", "kind": "file",
-        "taken": None, "free": None, "scope_trash_id": None,
-    }  # fmt: skip
+    assert place(d, tid) == {"trash_id": tid, "free": None, "scope_trash_id": None}
     assert not (work / "raw").exists() and slots(home) == [tid]
 
 
@@ -162,8 +149,17 @@ def test_a_lake_table_has_no_free_name_as_it_comes_back_under_its_own(d, files):
     ok(d.dispatch("dataset.write", scope="erp", relative="orders/part-0.parquet"))
     tid = ok(as_(d, "dataset", "storage.trash", scope="erp", path="orders"))["trash_id"]
     ok(d.dispatch("dataset.write", scope="erp", relative="orders/part-1.parquet"))
-    there = place(d, tid)
-    assert (there["taken"]["kind"], there["free"]) == ("folder", None)
+    assert place(d, tid)["free"] is None
+
+
+def test_a_scope_that_a_backup_brought_back_has_no_free_name(d, home, work):  # noqa: F811
+    """It is there, and under no name can it be there twice."""
+    with StorageCatalog.for_tenant(TenantContext.at(home, "acme")) as cat:
+        row = cat.scope("work/q3")
+        tid = trash(d)
+        cat.add(row)
+    assert "this very scope" in err(restore(d, tid), "RESTORE_CONFLICT").message
+    assert place(d, tid)["free"] is None
 
 
 def test_the_scope_that_went_later_is_named_by_its_trash_id(d, work):  # noqa: F811

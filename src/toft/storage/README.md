@@ -503,16 +503,17 @@ toft storage trash                     # what is in it, oldest first (or: toft s
 toft storage gc --only ID --older-than 0s   # empty that entry alone
 ```
 
-`toft storage trash` with nothing after it is `trash_list`: every item in the trash, oldest first,
+`toft storage trash` with nothing after it is `trash_list`: every entry of the trash, oldest first,
 as `gc` lists one (its id, scope, path, kind, size and age), with
 
-- `days_left`: the days it is still kept, a day that has begun among them. 0 is an item that a plain
+- `days_left`: the days it is still kept, a day that has begun among them. 0 is an entry that a plain
   `toft storage gc` would take now, by the same rule. toft empties nothing by itself, so it stays, and
   can be restored, until somebody runs that;
 - `scope_id`, the id of the scope it is or came from (a name can be used again, an id never is);
-- `lake_table`: true for a lake's table, and `restored_by`, the module whose `restore` brings it back:
-  `storage`, `dataset` for a lake's table (`toft dataset restore ID`, whose completion offers just
-  those), or nothing for what is a module's own, a runtime too, which only that module brings back.
+- `lake_table`: true for a lake's table, and `lake`, the alias of its lake;
+- `restored_by`, the module whose `restore` brings it back: `storage`, `dataset` for a lake's table
+  (`toft dataset restore ID`, whose completion offers just those), or nothing for what is a module's
+  own, a runtime too, which only that module brings back.
 
 Looking leaves no run in run history. The console's page Trash (Storage, Doctor and backups) shows the
 same, with Restore on each entry.

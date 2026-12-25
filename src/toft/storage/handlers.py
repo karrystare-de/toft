@@ -562,8 +562,8 @@ class TrashList(StorageHandler):
     tables = {
         "trash": {
             "trash_id": str, "scope": str, "path": str, "kind": str, "bytes": int,
-            "size": str, "deleted_at": str, "age": str, "lake_table": bool, "scope_id": str,
-            "days_left": int, "restored_by": str,
+            "size": str, "deleted_at": str, "age": str, "lake_table": bool, "lake": str,
+            "scope_id": str, "days_left": int, "restored_by": str,
         }
     }  # fmt: skip
 
@@ -594,8 +594,8 @@ class TrashPlaceParams(Params):
 
 
 class TrashPlace(StorageHandler):
-    """What a restore of a trash entry would find where it was, for the page that offers one:
-    what has its name now, a free one, and its scope when that is in the trash too."""
+    """What helps where a trash entry can't be put back, for the page that offers it: a free name,
+    and its scope when that is in the trash too."""
 
     name = "storage.trash_place"
     params_cls = TrashPlaceParams

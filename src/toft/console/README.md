@@ -533,7 +533,7 @@ time to close them: they show as open until they expire, or until **Finish now**
 - **Trash** lists what is in the level's trash, as `toft storage trash` does: each entry's name, kind,
   size, when it went there, and the days it is still kept, the oldest first and 50 at a time.
   Filter by part of a name or a kind, or by whether its 7 days are over. toft empties nothing by
-  itself. **Restore** (`Alt`+`W`) puts an entry back where it was, and **Undo** takes it to the trash
+  itself. **Restore**, on its row, puts an entry back where it was, and **Undo** takes it to the trash
   again, unless it was changed since. When its name is taken meanwhile, the row says by what, with a
   free name to bring it back under; when its scope is in the trash too, it offers to restore that
   first. A lake table comes back with its note and contract, under its own name only.

@@ -307,16 +307,9 @@ class Standing:
     at: str
     bytes: int | None = None
 
-    @property
-    def size(self) -> str | None:
-        return None if self.bytes is None else human_size(self.bytes)
-
-    def report(self) -> dict[str, Any]:
-        return {"kind": str(self.kind), "bytes": self.bytes, "size": self.size, "at": self.at}
-
     def __str__(self) -> str:
         """`a file of 96.0 KiB, changed 2026-11-03 16:20`, in local time."""
-        size = f" of {self.size}" if self.size is not None else ""
+        size = f" of {human_size(self.bytes)}" if self.bytes is not None else ""
         done = "made" if self.kind == TrashKind.SCOPE else "changed"
         when = datetime.fromisoformat(self.at).astimezone()
         return f"a {self.kind}{size}, {done} {when:%Y-%m-%d %H:%M}"
@@ -493,33 +486,27 @@ def _its_scope(cat: StorageCatalog, item: TrashRow) -> str | None:
 def place(
     cat: StorageCatalog, tenant: TenantContext, trash_id: str, who: Requester
 ) -> dict[str, Any]:
-    """What `restore` of trash entry `trash_id` would find where it was, and what helps: what has
-    its name now, a free last name, and the trash id of its scope when that has to come back
+    """What helps where `restore` of trash entry `trash_id` is refused: a free last name, when its
+    own is taken and another is of use, and the trash id of its scope, when that has to come back
     first. A look only: `restore` tests all of it again."""
     item = _item(cat, tenant, trash_id)
-    taken_by: Standing | None = None
     free: list[str] = []
     first: str | None = None
     row = cat.scope(item.scope)
     if item.kind == TrashKind.SCOPE:
-        files, kind = tenant.files_root, ScopeRow(**json.loads(item.snapshot or "{}")).kind
-        if taken(cat, files, item.scope):
-            taken_by = _scope_standing(cat, files, item.scope)
-            places = free_places(cat, files, item.scope, who, kind=kind)
+        files, old = tenant.files_root, ScopeRow(**json.loads(item.snapshot or "{}"))
+        # the very scope, which a backup brought back, is there once under whatever name
+        if cat.scope_with_id(old.id) is None and taken(cat, files, item.scope):
+            places = free_places(cat, files, item.scope, who, kind=old.kind)
             free = [name.rpartition("/")[2] for name in places]
     elif row is None:
         first = _its_scope(cat, item)
     else:
         path = scoped(tenant, row, item.relative_path or "", writable=False)
-        if path.lexists():
-            taken_by = _standing(path.os_path_itself())
-            free = [] if item.lake_table else free_beside(path, 1)  # a table keeps its name
+        if path.lexists() and not item.lake_table:  # a table keeps its name
+            free = free_beside(path, 1)
     return {
         "trash_id": item.id,
-        "scope": item.scope,
-        "path": item.relative_path,
-        "kind": str(item.kind),
-        "taken": None if taken_by is None else taken_by.report(),
         "free": free[0] if free else None,
         "scope_trash_id": first,
     }
@@ -613,10 +600,10 @@ def _remove(holder: ScopedPath, name: str, issues: list[Issue]) -> None:
 
 
 def trash_list(cat: StorageCatalog, keeps: timedelta) -> list[dict[str, Any]]:
-    """Every trash item, oldest first, as gc lists one; whether it is a dropped lake table; the
-    id of the scope it is, or was in, as a name can be used again; the days until a gc of what is
-    older than `keeps` takes it, a day that has begun among them, none once it would; and the
-    module whose `restore` brings it back for the user."""
+    """Every entry of the trash, oldest first, as gc lists one; whether it is a dropped lake table,
+    and the alias of its lake; the id of the scope it is, or was in, as a name can be used again;
+    the days until a gc of what is older than `keeps` takes it, a day that has begun among them,
+    none once it would; and the module whose `restore` brings it back for the user."""
     moment = datetime.now(UTC)
     items = []
     for r in cat.trash_items():
@@ -625,6 +612,7 @@ def trash_list(cat: StorageCatalog, keeps: timedelta) -> list[dict[str, Any]]:
             {
                 **_listed(r, moment),
                 "lake_table": bool(r.lake_table),
+                "lake": was.get("alias") if r.lake_table else None,
                 "scope_id": was.get("id"),
                 "days_left": max(0, math.ceil(_kept_for(r, keeps, moment) / timedelta(days=1))),
                 "restored_by": _restored_by(r, was),

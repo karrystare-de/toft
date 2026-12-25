@@ -16208,7 +16208,7 @@
           "bytes": 1234,
           "deleted_at": "2026-12-22T14:00:00+00:00",
           "days_left": 7,
-          "name": "sales/orders",
+          "name": "sales.orders",
           "kind": "lake table",
           "back": "dataset.restore"
         }
@@ -16220,6 +16220,7 @@
         "kept": 2
       },
       "entries": 3,
+      "past": 1,
       "bytes": 1237,
       "trash_days": 7,
       "warnings": []
@@ -16257,7 +16258,7 @@
             "bytes": 3
           },
           {
-            "name": "sales/orders",
+            "name": "sales.orders",
             "kind": "lake table",
             "bytes": 1234
           }
