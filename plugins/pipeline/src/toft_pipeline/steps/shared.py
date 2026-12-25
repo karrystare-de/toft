@@ -9,16 +9,21 @@ input's own columns are in its hint."""
 
 from __future__ import annotations
 
+import itertools
+import json
 import math
+import re
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import Any
 
-from toft.core.dsl import Compiled, VariableKind, to_sql
+from toft.core.dsl import Compiled, VariableKind, can_name, parse, to_sql
 from toft.core.errors import did_you_mean
+from toft.core.names import slug
 from toft.core.params import Params
 from toft.core.sql import VALUE_NOT_TAKEN, RaisedError, fitted, ident
 from toft_pipeline._common import bad_args, expression_at, is_text, place_of
 from toft_pipeline.ops import Columns, Input, Op, OpKind, Select, register
+from toft_pipeline.over_rows import RowsCall, rows_call
 from toft_pipeline.steps.types import common, said
 
 _SHOWN = 20  # the most columns a hint lists
@@ -127,6 +132,59 @@ def refuse_names(arg: str, names: Iterable[str], *, keys: bool = True) -> None:
             )
 
 
+def calls_in(
+    arg: str, texts: Mapping[str, str], functions: Collection[str]
+) -> dict[str, tuple[str, RowsCall]]:
+    """The call over many rows that makes each new column of the mapping `arg`, after where it
+    stands; refused is one of none of `functions`."""
+    places = {name: place_of(arg, n, name) for n, name in enumerate(texts, 1)}
+    return {name: (at, rows_call(texts[name], at, functions)) for name, at in places.items()}
+
+
+def refuse_constants(calls: Iterable[tuple[str, RowsCall]], known: Columns) -> None:
+    """Refuse a call over many rows, each after where it stands, that names no column: it takes the
+    same of each row. Mostly it was to take a column, whose name stands in quotes and is a text:
+    `count("Unit price")` would count every row."""
+    for place, call in calls:
+        with expression_at(place):
+            taken = None if call.of is None else parse(call.of, lookups=True)
+        if taken is not None and not taken.columns:
+            raise bad_args(
+                f"{place}: it names no column, so it takes the same of each row",
+                _unquoted(taken.texts, known or ()),
+            )
+
+
+def _unquoted(texts: Iterable[str], known: Collection[str]) -> str:
+    """How to name the column that one of `texts` is the name of."""
+    by_name = {column.casefold(): column for column in known}
+    column = next((by_name[t.casefold()] for t in texts if t.casefold() in by_name), None)
+    if column is None:
+        return (
+            "Name a column of the input, without quotes: sum(amount). How many rows there are is "
+            "count(*). A column whose name has a blank is given another first, in a step before "
+            'this one: rename(columns={"Unit price": "unit_price"}).'
+        )
+    if can_name(column):
+        return f"In quotes it is a text: write {column} without quotes."
+    plain = _plain(column, by_name)
+    names = json.dumps({column: plain}, ensure_ascii=False)
+    return (
+        "In quotes it is a text, and an expression can't write that name. Give the column another "
+        f"in a step before this one, rename(columns={names}), and write {plain} without quotes."
+    )
+
+
+def _plain(column: str, taken: Collection[str]) -> str:
+    """A name like `column` that an expression can write, and none of `taken`: `don_gia` for
+    `Đơn giá`."""
+    # a đ is a letter of its own to Unicode, and no d with an accent
+    name = slug(re.sub("[đĐ]", "d", column)).replace("-", "_").replace(".", "_") or "column"
+    name = name if can_name(name) else f"c_{name}"
+    numbered_ = (f"{name}_{n}" for n in itertools.count(2))
+    return next(one for one in itertools.chain([name], numbered_) if one not in taken)
+
+
 def refuse_ways(arg: str, by: Sequence[str], descending: bool | Sequence[bool]) -> None:
     """Refuse a `descending` that says more or fewer ways than the arg `arg` has columns, `by`."""
     if not isinstance(descending, bool) and len(descending) != len(by):
@@ -136,12 +194,16 @@ def refuse_ways(arg: str, by: Sequence[str], descending: bool | Sequence[bool]) 
         )
 
 
-def refuse_odd_number(where: str, value: object) -> None:
-    """Refuse a number that a column of numbers has no type for."""
+def refuse_odd_number(where: str, value: object, *, most: int = 2**63) -> None:
+    """Refuse a number that a column of numbers has no type for: one of `most` or more, or as far
+    below 0."""
     if isinstance(value, float) and not math.isfinite(value):
         raise bad_args(f"{where}: that is no finite number", "Give a number, or null for none.")
-    if isinstance(value, int) and not -(2**63) <= value < 2**63:
-        raise bad_args(f"{where}: that number is too large", "Give one a BIGINT holds, or a text.")
+    if isinstance(value, int) and not -most <= value < most:
+        hint = "Give one a BIGINT holds, or a text."
+        if most > 2**63:
+            hint = f"No column of numbers holds one of more than {len(str(most)) - 1} digits."
+        raise bad_args(f"{where}: that number is too large", hint)
 
 
 def is_column_name(name: str) -> bool:

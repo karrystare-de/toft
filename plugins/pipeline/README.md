@@ -311,7 +311,7 @@ refused, and nothing is overwritten that you didn't name.
 | Step | Args | What it does |
 |---|---|---|
 | `group_by` | `keys`, `agg`, `rollup`, `cube`, `grouping_sets` | Makes one row of all rows whose `keys` are equal, with the new columns of `agg`: `{name: "sum(price * qty)"}`. The rows come in the order of the keys, null last. `rollup=True` adds subtotals over the last keys and a grand total, `cube=True` those of every combination, and `grouping_sets=[["region", "month"], ["region"], []]` the ones you list; a column `level` then says which rows they are. With `keys=[]` all rows make one. |
-| `pivot` | `on`, `values`, `agg` | Makes a column of each of the `values` of the column `on`, as `["north", "south"]`, or with a name for each, `{"n": "north", "none": null}`. Each holds what `agg` gives of its rows, `"sum(amount)"`. The columns that are neither `on` nor in `agg` say which row it goes to: leave out those you don't want with a `select` first. Where there is no row it is null, and 0 for a count. |
+| `pivot` | `on`, `values`, `agg` | Makes a column of each of the `values` of the column `on`, as `["north", "south"]`, or with a name for each, `{"n": "north", "none": None}`. Each holds what `agg` gives of its rows, `"sum(amount)"`. The columns that are neither `on` nor in `agg` say which row it goes to: leave out those you don't want with a `select` first. Where there is no row it is null, and 0 for a count. |
 | `unpivot` | `columns`, `name`, `value` | Makes a row of each of these columns: its name in the column `name`, its value in `value`. The other columns are repeated, and a null is a row too. |
 | `explode` | `column` | Makes a row of each item of a list, in the list's order. A row whose list is empty or null stays, with a null. |
 
@@ -340,7 +340,12 @@ refused, and nothing is overwritten that you didn't name.
 - **What `agg` holds is one call** of a function that takes many rows, and nothing around it. What it
   takes is an expression over one row, so `sum(price * qty)` and `sum(case(status == 'open', 1, 0))`
   are right; calculate with the result in an `add` step after it. These functions are for `agg` and
-  the `outputs` of a `window` alone: a `filter` or an `add` that has one is refused.
+  the `outputs` of a `window` alone: a `filter` or an `add` that has one is refused. So is a call
+  inside another, `sum(max(x))`: work out the inner one in a step before.
+- **It names a column, without quotes.** In quotes it is a text, so `count("Unit price")` would count
+  every row: a call that names no column is refused, `count(1)` too, and `count(*)` counts rows. An
+  expression can't write a name with a blank or a sign in it. Give such a column another in a step
+  before: `rename(columns={"Unit price": "unit_price"})`, then `sum(unit_price)`.
 
 | Function | What it gives of a group |
 |---|---|
@@ -365,7 +370,8 @@ refused, and nothing is overwritten that you didn't name.
 - **A pivot's columns are known before it runs,** as a name goes to run history and to the lake, and
   no value of a row does. So you list the values, and a row with another one, or with null, fails
   the step (`VALUE_NOT_LISTED`) where its amount would be missing from the table. `filter` first
-  when you want a part. Columns that come from a list are called as the values are.
+  when you want a part. Two of them that are one in the column's type, as `"1"` and `"01"` are for a
+  whole number, fail it too (`VALUE_TWICE`). Columns that come from a list are called as the values are.
 
 *Along the rows.* These keep every row where it stands and add a column. `per` names the columns that
 say which group a row is in; without it all rows are one.
@@ -374,7 +380,7 @@ say which group a row is in; without it all rows are one.
 |---|---|---|
 | `window` | `order_by`, `outputs`, `per`, `descending` | Adds the columns of `outputs`, `{name: "cumsum(amount)"}`, in the order of their names. Each is worked out along the rows of the group, in the order of `order_by`. `descending` is one for all its columns, or a list with one for each. |
 | `ratio_to_total` | `column`, `out`, `per` | Adds which part a value is of its group's sum, in the column `out`: 0.25 is a quarter. Null when the sum is 0. |
-| `pct_change` | `column`, `order_by`, `out`, `per` | Adds how much a value is above the one in the row before, as a part of that one: 0.1 is 10 % more. Null in the first row of each group, beside a null, and after a 0. |
+| `pct_change` | `column`, `order_by`, `out`, `per` | Adds the change from the row before, `(value - before) / before`: 0.1 is 10 % more. After a value below 0 the sign turns: from -100 up to -50 is -0.5, and from -50 to 50 is -2. Null in the first row of each group, beside a null, and after a 0. |
 | `cagr` | `start`, `end`, `periods`, `out` | Adds the compound growth rate, `(end / start) ** (1 / periods) - 1`, of two columns; `periods` is a number or a column. From 100 to 225 in 2 years is 0.5. Null when `start` or `periods` is not above 0, or `end` is below 0. |
 
 ```pycon
@@ -1073,7 +1079,8 @@ don't compress: those that do hold less, and say little. Each line is three runs
   took 1 to 3 s and up to 600 MiB, and a running total 8 s and 1.3 GiB.
 - **A pivot of many values** takes longer with each column it makes: 1,000 of a million rows took
   1 s, and 5,000 of 200,000 rows 4 to 6 s. A `cube` takes ten keys at most, as each more makes
-  twice as many totals.
+  twice as many totals. One that large may not fit a direct call, which holds everything in memory:
+  save a pipeline with the step, as a run spills to its temp folder.
 - **When it isn't enough** the step fails with `SQL_ERROR` and a hint to read fewer or narrower
   columns, to raise `memory_bytes` or to lower `threads`.
 - **What memory does not hold goes to files** in the run's temp folder. On Windows another

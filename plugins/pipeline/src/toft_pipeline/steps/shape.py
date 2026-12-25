@@ -12,18 +12,20 @@ from dataclasses import dataclass, field
 
 from toft.core.dsl import AGGREGATES, Compiled, VariableKind, parse
 from toft.core.params import Params
-from toft.core.sql import VALUE_NOT_TAKEN, ident, item_of, literal
+from toft.core.sql import DECIMAL_DIGITS, VALUE_NOT_TAKEN, ident, item_of, literal
 from toft_pipeline._common import bad_args, expression_at, place_of
 from toft_pipeline.ops import Columns, Input
-from toft_pipeline.over_rows import rows_call
+from toft_pipeline.over_rows import RowsCall, rows_call
 from toft_pipeline.steps.aggregates import OverRows, grouped
 from toft_pipeline.steps.shared import (
     Parts,
+    calls_in,
     expression_op,
     free_name,
     is_column_name,
     numbered,
     refuse_clash,
+    refuse_constants,
     refuse_list,
     refuse_names,
     refuse_odd_number,
@@ -82,9 +84,7 @@ class GroupByArgs(Params):
             refuse_list("keys", self.keys, 'keys=["region"]')
         refuse_list("agg", self.agg, 'agg={"total": "sum(amount)"}')
         refuse_names("agg", self.agg)
-        for n, (name, text) in enumerate(self.agg.items(), 1):
-            where = place_of("agg", n, name)
-            rows_call(text, where, AGGREGATES)
+        for name, (where, _) in self.calls.items():
             refuse_clash(where, name, self.keys, "Give it another name: that one is a key's.")
         self._refuse_sets()
 
@@ -138,6 +138,11 @@ class GroupByArgs(Params):
             )
 
     @property
+    def calls(self) -> dict[str, tuple[str, RowsCall]]:
+        """The call of each new column, after where it stands."""
+        return calls_in("agg", self.agg, AGGREGATES)
+
+    @property
     def levels(self) -> bool:
         """Whether it makes subtotals, and says of each row which it is."""
         return self.rollup or self.cube or self.grouping_sets is not None
@@ -145,6 +150,7 @@ class GroupByArgs(Params):
 
 def _grouped(args: GroupByArgs, inputs: tuple[Columns, ...]) -> Columns:
     refuse_unknown("keys", args.keys, inputs[0])
+    refuse_constants(args.calls.values(), inputs[0])
     return frozenset((*args.keys, *args.agg, *([LEVEL] if args.levels else [])))
 
 
@@ -153,10 +159,9 @@ def _group_by(
 ) -> Compiled:
     work = OverRows(inputs[0], kinds)
     keys = {name: work.key(name) for name in args.keys}
-    made = {}
-    for n, (name, text) in enumerate(args.agg.items(), 1):
-        where = place_of("agg", n, name)
-        made[name] = work.aggregate(rows_call(text, where), grouped, where)
+    made = {
+        name: work.aggregate(call, grouped, where) for name, (where, call) in args.calls.items()
+    }
     named = [f"_all.{key} AS {ident(name)}" for name, key in keys.items()]
     named += [f"{made[name]} AS {ident(name)}" for name in sorted(made)]
     listed, order = [*keys.values(), *work.pieces], [f"_all.{k} NULLS LAST" for k in keys.values()]
@@ -201,7 +206,7 @@ class PivotArgs(Params):
         field(
             metadata={
                 "help": 'The values of `on`: ["north", "south"], or each with a name for its '
-                'column, {"n": "north", "none": null}. A row with any other value fails the step.'
+                'column, {"n": "north", "none": None}. A row with any other value fails the step.'
             }
         )
     )
@@ -215,14 +220,19 @@ class PivotArgs(Params):
     def __post_init__(self) -> None:
         if not self.values:
             raise bad_args("`values` has no entry", 'Give each value, such as values=["north"].')
-        rows_call(self.agg, "`agg`", AGGREGATES)
+        _ = self.call  # it is one
         seen: dict[tuple[type, _Value | None], int] = {}
         for n, (where, _, value) in enumerate(self.columns, 1):
-            refuse_odd_number(where, value)
+            refuse_odd_number(where, value, most=10**DECIMAL_DIGITS)  # it is read from its text
             first = seen.setdefault((type(value), value), n)
             if first != n:
                 raise bad_args(f"{where}: it is the value of entry {first}", "Give each once.")
         refuse_names("values", self.names, keys=isinstance(self.values, Mapping))
+
+    @property
+    def call(self) -> RowsCall:
+        """What `agg` calls."""
+        return rows_call(self.agg, "`agg`", AGGREGATES)
 
     @property
     def columns(self) -> list[tuple[str, str, _Value | None]]:
@@ -247,15 +257,15 @@ def _name(value: _Value) -> str:
 
 def _beside(args: PivotArgs, known: Iterable[str]) -> list[str]:
     """The columns that say which row of the result a row goes to."""
-    call = rows_call(args.agg, "`agg`")
     with expression_at("`agg`"):
-        taken = () if call.of is None else parse(call.of, lookups=True).columns
+        taken = () if args.call.of is None else parse(args.call.of, lookups=True).columns
     return [name for name in known if name != args.on and name not in taken]
 
 
 def _pivoted(args: PivotArgs, inputs: tuple[Columns, ...]) -> Columns:
     (known,) = inputs
     refuse_unknown("on", args.on, known)
+    refuse_constants([("`agg`", args.call)], known)
     if known is None:
         return None
     beside = _beside(args, known)
@@ -278,7 +288,7 @@ def _pivot(
     (rows,) = inputs
     work = OverRows(rows, kinds)
     keys = {name: work.key(name) for name in _beside(args, rows.columns)}
-    on, call = work.key(args.on), rows_call(args.agg, "`agg`")
+    on, call = work.key(args.on), args.call
     made = work.aggregate(call, grouped, "`agg`")
     every = ", ".join(dict.fromkeys([*keys.values(), on]))
     groups = (
@@ -344,7 +354,7 @@ def _place(args: PivotArgs, work: OverRows, type_: str, on: str) -> str:
     other = work.parts.error(
         "VALUE_NOT_LISTED",
         "toft pipeline: a pivot has a row whose value in `on` is none of `values`",
-        'List every value, null too: {"none": null}. To leave its rows out, `filter` them '
+        'List every value, null too: {"none": None}. To leave its rows out, `filter` them '
         "before this step.",
     )
     twice = work.parts.error(

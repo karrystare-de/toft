@@ -16,16 +16,18 @@ from dataclasses import dataclass, field
 from toft.core.dsl import AGGREGATES, WINDOW_FUNCTIONS, Compiled, VariableKind
 from toft.core.params import Params
 from toft.core.sql import NUMBER_OVERFLOW, ident, literal
-from toft_pipeline._common import bad_args, place_of
+from toft_pipeline._common import bad_args
 from toft_pipeline.ops import Columns, Input
-from toft_pipeline.over_rows import RowsCall, rows_call
+from toft_pipeline.over_rows import RowsCall
 from toft_pipeline.steps.aggregates import ROW, OverRows, along, as_double, unscaled
 from toft_pipeline.steps.shared import (
     SAME_CASE,
+    calls_in,
     expression_op,
     is_column_name,
     ordered,
     refuse_clash,
+    refuse_constants,
     refuse_list,
     refuse_names,
     refuse_unknown,
@@ -138,26 +140,28 @@ class WindowArgs(Params):
         refuse_ways("order_by", self.order_by, self.descending)
         refuse_list("outputs", self.outputs, 'outputs={"n": "row_number()"}')
         refuse_names("outputs", self.outputs)
-        for n, (name, text) in enumerate(self.outputs.items(), 1):
-            rows_call(text, place_of("outputs", n, name), (*WINDOW_FUNCTIONS, *AGGREGATES))
+        _ = self.calls  # each is one
         _refuse_per(self.per)
+
+    @property
+    def calls(self) -> dict[str, tuple[str, RowsCall]]:
+        """The call of each new column, after where it stands."""
+        return calls_in("outputs", self.outputs, (*WINDOW_FUNCTIONS, *AGGREGATES))
 
 
 def _windowed(args: WindowArgs, inputs: tuple[Columns, ...]) -> Columns:
     refuse_unknown("order_by", args.order_by, inputs[0])
     refuse_unknown("per", args.per or (), inputs[0])
-    places = {name: place_of("outputs", n, name) for n, name in enumerate(args.outputs, 1)}
-    return _with(inputs[0], places)
+    refuse_constants(args.calls.values(), inputs[0])
+    return _with(inputs[0], {name: where for name, (where, _) in args.calls.items()})
 
 
 def _window(
     args: WindowArgs, inputs: tuple[Input, ...], kinds: Mapping[str, VariableKind]
 ) -> Compiled:
     work = OverRows(inputs[0], kinds)
-    groups, new = _Groups(work, args.per, ways(args.order_by, args.descending)), {}
-    for n, (name, text) in enumerate(args.outputs.items(), 1):
-        where = place_of("outputs", n, name)
-        new[name] = _output(work, groups, rows_call(text, where), where)
+    groups = _Groups(work, args.per, ways(args.order_by, args.descending))
+    new = {name: _output(work, groups, call, where) for name, (where, call) in args.calls.items()}
     return _added(work, dict(sorted(new.items())))
 
 
@@ -248,9 +252,10 @@ def _finite(work: OverRows, result: str, of: tuple[str, ...]) -> str:
 
 @dataclass(frozen=True, kw_only=True)
 class PctChangeArgs(Params):
-    """Add how much each value is above the one in the row before, as a part of that one: 0.1 is
-    10 % more, -0.5 half of it. It is null in the first row of each group, where either value is
-    null, and where the one before is 0."""
+    """Add the change of each value from the one in the row before, as a part of that one,
+    (value - before) / before: 0.1 is 10 % more, -0.5 half of it. After a value below 0 the sign
+    turns: from -100 up to -50 is -0.5. It is null in the first row of each group, where either
+    value is null, and where the one before is 0."""
 
     column: str = field(metadata={"help": "The column of numbers."})
     order_by: tuple[str, ...] = field(

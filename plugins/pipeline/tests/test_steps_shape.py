@@ -3,8 +3,11 @@ worked out by hand, as a saved step and as a direct function."""
 
 from __future__ import annotations
 
+import ast
 import datetime as dt
 import math
+import re
+import struct
 from decimal import Decimal
 
 import pyarrow as pa
@@ -130,6 +133,28 @@ def test_the_two_zeros_of_a_double_are_one_key_and_come_out_as_0(lakes):
     assert str([row[0] for row in rows(got)]) == "[0.0, nan, None]"
 
 
+def bits(table: pa.Table) -> set[str]:
+    """Each DOUBLE of a table's one row as it is kept: two zeros are equal, and no NaN is."""
+    return {struct.pack(">d", value).hex() for value in table.to_pylist()[0].values()}
+
+
+@pytest.mark.parametrize("odd", ["8000000000000000", "fff8000000000000"])
+def test_a_value_that_is_picked_is_one_of_all_that_are_equal_to_it(lakes, odd):
+    """0.0 and -0.0 are equal, and so are all NaNs to DuckDB: which of them the middle one was, of
+    200,000 rows, was up to which thread came first."""
+    one = {"8000000000000000": "0000000000000000", "fff8000000000000": "7ff8000000000000"}[odd]
+    (value,) = struct.unpack(">d", bytes.fromhex(odd))
+    table = pa.table({"x": pa.array([value, value], pa.float64())})
+    assert bits(table.slice(0, 1)) == {odd}  # as it comes in
+    agg = {f: f"{f}(x)" for f in ("min", "max", "median")}
+    assert bits(same(lakes, table, "group_by", keys=["x"], agg=agg)) == {one}
+    outputs = agg | {"cummin": "cummin(x)", "cummax": "cummax(x)"}
+    got = same(lakes, table, "window", order_by=["x"], outputs=outputs)
+    assert bits(got.drop(["x"])) == {one}
+    row = lakes.pipeline.window(table, ["x"], {"a": "first(x)", "b": "last(x)", "c": "lead(x)"})
+    assert bits(row) == {odd}  # that is the value of one row, whichever its others are
+
+
 def test_a_group_with_no_value_has_a_count_of_0_and_nulls(lakes):
     table = pa.table({"g": ["a", "a"], "x": money(None, None), "f": pa.array([None, None], "f8")})
     agg = {name: f"{name}(x)" for name in ("sum", "avg", "min", "max", "median", "geomean")}
@@ -188,6 +213,25 @@ def test_a_sum_keeps_its_digits_or_fails(lakes):
         assert error.code == "NUMBER_OVERFLOW" and str(10**38 - 1) not in error.message
 
 
+@pytest.mark.parametrize("n", [1000, 1001, 4000, 4001])
+def test_the_middle_of_a_large_group_is_its_own(lakes, n):
+    table = pa.table({"x": [*range(n)]})
+    assert lakes.pipeline.group_by(table, [], {"m": "median(x)"})["m"][0].as_py() == D(n - 1) / 2
+
+
+def test_doubles_are_added_in_the_order_of_the_rows(lakes):
+    """As one thread does that reads them all. Beside 1e34 nothing of a third is left, so the sum is
+    of what was lost, added one by one. This many rows are read by several threads, and the sum of
+    their sums has other last digits."""
+    values = [1e34, *[1 / 3] * 200_000, -1e34]
+    lost = 0.0
+    for value in values[1:-1]:
+        lost += value
+    table = pa.table({"g": [1] * len(values), "x": values})
+    got = lakes.pipeline.group_by(table, ["g"], {"s": "sum(x)"})
+    assert got["s"].to_pylist() == [lost]
+
+
 def test_doubles_are_added_so_that_no_small_one_is_lost(lakes):
     assert one(lakes, pa.array([1e16, 1.0, -1e16]), "sum(x)") == (1.0, "double")
     assert one(lakes, pa.array([0.1] * 10), "sum(x)")[0] == 1.0
@@ -214,8 +258,31 @@ def test_the_product_is_right_whatever_it_passes_on_its_way(lakes):
     # on the way it is a number that a DOUBLE holds with a few digits alone
     small = pa.array([1e-200, 1e-120, 1e300])
     assert one(lakes, small, "product(x)")[0] == pytest.approx(1e-20, rel=1e-12)
-    error = refusal(lambda: one(lakes, pa.array([1e-200, 1e-200]), "product(x)"))
-    assert error.code == "NUMBER_OVERFLOW"
+    for few in ([1e-200, 1e-200], [1e-160, 1e-156, 1e7]):  # the last has a few digits, 1e-309
+        error = refusal(lambda few=few: one(lakes, pa.array(few), "product(x)"))
+        assert error.code == "NUMBER_OVERFLOW"
+    assert one(lakes, pa.array([math.inf, 1e200, 1e200]), "product(x)")[0] == math.inf
+
+
+def test_whole_numbers_past_a_bigint_keep_their_digits(lakes):
+    """DuckDB works them out in a HUGEINT, which a file has as a DOUBLE."""
+    table = pa.table({"u": pa.array([2**64 - 1], pa.uint64()), "n": pa.array([2], pa.int64())})
+    for op, args in (
+        ("group_by", {"keys": [], "agg": {"x": "min(u - n)", "y": "max(u + n)"}}),
+        ("window", {"order_by": ["n"], "outputs": {"x": "first(u - n)", "y": "cummax(u + n)"}}),
+    ):
+        got = same(lakes, table, op, **args)
+        assert {str(got.schema.field(name).type) for name in "xy"} == {"decimal128(38, 0)"}
+        assert (got["x"][0].as_py(), got["y"][0].as_py()) == (2**64 - 3, 2**64 + 1)
+
+
+def test_a_column_of_nulls_alone_is_one_of_numbers_that_has_none(lakes):
+    table = pa.table({"x": pa.nulls(2), "n": [1, 2]})
+    agg = {f: f"{f}(x)" for f in AGGREGATES}
+    (row,) = same(lakes, table, "group_by", keys=[], agg=agg).to_pylist()
+    assert row == dict.fromkeys(AGGREGATES) | {"count": 0, "count_distinct": 0}
+    got = same(lakes, table, "ratio_to_total", column="x", out="part")
+    assert got["part"].to_pylist() == [None, None]
 
 
 # -- pivot ------------------------------------------------------------------------------------
@@ -238,6 +305,32 @@ def test_pivot_names_columns_as_a_mapping_says_and_null_has_one(lakes):
     got = same(lakes, table, "pivot", on="region", values=values, agg="count(*)")
     assert got.column_names == ["month", "a b", "none", "Đơn giá"]  # by name, as a mapping has none
     assert rows(got) == [(1, 1, 1, 2), (2, 1, 0, 1)]
+
+
+def test_a_pivot_counts_0_where_there_is_no_row(lakes):
+    table = pa.table({"k": [1, 2], "on": ["a", "b"], "x": [5, 5]})
+    for call in ("count(x)", "count_distinct(x)"):
+        got = same(lakes, table, "pivot", on="on", values=["a", "b"], agg=call)
+        assert rows(got) == [(1, 1, 0), (2, 0, 1)]
+
+
+def test_a_pivot_takes_each_number_its_column_can_hold(lakes):
+    many, long = [2**63 + 5, 1], [D(10**38 - 1), D(1)]
+    for on in (pa.array(many, pa.uint64()), pa.array(long, pa.decimal128(38, 0))):
+        values = [int(value) for value in on.to_pylist()]
+        table = pa.table({"on": on, "x": [1, 2]})
+        assert rows(same(lakes, table, "pivot", on="on", values=values, agg="sum(x)")) == [(1, 2)]
+        for error in both_refuse(lakes, table, "pivot", on="on", values=[10**38], agg="sum(x)"):
+            assert "more than 38 digits" in f"{error.message} {error.hint}"
+
+
+def test_the_hint_for_a_row_that_is_not_listed_is_python(lakes):
+    table = pa.table({"on": ["a", None], "x": [1, 2]})
+    error = refusal(lambda: lakes.pipeline.pivot(table, "on", ["a"], "sum(x)"))
+    given = re.search(r"\{.*\}", str(error.hint))
+    assert error.code == "VALUE_NOT_LISTED" and given
+    values = {"a": "a"} | ast.literal_eval(given[0])
+    assert rows(lakes.pipeline.pivot(table, "on", values, "sum(x)")) == [(1, 2)]
 
 
 def test_pivot_has_a_row_for_each_combination_of_the_columns_left(lakes):
@@ -318,6 +411,8 @@ def test_explode_makes_a_row_of_each_item_and_loses_no_row(lakes):
         (1, "b"), (1, "a"), (1, None), (2, None), (3, None), (4, "c"),
     ]  # fmt: skip
     assert same(lakes, table.slice(0, 0), "explode", column="tags").num_rows == 0
+    fixed = pa.table({"x": pa.array([[1, 2], None], pa.list_(pa.int8(), 2))})
+    assert rows(same(lakes, fixed, "explode", column="x")) == [(1,), (2,), (None,)]
     lists = pa.table({"x": [[[1, 2], [3]], [[]]]})
     assert rows(same(lakes, lists, "explode", column="x")) == [([1, 2],), ([3],), ([],)]
 
@@ -355,7 +450,6 @@ ON = {"on": "month", "values": [1, 2], "agg": "count(*)"}
         ("pivot", ON | {"values": {"a": 1, "b": 1}}, "`b`: it is the value of entry 1"),
         ("pivot", ON | {"values": ["x", "X"]}, "column of the same name"),
         ("pivot", ON | {"values": ["x", " "]}, "no column can be called so"),
-        ("pivot", ON | {"values": [1, 2**63]}, "entry 2: that number is too large"),
         ("pivot", ON | {"values": {"Region": 1}}, "another column has that name already"),
         ("unpivot", {"columns": []}, "`columns` names no column"),
         ("unpivot", {"columns": [SECRET]}, "column 1 of `columns` is none of"),
@@ -367,6 +461,23 @@ ON = {"on": "month", "values": [1, 2], "agg": "count(*)"}
 )
 def test_wrong_args_are_refused_when_the_pipeline_is_saved_too(lakes, op, args, said):
     assert said in all_refuse(lakes, SALES, op, **args)
+
+
+def test_a_subtotal_has_one_column_that_is_called_level(lakes):
+    table = pa.table({"level": [1], "n": [1]})
+    said = all_refuse(lakes, table, "group_by", keys=["level"], agg={"s": "sum(n)"}, rollup=True)
+    assert "is called `level`" in said
+    assert rows(same(lakes, table, "group_by", keys=["level"], agg={"s": "sum(n)"})) == [(1, 1)]
+
+
+def test_more_keys_or_groupings_than_there_is_room_for_are_refused(lakes):
+    table = pa.table({f"k{n}": [n] for n in range(64)})
+    agg, names = {"n": "count(*)"}, table.column_names
+    said = all_refuse(lakes, table, "group_by", keys=names, agg=agg, rollup=True)
+    assert "more than 63 `keys`" in said
+    sets = [[key for n, key in enumerate(names[:11]) if made >> n & 1] for made in range(1025)]
+    said = all_refuse(lakes, table, "group_by", keys=names[:11], agg=agg, grouping_sets=sets)
+    assert "`grouping_sets` has 1,025 entries" in said
 
 
 def test_a_cube_of_many_keys_is_refused_before_it_fills_the_memory(lakes):

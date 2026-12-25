@@ -106,7 +106,7 @@ class OverRows:
 
     def key(self, name: str) -> str:
         """A column that says which group a row is in."""
-        return self.value(_one_zero(self.column(name)).sql)
+        return self.value(_one_of_equals(self.column(name)).sql)
 
     def argument(self, call: RowsCall, place: str) -> Held:
         """What a call takes of each row."""
@@ -159,7 +159,7 @@ class OverRows:
 
     def extreme(self, function: str, held: Held, over: Over, place: str) -> str:
         """The lowest or the highest value (`min`, `max`)."""
-        value = self.value(_one_zero(self.kept(held, place)).sql)
+        value = self.value(_one_of_equals(self.kept(held, place)).sql)
         return self.piece(over(f"{function}({value})", False))
 
     def total(self, x: Held, over: Over, place: str) -> str:
@@ -198,7 +198,8 @@ class OverRows:
     def _median(self, x: Held, over: Over, place: str) -> str:
         """The middle value, or the mean of the two in the middle, with the one place more that it
         needs. The second is the one just above the middle, of as many rows as a file can have."""
-        both = self.piece(over(f"quantile_disc({self.value(x.sql)}, {_MIDDLES})", False))
+        value = self.value(_one_of_equals(x).sql)
+        both = self.piece(over(f"quantile_disc({value}, {_MIDDLES})", False))
         low, high = f"{both}[1]", f"{both}[2]"
         if x.type == "DOUBLE":
             beyond = f"isfinite({low}) AND isfinite({high}) AND NOT isfinite({low} + {high})"
@@ -218,7 +219,8 @@ class OverRows:
         )
         whole = f"DECIMAL({DECIMAL_DIGITS},0)"
         made = f"TRY_CAST(TRY({total} // {count} * {more} + {rest}) AS {whole})"
-        error = self._too_large(place, "it is", f"a decimal with {places} digits after its point")
+        digits = "1 digit" if places == 1 else f"{places} digits"
+        error = self._too_large(place, "it is", f"a decimal with {digits} after its point")
         last = f"'0.{'1':0>{places}}'"  # 0.01, for two places
         point = f"CAST({last} AS DECIMAL({min(places + 1, DECIMAL_DIGITS)},{places}))"
         return _of_any(total, f"coalesce({made}, {error}) * {point}")
@@ -272,13 +274,14 @@ def _of_any(value: str, sql: str) -> str:
     return f"CASE WHEN {value} IS NOT NULL THEN {sql} END"
 
 
-def _one_zero(held: Held) -> Held:
-    """A DOUBLE without its second zero: 0.0 and -0.0 are equal, so which of them stood for both
-    would be up to which thread came first."""
+def _one_of_equals(held: Held) -> Held:
+    """A DOUBLE as the one that stands for all equal to it: 0.0 and -0.0 are equal, and so are all
+    NaNs to DuckDB. Which of them it picks would be up to which thread came first."""
     if held.type not in FLOATS:
         return held
-    zero = f"CAST(0 AS {held.type})"
-    return Held(f"CASE WHEN {held.sql} = 0 THEN {zero} ELSE {held.sql} END", held.type)
+    zero, nan = f"CAST(0 AS {held.type})", f"CAST('nan' AS {held.type})"
+    settled = f"CASE WHEN {held.sql} = 0 THEN {zero} WHEN isnan({held.sql}) THEN {nan} "
+    return Held(f"{settled}ELSE {held.sql} END", held.type)
 
 
 def as_double(x: Held) -> str:

@@ -19,6 +19,7 @@ from toft.core.dsl import (
     ExpressionError,
     OuterCall,
     VariableKind,
+    can_name,
     lookup_parameter,
     outer_call,
     parse,
@@ -830,6 +831,57 @@ def test_what_is_no_one_call_is_refused_as_such(text):
     with pytest.raises(ExpressionError) as e:
         outer_call(text)
     assert e.value.hint
+
+
+@pytest.mark.parametrize(
+    "text", ["sum(a]", "sum(a}", "sum(f(a], 1)", "sum([a), b)", "sum(a in (1, 2])", "sum({a]})"]
+)
+def test_a_bracket_is_closed_by_one_of_its_kind(text):
+    """`sum(paid]` was taken for `sum(paid)`."""
+    with pytest.raises(ExpressionError) as e:
+        outer_call(text)
+    assert "another kind" in e.value.message and "(" in str(e.value.hint)
+
+
+@pytest.mark.parametrize("text", ["sum(sum(a))", "lag(1 + sum (a), 2)", "sum(f(rank()))"])
+def test_a_call_over_many_rows_takes_no_other_one(text):
+    """To write the inner one in the `agg` of a `group_by` is no help to who does just that."""
+    with pytest.raises(ExpressionError) as e:
+        outer_call(text)
+    assert "inside another" in e.value.message
+    assert "step before this one" in str(e.value.hint) and "`agg`" not in str(e.value.hint)
+    assert outer_call("sum(sum + rank)").args == ("sum + rank",)  # columns may be called so
+
+
+@pytest.mark.parametrize("text", ["Đơn giá", "Đơn giá * 2", "case(a b, 1)", "unit price > 1"])
+def test_two_words_are_told_to_be_a_name_with_a_blank(text):
+    """Every bracket is closed there: a column may be called so, and no expression can say it."""
+    with pytest.raises(ExpressionError) as e:
+        parse(text)
+    hint = str(e.value.hint)
+    assert "bracket" not in hint and 'rename(columns={"Unit price": "unit_price"})' in hint
+
+
+def test_a_text_that_is_calculated_with_may_be_a_column_in_quotes():
+    with pytest.raises(ExpressionError) as e:
+        parse('"Đơn giá" * qty')
+    assert 'rename(columns={"Unit price": "unit_price"})' in str(e.value.hint)
+
+
+@pytest.mark.parametrize(
+    ("name", "can"),
+    [("qty", True), ("Đơn", True), ("sum", True), ("a b", False), (" a", False), ("in", False)]
+    + [
+        ("None", False),
+        ("2026", False),
+        ("ｔ", False),
+        ("__x__", False),
+        ("", False),
+        ("a#", False),
+    ],
+)
+def test_which_names_an_expression_can_write(name, can):
+    assert can_name(name) is can
 
 
 def test_an_expression_names_its_columns_and_no_call_and_no_variable():
