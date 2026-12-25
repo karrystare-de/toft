@@ -3,6 +3,7 @@ back, kept as records in the tenant list and read by nobody outside the tenant."
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import sqlite3
 import threading
@@ -631,7 +632,7 @@ COPY, BACK = "tenant.copy_settings", "tenant.restore_settings"
 class PassOnParams(Params):
     op: str
     name: str
-    dry_run: bool = False
+    given: Mapping[str, Any] = dataclasses.field(default_factory=dict)
 
 
 class AsBackup(Handler):
@@ -644,9 +645,8 @@ class AsBackup(Handler):
 
     def on_handle(self, request: Request) -> Outcome:
         p = request.params
-        more = {"dry_run": True} if p.dry_run else {}
-        got = self.context.dispatch(p.op, request.value, name=p.name, **more)
-        return Outcome(value=got.value, report=dict(got.report))
+        got = self.context.dispatch(p.op, request.value, name=p.name, **p.given)
+        return Outcome(value=got.value, report=dict(got.report), warnings=got.warnings)
 
 
 def as_backup(name: str = "acme", **how: Any) -> Dispatcher:
@@ -660,9 +660,11 @@ def copied(name: str = "acme") -> ExecutionResult:
         return d.dispatch(AsBackup.name, op=COPY, name=name)
 
 
-def put_back(copy: Any, name: str = "acme", dry_run: bool = False, **how: Any) -> ExecutionResult:
-    with as_backup(name, **how) as d:
-        return d.dispatch(AsBackup.name, copy, op=BACK, name=name, dry_run=dry_run)
+def put_back(
+    copy: Any, name: str = "acme", archived: bool = False, **given: Any
+) -> ExecutionResult:
+    with as_backup(name, archived=archived) as d:
+        return d.dispatch(AsBackup.name, copy, op=BACK, name=name, given=given)
 
 
 def test_a_copy_has_the_tenant_s_words_alone_and_none_that_an_undo_keeps(tenants, create):
@@ -671,11 +673,11 @@ def test_a_copy_has_the_tenant_s_words_alone_and_none_that_an_undo_keeps(tenants
     ok(tenants.dispatch(SET, name="acme", words=["ORA7", "Straße"]))
     ok(tenants.dispatch(SET, name="beta", words=["Beta Bank"]))
     got = copied()
-    assert ok(got) == {"settings": {"promote_words": 2}}  # how many, never which
+    assert ok(got)["settings"] == {"promote_words": 2}  # how many, never which
     assert json.loads(got.value) == {"promote_words": ["ORA7", "Straße"]}
     assert json.loads(copied("beta").value) == {"promote_words": ["Beta Bank"]}
     create("gamma")
-    assert (ok(copied("gamma")), copied("gamma").value) == ({"settings": {}}, b"{}")
+    assert (ok(copied("gamma"))["settings"], copied("gamma").value) == ({}, b"{}")
 
 
 def test_what_a_copy_has_is_put_back_and_can_be_undone(tenants, create):
@@ -721,6 +723,61 @@ def test_a_copy_that_is_none_changes_nothing_and_is_not_quoted(tenants, create, 
     refused = err(put_back(copy))
     assert refused.code == "SETTINGS_UNREADABLE" and "ORA7" not in str(refused)
     assert words(tenants) == ["ORA7"]
+
+
+def mark(tenants: Dispatcher, name: str = "acme") -> tuple[int, str | None]:
+    shown = ok(tenants.dispatch("tenant.show", name=name))
+    return shown["number"], shown["colour"]
+
+
+def test_a_copy_says_the_number_and_the_colour_beside_the_settings(tenants, create):
+    create("acme")
+    assert ok(copied()) == {"settings": {}, "number": 2, "colour": "blue"}
+    # personal's are the same everywhere
+    assert ok(copied("personal")) == {"settings": {}, "number": None, "colour": None}
+
+
+def test_the_number_and_the_colour_come_back_and_each_change_is_said(tenants, create):
+    """Before it and after: from then on another key opens the tenant in the console."""
+    create("acme")
+    would = put_back(b"{}", number=7, colour="olive", dry_run=True)
+    assert mark(tenants) == (2, "blue")
+    done = put_back(b"{}", number=7, colour="olive")
+    assert mark(tenants) == (7, "olive")
+    for said, verb in ((would, "would"), (done, "has the number 7 again")):
+        number, colour = said.warnings
+        assert (number.code, colour.code) == ("NUMBER_CHANGED", "COLOUR_CHANGED")
+        assert verb in number.message and "7" in number.message and "2" in number.message
+        assert "olive" in colour.message and "blue" in colour.message
+        assert "Alt+7" in str(number.hint) and "set-colour acme blue" in str(colour.hint)
+    assert put_back(b"{}", number=7, colour="olive").warnings == ()  # nothing to say
+    (far, _) = put_back(b"{}", number=12, colour="blue").warnings
+    assert "Ctrl+K" in str(far.hint) and "Alt+12" not in str(far.hint)
+    assert put_back(b"{}").warnings == () and mark(tenants) == (12, "blue")  # an older toft's
+    assert put_back(b"{}", "personal", number=9, colour="wine").warnings == ()
+    assert mark(tenants, "personal") == (1, None)
+
+
+def test_what_another_tenant_has_stays_with_it(tenants, create):
+    create("acme", "beta")
+    for how in ({"dry_run": True}, {}):
+        said = put_back(b"{}", number=3, colour="brown", **how)
+        assert [w.code for w in said.warnings] == ["NUMBER_KEPT", "COLOUR_KEPT"], how
+        assert "beta" not in str(said)
+    assert (mark(tenants), mark(tenants, "beta")) == ((2, "blue"), (3, "brown"))
+
+
+@pytest.mark.parametrize("number", [0, 1, -2, 1_000_000, 99999999999999999999])
+def test_a_number_or_a_colour_that_is_none_leaves_the_tenant_its_own(tenants, create, number):
+    """A later toft may have more colours, and a file may say anything: the rest comes back."""
+    create("acme")
+    ok(tenants.dispatch(SET, name="acme", words=["ORA7"]))
+    for how in ({"dry_run": True}, {}):
+        said = put_back(b'{"promote_words": ["Acme"]}', number=number, colour="gold", **how)
+        assert [w.code for w in said.warnings] == ["NUMBER_KEPT", "COLOUR_KEPT"], how
+        assert "keeps its number 2" in said.warnings[0].message
+        assert "stays blue" in said.warnings[1].message and "gold" not in str(said)
+    assert mark(tenants) == (2, "blue") and words(tenants) == ["Acme"]
 
 
 def test_only_the_backup_module_copies_settings_and_only_its_own_level_s(tenants, create):

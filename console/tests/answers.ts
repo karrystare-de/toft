@@ -23,7 +23,7 @@ import type { Folder as Files, GitLine, Listed as Projects, Place, Project } fro
 import type { Listed as Runtimes, Runtime, Sizes } from '../src/screens/runtimes/shapes'
 import type { Backups, Folder, Look, OneScope, Scopes, Used } from '../src/screens/storage/shapes'
 import type { Added as AddedTask, Counts as TaskCounts, DueSet, Found as Tasks, LineRead, PrioritySet, StatusSet, Task, Updated, Whole } from '../src/screens/tasks/tasks'
-import type { Changed as TenantChanged, Settings, Tenant, WordsChanged } from '../src/screens/tenants/shapes'
+import type { Changed as TenantChanged, Coloured, Coming, Settings, Tenant, WordsChanged } from '../src/screens/tenants/shapes'
 import type { Tool } from '../src/screens/tools/tools'
 import type { Copied as UsedHere, Look as UseLook, Original } from '../src/screens/use/shapes'
 import type { Changed as ProfileChanged, Copied, Forms, OnClipboard, OneProfile, Profile } from '../src/screens/vault/shapes'
@@ -72,7 +72,7 @@ interface Real {
   saved: Saved_ & Warned
   changes: Undoable[]
   calls: (Told<FollowedCall> & { ended_at: string | null })[]
-  tenants: { tenants: Tenant[] } & Warned
+  tenants: { tenants: Tenant[]; next: Coming } & Warned
   settings: Record<keyof typeof answers.settings, Settings & Warned>
   words_saved: WordsChanged & Warned
   words_undone: Omit<WordsChanged, 'changed'> & Warned
@@ -81,6 +81,7 @@ interface Real {
   tenant_made: TenantChanged & Warned
   tenant_refused: { error: Issue }
   tenant_archived: TenantChanged & Warned
+  tenant_coloured: Coloured & Warned
   archived_tasks: { found: Told<Tasks> & Warned; page: Told<Whole> & Warned }
   tenant_command: { command: string } & Warned
   library: {

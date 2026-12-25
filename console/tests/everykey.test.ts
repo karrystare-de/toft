@@ -31,10 +31,11 @@ it('what is typed in a field of any screen is in no address', async () => {
   // with these among them, so that this has looked
   expect(typedAt).toEqual(expect.arrayContaining(['runs', 'knowledge', 'graph', 'library', 'library/:id', 'search', 'artifacts', 'queries', 'storage', 'storage/scopes/:scope', 'tasks', 'projects', 'projects/:name', 'designs', 'designs/new', 'design/:id']))
 }, 30_000)
-/** The line under a SQL box says what the button's Ctrl+Enter runs: that is the same key again. */
+/** The line under a SQL box says what the button's Ctrl+Enter runs, and a tenant's row which key its level
+ * has in the switcher: that is the same key again. */
 const keysOf = (page: Awaited<ReturnType<typeof open>>) => page.all('.keys:not(.focused)')
-  .map((hint) => ({ keys: [...hint.querySelectorAll('kbd')].map((k) => k.textContent).join('+'), box: hint.closest('.sql-keys') }))
-  .filter(({ keys, box }) => !box || keys !== 'Ctrl+Enter').map(({ keys }) => keys)
+  .map((hint) => ({ keys: [...hint.querySelectorAll('kbd')].map((k) => k.textContent).join('+'), box: hint.closest('.sql-keys'), row: hint.matches('.level-key') }))
+  .filter(({ keys, box, row }) => (!box || keys !== 'Ctrl+Enter') && (!row || !/^Alt\+[1-9]$/.test(keys))).map(({ keys }) => keys)
 
 const [, letters = ''] = /A letter alone is ([^.]*)\./.exec(readme.replace(/\s+/g, ' ')) ?? []
 const LETTERS = [...letters.matchAll(/`([A-Z])`/g)].map(([, key]) => key).sort()

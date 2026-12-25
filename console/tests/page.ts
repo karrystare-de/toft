@@ -10,7 +10,7 @@ import { hide } from '../src/notices'
 import { forgetPresses } from '../src/undoing'
 import { forgetChanges, type Run } from '../src/undos'
 import { type Call, forgetCalls, pace } from '../src/following'
-import { start } from '../src/levels'
+import { type Level, start } from '../src/levels'
 import { newRouter } from '../src/router'
 import '../src/screens/designs/pages' // loaded late by the page, and here before any test
 import '../src/screens/initiatives/pages'
@@ -41,11 +41,11 @@ export type Answers = Record<string, Answer>
 export const refused = (status: number, code: string, message: string, hint: string, more: Pick<Issue, 'over' | 'at'> = {}) =>
   new Response(JSON.stringify({ error: { code, message, hint, ...more } }), { status })
 
-const level = (name: string, more = {}) => ({
-  name, display_name: null, status: 'active', current: false, ...more,
+export const level = (name: string, number: number, colour: string | null, more: Partial<Level> = {}): Level => ({
+  name, display_name: null, number, colour, status: 'active', archived_at: null, current: false, ...more,
 })
 export const START = {
-  levels: [level('personal'), level('acme'), level('borealis')], selected: 'acme', toft: 'toft', version: '1.2.3',
+  levels: [level('personal', 1, null), level('acme', 2, 'blue'), level('borealis', 3, 'brown')], selected: 'acme', toft: 'toft', version: '1.2.3',
 }
 const NO_RUNS = { runs: [], more: false, warnings: [] }
 const NO_COUNTS = { counts: [{ filter: 'total', value: null, runs: 0 }], warnings: [] }
@@ -105,7 +105,7 @@ const NOTHING: Record<string, object> = {
   '/search/matches': { artifacts: 0, more: false },
   '/graph': { nodes: [], links: [], counts: [{ filter: 'total', value: null, count: 0 }], more_links: false },
   '/settings': { promote_words: [], word_count: 0, changed_at: null, edit: 0, undo: null },
-  '/api/tenants': { tenants: [] },
+  '/api/tenants': { tenants: [], next: { number: 2, colour: 'blue' } },
   '/promote': { things: [], counts: [], words: 1 },
   '/promote/before': { copies: [], more: false },
   '/promote/count': { things: 0 },

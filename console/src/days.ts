@@ -1,6 +1,6 @@
 // Days as `2026-12-24`, which is how the server writes one: no hour and no time zone. Today is the
 // reader's own (`midnight`).
-import { MONTHS } from './time'
+import { midnight, MONTHS } from './time'
 
 const DAY = 86_400_000 // ms
 export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
@@ -25,6 +25,8 @@ export function monthDay(day: string, today: string): string {
   const [year = '', month = '', date = ''] = day.split('-')
   return `${Number(date)} ${MONTHS[Number(month) - 1] ?? ''}${year === today.slice(0, 4) ? '' : ` ${year}`}`
 }
+/** The day of a moment, in the reader's own time. */
+export const dayOfMoment = (iso: string | null): string => (iso ? monthDay(midnight(new Date(iso)), midnight()) : '–')
 
 /** `today`, `tomorrow`, `yesterday`, else `Thu 24 Dec`. */
 export function near(day: string, today: string): string {

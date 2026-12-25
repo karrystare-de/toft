@@ -3,9 +3,11 @@
 // words show in its own level; in another one, and in Global, only how many there are.
 import { computed, ref, useTemplateRef } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
+import { LEVELS } from '../../acts'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
-import LevelDot from '../../components/LevelDot.vue'
+import KeyHint from '../../components/KeyHint.vue'
+import LevelSquare from '../../components/LevelSquare.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import { followLost } from '../../focus'
 import { pageIn } from '../../levels'
@@ -13,8 +15,9 @@ import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import ArchiveBox from './ArchiveBox.vue'
+import ColourPick from './ColourPick.vue'
 import OwnWords from './OwnWords.vue'
-import { calledOf, counted, isActive, useArchiving, useTenants } from './tenants'
+import { calledOf, counted, isActive, useTenantChanges, useTenants } from './tenants'
 
 const props = defineProps<{ level?: string; name: string }>()
 const route = useRoute()
@@ -32,7 +35,9 @@ const said = computed(() => {
 /** It was made just now, and has no words yet: say what to do first. */
 const isNew = computed(() => 'new' in route.query && active.value && !tenant.value?.word_count)
 
-const { archive, bringBack, making } = useArchiving(now)
+const { archive, bringBack, paint, making } = useTenantChanges(now)
+/** The key that opens it. */
+const its = computed(() => tenant.value && LEVELS[tenant.value.number - 1])
 const asking = ref(false)
 const archiveButton = useTemplateRef('archiveButton')
 // what an archived tenant has no button for may have had it
@@ -52,7 +57,7 @@ const words = useTemplateRef('words')
       <div class="row" data-del>
         <div class="grow">
           <div class="row">
-            <LevelDot :personal="tenant.personal" />
+            <LevelSquare :of="tenant" />
             <h1>{{ visible(calledOf(tenant)) }}</h1>
             <span class="tag mono">{{ shown }}</span>
             <StatusPill :status="tenant.status" />
@@ -110,6 +115,11 @@ const words = useTemplateRef('words')
           <section class="card" aria-label="Facts">
             <h2>Facts</h2>
             <dl>
+              <dt>Number</dt><dd>{{ tenant.number }}, for good: <template v-if="its"><KeyHint class="level-key" :act="its" said /> opens it</template><template v-else>no key, and Ctrl+K opens it</template></dd>
+              <dt>Colour</dt>
+              <dd v-if="tenant.personal">always this one</dd>
+              <dd v-else-if="level"><ColourPick :tenant="tenant" :tenants="tenants ?? []" :unavailable="making" @pick="paint(tenant, $event)" /></dd>
+              <dd v-else>{{ visible(tenant.colour ?? '') }}</dd>
               <dt>Created</dt><dd :title="wholeMoment(tenant.created_at)">{{ startedAt(tenant.created_at) }}</dd>
               <template v-if="!tenant.personal">
                 <dt>Archived</dt><dd :title="tenant.archived_at ? wholeMoment(tenant.archived_at) : undefined">{{ tenant.archived_at ? startedAt(tenant.archived_at) : 'no' }}</dd>

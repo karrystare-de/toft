@@ -106,3 +106,18 @@ def test_the_help_says_how_to_give_the_words(acme, run, capsys):
         run("tenant", "set-promote-words", "--help")
     said = " ".join(capsys.readouterr().out.split())
     assert "Replace a tenant's promote word list" in said and "'[]' clears the list" in said
+
+
+def test_a_tenants_colour_is_changed_completed_and_refused_with_those_there_are(acme, run):
+    assert run("tenant", "create", "beta")[0] == 0
+    code, out, err = run("tenant", "set-colour", "acme", "brown")
+    assert code == 0, err
+    assert "colour: brown" in out and "was: blue" in out and "swapped_with: beta" in out
+    code, out, err = run("--json", "tenant", "set-colour", "acme", "teal")
+    assert code == 0 and json.loads(out)["report"]["swapped_with"] is None, err
+    offered = run("_complete", "tenant", "set-colour", "acme", "")[1].split()
+    assert offered[:8] == ["blue", "brown", "teal", "pink", "olive", "wine", "navy", "slate"]
+    assert run("_complete", "tenant", "set-colour", "acme", "b")[1].split() == ["blue", "brown"]
+    assert run("_complete", "tenant", "set-colour", "b")[1].split() == ["beta"]
+    code, _, err = run("tenant", "set-colour", "acme", "blau")
+    assert code != 0 and "blue, brown, teal, pink, olive, wine, navy, slate" in err

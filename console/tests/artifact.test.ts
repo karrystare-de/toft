@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { openIn } from '../src/screens/artifacts/address'
 import { artifactOf, REAL } from './answers'
-import { type Answers, type Asked, close, focused, later, madeBy, open, refused, settled } from './page'
+import { type Answers, type Asked, close, focused, later, level, madeBy, open, refused, settled } from './page'
 
 afterEach(close)
 const LEVEL = '/api/levels/acme'
@@ -362,7 +362,7 @@ describe('personal’s, in a tenant', () => {
 })
 
 it('of a level that is archived offers no change, by a button or a key', async () => {
-  const page = await show({ [AT]: project, '/api/start': { ...REAL.start, levels: [{ name: 'acme', display_name: null, status: 'archived', current: true }] } })
+  const page = await show({ [AT]: project, '/api/start': { ...REAL.start, levels: [level('acme', 2, 'blue', { status: 'archived', current: true })] } })
   for (const keys of CHANGES) await page.press(keys)
   expect(page.all('main .form-row, main textarea, main .tag button, main .link button')).toEqual([])
   expect((page.the('main select', '') as HTMLSelectElement).disabled).toBe(true)
