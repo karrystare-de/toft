@@ -879,10 +879,12 @@ A plugin's light part (everything outside `types/`) imports with only `toft` ins
       difference; nothing keeps the two in step.
     - **What the copy names is the tenant's.** `personal:` goes from the names in a pipeline or a
       preset, and what the tenant doesn't have of them is told by the dry run and by the call,
-      never copied along. Nobody keeps a list of where a name may stand: a param's field says what it
-      names (`complete`, `revision_of`, `lookups`), an op's args the same way, and the pipeline
-      plugin says it of a whole document, its expressions included, by the hidden read
-      `pipeline.named`. Tests go over every op and every operation, so a new one says it too. A document's `[[links]]` stay links to personal's.
+      never copied along. A table that a pipeline writes and never reads is not among it, as the
+      first run makes it: its lake is, when there is none *(call, 2026-12-25)*. Nobody keeps a list
+      of where a name may stand: a param's field says what it names (`complete`, `revision_of`,
+      `lookups`), an op's args the same way, and the pipeline plugin says it of a whole document,
+      its expressions included, by the hidden read `pipeline.named`. Tests go over every op and
+      every operation, so a new one says it too. A document's `[[links]]` stay links to personal's.
     - **A revision is a number of its level** *(call, 2026-12-25)*. One of personal's means another
       text in the tenant, so a copy has none: not a preset's `rev`, not `raw.orders@2`, not the
       revision a pipeline's step had. Where the original kept to one that is not personal's newest,

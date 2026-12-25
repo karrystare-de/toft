@@ -163,6 +163,26 @@ def test_the_whole_document_names_these(s):
 
 
 @pytest.mark.parametrize(
+    ("reads", "made"),
+    [
+        ((), True),
+        (({"op": "lake", "args": {"table": "raw.orders"}},), True),
+        (({"op": "lake", "args": {"table": "Out.Sales@2"}},), False),
+        (({"op": "slice", "args": {"name": "ids", "from_": "out.sales"}},), False),
+    ],
+)
+@pytest.mark.parametrize("first", [True, False])
+@pytest.mark.parametrize("mode", ["append", "overwrite", "merge"])
+def test_a_table_that_a_pipeline_only_writes_is_made_by_its_run(s, reads, made, first, mode):
+    """A run is planned before any step writes, so one that is read must be there."""
+    write = {"op": "write", "args": {"table": "out.sales", "mode": mode}}
+    told = said(s, of(*(write, *reads) if first else (*reads, write)))
+    names = {n["name"]: n["made"] for n in told["names"]}
+    assert names.pop("out.sales") is made
+    assert not any(names.values())
+
+
+@pytest.mark.parametrize(
     ("written", "own"),
     [
         ("sum(lookup('personal:a') * qty)", "sum(lookup('a') * qty)"),
