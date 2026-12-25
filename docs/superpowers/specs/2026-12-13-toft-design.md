@@ -5703,10 +5703,13 @@ Ported from `git show dc3289409f21:src/debox/modules/database/`.
     gives the rows it read. PostgreSQL's `statement_position` counts letters from 1 in what psycopg
     sent, so the `DECLARE ... CURSOR FOR` before the text is taken off, and `$1` and `%` are read
     back as `%(region)s` and `%%`. Python's `sqlite3` has none (`sqlite3_error_offset` is not in the
-    module), so toft finds it: SQLite reads from left to right, so where a text cut short after a
-    word is refused, and before it only too short, that word is the one. For a name it does not
-    know, the name is looked for in the text; when it stands at several places, SQLite is asked with
-    NULL at the others, and with no sure answer no line is said.
+    module), so toft asks SQLite for it, with EXPLAIN, which runs nothing. SQLite reads a word and a
+    name in any case and says the wrong one back as the text writes it: toft writes half of the
+    places in the other case, and the answer says in which half it is, until one is left. A sign or
+    a number has no letters: there the text is cut short after each one, and the first cut that is
+    refused in the same words is the place.
+  - **No line is better than a wrong one.** An answer that fits none of the places (a name inside a
+    view, a name without the letters a to z) is no place: the word is said and no line.
   - **The word** is said only when it is a plain name or a sign of the text, or a bind: a string, a
     number and a name in double quotes may be a value, and are marked and not said.
   - **The sentences** (`toft.core.sql_text`, one `Fault` each) are for the commonest codes, by a

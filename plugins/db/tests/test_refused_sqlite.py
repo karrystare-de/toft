@@ -9,7 +9,9 @@ import sqlite3
 
 import pytest
 
-from toft_db.types.sqlite.refused import refused_sql
+from toft.core.errors import Place
+from toft.core.sql_text import NO_COLUMN
+from toft_db.types.sqlite.refused import _read, refused_sql
 
 # one for each kind of mistake: the word, the texts it is right in, and those it is wrong in
 KINDS = [
@@ -235,3 +237,28 @@ def test_the_line_of_a_text_that_can_not_be_read_is_the_one_where_sqlite_stops(c
 def test_the_word_that_can_not_be_read_on_from(conn, sql, message):
     e = refusal(conn, sql)[1]
     assert e.message.startswith(message), e.message
+
+
+@pytest.mark.parametrize(
+    ("sql", "code", "place"),
+    [
+        ("SELECT id,\n [khách hàng] FROM orders", "NO_SUCH_COLUMN", (2, 2)),
+        ("SELECT id,\n `khách hàng` FROM orders", "NO_SUCH_COLUMN", (2, 2)),
+        ('SELECT id,\n o."khách hàng" FROM orders o', "NO_SUCH_COLUMN", (2, 2)),
+        ('SELECT id,\n [khách ""hàng"] FROM orders', "NO_SUCH_COLUMN", (2, 2)),
+        ("SELECT id,\n orders.[a.b] FROM orders", "NO_SUCH_COLUMN", (2, 2)),
+        ("SELECT id\nFROM [đơn hàng]", "NO_SUCH_TABLE", (2, 6)),
+        ("SELECT id\nFROM orders, [đơn hàng]", "NO_SUCH_TABLE", (2, 14)),
+    ],
+)
+def test_a_name_with_a_blank_in_it_has_its_place(conn, sql, code, place):
+    e = refusal(conn, sql)[1]
+    assert e.code == code and e.at == Place(*place)
+    assert e.message.startswith(f"line {place[0]}: there is no such ")  # quoted: never said
+
+
+def test_the_quotes_that_sqlite_puts_round_a_name_are_none_of_it():
+    """A build of SQLite that takes no text in double quotes says it so."""
+    said = 'no such column: "khách hàng" - should this be a string literal in single-quotes?'
+    assert _read(said) == (NO_COLUMN, "khách hàng")
+    assert _read('no such column: a"b') == (NO_COLUMN, 'a"b')

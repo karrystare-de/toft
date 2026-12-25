@@ -40,7 +40,8 @@ from toft_db.errors import wrong_sql
 _FAULTS: tuple[tuple[re.Pattern[str], Fault], ...] = tuple(
     (re.compile(words, re.DOTALL), fault)
     for words, fault in (
-        (r'no such column: "?(?P<name>[^" ]+)"?(?: - should this be .*)?', NO_COLUMN),
+        (r'no such column: "(?P<name>.+)" - should this be .+', NO_COLUMN),
+        (r"no such column: (?P<name>.+)", NO_COLUMN),
         (r"no such table: (?P<name>.+)", NO_TABLE),
         (r"no such function: (?P<name>.+)", NO_FUNCTION),
         (r"ambiguous column name: (?P<name>.+)", TWO_COLUMNS),

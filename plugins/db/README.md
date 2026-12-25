@@ -121,8 +121,8 @@ Plugin `toft-db` (import `toft_db`), module `db`.
   | `ARGUMENTS_DO_NOT_FIT` | the function takes another number of values | ORA-00909 |
 
   Any other code is `DB_FAILED` with the code to look up. Python's SQLite gives no place, so toft
-  finds it: it asks SQLite about the text cut short after each word, or looks for the name that
-  is wrong. When it stands at several places and none is surely the one, no line is said.
+  asks SQLite which place of the word it means. When no place is surely the one, as for a name
+  that is wrong inside a view, the word is said and no line.
 - **Types.** Each column's type is decided before a row is read: Oracle NUMBER(p,s) and
   PostgreSQL numeric(p,s) are decimals, NUMBER(p) up to 18 digits and the integer types
   integers, DATE and TIMESTAMP timestamps (timestamptz in UTC), text and LOBs text or
