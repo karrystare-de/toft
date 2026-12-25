@@ -121,7 +121,7 @@ class Uses(Handler):
                 steps = None if level.catalog is None else level.catalog.steps(row)
                 of = {"id": one.shown_id, "name": one.name.shown}
                 reads, writes = asked.met(steps or (), level.personal)
-                through = _through(steps or (), {} if level.personal else looking)
+                through = _through(steps or (), looking)
                 if reads or writes or through:
                     uses.append(UsedBy(**of, reads=reads, writes=writes, through=through))
                 elif steps is None or asked.maybe(steps):

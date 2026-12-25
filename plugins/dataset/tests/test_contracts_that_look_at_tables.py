@@ -6,7 +6,7 @@ from __future__ import annotations
 import shutil
 from typing import Any
 
-from toft.testing import ok
+from toft.testing import folder_link, ok
 
 from .conftest import dataset_catalog, lake_folder, orders, write
 
@@ -90,6 +90,16 @@ def test_a_lake_in_the_trash_takes_its_contracts_along_and_leaves_the_others(t):
     assert contracts(t) == {}
 
 
+def test_its_own_table_is_not_another_lake_s_whose_name_it_has_now(t):
+    ok(t.dispatch("storage.create", scope="work/base", kind="lake", alias="base"))
+    ok(write(t, "base.orders", orders(3)))
+    look_at(t, "base.orders")
+    ok(t.dispatch("storage.trash", scope="work/base"))
+    ok(t.dispatch("storage.mark", scope="work/sales", alias="base"))
+    assert [e.code for e in write(t, "base.orders", orders(1)).errors] == ["LAKE_NOT_FOUND"]
+    assert contracts(t)["base.orders"]["others"] == [other("base.orders", there=False)]
+
+
 def test_a_contract_that_can_t_be_read_says_so(t):
     ok(write(t, "sales.customers", orders(3)))
     look_at(t, "sales.customers")
@@ -104,4 +114,14 @@ def test_a_table_whose_folder_is_gone_is_gone(t):
     ok(write(t, "sales.customers", orders(3)))
     look_at(t, "sales.customers")
     shutil.rmtree(lake_folder(t) / "customers")
+    assert contracts(t)["sales.orders"]["others"] == [other("sales.customers", there=False)]
+
+
+def test_a_link_in_the_place_of_the_table_is_none(t, tmp_path):
+    ok(write(t, "sales.customers", orders(3)))
+    look_at(t, "sales.customers")
+    folder = lake_folder(t) / "customers"
+    shutil.move(folder, tmp_path / "elsewhere")
+    folder_link(folder, tmp_path / "elsewhere")
+    assert not write(t, "sales.orders", orders(1)).ok
     assert contracts(t)["sales.orders"]["others"] == [other("sales.customers", there=False)]

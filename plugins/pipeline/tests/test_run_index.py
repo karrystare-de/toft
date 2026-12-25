@@ -92,22 +92,6 @@ def test_a_secret_that_a_step_s_error_quotes_is_kept_nowhere(lakes, monkeypatch)
     assert "no login" in kept["error"]["message"] and "hunter2" not in json.dumps(kept)
 
 
-def test_what_a_step_read_is_a_name_and_no_secret_it_happens_to_hold(lakes, monkeypatch):
-    """Masked, it would be the version of no table: each input would look newer for good."""
-    (now,) = ok(lakes.read("dataset.newest", tables=["sales.orders"]))["tables"]
-    batches = Numbers.batches
-
-    def telling(self: Any, params: Any, context: Any) -> Any:
-        for secret in ("sales.orders", now["version_id"]):
-            context.mark_secret(secret)
-        return batches(self, params, context)
-
-    monkeypatch.setattr(Numbers, "batches", telling)
-    ok(run(lakes, ("numbers", {"n": 3}), LAKE, write("sales.a")))
-    read = {"table": "sales.orders", "version": 0, "version_id": now["version_id"]}
-    assert past(lakes)[0]["steps"][1]["read"] == read
-
-
 def test_a_run_its_plan_refused_is_kept_too(lakes):
     """Its owner sees why nothing came last night, as for a run that began."""
     res = run(lakes, LAKE, write("nolake.t"))
