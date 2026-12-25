@@ -111,7 +111,7 @@ const facts = computed(() => {
         <RouterLink class="button" :to="pageIn('personal', 'artifacts', bare)">Open in Personal</RouterLink>
         <UseHere v-if="isUsed(artifact.type)" :level="level" :of="artifact" />
       </div>
-      <div class="row">
+      <div class="row" data-del>
         <div class="row grow">
           <LevelDot :personal="personal || level === 'personal'" :read-only="personal" />
           <h1>{{ visible(artifact.name) }}</h1>

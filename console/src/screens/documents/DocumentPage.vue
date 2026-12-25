@@ -154,7 +154,7 @@ const size = computed(() => {
         <UseHere :level="level" :of="{ ...document, type: 'document', name: document.title }" />
       </div>
       <TrashNote v-else-if="trashed" ref="trashNote" :title="title" :until="document.restore_by" :unavailable="notActive(level) ?? making" @restore="acts.restore" />
-      <div class="row">
+      <div class="row" data-del>
         <div class="row grow">
           <LevelDot :personal="personal || level === 'personal'" :read-only="personal" />
           <NameForm v-if="renaming" label="Its title" act="Rename" :begin="title" @save="rename" @cancel="renamed" />

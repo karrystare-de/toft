@@ -200,14 +200,18 @@ Its server part comes first: "Add a screen" in the server's README. Then:
 - **The shell's keys are no page's.** The shell has `Alt+1` to `Alt+9` and `Alt+0` (the levels), `Alt+←`,
   `Alt+→`, `Alt+A` (a new tab), `Alt+J` (a page beside), `Ctrl+K`, `Ctrl+Shift+Space`, `Alt+T` (try
   again), `Ctrl+Z` (undo), `Alt+D` and `Alt+H` (a notice), `F1` (the sheet of keys). `?` opens that sheet
-  too, and `Alt+Z` undoes too, which no page says: it switches a Vietnamese keyboard. While there are
+  too, and `Alt+Z` undoes too, which the sheet says and no button: it switches a Vietnamese keyboard. While there are
   tabs it has `Alt+PgUp`, `Alt+PgDn` and `Alt+End` too, and `Alt+V` with a page beside. A letter alone is
   `F`, which follows a log, and those of a menu that is open. It does nothing while a field is typed
-  in, and neither does `Del`, which also belongs to a grid, a list, a tab or a mark that has the focus.
+  in.
   A key for two things in one view is an error the page shows, and `tests/everykey.test.ts` opens
   every address to find one, and any other letter alone. A form's keys, such as its Enter and Esc,
   are its own (`useOwnKeys()`), and a dialog over the page takes them all (`useOwnKeys(true)`;
   `FormBox` is one with fields).
+- **`Del` is the page's only where the page's own thing has the focus**, or nothing has: the element with
+  that thing's title and buttons is marked `data-del`. In a list, a card, a panel, a text, on a tab and on
+  a link it does nothing, as a person who presses it there means another thing. `tests/inside.test.ts`
+  sends the focus through every page that has it: a new page gets its line in `HEADS` there.
 - **F1 shows what works now, made of what registered**, so nothing writes that list: a button's line is
   its own words, and a key that no button shows says what it `does` (`useKey`). What a part of the page
   takes itself while it has the focus (rows, a picture, a text) it registers with `usePartKeys`, with

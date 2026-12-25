@@ -113,7 +113,7 @@ const NAMES: Record<string, string> = { ready: '', building: 'is-building', brok
     </EmptyState>
     <ErrorBox v-else-if="failure" :issue="failure" />
     <template v-if="page && !gone">
-      <div class="row">
+      <div class="row" data-del>
         <div class="stack grow query-head">
           <div class="row">
             <h1 class="mono">{{ visible(page.name) }}</h1>

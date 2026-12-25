@@ -136,7 +136,7 @@ followLost(() => [one.value, form.value], start) // the button that had it may b
         <KeyButton v-if="!fixed" act="add" :unavailable="cannotForm" @press="form = { like: one }">Add it again</KeyButton>
       </div>
       <div v-if="fixed" class="vault-note"><span class="grow"><b>{{ fixed }}.</b> This profile can only be looked at.</span></div>
-      <div class="row top">
+      <div class="row top" data-del>
         <div class="stack grow query-head">
           <div class="row">
             <LevelDot :personal="level() === 'personal'" />

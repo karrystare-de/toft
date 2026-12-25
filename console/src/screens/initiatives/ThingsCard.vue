@@ -48,7 +48,7 @@ const openThing = (thing: Thing) => openIn(props.level, thing)
 </script>
 
 <template>
-  <section ref="box" class="card" tabindex="-1" aria-label="What belongs to it" data-own-del>
+  <section ref="box" class="card" tabindex="-1" aria-label="What belongs to it">
     <div class="row">
       <h2>What belongs to it</h2><span class="muted grow">{{ line }}</span>
       <KeyButton v-if="!adding" ref="addButton" act="addLink" small :unavailable="fixed" @press="adding = true">Link something</KeyButton>

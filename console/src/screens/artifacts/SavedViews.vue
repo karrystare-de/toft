@@ -73,15 +73,15 @@ const deleted = (view: View) => alone(() => remove(view))
     <KeyButton v-for="{ view, artifacts } in ready" :key="view.name" class="ready" alike look="chip" :current="shows(filters, view, level)" @press="apply(view)">
       {{ view.name }} <span v-if="artifacts !== null" class="count">{{ artifacts }}</span>
     </KeyButton>
-    <KeyButton v-for="view in views" :key="view.name" alike look="chip" :current="view === open" @press="apply(view)">
+    <KeyButton v-for="view in views" :key="view.name" alike look="chip" :current="view === open" :data-del="view === open || undefined" @press="apply(view)">
       <span class="chip-name">{{ visible(view.name) }}</span><span v-if="view.pinned" class="hidden">pinned</span>
       <span class="count">{{ view.artifacts ?? '?' }}</span>
     </KeyButton>
     <NameForm v-if="naming" label="The view’s name" act="Save view" @save="(name) => alone(() => saveNow(name))" @cancel="done" />
     <KeyButton v-else ref="saveButton" act="saveView" look="chip" @press="naming = true"><ShapeIcon shape="plus" />Save current view</KeyButton>
-    <template v-if="open && !naming">
+    <span v-if="open && !naming" class="row tight" data-del>
       <KeyButton act="pin" look="chip" :unavailable="making" @press="pinned(open)">{{ open.pinned ? 'Unpin' : 'Pin' }} {{ visible(open.name) }}</KeyButton>
       <KeyButton act="remove" look="chip" :unavailable="making" @press="deleted(open)">Delete it</KeyButton>
-    </template>
+    </span>
   </div>
 </template>

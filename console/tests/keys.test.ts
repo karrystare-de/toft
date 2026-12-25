@@ -109,27 +109,34 @@ describe('keys', () => {
     press({ key: '?', code: 'Slash', altKey: true })
     expect(run).toHaveBeenCalledTimes(2)
   })
-  it('leaves Del to what it takes something out of itself: a field, a grid, a list of marks', () => {
+  it('takes Del for the page’s own thing only while nothing has the focus, or that thing has it', () => {
     const run = vi.fn()
-    on('remove', run)
-    /** What Del does with the focus in a `tag` like that, alone or in a `div` like `around`. */
-    const at = (tag: string, how: Record<string, string> = {}, around: Record<string, string> = {}) => {
-      const [box, one] = [document.createElement('div'), document.createElement(tag)]
-      for (const [name, value] of Object.entries(around)) box.setAttribute(name, value)
-      for (const [name, value] of Object.entries(how)) one.setAttribute(name, value)
-      document.body.append(box)
-      box.append(one)
-      press({ key: 'Delete', code: 'Delete', on: one })
-      return run.mock.calls.length
+    const make = (tag: string, has: Record<string, string> = {}, ...inside: Element[]) => {
+      const one = document.createElement(tag)
+      for (const [name, value] of Object.entries(has)) one.setAttribute(name, value)
+      one.append(...inside)
+      return one
     }
-    for (const [tag, how, around] of [
-      ['input'], ['textarea'], ['select'], ['div', { contenteditable: 'true' }], ['div', { role: 'grid' }], ['div', { role: 'listbox' }],
-      ['button', {}, { 'data-own-del': '' }], ['button', {}, { role: 'radiogroup' }],
-    ] as const) expect(at(tag, how, around), `${tag} ${JSON.stringify([how, around])}`).toBe(0)
+    const button = make('button')
+    const its = [make('h1'), button, make('button')]
+    const page = make(
+      'main', {}, make('div', { 'data-del': '' }, ...its, make('input'), make('a', { href: '/other' })), make('ul', {}, make('li', {}, make('button'), make('a', { href: '/row' }))),
+      make('div', { role: 'grid' }), make('div', { role: 'listbox' }), make('div', { contenteditable: 'true' }), make('div', { role: 'radiogroup' }, make('button')),
+      make('textarea'), make('select'), make('input', { type: 'checkbox' }), make('section'),
+    )
+    document.body.append(page)
+    on('remove', run, { button: () => button })
+    const does = (one: Element) => {
+      run.mockClear()
+      press({ key: 'Delete', code: 'Delete', on: one })
+      return run.mock.calls.length > 0
+    }
+    expect([document.body, page].map(does), 'nothing has the focus').toEqual([true, true])
+    expect(its.map(does), 'its title and its buttons').toEqual([true, true, true])
+    expect([...page.querySelectorAll('*')].filter((one) => !its.includes(one) && !one.matches('[data-del]') && does(one)).map((one) => `${one.parentElement?.tagName} ${one.tagName}`)).toEqual([])
+    run.mockClear()
     press({ key: 'Delete', code: 'Delete', repeat: true })
-    expect(run).not.toHaveBeenCalled()
-    expect(at('button')).toBe(1)
-    expect(at('input', { type: 'checkbox' })).toBe(2)
+    expect(run, 'a held key').not.toHaveBeenCalled()
   })
   it('says what works now, in the words of the buttons, and what waits for the focus to go elsewhere', () => {
     const button = (words: string, keys = '') => {

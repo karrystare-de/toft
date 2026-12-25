@@ -45,7 +45,7 @@ async function remove(link: Link): Promise<void> {
 </script>
 
 <template>
-  <section ref="box" class="card" tabindex="-1" aria-label="Links" data-own-del>
+  <section ref="box" class="card" tabindex="-1" aria-label="Links">
     <div class="row">
       <h2 class="grow">Links</h2>
       <span class="muted small">types come from one fixed list</span>

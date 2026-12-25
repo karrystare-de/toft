@@ -275,14 +275,17 @@ function matches(event: KeyboardEvent, keys: string): boolean {
 }
 
 /** Whether a plain key of a page belongs to what has the focus: a letter to the field it is typed in,
- * Enter to another button or link, Del to what takes something out itself. A field may be in a tree of
- * its own, as the editor is. */
+ * Enter to another button or link, Del to nearly all. A field may be in a tree of its own, as the
+ * editor is. */
 function isKept(found: Bound, target: EventTarget | null | undefined): boolean {
   const keys = keysOf(found)
   if (/[^+]\+|^F\d+$/.test(keys) || keys === 'Escape' || !(target instanceof HTMLElement)) return false
   if (keys === 'Enter') return target !== found.button?.() && !!target.closest('button, a, summary')
-  if (keys === 'Delete' && target.closest(OWN_DEL)) return true
+  if (keys === 'Delete' && !isOfPage(target, found.button?.())) return true
   return target.isContentEditable || !!target.closest('input:not([type=radio], [type=checkbox]), textarea, select')
 }
-/** Where a person who presses Del means something else than the page: one cell, one mark, one tab. */
-const OWN_DEL = '[role=grid], [role=listbox], [role=radiogroup], [data-own-del]'
+/** Whether Del there means the thing that the page is about, whose button is `button`: only while no
+ * more than the page itself has the focus, or what is marked `data-del`, the thing's own title and
+ * buttons. All else is of another thing: a row, a tag, a line, a tab; and a link leads to one. */
+const isOfPage = (target: Element, button?: Element | null): boolean =>
+  target === document.body || !!button && target !== button && target.contains(button) || !!target.closest('[data-del]') && !target.closest('a[href]')

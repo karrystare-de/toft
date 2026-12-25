@@ -138,7 +138,7 @@ const said = computed(() => {
   <div class="stack">
     <template v-if="has">
       <p class="muted small">{{ said }}</p>
-      <div class="row">
+      <div class="row" data-del>
         <KeyButton ref="setButton" act="setContract" :unavailable="why" @press="set">Set other rules…</KeyButton>
         <KeyButton act="remove" look="danger" :unavailable="why" @press="press">Clear it</KeyButton>
         <KeyButton ref="checkButton" act="check" :unavailable="cannotCheck" @press="start">{{ now?.ended ? 'Check again' : 'Check now' }}</KeyButton>

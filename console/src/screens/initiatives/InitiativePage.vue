@@ -116,7 +116,7 @@ const facts = computed(() => {
         <span class="grow"><b>This one is archived.</b> It is out of the lists; what is linked to it stays as it is.</span>
         <KeyButton v-if="!stopped" ref="backButton" act="restore" :unavailable="making" @press="archive">Bring it back</KeyButton>
       </div>
-      <div class="row top">
+      <div class="row top" data-del>
         <div class="stack grow heading">
           <div class="row">
             <LevelDot :personal="personal || level === 'personal'" :read-only="personal" />

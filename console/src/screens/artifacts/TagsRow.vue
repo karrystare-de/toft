@@ -42,7 +42,7 @@ async function untag(name: string): Promise<void> {
 </script>
 
 <template>
-  <div class="row tight" data-own-del>
+  <div class="row tight">
     <span class="muted">Tags</span>
     <span v-for="name in tags" :key="name" class="tag">
       {{ of ? '' : `#${visible(name)}` }}<RouterLink v-if="of" :to="of(name)">#{{ visible(name) }}<span class="hidden">: every file with this tag</span></RouterLink>

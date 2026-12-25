@@ -49,7 +49,7 @@ const words = useTemplateRef('words')
       <RouterLink v-if="tenants" :to="pageIn(level ?? null, 'tenants')">See the tenants there are</RouterLink>
     </EmptyState>
     <template v-else>
-      <div class="row">
+      <div class="row" data-del>
         <div class="grow">
           <div class="row">
             <LevelDot :personal="tenant.personal" />

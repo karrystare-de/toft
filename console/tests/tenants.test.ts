@@ -570,7 +570,7 @@ describe('the word list', () => {
   it('has no Edit in an archived tenant: the focus it had goes to Bring back', async () => {
     const page = await open('/l/acme/tenants/acme', server().answers)
     page.the('main button', 'Edit').focus()
-    await page.press('Delete')
+    await page.click(page.button('Archive')) // which a click leaves without the focus on a Mac
     await moment()
     await page.press('Enter')
     expect(focused()).toContain('Bring back')

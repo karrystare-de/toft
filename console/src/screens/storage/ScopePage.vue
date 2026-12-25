@@ -76,7 +76,7 @@ async function changed(ended?: Started): Promise<void> {
     <ErrorBox v-if="failure" :issue="failure" />
     <template v-if="one">
       <CallBox v-if="calling" :level="level" :operation="calling.operation" :filled="calling.filled" :then="changed" @done="calling = null" />
-      <div class="row">
+      <div class="row" data-del>
         <div class="row grow"><h1 class="mono">{{ visible(one.name) }}</h1><ScopeTags :scope="one" /></div>
         <template v-if="!fixed">
           <KeyButton act="mark" @press="call('storage.mark')">Mark…</KeyButton>

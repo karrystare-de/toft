@@ -8151,9 +8151,11 @@ What one screen has alone stands with all others in `console/src/acts.ts`, the o
 key. A button says its act, not its key.
 
 - **Del** is for what takes a thing off its list for good or for 30 days. Where a page has the trash
-  and the archive, Archive has no key. Del does nothing while a field, a text, a tab, a grid, a
-  picture or a mark that can be taken off has the focus. **Closing a tab is Alt+End**, not Alt+Del: a
-  thumb that leaves Alt too soon would trash what the tab shows.
+  and the archive, Archive has no key. It takes the thing that the page is about, and only while that
+  has the focus (its title, its buttons, its open menu) or nothing has. In every list, card, panel and
+  text, and on a link, a person who presses it means another thing: it does nothing there, and F1 says
+  that it waits. **Closing a tab is Alt+End**, not Alt+Del: a thumb that leaves Alt too soon would trash
+  what the tab shows.
 - **The yes is never on the key that asked.** A key that is held asks once.
 - **What ends, deletes, discards or replaces something asks, or leaves an Undo**, at the first press:
   its letter is a harmless act's on another page. `HARMS` in that file names these acts, and a test

@@ -50,7 +50,7 @@ followLost(its, () => box.value) // the button goes with its line
 </script>
 
 <template>
-  <div ref="box" class="stack part" tabindex="-1" role="group" aria-label="Initiative" data-own-del>
+  <div ref="box" class="stack part" tabindex="-1" role="group" aria-label="Initiative">
     <span class="choices-name bare">Initiative</span>
     <div v-for="one in its ?? []" :key="one.id" class="belongs">
       <RouterLink class="grow" :to="pageIn(level, 'initiatives', one.id)">{{ nameOf(one) }}</RouterLink>

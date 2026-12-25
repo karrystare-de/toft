@@ -170,7 +170,7 @@ const newer = computed(() => artifact.value?.superseded_by ?? null)
         A newer one took its place<template v-if="newer">: <RouterLink :to="pageIn(level, 'library', newer.id)">{{ visible(bareOf(newer.name ?? newer.id)) }}</RouterLink></template>. Documents that name this one still show this one.
       </p>
       <p v-else-if="file.status === 'archived'" class="warnings"><b>Archived.</b> It is out of the list; the documents that name it still show it.</p>
-      <div class="row top">
+      <div class="row top" data-del>
         <div class="stack of-file grow">
           <div class="row">
             <TypeSign :name="file.name" :kind="file.kind" :type="file.type" />

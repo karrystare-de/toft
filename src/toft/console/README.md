@@ -597,7 +597,9 @@ time to close them: they show as open until they expire, or until **Finish now**
     the filter, `Alt`+`X` clears the filters, `Alt`+`M` shows more, `Alt`+`N` makes a new one, `Alt`+`E`
     edits and `Alt`+`U` is **More**. `Alt`+`1`…`9` picks a level, `Alt`+`0` Global, and `Alt`+`←` and
     `Alt`+`→` go back and forward.
-  - `Del` asks first or leaves an **Undo**, and is the field's own while you type. The yes to a question is
+  - `Del` asks first or leaves an **Undo**. It takes what the page is about, and only while nothing or that
+    thing's own title and buttons have the focus: in a list, a card, a panel or a text it does nothing, so
+    it never takes the whole for a part. F1 says there that it waits. The yes to a question is
     `Enter`, and `Alt`+`Y` to one that is asked a second time or that deletes a secret: never the key
     that asked.
   - What deletes for good (**Empty trash**, **Prune…**), and what is one of many alike, has no key: `Tab`
