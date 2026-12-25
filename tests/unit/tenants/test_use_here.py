@@ -27,6 +27,8 @@ from toft.session import Session
 from toft.storage import projects
 from toft.testing import act_before, add_profile, failed, inline_session, ok, tenant_command
 
+from .test_history import holding
+
 TENANT = "kestrelco"
 
 
@@ -461,16 +463,34 @@ def test_a_pipeline_s_own_id_in_a_preset_stays_behind(s, personal):
     assert (kept["name"], kept["id"], kept["rev"]) == ("daily", None, None)
 
 
+def test_more_than_ten_missing_names_are_counted(s, personal):
+    """And what personal has not either has no command that gets it."""
+    ok(personal.dispatch("lookups.set", name="n01", data=1))
+    hole = "/".join(f"{{{{lookup:n{at:02}}}}}" for at in range(1, 13))
+    add_profile(s, "crm", "http", settings={"base_url": "https://crm.test"})
+    preset(personal, "call", "httpapi.fetch_all", profile="crm", path=hole)
+    done = ok(use(s, "personal:call"))
+    gets = {one["name"]: one["get"] for one in names_of(done) if one["type"] == "lookup"}
+    assert len(gets) == 12 and gets["n01"] == "toft lookups copy personal:n01"
+    assert {get for name, get in gets.items() if name != "n01"} == {None}
+    (warning,) = done.warnings
+    assert "the lookup n10 and 2 more" in warning.message and "n11" not in warning.message
+    assert warning.hint.endswith("Get it here: toft lookups copy personal:n01")
+
+
 def test_a_query_that_a_pipeline_runs_is_taken_first(s, personal):
     add_profile(s, "shop", "sqlite", settings={"path": "D:/shop.db"})
     query(personal, "orders", "SELECT 1")
     source = {"op": "source", "args": {"profile": "shop", "saved_query": "orders"}}
     pipeline(personal, "daily", source=source)
-    report = used(s, "personal:daily", dry_run=True)
+    looked = ok(use(s, "personal:daily", dry_run=True))
+    report = looked.report
     assert [one["get"] for one in report["names"] if not one["here"]] == [
         "toft use personal:orders"
     ]
     assert "there is no query `orders` here" in report["problem"]
+    (refused,) = (one for one in looked.warnings if one.code == "COPY_REFUSED")
+    assert refused.message == f"{TENANT} would not take it: {report['problem']}"
     error = failed(use(s, "personal:daily"), "QUERY_NOT_FOUND")
     assert "Take what it names first: toft use personal:orders." in error.hint
     assert names(s) == []
@@ -660,6 +680,67 @@ def test_the_refusal_to_run_personal_s_gives_a_command_that_takes_that_one(
     assert told(*calls[0]) == typed
 
 
+def test_a_thing_named_by_its_id_keeps_its_tags(s, personal):
+    theirs = query(personal, "orders", description="What came in")
+    ok(personal.dispatch("artifacts.tag", id=theirs, tags=["load", "sales/daily"]))
+    about = ok(s.dispatch("artifacts.get", id=used(s, f"personal:{theirs}")["id"])).report
+    assert (about["tags"], about["description"]) == (["load", "sales/daily"], "What came in")
+
+
+def test_what_the_original_is_linked_with_stays_and_is_said(s, personal):
+    """The tenant's own copies are linked with it too, and are none of what stays behind."""
+    theirs, other = query(personal, "orders"), query(personal, "rates")
+    used(s, "personal:orders")
+    assert used(s, "personal:orders", dry_run=True)["notes"] == []
+    ok(personal.dispatch("artifacts.link", source=theirs, type="related_to", target=other))
+    (one,) = used(s, "personal:orders", to="again")["notes"]
+    assert one["note"].startswith("It is linked with 1 query. No link is copied")
+
+
+def test_a_thing_that_can_not_be_read_whole_is_not_copied(s, personal):
+    """The file with a query's text was changed by hand, so nobody knows what was saved; and a
+    preset whose save stopped halfway has a name and no call."""
+    theirs = query(personal, "orders", "SELECT 1")
+    (file,) = (toft_home() / "tenants" / "personal").rglob("*.sql")
+    file.chmod(0o600)
+    file.write_text("SELECT 2", encoding="utf-8")
+    for dry_run in (True, False):
+        error = failed(use(s, "personal:orders", dry_run=dry_run), "USE_UNREADABLE")
+        assert error.message.startswith("personal's query can't be copied as it is: ")
+        assert f"toft --tenant personal artifacts get {theirs}" in error.hint
+
+    preset(personal, "half")
+    with closing(sqlite3.connect(catalog("personal", "runs"))) as con, con:
+        con.execute("DELETE FROM presets")
+    error = failed(use(s, "personal:half"), "PRESET_NOT_FOUND")
+    assert "its save has not finished" in error.message
+    assert names(s) == []
+
+
+def test_a_preset_of_an_operation_that_is_gone_says_so_and_is_not_copied(s, personal):
+    """Its plugin was removed: nobody can say what its params name."""
+    preset(personal, "old", "query.fetch_all", name="personal:rates", rev=1, profile="shop")
+    with closing(sqlite3.connect(catalog("personal", "runs"))) as con, con:
+        con.execute("UPDATE presets SET operation = 'gone.fetch_all'")
+    looked = ok(use(s, "personal:old", dry_run=True))
+    assert "gone.fetch_all" in looked.report["problem"] and looked.report["names"] == []
+    assert "gone.fetch_all" in failed(use(s, "personal:old"), "UNKNOWN_OPERATION").message
+    assert names(s) == []
+
+
+def test_a_design_s_ticks_of_its_template_come_along(s, personal):
+    note(personal, "Loads", "# Loads\n", kind="design", template="data model")
+    ok(personal.dispatch("docs.design_tick", doc="Loads", line=2))
+    used(s, "personal:Loads")
+
+    def lines(level: Session) -> list[tuple[str, str, bool]]:
+        shown = ok(level.dispatch("docs.design_show", doc="Loads")).report["checklist"]
+        return [(one["topic"], one["text"], bool(one["ticked_at"])) for one in shown]
+
+    assert lines(s) == lines(personal)
+    assert [ticked for *_, ticked in lines(s)].count(True) == 1
+
+
 def test_a_look_says_whether_the_name_alone_is_enough(s, personal):
     theirs = query(personal, "daily")
     assert used(s, "personal:daily", dry_run=True)["ambiguous"] is False
@@ -754,6 +835,19 @@ def test_run_history_has_the_ids_and_no_title(s, personal):
     kept_of_it = mine["result"]["report"]
     assert (kept_of_it["id"], kept_of_it["from"]) == (made["id"], f"personal:{theirs}")
     assert kept_of_it["revision"] == "1"
+
+
+def test_the_closest_title_is_told_and_not_kept(s, personal):
+    """The answer names one of personal's documents, whose title may say anything. No file of the
+    tenant's holds it after that, its history and its logs included."""
+    title = "Ann Lee's pay"
+    note(personal, title)
+    error = failed(use(s, "personal:Ann Lee's pya"), "USE_NOT_FOUND")
+    assert f"Did you mean `personal:{title}`?" in error.hint
+    s.close()
+    folder = toft_home() / "tenants" / TENANT
+    assert [path for path in folder.rglob("*") if path.is_file()]  # its history is one of them
+    assert holding(folder, title) == [] and holding(folder, "pya") == []
 
 
 def test_a_tag_that_can_not_be_kept_leaves_the_copy_and_says_so(s, personal, monkeypatch):

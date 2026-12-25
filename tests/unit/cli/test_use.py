@@ -116,6 +116,10 @@ def test_tab_offers_the_word_personal_s_names_and_the_flags(run, personal):
     assert tab("--tenant", "acme", "use", "personal:g") == ["personal:greet"]
     assert tab("--tenant", "acme", "tenant", "use_here", "personal:b") == ["personal:bye"]
     assert tab("--tenant", "personal", "use", "") == []
+
+    code, out, err = run("--tenant", "personal", "artifacts", "set_status", "bye", "archived")
+    assert code == 0, out + err
+    assert tab("--tenant", "acme", "use", "") == ["personal:greet"]  # the other can't be copied
     assert {"--to", "--type", "--dry-run", "--json", "--tenant"} <= set(tab("use", "--"))
     assert tab("use", "personal:greet", "--type", "p") == ["pipeline", "preset"]
 
