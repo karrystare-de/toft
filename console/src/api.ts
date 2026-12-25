@@ -5,6 +5,8 @@ export interface Issue {
   code: string
   message: string
   hint?: string | null
+  /** Where in the text it was given, such as SQL, it is wrong: both from 1, a column in characters. */
+  at?: { line: number; column: number } | null
 }
 export type Query = Record<string, string | number | boolean | null | undefined>
 
@@ -12,11 +14,13 @@ export type Query = Record<string, string | number | boolean | null | undefined>
 export class Failure extends Error implements Issue {
   readonly code: string
   readonly hint: string | null
+  readonly at: Issue['at']
 
-  constructor({ code, message, hint }: Issue) {
+  constructor({ code, message, hint, at }: Issue) {
     super(message)
     this.code = code
     this.hint = hint ?? null
+    this.at = at ?? null
   }
 }
 

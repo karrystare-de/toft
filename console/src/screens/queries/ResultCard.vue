@@ -60,6 +60,13 @@ onBeforeUnmount(() => clearTimeout(timer))
 // its buttons go with the cursor: who pressed one goes on among the rows
 const box = useTemplateRef('box')
 followLost(() => props.now.state, () => box.value?.querySelector<HTMLElement>('[role=grid]') ?? box.value)
+/** Give the rows the focus; false when there are none. */
+function toRows(): boolean {
+  const grid = box.value?.querySelector<HTMLElement>('[role=grid]')
+  grid?.focus()
+  return !!grid
+}
+defineExpose({ toRows })
 const openRun = () => router.push(pageIn(props.level, 'runs', props.now.runId ?? ''))
 </script>
 

@@ -28,8 +28,8 @@ type Answer = object | ((asked: Asked) => unknown)
 /** Answers by `METHOD /path` or `/path` (a GET). */
 export type Answers = Record<string, Answer>
 
-export const refused = (status: number, code: string, message: string, hint: string) =>
-  new Response(JSON.stringify({ error: { code, message, hint } }), { status })
+export const refused = (status: number, code: string, message: string, hint: string, at?: { line: number; column: number }) =>
+  new Response(JSON.stringify({ error: { code, message, hint, ...(at ? { at } : {}) } }), { status })
 
 const level = (name: string, more = {}) => ({
   name, display_name: null, status: 'active', current: false, ...more,

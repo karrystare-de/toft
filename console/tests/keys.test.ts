@@ -56,6 +56,12 @@ describe('keys', () => {
     press({ key: 'f', code: 'KeyF' })
     expect(letter).toHaveBeenCalledTimes(1)
   })
+  it('takes a key of the top row from a field too: nothing is typed with it', () => {
+    const run = vi.fn()
+    on('F6', run)
+    press({ key: 'F6', code: 'F6', on: document.body.appendChild(document.createElement('textarea')) })
+    expect(run).toHaveBeenCalledTimes(1)
+  })
   it('leaves Enter to the button or link that has the focus, and a held key does nothing', () => {
     const run = vi.fn()
     on('Enter', run)

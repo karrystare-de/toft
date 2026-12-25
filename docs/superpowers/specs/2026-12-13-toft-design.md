@@ -7639,6 +7639,13 @@ Alt+Z is the second key for Undo, never the one a notice shows: UniKey can use i
 Vietnamese typing. In a SQL box Ctrl+Enter runs the words that are picked, else the statement that
 the cursor is in.
 
+A SQL box has keys of its own, and they stand under it *(ticket 121)*: Ctrl+/ comments lines in and
+out, Ctrl+] and Ctrl+[ move them in and out, and F6 goes to the rows and back. Enter keeps the indent,
+brackets and quotes close themselves, and Tab leaves the box: it never indents, or the keyboard would
+have no way out. The page cuts a text into statements, and only there: the server gets one statement,
+and refuses two. Words that hold two statements don't run. After a refusal the word is marked, and the
+cursor stands behind it without picking it, or the next Ctrl+Enter would run that word alone.
+
 The letters after G, as the owner approved them (ticket 112). The menu shows them, and so does a list
 that opens a third of a second after G. Quick capture has none, as it has a key of its own.
 
