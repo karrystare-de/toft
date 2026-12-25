@@ -6,7 +6,7 @@ every filter of a list and every highlight.
 **Blocked by:** 63 Stages and starting a project from a design, 98 Use here: personal items in a
 tenant
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "What the screen review settled", "Artifacts (module `artifacts`)", "Documents"
 
