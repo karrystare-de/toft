@@ -90,9 +90,9 @@ defineExpose({ field })
       <KeyButton keys="Alt+S" @press="send">Add</KeyButton>
     </div>
     <div class="row tight read-off">
-      <span class="muted small">{{ read.length ? 'Read at the line’s end:' : 'A day, !high and #tags at the end of the line are read.' }}</span>
+      <span class="muted small">{{ read.length ? 'Read:' : 'A day, !high and #tags at the end of the line are read.' }}</span>
       <span class="hidden" role="status">{{ said }}</span>
-      <KeyButton v-for="one in read" :key="one.words" alike small look="chip" :class="['read-chip', { 'is-high': one.what === 'priority' && one.value === 'high' }]" @press="putBack(one)">
+      <KeyButton v-for="one in read" :key="one.words" alike small look="chip" :class="['read-chip', { 'is-high': one.what === 'priority' && one.value === 'high', 'is-tag': one.what === 'tag' }]" @press="putBack(one)">
         <span class="chip-name">{{ visible(saidOfRead(one, today)) }}</span><ShapeIcon shape="putBack" /><span class="hidden">: put it back into the title</span>
       </KeyButton>
     </div>

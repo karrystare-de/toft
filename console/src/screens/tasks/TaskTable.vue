@@ -133,13 +133,15 @@ useTaskFocus(() => box.value)
           <KeyButton alike small look="segment" :current="what === 'due'" @press="turnTo('due')">Day</KeyButton>
           <KeyButton alike small look="segment" :current="what === 'priority'" @press="turnTo('priority')">Priority</KeyButton>
         </div>
-        <DayPick v-if="what === 'due'" label="Set the day to" :unavailable="null" :picked="value" none @pick="set" @type="set" @enter="go" />
-        <label v-else-if="what === 'status'" class="row tight">Set the status to
+        <DayPick v-if="what === 'due'" class="to-set" label="Set the day to" :unavailable="null" :picked="value" none @pick="set" @type="set" @enter="go" />
+        <label v-else-if="what === 'status'" class="row tight to-set">Set the status to
           <select :value="value" @change="set(($event.target as HTMLSelectElement).value)"><option v-for="status in STATUSES" :key="status" :value="status">{{ lower(status) }}</option></select>
         </label>
-        <label v-else class="row tight">Set the priority to
+        <label v-else class="row tight to-set">Set the priority to
           <select :value="value" @change="set(($event.target as HTMLSelectElement).value)"><option v-for="each in PRIORITIES" :key="each" :value="each">{{ each }}</option></select>
         </label>
+      </div>
+      <div class="row">
         <KeyButton keys="Alt+W" :unavailable="why" @press="ask">See what would change</KeyButton>
         <KeyButton keys="Alt+M" look="main" :unavailable="stopped" @press="go">Change {{ many(count, 'task') }}</KeyButton>
         <KeyButton keys="Alt+S" @press="none">Select none</KeyButton>
