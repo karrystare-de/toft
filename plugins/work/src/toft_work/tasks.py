@@ -16,7 +16,7 @@ from toft.core.ids import is_id
 from toft.core.personal import PREFIX, own_part
 from toft.core.titles import checked_title, closest
 from toft_work.catalog import ListedTask, TaskRow, Wanted, WorkCatalog
-from toft_work.params import TASK
+from toft_work.params import TASK, invalid
 from toft_work.titled import EVERY, Held, Titled, Words
 
 EXAMPLE = 'toft work create "Reply to the DBA"'
@@ -74,7 +74,9 @@ class Tasks(Titled[TaskRow]):
     ) -> tuple[list[Task], list[Left]]:
         """Each task `tasks` names, once, for `operation` to change. One that can't be named or
         changed refuses them all, and its message says which of them it is; but one whose id is in
-        `seen` was there a moment ago: when it is gone or archived by now, it is left."""
+        `seen` was there a moment ago: when it is gone or archived by now, it is left. A key of
+        `seen` that is the id of none of them is refused: else nobody would hear that it says
+        nothing."""
         for task in tasks:
             self.refuse_personal(task, operation)
         ids = [own_part(task) for task in tasks if is_id(own_part(task))]
@@ -90,13 +92,18 @@ class Tasks(Titled[TaskRow]):
                     one = self.named(task)
                 found.setdefault(one.id, one.to_change)
             except HandlerError as exc:
-                if key in seen and exc.code in _LEFT:
+                if is_id(key) and key in seen and exc.code in _LEFT:
                     title = str(about[key]["name"]) if key in about else None
                     left[key] = Left(key, title, _LEFT[exc.code], rows.get(key))
                     continue
                 if len(tasks) > 1:
                     exc.message = f"task {at} of {len(tasks)}: {exc.message}"
                 raise
+        if any(key not in found and key not in left for key in seen):
+            raise invalid(
+                "`seen` has a key that is the id of no task in `tasks`",
+                "Give it the `id` and the `edit` that the list has: toft --json work list",
+            )
         return list(found.values()), list(left.values())
 
     def each(self, refs: Collection[str]) -> tuple[dict[str, ListedTask], tuple[Issue, ...]]:

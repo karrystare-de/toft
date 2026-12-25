@@ -60,7 +60,8 @@ def _seen() -> Any:
         "How you saw each: its id, and its `edit` in the list (toft --json work list). One that "
         "changed since is left as it is and told, and the rest goes through."
     )
-    return field(default_factory=dict, metadata={"help": help})
+    # a key may be a title by mistake; and 500 of them would be 16 kB in each run
+    return field(default_factory=dict, metadata={"help": help, "unrecorded": True})
 
 
 def _dry_run() -> Any:

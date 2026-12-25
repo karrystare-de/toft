@@ -15,6 +15,8 @@ from toft_work.catalog import WorkCatalog
 from .conftest import done, listed, many_more, new, ok, refused, rows, runs, show
 
 FRI = "2026-12-25"
+EACH = [("set_due", {"due": "fri"}), ("set_priority", {"priority": "high"}),
+        ("set_status", {"status": "waiting"})]  # fmt: skip
 
 
 def give(s, operation, *tasks, **given):
@@ -143,11 +145,7 @@ def test_what_is_over_gets_no_day_and_what_waits_goes_on_waiting(s):
     assert (task["status"], task["waiting_for"], task["due"]) == ("waiting", "the DBA", FRI)
 
 
-@pytest.mark.parametrize(
-    ("operation", "given"),
-    [("set_due", {"due": "fri"}), ("set_priority", {"priority": "high"}),
-     ("set_status", {"status": "waiting"})],
-)  # fmt: skip
+@pytest.mark.parametrize(("operation", "given"), EACH)
 def test_one_that_changed_since_it_was_seen_is_told_and_the_rest_goes_through(s, operation, given):
     names = ("Same", "Moved", "Done", "Away", "Gone")
     gone = s.dispatch("work.create", title="Gone")
@@ -174,6 +172,27 @@ def test_one_that_changed_since_it_was_seen_is_told_and_the_rest_goes_through(s,
         assert not any(name in warning.message for name in names)
     assert result.artifacts == (ids[0],)
     assert show(s, ids[1])["due"] == "2027-01-04" and show(s, ids[2])["status"] == "done"
+
+
+@pytest.mark.parametrize(("operation", "given"), EACH)
+def test_what_was_seen_is_said_by_the_id_of_a_task_that_is_named(s, operation, given):
+    """Else a change that was meant to be told of goes through, and nobody hears of it."""
+    id_, other = new(s, "Call Atreyu"), new(s, "Other")
+    ok(s.dispatch("work.update", task=id_, due="2027-01-04"))
+    was = edits(s)
+    for seen in ({"Call Atreyu": 1}, {"@last": 1}, {other: 1}, {id_: 1, "Call Atreyu": 1}):
+        error = refused(give(s, operation, "Call Atreyu", **given, seen=seen), "INVALID_PARAMS")
+        assert "`seen`" in error.message and "work list" in error.hint
+        assert "Atreyu" not in error.message + error.hint and other not in error.message
+    assert edits(s) == was
+    # named by its title, and seen by its id
+    said = ok(give(s, operation, "Call Atreyu", **given, seen={id_: 1}))
+    assert (said["changed"], said["left"]) == (0, 1)
+    ok(s.dispatch("artifacts.set_status", id=id_, status="archived"))
+    title = give(s, operation, "Call Atreyu", **given, seen={"Call Atreyu": 1})
+    refused(title, "TASK_ARCHIVED")  # only an id says which one it was
+    kept = str(rows("SELECT * FROM runs WHERE operation LIKE 'work.set%'", module="runs"))
+    assert "<1 not recorded>" in kept and "Atreyu" not in kept and id_ + '": 1' not in kept
 
 
 @pytest.mark.parametrize("dry", [True, False])

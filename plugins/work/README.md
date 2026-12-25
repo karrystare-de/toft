@@ -118,7 +118,7 @@ Plugin `toft-work` (import `toft_work`), module `work`.
   - A program that shows a list can say what it saw: `seen={id: edit}`, with the `edit` of each task
     in `work list`. One that changed since, or is gone or archived, is then left as it is and told
     (`TASKS_LEFT`), and the rest goes through. The console does so. A new title or tag is no such
-    change.
+    change. A key that is the id of none of the `tasks` is refused.
 - **Days** are typed as `24 Dec`, `2026-12-24`, `fri`, `tomorrow` or `next week` (its Monday).
   A weekday beside a date must be that date's: `tue 24 dec` is refused when it is a Thursday.
   Today is the day at your computer, in its time zone. A task is late from the day after it was
