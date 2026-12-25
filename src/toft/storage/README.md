@@ -566,6 +566,11 @@ child-only `storage.sync_artifact SCOPE`. A name an orphaned artifact still hold
 gone while it stayed active) is taken over: storage archives it when `artifacts.doctor` lists
 it as `ARTIFACT_ORPHANED`, the one place that rule is kept.
 
+Another module may make a project under an id it chose before (`storage.create` with `id`, child
+calls only): asked again, it is the same project, whatever it is called by then. storage keeps what
+the template wrote into each new project, so the hidden, child-only `storage.since_made` can say
+which files are the owner's, before that module takes the project back.
+
 ## Temp scopes and the sweep
 
 A call that needs scratch space (a runtime call's files, an export staged before it moves)
@@ -1123,8 +1128,20 @@ coding agents that work in it: they read the project's folder and nothing of tof
 
 - **What is copied** is what is linked to the project, whichever way the link leads: `implements`
   to its design, `part_of` from a task. What only `mentions` it is counted and not copied. What is
-  archived or superseded is named and not copied; what is in the trash is not named at all. A
-  personal document you linked is copied, and marked `personal`.
+  archived or superseded is named and not copied; what is in the trash is not named at all.
+- **What is personal's is not copied into a tenant's project unless you pick it.** The answer names
+  the documents and tasks of personal's that are linked to the project, or to a design it implements
+  (`CONTEXT_PERSONAL_LEFT_OUT`; with `--json` as `personal_left_out`). The folder says only how many
+  there are, and has no title of one, in a link neither.
+
+  ```sh
+  toft storage context orders --bring "My notes on SCN"       # and again at each refresh
+  toft storage context orders --take-out "My notes on SCN"    # its copy goes
+  ```
+
+  Each takes a title or an id, more than once, and the shell completes them. toft keeps the choice
+  in its own catalog, for this project. One that is linked later is not in it. A copy says in its
+  first lines that it is personal's. In a project of personal's own everything linked is copied.
 - **The texts are those of the documents' pages**, a draft too, which the copy says. What looks like
   a secret in one is hidden in the copy, with the `CONTEXT_SECRETS_HIDDEN` warning.
 - **Run it again to refresh them.** Every file is written anew, and those of what is linked no more
@@ -1134,6 +1151,9 @@ coding agents that work in it: they read the project's folder and nothing of tof
   so before you type into a copy. Whoever may write in the folder may take it off: it is no lock.
 - **It takes** 200 documents, 500 open tasks and 20 MB of text; the rest is named, with the
   `CONTEXT_CUT` warning.
+
+- **git ignores the folder** by the `.toft/` line of the template's `.gitignore`. When a project has
+  no such line, `CONTEXT_NOT_IGNORED` says which to add; the file is yours, so toft leaves it.
 
 A new project has the folder with a `README.md` that says how to fill it. "Start a project" on a
 design's page fills it at once.
@@ -1266,6 +1286,8 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `CONTEXT_RUNNING` | Another call is writing the same project's context package. |
 | `CONTEXT_PLACE_TAKEN` | A link, or a file toft did not write, is where the context package goes (`.toft/docs`, a folder of it, its `README.md` or `tasks.md`); nothing was written. |
 | `CONTEXT_NOT_WRITTEN` | A file of the context package could not be written (open in another program, or the disk is full); the next `context` writes every file anew. |
+| `PERSONAL_NOT_LINKED` | `context --bring` or `--take-out` names something that is not linked, was not brought, or that two have; the hint lists what can be named. |
+| `CONTEXT_PERSONAL_LEFT_OUT`, `CONTEXT_NOT_IGNORED` (warnings) | Personal's documents or tasks are linked and were not picked; git would commit the copies. |
 | `CONTEXT_SECRETS_HIDDEN`, `CONTEXT_CUT`, `CONTEXT_OTHER_FILES` (warnings) | What looks like a secret is hidden in some copies; some of what is linked is not copied; files toft did not write are in the folder, and stayed. |
 | `UPDATE_BY_HAND` (warning) | `project_update` could not add a part without changing a line; add it by hand. |
 | `PROJECT_TEMPLATE_GAPS` | A doctor finding: a project lacks parts of the template; `project_update` adds them. |

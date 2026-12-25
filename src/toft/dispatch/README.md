@@ -175,7 +175,7 @@ field names it. `toft doctor` runs every one and prints each finding with its fi
   `dry_run`), refuses it itself where it may not write (an archived tenant, or
   personal from a tenant: `refuse_changes`), and says the fix command in each finding's hint:
   `Finding(code, what, fix, mend)` and `report_of(findings, repair=...)` do that, with what
-  each repair came to, and `of_personal` finds why a tenant can't read personal's catalog
+  each repair came to (`mend` may give back warnings: what it left as it was, and why), and `of_personal` finds why a tenant can't read personal's catalog
   (query and docs use them). One doctor writes without being asked: `sessions.doctor`
   finishes each expired session whose process is gone, as the design asks (`--dry-run` only
   lists them); what it finished is a note, and one it could not finish is a finding;

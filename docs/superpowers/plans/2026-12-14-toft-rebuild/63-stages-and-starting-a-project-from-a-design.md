@@ -43,6 +43,13 @@ project`, ported in tickets 37 and 39.
       documents and decisions, and its open tasks with their descriptions, into the project's
       git-ignored `.toft/docs/`, got from `docs` and `work` through child dispatch. Running it
       again refreshes them, and toft never reads them back.
+- [x] What is personal's (documents, designs, decisions, tasks) goes into a tenant's project folder
+      only when the owner picked it: the box lists what is linked, not ticked, and says where the
+      copy goes; `--bring` takes the names in the terminal, and without it the answer says what was
+      left out. The choice holds for later refreshes and after a crash, one can be taken out again,
+      and each copy says that it is personal's *(owner, 2026-12-25)*.
+- [x] Going on after a crash, a repair and Undo touch only what this start made, known by its id,
+      and nothing the owner changed since: a refusal has changed nothing, and says why.
 - [x] `storage.context` refuses a scope that is not a project, a runtime included, with
       `NOT_A_PROJECT`, and writes no secret into the project's files.
 - [x] Every operation here takes `--json`, and every expected error has a hint.

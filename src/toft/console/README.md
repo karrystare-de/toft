@@ -265,8 +265,11 @@ as open until they expire, or until **Finish now**.
   anyway** moves it all the same. **Start a project** (`Alt`+`Y`) makes a project of it: change the
   name and the kind, and untick the open questions that are not to be tasks of it. It links the
   project to the design, moves the design to `building` and writes the project's context package
-  (`.toft/docs`). **Undo** takes all of it back, for an hour. Once a project implements the design,
-  the button leads there. The **baseline** is the version agreed on: mark the text as it is now
+  (`.toft/docs`). Documents and tasks of your own, from personal, that the design is linked to are
+  listed with a box each: one is copied into the tenant's project folder only if you tick it
+  (`Alt`+`P`). **Undo** takes all of it back, for an hour, while you changed none of it. When a start
+  stopped halfway, the button says **Go on with the project**, and the box what there is of it, with
+  **Take it back** (`Alt`+`B`). Once a project implements the design, the button leads there. The **baseline** is the version agreed on: mark the text as it is now
   (`Alt`+`W`; what is in no version yet is made one first), or any version under **Versions**
   (`Alt`+`I`). Marking another moves it, and `Alt`+`W` then shows what changed since. On the left
   are its template's sections, and which have nothing written in them yet; press one to go there.

@@ -302,20 +302,34 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     toft docs start-project "Orders pipeline" --dry-run      # what it would make
     toft docs start-project "Orders pipeline"                # the project orders-pipeline
     toft docs start-project "Orders pipeline" --name work/orders --kind library --leave-out 3
+    toft docs start-project "Orders pipeline" --bring "My notes on SCN"    # one of personal's too
     toft docs undo RUN_ID                                    # for an hour: all of it goes back
     ```
 
     - The name is the title in kebab case. The kind follows the template: `library` for a data model,
       `component` for a system, a pipeline or an api; for a decision record you say it. `--leave-out`
       takes the line of a question to make no task of, as `design-show` gives it.
+    - What of personal's is linked to the design is not copied into the project's folder unless you
+      `--bring` it, by its title or id, once for each. The answer names what was left out
+      (`CONTEXT_PERSONAL_LEFT_OUT`, `personal_left_out`), and never asks.
     - All of it is made, or nothing. What is not allowed (a name that is taken, say) is refused before
       anything is made. When a step fails, what was made is taken back, and the project is in the
       trash. A context package that can't be written is a warning: the rest stands.
-    - After a kill, the same call goes on where it stopped, once a minute has passed
-      (`START_RESUMED`), and so does `toft docs doctor --repair` (`START_UNFINISHED`).
+    - After a kill, the same call goes on where it stopped, as it was asked for then
+      (`START_RESUMED`), and so does `toft docs doctor --repair` (`START_UNFINISHED`). While another
+      process is still at it, it is `START_RUNNING`. toft knows what it made by its id: a project
+      that you made under that name meanwhile is yours.
+    - What you did since the kill wins. A stage you moved stays (`STAGE_KEPT`), so does an archived
+      design, and a project you took away is not made again: what is left of the start is taken back.
+      When going on fails, what was there stays; the hint says how to go on, and
+      `toft docs undo RUN_ID` takes a halfway one back at any time.
   - **Undo.** `docs.undo`, with the run that a report gives as `undo`, takes one of these changes back:
     once, for an hour, and only while what it changed is still so (`CHANGED_SINCE`). Of a project's
-    start that is its tasks and the design's stage; the project goes to the trash.
+    start that is its tasks, the design's stage and every file in the project's folder: one you
+    added or changed there keeps the project. It looks at all of it first, so a refusal has changed
+    nothing. The project goes to the trash, first, as a program that has its folder open can refuse
+    that. When a later step fails, the next Undo, start or repair does the rest. The design stays at
+    `building` while another project implements it.
   - **The list** has every design but the archived ones, which `--stages archived` shows. `projects`
     are those with a link `implements` to it. `counts` says how many there are at each stage, and
     `open` how many of the designed ones have a line that is not ticked, whatever `--stages` asks for.
