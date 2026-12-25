@@ -995,7 +995,8 @@ In a pipeline's step, `lookup('vat_rate')` is the value kept under that name in 
 (`toft lookups get vat_rate`): one text, number or yes/no.
 
 - **The name is a text literal.** `lookup(:which)` and `lookup(code)` are refused, so an
-  expression says before it runs which lookups it reads (`Expression.lookups`).
+  expression says before it runs which lookups it reads (`Expression.lookups`), and
+  `rename_lookups` gives the text with another name in each one's place.
 - **Its value is bound, never written into the SQL:** as the parameter `lookup_parameter(name)`,
   beside the variables (`Compiled.lookups`).
 - **Only a caller that reads lookups takes one,** and says so (`lookups=True`). A

@@ -98,6 +98,9 @@ class Params:
     something, each with what is lost, in a sentence (`{"overwrite": "The file ..."}`): the
     console asks before it runs a call that gives one (`Handler.asks_first`). piped: a text the
     CLI reads from stdin, all of it and exactly, when it is given as `-` (a document's).
+    revision_of names the field whose thing this one gives a revision of (`rev` of `name`), and
+    lookups says that a text in the field may read a lookup, as `{{lookup:NAME}}`: with `complete`,
+    they say what a call names (`toft.dispatch.given_names`).
 
     A params object's repr is what run history keeps of it (`sanitize`): a secret is never
     shown, in a log, a traceback or a notebook."""
@@ -154,6 +157,8 @@ class FieldInfo:
     piped: bool = False  # a text the CLI reads from stdin, whole, when it is given as `-`
     # its flag's name in the CLI, when that is not its own: `--var K=V` gives one of `vars`
     flag: str | None = None
+    revision_of: str | None = None  # the field whose thing it gives a revision of
+    lookups: bool = False  # a text in it may read a lookup, as `{{lookup:NAME}}`
 
     @property
     def cli_name(self) -> str:
@@ -194,6 +199,8 @@ def describe(cls: type[Params]) -> list[FieldInfo]:
                 for_later=bool(f.metadata.get("for_later")),
                 piped=bool(f.metadata.get("piped")),
                 flag=f.metadata.get("flag"),
+                revision_of=f.metadata.get("revision_of"),
+                lookups=bool(f.metadata.get("lookups")),
             )
         )
     return out

@@ -394,6 +394,23 @@ def _lookup_name(node: ast.Call) -> str:
     return name
 
 
+def rename_lookups(expr: str, renamed: Callable[[str], str]) -> str:
+    """`expr` with each lookup it reads called what `renamed` gives for its name, and all the rest
+    as it was written. One that `parse` refuses is refused."""
+    tree = parse(expr, lookups=True, stored=True).tree
+    named = [(_lookup_name(node), node.args[0]) for node in ast.walk(tree) if _is_lookup(node)]
+    text = _as_read(expr).encode("utf-8")  # `ast` counts a line, and in it a UTF-8 column
+    lines = [0, *(n for n, byte in enumerate(text, 1) if byte == ord("\n"))]
+    changed = [
+        (lines[at.lineno - 1] + at.col_offset, lines[at.end_lineno - 1] + at.end_col_offset, new)
+        for name, at in named
+        if (new := renamed(name)) != name and at.end_lineno and at.end_col_offset
+    ]
+    for start, end, new in sorted(changed, reverse=True):
+        text = text[:start] + repr(new).encode("utf-8") + text[end:]
+    return text.decode("utf-8") if changed else expr
+
+
 # -- reading ----------------------------------------------------------------------------------
 
 _OPS = {
@@ -479,8 +496,7 @@ def to_sql(
 def _read(expr: object, stored: bool) -> Expression:
     if not isinstance(expr, str) or not expr.strip():
         raise ExpressionError("the expression must be non-empty text", _SHAPE_HINT)
-    # Python reads \r\n and \r as \n in source; the marks count lines as it does
-    text = expr.strip().replace("\r\n", "\n").replace("\r", "\n")
+    text = _as_read(expr)
     tokens = _tokens(text)
     source, marks = _mark_variables(text, tokens)
     _refuse_look_alikes(tokens)
@@ -493,6 +509,11 @@ def _read(expr: object, stored: bool) -> Expression:
     except MemoryError:  # what Python's parser raises when its own stack is full
         raise _too_deep() from None
     return Expression(tree, marks)
+
+
+def _as_read(expr: str) -> str:
+    """`expr` as `ast` counts its lines: Python reads \\r\\n and \\r as \\n in source."""
+    return expr.strip().replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _tokens(text: str) -> list[tokenize.TokenInfo]:
