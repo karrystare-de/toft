@@ -96,7 +96,8 @@ uv run python scripts/gen_kit_extras.py --check       # every kit has its extra,
 uv run pytest -m "not integration and not e2e" -n logical --dist worksteal
 ```
 
-While you work, run only the tests your change can affect:
+On a pull request CI runs all of them. While you work, run the tests of the code you are changing;
+with no pull request yet, those your change can affect:
 
 ```sh
 sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \

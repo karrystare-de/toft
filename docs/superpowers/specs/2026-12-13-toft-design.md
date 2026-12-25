@@ -8847,8 +8847,9 @@ was built (Task 21b)").
 - **`scripts/architecture.py`** also walks `plugins/<name>/src/toft_<name>/` and finds the
   plugin rules' violations (see "Import boundary").
 - **CI runs the full suite on every PR**, the end-to-end job included; a change to the
-  toolkit alone skips the main CI's steps (the toolkit's workflow tests it). Locally, run only
-  the affected tests (`-m "not integration and not e2e"`); `pytest -m e2e` runs on its own.
+  toolkit alone skips the main CI's steps (the toolkit's workflow tests it). What CI runs
+  is not run again locally *(owner, 2026-12-25)*: there, the tests of the code being changed, and
+  what CI can't do (a real browser, races, large data). `pytest -m e2e` runs on its own.
 
 ## Settled while writing the tickets *(owner, 2026-12-17)*
 
