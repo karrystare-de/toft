@@ -98,7 +98,8 @@ def test_a_dry_run_says_what_would_change_and_changes_nothing(s, operation):
         ("2027-01-04", "weekly", "2026-12-29", "2027-01-04", None),  # the first from then on
         ("2026-12-30", "FREQ=WEEKLY;BYDAY=FR", "2026-12-30", "2026-12-30", None),  # it is there
         (None, "FREQ=WEEKLY;BYDAY=FR", "today", "2026-12-25", None),
-        (None, "FREQ=DAILY;COUNT=3", "fri", "2026-12-25", None),  # it passes none over
+        # it had no day, so it passes none over
+        (None, "FREQ=WEEKLY;BYDAY=FR;COUNT=3", "today", "2026-12-25", None),
         # the days it passes over use its number up, as when it is done late
         ("2026-12-18", "FREQ=DAILY;COUNT=5", "today", "2026-12-21", "FREQ=DAILY;COUNT=2"),
         ("2026-12-18", "FREQ=WEEKLY;UNTIL=20261225", "today", "2026-12-25",
