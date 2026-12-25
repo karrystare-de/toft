@@ -179,10 +179,14 @@ class Starting:
         return not found["there"] and (self.made.project or found["trashed"])
 
     def words(self) -> str:
-        """What there is of it, in words: also what a kill left no word of."""
-        found, tasks = self.there(), self.documents.context.dispatch(
-            "work.undo_for", change=self.row.run_id, leave_changed=True, dry_run=True
-        ).report  # fmt: skip
+        """What there is of it, in words: also what a kill left no word of. When that can't be asked
+        now, what was written down."""
+        try:
+            found, tasks = self.there(), self.documents.context.dispatch(
+                "work.undo_for", change=self.row.run_id, leave_changed=True, dry_run=True
+            ).report  # fmt: skip
+        except HandlerError:
+            return ", ".join(made_words(self.row)) or "nothing that is written down"
         made = replace(
             self.made, project=found["there"], trashed=not found["there"],
             task_ids=(*tasks["removed"], *tasks["stay"]),
