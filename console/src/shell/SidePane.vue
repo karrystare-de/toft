@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The page beside the page: any page of the same level, with a history, a title and keys of its
 // own. The page's address is the other one's, so a reload leaves this one out.
-import { computed, onBeforeUnmount, onMounted, provide, ref, shallowReactive, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, onBeforeUnmount, provide, ref, shallowReactive, shallowRef, useTemplateRef, watch } from 'vue'
 import {
   routeLocationKey, type RouteLocationNormalizedLoaded, type RouteLocationRaw, routerKey, RouterView, routerViewLocationKey, useRouter,
 } from 'vue-router'
@@ -73,16 +73,6 @@ watch(() => props.to, async ({ place }) => {
   ready.value = true
 }, { immediate: true })
 onBeforeUnmount(() => history.destroy())
-
-// it stays in sight under the header, which is as high as its buttons need
-const sized = new ResizeObserver(([header]) => {
-  document.documentElement.style.setProperty('--header', `${Math.ceil(header?.borderBoxSize[0]?.blockSize ?? 0)}px`)
-})
-onMounted(() => {
-  const header = document.querySelector('header')
-  if (header) sized.observe(header)
-})
-onBeforeUnmount(() => sized.disconnect())
 
 const name = computed(() => visible(title.value ?? String(route.value.meta.title ?? '')))
 function swap(): void {

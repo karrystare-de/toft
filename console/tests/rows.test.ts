@@ -135,6 +135,17 @@ describe('of a list that shows only some of its rows', () => {
     expect(await went(page, 'ArrowDown')).toBe('C')
     expect(said()).toBe('4 of 6 shown')
   })
+  it('says those of its own side', async () => {
+    const { page } = await inRows('FEDCBA', 2)
+    await page.press('End')
+    await page.press('Alt+J')
+    await settled()
+    const side = page.the('.beside-page', '')
+    side.querySelector<HTMLElement>('input[type=search]')?.focus()
+    await page.press('ArrowDown')
+    await page.press('End')
+    expect(side.contains(document.getElementById(document.activeElement?.getAttribute('aria-describedby') ?? ''))).toBe(true)
+  })
 })
 
 describe('opening', () => {

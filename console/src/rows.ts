@@ -80,6 +80,7 @@ export function foundAt(pane: Element, { list, id, order: was, tick, link }: Pla
   return { to: like ?? mainOf(row), same }
 }
 
+let rests = 0 // two pages side by side may have the same list
 let movedAt = -Infinity // when the focus went to another row by itself
 /** Whether nobody has seen yet where the focus is: a second press was meant for the row before it. */
 const isUnseen = () => performance.now() - movedAt < MOMENT
@@ -179,7 +180,7 @@ export function useRows(pane: () => HTMLElement | null | undefined): { toFirst: 
     const words = order(box, list).at(-1) === stop ? [...box.querySelectorAll<HTMLElement>('[data-rest]')].filter((one) => nameOf(one) === list) : []
     const rest = words.find(isAfter) ?? words.at(-1)
     if (rest?.textContent?.trim() && !main.hasAttribute('aria-describedby')) {
-      rest.id ||= `rest-${list ?? 'of-the-page'}`
+      rest.id ||= `rest-${rests += 1}`
       main.setAttribute('aria-describedby', rest.id)
       told = main
       if (isAfter(rest)) rest.scrollIntoView?.({ block: 'nearest' })

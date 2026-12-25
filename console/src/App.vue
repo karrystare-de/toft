@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, provide, ref, useTemplateRef, watch, watchEffect } from 'vue'
+import { computed, nextTick, onUnmounted, provide, ref, useTemplateRef, watch, watchEffect, watchPostEffect } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import EmptyState from './components/EmptyState.vue'
 import NoticeBar from './components/NoticeBar.vue'
@@ -62,6 +62,16 @@ watchEffect(() => {
   document.title = [goingOn(level.value), of, level.value && labelOf(level.value), 'toft']
     .filter((part) => typeof part === 'string').map((part) => visible(part)).join(' · ')
 })
+// the header stays, as high as its buttons need: the page beside is in sight under it, and so is a row
+// that is walked to
+const sized = new ResizeObserver(([header]) => {
+  document.documentElement.style.setProperty('--header', `${Math.ceil(header?.borderBoxSize[0]?.blockSize ?? 0)}px`)
+})
+watchPostEffect(() => {
+  const header = start.value && document.querySelector('header')
+  if (header) sized.observe(header)
+})
+onUnmounted(() => sized.disconnect())
 onUnmounted(forgetTabs)
 onUnmounted(followFocus(router, () => main.value, () => present.value))
 

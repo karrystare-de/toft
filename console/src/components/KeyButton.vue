@@ -57,7 +57,7 @@ defineExpose({ focus: () => button.value?.focus() })
   >
     <slot />
     <KeyHint v-if="alike" class="focused" keys="Enter" />
-    <KeyHint v-else-if="rowKeys" class="focused in-row" :keys="rowKeys" />
+    <KeyHint v-else-if="rowKeys" class="in-row" :keys="rowKeys" />
     <KeyHint v-else-if="keys && !keyInTip" :keys="keys" />
     <span v-if="keyInTip || unavailable" class="tip">{{ unavailable || label }} <KeyHint v-if="keys && keyInTip" :keys="keys" /></span>
   </button>

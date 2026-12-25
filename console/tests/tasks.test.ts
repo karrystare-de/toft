@@ -366,6 +366,16 @@ describe('Next, with the keys', () => {
     await later(100)
     expect([page.all('dialog').length, inList(), row()]).toEqual([0, 'next', 'sub'])
   })
+  it('goes to the next one from the box of a task that left the list meanwhile', async () => {
+    const page = await show()
+    await page.press('Alt+F')
+    await page.press('Alt+G')
+    page.answers[TASKS] = found(SOME.filter(({ id }) => id !== 'late'))
+    await later(31_000)
+    expect(page.all('.next[data-row=late]')).toEqual([])
+    await page.press('Escape')
+    expect([page.all('dialog').length, inList(), row()]).toEqual([0, 'next', 'sub'])
+  })
   it('changes nothing of Personal’s in a tenant, and says why', async () => {
     const page = await show()
     await page.press('Alt+F')

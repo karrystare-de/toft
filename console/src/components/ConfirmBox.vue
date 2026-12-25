@@ -7,6 +7,7 @@ import { onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 import { openedBy, useOwnKeys } from '../keys'
 import { closeBox, openOver } from '../modal'
 import { MOMENT, useMoment } from '../moment'
+import { rowKept } from '../rows'
 import KeyButton from './KeyButton.vue'
 
 const props = withDefaults(
@@ -21,7 +22,8 @@ useOwnKeys(props.over, () => read.value)
 useMoment(() => [props.title, props.does])
 const box = useTemplateRef('box')
 const inBox = () => !!box.value?.contains(document.activeElement)
-const before = openedBy() // it gets the focus back
+const before = openedBy() // it gets the focus back, or the row next to one that is gone
+const toRow = rowKept(before)
 onMounted(() => {
   if (props.over) openOver(box.value)
   else box.value?.show()
@@ -31,7 +33,9 @@ onBeforeUnmount(() => {
   clearTimeout(reading)
   const elsewhere = !inBox() && document.activeElement !== document.body
   closeBox(box.value)
-  if (!elsewhere && before?.isConnected) before.focus()
+  if (elsewhere) return
+  if (before?.isConnected) before.focus()
+  else toRow()
 })
 </script>
 

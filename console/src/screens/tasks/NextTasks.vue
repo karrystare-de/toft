@@ -60,7 +60,7 @@ const asked = shallowRef<Task | null>(null) // which day?
 <template>
   <div class="cards">
     <section ref="box" class="card double rows" tabindex="-1" aria-label="Next" data-rows="next">
-      <div class="row tight"><h2>Next</h2><span class="muted grow">{{ line }}</span><KeyHint v-if="next.length" act="intoNext" /></div>
+      <div class="row tight"><h2>Next</h2><span class="muted grow">{{ line }}</span><KeyHint v-if="next.length" act="intoNext" said /></div>
       <div v-if="movable.length" class="row tight all-late">
         <span class="muted">{{ allLate }}</span>
         <DayPick :label="allLate" :unavailable="making" @pick="moveAll" @enter="moveAll" />

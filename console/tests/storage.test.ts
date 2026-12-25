@@ -491,7 +491,7 @@ describe('one scope', () => {
     arrive({ ...FILES.top, dir: '2026' })
     await settled()
     expect(page.all('table.files tbody tr')).toHaveLength(FILES.top.entries.length)
-    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement?.closest('tr') === page.all('table.files tbody tr')[0]).toBe(true) // the first of it
     window.history.back()
     await later(50)
     expect(page.all('table.files tbody tr')).toHaveLength(FILES.top.entries.length)
