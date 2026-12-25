@@ -3,7 +3,9 @@ per start the run that asked for it, how far it is, and what it makes. A start i
 
 - `making` until all of it is made. One at a time per design: a second one is refused;
 - `made` then, for as long as Undo can take it back;
-- `back` while it is being taken back, as it failed or as the owner asked for it.
+- `back` while it is being taken back, as it failed;
+- `undoing` while it is being taken back as the owner asked for it, which can turn out to come too
+  late: then it is `made` again.
 
 `held_by` is the run that is at it, and `held_at` when it last did something. One that did nothing
 for a minute was killed, and another run may take it over: the first finds that out before its next
@@ -22,7 +24,7 @@ MIGRATION = """
     CREATE TABLE starts (
         run_id TEXT NOT NULL PRIMARY KEY,
         document_id TEXT NOT NULL REFERENCES documents (id) ON UPDATE CASCADE ON DELETE CASCADE,
-        state TEXT NOT NULL CHECK (state IN ('making', 'made', 'back')),
+        state TEXT NOT NULL CHECK (state IN ('making', 'made', 'back', 'undoing')),
         begun_at TEXT NOT NULL,
         held_by TEXT NOT NULL,
         held_at TEXT NOT NULL,

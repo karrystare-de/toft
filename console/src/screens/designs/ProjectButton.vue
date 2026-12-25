@@ -49,5 +49,5 @@ async function closed(): Promise<void> {
 
 <template>
   <KeyButton v-if="design && (projects || halfway)" ref="button" v-bind="keyless ? { alike: true as const } : { keys: 'Alt+Y' }" :look="first ? 'plain' : 'main'" :unavailable="cannot" @press="press">{{ says }}</KeyButton>
-  <StartBox v-if="starting && design" :level="level" :design="design" :acts="acts" :change="change" :making="making" @close="closed" />
+  <StartBox v-if="starting && design" :level="level" :design="design" :acts="acts" :projects="projects ?? []" :change="change" :making="making" @close="closed" />
 </template>

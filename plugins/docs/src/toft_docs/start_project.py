@@ -200,8 +200,8 @@ class StartProject(DocsChange):
         if not is_stopped(row):
             raise running()
         name = row.plan.name
-        if row.state == "back" or p.name not in (None, name):
-            how = "" if row.state == "back" else f"Go on with it: --name {name}. Or "
+        if row.state != "making" or p.name not in (None, name):
+            how = "" if row.state != "making" else f"Go on with it: --name {name}. Or "
             raise HandlerError(
                 ErrorCategory.CONFLICT,
                 "START_UNFINISHED",

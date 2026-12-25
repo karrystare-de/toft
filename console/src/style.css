@@ -416,7 +416,7 @@ table.tasks { min-width: 700px; table-layout: fixed; }
 .page.promote { padding-bottom: 0; min-height: calc(100vh - var(--header, 53px)); }
 .pick-bar { position: sticky; bottom: 0; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: auto -24px 0; padding: 10px 24px; border-top: 1px solid var(--line); background: var(--white); }
 .pick-bar .button .tip, .verdict .button .tip { left: auto; right: 0; }
-.pick-bar .button .tip { top: auto; bottom: calc(100% + 6px); }
+.pick-bar .button .tip, .form-box .ends .tip { top: auto; bottom: calc(100% + 6px); }
 .verdict { flex-flow: row wrap; align-items: center; gap: 8px 12px; padding: 12px 14px; }
 .verdict > .grow { flex-basis: 320px; }
 .verdict.is-clean { border-color: #bfe0cb; background: #f4fbf6; }

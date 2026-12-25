@@ -14,7 +14,7 @@ import type { Link } from '../artifacts/shapes'
 import type { Document } from '../documents/shapes'
 import ChecklistBar from './ChecklistBar.vue'
 import type { DesignActs } from './design'
-import { BUILDING, CHECKED, isAhead, many, STAGES } from './shapes'
+import { BUILDING, CHECKED, isAhead, many, STAGES, STILL_OPEN } from './shapes'
 
 const props = defineProps<{
   level: string; document: Document; acts: DesignActs
@@ -54,7 +54,6 @@ async function go(to: string, known: readonly string[] = []): Promise<void> {
   await props.moveTo(to, known)
   if (mine === moves) going.value = null
 }
-const OPEN = ['QUESTIONS_OPEN', 'CHECKLIST_OPEN']
 const asks = computed(() => {
   const open = [[questions.value.length, 'open question'], [lines.value.length, 'checklist line']] as const
   const said = open.flatMap(([n, what]) => (n ? [many(n, what)] : []))
@@ -87,7 +86,7 @@ const whatKeys = computed(() => (props.document.status === 'trashed' ? { alike: 
   <div class="row design-stages" role="group" aria-label="Stage">
     <KeyButton v-for="one in STAGES" :key="one" alike look="chip" :current="one === stage" :unavailable="fixed ?? making" @press="move(one)"><span v-if="passed(one)" aria-hidden="true">✓</span>{{ inWords(one) }}</KeyButton>
   </div>
-  <ConfirmBox v-if="asking" :key="asking" :title="asks" keep="Cancel" act="Move anyway" @keep="asking = null" @act="go(asking, OPEN)">
+  <ConfirmBox v-if="asking" :key="asking" :title="asks" keep="Cancel" act="Move anyway" @keep="asking = null" @act="go(asking, STILL_OPEN)">
     <span v-if="isUnbuilt(asking)">Building usually has a project that implements this design. None does yet.</span>
     <span v-else-if="CHECKED.includes(asking) && lines.length">“{{ inWords(asking) }}” usually means that the checklist is done.</span>
     <ul v-if="isOpen" class="still-open">

@@ -67,6 +67,7 @@ it('proposes the project of the design with a task for each open question', asyn
   expect(tick(page, 'component').checked).toBe(true)
   expect([tick(page, 'Which <b>schema</b>?').checked, tick(page, 'UTC?').checked]).toEqual([true, true])
   expect(tick(page, 'Move this design from captured to building').checked).toBe(true)
+  expect(tick(page, 'Move this design').parentElement?.textContent).toContain('10 lines of its checklist are still open')
   expect(page.the('.form-box', '').textContent).not.toContain('Who owns it') // it is answered
   expect(sent(page)).toEqual([])
 })
@@ -85,6 +86,7 @@ it('makes the project as it is told, says so, and takes it back with Undo', asyn
   expect(sent(page)).toEqual([{ name: 'work/refunds', kind: 'library', base: 1, keep_stage: true, leave_out: [5] }])
   expect(boxes(page)).toEqual([])
   expect(notice(page)).toContain('Made the project refunds-feed with 1 task; the design is building now (docs.start_project).')
+  expect(notice(page)).not.toContain('review checklist are open') // the box said so
   expect(page.the('.design-stages [aria-current]', '').textContent).toContain('building')
   expect(start(page).textContent).toContain('refunds-feed implements this')
   expect(focused()).toContain('refunds-feed implements this') // the button that opened the box
@@ -213,6 +215,23 @@ it('makes one for two presses, and tells of it when the box was closed meanwhile
   expect(start(page).textContent).toContain('refunds-feed implements this')
 })
 
+it('is done with the answer, however long the page takes to show what there is now', async () => {
+  const page = await box()
+  const really = page.answers[`POST ${AT}/start`] as () => object
+  for (const [answer, boxesLeft] of [[Response.json(REALS.name_taken, { status: 409 }), 1], [really, 0]] as const) {
+    page.answers[`POST ${AT}/start`] = answer
+    let answers: () => void = () => {}
+    page.answers[TEXT] = () => new Promise((ok) => { answers = () => ok(REALS.document) })
+    await page.press('Ctrl+Enter')
+    expect(boxes(page).length).toBe(boxesLeft)
+    expect(page.text).not.toContain('Making it.')
+    page.answers[TEXT] = REALS.document
+    answers()
+    await later(1000)
+  }
+  expect(sent(page).length).toBe(2)
+})
+
 it('says so in a notice when it is refused after the box was closed', async () => {
   let answer: (it: Response) => void = () => {}
   const page = await box(server({ [`POST ${AT}/start`]: () => new Promise((ok) => { answer = ok }) }))
@@ -239,9 +258,21 @@ it('goes on with one that stopped halfway, and shows Doctor when that can’t be
   expect(page.link('Open Doctor').getAttribute('href')).toBe('/l/acme/storage/doctor')
   await later(500)
   page.answers[AT] = REALS.design
-  page.answers[`POST ${AT}/start`] = really
+  page.answers[`POST ${AT}/start`] = () => ({ ...really(), warnings: [{ code: 'START_RESUMED', message: 'it was gone on with', hint: null }] })
   await page.press('Ctrl+Enter')
   expect(notice(page)).toContain('Made the project refunds-feed')
+  expect(notice(page)).not.toContain('was gone on with') // the box said so
+})
+
+it('says of a name that is taken when it is this design’s own project that has it', async () => {
+  const answers = server()
+  answers[`POST ${AT}/start`] = () => { page.answers[LINKS] = REALS.started_page; return refused(409, 'SCOPE_EXISTS', 'scope refunds-feed exists', 'Pick a free name.') }
+  const page = await box(answers)
+  await page.press('Ctrl+Enter')
+  expect(page.the('.form-box [role=alert]', '').textContent).toContain('It implements this design already')
+  expect(page.link('Open refunds-feed').getAttribute('href')).toBe(`/l/acme/artifacts/${PROJECT.id}`)
+  await page.fill('Project name', 'other')
+  expect(page.the('.form-box [role=alert]', '').textContent).not.toContain('It implements this design already')
 })
 
 it('says what it needs: a name, and of a decision record what it is built as', async () => {

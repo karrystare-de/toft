@@ -511,6 +511,49 @@ def test_undo_is_refused_once_a_task_or_the_stage_was_changed(s, design, monkeyp
     refused(s.dispatch("docs.undo", run_id=done["undo"]), "CHANGE_NOT_FOUND")
 
 
+def test_undo_takes_nothing_back_once_the_tasks_can_not_be(s, design, monkeypatch):
+    """Work lets go of what it can undo an hour after the tasks were made, and a refused Undo is
+    no new hour of the project alone."""
+    done = ok(begin(s, design))
+    after = state(s, design)
+    later(monkeypatch, minutes=50)
+    ok(s.dispatch("work.set_status", status="done", tasks=[done["tasks"][0]["id"]]))
+    refused(s.dispatch("docs.undo", run_id=done["undo"]), "CHANGED_SINCE")
+    ok(s.dispatch("work.set_status", status="open", tasks=[done["tasks"][0]["id"]]))
+    later(monkeypatch, minutes=70)
+    e = refused(s.dispatch("docs.undo", run_id=done["undo"]), "CHANGED_SINCE")
+    assert "toft storage trash" in e.hint
+    assert state(s, design) == after and starts_kept() == []
+
+
+@pytest.mark.parametrize("change", ["a task", "the time"])
+def test_a_killed_undo_that_can_no_longer_begin_leaves_the_project(
+    s, design, monkeypatch, tmp_path, change
+):
+    done = ok(begin(s, design))
+    made = state(s, design)
+    homes = killed(
+        s, design, monkeypatch, tmp_path, lambda: ok(s.dispatch("docs.undo", run_id=done["undo"]))
+    )
+    begun = {}
+    for step, home in homes.items():
+        with session_in(monkeypatch, home) as after:
+            if starts_kept() and state(after, design) == made:
+                begun[step] = home
+    assert begun
+    for home in begun.values():
+        with session_in(monkeypatch, home) as after:
+            if change == "a task":
+                first = done["tasks"][0]["id"]
+                ok(after.dispatch("work.set_status", status="done", tasks=[first]))
+                later(monkeypatch)
+            else:
+                later(monkeypatch, hours=2)
+            was = state(after, design)
+            repaired(after, design)
+            assert state(after, design) == was and starts_kept() == []
+
+
 def test_after_a_kill_of_the_undo_repair_ends_it(s, design, monkeypatch, tmp_path):
     before = state(s, design)
     run = ok(begin(s, design))["undo"]

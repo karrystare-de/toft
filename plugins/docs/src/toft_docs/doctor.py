@@ -171,7 +171,7 @@ class Doctor(DocsHandler):
                 f"starting the project {row.plan.name} from the design {row.document_id} stopped "
                 f"halfway: the run {row.run_id}",
                 f"{documents.repair} "
-                + ("takes back what is left of it" if row.state == "back" else "goes on with it"),
+                + ("goes on with it" if row.state == "making" else "takes back what is left of it"),
                 partial(put_right, Starting(documents, row, by, resumed=True)),
             )
         if stale := out_of_step(documents):

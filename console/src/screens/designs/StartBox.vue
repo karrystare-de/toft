@@ -13,11 +13,19 @@ import KeyButton from '../../components/KeyButton.vue'
 import { labelOf, pageIn } from '../../levels'
 import { usePoll } from '../../poll'
 import { inWords, visible } from '../../text'
+import { endOf } from '../artifacts/address'
+import type { Link } from '../artifacts/shapes'
 import type { DesignActs } from './design'
-import { BUILDING, type Design, isAhead, many, PROJECT_KINDS, STAGES, type ProjectMade } from './shapes'
+import { BUILDING, type Design, isAhead, many, PROJECT_KINDS, type ProjectMade, STAGES, STILL_OPEN } from './shapes'
 import { forget, pickedFor } from './starting'
 
-const props = defineProps<{ level: string; design: Design; acts: DesignActs; change: Change; making: string | null }>()
+const props = defineProps<{
+  level: string; design: Design; acts: DesignActs
+  /** The projects that implement it by now. */
+  projects: Link[]
+  change: Change
+  making: string | null
+}>()
 const emit = defineEmits<{ close: [] }>()
 const picked = pickedFor(props.level, props.design.id)
 const name = computed({ get: () => picked.name ?? props.design.project_name ?? '', set: (typed) => { picked.name = typed } })
@@ -28,6 +36,7 @@ const asTasks = computed({
   set: (texts) => { picked.out = questions.value.filter((text) => !texts.includes(text)) },
 })
 const moves = computed({ get: () => !picked.keep_stage, set: (on) => { picked.keep_stage = !on } })
+const open = computed(() => props.design.checklist.filter((line) => !props.acts.isTicked(line)).length)
 const halfway = computed(() => props.design.unfinished_start)
 
 /** Those the design is in: what is made goes in them too. */
@@ -47,6 +56,9 @@ async function read(): Promise<void> {
 }
 onMounted(read)
 
+/** The one that has the name it was refused, when it is of this design: another tab made it, or a
+ * call whose answer never came. */
+const there = computed(() => (refused.value?.code === 'SCOPE_EXISTS' ? props.projects.find((one) => one.name === name.value.trim()) : undefined))
 const isMaking = ref(false)
 const cannot = computed(() => {
   if (isMaking.value) return 'It is being made'
@@ -63,14 +75,18 @@ async function make(): Promise<void> {
     name: name.value.trim(), kind: kind.value, base: edit, keep_stage: picked.keep_stage,
     leave_out: props.design.questions.filter(({ text }) => picked.out.includes(text)).map(({ line }) => line),
   }
-  const done = await props.change<ProjectMade>(['designs', id, 'start'], asked, saidOf, (failure) => {
+  // each is said with the answer, and not once the page behind this shows what there is now
+  const made = (answer: ProjectMade) => {
+    forget(props.level, id)
+    emit('close')
+    return saidOf(answer)
+  }
+  await props.change<ProjectMade>(['designs', id, 'start'], asked, made, (failure) => {
+    isMaking.value = false
     void read() // it may say something else by now, or be halfway
     refuse(failure.code === 'TEXT_CHANGED' ? new Failure({ ...failure, message: failure.message, hint: SEE }) : failure, `No project was started from “${title}”`)
-  })
+  }, halfway.value ? [...STILL_OPEN, 'START_RESUMED'] : STILL_OPEN)
   isMaking.value = false
-  if (!done) return
-  forget(props.level, id)
-  emit('close')
 }
 const SEE = 'The questions here are those it has now. Look at them, and make it again.'
 const saidOf = ({ project, tasks, stage, stage_was }: ProjectMade) => [
@@ -88,11 +104,12 @@ const saidOf = ({ project, tasks, stage, stage_was }: ProjectMade) => [
       <ChoiceRow v-model="kind" name="Kind" keys="Alt+K" chips named :choices="PROJECT_KINDS.map((one) => ({ value: one, label: one }))" />
       <CheckRow v-if="questions.length" v-model="asTasks" name="A task for each open question" keys="Alt+Q" :choices="questions.map((text) => ({ value: text, label: text }))" />
       <p v-else-if="!notRead" class="muted">It has no open question: the project starts with no task.</p>
-      <label v-if="isAhead(STAGES, design.stage, BUILDING)" class="choice ticked"><input v-model="moves" type="checkbox"><span class="choice-label">Move this design from {{ inWords(design.stage || STAGES[0]) }} to building</span></label>
+      <label v-if="isAhead(STAGES, design.stage, BUILDING)" class="choice ticked"><input v-model="moves" type="checkbox"><span class="choice-label">Move this design from {{ inWords(design.stage || STAGES[0]) }} to building<span v-if="open" class="muted"> · {{ many(open, 'line') }} of its checklist {{ open === 1 ? 'is' : 'are' }} still open</span></span></label>
       <p v-if="initiatives.length" class="muted small">The project and its tasks go in {{ initiatives.join(' and ') }} too, as this design is.</p>
     </template>
     <ErrorBox v-if="refused" :issue="refused">
       <RouterLink v-if="refused.code === 'START_UNFINISHED'" :to="pageIn(level, 'storage', 'doctor')">Open Doctor</RouterLink>
+      <p v-if="there">It implements this design already: it was made from another tab, or by a call whose answer was lost. <RouterLink :to="endOf(level, there)">Open {{ visible(there.name) }}</RouterLink></p>
     </ErrorBox>
     <div class="row ends">
       <span class="grow muted" role="status">{{ isMaking ? 'Making it. You can close this: a notice says when it is there.' : '' }}</span>

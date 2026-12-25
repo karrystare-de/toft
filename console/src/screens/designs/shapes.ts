@@ -12,6 +12,9 @@ export const BUILDING = 'building'
 export const isAhead = (stages: readonly string[], from: string | null | undefined, to: string): boolean =>
   to !== ARCHIVED && from !== ARCHIVED && stages.indexOf(to) > Math.max(stages.indexOf(from ?? ''), 0)
 
+/** The warnings of a move ahead that this page says before it is made. */
+export const STILL_OPEN = ['QUESTIONS_OPEN', 'CHECKLIST_OPEN']
+
 /** What a project can be, as storage has it. */
 export const PROJECT_KINDS = ['library', 'component', 'prototype', 'experiment', 'benchmark', 'script'] as const
 

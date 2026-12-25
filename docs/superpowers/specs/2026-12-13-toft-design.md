@@ -8081,6 +8081,22 @@ starts that time again *(owner, ticket 56)*.
     owner can leave some out;
   - names the project from the design's title in kebab case (lowercase, hyphens), which the
     owner can change before it is created.
+- **Settled when starting a project was built** *(calls, ticket 63)*:
+  - **The steps, in this order:** everything is looked at and refused first (the name, each task);
+    then the project, its link, the design's stage, the tasks, and the context package.
+  - **When a step fails,** or the owner stops it, all that was made is taken back, and the project
+    goes to the trash. Only the package can fail alone: the project stays, with a warning that says
+    how to write it.
+  - **When the computer stops halfway,** the docs catalog knows what was asked for. The Design page
+    says so, and the same call goes on with it, or `toft doctor --repair` does.
+  - **Undo** takes back the whole start for an hour, and is refused once a task of it or the
+    design's stage was changed.
+  - **A design that is at `building` or further** keeps its stage.
+  - **The project and its tasks join the design's initiatives.** The dialog says so.
+  - **A question becomes a task** with the question as its title; what stands under it is in the
+    description. One that looks like it holds a secret is refused, with its line.
+  - **The page starts one project per design.** Once a project implements it, its button leads there;
+    `toft docs start-project` starts another.
 
 ## Work: tasks, initiatives, the schedule and the day *(owner)*
 
@@ -8393,7 +8409,8 @@ Writing the tickets raised these questions; the owner accepted each answer.
   owner sets; it is dropped by `dropped` (a task) or by deleting it (an inbox item). Each
   finished review is kept as a document of kind `review`.
 - **Starting a project from a design** is `docs.start_project`, which child-dispatches
-  `storage.create`, `artifacts.link`, `work` task adds and `storage.context` under one run.
+  `storage.create`, `artifacts.relink`, `artifacts.set_stage`, `work.create_for` (all the tasks, or
+  none) and `storage.context` under one run.
   The kind defaults from the template (system, data pipeline, API: `component`; data model:
   `library`; decision record: the owner picks), and the owner can change it.
 - **`.ics` import** parses with `icalendar`, a pure-Python library in the `schedule` plugin's

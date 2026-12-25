@@ -22,6 +22,7 @@ from __future__ import annotations
 import contextlib
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
+from functools import partial
 from typing import Any
 
 from toft.contracts import Issue
@@ -42,6 +43,7 @@ BUILT_AS = {
     "data model": "library",
 }
 IMPLEMENTS = "implements"
+CHANGED_SINCE = "CHANGED_SINCE"  # work's word too, on its tasks
 SECOND = len("2026-12-24T09:30:00")
 BUILDING = "building"
 QUESTIONS_OPEN = "QUESTIONS_OPEN"  # what a move ahead warns of, and what are tasks by then
@@ -186,17 +188,26 @@ class Starting:
     def made_tasks(self) -> bool:
         """Whether the tasks were made before it was stopped: they are all there, or none is.
         TASK_UNFINISHED while they are half made, which is work's to put right first."""
+        its = self.linked_tasks()
+        for id_ in its[:1]:
+            self.documents.context.dispatch("work.show", task=id_)
+        self.task_ids = its
+        return bool(its)
+
+    def has_tasks(self) -> bool:
+        """Whether a task of it is there still, and is no leftover of one that work took back."""
+        show = partial(self.documents.context.dispatch, "work.show", check=False)
+        return any(show(task=id_).ok for id_ in self.linked_tasks())
+
+    def linked_tasks(self) -> list[str]:
         titles = [one["title"] for one in self.plan.tasks]
         self.documents.unsaid(*titles)
         links = self.documents.context.dispatch(
             "artifacts.linked", ids=[self.plan.project_id], direction="in", type="part_of"
         ).report["links"]
-        its = [one for one in links if one["end_type"] == "task" and one["name"] in titles]
-        for one in its[:1]:
-            self.documents.context.dispatch("work.show", task=one["id"])
         # ids are in the order they were made in; the owner may have added one of the same title
-        self.task_ids = sorted(one["id"] for one in its)[: len(titles)]
-        return bool(its)
+        its = (one for one in links if one["end_type"] == "task" and one["name"] in titles)
+        return sorted(one["id"] for one in its)[: len(titles)]
 
     def package(self) -> tuple[Issue, ...]:
         done = self.documents.context.dispatch("storage.context", scope=self.plan.name, check=False)
@@ -226,18 +237,31 @@ class Starting:
         """CHANGED_SINCE when Undo would take away what was done since: the stage. The tasks are
         work's to look at."""
         if self.plan.moves and self.design().about["stage"] != BUILDING:
-            raise HandlerError(
-                ErrorCategory.CONFLICT,
-                "CHANGED_SINCE",
-                "it can't be undone any more: the design's stage was changed since",
-                "Nothing was changed. If the project is not wanted, delete it: toft storage trash "
-                f"{self.plan.name}",
-            )
+            raise self.stays("the design's stage was changed since")
 
-    def take_back(self) -> None:
+    def stays(self, why: str) -> HandlerError:
+        return HandlerError(
+            ErrorCategory.CONFLICT,
+            CHANGED_SINCE,
+            f"it can't be undone any more: {why}",
+            "Nothing was changed. If the project is not wanted, delete it: toft storage trash "
+            f"{self.plan.name}",
+        )
+
+    def undo(self) -> None:
+        """Take back one that was made. When its tasks can't be any more, all of it stays: they come
+        first, so nothing is taken back by then."""
+        try:
+            self.take_back("undoing")
+        except HandlerError as exc:
+            if exc.code == CHANGED_SINCE:
+                self.hold("made")
+            raise
+
+    def take_back(self, state: str = "back") -> None:
         """Take back what was made, the last thing first. Each part of it finds nothing to do when
         it was done before."""
-        self.hold("back")
+        self.hold(state)
         self.back()
         with self.documents.to_write() as catalog:
             with catalog.transaction():
@@ -247,8 +271,11 @@ class Starting:
     def back(self) -> None:
         dispatch = self.documents.context.dispatch
         gone = dispatch("work.undo", run_id=self.row.run_id, check=False)
-        if not gone.ok and gone.errors[0].code != "CHANGE_NOT_FOUND":
-            gone.raise_for_error()
+        if not gone.ok:
+            if gone.errors[0].code != "CHANGE_NOT_FOUND":
+                gone.raise_for_error()
+            if self.row.state == "undoing" and self.has_tasks():
+                raise self.stays("its tasks were made more than an hour ago")
         design = self.design()
         if self.plan.moves and design.about["stage"] == BUILDING:
             set_stage(self.documents, design, self.plan.stage_was or stages(design)[0])
@@ -293,10 +320,17 @@ def take_over(starting: Starting) -> Starting:
 def put_right(starting: Starting) -> None:
     """End a start that was stopped: go on with it, or with taking it back."""
     starting = take_over(starting)
-    if starting.row.state == "back":
-        starting.take_back()
-    else:
-        starting.finish()
+    match starting.row.state:
+        case "making":
+            starting.finish()
+        case "back":
+            starting.take_back()
+        case _:
+            try:
+                starting.undo()
+            except HandlerError as exc:
+                if exc.code != CHANGED_SINCE:  # else it stays as it was made: an end too
+                    raise
 
 
 def undo(documents: Documents, row: StartRow, by: str) -> dict[str, Any]:
@@ -304,13 +338,7 @@ def undo(documents: Documents, row: StartRow, by: str) -> dict[str, Any]:
     the design's stage, was changed since."""
     starting = Starting(documents, row, row.held_by)
     starting.refuse_changed()
-    starting = take_over(replace(starting, by=by))
-    try:
-        starting.take_back()
-    except HandlerError as exc:
-        if exc.code == "CHANGED_SINCE":  # work's word on its tasks, which it is asked for first
-            starting.hold("made")
-        raise
+    take_over(replace(starting, by=by)).undo()
     return {
         "undone": "docs.start_project",
         "run_id": row.run_id,

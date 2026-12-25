@@ -261,14 +261,18 @@ as open until they expire, or until **Finish now**.
   other document can be the start too: **Make a design of it…** in its **More**. `Ctrl`+`Enter`
   makes it and opens it. **Initiative** puts it in one of the level that goes on.
 - **A design's page** (screen 18) is a document's page with more around the text. Its stages stand
-  above it; one that usually means the checklist is done asks first while lines are open. The
-  **baseline** is the version agreed on: mark the text as it is now (`Alt`+`W`; what is in no
-  version yet is made one first), or any version under **Versions** (`Alt`+`I`). Marking another
-  moves it, and `Alt`+`W` then shows what changed since. On the left are its template's sections,
-  and which have nothing written in them yet; press one to go there. The **Checklist** (`Alt`+`F`) is
-  ticked beside the text and is no part of it; you may add lines for this design alone. A tick, a
-  line and the baseline each have an **Undo**, for an hour. **Initiative** says what it belongs to,
-  and `Alt`+`C` puts it in one.
+  above it; moving it ahead asks first while questions or checklist lines are open, and **Move
+  anyway** moves it all the same. **Start a project** (`Alt`+`Y`) makes a project of it: change the
+  name and the kind, and untick the open questions that are not to be tasks of it. It links the
+  project to the design, moves the design to `building` and writes the project's context package
+  (`.toft/docs`). **Undo** takes all of it back, for an hour. Once a project implements the design,
+  the button leads there. The **baseline** is the version agreed on: mark the text as it is now
+  (`Alt`+`W`; what is in no version yet is made one first), or any version under **Versions**
+  (`Alt`+`I`). Marking another moves it, and `Alt`+`W` then shows what changed since. On the left
+  are its template's sections, and which have nothing written in them yet; press one to go there.
+  The **Checklist** (`Alt`+`F`) is ticked beside the text and is no part of it; you may add lines
+  for this design alone. A tick, a line and the baseline each have an **Undo**, for an hour.
+  **Initiative** says what it belongs to, and `Alt`+`C` puts it in one.
 - **What you type is kept as you go,** and the line beside the title says so: as a draft within 2
   seconds (up to 15 for a text of several MB), and as a version after 60 seconds without a letter,
   when you leave the page or close the browser, and with **Save version** (`Ctrl`+`S`), which can
@@ -696,6 +700,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/documents/ID/follow` | `artifacts.mentioned`, with recording off: what a `[[link]]` names, by its `target`, as it is written |
 | `GET …/designs`, `…/designs/counts` | `docs.design_list`: the designs, with their projects, baseline and checklist, and `work.initiatives_of` those it shows (`initiative=ID`, or `none`: only its designs, by `work.initiative_things`); for Global only how many at each stage |
 | `GET …/designs/templates`, `…/designs/ID` | `docs.templates`; `docs.design_show`: what a design has beside its text |
+| `POST …/designs/ID/start` | `docs.start_project` |
 | `POST …/designs/ID/baseline`, `…/tick`, `…/lines/add`, `…/lines/remove` | `docs.design_baseline`, `docs.design_tick`, `docs.design_add_line`, `docs.design_remove_line` |
 | `POST …/documents/ID/shown` | `docs.library_shown`: what the `![[links]]` in sight show, or why not. No run |
 | `GET …/library`, `…/library/ID` | `docs.library_list` and `docs.library_uses`: every file and which documents show it; `docs.library_show`, with the sentences around it |
