@@ -13,7 +13,7 @@ const ID = REALS.design.id
 const LEVEL = '/api/levels/acme'
 const [AT, TEXT, LINKS] = [`${LEVEL}/designs/${ID}`, `${LEVEL}/documents/${ID}`, `${LEVEL}/artifacts/${ID}`]
 const NAME = REALS.started.project
-const PROJECT = (REALS.started_page.links as { id: string; type: string }[]).find(({ type }) => type === 'implements') as { id: string }
+const PROJECT = (REALS.started_page.links as { id: string; name: string; type: string }[]).find(({ type }) => type === 'implements') as { id: string; name: string }
 
 afterEach(() => {
   for (const keeper of [...keepers]) keeper.drop()
@@ -102,7 +102,7 @@ it('leads to the project that implements it', async () => {
   const page = await design(server({ [LINKS]: REALS.started_page }))
   expect(page.text).not.toContain('Start a project from this design')
   await page.press('Alt+Y')
-  expect(window.location.pathname).toBe(`/l/acme/artifacts/${PROJECT.id}`)
+  expect(window.location.pathname).toBe(`/l/acme/projects/${PROJECT.name}`)
 })
 
 it('counts no project that is gone, and shows the links when several implement it', async () => {
@@ -329,7 +329,7 @@ it('says of a name that is taken when it is this design’s own project that has
   const page = await box(answers)
   await page.press('Ctrl+Enter')
   expect(page.the('.form-box [role=alert]', '').textContent).toContain('It implements this design already')
-  expect(page.link('Open refunds-feed').getAttribute('href')).toBe(`/l/acme/artifacts/${PROJECT.id}`)
+  expect(page.link('Open refunds-feed').getAttribute('href')).toBe(`/l/acme/projects/${PROJECT.name}`)
   await page.fill('Project name', 'other')
   expect(page.the('.form-box [role=alert]', '').textContent).not.toContain('It implements this design already')
 })
