@@ -158,8 +158,9 @@ class Load(PipelineHandler):
 
 
 class NamedIn(PipelineHandler):
-    """Say what a pipeline's document names outside itself, and give it as a level calls its own
-    things (hidden): what a copy of the pipeline in another level needs there, and is made of."""
+    """Say what a pipeline's document names, and write it with a level's own names (hidden).
+
+    It is what a copy of the pipeline in another level needs there, and what it is made of."""
 
     name = "pipeline.named"
     params_cls = NamedParams
