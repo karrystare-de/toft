@@ -57,10 +57,11 @@ class BackupHandler(Handler):
         return tuple(p["name"] for p in profiles if p["has_secret"])
 
     def settings(self) -> dict[str, Any]:
-        """The level's settings, as `Holds` takes them. They are the call's value, which no run
-        or log keeps."""
+        """The level's settings, and a tenant's number and colour, as `Holds` takes them. The
+        settings are the call's value, which no run or log keeps."""
         got = self.context.dispatch("tenant.copy_settings", name=self.tenant.name)
-        return {"settings": got.value, "setting_sizes": got.report["settings"]}
+        mark = {key: got.report[key] for key in ("number", "colour")}
+        return {"settings": got.value, "setting_sizes": got.report["settings"], **mark}
 
     def waiting(self) -> tuple[LeftOut, ...]:
         """The jobs that have ended and wait for a session of their environment: what each made
