@@ -92,7 +92,9 @@ def _refuse_binds(binds: Mapping[str, Any]) -> None:
 
 @dataclass(frozen=True, kw_only=True)
 class _FilePlace(Params):
-    scope: str = field(metadata={"help": "The storage scope that holds the file."})
+    scope: str = field(
+        metadata={"help": "The storage scope that holds the file.", "complete": "scope"}
+    )
     path: str = field(
         metadata={
             "help": "The file, by its path in the scope: 2026/rates.csv. Its name may be a "
@@ -153,7 +155,9 @@ def _file(args: FileArgs) -> Call:
 class SourceArgs(Params):
     """Read rows of a database, with a query of your own or a saved one."""
 
-    profile: str = field(metadata={"help": "The profile that connects to the database."})
+    profile: str = field(
+        metadata={"help": "The profile that connects to the database.", "complete": "profile"}
+    )
     query: str | None = field(
         default=None,
         metadata={
@@ -165,7 +169,8 @@ class SourceArgs(Params):
         default=None,
         metadata={
             "help": "A saved query, by its name, instead of `query`. The pipeline keeps the "
-            "revision it is saved with."
+            "revision it is saved with.",
+            "complete": "query",
         },
     )
     binds: Mapping[str, Any] = _binds("the SQL")
@@ -177,10 +182,18 @@ class SourceArgs(Params):
         default_factory=dict, metadata={"help": "PostgreSQL's own options for this query."}
     )
     rev: int | None = field(
-        default=None, metadata={"help": f"The saved query's revision: {_SET_BY_SAVE}."}
+        default=None,
+        metadata={
+            "help": f"The saved query's revision: {_SET_BY_SAVE}.",
+            "revision_of": "saved_query",
+        },
     )
     sha256: str | None = field(
-        default=None, metadata={"help": f"The sha256 of that revision's SQL: {_SET_BY_SAVE}."}
+        default=None,
+        metadata={
+            "help": f"The sha256 of that revision's SQL: {_SET_BY_SAVE}.",
+            "revision_of": "saved_query",
+        },
     )
 
     def __post_init__(self) -> None:
@@ -355,11 +368,17 @@ def _is_at(name: str, rev: int, sha256: str | None, ask: Ask) -> bool:
 
 @dataclass(frozen=True, kw_only=True)
 class _Request(Params):
-    profile: str = field(metadata={"help": "The profile of the API: one on the http platform."})
+    profile: str = field(
+        metadata={
+            "help": "The profile of the API: one on the http platform.",
+            "complete": "profile",
+        }
+    )
     path: str = field(
         metadata={
             "help": "The path, added to the profile's base_url: v1/orders. {{name}} in it, in "
-            "`params` or in `body` is filled from `binds`, and {{lookup:NAME}} from a lookup."
+            "`params` or in `body` is filled from `binds`, and {{lookup:NAME}} from a lookup.",
+            "lookups": True,
         }
     )
     method: Literal["GET", "POST"] = field(
@@ -367,10 +386,14 @@ class _Request(Params):
     )
     params: Mapping[str, Any] = field(
         default_factory=dict,
-        metadata={"help": "The query's parameters, such as {'since': '{{since}}'}."},
+        metadata={
+            "help": "The query's parameters, such as {'since': '{{since}}'}.",
+            "lookups": True,
+        },
     )
     body: Mapping[str, Any] | tuple[Any, ...] | None = field(
-        default=None, metadata={"help": "The body of a POST: a JSON object or a list."}
+        default=None,
+        metadata={"help": "The body of a POST: a JSON object or a list.", "lookups": True},
     )
     binds: Mapping[str, Any] = _binds("the request")
     repeat_post: bool = field(

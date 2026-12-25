@@ -27,16 +27,17 @@ import re
 import tomllib
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, ClassVar
 
 from toft.core.descriptions import checked_tags, description
 from toft.core.errors import HandlerError
 from toft.core.names import name_problem, same_name_key
-from toft.core.params import describe
-from toft.core.personal import PREFIX, own_part, personal_part
+from toft.core.params import Params
+from toft.core.personal import own_part, personal_part
 from toft.dispatch import HandlerContext
 from toft.dispatch.asking import operation_named
+from toft.dispatch.given_names import GivenName, named_by, own_names
 from toft.tenants.links import linked_back, links_of, unlinked
 from toft.tenants.notebooks import without_outputs
 from toft.tenants.rewritten import Place
@@ -69,14 +70,6 @@ class Part:
     own: Callable[[str], Iterable[Place]] | None = field(default=None, compare=False)
 
 
-@dataclass(frozen=True)
-class Named:
-    """Something a thing names that is not copied with it: `lake_table` `raw.orders`."""
-
-    type: str
-    name: str
-
-
 @dataclass(frozen=True, kw_only=True)
 class Thing:
     """Something the owner wrote, as its level has it now. `revision`: the one that was read, as
@@ -89,6 +82,7 @@ class Thing:
     revision: str = ""
     parts: Mapping[str, Part]
     held: Mapping[str, Any] = field(default_factory=dict)  # what toft wrote of it, for the copy
+    kept_to: tuple[GivenName, ...] = ()  # what it names a revision of, which no copy here keeps to
     notes: tuple[str, ...] = ()  # what the copy leaves behind
 
 
@@ -134,7 +128,7 @@ class Kind:
         """Refuse texts that make no copy (`NotACopy`)."""
         _about(texts.get(ABOUT, ""))
 
-    def names(self, context: HandlerContext, thing: Thing, texts: Texts) -> Iterable[Named]:
+    def names(self, context: HandlerContext, thing: Thing, texts: Texts) -> Iterable[GivenName]:
         """What the copy names of its tenant's, and does not bring along."""
         return ()
 
@@ -259,15 +253,18 @@ class Pipeline(Kind):
         self, context: HandlerContext, line: Mapping[str, Any], *, down: bool = False
     ) -> Thing:
         loaded = context.dispatch("pipeline.load", name=line["name"]).report
-        document = dict(loaded["document"])
+        document, kept_to = dict(loaded["document"]), ()
         del document["name"]  # the copy's own
+        if down:
+            said = context.read("pipeline.named", document=document).report
+            document, kept_to = (
+                said["document"],
+                _kept_to(GivenName(**one) for one in said["names"]),
+            )
         for args in _step_args(document):
             if SAVED_QUERY in args:  # which revision it runs is the copy's level to say, of its own
                 for pin in _PINS:
                     args.pop(pin, None)
-            if down:
-                args |= {arg: _own(args[arg]) for arg in _STEP_NAMES if arg in args}
-        steps = as_json(document)
         return Thing(
             id=line["id"],
             type=self.type,
@@ -275,9 +272,10 @@ class Pipeline(Kind):
             name=own_part(line["name"]),
             revision=str(loaded["rev"]),
             parts={
-                "steps": Part(_own_lookups(steps) if down else steps, own=_pipeline_words),
+                "steps": Part(as_json(document), own=_pipeline_words),
                 **_about_part(line),
             },
+            kept_to=kept_to,
         )
 
     def checked(self, thing: Thing, texts: Texts) -> None:
@@ -285,15 +283,10 @@ class Pipeline(Kind):
         if "name" in _json_object(texts["steps"], "steps"):
             raise NotACopy("Its name is not one of the steps' fields: give it as the copy's name.")
 
-    def names(self, context: HandlerContext, thing: Thing, texts: Texts) -> Iterable[Named]:
+    def names(self, context: HandlerContext, thing: Thing, texts: Texts) -> Iterable[GivenName]:
         document = _json_object(texts["steps"], "steps")
-        named = (
-            Named(type_, args[arg])
-            for arg, type_ in _STEP_NAMES.items()
-            for args in _step_args(document)
-            if isinstance(args.get(arg), str) and args[arg]
-        )
-        return dict.fromkeys((*named, *_lookups(texts["steps"])))
+        said = context.read("pipeline.named", document=document).report  # it knows its ops
+        return [GivenName(**one) for one in said["names"]]
 
     def asked(self, thing: Thing, name: str, texts: Texts, come: Names) -> Call:
         call = super().asked(thing, name, texts, come)
@@ -325,9 +318,9 @@ class Preset(Kind):
         params, operation = shown.report["params"], shown.report["operation"]
         if params is None:  # its save stopped halfway: the warning says so
             raise NotACopy(shown.warnings[0].message)
-        if down:
-            params = {**params, **_own_params(context, operation, params)}
-        kept = as_json(params)
+        kept_to: tuple[GivenName, ...] = ()
+        if down and (takes := _params_of(context, operation)) is not None:
+            params, kept_to = own_names(takes, params), _kept_to(named_by(takes, params))
         return Thing(
             id=line["id"],
             type=self.type,
@@ -335,19 +328,22 @@ class Preset(Kind):
             name=own_part(line["name"]),
             revision=str(shown.report["saved_at"]),
             parts={
-                "params": Part(_own_lookups(kept) if down else kept, own=_param_names),
+                "params": Part(as_json(params), own=_param_names),
                 **_about_part(line),
             },
             held={"operation": operation},
+            kept_to=kept_to,
         )
 
     def checked(self, thing: Thing, texts: Texts) -> None:
         super().checked(thing, texts)
         _json_object(texts["params"], "params")
 
-    def names(self, context: HandlerContext, thing: Thing, texts: Texts) -> Iterable[Named]:
+    def names(self, context: HandlerContext, thing: Thing, texts: Texts) -> Iterable[GivenName]:
         params = _json_object(texts["params"], "params")
-        return [*_named_by(context, thing.held["operation"], params), *_lookups(texts["params"])]
+        if (takes := _params_of(context, thing.held["operation"])) is None:
+            return []
+        return [one for one in named_by(takes, params) if one.type in OF_A_LEVEL]
 
     def calls(self, thing: Thing, name: str, texts: Texts) -> list[Call]:
         tags, said = _about(texts.get(ABOUT, ""))
@@ -398,7 +394,7 @@ class Project(Kind):
         super().checked(thing, texts)
         _paths(thing, texts)
 
-    def names(self, context: HandlerContext, thing: Thing, texts: Texts) -> Iterable[Named]:
+    def names(self, context: HandlerContext, thing: Thing, texts: Texts) -> Iterable[GivenName]:
         return _secrets(texts.get(PYPROJECT, ""))
 
     def calls(self, thing: Thing, name: str, texts: Texts) -> list[Call]:
@@ -592,28 +588,9 @@ def _param_names(text: str) -> Iterator[Place]:
             yield m.span("name")
 
 
+# of a step that runs a saved query, which a copy that is asked for before there is any does without
 SAVED_QUERY = "saved_query"
 _PINS = ("rev", "sha256")  # what a save writes beside it
-# the args of a pipeline's step that name something, whatever its op
-_STEP_NAMES = {
-    "table": "lake_table",
-    "scope": "scope",
-    "profile": "profile",
-    SAVED_QUERY: "query",
-}
-_LOOKUP = re.compile(r"\{\{\s*lookup:([^{}]*)\}\}")  # in what an API is asked
-_ITS_LOOKUP = re.compile(rf"(\{{\{{\s*lookup:\s*){PREFIX}")
-
-
-def _own(value: Any) -> Any:
-    """What names something of personal's, or a list of such names, as the level's own."""
-    if isinstance(value, list):
-        return [_own(one) for one in value]
-    return own_part(value) if isinstance(value, str) else value
-
-
-def _own_lookups(text: str) -> str:
-    return _ITS_LOOKUP.sub(r"\1", text)
 
 
 def _step_args(document: Mapping[str, Any]) -> Iterator[dict[str, Any]]:
@@ -625,43 +602,26 @@ def _step_args(document: Mapping[str, Any]) -> Iterator[dict[str, Any]]:
             yield args
 
 
-def _lookups(text: str) -> Iterator[Named]:
-    return (Named("lookup", name) for m in _LOOKUP.finditer(text) if (name := m[1].strip()))
-
-
 # what a param completes, of those that name something a copy does not bring along
-_COMPLETES = frozenset(
+OF_A_LEVEL = frozenset(
     {"profile", "query", "pipeline", "preset", "lake_table", "lake", "scope", "project"}
-    | {"lookup", "document", "artifact", "kit"}
+    | {"lookup", "document", "library_file", "artifact", "kit", "runtime", "initiative"}
+    | {"work_task"}
 )
 
 
-def _named_by(context: HandlerContext, operation: str, params: Mapping[str, Any]) -> list[Named]:
-    """What a call's params name: its profile, its query, a scope it writes to."""
+def _params_of(context: HandlerContext, operation: str) -> type[Params] | None:
+    """What the operation of a preset takes; None when nobody can say: its plugin is gone, or its
+    kit is not ready. Saving the copy says so."""
     try:
-        info = operation_named(context, operation)
-    except HandlerError:  # a plugin's that is gone: preset_show warned of it
-        return []
-    found: dict[Named, None] = {}
-    for one in describe(info.params_cls):
-        value = params.get(one.name)
-        if one.complete in _COMPLETES:
-            for name in value if isinstance(value, list) else [value]:
-                if isinstance(name, str) and name:
-                    found.setdefault(Named(one.complete, name))
-    return list(found)
+        return operation_named(context, operation).params_cls
+    except HandlerError:
+        return None
 
 
-def _own_params(
-    context: HandlerContext, operation: str, params: Mapping[str, Any]
-) -> dict[str, Any]:
-    """Those of a call's params that name something, as the level's own."""
-    try:
-        info = operation_named(context, operation)
-    except HandlerError:  # a plugin's that is gone: its preset can't be saved again
-        return {}
-    named = [one.name for one in describe(info.params_cls) if one.complete in _COMPLETES]
-    return {name: _own(params[name]) for name in named if name in params}
+def _kept_to(named: Iterable[GivenName]) -> tuple[GivenName, ...]:
+    """Those of a call's names that say a revision, as the level calls its own things."""
+    return tuple(replace(one, name=own_part(one.name)) for one in named if one.revision is not None)
 
 
 # -- a project's files --------------------------------------------------------------------------
@@ -672,7 +632,7 @@ def _part_of(path: str) -> str:
     return f"./{path}" if path in OWN_PARTS else path
 
 
-def _secrets(pyproject: str) -> Iterator[Named]:
+def _secrets(pyproject: str) -> Iterator[GivenName]:
     """The vault profiles a project's `[tool.toft.secrets]` names."""
     here: Any = {}
     with contextlib.suppress(tomllib.TOMLDecodeError):  # a table of what can't be read
@@ -681,7 +641,7 @@ def _secrets(pyproject: str) -> Iterator[Named]:
         here = here.get(table) if isinstance(here, dict) else None
     named = here.values() if isinstance(here, dict) else ()
     for profile in dict.fromkeys(one for one in named if isinstance(one, str)):
-        yield Named("profile", profile)
+        yield GivenName("profile", profile)
 
 
 def _is_code(path: str) -> bool:

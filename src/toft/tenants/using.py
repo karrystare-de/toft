@@ -31,9 +31,10 @@ from toft.core.shell import quoted, word
 from toft.core.titles import TITLE_MAX
 from toft.dispatch import HandlerContext, NameSource
 from toft.dispatch.asking import operation_named
+from toft.dispatch.given_names import GivenName
 from toft.tenants.making import made, refusal
 from toft.tenants.picked import Line, bare_word_for
-from toft.tenants.written import KINDS, Call, Kind, Named, NotACopy, Thing, counted, linked_note
+from toft.tenants.written import KINDS, Call, Kind, NotACopy, Thing, counted, linked_note
 
 USED = tuple(type_ for type_ in KINDS if type_ != "project")
 WHAT_IS_USED = (
@@ -268,14 +269,14 @@ class Using:
 
     # -- what the copy names -------------------------------------------------------------------
 
-    def _needed(self, named: Named) -> Needed:
+    def _needed(self, named: GivenName) -> Needed:
         here = self._listed(named.type, named.name)
         get = None
         if here is False:
             get = self._how_to_get(named)
         return Needed(type=named.type, name=named.name, here=here, get=get)
 
-    def _how_to_get(self, named: Named) -> str | None:
+    def _how_to_get(self, named: GivenName) -> str | None:
         if named.type == "profile":
             return f"toft vault add {named.name} --platform PLATFORM"  # no login leaves its level
         if not self._listed(named.type, f"{PREFIX}{named.name}"):

@@ -82,6 +82,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "pipeline.diff": {"name": "daily", "a": 1, "b": 2},
     "pipeline.list": {},
     "pipeline.load": {"name": "daily"},
+    "pipeline.named": {"document": {"steps": [{"op": "lake", "args": {"table": "raw.a"}}]}},
     "pipeline.names_profile": {"profile": "app"},
     "pipeline.overview": {},
     "pipeline.runs": {"name": "daily"},

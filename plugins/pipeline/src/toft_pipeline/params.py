@@ -29,7 +29,8 @@ def _name(help: str = NAME_HELP) -> Any:
 
 
 def _rev() -> Any:
-    return field(default=None, metadata={"help": REV_HELP, "complete": REVISION})
+    of = {"complete": REVISION, "revision_of": "name"}
+    return field(default=None, metadata={"help": REV_HELP, **of})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -51,6 +52,16 @@ class SaveParams(Params):
     )
     dry_run: bool = field(
         default=False, metadata={"help": "Only say whether it would be saved, and as what."}
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class NamedParams(Params):
+    document: Mapping[str, Any] = field(
+        metadata={
+            "help": "A pipeline's document, one JSON object, whether it can be saved or not.",
+            "unrecorded": True,
+        }
     )
 
 
@@ -84,6 +95,7 @@ class DiffParams(Params):
             "help": "The revision to compare from.",
             "positional": True,
             "complete": REVISION,
+            "revision_of": "name",
         }
     )
     b: int = field(
@@ -91,6 +103,7 @@ class DiffParams(Params):
             "help": "The revision to compare it with.",
             "positional": True,
             "complete": REVISION,
+            "revision_of": "name",
         }
     )
 

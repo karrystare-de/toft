@@ -40,6 +40,7 @@ from toft_pipeline.own_runtime import made_for, needs_runtime, plan_runtime
 from toft_pipeline.params import (
     DiffParams,
     LoadParams,
+    NamedParams,
     PrepareParams,
     RecordRunParams,
     RenameParams,
@@ -60,6 +61,7 @@ from toft_pipeline.plan import (
 )
 from toft_pipeline.runner import run_pipeline
 from toft_pipeline.saved import SavedPipelines
+from toft_pipeline.touches import as_own, named_in
 
 RECORD_RUN = "pipeline.record_run"
 LINE = {
@@ -153,6 +155,23 @@ class Load(PipelineHandler):
             "ignored": list(loaded.unread),
         }
         return Outcome(report=kept, warnings=loaded.warnings)
+
+
+class NamedIn(PipelineHandler):
+    """Say what a pipeline's document names outside itself, and give it as a level calls its own
+    things (hidden): what a copy of the pipeline in another level needs there, and is made of."""
+
+    name = "pipeline.named"
+    params_cls = NamedParams
+    history_keys = ()
+    reads_only = True
+    hidden = True
+    tables = {"names": {"type": str, "name": str, "revision": str}}
+
+    def on_handle(self, request: Request[NamedParams]) -> Outcome:
+        document = json_value(request.params.document)
+        names = [dataclasses.asdict(one) for one in named_in(document)]
+        return Outcome(report={"names": names, "document": as_own(document)})
 
 
 class List(PipelineHandler):
@@ -551,6 +570,7 @@ def _ended_by(result: Mapping[str, Any]) -> Mapping[str, Any] | None:
 HANDLERS: tuple[type[Handler], ...] = (
     Save,
     Load,
+    NamedIn,
     List,
     Overview,
     NamesProfileOfPipelines,

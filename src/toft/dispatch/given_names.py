@@ -36,6 +36,12 @@ class GivenName:
     name: str
     revision: str | None = None
 
+    @property
+    def written(self) -> str:
+        """The name as it is written: with its version, where that is a part of it."""
+        in_it = self.type == LAKE_TABLE and self.revision is not None
+        return f"{self.name}@{self.revision}" if in_it else self.name
+
 
 def lookup_in(hole: str) -> str | None:
     """The lookup that the text between `{{` and `}}` names; None when it names a bind."""
