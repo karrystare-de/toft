@@ -148,6 +148,8 @@ def call(asked: Asked) -> Report:
         ]
         copies = list(_copies(report.get("copies", {})))
         said |= {"run_id": result.run_id, "copied": len(made), "made": made, "copies": copies}
+    if started.runs_made:  # the page goes back through its changes by them
+        said["runs_made"] = list(started.runs_made)
     errors = result.errors if result is not None else filter(None, [started.failure])
     return said | {"errors": [_said(error) for error in errors]}
 
