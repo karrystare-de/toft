@@ -1423,10 +1423,82 @@ it('a text that is typed in at the moment of the press does not run: its binds a
   answer({ binds: [] })
   await settled()
   expect(page.of('/rows', 'POST')).toEqual([])
+  expect(page.the('.error', 'TEXT_CHANGED').textContent).toContain('nothing ran')
   page.answers[`POST ${AT}/queries/binds`] = { binds: [] }
   await page.press('Ctrl+Enter')
   await settled()
   expect(page.of('/rows', 'POST').map(({ body }) => (body as { sql: string }).sql)).toEqual(['SELECT 3'])
+})
+/** Press Save and Run at once, right after typing on in an edit, with an answer of each that waits to
+ * be let go. */
+async function saveAndRun() {
+  const let_ = { save: () => {}, binds: () => {} }
+  const { query } = said.query.orders
+  const page = await edit({ ...served(said.rows.opened).answers, [`POST ${ONE}/save`]: () => new Promise((done) => {
+    let_.save = () => {
+      page.answers[ONE] = { ...said.query.orders, query: { ...query, sql: 'SELECT 3', rev: 3, latest: 3, binds: [] }, typed: { ...said.typed.none.typed, edit: 9 } }
+      done({ ...said.saved, rev: 3, latest: 3, binds: [] })
+    }
+  }) })
+  await write(page, 'SELECT 2')
+  await later(400) // its binds are known
+  page.answers[`POST ${AT}/queries/binds`] = () => new Promise((done) => { let_.binds = () => { done({ binds: [] }) } })
+  await write(page, 'SELECT 3')
+  await page.press('Ctrl+S')
+  await page.press('Ctrl+Enter')
+  return { page, let_ }
+}
+const ranAs = (page: ShownPage) => page.of('/rows', 'POST').map(({ body }) => { const { sql, rev } = body as { sql?: string; rev?: number }; return sql ?? rev })
+it('a text that is saved while its run asks for the binds runs, as the revision it became', async () => {
+  const { page, let_ } = await saveAndRun()
+  expect(ranAs(page)).toEqual([])
+  let_.save()
+  await settled()
+  expect(page.text).toContain('Saved orders as rev 3')
+  let_.binds()
+  await settled()
+  expect(ranAs(page)).toEqual([3])
+  expect(page.all('.error')).toEqual([])
+  await later(200)
+  expect(page.text).toContain('from app, rev 3')
+})
+it('one that is saved after that runs as what was typed', async () => {
+  const { page, let_ } = await saveAndRun()
+  let_.binds()
+  await settled()
+  let_.save()
+  await settled()
+  expect(ranAs(page)).toEqual(['SELECT 3'])
+})
+it('a run whose text is another one by then says that nothing ran, and keeps the Undo of the save', async () => {
+  const { page, let_ } = await saveAndRun()
+  let_.save()
+  await settled()
+  await write(page, 'SELECT 4')
+  let_.binds()
+  await settled()
+  expect(ranAs(page)).toEqual([])
+  expect(page.the('.error', 'TEXT_CHANGED').textContent).toContain('Run it again')
+  expect(page.button('Undo')).toBeTruthy()
+  page.answers[`POST ${AT}/queries/binds`] = { binds: [] }
+  await page.press('Ctrl+Enter')
+  await settled()
+  expect([ranAs(page), page.all('.error')]).toEqual([['SELECT 4'], []])
+})
+it('and so does one whose edit is thrown away by then', async () => {
+  const page = await edit(served(said.rows.opened).answers)
+  await write(page, 'SELECT 2')
+  await later(400)
+  let answer: (said: object) => void = () => undefined
+  page.answers[`POST ${AT}/queries/binds`] = () => new Promise((done) => { answer = done })
+  await write(page, 'SELECT 3')
+  await page.press('Ctrl+Enter')
+  await page.press('Alt+X')
+  await settled()
+  answer({ binds: [] })
+  await settled()
+  expect(ranAs(page)).toEqual([])
+  expect(page.the('.error', 'TEXT_CHANGED')).toBeTruthy()
 })
 it('a text whose binds can’t be read says so, and does not run', async () => {
   const page = await edit({ ...served(said.rows.opened).answers, [`POST ${AT}/queries/binds`]: refused(400, 'SQL_UNREADABLE', 'a quote is never closed', 'Close it.') })

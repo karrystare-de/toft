@@ -281,12 +281,20 @@ const bindsIssue = computed(() => {
 async function ready(): Promise<boolean> {
   if (waiting.value) return false
   if ((runFailure.value = refusal())) return false
-  tried.value = sqlNow()
-  if (tried.value === undefined) return true
+  const [sql, all] = [sqlNow(), text.value]
+  tried.value = sql
+  if (sql === undefined) return true
   if (asked.value?.issue) asked.value = { ...asked.value, sql: '' } // it may have been the console
   await askBinds()
   await nextTick() // the form has a field for each
-  return here && asked.value?.sql === sqlNow() && !asked.value?.issue
+  if (!here) return false
+  const now = sqlNow()
+  if (now === sql) return asked.value?.sql === sql && !asked.value.issue
+  if (now === undefined && text.value === all) return true // it was saved meanwhile, and runs as that revision
+  runFailure.value = {
+    code: 'TEXT_CHANGED', message: 'the text changed while its binds were asked for, and nothing ran', hint: 'Run it again: what shows now is what runs.',
+  }
+  return false
 }
 
 interface Given { profile: string; size: number; binds: object[] }
