@@ -4694,8 +4694,9 @@ The expression language and the rule engine in `toft.core`.
   `EXCLUDE_NOT_FOUND` warning that names it and suggests a close column; `summary` lists only
   the columns it skipped.
 - **A group only one side has** is reported whatever its sum (even an all-NULL one).
-- **A failed comparison** (a decimal too wide for `DECIMAL(38, s)` at the wider scale, an
-  overflowing sum) is `SQL_ERROR` with the error's type only and a hint that names `exclude`.
+- **A failed comparison** keeps no value, and its hint names `exclude`: a decimal too wide for
+  `DECIMAL(38, s)` at the wider scale is `SQL_ERROR` with the error's type only, and a sum that
+  overflows is `NUMBER_OVERFLOW` *(ticket 88)*.
 - **Classification** is the strictest of the two tables' lakes.
 - **Params** take lists from Python (`keys=["id"]`); the CLI repeats the flag.
 
@@ -6605,7 +6606,7 @@ Every step is also a direct function, but the sources, `write` and `var`.
 | Cleaning | `trim` (all text or named columns), `blank_to_null`, `fill_null`, `standardize_case`, `dedupe(keys, keep="first"\|"last", order_by)`, `drop_empty_rows` |
 | Rows | `filter(expr)`, `sort`, `limit`, `top_n(n, by, per=keys)`, `sample` |
 | Combining | `join(left, right, on, how=inner\|left\|full\|anti\|semi)`, `union(by_name=True)`, `lookup(column, mapping, on_missing=error\|null)`, or `lookup(input, table, column=..., key=..., value=...)` with a second input to look in |
-| Shape | `group_by(keys).agg(...)` with `rollup=True` / `cube=True` / `grouping_sets=[...]` and a `level` column, `pivot`, `unpivot`, `explode(list column)` |
+| Shape | `group_by(keys, agg={out: "sum(x)"})` with `rollup=True` / `cube=True` / `grouping_sets=[...]` and a `level` column, `pivot(on, values, agg)`, `unpivot(columns, name, value)`, `explode(list column)` |
 | Analytics | `window` with `row_number`, `rank`, `dense_rank`, `lag`/`lead`, `first`/`last`, cumulative `sum`/`count`/`min`/`max`/`product`, moving average; `ratio_to_total(col, per)`; `pct_change(col, order_by, per)`; geometric mean (`geomean`), compound growth (`cagr`) |
 | JSON | `json_flatten(col, prefix)`, `json_explode(col, path)` |
 | XML | `xml_get(col, path)`, `xml_explode(col, path, fields)`: parsed in Python with `defusedxml`; paths are an XPath subset (element steps, `//`, `@attr`, `text()`) |
@@ -6649,6 +6650,48 @@ example.
   which reads the whole table, may have it.
 - **A join that makes more rows than both its inputs have** is a `ROWS_MULTIPLIED` warning: that
   comes only of a key that is in each of them more than once.
+
+**Settled when it was built *(ticket 88, calls)*: shape and analytics.** The plugin's README has each
+step's args, the functions and an example.
+- **`agg` and `outputs` hold one call each, and nothing around it.** What the call takes is an
+  expression over one row, compiled as any other; what is made of the result goes in an `add` step.
+  An op names such args in `Op.calls`, so a wrong function, column or variable in one is refused as
+  the pipeline is saved. *Rejected:* aggregates in the row language, where `price - sum(price)` would
+  have to say over which rows. `toft.core.dsl` knows their names, to say where they belong.
+- **A call that names no column is refused.** `count("Unit price")` is a text to an expression, and
+  would count every row without a word. The hint gives the `rename` that makes the column one an
+  expression can write. *Rejected:* a way to quote a column in an expression, which every step's
+  language would need.
+- **No aggregate is DuckDB's own where that gives another number.** The median of a DECIMAL
+  drops a digit (19.99 and 20.00 make 19.99), an average is a DOUBLE, and a sum of DOUBLEs differs
+  from run to run on several threads. So `avg` and `median` of whole numbers and decimals are
+  decimals, worked out digit by digit and rounded once, half away from zero: `avg` with ten places
+  more than its values (fewer where less than 18 digits would be left before the point), `median` with
+  one. DOUBLEs are added in the rows' order with Kahan's sum. Of values that are equal and not the
+  same, 0.0 and -0.0 or two NaNs, `min`, `max`, `median` and the keys always give one. `geomean`,
+  `product`, `cumprod`, the ratios and the growth rates are DOUBLEs.
+- **A sum is a BIGINT, a DECIMAL of 38 digits or an error.** DuckDB's sum of whole numbers is a
+  HUGEINT, which a Parquet file keeps as a DOUBLE. An overflow is `NUMBER_OVERFLOW` in all SQL of
+  toft.
+- **`level` is the bits of `GROUPING(keys)`,** the last key's the lowest: 0 is a plain row. A
+  subtotal comes after its rows, and a null key before the subtotal. A key or an output called
+  `level` is refused beside a roll-up.
+- **A pivot's `values` are values of `on`, which the owner lists,** and not the column to add up, as
+  it is in pandas: that one is in `agg`. A column's name must be written by somebody
+  (`COLUMN_NOT_NAMED`). A row whose value is not listed fails the step (`VALUE_NOT_LISTED`): left
+  out, its amount would be missing and nobody would see it. *Rejected:* a column for the rest, which
+  no later step would know to add.
+- **No row goes missing:** `explode` keeps the row of an empty or null list, with a null, and
+  `unpivot` keeps nulls. A `filter` after it says so when they are not wanted.
+- **`window` breaks ties by the rows' order,** so `lag` and a running total have one answer; `rank`
+  and `dense_rank` go by `order_by` alone. `descending` is `sort`'s, which the ticket did not name.
+  `first`, `last` and the aggregates are those of the whole group, not of the rows so far.
+  `cumcount` counts from 1, as `row_number` does; pandas' counts from 0.
+- **What has no value is null:** a ratio to a total of 0, a change from 0 or beside a null, and a
+  growth from a start, or over periods, not above 0. A change is a part: 0.1 is 10 %.
+- **Sizes.** On 1,000,000 rows of ten columns each step took 0.5 to 5 s and held 1.2 GiB at most, and
+  four runs of one step gave the same bytes. A pivot goes through DuckDB's `PIVOT ... IN`: with a
+  `FILTER` for each value, 300 values did not finish.
 
 **Settled when it was built *(ticket 89, calls)*: slices and variables.** The plugin's README has
 the args and an example.

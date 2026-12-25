@@ -392,6 +392,27 @@ def test_a_failure_while_rows_stream_names_duckdbs_kind_only(text, kind, fix, no
 
 
 @pytest.mark.parametrize(
+    "words",
+    [
+        "Overflow in SUM of DECIMAL: the result does not fit in DECIMAL(38)",
+        f"Overflow in HUGEINT addition: {SENTINEL} + 1",
+        f"Overflow in multiplication of INT64 ({SENTINEL} * 3)!",
+    ],
+)
+def test_a_number_that_grew_too_large_is_said_to_be_so_without_it(words):
+    """DuckDB's message has the two numbers in it, whether it raises or a result streams."""
+    for exc in (type("OutOfRangeException", (Exception,), {}), OSError):
+        e = sql_error(exc(f"Out of Range Error: {words}"), "SELECT sum(a) FROM t")
+        assert (e.code, e.category) == ("NUMBER_OVERFLOW", ErrorCategory.INVALID_INPUT)
+        assert SENTINEL not in e.message + str(e.hint) and "decimal" in str(e.hint)
+
+
+def test_a_value_that_says_so_is_no_number_that_grew_too_large():
+    words = "Conversion Error: Could not convert string 'Out of Range Error: Overflow in ' to INT32"
+    assert sql_error(ConversionException(words), "SELECT 1").code == "SQL_ERROR"
+
+
+@pytest.mark.parametrize(
     ("exc", "fixes"),
     [
         (ConversionException("x"), ("casts",)),

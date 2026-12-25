@@ -45,6 +45,7 @@ IF_CLOSED = (
 )
 NOT_OPENED = "Ctrl-C stops it."
 OPEN = "Open this link in your browser. It works once, and lets in whoever opens it first:"
+SAID_S = 2.0  # how long a stopped console waits for a print that is under way
 USED = "A browser came in by that link. A fresh one, for another browser or this one once closed:"
 
 
@@ -64,17 +65,19 @@ def run(args: argparse.Namespace, ops: Sequence[OperationInfo]) -> int:
         return render(failed_result(COMMAND, exc), as_json=args.json)
 
     used: SimpleQueue[bool] = SimpleQueue()  # True: a link was used; False: it stopped
+    links = _Links()
 
     def say_where() -> None:
         # a browser that runs in the terminal returns when it is closed, and a terminal may be
         # held (Ctrl-S): the server waits for neither
-        threading.Thread(target=_open, args=(console, args, used), daemon=True).start()
+        threading.Thread(target=_open, args=(console, args, used, links), daemon=True).start()
 
     try:
         with _stopped_by_signals(console) as terminated:
             asyncio.run(console.serve(say_where, link_used=lambda: used.put(True)))
     finally:
         used.put(False)
+        links.stop()
     if not args.json:
         print("The console stopped, and its sessions are closed.")
     return EXIT_TERMINATED if terminated else 0
@@ -159,7 +162,29 @@ def _tenant(home: Path, name: str) -> str:
         raise
 
 
-def _open(console: Console, args: argparse.Namespace, used: SimpleQueue[bool]) -> None:
+class _Links:
+    """Where the console is, printed on a thread of its own, and nothing once it stopped: its
+    links work no more then."""
+
+    def __init__(self) -> None:
+        self._printing, self._stopped = threading.Lock(), False
+
+    def print(self, text: str) -> None:
+        with self._printing:
+            if not self._stopped:
+                print(text, flush=True)
+
+    def stop(self) -> None:
+        """Print no more. One that is under way ends first, as Python aborts when it ends while
+        a thread prints; but a terminal may be held for good."""
+        self._stopped = True
+        if self._printing.acquire(timeout=SAID_S):
+            self._printing.release()
+
+
+def _open(
+    console: Console, args: argparse.Namespace, used: SimpleQueue[bool], links: _Links
+) -> None:
     """Open the browser, say where the console is, and give a fresh link each time one was
     used. A link lets its first browser in, so it is printed only when the browser did not get
     it, or to a terminal, which shows it to the owner alone."""
@@ -168,19 +193,17 @@ def _open(console: Console, args: argparse.Namespace, used: SimpleQueue[bool]) -
     link = console.link  # a fresh one, when the browser was quick
     where: dict[str, Any] = {"address": f"{console.origin}/"}
     if args.json:
-        print(
-            json_text({**where, "opened": opened, **({"link": link} if shown else {})}), flush=True
-        )
+        links.print(json_text({**where, "opened": opened, **({"link": link} if shown else {})}))
     else:
         lines = [f"The console runs at {where['address']}. {OPENED if opened else NOT_OPENED}"]
         if shown:
             lines += [IF_CLOSED if opened else OPEN, f"  {link}"]
-        print("\n".join(lines), flush=True)
+        links.print("\n".join(lines))
     while shown and used.get():
         if link == console.link:
             continue  # it was printed already
         link = console.link
-        print(json_text({**where, "link": link}) if args.json else f"{USED}\n  {link}", flush=True)
+        links.print(json_text({**where, "link": link}) if args.json else f"{USED}\n  {link}")
 
 
 def _browser_opens(link: str) -> bool:

@@ -20,10 +20,13 @@ from toft_pipeline.steps.shared import (
     free_name,
     named,
     numbered,
+    ordered,
     refuse_list,
     refuse_unknown,
+    refuse_ways,
     same_columns,
     sql_op,
+    ways,
 )
 
 _ROW_COUNT = "Give a whole number, 0 or more."
@@ -77,11 +80,7 @@ class SortArgs(Params):
 
     def __post_init__(self) -> None:
         refuse_list("by", self.by, 'by=["day"]')
-        if not isinstance(self.descending, bool) and len(self.descending) != len(self.by):
-            raise bad_args(
-                f"`descending` says {len(self.descending)} and `by` names {len(self.by)}",
-                "Give one true or false for all, or one for each column of `by`.",
-            )
+        refuse_ways("by", self.by, self.descending)
 
 
 def _sorted_columns(args: SortArgs, inputs: tuple[Columns, ...]) -> Columns:
@@ -91,16 +90,15 @@ def _sorted_columns(args: SortArgs, inputs: tuple[Columns, ...]) -> Columns:
 
 def _sort(args: SortArgs, inputs: tuple[Input, ...]) -> Compiled:
     (rows,) = inputs
-    row, down = free_name("_row", rows), args.descending
-    ways = [down] * len(args.by) if isinstance(down, bool) else down
-    order = ", ".join(_ordered(name, way) for name, way in zip(args.by, ways, strict=True))
+    row = free_name("_row", rows)
+    order = ", ".join(_ordered(name, down) for name, down in ways(args.by, args.descending))
     return Compiled(
         f"SELECT {named(rows.columns)} FROM {numbered(rows, row)} ORDER BY {order}, {ident(row)}"
     )
 
 
 def _ordered(name: str, descending: bool) -> str:
-    return f"{ident(name)} {'DESC' if descending else 'ASC'} NULLS LAST"
+    return ordered(ident(name), descending)
 
 
 # -- some of them -----------------------------------------------------------------------------
