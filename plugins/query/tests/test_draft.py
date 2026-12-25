@@ -220,6 +220,14 @@ def test_what_was_typed_while_it_was_saved_stays(s, orders):
     assert typed(s, orders)["sql"] == "typed after the save was asked for"
 
 
+def test_the_very_text_sent_again_as_its_page_closed_goes_with_the_save(s, orders):
+    keep(s, orders, writer="a", number=3)  # the save was sent before it, and comes after
+    save(s, sql=EDIT, writer="a", number=2)
+    assert drafts(s) == []
+    late(s.dispatch("query.draft", of=orders, sql="SELECT 0", writer="a", number=3))
+    assert keep(s, orders, "SELECT 0", writer="a", number=4)["draft"] is True
+
+
 def test_no_text_sent_before_the_save_comes_back_after_it(s, orders):
     save(s, sql=EDIT, after=1, writer="a", number=2)
     late(s.dispatch("query.draft", of=orders, sql="half of it", writer="a", number=1))

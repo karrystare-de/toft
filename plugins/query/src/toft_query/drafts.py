@@ -75,9 +75,13 @@ def saved_as(catalog: QueryCatalog, of: str, sql: str, sent: Writing) -> None:
     """The text `sql` is a revision now: drop the draft it was typed as. Another's draft stays, and
     so does what its writer typed since. Run it in the transaction that made the revision."""
     row = catalog.draft(of)
-    if is_late(sent, row):
-        return
     typed = row.typed
+    if is_late(sent, row):
+        if typed is not None and typed.sql == sql:  # a page that closed sent it once more
+            catalog.put_draft(
+                dataclasses.replace(row, edit=row.edit + 1, typed=None, typed_at=None)
+            )
+        return
     if typed is None or typed.sql == sql or follows(sent, row) or sent.base == row.edit:
         _put(catalog, row, None, sent)
 

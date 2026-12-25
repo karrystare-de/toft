@@ -27,6 +27,7 @@ onMounted(async () => {
   }
 })
 onBeforeUnmount(() => editor?.close())
+defineExpose({ focus: () => editor?.focus() })
 watch(text, (now) => { if (editor && editor.text() !== now) editor.show(now) }, { flush: 'post' })
 watch(() => props.readOnly, (on) => editor?.fix(on))
 </script>

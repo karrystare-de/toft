@@ -1,10 +1,10 @@
 <script setup lang="ts">
-// One query: its text to read and to edit, its rows, and its revisions. An edited text is kept
-// until it is saved or discarded (`drafts.ts`); a poll, a run or a save of an earlier text never
-// takes a word of it. Personal's is read-only in a tenant.
+// One query: its text to read and to edit, its rows, and its revisions. An edited text is kept as
+// the query's draft until it is saved or discarded (`keeper.ts`); a poll, a run or a save of an
+// earlier text never takes a word of it. Personal's is read-only in a tenant.
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { Failure, failureOf, get, inLevel, type Issue, post } from '../../api'
+import { failureOf, get, inLevel, type Issue, post } from '../../api'
 import { useOneAtATime } from '../../changes'
 import ConfirmBox from '../../components/ConfirmBox.vue'
 import EmptyState from '../../components/EmptyState.vue'
@@ -22,7 +22,9 @@ import { startedAt, wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
-import { draftOf, keepDraft } from './drafts'
+import { type Edit, editOf, type Keeper, type Writing } from './keeper'
+import KeptBox from './KeptBox.vue'
+import KeptLine from './KeptLine.vue'
 import RenameQuery from './RenameQuery.vue'
 import ResultCard from './ResultCard.vue'
 import RevisionsTab from './RevisionsTab.vue'
@@ -34,7 +36,10 @@ const props = defineProps<{ level: string; name: string }>()
 const router = useRouter()
 const levelName = computed(() => visible(labelOf(props.level)))
 let here = true
-onBeforeUnmount(() => { here = false })
+onBeforeUnmount(() => {
+  here = false
+  keeper.value?.leave()
+})
 
 const { filters, pick, one } = useFilters(['tab', 'rev', 'from', 'to'] as const)
 const inRevisions = computed(() => filters.value.tab === 'revisions')
@@ -46,14 +51,36 @@ watch(inRevisions, () => {
 })
 
 const page = shallowRef<QueryAnswer | null>(null)
+const keeper = shallowRef<Keeper<Edit>>() // none of personal's in a tenant
 useKept('query', page)
+if (page.value) knows(page.value)
 const { failure, now } = usePoll<QueryAnswer>({
   ask: (signal) => get(inLevel(props.level, 'query', props.name), { rev: filters.value.rev }, signal),
-  got: (answer) => { page.value = answer },
+  got: knows,
   every: () => 10_000,
   key: () => filters.value.rev,
   own: 'failure',
 })
+/** What the server says of the query, and of what was typed for it: here, before a reload or on
+ * another page. */
+function knows(answer: QueryAnswer): void {
+  page.value = answer
+  if (!answer.typed) return
+  const { id, name } = answer.query
+  const its = editOf(props.level, id)
+  if (keeper.value !== its) {
+    keeper.value?.leave() // another query has the name now
+    its.shows(name)
+    keeper.value = its
+  }
+  const was = its.seen(answer.typed)
+  if (!was) return
+  const now = its.state.text
+  changed(
+    now ? `${name} was typed on elsewhere, and that text shows now` : `The edit of ${name} was saved or thrown away elsewhere`,
+    () => its.back(was, now),
+  )
+}
 const gone = computed(() => (failure.value?.code === 'QUERY_NOT_FOUND' ? failure.value : null))
 const query = computed(() => page.value?.query)
 useTitle(() => query.value?.name)
@@ -66,7 +93,7 @@ const fixed = computed(() =>
 
 // -- its text ---------------------------------------------------------------------------------
 
-const draft = computed(() => (query.value ? draftOf(props.level, query.value.id) : undefined))
+const draft = computed(() => keeper.value?.state.text ?? undefined)
 const moving = ref(false) // an edit of an older revision began, and the address still names that one
 watch(() => filters.value.rev, () => { moving.value = false })
 /** Whether the editor has the edited text, and not a revision's. */
@@ -81,11 +108,10 @@ const text = computed({
   set: (sql) => edit(sql),
 })
 function edit(sql: string): void {
-  const of = query.value
+  const [of, was] = [query.value, draft.value]
   if (!of || of.sql === null || readOnly.value) return
-  const was = draft.value
   if (!was) {
-    keepDraft(props.level, of.id, { sql, after: of.latest, from: of.rev })
+    keeper.value?.typed({ sql, after: of.latest, rev: of.rev })
     if (!filters.value.rev) return
     moving.value = true
     void pick({ rev: '' }, 'replace')
@@ -93,8 +119,12 @@ function edit(sql: string): void {
   }
   // typed back to what is saved: nothing is edited any more
   const same = isLatest.value && was.after === of.latest && sql === of.sql
-  keepDraft(props.level, of.id, same ? null : { ...was, sql })
+  keeper.value?.typed({ ...was, sql }, same)
 }
+// what an archived tenant did not take goes once it is back
+watch(fixed, (is) => { if (!is && draft.value && keeper.value?.state.stuck) keeper.value.again().catch(() => {}) })
+const editor = useTemplateRef('editor')
+const toText = () => { if (document.activeElement === document.body) editor.value?.focus() }
 const edited = computed(() => draft.value?.sql)
 /** Another revision that is the latest since the edit began, a new one or an earlier one again: a
  * save would leave out what it changed. */
@@ -104,19 +134,14 @@ const meanwhile = computed(() =>
 const nextRev = computed(() => Math.max(query.value?.latest ?? 0, query.value?.revisions[0]?.rev ?? 0) + 1)
 const showRev = (rev: string) => pick({ rev: rev === 'edited' || (!draft.value && rev === String(query.value?.latest)) ? '' : rev })
 
-function discard(): void {
-  const [of, was, level] = [query.value, draft.value, props.level]
-  if (!of || !was) return
-  keepDraft(level, of.id, null)
-  changed(`Discarded the edit of ${of.name}`, async () => {
-    if (draftOf(level, of.id)) {
-      throw new Failure({ code: 'EDITED_SINCE', message: `${of.name} was edited again since`, hint: 'Discard that edit first, or go on with it.' })
-    }
-    keepDraft(level, of.id, was)
-  })
-}
-
 const { alone } = useOneAtATime()
+const discard = () => alone(async () => {
+  const [of, its] = [query.value, keeper.value]
+  let was: Edit | null = null
+  if (!of || !its?.state.text || !await attempt(async () => { was = await its.discard() })) return
+  const [back, now] = [was as Edit | null, its.state.text]
+  changed(`Discarded the edit of ${of.name}${now ? ': the one that was typed elsewhere shows now' : ''}`, back ? () => its.back(back, now) : undefined)
+})
 const saveFailure = shallowRef<Issue | null>(null)
 watch(text, () => { saveFailure.value = null })
 /** Keep the text that shows as the latest revision. */
@@ -124,34 +149,40 @@ function save(): void {
   if (editing.value && meanwhile.value) tell(`Rev ${meanwhile.value} is the latest now`, { hint: 'See what it changed first, or save over it.' })
   else void saveOver()
 }
+interface Saved { rev: number; latest: number; new: boolean; saved_at: string; binds: string[]; warnings?: Issue[] }
 /** The same, over a revision that is the latest since the edit began. */
 const saveOver = (over?: number) => alone(async () => {
-  const [of, level] = [query.value, props.level]
+  const [of, level, its] = [query.value, props.level, keeper.value]
   const was = editing.value ? draft.value : undefined
-  const sql = was ? edited.value : of?.sql
+  const sql = was ? was.sql : of?.sql
   const before = over ?? was?.after ?? of?.latest
   if (!of || fixed.value || sql == null || waiting.value) return
   saveFailure.value = null
+  const send = (writing?: Writing) => post<Saved>(inLevel(level, 'query', props.name, 'save'), { sql, engine: of.engine, after: before, ...writing })
+  const shows = (saved: Saved) => {
+    if (here && page.value) page.value = { ...page.value, query: { ...of, sql, rev: saved.rev, latest: saved.latest, saved_at: saved.saved_at, binds: saved.binds } }
+  }
   try {
-    const saved = await post<{ rev: number; latest: number; new: boolean; saved_at: string; binds: string[]; warnings?: Issue[] }>(
-      inLevel(level, 'query', props.name, 'save'), { sql, engine: of.engine, after: before },
-    )
-    // what was typed while it was saved is an edit of the text that was
-    const typed = was && draftOf(level, of.id)
-    if (typed) keepDraft(level, of.id, typed.sql === was.sql ? null : { ...typed, after: saved.latest, from: saved.rev })
-    if (!saved.new && saved.latest !== before) {
-      changed(`Rev ${saved.rev} of ${of.name} ${was ? 'has this text already, and is' : 'is'} the latest now`, async () => {
+    const saved = was && its ? await its.saving(send, (done, since) => {
+      shows(done)
+      // what was typed while it was saved is an edit of the text that was
+      return since && since.sql !== sql ? { ...since, after: done.latest, rev: done.rev } : null
+    }) : await send()
+    if (!was) shows(saved)
+    if (saved.latest === before) tell(`Rev ${saved.rev} of ${of.name} has this text already`, { warnings: saved.warnings })
+    else {
+      const said = saved.new
+        ? `Saved ${of.name} as rev ${saved.rev}. Rev ${before} is kept, and what used it still has it.`
+        : `Rev ${saved.rev} of ${of.name} ${was ? 'has this text already, and is' : 'is'} the latest now`
+      changed(said, async () => {
+        if (was) its?.still(null) // before anything is changed
         const { query: last } = await get<QueryAnswer>(inLevel(level, 'query', of.name), { rev: before })
         await post(inLevel(level, 'query', of.name, 'save'), { sql: last.sql, engine: of.engine, after: saved.latest })
+        if (was) await its?.back(was, null)
         if (here) void now()
       }, undefined, saved.warnings)
-    } else {
-      tell(saved.new ? `Saved ${of.name} as rev ${saved.rev}` : `Rev ${saved.rev} of ${of.name} has this text already`, {
-        hint: saved.new ? `Rev ${before} is kept, and what used it still has it.` : null, warnings: saved.warnings,
-      })
     }
     if (!here) return
-    if (page.value) page.value = { ...page.value, query: { ...of, sql, rev: saved.rev, latest: saved.latest, saved_at: saved.saved_at, binds: saved.binds } }
     if (filters.value.rev) void pick({ rev: '' })
     void now()
   } catch (error) {
@@ -256,6 +287,7 @@ async function copyEdited(): Promise<void> {
     </div>
     <EmptyState v-if="gone" title="This query is not here any more">
       <span>It was renamed, archived or superseded, or it is of another level. {{ visible(gone.hint ?? '') }}</span>
+      <span v-if="keeper?.state.text">{{ keeper.state.phase === 'kept' ? 'What you typed is kept with it, whatever its name is now: it is there again once the query is.' : 'What you typed is on this page only: copy it.' }}</span>
       <span class="row">
         <RouterLink class="button" :to="pageIn(level, 'queries')">See the queries of {{ levelName }}</RouterLink>
         <RouterLink v-if="query" class="button" :to="pageIn(level, 'artifacts', query.id)">Its artifact page</RouterLink>
@@ -299,7 +331,8 @@ async function copyEdited(): Promise<void> {
           <a :href="href" :aria-current="inRevisions ? 'page' : undefined" @click="navigate">Revisions <span class="count">{{ query.count }}</span></a>
         </RouterLink>
       </div>
-      <div v-if="meanwhile" class="row changed-since" role="alert">
+      <KeptBox v-if="keeper" :keeper="keeper" what="This query" :name="query.name" :fixed="fixed" @chosen="toText" />
+      <div v-if="meanwhile && !keeper?.state.other" class="row changed-since" role="alert">
         <span class="grow"><b>Rev {{ meanwhile }} is the latest now, and your edit began from rev {{ draft?.after }}.</b> Your text has none of what changed.</span>
         <RouterLink class="button" :to="withQuery(pageIn(level, 'queries', name), { tab: 'revisions', from: draft?.after, to: meanwhile })">See what it changed</RouterLink>
         <KeyButton keys="Alt+Y" :unavailable="fixed" @press="saveOver(meanwhile)">Save mine over it</KeyButton>
@@ -317,21 +350,21 @@ async function copyEdited(): Promise<void> {
               <span class="muted small grow">
                 <template v-if="waiting">Asking for rev {{ visible(filters.rev) }}…</template>
                 <template v-else-if="query.sql === null">Its text can’t be read.</template>
-                <template v-else-if="editing">Edited from rev {{ draft?.from }}, not saved{{ fixed ? ', and read-only here' : '' }}. It is kept in this page only: a reload would lose it.</template>
+                <template v-else-if="editing">Edited from rev {{ draft?.rev }}, not saved{{ fixed ? ', and read-only here' : '' }}. <KeptLine v-if="keeper" :state="keeper.state" /></template>
                 <template v-else-if="fixed">Read-only here.</template>
-                <template v-else-if="draft">The edited text is kept: pick it to go on with it.</template>
+                <template v-else-if="draft">There is an edited text too: pick it to go on with it. <KeptLine v-if="keeper" :state="keeper.state" /></template>
                 <template v-else-if="isLatest">Saved <span :title="wholeMoment(query.saved_at)">{{ startedAt(query.saved_at) }}</span>. Click the text to edit it.</template>
                 <template v-else>Not the latest text. Edit it, or make it the latest again as it is.</template>
               </span>
-              <KeyButton v-if="editing" keys="Alt+X" @press="discard">Discard the edit</KeyButton>
+              <KeyButton v-if="editing" keys="Alt+X" :unavailable="fixed" @press="discard">Discard the edit</KeyButton>
               <KeyButton v-if="editing" keys="Alt+S" @press="pick({ tab: 'revisions', to: 'edited' })">See the change</KeyButton>
               <KeyButton v-if="editing || !isLatest" keys="Ctrl+S" :look="editing ? 'main' : 'plain'" :unavailable="fixed" @press="save">{{ editing ? `Save as rev ${nextRev}` : `Make rev ${query.rev} the latest` }}</KeyButton>
             </div>
-            <SqlEditor v-model="text" :label="`The SQL of ${visible(query.name)}`" :read-only="readOnly" />
+            <SqlEditor ref="editor" v-model="text" :label="`The SQL of ${visible(query.name)}`" :read-only="readOnly" />
             <p v-if="bindsIssue" class="problem">{{ visible(bindsIssue.message) }}. {{ visible(bindsIssue.hint ?? '') }}</p>
             <ErrorBox v-if="saveFailure" :issue="saveFailure" />
           </section>
-          <RunCard v-if="!personal" :level="level" :engine="query.engine" :profiles="page?.profiles ?? []" :binds="binds" :act="act" :edited="editing" :ready="ready" :problems="problems" @run="run" />
+          <RunCard v-if="!personal" :key="query.id" :level="level" :query="query.id" :ran="page?.typed?.run ?? null" :engine="query.engine" :profiles="page?.profiles ?? []" :binds="binds" :act="act" :edited="editing" :ready="ready" :problems="problems" @run="run" />
           <ErrorBox v-if="runFailure" :issue="runFailure" />
           <p v-if="!shown && !personal && page?.profiles.length" class="muted">No rows read yet. {{ give ? `Give ${give}, then run it` : 'Run it' }} to see the first rows.</p>
         </div>
