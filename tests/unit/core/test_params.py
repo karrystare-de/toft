@@ -1002,6 +1002,27 @@ def test_cli_value_and_cli_mismatch_read_words_as_the_cli_does():
     assert cli_mismatch("a=1", Mapping[str, int]) is None
 
 
+def test_a_value_that_is_no_text_is_taken_as_it_is_among_cli_words():
+    """The console reads a form's words as the CLI does, and its JSON can hold numbers too."""
+    for given in ([4], (4,), ["4"]):
+        assert cli_value(given, tuple[int, ...]) == (4,)
+    assert cli_value([4, "5"], tuple[int, ...]) == (4, 5)
+    assert cli_value([4], list[int]) == [4]
+    assert parse(P, {"table": "t", "ids": [4]}, from_cli=True).ids == (4,)
+    assert parse(P, {"table": "t", "opts": [{"a": 1}]}, from_cli=True).opts == {"a": 1}
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [{"ids": [None]}, {"ids": [[4]]}, {"ids": [{"a": 1}]}, {"tags": [4]}, {"tags": [None]},
+     {"opts": [4]}, {"opts": ["a=1", 4]}, {"opts": [None]}],
+)  # fmt: skip
+def test_a_value_that_is_no_text_and_not_of_the_type_is_refused_among_cli_words(raw):
+    e = err({"table": "t", **raw}, from_cli=True)
+    (name,) = raw
+    assert e.code == "INVALID_PARAMS" and f"`{name}`: expected" in e.message and e.hint
+
+
 # -- outside paths ---------------------------------------------------------------------------
 
 

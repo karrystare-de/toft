@@ -302,10 +302,12 @@ and `--json` prints the result contract. In a notebook it is `s.tenant.use_here(
   write it in yours.
 - **What it names is the tenant's from then on.** `personal:` goes from the names that a pipeline or
   a preset has, wherever one stands (a lookup in an expression too), so a step that read
-  `personal:rates` reads the tenant's `rates`. Nothing of that is copied along. A dry run and the call both say what the tenant doesn't have (`COPY_NAMES_MISSING`),
-  with the command that gets each: a query first, say, or a profile. A `[[link]]` in a document
-  still means personal's, and so does a file it shows: `[[Columns]]` is `[[personal:Columns]]` in the
-  copy. The links that personal has of the original stay there, and the report's `notes` say so.
+  `personal:rates` reads the tenant's `rates`. Nothing of that is copied along. A dry run and the
+  call both say what the tenant doesn't have (`COPY_NAMES_MISSING`), with the command that gets each:
+  a query first, say, or a profile. A lake table that a pipeline writes and never reads is not
+  missing, as its first run makes it; the lake it goes in may be. A `[[link]]` in a document still
+  means personal's, and so does a file it shows: `[[Columns]]` is `[[personal:Columns]]` in the copy.
+  The links that personal has of the original stay there, and the report's `notes` say so.
 - **A revision of personal's means nothing in the tenant,** so no copy keeps to one: a preset's
   `rev=1`, a table's `raw.orders@2` and the revision a pipeline's query had all stay behind, and the
   copy runs the tenant's newest. The dry run and the call name each one (`COPY_NOT_PINNED`, `pins` in

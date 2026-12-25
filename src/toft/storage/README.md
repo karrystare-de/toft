@@ -1233,7 +1233,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `SCOPE_EXISTS` | The name is taken (by a scope, or a file or folder at its place). |
 | `SCOPE_NOT_FOUND` | No scope has the name; the hint has the closest one, says a module's scope is made on its first write, or that `runtimes` is a plain folder. |
 | `SCOPE_FOLDER_MISSING` | A write into, or a `browse` of, a scope whose folder was deleted or moved by hand (a warning of `show --size`). toft never makes it again: put it back, make an empty one, or trash the scope. |
-| `FOLDER_UNREADABLE` | `browse` of a folder the system does not let toft list. |
+| `FOLDER_UNREADABLE` | `browse` of a folder the system does not let toft list, or `trash` of one, or of a scope or folder with one in it: nothing moves. |
 | `SIZE_INCOMPLETE` (warning) | `show --size` could not read every folder: the size is what the rest takes. |
 | `SCOPE_RESERVED` | The name is a module's own scope, or `runtimes` or a name in it (only runtimes and the store sit there). The hint offers only names that would be taken. |
 | `KIND_RESERVED` | `create` of a `temp` scope, or of a `runtime` or `store` scope by anyone but the runtimes module. |

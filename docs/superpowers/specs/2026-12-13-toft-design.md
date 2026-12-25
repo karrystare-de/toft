@@ -886,10 +886,12 @@ A plugin's light part (everything outside `types/`) imports with only `toft` ins
       difference; nothing keeps the two in step.
     - **What the copy names is the tenant's.** `personal:` goes from the names in a pipeline or a
       preset, and what the tenant doesn't have of them is told by the dry run and by the call,
-      never copied along. Nobody keeps a list of where a name may stand: a param's field says what it
-      names (`complete`, `revision_of`, `lookups`), an op's args the same way, and the pipeline
-      plugin says it of a whole document, its expressions included, by the hidden read
-      `pipeline.named`. Tests go over every op and every operation, so a new one says it too. A document's `[[links]]` stay links to personal's.
+      never copied along. A table that a pipeline writes and never reads is not among it, as the
+      first run makes it: its lake is, when there is none *(call, 2026-12-25)*. Nobody keeps a list
+      of where a name may stand: a param's field says what it names (`complete`, `revision_of`,
+      `lookups`), an op's args the same way, and the pipeline plugin says it of a whole document,
+      its expressions included, by the hidden read `pipeline.named`. Tests go over every op and
+      every operation, so a new one says it too. A document's `[[links]]` stay links to personal's.
     - **A revision is a number of its level** *(call, 2026-12-25)*. One of personal's means another
       text in the tenant, so a copy has none: not a preset's `rev`, not `raw.orders@2`, not the
       revision a pipeline's step had. Where the original kept to one that is not personal's newest,
@@ -1662,9 +1664,10 @@ after it.
     *(ticket 64)*.
   - **Undo *(call, ticket 47)*.** Each of those changes keeps what it replaced, in the catalog
     and under its run's id, the last 100 of a level and for an hour: what was replaced may be
-    a secret typed by mistake, so the catalog overwrites what it drops. `artifacts.undo` puts
-    it back in one transaction, and is `CHANGED_SINCE` once a later change set the same thing:
-    it takes back one change, never two.
+    a secret typed by mistake, so the catalog overwrites what it drops. The first change to the
+    level's artifacts after the hour drops it, never a read, as a read writes nothing *(call,
+    2026-12-25)*. `artifacts.undo` puts it back in one transaction, and is `CHANGED_SINCE` once
+    a later change set the same thing: it takes back one change, never two.
 - **Types registered by modules:**
   - `scope`, `project`, `lake` (storage);
   - `lake_table` (dataset);

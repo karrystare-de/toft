@@ -136,7 +136,8 @@ class Using:
         clash = self._taken(kind, thing, name, free, earlier) if taken else None
         if clash is not None and not dry_run:
             raise clash
-        needed = [self._needed(one) for one in kind.names(self.context, thing, texts_of(thing))]
+        named = kind.names(self.context, thing, texts_of(thing))
+        needed = list(dict.fromkeys(self._needed(one) for one in named))
         pins = [self._pin(kind, one) for one in thing.pins if not self._same_text(one)]
         report = {
             "type": kind.type,
@@ -324,6 +325,8 @@ class Using:
 
     def _needed(self, named: GivenName) -> Needed:
         here = self._listed(named.type, named.name)
+        if here is False and named.made:  # the first run makes it, but not the lake it is in
+            return self._needed(GivenName("lake", named.name.partition(".")[0]))
         get = None
         if here is False:
             get = self._how_to_get(named)
@@ -334,6 +337,8 @@ class Using:
             return f"toft vault add {named.name} --platform PLATFORM"  # no login leaves its level
         if named.type == "runtime":
             return f"toft runtimes create {named.name}"  # each level builds its own
+        if named.type == "lake":
+            return f"toft storage create {named.name} --kind lake"
         if not self._listed(named.type, f"{PREFIX}{named.name}"):
             return None
         if named.type in USED:

@@ -26,7 +26,7 @@ from typing import IO, Any, Self
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
-from toft.core.interrupts import finishes
+from toft.core.interrupts import finishes, unbroken
 from toft.core.names import WINDOWS_NAME_RULE, name_problem
 from toft.core.paths import (
     is_within,
@@ -400,12 +400,25 @@ class _Held:
       above it can be moved or removed while it is held; toft acts by path. An empty folder
       can still be made a junction meanwhile, so what toft makes there is checked by handle
       (`check_made`) and what it does is checked after (`check_still`).
-    - Elsewhere: by path, checked after."""
+    - Elsewhere: by path, checked after.
+
+    A handle is a number, which nothing closes once it is lost, and Windows lets nobody delete or
+    move the folder, or a file made in it, until then. So a Ctrl-C waits until the number is kept
+    here, or is a file's own, and what nobody closed is closed when it is dropped."""
+
+    fd: int | None = None
+    _pin: int | None = None
 
     def __init__(self, root: str, folder: Path, refuse: HandlerError) -> None:
         self.folder, self._refuse = folder, refuse
-        self.fd: int | None = None
-        self._pin: int | None = None
+        try:
+            self._hold(root, folder, refuse)
+        except BaseException:  # a Ctrl-C that waited
+            self.close()
+            raise
+
+    @unbroken
+    def _hold(self, root: str, folder: Path, refuse: HandlerError) -> None:
         if _BY_HANDLE:
             self.fd = _walk(root, folder, refuse)
         elif _WINDOWS:
@@ -416,20 +429,20 @@ class _Held:
                 _FILE_FLAG_BACKUP_SEMANTICS, 0,
             )  # fmt: skip
             if not same_path(final_path(self._pin), folder):
-                self.close()
                 raise refuse
 
     def at(self, name: str) -> str | Path:
         """`name` in the held folder, as the system takes it: next to the handle, or by path."""
         return name if self.fd is not None else as_named(self.folder / name)
 
-    def create(self, name: str) -> int:
-        """A new file `name` here (mode 0600), open to write and checked to be here
-        (`check_made`): FileExistsError when anything is there."""
+    @unbroken
+    def create(self, name: str, mode: str = "wb", **text: Any) -> IO[Any]:
+        """A new file `name` here (permissions 0600), open to write (`text`: how, with mode
+        `w`) and checked to be here (`check_made`): FileExistsError when anything is there."""
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
         fd = os.open(self.at(name), flags | getattr(os, "O_BINARY", 0), 0o600, dir_fd=self.fd)
         self.check_made(fd, name)
-        return fd
+        return os.fdopen(fd, mode, **text)
 
     def check_made(self, fd: int, name: str) -> None:
         """Check a file just made as `name` (open as `fd`) is in the held folder; if it is not,
@@ -471,6 +484,7 @@ class _Held:
         else:
             os.replace(source, self.at(name), src_dir_fd=from_fd, dst_dir_fd=self.fd)
 
+    @unbroken  # half way, a number that is closed would be closed again, and be another's by then
     def close(self) -> None:
         if self.fd is not None:
             os.close(self.fd)
@@ -486,6 +500,10 @@ class _Held:
 
     def __exit__(self, *exc: object) -> None:
         self.close()
+
+    def __del__(self) -> None:
+        if self.fd is not None or self._pin is not None:
+            self.close()
 
 
 def move_new_file(
@@ -765,8 +783,7 @@ class _Guarded:
         locale. `shared`: others may move or remove the file while it is open to read, on
         Windows too (POSIX always lets them)."""
         if mode in _READ_MODES:
-            fd = self._open_to_read(self._real(), shared)
-            return os.fdopen(fd, mode, encoding=None if "b" in mode else encoding)
+            return self._reading(mode, None if "b" in mode else encoding, shared)
         if mode not in _WRITE_MODES:
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
@@ -792,6 +809,10 @@ class _Guarded:
             os.close(fd)
             real = self._real()
         raise self._led_out()
+
+    @unbroken  # half way, nothing would close it: Windows lets nobody delete it until then
+    def _reading(self, mode: str, encoding: str | None, shared: bool) -> IO[Any]:
+        return os.fdopen(self._open_to_read(self._real(), shared), mode, encoding=encoding)
 
     def _open_to_read(self, real: Path, shared: bool = False) -> int:
         """`real` opened to read, and checked to be the file meant: on POSIX opened next to a
@@ -970,7 +991,7 @@ class HeldFolder:
     def create(self, name: str) -> IO[bytes]:
         """A new file `name`, open to write its bytes in place: for a temp scope, where nobody
         reads it before it is whole. FileExistsError when anything is there."""
-        return os.fdopen(self._held.create(name), "wb")
+        return self._held.create(name)
 
     def close(self) -> None:
         self._held.close()
@@ -1016,25 +1037,29 @@ class _StagedWrite:
     place once the target is checked again (`x`: only where nothing is), and which an error
     drops. The target's folder is held from first to last (`_Held`), and the staged file is
     checked to be in it as soon as it is made, so neither a staged file nor the file lands
-    outside the folder checked, and one dropped is dropped where it is."""
+    outside the folder checked, and one dropped is dropped where it is.
+
+    One that a Ctrl-C kept from its `with` block, or from closing, is dropped with this."""
+
+    _done = True  # until there is something to move or drop
+    _file: IO[Any] | None = None
 
     def __init__(self, target: _Guarded, mode: str, encoding: str) -> None:
         real = target._real()
         self._target, self._real, self._new = target, real, mode in _NEW_MODES
         # `.<id>.tmp`, never `.NAME.<id>.tmp`: a name near the 255-byte limit leaves no room
         self._staged = f".{new_id()}.tmp"
-        self._held = _Held(target._root, real.parent, target._led_out())
         try:
-            fd = self._held.create(self._staged)
+            self._begin({} if "b" in mode else {"mode": "w", "encoding": encoding, "newline": ""})
         except BaseException:
-            self._held.close()
+            self.discard()
             raise
-        binary = "b" in mode
-        self._file = os.fdopen(
-            fd, "wb" if binary else "w", encoding=None if binary else encoding,
-            newline=None if binary else "",
-        )  # fmt: skip
+
+    @unbroken  # `discard` drops what is known here
+    def _begin(self, how: dict[str, Any]) -> None:
+        self._held = _Held(self._target._root, self._real.parent, self._target._led_out())
         self._done = False
+        self._file = self._held.create(self._staged, **how)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._file, name)
@@ -1088,10 +1113,15 @@ class _StagedWrite:
             return
         self._done = True
         try:
-            self._file.close()
+            if self._file is not None:  # else it was made at most: an encoding nobody knows
+                self._file.close()
             self._drop()
         finally:
             self._held.close()
+
+    def __del__(self) -> None:
+        if not self._done:
+            self.discard()
 
 
 @dataclass(frozen=True)

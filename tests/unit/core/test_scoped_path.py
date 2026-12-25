@@ -4,12 +4,17 @@ platform; a link is tried as a symlink and, on Windows, as a junction too."""
 
 from __future__ import annotations
 
+import contextlib
 import errno
+import gc
+import itertools
 import os
 import shutil
 import stat
 import sys
 import threading
+import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -24,7 +29,7 @@ from toft.core.scoped_paths import (
     hard_link_refused,
     relative_parts,
 )
-from toft.testing import act_as_looked_up
+from toft.testing import act_as_looked_up, ctrl_c_at
 
 
 @pytest.fixture
@@ -617,6 +622,82 @@ def test_a_hard_linked_file_in_a_scope_is_not_read(home, work):
     refused("HARD_LINKED_FILE", scoped(work, "raw/theirs.csv").os_path_to_write)
     scoped(work, "raw/theirs.csv").write_bytes(b"acme's")  # replaced whole: beta's stays
     assert theirs.read_bytes() == b"beta's"
+
+
+def write_it(path: ScopedPath) -> None:
+    with path.open("wb") as file:
+        file.write(b"id\n1\n")
+
+
+def make_it(path: ScopedPath) -> None:
+    with path.parent.held() as folder, folder.create(path.name) as file:
+        file.write(b"id\n1\n")
+
+
+def read_it(path: ScopedPath) -> None:
+    with path.open("rb") as file:
+        file.read()
+
+
+def left_open(folder: Path, before: int) -> bool:
+    """Whether this process still holds `folder` or a file in it. Windows says so when they are
+    to be moved (a scanner may hold a new file for a moment); elsewhere more is open than
+    `before`."""
+    for _ in range(20):
+        if sys.platform != "win32":
+            if files_open() <= before:
+                return False
+        else:
+            with contextlib.suppress(PermissionError):
+                for name in os.listdir(folder):
+                    os.rename(folder / name, folder / f"{name}-moved")
+                os.rename(folder, folder.with_name(f"{folder.name}-moved"))
+                return False
+        gc.collect()  # what the press raised can hold it in a cycle
+        time.sleep(0.05)
+    return True
+
+
+def staged(folder: Path) -> list[str]:
+    """The staged files left in `folder`."""
+    if any(name.endswith(".tmp") for name in os.listdir(folder)):
+        gc.collect()  # as above
+    return [name for name in os.listdir(folder) if name.endswith(".tmp")]
+
+
+def files_open() -> int:
+    return 0 if sys.platform == "win32" else len(os.listdir("/dev/fd"))
+
+
+# outside a call Python drops a press that comes in a `__del__`, and says so
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnraisableExceptionWarning")
+@pytest.mark.parametrize("act", [write_it, make_it, read_it])
+def test_ctrl_c_at_any_step_leaves_no_file_and_no_folder_open(
+    work, act: Callable[[ScopedPath], None]
+):
+    """Nobody could delete or move them on Windows until toft ends. Nor is a staged file left."""
+    for step in itertools.count():
+        folder = work / str(step)
+        folder.mkdir()
+        if act is read_it:
+            (folder / "a.csv").write_bytes(b"id\n1\n")
+        path, before, steps = scoped(work, f"{step}/a.csv"), files_open(), itertools.count()
+        with ctrl_c_at(lambda steps=steps, step=step: next(steps) == step) as got:
+            act(path)
+        assert not staged(folder), got.pressed
+        assert not left_open(folder, before), got.pressed
+        if not got.pressed:
+            break
+    assert step > 20
+
+
+def test_a_write_that_can_not_begin_leaves_nothing(work):
+    folder, before = work / "sub", files_open()
+    folder.mkdir()
+    with pytest.raises(LookupError, match="unknown encoding"):
+        scoped(work, "sub/a.txt").open("w", encoding="nope")
+    assert os.listdir(folder) == []
+    assert not left_open(folder, before)
 
 
 # -- outside paths -----------------------------------------------------------------------------
