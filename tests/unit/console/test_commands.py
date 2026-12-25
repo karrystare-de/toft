@@ -856,6 +856,8 @@ def test_a_cancelled_call_says_so_and_the_next_one_runs(start):
     up = start({"storage.lint": answer, "artifacts.find": answer})
     stopped = ended(up.browser, begin(up.browser, "storage.lint", scope="sales").json()["started"])
     assert stopped["status"] == "cancelled" and stopped["errors"][0]["code"] == "CALL_CANCELLED"
+    (told,) = up.browser.get("/api/calls").json()["calls"]  # as the notice of its end says it
+    assert (told["status"], told["error"]["code"]) == ("cancelled", "CALL_CANCELLED")
     again = begin(up.browser, "storage.lint", "k2", scope="sales").json()
     assert ended(up.browser, again["started"])["status"] == "success"
     assert up.browser.get(f"{ACME}artifacts").error["code"] == "CALL_CANCELLED"

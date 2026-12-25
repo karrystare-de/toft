@@ -8,6 +8,7 @@ afterEach(close)
 const AT = '/api/levels/acme'
 const { use: said } = REAL
 const FETCH = said.look.from
+const UNDO = `/changes/${said.copy.runs_made?.[0]?.run_id}/undo`
 const theirs = { ...REAL.preset, id: FETCH, name: 'personal:fetch-rates' }
 const PRESET: Answers = {
   [`${AT}/presets/personal%3Afetch-rates`]: theirs, [`POST ${AT}/use/look`]: said.look, [`POST ${AT}/use`]: said.copy,
@@ -160,22 +161,31 @@ describe('the box', () => {
     expect(notice(page)).toContain('personal:fetch-rates was not copied: the name is taken')
   })
   it('is taken back with Undo, which archives the copy and goes back to the original', async () => {
-    const page = await openPreset({ [`POST ${AT}/artifacts/${said.copy.id}/status`]: {} })
+    const page = await openPreset({ [`POST ${AT}${UNDO}`]: {} })
     await page.press('Alt+U')
     await page.press('Enter')
     await page.press('Alt+Z')
-    expect(page.of(`${said.copy.id}/status`, 'POST').map(({ body }) => body)).toEqual([{ status: 'archived' }])
+    expect(page.of(UNDO, 'POST')).toHaveLength(1)
+    expect(notice(page)).toContain('Undone: Copied personal:fetch-rates into acme')
     expect(window.location.pathname).toBe('/l/acme/presets/personal%3Afetch-rates')
   })
+  it('stays, with its page, when it was changed since', async () => {
+    const page = await openPreset({ [`POST ${AT}${UNDO}`]: refused(409, 'CHANGED_SINCE', 'its call was changed since', 'Look at it.') })
+    await page.press('Alt+U')
+    await page.press('Enter')
+    await page.press('Alt+Z')
+    expect(notice(page)).toContain('Not undone: Copied personal:fetch-rates into acme')
+    expect(window.location.pathname).toBe('/l/acme/presets/fetch-rates')
+  })
   it('is taken back with Undo from another page, which the reader stays on', async () => {
-    const page = await openPreset({ [`POST ${AT}/artifacts/${said.copy.id}/status`]: {}, [`${AT}/tools`]: REAL.tools.list, [`${AT}/presets`]: REAL.tools.presets })
+    const page = await openPreset({ [`POST ${AT}${UNDO}`]: {}, [`${AT}/tools`]: REAL.tools.list, [`${AT}/presets`]: REAL.tools.presets })
     await page.press('Alt+U')
     await page.press('Enter')
     await page.click(page.link('Tools'))
     const there = window.location.pathname
     expect(there).toBe('/l/acme/tools')
     await page.press('Alt+Z')
-    expect(page.of(`${said.copy.id}/status`, 'POST')).toHaveLength(1)
+    expect(page.of(UNDO, 'POST')).toHaveLength(1)
     expect(window.location.pathname).toBe(there)
   })
 })

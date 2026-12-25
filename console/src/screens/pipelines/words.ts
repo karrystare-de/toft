@@ -139,7 +139,7 @@ export interface Told {
   rowsLost: boolean
 }
 /** What only the run's own answer or history knows of it. */
-export interface Besides { errors: Issue[]; warnings: Issue[]; failed: string | null; rows: boolean }
+export interface Besides { errors: Issue[]; warnings: Issue[]; failed: string | null; rows: boolean; usual?: string }
 
 const FIRST_ROWS = 'reads the first rows of each source, and writes nothing'
 /** How a run went, as its card says it; `run` is null when the revision that is shown never ran. */
@@ -151,8 +151,8 @@ export function toldOf(run: Run | null, { steps, rev, level }: { steps: readonly
   if (isRunning(run)) {
     const now = steps[done]
     return dry
-      ? { ...told, head: 'The dry run is going.', text: `It ${FIRST_ROWS}. What each step did shows once it ends.` }
-      : { ...told, head: `Running since ${startedAt(run.started_at)}.`, text: now ? `Step ${done + 1} of ${steps.length}: ${now.id}.` : '', wrote: run.writes ?? [], wroteSaid: 'Written so far:' }
+      ? { ...told, head: `The dry run is going. ${known.usual ?? ''}`.trim(), text: `It ${FIRST_ROWS}. What each step did shows once it ends.` }
+      : { ...told, head: `Running since ${startedAt(run.started_at)}. ${known.usual ?? ''}`.trim(), text: now ? `Step ${done + 1} of ${steps.length}: ${now.id}.` : '', wrote: run.writes ?? [], wroteSaid: 'Written so far:' }
   }
   const took = tookOf(run)
   const when = `${dry ? 'Dry run of' : 'Started'} ${startedAt(run.started_at)}${took ? `, took ${took}` : ''}.`

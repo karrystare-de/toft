@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { aboutThing, days, fixedAt, isEnded, type Line, movedWhen, saidOfLink, saidOfStatus, type Whole } from '../src/screens/initiatives/initiatives'
 import type { Form } from '../src/screens/search/form'
 import { taskOf, INITIATIVES, initiativeOf, REAL } from './answers'
-import { type Answers, close, focused, later, open, refused, START } from './page'
+import { type Answers, close, focused, later, madeBy, open, refused, START } from './page'
 
 afterEach(close)
 const LEVEL = '/api/levels/acme'
@@ -143,7 +143,7 @@ describe('the list', () => {
     const page = await list([], {
       [AT]: found([]), [`${LEVEL}/commands/work.initiative_create`]: REAL.initiatives.form.create, [`${AT}/${own.id}`]: empty,
       [`POST ${LEVEL}/commands/work.initiative_create/start`]: { problems: [], asks: [], started: 'S' },
-      [`${LEVEL}/started/S`]: { operation: 'work.initiative_create', ended: true, run_id: RUN, status: 'success', report, errors: [], warnings: [] },
+      [`${LEVEL}/started/S`]: { operation: 'work.initiative_create', ended: true, run_id: RUN, status: 'success', report, errors: [], warnings: [], ...madeBy(RUN) },
     })
     await page.press('Alt+N')
     expect(page.all('dialog .param').map((e) => e.querySelector('b')?.textContent)).toEqual(['name', 'goal', 'start', 'end'])
@@ -233,7 +233,7 @@ describe('the page of one', () => {
   })
   it('marks a task of it done, and adds one after the other', async () => {
     const page = await show(billing, {
-      [`POST ${LEVEL}/tasks/status`]: REAL.tasks.done, [`POST ${LEVEL}/tasks/add`]: { title: 'Pay', read: [], undo: RUN },
+      [`POST ${LEVEL}/tasks/status`]: REAL.tasks.done, [`POST ${LEVEL}/tasks/add`]: { title: 'Pay', read: [], ...madeBy(RUN) },
     })
     await page.click(page.the('input[type=checkbox]', 'Mark done: Copy the invoices'))
     expect(did(page)).toEqual([['tasks/status', { status: 'done', tasks: [billing.tasks[0]?.id] }]])
@@ -276,13 +276,13 @@ describe('the page of one', () => {
     expect(did(page).at(-1)?.[0]).toBe(`changes/${REAL.initiatives.ended.undo}/undo`)
   })
   it('is put away, and brought back', async () => {
-    const page = await show(billing, { [`POST ${LEVEL}/artifacts/${billing.id}/status`]: { undo: RUN } })
+    const page = await show(billing, { [`POST ${LEVEL}/artifacts/${billing.id}/status`]: madeBy(RUN) })
     await page.press('E')
     expect(did(page)).toEqual([[`artifacts/${billing.id}/status`, { status: 'archived' }]])
     expect(notice(page)).toContain('its links stay')
     close()
     const old = initiativeOf('archived')
-    const again = await show(old, { [`POST ${LEVEL}/artifacts/${old.id}/status`]: { undo: RUN } })
+    const again = await show(old, { [`POST ${LEVEL}/artifacts/${old.id}/status`]: madeBy(RUN) })
     expect(again.text).toContain('This one is archived. It is out of the lists; what is linked to it stays as it is.')
     expect(again.button('Edit…').getAttribute('aria-disabled')).toBe('true')
     expect(again.all('[aria-label="Add a task to it"]')).toEqual([])

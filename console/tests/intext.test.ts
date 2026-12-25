@@ -5,11 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { type Component, defineComponent, h } from 'vue'
 import '../src/screens/documents/InText.vue' // loaded before the page asks for it
 import type { Offered, Planned, Shown } from '../src/screens/library/shapes'
-import { notice, undoNow } from '../src/notices'
+import { notice } from '../src/notices'
+import { undoNow as undoIn } from '../src/undoing'
 import { keepers } from '../src/screens/documents/keeper'
 import type { Document } from '../src/screens/documents/shapes'
 import { artifactOf, REAL } from './answers'
-import { type Answers, type Asked, carrying, close, hand, later, open, refused, settled, type ShownPage } from './page'
+import { type Answers, type Asked, carrying, close, hand, later, madeBy, open, refused, settled, type ShownPage, undoneBy } from './page'
 
 const { documents: DOCS, library: said } = REAL
 const LEVEL = '/api/levels/acme'
@@ -28,6 +29,7 @@ vi.mock('../src/lazy', async (actual) => {
   })
   return { lazily: (load: () => Promise<Component>, part?: string) => (part ? again(load, part) : lazily(load)) }
 })
+const undoNow = (level: string) => undoIn(level, () => undefined)
 let now: Document & { text: string }
 let made = 0
 
@@ -55,7 +57,8 @@ function served(text: string, more: Answers = {}, plan: (file: Offered) => Parti
     [`POST ${LEVEL}/library/plan`]: ({ body }: Asked) => ({ files: (body as { files: Offered[] }).files.map((file) => planned(file, plan(file))), most: 5 * 2 ** 30, asks_above: 2 ** 30 }),
     [`POST ${LEVEL}/library/send`]: ({ body }: Asked) => {
       const { name, title = name } = body as { name: string; title?: string }
-      return { ...said.added, id: `NEW${(made += 1)}`, name, title, added: true, embed: `![[${title}]]` }
+      const id = `NEW${(made += 1)}`
+      return { ...said.added, id, name, title, added: true, embed: `![[${title}]]`, ...madeBy(id, { operation: 'docs.library_put' }) }
     },
     ...more,
   }
@@ -177,11 +180,8 @@ describe('what a text shows', () => {
 
 describe('a file that comes into a text', () => {
   it('goes to the library and shows at the cursor, with one Undo for both', async () => {
-    const trashed: string[] = []
-    const page = await show(served('One two.', {
-      [`POST ${LEVEL}/library/NEW1/delete`]: () => { trashed.push('NEW1'); return said.deleted },
-      [`POST ${LEVEL}/library/NEW2/delete`]: () => { trashed.push('NEW2'); return said.deleted },
-    }))
+    const asked: unknown[] = []
+    const page = await show(served('One two.', { [`POST ${LEVEL}/changes/NEW2/undo`]: ({ body }: Asked) => { asked.push([body, now.text]); return said.deleted } }))
     cursor(page, 4)
     await give(page, 'paste', [file('board.png'), file('plan.pdf')])
     expect(textIn(page)).toBe('One ![[board.png]]\n![[plan.pdf]]two.')
@@ -189,10 +189,10 @@ describe('a file that comes into a text', () => {
     expect(notice.value).toMatchObject({ text: 'Added 2 files to acme’s library, and the text shows them.' })
     await later(3000)
     expect(now.text).toBe('One ![[board.png]]\n![[plan.pdf]]two.') // it is kept as anything that is typed
-    await undoNow()
+    await undoNow('acme')
     await settled()
-    expect([textIn(page), trashed]).toEqual(['One two.', ['NEW1', 'NEW2']])
-    expect(notice.value).toMatchObject({ text: 'Undone.', hint: 'The files are in the library’s trash for 30 days.' })
+    expect([textIn(page), asked]).toEqual(['One two.', [[{ with: ['NEW1'] }, 'One two.']]]) // the console has the text without them by then
+    expect(notice.value).toMatchObject({ text: 'Undone: Added 2 files to acme’s library, and the text shows them.', hint: 'The files are in the library’s trash for 30 days.' })
   })
   it('gets the moment as its name when it is a picture without one', async () => {
     const page = await show(served(''))
@@ -216,19 +216,19 @@ describe('a file that comes into a text', () => {
     await give(page, 'drop', [file('board.png')])
     expect([textIn(page), page.sent]).toEqual(['![[the board.png]]', []])
     expect(notice.value?.text).toBe('“the board.png” is in acme’s library already, and the text shows it.')
-    await undoNow()
-    expect([textIn(page), page.of('/delete', 'POST')]).toEqual(['', []])
+    await undoNow('acme')
+    expect([textIn(page), page.of('/undo', 'POST')]).toEqual(['', []])
   })
   it('that is in the trash comes back from there, and goes back with Undo', async () => {
     const there = { id: 'OLD', title: 'old.csv', status: 'trashed', missing: false, embed: '![[old.csv]]' }
     const page = await show(served('', {
-      [`POST ${LEVEL}/library/OLD/restore`]: { id: 'OLD', title: 'old.csv' }, [`POST ${LEVEL}/library/OLD/delete`]: said.deleted,
+      [`POST ${LEVEL}/library/OLD/restore`]: () => ({ id: 'OLD', title: 'old.csv', ...undoneBy() }),
     }, () => ({ there })))
     await give(page, 'drop', [file('old.csv')])
     expect(textIn(page)).toBe('![[old.csv]]')
     expect(notice.value?.text).toBe('“old.csv” is back from the trash of acme’s library, and the text shows it.')
-    await undoNow()
-    expect([textIn(page), page.of('/OLD/delete', 'POST').length]).toEqual(['', 1])
+    await undoNow('acme')
+    expect([textIn(page), page.of('/undo', 'POST').length]).toEqual(['', 1])
   })
   it('that one of the library is missing goes back to it', async () => {
     const there = { id: 'LOST', title: 'Grants', status: 'active', missing: true, embed: '![[Grants]]' }
@@ -261,10 +261,10 @@ describe('a file that comes into a text', () => {
     const page = await show(served(''))
     await give(page, 'drop', [file('a.png')])
     view(page).dispatch({ changes: { from: 4, insert: 'b' } })
-    await undoNow()
+    await undoNow('acme')
     expect(textIn(page)).toBe('![[ab.png]]')
-    expect(notice.value).toMatchObject({ failed: true, text: expect.stringContaining('the text was changed there') })
-    expect(page.of('/delete', 'POST')).toEqual([])
+    expect(notice.value).toMatchObject({ failed: true, hint: expect.stringContaining('the text was changed there') })
+    expect(page.of('/undo', 'POST')).toEqual([])
   })
   it('is refused by a text that is read-only, with why', async () => {
     const page = await show({ ...served('x'), [`${LEVEL}/documents/${ID}`]: { ...DOCS.document, text: 'x', status: 'trashed' } })
@@ -289,7 +289,7 @@ describe('a file that comes into a text', () => {
     const page = await show(served('One two.', {
       [`POST ${LEVEL}/library/send`]: ({ body }: Asked) => new Promise((done) => {
         const { name } = body as { name: string }
-        answers.push(() => done({ ...said.added, id: name, title: name, added: true, embed: `![[${name}]]` }))
+        answers.push(() => done({ ...said.added, id: name, title: name, added: true, embed: `![[${name}]]`, ...undoneBy() }))
       }),
     }))
     cursor(page, 4)
@@ -300,7 +300,7 @@ describe('a file that comes into a text', () => {
       await settled()
     }
     expect(textIn(page)).toBe('One ![[a.png]]![[b.png]]![[c.png]]and two.')
-    await undoNow()
+    await undoNow('acme')
     expect(textIn(page)).toBe('One ![[a.png]]![[b.png]]and two.')
   })
   it('stops when the page is left; what was added by then is said, and can be taken back', async () => {
@@ -308,9 +308,8 @@ describe('a file that comes into a text', () => {
     const page = await show(served('x', {
       [`POST ${LEVEL}/library/send`]: ({ body }: Asked) => new Promise((done) => {
         const { name } = body as { name: string }
-        answers.push(() => done({ ...said.added, id: name, title: name, added: true, embed: `![[${name}]]` }))
+        answers.push(() => done({ ...said.added, id: name, title: name, added: true, embed: `![[${name}]]`, ...undoneBy() }))
       }),
-      [`POST ${LEVEL}/library/a.png/delete`]: said.deleted,
     }))
     await give(page, 'drop', [file('a.png'), file('b.png')])
     answers[0]?.()
@@ -320,8 +319,8 @@ describe('a file that comes into a text', () => {
     expect(page.sent.map(({ stopped }) => stopped)).toEqual([false, true])
     expect(now.text).toBe('x')
     expect(notice.value).toMatchObject({ text: 'Added “a.png” to acme’s library, but its page was left before the text showed it. 1 other was stopped.' })
-    await undoNow()
-    expect(page.of('/library/a.png/delete', 'POST')).toHaveLength(1)
+    await undoNow('acme')
+    expect(page.of('/changes/RUN1/undo', 'POST')).toHaveLength(1)
   })
 })
 

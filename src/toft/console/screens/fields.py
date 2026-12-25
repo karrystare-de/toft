@@ -16,6 +16,7 @@ from typing import Any
 from toft import modules
 from toft.api import cell
 from toft.cli.flags import PASS_ON, flag, is_bool
+from toft.console.levels import problem_shown
 from toft.contracts import Issue
 from toft.core.config import union_members
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
@@ -178,7 +179,7 @@ def error_said(error: Issue, fields: Sequence[FieldInfo]) -> Report:
     """An error of the call as the form shows it: on the field that answers it or puts it right,
     which its code says (`ask_after`, `mends`), and as it is for any other."""
     f = next((f for f in fields if error.code in (*f.ask_after, *f.mends)), None)
-    said = {"code": error.code, "message": error.message, "hint": error.hint, "field": None}
+    said = problem_shown(error) | {"field": None}
     return said if f is None else said | {"field": f.name, "hint": _takes(f)[1]}
 
 

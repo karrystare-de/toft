@@ -132,6 +132,32 @@ def test_another_change_since_stays_and_does_not_stop_it(s, a):
     assert state(s, a)["tags"] == ["later", "Q3", "finance"]
 
 
+@pytest.mark.parametrize("last", [*CHANGES, "link"])
+@pytest.mark.parametrize("first", [*CHANGES, "link"])
+def test_two_changes_of_one_are_taken_back_one_after_the_other(s, a, first, last):
+    """An undo puts back what lets the one before it go on, of whatever kind both are."""
+    b = reg(s, "b")
+    other = {"stage": {"stage": "validated"}, "tag": {"tags": ["more"]}, "untag": {"tags": ["f"]}}
+
+    def change(which: str, again: bool) -> str | None:
+        if which == "link":
+            linked = s.dispatch("artifacts.link", source=a, type="explains", target=b)
+            return linked.run_id if ok(linked).get("undo") else None
+        operation, params = CHANGES[which]
+        made = s.dispatch(operation, id=a, **(other.get(which, params) if again else params))
+        return ok(made).get("undo")
+
+    was = [state(s, a)]
+    one = change(first, again=False)
+    was.append(state(s, a))
+    two = change(last, again=True)
+    if two is not None:
+        ok(s.dispatch("artifacts.undo", run_id=two))
+    assert state(s, a) == was[1]
+    ok(s.dispatch("artifacts.undo", run_id=one))
+    assert state(s, a) == was[0]
+
+
 def test_a_link_that_went_since_is_said(s, a):
     made = s.dispatch("artifacts.link", source=a, type="explains", target=reg(s, "b"))
     ok(s.dispatch("artifacts.unlink", link_id=ok(made)["link_id"]))
@@ -187,6 +213,25 @@ def test_what_it_replaced_is_kept_for_as_long_as_it_can_be_undone(s, a, home):
     aged(UNDO_FOR)
     e = err(s.dispatch("artifacts.undo", run_id=made.run_id), "CHANGE_NOT_FOUND")
     assert "hour" in e.hint
+
+
+def test_what_can_be_undone_is_told_the_newest_first_and_none_of_what_was_replaced(s, a, home):
+    def undoable() -> list[tuple[str, str, str]]:
+        said = ok(s.dispatch("artifacts.undoable"))["changes"]
+        assert MARKER not in str(said) and all(one["made_at"] for one in said)
+        return [(one["run_id"], one["operation"], one["artifact"]) for one in said]
+
+    ok(s.dispatch("artifacts.describe", id=a, text=MARKER))
+    aged(UNDO_FOR)
+    first = s.dispatch("artifacts.describe", id=a, text="what it is for")
+    second = s.dispatch("artifacts.tag", id=a, tags=["new"])
+    told = [(first.run_id, "artifacts.describe", a), (second.run_id, "artifacts.tag", a)]
+    assert undoable() == told[::-1]
+    ok(s.dispatch("artifacts.undo", run_id=second.run_id))
+    assert undoable() == told[:1]
+    # each that it tells of can be undone, and no other
+    ok(s.dispatch("artifacts.undo", run_id=first.run_id))
+    assert undoable() == []
 
 
 def test_a_password_typed_in_a_description_is_in_no_file_once_it_can_not_be_undone(s, a, home):

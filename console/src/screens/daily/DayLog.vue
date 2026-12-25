@@ -13,6 +13,7 @@ import { focusIfLost, followLost } from '../../focus'
 import { labelOf, pageIn } from '../../levels'
 import { attempt, changed, tell } from '../../notices'
 import { visible } from '../../text'
+import { takenBack, type Told } from '../../undos'
 import ApartBox from '../documents/ApartBox.vue'
 import EditorBox from '../documents/EditorBox.vue'
 import { useFollow } from '../documents/follow'
@@ -76,29 +77,28 @@ const carry = (lines: number[]) => alone(async () => {
   const to = offer.value
   if (!to) return
   const day = from.value
+  const { level } = props
   await keeper.value?.again().catch(() => {}) // so that the lines go into the text as it is typed
   await rewriting(async () => {
-    let said: Carried | undefined
-    if (await attempt(async () => (said = await post<Carried>(inLevel(props.level, 'daily', 'carry'), { lines, of: to.of }))) && said) {
-      const { carried, edit, undo, note } = said
+    let said: (Carried & Told) | undefined
+    if (await attempt(async () => (said = await post<Carried & Told>(inLevel(level, 'daily', 'carry'), { lines, of: to.of }))) && said) {
+      const { carried, edit, note } = said
       own = edit
       again.value = false
       if (!carried) tell('Nothing was carried over.', { hint: note })
       else changed(
         `Carried ${many(carried, 'line')} over into today’s log. The log of ${day} stays as it is (docs.daily_carry).`,
-        undo ? () => rewriting(() => takeBack(undo).finally(see)) : undefined,
+        takenBack(said, undefined, (undo) => rewriting(async () => {
+          const { edit, note } = await undo().finally(see) as unknown as TakenBack
+          own = edit
+          return note
+        })),
       )
     }
     await see()
   })
   await goOn()
 })
-/** Undo it; what is to be said of it besides. */
-async function takeBack(run: string): Promise<string | undefined> {
-  const { edit, note } = await post<TakenBack>(inLevel(props.level, 'changes', run, 'undo'))
-  own = edit
-  return note
-}
 async function leave(): Promise<void> {
   if (again.value) {
     again.value = false

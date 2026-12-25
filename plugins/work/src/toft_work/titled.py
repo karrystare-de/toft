@@ -255,12 +255,17 @@ class Titled[Row: (TaskRow, InitiativeRow)]:
         """What artifacts refused of a title, as a person who gave it reads it."""
         return of_title(error)
 
-    def rename(self, id_: str, title: str, was: str) -> None:
-        """Give the one that has the title `was` another. TASK_RENAMED (or INITIATIVE_) when
-        someone else did meanwhile: theirs stays."""
+    def rename(
+        self, id_: str, title: str, was: str, takes_back: list[str] | None = None
+    ) -> list[str]:
+        """Give the one that has the title `was` another; when its artifact was last changed before
+        that, and when now: what `takes_back` is of the rename that this one undoes. TASK_RENAMED
+        (or INITIATIVE_) when someone else did meanwhile: theirs stays."""
         self.unsaid(title, was)
         try:
-            self.context.dispatch("artifacts.rename", id=id_, name=title, expected=was)
+            done = self.context.dispatch(
+                "artifacts.rename", id=id_, name=title, expected=was, takes_back=takes_back
+            )
         except HandlerError as exc:
             if exc.code != "ARTIFACT_RENAMED":
                 raise self.refused_title(exc) from None
@@ -272,6 +277,7 @@ class Titled[Row: (TaskRow, InitiativeRow)]:
                 "that one",
                 f"See the {words.called} it has: {words.show} {id_}",
             ) from None
+        return list(done.report["times"])
 
     def unregister(self, ids: Iterable[str]) -> list[Issue]:
         """Remove the artifacts of those that have no row (any more); why one can't be."""
@@ -283,12 +289,20 @@ class Titled[Row: (TaskRow, InitiativeRow)]:
             for one in gone for e in one.errors
         ]  # fmt: skip
 
-    def tell(self, ids: Sequence[str]) -> tuple[Issue, ...]:
-        """Say that these changed, so each is the first of a list by its last change. They are
-        changed already: a failure is a warning."""
+    def tell(
+        self, ids: Sequence[str], run_id: str, takes_back: Mapping[str, list[str]] | None = None
+    ) -> tuple[Issue, ...]:
+        """Say that the run changed these, so each is the first of a list by its last change; or
+        that it took back the change of the times `takes_back`, so each is where it was, when
+        nothing else changed it since. They are changed already: a failure is a warning."""
         if not ids:
             return ()
-        told = self.context.dispatch("artifacts.touch", check=False, ids=list(ids))
+        told = self.context.dispatch(
+            "artifacts.touch", check=False, ids=list(ids), takes_back=dict(takes_back or {})
+        )
+        if takes_back is None and told.report.get("times"):
+            with self.to_write() as catalog, catalog.transaction():
+                catalog.keep_times(run_id, told.report["times"])
         return tuple(
             Issue(e.code, f"it is changed, but lists show its old time: {e.message}", e.hint,
                   e.category)

@@ -59,6 +59,8 @@ SUFFIX = ".sqlite"
 DELTA_LOG, LAST_CHECKPOINT = "_delta_log", "_last_checkpoint"
 RUNTIME_TOML = "runtime.toml"
 UNREADABLE = frozenset({"CATALOG_CORRUPT", "CATALOG_TOO_NEW"})  # no toft here reads it again
+# what SQLite says of a file that another program holds, or that this user may not open: no damage
+_REFUSED = frozenset({sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_READONLY, sqlite3.SQLITE_IOERR_LOCK})
 REBUILT = frozenset({".venv", "node_modules", "__pycache__"})  # in a project: its tools make them
 _WINDOWS = sys.platform == "win32"
 _FULL = (errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC))
@@ -165,7 +167,8 @@ def one_moment(folder: Path) -> Iterator[Moment]:
     Every catalog is locked for writers only while a read of each is begun, some milliseconds; a
     writer waits that long, and goes on. One that another program does not let go of is not
     locked: it is read as it was before that write, or, where nobody may write it (Windows), as
-    it is. CATALOG_CORRUPT for one that is damaged."""
+    it is. CATALOG_CORRUPT for one that is damaged, CATALOG_UNAVAILABLE for one that can't be
+    opened."""
     with contextlib.ExitStack() as opened:
 
         def connect(path: Path, wait_ms: int) -> sqlite3.Connection:
@@ -264,7 +267,8 @@ def verify_catalog(path: Path) -> int:
 def settle_catalog(folder: Path, name: str) -> CatalogCopy:
     """Catalog `name` of `folder`, which nobody has open, described as a copy of it would be: what
     is still in its -wal file is put into its own first, so that it is one file from now on.
-    CATALOG_CORRUPT when it can't be read, or fails SQLite's own test."""
+    CATALOG_CORRUPT when it is damaged, or fails SQLite's own test; CATALOG_UNAVAILABLE when it
+    can't be opened."""
     path = folder / f"{name}{SUFFIX}"
     return _described(path, _attempt(path, partial(_one_file, path)))
 
@@ -286,7 +290,8 @@ def _writable_uri(path: Path) -> str:
 
 def _catalog_failed(path: Path, exc: sqlite3.Error) -> HandlerError:
     """Why a catalog could not be copied, never in SQLite's words."""
-    code = (getattr(exc, "sqlite_errorcode", None) or 0) & 0xFF
+    extended = getattr(exc, "sqlite_errorcode", None) or 0
+    code = extended & 0xFF
     if code == sqlite3.SQLITE_FULL:
         return disk_full(f"a copy of {path.name}", "the copy")
     if code in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
@@ -295,6 +300,16 @@ def _catalog_failed(path: Path, exc: sqlite3.Error) -> HandlerError:
             "CATALOG_BUSY",
             f"{path.name} is still locked by another process after {catalog.BUSY_TIMEOUT_MS} ms",
             "Another toft process is writing to it: try again in a moment.",
+        )
+    if not _REFUSED.isdisjoint({code, extended}):
+        return HandlerError(
+            ErrorCategory.RESOURCE,
+            "CATALOG_UNAVAILABLE",
+            f"{path.name} can't be opened: another program holds it open, or you may not write to "
+            "it",
+            "Try again in a moment: a virus scanner or a backup program lets go of it soon. If "
+            "that does not help, close the program that holds it, or see that you may write to "
+            f"{path}.",
         )
     return HandlerError(
         ErrorCategory.RESOURCE,

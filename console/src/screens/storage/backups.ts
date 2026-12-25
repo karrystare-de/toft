@@ -52,7 +52,7 @@ export const telling = (level: string, what: string) => (now: Started | null): v
 export async function watchOver(level: string, what: string, startedId: string): Promise<void> {
   if (!VERBS[what]) return
   underWay.set(level, { what, id: startedId, now: { operation: what, ended: false, run_id: null, warnings: [] } })
-  await follow(level, startedId, ({ ended }) => ended, (now) => heard(level, startedId, now)).catch(() => undefined)
+  await follow(level, startedId, ({ ended }) => ended, (now) => heard(level, startedId, now), true).catch(() => undefined)
   if (watched(level, startedId)) underWay.delete(level)
   touch()
 }

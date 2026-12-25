@@ -54,6 +54,23 @@ def test_undo_takes_all_of_it_back_once(s, design):
     assert ok(begin(s, design))["project"] == NAME  # its name is free again
 
 
+def undoable(s: Session) -> list[tuple[str, str, str]]:
+    kept = ok(s.dispatch("docs.undoable"))["changes"]
+    return [(one["run_id"], one["operation"], one["artifact"]) for one in kept]
+
+
+def test_it_is_among_what_can_be_undone_for_its_hour(s, design, monkeypatch):
+    before = undoable(s)  # the ticks of its checklist
+    done = ok(begin(s, design))
+    started = (done["undo"], "docs.start_project", done["project_id"])
+    assert undoable(s) == [started, *before]
+    ok(undo(s, done["undo"]))
+    assert undoable(s) == before != []
+    ok(begin(s, design))
+    later(monkeypatch, minutes=61)
+    assert undoable(s) == []
+
+
 def test_no_file_holds_what_was_kept_of_it_once_it_is_over(s, design):
     """The questions' words are in what a start keeps, whatever becomes of the design."""
     with closing(sqlite3.connect(catalog_file())) as other:  # a console: the log stays while it is
@@ -239,6 +256,8 @@ def test_when_a_step_fails_undo_again_ends_it(s, design, monkeypatch, step):
     with broken(monkeypatch, step, after=False, by=LOST):
         refused(undo(s, run), "DISK_FULL")
     assert starts_kept() == [("undoing",)] and projects(s) == []
+    later(monkeypatch, minutes=70)  # what is left of it goes at any time
+    assert [one[0] for one in undoable(s)] == [run]
     shown = ok(s.dispatch("docs.design_show", doc=design))["unfinished_start"]
     assert shown["back"] is True and shown["run_id"] == run
     ok(undo(s, run))

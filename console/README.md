@@ -56,8 +56,9 @@ CI builds the page again and fails when it is not what is committed.
 | `src/screens/projects/`, `src/screens/runtimes/` | `acts.ts`: what a project's **More** has, with the letter of each. `would.ts`: which of a runtime's calls show what they would do. `words.ts` in each: what a call that ended well did, in a sentence. |
 | `src/screens/search/CallBox.vue` | An operation's own form over a page. `sent`: what goes with the call and has no field; `stays`: it stays until the call ended, so a refusal shows beside what was typed; `edits`: what is filled in is what there is, and only what is changed is sent; `undone`: the page's own Undo brings back what is lost, so nothing is asked first. |
 | `src/unsaved.ts` | `askBeforeLosing`: the browser asks before a reload throws away what is typed and kept only in the page: for as long as the page lives, or the component that it is called in. |
-| `src/api.ts` | `get`, `post` and `inLevel`: asking the server. `sayLast`: what a page says as it goes. `Failure`: why not, with its hint. |
-| `src/poll.ts` | `usePoll`: ask now and again while the page is open and seen. The shell shows what it could not ask, with **Try again** (`shell/NotAnswered.vue`), and the warnings of the answers (`shell/LeftOut.vue`): a page has nothing to do for either. |
+| `src/api.ts` | `get`, `post` and `inLevel`: asking the server. `isSending`, `allSent`: whether something is on its way that `Ctrl+Z` has to wait for. `sayLast`: what a page says as it goes. `Failure`: why not, with its hint. |
+| `src/following.ts`, `src/ends.ts` | The calls that were started here, followed to their end by one question for all of them, at most once a second. `useClaim`, `useClaims` and `saw`: this page shows how a call goes, or several, so no notice does. `turn`, `atOnce`: wait for the turn to ask. `goingOn`: what the tab's title says. `ends.ts` has the words of the notice. |
+| `src/poll.ts` | `usePoll`: ask now and again while the page is open and seen. `turn` is what each question waits for, as one about a started call does. The shell shows what it could not ask, with **Try again** (`shell/NotAnswered.vue`), and the warnings of the answers (`shell/LeftOut.vue`): a page has nothing to do for either. |
 | `src/across.ts` | `useAcross`: what each level says in Global. |
 | `src/size.ts` | `humanSize`: bytes as the command line writes them. |
 | `src/filters.ts` | `useFilters(picked, typed)`: a list screen's filters. Those picked from a list are in the address; those typed are in none (`looking.ts`), and `typing` waits for a pause. |
@@ -69,9 +70,11 @@ CI builds the page again and fails when it is not what is committed.
 | `src/title.ts` | `useTitle`: the page's name, once it is known, for the browser's title and its tab. |
 | `src/counts.ts`, `src/time.ts` | What `runs.counts` says, and a filter's choices with how many each leaves; moments and today, in the reader's own time. |
 | `src/days.ts` | A day (`2026-12-24`) without a time: how near it is in words, its week, and the days after it. |
-| `src/changes.ts` | `useChanges`: a page's changes, one at a time, each with an Undo by its run's id. `change` does nothing while one is made, so that a second press is none; `inTurn` waits for it, for what was typed or set down. What the notice says may come from the answer, and `refused` shows a refusal where it belongs, such as on its field. An operation whose report has no `undo` takes `attempt` and `changed` (`src/notices.ts`), and `useOneAtATime` or `useInTurn`: a second press that means something else, such as another stage, is taken after the first, and shows at once. |
+| `src/changes.ts` | `useChanges`: a page's changes, one at a time, each with its Undo. `change` does nothing while one is made, so that a second press is none; `inTurn` waits for it, for what was typed or set down. What the notice says may come from the answer, and `refused` shows a refusal where it belongs, such as on its field. A page that says more than that of a change takes `attempt` and `changed` (`src/notices.ts`), and `useOneAtATime` or `useInTurn`: a second press that means something else, such as another stage, is taken after the first, and shows at once. |
 | `src/copy.ts` | `copyText`: put a text on the clipboard, or say why the browser did not. |
-| `src/notices.ts` | `attempt` a change, then say it was `changed`, with its undo, and with what the reader may want next (`act`, `Alt+D`): the run that a re-run became. Its notice shows the answer's warnings too. |
+| `src/notices.ts` | `attempt` a change, then say it was `changed`, with `takenBack` of its answer (see **Undo** below), and with what the reader may want next (`act`, `Alt+D`): the run that a re-run became. Its notice shows the answer's warnings too. `heard`: what another tab did to what shows here, with an Undo that goes with its notice. |
+| `src/undos.ts` | The changes that `Ctrl+Z` goes back through, by their runs: this page's, and of the level it shows those of every tab (`GET …/changes`). They are in the page's memory, as their words may be a level's alone. |
+| `src/undoing.ts` | What a press of `Ctrl+Z` does, one after the other, and what it says: which change was taken back, why not, or what is newer and can't be. |
 | `src/keys.ts`, `src/text.ts` | The keyboard; text of other programs. |
 | `src/modal.ts` | The dialogs that are open over the page (`openOver`, `closeBox`). The notice of the last change goes into the one on top, as a browser lets nothing behind it be pressed: its Undo works with a form open too. |
 | `tests/` | The whole page, with a server made up for the test (`tests/page.ts`). `tests/answers.json` is what the real server answers, and `tests/mentions.json` which `[[links]]` it sees in random texts, which the editor must see too. `tests/sqltokens.json` has how `toft.core.sql_text` splits random SQL, which `tokens.ts` must do too: write it again with `TOFT_WRITE_ANSWERS=1 uv run pytest tests/unit/core/test_sql_text.py -k console`. `tests/outline.json` has the list points and the headings that the server finds in random texts, which the editor must find too. |
@@ -185,7 +188,8 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   and off says so with `on`, and the one of several places that shows with `current`. One that
   can't be pressed yet stays, and says why: `unavailable="Not built yet: …"`. The shell has `Alt+1` to `Alt+9` and
   `Alt+0` (the levels), `Alt+←`, `Alt+→`, `Alt+A` (a new tab), `Alt+J` (a page beside), `Ctrl+K`,
-  `Ctrl+Shift+Space`, `Alt+T` (try again), `Alt+Z`, `Alt+D` and `Alt+H` (a notice). While there are tabs it
+  `Ctrl+Shift+Space`, `Alt+T` (try again), `Ctrl+Z` (undo), `Alt+D` and `Alt+H` (a notice). `Alt+Z` undoes too, and no
+  page says so: it switches a Vietnamese keyboard. While there are tabs it
   has `Alt+PgUp`, `Alt+PgDn` and `Alt+Del` too, and `Alt+V` with a page beside. A screen takes any
   other letter with Alt. A letter alone is only for what a mockup has on one: `E` archives an
   artifact, `F` follows a log. It does nothing while a field is typed in. A key for two things in
@@ -251,9 +255,12 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   Mark, Trash and fixes). `shown` names the optional params that show at once, and `said` is what the
   notice says of the answer (a new task). One that shows first what the call would do puts that in the
   box's slot, `waits` until it is there, and is `fixed`: what the slot is about can't be changed below
-  it (`screens/storage/BackupPlan.vue`). `act` is its button's word, and `undo` its notice's; `see` is
+  it (`screens/storage/BackupPlan.vue`). `act` is its button's word; `see` is
   told how the call goes, also once the page is gone. `make` (`search/started.ts`) makes a call that
-  needs no form, such as an undo.
+  needs no form, such as an undo. A page that starts a call by itself follows it with `follow`, or with a
+  `usePoll` whose `turn` is `turn()` and a `useClaim`: a poll of its own beside those would ask more than
+  once a second. A card that shows several (`screens/calls/CallsCard.vue`) follows each `aside` and claims
+  them while it is there (`useClaims`), so a notice says how one ended once the page was left.
   What else a page does with what is typed goes in the form's slots `command` and `acts`: `typed()`
   gives the values, never a hidden one, and `show()` says on the fields what is wrong with them
   (`screens/tools/SaveForm.vue`).
@@ -278,6 +285,30 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   look complete. Only a dialog, which covers them, shows its own (`own: 'all'`).
 - **A change that can't be undone is asked about first** (`ConfirmBox`: Esc keeps, Enter does). A second
   question after the first has another key (`act-keys="Alt+Y"`), or two Enters would answer both. One
-  that can is not: its notice has Undo (`changed('…', undo)`).
+  that can is not: its notice has Undo.
+- **Undo.** Every change gives its whole answer to `takenBack`, also one that nothing takes back:
+
+  ```ts
+  if (await attempt(async () => (answer = await post(inLevel(level, 'notebooks', id, 'close'), {})))) {
+    changed(`Closed ${name}.`, takenBack(answer, now))
+  }
+  ```
+
+  The answer says which runs were made for it (`runs_made`) and whether each can be undone; a page never
+  says so itself, and sends nothing but a run's id to take one back. So there is no `back: () => post(…)`
+  that puts back what was, and no thing found again by its name. `useChanges` does all of that, and so
+  does an operation's form (`CallBox`).
+  - *`then`*, the second argument, shows what there is once a change was taken back, or was not.
+  - *`within`*, the third, is for what the page itself has to do around it:
+    `(undo) => { …; await undo(); return 'what stays, and why' }`. When it throws, nothing was undone.
+  - *A change that is no call*, such as a text that was thrown away, is `inPage(level, back)`; `back` throws
+    `changedSince('the text was typed in since')` when it is no longer as the change left it.
+  - *One call that ended* on the page that follows it (`usePoll`, `follow`) has `runs_made` too, and goes to
+    `takenBack` as an answer does.
+  - *Which can be undone* is the server's to say: a module's own `undo`, or a row in `BACKS`
+    ([the console](../src/toft/console/README.md#a-change-that-can-be-undone)). A change that neither knows
+    is said to be one that can't be undone, and `Ctrl+Z` names it before it goes past it.
+  - *A reload* forgets what was `inPage`, the page's own words of a change, and which changes were made as
+    one: five files that were added together go back one by one.
 - **Nothing is fetched from another site**: no CDN, font or image. A new package needs a reason, an
   exact version, and no install script.

@@ -5,6 +5,7 @@ import { defineComponent, h, ref } from 'vue'
 import readme from '../README.md?raw'
 import { useKey } from '../src/keys'
 import { changed } from '../src/notices'
+import { inPage } from '../src/undos'
 import { GLOBAL, GROUPS } from '../src/screens'
 import { artifactOf, formOf, initiativeOf, LOOK, madeOf, REAL, taskOf, TASKS } from './answers'
 import './drawing'
@@ -206,7 +207,7 @@ async function all(address: string, answers: Answers, typed?: Record<string, str
   const page = await open(address, { [`${RUNS}/counts`]: refused(500, 'X', 'no counts', 'Look.'), ...answers }, typed)
   await vi.dynamicImportSettled() // some pages come in a file of their own
   await settled()
-  changed('Moved', async () => {}, { label: 'Open', run: () => undefined })
+  changed('Moved', inPage('acme', async () => {}), { act: { label: 'Open', run: () => undefined } })
   await settled()
   return page
 }
@@ -265,7 +266,7 @@ it('each letter alone that the README names is on a page', async () => {
     if (!missing.size) return // each page is opened above already: no more of them than it takes
   }
   expect([...missing]).toEqual([])
-})
+}, 30_000) // it opens a page after another, as the one above that types in them
 
 it('the keys the README says the shell takes are those it takes', async () => {
   const page = await all('/l/acme/dictionaries', {})

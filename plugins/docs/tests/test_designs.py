@@ -102,6 +102,30 @@ def test_what_marks_nothing_new_says_so_and_offers_no_undo(s, id_):
     assert "undo" not in none and "nothing changed" in none["note"]
 
 
+TWICE = {
+    "a tick": (lambda s, id_: tick(s, id_, 1), lambda s, id_: tick(s, id_, 1, off=True)),
+    "a baseline": (lambda s, id_: baseline(s, id_), lambda s, id_: baseline(s, id_, clear=True)),
+    "a line": (lambda s, id_: add(s, id_, "Mine"), lambda s, id_: tick(s, id_, LINES + 1)),
+    "a line that goes": (
+        lambda s, id_: add(s, id_, "Mine"),
+        lambda s, id_: ok(s.dispatch("docs.design_remove_line", doc=id_, line=LINES + 1)),
+    ),
+}
+
+
+@pytest.mark.parametrize("kind", TWICE)
+def test_two_changes_of_one_thing_are_taken_back_one_after_the_other(s, id_, kind):
+    was = [design(s, id_)]
+    first, second = TWICE[kind]
+    one = first(s, id_)
+    was.append(design(s, id_))
+    two = second(s, id_)
+    undo(s, two["undo"])
+    assert design(s, id_) == was[1]
+    undo(s, one["undo"])
+    assert design(s, id_) == was[0]
+
+
 GIVEN = "- [x] Ask Ana\n## Security\n- [X] Who can write is said\n- [ ] Ask Bo\n"
 
 
@@ -410,7 +434,11 @@ def test_an_undo_changes_nothing_that_was_changed_since(s, id_):
 def test_an_undo_is_for_an_hour_and_keeps_nothing_after_it(s, on, id_):
     done = ok(s.dispatch("docs.design_add_line", doc=id_, text=MARKER))
     gone = ok(s.dispatch("docs.design_remove_line", doc=id_, line=done["line"]))
+    told = ok(s.dispatch("docs.undoable"))["changes"]
+    assert [one["run_id"] for one in told] == [gone["undo"], done["undo"]]
+    assert {one["artifact"] for one in told} == {id_} and MARKER not in str(told)
     on(MONDAY, time(13))
+    assert ok(s.dispatch("docs.undoable"))["changes"] == []
     refused(s.dispatch("docs.undo", run_id=gone["undo"]), "CHANGE_NOT_FOUND")
     with closing(sqlite3.connect(catalog_file())) as other:  # a console: the log stays while it is
         other.execute("SELECT count(*) FROM documents").fetchone()

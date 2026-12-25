@@ -334,7 +334,7 @@ describe('a double click', () => {
     expect(result.textContent).toMatch(/is running.*So far.*steps.*rates.*file.*kept.*write/s)
     expect(result.textContent).not.toContain('writes')
     page.answers[`${LEVEL}/started/S1`] = { ...running, report: null }
-    await later(1000)
+    await later(2100)
     expect(result.textContent).not.toContain('So far')
     expect(result.textContent).toContain('is running')
     page.answers[`${LEVEL}/started/S1`] = { ...running, ended: true, status: 'success', errors: [] }

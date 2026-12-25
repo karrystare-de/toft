@@ -7,7 +7,7 @@ import { keepers } from '../src/screens/documents/keeper'
 import type { Document } from '../src/screens/documents/shapes'
 import { artifactOf, REAL } from './answers'
 import './drawing'
-import { type Answers, type Asked, close, focused, later, open, refused, settled, type ShownPage, START } from './page'
+import { type Answers, type Asked, close, focused, later, madeBy, open, refused, settled, type ShownPage, START, undoneBy } from './page'
 
 const { designs: REALS, documents: DOCS } = REAL
 const AT = '/api/levels/acme/designs'
@@ -189,6 +189,9 @@ const NEW: Answers = {
   [`${TEXTS}/${IDEA}`]: idea,
   [`POST ${TEXTS}/new`]: made,
 }
+/** What its text is while nobody wrote in it. */
+const MADE = made.runs_made?.[0]?.run_id ?? ''
+const asMade: Answers = { [`POST /api/levels/acme/changes/${MADE}/undo`]: {}, [`${TEXTS}/${ID}`]: { ...DOCS.document, id: ID, kind: 'design', status: 'active', latest: 1, draft: false } }
 const fresh = (at = '', more: Answers = {}) => show(`/l/acme/designs/new${at}`, { ...ofDesign(), ...NEW, ...more })
 const template = (page: ShownPage, name: string) => page.all('.template-card').find((one) => one.querySelector('b')?.textContent === name)?.querySelector('input') as HTMLElement
 const isAt = (path: string) => vi.waitFor(async () => { await settled(); expect(window.location.pathname).toBe(path) }, { timeout: 5000 })
@@ -207,7 +210,7 @@ it('offers the five templates, and shows the sections, diagrams and checklist of
 })
 
 it('makes one from a template and opens it; its Undo puts it in the trash', async () => {
-  const page = await fresh('', { [`POST ${TEXTS}/${ID}/delete`]: {} })
+  const page = await fresh('', asMade)
   expect(page.button('Create and open').getAttribute('aria-disabled')).toBe('true')
   await change(template(page, 'api'))
   await page.press('Alt+Q')
@@ -219,7 +222,7 @@ it('makes one from a template and opens it; its Undo puts it in the trash', asyn
   expect(page.text).toContain('Made “Orders extract”, an api design (docs.new).')
   expect(page.text).not.toContain('Open it') // it is open
   await page.press('Alt+Z')
-  expect(page.of(`${ID}/delete`, 'POST').length).toBe(1)
+  expect(page.of(`/changes/${MADE}/undo`, 'POST').map(({ body }) => body)).toEqual([{}])
 })
 
 it('starts from an idea: it is linked to it', async () => {
@@ -264,8 +267,8 @@ it('leads to the one that has the title already, and keeps what was typed', asyn
   expect(page.the('.name-it input', '')).toMatchObject({ value: 'Orders extract' })
 })
 
-it('puts it in an initiative of the level that goes on, and its Undo takes the design alone back', async () => {
-  const page = await fresh('', { [NAMES]: REALS.initiatives, [`POST /api/levels/acme/initiatives/${AUDIT}/link`]: {}, [`POST ${TEXTS}/${ID}/delete`]: {} })
+it('puts it in an initiative of the level that goes on, and its Undo takes both back at once', async () => {
+  const page = await fresh('', { [NAMES]: REALS.initiatives, [`POST /api/levels/acme/initiatives/${AUDIT}/link`]: madeBy('LINK'), ...asMade, 'POST /api/levels/acme/changes/LINK/undo': {} })
   expect(choices(page, 'Initiative')).toEqual(['None', 'Audit · paused']) // not one that is done, nor personal's
   await page.fill('Title', 'Orders extract')
   await page.fill('Initiative', AUDIT ?? '')
@@ -274,7 +277,8 @@ it('puts it in an initiative of the level that goes on, and its Undo takes the d
   expect(page.of(`${AUDIT}/link`, 'POST').map(({ body }) => body)).toEqual([{ things: [ID] }])
   expect(page.text).toContain('Made “Orders extract”, a system design, in “Audit” (docs.new, work.initiative_link).')
   await page.press('Alt+Z')
-  expect(page.asked.filter(({ method }) => method === 'POST').at(-1)?.path).toBe(`${TEXTS}/${ID}/delete`)
+  const [undone, ...more] = page.asked.filter(({ method, path }) => method === 'POST' && path.endsWith('/undo'))
+  expect([undone?.path, undone?.body, more]).toEqual(['/api/levels/acme/changes/LINK/undo', { with: [MADE] }, []]) // the link first
 })
 
 it('opens the design also when it could not be put in its initiative, and says so', async () => {
@@ -333,7 +337,7 @@ function ofDesign(about: Partial<Design> = {}, document: Partial<Document> = {})
     its = { ...its, ...to }
     its.ticked = its.checklist.filter((one) => one.ticked_at).length
     its.lines = its.checklist.length
-    return { undo: `R${before.length}`, ticked: its.ticked, lines: its.lines }
+    return { ...madeBy(`R${before.length}`, { operation: 'docs.checklist_tick' }), ticked: its.ticked, lines: its.lines }
   }
   let text: Document = { ...REALS.document, ...document }
   const said = () => ({ edit: text.edit, draft: text.draft, draft_at: null, latest: text.latest })
@@ -362,8 +366,9 @@ function ofDesign(about: Partial<Design> = {}, document: Partial<Document> = {})
     [`${TEXTS}/${ID}/versions`]: DOCS.versions,
     [`${TEXTS}/${ID}/diff`]: DOCS.diff,
     [`POST ${TEXTS}/${ID}/fields`]: ({ body }: Asked) => {
-      text = { ...text, fields: { ...text.fields, ...(body as { fields: Record<string, string> }).fields } }
-      return DOCS.fielded
+      const was = text.fields
+      text = { ...text, fields: { ...was, ...(body as { fields: Record<string, string> }).fields } }
+      return { ...DOCS.fielded, ...undoneBy(() => { text = { ...text, fields: was }; return {} }) }
     },
     [`POST ${TEXTS}/${ID}/draft`]: ({ body }: Asked) => { take(body as object); its = { ...its, draft: text.draft }; return { ...DOCS.drafted, ...said() } },
     [`POST ${TEXTS}/${ID}/save`]: ({ body }: Asked) => {
@@ -628,7 +633,7 @@ it('takes a stage that is pressed while another is on its way, after that one', 
   expect(shows()).toEqual(['designed'])
   expect(page.the('.notice', '').textContent).toContain('stage designed (docs.set_fields)')
   await page.press('Alt+Z') // takes back the second alone
-  expect(asked()).toEqual(['researching', 'designed', 'researching'])
+  expect(shows()).toEqual(['researching'])
 })
 
 it('goes back to the stage it had when that is pressed at once, and moves once for two presses on one', async () => {
@@ -693,6 +698,7 @@ it('has one baseline: another version takes it over, it can be taken off, and wh
   expect(page.all('.version .pill')[0]?.closest('.version')?.textContent).toContain('v3')
   expect(page.the('.design-base', '').textContent).toContain('the last version')
   await page.press('Alt+Z')
+  await settled()
   expect(page.the('.version', 'Take it off').textContent).toContain('v2')
   await later(1000)
   await page.click(page.button('Take it off: version 2'))
@@ -730,6 +736,7 @@ it('keeps the focus in its place when the key that had it goes with what it did'
   await page.click(page.button('Mark version 4'))
   expect(focused()).toContain('See what changed')
   await page.press('Alt+Z')
+  await settled()
   expect(focused()).toContain('Mark version 4')
 })
 

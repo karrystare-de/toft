@@ -1784,9 +1784,12 @@ after it.
   leave), `runs.show`, `runs.recent`, `runs.log`, `runs.cancel`, `runs.rerun`,
   `runs.preset_save`, `runs.preset_run`, `runs.presets` and `runs.preset_show`; and for modules,
   hidden, `runs.touching` (the last runs that changed one of each group of artifacts) and
-  `runs.named` (what some runs were) *(ticket 64)*. `runs.list --where KEY=VALUE` filters on a key
-  run history keeps, compared as text; `true` or `false` (any case) match a yes/no value, which
-  SQLite would otherwise read as 1 or 0.
+  `runs.named` (what some runs were) *(ticket 64)*, and `runs.ended` (those that ended well since a
+  moment, for what an undo would go back past) *(ticket 118)*. `runs.show` says of a run that goes on how long it
+  usually takes: the middle of the last ten of its operation about the same thing, from the third on,
+  and nothing when more than a third of them took under half or over twice that *(call, ticket 118)*.
+  `runs.list --where KEY=VALUE` filters on a key run history keeps, compared as text; `true` or
+  `false` (any case) match a yes/no value, which SQLite would otherwise read as 1 or 0.
 - A call stopped with Ctrl-C is recorded as `cancelled`, however often it is pressed. Ctrl-C
   stops a handler's work at once and waits for the run's record: its start, its end, and what
   the Dispatcher does between the two (`toft.core.interrupts`: `finishes`, `interruptible`). So
@@ -7574,7 +7577,9 @@ can, otherwise in their own runtime.
   backup of it would only push out the good ones. A **search index that is broken, and nothing
   else**, stops none *(with ticket 52)*: it holds nothing of its own, and the level is worked in
   without it until `toft docs doctor --repair` makes it again, before the backup or after a restore.
-  SQLite's test fails for both, so each table but the index's is tested by itself then.
+  SQLite's test fails for both, so each table but the index's is tested by itself then. One that
+  can't be opened, as another program holds it, stops the backup too, as `CATALOG_UNAVAILABLE` and
+  never as damaged: who reads that moves a sound catalog aside.
 - **A lake's table is copied at one version.** First its log (`_last_checkpoint`, then the rest),
   then the files that the copied log's last version is made of, and what else lies there. When
   one of them is gone by then (the table was overwritten and vacuumed), the log is copied again,
@@ -8103,6 +8108,57 @@ criteria of the tickets that were still open.
   drafts on the server two seconds after the last letter, until they are saved or thrown away. The
   lines of a SQL text that hold a credential are not kept, and the page says which.
 - **Undo reaches back** over the last ten changes of this console, for the hour that toft can undo them.
+  *(call, ticket 118)* One rule holds for it all: **a press is about the newest change, and it takes back
+  that very thing as it was left, or nothing, and says so.** Never an older change without a word, and
+  never another thing that has the same name by now.
+  - **A change** is a call that a page of a console made or started, that ended well, and whose operation
+    changes something: what its own page says it does (`does`), so a query that is run is none. Left out
+    are dry runs, calls that say they changed nothing, what the console did by itself (it empties the
+    trash), and undos. Run history has them, so another tab, a reload and a console that was started again
+    know the same ones. What is done on a page alone, and is no call, is a change of that page too: an
+    edit that was thrown away, a copy changed in Promote. What another tab typed is none of this one: the
+    notice that says so has an Undo, and no later press comes to it.
+  - **Which count.** In a level: all of that level's, whichever tab made them, and what this tab made
+    anywhere. Elsewhere only this tab's own. What was made in a terminal is undone on its run's page, by
+    no key. They go by when they ended, the newest first.
+  - **What can't be taken back is said first.** When something newer than the change that a press would
+    take back can't be, that press changes nothing: one notice names what is newer (two by name, then how
+    many more) and what the next press takes back, and that press does it.
+  - **What takes one back.** A module that keeps what its changes replaced says so (`<module>.undoable`,
+    hidden, beside each `<module>.undo`), by the call's run; one that went on with what another run began
+    names that run in its report (`undo`). Of the others the console itself remembers, by the call's run,
+    the thing as it was and as the call left it: its id, name, status and content (of a long text its
+    checksum), and one table (`console/backs.py`) says which call puts back what was. So is taken back: a
+    document or library file that was made, renamed, changed in kind, field or source, archived, deleted or
+    restored; an earlier version of it that was made the latest again; a save of a query, new text or
+    earlier revision, where the one that was the latest before is it again, and a first save archives the
+    query; a query's name; a saved view; a table's note and contract; a preset, where the one it replaced comes
+    back; a tenant that was archived or brought back; a backup that was just made; a copy that Use here
+    took of something of personal's, which is archived.
+  - **What is asked before it.** The console reads the thing again right before, by its id, and refuses
+    with `CHANGED_SINCE` when what the change changed is no longer as it left it. When taking it back puts
+    the whole thing away, all of it must be so: a document that was written in since stays, and so does a
+    new query with an edit that is not saved, as its page would go from under who types in it. Where the
+    operation itself takes what it replaces (a note, a contract), it is given that too. After an undo, what
+    it brought back counts as what the change before it left, so two changes of one thing go back one
+    after the other.
+  - **An undo is no change to go back through.** `<module>.undo` is told by its name, and any other call
+    that takes one back by the console's memory.
+  - **An end, or tried again.** Some refusals are an end: `CHANGED_SINCE` and its kin (the thing is in the
+    trash, archived or gone), which the server lists and says with the refusal (`over`). The change is let
+    go then, and the next press is about the one before it; the page of its run may still undo it, once
+    the thing is back. After any other refusal (`CATALOG_BUSY`) the next press tries the same change again.
+    When the level's changes can't be read, the press says that it can't tell, and changes nothing.
+  - **One at a time.** "Undoing …" shows at once. A press waits for what is still being sent, and for the
+    undo before it, and says so. One that was made before a refusal or a question could be read does
+    nothing more.
+  - **What does not outlive what.** A reload loses what was done on the page alone, and that several calls
+    were one change (five files that were added together go back one by one). A console that is started
+    again also forgets what it remembered: those changes are then named and not taken back, and a call
+    that took one back counts as a change of its own.
+  - In a text field Alt+Z takes back only what a notice offers, as UniKey users press it while they type.
+    In Global, and in a level that is not the change's, a notice says its operation, level and time, and
+    no name of a tag, document or file.
 - **One rule for finding words,** in every index, filter and highlight: no marks, `đ` as `d`, any
   case, words in any order. What has the marks as they were typed comes first.
 - **A Scratch page for each level** (screen 21) holds SQL that has no name: several statements in one
@@ -8125,7 +8181,12 @@ criteria of the tickets that were still open.
 - **Run beside a task or in a runbook** opens the form, filled in, and never starts by itself. When the
   run succeeded, its notice offers to tick the task.
 - **A job that ended says so** on any page of the console, and in the tab's title; a failure stays until
-  it is seen. No desktop notification: reminders stay out of v1.
+  it is seen. No desktop notification: reminders stay out of v1. *(call, ticket 118)* It is every call that
+  a page of the console started and did not wait for, not only a job, and none of a terminal's. The
+  console's process holds them, of all levels, until a page showed how each ended, and one question asks
+  for all of them, once a second at most, from the console's memory and recorded nowhere. A page that
+  waits for a call asks for its answer itself, as it began and as it ended. In another level, and in
+  Global, the notice does not say why a call failed: that may name what its level alone shows.
 - **A screen opens as it was left,** the next day too: picked filters, sort, list or board, open menu
   groups, by level. Words typed to find something are not kept, and open tabs are not brought back.
 - **The dark look follows the computer,** with a switch (light, dark, as the computer). JupyterLab
@@ -8166,7 +8227,10 @@ criteria of the tickets that were still open.
   shows the one there is, and above it the text that was typed for the other: it is no edit of this one.
   It goes on under the other's new name, is saved as a new query, or is thrown away, with Undo.
 - **Undo of a save** makes the revision before it the latest again and has the text as the draft; of a
-  first save it archives the query, and New query has the text.
+  first save it archives the query, and New query has the text. *(Call, with ticket 118.)* It takes back
+  the save, and never what was typed since, here or in another tab: that stays the draft, the notice
+  says so, and the text that was saved is in its revision. So it is where the page that saved is gone
+  (another tab, a reload): the console takes the save back by its run and touches no draft.
 - **A profile that is not offered any more** is said, and no other is picked in its place: it may be of
   another database. Today and yesterday are the reader's own calendar's.
 

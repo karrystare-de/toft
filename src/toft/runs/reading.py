@@ -53,7 +53,10 @@ def duration(row: RunRow, status: str) -> str | None:
     if status == INTERRUPTED:
         return None
     end = datetime.fromisoformat(row.finished_at) if row.finished_at else datetime.now(UTC)
-    s = (end - datetime.fromisoformat(row.started_at)).total_seconds()
+    return lasting((end - datetime.fromisoformat(row.started_at)).total_seconds())
+
+
+def lasting(s: float) -> str:
     if s < 1:
         return f"{s * 1000:.0f}ms"
     if s < 60:

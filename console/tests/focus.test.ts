@@ -7,7 +7,7 @@ afterEach(close)
 const LEVEL = '/api/levels/acme'
 const { artifact } = artifactOf('linked')
 const AT = `${LEVEL}/artifacts/${artifact.id}`
-const RUN = REAL.changed.undo ?? ''
+const RUN = REAL.changed.runs_made?.[0]?.run_id ?? ''
 const ANSWERS: Answers = {
   [`${LEVEL}/artifacts`]: REAL.artifacts, [`${LEVEL}/artifacts/counts`]: REAL.artifact_counts, [`${LEVEL}/artifacts/words`]: REAL.words,
   [`${LEVEL}/views`]: REAL.views, [AT]: artifactOf('linked'), [`${AT}/runs`]: REAL.touched, [`POST ${AT}/visit`]: {},

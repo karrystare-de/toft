@@ -1,0 +1,631 @@
+"""What takes back a change of an operation whose module keeps nothing of what it replaced.
+
+`<module>.undo` takes back what its module kept, and is asked of that module (`screens/undoing.py`).
+Of an operation in `BACKS` nothing is kept: another one takes it back, as `docs.restore` does
+`docs.delete`. So the console itself keeps what the thing was just before the call, and what it was
+just after (`Backs.call`), for an hour and while it runs. It takes the change back only while the
+thing is as the call left it, by what tells it from another of its name: else that is
+CHANGED_SINCE, and nothing is changed. What it was after is read again then, and never taken from
+what was typed: the operation may have written it in another way.
+
+An undo leaves the thing as the change before it left it, so that one can be undone next
+(`Backs.taken_back`). Nothing kept here is said, logged or stored."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import threading
+import time
+import unicodedata
+from collections import OrderedDict
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
+from itertools import batched
+from typing import Any
+
+from toft.console.changing import FLAGS, is_change
+from toft.console.levels import Reads
+from toft.contracts import ExecutionResult, Status
+from toft.core.ages import stamp
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.mentions import mentions_in
+
+KEPT_S = 60 * 60  # as long as a module keeps what a change replaced
+KEPT_MOST = 500  # changes, of every level together
+AT_ONCE = 100  # links of a text that are looked up at once
+
+ENDED_WELL = (Status.SUCCESS, Status.PARTIAL)  # how a run that changed something ended
+
+HOW = ("from_version", "take_over", "mode")  # the params that say whether a call can go back
+SAYS = (*FLAGS, "version")  # and what of its report says so, or how
+
+type Read = Callable[..., Mapping[str, Any]]  # the report of a read: `read(operation, **params)`
+type Call = tuple[str, dict[str, Any]]  # an operation, and its params
+
+
+@dataclass(frozen=True)
+class Thing:
+    """What a change is of, as it is at one moment. `at`: how it is found, by its id when it has
+    one. `facts`: what tells it from another of that name, first (`id`), and what a change leaves
+    of it. `more`: what a call that takes it back needs, and nothing compares."""
+
+    at: str
+    facts: Mapping[str, Any]
+    more: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Did:
+    """A call that was made: of its params how it was asked (`HOW`), of its report what it says of
+    the change (`SAYS`), and the thing before it (None: there was none) and after it (None:
+    there is none now)."""
+
+    operation: str
+    params: Mapping[str, Any]
+    report: Mapping[str, Any]
+    was: Thing | None
+    left: Thing | None
+
+    def before(self) -> Thing:
+        assert self.was is not None, f"{self.operation} is of something that was there"
+        return self.was
+
+    def after(self) -> Thing:
+        assert self.left is not None, f"{self.operation} leaves something"
+        return self.left
+
+    @property
+    def changed(self) -> list[str]:
+        """The facts of the thing that the call changed."""
+        was, left = _facts(self.was), _facts(self.left)
+        return [name for name in {**was, **left} if was.get(name) != left.get(name)]
+
+
+@dataclass(frozen=True)
+class Back:
+    """How one operation is taken back. `find`: reads the thing. `calls`: what takes it back; None
+    when nothing does. `given`: the param that names it before the call, when it is of one that
+    is there; `says`: the key of the report that names it after, when that may be another.
+    `only`: the param without which it is not taken back, so nothing is read for it. `whole`: only
+    while nothing at all of it changed, as the thing goes then: else while what the call changed
+    is as it left it. `waits`: the call may take long, so a page does not wait for it in one
+    request."""
+
+    find: Callable[[Read, str], Thing]
+    calls: Callable[[Did], Sequence[Call] | None]
+    given: str | None = None
+    says: str | None = None
+    only: str | None = None
+    whole: bool = False
+    waits: bool = False
+
+    def named(self, params: Mapping[str, Any]) -> str | None:
+        """What the call is of, as its params name it."""
+        if self.given is None:
+            return None
+        if self.find is _view and not params.get("name") and params.get("id"):
+            return f"{PIN}{params['id']}"
+        name = params.get(self.given)
+        return name if isinstance(name, str) else None
+
+    def named_after(self, params: Mapping[str, Any], report: Mapping[str, Any]) -> str | None:
+        before = self.named(params)
+        if before is not None and before.startswith(PIN) and "id" in report:
+            return f"{PIN}{report['id']}"
+        name = report.get(self.says) if self.says is not None else None
+        return name if isinstance(name, str) else before
+
+
+def reads_in(session: Reads) -> Read:
+    """How a thing is read in a session: recorded as no run, its error raised."""
+
+    def read(operation: str, /, **params: Any) -> Mapping[str, Any]:
+        return session.read(operation, from_cli=False, **params).raise_for_error().report
+
+    return read
+
+
+# -- what a thing is, by the read of its module ----------------------------------------------------
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
+
+
+def _document(read: Read, at: str) -> Thing:
+    now = read("docs.show", doc=at)
+    facts = {key: now[key] for key in ("id", "title", "kind", "status", "restore_by")}
+    facts |= {key: now[key] for key in ("tags", "description")}
+    facts |= {f"field {name}": value for name, value in now["fields"].items()}
+    facts["text"] = _digest(now["text"] or "")
+    return Thing(now["id"], facts)
+
+
+def _file(read: Read, at: str) -> Thing:
+    now = read("docs.library_show", file=at)
+    facts = {key: now[key] for key in ("id", "title", "status", "restore_by", "source")}
+    facts |= {key: now[key] for key in ("tags", "description")}
+    uses = read("docs.library_uses", files=[now["id"]])["uses"].get(now["id"], [])
+    shown_by = sorted({one["id"] for one in uses if one["shows"]})
+    return Thing(now["id"], facts, {"shown_by": shown_by})
+
+
+def _query(read: Read, at: str) -> Thing:
+    now = read("query.show", name=at)
+    facts = {key: now[key] for key in ("id", "name", "engine", "latest")}
+    return Thing(now["name"], facts, {"draft": now["id"]})
+
+
+PIN = "pin of "  # before the id of an artifact that `artifacts.views` pins, in place of a view
+
+
+def _view(read: Read, at: str) -> Thing:
+    """A saved view, which has no id: what it shows is what it is. Or the pin of an artifact."""
+    saved = read("artifacts.saved")
+    if at.startswith(PIN):
+        its = at.removeprefix(PIN)
+        return Thing(at, {"pinned": any(its in (p["id"], p["name"]) for p in saved["pins"])})
+    name = unicodedata.normalize("NFC", at).strip()  # as artifacts keeps one
+    for view in saved["views"]:
+        if view["name"] == name:
+            return Thing(name, dict(view))
+    raise _gone("the view")
+
+
+def _note(read: Read, at: str) -> Thing:
+    now = read("dataset.show", table=at)
+    return Thing(at, {"id": now["artifact_id"], "note": now["note"] or ""})
+
+
+def _contract(read: Read, at: str) -> Thing:
+    now = read("dataset.show", table=at)
+    contract = now["contract"] or {}
+    facts = {"id": now["artifact_id"], "contract": contract.get("id")}
+    return Thing(at, facts, {"rules": contract.get("rules")})
+
+
+def _preset(read: Read, at: str) -> Thing:
+    now = read("runs.preset_show", name=at)
+    facts = {key: now[key] for key in ("id", "name", "operation", "params", "description")}
+    return Thing(at, facts | {"saved_at": now["saved_at"]})
+
+
+def _tenant(read: Read, at: str) -> Thing:
+    now = read("tenant.show", name=at)
+    facts = {key: now[key] for key in ("status", "archived_at")}
+    return Thing(at, {"id": f"{now['name']} {now['created_at']}", **facts})
+
+
+def _backup(read: Read, at: str) -> Thing:
+    for backup in read("backup.list")["backups"]:
+        if backup["name"] == at:
+            facts = {key: backup[key] for key in ("bytes", "files")}
+            return Thing(at, {"id": f"{at} {backup['made_at']}", **facts})
+    raise _gone("the backup")
+
+
+def _pipeline(read: Read, at: str) -> Thing:
+    now = read("pipeline.show", name=at)
+    return Thing(now["name"], {key: now[key] for key in ("id", "name", "latest")})
+
+
+COPIED = {"query": _query, "pipeline": _pipeline, "preset": _preset}  # each found by its name
+
+
+def _copy(read: Read, at: str) -> Thing:
+    """What was copied from personal, whatever it is, by its id."""
+    its = read("artifacts.get", id=at)
+    find = COPIED.get(its["type"])
+    now = _document(read, at) if find is None else find(read, its["name"])
+    return Thing(at, now.facts, now.more)
+
+
+def _gone(what: str) -> HandlerError:
+    return HandlerError(ErrorCategory.NOT_FOUND, "THING_NOT_FOUND", f"{what} is gone", None)
+
+
+# -- what takes each back --------------------------------------------------------------------------
+
+
+def _by(operation: str, param: str) -> Callable[[Did], list[Call]]:
+    """The one operation that does the opposite."""
+    return lambda did: [(operation, {param: did.after().at})]
+
+
+def _moved(params: Mapping[str, Any], report: Mapping[str, Any]) -> bool:
+    """Whether a file was moved in: where it was, there is none to go on with."""
+    return bool(report.get("moved")) or params.get("mode") == "move"
+
+
+def _unadd(operation: str, param: str) -> Callable[[Did], list[Call] | None]:
+    def calls(did: Did) -> list[Call] | None:
+        if _moved(did.params, did.report) or not did.report.get("added", True):
+            return None
+        return [(operation, {param: did.after().at})]
+
+    return calls
+
+
+def _fields_of(thing: Thing) -> dict[str, str]:
+    held = thing.facts.items()
+    return {name.removeprefix("field "): v for name, v in held if name.startswith("field ")}
+
+
+def _kind_back(did: Did) -> list[Call]:
+    """The kind it had, then what its fields were that went with that."""
+    was = did.before()
+    calls: list[Call] = [("docs.set_kind", {"doc": was.at, "kind": was.facts["kind"]})]
+    if lost := {name: v for name, v in _fields_of(was).items() if f"field {name}" in did.changed}:
+        calls.append(("docs.set_fields", {"doc": was.at, "fields": lost}))
+    return calls
+
+
+def _fields_back(did: Did) -> list[Call]:
+    names = [name.removeprefix("field ") for name in did.changed if name.startswith("field ")]
+    was = _fields_of(did.before())
+    fields = {name: was.get(name) or "" for name in names}
+    return [("docs.set_fields", {"doc": did.after().at, "fields": fields})]
+
+
+def _version_back(did: Did) -> list[Call] | None:
+    """The text of the version before it. A text that was typed is no change to go back through:
+    the editor has its own undo, and every version is kept."""
+    if did.params.get("from_version") is None or not did.report.get("new"):
+        return None
+    before = did.report["version"] - 1  # what was typed was kept as a version first
+    return [("docs.save", {"doc": did.after().at, "from_version": before})]
+
+
+def _title_back(operation: str, param: str) -> Callable[[Did], list[Call] | None]:
+    """The title it had. Not of one that took its title over: under its old one it would leave
+    the documents that showed the other with this one."""
+
+    def calls(did: Did) -> list[Call] | None:
+        if did.params.get("take_over"):
+            return None
+        return [(operation, {param: did.after().at, "to": did.before().facts["title"]})]
+
+    return calls
+
+
+def _source_back(did: Did) -> list[Call]:
+    source = did.before().facts["source"] or ""
+    return [("docs.library_set_source", {"file": did.after().at, "source": source})]
+
+
+def _query_back(did: Did) -> list[Call]:
+    """The revision that was the latest is it again, and one that the save made stays beside it. A
+    new query is archived."""
+    left = did.after()
+    if did.was is None:
+        return _put_away(did)
+    was = did.was.facts
+    given = {"name": left.at, "engine": was["engine"], "of": was["id"]}
+    return [(REVISION, {**given, "rev": was["latest"], "after": left.facts["latest"]})]
+
+
+REVISION = "query.save"  # its `rev` stands for the text of that revision (`Backs.calls`)
+
+
+def _view_back(did: Did) -> list[Call]:
+    """The view as it was: there, or not there; pinned, or not."""
+    if did.was is None:
+        return [("artifacts.views", {"action": "delete", "name": did.after().at})]
+    was, name = did.was.facts, (did.left or did.was).at
+    if name.startswith(PIN):
+        how = {"action": "pin" if was["pinned"] else "unpin", "id": name.removeprefix(PIN)}
+        return [("artifacts.views", how)]
+    calls: list[Call] = []
+    if any(key != "pinned" for key in did.changed):
+        shows = {key: was[key] for key in ("filter", "columns", "sort")}
+        calls.append(("artifacts.views", {"action": "save", "name": name, **shows}))
+    if was["pinned"] != (did.left is not None and did.left.facts["pinned"]):
+        calls.append(("artifacts.views", {"action": "pin" if was["pinned"] else "unpin",
+                                          "name": name}))  # fmt: skip
+    return calls
+
+
+def _note_back(did: Did) -> list[Call]:
+    was, left = did.before(), did.after()
+    return [("dataset.annotate", {"table": left.at, "note": was.facts["note"],
+                                  "was": left.facts["note"]})]  # fmt: skip
+
+
+def _contract_back(did: Did) -> list[Call] | None:
+    was, left = did.before(), did.after()
+    given = {"table": left.at, "replaces": left.facts["contract"] or ""}
+    if was.facts["contract"] is None:
+        return [("dataset.contract", {**given, "clear": True})]
+    if not (rules := was.more["rules"]):  # a newer toft kept them, and this one can't read them
+        return None
+    # one from before may have a rule that a new contract may not
+    return [("dataset.contract", {**given, "rules": json.dumps(rules), "put_back": True})]
+
+
+PUT_AWAY = "artifacts.set_status"
+
+
+def _put_away(did: Did) -> list[Call]:
+    return [(PUT_AWAY, {"id": did.after().facts["id"], "status": "archived"})]
+
+
+def _preset_back(did: Did) -> list[Call]:
+    """A new one is archived; one that took another call's place gives it back."""
+    if did.was is None:
+        return _put_away(did)
+    was = {key: did.was.facts[key] for key in ("name", "operation", "params")}
+    description = did.was.facts["description"] or ""
+    how = {"description": description, "if_exists": "overwrite"}
+    return [("runs.preset_save", {**was, **how})]
+
+
+def _made(did: Did) -> list[Call] | None:
+    """The log of a day, when it was not there."""
+    return [("docs.delete", {"doc": did.after().at})] if did.report.get("made") else None
+
+
+def _name_back(did: Did) -> list[Call]:
+    return [("query.rename", {"name": did.after().at, "to": did.before().at})]
+
+
+BACKS: dict[str, Back] = {
+    "docs.new": Back(_document, _by("docs.delete", "doc"), says="id", whole=True),
+    "docs.add": Back(_document, _unadd("docs.delete", "doc"), says="id", whole=True),
+    "docs.daily": Back(_document, _made, says="id", whole=True),
+    "docs.rename": Back(_document, _title_back("docs.rename", "doc"), "doc", "id"),
+    "docs.set_kind": Back(_document, _kind_back, "doc", "id"),
+    "docs.set_fields": Back(_document, _fields_back, "doc", "id"),
+    "docs.archive": Back(_document, _by("docs.unarchive", "doc"), "doc", "id"),
+    "docs.unarchive": Back(_document, _by("docs.archive", "doc"), "doc", "id"),
+    "docs.delete": Back(_document, _by("docs.restore", "doc"), "doc", "id"),
+    "docs.restore": Back(_document, _by("docs.delete", "doc"), "doc", "id", whole=True),
+    "docs.save": Back(_document, _version_back, "doc", "id", only="from_version"),
+    "docs.library_add": Back(_file, _unadd("docs.library_delete", "file"), says="id", whole=True),
+    "docs.library_put": Back(_file, _unadd("docs.library_delete", "file"), says="id", whole=True),
+    "docs.library_rename": Back(_file, _title_back("docs.library_rename", "file"), "file", "id"),
+    "docs.library_set_source": Back(_file, _source_back, "file", "id"),
+    "docs.library_delete": Back(_file, _by("docs.library_restore", "file"), "file", "id"),
+    "docs.library_restore": Back(
+        _file, _by("docs.library_delete", "file"), "file", "id", whole=True
+    ),
+    "query.rename": Back(_query, _name_back, "name", "name"),
+    "query.save": Back(_query, _query_back, "name", "name"),
+    "artifacts.views": Back(_view, _view_back, "name"),
+    "dataset.annotate": Back(_note, _note_back, "table"),
+    "dataset.contract": Back(_contract, _contract_back, "table", waits=True),
+    "runs.preset_save": Back(_preset, _preset_back, "name", "name"),
+    "tenant.archive": Back(_tenant, _by("tenant.unarchive", "name"), "name"),
+    "tenant.unarchive": Back(_tenant, _by("tenant.archive", "name"), "name"),
+    "tenant.use_here": Back(_copy, _put_away, says="id", whole=True),
+    "backup.create": Back(
+        _backup, _by("backup.delete", "name"), says="name", whole=True, waits=True
+    ),
+}
+
+
+# -- what the console keeps ------------------------------------------------------------------------
+
+
+@dataclass
+class Kept:
+    """A run that the console made. `did`: what its undo needs, if it has one here. `undoes`: the
+    runs it took back, when it is an undo; `()` for what the console did by itself."""
+
+    at: float
+    level: str | None  # None: the tenants themselves
+    operation: str
+    did: Did | None = None
+    undoes: tuple[str, ...] | None = None
+    taken_back: bool = False
+
+    @property
+    def same(self) -> bool:
+        """Whether it left the thing as it was."""
+        return self.did is not None and not self.did.changed
+
+
+class Backs:
+    """What the console keeps of the changes it made, by their runs."""
+
+    def __init__(self, now: Callable[[], float] = time.monotonic) -> None:
+        self._now = now
+        self._lock = threading.Lock()
+        self._kept: OrderedDict[str, Kept] = OrderedDict()
+
+    def call(
+        self,
+        level: str | None,
+        operation: str,
+        params: Mapping[str, Any],
+        read: Read,
+        make: Callable[[], ExecutionResult],
+        undoes: tuple[str, ...] | None = None,
+    ) -> ExecutionResult:
+        """Make a change (`make`), and keep what takes it back. The thing is read before and after
+        it in the session that makes it. `undoes`: the runs that it takes back itself."""
+        back = BACKS.get(operation)
+        if back is not None and back.only is not None and params.get(back.only) is None:
+            back = None
+        was = _found(back.find, read, back.named(params)) if back is not None else None
+        result = make()
+        if result.status not in ENDED_WELL:
+            return result
+        kept = Kept(self._now(), level, operation, undoes=undoes)
+        if back is not None and not isinstance(was, HandlerError):
+            left = _found(back.find, read, back.named_after(params, result.report))
+            if not isinstance(left, HandlerError):
+                how = {name: params[name] for name in HOW if name in params}
+                said = {name: result.report[name] for name in SAYS if name in result.report}
+                kept.did = Did(operation, how, said, was, left)
+        if kept.did is not None or undoes is not None:
+            self._keep(result.run_id, kept)
+        return result
+
+    def change_of(
+        self,
+        level: str | None,
+        operation: str,
+        params: Mapping[str, Any],
+        result: ExecutionResult,
+    ) -> dict[str, Any] | None:
+        """What a page is told of the change that a call made, for Ctrl+Z: its run, and whether
+        something takes it back. None when it changed nothing."""
+        report, run_id = result.report, result.run_id
+        if result.status not in ENDED_WELL or not is_change(operation, params, report):
+            return None
+        kept = self.of(run_id)
+        if kept is not None and (kept.same or kept.undoes is not None):
+            return None
+        back = bool(report.get("undo") or report.get("trash_id")) or self.can(run_id)
+        at = stamp(datetime.now(UTC))
+        return {
+            "run_id": run_id, "level": level, "operation": operation, "at": at, "undoable": back,
+        }  # fmt: skip
+
+    def by_itself(self, level: str, run_id: str) -> None:
+        """The console made this run and nobody asked for it: it is no change to go back through."""
+        self._keep(run_id, Kept(self._now(), level, "", undoes=()))
+
+    def _keep(self, run_id: str, kept: Kept) -> None:
+        with self._lock:
+            self._kept[run_id] = kept
+            old = self._now() - KEPT_S
+            while self._kept and (
+                len(self._kept) > KEPT_MOST or next(iter(self._kept.values())).at < old
+            ):
+                self._kept.popitem(last=False)
+
+    def of(self, run_id: str) -> Kept | None:
+        """What is kept of the run, for its hour."""
+        with self._lock:
+            kept = self._kept.get(run_id)
+        return kept if kept is not None and kept.at > self._now() - KEPT_S else None
+
+    def can(self, run_id: str) -> bool:
+        """Whether the console itself can take the run back, as long as nothing changed since."""
+        kept = self.of(run_id)
+        return kept is not None and not kept.taken_back and bool(self._calls(kept))
+
+    @staticmethod
+    def _calls(kept: Kept) -> Sequence[Call]:
+        if kept.did is None or kept.same:
+            return ()
+        return BACKS[kept.operation].calls(kept.did) or ()
+
+    def waits(self, run_id: str) -> bool:
+        kept = self.of(run_id)
+        return kept is not None and BACKS[kept.operation].waits
+
+    def calls(self, run_id: str, read: Read) -> list[Call]:
+        """What takes the run back, once the thing still is as it left it: else CHANGED_SINCE."""
+        kept = self.of(run_id)
+        assert kept is not None and kept.did is not None, "asked of one that `can`"
+        did, back = kept.did, BACKS[kept.operation]
+        now = _found(back.find, read, did.left.at if did.left else did.before().at)
+        if isinstance(now, HandlerError):
+            raise now
+        refuse_changed(did, now, whole=back.whole)
+        if back.whole and _is_shown_since(did, now, read):
+            raise changed_since("a document shows it now")
+        calls = self._calls(kept)
+        if any(call == PUT_AWAY for call, _ in calls) and _is_typed_in(now, read):
+            raise changed_since("an edit of it was typed since, and is not saved")
+        return [_with_text(call, read) for call in calls]
+
+    def taken_back(self, run_id: str, read: Read) -> None:
+        """The run was taken back. The thing is now as the change before it had left it, so that
+        one finds it as it left it, whatever the undo itself wrote anew (a version, a time)."""
+        kept = self.of(run_id)
+        if kept is None or (did := kept.did) is None:
+            return
+        kept.taken_back = True
+        back = BACKS[kept.operation]
+        now = _found(back.find, read, (did.was or did.after()).at)
+        if isinstance(now, HandlerError):
+            return
+        with self._lock:
+            for one in self._kept.values():
+                its = one.did
+                if its is None or BACKS[one.operation].find is not back.find or one is kept:
+                    continue
+                if _facts(its.left) == _facts(did.was) and _facts(did.was):
+                    one.did = replace(its, left=now)
+
+
+def refuse_changed(did: Did, now: Thing | None, *, whole: bool) -> None:
+    """CHANGED_SINCE once the thing is another one, or something later changed what the call
+    left: anything of it, when it goes (`whole`)."""
+    left, found = _facts(did.left), _facts(now)
+    if left.get("id") != found.get("id") or bool(left) != bool(found):
+        raise changed_since("another one has its name now, or it is gone" if left else
+                            "there is one of its name again")  # fmt: skip
+    names = {**left, **found} if whole else ["status", *did.changed]
+    for name in names:
+        if left.get(name) != found.get(name):
+            raise changed_since(f"its {SAID.get(name, name)} was changed since")
+
+
+def _is_shown_since(did: Did, now: Thing | None, read: Read) -> bool:
+    """Whether a document shows the file that did not when it was left. The links of a text are
+    those of its last version: what is written now may have it no more."""
+    if now is None or did.left is None:
+        return False
+    used = set(now.more.get("shown_by", ())) - set(did.left.more.get("shown_by", ()))
+    return any(_shows(read, doc, now.at) for doc in sorted(used))
+
+
+def _shows(read: Read, doc: str, file: str) -> bool:
+    text = read("docs.show", doc=doc)["text"] or ""
+    links = list(dict.fromkeys(one.link for one in mentions_in(text) if one.shows))
+    for some in batched(links, AT_ONCE):
+        shown = read("docs.library_shown", doc=doc, links=list(some))["shown"]
+        if any(one is not None and one["id"] == file for one in shown.values()):
+            return True
+    return False
+
+
+def _is_typed_in(now: Thing | None, read: Read) -> bool:
+    """Whether a query has an edit that is not saved: put away, it would go from under it."""
+    if now is None or "draft" not in now.more:
+        return False
+    return read("query.typed", of=now.more["draft"])["sql"] is not None
+
+
+SAID = {"restore_by": "place in the trash", "latest": "latest revision", "saved_at": "call",
+        "params": "call", "bytes": "copy", "files": "copy",
+        "archived_at": "status"}  # fmt: skip
+
+
+def changed_since(why: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "CHANGED_SINCE",
+        f"it can't be undone any more: {why}",
+        "Look at it, and change it as you want it now.",
+    )
+
+
+def _facts(thing: Thing | None) -> Mapping[str, Any]:
+    return {} if thing is None else thing.facts
+
+
+def _found(find: Callable[[Read, str], Thing], read: Read, at: Any) -> Thing | HandlerError | None:
+    """The thing, None when there is none, or why it can't be read."""
+    if not isinstance(at, str) or not at:
+        return None
+    try:
+        return find(read, at)
+    except HandlerError as exc:
+        return None if exc.category == ErrorCategory.NOT_FOUND else exc
+
+
+def _with_text(call: Call, read: Read) -> Call:
+    """The call, with the text of the revision that its `rev` stands for."""
+    operation, params = call
+    if operation != REVISION:
+        return call
+    given = dict(params)
+    given["sql"] = read("query.show", name=given["name"], rev=given.pop("rev"))["sql"]
+    return operation, given

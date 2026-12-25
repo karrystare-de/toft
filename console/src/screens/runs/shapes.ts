@@ -39,6 +39,8 @@ export interface Run extends RunLine {
   rerun_of: string | null
   /** Why the console never makes its call again, and what to type instead. */
   no_rerun: string | null
+  /** What it changed can be taken back now: once, for an hour. */
+  undo: boolean
   /** What history did not keep whole of its params: a re-run asks for it, and a preset each time. */
   asks_for: ToGive[]
   tenant: string | null
@@ -54,6 +56,8 @@ export interface Run extends RunLine {
   params: Record<string, unknown> | null
   /** How far a running job got, when it says so itself: a pipeline's steps. */
   progress?: Record<string, unknown>
+  /** How long such a run usually takes (`8m02s`), of one that runs, once that can be said. */
+  usually_takes?: string
   result: { report?: Record<string, unknown>; errors?: Issue[]; warnings?: Issue[] } | null
   children: RunLine[]
   artifacts: NamedArtifact[]

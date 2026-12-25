@@ -88,6 +88,12 @@ def is_stopped(row: StartRow) -> bool:
     return abs(clock.now() - datetime.fromisoformat(row.held_at)) > timedelta(seconds=MAKING_S)
 
 
+def can_be_undone(row: StartRow, after: str) -> bool:
+    """Whether `docs.undo` takes it back now: one that was made since `after`, or that stopped
+    halfway, at whatever time."""
+    return row.held_at > after if row.state == "made" else is_stopped(row)
+
+
 def running() -> HandlerError:
     return HandlerError(
         ErrorCategory.CONFLICT,

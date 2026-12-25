@@ -13,9 +13,10 @@ import TypedCommand from '../../components/TypedCommand.vue'
 import { pageIn } from '../../levels'
 import { changed } from '../../notices'
 import { usePoll } from '../../poll'
+import { inPage, takenBack, type Told } from '../../undos'
 import KeptBox from './KeptBox.vue'
 import KeptLine from './KeptLine.vue'
-import { NEW, newOf, type NewText } from './keeper'
+import { NEW, newOf, type NewText, refuseTyped } from './keeper'
 import { ENGINES, type Typed } from './shapes'
 
 const props = defineProps<{ level: string }>()
@@ -51,19 +52,19 @@ const save = () => alone(async () => {
   const [name, description] = [its.name.trim(), its.description.trim()]
   failure.value = null
   try {
-    const { id, rev, warnings } = await keeper.saving(
-      (writing) => post<{ id: string; rev: number; warnings?: Issue[] }>(
+    const saved = await keeper.saving(
+      (writing) => post<{ id: string; rev: number; warnings?: Issue[] } & Told>(
         inLevel(level, 'query', name, 'save'), { sql: its.sql, engine: its.engine, after: 0, draft: NEW, ...writing, ...(description ? { description } : {}) },
       ),
       (_, since) => since, // what was typed while the save was under way is another text: it stays
     )
-    changed(`Saved ${name} as rev ${rev}`, async () => {
-      keeper.still(null)
-      await post(inLevel(level, 'artifacts', id, 'status'), { status: 'archived' })
-      await keeper.back(its, null)
+    changed(`Saved ${name} as rev ${saved.rev}`, takenBack(saved, undefined, async (undo) => {
+      refuseTyped(level, saved.id)
+      await undo()
+      const isBack = await keeper.reopen(its)
       if (router.currentRoute.value.path === pageIn(level, 'queries', name)) await router.replace(pageIn(level, 'queries'))
-      return `${name} is archived, and New query has what you typed.`
-    }, undefined, warnings)
+      return `${name} is archived. New query has what you typed${isBack ? '' : ' since'}.`
+    }), { warnings: saved.warnings })
     emit('done', name)
   } catch (error) {
     failure.value = failureOf(error)
@@ -74,7 +75,7 @@ const discard = () => alone(async () => {
   try {
     const was = await keeper.discard()
     if (!was || keeper.state.text) return // another one, that was typed elsewhere, shows now
-    changed('Discarded what was typed for a new query', () => keeper.back(was, null))
+    changed('Discarded what was typed for a new query', inPage(keeper.level, () => keeper.back(was, null)))
     emit('cancel')
   } catch (error) {
     failure.value = failureOf(error)

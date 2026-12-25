@@ -142,11 +142,11 @@ class Update(WorkChange):
         found = its.to_change(p.initiative, self.name)
         if name == found.title:
             name = None
-        making = Making(its, request.run_id)
+        making, at = Making(its, request.run_id), None
         try:
             if name is not None:  # the artifact's; put back if the rest can't be changed
                 making.begin(renaming={found.id: [name, found.title]})
-                its.rename(found.id, name, found.title)
+                at = its.rename(found.id, name, found.title)
             with its.to_write() as catalog, changing(catalog, request, making) as journal:
                 row = catalog.initiative(found.id)
                 if row is None:  # undone just now
@@ -154,8 +154,8 @@ class Update(WorkChange):
                 start, end = (day_of(p.start, "start", row.start), day_of(p.end, "end", row.end))
                 refuse_backwards(start, end)
                 more = catalog.change(row, goal=goal or row.goal, start=start, end=end)
-                if name is not None:
-                    journal.titles[found.id] = [found.title, name]
+                if name is not None and at is not None:
+                    journal.titles[found.id], journal.at[found.id] = [found.title, name], at
         except BaseException:
             making.take_back()
             raise
@@ -171,7 +171,7 @@ class Update(WorkChange):
             "only_name": name is not None and not more,
             **undo_id(journal, request),
         }
-        warnings = its.tell([found.id]) if changed else ()
+        warnings = its.tell([found.id], request.run_id) if changed else ()
         return Outcome(report=report, warnings=warnings, artifacts=(found.id,))
 
 
@@ -201,7 +201,7 @@ class SetStatus(WorkChange):
                 new["closed_at"] = stamp(clock.now()) if status in CLOSED else None
             changed = catalog.change(row, **new)
         if changed:
-            warnings += its.tell([found.id])
+            warnings += its.tell([found.id], request.run_id)
         report = {
             "id": found.id,
             "name": found.title,

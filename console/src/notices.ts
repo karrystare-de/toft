@@ -1,53 +1,108 @@
+// What the page says of what was done, one notice at a time.
 import { shallowRef } from 'vue'
-import { type Failure, failureOf, type Issue, warningsIn } from './api'
+import { type Failure, failureOf, type Issue, sending, warningsIn } from './api'
+import type { Call } from './following'
+import { labelOf } from './levels'
+import { type Change, isAway, keep, once, sayOf, type Undo } from './undos'
 
-export interface Notice {
+export interface Words {
   text: string
   hint?: string | null
-  failed?: boolean
-  /** How to take the change back, when it can be. Without it the notice of a change says so. A text
-   * that it gives is said with "Undone.": what of the change stays, and why. */
-  undo?: () => Promise<unknown>
-  /** What the reader may want next, such as to open what was made. */
-  act?: { label: string; run: () => unknown }
   /** What the change said besides. */
   warnings?: Issue[]
+}
+export interface Notice extends Words {
+  failed?: boolean
+  /** Its words on a page of level `here`, when they are not the same on every page: a level's own
+   * names are said in that level alone. */
+  on?: (here: string | null) => Words
+  /** The change it tells of, when that can be taken back. Without it the notice of a change says so. */
+  undo?: Change
+  /** What the reader may want next, such as to open what was made. */
+  act?: { label: string; run: () => unknown }
+  /** The calls whose end it tells. */
+  ends?: readonly Call[]
+  /** It is not read out: it was before, and comes back, or another follows at once. */
+  quiet?: boolean
+  /** It waits for what it tells of, and does not go by itself. */
+  stays?: boolean
 }
 
 const SHOWN_MS = 6000
 export const notice = shallowRef<Notice | null>(null)
 let timer: number | undefined
+const held = new Set<'mouse' | 'focus'>() // what is on it
 let besides: Issue[] = [] // of the change that was just done: the notice of it shows them
 
-function show(now: Notice): void {
-  clearTimeout(timer)
-  notice.value = { ...now, warnings: [...besides, ...now.warnings ?? []] }
+/** Show it in the place of the one there is. That of calls that ended comes back after it. */
+export function show(now: Notice): void {
+  notice.value = now
+  count()
+}
+/** What the change that was just done said besides, with `more` that its page knows. */
+function withBesides(more: Issue[] = []): Issue[] {
+  const all = [...besides, ...more]
   besides = []
-  // what failed stays until it is read
-  if (!now.failed) timer = window.setTimeout(hide, SHOWN_MS)
+  return all
+}
+/** Have it go in its time: not while the mouse or the focus is on it, nor while nobody sees the
+ * page. What failed stays until it is read. */
+function count(): void {
+  clearTimeout(timer)
+  const { value: now } = notice
+  if (now && !now.failed && !now.stays && !held.size && !document.hidden) timer = window.setTimeout(hide, SHOWN_MS)
+}
+document.addEventListener('visibilitychange', count)
+/** The mouse or the focus is on the notice now, or has left it. */
+export function hold(by: 'mouse' | 'focus', on: boolean): void {
+  if (on) held.add(by)
+  else held.delete(by)
+  count()
 }
 
 export function hide(): void {
-  clearTimeout(timer)
+  held.clear() // it is gone from under them
   notice.value = null
+  count()
 }
 
 const failedWith = ({ message, hint }: Issue): Notice => ({ text: message, hint, failed: true })
 
+type More = Pick<Notice, 'hint' | 'act' | 'warnings'>
 /** Say something that changed nothing (`Copied`). */
-export const tell = (text: string, more: Pick<Notice, 'hint' | 'act' | 'warnings'> = {}): void => show({ text, ...more })
+export const tell = (text: string, more: More = {}): void => show({ text, ...more, warnings: withBesides(more.warnings) })
 /** Say what went wrong with something nobody waits for any more; it stays until it is read. */
-export const tellFailure = (failure: Issue, act?: Notice['act']): void => show({ ...failedWith(failure), act })
+export const tellFailure = (failure: Issue, act?: Notice['act']): void => show({ ...failedWith(failure), act, warnings: withBesides() })
 
-/** After every change: what was done, with Undo when it can be undone. `warnings`: what it said
+/** Say how calls ended that nobody waits for on the page (`following.ts`). */
+export const showEnds = (ends: readonly Call[], said: Notice, quiet: boolean): void => show({ ...said, ends, quiet, warnings: withBesides(said.warnings) })
+
+/** The words of a change, and in another level than its own only what was done there and when. */
+const wordsOf = (change: Change, words: Words, away: string | null) => (here: string | null): Words =>
+  (isAway(change, here) ? { text: `In ${labelOf(change.level ?? '')}: ${sayOf(change, here)}`, hint: away } : words)
+
+/** After every change: what was done, with Undo when it can be undone, which Ctrl+Z does for an hour
+ * after the notice went. `undo`: what `takenBack` makes of the change's answer; without it nothing is
+ * known of the change. `hint`: what else the reader may want to know now. `warnings`: what it said
  * besides, for one that `attempt` did not make. */
-export function changed(text: string, undo?: () => Promise<unknown>, act?: Notice['act'], warnings?: Issue[]): void {
-  show({ text, undo, act, warnings, hint: undo ? null : "This can't be undone." })
+export function changed(text: string, undo: Undo | undefined, { hint, act, warnings }: More = {}): void {
+  const change = undo && keep(text, undo)
+  const never = change?.undoable ? null : "This can't be undone."
+  const words = { text, hint: [hint, never].filter(Boolean).join(' ') || null, warnings: withBesides(warnings) }
+  show({ ...words, on: change && wordsOf(change, words, never), undo: change?.undoable ? change : undefined, act })
 }
+
+/** Say what another page changed in what shows here, with an `undo` for as long as the notice is there. */
+export const heard = (text: string, undo: Undo): void => show({ text, undo: once(text, undo) })
 
 /** What came of several changes when some were not made (`warnings` say why): it stays until it is
  * read. Its Undo takes back those that were. */
-export const partly = (text: string, warnings: Issue[], undo?: () => Promise<unknown>): void => show({ text, warnings, undo, failed: true })
+export function partly(text: string, warnings: Issue[], undo?: Undo): void {
+  const change = undo && (undo.undoable || undo.runs.length) ? keep(text, undo) : undefined
+  const words = { text, warnings: withBesides(warnings) }
+  const on = change && wordsOf(change, words, `Not all of it was done: a page of ${labelOf(change.level ?? '')} says why here.`)
+  show({ ...words, on, undo: change?.undoable ? change : undefined, failed: true })
+}
 
 /** Do a change, and say how it went: true when it was done. Its answer's warnings are shown by
  * the notice that says what was done. `refused` shows why not where the reader is, in place of
@@ -55,7 +110,7 @@ export const partly = (text: string, warnings: Issue[], undo?: () => Promise<unk
 export async function attempt(change: () => Promise<unknown>, refused?: (failure: Failure) => void): Promise<boolean> {
   besides = []
   try {
-    besides = warningsIn(await change())
+    besides = warningsIn(await sending(change()))
     return true
   } catch (error) {
     const failure: Failure = failureOf(error)
@@ -69,12 +124,4 @@ export function actNow(): void {
   const act = notice.value?.act
   hide()
   act?.run()
-}
-
-export async function undoNow(): Promise<void> {
-  const undo = notice.value?.undo
-  if (!undo) return
-  hide()
-  let more: unknown
-  if (await attempt(async () => { more = await undo() })) show({ text: 'Undone.', hint: typeof more === 'string' ? more : null })
 }

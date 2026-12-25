@@ -10,6 +10,7 @@ import { pageIn } from '../../levels'
 import { attempt, changed, tell, tellFailure } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
+import { takenBack, type Told } from '../../undos'
 import type { Begun, Started } from '../search/form'
 import { failureIn, follow } from '../search/started'
 import { resume, took, unsure } from './clipboard'
@@ -108,12 +109,12 @@ export function useActs(level: () => string, then: () => Promise<unknown>) {
    * it back. Its id says which one is meant: this page may be older than what has the name now. */
   const archive = (one: Profile) => alone(async () => {
     const there = level()
-    let said: Changed | undefined
-    const done = await attempt(async () => (said = await post<Changed>(inVault(there, 'profile', one.name, 'archive'), { id: one.id })))
+    let said: (Changed & Told) | undefined
+    const done = await attempt(async () => (said = await post<Changed & Told>(inVault(there, 'profile', one.name, 'archive'), { id: one.id })))
     if (done && said) {
       const left = warningsIn(said).some(({ code }) => code === 'SECRET_NOT_DELETED')
       const secret = one.secret === 'set' && !left ? '; its secret is deleted from the OS keyring' : ''
-      changed(`Archived ${visible(said.name)}${secret}`, undefined, openRun(router, there, said.run_id))
+      changed(`Archived ${visible(said.name)}${secret}`, takenBack(said), { act: openRun(router, there, said.run_id) })
     } else await then()
     return done
   })

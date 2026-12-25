@@ -9,7 +9,8 @@ import FormBox from '../../components/FormBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import { pageIn } from '../../levels'
 import { changed } from '../../notices'
-import type { Left } from './keeper'
+import { takenBack, type Told } from '../../undos'
+import { type Left, refuseTyped } from './keeper'
 
 const props = defineProps<{ level: string; left: Left }>()
 const emit = defineEmits<{ cancel: [] }>()
@@ -24,17 +25,17 @@ const save = () => alone(async () => {
   failure.value = null
   if (!its || !name) return
   try {
-    const { id, warnings } = await keeper.saving(
-      (writing) => post<{ id: string; warnings?: Issue[] }>(inLevel(level, 'query', name, 'save'), { sql: its.sql, engine, after: 0, draft, ...writing }),
+    const saved = await keeper.saving(
+      (writing) => post<{ id: string; warnings?: Issue[] } & Told>(inLevel(level, 'query', name, 'save'), { sql: its.sql, engine, after: 0, draft, ...writing }),
       () => null, // nothing is typed in it while this is open
     )
-    changed(`Saved ${name} as rev 1`, async () => {
-      keeper.still(null)
-      await post(inLevel(level, 'artifacts', id, 'status'), { status: 'archived' })
-      await keeper.back(its, null)
+    changed(`Saved ${name} as rev 1`, takenBack(saved, undefined, async (undo) => {
+      refuseTyped(level, saved.id)
+      await undo()
+      const isBack = await keeper.reopen(its)
       if (router.currentRoute.value.path === pageIn(level, 'queries', name)) await router.replace(pageIn(level, 'queries'))
-      return `${name} is archived, and your text is the draft of the ${before} of before again: Queries lists it.`
-    }, undefined, warnings)
+      return `${name} is archived. The ${before} of before has ${isBack ? 'your text as its draft again' : 'the draft that was typed since'}: Queries lists it.`
+    }), { warnings: saved.warnings })
     void router.push(pageIn(level, 'queries', name))
   } catch (error) {
     failure.value = failureOf(error)

@@ -22,7 +22,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ took: [] }>()
 useEmbedded({ level: () => props.level, id: () => props.id, sight: () => props.sight, draw: (known) => props.draw(known) })
-const { bring, now, stop } = useBringing(props.level, () => props.fixed)
+const { bring, now, stop } = useBringing(props.level, props.id, () => props.fixed)
 watch(() => props.given, (given) => {
   if (!given.length) return
   emit('took')

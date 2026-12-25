@@ -1,0 +1,838 @@
+"""What the console takes back itself, for want of an undo in the module that made it: each kind
+of change, by the thing it was of and as it was left, or nothing at all (ticket 118)."""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import threading
+import time
+import unicodedata
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from typing import Any
+
+import pyarrow as pa
+import pytest
+
+from toft import testing
+from toft.console import backs, changing
+from toft.console.backs import BACKS, Backs
+from toft.console.screens import ROUTES
+from toft.console.screens.base import Action, Report, Route
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.ids import new_id
+from toft.core.tenant import toft_home
+from toft.session import Session, TenantCommands, operations
+from toft.testing import inline_session, ok
+
+from .conftest import Browser, over_own_sessions, until
+
+ACME = "/api/levels/acme/"
+UNIQUE = [{"type": "unique", "columns": ["id"], "level": "error"}]
+NOT_NULL = [{"type": "not_null", "column": "id", "level": "error"}]
+TABLE = "sales.orders"
+# the same for each row, as its column is in quotes: no new contract may have it
+CONSTANT = {"type": "expect", "expr": "\"id\" != 'x'", "level": "error"}
+ITS = "ITS"  # stands for the id of what the change is of, as the pages give it
+WHO = "Plän"  # a name with an accent, whose letters may come in two ways
+
+Hand = Session  # another door than the console's pages: a terminal, a notebook
+
+
+@pytest.fixture
+def page(monkeypatch: pytest.MonkeyPatch) -> Iterator[Browser]:
+    """A browser in a console, in acme, whose jobs run inline."""
+
+    def opened(*args: Any, **fields: Any) -> Session:
+        # the console's are opened in threads of its own, the test's hand in this one
+        mine = threading.current_thread() is threading.main_thread()
+        return Session(*args, **fields, opened_by=None if mine else "console")
+
+    monkeypatch.setattr(testing, "Session", opened)
+
+    def session(level: str, environment: str | None = None) -> Any:
+        return inline_session(level, environment=environment)
+
+    routes = (*ROUTES, Route("POST", "make/{operation}", make, takes=("params",)))
+    with session("acme"):
+        pass
+    with over_own_sessions(session, open_in=session, routes=routes) as browser:
+        yield browser
+
+
+def make(asked: Action) -> Report:
+    """As a screen does it: what may wait long is started, and followed."""
+    operation, params = asked.path["operation"], asked.given["params"]
+    if BACKS[operation].waits:
+        given = {k: json.dumps(v) if k == "rules" else v for k, v in params.items()}
+        return {"started": asked.start(operation, given, new_id()).id}
+    return asked.do(operation, from_cli=False, **params)
+
+
+@pytest.fixture
+def hand(page: Browser) -> Iterator[Hand]:
+    with inline_session("acme") as s:
+        yield s
+
+
+def change(page: Browser, call: str, /, **params: Any) -> str:
+    """Make a change; the run that a page is told of, which can be taken back."""
+    reply = page.post(f"{ACME}make/{call}", {"params": params})
+    assert reply.status == 200, reply.text
+    said = reply.json()
+    if "started" in said:
+        said = ended(page, said["started"])
+        assert said["status"] == "success", said
+    (made,) = said["runs_made"]
+    assert (made["operation"], made["undoable"]) == (call, True)
+    return made["run_id"]
+
+
+def ended(page: Browser, started: str) -> dict[str, Any]:
+    at = f"{ACME}started/{started}"
+    return until(lambda: said if (said := page.get(at).json())["ended"] else None)
+
+
+def undo(page: Browser, run_id: str, *more: str, of: str = ACME) -> dict[str, Any] | None:
+    """Take it back; the error, when that is refused."""
+    said = page.post(f"{of}changes/{run_id}/undo", {"with": list(more)} if more else {}).json()
+    if "started" in said:
+        said = ended(page, said["started"])
+        said["error"] = next(iter(said["errors"]), None)
+    assert not said.get("runs_made")  # an undo is no change
+    return said.get("error")
+
+
+def listed(page: Browser) -> list[tuple[str, bool]]:
+    said = page.get(ACME + "changes").json()
+    return [(one["operation"], one["undoable"]) for one in said["changes"]]
+
+
+@dataclass(frozen=True)
+class Kind:
+    """A kind of change. `before`: makes what it is of. `make`: the change, an operation and its
+    params. `state`: all there is to see of it. `since`: what another hand changes of it.
+    `another`: puts another thing at its name. `first`: a change of the same, before it."""
+
+    make: tuple[str, dict[str, Any]]
+    state: Callable[[Hand], Any]
+    before: Callable[[Hand], Any] = lambda s: None  # its id, for a param that is ITS
+    since: Callable[[Hand], Any] | None = None
+    another: Callable[[Hand], Any] | None = None
+    first: tuple[str, dict[str, Any]] | None = None
+
+
+def do(s: Hand, call: str, *first: dict[str, Any], **params: Any) -> dict[str, Any]:
+    """The report of the last of some calls of one operation."""
+    for one in first:
+        ok(s.dispatch(call, **one))
+    return dict(ok(s.dispatch(call, **params)).report)
+
+
+def documents(s: Hand, *of: str) -> list[Any]:
+    found = []
+    for status in of or ("active", "archived", "trashed"):
+        for one in s.read("docs.list", status=status).report["documents"]:
+            shown = s.read("docs.show", doc=one["id"]).report
+            kept = ("id", "title", "kind", "status", "text", "fields", "tags")
+            found.append([shown[key] for key in kept])
+    return sorted(found, key=str)
+
+
+def there(s: Hand) -> list[Any]:
+    """The documents that are not in the trash: one that was made goes there."""
+    return documents(s, "active", "archived")
+
+
+def own(s: Hand) -> list[Any]:
+    """The tenant's own that are in lists: a copy that was made is archived."""
+    return [row for row in documents(s, "active") if not row[0].startswith("personal:")]
+
+
+def files(s: Hand) -> list[Any]:
+    found = []
+    for status in ("active", "archived", "trashed"):
+        for one in s.read("docs.library_list", status=status).report["files"]:
+            found.append([one[key] for key in ("id", "title", "status", "source", "tags")])
+    return sorted(found, key=str)
+
+
+def queries(s: Hand) -> list[Any]:
+    names = [one["name"] for one in s.read("query.list").report["queries"]]
+    shown = [s.read("query.show", name=name).report for name in names]
+    return sorted([one["id"], one["name"], one["latest"], one["sql"]] for one in shown)
+
+
+def views(s: Hand) -> Any:
+    saved = s.read("artifacts.saved").report
+    return saved["views"], [one["id"] for one in saved["pins"]]
+
+
+def presets(s: Hand) -> list[Any]:
+    names = [one["name"] for one in s.read("runs.presets").report["presets"]]
+    shown = [s.read("runs.preset_show", name=name).report for name in names]
+    return sorted([[one[k] for k in ("id", "name", "operation", "params", "description")]
+                   for one in shown], key=str)  # fmt: skip
+
+
+def table(s: Hand) -> Any:
+    shown = s.read("dataset.show", table=TABLE).report
+    return shown["artifact_id"], shown["note"], (shown["contract"] or {}).get("rules")
+
+
+def note(s: Hand, title: str = WHO, text: str = "one", **more: Any) -> str:
+    return do(s, "docs.new", title=title, text=text, **more)["id"]
+
+
+def query(s: Hand, *texts: str, name: str = "q") -> None:
+    for at, sql in enumerate(texts):
+        ok(s.dispatch("query.save", name=name, sql=sql, engine="sqlite", after=at or None))
+
+
+def in_library(s: Hand, name: str = "a.txt", text: str = "one") -> str:
+    path = toft_home().parent / name
+    path.write_text(text, encoding="utf-8")
+    return do(s, "docs.library_add", file=str(path))["id"]
+
+
+def lake(s: Hand, note: str | None = None, rules: Any = None) -> None:
+    ok(s.dispatch("storage.create", scope="work/sales", kind="lake", alias="sales"))
+    fresh_table(s)
+    if note:
+        do(s, "dataset.annotate", table=TABLE, note=note)
+    if rules:
+        do(s, "dataset.contract", table=TABLE, rules=rules, put_back=True)
+
+
+def fresh_table(s: Hand) -> None:
+    ok(s.dispatch("dataset.write", pa.table({"id": [1, 2]}), table=TABLE))
+
+
+def renamed_away(operation: str, param: str, now: str, make: Callable[[Hand], Any]):
+    """Another thing takes the name `now`, once the one of the change is called otherwise."""
+
+    def another(s: Hand) -> None:
+        do(s, operation, **{param: now, "to": "elsewhere"})
+        make(s)
+
+    return another
+
+
+def another_table(s: Hand) -> None:
+    do(s, "dataset.drop", table=TABLE)
+    fresh_table(s)
+
+
+SAVED = {"name": "q", "engine": "sqlite"}
+P = {"name": "p", "operation": "docs.list"}
+
+
+def preset(s: Hand, limit: int = 5, **more: Any) -> None:
+    do(s, "runs.preset_save", **P, params={"limit": limit}, **more)
+
+
+def preset_again(s: Hand) -> None:
+    do(s, "artifacts.set_status", id="p", status="archived")
+    preset(s, 9)
+
+
+def pipelines(s: Hand) -> list[Any]:
+    names = [one["name"] for one in s.read("pipeline.list").report["pipelines"]]
+    shown = [s.read("pipeline.show", name=name).report for name in names]
+    return sorted([one["id"], one["name"], one["latest"]] for one in shown)
+
+
+def pipeline(s: Hand, table: str = "raw.orders") -> None:
+    steps = [{"op": "lake", "args": {"table": table}}]
+    do(s, "pipeline.save", document={"schema_version": 1, "name": "daily", "steps": steps})
+
+
+def personals(make: Callable[[Hand], Any]) -> Callable[[Hand], None]:
+    """What `make` makes is personal's, for a copy to be taken of it."""
+
+    def before(_: Hand) -> None:
+        with inline_session("personal") as personal:
+            make(personal)
+
+    return before
+
+
+OVER = {"if_exists": "overwrite"}
+KINDS: dict[str, Kind] = {
+    "a copy of personal's query": Kind(
+        ("tenant.use_here", {"name": "personal:q"}), queries,
+        before=personals(lambda s: query(s, "select 1")),
+        since=lambda s: query(s, "select 1", "select 2"),
+        another=renamed_away("query.rename", "name", "q", lambda s: query(s, "select 1")),
+    ),
+    "a copy of personal's preset": Kind(
+        ("tenant.use_here", {"name": "personal:p"}), presets,
+        before=personals(preset),
+        since=lambda s: preset(s, 9, **OVER),
+        another=preset_again,
+    ),
+    "a copy of personal's document": Kind(
+        ("tenant.use_here", {"name": f"personal:{WHO}"}), own,
+        before=personals(note),
+        since=lambda s: do(s, "docs.save", doc=WHO, text="Written in"),
+        another=renamed_away("docs.rename", "doc", WHO, note),
+    ),
+    "a copy of personal's pipeline": Kind(
+        ("tenant.use_here", {"name": "personal:daily"}), pipelines,
+        before=personals(pipeline),
+        since=lambda s: pipeline(s, "raw.items"),
+    ),
+    "a query renamed": Kind(
+        ("query.rename", {"name": "q", "to": "q2"}), queries,
+        before=lambda s: query(s, "select 1"),
+        since=lambda s: do(s, "query.rename", name="q2", to="third"),
+        another=renamed_away("query.rename", "name", "q2", lambda s: query(s, "x", name="q2")),
+        first=("query.rename", {"name": "o", "to": "q"}),
+    ),
+    "a new query": Kind(
+        ("query.save", {**SAVED, "sql": "select 1", "after": 0}), queries,
+        before=lambda s: query(s, "select 9", name="other"),
+        since=lambda s: do(s, "query.save", **SAVED, sql="select 2", after=1),
+        another=renamed_away("query.rename", "name", "q", lambda s: query(s, "select 1")),
+    ),
+    "a new text of a query": Kind(
+        ("query.save", {**SAVED, "sql": "select 2"}), queries,
+        before=lambda s: query(s, "select 1"),
+        since=lambda s: do(s, "query.save", **SAVED, sql="select 3", after=2),
+        another=renamed_away("query.rename", "name", "q", lambda s: query(s, "select 2")),
+        first=("query.save", {**SAVED, "sql": "select 0"}),
+    ),
+    "an earlier text of a query": Kind(
+        ("query.save", {**SAVED, "sql": "select 1", "after": 2}), queries,
+        before=lambda s: query(s, "select 1", "select 2"),
+        since=lambda s: do(s, "query.save", **SAVED, sql="select 3", after=1),
+        another=renamed_away("query.rename", "name", "q", lambda s: query(s, "select 9")),
+    ),
+    "a new view": Kind(
+        ("artifacts.views", {"action": "save", "name": WHO, "filter": {"type": "query"}}), views,
+        since=lambda s: do(s, "artifacts.views", action="pin", name=WHO),
+        another=lambda s: do(
+            s, "artifacts.views", {"action": "delete", "name": WHO}, action="save", name=WHO,
+            filter={"type": "scope"},
+        ),
+    ),
+    "a view saved again": Kind(
+        ("artifacts.views", {"action": "save", "name": WHO, "filter": {"type": "query"}}), views,
+        before=lambda s: do(s, "artifacts.views", action="save", name=WHO, sort="name"),
+        since=lambda s: do(s, "artifacts.views", action="save", name=WHO, filter={"tags": ["x"]}),
+        another=lambda s: do(
+            s, "artifacts.views", {"action": "delete", "name": WHO}, action="save", name=WHO,
+            filter={"type": "scope"},
+        ),
+        first=("artifacts.views", {"action": "save", "name": WHO, "filter": {"tags": ["y"]}}),
+    ),
+    "a view deleted": Kind(
+        ("artifacts.views", {"action": "delete", "name": WHO}), views,
+        before=lambda s: do(
+            s, "artifacts.views", {"action": "save", "name": WHO, "sort": "name"},
+            action="pin", name=WHO,
+        ),
+        another=lambda s: do(s, "artifacts.views", action="save", name=WHO),
+        first=("artifacts.views", {"action": "unpin", "name": WHO}),
+    ),
+    "a view pinned": Kind(
+        ("artifacts.views", {"action": "pin", "name": WHO}), views,
+        before=lambda s: do(s, "artifacts.views", action="save", name=WHO),
+        since=lambda s: do(s, "artifacts.views", action="unpin", name=WHO),
+        first=("artifacts.views", {"action": "save", "name": WHO, "filter": {"tags": ["y"]}}),
+    ),
+    "an artifact pinned": Kind(
+        ("artifacts.views", {"action": "pin", "id": "x"}), views,
+        before=lambda s: ok(s.dispatch("storage.create", scope="x")),
+        since=lambda s: do(s, "artifacts.views", action="unpin", id="x"),
+    ),
+    "a note": Kind(
+        ("dataset.annotate", {"table": TABLE, "note": "Mine"}), table,
+        before=lambda s: lake(s, note="Old"),
+        since=lambda s: do(s, "dataset.annotate", table=TABLE, note="Theirs"),
+        another=another_table,
+        first=("dataset.annotate", {"table": TABLE, "note": "Older"}),
+    ),
+    "a contract": Kind(
+        ("dataset.contract", {"table": TABLE, "rules": UNIQUE}), table,
+        before=lambda s: lake(s, rules=NOT_NULL),
+        since=lambda s: do(s, "dataset.contract", table=TABLE, clear=True),
+        another=another_table,
+        first=("dataset.contract", {"table": TABLE, "clear": True}),
+    ),
+    "a contract cleared": Kind(
+        ("dataset.contract", {"table": TABLE, "clear": True}), table,
+        before=lambda s: lake(s, rules=[*NOT_NULL, CONSTANT]),
+        since=lambda s: do(s, "dataset.contract", table=TABLE, rules=UNIQUE),
+        first=("dataset.contract", {"table": TABLE, "rules": UNIQUE}),
+    ),
+    "a new preset": Kind(
+        ("runs.preset_save", {**P, "params": {"limit": 5}}), presets,
+        since=lambda s: preset(s, 9, **OVER),
+        another=preset_again,
+    ),
+    "a preset replaced": Kind(
+        ("runs.preset_save", {**P, "params": {"limit": 5}, **OVER}), presets,
+        before=lambda s: preset(s, 3, description="Three"),
+        since=lambda s: preset(s, 9, **OVER),
+        another=preset_again,
+        first=("runs.preset_save", {**P, "params": {"limit": 4}, **OVER, "description": "Four"}),
+    ),
+    "a new document": Kind(
+        ("docs.new", {"title": WHO, "text": "one"}), there,
+        since=lambda s: do(s, "docs.draft", id=there(s)[0][0], text="two", base=1),
+        another=renamed_away("docs.rename", "doc", WHO, note),
+    ),
+    "a document renamed": Kind(
+        ("docs.rename", {"doc": "Old", "to": WHO}), documents,
+        before=lambda s: note(s, "Old"),
+        since=lambda s: do(s, "docs.rename", doc=WHO, to="Third"),
+        another=renamed_away("docs.rename", "doc", WHO, note),
+        first=("docs.set_kind", {"doc": "Old", "kind": "decision"}),
+    ),
+    "a document's kind": Kind(
+        ("docs.set_kind", {"doc": WHO, "kind": "note"}), documents,
+        before=lambda s: do(
+            s, "docs.set_fields", doc=note(s, kind="decision"), fields={"status": "accepted"}
+        ),
+        since=lambda s: do(s, "docs.set_kind", doc=WHO, kind="idea"),
+        another=renamed_away("docs.rename", "doc", WHO, note),
+        first=("docs.set_fields", {"doc": WHO, "fields": {"status": "rejected"}}),
+    ),
+    "a document's field": Kind(
+        ("docs.set_fields", {"doc": WHO, "fields": {"status": "accepted"}}), documents,
+        before=lambda s: note(s, kind="decision"),
+        since=lambda s: do(s, "docs.set_fields", doc=WHO, fields={"status": "rejected"}),
+        another=renamed_away("docs.rename", "doc", WHO, lambda s: note(s, kind="decision")),
+        first=("docs.set_fields", {"doc": WHO, "fields": {"status": "superseded"}}),
+    ),
+    "a document archived": Kind(
+        ("docs.archive", {"doc": WHO}), documents, before=note,
+        since=lambda s: do(s, "docs.unarchive", doc=WHO),
+        first=("docs.rename", {"doc": "Old", "to": WHO}),
+    ),
+    "a document in lists again": Kind(
+        ("docs.unarchive", {"doc": WHO}), documents,
+        before=lambda s: do(s, "docs.archive", doc=note(s)),
+        since=lambda s: do(s, "docs.archive", doc=WHO),
+        first=("docs.archive", {"doc": WHO}),
+    ),
+    "a document in the trash": Kind(
+        ("docs.delete", {"doc": WHO}), documents, before=note,
+        since=lambda s: do(s, "docs.restore", doc=documents(s, "trashed")[0][0]),
+        first=("docs.rename", {"doc": "Old", "to": WHO}),
+    ),
+    "a document restored": Kind(
+        ("docs.restore", {"doc": ITS}), documents,
+        before=lambda s: do(s, "docs.delete", doc=note(s))["id"],
+        since=lambda s: do(s, "docs.save", doc=WHO, text="Written in since"),
+        another=renamed_away("docs.rename", "doc", WHO, note),
+        first=("docs.delete", {"doc": WHO}),
+    ),
+    "a version restored": Kind(
+        ("docs.save", {"doc": WHO, "from_version": 1}), documents,
+        before=lambda s: do(
+            s, "docs.save", {"doc": note(s), "text": "two"}, doc=WHO, text="three"
+        ),
+        since=lambda s: do(s, "docs.save", doc=WHO, text="four"),
+        another=renamed_away("docs.rename", "doc", WHO, note),
+        first=("docs.save", {"doc": WHO, "from_version": 2}),
+    ),
+    "a log of a day": Kind(
+        ("docs.daily", {}), there,
+        since=lambda s: do(s, "docs.save", doc=there(s)[0][0], text="- [ ] Later"),
+    ),
+    "a file renamed": Kind(
+        ("docs.library_rename", {"file": "a.txt", "to": WHO}), files, before=in_library,
+        since=lambda s: do(s, "docs.library_rename", file=WHO, to="third"),
+        first=("docs.library_set_source", {"file": "a.txt", "source": "x"}),
+    ),
+    "a file's source": Kind(
+        ("docs.library_set_source", {"file": "a.txt", "source": "x"}), files, before=in_library,
+        since=lambda s: do(s, "docs.library_set_source", file="a.txt", source="y"),
+        first=("docs.library_set_source", {"file": "a.txt", "source": "z"}),
+    ),
+    "a file in the trash": Kind(
+        ("docs.library_delete", {"file": "a.txt"}), files, before=in_library,
+        since=lambda s: do(s, "docs.library_restore", file="a.txt"),
+        first=("docs.library_rename", {"file": "b.txt", "to": "a.txt"}),
+    ),
+    "a file restored": Kind(
+        ("docs.library_restore", {"file": ITS}), files,
+        before=lambda s: do(s, "docs.library_delete", file=in_library(s))["id"],
+        since=lambda s: note(s, text="See ![[a.txt]]"),
+        first=("docs.library_delete", {"file": "a.txt"}),
+    ),
+}  # fmt: skip
+
+
+def made(page: Browser, s: Hand, kind: Kind, spell: str = "NFC") -> str:
+    """Make what it is of, then the change; its run. `spell`: how the letters of a name come, as
+    macOS gives one with each accent apart (NFD)."""
+    its = kind.before(s)
+    return change(page, kind.make[0], **given(kind.make[1], its, spell))
+
+
+def given(params: dict[str, Any], its: Any, spell: str = "NFC") -> dict[str, Any]:
+    texts = {key: value for key, value in params.items() if isinstance(value, str)}
+    named = {key: its if text == ITS else unicodedata.normalize(spell, text)
+             for key, text in texts.items()}  # fmt: skip
+    return params | named
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_change_is_taken_back_once_and_the_undo_is_no_change(page, hand, kind):
+    one = KINDS[kind]
+    one.before(hand)
+    was = one.state(hand)
+    run = change(page, one.make[0], **given(one.make[1], _of(hand, one), "NFD"))
+    assert one.state(hand) != was and listed(page) == [(one.make[0], True)]
+    assert undo(page, run) is None
+    assert one.state(hand) == was and listed(page) == []
+    again = undo(page, run)
+    assert again is not None and again["code"] == "CHANGE_NOT_FOUND"
+
+
+def _of(s: Hand, kind: Kind) -> str:
+    """The id of the one thing there is."""
+    return kind.state(s)[0][0] if ITS in kind.make[1].values() else ""
+
+
+@pytest.mark.parametrize("kind", [name for name, one in KINDS.items() if one.since])
+def test_what_was_changed_since_stays(page, hand, kind):
+    one = KINDS[kind]
+    run = made(page, hand, one)
+    assert one.since is not None
+    one.since(hand)
+    refused_and_left(page, hand, one, run)
+
+
+BY_ID = ("a document's kind", "a document's field", "a version restored")
+
+
+@pytest.mark.parametrize("kind", [name for name, one in KINDS.items() if one.another])
+def test_another_thing_of_its_name_is_not_touched(page, hand, kind):
+    """A document is found by its id, so one that has another title since can be put right all the
+    same, when that is not what was changed."""
+    one = KINDS[kind]
+    run = made(page, hand, one)
+    assert one.another is not None
+    ids = {row[0] for row in one.state(hand)} if kind in BY_ID else set()
+    one.another(hand)
+    if kind not in BY_ID:
+        refused_and_left(page, hand, one, run)
+        return
+    others = [row for row in one.state(hand) if row[0] not in ids]
+    now = [row for row in one.state(hand) if row[0] in ids]
+    assert undo(page, run) is None
+    assert [row for row in one.state(hand) if row[0] not in ids] == others != []
+    assert [row for row in one.state(hand) if row[0] in ids] != now
+
+
+def refused_and_left(page: Browser, s: Hand, kind: Kind, run: str) -> None:
+    now = kind.state(s)
+    error = undo(page, run)
+    assert error is not None and error["code"] == "CHANGED_SINCE", error
+    assert kind.state(s) == now
+
+
+@pytest.mark.parametrize("kind", [name for name, one in KINDS.items() if one.first])
+def test_two_changes_of_one_thing_are_taken_back_one_after_the_other(page, hand, kind):
+    """An undo puts back what lets the one before it go on."""
+    one = KINDS[kind]
+    assert one.first is not None
+    its = one.before(hand)
+    if one.first[1].get("name") == "o":  # it had another name before
+        do(hand, "query.rename", name="q", to="o")
+    elif one.first[0] == "docs.rename" and one.first[1]["doc"] == "Old":
+        do(hand, "docs.rename", doc=WHO, to="Old")
+    elif one.first[1].get("file") == "b.txt":
+        do(hand, "docs.library_rename", file="a.txt", to="b.txt")
+    elif kind in ("a document in lists again", "a document restored", "a file restored"):
+        do(hand, one.make[0], **given(one.make[1], its))  # so that it can be put away first
+    was = one.state(hand)
+    first = change(page, one.first[0], **given(one.first[1], its))
+    between = one.state(hand)
+    last = change(page, one.make[0], **given(one.make[1], its))
+    assert undo(page, last) is None
+    assert one.state(hand) == between
+    assert undo(page, first) is None
+    assert one.state(hand) == was and listed(page) == []
+
+
+# -- what is not of one kind ----------------------------------------------------------------------
+
+
+def test_every_kind_names_operations_and_params_there_are():
+    infos = {info.name: info for info in operations()}
+    for operation, back in BACKS.items():
+        fields = {field.name for field in dataclasses.fields(infos[operation].params_cls)}
+        assert {back.given, back.only} - {None} <= fields, operation
+
+
+def test_what_changed_nothing_is_no_change(page, hand):
+    note(hand)
+    for operation, params in (
+        ("docs.unarchive", {"doc": WHO}),
+        ("docs.set_kind", {"doc": WHO, "kind": "note"}),
+        ("docs.rename", {"doc": WHO, "to": WHO}),
+    ):
+        reply = page.post(f"{ACME}make/{operation}", {"params": params})
+        assert "runs_made" not in reply.json(), reply.text
+    assert listed(page) == []
+
+
+def takes_dry_run(kind: Kind) -> bool:
+    handler = changing.handler_of(kind.make[0])
+    assert handler is not None
+    return "dry_run" in {field.name for field in dataclasses.fields(handler.params_cls)}
+
+
+@pytest.mark.parametrize("kind", [name for name, one in KINDS.items() if takes_dry_run(one)])
+def test_a_dry_run_is_no_change(page, hand, kind):
+    one = KINDS[kind]
+    one.before(hand)
+    params = given(one.make[1], _of(hand, one)) | {"dry_run": True}
+    said = page.post(f"{ACME}make/{one.make[0]}", {"params": params}).json()
+    if "started" in said:
+        said = ended(page, said["started"])
+        assert said["status"] == "success", said
+    assert not said.get("runs_made") and "error" not in said, said
+    assert listed(page) == []
+
+
+def test_several_runs_of_one_act_go_back_together_or_none_does(page, hand):
+    texts = [change(page, "docs.new", title=title, text="x") for title in ("A", "B", "C")]
+    do(hand, "docs.save", doc="A", text="Written in")
+    error = undo(page, texts[2], *texts[:2])  # the one that can't go is the last to be looked at
+    assert error is not None and error["code"] == "CHANGED_SINCE"
+    assert len(there(hand)) == 3
+    assert undo(page, texts[2], texts[1]) is None
+    assert [row[1] for row in there(hand)] == ["A"]
+    assert listed(page) == [("docs.new", True)]  # nothing says yet that it can't
+
+
+def typed(s: Hand, of: str) -> tuple[Any, ...]:
+    """The edit of a query that waits to be saved, and the revision it began from."""
+    now = s.read("query.typed", of=of).report
+    return now["sql"], now["after"]
+
+
+def own_queries(s: Hand) -> list[Any]:
+    return [row for row in queries(s) if not row[0].startswith("personal:")]
+
+
+def its_id(s: Hand, name: str = "q") -> str:
+    return s.read("query.show", name=name).report["id"]
+
+
+@pytest.mark.parametrize("new", ["select 2", "select 1"], ids=["a new text", "an earlier text"])
+@pytest.mark.parametrize("typed_by", ["the page that saved", "another tab"])
+def test_an_edit_of_a_query_that_waits_stays_when_a_save_is_taken_back(page, hand, new, typed_by):
+    """The save took the draft it was typed as. What was typed since is another one, which no undo
+    takes, saves or throws away."""
+    query(hand, "select 1", *(["select 3"] if new == "select 1" else []))
+    [[of, _, before, _]] = queries(hand)
+    page_of = {"writer": "page one", "number": 1}
+    do(hand, "query.draft", of=of, sql=new, after=before, **page_of)
+    run = change(page, "query.save", **SAVED, sql=new, after=before, of=of,
+                 **page_of | {"number": 2})  # fmt: skip
+    [[_, _, after, _]] = queries(hand)
+    assert after != before
+    assert typed(hand, of)[0] is None
+    who = {"writer": "page one", "number": 3} if typed_by == "the page that saved" else {
+        "writer": "page two", "number": 1}  # fmt: skip
+    do(hand, "query.draft", of=of, sql="select 'typed", after=after, **who)
+    assert undo(page, run) is None
+    assert [row[2] for row in queries(hand)] == [before]
+    assert typed(hand, of) == ("select 'typed", after)
+    # and it goes on: the next text of its page is kept, and can be saved over the latest there is
+    do(hand, "query.draft", of=of, sql="select 4", after=after, **who | {"number": 9})
+    assert typed(hand, of)[0] == "select 4"
+    do(hand, "query.save", **SAVED, sql="select 4", after=before, of=of, **who | {"number": 10})
+    assert typed(hand, of)[0] is None
+
+
+@pytest.mark.parametrize("made", ["saved", "copied from personal"])
+def test_a_new_query_with_an_edit_that_waits_is_not_archived(page, hand, made):
+    """Its page would go from under who types in it, in whichever tab that is."""
+    if made == "saved":
+        run = change(page, "query.save", **SAVED, sql="select 1", after=0)
+    else:
+        personals(lambda s: query(s, "select 1"))(hand)
+        run = change(page, "tenant.use_here", name="personal:q")
+    of = its_id(hand)
+    do(hand, "query.draft", of=of, sql="select 2")
+    error = undo(page, run)
+    assert error is not None and error["code"] == "CHANGED_SINCE", error
+    assert "an edit of it was typed since" in error["message"]
+    assert [len(own_queries(hand)), typed(hand, of)[0]] == [1, "select 2"]
+    do(hand, "query.draft", of=of, discard=True, base=1)
+    assert undo(page, run) is None
+    assert own_queries(hand) == []
+
+
+def test_a_title_that_was_taken_over_and_a_file_that_was_moved_have_no_undo(page, hand):
+    in_library(hand)
+    in_library(hand, "b.txt", "two")
+    note(hand, text="See ![[b.txt]]")
+    do(hand, "docs.library_delete", file="b.txt")
+    params = {"file": "a.txt", "to": "b.txt", "take_over": True}
+    said = page.post(f"{ACME}make/docs.library_rename", {"params": params}).json()
+    assert [one["undoable"] for one in said["runs_made"]] == [False], said
+    path = toft_home().parent / "c.txt"
+    path.write_text("three", encoding="utf-8")
+    params = {"file": str(path), "mode": "move"}
+    said = page.post(f"{ACME}make/docs.library_add", {"params": params}).json()
+    assert [one["undoable"] for one in said["runs_made"]] == [False], said
+    assert listed(page) == [("docs.library_add", False), ("docs.library_rename", False)]
+
+
+def test_a_file_that_was_added_goes_back_unless_a_document_shows_it(page, hand):
+    path = toft_home().parent / "c.txt"
+    path.write_text("three", encoding="utf-8")
+    run = change(page, "docs.library_add", file=str(path))
+    doc = note(hand, text="See ![[c.txt]]")
+    error = undo(page, run)
+    assert error is not None and "a document shows it" in error["message"]
+    do(hand, "docs.delete", doc=doc)
+    assert undo(page, run) is None
+    assert [row[2] for row in files(hand)] == ["trashed"]
+
+
+TENANTS = "/api/tenants/"
+
+
+@pytest.mark.parametrize("act", ["archive", "unarchive"])
+def test_a_tenant_goes_back_by_the_one_it_was_and_as_it_was(page, act):
+    def tenant(name: str = "beta") -> Any:
+        with TenantCommands() as commands:
+            shown = commands.read("tenant.show", name=name)
+        return shown.report.get("status")
+
+    def made(which: str) -> str:
+        (made,) = page.post(f"{TENANTS}beta/{which}", {}).json()["runs_made"]
+        assert made["undoable"], made
+        return made["run_id"]
+
+    with TenantCommands() as commands:
+        ok(commands.dispatch("tenant.create", name="beta"))
+    if act == "unarchive":
+        made("archive")
+    was = tenant()
+    run = made(act)
+    assert tenant() != was and undo(page, run, of=TENANTS) is None and tenant() == was
+    run = made(act)
+    opposite = "unarchive" if act == "archive" else "archive"
+    time.sleep(1.1)  # when it was archived is kept to the second
+    with TenantCommands() as commands:
+        for one in (opposite, act):  # another hand took it back, and made it anew
+            ok(commands.dispatch(f"tenant.{one}", name="beta"))
+    now = tenant()
+    error = undo(page, run, of=TENANTS)
+    if act == "archive":  # at another time
+        assert error is not None and error["code"] == "CHANGED_SINCE"
+        assert tenant() == now
+    error = undo(page, new_id(), of=TENANTS)
+    assert error is not None and error["code"] == "CHANGE_NOT_FOUND"
+
+
+def test_a_change_is_not_taken_back_in_another_level_than_its_own(page, hand):
+    with TenantCommands() as commands:
+        ok(commands.dispatch("tenant.create", name="beta"))
+    run = change(page, "artifacts.views", action="save", name=WHO)
+    with inline_session("beta") as beta:  # which has one that looks the same
+        do(beta, "artifacts.views", action="save", name=WHO)
+        error = undo(page, run, of="/api/levels/beta/")
+        assert error is not None and error["code"] == "CHANGE_NOT_FOUND"
+        assert len(views(beta)[0]) == 1
+    assert len(views(hand)[0]) == 1 and undo(page, run) is None and views(hand)[0] == []
+
+
+@pytest.mark.parametrize("kind", [name for name in KINDS if name.startswith("a copy of")])
+def test_a_copy_that_was_archived_since_is_left_so(page, hand, kind):
+    run = made(page, hand, KINDS[kind])
+    (copy,) = page.get(f"{ACME}runs/{run}").json()["artifacts"]
+    do(hand, "artifacts.set_status", id=copy["id"], status="archived")
+    refused_and_left(page, hand, KINDS[kind], run)
+
+
+def test_a_backup_that_was_just_made_is_deleted_again(page, hand):
+    secret = {"passphrase": "marker-of-a-passphrase"}
+    began = page.post(f"{ACME}make/backup.create", {"params": {**secret, "dry_run": True}}).json()
+    said = ended(page, began["started"])
+    assert (said["status"], said.get("runs_made") or []) == ("success", []) and listed(page) == []
+    run = change(page, "backup.create", **secret)
+    assert len(hand.read("backup.list").report["backups"]) == 1
+    assert undo(page, run) is None
+    assert hand.read("backup.list").report["backups"] == [] and listed(page) == []
+
+
+def test_it_is_kept_for_an_hour_in_one_console_and_never_more_than_so_many(monkeypatch):
+    now = [0.0]
+    kept = Backs(lambda: now[0])
+    things = {"doc": "one"}
+
+    class Fake:
+        run_id = "R1"
+        status = backs.ENDED_WELL[0]
+        report = {"name": "v"}
+
+    def read(operation: str, **params: Any) -> Any:
+        shows = {"filter": things["doc"], "columns": [], "sort": None}
+        views = [{"name": "v", "pinned": False, **shows}]
+        return {"views": views, "pins": []}
+
+    def make() -> Any:
+        things["doc"] += "+"
+        return Fake
+
+    kept.call("acme", "artifacts.views", {"action": "save", "name": "v"}, read, make)
+    assert kept.can("R1") and not kept.can("R2")
+    now[0] = backs.KEPT_S - 1
+    assert kept.can("R1")
+    now[0] = backs.KEPT_S + 1
+    assert not kept.can("R1")
+    now[0] = 0.0
+    monkeypatch.setattr(backs, "KEPT_MOST", 3)
+    for at in range(5):
+        Fake.run_id = f"R{at}"
+        kept.call("acme", "artifacts.views", {"action": "save", "name": "v"}, read, make)
+    assert [kept.can(f"R{at}") for at in range(5)] == [False, False, True, True, True]
+
+
+def test_a_console_that_starts_anew_says_that_it_can_not_undo_what_no_module_keeps(page, hand):
+    run = change(page, "docs.new", title=WHO, text="one")
+    page.console.backs._kept.clear()
+    assert listed(page) == [("docs.new", False)]
+    error = undo(page, run)
+    assert error is not None and error["code"] == "CHANGE_NOT_FOUND"
+    assert "while the console runs" in error["message"] and len(there(hand)) == 1
+
+
+def test_a_thing_that_can_not_be_read_is_said_and_nothing_is_changed(page, hand, monkeypatch):
+    run = change(page, "docs.new", title=WHO, text="one")
+
+    def busy(*_: Any, **__: Any) -> Any:
+        raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "locked", "Close it.")
+
+    monkeypatch.setitem(BACKS, "docs.new", dataclasses.replace(BACKS["docs.new"], find=busy))
+    error = undo(page, run)
+    assert error is not None and error["code"] == "CATALOG_BUSY" and len(there(hand)) == 1
+
+
+def test_a_file_goes_back_once_its_link_is_out_of_the_text_kept_as_a_version_or_not(page, hand):
+    """As files that were dropped into a text do, whose page takes the links out first."""
+    doc = note(hand, text="x")
+    path = toft_home().parent / "c.txt"
+    path.write_text("three", encoding="utf-8")
+    run = change(page, "docs.library_add", file=str(path))
+    edit = hand.read("docs.show", doc=doc).report["edit"]
+    do(hand, "docs.draft", id=doc, text="x ![[c.txt]]", base=edit)
+    do(hand, "docs.save", doc=doc)
+    error = undo(page, run)
+    assert error is not None and "a document shows it" in error["message"]
+    now = hand.read("docs.show", doc=doc).report["edit"]
+    do(hand, "docs.draft", id=doc, text="x", base=now)
+    assert undo(page, run) is None

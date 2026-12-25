@@ -61,7 +61,7 @@ describe('the open sessions', () => {
     await page.press('Enter')
     expect(page.of('/01BBB/finish', 'POST')).toHaveLength(1)
     expect(page.all('tbody tr')).toHaveLength(1)
-    expect(page.the('[role=status]', '').textContent).toMatch(/Finished.*can't be undone/s)
+    expect(page.the('.notice', '').textContent).toMatch(/Finished.*can't be undone/s)
   })
   it('say why one that is still live is not finished', async () => {
     const page = await open('/l/acme/sessions', {
@@ -71,7 +71,7 @@ describe('the open sessions', () => {
     await page.click(page.button('Finish now'))
     await later(500) // the question takes no key before
     await page.press('Enter')
-    expect(page.the('[role=alert]', '').textContent).toContain('Close it where it runs.')
+    expect(page.the('.notice', '').textContent).toContain('Close it where it runs.')
     expect(page.all('tbody tr')).toHaveLength(1)
   })
   it('hold the console’s own, which ends with it', async () => {

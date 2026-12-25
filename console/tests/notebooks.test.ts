@@ -226,7 +226,7 @@ describe('stopping it', () => {
     await confirm(page)
     await settled()
     expect(page.all('[role=alert]')).toEqual([])
-    expect(page.the('[role=status]', 'Stopped JupyterLab').textContent).toContain('its temp folder is in use')
+    expect(page.the('.notice', 'Stopped JupyterLab').textContent).toContain('its temp folder is in use')
   })
   it('gives the focus back when it is not done', async () => {
     const page = await go()
@@ -483,7 +483,7 @@ describe('beside it', () => {
     expect(page.of('/cancel', 'POST')).toEqual([])
     await confirm(page)
     expect(page.of('/cancel', 'POST')).toHaveLength(1)
-    expect(page.the('[role=status]', '').textContent).toContain('Cancelled echo.register')
+    expect(page.the('.notice', '').textContent).toContain('Cancelled echo.register')
     expect(document.activeElement?.textContent).toBe('Open the run and its log') // the button may be gone
   })
   it('one that is not cancelled after all has the focus where it was', async () => {
@@ -545,7 +545,7 @@ describe('beside it', () => {
     expect(asks).toContain(BESIDE.session?.jobs.length ? 'Its running jobs go on' : 'It has no running job')
     await confirm(page)
     expect(page.of(`/sessions/${token}/finish`, 'POST')).toHaveLength(1)
-    expect(page.the('[role=alert]', '').textContent).toContain('Close it where it runs.')
+    expect(page.the('.notice', '').textContent).toContain('Close it where it runs.')
   })
   it('an answer for the notebook that was in front before is dropped', async () => {
     const waits: Record<string, (value: object) => void> = {}

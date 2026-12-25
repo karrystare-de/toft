@@ -27,6 +27,7 @@ from toft.dispatch.dispatcher import (
     refuse_unless_caller,
     refuse_unless_session,
     refuse_unless_sessions_module,
+    runs_told,
 )
 from toft.dispatch.doctor import DOCTOR, DoctorNote, is_doctor, notes_of
 from toft.dispatch.downloads import Delivery
@@ -161,6 +162,7 @@ __all__ = [
     "refuse_unless_caller",
     "refuse_unless_session",
     "refuse_unless_sessions_module",
+    "runs_told",
     "safe_name",
     "scrubbed",
     "ticket_params",

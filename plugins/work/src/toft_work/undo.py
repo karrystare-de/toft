@@ -7,11 +7,14 @@ gave, the links it changed, and what it made. Undo holds that against what is th
 transaction, and puts it back: CHANGED_SINCE,
 with nothing changed, when a later change set the same thing, or when anything at all was done to
 what it made: here, or by another door, which artifacts is asked for (`Titled.marks`). So undoing
-a repeating task's `done` takes the next one away again, and nothing of the owner's with it.
+a repeating task's `done` takes the next one away again, and nothing of the owner's with it. What
+an undo puts back is as the change before that one left it (`WorkCatalog.same_again`), so several
+changes of one task are undone one after the other, down to the one that made it.
 
 The last `CHANGES_KEPT` are kept, each once and for an hour: what one replaced may be a secret
 typed by mistake. The next change erases those whose hour is over. A change another module's
-operation asked for is that module's to take back, by the run it named (`toft_work.many`)."""
+operation asked for is that module's to take back, by the run it named (`toft_work.many`).
+`work.undoable` says which there are, for the page of a run and for Ctrl+Z in the console."""
 
 from __future__ import annotations
 
@@ -21,9 +24,10 @@ from typing import Any
 
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.params import Params
 from toft.dispatch import Outcome, Request
 from toft_work import clock
-from toft_work.base import WorkChange
+from toft_work.base import WorkChange, WorkRead
 from toft_work.belonging import initiative_in
 from toft_work.catalog import (
     CHANGES_KEPT,
@@ -107,7 +111,7 @@ class Undo(WorkChange):
                 take_back(catalog, what, marks)
                 catalog.drop_change(run_id)
                 titles = {id_: [now, was] for id_, (was, now) in what.titles.items()}
-                left = Left(gone=list(what.made), titles=titles, of=kind.TYPE)
+                left = Left(gone=list(what.made), titles=titles, at=what.at, of=kind.TYPE)
                 if left:
                     catalog.begin(request.run_id, stamp(clock.now()), left, back=True)
         back = list(dict.fromkeys((*what.rows, *what.titles)))
@@ -115,7 +119,7 @@ class Undo(WorkChange):
             initiatives = list(catalog.rows(InitiativeRow, back))
         # someone may have renamed one just now: theirs stays, which is said
         warnings = settle(kind, request.run_id, left) if left else ()
-        warnings += tasks.tell(back)
+        warnings += tasks.tell(back, request.run_id, what.at)
         report = {"undone": kept.operation, "run_id": kept.run_id,
                   "tasks": [id_ for id_ in back if id_ not in initiatives],
                   "initiatives": initiatives, "removed": list(what.made)}  # fmt: skip
@@ -147,6 +151,34 @@ class Undo(WorkChange):
             raise exc
         for one in about.values():
             refuse_archived(one, its.words)
+
+
+class Undoable(WorkRead):
+    """The changes that `work.undo` can still take back, the newest first (screens only).
+
+    Each names the task or the initiative that it changed first, or made."""
+
+    name = "work.undoable"
+    params_cls = Params
+    hidden = True
+
+    def on_handle(self, request: Request[Params]) -> Outcome:
+        catalog = self.tasks.catalog()
+        if catalog is None:
+            return Outcome(report={"changes": []})
+        with catalog:
+            kept = catalog.kept_changes()
+        return Outcome(report={"changes": [_told(one) for one in kept]})
+
+
+def _told(kept: ChangeRow) -> dict[str, str | None]:
+    what = kept.journal
+    return {
+        "run_id": kept.run_id,
+        "operation": kept.operation,
+        "artifact": next(iter((*what.rows, *what.titles, *what.made)), None),
+        "made_at": kept.made_at,
+    }
 
 
 def refuse_retitled(
@@ -186,7 +218,7 @@ def take_back(catalog: WorkCatalog, what: Journal, marks: Mapping[str, Any]) -> 
     rows = catalog.either({*what.rows, *what.made})
     if what.made.keys() - rows.keys():
         raise changed_since("what it made is gone")
-    for row in changed_ones(catalog, what.made, rows, marks):
+    for row in changed_ones(catalog, what, rows, marks):
         raise worked_on(row, what.made)
     for id_, columns in what.rows.items():
         if (row := rows.get(id_)) is None:
@@ -201,20 +233,25 @@ def take_back(catalog: WorkCatalog, what: Journal, marks: Mapping[str, Any]) -> 
                 raise changed_since(f"its {column.removesuffix('_id').replace('_', ' ')} was "
                                     "changed again")  # fmt: skip
         catalog.change(row, **{column: before for column, (before, _) in columns.items()})
+        before, after = what.edits.get(id_, (0, 0))
+        if row.edit == after:  # nothing else changed it since
+            catalog.same_again(id_, before, after + 1)
     catalog.delete(what.made)
 
 
 def changed_ones[R: (Row, TaskRow)](
-    catalog: WorkCatalog, made: Mapping[str, Any], rows: Mapping[str, R], marks: Mapping[str, Any]
+    catalog: WorkCatalog, what: Journal, rows: Mapping[str, R], marks: Mapping[str, Any]
 ) -> Iterator[R]:
-    """Those of what a change `made`, each with what artifacts held on it then, to which anything
-    was done since, here or by another door; `rows` are there still, with those `marks`."""
-    for id_, mark in made.items():
+    """Those of what a change made, each with what artifacts held on it then, to which anything
+    was done since, here or by another door, and not undone; `rows` are there still, with those
+    `marks`."""
+    for id_, mark in what.made.items():
         row = rows.get(id_)
         if row is None:
             continue
-        others = [sub for sub in catalog.subtasks(id_) if sub.id not in made]
-        if row.edit != 1 or others or marks.get(id_) != mark:
+        others = [sub for sub in catalog.subtasks(id_) if sub.id not in what.made]
+        _, left = what.edits.get(id_, [0, 1])
+        if row.edit != left or others or marks.get(id_) != mark:
             yield row
 
 

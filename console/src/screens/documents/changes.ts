@@ -1,19 +1,24 @@
 // The changes a page makes of documents and of library files: each a run of its own, one at a time,
-// with a notice. What takes one back is another operation of `docs` (`docs.restore` after
-// `docs.delete`).
+// with a notice and its Undo.
 import { type Failure, inLevel, post } from '../../api'
 import { butFor, useInTurn, useOneAtATime } from '../../changes'
 import { attempt, changed, tell } from '../../notices'
+import { takenBack, type Told, type Undo } from '../../undos'
+import { flushed } from './keeper'
 
 /** An operation of `docs` on one of them, by the end of its address, and what it is given. */
 export type Step = [what: string, given?: object]
-interface Told {
+interface Said {
   text: string
-  /** What takes it back, when something does. */
-  back?: Step
   /** Whether it changed nothing. */
   same?: boolean
 }
+/** What takes back that a document was made (`id`), once what was typed in it is kept: it goes to the
+ * trash, unless somebody wrote in it. */
+export const unmake = (made: Told, level: string, id: string, then?: () => unknown): Undo => takenBack(made, then, async (undo) => {
+  await flushed(level, id)
+  return await undo()
+})
 interface How {
   /** Done before it: have what was typed kept, say. */
   first?: () => Promise<unknown>
@@ -33,20 +38,19 @@ export function useDocumentChanges(level: () => string, then: () => Promise<unkn
   const queued = useInTurn()
   /** Do one of `id`, after the one that is being made; `said` tells what was done, from its answer.
    * True when it was done. */
-  function inTurn<T>(id: string, [what, given]: Step, said: (answer: T) => Told, { first, rewrites, refused, known = [] }: How = {}): Promise<boolean> {
+  function inTurn<T>(id: string, [what, given]: Step, said: (answer: T) => Said, { first, rewrites, refused, known = [] }: How = {}): Promise<boolean> {
     const there = level() // where it was made, wherever the reader is by the time of an undo
-    const one = ([path, body]: Step) => post<T>(inLevel(there, of, id, path), body)
     const within: Within = rewrites ? rewriting : (make) => make()
     return queued(() => within(async () => {
-      let answer: T | undefined
+      let answer: (T & Told) | undefined
       const done = await attempt(async () => {
         await first?.()
-        return butFor(known, answer = await one([what, given]))
+        return butFor(known, answer = await post<T & Told>(inLevel(there, of, id, what), given))
       }, refused)
-      if (done) {
-        const { text, back, same } = said(answer as T)
+      if (done && answer) {
+        const { text, same } = said(answer)
         if (same) tell(text)
-        else changed(text, back && (() => within(() => one(back).finally(then))))
+        else changed(text, takenBack(answer, undefined, (undo) => within(() => undo().finally(then))))
       }
       await then()
       return done

@@ -1,13 +1,13 @@
 // The calls about one thing, a project or a runtime, on its page: those that were started here, and
 // those that run history says still go on. They are in the memory of the browser's page, so that who
 // leaves and comes back finds each as it is by then; after a reload history has those that run.
-import { computed, ref, type ShallowRef, shallowRef } from 'vue'
+import { computed, ref, type ShallowRef, shallowRef, watch } from 'vue'
 import { Failure, failureOf, get, inLevel, type Issue, post } from '../../api'
 import { usePoll } from '../../poll'
 import { wentWell } from '../../status'
 import type { Run, RunRow } from '../runs/shapes'
 import type { Begun, Started } from '../search/form'
-import { awaited, make } from '../search/started'
+import { awaited, followAt, make, runs as goesOn } from '../search/started'
 
 export interface Ended { status: string; errors: Issue[]; warnings: Issue[]; report: Record<string, unknown> | null }
 export interface Call {
@@ -47,6 +47,33 @@ const endOf = ({ status, errors, warnings, report }: Started): Ended =>
 const pastOf = ({ status, result }: Run): Ended =>
   ({ status, errors: result?.errors ?? [], warnings: result?.warnings ?? [], report: result?.report ?? null })
 
+function change(calls: ShallowRef<Call[]>, key: string, to: Partial<Call>): void {
+  calls.value = calls.value.map((call) => (call.key === key ? { ...call, ...to } : call))
+}
+const put = (calls: ShallowRef<Call[]>, key: string): void => { calls.value = calls.value.filter((call) => call.key !== key) }
+/** Follow one that was started here to its end, also when its page is left meanwhile: a notice says
+ * then how it ended. */
+async function toItsEnd(level: string, calls: ShallowRef<Call[]>, key: string, started: string): Promise<void> {
+  const [at, find] = [inLevel(level, 'started', started), () => calls.value.find((one) => one.key === key)]
+  awaited.add(at)
+  try {
+    const now = await followAt<Started>(at, started, ({ ended }) => ended, {
+      runs: goesOn, aside: true, told: () => undefined, // the shell says that the console gives no answer
+      see: ({ run_id: run, can_cancel: stops = false }) => {
+        const call = find()
+        if (call && (run !== call.run_id || (stops && !call.stops))) change(calls, key, { run_id: run, stops: stops || call.stops })
+      },
+    })
+    change(calls, key, { ended: endOf(now) })
+    if (wentWell(find()?.ended?.status ?? '')) find()?.well?.()
+  } catch { // the console does not say: whether it ran, and how it went, run history does
+    if (find()?.run_id) change(calls, key, { started: null })
+    else put(calls, key)
+  } finally {
+    awaited.delete(at)
+  }
+}
+
 /** Start a call. What it `asks` first is given back in place of a start, unless `said` answers that;
  * one of tier S2 asks once more then. */
 async function start(level: string, operation: string, params: Params, said: string[]): Promise<Begun> {
@@ -63,50 +90,31 @@ export function useCalls(about: About, went: () => void) {
   const calls = callsOf(about)
   const going = computed(() => calls.value.filter(({ ended }) => !ended))
 
-  function change(key: string, to: Partial<Call>): void {
-    calls.value = calls.value.map((call) => (call.key === key ? { ...call, ...to } : call))
-  }
+  watch(calls, (now, was) => {
+    if (now.some(({ key, ended }) => ended && was.some((one) => one.key === key && !one.ended))) went()
+  })
   function add(call: Pick<Call, 'operation' | 'says'> & Partial<Call>): Call {
     const one: Call = { key: crypto.randomUUID(), started: null, run_id: null, at: new Date().toISOString(), stops: false, ended: null, ...call }
     let over = 0
     calls.value = [one, ...calls.value].filter(({ ended }) => !ended || ++over <= KEPT)
     return one
   }
-  function end(call: Call, ended: Ended): void {
-    if (call.started) awaited.delete(inLevel(level, 'started', call.started))
-    change(call.key, { ended })
-    if (wentWell(ended.status)) call.well?.()
-    went()
-  }
 
-  /** How each that goes on is by now. One the console forgot is asked of run history. */
-  const { failure: lost } = usePoll<{ key: string; now: Started | Run | null }[]>({
-    ask: (signal) => Promise.all(going.value.filter((call) => call.started ?? call.run_id).map(async ({ key, started, run_id: run }) => {
-      if (!started) return { key, now: await get<Run>(inLevel(level, 'runs', run ?? ''), {}, signal) }
-      try {
-        return { key, now: await get<Started>(inLevel(level, 'started', started), {}, signal) }
-      } catch (error) {
-        if (failureOf(error).code !== 'STARTED_NOT_FOUND') throw error
-        return { key, now: null }
-      }
-    })),
+  /** Those that go on and that the console does not follow for its pages: run history says how. */
+  const past = computed(() => going.value.filter(({ started, run_id: run }) => !started && run))
+  const { failure: lost } = usePoll<{ key: string; now: Run }[]>({
+    ask: (signal) => Promise.all(past.value.map(async ({ key, run_id: run }) => ({ key, now: await get<Run>(inLevel(level, 'runs', run ?? ''), {}, signal) }))),
     got: (said) => {
       for (const { key, now } of said) {
         const call = calls.value.find((one) => one.key === key)
         if (!call || call.ended) continue
-        if (now?.can_cancel && !call.stops) change(key, { stops: true })
-        if (!now) {
-          if (call.run_id) change(key, { started: null })
-          else put(key) // whether it ran, and how it went, run history says
-        } else if ('ended' in now) {
-          if (now.run_id !== call.run_id) change(key, { run_id: now.run_id })
-          if (now.ended) end(call, endOf(now))
-        } else if (now.status !== 'running') end(call, pastOf(now))
+        if (now.can_cancel && !call.stops) change(calls, key, { stops: true })
+        if (now.status !== 'running') change(calls, key, { ended: pastOf(now) })
       }
     },
-    every: () => (!going.value.length ? null : going.value.some(({ started }) => started) ? 700 : 2000),
+    every: () => (past.value.length ? 2000 : null),
     soon: () => true,
-    key: () => going.value.map(({ key, started }) => key + (started ?? '')).join(),
+    key: () => past.value.map(({ key }) => key).join(),
     own: 'all', // each call says its own
   })
 
@@ -147,8 +155,7 @@ export function useCalls(about: About, went: () => void) {
   }
   /** Show how a call goes that a form of the page started. */
   function follow(started: string, operation: string, says: string, well?: () => void): void {
-    awaited.add(inLevel(level, 'started', started))
-    add({ started, operation, says, well })
+    void toItsEnd(level, calls, add({ started, operation, says, well }).key, started)
   }
   /** What `operation` would do: its dry run, which is a run too, and no call to follow. */
   async function look(operation: string, params: Params): Promise<Ended> {
@@ -159,7 +166,6 @@ export function useCalls(about: About, went: () => void) {
       looking.value = looking.value.filter((one) => one !== operation)
     }
   }
-  const put = (key: string): void => { calls.value = calls.value.filter((call) => call.key !== key) }
-  return { level, calls, going, lost, busy, begin, follow, look, put }
+  return { level, calls, going, lost, busy, begin, follow, look, put: (key: string) => put(calls, key) }
 }
 export type Calls = ReturnType<typeof useCalls>

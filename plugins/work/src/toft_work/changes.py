@@ -324,7 +324,7 @@ class SetStatus(Several[StatusParams, Move]):
                 one["next_id"] = made[one["id"]].rows[0].id
         # those it changed, and when it changed none those it named: `@last` is one of them still
         touched = (*(changed or found), *(a.rows[0].id for a in made.values()))
-        warnings += told(left) + tasks.tell(changed)
+        warnings += told(left) + tasks.tell(changed, request.run_id)
         return Outcome(report=report, warnings=warnings, artifacts=touched)
 
     def line(self, step: Move) -> Report:
@@ -380,16 +380,16 @@ class Update(WorkChange):
             parent = tasks.to_change(p.parent, self.name)
         if title == found.title:
             title = None
-        making = Making(tasks, request.run_id)
+        making, at = Making(tasks, request.run_id), None
         try:
             if title is not None:  # the artifact's; put back if the rest can't be changed
                 making.begin(renaming={found.id: [title, found.title]})
-                tasks.rename(found.id, title, found.title)
-            row, report = self.changed(request, making, found, parent, title)
+                at = tasks.rename(found.id, title, found.title)
+            row, report = self.changed(request, making, found, parent, title, at)
         except BaseException:
             making.take_back()
             raise
-        warnings = tasks.tell([found.id]) if report["changed"] else ()
+        warnings = tasks.tell([found.id], request.run_id) if report["changed"] else ()
         rule = rule_of(row, clock.today())
         report = {
             "id": found.id,
@@ -410,8 +410,10 @@ class Update(WorkChange):
         found: Task,
         parent: Task | None,
         title: str | None,
+        at: list[str] | None,
     ) -> tuple[TaskRow, Report]:
-        """Change the row; it as it is then, and what is said of the change."""
+        """Change the row; it as it is then, and what is said of the change. `at`: when its artifact
+        was last changed before it got the `title`, and then."""
         with self.tasks.to_write() as catalog, changing(catalog, request, making) as journal:
             row = catalog.task(found.id)
             if row is None:  # undone just now
@@ -422,8 +424,8 @@ class Update(WorkChange):
                     refuse_parent(catalog, parent.id, found.id)
                 new["parent_id"] = None if parent is None else parent.id
             changed = catalog.change(row, **new)
-            if title is not None:
-                journal.titles[found.id] = [found.title, title]
+            if title is not None and at is not None:
+                journal.titles[found.id], journal.at[found.id] = [found.title, title], at
             now = catalog.task(found.id)
         assert now is not None  # it was just changed
         report = {

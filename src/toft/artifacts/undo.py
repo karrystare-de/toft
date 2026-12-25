@@ -8,11 +8,15 @@ after it held it against what is there now:
 - a tag it added goes and one it removed comes back, whatever happened to the other tags;
 - any other column goes back only while it still holds what the change set, else CHANGED_SINCE:
   to undo it would take the later change back too;
-- a link it added goes, and one it dropped comes back as it was (its id, its writer, its time).
+- a link it added goes, and one it dropped comes back as it was (its id, its writer, its time);
+- when nothing else changed the artifact since, it is said to be last changed when it was before:
+  so the change before this one finds it as it left it, and can be undone next.
 
 A change a module makes for a call of its own (storage archives a trashed scope's artifact) is
 not kept: the module's operation is what takes it back. The last `CHANGES_KEPT` are kept, each
-until it is undone, or until the first change to the level's artifacts after `UNDO_FOR`."""
+until it is undone, for an hour (`UNDO_FOR`): the first change to the level's artifacts after that
+erases it. `artifacts.undoable` says which there are, for the page of a run and for Ctrl+Z in the
+console."""
 
 from __future__ import annotations
 
@@ -24,6 +28,7 @@ from toft.artifacts import fields
 from toft.artifacts.base import ArtifactsHandler, Report, change, refuse_cycle
 from toft.artifacts.catalog import CHANGES_KEPT, ArtifactCatalog, ArtifactRow, ChangeRow, LinkRow
 from toft.artifacts.levels import Levels
+from toft.artifacts.reads import Read
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.dispatch import Request
@@ -67,6 +72,28 @@ class Undo(ArtifactsHandler):
         return {"id": kept.artifact, "undone": kept.operation, "run_id": kept.run_id}
 
 
+class Undoable(Read):
+    """The changes that `artifacts.undo` can still take back, the newest first (screens only)."""
+
+    name = "artifacts.undoable"
+    hidden = True
+    recorded = False
+
+    def run(self, levels: Levels, p: Params, r: Request) -> Report:
+        kept = levels.own.kept_changes() if levels.own is not None else ()
+        return {
+            "changes": [
+                {
+                    "run_id": one.run_id,
+                    "operation": one.operation,
+                    "artifact": one.artifact,
+                    "made_at": one.made_at,
+                }
+                for one in kept
+            ]
+        }
+
+
 def take_back(cat: ArtifactCatalog, kept: ChangeRow) -> None:
     """Put back what a change replaced; CHANGED_SINCE when it isn't as the change left it."""
     what = kept.journal
@@ -87,6 +114,9 @@ def take_back(cat: ArtifactCatalog, kept: ChangeRow) -> None:
             else:
                 back[column] = before
         put_back(cat, row, back)
+        before, after = what.at.get(artifact_id, (None, None))
+        if before is not None and row.updated_at == after:
+            cat.changed_at(artifact_id, before)
     for link in what.dropped:
         old = LinkRow(**link)
         if cat.link_between(old.source_id, old.type, old.target) is None:
@@ -124,4 +154,4 @@ def changed_since(why: str) -> HandlerError:
     )
 
 
-HANDLERS = (Undo,)
+HANDLERS = (Undo, Undoable)

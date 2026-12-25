@@ -187,7 +187,7 @@ def test_an_archive_that_took_no_millisecond_is_among_the_profile_s_runs(page):
 def test_an_add_gives_what_the_command_would(page):
     given = {"host": "db1", "port": "1521", "ssl": "true", "note": "a=b, c"}
     made = add(page, settings=given, tag="", classification="restricted", secret="")
-    assert made.keys() == {"name", "id", "has_secret", "run_id", "warnings"}
+    assert made.keys() == {"name", "id", "has_secret", "run_id", "runs_made", "warnings"}
     one = listed(page)["erp"]
     assert one["settings"] == {"host": "db1", "port": 1521, "ssl": True, "note": "a=b, c"}
     assert (one["environment"], one["classification"]) == (None, "restricted")
@@ -269,6 +269,17 @@ def test_archiving_deletes_the_secret_and_the_profile_is_still_listed(page, secr
     assert runs(page)[0] == "vault.archive"
 
 
+def test_archiving_one_is_no_change_to_undo(page):
+    """Its secret is deleted: neither Ctrl+Z nor a run's page brings the profile back without it."""
+    add(page, secret=SECRET)
+    run = said(archive(page))["run_id"]
+    assert said(page.get(f"{ACME}/changes"))["changes"] == []
+    shown = said(page.get(f"{ACME}/runs/{run}"))
+    children = [child["run_id"] for child in shown["children"]]
+    assert children and shown["undo"] is False
+    assert not any(said(page.get(f"{ACME}/runs/{child}"))["undo"] for child in children)
+
+
 def test_a_page_that_is_out_of_date_archives_no_other_profile_of_that_name(page, secrets):
     """It was archived elsewhere, and another one was added under its name since."""
     old = add(page, secret=SECRET)["id"]
@@ -317,7 +328,7 @@ def test_a_production_profile_is_tested_after_a_yes_in_a_session_of_production(p
 def test_a_copy_is_on_the_clipboard_and_the_page_is_told_how_long(page, clipboard):
     add(page, secret=SECRET)
     done = said(page.post(f"{VAULT}/profile/erp/copy"))
-    assert done.keys() == {"profile", "copy", "clears_in_s", "run_id", "warnings"}
+    assert done.keys() == {"profile", "copy", "clears_in_s", "run_id", "runs_made", "warnings"}
     assert clipboard.text == SECRET and done["clears_in_s"] == 30
     clipboard.pass_time(12)
     now = said(page.get(f"{VAULT}/copied"))

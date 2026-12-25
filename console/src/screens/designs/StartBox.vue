@@ -109,7 +109,7 @@ async function takeBack(): Promise<void> {
   busy.value = 'It is being taken back'
   refused.value = null
   const { project, run_id } = halfway.value
-  const back = ({ stays }: { undone: string; stays?: string[] }) => {
+  const back = ({ stays }: { stays?: string[] }) => {
     emit('close')
     return `Took back what was made of the project ${visible(project)}${stays?.length ? `, but not all of it: ${stays.map(visible).join('; ')}` : ''} (docs.undo).`
   }

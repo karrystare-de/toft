@@ -8,6 +8,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import { labelOf, notActive } from '../../levels'
 import { changed, tellFailure } from '../../notices'
 import { visible } from '../../text'
+import { takenBack } from '../../undos'
 import { type Copied, showing, type Theirs } from './shapes'
 import UseBox from './UseBox.vue'
 
@@ -49,14 +50,14 @@ async function take(to: string): Promise<Failure | null> {
   const goes = isHere() && !many
   const address = showing(level, { ...copy, kind: of.kind })
   const isShown = () => router.currentRoute.value.path === router.resolve(address).path
-  async function takeBack(): Promise<void> {
-    await post(inLevel(level, 'artifacts', copy.id, 'status'), { status: 'archived' })
+  const back = takenBack(copy, undefined, async (undo) => {
+    await undo() // it archives the copy
     emit('made')
     if (isShown()) await router.push(showing(level, of)) // the copy's page has nothing to show now
-  }
+  })
   changed(
-    `Copied ${visible(of.name)} into ${visible(labelOf(level))} as ${visible(copy.name)} (tenant.use_here).`, takeBack,
-    goes ? undefined : { label: 'Open', run: () => router.push(address) }, copy.warnings,
+    `Copied ${visible(of.name)} into ${visible(labelOf(level))} as ${visible(copy.name)} (tenant.use_here).`, back,
+    { act: goes ? undefined : { label: 'Open', run: () => router.push(address) }, warnings: copy.warnings },
   )
   emit('made')
   if (isHere()) using.value = false

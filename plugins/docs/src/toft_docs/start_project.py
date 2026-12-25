@@ -96,7 +96,7 @@ class StartProject(DocsChange):
     name = "docs.start_project"
     params_cls = StartProjectParams
     history_keys = (
-        "id", "project", "project_id", "kind", "stage_was", "stage", "left_out", "dry_run",
+        "id", "project", "project_id", "kind", "stage_was", "stage", "left_out", "dry_run", "undo",
     )  # fmt: skip
     tables = {
         "tasks": {"line": int, "title": str, "id": str},

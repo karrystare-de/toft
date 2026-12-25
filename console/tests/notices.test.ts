@@ -5,6 +5,7 @@ import { createApp, h, ref } from 'vue'
 import ConfirmBox from '../src/components/ConfirmBox.vue'
 import FormBox from '../src/components/FormBox.vue'
 import { changed, tell, tellFailure } from '../src/notices'
+import { inPage } from '../src/undos'
 import { close, open, settled } from './page'
 
 const over = ref<string[]>([])
@@ -30,7 +31,7 @@ const place = () => document.querySelector('.notice')?.closest('dialog')?.getAtt
 
 it('the notice is in what is open over the page, and in the page again after it', async () => {
   await open('/l/acme/runs', {})
-  changed('Renamed a to b', async () => {})
+  changed('Renamed a to b', inPage('acme', async () => {}))
   await settled()
   expect(place()).toBe('the page')
   for (const names of [['form'], ['form', 'confirm'], ['form'], ['other form'], []]) {
@@ -47,16 +48,25 @@ it('it is in the search over the page too', async () => {
   await page.press('Escape')
   expect(place()).toBe('the page')
 })
+it('what is open over the page hides what was changed: nothing goes back there without a notice', async () => {
+  const page = await open('/l/acme/runs', {})
+  await shows('confirm')
+  for (const keys of ['Ctrl+Z', 'Alt+Z']) await page.press(keys)
+  expect([page.of('/changes'), document.querySelector('.notice')]).toEqual([[], null])
+  await shows()
+  await page.press('Ctrl+Z')
+  expect(page.of('/changes')).toHaveLength(1)
+})
 it.each([[[]], [['form']], [['confirm']], [['form', 'confirm']]])('its keys and its buttons do what they say with %j open', async (names) => {
   const page = await open('/l/acme/runs', {})
   const done: string[] = []
   await shows(...names)
   for (const how of ['key', 'press']) {
     const does = async (keys: string, label: string) => (how === 'key' ? page.press(keys) : page.click(page.button(label)))
-    changed('Renamed a to b', async () => { done.push(`undone by ${how}`) })
+    changed('Renamed a to b', inPage('acme', async () => { done.push(`undone by ${how}`) }))
     await settled()
     await does('Alt+Z', 'Undo')
-    expect(page.text).toContain('Undone.')
+    expect(page.text).toContain('Undone: Renamed a to b')
     tellFailure({ code: 'X', message: 'It failed.' }, { label: 'Open it', run: () => { done.push(`opened by ${how}`) } })
     await settled()
     await does('Alt+D', 'Open it')

@@ -195,12 +195,15 @@ _ORDER = f"""ORDER BY t.closed_at IS NOT NULL, t.closed_at DESC, t.due IS NULL, 
 @dataclass
 class Journal:
     """What a change replaced: per task or initiative each column it set, with its value before
-    and after; each title, before and after; those it made, each with what artifacts held on it
-    then (`Titled.marks`); and the links it made and took away, with what left the inbox, as
-    `artifacts.relink` reports them."""
+    and after, and its `edit` before and after (`edits`); each title, before and after, and when
+    its artifact was last changed before and after that (`at`); those it made, each with what
+    artifacts held on it then (`Titled.marks`); and the links it made and took away, with what
+    left the inbox, as `artifacts.relink` reports them."""
 
     rows: dict[str, dict[str, list[Any]]] = field(default_factory=dict)
+    edits: dict[str, list[int]] = field(default_factory=dict)
     titles: dict[str, list[str]] = field(default_factory=dict)
+    at: dict[str, list[str]] = field(default_factory=dict)
     made: dict[str, dict[str, Any]] = field(default_factory=dict)
     links: dict[str, list[Any]] = field(default_factory=dict)
 
@@ -226,13 +229,15 @@ class ChangeRow:
 class Left:
     """What there is to do with artifacts for a change whose rows are not written, or are taken
     back (`toft_work.halfway`): the titles of what it was making, the artifacts that go, and per
-    task or initiative the title it may have now and the one it is to have; and the type of all
+    task or initiative the title it may have now and the one it is to have, with when its artifact
+    was last changed before and after the title that is taken back (`at`); and the type of all
     these, as one change is of tasks or of initiatives. `change`: the run another module named it
     by (`work.create_for`, `work.undo_for`)."""
 
     making: list[str] = field(default_factory=list)
     gone: list[str] = field(default_factory=list)
     titles: dict[str, list[str]] = field(default_factory=dict)
+    at: dict[str, list[str]] = field(default_factory=dict)
     of: str = "task"
     change: str = ""
 
@@ -368,6 +373,8 @@ class WorkCatalog(Catalog):
             f"INSERT INTO {TABLES[type(row)]} ({_named(values)}) VALUES ({marks})",
             tuple(values.values()),
         )
+        if self.journal is not None:
+            self.journal.edits[row.id] = [0, row.edit]
 
     def change(self, row: Row, **changes: Any) -> bool:
         """Set `changes` (column: value) on what is `row` now; whether any is new."""
@@ -377,6 +384,8 @@ class WorkCatalog(Catalog):
         if self.journal is not None:
             kept = self.journal.rows.setdefault(row.id, {})
             kept.update({name: [getattr(row, name), value] for name, value in new.items()})
+            before, after = self.journal.edits.get(row.id, [row.edit, row.edit])
+            self.journal.edits[row.id] = [before, after + 1]
         sets = ", ".join(f'"{column}" = ?' for column in new)
         self.execute(
             f"UPDATE {TABLES[type(row)]} SET {sets}, edit = edit + 1 WHERE id = ?",
@@ -448,12 +457,43 @@ class WorkCatalog(Catalog):
         sql = "SELECT * FROM changes WHERE run_id = ? AND made_at > ? AND operation != ?"
         return self.one(sql, (run_id, _undoable_after(), CREATE_FOR), row=ChangeRow)
 
-    def made_for(self, change: str) -> dict[str, Any] | None:
+    def made_for(self, change: str) -> Journal | None:
         """The tasks that `work.create_for` made for another module's run `change`, in their
-        order, each with what artifacts held on it then; None when it made none."""
+        order, each with what artifacts held on it then (`made`); None when it made none."""
         sql = "SELECT * FROM changes WHERE run_id = ? AND operation = ?"
         found = self.one(sql, (change, CREATE_FOR), row=ChangeRow)
-        return None if found is None else found.journal.made
+        return None if found is None else found.journal
+
+    def kept_changes(self) -> list[ChangeRow]:
+        """The owner's that can still be undone, the newest first."""
+        sql = "SELECT * FROM changes WHERE made_at > ? AND operation != ? ORDER BY run_id DESC"
+        return self.query(sql, (_undoable_after(), CREATE_FOR), row=ChangeRow)
+
+    def same_again(self, id_: str, edit: int, now: int) -> None:
+        """An undo put one back as it was at `edit`, and that is its edit `now`: the change that
+        left it so finds it as it left it, and can be undone next: the owner's, or the one of
+        another module that made it."""
+        for kept in self.query("SELECT * FROM changes", row=ChangeRow):
+            what = kept.journal
+            if id_ in what.edits and what.edits[id_][1] == edit:
+                what.edits[id_][1] = now
+                self._keep_again(kept.run_id, what)
+
+    def keep_times(self, run_id: str, times: Mapping[str, list[str]]) -> None:
+        """Keep with a change when the artifacts of what it changed were last changed, before it
+        and by it: that is told once the change is made."""
+        kept = self.kept_change(run_id)
+        if kept is None:  # it changed nothing, or no owner made it
+            return
+        what = kept.journal
+        for id_, (before, after) in times.items():
+            had = what.at.get(id_)  # it got another title first
+            what.at[id_] = [had[0] if had and had[1] == before else before, after]
+        self._keep_again(run_id, what)
+
+    def _keep_again(self, run_id: str, what: Journal) -> None:
+        sql = "UPDATE changes SET what = ? WHERE run_id = ?"
+        self.execute(sql, (json.dumps(asdict(what)), run_id))
 
     def drop_change(self, run_id: str) -> None:
         self.execute("DELETE FROM changes WHERE run_id = ?", (run_id,))

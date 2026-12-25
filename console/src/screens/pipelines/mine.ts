@@ -3,6 +3,7 @@
 // told to forget it once the page has it, or when the browser's page goes.
 import { shallowRef } from 'vue'
 import { failureOf, get, inLevel, sayLast } from '../../api'
+import { atOnce, saw, turn, useClaim } from '../../following'
 import { usePoll } from '../../poll'
 import { useKept } from '../../visits'
 import { awaited } from '../search/started'
@@ -17,6 +18,7 @@ export function useMine(level: () => string, went: () => void) {
   useKept('the run this page started', mine, true)
   const callOf = ({ started }: Mine) => inLevel(level(), 'started', started)
 
+  useClaim(() => mine.value?.started)
   const { failure } = usePoll<{ of: Mine; answer: Answer } | null>({
     ask: async (signal) => {
       const of = mine.value
@@ -37,10 +39,12 @@ export function useMine(level: () => string, went: () => void) {
       if (answer.ended) {
         awaited.delete(callOf(of))
         sayLast(`${callOf(of)}/left`, {})
+        saw(of.started)
       }
       if (answer.ended || answer.run_id !== (of.answer?.run_id ?? null)) went()
     },
-    every: () => (mine.value && !mine.value.answer?.ended ? 700 : null),
+    every: () => (mine.value && !mine.value.answer?.ended ? 1000 : null),
+    turn: () => (mine.value && !mine.value.answer?.ended ? mine.value.answer ? turn() : atOnce() : undefined),
     soon: () => true,
     key: () => mine.value?.started,
     own: 'all', // the run's warnings stand with how it went

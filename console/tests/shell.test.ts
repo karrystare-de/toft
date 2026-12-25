@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { changed } from '../src/notices'
+import { inPage } from '../src/undos'
 import { GLOBAL, GROUPS } from '../src/screens'
 import { type Asked, close, counts, later, open, refused, row, settled, START } from './page'
 
@@ -83,7 +84,7 @@ describe('the level switcher', () => {
     expect(at()).toBe('/l/borealis/runs')
     expect(page.text).not.toContain('acme-only')
     await later(20_000)
-    expect(page.asked.every((a) => a.path.startsWith('/api/levels/borealis/'))).toBe(true)
+    expect(page.asked.every((a) => a.path === '/api/calls' || a.path.startsWith('/api/levels/borealis/'))).toBe(true)
     borealis({ runs: [row('B', { about: 'borealis-only' })], more: false })
     await settled()
     expect(page.text).toContain('borealis-only')
@@ -127,7 +128,7 @@ describe('global', () => {
     expect(page.the('main a', 'acme').textContent).toMatch(/9 runs today.*2 failed.*1 running/)
     expect(page.the('main a', 'Personal').textContent).toMatch(/0 runs today/)
     expect(page.the('main a', 'borealis').textContent).toContain('broken')
-    expect(page.asked.every((a) => a.path.endsWith('/runs/counts'))).toBe(true)
+    expect(page.asked.every((a) => a.path === '/api/calls' || a.path.endsWith('/runs/counts'))).toBe(true)
     await page.click(page.the('main a', 'borealis'))
     expect(at()).toBe('/l/borealis/runs')
   })
@@ -192,21 +193,21 @@ describe('a notice', () => {
   it('offers Undo for what can be undone, by its key too, then goes away', async () => {
     const page = await open('/l/acme/runs')
     const undo = vi.fn(async () => {})
-    changed('Moved to raw', undo)
+    changed('Moved to raw', inPage('acme', undo))
     await settled()
-    expect(page.the('[role=status]', '').textContent).toContain('Moved to raw')
+    expect(page.the('.notice', '').textContent).toContain('Moved to raw')
     await page.press('Alt+Z')
     expect(undo).toHaveBeenCalledTimes(1)
-    expect(page.text).toContain('Undone.')
+    expect(page.text).toContain('Undone: Moved to raw')
     await later(7000)
-    expect(page.text).not.toContain('Undone.')
+    expect(page.text).not.toContain('Undone: Moved to raw')
   })
   it('says so when a change can’t be undone', async () => {
     const page = await open('/l/acme/runs')
-    changed('Finished session T')
+    changed('Finished session T', undefined)
     await settled()
-    expect(page.the('[role=status]', '').textContent).toContain('This can\'t be undone')
-    expect(page.all('[role=status] button').length).toBe(1) // to close it
+    expect(page.the('.notice', '').textContent).toContain('This can\'t be undone')
+    expect(page.all('.notice button').length).toBe(1) // to close it
     await page.press('Alt+H')
     expect(page.text).not.toContain('Finished session')
   })

@@ -11,6 +11,7 @@ import { attempt, changed } from '../../notices'
 import { usePoll } from '../../poll'
 import { fileName, visible } from '../../text'
 import { startedAt, until, wholeMoment } from '../../time'
+import { takenBack, type Told } from '../../undos'
 import { openedBy } from '../runs/filters'
 import FinishBox from '../runs/FinishBox.vue'
 import type { Session } from '../runs/shapes'
@@ -49,7 +50,8 @@ async function finish(): Promise<void> {
   const one = finishing.value
   finishing.value = null
   if (!one) return
-  if (await attempt(() => post(inLevel(props.level, 'sessions', one.token, 'finish')))) changed(`Finished the session of ${whose(one)}.`)
+  let answer: Told = {}
+  if (await attempt(async () => (answer = await post<Told>(inLevel(props.level, 'sessions', one.token, 'finish'))))) changed(`Finished the session of ${whose(one)}.`, takenBack(answer))
   await ask()
 }
 const whose = (one: Session) => visible(one.notebook ? fileName(one.notebook) : openedBy(one.opened_by))

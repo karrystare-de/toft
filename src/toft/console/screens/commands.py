@@ -13,7 +13,6 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from toft import modules
-from toft.console.levels import CANCELLED
 from toft.console.screens.base import Action, Asked, Place, Report, Route
 from toft.console.screens.fields import (
     error_said,
@@ -24,13 +23,13 @@ from toft.console.screens.fields import (
     usage,
 )
 from toft.console.screens.production import weighed
-from toft.console.starts import Started
-from toft.contracts import ExecutionResult, Issue, Status
+from toft.console.starts import Started, can_cancel, progress_of
+from toft.contracts import ExecutionResult, Issue
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.kept import given_again
 from toft.core.params import FieldInfo, Wrong, describe, parse, parse_part, problems_in
 from toft.core.redact import redact
-from toft.dispatch import Handler, OperationInfo, Returns, asked_first, programs
+from toft.dispatch import Handler, OperationInfo, Returns, asked_first
 
 NAMES_SHOWN = 50  # names in one answer
 GIVEN_ONCE = ("tenant.promote",)  # its answer may hold whole texts of the owner's
@@ -297,15 +296,12 @@ def going(place: Place, path: Mapping[str, str]) -> Report | None:
 
 
 def _said(call: Started) -> Report:
-    ended = call.ended  # asked once, as it may end meanwhile
-    done, total = call.progress or (0, 0)
     return {
         "operation": call.operation,
-        "ended": ended,
+        "ended": call.ended,
         "run_id": call.run_id,
-        "progress": {"done": done, "total": total} if total and not ended else None,
-        # it waits for a program, which `runs.cancel` ends; a job's own run says that of it
-        "can_cancel": call.run_id is not None and programs.waiting(call.run_id),
+        "progress": progress_of(call),
+        "can_cancel": can_cancel(call),
     }
 
 
@@ -324,7 +320,7 @@ def started(asked: Asked) -> Report:
     said["run_id"] = call.run_id
     if call.failure is not None:
         said |= {
-            "status": "cancelled" if call.failure.code == CANCELLED else Status.FAILED,
+            "status": call.status,
             "report": {},
             "cut": {},
             "errors": [error_said(call.failure, ())],
@@ -333,6 +329,8 @@ def started(asked: Asked) -> Report:
         asked.warnings += call.result.warnings
         fields = next(i.params_cls for i in asked.operations() if i.name == call.operation)
         said |= answer(call.result, describe(fields))
+    if call.runs_made:
+        said["runs_made"] = list(call.runs_made)
     if call.operation in GIVEN_ONCE:
         asked.taken(call.id)
     return said

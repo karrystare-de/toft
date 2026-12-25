@@ -5,7 +5,7 @@ import type { Started } from '../src/screens/search/form'
 import { ABOUT, grouped, groupOf } from '../src/screens/tools/groups'
 import { matching, type Tool } from '../src/screens/tools/tools'
 import { formOf, REAL } from './answers'
-import { type Answers, type Asked, close, focused, later, open, refused, row, settled } from './page'
+import { type Answers, type Asked, close, focused, later, open, refused, row, settled, undoneBy } from './page'
 
 afterEach(close)
 const LEVEL = '/api/levels/acme'
@@ -257,10 +257,11 @@ describe('the presets to run', () => {
     expect(location.pathname).toBe('/l/acme/tools') // more may be taken from here
     expect(page.of('/presets').length).toBeGreaterThan(asked)
     expect(focused()).toContain('Use here')
-    page.answers[`POST ${LEVEL}/artifacts/${REAL.use.copy.id}/status`] = {}
+    const undo = `/changes/${REAL.use.copy.runs_made?.[0]?.run_id}/undo`
+    page.answers[`POST ${LEVEL}${undo}`] = {}
     const once = page.of('/presets').length
     await page.press('Alt+Z')
-    expect(page.of(`${REAL.use.copy.id}/status`, 'POST').map(({ body }) => body)).toEqual([{ status: 'archived' }])
+    expect(page.of(undo, 'POST')).toHaveLength(1)
     expect(page.of('/presets').length).toBeGreaterThan(once) // the copy is gone from the list
     expect(location.pathname).toBe('/l/acme/tools') // the reader was not on its page
   })
@@ -376,7 +377,7 @@ describe('a restore from its form', () => {
     }
     expect(asked).toBeGreaterThan(5)
     over = true
-    for (let step = 0; step < 10 && !result().includes('EXPORT_NOT_DECRYPTED'); step += 1) await later(100)
+    for (let step = 0; step < 21 && !result().includes('EXPORT_NOT_DECRYPTED'); step += 1) await later(100)
     expect(result()).toContain('EXPORT_NOT_DECRYPTED') // soon
     expect(note(page)).toBe('')
     await later(6000)
@@ -475,12 +476,12 @@ describe('an operation’s page', () => {
     await page.press('Ctrl+Enter')
     expect(times()).toBe(1) // history has no run of it yet
     page.answers[`${LEVEL}/started/S1`] = began
-    await later(1000)
+    await later(2100)
     expect(times()).toBe(2)
     await later(3000)
     expect(times()).toBe(2)
     page.answers[`${LEVEL}/started/S1`] = ended
-    await later(1000)
+    await later(2100)
     expect(times()).toBe(3)
     await later(60_000)
     expect(times()).toBe(3)
@@ -695,7 +696,7 @@ describe('a form', () => {
   const looked = `POST ${at('storage.create')}/command`
   const saves = (page: Page) => page.of('/presets', 'POST').map(({ body }) => body)
   it('is saved as a preset under a name, with what it is for', async () => {
-    const page = await show('storage.create', { [looked]: COMMAND, [`POST ${LEVEL}/presets`]: SAVED, [`POST ${LEVEL}/artifacts/P1/status`]: {} })
+    const page = await show('storage.create', { [looked]: COMMAND, [`POST ${LEVEL}/presets`]: () => ({ ...SAVED, ...undoneBy() }) })
     await page.fill('scope', 'raw')
     page.button('Save as preset').focus()
     await page.press('Alt+S')
@@ -711,7 +712,7 @@ describe('a form', () => {
     expect(focused()).toContain('Save as preset')
     expect(sent(page)).toEqual([]) // nothing ran
     await page.press('Alt+Z')
-    expect(page.of('/artifacts/P1/status', 'POST').map(({ body }) => body)).toEqual([{ status: 'archived' }])
+    expect(page.of('/changes/RUN1/undo', 'POST')).toHaveLength(1)
   })
   it('with something wrong in it says so on the field, and keeps nothing', async () => {
     const page = await show('storage.create', { [looked]: REAL.tools.wrong })

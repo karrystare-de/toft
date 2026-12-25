@@ -356,10 +356,10 @@ def test_two_pages_that_edit_the_list_at_once_lose_nobodys_words(real):
 def test_a_change_is_undone_by_its_run_and_not_once_another_came(real):
     said(real.post(f"{ACME}/settings/words", {"words": ["Contoso"], "base": 0}))
     second = said(real.post(f"{ACME}/settings/words", {"words": [], "base": 1}))
-    undone = said(real.post(f"{ACME}/settings/undo", {"run_id": second["undo"]}))
+    undone = said(real.post(f"{ACME}/changes/{second['undo']}/undo"))
     assert words(real) == ["Contoso"] and undone["word_count"] == 1
     said(real.post(f"{ACME}/settings/words", {"words": ["ORA7"]}))
-    refused(real.post(f"{ACME}/settings/undo", {"run_id": undone["undo"]}), 409, "CHANGED_SINCE")
+    refused(real.post(f"{ACME}/changes/{undone['undo']}/undo"), 409, "CHANGED_SINCE")
     assert words(real) == ["ORA7"]
 
 
@@ -386,7 +386,7 @@ def test_the_words_are_in_no_answer_of_another_level_or_of_the_tenants(acme_and_
             return browser.post(f"{ACME}/settings/words", {"words": words, "base": base})
 
         replies = [change([WORD], 0), change([WORD, "ORA7"], 1), change([WORD], 0)]
-        replies.append(browser.post(f"{ACME}/settings/undo", {"run_id": replies[1].json()["undo"]}))
+        replies.append(browser.post(f"{ACME}/changes/{replies[1].json()['undo']}/undo"))
         assert [reply.status for reply in replies] == [200, 200, 409, 200]
         assert words(browser) == [WORD]
         addresses = [ALL, "/api/start", f"{ACME}/runs?all=true", f"{ACME}/search?text={part}"]

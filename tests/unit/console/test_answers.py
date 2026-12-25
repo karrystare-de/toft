@@ -83,6 +83,8 @@ SAME = {
     "last_run_at": "2026-12-22T14:00:00.000+00:00",
     "moved_at": "2026-12-22T14:00:00.000+00:00",
     "made_at": "2026-12-22T14:00:00.000+00:00",
+    "began_at": "2026-12-22T14:00:00.000+00:00",
+    "ended_at": "2026-12-22T14:00:07.000+00:00",
     "archived_at": "2026-12-22T14:00:00.000+00:00",
     "changed_at": "2026-12-22T14:00:00.000+00:00",
     "draft_at": "2026-12-22T14:00:00.000+00:00",
@@ -319,7 +321,7 @@ def tenants_of(browser: Browser) -> dict[str, Any]:
             "personal": get("/api/levels/personal/settings"),
         },
         "words_saved": saved,
-        "words_undone": post(f"{at}/undo", {"run_id": saved["undo"]}),
+        "words_undone": post(f"/api/levels/acme/changes/{saved['undo']}/undo"),
         "words_refused": post(f"{at}/words", given),
         "word_refused": post(f"{at}/words", {"words": ["Acme", "or\x00a7"], "base": 2}),
         "tenant_made": made,
@@ -1512,6 +1514,15 @@ def notebooks_of(browser: Browser, start_job, machine, monkeypatch) -> dict[str,
     return json.loads(text.replace("notebooks\\\\", "notebooks/").replace("q3\\\\", "q3/"))
 
 
+def numbered(told: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """With ids of its own for each, so that the other ids stay as they were."""
+    ids = {"id", "run_id"}
+    return [
+        {key: f"{key}-{nth}" if key in ids and value else value for key, value in one.items()}
+        for nth, one in enumerate(told)
+    ]
+
+
 @pytest.fixture
 def answers(tmp_path, start_job, gone_session, monkeypatch, notebook_machine) -> dict[str, Any]:
     """What the console answers of a level with a run of each kind."""
@@ -1587,6 +1598,9 @@ def answers(tmp_path, start_job, gone_session, monkeypatch, notebook_machine) ->
                 "use": used_here(browser),
                 "projects": projects_of(monkeypatch),
                 "runtimes": runtimes_of(monkeypatch) | {"resetting": resetting(monkeypatch)},
+                # the last two, so the other ids stay as they were
+                "changes": numbered(get("levels/acme/changes")["changes"]),
+                "calls": numbered(get("calls")["calls"]),
             }
         )
 

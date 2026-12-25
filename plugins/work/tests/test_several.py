@@ -50,6 +50,27 @@ def test_many_tasks_get_one_day_in_one_change_with_one_undo(s):
     assert dues(s, *ids) == [None, "2026-12-21", "2026-12-01"]
 
 
+@pytest.mark.parametrize(("operation", "given"), EACH)
+def test_two_changes_of_many_are_undone_one_after_the_other(s, operation, given):
+    """Down to the ones that made them: an undo leaves each as the change before it left it."""
+    made = [ok(s.dispatch("work.create", title=title)) for title in "ab"]
+    ids = [one["id"] for one in made]
+    before = [show(s, id_) for id_ in ids]
+    runs_made = [
+        ok(give(s, operation, *ids, **given))["undo"],
+        ok(give(s, "set_due", ids[0], due="today"))["undo"],
+        ok(give(s, "set_priority", *ids, priority="low"))["undo"],
+    ]
+    refused(s.dispatch("work.undo", run_id=made[0]["undo"]), "CHANGED_SINCE")
+    for run in reversed(runs_made):
+        ok(s.dispatch("work.undo", run_id=run))
+    now = [show(s, id_) for id_ in ids]
+    assert [{**one, "edit": 0} for one in now] == [{**one, "edit": 0} for one in before]
+    for one in made:
+        ok(s.dispatch("work.undo", run_id=one["undo"]))
+    assert listed(s, status="all") == []
+
+
 def test_many_tasks_get_one_priority(s):
     ids = [new(s, "a"), new(s, "b", priority="high"), new(s, "c", priority="low")]
     result = give(s, "set_priority", *ids, priority="high")

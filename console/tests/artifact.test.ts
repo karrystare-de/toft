@@ -3,14 +3,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { openIn } from '../src/screens/artifacts/address'
 import { artifactOf, REAL } from './answers'
-import { type Answers, type Asked, close, focused, later, open, refused, settled } from './page'
+import { type Answers, type Asked, close, focused, later, madeBy, open, refused, settled } from './page'
 
 afterEach(close)
 const LEVEL = '/api/levels/acme'
 const linked = artifactOf('linked')
 const ID = linked.artifact.id
 const AT = `${LEVEL}/artifacts/${ID}`
-const RUN = REAL.changed.undo ?? ''
+const RUN = REAL.changed.runs_made?.[0]?.run_id ?? ''
 const project = { ...linked, artifact: { ...linked.artifact, type: 'project' } }
 const ANSWERS: Answers = {
   [AT]: linked, [`${AT}/runs`]: REAL.touched, [`${LEVEL}/artifacts/words`]: REAL.words, [`POST ${AT}/visit`]: {},
@@ -104,7 +104,7 @@ describe('a change', () => {
     expect(focused()).toContain('Tag')
     await page.press('Alt+Z')
     expect(did(page)).toEqual([[`artifacts/${ID}/tag`, { tags: ['eu'] }], [`changes/${RUN}/undo`, {}]])
-    expect(notice(page)).toContain('Undone.')
+    expect(notice(page)).toContain('Undone: ')
   })
   it('offers the tags there are as they are, and shows what one hides', async () => {
     const bad = 'x\u202Ey'
@@ -114,7 +114,7 @@ describe('a change', () => {
     expect([option?.getAttribute('value'), option?.getAttribute('label')]).toEqual([bad, 'x⟨202E⟩y'])
   })
   it('that was so already is no change, and has no Undo', async () => {
-    const page = await show(changes(`artifacts/${ID}/tag`, { undo: null }))
+    const page = await show(changes(`artifacts/${ID}/tag`, { runs_made: undefined }))
     await page.press('Alt+G')
     await page.fill('A tag; it may be nested: orders/daily', 'orders')
     await page.press('Enter')
@@ -127,7 +127,7 @@ describe('a change', () => {
     await page.fill('A tag; it may be nested: orders/daily', 'eu')
     await page.press('Enter')
     await page.press('Alt+Z')
-    expect(notice(page)).toContain('it was changed since')
+    expect(notice(page)).toContain('It was changed since')
     expect(notice(page)).toContain('Change it by hand.')
   })
   it('removes a tag', async () => {
@@ -332,7 +332,7 @@ describe('its stage', () => {
   const pick = (page: Page, stage: string) => page.fill('Stage', stage)
   it('says what is still open of a design before it goes ahead, and moves it all the same', async () => {
     const warnings = [...unfinished, { code: 'SEARCH_BEHIND', message: 'the search is behind', hint: null }]
-    const page = await show({ [AT]: aDesign, [`POST ${AT}/stage`]: { undo: RUN, warnings } })
+    const page = await show({ [AT]: aDesign, [`POST ${AT}/stage`]: { ...madeBy(RUN), warnings } })
     await pick(page, 'building')
     window.document.querySelector<HTMLElement>('select')?.blur()
     await page.press('Alt+M')
@@ -353,12 +353,12 @@ describe('its stage', () => {
     expect(document.activeElement?.tagName).toBe('SELECT') // the button went with the move
   })
   it('asks nothing of a move back, nor of one that has nothing open', async () => {
-    const page = await show({ [AT]: aDesign, [`POST ${AT}/stage`]: { undo: RUN } })
+    const page = await show({ [AT]: aDesign, [`POST ${AT}/stage`]: { ...madeBy(RUN) } })
     await pick(page, 'captured')
     await page.press('Alt+M')
     expect(did(page)).toEqual([[`artifacts/${ID}/stage`, { stage: 'captured' }]])
     close()
-    const other = await show({ [AT]: { ...aDesign, unfinished: [] }, [`POST ${AT}/stage`]: { undo: RUN } })
+    const other = await show({ [AT]: { ...aDesign, unfinished: [] }, [`POST ${AT}/stage`]: { ...madeBy(RUN) } })
     await pick(other, 'building')
     await other.press('Alt+M')
     expect(did(other)).toEqual([[`artifacts/${ID}/stage`, { stage: 'building' }]])

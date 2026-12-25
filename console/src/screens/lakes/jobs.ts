@@ -4,6 +4,7 @@
 // no address and no storage of the browser has a value of it. A reload loses it.
 import { computed, ref, shallowReactive, shallowRef, watch } from 'vue'
 import { failureOf, get, inLevel, type Issue, post } from '../../api'
+import { atOnce, saw, turn, useClaim } from '../../following'
 import { notActive } from '../../levels'
 import { attempt, tell } from '../../notices'
 import { usePoll } from '../../poll'
@@ -31,15 +32,18 @@ export function useJob(level: () => string, table: () => string, job: Job, of: (
   const running = computed(() => starting.value || (!!kept.value && !now.value?.ended))
 
   let ran = false
+  useClaim(() => kept.value?.id)
   const { failure } = usePoll<Answer | null>({
     ask: async (signal) => (kept.value ? get<Answer>(inLevel(level(), 'lakes', 'answer', kept.value.id), {}, signal) : null),
     got: (answer) => {
       now.value = answer
       if (!answer) return
       if (answer.ended && ran) over(answer)
+      if (answer.ended && kept.value) saw(kept.value.id)
       ran = !answer.ended
     },
     every: () => (kept.value && !now.value?.ended ? 1000 : null),
+    turn: () => (kept.value && !now.value?.ended ? now.value ? turn() : atOnce() : undefined),
     key: () => kept.value?.id,
     own: 'all', // its card says both
   })

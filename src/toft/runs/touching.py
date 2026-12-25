@@ -279,8 +279,8 @@ class NamedParams(Params):
 
 
 class NamedRuns(Read):
-    """What each of some runs is: its operation, what it was about, its status and when
-    (modules only)."""
+    """What each of some runs is: its operation, what it was about, its status, when, and what
+    opened its session (modules only)."""
 
     name = "runs.named"
     params_cls = NamedParams
@@ -305,6 +305,7 @@ class NamedRuns(Read):
                 "status": "unread" if id_ in unread else "missing",
                 "started_at": row and row.started_at,
                 "finished_at": row and row.finished_at,
+                "opened_by": row and row.opened_by,
             }
             lines.append(line if row is None else line | {"status": status_of(row, runs)})
         return Outcome(report={"runs": lines}, warnings=histories.warnings)

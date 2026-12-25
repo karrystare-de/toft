@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { humanSize } from '../src/size'
 import { formOf, LOOK, REAL } from './answers'
-import { type Answers, close, focused, later, open, refused, settled, type ShownPage, START } from './page'
+import { type Answers, close, focused, later, madeBy, open, refused, settled, type ShownPage, START } from './page'
 
 afterEach(close)
 const AT = '/api/levels/acme/storage'
@@ -340,7 +340,7 @@ describe('Doctor', () => {
   })
   it('offers Undo after a fix whose run can be taken back', async () => {
     const page = await open('/l/acme/storage/doctor', doctored({
-      ...started('artifacts.unlink', () => ({ report: { id: 'L', undo: 'R' } })), 'POST /api/levels/acme/changes/R/undo': { id: 'L' },
+      ...started('artifacts.unlink', () => ({ report: { id: 'L', undo: 'R' }, ...madeBy('R') })), 'POST /api/levels/acme/changes/R/undo': { id: 'L' },
     }))
     const [unlink] = [...page.the('.finding', 'ARTIFACT_LINKS_BROKEN').querySelectorAll('button')].filter((b) => /^Run….*unlink/.test(b.textContent ?? ''))
     if (!unlink) throw new Error('no Run… of the unlink')
@@ -351,7 +351,7 @@ describe('Doctor', () => {
     const looks = page.of('/storage/doctor', 'POST').length
     await page.press('Alt+Z')
     expect(page.of('/changes/R/undo', 'POST')).toHaveLength(1)
-    expect(page.the('.notice', '').textContent).toContain('Undone.')
+    expect(page.the('.notice', '').textContent).toContain('Undone: ')
     await later(3000)
     expect(page.of('/storage/doctor', 'POST')).toHaveLength(looks + 1)
   })
@@ -530,8 +530,8 @@ describe('one scope', () => {
       [`${AT}/scopes`]: () => storageOf(there ? [line('raw'), line('sales')] : [line('raw')]),
       [`${AT}/scopes/sales`]: () => (there ? SCOPE.sales : gone), [`${AT}/scopes/sales/files`]: () => (there ? FILES.top : gone),
       [`POST ${AT}/sizes`]: () => (there ? { left: 1 } : gone),
-      ...started('storage.trash', () => { there = false; return { report: { trash_id: 'T', kind: 'scope', scope: 'sales', path: null } } }, 'storage.trash'),
-      ...started('storage.restore', () => { there = true; return {} }),
+      ...started('storage.trash', () => { there = false; return { report: { trash_id: 'T', kind: 'scope', scope: 'sales', path: null }, ...madeBy('R') } }, 'storage.trash'),
+      'POST /api/levels/acme/changes/R/undo': () => { there = true; return {} },
     }))
     await page.press('Alt+X')
     await page.press('Ctrl+Enter')
@@ -543,7 +543,7 @@ describe('one scope', () => {
     expect(document.activeElement).not.toBe(document.body)
     await page.press('Alt+Z')
     await later(1000)
-    expect(page.the('.notice', '').textContent).toContain('Undone.')
+    expect(page.the('.notice', '').textContent).toContain('Undone: ')
     expect(names(page)).toEqual(['raw', 'sales']) // at once, not at the next poll
     expect(page.of('/storage/sizes', 'POST').map(({ body }) => body)).toEqual([{ scope: 'sales' }])
   })
@@ -561,28 +561,28 @@ describe('one scope', () => {
     const undo = (page: ShownPage) => page.all('.notice button').filter((b) => b.textContent?.startsWith('Undo'))
     it('that failed: why and how to fix it, and no Undo', async () => {
       const page = await trashed({ status: 'failed', report: null, errors: [issue('another program holds it')] })
-      expect(page.the('.notice[role=alert]', '').textContent).toMatch(/storage.trash failed: another program holds it.*Do this\./)
+      expect(page.the('.notice.failed', '').textContent).toMatch(/storage.trash failed: another program holds it.*Do this\./)
       expect(undo(page)).toHaveLength(0)
       await later(60_000)
       expect(page.all('.notice')).toHaveLength(1) // until it is read
     })
     it('that can be taken back: with its warnings, and Undo', async () => {
-      const page = await trashed({ report: file, warnings: [issue('its artifact stays')] })
+      const page = await trashed({ report: file, warnings: [issue('its artifact stays')], ...madeBy('R') })
       expect(page.the('.notice', '').textContent).toMatch(/Moved it to the trash.*its artifact stays/)
       expect(undo(page)).toHaveLength(1)
     })
     it('with a warning, and nothing to take back', async () => {
       const page = await trashed({ report: { dry_run: true }, warnings: [issue('one folder is left')] })
-      expect(page.the('.notice[role=alert]', '').textContent).toMatch(/storage.trash ended, and says: one folder is left.*Do this\./)
+      expect(page.the('.notice.failed', '').textContent).toMatch(/storage.trash ended, and says: one folder is left.*Do this\./)
       expect(undo(page)).toHaveLength(0)
     })
     it('whose Undo failed: why, and what there is now', async () => {
-      const page = await trashed({ report: file }, started('storage.restore', () => ({ status: 'failed', errors: [issue('something is in its place')] })))
+      const page = await trashed({ report: file, ...madeBy('R') }, { 'POST /api/levels/acme/changes/R/undo': refused(409, 'FILE_EXISTS', 'something is in its place', 'Do this.', { over: true }) })
       const counts = page.of('/storage/sizes', 'POST').length
       await page.press('Alt+Z')
       await later(1000)
-      expect(page.the('.notice[role=alert]', '').textContent).toMatch(/something is in its place.*Do this\./)
-      expect(page.text).not.toContain('Undone.')
+      expect(page.the('.notice.failed', '').textContent).toMatch(/Something is in its place.*Do this\./)
+      expect(page.text).not.toContain('Undone: ')
       expect(page.of('/storage/sizes', 'POST')).toHaveLength(counts + 1)
     })
   })
@@ -596,7 +596,7 @@ describe('one scope', () => {
     expect(page.of('/storage/sizes', 'POST').map(({ body }) => body)).toEqual([{ scope: 'sales' }])
     close()
     let ended = false
-    const whole = started('storage.trash', () => ({ ended, report: { trash_id: 'T', kind: 'scope', scope: 'sales', path: null } }), 'storage.trash')
+    const whole = started('storage.trash', () => ({ ended, report: { trash_id: 'T', kind: 'scope', scope: 'sales', path: null }, ...(ended ? madeBy('R', { operation: 'storage.trash' }) : {}) }), 'storage.trash')
     const other = await open('/l/acme/storage/scopes/sales', sales(whole))
     await other.press('Alt+X')
     await other.press('Ctrl+Enter')
@@ -605,7 +605,7 @@ describe('one scope', () => {
     ended = true
     await later(3000)
     expect(location.pathname).toBe(at)
-    expect(other.the('.notice', '').textContent).toContain('Moved it to the trash')
+    expect(other.the('.notice', '').textContent).toMatch(/In acme: storage\.trash, at \d\d:\d\d:\d\d\./) // Global names nothing of it
   })
   it('offers nothing any more of a scope that has gone', async () => {
     let answer: object = SCOPE.sales

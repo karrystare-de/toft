@@ -267,6 +267,20 @@ class NullRunStore:
         pass
 
 
+_telling: ContextVar[Callable[[RunStart], None] | None] = ContextVar("toft-runs", default=None)
+
+
+@contextlib.contextmanager
+def runs_told(tell: Callable[[RunStart], None]) -> Iterator[None]:
+    """In this block (and thread) `tell` is told of each run as soon as run history has it: the
+    console knows the run of a call that it waits for, and need not look for it."""
+    token = _telling.set(tell)
+    try:
+        yield
+    finally:
+        _telling.reset(token)
+
+
 @dataclass
 class _Telling:
     """How telling of a call's end goes: `whole` until something that keeps how it ended could not
@@ -816,7 +830,7 @@ class Dispatcher:
         shown = followed(run_id, call) if frame.owns_log else contextlib.nullcontext()
         # `runs.cancel` names the outermost recorded run, until history has its end
         with contextlib.nullcontext() if recorded else programs.call(run_id):
-            note = self._record("started", lambda: self._store.started(start))
+            note = self._began(start)
             try:
                 with shown, self._in(cls.module, frame), _caught(frame):
                     result = self._outcome(cls, request, handed_by, at_once)
@@ -1165,7 +1179,7 @@ class Dispatcher:
             started_at=_now(),
             opener=self._opener,
         )
-        note = self._record("started", lambda: self._store.started(start))
+        note = self._began(start)
         try:
             result = dataclasses.replace(run(), run_id=run_id)
         except BaseException as exc:  # Ctrl-C, SIGTERM
@@ -1549,6 +1563,14 @@ class Dispatcher:
                 "Run `toft doctor` to see whether the module's config and drivers work, "
                 "then try again.",
             ) from None
+
+    def _began(self, start: RunStart) -> Issue | None:
+        """Record that a run started, and tell who asked to be told (`runs_told`)."""
+        note = self._record("started", lambda: self._store.started(start))
+        tell = _telling.get()
+        if tell is not None and note is None and not isinstance(self._store, NullRunStore):
+            tell(start)
+        return note
 
     def _record(self, event: str, write: Callable[[], None]) -> Issue | None:
         """Write one run event (`event` names it in the log); a failure becomes a note on

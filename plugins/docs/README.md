@@ -62,6 +62,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.templates` | main | S0 | List what a new document can start from: each kind's template, and the five of a design. |
 | `docs.unarchive` | main | S1 | Show an archived document in lists again. |
 | `docs.undo` | main | S1 | Undo one of your last changes to a design or a daily log, or the start of a project. |
+| `docs.undoable` | main | S0 | The changes that `docs.undo` can still take back, the newest first (screens only). |
 | `docs.unfinished` | main | S0 | What is still open of a design; of any other document there is nothing. |
 | `docs.versions` | main | S0 | List a document's versions, the newest first: when each was kept, its name, its size. |
 
@@ -324,12 +325,13 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
       When going on fails, what was there stays; the hint says how to go on, and `docs undo` with
       the run it names takes a halfway one back at any time.
   - **Undo.** `docs.undo`, with the run that a report gives as `undo`, takes one of these changes back:
-    once, for an hour, and only while what it changed is still so (`CHANGED_SINCE`). Of a project's
-    start that is its tasks, the design's stage and every file in the project's folder: one you
-    added or changed there keeps the project. It looks at all of it first, so a refusal has changed
-    nothing. The project goes to the trash, first, as a program that has its folder open can refuse
-    that. When a later step fails, the next Undo, start or repair does the rest. The design stays at
-    `building` while another project implements it.
+     once, for an hour, and only while what it changed is still so (`CHANGED_SINCE`). Of a project's
+     start that is its tasks, the design's stage and every file in the project's folder: one you
+     added or changed there keeps the project. It looks at all of it first, so a refusal has changed
+     nothing. The project goes to the trash, first, as a program that has its folder open can refuse
+     that. When a later step fails, the next Undo, start or repair does the rest. The design stays at
+     `building` while another project implements it. `docs.undoable` (hidden) lists the runs whose
+     change it can take back now: of a log's carried lines too, and of a start that stopped halfway.
   - **The list** has every design but the archived ones, which `--stages archived` shows. `projects`
     are those with a link `implements` to it. `counts` says how many there are at each stage, and
     `open` how many of the designed ones have a line that is not ticked, whatever `--stages` asks for.

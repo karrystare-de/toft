@@ -108,6 +108,9 @@ class StartsTable(Catalog):
         """The start from the design `id_` that is not at its end."""
         return next(iter(self._starts("document_id = ? AND state != 'made'", id_).values()), None)
 
+    def starts(self) -> list[StartRow]:
+        return list(self._starts("true").values())
+
     def open_starts(self) -> list[StartRow]:
         return list(self._starts("state != 'made'").values())
 
