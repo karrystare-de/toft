@@ -172,7 +172,7 @@ describe('storage usage', () => {
     const forms = { '/api/levels/acme/commands/storage.gc': { ...formOf('storage.create'), name: 'storage.gc', fields: [{ ...formOf('storage.create').fields[0], name: 'older_than' }] } }
     const page = await open('/l/acme/storage/usage', { ...list([line('a')], { trash }), ...forms })
     expect(page.text).toContain('toft --tenant acme storage gc')
-    await page.press('Alt+E')
+    await page.click(page.button('Empty trash'))
     expect(page.all<HTMLInputElement>('.form-box input[type=text]').map(({ value }) => value)).toEqual(['0d']) // all of it, not what is a week old
     close()
     const none = await open('/l/acme/storage/usage', { ...list([line('a')]), ...forms })
@@ -516,11 +516,11 @@ describe('one scope', () => {
     const forms = { '/api/levels/acme/commands/storage.copy_in': { ...formOf('storage.trash'), name: 'storage.copy_in' } }
     const typed = (page: ShownPage) => page.all<HTMLInputElement>('.form-box input[type=text]').map(({ value }) => value)
     const page = await open('/l/acme/storage/scopes/sales?dir=2026%2Fq3', sales(forms))
-    await page.press('Alt+I')
+    await page.press('Alt+P')
     expect(typed(page)).toEqual(['sales', '2026/q3/']) // with / at its end: the folder to put it in
     close()
     const top = await open('/l/acme/storage/scopes/sales', sales(forms))
-    await top.press('Alt+I')
+    await top.press('Alt+P')
     expect(typed(top)).toEqual(['sales', '']) // under its own name
   })
   it('goes back to the scopes when the whole scope is trashed, with an Undo that shows it again', async () => {
@@ -533,7 +533,7 @@ describe('one scope', () => {
       ...started('storage.trash', () => { there = false; return { report: { trash_id: 'T', kind: 'scope', scope: 'sales', path: null }, ...madeBy('R') } }, 'storage.trash'),
       'POST /api/levels/acme/changes/R/undo': () => { there = true; return {} },
     }))
-    await page.press('Alt+X')
+    await page.press('Delete')
     await page.press('Ctrl+Enter')
     await later(3000)
     expect(location.pathname).toBe('/l/acme/storage')
@@ -598,7 +598,7 @@ describe('one scope', () => {
     let ended = false
     const whole = started('storage.trash', () => ({ ended, report: { trash_id: 'T', kind: 'scope', scope: 'sales', path: null }, ...(ended ? madeBy('R', { operation: 'storage.trash' }) : {}) }), 'storage.trash')
     const other = await open('/l/acme/storage/scopes/sales', sales(whole))
-    await other.press('Alt+X')
+    await other.press('Delete')
     await other.press('Ctrl+Enter')
     await other.press('Alt+0')
     const at = location.pathname

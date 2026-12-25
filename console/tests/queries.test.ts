@@ -141,7 +141,7 @@ it('a draft that this page threw away is not said of its query by a list from be
   const page = await edit({ ...drafts.answers, [`${AT}/queries`]: { ...said.library, drafts: [line] } })
   await write(page, 'SELECT 1')
   await later(2000)
-  await page.press('Alt+X')
+  await page.press('Alt+L')
   await page.click(page.the('.crumbs a', 'Queries'))
   expect(page.the('table.queries', '').textContent).toContain('orders')
   expect(page.text).not.toContain('edited, not saved')
@@ -270,7 +270,7 @@ it('what was typed for a new query is thrown away on request, and Undo has it ba
   const drafts = drafting(said.typed.new.typed, 'new')
   const page = await open('/l/acme/queries', { ...LIBRARY, ...drafts.answers })
   await page.press('Alt+N')
-  await page.press('Alt+X')
+  await page.press('Alt+L')
   expect(page.of('/new/draft', 'POST').map(({ body }) => body)).toEqual([{ discard: true, ...SENT }])
   expect(page.all('dialog')).toEqual([])
   expect(page.text).not.toContain('is not saved yet')
@@ -293,7 +293,7 @@ it.each(['by its key', 'by a press'])('two new queries that are typed at once ar
   await write(page, 'SELECT mine')
   await later(2000)
   expect(page.the('[role=alert]', 'A new query was typed on elsewhere too').textContent).toContain('of days')
-  await page.press('Alt+G')
+  await page.press('Alt+N')
   expect(await sqlIn(page)).toBe('SELECT 1')
   expect(field(page, 'Name').value).toBe('days')
   page.answers[`POST ${NEWS}/draft`] = draftIt as object
@@ -455,7 +455,7 @@ it('a page that is opened anew has the text back, marked as not saved, with when
   await write(page, 'SELECT 1')
   await later(2000)
   expect(page.of('/draft', 'POST')[0]?.body).toMatchObject({ sql: 'SELECT 1', after: 2, rev: 2, base: 1 })
-  await page.press('Alt+X')
+  await page.press('Alt+L')
   expect([await sqlIn(page), drafts.typed.sql]).toEqual([sql, null])
   await page.press('Alt+Z')
   expect([await sqlIn(page), drafts.typed.sql]).toEqual(['SELECT 1', 'SELECT 1'])
@@ -534,7 +534,7 @@ it('two tabs that edit one query both keep their text, and one says which goes o
   await write(page, 'SELECT mine again')
   drafts.typed = { ...theirs, sql: 'SELECT theirs', edit: 9 }
   await later(2000)
-  await page.press('Alt+G')
+  await page.press('Alt+N')
   expect([await sqlIn(page), drafts.typed.sql]).toEqual(['SELECT theirs', 'SELECT theirs'])
   await page.press('Alt+Z')
   expect([await sqlIn(page), drafts.typed.sql]).toEqual(['SELECT mine again', 'SELECT mine again'])
@@ -614,7 +614,7 @@ it.each(['', 'SELECT more'])('it is saved under a new name with its draft, and U
   await later(2000)
   replace()
   await later(10_000)
-  await page.press('Alt+B')
+  await page.press('Alt+N')
   page.answers[`POST ${AT}/query/days/save`] = refused(409, 'QUERY_EXISTS', 'there is a query `days` here already', 'Pick another name.')
   await page.fill('Its name', 'days')
   await page.press('Enter')
@@ -656,7 +656,7 @@ it('it is discarded on request, with Undo, and one that has another name now is 
   await later(10_000)
   expect(box().textContent).toContain('is called orders.old')
   expect(page.link('Go on with it in orders.old').getAttribute('href')).toBe('/l/acme/queries/orders.old')
-  await page.press('Alt+W')
+  await page.press('Alt+L')
   expect([page.all('.unkept'), old.typed.sql]).toEqual([[], null])
   await page.press('Alt+Z')
   expect([await sqlIn(page, '.unkept .sql'), old.typed.sql]).toEqual(['SELECT mine', 'SELECT mine'])
@@ -776,7 +776,7 @@ it('a discard that is refused leaves the edit, and says why', async () => {
   const page = await edit({ [`POST ${AT}/queries/${ID}/draft`]: ({ body }: Asked) => ('discard' in (body as object) ? refused(503, 'LEVEL_BUSY', 'the level is busy', 'Wait.') : said.typed.drafted) })
   await write(page, 'SELECT 1')
   await later(2000)
-  await page.press('Alt+X')
+  await page.press('Alt+L')
   expect(notice.value).toMatchObject({ failed: true, text: 'the level is busy' })
   expect(await sqlIn(page)).toBe('SELECT 1')
 })
@@ -800,7 +800,7 @@ it('an earlier revision is read, made the latest again, or edited', async () => 
   const page = await edit({ [`POST ${ONE}/save`]: () => ({ ...said.saved, rev: 1, latest: 1, new: false, ...undoneBy() }) }, '/l/acme/queries/orders?rev=1')
   expect(await sqlIn(page)).toBe(said.earlier.query.sql)
   expect(page.text).toContain('Not the latest text.')
-  await page.press('Ctrl+S')
+  await page.press('Alt+W')
   expect(page.of('/save', 'POST')[0]?.body).toEqual({ sql: said.earlier.query.sql, engine: 'sqlite', after: 2, of: ID })
   expect(window.location.search).toBe('')
   expect(notice.value?.text).toBe('Rev 1 of orders is the latest now')
@@ -836,7 +836,7 @@ it('an edit of an earlier revision goes on while the address follows', async () 
 })
 it('a query is renamed, and Undo gives it its name back', async () => {
   const page = await edit({ [`POST ${ONE}/rename`]: () => ({ name: 'sales', ...undoneBy() }), [`${AT}/query/sales`]: said.query.orders })
-  await page.press('Alt+E')
+  await page.press('F2')
   await page.fill('The new name', 'sales')
   await page.press('Enter')
   expect(page.of('/orders/rename', 'POST')[0]?.body).toEqual({ to: 'sales' })
@@ -939,7 +939,7 @@ it('as its tenant is archived, the rows and an edit stay, and the next batch com
   expect([await sqlIn(page), await isFixed(page)]).toEqual(['SELECT 5', true])
   expect(page.button('Save as rev 3').getAttribute('aria-disabled')).toBe('true')
   cursor.now = said.rows.done
-  await page.press('Alt+N')
+  await page.press('Alt+M')
   await later(500)
   expect(cells(page)).toHaveLength(6)
   expect(page.button('Run the edit').getAttribute('aria-disabled')).not.toBe('true')
@@ -964,7 +964,7 @@ it('the revisions are listed, and any two are compared line by line', async () =
 it('an edit is compared with the latest text before it is saved, with no run', async () => {
   const page = await edit({ [`POST ${ONE}/compare`]: said.compared })
   await write(page, `${sql}LIMIT 5\n`)
-  await page.press('Alt+S')
+  await page.press('Alt+W')
   expect(page.of('/compare', 'POST').map(({ body }) => body)).toEqual([{ rev: '2', sql: `${sql}LIMIT 5\n` }])
   expect(page.the('.changes .is-added', 'LIMIT 5')).toBeTruthy()
   expect(page.text).toContain('The edited text, not saved')
@@ -1122,7 +1122,7 @@ it('the next batch is asked for on request, and comes under the first', async ()
   const { page, cursor } = await runs([said.rows.opened])
   expect(page.of('/next', 'POST')).toEqual([])
   cursor.now = said.rows.done
-  await page.press('Alt+N')
+  await page.press('Alt+M')
   expect(page.of('/next', 'POST').map(({ body }) => body)).toEqual([{ after: 1 }])
   await later(500)
   expect(page.of('/cursors/C').at(-1)?.query).toEqual({ have: '1' })
@@ -1145,7 +1145,7 @@ it('leaving the page closes the cursor, says so, and asks no more', async () => 
 it('leaving keeps a notice that has an Undo', async () => {
   const { page } = await runs()
   await write(page, 'SELECT 1')
-  await page.press('Alt+X')
+  await page.press('Alt+L')
   await page.click(page.the('.crumbs a', 'Queries'))
   expect(notice.value?.text).toBe('Discarded the edit of orders')
   hide()
@@ -1166,7 +1166,7 @@ it('a page that goes says so before the browser may end it, but not while the br
   await later(2000)
   expect([goes(), ends()]).toEqual([true, []]) // it may stay, with its rows
   Object.assign(page.answers, drafting().answers)
-  await page.press('Alt+X')
+  await page.press('Alt+L')
   expect([goes(), ends()]).toEqual([false, [{ why: 'left' }]])
   window.dispatchEvent(new Event('pagehide'))
   expect(ends()).toHaveLength(1)
@@ -1187,7 +1187,7 @@ it('a run whose answer comes after its reader left is let go', async () => {
 it('a cursor is closed on request, and a batch on its way is cancelled', async () => {
   const { page, cursor } = await runs([said.rows.opened])
   cursor.now = told('reading', { batches: 1, rows: 3 })
-  await page.press('Alt+N')
+  await page.press('Alt+M')
   cursor.now = told('ended', { how: 'cancelled', batches: 1, rows: 3 })
   await page.press('Alt+C')
   await later(500)
@@ -1249,7 +1249,7 @@ it('the page keeps the last 5,000 rows, and says that the first are gone', async
   const { page, cursor } = await runs([told('open', { batches: 1, rows: KEPT / 2, batch: batch(1) })])
   for (const number of [2, 3]) {
     cursor.now = told('open', { batches: number, rows: number * (KEPT / 2), batch: batch(number) })
-    await page.press('Alt+N')
+    await page.press('Alt+M')
     await later(300)
   }
   expect(page.text).toContain('Rows 2,501 to 7,500')
@@ -1278,7 +1278,7 @@ it('the rows in sight and the picked one stay where they are as the first rows g
   const [first, picked] = [cells(page)[0], isIn(page)]
   expect(picked).toBe(String(KEPT - 15))
   cursor.now = told('open', { batches: 2, rows: KEPT + 500, batch: numbered(2, KEPT + 1, 500) })
-  await page.press('Alt+N')
+  await page.press('Alt+M')
   await later(300)
   expect(page.text).toContain('Rows 501 to 5,500')
   expect(cells(page)[0]).toEqual(first)
@@ -1288,7 +1288,7 @@ it('the rows in sight and the picked one stay where they are as the first rows g
 it('a reader of rows that went is at the first that are left', async () => {
   const { page, cursor } = await runs([told('open', { batches: 1, rows: KEPT, batch: numbered(1, 1, KEPT) })])
   cursor.now = told('open', { batches: 2, rows: KEPT + 500, batch: numbered(2, KEPT + 1, 500) })
-  await page.press('Alt+N')
+  await page.press('Alt+M')
   await later(300)
   expect(theGrid(page).scrollTop).toBe(0)
   expect(cells(page)[0]).toEqual(['501'])
@@ -1298,7 +1298,7 @@ it('a column keeps the width it had with the first rows', async () => {
   const width = () => page.the('[role=columnheader].is-number', '').style.width
   const was = width()
   cursor.now = told('open', { batches: 2, rows: 2 * KEPT, batch: numbered(2, KEPT + 1, KEPT, 40) })
-  await page.press('Alt+N')
+  await page.press('Alt+M')
   await later(300)
   expect(page.text).toContain('Rows 5,001 to 10,000')
   expect(width()).toBe(was)
@@ -1376,7 +1376,7 @@ it('the binds of a text that was typed on since are not taken for its own', asyn
 it('Undo of a discard never goes over a newer edit', async () => {
   const page = await edit()
   await write(page, 'SELECT 1')
-  await page.press('Alt+X')
+  await page.press('Alt+L')
   const undo = notice.value?.undo
   await write(page, 'SELECT 2')
   await expect(undo?.back(async () => ({}))).rejects.toMatchObject({ code: 'EDITED_SINCE' })
@@ -1421,7 +1421,7 @@ it.each(['open', 'reading'])('a query that is renamed elsewhere while its cursor
   const { page, cursor } = await runs([said.rows.opened], { [ONE]: () => (here ? said.query.orders : refused(404, 'QUERY_NOT_FOUND', 'there is no query `orders`', 'See them: toft query list')) })
   if (state === 'reading') {
     cursor.now = told('reading', { batches: 1, rows: 3 })
-    await page.press('Alt+N')
+    await page.press('Alt+M')
   }
   here = false
   await later(11_000)
@@ -1431,7 +1431,7 @@ it.each(['open', 'reading'])('a query that is renamed elsewhere while its cursor
   cursor.now = told('ended', { how: state === 'open' ? 'closed' : 'cancelled', batches: 1, rows: 3 })
   await later(15_000)
   expect(page.text).toContain('Its query was not here any more, so its cursor was closed. The rows stay until you leave the page.')
-  await page.press('Alt+N')
+  await page.press('Alt+M')
   expect(page.of('/next', 'POST')).toHaveLength(state === 'open' ? 0 : 1)
 })
 
@@ -1608,7 +1608,7 @@ it('and so does one whose edit is thrown away by then', async () => {
   page.answers[`POST ${AT}/queries/binds`] = () => new Promise((done) => { answer = done })
   await write(page, 'SELECT 3')
   await page.press('Ctrl+Enter')
-  await page.press('Alt+X')
+  await page.press('Alt+L')
   await settled()
   answer({ binds: [] })
   await settled()
@@ -1741,7 +1741,7 @@ describe.each(['shows by itself', 'is chosen'])('a text of another tab that %s w
     await later(2000)
     await page.press('Ctrl+Enter')
     expect(ranAs(page)).toEqual(['SELECT id, regin'])
-    if (how === 'is chosen') await page.press('Alt+G')
+    if (how === 'is chosen') await page.press('Alt+N')
     else { typedThere(); await later(10_000) }
     expect(await sqlIn(page)).toBe(theirs)
     now = NO_REGIN

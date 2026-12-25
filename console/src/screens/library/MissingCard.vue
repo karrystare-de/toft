@@ -25,7 +25,7 @@ const copy = () => void attempt(() => copyCommand({ ...whole(command), lacks: ['
       <div class="row"><KeyButton act="giveFile" look="main" @press="emit('mend')">Give the file again…</KeyButton></div>
       <div class="command">
         <span class="grow"><TypedCommand :command="command" /></span>
-        <KeyButton act="copyCall" small @press="copy">Copy the command</KeyButton>
+        <KeyButton alike small @press="copy">Copy the command</KeyButton>
       </div>
     </div>
   </section>

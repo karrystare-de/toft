@@ -118,7 +118,7 @@ describe('a task’s page', () => {
     const page = await show(task)
     expect(page.the('h1', '').textContent).toBe('Buy a gift')
     expect(page.link('Open in Personal').getAttribute('href')).toBe(`/l/personal/tasks/${task.id.replace('personal:', '')}`)
-    for (const keys of ['Alt+M', 'Alt+E', 'Alt+I', 'Alt+L', 'Alt+S']) await page.press(keys)
+    for (const keys of ['Alt+K', 'F2', 'Alt+E', 'Alt+L', 'Enter']) await page.press(keys)
     for (const button of page.all('.part button')) await page.click(button)
     expect(page.all('main form, main textarea, input[aria-label=Title]')).toEqual([])
     expect(field(page, 'Due').readOnly).toBe(true)
@@ -142,7 +142,7 @@ describe('a task’s page', () => {
     expect(page.all('main .lock')).toEqual([])
     expect(page.the('dl', '').textContent).toContain('Levelgamma')
     expect(page.link('Write the letter').getAttribute('href')).toBe(`/l/gamma/tasks/${task.subtasks[0]?.id}`)
-    for (const keys of ['Alt+M', 'Alt+E', 'Alt+I', 'Alt+L', 'Alt+S']) await page.press(keys)
+    for (const keys of ['Alt+K', 'F2', 'Alt+E', 'Alt+L', 'Enter']) await page.press(keys)
     expect(page.all('main form, main textarea, input[aria-label=Title]')).toEqual([])
     expect(page.asked.filter((a) => a.method === 'POST')).toEqual([])
   })
@@ -151,7 +151,7 @@ describe('a task’s page', () => {
     expect(page.text).toContain('It shows in no list and takes no change until it is active again.')
     expect(page.all('.personal-note')).toHaveLength(1)
     expect(page.text).not.toContain('Archive it')
-    for (const keys of ['Alt+M', 'Alt+E', 'Alt+I', 'Alt+L', 'Alt+S']) await page.press(keys)
+    for (const keys of ['Alt+K', 'F2', 'Alt+E', 'Alt+L', 'Enter']) await page.press(keys)
     for (const button of page.all('.part button')) await page.click(button)
     expect(page.all('main form, main textarea, input[aria-label=Title]')).toEqual([])
     expect(did(page)).toEqual([])
@@ -193,12 +193,12 @@ describe('a task’s page', () => {
 describe('a change of it', () => {
   it('marks it done, and open again', async () => {
     const page = await show()
-    await page.press('Alt+M')
+    await page.press('Alt+K')
     expect(did(page)).toEqual([['tasks/status', { status: 'done', tasks: [waiting.id] }]])
     expect(notice(page)).toContain('“Reply about <b>retention</b>” is done. The next one is due Mon 13 Jan 2031 (work.set_status).')
     await later(500)
     expect(page.button('Open it again')).toBeTruthy()
-    await page.press('Alt+M')
+    await page.press('Alt+K')
     expect(did(page).at(-1)).toEqual(['tasks/status', { status: 'open', tasks: [waiting.id] }])
   })
   it('gives it another status, and a press on the one it has is none', async () => {
@@ -212,7 +212,7 @@ describe('a change of it', () => {
   })
   it('renames it, and a name that was refused stays to be put right', async () => {
     const page = await show()
-    await page.press('Alt+E')
+    await page.press('F2')
     expect((document.activeElement as HTMLInputElement).value).toBe(waiting.title)
     await page.fill('Title', 'Reply')
     await page.press('Enter')
@@ -222,7 +222,7 @@ describe('a change of it', () => {
     expect(focused()).toContain('Rename')
     page.answers[`POST ${AT(waiting.id)}/update`] = refused(400, 'INVALID_PARAMS', 'no', 'Shorter.')
     await later(500)
-    await page.press('Alt+E')
+    await page.press('F2')
     await page.fill('Title', 'Too long')
     await page.press('Enter')
     expect((document.activeElement as HTMLInputElement).value).toBe('Too long')
@@ -232,7 +232,7 @@ describe('a change of it', () => {
   it('describes it', async () => {
     const page = await show()
     expect(page.text).toContain('Nothing written yet.')
-    await page.press('Alt+I')
+    await page.press('Alt+E')
     await page.fill('Description', 'Ask twice.')
     await page.press('Ctrl+Enter')
     expect(did(page).at(-1)?.[1]).toEqual({ description: 'Ask twice.' })
@@ -337,7 +337,7 @@ describe('what is typed', () => {
   })
   it('subtasks are added one after the other, and one that is refused comes back', async () => {
     const page = await show(parent)
-    await page.press('Alt+S')
+    field(page, 'Add a subtask').focus()
     expect(document.activeElement).toBe(field(page, 'Add a subtask'))
     field(page, 'Add a subtask').value = 'One'
     field(page, 'Add a subtask').dispatchEvent(new Event('input'))

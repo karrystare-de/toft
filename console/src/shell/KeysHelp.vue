@@ -16,6 +16,7 @@ function toggle(): void {
 const does = () => 'These keys'
 useKey(() => 'keys', toggle, { does })
 useKey(() => 'keysToo', toggle, { does })
+defineExpose({ toggle })
 </script>
 
 <template>

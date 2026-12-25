@@ -3,6 +3,7 @@
 // field to change it.
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import KeyButton from '../../components/KeyButton.vue'
+import OwnKeys from '../../components/OwnKeys.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { visible } from '../../text'
 import { changedLines, Lines, LINES, placed, shownLines } from './lines'
@@ -121,17 +122,20 @@ defineExpose({ show })
         Change it in a terminal: <TypedCommand :command="`--tenant ${level} tenant promote ${id} --replace OLD=NEW`" />
       </p>
     </div>
-    <div v-else-if="editing && draft" class="card-foot stack">
-      <textarea ref="box" v-model="draft.typed" class="mono" :rows="rows" spellcheck="false" autocomplete="one-time-code" form="nowhere" autocapitalize="none" autocorrect="off" :aria-label="many ? `The copy of ${visible(partName)}` : 'The copy'" />
-      <div class="row">
-        <span class="grow muted small">
-          <template v-if="draft.typed.includes(', covered›')">Where it says ‹…, covered›, the original holds a credential. toft never sends it to this page. Put something else there.</template>
-          <template v-else>This changes the copy only. The original stays as it is.</template>
-        </span>
-        <KeyButton act="cancel" @press="back(promote.cancelDraft)">Cancel</KeyButton>
-        <KeyButton act="doIt" look="main" @press="back(() => promote.keepDraft(false))">Keep the change</KeyButton>
+    <!-- its Ctrl+Enter keeps the text, before the page’s copies anything -->
+    <OwnKeys v-else-if="editing && draft">
+      <div class="card-foot stack">
+        <textarea ref="box" v-model="draft.typed" class="mono" :rows="rows" spellcheck="false" autocomplete="one-time-code" form="nowhere" autocapitalize="none" autocorrect="off" :aria-label="many ? `The copy of ${visible(partName)}` : 'The copy'" />
+        <div class="row">
+          <span class="grow muted small">
+            <template v-if="draft.typed.includes(', covered›')">Where it says ‹…, covered›, the original holds a credential. toft never sends it to this page. Put something else there.</template>
+            <template v-else>This changes the copy only. The original stays as it is.</template>
+          </span>
+          <KeyButton act="cancel" @press="back(promote.cancelDraft)">Cancel</KeyButton>
+          <KeyButton act="doIt" look="main" @press="back(() => promote.keepDraft(false))">Keep the change</KeyButton>
+        </div>
       </div>
-    </div>
+    </OwnKeys>
     <div v-else-if="view === 'copy'" class="code-lines" role="region" aria-label="The copy, line by line" tabindex="0">
       <div v-for="line in shown" :key="line.number" class="code-line" :class="{ found: line.pieces.some(({ hit }) => hit) }" :data-line="line.number" tabindex="-1">
         <span class="code-number">{{ line.number }}</span>

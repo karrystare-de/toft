@@ -411,7 +411,7 @@ it('that is too large is not sent, and says what to do', async () => {
   expect(said).toContain('s.storage.create(')
   expect(said).not.toContain('Start it again')
   expect(page.of('/start', 'POST')).toEqual([])
-  for (const key of ['Alt+G', 'Alt+S']) {
+  for (const key of ['Alt+G', 'Alt+P']) {
     await page.press(key)
     expect(page.the('.notice', '').textContent).toContain('s.storage.create(')
     await page.press('Escape')
@@ -426,7 +426,7 @@ it('a dry run is asked for as one, and Run then does it', async () => {
   const page = await show('storage.create', { [at('storage.create')]: form })
   expect(page.all('.param').some((e) => e.textContent?.includes('--dry-run'))).toBe(false)
   await page.fill('scope', 'raw')
-  await page.press('Alt+I')
+  await page.press('Alt+W')
   await later(1000)
   await page.press('Ctrl+Enter')
   expect(sent(page).map((body) => body.params)).toEqual([{ scope: 'raw', dry_run: true }, { scope: 'raw' }])

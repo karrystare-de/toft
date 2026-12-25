@@ -183,24 +183,37 @@ Its server part comes first: "Add a screen" in the server's README. Then:
 
 ## What every screen keeps to
 
-- **A button is a `KeyButton`**, and shows its key: `keys="Alt+P"` for one that is there once,
-  `alike` for one in every row. ESLint refuses a plain `<button>`. One that switches something on
+- **A button is a `KeyButton`**, and shows its key. It names its act, never a key: `act="rename"` has
+  F2 from `src/acts.ts`, the one place where keys stand, so one act has one key on every screen. A
+  button in every row is `alike` and has none, as has one that ends or replaces something and
+  neither asks nor leaves an Undo. ESLint refuses a plain `<button>`. One that switches something on
   and off says so with `on`, and the one of several places that shows with `current`. One that
-  can't be pressed yet stays, and says why: `unavailable="Not built yet: …"`. The shell has `Alt+1` to `Alt+9` and
-  `Alt+0` (the levels), `Alt+←`, `Alt+→`, `Alt+A` (a new tab), `Alt+J` (a page beside), `Ctrl+K`,
-  `Ctrl+Shift+Space`, `Alt+T` (try again), `Ctrl+Z` (undo), `Alt+D` and `Alt+H` (a notice). `Alt+Z` undoes too, and no
-  page says so: it switches a Vietnamese keyboard. While there are tabs it
-  has `Alt+PgUp`, `Alt+PgDn` and `Alt+Del` too, and `Alt+V` with a page beside. A screen takes any
-  other letter with Alt. A letter alone is only for what a mockup has on one: `E` archives an
-  artifact, `F` follows a log. It does nothing while a field is typed in. A key for two things in
-  one view is an error the page shows, and `tests/everykey.test.ts` opens every address to find
-  one, and any other letter alone. A form's keys, such as its Enter and
-  Esc, are its own (`useOwnKeys()`), and a dialog over the page takes them all
-  (`useOwnKeys(true)`; `FormBox` is one with fields). What opens over the page or in it gives the focus back to what opened it
-  when it closes, as `ConfirmBox` does; `focused()` in a test says which button has it. The focus
-  is never nowhere: a page that a link opened has it, Back puts it on that link again
-  (`followFocus`), and a button that goes with what it removed gives it to what is beside it
-  (`followLost`, also when another page or a terminal removed it).
+  can't be pressed yet stays, and says why: `unavailable="Not built yet: …"`.
+- **An act that is new gets its line in `src/acts.ts`**, and `tests/acts.test.ts` holds it to the
+  design's tables ("One set of keys"): a key of the owner's table does nothing else, the browser's
+  own are taken by nothing, two buttons with the same words have the same key, and one that says Rename,
+  Delete or Archive has the table's. One that ends, deletes, discards
+  or replaces something stands in `HARMS` too: `tests/pressed.test.ts` presses it wherever it is, and
+  it asks or leaves an Undo.
+- **The shell's keys are no page's.** The shell has `Alt+1` to `Alt+9` and `Alt+0` (the levels), `Alt+←`,
+  `Alt+→`, `Alt+A` (a new tab), `Alt+J` (a page beside), `Ctrl+K`, `Ctrl+Shift+Space`, `Alt+T` (try
+  again), `Ctrl+Z` (undo), `Alt+D` and `Alt+H` (a notice), `F1` (the sheet of keys). `?` opens that sheet
+  too, and `Alt+Z` undoes too, which no page says: it switches a Vietnamese keyboard. While there are
+  tabs it has `Alt+PgUp`, `Alt+PgDn` and `Alt+End` too, and `Alt+V` with a page beside. A letter alone is
+  `F`, which follows a log, and those of a menu that is open. It does nothing while a field is typed
+  in, and neither does `Del`, which also belongs to a grid, a list, a tab or a mark that has the focus.
+  A key for two things in one view is an error the page shows, and `tests/everykey.test.ts` opens
+  every address to find one, and any other letter alone. A form's keys, such as its Enter and Esc,
+  are its own (`useOwnKeys()`), and a dialog over the page takes them all (`useOwnKeys(true)`;
+  `FormBox` is one with fields).
+- **F1 shows what works now, made of what registered**, so nothing writes that list: a button's line is
+  its own words, and a key that no button shows says what it `does` (`useKey`). What a part of the page
+  takes itself while it has the focus (rows, a picture, a text) it registers with `usePartKeys`, with
+  the few words that a person needs and how to get there.
+- **What opens gives the focus back** to what opened it when it closes, as `ConfirmBox` does;
+  `focused()` in a test says which button has it. The focus is never nowhere: a page that a link opened
+  has it, Back puts it on that link again (`followFocus`), and a button that goes with what it removed
+  gives it to what is beside it (`followLost`, also when another page or a terminal removed it).
 - **Text that came from the server goes through `visible()`**, in tips and titles too. A name, a
   param or a log line is another program's text. `v-html` and `innerHTML` are refused by ESLint, a
   `style="…"` by the console's Content-Security-Policy: use a class.
@@ -208,7 +221,7 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   sheets made by script, which the Content-Security-Policy allows, so it stays as strict as it is.
   `src/style.css` doesn't reach in: `src/editor/look.ts` does, with the page's colours by name. A
   key the editor takes is not the page's too (`defaultPrevented`), and `Tab` always leaves it.
-  The page knows each such key (`useTakenKey`), so that nothing else there takes it.
+  The page knows each such key (`usePartKeys`), so that nothing else there takes it.
 - **What a picture shows, a list says**: a graph is a `listbox` whose options are its artifacts, and
   the arrows, Enter and Esc go through it. Cytoscape.js would write a `<style>` in the page, which the
   Content-Security-Policy refuses: `draw.ts` keeps it out, and `src/style.css` says the one thing that

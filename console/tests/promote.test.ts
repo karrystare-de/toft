@@ -138,7 +138,7 @@ describe('what the owner wrote', () => {
     await page.press('Alt+X')
     expect(page.the('.pick-bar', '').textContent).toMatch(/2 things picked\s+Order rules, loader/)
     expect(page.all('.written tr.picked')).toHaveLength(2)
-    await page.press('Alt+U')
+    await page.press('Alt+C')
     expect(page.text).toContain('Nothing picked yet.')
     expect(page.button('Scan them').getAttribute('aria-disabled')).toBe('true')
     await page.press('Alt+S')
@@ -186,7 +186,7 @@ describe('a dry run', () => {
     expect(verdict(page)).toContain('3 findings open1 of 2 says something that is acme’s. You can confirm once no finding is open')
     expect(things(page)).toEqual(['Order rulesdocument · design 3 findings', 'orders_dailyquery clean'])
     expect(confirmButton(page).getAttribute('aria-disabled')).toBe('true')
-    await page.press('Alt+P')
+    await page.press('Ctrl+Enter')
     expect(page.of('/promote/copy', 'POST')).toEqual([])
     expect(page.link('open it').getAttribute('href')).toBe('/l/acme/runs/RUN-C0')
     expect(page.text).toContain('1 link to acme’s own things becomes plain text.')
@@ -526,7 +526,7 @@ describe('a dry run', () => {
     await look(page, 'Order rules')
     await put(page, 0, 'them')
     await page.click(page.link('Pick others'))
-    await page.press('Alt+U')
+    await page.press('Alt+C')
     expect(page.text).toContain('Picked none: 1 changed copy left out')
     await page.click(page.the('.notice button', 'Undo'))
     expect(page.the('.pick-bar', '').textContent).toContain('1 copy changed')
@@ -536,7 +536,7 @@ describe('a dry run', () => {
     await look(page, 'Order rules')
     await put(page, 0, 'them')
     await page.click(page.link('Pick others'))
-    await page.press('Alt+U')
+    await page.press('Alt+C')
     await tick(page, 'orders_daily')
     await page.click(page.the('.notice button', 'Undo'))
     expect(page.text).toContain("It can't be undone any more: others were picked")
@@ -556,7 +556,7 @@ describe('the copies', () => {
   }
   it('are made of what was seen, and shown with where they came from', async () => {
     const page = await ready()
-    await page.press('Alt+P')
+    await page.press('Ctrl+Enter')
     await later(300)
     const sent = lastOf(page, 'copy')
     expect(sent.items).toEqual(['Q1', 'D1'])
@@ -581,10 +581,10 @@ describe('the copies', () => {
     const world = server()
     const page = await ready(world)
     world.world.slow = true
-    await page.press('Alt+P')
+    await page.press('Ctrl+Enter')
     expect((page.the('.dry-run', '') as HTMLElement).hasAttribute('inert')).toBe(true)
     expect(page.the('.verdict button', 'Copying…').getAttribute('aria-disabled')).toBe('true')
-    await page.press('Alt+P')
+    await page.press('Ctrl+Enter')
     await page.press('Alt+S')
     await page.press('Alt+L')
     world.world.end()
@@ -615,7 +615,7 @@ describe('the copies', () => {
   it('may be there when no answer came: it is scanned again first, which says so', async () => {
     const page = await ready()
     page.answers[`POST ${AT}/copy`] = refused(500, 'CONSOLE_FAILED', 'the console failed', 'Try again.')
-    await page.press('Alt+P')
+    await page.press('Ctrl+Enter')
     await later(300)
     expect(page.the('.error', '').textContent).toContain('CONSOLE_FAILED')
     expect(verdict(page)).toContain('2 copies changed since the last scan.')
@@ -625,7 +625,7 @@ describe('the copies', () => {
     const world = server()
     const page = await ready(world)
     world.world.fails = { errors: [{ code: 'PROMOTE_CHANGED', message: 'nothing is copied: something changed since you looked at it', hint: 'Look again.' }] }
-    await page.press('Alt+P')
+    await page.press('Ctrl+Enter')
     await later(300)
     expect(page.the('.error', '').textContent).toContain('PROMOTE_CHANGED')
     expect(verdict(page)).toContain('2 copies changed since the last scan.')
@@ -642,7 +642,7 @@ describe('the copies', () => {
       copied: 1, made: [{ id: 'Q1', copy: 'personal:NEW-Q1', name: 'orders_daily' }],
       errors: [{ code: 'STORAGE_FULL', message: '1 of 2 copies made: number 2 failed: no space is left', hint: 'Free some.' }],
     }
-    await page.press('Alt+P')
+    await page.press('Ctrl+Enter')
     await later(300)
     expect(page.the('h1', '').textContent).toBe('Promoted 1 thing to Personal')
     expect(page.the('.error', '').textContent).toContain('no space is left')
@@ -656,7 +656,7 @@ describe('the copies', () => {
     const world = server()
     const page = await ready(world)
     world.world.slow = true
-    await page.press('Alt+P')
+    await page.press('Ctrl+Enter')
     await page.click(page.link('Runs and jobs'))
     world.world.end()
     await later(5000)
@@ -669,7 +669,7 @@ describe('the copies', () => {
     const page = await ready(world)
     world.world.fails = { errors: [{ code: 'PROMOTE_CHANGED', message: 'nothing is copied', hint: 'Look again.' }] }
     world.world.slow = true
-    await page.press('Alt+P')
+    await page.press('Ctrl+Enter')
     await page.click(page.link('Runs and jobs'))
     world.world.end()
     await later(5000)
@@ -719,14 +719,14 @@ it('shows what the server itself says of a promote', async () => {
   await later(300)
   expect(copyLines(page)).toEqual(['1# Refunds', '2', '3Ask them.'])
   call.found = real.refused
-  await page.press('Alt+P')
+  await page.press('Ctrl+Enter')
   await later(300)
   expect(page.the('.error', '').textContent).toContain('nothing is copied: 6 findings, 1 name to change in 1 of 1 thing')
   call.found = real.clean
   await page.press('Alt+S')
   await later(300)
   call.found = real.copied
-  await page.press('Alt+P')
+  await page.press('Ctrl+Enter')
   await later(300)
   expect(page.the('.promoted tbody tr', 'Refunds').textContent).toContain('Refunds at Contoso')
 })
@@ -748,7 +748,7 @@ it('every button of a dry run shows its key, and what is changed is read out', a
   await page.press('Alt+S')
   await later(300)
   world.fails = { copied: 1, made: [{ id: 'P1', copy: 'personal:N', name: 'loader' }], errors: [{ code: 'X', message: 'no', hint: 'Look.' }] }
-  await page.press('Alt+P')
+  await page.press('Ctrl+Enter')
   await later(300)
   expect(page.the('h1', '').textContent).toBe('Promoted 1 thing to Personal')
   shown()

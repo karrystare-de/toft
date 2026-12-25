@@ -313,7 +313,7 @@ describe('a copy', () => {
   it('that nobody can tell of says so, and never that nothing is there', async () => {
     const words = ['toft can’t tell whether the secret of partner is on the clipboard', 'Copy something else now, so that it is not.'] as const
     const page = await show('vault/partner', server(), { [`POST ${LEVEL}/vault/profile/partner/copy`]: refused(500, 'CLIPBOARD_UNSURE', ...words) })
-    await page.press('Alt+C')
+    await page.press('Alt+P')
     for (const said of words) expect(notice(page)).toContain(said)
     expect(page.the('.vault-clip', '').textContent).toContain('toft can’t say whether partner’s secret is on the clipboard: copy something else to be sure')
     expect(page.text).not.toContain('On the clipboard for')
@@ -321,7 +321,7 @@ describe('a copy', () => {
   })
   it('that was refused for another reason leaves the card as it was', async () => {
     const page = await show('vault/partner', server(), { [`POST ${LEVEL}/vault/profile/partner/copy`]: refused(500, 'CLIPBOARD_FAILED', 'the clipboard did not take the secret: nothing of it is there', 'Try again.') })
-    await page.press('Alt+C')
+    await page.press('Alt+P')
     expect(notice(page)).toContain('nothing of it is there')
     expect(page.all('.vault-clip')).toEqual([])
   })
@@ -330,7 +330,7 @@ describe('a copy', () => {
     const { answers, world } = server()
     const copied = answers[`POST ${LEVEL}/vault/profile/partner/copy`] as (asked?: Asked) => object
     const page = await show('vault/partner', { answers }, { [`POST ${LEVEL}/vault/profile/partner/copy`]: () => ({ ...copied(), warnings }) })
-    await page.press('Alt+C')
+    await page.press('Alt+P')
     expect(notice(page)).toContain('Keep that terminal open for the next 30 seconds.')
     await later(10_000) // the notice is gone by then
     expect(notice(page)).toBe('')

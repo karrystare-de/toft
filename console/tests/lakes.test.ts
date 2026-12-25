@@ -327,11 +327,11 @@ describe('a table', () => {
   it('copies its name, or of personal’s, whose bare name is no table of the tenant’s, the call that reads it from here', async () => {
     const copied: string[] = []
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { copied.push(text) } } })
-    await (await show(ORDERS)).press('Alt+U')
+    await (await show(ORDERS)).press('Alt+G')
     close()
     const page = await show(BUDGET)
     expect(page.all('button').map(textOf).join()).not.toContain('Copy name')
-    await page.press('Alt+U')
+    await page.press('Alt+G')
     expect(copied).toEqual(['sales.orders', 's.personal.dataset.fetch_all(table="mine.budget")'])
   })
   it('that is gone says so with the hint, and the way back', async () => {
@@ -344,7 +344,7 @@ describe('a table', () => {
   it('that goes while it shows takes its content away and keeps the note that was typed', async () => {
     let gone = false
     const page = await show(ORDERS, { [pathOf(ORDERS.table)]: () => (gone ? refused(404, 'TABLE_NOT_FOUND', 'it has no such table', 'Restore it: toft dataset restore') : ORDERS) })
-    await page.press('Alt+W')
+    await page.press('Alt+E')
     await page.fill('Note', 'Long and good')
     gone = true
     await later(10_100)
@@ -353,7 +353,7 @@ describe('a table', () => {
     expect(page.link('Its artifact page')).toBeTruthy()
     const copied: string[] = []
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { copied.push(text) } } })
-    await page.press('Alt+U')
+    await page.press('Alt+Y')
     expect(copied).toEqual(['Long and good'])
   })
   it('stays when the console is busy or gone for a moment', async () => {
@@ -391,7 +391,7 @@ describe('the note', () => {
   it('is saved as it is typed, with an Undo that shows the one before', async () => {
     const { kept, more } = noted('Old.')
     const page = await show(LOOSE, more)
-    await page.press('Alt+W')
+    await page.press('Alt+E')
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Note')
     await page.fill('Note', '  What nobody asked for.\nYet. ')
     await page.press('Ctrl+Enter')
@@ -407,7 +407,7 @@ describe('the note', () => {
   it('is cleared by an empty one', async () => {
     const { kept, more } = noted('Old.')
     const page = await show(LOOSE, more)
-    await page.press('Alt+W')
+    await page.press('Alt+E')
     await page.fill('Note', '')
     await page.press('Ctrl+Enter')
     expect(kept.note).toBeNull()
@@ -416,7 +416,7 @@ describe('the note', () => {
   })
   it('that did not change is not saved again', async () => {
     const page = await show(LOOSE, noted('Old.').more)
-    await page.press('Alt+W')
+    await page.press('Alt+E')
     await page.press('Ctrl+Enter')
     expect(page.of('/note', 'POST')).toHaveLength(0)
     expect(notice.value?.text).toContain('Nothing changed')
@@ -424,7 +424,7 @@ describe('the note', () => {
   it('changed elsewhere meanwhile keeps what is typed, says so, and is written over only when asked', async () => {
     const { kept, more } = noted('Old.')
     const page = await show(LOOSE, more)
-    await page.press('Alt+W')
+    await page.press('Alt+E')
     await page.fill('Note', 'Mine.')
     kept.note = 'Theirs.'
     await page.press('Ctrl+Enter') // the page has not seen it yet
@@ -444,7 +444,7 @@ describe('the note', () => {
   })
   it('that is typed is there when its reader comes back, and Escape discards it with an Undo', async () => {
     const page = await show(LOOSE, { ...LIST, ...noted('Old.').more })
-    await page.press('Alt+W')
+    await page.press('Alt+E')
     await page.fill('Note', 'Half a')
     await page.click(page.the('.crumbs a', 'Lakes'))
     window.history.back()
@@ -461,7 +461,7 @@ describe('the note', () => {
   it('that was not kept says why after its reader left', async () => {
     let answer: (said: unknown) => void = () => undefined
     const page = await show(LOOSE, { ...LIST, [NOTE]: () => new Promise((then) => { answer = then }) })
-    await page.press('Alt+W')
+    await page.press('Alt+E')
     await page.fill('Note', 'New')
     await page.press('Ctrl+Enter')
     await page.click(page.the('.crumbs a', 'Lakes'))
@@ -472,7 +472,7 @@ describe('the note', () => {
   it('is started once by two presses', async () => {
     let answer: (said: unknown) => void = () => undefined
     const page = await show(LOOSE, { [NOTE]: () => new Promise((then) => { answer = then }) })
-    await page.press('Alt+W')
+    await page.press('Alt+E')
     await page.fill('Note', 'New')
     await page.press('Ctrl+Enter')
     await page.press('Ctrl+Enter')
@@ -779,7 +779,7 @@ describe('the contract', () => {
       [COMMAND]: form, [`${AT}/started/S2`]: { ...said.set, ...madeBy('SET') }, [`POST ${COMMAND}/start`]: starts,
       [`POST ${AT}/changes/SET/undo`]: { started: 'S3' }, [`${AT}/started/S3`]: said.set,
     }, '?tab=contract')
-    await page.press('Alt+R')
+    await page.press('Alt+S')
     expect(page.text).toContain('Contract of sales.orders')
     expect(page.the('textarea', '')).toHaveProperty('value', ORDERS.contract.text)
     await page.fill('rules', '[{"type": "unique", "columns": ["id"]}]')
@@ -799,7 +799,7 @@ describe('the contract', () => {
   it('that is refused says why with the hint, and keeps what was typed', async () => {
     const page = await show(LOOSE, { [COMMAND]: form, [`POST ${COMMAND}/start`]: { problems: [], asks: [], started: 'S2' }, [`${AT}/started/S2`]: said.refused }, '?tab=contract')
     expect(page.text).toContain('sales.loose has no contract')
-    await page.press('Alt+R')
+    await page.press('Alt+S')
     await page.fill('rules', '[{"type": "uniqe", "columns": ["id"]}]')
     await page.press('Ctrl+Enter')
     await later(1000)
@@ -813,7 +813,7 @@ describe('the contract', () => {
     const page = await show(ORDERS, {
       [contractOf(ORDERS.table)]: { started: 'S3' }, [`${AT}/started/S3`]: { ...said.set, report: { cleared: true }, ...madeBy('CLEARED') }, [`POST ${AT}/changes/CLEARED/undo`]: {},
     }, '?tab=contract')
-    await page.press('Alt+X')
+    await page.press('Delete')
     await later(1000)
     expect(page.of('/contract', 'POST')[0]?.body).toMatchObject({ clear: true, replaces: ORDERS.contract.id })
     expect(notice.value?.text).toBe('Cleared the contract of sales.orders (dataset.contract).')
@@ -825,7 +825,7 @@ describe('the contract', () => {
     const page = await show(ORDERS, { [contractOf(ORDERS.table)]: { started: 'S3' }, [`${AT}/started/S3`]: { ...said.set, report: { cleared: true } } }, '?tab=contract')
     page.button('Clear it').focus()
     page.answers[pathOf(ORDERS.table)] = { ...ORDERS, mark: 'another', contract: { count: 0 } }
-    await page.press('Alt+X')
+    await page.press('Delete')
     await later(1000)
     expect(page.text).toContain('sales.orders has no contract')
     expect(document.activeElement).toBe(page.button('Set a contract'))
@@ -833,7 +833,7 @@ describe('the contract', () => {
   it('that was not cleared says why', async () => {
     const error = { code: 'TABLE_BUSY', message: 'a write goes on', hint: 'Wait for it.' }
     const page = await show(ORDERS, { [contractOf(ORDERS.table)]: { started: 'S3' }, [`${AT}/started/S3`]: { ...said.set, errors: [error] } }, '?tab=contract')
-    await page.press('Alt+X')
+    await page.press('Delete')
     await later(1000)
     expect(page.text).toContain('a write goes on')
     expect(notice.value?.undo).toBeUndefined()
@@ -844,7 +844,7 @@ describe('the contract', () => {
     expect(textOf(page.button('Check now'))).toContain('Its contract can’t be read')
     page.answers[COMMAND] = form
     page.answers[`POST ${COMMAND}/start`] = starts
-    await page.press('Alt+R')
+    await page.press('Alt+S')
     await page.fill('rules', '[]')
     await page.press('Ctrl+Enter')
     expect(page.text).toContain('They are lost.') // no Undo brings back what nobody can read
@@ -852,7 +852,7 @@ describe('the contract', () => {
   })
   it('is set by one call, however often it is pressed while that goes on', async () => {
     const page = await show(LOOSE, { [COMMAND]: form, [`POST ${COMMAND}/start`]: { problems: [], asks: [], started: 'S2' }, [`${AT}/started/S2`]: { ...said.set, ended: false } }, '?tab=contract')
-    await page.press('Alt+R')
+    await page.press('Alt+S')
     await page.fill('rules', '[{"type": "unique", "columns": ["id"]}]')
     await page.press('Ctrl+Enter')
     await later(1500)
@@ -861,12 +861,12 @@ describe('the contract', () => {
   })
   it('that can’t be read is cleared only after a yes, as no Undo brings it back', async () => {
     const page = await show({ ...ORDERS, contract: { unreadable: true } }, { [contractOf(ORDERS.table)]: { started: 'S3' }, [`${AT}/started/S3`]: { ...said.set, report: { cleared: true }, ...madeBy('CLEARED', { undoable: false }) } }, '?tab=contract')
-    await page.press('Alt+X')
+    await page.press('Delete')
     expect(page.text).toContain('no Undo brings them back')
     await later(600)
     await page.press('Escape')
     expect(changes(page)).toEqual([])
-    await page.press('Alt+X')
+    await page.press('Delete')
     await later(600)
     await page.press('Enter')
     await later(1000)
@@ -876,10 +876,10 @@ describe('the contract', () => {
   it('keeps the rules that were typed and not run, over an Escape and another screen, and asks before a reload loses them', async () => {
     const leaving = () => { const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented }
     const page = await show(ORDERS, { [COMMAND]: form, [`${AT}/started/S2`]: said.set, [`POST ${COMMAND}/start`]: starts, ...LIST }, '?tab=contract')
-    await page.press('Alt+R')
+    await page.press('Alt+S')
     await page.press('Escape')
     expect(leaving()).toBe(false) // nothing was typed
-    await page.press('Alt+R')
+    await page.press('Alt+S')
     await page.fill('rules', '[{"type": "un')
     await page.press('Escape')
     expect(page.all('textarea')).toHaveLength(0)
@@ -888,10 +888,10 @@ describe('the contract', () => {
     await page.click(page.all('.crumbs a')[0] as HTMLElement)
     window.history.back()
     await later(100)
-    await page.press('Alt+R')
+    await page.press('Alt+S')
     expect(rulesOf(page)).toBe('[{"type": "un')
     expect(page.text).toContain('Filled in as you left it')
-    await page.press('Alt+E')
+    await page.click(page.button('Start over'))
     expect(rulesOf(page)).toBe(ORDERS.contract.text)
     expect(leaving()).toBe(false)
     await page.fill('rules', '[{"type": "unique", "columns": ["id"]}]')
@@ -903,13 +903,13 @@ describe('the contract', () => {
   })
   it('says that it was changed since the rules were typed, which then take the place of what is there now', async () => {
     const page = await show(ORDERS, { [COMMAND]: form, [`POST ${COMMAND}/start`]: starts }, '?tab=contract')
-    await page.press('Alt+R')
+    await page.press('Alt+S')
     await page.fill('rules', '[]')
     expect(page.text).not.toContain('changed since')
     await page.press('Escape')
     page.answers[pathOf(ORDERS.table)] = { ...ORDERS, mark: 'another', contract: { ...ORDERS.contract, id: 'NEW', text: '[ ]' } }
     await later(10_100)
-    await page.press('Alt+R')
+    await page.press('Alt+S')
     expect(rulesOf(page)).toBe('[]')
     expect(page.text).toContain('The contract was changed since you typed these')
     await page.press('Ctrl+Enter')
@@ -955,7 +955,7 @@ describe('the history', () => {
     const history = ({ query }: Asked) => ({ versions: Array.from({ length: Math.min(Number(query.limit), 400) }, (_, at) => ({ version: version + 397 - at, at: null, operation: 'WRITE', rows: 1, run_id: 'R', maker: null })), more: Number(query.limit) < 400 })
     const page = await show(ORDERS, { [pathOf(ORDERS.table)]: () => ({ ...ORDERS, version, mark: `${version}` }), [`${pathOf(ORDERS.table)}/history`]: history }, '?tab=history')
     const first = rowsOf(page, 'Versions').length
-    await page.press('Alt+L')
+    await page.press('Alt+M')
     expect(rowsOf(page, 'Versions').length).toBeGreaterThan(first)
     version = 4
     await later(10_100)
@@ -993,7 +993,7 @@ describe('the rows', () => {
     await page.press('Ctrl+Enter')
     await later(100)
     await page.click(page.link('Contract'))
-    await page.press('Alt+N')
+    await page.press('Alt+M')
     expect(page.of('/cursors/C/next', 'POST')).toHaveLength(0)
     await page.click(page.link('Rows'))
     expect(page.the('[role=grid]', 'sales.orders')).toBeTruthy()
@@ -1029,11 +1029,11 @@ describe('personal’s, from a tenant', () => {
     expect(page.text).toContain('Personal · read-only in acme.')
     expect(page.link('Open in Personal').getAttribute('href')).toBe('/l/personal/lakes/mine.budget')
     expect(textOf(page.button('Write one'))).toContain('Personal’s is read-only in acme')
-    await page.press('Alt+W')
+    await page.press('Alt+E')
     expect(page.all('textarea')).toHaveLength(0)
     close()
     const contract = await show(BUDGET, {}, '?tab=contract')
-    await contract.press('Alt+R')
+    await contract.press('Alt+S')
     expect(contract.all('.run-form')).toHaveLength(0)
     expect(changes(contract)).toEqual([])
   })
@@ -1056,8 +1056,8 @@ describe('personal’s, from a tenant', () => {
     const page = await show(ORDERS, { '/api/start': archived }, '?tab=contract')
     expect(page.text).not.toContain('Personal · read-only')
     for (const name of ['Edit the note', 'Set other rules', 'Clear it']) expect(page.button(name).getAttribute('aria-disabled')).toBe('true')
-    await page.press('Alt+W')
-    await page.press('Alt+X')
+    await page.press('Alt+S')
+    await page.press('Delete')
     expect(changes(page)).toEqual([])
   })
 })

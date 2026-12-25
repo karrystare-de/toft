@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp, nextTick } from 'vue'
-import { onKey, openedBy, shownKeys, useTakenKey } from '../src/keys'
+import type { Act } from '../src/acts'
+import { focusedNow, keysNow, onKey, openedBy, shownKeys, usePartKeys } from '../src/keys'
 import { broken } from '../src/opened'
 
 const offs: (() => void)[] = []
-const on = (keys: string, run: () => void) => offs.push(onKey(keys, run))
+const on = (act: Act, run: () => void, more: Parameters<typeof onKey>[2] = {}) => offs.push(onKey(act, run, more))
 const press = (init: KeyboardEventInit & { on?: Element }) => {
   const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })
   ;(init.on ?? document.body).dispatchEvent(event)
@@ -18,7 +19,7 @@ afterEach(() => {
 describe('keys', () => {
   it('runs what the key is for, with its modifiers and no others', () => {
     const run = vi.fn()
-    on('Alt+C', run)
+    on('copyLink', run)
     // a Mac types another letter with Alt: the key's place tells
     expect(press({ key: 'ç', code: 'KeyC', altKey: true }).defaultPrevented).toBe(true)
     press({ key: 'c', code: 'KeyC' })
@@ -28,8 +29,8 @@ describe('keys', () => {
   it('gives the key to what was put on last, and back when it goes', () => {
     const page = vi.fn()
     const dialog = vi.fn()
-    on('Escape', page)
-    const off = onKey('Escape', dialog)
+    on('cancel', page)
+    const off = onKey('cancel', dialog)
     press({ key: 'Escape', code: 'Escape' })
     off()
     press({ key: 'Escape', code: 'Escape' })
@@ -38,7 +39,7 @@ describe('keys', () => {
   it('says which button a key presses as it does, and not a moment later', async () => {
     const button = document.body.appendChild(document.createElement('button'))
     const by: (Element | null)[] = []
-    offs.push(onKey('Alt+R', () => by.push(openedBy()), { button: () => button }))
+    offs.push(onKey('run', () => by.push(openedBy()), { button: () => button }))
     press({ key: 'r', code: 'KeyR', altKey: true })
     await new Promise((later) => setTimeout(later))
     by.push(openedBy()) // a button that is pressed by hand by then opened what it opens itself
@@ -49,8 +50,8 @@ describe('keys', () => {
   it('leaves a letter to the field it is typed in, but not a key with Alt or Ctrl', () => {
     const letter = vi.fn()
     const alt = vi.fn()
-    on('F', letter)
-    on('Alt+R', alt)
+    on('follow', letter)
+    on('run', alt)
     const input = document.body.appendChild(document.createElement('input'))
     press({ key: 'f', code: 'KeyF', on: input })
     press({ key: 'r', code: 'KeyR', altKey: true, on: input })
@@ -60,13 +61,13 @@ describe('keys', () => {
   })
   it('takes a key of the top row from a field too: nothing is typed with it', () => {
     const run = vi.fn()
-    on('F6', run)
+    on('rowsAndBack', run)
     press({ key: 'F6', code: 'F6', on: document.body.appendChild(document.createElement('textarea')) })
     expect(run).toHaveBeenCalledTimes(1)
   })
   it('leaves Enter to the button or link that has the focus, and a held key does nothing', () => {
     const run = vi.fn()
-    on('Enter', run)
+    on('confirm', run)
     const other = document.body.appendChild(document.createElement('button'))
     press({ key: 'Enter', code: 'Enter', on: other })
     press({ key: 'Enter', code: 'Enter', repeat: true })
@@ -74,35 +75,99 @@ describe('keys', () => {
     press({ key: 'Enter', code: 'Enter' })
     expect(run).toHaveBeenCalledTimes(1)
   })
-  it('knows a key that the editor takes itself: nothing else in the view may have it', async () => {
+  it('knows the keys that a part of the page takes itself: nothing else in the view may have one', async () => {
     const said = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    const ran = vi.fn()
+    const box = document.body.appendChild(document.createElement('div'))
+    const lines = [['Go over there', 'ArrowDown | Enter'], ['Undo what was typed', 'Ctrl+Z'], ['Show it', 'Ctrl+S']] as const
     const app = createApp({
       setup() {
-        useTakenKey(() => 'Ctrl+/', 'comments lines')
+        usePartKeys({ name: 'In it', at: () => box, later: 'Tab goes into it.', lines: () => lines })
         return () => null
       },
     })
     app.mount(document.body.appendChild(document.createElement('div')))
+    on('confirm', () => undefined) // what each has while it has the focus: Enter, the arrows, an undo
+    on('undo', () => undefined)
     await nextTick()
     // the page does nothing for it, and leaves it to who has the focus
-    expect([press({ key: '/', code: 'Slash', ctrlKey: true }).defaultPrevented, broken.value]).toEqual([false, null])
-    on('Ctrl+/', ran)
+    expect([press({ key: 's', code: 'KeyS', ctrlKey: true }).defaultPrevented, broken.value]).toEqual([false, null])
+    on('keepVersion', () => undefined)
     await nextTick()
-    expect(String(broken.value)).toContain('Ctrl+/ is for two things in one view')
+    expect(String(broken.value)).toContain('Ctrl+S is for two things in one view')
     app.unmount()
     broken.value = null
     said.mockRestore()
+  })
+  it('takes ? by what is typed, whatever key types it, and never from a field', () => {
+    const run = vi.fn()
+    on('keysToo', run)
+    press({ key: '?', code: 'Slash', shiftKey: true })
+    press({ key: '?', code: 'Minus' })
+    expect(run).toHaveBeenCalledTimes(2)
+    press({ key: '/', code: 'Slash' })
+    press({ key: '?', code: 'Slash', shiftKey: true, on: document.body.appendChild(document.createElement('input')) })
+    press({ key: '?', code: 'Slash', altKey: true })
+    expect(run).toHaveBeenCalledTimes(2)
+  })
+  it('leaves Del to what it takes something out of itself: a field, a grid, a list of marks', () => {
+    const run = vi.fn()
+    on('remove', run)
+    /** What Del does with the focus in a `tag` like that, alone or in a `div` like `around`. */
+    const at = (tag: string, how: Record<string, string> = {}, around: Record<string, string> = {}) => {
+      const [box, one] = [document.createElement('div'), document.createElement(tag)]
+      for (const [name, value] of Object.entries(around)) box.setAttribute(name, value)
+      for (const [name, value] of Object.entries(how)) one.setAttribute(name, value)
+      document.body.append(box)
+      box.append(one)
+      press({ key: 'Delete', code: 'Delete', on: one })
+      return run.mock.calls.length
+    }
+    for (const [tag, how, around] of [
+      ['input'], ['textarea'], ['select'], ['div', { contenteditable: 'true' }], ['div', { role: 'grid' }], ['div', { role: 'listbox' }],
+      ['button', {}, { 'data-own-del': '' }], ['button', {}, { role: 'radiogroup' }],
+    ] as const) expect(at(tag, how, around), `${tag} ${JSON.stringify([how, around])}`).toBe(0)
+    press({ key: 'Delete', code: 'Delete', repeat: true })
+    expect(run).not.toHaveBeenCalled()
+    expect(at('button')).toBe(1)
+    expect(at('input', { type: 'checkbox' })).toBe(2)
+  })
+  it('says what works now, in the words of the buttons, and what waits for the focus to go elsewhere', () => {
+    const button = (words: string, keys = '') => {
+      const one = document.body.appendChild(document.createElement('button'))
+      const shown = document.createElement('span')
+      shown.className = 'keys'
+      shown.textContent = keys
+      one.append(words, shown)
+      return { button: () => one }
+    }
+    const none = () => undefined
+    on('remove', none, button('Move to trash', 'Del'))
+    on('rename', none, button('Rename…'))
+    on('compare', none, { ...button('Compare'), enabled: () => false })
+    on('menu', none, { does: '' }) // done already
+    on('undo', none, { does: 'Undo the last change' })
+    on('undoToo', none, { does: 'Undo the last change' })
+    for (const level of ['level1', 'level2', 'level3'] as const) on(level, none, button(level))
+    // in the order of the acts, with one line for the keys of one thing
+    const lines = [
+      { does: 'Change the level', keys: 'Alt+1 | 3', joined: 'to' }, { does: 'Rename…', keys: 'F2' }, { does: 'Move to trash', keys: 'Delete' }, { does: 'Undo the last change', keys: 'Ctrl+Z | Alt+Z' },
+    ]
+    expect(keysNow()).toEqual([{ name: 'On every page', lines }])
+    const field = document.body.appendChild(document.createElement('input'))
+    field.focus()
+    expect(focusedNow()).toBe(field)
+    expect(keysNow()).toEqual([{ name: 'On every page', lines: lines.filter(({ keys }) => keys !== 'Delete'), later: 'Once you are out of here: Del, Move to trash.' }])
   })
   it('shows keys as they are on the keyboard', () => {
     expect(shownKeys('Alt+ArrowLeft')).toEqual(['Alt', '←'])
     expect(shownKeys('Ctrl+Shift+Space')).toEqual(['Ctrl', 'Shift', 'Space'])
     expect(shownKeys('Escape')).toEqual(['Esc'])
+    expect(['Ctrl+]', '+', 'Shift+Alt+ArrowUp'].map(shownKeys)).toEqual([['Ctrl', ']'], ['+'], ['Shift', 'Alt', '↑']])
   })
   it('knows a field in a tree of its own, and leaves it what it did itself', () => {
     const [letter, escape] = [vi.fn(), vi.fn()]
-    on('F', letter)
-    on('Escape', escape)
+    on('follow', letter)
+    on('cancel', escape)
     const host = document.body.appendChild(document.createElement('div'))
     const field = host.attachShadow({ mode: 'open' }).appendChild(document.createElement('textarea'))
     expect(press({ key: 'f', code: 'KeyF', on: field, composed: true }).defaultPrevented).toBe(false)

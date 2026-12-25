@@ -71,7 +71,7 @@ it.each(['a page', 'Ctrl+K'])('are said with a level’s count in Global: 0 woul
 
 it('of a change are said with it', async () => {
   const page = await open(`/l/acme/artifacts/${ID}`, { ...ANSWERS, [`POST ${LEVEL}/artifacts/${ID}/status`]: warned(REAL.changed) })
-  await page.press('E')
+  await page.press('Delete')
   await settled()
   expect(shown(page, '.notice')).toEqual([SAID])
 })

@@ -56,7 +56,7 @@ it('is back where it was before the notice, once its Undo or its Hide was presse
 
 it('goes to the page after a notice when what had it before is gone', async () => {
   const page = await open(`/l/acme/artifacts/${artifact.id}`, ANSWERS)
-  await page.press('E')
+  await page.press('Delete')
   const undo = page.button('Undo')
   undo.focus()
   await page.click(undo)
@@ -65,7 +65,7 @@ it('goes to the page after a notice when what had it before is gone', async () =
 
 it('stays where it is when a key takes the change back', async () => {
   const page = await open(`/l/acme/artifacts/${artifact.id}`, ANSWERS)
-  await page.press('E')
+  await page.press('Delete')
   page.button('Copy link').focus()
   await page.press('Alt+Z')
   expect(focused()).toContain('Copy link')

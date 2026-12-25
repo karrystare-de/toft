@@ -272,7 +272,7 @@ it('the keys the README says the shell takes are those it takes', async () => {
   const page = await all('/l/acme/dictionaries', {})
   const [, said = ''] = /The shell has ([^.]*)\./.exec(readme.replace(/\s+/g, ' ')) ?? []
   const taken = [...said.matchAll(/`([^`]+)`/g)].map(([, key]) => key)
-  const ownKeys = ['Alt+B'] // this page's own
+  const ownKeys = ['Alt+C'] // this page's own
   const levels = Array.from({ length: 9 }, (_, at) => `Alt+${at + 1}`)
   expect(taken.filter((key) => key !== 'Alt+1' && key !== 'Alt+9').sort()).toEqual(
     keysOf(page).filter((key) => ![...levels, ...ownKeys].includes(key)).sort(),
@@ -286,8 +286,8 @@ it('a key for two things in one view is an error the page shows', async () => {
     path: 'dictionaries', title: 'Dictionaries',
     view: defineComponent(() => {
       const none = () => undefined
-      useKey(() => 'Alt+D', none)
-      useKey(() => (twice.value ? 'Alt+D' : 'Alt+F'), none, () => false) // also one that can't be pressed now
+      useKey(() => 'markVersion', none, { does: () => 'It' })
+      useKey(() => (twice.value ? 'compare' : 'follow'), none, { does: () => 'That', enabled: () => false }) // also one that can't be pressed now
       return () => h('p', 'here')
     }),
   }]
@@ -295,7 +295,7 @@ it('a key for two things in one view is an error the page shows', async () => {
     const page = await open('/l/acme/dictionaries')
     expect(page.the('main', '').textContent).toContain('here')
     expect(page.the('[role=alert]', '').textContent).toContain('PAGE_FAILED')
-    expect(String(page.threw())).toContain('Alt+D')
+    expect(String(page.threw())).toContain('Alt+W')
     twice.value = false
     await settled()
     expect(page.threw()).toBeNull()

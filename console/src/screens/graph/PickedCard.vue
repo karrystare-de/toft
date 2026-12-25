@@ -52,7 +52,7 @@ const its = computed(() => props.links.flatMap((link) => {
   <div class="row tight">
     <RouterLink class="button main" :to="openIn(level, node)">Open its page</RouterLink>
     <KeyButton v-if="!alone" act="neighbours" @press="emit('alone')">Only its neighbours</KeyButton>
-    <KeyButton act="pickNone" @press="emit('clear')">Clear</KeyButton>
+    <KeyButton act="pickNone" @press="emit('clear')">Let it go</KeyButton>
   </div>
   <div class="choices-name bare">{{ its.length }} link{{ its.length === 1 ? '' : 's' }} in this graph</div>
   <ul v-if="its.length" class="graph-links">

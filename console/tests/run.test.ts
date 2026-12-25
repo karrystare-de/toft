@@ -74,7 +74,7 @@ describe('a run’s page', () => {
       [RUN]: () => run({ operation: 'artifacts.tag', about: 'raw', undo: left }),
       'POST /api/levels/acme/changes/R/undo': () => { left = false; return {} },
     })
-    await page.press('Alt+U')
+    await page.click(page.button('Undo'))
     expect(page.of('/changes/R/undo', 'POST')).toHaveLength(1)
     expect(page.the('.notice', '').textContent).toMatch(/Undone: artifacts\.tag of raw, at \d\d:00:07\./)
     expect(page.all('main button').map((one) => one.textContent)).not.toContainEqual(expect.stringContaining('Undo'))
@@ -85,9 +85,9 @@ describe('a run’s page', () => {
       [RUN]: () => run({ undo: true }),
       'POST /api/levels/acme/changes/R/undo': () => new Promise((answer) => { done = answer }),
     })
-    await page.press('Alt+U')
+    await page.click(page.button('Undo'))
     expect(page.button('Undo').getAttribute('aria-disabled')).toBe('true')
-    await page.press('Alt+U')
+    await page.click(page.button('Undo'))
     done({})
     await settled()
     expect(page.of('/changes/R/undo', 'POST')).toHaveLength(1)
@@ -109,7 +109,7 @@ describe('a run’s page', () => {
   })
   it('has no Undo for a run that nothing takes back', async () => {
     const page = await show({ undo: false })
-    await page.press('Alt+U')
+    expect(page.all('main button').map((one) => one.textContent)).not.toContainEqual(expect.stringContaining('Undo'))
     expect(page.asked.filter(({ path }) => path.includes('/changes'))).toEqual([])
   })
   it('asks nothing more once the run ended', async () => {

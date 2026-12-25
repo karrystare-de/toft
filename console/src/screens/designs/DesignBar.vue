@@ -25,6 +25,8 @@ const props = defineProps<{
   projects: Link[] | null
   /** Move it to a stage, after the move that is on its way; `known`: what was said of it before. */
   moveTo: (stage: string, known?: readonly string[]) => Promise<unknown>
+  /** Something else on the page has the key that compares. */
+  keyless: boolean
 }>()
 const emit = defineEmits<{ checklist: [] }>()
 const design = computed(() => props.acts.design.value)
@@ -98,11 +100,11 @@ followLost(() => design.value?.baseline, () => compare.value ?? mark.value)
     <template v-if="design.baseline">
       <span class="pill stage-designed">baseline v{{ design.baseline }}</span>
       <span class="muted" :title="wholeMoment(design.baseline_saved_at)">{{ design.baseline_name ? `${visible(design.baseline_name)}, ` : '' }}{{ monthDay(wholeMoment(design.baseline_saved_at).slice(0, 10), midnight()) }} · {{ since }}</span>
-      <KeyButton ref="compare" v-bind="document.status === 'trashed' ? { alike: true as const } : { act: 'compare' as const }" small :unavailable="acts.since.value ? null : nothing" @press="comparing = true">See what changed</KeyButton>
+      <KeyButton ref="compare" v-bind="keyless ? { alike: true as const } : { act: 'compare' as const }" small :unavailable="acts.since.value ? null : nothing" @press="comparing = true">See what changed</KeyButton>
     </template>
     <template v-else>
       <span class="muted">No baseline yet: it is the version everyone agreed on.</span>
-      <KeyButton v-if="!fixed" ref="mark" act="markVersion" small :unavailable="acts.making.value" @press="acts.markNow()">Mark version {{ acts.latest.value + (isTyped ? 1 : 0) }}</KeyButton>
+      <KeyButton v-if="!fixed" ref="mark" v-bind="keyless ? { alike: true as const } : { act: 'markVersion' as const }" small :unavailable="acts.making.value" @press="acts.markNow()">Mark version {{ acts.latest.value + (isTyped ? 1 : 0) }}</KeyButton>
     </template>
     <span class="grow" />
     <span class="muted">Checklist</span><ChecklistBar :ticked="design.ticked" :lines="design.lines" />

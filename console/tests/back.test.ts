@@ -28,8 +28,8 @@ describe('back', () => {
   it('gives a list as it was left: its rows, and the place in it', async () => {
     const { has, answers } = level('JIHGFEDCBA')
     const page = await open('/l/acme/runs', answers)
-    await page.press('Alt+L')
-    await page.press('Alt+L')
+    await page.press('Alt+M')
+    await page.press('Alt+M')
     expect(ids(page)).toEqual([...'JIHGFE'])
     window.scrollTo(0, 1903)
     await page.click(page.all('tbody a').at(-1) as HTMLElement)
@@ -45,15 +45,15 @@ describe('back', () => {
     has.quiet = false // and goes on from there
     has.runs.unshift('K')
     await later(60_000)
-    await page.press('Alt+L')
+    await page.press('Alt+M')
     expect(ids(page)).toEqual([...'KJIHGFEDC'])
   })
   it('gives the rows of the filters it goes back to, and forward those it left', async () => {
     const { has, answers } = level('JIHGFEDCBA')
     const page = await open('/l/acme/runs', answers)
-    await page.press('Alt+L')
+    await page.press('Alt+M')
     await page.type('Filter runs', 'x')
-    await page.press('Alt+L')
+    await page.press('Alt+M')
     expect(ids(page)).toEqual([...'JHFD'])
     has.quiet = true
     history.back()
@@ -69,7 +69,7 @@ describe('back', () => {
   it('gives nothing to a page opened anew', async () => {
     const { answers } = level('JIHGFEDCBA')
     const page = await open('/l/acme/runs', answers)
-    await page.press('Alt+L')
+    await page.press('Alt+M')
     await page.click(page.all('tbody a').at(-1) as HTMLElement)
     await page.click(page.the('nav a', 'Runs and jobs'))
     expect(ids(page)).toEqual([...'JI'])
@@ -89,11 +89,11 @@ describe('back', () => {
 it('a list that missed more than a page of new runs starts anew: it has no gap', async () => {
   const { has, answers } = level('DCBA')
   const page = await open('/l/acme/runs', answers)
-  await page.press('Alt+L')
+  await page.press('Alt+M')
   expect(ids(page)).toEqual([...'DCBA'])
   has.runs = [...'HGFEDCBA']
   await later(60_000)
   expect(ids(page)).toEqual([...'HG'])
-  await page.press('Alt+L')
+  await page.press('Alt+M')
   expect(ids(page)).toEqual([...'HGFE'])
 })

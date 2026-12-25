@@ -98,7 +98,7 @@ it('says that today has no log yet, starts it with the cursor in its text, and t
   const page = await open('/l/acme/daily', served(DAILY.before, { [`POST ${AT}/changes/${STARTED}/undo`]: () => { day = { ...DAILY.offered, status: 'trashed' }; return REAL.documents.deleted } }))
   expect(page.text).toContain('No log for today yet')
   expect(page.text).toContain('offers the unticked lines of your last log, Fri 11 Dec')
-  await page.press('Alt+M')
+  await page.press('Alt+N')
   await written(page)
   expect(posted(page, '/daily/start')).toEqual([{}])
   await vi.waitFor(async () => { await settled(); expect(document.activeElement?.className).toBe('editor') }, { timeout: 5000 })
@@ -110,7 +110,7 @@ it('says that today has no log yet, starts it with the cursor in its text, and t
 it('asks for a log to be taken back after what was typed in it, and keeps it when the console says that it was written in', async () => {
   const since = refused(409, 'CHANGED_SINCE', "it can't be undone any more: its text was changed since", 'Look at it.', { over: true })
   const page = await open('/l/acme/daily', served(DAILY.before, { [`POST ${AT}/changes/${STARTED}/undo`]: since }))
-  await page.press('Alt+M')
+  await page.press('Alt+N')
   await written(page)
   await type(page, 'Typed\n')
   await page.press('Alt+Z')
@@ -249,7 +249,7 @@ it('shows what a line hides', async () => {
 
 it('says of a log that was started elsewhere meanwhile what it is, with no Undo of it', async () => {
   const page = await open('/l/acme/daily', served(DAILY.before, { [`POST ${AT}/daily/start`]: () => { day = DAILY.offered; return { ...DAILY.started, made: false } } }))
-  await page.press('Alt+M')
+  await page.press('Alt+N')
   await written(page)
   expect(page.the('.notice', 'started elsewhere').textContent).not.toContain('Undo')
 })
@@ -492,7 +492,7 @@ it('a log in the trash is restored, or another one is started', async () => {
   expect(posted(page, `${ID}/restore`)).toEqual([{}])
   close()
   const other = await open('/l/acme/daily', served(gone))
-  await other.press('Alt+M')
+  await other.press('Alt+N')
   await written(other)
   expect(posted(other, '/daily/start')).toEqual([{}])
 })
@@ -505,7 +505,7 @@ it('takes no change on an archived tenant, whose logs can still be read', async 
   close()
   const none = await open('/l/acme/daily', served(DAILY.before, { '/api/start': start }))
   expect(none.button('Start today’s log').textContent).toContain('acme is archived')
-  await none.press('Alt+M')
+  await none.press('Alt+N')
   expect(posted(none, '/daily/start')).toEqual([])
 })
 

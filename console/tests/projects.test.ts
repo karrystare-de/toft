@@ -363,7 +363,7 @@ describe('its files', () => {
   it('are asked for again after a call ended, as it may have written some', async () => {
     const { page, calls } = await show()
     const before = page.of('/files').length
-    await page.press('Alt+F')
+    await page.click(page.button('Format'))
     calls.end('storage.format')
     await later(1200)
     expect(page.of('/files').length).toBe(before + 1)
@@ -374,8 +374,8 @@ describe('its files', () => {
 
 describe('its buttons', () => {
   it.each([
-    ['Alt+L', 'storage.lint', {}], ['Alt+F', 'storage.format', {}], ['Alt+S', 'storage.test', {}], ['Alt+R', 'storage.run', { task: 'extract' }],
-    ['Alt+U', 'storage.build', {}], ['Alt+O', 'storage.open', {}],
+    ['Alt+L', 'storage.lint', {}], ['Alt+S', 'storage.test', {}], ['Alt+R', 'storage.run', { task: 'extract' }],
+    ['Alt+B', 'storage.build', {}], ['Alt+O', 'storage.open', {}],
   ])('%s starts %s', async (keys, operation, more) => {
     const { page, calls } = await show()
     void page.press(keys) // both before the page has drawn that it is being started
@@ -393,7 +393,7 @@ describe('its buttons', () => {
   })
   it.each([['S', 'storage.sync'], ['L', 'storage.lock'], ['O', 'storage.outdated'], ['C', 'storage.context']])('More, then %s starts %s', async (letter, operation) => {
     const { page, calls } = await show()
-    await page.press('Alt+M')
+    await page.press('Alt+U')
     expect(document.activeElement?.closest('.menu')).not.toBeNull()
     await page.press(letter)
     expect(calls.of(operation)?.params).toEqual({ scope: 'scn-extract' })
@@ -403,7 +403,7 @@ describe('its buttons', () => {
   it('the context package is written from More, and its line says what is in it', async () => {
     const { page, calls } = await show()
     calls.says['storage.context'] = { report: { folder: '.toft/docs', documents: 3, tasks: 1 } }
-    await page.press('Alt+M')
+    await page.press('Alt+U')
     await page.press('C')
     await later(1200)
     expect(page.text).toContain('3 documents and 1 open task are in .toft/docs, for the coding agents that work in it.')
@@ -412,7 +412,7 @@ describe('its buttons', () => {
     const { page, calls } = await show()
     await later(60_000)
     expect(page.asked.every(({ method, path }) => method === 'GET' && !path.includes('outdated'))).toBe(true)
-    await page.press('Alt+M')
+    await page.press('Alt+U')
     await page.press('O')
     calls.end('storage.outdated', { report: { packages: [{ name: 'httpx' }, { name: 'six' }] } })
     await later(1200)
@@ -430,7 +430,7 @@ describe('its buttons', () => {
     expect(page.text).toContain('A quote in the words for the test is not closed')
     expect(calls.started).toHaveLength(1)
     await page.click(page.the('label', 'report only'))
-    await page.press('Alt+F')
+    await page.click(page.button('Format'))
     expect(calls.of('storage.format')?.params).toEqual({ scope: 'scn-extract', check_: true })
   })
   it('a task is one of the project’s own', async () => {
@@ -469,7 +469,7 @@ describe('its buttons', () => {
     await page.press('Alt+S')
     await later(1200)
     await page.click(page.button('Log of Lint'))
-    await page.press('Alt+F')
+    await page.click(page.button('Format'))
     await later(1200)
     expect(page.the('[role=log]', '').textContent).toContain('formatting')
   })
@@ -606,7 +606,7 @@ describe('its buttons', () => {
     await later(600)
     await page.press('Enter')
     calls.end('storage.approve_secrets', { status: 'cancelled', report: null })
-    await page.press('Alt+U')
+    await page.press('Alt+B')
     calls.end('storage.build', { status: 'interrupted', report: null })
     await later(1200)
     expect(linesOf(page)).toEqual(['interrupted: Build', 'cancelled: Approve secrets'])
@@ -617,14 +617,14 @@ describe('its buttons', () => {
   })
   it('More has neither git nor any command: those are on Tools, and in a terminal', async () => {
     const { page } = await show()
-    await page.press('Alt+M')
+    await page.press('Alt+U')
     expect(page.all('.menu button').map(textOf).join()).not.toMatch(/git|any command/i)
   })
   it('a form has the project filled in, and starts its operation', async () => {
     const field = (name: string, more = {}) => ({ name, flag: `--${name}`, kind: 'text', required: false, default: null, help: '', choices: [], secret: false, confirm: false, asked: false, names: false, names_need: [], names_typed: false, ...more })
     const form = { ...said.form, name: 'storage.add', fields: [field('scope', { required: true }), field('packages', { kind: 'list', required: true }), field('dry_run', { kind: 'flag' })], dry_run: true }
     const { page, calls } = await show(ONE, { [`${AT}/commands/storage.add`]: form })
-    await page.press('Alt+M')
+    await page.press('Alt+U')
     await page.press('A')
     await settled()
     expect(page.all('.param')).toHaveLength(1) // the project is filled in and does not show
@@ -682,7 +682,7 @@ describe('what says first what it would do', () => {
   it('an update lists what it would add and what is left to do by hand; without either it says so', async () => {
     const { page, calls } = await show()
     calls.says['storage.project_update dry'] = said.update
-    await page.press('Alt+I')
+    await page.click(page.button('Update from template'))
     await has('CLAUDE.md')
     expect(page.text).toContain('UPDATE_BY_HAND')
     await page.press('Enter')
@@ -690,7 +690,7 @@ describe('what says first what it would do', () => {
     close()
     const other = await show()
     other.calls.says['storage.project_update dry'] = { report: { added: [], by_hand: [] } }
-    await other.page.press('Alt+I')
+    await other.page.click(other.page.button('Update from template'))
     await has('It has every part of the template.')
     await other.page.press('Enter')
     expect(other.calls.started).toHaveLength(1)

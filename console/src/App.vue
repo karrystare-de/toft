@@ -32,6 +32,7 @@ const route = useRoute()
 const router = useRouter()
 const main = useTemplateRef('main')
 const side = useTemplateRef('side')
+const help = useTemplateRef('help')
 provide(LEFT, new Map())
 guardDrops()
 const inGlobal = computed(() => route.path.startsWith('/global'))
@@ -86,6 +87,12 @@ function search(): void {
   searching.value = true
 }
 watch(() => route.fullPath, () => { searching.value = false })
+/** The keys of what was open before Ctrl+K, which has the focus again. */
+async function showKeys(): Promise<void> {
+  searching.value = false
+  await nextTick()
+  help.value?.toggle()
+}
 /** Open what was picked: where the reader is, in a new tab, or beside. The focus goes with it. */
 async function openPicked(place: Place, where: 'here' | 'tab' | 'beside'): Promise<void> {
   searching.value = false
@@ -129,8 +136,8 @@ async function openPicked(place: Place, where: 'here' | 'tab' | 'beside'): Promi
     </div>
   </div>
   <LabFrames v-if="labs.size" />
-  <SearchPalette v-if="searching && start" :level="known ? level : null" @close="searching = false" @open="openPicked" />
-  <KeysHelp :of="() => (inSide() ? side?.name : visible(shownName() ?? '')) || 'This page'" />
+  <SearchPalette v-if="searching && start" :level="known ? level : null" @close="searching = false" @keys="showKeys" @open="openPicked" />
+  <KeysHelp ref="help" :of="() => (inSide() ? side?.name : visible(shownName() ?? '')) || 'This page'" />
   <NoticeBar :level="known ? level : null" />
   <!-- of which every field is, so that the browser keeps nothing typed in one: tests/fields.test.ts -->
   <form id="nowhere" hidden novalidate autocomplete="off" @submit.prevent />

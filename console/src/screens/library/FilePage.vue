@@ -209,7 +209,7 @@ const newer = computed(() => artifact.value?.superseded_by ?? null)
               <span>{{ inPlaceOf(file) }} <span class="as-link">Open it</span></span>
             </div>
           </section>
-          <UsesCard :level="level" :file="file" :links="artifact?.links ?? []" />
+          <UsesCard :level="level" :file="file" :links="artifact?.links ?? []" :keyless="file.kind === 'text' && !file.missing && !trashed" />
           <div v-if="artifact" class="stack">
             <div v-if="!linking" class="row ends"><KeyButton ref="linkButton" act="addLink" small :unavailable="fixed" @press="linking = true">Add a link</KeyButton></div>
             <LinksCard v-model:adding="linking" :level="level" :artifact="artifact.artifact" :links="links" :types="words.links" :fixed="fixed" :change="acts.changeArtifact" />

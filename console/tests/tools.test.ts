@@ -192,10 +192,10 @@ describe('finding one', () => {
   it('shows many a page at a time', async () => {
     const page = await list(only(...Array.from({ length: 130 }, (_, at) => tool(`storage.op${at}`))), '/l/acme/tools?of=storage')
     expect(shown(page)).toHaveLength(60)
-    await page.press('Alt+L')
+    await page.press('Alt+M')
     expect(shown(page)).toHaveLength(120)
     page.button('Show 10 more').focus()
-    await page.press('Alt+L')
+    await page.press('Alt+M')
     expect(shown(page)).toHaveLength(130)
     expect(document.activeElement?.textContent).toBe('storage.op120') // the first of those that came
     await find(page, 'op')
@@ -386,7 +386,7 @@ describe('a restore from its form', () => {
   it('is no restore when it is a dry run', async () => {
     const page = await open(`/l/acme/commands/${RESTORE}`, restoring(() => ({}), () => false))
     await page.fill('name', 'acme-1')
-    await page.press('Alt+I')
+    await page.press('Alt+W')
     await later(1000)
     expect(page.the('[aria-label=Result]', '').textContent).toContain('running')
     expect(note(page)).toBe('')
@@ -515,7 +515,7 @@ describe('an operation’s page', () => {
     expect([...card.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['toolkit.like'])
     expect(page.all('.run-form, [role=alert]')).toEqual([])
     expect(page.text).toContain('runs with uv')
-    await page.press('Alt+C')
+    await page.press('Alt+G')
     expect(copied).toEqual([kit.no_form?.how])
   })
   it.each([
@@ -581,7 +581,7 @@ describe('what is typed in a form', () => {
     await leaveAndComeBack(page)
     expect(input(page, 'SCOPE').value).toBe('raw')
     expect(page.text).toContain('Filled in as you left it.')
-    await page.press('Alt+E')
+    await page.click(page.button('Empty the form'))
     expect(input(page, 'SCOPE').value).toBe('')
     expect(page.text).not.toContain('as you left it')
     expect(document.activeElement).toBe(input(page, 'SCOPE'))
@@ -594,7 +594,7 @@ describe('what is typed in a form', () => {
     await leaveAndComeBack(page)
     await page.press('Ctrl+Enter')
     expect(page.all('[role=alertdialog]')).toHaveLength(1)
-    await page.press('Alt+E')
+    await page.click(page.button('Empty the form'))
     expect(page.all('[role=alertdialog]')).toEqual([])
     await later(700)
     await page.press('Enter')
@@ -604,7 +604,7 @@ describe('what is typed in a form', () => {
     await leaveAndComeBack(page)
     await page.press('Ctrl+Enter')
     expect(page.all('.param .problem').length).toBeGreaterThan(0)
-    await page.press('Alt+E')
+    await page.click(page.button('Empty the form'))
     expect(page.all('.param .problem')).toEqual([])
   })
   it('of one level is not in the form of another', async () => {
@@ -670,7 +670,7 @@ describe('what is typed in a form', () => {
     await leaveAndComeBack(page)
     expect(input(page, 'SCOPE').value).toBe('raw')
     page.answers[`${LEVEL}/started/S1`] = REAL.ended.table
-    await page.press('Alt+I')
+    await page.press('Alt+W')
     await leaveAndComeBack(page)
     expect(input(page, 'SCOPE').value).toBe('raw')
     await later(1000)
@@ -699,13 +699,13 @@ describe('a form', () => {
     const page = await show('storage.create', { [looked]: COMMAND, [`POST ${LEVEL}/presets`]: () => ({ ...SAVED, ...undoneBy() }) })
     await page.fill('scope', 'raw')
     page.button('Save as preset').focus()
-    await page.press('Alt+S')
+    await page.press('Alt+P')
     expect((page.the('dialog', '').querySelector('input') as HTMLInputElement).value).toBe('storage_create_raw')
     expect(page.the('dialog', '').textContent).toContain('scope')
     await page.fill('Name', 'raw')
     await page.fill('Description', 'Where files land.')
     const asked = page.of('/presets').length
-    await page.press('Enter')
+    await page.press('Ctrl+Enter')
     expect(saves(page)).toEqual([{ name: 'raw', operation: 'storage.create', params: { scope: 'raw' }, description: 'Where files land.' }])
     expect(notice(page)).toContain('Saved the preset raw (runs.preset_save).')
     expect(page.of('/presets').length).toBeGreaterThan(asked) // it shows beside the form at once
@@ -716,7 +716,7 @@ describe('a form', () => {
   })
   it('with something wrong in it says so on the field, and keeps nothing', async () => {
     const page = await show('storage.create', { [looked]: REAL.tools.wrong })
-    for (const key of ['Alt+S', 'Alt+G']) {
+    for (const key of ['Alt+P', 'Alt+G']) {
       await page.press(key)
       expect(page.the('.param .problem', '').textContent).toContain('This is required. Type it here.')
       expect(document.activeElement?.closest('.param')?.textContent).toContain('SCOPE')
@@ -728,11 +728,11 @@ describe('a form', () => {
     const page = await show('vault.export', { [`POST ${at('vault.export')}/command`]: { ...COMMAND, lacks: ['passphrase', 'path'] }, [`POST ${LEVEL}/presets`]: SAVED })
     await page.fill('path', 'out')
     await page.fill('passphrase', SECRET)
-    await page.press('Alt+S')
+    await page.press('Alt+P')
     const dialog = page.the('dialog', '')
     expect(dialog.textContent).toContain('asked for each time it runs: passphrase, path')
     expect(dialog.querySelectorAll('table')).toHaveLength(0) // `path` is not kept either
-    await page.press('Enter')
+    await page.press('Ctrl+Enter')
     expect(JSON.stringify(page.asked)).not.toContain(SECRET)
     expect(page.the('.run-form', '').querySelectorAll<HTMLInputElement>('input[type=password]')[0]?.value).toBe(SECRET)
   })
@@ -740,15 +740,15 @@ describe('a form', () => {
     const answer = ({ body }: Asked) => ((body as { replace?: boolean }).replace ? { ...SAVED, name: 'folders' } : refused(409, 'PRESET_EXISTS', 'there is a preset `folders` here already', 'Pick another name.'))
     const page = await show('storage.create', { [looked]: COMMAND, [`POST ${LEVEL}/presets`]: answer })
     await page.fill('scope', 'raw')
-    await page.press('Alt+S')
+    await page.press('Alt+P')
     await page.fill('Name', 'folders')
-    await page.press('Enter')
-    await page.press('Enter') // again: refused again
+    await page.press('Ctrl+Enter')
+    await page.press('Ctrl+Enter') // again: refused again
     expect(page.the('dialog', '').textContent).toContain('toft keeps no copy of that')
     await page.fill('Name', 'folders2')
     expect(page.all('dialog button').map((button) => button.textContent).join()).not.toContain('Replace it')
     await page.fill('Name', 'folders')
-    await page.press('Alt+R')
+    await page.press('Alt+Y')
     expect(saves(page).map((body) => (body as { replace?: boolean }).replace)).toEqual([undefined, undefined, true])
     expect(notice(page)).toContain('Replaced the preset folders')
     expect(notice(page)).not.toContain('Undo')
@@ -756,14 +756,14 @@ describe('a form', () => {
   it('is not offered a replacement for what else keeps it from being saved', async () => {
     const page = await show('storage.create', { [looked]: COMMAND, [`POST ${LEVEL}/presets`]: refused(409, 'PRESET_EXISTS', 'there is one', 'Pick another.') })
     await page.fill('scope', 'raw')
-    await page.press('Alt+S')
+    await page.press('Alt+P')
     await page.fill('Name', 'folders')
     const offered = () => page.all('dialog button').some((button) => button.textContent?.includes('Replace it'))
     expect(offered()).toBe(false)
-    await page.press('Enter')
+    await page.press('Ctrl+Enter')
     expect(offered()).toBe(true)
     page.answers[`POST ${LEVEL}/presets`] = refused(422, 'SECRET_IN_TEXT', 'its name holds a secret', 'Leave it out.')
-    await page.press('Alt+R')
+    await page.press('Alt+Y')
     expect(page.the('dialog', '').textContent).toContain('its name holds a secret')
     expect(offered()).toBe(false) // it would be refused again
   })
@@ -783,7 +783,7 @@ describe('a form', () => {
   })
   it('of an archived level is not saved', async () => {
     const page = await show('storage.create', { '/api/start': { ...REAL.start, levels: [{ name: 'acme', display_name: null, status: 'archived', current: true }] } })
-    await page.press('Alt+S')
+    await page.press('Alt+P')
     expect(page.button('Save as preset').textContent).toContain('acme is archived')
     expect(page.of('/command', 'POST')).toEqual([])
   })

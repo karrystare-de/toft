@@ -613,7 +613,7 @@ describe('screen 13', () => {
   })
   it('zooms and fits by its buttons, and says how large it is', async () => {
     const page = await show()
-    await page.press('Alt+I')
+    await page.press('Alt+P')
     await page.press('Alt+O')
     await page.press('Alt+F')
     expect(drawing().calls).toEqual(['zoom 1.25', 'zoom 0.8', 'fit'])
@@ -1022,7 +1022,7 @@ describe('an artifact’s own graph', () => {
     await later(16_000) // the same answer: it is not drawn again, and takes no focus
     expect(drawing().shown).toHaveLength(1)
     expect(document.activeElement?.className).not.toBe('graph')
-    await page.press('Alt+Q')
+    await page.press('Alt+B')
     expect(drawing().closed).toBe(true)
     const before = page.of('/graph').length
     await later(60_000)

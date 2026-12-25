@@ -498,10 +498,10 @@ describe('adding files', () => {
     const [card] = page.all('.copying')
     expect(textOf(card)).toContain('Copying “a.pdf”250 B of 1000 B (25%)')
     expect(textOf(card)).toContain('1 more file waits for it. Keep this page of the browser open')
-    await page.press('Alt+S')
+    await page.click(page.button('Stop'))
     expect(page.sent[0]?.stopped).toBe(true)
     await later(500)
-    await page.press('Alt+S')
+    await page.click(page.button('Stop'))
     expect(notice.value?.text).toBe('Nothing was added to acme’s library. Stopped: nothing of “a.pdf” was kept. Stopped: nothing of “b.pdf” was kept.')
     expect(asksToStay()).toBe(false)
     expect(page.all('.copying')).toEqual([])
@@ -564,7 +564,7 @@ describe('a file at a path', () => {
   const take = async (more: Answers = {}) => {
     const page = await show(adding({ [`POST ${AT}/look`]: said.looked, [`POST ${AT}/add`]: { started: 'S' }, ...more }))
     await page.press('Alt+N')
-    await page.press('Alt+Q')
+    await page.press('Alt+P')
     await page.fill('or a path on this computer', `"${PATH}"`)
     await page.press('Enter')
     return page
@@ -745,7 +745,7 @@ describe('the page of a file', () => {
     expect(textOf(page.all('.file-lines li')[0])).toBe('1 a column of <b>returns</b>')
     expect(page.all('.file-lines li b')).toEqual([])
     expect(page.text).toContain('Lines 1 to 24 of 60')
-    await page.press('Alt+P')
+    await page.press('Alt+M')
     expect(page.all('.file-lines li')).toHaveLength(60)
     expect(page.text).toContain('That is all of it.')
   })
@@ -772,9 +772,9 @@ describe('the page of a file', () => {
   it('copies what shows it in a document, and its address', async () => {
     const kept = clipped()
     const page = await view(PDF)
+    await page.press('Alt+Y')
+    await page.press('Alt+U')
     await page.press('Alt+C')
-    await page.press('Alt+M')
-    await page.press('Alt+K')
     expect(kept).toEqual(['![[Number <b>types</b>]]', `${location.origin}/l/acme/library/${PDF.id}`])
   })
 
@@ -783,7 +783,7 @@ describe('the page of a file', () => {
       page.answers[`${AT}/${PDF.id}`] = { ...PDF, title: 'Number types' }
       return { ...said.renamed, ...undoneBy(() => { page.answers[`${AT}/${PDF.id}`] = PDF; return {} }) }
     } })
-    await page.press('Alt+R')
+    await page.press('F2')
     await page.fill('Title', ' Number types ')
     await page.press('Enter')
     expect(bodies(page, '/rename')).toEqual([{ to: 'Number types' }])
@@ -799,7 +799,7 @@ describe('the page of a file', () => {
       [post(PDF, 'rename')]: ({ body }: Asked) => ((body as { to: string }).to === 'whiteboard.png' ? refused(400, code, message, hint ?? '') : said.renamed),
       ...planning(() => ({ free: 'whiteboard (2).png' })),
     })
-    await page.press('Alt+R')
+    await page.press('F2')
     await page.fill('Title', 'whiteboard.png')
     await page.press('Enter')
     expect(notice.value).toBeNull()
@@ -816,7 +816,7 @@ describe('the page of a file', () => {
       [post(PDF, 'rename')]: ({ body }: Asked) => ((body as { take_over?: boolean }).take_over ? said.renamed : refused(400, 'LIBRARY_FILE_TITLE_SHOWN', '2 documents show another library file by that title', 'If so: --take-over.')),
       ...planning(() => ({ free: 'old (2).csv' })),
     })
-    await page.press('Alt+R')
+    await page.press('F2')
     await page.fill('Title', 'old.csv')
     await page.press('Enter')
     expect(notice.value).toBeNull()
@@ -838,8 +838,8 @@ describe('the page of a file', () => {
       [`${AT}/${PDF.id}`]: () => now,
       [post(PDF, 'delete')]: () => { now = { ...PDF, status: 'trashed', restore_by: said.deleted.restore_by }; return { ...said.deleted, ...undoneBy(() => { now = PDF; return {} }) } },
     })
-    await page.press('Alt+M')
-    await page.press('Alt+X')
+    await page.press('Alt+U')
+    await page.press('Delete')
     expect(notice.value?.text).toBe('Moved “Number <b>types</b>” to the trash: it can be restored for 30 days. 1 document shows it, and says so in its place. (docs.library_delete)')
     expect(page.text).toContain('In the trash. It goes for good on Thu 21 Jan 2027.')
     expect(page.text).toContain('The document that shows it has this in its place:')
@@ -900,12 +900,12 @@ describe('the page of a file', () => {
       [`${AT}/${PDF.id}`]: () => now,
       [`POST /api/levels/acme/artifacts/${PDF.id}/status`]: ({ body }: Asked) => { now = { ...PDF, status: (body as { status: string }).status }; return { ...REAL.changed, undo: 'R' } },
     })
-    await page.press('Alt+M')
-    await page.press('E')
+    await page.press('Alt+U')
+    await page.click(page.button('Archive'))
     expect(notice.value?.text).toContain('Archived “Number <b>types</b>”: it leaves the list, and the documents that name it still show it')
     expect(page.text).toContain('Archived. It is out of the list; the documents that name it still show it.')
     expect(page.all('iframe')).toHaveLength(1)
-    await page.press('Alt+M')
+    await page.press('Alt+U')
     expect(page.button('Unarchive')).toBeTruthy()
   })
 
@@ -941,7 +941,7 @@ describe('the page of a file', () => {
   it('keeps a source that is typed while it gets another title', async () => {
     let renamed = (): void => undefined
     const page = await view(PDF, { [post(PDF, 'rename')]: () => new Promise((done) => { renamed = () => done(said.renamed) }), [post(PDF, 'source')]: said.sourced })
-    await page.press('Alt+R')
+    await page.press('F2')
     await page.fill('Title', 'Types')
     await page.press('Enter', field(page, 'Title'))
     await page.fill('Source', 'By mail')
@@ -982,7 +982,7 @@ describe('the page of a file', () => {
     expect(page.link('Open in Personal').getAttribute('href')).toBe(`/l/personal/library/${of('personal').id.replace('personal:', '')}`)
     expect(page.button('Rename').getAttribute('aria-disabled')).toBe('true')
     expect(page.all('input[aria-label="Source"]')).toEqual([])
-    await page.press('Alt+M')
+    await page.press('Alt+U')
     expect(page.button('Move to the trash').getAttribute('aria-disabled')).toBe('true')
   })
 
@@ -1015,7 +1015,7 @@ describe('the page of a file', () => {
       expect(page.text).toContain('The file of “Grants request” is missing. Open it')
       expect(page.button('Download').getAttribute('aria-disabled')).toBe('true')
       expect(page.all('.preview')).toEqual([])
-      await page.press('Alt+Y')
+      await page.click(page.button('Copy the command'))
       expect(kept).toEqual([`toft --tenant acme docs library-put-back ${lost.id} FILE`])
     })
 

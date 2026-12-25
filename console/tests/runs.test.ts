@@ -119,8 +119,8 @@ describe('a long list', () => {
         : { runs: first, more: true },
     })
     expect(ids(page)).toEqual(['E', 'D'])
-    await page.press('Alt+L')
-    await page.press('Alt+L')
+    await page.press('Alt+M')
+    await page.press('Alt+M')
     expect(ids(page)).toEqual(['E', 'D', 'C', 'B', 'A'])
     expect(page.text).not.toContain('Older runs')
     first = [row('F'), row('E')]
@@ -143,10 +143,10 @@ describe('a long list', () => {
     await later(100)
     expect(ids(page)).toEqual(['J', 'H'])
     await page.press('Alt+X') // and before its answer comes:
-    await page.press('Alt+L')
+    await page.press('Alt+M')
     await later(200)
     expect(ids(page)).toEqual(['J', 'I'])
-    await page.press('Alt+L')
+    await page.press('Alt+M')
     await later(200)
     expect(ids(page)).toEqual(['J', 'I', 'H', 'G'])
   })

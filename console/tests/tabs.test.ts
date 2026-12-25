@@ -31,7 +31,7 @@ describe('tabs', () => {
     expect([at(), on(page)]).toEqual([`/l/acme/artifacts/${SALES}`, ['sales']])
     await page.press('Alt+PageUp') // around the end
     expect(on(page)).toEqual(['old'])
-    await page.press('Alt+Delete')
+    await page.press('Alt+End')
     expect([tabs(page), at()]).toEqual([[], `/l/acme/artifacts/${SALES}`])
   })
   it('the one after a tab that is closed opens, and for the last one the one before', async () => {
@@ -43,9 +43,9 @@ describe('tabs', () => {
     expect(tabs(page)).toEqual(['Artifacts', 'Runs and jobs', 'Vault'])
     await page.press('Alt+PageUp')
     expect(on(page)).toEqual(['Runs and jobs'])
-    await page.press('Alt+Delete')
+    await page.press('Alt+End')
     expect([tabs(page), on(page)]).toEqual([['Artifacts', 'Vault'], ['Vault']])
-    await page.press('Alt+Delete')
+    await page.press('Alt+End')
     expect([tabs(page), at()]).toEqual([[], '/l/acme/artifacts'])
   })
   it('a page that is gone back to shows at once what it held', async () => {

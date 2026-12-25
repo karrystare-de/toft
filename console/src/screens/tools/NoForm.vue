@@ -48,7 +48,7 @@ async function copy(): Promise<void> {
     <p v-else>toft’s console does not run it: {{ visible(tool.no_form?.why ?? '') }}.</p>
     <div v-if="typed" class="fix row">
       <span class="grow"><b>{{ where === 'alone' ? 'Run it standalone' : where === 'python' ? 'In a notebook or a script' : 'In a terminal' }}:</b> <code>{{ visible(typed) }}</code><template v-if="inFolder"> in the folder you started the console in</template></span>
-      <KeyButton act="copyCall" small @press="copy">Copy</KeyButton>
+      <KeyButton act="copyCall" small @press="copy">Copy it</KeyButton>
     </div>
     <p v-if="queries">In the console, <RouterLink :to="pageIn(level, ...queries.path)">{{ queries.label }}</RouterLink> shows the rows of a saved query.</p>
     <p v-if="where === 'runs'">Open <RouterLink :to="pageIn(level, 'runs')">a run</RouterLink> and press Re-run, or open <RouterLink :to="pageIn(level, 'presets')">a preset</RouterLink>: its form is there.</p>

@@ -233,7 +233,7 @@ describe('archiving', () => {
     expect(page.text).toContain(SECRET) // still readable, and nothing to change it with
     expect(page.all('main button').map((one) => one.textContent)).toEqual([expect.stringContaining('Bring back')])
     await moment()
-    await page.press('Alt+R')
+    await page.press('Alt+W')
     expect(page.text).toContain('Acme Retail is active again')
     expect(focused()).toContain('Archive')
   })
@@ -570,7 +570,7 @@ describe('the word list', () => {
   it('has no Edit in an archived tenant: the focus it had goes to Bring back', async () => {
     const page = await open('/l/acme/tenants/acme', server().answers)
     page.the('main button', 'Edit').focus()
-    await page.press('Alt+R')
+    await page.press('Delete')
     await moment()
     await page.press('Enter')
     expect(focused()).toContain('Bring back')

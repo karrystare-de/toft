@@ -97,12 +97,12 @@ describe('the list', () => {
   it('Doctor is a run whose findings show with their fixes, and which can find nothing', async () => {
     const calls = new Calls()
     const page = await open('/l/acme/runtimes', { ...LIST, ...calls.answers('runtimes.doctor') })
-    await page.press('Alt+K')
+    await page.press('Alt+R')
     expect(calls.of('runtimes.doctor')?.params).toEqual({})
     calls.end('runtimes.doctor', { report: { runtimes: 4, found: 1 }, warnings: [{ code: 'STORE_LARGE', message: 'the package store takes 3 GiB', hint: 'Free it: toft runtimes gc' }] })
     await later(1200)
     expect(page.the('.started-calls', '').textContent).toMatch(/STORE_LARGE.*toft runtimes gc/)
-    await page.press('Alt+K')
+    await page.press('Alt+R')
     calls.end('runtimes.doctor', { report: { runtimes: 4, found: 0 } })
     await later(1200)
     expect(page.text).toContain('Doctor looked at 4 runtimes and at the package store, and found nothing.')
@@ -134,7 +134,7 @@ describe('the package store', () => {
     calls.says['runtimes.gc dry'] = { report: { dry_run: true, items: [{ kind: 'runtime', name: 'auto-1', reason: 'not used for 34 days', bytes: 1024 ** 2 }, ...wheels], kept: [], bytes: 62 * 1024 ** 2 } }
     calls.asks['runtimes.gc'] = ['Runtimes and wheels are removed.']
     const page = await open('/l/acme/runtimes', { ...LIST, ...calls.answers('runtimes.gc') })
-    await page.press('Alt+U')
+    await page.press('Alt+W')
     await has('auto-1')
     const box = textOf(page.all('dialog')[0])
     expect(box).toContain('auto-1 not used for 34 days 1.0 MiB')
@@ -146,7 +146,7 @@ describe('the package store', () => {
     const calls = new Calls()
     calls.says['runtimes.gc dry'] = { report: { items: [], kept: [], bytes: 0 } }
     const page = await open('/l/acme/runtimes', { ...LIST, ...calls.answers('runtimes.gc') })
-    await page.press('Alt+U')
+    await page.press('Alt+W')
     await has('There is nothing to remove.')
     expect(page.all('dialog button').map(textOf)).toEqual(['Close'])
   })
@@ -215,7 +215,7 @@ describe('the page of a runtime', () => {
   })
   it('Doctor runs the worker’s doctor in it, and shows each finding with its fix', async () => {
     const { page, calls } = await show()
-    await page.press('Alt+K')
+    await page.press('Alt+R')
     expect(calls.of('runtimes.doctor')?.params).toEqual({ name: 'dev' })
     calls.logs = { R1: 'starting the worker\n' }
     await later(1100)
@@ -223,13 +223,13 @@ describe('the page of a runtime', () => {
     calls.end('runtimes.doctor', { report: { name: 'dev', ok: false }, warnings: [{ code: 'IMPORT_FAILED', message: 'polars does not import', hint: 'Reset it: toft runtimes reset dev' }] })
     await later(1200)
     expect(page.the('.started-calls', '').textContent).toMatch(/IMPORT_FAILED.*Reset it: toft runtimes reset dev/)
-    await page.press('Alt+K')
+    await page.press('Alt+R')
     await later(1200)
     for (const name of ['Install…', 'Reset…', 'Remove…']) expect(off(page, name), name).toBeNull() // it changes nothing
     calls.end('runtimes.doctor', { report: { name: 'dev', ok: true } })
     await later(1200)
     expect(page.text).toContain('dev works:')
-    await page.press('Alt+K')
+    await page.press('Alt+R')
     calls.end('runtimes.doctor', { status: 'cancelled', report: null })
     await later(1200)
     expect(textOf(page.all('.started-call')[0])).toContain('It was cancelled before its end.')
@@ -240,7 +240,7 @@ describe('the page of a runtime', () => {
     calls.going['runtimes.reset'] = said.resetting.now // the server's own word: no cancel ends it halfway
     calls.says['runtimes.reset dry'] = { report: { features: ['db'], packages: ['polars==1.9.0'], would_delete: ['.venv', 'pyproject.toml', 'uv.lock'] } }
     calls.asks['runtimes.reset'] = ['Everything in the runtime but its runtime.toml is deleted.']
-    await page.press('Alt+R')
+    await page.press('Alt+W')
     await has('.venv, pyproject.toml, uv.lock')
     expect(textOf(page.all('dialog')[0])).toMatch(/Builds db, polars==1\.9\.0 Deletes/)
     await page.press('Enter')
@@ -260,7 +260,7 @@ describe('the page of a runtime', () => {
   it('says before a reset that a run goes on in it', async () => {
     const { page, calls } = await show({ ...DEV, recent_runs: [{ run_id: 'R7', operation: 'db.fetch_all', status: 'running', started: '2026-12-22T14:00:00Z' }] })
     calls.says['runtimes.reset dry'] = { report: { would_delete: [] } }
-    await page.press('Alt+R')
+    await page.press('Alt+W')
     await has('1 run in it goes on now')
   })
   it('Remove asks twice, the second time by another key', async () => {
@@ -268,7 +268,7 @@ describe('the page of a runtime', () => {
     calls.says['runtimes.remove dry'] = { report: { name: 'dev', bytes: 1, note: 'removing it moves its files (200 MiB) to the trash' } }
     calls.asks['runtimes.remove'] = ['It goes to the trash.']
     calls.twice.add('runtimes.remove')
-    await page.press('Alt+W')
+    await page.press('Delete')
     await has('200 MiB')
     void page.press('Enter') // twice, before the page has drawn that it is being started
     await page.press('Enter')
@@ -295,7 +295,7 @@ describe('the page of a runtime', () => {
   })
   it('a form installs into it, with its name filled in', async () => {
     const { page, calls } = await show(DEV, formOf('runtimes.install', field('name', { required: true, asked: true }), field('features', { kind: 'list' })))
-    await page.press('Alt+I')
+    await page.press('Alt+P')
     expect(page.all('.param')).toHaveLength(1)
     await page.fill('features', 'mail[ews]')
     await page.press('Ctrl+Enter')
