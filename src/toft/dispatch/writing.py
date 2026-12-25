@@ -22,10 +22,6 @@ from toft.core.descriptions import looks_secret
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 
-BASE_HELP = (
-    "The `edit` the text was made from, as the answer to the last one gave it: a text that was "
-    "written since then is not replaced (DRAFT_STALE)."
-)
 NUMBER_MAX = 2**63 - 1  # where SQLite's numbers end
 
 
@@ -64,7 +60,13 @@ def is_late(new: Sent, place: Place) -> bool:
 class Writing(Params):
     """What a text that is written says of where it comes from (see the module)."""
 
-    base: int | None = field(default=None, metadata={"help": BASE_HELP})
+    base: int | None = field(
+        default=None,
+        metadata={
+            "help": "The `edit` the text was made from, as the answer to the last one gave it: a "
+            "text that was written since then is not replaced (DRAFT_STALE)."
+        },
+    )
     writer: str | None = field(
         default=None,
         metadata={"help": "A name the page or program that writes gives itself, new each time."},

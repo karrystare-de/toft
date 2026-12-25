@@ -37,6 +37,13 @@ def _invalid(message: str, hint: str) -> HandlerError:
 
 @dataclass(frozen=True, kw_only=True)
 class SaveParams(Writing):
+    base: int | None = field(
+        default=None,
+        metadata={
+            "help": "The `edit` of the draft this text was, as typed and draft give it: the save "
+            "drops that draft, and leaves one that was written since then."
+        },
+    )
     name: str = _name()
     sql: str | None = field(
         default=None,

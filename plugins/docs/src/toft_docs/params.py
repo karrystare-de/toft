@@ -13,7 +13,7 @@ from typing import Any, Literal
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.scoped_paths import Outside, OutsidePath
-from toft.dispatch.writing import BASE_HELP, Writing
+from toft.dispatch.writing import Writing
 from toft_docs.kinds import NOTE, StageName
 
 DOCUMENT = "document"  # the `complete` type of a document: `artifacts.names` lists the titles
@@ -31,6 +31,10 @@ DOC: dict[str, Any] = {
 TITLE_HELP = "Its title: one line, that of no other document here that is not archived."
 KIND_HELP = "What kind of document it is (docs kinds lists them); its template starts the text."
 TEXT_HELP = "Its text in Markdown, kept exactly as given."
+BASE_HELP = (
+    "The `edit` the text was made from, as show, draft and save give it: a document edited since "
+    "then is not changed (DRAFT_STALE)."
+)
 
 
 def invalid(message: str, hint: str) -> HandlerError:
@@ -338,6 +342,7 @@ class DraftParams(Writing):
 
 @dataclass(frozen=True, kw_only=True)
 class SaveParams(DocParams, Writing):
+    base: int | None = field(default=None, metadata={"help": BASE_HELP})
     name: str | None = field(
         default=None,
         metadata={"help": "A name for the version, to find it by.", "unrecorded": True},

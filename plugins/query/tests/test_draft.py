@@ -4,6 +4,7 @@ and a save or a discard drops it."""
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import time
 from collections.abc import Sequence
@@ -22,7 +23,7 @@ from toft_query import drafts as typing
 from toft_query import saving
 from toft_query.catalog import QueryCatalog
 from toft_query.credentials import credential_lines
-from toft_query.params import DraftParams
+from toft_query.params import DraftParams, SaveParams
 
 from .conftest import ORDERS, names, ok, refused, save
 
@@ -275,6 +276,16 @@ def test_a_save_of_another_text_leaves_the_draft_and_what_it_was_made_from(s, or
     one = typed(s, orders)
     assert (one["sql"], one["after"]) == (EDIT, 1)
     assert ok(s.dispatch("query.show", name="orders"))["latest"] == 3
+
+
+def test_the_help_of_a_save_says_of_base_what_it_does(s, orders):
+    """No draft stops a save, as none is lost by it: the help must not say that one does."""
+    keep(s, orders, "one", writer="a", number=1)
+    keep(s, orders, "two", writer="a", number=2)
+    save(s, sql="SELECT 2", base=1)
+    assert typed(s, orders)["sql"] == "two"
+    told = {one.name: one.metadata["help"] for one in dataclasses.fields(SaveParams)}
+    assert "DRAFT_STALE" not in told["base"] and "leaves one that was written since" in told["base"]
 
 
 def test_what_was_typed_while_it_was_saved_stays(s, orders):
