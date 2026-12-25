@@ -105,7 +105,7 @@ as open until they expire, or until **Finish now**.
   `Esc` puts it back. A card set down on Waiting asks what it waits for. In the list, tick several
   tasks and give them one status, day or priority, and see what would change first. One that somebody
   changed since you ticked it is left as it is: the notice names it, and it stays ticked. **All late
-  to**, beside Next, moves what is late to one day, but not what waits on others. A task that repeats
+  to**, under Next, moves what is late to one day, but not what waits on others. A task that repeats
   goes to its rule's first day from then on. What is closed shows for 7 days,
   and longer when you ask. A page shows 2,000 tasks at most, what is to do first; then find one by
   its title in the terminal, as the page says.
