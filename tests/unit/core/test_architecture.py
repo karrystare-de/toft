@@ -379,6 +379,33 @@ def test_a_plugin_s_feature_packages_are_imported_only_in_its_engines(tmp_path):
     assert "plugins/sheets/src/toft_sheets/types/<engine>/" in found[1].fix
 
 
+def test_a_plugin_whose_run_installs_another_s_feature_package_imports_it_too(tmp_path):
+    """In its engines, as every one of its calls has it; what is in no feature stays free."""
+    _write(tmp_path, "plugins/sheets/pyproject.toml", SHEETS)
+    _write(
+        tmp_path,
+        "plugins/chains/pyproject.toml",
+        '[project]\nname = "toft-chains"\n[project.optional-dependencies]\n'
+        'run = ["defusedxml>=0.7", "pyarrow>=17", "duckdb>=2"]\n',
+    )
+    _plugin(tmp_path, "chains", "types/xml/reader.py", "import defusedxml.ElementTree\n")
+    _plugin(tmp_path, "chains", "rows.py", "import pyarrow\n")
+    _plugin(tmp_path, "sheets", "types/xml/reader.py", "import defusedxml\n")
+    assert _find(tmp_path) == []
+    assert arch.feature_packages(tmp_path) == {
+        "openpyxl": (("sheets", "excel"),),
+        "defusedxml": (("chains", "run"), ("sheets", "xml")),
+    }
+    _plugin(tmp_path, "chains", "steps.py", "def run():\n    import defusedxml\n")
+    _plugin(tmp_path, "other", "types/x/reader.py", "import defusedxml\n")
+    found = _find(tmp_path)
+    assert _where(found) == [
+        "plugins/chains/src/toft_chains/steps.py:2: imports defusedxml",
+        "plugins/other/src/toft_other/types/x/reader.py:1: imports defusedxml",
+    ]
+    assert "chains's run feature or sheets's xml feature" in found[0].fix
+
+
 @pytest.mark.parametrize(
     ("driver", "place"),
     [

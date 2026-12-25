@@ -15,7 +15,7 @@ import math
 import re
 import unicodedata
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from toft.core.dsl import Compiled, VariableKind, can_name, parse, to_sql
 from toft.core.errors import did_you_mean
@@ -24,9 +24,21 @@ from toft.core.params import Params
 from toft.core.sql import VALUE_NOT_TAKEN, RaisedError, fitted, ident
 from toft_pipeline._common import bad_args, expression_at, is_text, place_of
 from toft_pipeline.names import expressions
-from toft_pipeline.ops import Columns, Input, Op, OpKind, Select, register
+from toft_pipeline.ops import (
+    Batches,
+    Columns,
+    Input,
+    Op,
+    OpKind,
+    Reshaped,
+    Select,
+    register,
+)
 from toft_pipeline.over_rows import RowsCall, rows_call
 from toft_pipeline.steps.types import common, said
+
+if TYPE_CHECKING:
+    import pyarrow as pa
 
 _SHOWN = 20  # the most columns a hint lists
 ITS_INPUT = "its input"
@@ -76,6 +88,22 @@ def expression_op(
 
     op = register(Op(name, kind, args, columns=known_columns, select=refusing, **more))
     return op
+
+
+def python_op(
+    name: str,
+    args: type[Params],
+    columns: Callable[[Any, tuple[Columns, ...]], Columns],
+    batches: Batches,
+) -> Op:
+    """Register an op whose steps run in Python. `columns` refuses what is wrong with the args for
+    its input's columns; `batches` is asked only once it has passed, as `sql_op`'s `select` is."""
+
+    def refusing(given: Any, rows: Input, held: pa.RecordBatchReader) -> Reshaped:
+        columns(given, (frozenset(rows.columns),))
+        return batches(given, rows, held)
+
+    return register(Op(name, OpKind.PYTHON, args, columns=columns, batches=refusing))
 
 
 def same_columns(args: Any, inputs: tuple[Columns, ...]) -> Columns:
@@ -254,6 +282,12 @@ def is_column_name(name: str) -> bool:
     return bool(name.strip()) and "\0" not in name and is_text(name)
 
 
+def refuse_out(out: str) -> None:
+    """Refuse the arg `out` when no column can be called so."""
+    if not is_column_name(out):
+        raise bad_args("`out`: no column can be called so", "Give the new column a name.")
+
+
 # the hint of a new column that has another's name, but for its case
 SAME_CASE = (
     "To change that column, write its name as it stands, in the same case; for a new one, give "
@@ -266,6 +300,15 @@ def refuse_clash(where: str, name: str, others: Iterable[str], hint: str) -> Non
     case: nothing is overwritten that nobody named."""
     if any(name.casefold() == other.casefold() for other in others):
         raise bad_args(f"{where}: another column has that name already", hint)
+
+
+def with_new(known: Columns, new: Mapping[str, str]) -> Columns:
+    """The input's columns and the new ones, each after where it is said."""
+    if known is None:
+        return None
+    for name, where in new.items():
+        refuse_clash(where, name, known - {name}, SAME_CASE)
+    return known.union(new)
 
 
 # -- types ------------------------------------------------------------------------------------

@@ -21,7 +21,8 @@ checkout.
 - Main imports no driver but keyring, in its vault's `types/<engine>/`. A plugin imports a
   driver only in its `types/<engine>/`; deltalake and duckdb only in dataset and pipeline.
   What a plugin's extras beyond `run` install (its features: files' openpyxl), read from
-  its `pyproject.toml`, only that plugin's `types/<engine>/` imports, as a driver. What the
+  its `pyproject.toml`, only that plugin's `types/<engine>/` imports, as a driver, and that of
+  one whose `run` installs it too (pipeline has the defusedxml of files' `xml`). What the
   toolkit plugin's extra for a kit installs, only the kit's own script does.
 - A plugin's package is `plugins/<name>/src/toft_<name>/`.
 - A module or plugin opens, lists, makes or removes a file or folder only through a
@@ -447,10 +448,12 @@ def feature_packages(repo: Path) -> dict[str, tuple[tuple[str, str], ...]]:
     features), and which plugins' which extras install it: files' openpyxl is
     `{"openpyxl": (("files", "excel"),)}`. A runtime gets a feature only when a call needs
     it, and main none, so only those plugins' engines import one. `run` is what every call
-    needs; the plugin's own name (`toft-files[xml]`) installs nothing new; a driver keeps
-    the driver rule. A folder with no pyproject.toml installs nothing. The toolkit plugin's
-    extra for a kit is no feature of the plugin's (`kit_packages`)."""
+    needs: a plugin whose `run` installs what is another's feature is there beside it. The
+    plugin's own name (`toft-files[xml]`) installs nothing new; a driver keeps the driver
+    rule. A folder with no pyproject.toml installs nothing. The toolkit plugin's extra for a
+    kit is no feature of the plugin's (`kit_packages`)."""
     found: dict[str, list[tuple[str, str]]] = {}
+    always: list[tuple[str, str]] = []  # a package, and a plugin whose `run` installs it
     kits = {(KIT_PLUGIN, path.name) for where in KITS for path in (repo / where).glob("*/")}
     for folder in plugin_folders(repo):
         project = _project(folder)
@@ -458,9 +461,14 @@ def feature_packages(repo: Path) -> dict[str, tuple[tuple[str, str], ...]]:
         for extra, requirements in project.get("optional-dependencies", {}).items():
             if (folder.name, extra) in kits:
                 continue
-            for name in {_import_name(r) for r in requirements} if extra != BASE_EXTRA else ():
-                if name != own and name not in DRIVERS:
+            for name in {_import_name(r) for r in requirements} - {own} - DRIVERS:
+                if extra == BASE_EXTRA:
+                    always.append((name, folder.name))
+                else:
                     found.setdefault(name, []).append((folder.name, extra))
+    for name, plugin in always:
+        if name in found:
+            found[name].append((plugin, BASE_EXTRA))
     return {name: tuple(sorted(owners)) for name, owners in found.items()}
 
 

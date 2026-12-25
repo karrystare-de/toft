@@ -21,19 +21,18 @@ from toft_pipeline.ops import Columns, Input
 from toft_pipeline.over_rows import RowsCall
 from toft_pipeline.steps.aggregates import ROW, OverRows, along, as_double, unscaled
 from toft_pipeline.steps.shared import (
-    SAME_CASE,
     calls_in,
     expression_op,
-    is_column_name,
     ordered,
-    refuse_clash,
     refuse_constants,
     refuse_list,
     refuse_names,
+    refuse_out,
     refuse_unknown,
     refuse_ways,
     sql_op,
     ways,
+    with_new,
 )
 
 _PER = (
@@ -44,20 +43,6 @@ _PER = (
 def _refuse_per(per: tuple[str, ...] | None) -> None:
     if per is not None:
         refuse_list("per", per, 'per=["region"]')
-
-
-def _refuse_out(out: str) -> None:
-    if not is_column_name(out):
-        raise bad_args("`out`: no column can be called so", "Give the new column a name.")
-
-
-def _with(known: Columns, new: Mapping[str, str]) -> Columns:
-    """The input's columns and the new ones, each after where it is said."""
-    if known is None:
-        return None
-    for name, where in new.items():
-        refuse_clash(where, name, known - {name}, SAME_CASE)
-    return known.union(new)
 
 
 class _Groups:
@@ -153,7 +138,7 @@ def _windowed(args: WindowArgs, inputs: tuple[Columns, ...]) -> Columns:
     refuse_unknown("order_by", args.order_by, inputs[0])
     refuse_unknown("per", args.per or (), inputs[0])
     refuse_constants(args.calls.values(), inputs[0])
-    return _with(inputs[0], {name: where for name, (where, _) in args.calls.items()})
+    return with_new(inputs[0], {name: where for name, (where, _) in args.calls.items()})
 
 
 def _window(
@@ -206,14 +191,14 @@ class RatioToTotalArgs(Params):
     per: tuple[str, ...] | None = field(default=None, metadata={"help": _PER})
 
     def __post_init__(self) -> None:
-        _refuse_out(self.out)
+        refuse_out(self.out)
         _refuse_per(self.per)
 
 
 def _shared(args: RatioToTotalArgs, inputs: tuple[Columns, ...]) -> Columns:
     refuse_unknown("column", args.column, inputs[0])
     refuse_unknown("per", args.per or (), inputs[0])
-    return _with(inputs[0], {args.out: "`out`"})
+    return with_new(inputs[0], {args.out: "`out`"})
 
 
 def _ratio_to_total(args: RatioToTotalArgs, inputs: tuple[Input, ...]) -> Compiled:
@@ -269,7 +254,7 @@ class PctChangeArgs(Params):
 
     def __post_init__(self) -> None:
         refuse_list("order_by", self.order_by, 'order_by=["month"]')
-        _refuse_out(self.out)
+        refuse_out(self.out)
         _refuse_per(self.per)
 
 
@@ -277,7 +262,7 @@ def _changing(args: PctChangeArgs, inputs: tuple[Columns, ...]) -> Columns:
     refuse_unknown("column", args.column, inputs[0])
     refuse_unknown("order_by", args.order_by, inputs[0])
     refuse_unknown("per", args.per or (), inputs[0])
-    return _with(inputs[0], {args.out: "`out`"})
+    return with_new(inputs[0], {args.out: "`out`"})
 
 
 def _pct_change(args: PctChangeArgs, inputs: tuple[Input, ...]) -> Compiled:
@@ -314,7 +299,7 @@ class CagrArgs(Params):
     out: str = field(metadata={"help": "What the new column is called."})
 
     def __post_init__(self) -> None:
-        _refuse_out(self.out)
+        refuse_out(self.out)
         if isinstance(self.periods, str):
             return
         if isinstance(self.periods, bool) or not (self.periods > 0 and math.isfinite(self.periods)):
@@ -328,7 +313,7 @@ def _growing(args: CagrArgs, inputs: tuple[Columns, ...]) -> Columns:
     refuse_unknown("end", args.end, inputs[0])
     if isinstance(args.periods, str):
         refuse_unknown("periods", args.periods, inputs[0])
-    return _with(inputs[0], {args.out: "`out`"})
+    return with_new(inputs[0], {args.out: "`out`"})
 
 
 def _cagr(args: CagrArgs, inputs: tuple[Input, ...]) -> Compiled:

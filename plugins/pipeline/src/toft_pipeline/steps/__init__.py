@@ -9,6 +9,7 @@ module of its own:
 - `joining`: `join`, `union`, `lookup`
 - `shape`: `group_by`, `pivot`, `unpivot`, `explode`
 - `analytics`: `window`, `ratio_to_total`, `pct_change`, `cagr`
+- `xml`: `xml_get`, `xml_explode`
 - `query`: `sql`
 - `slices`: `slice`, `var`
 - `checks`: `check`
@@ -40,6 +41,7 @@ from toft_pipeline.steps import (
     shape,
     slices,
     sources,
+    xml,
 )
 
 __all__ = [
@@ -54,4 +56,5 @@ __all__ = [
     "shape",
     "slices",
     "sources",
+    "xml",
 ]
