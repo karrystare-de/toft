@@ -217,7 +217,9 @@ def _sample(args: SampleArgs, inputs: tuple[Input, ...]) -> Compiled:
 
 # -- the ops ----------------------------------------------------------------------------------
 
-expression_op("filter", FilterArgs, same_columns, _filter, expressions=("expr",))
+expression_op(
+    "filter", FilterArgs, same_columns, _filter, expressions=("expr",), conditions=("expr",)
+)
 sql_op("sort", SortArgs, _sorted_columns, _sort)
 sql_op("limit", LimitArgs, same_columns, _limit)
 sql_op("top_n", TopNArgs, _topped, _top_n)

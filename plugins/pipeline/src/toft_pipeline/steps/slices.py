@@ -178,6 +178,7 @@ expression_op(
     _slice,
     kind=OpKind.SLICE,
     expressions=("where",),
+    conditions=("where",),
     makes=lambda args: Made(args.name, args.kind),
     lake="from_",
 )

@@ -13,6 +13,7 @@ import itertools
 import json
 import math
 import re
+import unicodedata
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import Any
 
@@ -22,6 +23,7 @@ from toft.core.names import slug
 from toft.core.params import Params
 from toft.core.sql import VALUE_NOT_TAKEN, RaisedError, fitted, ident
 from toft_pipeline._common import bad_args, expression_at, is_text, place_of
+from toft_pipeline.names import expressions
 from toft_pipeline.ops import Columns, Input, Op, OpKind, Select, register
 from toft_pipeline.over_rows import RowsCall, rows_call
 from toft_pipeline.steps.types import common, said
@@ -50,18 +52,30 @@ def expression_op(
     columns: Callable[[Any, tuple[Columns, ...]], Columns],
     select: Select,
     kind: OpKind = OpKind.SQL,
+    conditions: tuple[str, ...] = (),
     **more: Any,
 ) -> Op:
-    """`sql_op` for one whose args hold expressions (`expressions`): its `select` is told the kind
-    of each variable they may name. `kind` is another for one whose rows are not in the chain."""
+    """`sql_op` for one whose args hold expressions (`expressions`, `calls`): its `select` is told
+    the kind of each variable they may name. A condition in one of them that is the same for each
+    row is refused, and so are the args that `conditions` names, each of which is one, when they
+    are. `kind` is another for one whose rows are not in the chain."""
+    are_one = {f"`{arg}`" for arg in conditions}  # as `expressions` says where each stands
+
+    def known_columns(given: Any, inputs: tuple[Columns, ...]) -> Columns:
+        made = columns(given, inputs)
+        known = inputs[0] if len(inputs) == 1 else None
+        for place, text in expressions(op, vars(given)):
+            refuse_constant_conditions(place, text, known, whole=place in are_one)
+        return made
 
     def refusing(
         given: Any, inputs: tuple[Input, ...], kinds: Mapping[str, VariableKind]
     ) -> Compiled:
-        columns(given, tuple(frozenset(rows.columns) for rows in inputs))
+        known_columns(given, tuple(frozenset(rows.columns) for rows in inputs))
         return select(given, inputs, kinds)
 
-    return register(Op(name, kind, args, columns=columns, select=refusing, **more))
+    op = register(Op(name, kind, args, columns=known_columns, select=refusing, **more))
+    return op
 
 
 def same_columns(args: Any, inputs: tuple[Columns, ...]) -> Columns:
@@ -151,28 +165,57 @@ def refuse_constants(calls: Iterable[tuple[str, RowsCall]], known: Columns) -> N
         if taken is not None and not taken.columns:
             raise bad_args(
                 f"{place}: it names no column, so it takes the same of each row",
-                _unquoted(taken.texts, known or ()),
+                _unquoted(taken.texts, known, "sum(amount). How many rows there are is count(*)."),
             )
 
 
-def _unquoted(texts: Iterable[str], known: Collection[str]) -> str:
-    """How to name the column that one of `texts` is the name of."""
-    by_name = {column.casefold(): column for column in known}
-    column = next((by_name[t.casefold()] for t in texts if t.casefold() in by_name), None)
-    if column is None:
-        return (
-            "Name a column of the input, without quotes: sum(amount). How many rows there are is "
-            "count(*). A column whose name has a blank is given another first, in a step before "
-            'this one: rename(columns={"Unit price": "unit_price"}).'
+def refuse_constant_conditions(
+    place: str, text: str, known: Columns, *, whole: bool = False
+) -> None:
+    """Refuse the expression at `place` when a condition in it is the same for each row, as it names
+    no column, no variable and no lookup; `whole`: all of it is a condition. Mostly a column's name
+    stands there in quotes: by `"Unit price" == 5` a `filter` would keep no row, without a word."""
+    with expression_at(place):
+        constant = parse(text, lookups=True).constant_conditions(whole=whole)
+    if constant:
+        raise bad_args(
+            f"{place}: a condition names no column, so it is the same for each row",
+            _unquoted([t for one in constant for t in one.texts], known, "status == 'open'."),
         )
-    if can_name(column):
-        return f"In quotes it is a text: write {column} without quotes."
-    plain = _plain(column, by_name)
-    names = json.dumps({column: plain}, ensure_ascii=False)
+
+
+def _unquoted(texts: Iterable[str], known: Columns, example: str) -> str:
+    """How to name each column that one of `texts` is the name of; else, how one is named, as in
+    `example`."""
+    by_name = {_folded(column): column for column in known or ()}
+    found = dict.fromkeys(by_name[_folded(t)] for t in texts if _folded(t) in by_name)
+    if not found:
+        return (
+            f"Name a column of the input, without quotes: {example} A column whose name has a "
+            "blank is given another first, in a step before this one: "
+            'rename(columns={"Unit price": "unit_price"}).'
+        )
+    renames: dict[str, str] = {}
+    for column in found:
+        if not can_name(column):
+            renames[column] = _plain(column, {*by_name, *renames.values()})
+    a_text = "it is a text" if len(found) == 1 else "each is a text"
+    write = f"write {' and '.join(renames.get(c, c) for c in found)} without quotes."
+    if not renames:
+        return f"In quotes {a_text}: {write}"
+    names = json.dumps(renames, ensure_ascii=False)
+    that = "that name. Give the column another"
+    those = "those names. Give the columns others"
     return (
-        "In quotes it is a text, and an expression can't write that name. Give the column another "
-        f"in a step before this one, rename(columns={names}), and write {plain} without quotes."
+        f"In quotes {a_text}, and an expression can't write {that if len(renames) == 1 else those} "
+        f"in a step before this one, rename(columns={names}), and {write}"
     )
+
+
+def _folded(name: str) -> str:
+    """A name to look for in whatever case, and with its accents as letters of their own or not:
+    a file's heading may have either."""
+    return unicodedata.normalize("NFC", name).casefold()
 
 
 def _plain(column: str, taken: Collection[str]) -> str:
