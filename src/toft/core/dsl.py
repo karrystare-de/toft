@@ -456,12 +456,11 @@ def _tested_by(node: ast.expr) -> list[ast.expr]:
 
 
 def _is_condition(node: ast.expr) -> bool:
-    """Whether `node` gives true or false, whatever it is of."""
+    """Whether `node` gives true or false by itself: `and`, `or` and `not` do by what they take
+    (`_tested_by`)."""
     if isinstance(node, ast.Call):
         return not _is_lookup(node) and FUNCTIONS[_called(node)].condition
-    return isinstance(node, ast.Compare | ast.BoolOp) or (
-        isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not)
-    )
+    return isinstance(node, ast.Compare)
 
 
 # -- lookups ----------------------------------------------------------------------------------

@@ -56,16 +56,16 @@ def expression_op(
     **more: Any,
 ) -> Op:
     """`sql_op` for one whose args hold expressions (`expressions`, `calls`): its `select` is told
-    the kind of each variable they may name. A condition in one of them that is the same for each
-    row is refused, and so are the args that `conditions` names, each of which is one, when they
-    are. `kind` is another for one whose rows are not in the chain."""
-    are_one = {f"`{arg}`" for arg in conditions}  # as `expressions` says where each stands
+    the kind of each variable they may name, and a condition in them that is the same for each row
+    is refused. `conditions` are the args that are a condition as a whole, as a filter's is. `kind`
+    is another for one whose rows are not in the chain."""
+    whole = {f"`{arg}`" for arg in conditions}  # as `expressions` says where each stands
 
     def known_columns(given: Any, inputs: tuple[Columns, ...]) -> Columns:
         made = columns(given, inputs)
         known = inputs[0] if len(inputs) == 1 else None
         for place, text in expressions(op, vars(given)):
-            refuse_constant_conditions(place, text, known, whole=place in are_one)
+            refuse_constant_conditions(place, text, known, whole=place in whole)
         return made
 
     def refusing(
