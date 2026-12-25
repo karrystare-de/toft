@@ -65,6 +65,7 @@ CI builds the page again and fails when it is not what is committed.
 | `src/looking.ts` | What is typed on a page to look for something: never in an address, but in the state of the page's step in the browser's history. `lookingFor(pageIn(level, 'search'), text)` and `filteredBy` lead to a page with it; `placeOf` is where a page is, with it, for a tab and the page beside. `tests/everykey.test.ts` types in every field of every screen, and looks for it in the addresses. |
 | `src/list.ts` | `useList`: the rows of a list screen, the newest asked again and again, older ones a page at a time. Never a gap, nor a row of other filters. For a list that is newest first. `useSortedList`: one its reader sorts, which asks again for all it shows (`own`: the page shows its failure itself; `now` asks at once). |
 | `src/goto.ts` | The screens by part of their name. |
+| `src/rows.ts` | The rows of every list, on the keyboard. A page marks each with `data-row`, and that is all: see "What every screen keeps to". `toRow` goes to one, `inRow` is for the key of a button that each row has, `rowKept` gives the focus back to one, or to its neighbour. |
 | `src/picker.ts`, `src/marks.ts` | One of a list that the arrows pick from a text field; the words that were looked for, marked as text. |
 | `src/visits.ts` | `useKept`: what the browser's back and forward give a page at once, so the reader's place in it holds. A value that no filter in the address changes is given with `always`, or going back after a change of filters loses it. A list's rows are kept by `useList`. |
 | `src/title.ts` | `useTitle`: the page's name, once it is known, for the browser's title and its tab. |
@@ -112,7 +113,7 @@ Its server part comes first: "Add a screen" in the server's README. Then:
    <template>
      <section class="page">
        <h1>Recipes</h1>
-       <div v-for="one in found" :key="one.id">
+       <div v-for="one in found" :key="one.id" :data-row="one.id">
          {{ visible(one.name) }} <KeyButton alike small :unavailable="making" @press="star(one.id)">Star</KeyButton>
        </div>
      </section>
@@ -187,8 +188,9 @@ Its server part comes first: "Add a screen" in the server's README. Then:
 
 - **A button is a `KeyButton`**, and shows its key. It names its act, never a key: `act="rename"` has
   F2 from `src/acts.ts`, the one place where keys stand, so one act has one key on every screen. A
-  button in every row is `alike` and has none, as has one that ends or replaces something and
-  neither asks nor leaves an Undo. ESLint refuses a plain `<button>`. One that switches something on
+  button in every row is `alike` and has none, or `in-row="tomorrow"`: the key of that act presses the
+  one in the row with the focus. One that ends or replaces something and
+  neither asks nor leaves an Undo has none either. ESLint refuses a plain `<button>`. One that switches something on
   and off says so with `on`, and the one of several places that shows with `current`. One that
   can't be pressed yet stays, and says why: `unavailable="Not built yet: …"`.
 - **An act that is new gets its line in `src/acts.ts`**, and `tests/acts.test.ts` holds it to the
@@ -221,10 +223,29 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   its own words, and a key that no button shows says what it `does` (`useKey`). What a part of the page
   takes itself while it has the focus (rows, a picture, a text) it registers with `usePartKeys`, with
   the few words that a person needs and how to get there.
+- **A row of a list is marked `data-row`, with what it is known by**: its id, or another name that stays
+  when its title changes, and is no other row's in the list. `src/rows.ts` does the rest, once for each side of the page, so
+  no screen listens for an arrow or looks after the focus of its rows. It walks from the filter (the field
+  that `useFilterKey` was given) to the rows and back, opens a row in a tab or beside, ticks its box with
+  Space, says the keys to F1, and keeps the focus on the row, and the row at its place on the screen,
+  whatever comes, goes or moves. A row is walked by its first link, else by its box, else it has the focus
+  itself. When it is gone, its neighbour has the focus, and takes no Enter, no Space and no key of a row
+  for half a second: a second press was meant for the first.
+  - `data-rows="next"` on what holds some of the rows makes a list of them, for two on one page: each has its
+    own Home, End and neighbours. Give it a `tabindex="-1"`, and it has the focus when its last row is gone;
+    else the filter has.
+  - `data-walks` beside it is for a part that walks its rows itself, as the board does. Leave it the
+    arrow up at its top: that is the way back to the filter.
+  - `data-rest` on the words that say how many are shown: a screen reader hears them on the last row.
+  - A table whose head stays in sight says how high that is with `--list-head`, in `style.css`, so
+    that a row stops under it.
+  - `tests/lists.test.ts` walks every list, and has a line for each; a table with a filter and no rows
+    that are marked fails there.
 - **What opens gives the focus back** to what opened it when it closes, as `ConfirmBox` does;
   `focused()` in a test says which button has it. The focus is never nowhere: a page that a link opened
   has it, Back puts it on that link again (`followFocus`), and a button that goes with what it removed
-  gives it to what is beside it (`followLost`, also when another page or a terminal removed it).
+  gives it to what is beside it (`followLost`, also when another page or a terminal removed it). In a
+  list `rows.ts` does that.
 - **Text that came from the server goes through `visible()`**, in tips and titles too. A name, a
   param or a log line is another program's text. `v-html` and `innerHTML` are refused by ESLint, a
   `style="…"` by the console's Content-Security-Policy: use a class.

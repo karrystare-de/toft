@@ -8086,6 +8086,24 @@ place where every button registers its key. The keys it replaces are gone the sa
 | Undo | Ctrl+Z outside a field; Alt+Z too |
 | Fold or open the menu | Ctrl+\, also inside a text *(owner, ticket 112)* |
 
+**Every list is walked the same way** *(owner, ticket 114)*. The focus itself goes from row to row, on the
+link that opens each, so Enter, the menu of the mouse and a screen reader have there what they have on any
+link. *(call: a list that is one stop, and says which of its rows is meant, would have lost all three.)*
+
+- Down in the filter goes to the first row under it, and Up from there back, with its text and its cursor as
+  they were. In a field that suggests something, and while a letter is composed, the arrows are the
+  field's. A page without a filter has its first row on Alt+Q *(call)*.
+- Home and End are the first and the last row that is there, and the last one says how many are not.
+  Page Up and Page Down go as far as both rows still show.
+- Back finds the row that was opened, by what it is and not by its place. The place is in the page's memory,
+  for the step of its history; each tab and each side has its own.
+- A list that is read again moves neither the focus nor its row on the screen. A row that is gone gives the
+  focus to the next one, else to the one before, and that one takes no Enter, no Space and no key of a
+  row for half a second *(call)*: the second of two quick presses was meant for the first.
+- Space ticks a row in the lists of tasks, the subtasks and Promote. Elsewhere it scrolls.
+- In what is late or due today Space marks a task done, Alt+O moves it to tomorrow and Alt+G asks for a day,
+  each with an Undo; Alt+F goes there *(call)*. These keys show at the row that has the focus.
+
 Alt+Z is the second key for Undo, never the one a notice shows: UniKey can use it to switch
 Vietnamese typing. In a SQL box Ctrl+Enter runs the words that are picked, else the statement that
 the cursor is in.

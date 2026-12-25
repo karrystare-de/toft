@@ -103,7 +103,10 @@ time to close them: they show as open until they expire, or until **Finish now**
 - **Tasks** (screen 6) starts with what is late or due today, beside what waits on others. Under it
   is every task, on a board with a column for each status, or in a list (`Alt`+`B`). Drag a card to
   change its status; by keyboard `Space` picks it up, the arrows move it, `Space` sets it down and
-  `Esc` puts it back. A card set down on Waiting asks what it waits for. In the list, tick several
+  `Esc` puts it back. A card set down on Waiting asks what it waits for. By keyboard, `Alt`+`F` goes to
+  the first of what is late or due today: there `Space` marks a task done, **Tomorrow** (`Alt`+`O`) moves
+  it and **Day…** (`Alt`+`G`) asks for another day. Each leaves an **Undo**, and the next task has the
+  focus; for half a second that one takes none of these keys, so pressing twice changes one. In the list, tick several
   tasks and give them one status, day or priority, and see what would change first. One that somebody
   changed since you ticked it is left as it is: the notice names it, and it stays ticked. **All late
   to**, under Next, moves what is late to one day, but not what waits on others. A task that repeats
@@ -597,6 +600,13 @@ time to close them: they show as open until they expire, or until **Finish now**
     the filter, `Alt`+`X` clears the filters, `Alt`+`M` shows more, `Alt`+`N` makes a new one, `Alt`+`E`
     edits and `Alt`+`U` is **More**. `Alt`+`1`…`9` picks a level, `Alt`+`0` Global, and `Alt`+`←` and
     `Alt`+`→` go back and forward.
+  - **Every list is walked by its rows.** `↓` in the filter goes to the first row, `↓` and `↑` go on from
+    row to row, and `↑` from the first one is the filter again, with what you typed. A page without a
+    filter has its first row on `Alt`+`Q`. `Home` and `End` are the first and the last one that is there,
+    `PgUp` and `PgDn` go a screen. `Enter` opens the row, `Ctrl`+`Enter` in a tab, `Alt`+`Enter` beside,
+    and back brings you to that row. `Space` ticks it where rows can be ticked (tasks, subtasks, Promote);
+    elsewhere it scrolls. A list that is read again leaves the focus on the same row, at the same place on
+    the screen; when that row is gone, the next one has it.
   - `Del` asks first or leaves an **Undo**. It takes what the page is about, and only while nothing or that
     thing's own title and buttons have the focus: in a list, a card, a panel or a text it does nothing, so
     it never takes the whole for a part. F1 says there that it waits. The yes to a question is
