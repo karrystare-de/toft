@@ -248,6 +248,16 @@ describe('two that type at once', () => {
     await later(2000)
     expect([sqlOf(keeper), server.text?.sql, keeper.state.phase, keeper.state.other]).toEqual(['theirs', 'theirs', 'kept', null])
   })
+  it('typing all back to what is saved drops a draft that was only written again elsewhere', async () => {
+    const keeper = begin()
+    type(keeper, 'mine')
+    await later(2000)
+    server.other('theirs')
+    server.other('mine')
+    type(keeper, 'one', true)
+    await later(2000)
+    expect([sqlOf(keeper), server.text, keeper.state.phase]).toEqual([undefined, null, 'kept'])
+  })
   it('of the same words is one', async () => {
     const keeper = begin()
     server.other('mine')

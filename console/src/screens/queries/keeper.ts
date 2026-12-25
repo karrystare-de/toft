@@ -148,12 +148,12 @@ function keepTyped<T extends { sql: string }>(level: string, of: string, read: (
   async function catchUp(its: T): Promise<boolean> {
     const now = await draftNow()
     const theirs = read(now)
-    if (theirs && !state.text) {
-      knows(theirs, now.edit, now.typed_at)
-      last = state.text = theirs
-      return true
-    }
     if (theirs && ![known.text, its].some((one) => isSame(one, theirs))) {
+      if (!state.text) {
+        knows(theirs, now.edit, now.typed_at)
+        last = state.text = theirs
+        return true
+      }
       state.other = { text: theirs, at: now.typed_at }
       otherEdit = now.edit
       throw new Failure(ELSEWHERE)
