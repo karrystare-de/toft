@@ -7,7 +7,7 @@ import {
 import { Decoration, type DecorationSet, EditorView, GutterMarker, gutterLineClass, keymap } from '@codemirror/view'
 import { textOf } from './exact'
 import { COLOURED_MAX, read } from './sql'
-import { statementAt, statementsOf } from './statements'
+import { type Statement, statementAt, statementsOf } from './statements'
 import { type Token, tokensOf } from './tokens'
 
 // -- its keys ---------------------------------------------------------------------------------
@@ -109,11 +109,15 @@ export interface Chosen {
   /** The lines it is on, from 1. */
   lines: [first: number, last: number]
 }
+const statementsIn = (state: EditorState): readonly Statement[] => {
+  const { engine, statements } = state.field(read)
+  return statements ?? statementsOf(state.doc.toString(), engine)
+}
 /** The words that are picked, else the statement at the cursor; null when there is neither. */
 export function chosenIn(state: EditorState): Chosen | null {
-  const { engine, statements: known } = state.field(read)
+  const { engine } = state.field(read)
   const sql = state.doc.toString()
-  const statements = known ?? statementsOf(sql, engine)
+  const statements = statementsIn(state)
   const { from, to, head, empty } = state.selection.main
   const its = (start: number, end: number, more: Pick<Chosen, 'picked' | 'no' | 'many'>): Chosen =>
     ({ from: start, to: end, of: statements.length, lines: [state.doc.lineAt(start).number, state.doc.lineAt(end).number], ...more })
@@ -128,14 +132,17 @@ export function chosenIn(state: EditorState): Chosen | null {
 export interface Part extends Chosen {
   /** Exactly, with each line's end. */
   sql: string
-  /** Whether it is the one statement there is, and so the text itself. */
+  /** Whether it is the one statement there is, and so the text itself, without the `;` that ends
+   * it and what comes after that. */
   whole: boolean
 }
 export function partOf(state: EditorState): Part {
   const { doc } = state
   const now = chosenIn(state)
   if (now && (now.of > 1 || (now.picked && !isAll(state, now)))) return { ...now, sql: textOf(state, now.from, now.to), whole: false }
-  return { from: 0, to: doc.length, picked: false, no: 1, of: 1, many: 1, lines: [1, doc.lines], sql: textOf(state), whole: true }
+  const [only] = statementsIn(state)
+  const to = only && only.end < doc.length ? only.to : doc.length
+  return { from: 0, to, picked: false, no: 1, of: 1, many: 1, lines: [1, doc.lineAt(to).number], sql: textOf(state, 0, to), whole: true }
 }
 /** Whether nothing but comments and a `;` is left beside it. */
 const isAll = (state: EditorState, { from, to }: Chosen): boolean => {

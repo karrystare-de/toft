@@ -37,6 +37,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.interrupts import unbroken
 from toft.core.scoped_paths import OutsidePath
 from toft.core.shell import word
+from toft.core.sql_text import SQLITE, without_end
 from toft_db import rows as arrow
 from toft_db.engines import Access, DbObject, TableColumn, fetch_size
 from toft_db.errors import Refusal, refused
@@ -162,7 +163,7 @@ class SqliteRows:
     ) -> None:
         self._watch = _Watch(database, profile)
         self._binds = dict(binds)
-        self._sql = sql.rstrip().rstrip(";")
+        self._sql = without_end(sql, SQLITE)
         self._conn: sqlite3.Connection | None = _connect(database, profile, any_thread=True)
         try:
             self._names = self._named()

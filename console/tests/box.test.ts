@@ -166,14 +166,33 @@ it('or the words that are picked, wherever they begin', () => {
   opened('SELECT 1; SELECT 2|\n-- two; of them\n|') // comments and blanks are nothing to run
   expect(editor.part()).toMatchObject({ sql: 'SELECT 2', picked: false })
 })
-it('a text of one statement is sent as it is, with its comments, also when all of it is picked', () => {
+it('a text of one statement is sent with the comments before it, also when all of it is picked', () => {
   for (const marked of ['-- why\nSELECT 1; -- done\n|', '|-- why\nSELECT 1; -- done\n|', '-- why\n|SELECT 1|; -- done\n']) {
     opened(marked)
-    expect(editor.part(), marked).toMatchObject({ sql: '-- why\nSELECT 1; -- done\n', whole: true })
+    expect(editor.part(), marked).toMatchObject({ sql: '-- why\nSELECT 1', whole: true })
     editor.close()
   }
+  opened('SELECT 1 -- done\n') // no `;` ends it, so this is in it
+  expect(editor.part()).toMatchObject({ sql: 'SELECT 1 -- done\n', whole: true })
+  editor.close()
   opened('')
   expect(editor.part()).toMatchObject({ sql: '', whole: true })
+})
+it.each([
+  ['sqlite', 'select id from orders;\nselect 2|;', 'select id from orders'],
+  ['oracle', 'select id\nfrom dual;\nselect 2| from dual\n/', 'select id\nfrom dual'],
+])('on %s a second statement that Ctrl+/ comments out leaves the first as it was', (engine, marked, first) => {
+  const view = opened(marked, { engine })
+  press(view, '/', { ctrlKey: true })
+  expect(editor.text()).toContain('-- select 2')
+  expect(editor.part()).toMatchObject({ sql: first, whole: true, of: 1 })
+})
+it('the line of a / on Oracle is not sent, and is on another engine', () => {
+  opened('SELECT 1\nFROM dual\n/\n', { engine: 'oracle' })
+  expect(editor.part()).toMatchObject({ sql: 'SELECT 1\nFROM dual', whole: true })
+  editor.close()
+  opened('SELECT 1\nFROM dual\n/\n', { engine: 'postgres' })
+  expect(editor.part()).toMatchObject({ sql: 'SELECT 1\nFROM dual\n/\n', whole: true })
 })
 it('its lines have a bar, and the page hears of each move that changes them', () => {
   const view = opened(TWO)

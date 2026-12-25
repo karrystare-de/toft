@@ -179,6 +179,33 @@ def sql_words(text: str, platform: str) -> list[str]:
     return [w.upper() for w in _DIALECTS.get(platform, _SQLITE).word.findall(text)]
 
 
+def without_end(sql: str, platform: str) -> str:
+    """`sql` without what a person ends a statement with: a `;`, and on Oracle a line that holds
+    only `/`, with the blanks and the comments after it. An engine that runs one statement refuses
+    some of these, and toft puts brackets round some queries, where none can stand."""
+    end, ended = 0, False
+    try:
+        for token in sql_tokens(sql, platform):
+            if token.kind == "other" and (
+                token.text == ";" or (platform == ORACLE and _is_slash(sql, token))
+            ):
+                ended = True
+            elif token.kind != "comment":
+                end, ended = token.end, False
+    except UnendedSql:
+        return sql
+    return sql[:end] if ended else sql.rstrip()
+
+
+def _is_slash(sql: str, token: SqlToken) -> bool:
+    """Whether `token` is a `/` alone on its line, which runs what stands before it in SQL*Plus."""
+    if token.text != "/":
+        return False
+    line_end = sql.find("\n", token.end)
+    line = sql[sql.rfind("\n", 0, token.start) + 1 : len(sql) if line_end < 0 else line_end]
+    return line.strip() == "/"
+
+
 def bind_names(sql: str, platform: str) -> tuple[str, ...]:
     """The binds `sql` declares on `platform`, each once, in the order it first uses them (see
     the module for what a bind is, and for SQL_UNREADABLE)."""

@@ -297,12 +297,18 @@ def test_two_statements_in_one_text_say_so(s, erp, shop, oracle, postgres):
         assert "only one statement runs at a time" in e.message and e.at.line in (1, 2)
 
 
-def test_a_semicolon_at_the_end_is_no_error_on_oracle(s, erp, oracle):
+@pytest.mark.parametrize("end", [";", ";\n-- select 2;", "; -- all of them", ";;\n/* c */;\n"])
+def test_what_follows_the_last_semicolon_is_no_statement(s, local, end):
+    got = ok(s.dispatch("db.fetch_all", profile=local, sql=f"SELECT id FROM orders{end}"))
+    assert got.value.column_names == ["id"]
+
+
+def test_what_ends_a_statement_is_no_error_on_oracle(s, erp, oracle):
     from .fakes import ORACLE_TYPES, Result
 
     number = ("ID", ORACLE_TYPES["DB_TYPE_NUMBER"], 3, None, 3, 0, False)
     oracle.queries["SELECT id FROM orders"] = Result([number], [(1,)])
-    for end in (";", " ;\n", "\n"):
+    for end in (";", " ;\n", "\n", "\n/\n", ";\n/", "; -- all of them", ";\n-- select 2;"):
         got = ok(s.dispatch("db.fetch_all", profile=erp, sql=f"SELECT id FROM orders{end}"))
         assert got.value.num_rows == 1
 

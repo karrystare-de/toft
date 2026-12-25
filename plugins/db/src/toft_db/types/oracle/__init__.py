@@ -37,7 +37,6 @@ from typing import TYPE_CHECKING, Any
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.sql import without_end
 from toft.core.sql_text import (
     MISPLACED,
     NO_BRACKET,
@@ -53,6 +52,7 @@ from toft.core.sql_text import (
     Fault,
     letters_in,
     starts_at,
+    without_end,
 )
 from toft_db import rows as arrow
 from toft_db import settings as profile_settings
@@ -288,7 +288,7 @@ class OracleDatabase:
             cur.arraysize = size
             # the first round trip's rows: one more than the call reads says whether it ends
             cur.prefetchrows = fetch_size(self._config.prefetchrows, first and first + 1)
-            sql = without_end(sql)  # a `;` at the end is no part of a statement here
+            sql = without_end(sql, ORACLE)  # a `;` at the end is no part of a statement here
             try:
                 cur.execute(
                     sql, dict(binds), fetch_lobs=self._config.fetch_lobs, fetch_decimals=True

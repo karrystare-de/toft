@@ -327,7 +327,9 @@ as open until they expire, or until **Finish now**.
 - **Run a query** (`Ctrl`+`Enter`), saved or edited. When a text holds several statements, the one at
   the cursor runs: a blue bar stands beside its lines, and the button names it, **Run statement 2**.
   Pick words, and they alone run; two statements never run at once. A `;` in a text or a comment parts
-  nothing, and a block (`BEGIN … END`, a function) is one statement. `F6` goes to the rows and back.
+  nothing, and a block (`BEGIN … END`, a function) is one statement. The `;` that ends a statement and
+  the comments behind it are not sent, nor on Oracle a line that holds only `/`. `F6` goes to the rows
+  and back.
 
   A query that is refused says the line and the word: "line 14: REGIN: there is no such column
   (ORA-00904)". The word is marked in the box, and the cursor stands behind it. The line is the box's

@@ -252,6 +252,13 @@ def test_ctrl_c_while_the_wrong_word_is_looked_for_leaves_nothing_open(lakes, mo
             con.execute("SELECT 1")
 
 
+@pytest.mark.parametrize("end", [";", ";\n-- select 2;", ";;\n/* c */;\n"])
+def test_what_follows_the_last_semicolon_is_no_statement(lakes, end):
+    assert ok(lakes.dispatch("dataset.fetch_all", sql=f"SELECT id {SALES}{end}")).value.num_rows
+    e = refused(lakes, f"SELECT id,\n regin {SALES}{end}", "NO_SUCH_COLUMN")
+    assert e.at == Place(2, 2)
+
+
 def test_the_place_is_kept_with_the_run(lakes):
     res = lakes.dispatch("dataset.fetch_all", sql=f"SELECT id,\n regin {SALES}")
     kept = ok(lakes.dispatch("runs.show", run_id=res.run_id)).report["result"]["errors"][0]

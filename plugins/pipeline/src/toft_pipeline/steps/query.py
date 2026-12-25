@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 
 from toft.core.dsl import Compiled, VariableKind
 from toft.core.params import Params
-from toft.core.sql import without_end
+from toft.core.sql_text import DUCKDB, without_end
 from toft_pipeline._common import bad_args
 from toft_pipeline.ops import Input, Op, OpKind, register
 from toft_pipeline.sql_names import has_parameter, with_variables
@@ -47,7 +47,7 @@ class SqlArgs(Params):
 
 
 def _sql(args: SqlArgs, inputs: tuple[Input, ...], kinds: Mapping[str, VariableKind]) -> Compiled:
-    return with_variables(without_end(args.query), kinds)
+    return with_variables(without_end(args.query, DUCKDB), kinds)
 
 
 register(Op("sql", OpKind.SQL, SqlArgs, max_inputs=None, sql="query", select=_sql))

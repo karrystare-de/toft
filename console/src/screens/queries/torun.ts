@@ -21,8 +21,8 @@ export function movedBy(issue: Issue, lines: number): Issue {
   return { code, message: message.replace(/^line \d+(?=[:,])/, `line ${line}`), hint, at: { ...at, line } }
 }
 
-/** `text` is what `box` holds, and `whole` what runs when that is one statement: undefined for a text
- * that is saved, and runs as the revision it is. */
+/** `text` is what `box` holds, and `whole` what runs when that is one statement and the box is not
+ * there to say it: undefined for a text that is saved, and runs as the revision it is. */
 export function useToRun(box: () => Box | null | undefined, text: () => string, whole: () => string | undefined) {
   /** What the box says it is; the page gives it (`@chooses`). */
   const chosen = shallowRef<Chosen | null>(null)
@@ -35,9 +35,15 @@ export function useToRun(box: () => Box | null | undefined, text: () => string, 
     void [chosen.value, text()] // the box is asked again when either is another
     return partNow()
   })
-  const sql: ComputedRef<string | undefined> = computed(() => part.value?.sql ?? whole())
+  const sql: ComputedRef<string | undefined> = computed(() => {
+    void [chosen.value, text()]
+    return sqlNow()
+  })
   /** The same at this moment: of a very long text the box does not say when it is another. */
-  const sqlNow = (): string | undefined => partNow()?.sql ?? whole()
+  function sqlNow(): string | undefined {
+    const [now, all] = [box()?.part(), whole()]
+    return now && (!now.whole || all !== undefined) ? now.sql : all
+  }
 
   /** Why nothing can run now: one statement does at a time. */
   function refusal(): Issue | null {

@@ -125,9 +125,6 @@ _CHANGES_NOTHING = (
 )
 
 
-_END = re.compile(r"[;\s]+$")
-
-
 def single_select(con: Statements, sql: str, *, code: str = READ_ONLY_SQL) -> None:
     """Refuse anything but exactly one SELECT, with `code` (the caller's: READ_ONLY_SQL for
     a fetch, INVALID_RULES for a rule). Blank SQL is refused before it is parsed; a parse
@@ -155,12 +152,6 @@ def single_select(con: Statements, sql: str, *, code: str = READ_ONLY_SQL) -> No
         why = f"the SQL holds {len(types)} statements ({', '.join(types)}): only one SELECT may run"
     hint = (_LIST_THE_VALUES if "MULTI" in types else "") + _ONE_SELECT
     raise HandlerError(ErrorCategory.INVALID_INPUT, code, why, hint)
-
-
-def without_end(sql: str) -> str:
-    """`sql` without the `;` and the white space a person ends it with: toft puts brackets round
-    a query, and none holds a `;`."""
-    return _END.sub("", sql)
 
 
 def names_written(con: Statements, sql: str) -> frozenset[str]:

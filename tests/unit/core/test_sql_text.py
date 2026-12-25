@@ -34,6 +34,7 @@ from toft.core.sql_text import (
     refused_sql,
     sign_at,
     sql_tokens,
+    without_end,
 )
 
 MARKER = "hunter2_Marker"
@@ -371,6 +372,29 @@ def test_the_letter_that_psycopg_sent_as_another():
     assert psycopg_at(sql, len(sent) + 9) == len(sql)
     many, sent = "SELECT " + "%(a)s, " * 10 + "%(b)s, regin", "SELECT " + "$1, " * 10 + "$2, regin"
     assert psycopg_at(many, sent.index("regin")) == many.index("regin")
+
+
+@pytest.mark.parametrize(
+    ("platform", "sql", "statement"),
+    [
+        (SQLITE, "select 1 ;\n; ", "select 1"),
+        (SQLITE, "select id from orders;\n-- select 2;", "select id from orders"),
+        (SQLITE, "-- why\nselect 1 /* a; */ ; -- all\n /* b */ ;", "-- why\nselect 1"),
+        (SQLITE, "select 1 -- all of them\n", "select 1 -- all of them"),  # nothing ended it
+        (SQLITE, "select ';' as a; select 2;", "select ';' as a; select 2"),  # two of them
+        (SQLITE, " ; -- none", ""),
+        (SQLITE, "-- none", "-- none"),
+        (SQLITE, "select 'a ; -- b", "select 'a ; -- b"),  # it never ends: another refuses it
+        (ORACLE, "select 1 from dual\n/\n", "select 1 from dual"),
+        (ORACLE, "select 1 from dual;\n / \n-- c", "select 1 from dual"),
+        (ORACLE, "select 1 from dual\n/ 2", "select 1 from dual\n/ 2"),  # a division
+        (ORACLE, "select 1\n/\n2 from dual", "select 1\n/\n2 from dual"),
+        (POSTGRES, "select 1\n/\n", "select 1\n/"),  # it ends nothing there
+        (DUCKDB, "select 1;-- c", "select 1"),
+    ],
+)
+def test_a_statement_without_what_ends_it(platform, sql, statement):
+    assert without_end(sql, platform) == statement
 
 
 def test_the_names_of_a_text():

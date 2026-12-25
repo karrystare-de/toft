@@ -41,7 +41,6 @@ from toft.core.sql import (
     sandboxed,
     single_select,
     sql_error,
-    without_end,
     words_of,
 )
 from toft.testing import ctrl_c, ctrl_c_at
@@ -219,11 +218,6 @@ def test_a_select_duckdb_cannot_serialize_is_refused():
     """What can't be read can't be shown to change nothing: refused, failing closed."""
     e = refused(FakeConnection("SELECT", unreadable=True), "SELECT 1")
     assert e.code == "READ_ONLY_SQL" and "could not be read" in e.message
-
-
-def test_a_query_ends_without_what_a_bracket_can_t_hold():
-    assert without_end("select 1 ;\n; ") == "select 1" and without_end(" ; ") == ""
-    assert without_end("select ';' as a; select 2") == "select ';' as a; select 2"
 
 
 def test_the_names_a_query_writes_are_its_own_and_none_of_its_constants():

@@ -48,9 +48,9 @@ from toft.core.sql import (
     single_select,
     sql_error,
     the_same,
-    without_end,
     without_literals,
 )
+from toft.core.sql_text import DUCKDB, without_end
 
 INVALID_RULES = "INVALID_RULES"
 # DuckDB's errors (by class name) that a rule brings on itself: its SQL, what the sandbox
@@ -478,7 +478,7 @@ def compile_rule(
             cutoff.isoformat(),
         )
     if kind is RuleType.SQL:
-        return _rows(without_end(rule["sql"]))
+        return _rows(without_end(rule["sql"], DUCKDB))
     if kind is RuleType.EXPECT:
         asked = None if type_of is None else lambda part: type_of(part.sql, src)
         test = _condition(rule, columns, asked)

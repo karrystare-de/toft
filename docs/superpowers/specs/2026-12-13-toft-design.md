@@ -7789,7 +7789,9 @@ A SQL box has keys of its own, and they stand under it *(ticket 121)*: Ctrl+/ co
 out, Ctrl+] and Ctrl+[ move them in and out, and F6 goes to the rows and back. Enter keeps the indent,
 brackets and quotes close themselves, and Tab leaves the box: it never indents, or the keyboard would
 have no way out. The page cuts a text into statements, and only there: the server gets one statement,
-and refuses two. Words that hold two statements don't run. After a refusal the word is marked, and the
+and refuses two. What ends a statement (a `;`, on Oracle also a line that holds only `/`) and the
+comments behind it are no statement, on the page and on the server: a second one that Ctrl+/ comments
+out does not break the first. Words that hold two statements don't run. After a refusal the word is marked, and the
 cursor stands behind it without picking it, or the next Ctrl+Enter would run that word alone.
 
 The letters after G, as the owner approved them (ticket 112). The menu shows them, and so does a list
