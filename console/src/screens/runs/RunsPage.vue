@@ -127,7 +127,7 @@ const total = computed(() => (counts.value.length ? countOf(counts.value, 'total
               </tr>
             </thead>
             <tbody>
-              <tr v-for="run in rows" :key="run.run_id">
+              <tr v-for="run in rows" :key="run.run_id" :data-row="run.run_id">
                 <td><StatusPill :status="run.status" /></td>
                 <td>
                   <span v-if="run.parent" class="muted" aria-hidden="true">└ </span>
@@ -155,8 +155,9 @@ const total = computed(() => (counts.value.length ? countOf(counts.value, 'total
         </EmptyState>
         <p v-else-if="loading && !failure" class="muted">Asking for the runs of {{ name }}…</p>
         <ErrorBox v-if="olderFailure" :issue="olderFailure" />
-        <div v-if="more && rows.length">
+        <div v-if="more && rows.length" class="row">
           <KeyButton act="showMore" :unavailable="olderLoading ? 'They are on their way' : null" @press="loadOlder">Older runs</KeyButton>
+          <span class="muted small" data-rest>{{ rows.length }}{{ total === null ? '' : ` of ${total}` }} shown</span>
         </div>
         <p class="muted small">
           A run is one call through the Dispatcher; a job is a run in a runtime. Params are kept

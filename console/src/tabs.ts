@@ -73,19 +73,19 @@ export function forgetTabs(): void {
   beside.value = null
 }
 
-function goIn(router: Router, id: string, place: Place): void {
+function goIn(router: Router, id: string, place: Place): Promise<unknown> {
   const { path, query } = router.resolve(place)
   const beside = typeof place === 'string' ? {} : place.state
-  void router.push({ path, query, force: true, state: { ...beside, tab: id } })
+  return router.push({ path, query, force: true, state: { ...beside, tab: id } })
 }
 
-/** Open `place` in a tab of its own, and go to it. */
-export const openTab = (router: Router, place: Place): void => goIn(router, crypto.randomUUID(), place)
+/** Open `place` in a tab of its own, and go to it; done when it is there. */
+export const openTab = (router: Router, place: Place): Promise<unknown> => goIn(router, crypto.randomUUID(), place)
 
 export function goToTab(router: Router, tab: Tab | undefined): void {
   if (!tab || tab.id === open.value) return
   returning = left.get(tab.id)
-  goIn(router, tab.id, tab.place)
+  void goIn(router, tab.id, tab.place)
 }
 
 /** The tab `step` after this one, around the end. */

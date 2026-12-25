@@ -5,11 +5,12 @@ import EmptyState from './components/EmptyState.vue'
 import NoticeBar from './components/NoticeBar.vue'
 import TypedCommand from './components/TypedCommand.vue'
 import { guardDrops } from './drops'
-import { followFocus } from './focus'
+import { followFocus, followLost } from './focus'
 import { goingOn, useFollowing } from './following'
 import { firstLevel, labelOf, loadStart, pageIn, start } from './levels'
 import { type Place, placeOf } from './looking'
 import { usePoll } from './poll'
+import { ELSEWHERE, rowKept } from './rows'
 import { FIRST } from './screens'
 import { labs } from './screens/notebooks/frames'
 import { LabFrames } from './screens/notebooks/load'
@@ -67,12 +68,21 @@ onUnmounted(followFocus(router, () => main.value, () => present.value))
 // two pages side by side
 const inSide = () => !!side.value?.here()
 async function openBeside(place: Place): Promise<void> {
+  if (!inSide()) leftAt.main = rowKept(() => main.value)
+  leftAt.side = null // another page
   beside.value = { level: level.value, place }
   await nextTick()
-  toOther(true)
+  side.value?.focus({ preventScroll: true })
 }
-/** Go to the page, or to the one beside it, and scroll neither. */
-const toOther = (aside: boolean) => (aside ? side.value : main.value)?.focus({ preventScroll: true })
+/** The row of a list that each side was left at. */
+const leftAt: Record<'main' | 'side', (() => boolean) | null> = { main: null, side: null }
+/** Go to the page, or to the one beside it: to the row it was left at, else to its start, which scrolls
+ * neither. */
+function toOther(aside: boolean): void {
+  if (aside !== inSide()) leftAt[aside ? 'main' : 'side'] = rowKept(() => (aside ? main.value : side.value?.box))
+  if (!leftAt[aside ? 'side' : 'main']?.()) (aside ? side.value : main.value)?.focus({ preventScroll: true })
+}
+followLost(beside, () => ({ focus: () => toOther(false) })) // the side was closed by its own button
 function toggleBeside(): void {
   if (!beside.value) return void openBeside(placeOf(route, router))
   if (inSide()) toOther(false)
@@ -97,11 +107,12 @@ async function showKeys(): Promise<void> {
 async function openPicked(place: Place, where: 'here' | 'tab' | 'beside'): Promise<void> {
   searching.value = false
   if (where === 'beside' || (where === 'here' && fromSide)) return openBeside(place)
-  if (where === 'tab') openTab(router, place)
+  if (where === 'tab') await openTab(router, place)
   else await router.push(place)
   await nextTick()
-  toOther(false)
+  main.value?.focus({ preventScroll: true })
 }
+provide(ELSEWHERE, (place, where) => void openPicked(place, where))
 </script>
 
 <template>
@@ -119,7 +130,7 @@ async function openPicked(place: Place, where: 'here' | 'tab' | 'beside'): Promi
       <LeftOut />
       <template v-if="start">
         <!-- made anew for each tab, level and page, so nothing of one stays for another -->
-        <PageKeys v-if="known" :here="() => !inSide()"><RouterView :key="`${current?.id} ${route.path}`" /></PageKeys>
+        <PageKeys v-if="known" :here="() => !inSide()" :pane="() => main"><RouterView :key="`${current?.id} ${route.path}`" /></PageKeys>
         <section v-else class="page">
           <EmptyState :title="`There is no level ${visible(level ?? '')}`">
             <span>It may have been removed. Make a tenant with <TypedCommand command="tenant create NAME" />, or open one of these:</span>
