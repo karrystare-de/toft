@@ -37,7 +37,8 @@ sorted.
 - 2026-12-25: `DataGrid.vue` copies one cell and draws the cells in sight only, so the browser's
   own find misses the rest. `db.download` exists.
 - 2026-12-26, as built: the clipboard gets a table (HTML, in Office's own words) and the same as text
-  with tabs. Tests and a headless Edge read what is on it. **Nobody has pasted it into a real Excel
+  with tabs. Tests read what the page puts there, and a headless Edge read that HTML and wrote it anew:
+  the formats were still in it. No clipboard was read. **Nobody has pasted it into a real Excel
   yet**: the owner should, once, with a text `=1+1`, a number of 17 digits, a date and a line break.
 - 2026-12-26: "Save all rows" of a lake table needed an operation that writes a table to a file.
   There was none, so the dataset plugin has `dataset.download` now. It also takes `sql` over the
@@ -46,3 +47,10 @@ sorted.
   After a reload there are neither, and the run asks for the values again.
 - 2026-12-26: `folded` in `console/src/gridfind.ts` is the one place that says which letters are the
   same. Ticket 117 can put the rule for the whole console there, or point it at its own.
+- 2026-12-26, after the reviews: a sample's rows (a dry run's, or those that break a rule) come with
+  long texts cut, and nobody has the rest: a copy and the box say how much there is, never "whole".
+- 2026-12-26: `tests/cells.json` joins the texts that `console/rows.py` writes to the patterns by which
+  the page sorts and copies them. It found that one day past the year 9999 failed a whole batch, and that
+  intervals sorted by their letters; both are repaired.
+- 2026-12-26: this is made for Edge and Chrome. Firefox drops Office's `x:num` from the clipboard, and a
+  number format is no guard, as Excel changes a value such as `1.5` before it formats it.

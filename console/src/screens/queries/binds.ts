@@ -20,14 +20,15 @@ export function sent(name: string, { kind, value }: Typed): Sent {
 
 /** The binds as the JSON that an operation's form takes, each the very value that the server read of
  * it (`_KINDS` in src/toft/console/screens/queries.py): a whole number has all its digits, and any
- * other is a float. */
+ * other is a float. `tests/binds.json` has what both must say. */
 export const asJson = (binds: readonly Sent[]): string => `{${binds.map((one) => `${JSON.stringify(one.name)}:${jsonOf(one)}`).join(',')}}`
 function jsonOf({ kind, value }: Sent): string {
   if (kind === 'text') return JSON.stringify(value)
   if (kind !== 'number') return kind === 'null' ? 'null' : value
   const typed = value.trim()
   if (/^[+-]?\d+$/.test(typed)) return String(BigInt(typed))
-  const float = String(Number(typed.replaceAll('_', '')))
+  const number = Number(typed.replaceAll('_', ''))
+  const float = Object.is(number, -0) ? '-0' : String(number) // `String` leaves its sign out
   return /[.e]/.test(float) ? float : `${float}.0`
 }
 /** The same to read. */

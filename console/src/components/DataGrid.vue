@@ -10,7 +10,8 @@ import { copyTable } from '../copy'
 import { focusIfLost } from '../focus'
 import { columnsInSight, ROW, rowsInSight, SAMPLE, startsOf, widthOf } from '../grid'
 import { CELLS_MAX, clipOf, LETTERS_MAX, notedOf } from '../gridcopy'
-import { folded, hasCut, hitsIn, isHit, make, wordsOf } from '../gridfind'
+import { isHit } from '../gridfind'
+import { useFind } from '../gridfinding'
 import { HEAD, usePick } from '../gridpick'
 import { wayOf } from '../gridsort'
 import { usePartKeys } from '../keys'
@@ -156,66 +157,16 @@ async function asTheyCame(): Promise<void> {
 
 // -- finding
 const bar = useTemplateRef('bar')
-/** What is looked for; null while nothing is. */
-const wanted = ref<string | null>(null)
-const ready = ref(false) // whether each text was read once for it (`make`)
-let from = 0 // the cell where it began, as `hitsIn` counts them
-let stop: (() => void) | undefined
-onBeforeUnmount(() => stop?.())
-const columnsNamed = computed(() => {
-  const name = wanted.value?.trimStart().startsWith('@') ? folded(wanted.value.trim().slice(1)) : null
-  return name === null ? null : props.columns.flatMap((column, place) => (name && folded(column.name).startsWith(name) ? [place] : []))
-})
-const words = computed(() => (wanted.value === null || columnsNamed.value ? [] : wordsOf(wanted.value)))
-const hits = computed(() => (ready.value && words.value.length ? hitsIn(props.rows, order.value, props.columns.length, words.value) : []))
-const here = () => Math.max(0, shownAt(at.value.row)) * props.columns.length + at.value.column
-/** Which of the hits the cell with the focus is; -1 for none. */
-const which = computed(() => { const now = here(); return hits.value.indexOf(now) })
-const cuts = computed(() => wanted.value !== null && hasCut(props.rows))
-const sayFound = computed(() => {
-  const { value: named } = columnsNamed
-  if (named) {
-    const [first] = named
-    const now = named.includes(at.value.column) ? at.value.column : first
-    if (now === undefined) return wanted.value?.trim() === '@' ? 'Type a column’s name.' : 'No column’s name begins with that.'
-    const others = named.length > 1 ? `, ${number(named.indexOf(now) + 1)} of ${number(named.length)} that begin so` : ''
-    return `${visible(props.columns[now]?.name ?? '')} is column ${number(now + 1)} of ${number(props.columns.length)}${others}.`
-  }
-  const cut = cuts.value ? ' Long texts are looked through only as far as they show.' : ''
-  if (!words.value.length) return `Looks in ${came.value}.${cut}`
-  if (!ready.value) return `Looking in ${came.value}…`
-  if (!hits.value.length) return `Not in ${came.value}.${props.more ? ' There are more: read on, or ask for it in SQL.' : ''}${cut}`
-  return `${which.value < 0 ? many(hits.value.length, 'cell') : `${number(which.value + 1)} of ${number(hits.value.length)}`}, in ${came.value}.${cut}`
-})
+const { wanted, words, sayFound, begin, step, stop } = useFind(props, { at, order, shownAt, go, came })
 async function find(): Promise<void> {
   if (!props.rows.length) return tell('There are no rows to find in.')
   if (wanted.value !== null) return bar.value?.start()
-  from = here()
-  wanted.value = ''
-  stop = make(props.rows, () => { ready.value = true; toFound() })
-}
-function toFound(): void {
-  const { value: named } = columnsNamed
-  const place = named ? named[0] : hits.value.find((one) => one >= from) ?? hits.value[0]
-  if (place === undefined) return
-  void (named ? go(shownAt(at.value.row), place) : go(Math.floor(place / props.columns.length), place % props.columns.length))
-}
-function step(by: 1 | -1): void {
-  const { value: named } = columnsNamed
-  const all = named ?? hits.value
-  const now = named ? at.value.column : here()
-  const place = by === 1 ? all.find((one) => one > now) ?? all[0] : all.findLast((one) => one < now) ?? all.at(-1)
-  if (place === undefined) return
-  void (named ? go(shownAt(at.value.row), place) : go(Math.floor(place / props.columns.length), place % props.columns.length))
-  from = here()
+  begin()
 }
 function leave(): void {
-  stop?.()
-  wanted.value = null
-  ready.value = false
+  stop()
   toGrid()
 }
-watch(wanted, (now) => { if (now) toFound() })
 
 // -- the keys
 function keyed(event: KeyboardEvent): void {

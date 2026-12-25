@@ -42,7 +42,7 @@ it('days and moments go by when they were, to the last billionth of a second', (
 })
 it('a moment with a zone goes by the moment, not by what its clock showed', () => {
   // the hour that comes twice as summer time ends, and an offset from before there were zones
-  always('time', ['1890-01-01 00:00:00+00:53:28', '2026-10-25 02:30:00+02:00', '2026-10-25 02:10:00+01:00', '2026-10-25 02:20:00+01:00', '2026-10-24 23:00:00-05:00'])
+  always('time', ['1890-01-01 00:53:28+00:53:28', '1890-01-01 00:53:10+00:53', '2026-10-25 02:30:00+02:00', '2026-10-25 02:10:00+01:00', '2026-10-25 02:20:00+01:00', '2026-10-24 23:00:00-05:00'])
 })
 it('a moment that no calendar holds goes by its number, with those that one does', () => {
   always('time', ['-9223372036854775808 us from 1970-01-01', '-62135596800001 ms from 1970-01-01', '2026-12-01 00:00:00', '9223372036854775806 us from 1970-01-01', '9223372036854775807 us from 1970-01-01', '9223372036854775807 s from 1970-01-01'])

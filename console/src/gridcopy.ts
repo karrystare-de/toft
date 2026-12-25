@@ -1,7 +1,9 @@
 // Cells on the clipboard, as Excel reads them: a table (HTML), which Excel takes first, and the same as
 // text with tabs for every other program. In a text alone `=1+1` would be a formula, `007` a 7 and `1.5`
 // a day in May where numbers have a comma. In the table each cell says what it is, in Office's own words:
-// `mso-number-format`, `x:num`, `x:str` and `mso-data-placement`, as Excel writes them itself.
+// `mso-number-format`, `x:num`, `x:str` and `mso-data-placement`, as Excel writes them itself. The server
+// makes the texts (`page_of` in src/toft/console/rows.py), and the patterns here follow it: `tests/cells.json`
+// has a column of every type as it says them, for both sides' tests.
 import type { GridColumn } from './components/DataGrid.vue'
 import { visible } from './text'
 

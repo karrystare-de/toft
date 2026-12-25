@@ -1,5 +1,7 @@
 // The rows that came, in the order of one column's values. Each value is compared by what its text
 // says, to the last digit: as one of the browser's numbers, two ids of 17 digits would be the same.
+// The server makes the texts (`page_of` in src/toft/console/rows.py), and the patterns here follow it:
+// `tests/cells.json` has a column of every type as it says them, for both sides' tests.
 import type { GridCell, GridColumn } from './components/DataGrid.vue'
 
 export type Way = 'up' | 'down'
@@ -25,8 +27,9 @@ const byNumber: Compare<Numeral> = (one, other) => one.rank - other.rank || one.
 
 const MOMENT = /^(-?\d{4,})-(\d\d)-(\d\d)(?:[ T](\d\d):(\d\d):(\d\d)(?:\.(\d{1,9}))?(?:([+-])(\d\d):?(\d\d)(?::(\d\d))?)?)?$/
 const LENGTH = /^(-?)(?:(\d+) days? )?(\d\d):(\d\d):(\d\d)(?:\.(\d{1,9}))?$/ // and a time of day
-const COUNTED = /^(-?\d+) (s|ms|us|ns) from 1970-01-01$/ // one that no calendar holds
-const NANO = { s: 1_000_000_000n, ms: 1_000_000n, us: 1000n, ns: 1n }
+const COUNTED = /^(-?\d+) (days|s|ms|us|ns) from 1970-01-01$/ // one that no calendar holds
+const INTERVAL = /^MonthDayNano\(months=(-?\d+), days=(-?\d+), nanoseconds=(-?\d+)\)$/ // a month is 30 days, as databases sort them
+const NANO = { days: 86_400_000_000_000n, s: 1_000_000_000n, ms: 1_000_000n, us: 1000n, ns: 1n }
 const nanoOf = (seconds: number, part = '') => BigInt(seconds) * NANO.s + BigInt(part.padEnd(9, '0'))
 const clock = (hours = '0', minutes = '0', seconds = '0') => Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds)
 /** A moment, with its zone's offset taken off, or a length of time, in billionths of a second; null for
@@ -40,6 +43,8 @@ function instant(text: string): bigint | null {
   }
   const [, minus, days = '0', h, m, s, part] = LENGTH.exec(text) ?? []
   if (h !== undefined) return nanoOf(Number(days) * 86_400 + clock(h, m, s), part) * (minus ? -1n : 1n)
+  const [, months, more = '0', nano = '0'] = INTERVAL.exec(text) ?? []
+  if (months !== undefined) return (BigInt(months) * 30n + BigInt(more)) * NANO.days + BigInt(nano)
   const [, count, unit] = COUNTED.exec(text) ?? []
   return count === undefined ? null : BigInt(count) * NANO[unit as keyof typeof NANO]
 }
@@ -74,7 +79,7 @@ export function sorted(rows: readonly (readonly GridCell[])[], { kind }: Pick<Gr
 
 /** How `sorted` puts them, in words. */
 export function wayOf({ kind, type }: Pick<GridColumn, 'kind' | 'type'>, way: Way): string {
-  const [up, down] = kind === 'number' || /^(time(32|64)|duration)/.test(type) ? ['smallest', 'largest']
+  const [up, down] = kind === 'number' || /^(time(32|64)|duration|month_day_nano)/.test(type) ? ['smallest', 'largest']
     : kind === 'time' ? ['oldest', 'newest'] : kind === 'yes_no' ? ['false', 'true'] : ['A to Z', 'Z to A']
   const said = way === 'up' ? up : down
   return said.includes(' to ') ? said : `${said} first`

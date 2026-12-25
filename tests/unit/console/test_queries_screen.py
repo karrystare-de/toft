@@ -26,6 +26,7 @@ from .conftest import Browser, failed, make_tenants, over_own_sessions
 from .test_backups_screen import PASSPHRASE, back_up, call
 
 ACME = "/api/levels/acme/"
+CONSOLE_TESTS = Path(__file__).parents[3] / "console" / "tests"
 WAIT_S = 30
 ORDERS = "SELECT id, region, amount FROM orders WHERE region = :region ORDER BY id"
 LINE = {"engine": "sqlite", "rev": 1, "description": None, "tags": [], "updated": "2026-12-18",
@@ -197,22 +198,19 @@ def runs(page: Browser) -> list[dict[str, Any]]:
 
 EU = [("region", "text", "EU")]
 
-# as `console/tests/binds.test.ts` has it of the page: what is typed, and the JSON that "Save all
-# rows" gives the operation's form for it
-TYPED_AS = [
-    ("text", "EU", '"EU"'), ("text", "42", '"42"'), ("text", 'a"b\n', '"a\\"b\\n"'),
-    ("number", "9007199254740993", "9007199254740993"), ("number", " +5 ", "5"),
-    ("number", "-007", "-7"), ("number", "0.1", "0.1"), ("number", ".5", "0.5"),
-    ("number", "3.0", "3.0"), ("number", "1e3", "1000.0"), ("number", "1E-9", "1e-9"),
-    ("yes_no", "true", "true"), ("yes_no", "false", "false"), ("null", "", "null"),
-]  # fmt: skip
+# what is typed for a bind, and its JSON in the form of "Save all rows": the page's own test reads
+# the same table (`console/tests/binds.test.ts`)
+TYPED = json.loads((CONSOLE_TESTS / "binds.json").read_text(encoding="utf-8"))
+SENT_AS = {"date": "text", "empty": "text"}  # `sent` in the page's binds.ts
 
 
-@pytest.mark.parametrize(("kind", "typed", "as_json"), TYPED_AS)
+@pytest.mark.parametrize(("kind", "typed", "as_json"), TYPED)
 def test_a_value_is_the_same_for_a_run_and_for_saving_all_its_rows(kind, typed, as_json):
-    values, problems = queries._values([{"name": "a", "kind": kind, "value": typed}])
+    sent = {"name": "a", "kind": SENT_AS.get(kind, kind), "value": typed}
+    values, problems = queries._values([sent])
     again = json.loads(as_json)
-    assert not problems and (values["a"], type(values["a"])) == (again, type(again))
+    # by repr: 1.0 is no 1, and -0.0 no 0.0
+    assert not problems and repr(values["a"]) == repr(again)
 
 
 def test_save_all_rows_of_a_run_writes_them_with_its_values_and_keeps_none(page, orders):
@@ -552,6 +550,8 @@ def test_a_busy_level_holds_back_no_cursor(page, monkeypatch):
     monkeypatch.setattr(Levels, "look", busy)
     assert page.post(f"{ACME}cursors/{cursor}/next", {"after": 1}).status == 200
     assert when(page, cursor, "open", have=1)["rows"] == 100
+    none_cut = page.post(f"{ACME}cursors/{cursor}/cells", {"cells": [[1, 0, 0]]})
+    assert none_cut.error["code"] == "CELL_NOT_KEPT"
     assert page.post(f"{ACME}cursors/{cursor}/end", {"why": "closed"}).status == 200
     assert when(page, cursor, "ended")["how"] == "closed"
 

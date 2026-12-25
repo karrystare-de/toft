@@ -452,7 +452,12 @@ time to close them: they show as open until they expire, or until **Finish now**
   - Other programs get the same cells as text with tabs. So does Excel when you paste "text only", and
     then it does compute `=1+1`: the notice says when a column has such texts.
   - A long text that the page shows cut is copied whole. When the console no longer holds one of
-    them, nothing is copied, and the notice says so.
+    them, nothing is copied, and the notice says so. A dry run's first rows and the rows that break a
+    rule are samples: a long text in them is a part, and the notice says how much of it was copied.
+  - A form feed or a zero character in a text arrives as a blank or not at all.
+  - This is made for Edge and Chrome. Firefox leaves out the mark that says "this is a number", so
+    where Windows has a comma for decimals Excel may read its `1.5` as a day. No number format prevents
+    that: Excel changes the value first. Save the rows to a file there.
   - One copy takes 30,000 cells and 5,000,000 characters at most. For more, save the rows to a file.
 
   *Save all rows* (`Alt`+`S`) opens the form of `db.download`, or of `dataset.download` for a lake
@@ -460,7 +465,9 @@ time to close them: they show as open until they expire, or until **Finish now**
   you typed since. Say which scope. It runs anew, so the file has every row, and they may differ from
   those on the page; on a profile of `prod` it asks first. The file is as strict as its data: a scope
   that holds less refuses it. The values are in the page's memory with the rows, and in no run's
-  history. After a reload both are gone: run it again, which asks for them.
+  history. After a reload both are gone: run it again, which asks for them. Excel runs a text such as
+  `=1+1` when it opens a CSV file, and the form says so when you pick CSV: use Parquet, or copy the
+  cells, for rows from people you don't trust.
 
   *Find* with `Ctrl`+`F` in the rows; elsewhere on the page that is the browser's own. It says how many
   cells hold what you type, "in the 400 rows that came". `Enter` goes to the next, `Shift`+`Enter` to

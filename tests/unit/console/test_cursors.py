@@ -345,6 +345,27 @@ def test_asking_how_it_goes_does_not_keep_it_open(hold):
     assert source.steps == ["open", "close"]
 
 
+def test_a_copy_of_whole_texts_keeps_it_open(hold):
+    """Who copies looks at the rows, as who asks for more of them does."""
+    clock, looks = [1_000.0], []
+
+    def wall() -> float:
+        looks.append(1)  # the watch reads it at each of its looks
+        return clock[0]
+
+    held = hold(Source(["x" * 1000], [2]), look_s=600, tick_s=0.01, wall=wall)
+    id_ = held.start()
+    held.when(id_, "open")
+    for _ in range(2):  # 800 seconds in all
+        clock[0] += 400
+        assert held.cursors.of("acme", id_).cells([(1, 0, 0)]) == ["x" * 1000]
+        seen = len(looks)
+        until(lambda seen=seen: len(looks) > seen + 2)
+        assert held.at(id_)["state"] == "open"
+    clock[0] += 700
+    assert held.when(id_, "ended")["how"] == "idle"
+
+
 def test_a_batch_that_takes_longer_than_the_limit_is_no_idle_time(hold):
     source = Source([1], [2], held=True)
     held = hold(source, look_s=0.05, tick_s=0.01)
