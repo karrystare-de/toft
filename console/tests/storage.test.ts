@@ -492,6 +492,14 @@ describe('one scope', () => {
     await settled()
     expect(page.all('table.files tbody tr')).toHaveLength(FILES.top.entries.length)
     expect(document.activeElement?.closest('tr') === page.all('table.files tbody tr')[0]).toBe(true) // the first of it
+    const enter = () => {
+      const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+      document.activeElement?.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    expect(enter()).toBe(true) // a second one, of who opened the folder: nobody saw this row yet
+    await later(500)
+    expect(enter()).toBe(false)
     window.history.back()
     await later(50)
     expect(page.all('table.files tbody tr')).toHaveLength(FILES.top.entries.length)

@@ -498,8 +498,12 @@ describe('back', () => {
     await page.press('Alt+ArrowLeft')
     expect([page.all('[data-row]').length, at()]).toEqual([500, 'Filter runs'])
     expect(page.the('.notice', '').textContent).toContain('The row you were at is not among the first 500. The filter finds it.')
+    await page.click(page.the('.notice button', 'Hide'))
+    has.runs = ['ZZ', ...has.runs]
+    await later(6000)
+    expect([page.all('[data-row]')[0]?.dataset.row, page.all('.notice')]).toEqual(['ZZ', []]) // it is said once
     await page.press('ArrowDown')
-    expect(at()).toBe('Z999')
+    expect(at()).toBe('ZZ')
   }, 20_000) // many rows
   it('looks for it no longer once the reader does something else, nor for one that a filter leaves out', async () => {
     const { page, has } = await inRows('EDCBA')
@@ -514,11 +518,11 @@ describe('back', () => {
     expect([page.all('[data-row]').length, at()]).toEqual([60, 'Filter runs'])
     close()
 
-    const { page: again, has: more } = await inRows('ZYXWVUTSRQPONMLKJIHGFEDCBA', 3)
+    const { page: again, has: more } = await inRows('ZYXWVUTSRQPONMLKJIHGFEDCBA', 1)
     more.after = 50
     await again.press('Alt+K') // the other filter's key: the focus stays in the row
     await later(1000)
-    expect([ids(again), at()]).toEqual(['BA', 'Filter runs'])
+    expect([ids(again), at()]).toEqual(['B', 'Filter runs']) // and A, for who asks for it
     expect(again.of('/runs').filter(({ query }) => query.before)).toEqual([])
   })
   it('has it after the rows that were asked for', async () => {

@@ -116,7 +116,7 @@ interface Had {
   at: Element; page: Element; place: Place | null; list: HTMLElement | null
   /** How far down in the page its row is, however far that is scrolled. */
   deep: number
-  /** What the rows were to show. */
+  /** What the rows were of. */
   question: string
   /** It was looked for, and is further down than anybody walks. */
   isFar?: boolean
@@ -158,7 +158,9 @@ function useKeptFocus(pane: () => HTMLElement | null | undefined, asked: Readonl
     const page = at && (place || list) ? pageOf(at) : null
     if (page !== had?.page) sized.disconnect()
     if (page) sized.observe(page)
-    had = at && page ? { at, page, place, list, deep: deepOf(at), question: question() } : null
+    // rows that are behind are of the question before
+    const isOf = [...asked].some((one) => one.behind?.()) ? had?.question ?? '' : question()
+    had = at && page ? { at, page, place, list, deep: deepOf(at), question: isOf } : null
     if (isHere) last = place ? had : null
   }
   /** It went from there: by a press elsewhere, or as the list was drawn again, which is known by then. */
