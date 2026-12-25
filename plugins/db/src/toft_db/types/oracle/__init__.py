@@ -19,6 +19,9 @@ is a decimal, NUMBER(p) up to 18 digits an int64, a NUMBER with no scale a decim
 `number_scale` places (UNCONSTRAINED_NUMBER), DATE and TIMESTAMP timestamps, text and LOBs
 text or bytes; numbers are fetched as decimals, so none is rounded through a float.
 
+A text Oracle cannot read is told by its line and its word (`_FAULTS`, `_place`), from the
+offset its parser gives.
+
 Ported from debox (dc3289409f21, src/debox/modules/database/types/oracle/): the error codes
 (errors.py), the type spelling (catalog.py), the identity and privileges (connection_test.py,
 permissions.py), DBMS_METADATA's types (ddl.py) and the type policy of extracts (extract.py).
@@ -29,16 +32,40 @@ from __future__ import annotations
 import contextlib
 import re
 from collections.abc import Iterator, Mapping
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.sql_text import ORACLE
+from toft.core.sql import without_end
+from toft.core.sql_text import (
+    MISPLACED,
+    NO_BRACKET,
+    NO_COLUMN,
+    NO_TABLE,
+    NOT_GROUPED,
+    NOT_READ,
+    ORACLE,
+    OTHER_TYPES,
+    OTHER_VALUES,
+    TOO_SHORT,
+    TWO_COLUMNS,
+    Fault,
+    letters_in,
+    starts_at,
+)
 from toft_db import rows as arrow
 from toft_db import settings as profile_settings
 from toft_db.configs import OracleConfig
 from toft_db.engines import Access, DbObject, Login, TableColumn, config_of, fetch_size
-from toft_db.errors import Refusal, driver_missing, read_only_sql, refused
+from toft_db.errors import (
+    Refusal,
+    driver_missing,
+    placed_sql,
+    read_only_sql,
+    refused,
+    wrong_sql,
+)
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -79,6 +106,36 @@ _CODES: dict[str, tuple[Refusal, str]] = {
     "ORA-14551": (Refusal.READ_ONLY, "a function it called tried to change data in a query"),
     "ORA-14552": (Refusal.READ_ONLY, "a function it called tried DDL or a commit in a query"),
 }
+# what is wrong with a caller's SQL, by the code Oracle's parser gives
+_FAULTS: dict[str, Fault] = {
+    "ORA-00904": NO_COLUMN,  # a function's name too
+    "ORA-00942": replace(
+        NO_TABLE,
+        why="there is no such table or view, or this login may not see it",
+        hint="Look at how it is written, and whether it needs its schema before it. A table of "
+        "another schema needs a grant: ask its owner for READ on it.",
+    ),
+    "ORA-00907": NO_BRACKET,
+    "ORA-00906": replace(NO_BRACKET, why="an opening bracket is missing"),
+    "ORA-00900": NOT_READ,
+    "ORA-00905": replace(NOT_READ, why="a keyword is missing before this"),
+    "ORA-00911": NOT_READ,
+    "ORA-00920": replace(NOT_READ, why="a comparison is missing before this (=, <, LIKE, IN)"),
+    "ORA-00921": TOO_SHORT,
+    "ORA-00923": replace(NOT_READ, why="FROM is missing, or stands in the wrong place"),
+    "ORA-00933": NOT_READ,
+    "ORA-00936": replace(NOT_READ, why="a value or a column is missing before this"),
+    "ORA-03048": NOT_READ,  # 23ai's codes for what was ORA-00933
+    "ORA-03049": NOT_READ,
+    "ORA-01756": replace(NOT_READ, why="a text in single quotes never ends"),
+    "ORA-00918": TWO_COLUMNS,
+    "ORA-00979": NOT_GROUPED,
+    "ORA-00937": NOT_GROUPED,
+    "ORA-00934": MISPLACED,
+    "ORA-00909": OTHER_VALUES,
+    "ORA-00932": OTHER_TYPES,
+}
+_PARSER = re.compile(r"ORA-009\d\d")  # the parser's own codes: only its offset is a place
 # Oracle describes CAST(x AS NUMBER) and FLOAT with scale -127, and an expression such as
 # SUM(x) with no precision or scale at all: both have no declared scale
 _NO_SCALE = -127
@@ -144,7 +201,7 @@ def opened(login: Login) -> Iterator[OracleDatabase]:
     try:
         if config.call_timeout_ms is not None:
             conn.call_timeout = config.call_timeout_ms
-        yield OracleDatabase(conn, config)
+        yield OracleDatabase(conn, config, login.profile)
     except oracledb.Error as exc:
         raise _refused(login.profile, exc) from None
     finally:
@@ -155,9 +212,10 @@ def opened(login: Login) -> Iterator[OracleDatabase]:
 class OracleDatabase:
     """An open Oracle connection, as the db operations ask of it (`toft_db.engines.Database`)."""
 
-    def __init__(self, conn: Any, config: OracleConfig) -> None:
+    def __init__(self, conn: Any, config: OracleConfig, profile: str) -> None:
         self._conn = conn
         self._config = config
+        self._profile = profile
 
     def _rows(self, sql: str, binds: dict[str, Any] | None = None) -> list[tuple[Any, ...]]:
         with self._conn.cursor() as cur:
@@ -230,7 +288,13 @@ class OracleDatabase:
             cur.arraysize = size
             # the first round trip's rows: one more than the call reads says whether it ends
             cur.prefetchrows = fetch_size(self._config.prefetchrows, first and first + 1)
-            cur.execute(sql, dict(binds), fetch_lobs=self._config.fetch_lobs, fetch_decimals=True)
+            sql = without_end(sql)  # a `;` at the end is no part of a statement here
+            try:
+                cur.execute(
+                    sql, dict(binds), fetch_lobs=self._config.fetch_lobs, fetch_decimals=True
+                )
+            except oracledb.Error as exc:
+                raise _refused_sql(self._profile, exc, sql) from None
             if cur.description is None:  # it ran, and gave no rows: no query
                 raise read_only_sql("the SQL gave no rows: it is not a query")
             scale = self._config.number_scale
@@ -366,6 +430,33 @@ def _refused(profile: str, exc: BaseException) -> Exception:
             kind, why = _CODES[code]
             return refused(kind, profile, code, why)
     return refused(Refusal.OTHER, profile, found[0] if found else None, "the call failed")
+
+
+def _refused_sql(profile: str, exc: BaseException, sql: str) -> Exception:
+    """What a refusal of the caller's `sql` is told as, with the line and the word it is about
+    when Oracle gave a place."""
+    code = next(iter(codes(exc)), "")
+    at = _place(exc, sql) if code in _FAULTS or _PARSER.fullmatch(code) else None
+    if code in _FAULTS:
+        return wrong_sql(sql, ORACLE, profile, _FAULTS[code], at, code)
+    return placed_sql(_refused(profile, exc), sql, ORACLE, at)
+
+
+def _place(exc: BaseException, sql: str) -> int | None:
+    """The letter of `sql`, from 0, that a parser's error is about. Oracle counts bytes from 0
+    (DBMS_SQL.LAST_ERROR_POSITION), those of UTF-8 as thin mode sends that. A database that
+    keeps another character set may count its own: where no word starts at the byte, it is taken
+    for a letter. 0 is no place, but the rows read, and a longer text's places do not fit the
+    two bytes they come in."""
+    offset = getattr(exc.args[0], "offset", 0) if exc.args else 0
+    if not isinstance(offset, int) or offset <= 0 or len(sql.encode("utf-8", "replace")) > 65535:
+        return None
+    letter = letters_in(sql, offset)
+    if letter is not None and (letter == offset or starts_at(sql, ORACLE, letter)):
+        return letter
+    if offset <= len(sql) and starts_at(sql, ORACLE, offset):
+        return offset
+    return letter
 
 
 def _driver() -> Any:

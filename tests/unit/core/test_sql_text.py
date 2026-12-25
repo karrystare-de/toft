@@ -9,16 +9,22 @@ import time
 
 import pytest
 
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import ErrorCategory, HandlerError, Place
 from toft.core.sql_text import (
     DUCKDB,
+    NO_COLUMN,
+    NOT_READ,
     ORACLE,
     POSTGRES,
     SQL_UNREADABLE,
     SQLITE,
     bind_names,
     certain_binds,
+    column_at,
+    letters_in,
+    refused_sql,
     sql_tokens,
+    wheres_of,
 )
 
 MARKER = "hunter2_Marker"
@@ -114,6 +120,8 @@ def test_a_text_whose_binds_can_not_be_read_is_refused_without_its_words(platfor
     assert (error.category, error.code) == (ErrorCategory.INVALID_INPUT, SQL_UNREADABLE)
     assert said in error.message and error.hint
     assert MARKER not in error.message + error.hint
+    if "never ends" in said:  # it says where that starts
+        assert error.at and error.message.startswith("line 1: the SQL holds")
 
 
 @pytest.mark.parametrize(
@@ -184,3 +192,167 @@ def test_duckdb_s_names_are_words_or_quoted():
         ("other", "$"),
         ("word", "X"),
     ]
+
+
+# -- where in a text an error is --------------------------------------------------------------
+
+
+@pytest.mark.parametrize("platform", [ORACLE, POSTGRES, SQLITE])
+@pytest.mark.parametrize("name", ["tên_khách", "Ngày", "số1", "страна"])
+def test_a_name_in_any_letters_is_one_word(platform, name):
+    (token,) = sql_tokens(name, platform)
+    assert (token.kind, token.text) == ("word", name.upper())
+
+
+def test_a_blank_of_another_kind_parts_two_words():
+    """No name of ours: a page or a mail gives such a blank in a text that is pasted."""
+    for platform in (ORACLE, POSTGRES, SQLITE, DUCKDB):
+        kinds = [t.text for t in sql_tokens("SELECT\u00a0id", platform) if t.kind == "word"]
+        assert kinds == ["SELECT", "ID"], platform
+
+
+def at(sql: str) -> tuple[str, int]:
+    """`sql` without its one `^`, which stands before the word an error is about."""
+    before, after = sql.split("^")
+    return before + after, len(before)
+
+
+@pytest.mark.parametrize(
+    ("sql", "place", "said"),
+    [
+        ("SELECT ^regin FROM t", Place(1, 8), "line 1: regin: "),
+        ("SELECT id\nFROM t\nWHERE ^regin = 1", Place(3, 7), "line 3: regin: "),
+        ("SELECT id\r\nFROM t\r\nWHERE ^regin = 1", Place(3, 7), "line 3: regin: "),
+        ("SELECT id\rFROM ^t", Place(2, 6), "line 2: t: "),
+        ("SELECT id,\n\t\t^regin\tFROM t", Place(2, 3), "line 2: regin: "),  # a tab is a letter
+        (
+            "SELECT 'Hà Nội', '\U0001f600',\n 'Đà Nẵng', ^regin FROM t",
+            Place(2, 13),
+            "line 2: regin: ",
+        ),
+        ("SELECT ^o.regin FROM t o", Place(1, 8), "line 1: o.regin: "),
+        ("SELECT ^o . regin FROM t o", Place(1, 8), "line 1: o . regin: "),
+        ("SELECT ^tên_khách FROM t", Place(1, 8), "line 1: tên_khách: "),
+        ("SELECT id^  FORM t", Place(1, 12), "line 1: FORM: "),  # the blank before it
+        ("SELECT id, ^, x FROM t", Place(1, 12), "line 1: `,`: "),
+        ("SELECT id FROM t ^)", Place(1, 18), "line 1: `)`: "),
+        # what may be a value is marked, and not said
+        ("SELECT id FROM t WHERE x = ^'Marker'", Place(1, 28), "line 1: "),
+        ("SELECT id FROM t WHERE x = ^70123", Place(1, 28), "line 1: "),
+        ('SELECT id FROM t WHERE x = ^"Marker"', Place(1, 28), "line 1: "),
+        ('SELECT ^o."Marker" FROM t o', Place(1, 8), "line 1: "),
+        ("SELECT ^'Marker FROM t", Place(1, 8), "line 1: "),  # it never ends
+        # nothing stands there: the text is over
+        ("SELECT id\nFROM t WHERE^", Place(2, 13), "line 2, at the end: "),
+        ("SELECT id\nFROM t WHERE ^ \n\n", Place(2, 13), "line 2, at the end: "),
+        ("SELECT id\nFROM t WHERE ^ -- why\n", Place(2, 13), "line 2, at the end: "),
+        ("^", Place(1, 1), "line 1, at the end: "),
+    ],
+)
+def test_a_refusal_says_the_line_and_the_word(sql, place, said):
+    text, place_of = at(sql)
+    e = refused_sql(text, SQLITE, NO_COLUMN, place_of)
+    assert (e.code, e.category) == ("NO_SUCH_COLUMN", ErrorCategory.INVALID_INPUT)
+    assert e.at == place and e.message == f"{said}there is no such column"
+    assert e.hint == NO_COLUMN.hint
+
+
+@pytest.mark.parametrize(
+    ("platform", "sql", "word"),
+    [
+        (ORACLE, "SELECT ^:region FROM t", ":region"),
+        (SQLITE, "SELECT ^@region FROM t", "@region"),
+        (POSTGRES, "SELECT ^%(region)s FROM t", "%(region)s"),
+        (POSTGRES, "SELECT 7 ^% 2 FROM t", "`%`"),
+        (DUCKDB, "SELECT ^$region FROM t", ""),
+    ],
+)
+def test_a_refusal_says_the_bind(platform, sql, word):
+    text, place = at(sql)
+    said = refused_sql(text, platform, NOT_READ, place).message
+    assert said.startswith(f"line 1: {word}: " if word else "line 1: ")
+
+
+def test_a_refusal_that_no_place_is_known_of_says_none():
+    e = refused_sql("SELECT regin FROM t", ORACLE, NO_COLUMN, None, "ORA-00904")
+    assert e.at is None
+    assert e.message == "the SQL was refused: there is no such column (ORA-00904)"
+
+
+def test_a_word_that_history_would_hide_is_not_said():
+    text, place = at("SELECT ^eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9.c2lnbmF0dXJlMTIzNDU FROM t")
+    assert refused_sql(text, SQLITE, NO_COLUMN, place).message.startswith("line 1: there is")
+    text, place = at(f"SELECT ^{'x' * 129} FROM t")
+    assert refused_sql(text, SQLITE, NO_COLUMN, place).message.startswith("line 1: there is")
+
+
+@pytest.mark.parametrize(
+    ("sql", "code", "why"),
+    [
+        (
+            "SELECT count(id ^FROM t",
+            "BRACKET_MISSING",
+            "a closing bracket is missing: it has 1 `(` and 0 `)`",
+        ),
+        (
+            "SELECT id FROM t^)",
+            "BRACKET_MISSING",
+            "an opening bracket is missing: it has 0 `(` and 1 `)`",
+        ),
+        ("SELECT id FROM t WHERE x = '(' AND ^AND", "SQL_NOT_READ", None),  # in a text: none
+        ("SELECT id FROM t /* ( */ WHERE ^= (1)", "SQL_NOT_READ", None),
+    ],
+)
+def test_a_text_that_can_not_be_read_says_which_bracket_is_missing(sql, code, why):
+    text, place = at(sql)
+    e = refused_sql(text, POSTGRES, NOT_READ, place, "42601")
+    assert e.code == code and (why or NOT_READ.why) in e.message
+    assert e.message.endswith(" (42601)") and e.hint
+
+
+def test_the_letters_that_so_many_bytes_hold():
+    sql = "SELECT 'Hà Nội', '\U0001f600', regin"
+    assert letters_in(sql, len(sql[:20].encode())) == 20
+    assert letters_in(sql, len(sql.encode())) == len(sql)
+    assert letters_in(sql, 9) == 9 and letters_in(sql, 11) == 10 and sql[9] == "à"
+    for no_place in (-1, len(sql.encode()) + 1, 10):  # inside the à
+        assert letters_in(sql, no_place) is None
+
+
+@pytest.mark.parametrize(
+    ("sql", "name", "called", "found"),
+    [
+        ("SELECT regin FROM t", "regin", False, ["regin"]),
+        ("SELECT REGIN, 'regin', \"regin\" -- regin\nFROM t", "Regin", False, ["REGIN", '"regin"']),
+        ("SELECT o.regin, p.regin, regin FROM t", "regin", False, ["o.regin", "p.regin", "regin"]),
+        ("SELECT o.regin, p.regin, regin FROM t", "p.regin", False, ["p.regin"]),
+        ("SELECT o.x AS regin, regin FROM t", "regin", False, ["regin"]),  # there it gets the name
+        ("SELECT t.id FROM t", "t", False, ["t"]),  # a table's, and not the column's of it
+        ("SELECT foo, foo(1), foo (2) FROM t", "foo", True, ["foo", "foo"]),
+        ("SELECT foo(1) FROM t", "foo", False, []),
+        ("SELECT id FROM t", "regin", False, []),
+    ],
+)
+def test_where_a_name_stands_as_a_name(sql, name, called, found):
+    wheres = wheres_of(sql, SQLITE, name, called=called)
+    assert [sql[start:end] for start, end in wheres] == found
+
+
+def test_a_column_that_stands_at_several_places_is_the_one_the_engine_refuses():
+    """The first is right (a subquery has such a column), and the third is wrong."""
+    sql = "SELECT x.region, (SELECT region FROM c) FROM (SELECT region FROM c) x WHERE region = 1"
+    asked = []
+
+    def refused(text: str) -> bool:
+        asked.append(text)
+        return text.endswith("WHERE region = 1")
+
+    assert column_at(sql, SQLITE, "region", refused) == sql.rindex("region")
+    assert asked[0] == (
+        "SELECT x.region, (SELECT NULL FROM c) FROM (SELECT NULL FROM c) x WHERE NULL = 1"
+    )
+    assert column_at(sql, SQLITE, "region", lambda _: False) is None  # none is surely the one
+    assert column_at("SELECT region FROM t", SQLITE, "region", refused) == 7 and len(asked) == 4
+    many = f"SELECT {', '.join(['region'] * 50)} FROM t"
+    asked.clear()
+    assert column_at(many, SQLITE, "region", refused) is None and len(asked) <= 20

@@ -5654,6 +5654,25 @@ Ported from `git show dc3289409f21:src/debox/modules/database/`.
   - Rejected: relying on the text screen alone (a parser to keep in step with each dialect;
     the servers refuse most writes already), and refusing every function call (a query
     calls functions all the time: `upper`, `coalesce`, `to_char`).
+- **A refused statement says the line and the word** *(ticket 121)*: `line 14: REGIN: there is no
+  such column (ORA-00904)`, as `NO_SUCH_COLUMN`. The error has the place as numbers too
+  (`HandlerError.at`, `Issue.at`: `line` and `column`, in letters from 1, of the SQL as it was
+  sent), which run history keeps and a page marks. The driver's message is kept nowhere.
+  - **The place** is the driver's own. Oracle's offset (`_Error.offset`) counts bytes of UTF-8 from
+    0, as `DBMS_SQL.LAST_ERROR_POSITION` says of itself; where no word starts at that byte it is
+    read as letters, for a database that keeps another character set. 0 is no place: thin mode then
+    gives the rows it read. PostgreSQL's `statement_position` counts letters from 1 in what psycopg
+    sent, so the `DECLARE ... CURSOR FOR` before the text is taken off, and `$1` and `%` are read
+    back as `%(region)s` and `%%`. Python's `sqlite3` has none (`sqlite3_error_offset` is not in the
+    module), so toft finds it: SQLite reads from left to right, so where a text cut short after a
+    word is refused, and before it only too short, that word is the one. For a name it does not
+    know, the name is looked for in the text; when it stands at several places, SQLite is asked with
+    NULL at the others, and with no sure answer no line is said.
+  - **The word** is said only when it is a plain name or a sign of the text, or a bind: a string, a
+    number and a name in double quotes may be a value, and are marked and not said.
+  - **The sentences** (`toft.core.sql_text`, one `Fault` each) are for the commonest codes, by a
+    table in each engine. A text with more `(` than `)` says so, whatever the code. Any other code
+    says what it said before, with the line.
 - **Not ported *(call)*:** the old `--reuse` extraction cache. Extracts land in the lake, which
   keeps versions.
 

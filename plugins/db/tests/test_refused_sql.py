@@ -1,0 +1,290 @@
+"""What a refused SQL text says (ticket 121): the line and the word, from the place that the driver
+gives, and a sentence in plain words. No driver's message is kept: each error here holds a marker
+as a real one may hold a value, and `clean` looks for it everywhere."""
+
+from __future__ import annotations
+
+import logging
+import sqlite3
+from types import SimpleNamespace
+
+import pytest
+
+from toft.core.errors import Place
+from toft.core.sql_text import psycopg_at
+from toft.testing import failed, ok
+from toft_db.types.postgres import cursor_text
+
+from .fakes import OracleDatabaseError, OracleFault, PgError, refused_at, sent
+from .test_no_leak import every_byte
+
+SAID = "said-by-the-driver-MARKER"
+VIETNAMESE = (
+    "SELECT id, 'Hà Nội, tiếng Việt \U0001f600' AS nơi,\r\n\t'Đà Nẵng',\r\n\t\tregin\r\nFROM orders"
+)
+
+
+@pytest.fixture(autouse=True)
+def clean(caplog, capfd):
+    """No word of the driver's is in a log, an output or a file, whatever a test does."""
+    caplog.set_level(logging.DEBUG)
+    yield
+    out, err = capfd.readouterr()
+    assert SAID not in out + err + caplog.text
+    assert SAID.encode() not in every_byte()
+
+
+def test_oracle_says_the_line_and_the_word(s, erp, oracle):
+    sql = "SELECT id\nFROM orders\nWHERE region = :region\n\tAND REGIN = 1"
+    oracle.fail[sql] = refused_at(f'ORA-00904: "{SAID}": invalid identifier', sql, "REGIN")
+    e = failed(
+        s.dispatch("db.fetch_all", profile=erp, sql=sql, binds={"region": "EU"}), "NO_SUCH_COLUMN"
+    )
+    assert e.message == "line 4: REGIN: there is no such column (ORA-00904)"
+    assert e.at == Place(4, 6) and "toft db show" in e.hint
+    (run,) = ok(s.dispatch("runs.list", operation="db.fetch_all")).report["runs"]
+    (kept,) = ok(s.dispatch("runs.show", run_id=run["run_id"])).report["result"]["errors"]
+    assert kept["message"] == e.message and kept["at"] == {"line": 4, "column": 6}
+
+
+def test_postgres_says_the_line_and_the_word_as_they_were_typed(s, shop, postgres):
+    """psycopg sends another text: DECLARE before it, `$1` for each bind and `%` for `%%`."""
+    sql = (
+        "SELECT id\nFROM orders\nWHERE region = %(region)s OR land = %(region)s "
+        "OR name LIKE 'A%%' AND day > %(since)s AND regin = 1"
+    )
+    postgres.fail[sql] = PgError(SAID, "42703", word="regin")
+    binds = {"region": "EU", "since": "2026-01-01"}
+    e = failed(s.dispatch("db.fetch_all", profile=shop, sql=sql, binds=binds), "NO_SUCH_COLUMN")
+    assert e.message == "line 3: regin: there is no such column (SQLSTATE 42703)"
+    assert e.at == Place(3, sql.splitlines()[2].index("regin") + 1)
+
+
+@pytest.mark.parametrize("platform", ["oracle", "postgres", "sqlite"])
+def test_the_place_is_right_after_tabs_and_letters_of_more_than_a_byte(
+    s, erp, shop, local, oracle, postgres, platform
+):
+    oracle.fail[VIETNAMESE] = refused_at(f"ORA-00904: {SAID}", VIETNAMESE, "regin")
+    postgres.fail[VIETNAMESE] = PgError(SAID, "42703", word="regin")
+    profile = {"oracle": erp, "postgres": shop, "sqlite": local}[platform]
+    e = failed(s.dispatch("db.fetch_all", profile=profile, sql=VIETNAMESE), "NO_SUCH_COLUMN")
+    assert e.message.startswith("line 3: regin: ") and e.at == Place(3, 3)
+
+
+@pytest.mark.parametrize(
+    ("ora", "word", "code", "why"),
+    [
+        ("00904", "regin", "NO_SUCH_COLUMN", "regin: there is no such column"),
+        ("00904", "foo", "NO_SUCH_FUNCTION", "foo: there is no such function"),
+        ("00942", "orders", "NO_SUCH_TABLE", "orders: there is no such table or view, or this"),
+        ("00918", "regin", "COLUMN_AMBIGUOUS", "regin: more than one table has such a column"),
+        ("00979", "regin", "NOT_GROUPED", "regin: it is neither in GROUP BY nor inside"),
+        ("00937", "regin", "NOT_GROUPED", "regin: it is neither in GROUP BY nor inside"),
+        ("00934", "foo", "AGGREGATE_MISPLACED", "foo: a sum, a count or the like cannot stand"),
+        ("00932", "regin", "TYPES_DO_NOT_FIT", "regin: the types of these values do not fit"),
+        ("00909", "foo", "ARGUMENTS_DO_NOT_FIT", "foo: the function takes another number of"),
+        ("00933", "orders", "SQL_NOT_READ", "orders: the SQL cannot be read on from here"),
+        ("00936", "FROM", "SQL_NOT_READ", "FROM: a value or a column is missing before this"),
+        ("00923", "orders", "SQL_NOT_READ", "orders: FROM is missing, or stands in the wrong"),
+        ("00911", ",", "SQL_NOT_READ", "`,`: the SQL cannot be read on from here"),
+        ("00907", "orders", "BRACKET_MISSING", "orders: a closing bracket is missing"),
+        # a code toft has no sentence for says what it always said, and where
+        ("00998", "regin", "DB_FAILED", "regin: the database of profile 'erp' failed the call"),
+    ],
+)
+def test_oracle_s_commonest_codes_in_plain_words(s, erp, oracle, ora, word, code, why):
+    sql = "SELECT foo(id),\n regin\nFROM orders"
+    oracle.fail[sql] = refused_at(f"ORA-{ora}: {SAID}", sql, word)
+    e = failed(s.dispatch("db.fetch_all", profile=erp, sql=sql), code)
+    line = sql[: sql.rindex(word)].count("\n") + 1
+    assert e.message.startswith(f"line {line}: {why}") and e.message.endswith(f"(ORA-{ora})")
+    assert e.at.line == line and e.hint
+
+
+@pytest.mark.parametrize(
+    ("state", "word", "code", "why"),
+    [
+        ("42703", "regin", "NO_SUCH_COLUMN", "regin: there is no such column"),
+        ("42P01", "orders", "NO_SUCH_TABLE", "orders: there is no such table or view"),
+        ("3F000", "orders", "NO_SUCH_TABLE", "orders: there is no such schema"),
+        ("42883", "foo", "NO_SUCH_FUNCTION", "foo: there is no such function"),
+        ("42883", "=", "TYPES_DO_NOT_FIT", "`=`: the types of these values do not fit"),
+        ("42702", "regin", "COLUMN_AMBIGUOUS", "regin: more than one table has such a column"),
+        ("42803", "regin", "NOT_GROUPED", "regin: it is neither in GROUP BY nor inside"),
+        ("42803", "foo", "AGGREGATE_MISPLACED", "foo: a sum, a count or the like cannot stand"),
+        ("42804", "regin", "TYPES_DO_NOT_FIT", "regin: the types of these values do not fit"),
+        ("42601", "orders", "SQL_NOT_READ", "orders: the SQL cannot be read on from here"),
+        ("42P18", "orders", "DB_FAILED", "orders: the database of profile 'shop' failed the call"),
+    ],
+)
+def test_postgres_s_commonest_codes_in_plain_words(s, shop, postgres, state, word, code, why):
+    sql = "SELECT foo(id)\nFROM orders\nWHERE = regin"
+    postgres.fail[sql] = PgError(SAID, state, word=word)
+    e = failed(s.dispatch("db.fetch_all", profile=shop, sql=sql), code)
+    line = sql[: sql.rindex(word)].count("\n") + 1
+    assert e.message.startswith(f"line {line}: {why}")
+    assert e.message.endswith(f"(SQLSTATE {state})") and e.at.line == line and e.hint
+
+
+@pytest.mark.parametrize(
+    ("sql", "code", "said", "place"),
+    [
+        ("SELECT id,\n regin FROM orders", "NO_SUCH_COLUMN", "line 2: regin: there", (2, 2)),
+        ("SELECT id,\n o.regin FROM orders o", "NO_SUCH_COLUMN", "line 2: o.regin: ", (2, 2)),
+        ("SELECT id\nFROM ordrs", "NO_SUCH_TABLE", "line 2: ordrs: there", (2, 6)),
+        ("SELECT id\nFROM main.ordrs", "NO_SUCH_TABLE", "line 2: main.ordrs: ", (2, 6)),
+        ("SELECT id,\n foo(id) FROM orders", "NO_SUCH_FUNCTION", "line 2: foo: ", (2, 2)),
+        ("SELECT id\nFROM orders, big", "COLUMN_AMBIGUOUS", "line 1: id: more", (1, 8)),
+        ("SELECT id FROM orders\nWHERE sum(id) > 1", "AGGREGATE_MISPLACED", "line 2: sum:", (2, 7)),
+        ("SELECT id,\n abs() FROM orders", "ARGUMENTS_DO_NOT_FIT", "line 2: abs: ", (2, 2)),
+        ("SELECT id FORM\norders", "SQL_NOT_READ", "line 2: orders: the SQL", (2, 1)),
+        ("SELECT id, id id id\nFROM orders", "SQL_NOT_READ", "line 1: id: the SQL", (1, 18)),
+        ("SELECT id FROM orders\nWHERE", "SQL_NOT_READ", "line 2, at the end: the SQL", (2, 6)),
+        ("SELECT count(id\nFROM orders", "BRACKET_MISSING", "line 2: FROM: a closing", (2, 1)),
+        ("SELECT id\nFROM orders)", "BRACKET_MISSING", "line 2: `)`: an opening", (2, 12)),
+        ("SELECT id\nFROM orders WHERE note = :a #", "SQL_NOT_READ", "line 2: `#`: ", (2, 29)),
+        ("SELECT id\nFROM orders WHERE note ! 1", "SQL_NOT_READ", "line 2: `!`: ", (2, 24)),
+    ],
+)  # fmt: skip
+def test_sqlite_says_the_line_and_the_word_though_python_gives_no_place(
+    s, local, sql, code, said, place
+):
+    binds = {"a": "x"} if ":a" in sql else {}
+    e = failed(s.dispatch("db.fetch_all", profile=local, sql=sql, binds=binds), code)
+    assert e.message.startswith(said) and e.at == Place(*place) and e.hint
+
+
+def test_a_name_that_is_right_in_a_subquery_is_marked_where_it_is_wrong(s, local):
+    sql = (
+        "SELECT x.n, (SELECT max(note) FROM orders)\n"
+        "FROM (SELECT count(note) AS n FROM orders) x\n"
+        "WHERE note = 1"
+    )
+    e = failed(s.dispatch("db.fetch_all", profile=local, sql=sql), "NO_SUCH_COLUMN")
+    assert e.message.startswith("line 3: note: ") and e.at == Place(3, 7)
+
+
+def test_an_error_inside_a_view_is_none_of_this_text(s, local, app_db):
+    with sqlite3.connect(app_db) as conn:
+        conn.execute("CREATE TABLE gone (id)")
+        conn.execute("CREATE VIEW broken AS SELECT id FROM gone")
+        conn.execute("PRAGMA legacy_alter_table = ON")
+        conn.execute("DROP TABLE gone")
+    conn.close()
+    e = failed(
+        s.dispatch("db.fetch_all", profile=local, sql="SELECT id FROM broken"), "NO_SUCH_TABLE"
+    )
+    assert e.at is None and e.message == "the SQL was refused: there is no such table or view"
+
+
+def test_what_a_text_quotes_is_marked_and_never_said(s, erp, shop, oracle, postgres):
+    """A value typed in double quotes is a name to the database, and a number is a number."""
+    sql = 'SELECT id FROM orders WHERE region = "Marker7"'
+    oracle.fail[sql] = refused_at(f"ORA-00904: {SAID}", sql, '"Marker7"')
+    postgres.fail[sql] = PgError(SAID, "42703", word='"Marker7"')
+    for profile, code in ((erp, "ORA-00904"), (shop, "SQLSTATE 42703")):
+        e = failed(s.dispatch("db.fetch_all", profile=profile, sql=sql), "NO_SUCH_COLUMN")
+        assert e.message == f"line 1: there is no such column ({code})"
+        assert e.at == Place(1, 38) and "Marker7" not in e.hint and "single quotes" in e.hint
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        OracleDatabaseError(f"ORA-00904: {SAID}"),  # a driver that gives no place
+        OracleDatabaseError(OracleFault(f"ORA-00904: {SAID}", 0)),
+        OracleDatabaseError(OracleFault(f"ORA-00904: {SAID}", -30000)),  # past two bytes
+        OracleDatabaseError(OracleFault(f"ORA-00904: {SAID}", 4000)),  # past its end
+    ],
+)
+def test_oracle_without_a_place_says_none(s, erp, oracle, error):
+    sql = "SELECT regin FROM orders"
+    oracle.fail[sql] = error
+    e = failed(s.dispatch("db.fetch_all", profile=erp, sql=sql), "NO_SUCH_COLUMN")
+    assert e.at is None and e.message == "the SQL was refused: there is no such column (ORA-00904)"
+
+
+def test_an_oracle_error_of_the_rows_has_no_place(s, erp, oracle):
+    """The driver gives the rows it read where it has no place: 8 of them are no letter."""
+    sql = "SELECT regin FROM orders"
+    oracle.fail[sql] = OracleDatabaseError(OracleFault(f"ORA-01722: {SAID}", 8))
+    e = failed(s.dispatch("db.fetch_all", profile=erp, sql=sql), "DB_FAILED")
+    assert e.at is None and e.message.startswith("the database of profile 'erp'")
+
+
+def test_an_oracle_offset_in_letters_is_read_too(s, erp, oracle):
+    """A database that does not keep UTF-8 may count other bytes: what stands at no word's
+    start in one count, and at one in the other, is that."""
+    sql = "SELECT 'Hà Nội', regin FROM orders"
+    offset = sql.index("regin")
+    oracle.fail[sql] = OracleDatabaseError(OracleFault(f"ORA-00904: {SAID}", offset))
+    e = failed(s.dispatch("db.fetch_all", profile=erp, sql=sql), "NO_SUCH_COLUMN")
+    assert e.at == Place(1, offset + 1) and e.message.startswith("line 1: regin: ")
+
+
+@pytest.mark.parametrize(
+    ("sql", "message", "place"),
+    [
+        ("SELECT id\nFROM orders WHERE x = 'Marker7", "line 2: the SQL holds a quote", (2, 23)),
+        ("SELECT id\nFROM orders /* Marker7", "line 2: the SQL holds a comment", (2, 13)),
+        ('SELECT id\n, "Marker7 FROM orders', "line 2: the SQL holds a quoted name", (2, 3)),
+        ("-- why\nMarker7 id FROM orders", "line 2: the SQL is not a query", (2, 1)),
+        ("\n(UPDATE orders SET id = 1)", "line 2: the SQL starts with UPDATE", (2, 2)),
+        ("SELECT\n s.nextval FROM orders", "line 2: the SQL reads a sequence", (2, 4)),
+    ],
+)
+def test_what_main_refuses_says_the_line_too(s, erp, oracle, sql, message, place):
+    """And never the word: what stands where a query should start may be a value."""
+    e = failed(s.dispatch("db.fetch_all", profile=erp, sql=sql), "READ_ONLY_SQL")
+    assert e.message.startswith(message) and e.at == Place(*place) and "Marker7" not in e.message
+    assert not oracle.connections
+
+
+def test_two_statements_in_one_text_say_so(s, erp, shop, oracle, postgres):
+    sql = "SELECT id FROM orders;\nSELECT 1"
+    oracle.fail[sql] = refused_at(f"ORA-00933: {SAID}", sql, ";")
+    postgres.fail[sql] = PgError(SAID, "42601")  # it gives no place
+    for profile in (erp, shop):
+        e = failed(s.dispatch("db.fetch_all", profile=profile, sql=sql), "SQL_NOT_READ")
+        assert "only one statement runs at a time" in e.message and e.at.line in (1, 2)
+
+
+def test_a_semicolon_at_the_end_is_no_error_on_oracle(s, erp, oracle):
+    from .fakes import ORACLE_TYPES, Result
+
+    number = ("ID", ORACLE_TYPES["DB_TYPE_NUMBER"], 3, None, 3, 0, False)
+    oracle.queries["SELECT id FROM orders"] = Result([number], [(1,)])
+    for end in (";", " ;\n", "\n"):
+        got = ok(s.dispatch("db.fetch_all", profile=erp, sql=f"SELECT id FROM orders{end}"))
+        assert got.value.num_rows == 1
+
+
+SENT = [
+    ("SELECT 1 % 2", None),
+    ("SELECT %(a)s, %(b)s, %(a)s, 'A%%', %(c)b FROM t", {"a": 1, "b": 2, "c": b"3"}),
+    ("SELECT 'Hà Nội', %(a)s::text, regin", {"a": 1}),
+]
+
+
+@pytest.mark.parametrize(("sql", "binds"), SENT)
+def test_each_letter_of_what_postgres_gets_is_one_of_the_text(sql, binds):
+    text = sent("c", sql, binds).removeprefix(cursor_text("c"))
+    for at, letter in enumerate(text):
+        came_from = psycopg_at(sql, at) if binds else at
+        assert sql[came_from] in (letter, "%"), (at, letter)
+    assert psycopg_at(sql, len(text)) == len(sql) if binds else True
+
+
+@pytest.mark.parametrize(("sql", "binds"), SENT)
+def test_the_real_psycopg_sends_what_the_place_is_counted_in(sql, binds):
+    """No server is needed for that: its own code makes the text."""
+    pytest.importorskip("psycopg")
+    from psycopg import _queries, _server_cursor_base
+
+    cursor = SimpleNamespace(_name="toft_1", _scrollable=None, _withhold=False, _encoding="utf-8")
+    made = _server_cursor_base.ServerCursorMixin._make_declare_statement(cursor, sql)
+    text = made.as_bytes(None)
+    if binds:
+        text = _queries._query2pg_nocache(text, "utf-8")[0]
+    assert text.decode() == sent("toft_1", sql, binds)
+    assert text.decode().startswith(cursor_text("toft_1"))

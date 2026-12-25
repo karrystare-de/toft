@@ -25,6 +25,7 @@ import pyarrow.parquet as pq
 import pytest
 
 import toft_db
+from toft.core.errors import Place
 from toft.core.tenant import toft_home
 from toft.session import Session
 from toft.testing import add_profile, failed, inline_session, ok
@@ -67,6 +68,26 @@ def _refused(session, profile: str, sql: str) -> str:
     assert not res.ok, sql
     (error,) = res.errors
     return error.code
+
+
+def _says_where(session, profile: str, bind: str) -> None:
+    """The line and the word of a wrong name, a wrong table and a text that cannot be read, with
+    letters of several bytes, a tab, a bind and a \r\n before them; `bind` as the platform
+    writes one."""
+    before = f"SELECT id, 'Hà Nội \U0001f600' AS n,\r\n\t{bind} AS b,\r\n\t"
+    for sql, code, said, at in (
+        (f"{before}regin\r\nFROM {TABLE}", "NO_SUCH_COLUMN", "line 3: regin: ", Place(3, 2)),
+        (f"{before}id AS i\r\nFROM toft_none", "NO_SUCH_TABLE", "line 4: toft_none: ", Place(4, 6)),
+        (
+            f"{before}id AS i\r\nFROM {TABLE} WHERE )",
+            "BRACKET_MISSING",
+            "line 4: `)`: ",
+            Place(4, 27),
+        ),
+    ):
+        res = session.dispatch("db.fetch_all", profile=profile, sql=sql, binds={"least": 3})
+        error = failed(res, code)
+        assert error.message.startswith(said) and error.at == at, error
 
 
 def _count(session, profile: str) -> int:
@@ -147,6 +168,9 @@ class TestOracle:
         sql = f"SELECT id, note FROM {TABLE} WHERE id >= :least ORDER BY id"
         _fetch_and_download(session, erp, sql, TABLE.lower())
 
+    def test_a_wrong_statement_says_where(self, session, erp):
+        _says_where(session, erp, "TO_CHAR(:least)")
+
     def test_a_write_through_the_query_is_refused(self, session, erp):
         for sql in (
             f"DELETE FROM {TABLE}",  # refused in main: no query
@@ -163,7 +187,7 @@ class TestOracle:
         locks = f"SELECT id FROM {TABLE} FOR UPDATE"
         e = failed(session.dispatch("db.fetch_all", profile=erp, sql=locks), "READ_ONLY_SQL")
         assert "ORA-01456" in e.message
-        assert _refused(session, erp, f"SELECT 1 FROM dual; DELETE FROM {TABLE}") == "DB_FAILED"
+        assert _refused(session, erp, f"SELECT 1 FROM dual; DELETE FROM {TABLE}") == "SQL_NOT_READ"
         e = failed(session.dispatch("db.fetch_all", profile=erp, sql=f"SELECT {WRITES} FROM dual"),
                    "READ_ONLY_SQL")  # fmt: skip
         assert "ORA-14551" in e.message
@@ -235,6 +259,9 @@ class TestPostgres:
         sql = f"SELECT id, note FROM {TABLE.lower()} WHERE id >= %(least)s ORDER BY id"
         _fetch_and_download(session, shop, sql, TABLE.lower())
 
+    def test_a_wrong_statement_says_where(self, session, shop):
+        _says_where(session, shop, "%(least)s::text")
+
     def test_a_write_through_the_query_is_refused(self, session, shop):
         """Each way out of a read-only session: refused in main (no query), or by the server
         (DECLARE takes one SELECT with no data-modifying WITH; the transaction is READ ONLY
@@ -257,7 +284,7 @@ class TestPostgres:
         for sql, sqlstate in refused.items():
             (error,) = session.dispatch("db.fetch_all", profile=shop, sql=sql).errors
             assert sqlstate in error.message, (sql, error)
-            own = "DB_FAILED" if sqlstate[:2] in ("0A", "42") else "READ_ONLY_SQL"
+            own = {"0A000": "DB_FAILED", "42601": "SQL_NOT_READ"}.get(sqlstate, "READ_ONLY_SQL")
             assert error.code == own, (sql, error)
         e = failed(session.dispatch("db.fetch_all", profile=shop, sql=f"SELECT {WRITES.lower()}()"),
                    "READ_ONLY_SQL")  # fmt: skip

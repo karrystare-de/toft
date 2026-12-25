@@ -13,7 +13,13 @@ new. A file has one schema, `main`; DDL is the SQL SQLite keeps for each object.
 A query's rows (`SqliteRows`) are typed by what the rows hold, as SQLite keeps any value in
 any column: the query is read once first for each column's storage classes, so it runs
 twice. Integers are int64, integers and reals float64, text text, blobs bytes; a column of
-mixed classes is read as text (SQLITE_MIXED_TYPES). Ported from debox (dc3289409f21,
+mixed classes is read as text (SQLITE_MIXED_TYPES).
+
+A text SQLite cannot read is told by its line and its word. Python's sqlite3 gives no place
+(SQLite's own sqlite3_error_offset is not in it), so `_place` finds it: SQLite is asked about the
+text cut short after each word, or about the name that its message says is wrong.
+
+Ported from debox (dc3289409f21,
 src/debox/modules/database/types/sqlite/: adapter.py, catalog.py, extract.py).
 """
 
@@ -21,8 +27,10 @@ from __future__ import annotations
 
 import contextlib
 import os
+import re
 import sqlite3
 import stat
+from bisect import bisect_left
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -33,9 +41,25 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.interrupts import unbroken
 from toft.core.scoped_paths import OutsidePath
 from toft.core.shell import word
+from toft.core.sql_text import (
+    MISPLACED,
+    NO_COLUMN,
+    NO_FUNCTION,
+    NO_TABLE,
+    NOT_READ,
+    OTHER_VALUES,
+    SQLITE,
+    TOO_SHORT,
+    TWO_COLUMNS,
+    Fault,
+    UnendedSql,
+    column_at,
+    sql_tokens,
+    wheres_of,
+)
 from toft_db import rows as arrow
 from toft_db.engines import Access, DbObject, TableColumn, fetch_size
-from toft_db.errors import Refusal, refused
+from toft_db.errors import Refusal, refused, wrong_sql
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -45,6 +69,21 @@ _LISTED = ("table", "view", "trigger")
 _WITH_COLUMNS = ("table", "view")
 # where SQLite keeps writes beside a file until it copies them in: WAL mode, rollback mode
 _BESIDE = ("-wal", "-journal")
+# what is wrong with a caller's SQL, by the words SQLite has for it; `name` is the wrong one
+_FAULTS: tuple[tuple[re.Pattern[str], Fault], ...] = tuple(
+    (re.compile(words, re.DOTALL), fault)
+    for words, fault in (
+        (r'no such column: "?(?P<name>[^" ]+)"?(?: - should this be .*)?', NO_COLUMN),
+        (r"no such table: (?P<name>.+)", NO_TABLE),
+        (r"no such function: (?P<name>.+)", NO_FUNCTION),
+        (r"ambiguous column name: (?P<name>.+)", TWO_COLUMNS),
+        (r"misuse of aggregate(?: function|:) (?P<name>.+)\(\)", MISPLACED),
+        (r"wrong number of arguments to function (?P<name>.+)\(\)", OTHER_VALUES),
+        (r"incomplete input", TOO_SHORT),
+        (r"near .+: syntax error|unrecognized token: .+", NOT_READ),
+    )
+)
+_FUNCTIONS = (NO_FUNCTION, MISPLACED, OTHER_VALUES)  # a `(` follows the name
 # what SQL on the connection may do (`_refuse_changes`): read, and nothing else
 _READS = frozenset(
     {
@@ -160,8 +199,9 @@ class SqliteRows:
         try:
             self._names = self._named()
         except sqlite3.Error as exc:
+            wrong = _wrong_sql(self._conn, profile, exc, self._sql)
             self.close()
-            raise self._watch.failed(exc) from None
+            raise self._watch.failed(wrong or exc) from None
         except BaseException:
             self.close()
             raise
@@ -381,6 +421,78 @@ class SqliteDatabase:
 
 def _quoted(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
+
+
+def _wrong_sql(
+    conn: sqlite3.Connection, profile: str, exc: sqlite3.Error, sql: str
+) -> HandlerError | None:
+    """What is wrong with the caller's `sql`, when `exc` says so in words toft knows. Only they
+    are read, and the name in them, to look for in `sql`: the message goes no further."""
+    said = str(exc)
+    for words, fault in _FAULTS:
+        if found := words.fullmatch(said):
+            at = _place(conn, sql, fault, found.groupdict().get("name"))
+            return wrong_sql(sql, SQLITE, profile, fault, at)
+    return None
+
+
+def _place(conn: sqlite3.Connection, sql: str, fault: Fault, name: str | None) -> int | None:
+    """The letter of `sql`, from 0, that `fault` is about; None when that is not sure."""
+    if fault is TOO_SHORT:
+        return len(sql)
+    if name is None:
+        return _unread(conn, sql)
+    if fault in (NO_COLUMN, TWO_COLUMNS):
+        said = _said(conn, sql)
+        return column_at(sql, SQLITE, name, lambda text: _said(conn, text) == said)
+    wheres = wheres_of(sql, SQLITE, name, called=fault in _FUNCTIONS)
+    # a table or a function that is missing is so wherever it stands; not so what is misused
+    sure = wheres and (fault in (NO_TABLE, NO_FUNCTION) or len(wheres) == 1)
+    return wheres[0][0] if sure else None
+
+
+def _unread(conn: sqlite3.Connection, sql: str) -> int | None:
+    """Where SQLite stops reading `sql`: it reads from left to right, so the text up to there is
+    only too short, and with one word more it is refused."""
+    starts, ends = [], []  # of each word or sign
+    joined = False
+    with contextlib.suppress(UnendedSql):  # it ends where a quote starts that never ends
+        for part in sql_tokens(sql, SQLITE):
+            if part.kind == "comment":
+                continue
+            if joined:
+                ends[-1] = part.end
+            else:
+                starts.append(part.start)
+                ends.append(part.end)
+            joined = part.kind == "other" and part.text in _HALF
+
+    def refused(end: int) -> bool:
+        return _fault_of(_said(conn, sql[:end])) is NOT_READ
+
+    first = bisect_left(ends, True, key=refused)
+    if first < len(starts):
+        return starts[first]
+    rest = sql[ends[-1] :] if ends else sql  # what comes after the last whole word
+    return len(sql) - len(rest.lstrip()) if rest.strip() else None
+
+
+_HALF = frozenset("!:@$")  # a sign that says nothing alone: `!=`, `:region`
+
+
+def _fault_of(said: str) -> Fault | None:
+    return next((fault for words, fault in _FAULTS if words.fullmatch(said)), None)
+
+
+def _said(conn: sqlite3.Connection, sql: str) -> str:
+    """What SQLite says of `sql` as it reads it, "" when it can: EXPLAIN runs nothing of it."""
+    try:
+        conn.execute(f"EXPLAIN {sql}").close()
+    except sqlite3.OperationalError as exc:
+        return str(exc)
+    except sqlite3.Error:  # it could, and has binds that no value is given for here
+        pass
+    return ""
 
 
 def _refused(profile: str, exc: sqlite3.Error) -> HandlerError:
