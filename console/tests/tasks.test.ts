@@ -751,6 +751,22 @@ describe('the list', () => {
     await page.press('Alt+X')
     expect(page.all('.picked')).toEqual([]) // none is none
   })
+  it('keeps one ticked that was left, also when it goes behind the rows that show', async () => {
+    const many = Array.from({ length: 201 }, (_, n) => task(`t${n}`))
+    let now = many
+    const left = { ...dueTo('2026-12-28', []), left: 1, undo: null, tasks: [{ id: 't0', title: 'Task t0', was: null, due: null, repeats: null, changes: false, why: 'changed meanwhile' }] }
+    const page = await list(many, { [TASKS]: () => found(now), [`POST ${TASKS}/due`]: () => { now = many.map((one) => (one.id === 't0' ? { ...one, priority: 'low', edit: 5 } : one)); return left } })
+    await tick(page, 'Select Task t0')
+    await turnTo(page, 'Day')
+    await press(page, 'Today')
+    await page.press('Alt+M')
+    await later(500)
+    expect(rows(page)).not.toContain('t0')
+    await page.click(page.button('Show more'))
+    expect((page.the('input[type=checkbox]', 'Select Task t0') as HTMLInputElement).checked).toBe(true)
+    await page.press('Alt+M')
+    expect(did(page).at(-1)?.[1]).toMatchObject({ tasks: ['t0'], seen: { t0: 5 } })
+  })
   it('says of each how it was when all were picked', async () => {
     const page = await list([task('late', { due: '2026-12-18', edit: 4 }), task('none', { edit: 9 })])
     await tick(page, 'Select every task shown')
