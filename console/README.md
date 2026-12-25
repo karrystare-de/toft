@@ -66,6 +66,7 @@ CI builds the page again and fails when it is not what is committed.
 | `src/looking.ts` | What is typed on a page to look for something: never in an address, but in the state of the page's step in the browser's history. `lookingFor(pageIn(level, 'search'), text)` and `filteredBy` lead to a page with it; `placeOf` is where a page is, with it, for a tab and the page beside. `tests/everykey.test.ts` types in every field of every screen, and looks for it in the addresses. |
 | `src/list.ts` | `useList`: the rows of a list screen, the newest asked again and again, older ones a page at a time. Never a gap, nor a row of other filters. For a list that is newest first. `useSortedList`: one its reader sorts, which asks again for all it shows (`own`: the page shows its failure itself; `now` asks at once). |
 | `src/goto.ts` | The screens by part of their name. |
+| `src/behind.ts` | `useAsked`: what a page has asked for and not got yet, so that no key goes to a row that its filter leaves out. `useFilters`, `useList` and `useSortedList` say it for their page. |
 | `src/rows.ts` | The rows of every list, on the keyboard. A page marks each with `data-row`, and that is all: see "What every screen keeps to". `toRow` goes to one, `inRow` is for the key of a button that each row has, `rowKept` gives the focus back to one, or to its neighbour. |
 | `src/picker.ts`, `src/marks.ts` | One of a list that the arrows pick from a text field; the words that were looked for, marked as text. |
 | `src/visits.ts` | `useKept`: what the browser's back and forward give a page at once, so the reader's place in it holds. A value that no filter in the address changes is given with `always`, or going back after a change of filters loses it. A list's rows are kept by `useList`. |
@@ -231,7 +232,14 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   Space, says the keys to F1, and keeps the focus on the row, and the row at its place on the screen,
   whatever comes, goes or moves. A row is walked by its first link, else by its box, else it has the focus
   itself. When it is gone, its neighbour has the focus, and takes no Enter, no Space and no key of a row
-  for half a second: a second press was meant for the first.
+  for half a second: a second press was meant for the first. An arrow to that neighbour is the step that
+  was taken already, and stays there. A key that is held does nothing more.
+  - **A page that looks for its rows in a way of its own says so with `useAsked`** (`src/behind.ts`):
+    `behind` while its rows are not yet what its filters say, `now` to ask at once, `failure` when no
+    answer came, `further` to get more of them while a row is looked for that others pushed down (500 at
+    most), `entered` for a row that is opened in place, as a folder is. A page with `useFilters` and
+    `useList` or `useSortedList` has it from them. Without it `↓` goes to a row that the text leaves out,
+    and Space or Enter acts on that one: `tests/lists.test.ts` has a list with slow answers for this.
   - `data-rows="next"` on what holds some of the rows makes a list of them, for two on one page: each has its
     own Home, End and neighbours. Give it a `tabindex="-1"`, and it has the focus when its last row is gone;
     else the filter has.
@@ -240,8 +248,8 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   - `data-rest` on the words that say how many are shown: a screen reader hears them on the last row.
   - A table whose head stays in sight says how high that is with `--list-head`, in `style.css`, so
     that a row stops under it.
-  - `tests/lists.test.ts` walks every list, and has a line for each; a table with a filter and no rows
-    that are marked fails there.
+  - `tests/lists.test.ts` walks every list, and has a line for each. It also opens every page, and fails
+    where a thing that the page lists has no row, be it a card or in a table.
 - **What opens gives the focus back** to what opened it when it closes, as `ConfirmBox` does;
   `focused()` in a test says which button has it. The focus is never nowhere: a page that a link opened
   has it, Back puts it on that link again (`followFocus`), and a button that goes with what it removed

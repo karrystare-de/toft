@@ -8095,14 +8095,20 @@ link. *(call: a list that is one stop, and says which of its rows is meant, woul
 
 - Down in the filter goes to the first row under it, and Up from there back, with its text and its cursor as
   they were. In a field that suggests something, and while a letter is composed, the arrows are the
-  field's. A page without a filter has its first row on Alt+Q *(call)*.
+  field's. A page without a filter has its first row on Alt+Q *(call)*. While the list is not yet what the
+  filter says, Down asks for that at once and waits in the filter; a refused answer, or anything else that
+  is typed, ends the wait.
 - Home and End are the first and the last row that is there, and the last one says how many are not.
   Page Up and Page Down go as far as both rows still show.
 - Back finds the row that was opened, by what it is and not by its place. The place is in the page's memory,
-  for the step of its history; each tab and each side has its own.
+  for the step of its history; each tab and each side has its own. Where others pushed the row down, more
+  rows are asked for until it is there, 500 at most *(call)*; else the filter has the focus, and a notice
+  says why. It is never a row that did not stand beside it.
 - A list that is read again moves neither the focus nor its row on the screen. A row that is gone gives the
   focus to the next one, else to the one before, and that one takes no Enter, no Space and no key of a
-  row for half a second *(call)*: the second of two quick presses was meant for the first.
+  row for half a second *(call)*: the second of two quick presses was meant for the first. The arrow that
+  leads there stays there within that time, as the focus took that step already. A key that is held does
+  one thing.
 - Space ticks a row in the lists of tasks, the subtasks and Promote. Elsewhere it scrolls.
 - In what is late or due today Space marks a task done, Alt+O moves it to tomorrow and Alt+G asks for a day,
   each with an Undo; Alt+F goes there *(call)*. These keys show at the row that has the focus.
