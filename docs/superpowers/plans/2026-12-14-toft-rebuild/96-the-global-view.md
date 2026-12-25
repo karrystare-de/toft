@@ -6,7 +6,7 @@ as busy-only blocks. Only counts, dates and durations leave a tenant: each modul
 records answers a hidden S0 count operation, and the `tenants` module asks each level in turn
 and keeps no copy of the answers.
 
-**Blocked by:** 65 The schedule, 95 Promote
+**Blocked by:** 65 The schedule, 95 Promote, 134 Tenants told apart at a glance
 
 **Status:** ready-for-agent
 
@@ -47,3 +47,5 @@ plugin)", "What it is", "Screens", "Console QoL"
   deadline has no length, so it is not in it; the trends count open and overdue tasks.
 - 2026-12-23, from ticket 94: "Last active", "Holds" and the tenants' colours are in screen 32's
   mockup, and no operation had them, so that page came without them. They are this ticket's.
+- 2026-12-25, from the screen review: the tenants' colours are made in ticket 134; this one
+  shows them on screen 34.
