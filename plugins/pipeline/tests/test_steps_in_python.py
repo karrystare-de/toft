@@ -4,6 +4,7 @@ Its op here gives its input's rows as they came, and does what a test says after
 
 from __future__ import annotations
 
+import datetime as dt
 import signal
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -23,8 +24,8 @@ from toft_pipeline.types.duckdb import batches, engine
 
 from .conftest import ok, refused
 from .running import Look, Numbers, orders, run, run_over
-from .stepping import SECRET, same, shown
-from .test_direct import PLAIN
+from .stepping import SECRET, both_refuse, same, shown
+from .test_direct import of_every_type
 from .test_runner_failures import nothing_left
 
 LAKE = ("lake", {"table": "sales.orders"})
@@ -80,15 +81,38 @@ def test_a_run_says_of_its_step_what_it_says_of_an_sql_step(lakes):
     assert [row["id"] for row in Look.seen[-1].rows] == [4, 5]
 
 
-@pytest.mark.parametrize("kind", PLAIN)
-def test_a_column_of_any_type_goes_through_as_through_an_sql_step(lakes, kind):
-    table = pa.table({"n": range(len(PLAIN[kind])), "c": PLAIN[kind]})
+def test_a_column_of_any_type_goes_through_as_through_an_sql_step(lakes):
+    table = of_every_type()
     every = ("raw", {"sql": "SELECT * FROM {0}"})
     made = same(lakes, table, "echo")
     assert shown(made) == shown(lakes.pipeline.raw(table, **every[1]))
     # and an SQL step after it reads the same columns as one after the source
     assert shown(run_over(lakes, table, ("echo", {}), every)) == shown(made)
     same(lakes, table.schema.empty_table(), "echo")
+
+
+def test_a_time_with_a_time_zone_that_a_step_before_made_goes_through(lakes):
+    """As the time in UTC, which is what a file has of it and a direct function gives."""
+    made = ("sql", {"query": "SELECT id, TIMETZ '10:00:00+01' AS at FROM input"})
+    args = {"column": "body", "path": "/a", "out": "x"}
+    for kind, given in (("echo", {}), ("xml_get", args)):
+        query = made[1]["query"].replace("id", "id, '<a>1</a>' AS body")
+        ok(run(lakes, LAKE, ("sql", {"query": query}), (kind, given), ("look", {})))
+        assert Look.seen[-1].rows[0]["at"] == dt.time(9)
+        table = lakes.pipeline.sql(orders(6), query=query)
+        assert getattr(lakes.pipeline, kind)(table, **given)["at"].to_pylist() == [dt.time(9)] * 6
+
+
+def test_a_value_its_type_has_no_room_for_names_the_column_and_its_type(lakes):
+    """DuckDB reads the milliseconds as microseconds, and these are too many."""
+    table = pa.table({"n": [1], "at": pa.array([2**61], pa.timestamp("ms"))})
+    direct, ran = both_refuse(lakes, table, "echo")
+    assert direct.code == ran.code == "COLUMN_NOT_READ"
+    assert ran.message == (
+        "step `over` (echo): a value in the column `at` can't be read as the TIMESTAMP that it is "
+        "in a pipeline"
+    )
+    assert "`drop`" in ran.hint and str(2**61) not in ran.message + ran.hint
 
 
 def test_it_gets_ten_thousand_rows_at_a_time_and_fewer_wide_ones(lakes):

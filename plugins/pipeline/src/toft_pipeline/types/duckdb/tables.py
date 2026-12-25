@@ -195,12 +195,12 @@ def _cast(table: pa.Table, leaf: Callable[[pa.DataType], pa.DataType]) -> pa.Tab
                 raise pa.ArrowNotImplementedError
             column = table.column(place).cast(retyped(field.type, _digits)).cast(made)
         except pa.ArrowException:  # its words hold the value
-            raise not_read_as(field, made) from None
+            raise _not_read_as(field, made) from None
         table = table.set_column(place, field.with_type(made), column)
     return table
 
 
-def not_read_as(field: pa.Field, made: pa.DataType) -> HandlerError:
+def _not_read_as(field: pa.Field, made: pa.DataType) -> HandlerError:
     """COLUMN_NOT_READ for the column `field`, which pyarrow can't cast to `made`."""
     return HandlerError(
         ErrorCategory.UNSUPPORTED,

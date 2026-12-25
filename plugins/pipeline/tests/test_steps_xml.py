@@ -17,7 +17,7 @@ from toft_pipeline.types.xml import reader
 from toft_pipeline.xml_paths import read_path
 
 from .stepping import SECRET, all_refuse, both_refuse, same, shown
-from .test_direct import PLAIN
+from .test_direct import of_every_type
 
 pytestmark = pytest.mark.filterwarnings("ignore:TEXT_NOT_READ")
 
@@ -657,10 +657,9 @@ def test_xml_explode_makes_a_row_of_each_element(lakes):
     ]
 
 
-@pytest.mark.parametrize("kind", PLAIN)
-def test_a_column_of_any_type_is_repeated_as_explode_repeats_it(lakes, kind):
-    rows = len(PLAIN[kind])
-    table = pa.table({"n": range(rows), "c": PLAIN[kind]})
+def test_a_column_of_any_type_is_repeated_as_explode_repeats_it(lakes):
+    table = of_every_type()
+    rows = table.num_rows
     twice = table.append_column("b", pa.array([["1", "2"]] * rows, pa.list_(pa.string())))
     texts = table.append_column("b", pa.array(["<a><b>1</b><b>2</b></a>"] * rows, pa.string()))
     args = {"column": "b", "path": "/a/b", "fields": {"b": "text()"}}

@@ -120,6 +120,15 @@ def plain_bool(type_: pa.DataType) -> pa.DataType:
     return pa.bool_() if type_ == pa.bool8() else type_
 
 
+def _in_a_file(type_: pa.DataType) -> pa.DataType:
+    """`type_` as `plain_bool` has it, and for a TIMETZ, which comes with the lossless conversion as
+    bytes of DuckDB's own, the time in UTC that a file has."""
+    import pyarrow as pa
+
+    of_duckdb = isinstance(type_, pa.OpaqueType) and type_.type_name == "time_tz"
+    return pa.time64("us") if of_duckdb else plain_bool(type_)
+
+
 class StepFiles:
     """The rows of a run's steps, each step's a Parquet file in the run's temp scope: made by
     its SELECT (`make`), or by something else and then shown (`show`). A failed query is a
@@ -275,7 +284,11 @@ class StepFiles:
         source = self._source(step)
         with pq.ParquetFile(source) as rows:  # as DuckDB reads it, the second has a new name
             read_names(rows.schema_arrow, "its rows have")
-        _, described = ran(self._con, f"DESCRIBE SELECT * FROM {_read(source)}")
+        return self.types(step)
+
+    def types(self, step: str) -> dict[str, str]:
+        """The columns of `step` with their DuckDB types, in order."""
+        _, described = ran(self._con, f"DESCRIBE SELECT * FROM {_read(self._source(step))}")
         return {name: kind for name, kind, *_ in described}
 
     def arrow_schema(self, step: str) -> pa.Schema:
@@ -284,7 +297,7 @@ class StepFiles:
 
         sql = f"SELECT * FROM {_read(self._source(step))} LIMIT 0"
         held = self._con.run(lambda db: db.sql(sql).to_arrow_table().schema)
-        return pa.schema([(field.name, retyped(field.type, plain_bool)) for field in held])
+        return pa.schema([(field.name, retyped(field.type, _in_a_file)) for field in held])
 
     def file_of(self, step: str) -> ScopedPath:
         """The file with the rows of `step`."""
