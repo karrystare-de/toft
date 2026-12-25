@@ -7523,7 +7523,7 @@ can, otherwise in their own runtime.
 ## Backup (`toft-backup`)
 
 - **Everything runs in main.**
-- **Config.** `BackupConfig(dir="~/.toft-backups", keep_last=10)`. `dir` is an `OutsidePath`;
+- **Config.** `BackupConfig(dir="~/.toft-backups", keep_last=10, old_days=7)`. `dir` is an `OutsidePath`;
   one in a git worktree is `PATH_IN_SOURCE_TREE`. The CLI has no settings file, so the
   variable `TOFT_BACKUP_DIR`, when it is set, is `dir`'s default *(call, ticket 79)*.
 - **Operations:** `create(passphrase, dry_run=False)` (S1), `list` (S0),
@@ -7791,6 +7791,29 @@ whatever ends it.
   `prune` (`BACKUPS_NOT_THERE`), as an empty list would say that there are none. The first backup
   makes the folder, so the doctor misses it only when its drive is gone or run history has a backup
   of the level. The default folder, which nobody chose, is told by none of them.
+- **Doctor asks for a backup** *(ticket 130)*: `BACKUP_OLD`, one finding a level however many backups are
+  old, personal's too.
+  - *(call)* What counts is a backup that would bring this level back: whole by its manifest, made by
+    this level itself (`Level.made_here`: not elsewhere, not the level that a restore set aside, as that
+    lies in the level's own folder, and none that a wrong clock dated in the future). The time is the one
+    in the manifest, never the one in the folder's name. Its files are not read: that takes minutes, and
+    `toft doctor` is to be quick. The other way was to count any backup: then one that lacks half the
+    level keeps Doctor quiet.
+  - *(call)* A level with none at all is named from its first day, also when it has nothing in it yet.
+  - *(call)* toft backs up no archived tenant, so nothing can be asked for there that one command does.
+    Its days end with its archiving: it is asked for when no whole backup was made in the `old_days`
+    before that, or later, and never again after. The hint has the three commands (unarchive, back up,
+    archive). To compare with the last call that changed something was the other way: run history does not
+    say of each call whether it did.
+- **The same disk** *(ticket 130)*: `BACKUP_SAME_DISK` asks `toft.core.paths.disks_of` for the physical
+  disks under the level and under the backups' folder, or the nearest folder above that is there. A level
+  on two disks shares one when either is in both. It takes no right of an administrator, starts no
+  program and takes a few milliseconds: on Windows the volume that is mounted there says its disks
+  (`IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS`, for BitLocker's and a volume in a folder too); on Linux
+  `/sys/dev/block`, down to the disks under an encrypted or joined device, and for btrfs the device that
+  `/proc/self/mountinfo` names; on a Mac the disk whose slice in `/dev` has the folder's device number.
+  What none of them tells (a share, a container, a drive that a program makes up) is not spoken of. A Mac's two
+  APFS containers on one drive are told as two disks, so nothing is said there either.
 - **On another machine** nothing differs: the profiles come back with their ids, and the
   secrets under them. Runtimes are rebuilt from `runtime.toml` when they are next used.
 - **A power cut** is not a kill: a backup's catalogs, secrets, settings, list of files and
@@ -9119,6 +9142,10 @@ time, and the others go on without it.
   of step with the scope (`LAKE_TOML_DRIFT`; `storage mark SCOPE --alias ALIAS` rewrites it),
   or leads out of the lake through a link (`LAKE_TOML_LINKED`: remove the link, then
   rewrite it).
+- **`backup.doctor`:** a folder for backups that is no place for them or is not there, a restore whose
+  secrets are not all back, what a cut-short backup left, a level that no whole backup of the last seven
+  days would bring back (`BACKUP_OLD`), and backups on the disk that the level itself is on
+  (`BACKUP_SAME_DISK`) (see "Backup").
 - **`runtimes.doctor`:** each runtime's first problem (half-removed, expired, unused, broken,
   stale, unpinned packages) and the store's size (see "Settled when it was built (Task 16b)").
 - **Projects** whose template is missing parts, with the `project_update` command.

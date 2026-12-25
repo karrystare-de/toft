@@ -53,10 +53,11 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
   without it no backup can be restored.
 
 - **Where backups go.** `~/.toft-backups`, or the folder `TOFT_BACKUP_DIR` names; from Python,
-  `BackupConfig(dir=..., keep_last=10)`. A folder inside a git worktree is refused
+  `BackupConfig(dir=..., keep_last=10, old_days=7)`. A folder inside a git worktree is refused
   (`PATH_IN_SOURCE_TREE`), and so is one inside `TOFT_HOME`. A backup is not encrypted but for
   its secrets: whoever can read the folder reads the level's data. A backup on the same disk
-  as toft does not outlive that disk: name a folder on another one.
+  as toft does not outlive that disk: name a folder on another one. Doctor says so when it is
+  (`BACKUP_SAME_DISK`).
 - **What is in it.** `backup.json` (what it holds), `catalogs/`, `files/`, `files.jsonl` (each
   file with its SHA-256), `settings.json` (the tenant's settings) and `secrets.tftvault`, an
   export like `toft vault export` writes.
@@ -139,6 +140,18 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
   is not there though the level was backed up (`BACKUPS_NOT_THERE`; `list` and `prune` say it too), a
   restore whose secrets are not all back, a backup that can't be read, and what a backup that
   was cut short left behind (`BACKUP_LEFTOVER`: the next `create` or `prune` removes it).
+- **It asks for a backup** (`BACKUP_OLD`, once a level, personal too) when no whole one was made in
+  the last seven days (`BackupConfig(old_days=...)`), or none at all. What counts is a backup that
+  would bring this level back: one that this `TOFT_HOME` made, with nothing left out, by the time
+  written in it. A level that a restore set aside is none, as it lies in the level's own folder. Doctor
+  does not read a backup's files to see whether they are still as they were. An archived tenant changes no
+  more, so there the days end with its archiving: a backup of the last seven days before it is enough for
+  good. When there is none, the hint has the three commands: bring it back, back it up, archive it.
+- **The same disk** (`BACKUP_SAME_DISK`) is the physical one: two letters on one disk are the same, and so
+  is a folder that another volume of it is mounted in. Doctor asks the system, with no right of an
+  administrator. Where that does not tell, it says nothing: a share or a mapped drive, a drive that a
+  program makes up, a container, some virtual disks, and on a Mac two APFS containers of one drive. A
+  folder that a cloud program copies away counts as the disk that it is on.
 
 | Code | What to do |
 |---|---|
@@ -154,6 +167,8 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
 | `SECRET_KEPT` | The keyring has another secret for the profile, and no copy of it: it stays. The hint has the command that takes the backup's. |
 | `BACKUP_IN_USE` | A program has a file of the backup open, or another toft call makes, restores or deletes it: wait for it, or close the program, then try again. |
 | `BACKUPS_NOT_THERE` | The folder you chose for backups is not there: connect its drive. Before the first backup it means nothing. |
+| `BACKUP_OLD` | No whole backup of the last seven days would bring the level back. Run the command in the hint. |
+| `BACKUP_SAME_DISK` | The backups are on the disk that toft itself is on. Set `TOFT_BACKUP_DIR` to a folder on another disk, and move the backups there. |
 | `BACKUP_NEEDED` | The restore of this backup ended before every secret was back: run it again, then delete the backup. |
 | `BACKUP_SPARED` | `prune` left a backup that a restore needs, that is being made, or that is dated in the future, as a wrong clock dated it. `toft backup delete NAME` deletes one of the last kind. |
 | `CATALOG_OF_NO_MODULE` | The backup has a plugin's catalog, and the plugin isn't installed. It is back; install the plugin to use it. |

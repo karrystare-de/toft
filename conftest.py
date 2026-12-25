@@ -98,6 +98,16 @@ def _toft_env(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_disk_is_told(monkeypatch) -> None:
+    """Every test's level and its backups are on one disk of this computer, which `backup.doctor`
+    would say in each test that asks it, but not where the tests run in a container. A test says
+    itself which folder is on which disk (`plugins/backup/tests/test_old.py`)."""
+    from toft.core import level_backup
+
+    monkeypatch.setattr(level_backup, "disks_of", lambda path: None)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_backups(monkeypatch) -> None:
     """A test that reaches for `~/.toft-backups` (`BackupConfig`'s default) or `~/.toft` fails, as
     it binds the path and before anything is looked at. Here `~` is the test run's own folder;

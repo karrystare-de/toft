@@ -28,7 +28,7 @@ import os
 import platform
 import re
 import shutil
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
@@ -81,7 +81,15 @@ from toft.core.locks import drop, try_lock, unlock
 from toft.core.names import is_scope_name, is_segment
 from toft.core.packages import toft_version
 from toft.core.params import bind_outside_paths
-from toft.core.paths import CATALOGS, FILES, long_form, make_private_folder, real_path, write_atomic
+from toft.core.paths import (
+    CATALOGS,
+    FILES,
+    disks_of,
+    long_form,
+    make_private_folder,
+    real_path,
+    write_atomic,
+)
 from toft.core.scoped_paths import OutsidePath
 from toft.core.tenant import TenantContext, toft_home
 
@@ -355,6 +363,14 @@ class Level:
         """Whether the drive of that folder is there, as far as its path tells."""
         return Path(self.place.anchor).is_dir()
 
+    def shares_its_disk(self) -> bool:
+        """Whether the backups lie on a disk that the level itself is on, or will once the first one
+        makes their folder: what loses the one loses the other. False too when the system doesn't
+        tell."""
+        there = next((at for at in (self.place, *self.place.parents) if at.is_dir()), self.place)
+        ours, theirs = disks_of(self.root), disks_of(there)
+        return bool(ours and theirs and ours & theirs)
+
     def found(self) -> tuple[list[Backup], list[Unreadable]]:
         """The level's backups, newest first, and the folders that should be one and can't be
         read. A folder of another level's backup, or of anything else, is none of them."""
@@ -423,19 +439,27 @@ class Level:
         another machine, that keeps its backups in the same folder."""
         return backup.manifest.origin == self.origin
 
+    def made_here(self, backups: Sequence[Backup], moment: datetime) -> list[Backup]:
+        """Those of `backups` that this level made itself: no level that a restore set aside, and
+        none that is dated later than `moment`, now, as a wrong clock dated it."""
+        today = stamp(moment)
+        return [b for b in self._own(backups) if b.manifest.made_at <= today]
+
+    def _own(self, backups: Sequence[Backup]) -> list[Backup]:
+        return [b for b in backups if self.is_from_here(b) and not b.manifest.replaced]
+
     def to_prune(self, keep_last: int, moment: datetime) -> Pruning:
         """The backups that pruning keeps and those it deletes, `moment` being now: of those this
         level made, the newest `keep_last` stay, and the newest whole one when none of them is
         whole. One dated later than now is of a wrong clock: it is not counted, as it would push
         out a newer one, nor deleted. A level set aside by a restore is none of these."""
-        mine = [b for b in self.found()[0] if self.is_from_here(b) and not b.manifest.replaced]
-        today = stamp(moment)
+        own = self._own(self.found()[0])
+        mine = self.made_here(own, moment)
         spared = [
             Spared(b.name, f"it is dated {_here(b.manifest.made_at)}, which is still to come")
-            for b in mine
-            if b.manifest.made_at > today
+            for b in own
+            if b not in mine
         ]
-        mine = [b for b in mine if b.manifest.made_at <= today]
         keep, old = mine[:keep_last], mine[keep_last:]
         if not any(b.manifest.whole for b in keep):
             whole = next((b for b in old if b.manifest.whole), None)
