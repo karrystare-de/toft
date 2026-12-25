@@ -70,6 +70,9 @@ function tell(level: string, said: object): void {
 export function enter(level: string): void {
   if (passing) return
   frames.get(level)?.focus()
+  // it is still the one with the focus in the small page, from the last time, and then `focus` does
+  // nothing: the keys would go nowhere
+  inner(level)?.blur()
   inner(level)?.focus()
   tell(level, { focus: true })
 }

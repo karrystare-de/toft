@@ -11,6 +11,11 @@ const file = (path: string, dirty = false, more: Partial<Document> = {}): Docume
   return one
 }
 
+/** Something in JupyterLab's page; `took` tells how often it got the keyboard. */
+let now: { activeElement: unknown } // the page's document
+let Thing: new () => { isConnected: boolean; took: number; focus: () => void }
+beforeEach(() => { Thing = class { isConnected = true; took = 0; focus() { this.took += 1; now.activeElement = this } } })
+
 /** JupyterLab's page with `open` documents, the first in front; `alone` in a tab of its own. */
 function labPage(open: Document[] = [], { alone = false } = {}) {
   const heard: Record<string, Heard> = {}
@@ -26,10 +31,12 @@ function labPage(open: Document[] = [], { alone = false } = {}) {
     jupyterapp: { shell },
     open: opened,
     addEventListener: (type: string, run: Heard, capture?: boolean) => { heard[type] = run; if (type === 'keydown') expect(capture).toBe(true) },
+    HTMLElement: Thing,
   }
   page.top = alone ? page : around
-  const document = { currentScript: { dataset: { console: CONSOLE } }, body: {}, activeElement: null as unknown }
+  const document = { currentScript: { dataset: { console: CONSOLE } }, body: {}, activeElement: null as unknown, focused: true, hasFocus: () => document.focused }
   document.activeElement = document.body
+  now = document
   new Function('window', 'document', script)(page, document)
   const press = (code: string, key: string, more = {}) => {
     const event = { code, key, preventDefault: vi.fn(), stopImmediatePropagation: vi.fn(), ...more }
@@ -127,19 +134,58 @@ it('it goes to the notebook in front when the console gives it the keyboard, unl
   expect(activate).toHaveBeenCalledTimes(1)
 })
 
+it('the notebook in front is the one that shows, before the reader was in there', async () => {
+  const lab = labPage([file('behind.ipynb'), file('shown.ipynb')])
+  const shown = { context: lab.open[1], isVisible: true, activate: vi.fn() }
+  Object.assign(lab.shell, { currentWidget: null, widgets: () => [{ context: lab.open[0], isVisible: false }, shown][Symbol.iterator]() })
+  await vi.advanceTimersByTimeAsync(600)
+  expect(said(lab)).toEqual([{ toft: 'lab', notebook: 'shown.ipynb', unsaved: [] }])
+  lab.say({ toft: 'console', focus: true })
+  expect(shown.activate).toHaveBeenCalledTimes(1)
+})
+
 it('it gives the keyboard back to what had it: a cell that was being written goes on, and no letter is a command', () => {
   const lab = labPage([file('a.ipynb')])
   const { activate } = lab.shell.currentWidget as { activate: ReturnType<typeof vi.fn> }
-  const [cell, dialog] = [{ isConnected: true, focus: vi.fn() }, { isConnected: true, focus: vi.fn() }]
+  const [cell, dialog] = [new Thing(), new Thing()]
+  const comesBack = () => { lab.document.activeElement = lab.document.body; lab.say({ toft: 'console', focus: true }) }
   lab.heard.focusout?.({ target: cell, relatedTarget: null }) // the page has it now
-  lab.say({ toft: 'console', focus: true })
-  expect([cell.focus.mock.calls.length, activate.mock.calls.length]).toEqual([1, 0])
+  comesBack()
+  expect([cell.took, activate.mock.calls.length]).toEqual([1, 0])
   lab.heard.focusout?.({ target: dialog, relatedTarget: cell }) // it only went on in there
-  lab.say({ toft: 'console', focus: true })
-  expect([cell.focus.mock.calls.length, dialog.focus.mock.calls.length]).toEqual([2, 0])
+  comesBack()
+  expect([cell.took, dialog.took]).toEqual([2, 0])
   cell.isConnected = false // it was deleted meanwhile
-  lab.say({ toft: 'console', focus: true })
-  expect([cell.focus.mock.calls.length, activate.mock.calls.length]).toEqual([2, 1])
+  comesBack()
+  expect([cell.took, activate.mock.calls.length]).toEqual([2, 1])
+})
+
+it('it takes the keyboard from nobody: what asks for it meanwhile has it once the reader comes', () => {
+  const lab = labPage([file('a.ipynb')])
+  const [cell, next] = [new Thing(), new Thing()]
+  lab.document.focused = false // the reader writes in the console, or in another window
+  cell.focus() // JupyterLab is there now, and goes to its first cell
+  next.focus()
+  expect([cell.took, next.took]).toEqual([0, 0])
+  lab.document.focused = true
+  lab.heard.focus?.({}) // by a click, or as the window comes back: the browser gives it to the first
+  expect([cell.took, next.took]).toEqual([0, 1])
+  lab.heard.focus?.({})
+  expect(next.took).toBe(1)
+  cell.focus() // and here everything has it that asks
+  expect(cell.took).toBe(1)
+})
+
+it('a click brings the keyboard: an editor asks for it itself, instead of the browser', async () => {
+  const lab = labPage([file('a.ipynb')])
+  const [cell, next] = [new Thing(), new Thing()]
+  lab.document.focused = false
+  lab.heard.mousedown?.({})
+  cell.focus()
+  expect(cell.took).toBe(1)
+  await vi.advanceTimersByTimeAsync(1)
+  next.focus() // the click is over
+  expect(next.took).toBe(0)
 })
 
 it('it hears nobody but the console', async () => {

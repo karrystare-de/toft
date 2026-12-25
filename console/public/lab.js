@@ -3,9 +3,10 @@
 // other, so they tell each other what they must, in messages (`src/screens/notebooks/frames.ts`).
 //
 // It hands over the few keys that are the console's everywhere, and leaves every other one to
-// JupyterLab. It says which notebook is in front and what is not saved, so that the console can show
-// that notebook's jobs, and ask before anything is lost. It says so to the console's address alone,
-// and does nothing for any other page. What runs here could say the same, as the output of a cell
+// JupyterLab, which it keeps from taking the keyboard while the reader is elsewhere. It says which
+// notebook is in front and what is not saved, so that the console can show that notebook's jobs, and
+// ask before anything is lost. It says so to the console's address alone, and does nothing for any
+// other page. What runs here could say the same, as the output of a cell
 // does: the console takes nothing from it but these keys and names.
 (() => {
   const CONSOLE = document.currentScript.dataset.console
@@ -37,6 +38,8 @@
   // -- what is open
 
   const shell = () => window.jupyterapp?.shell
+  /** What is in front. JupyterLab knows of none until the keyboard was in there. */
+  const front = () => shell()?.currentWidget ?? [...shell()?.widgets('main') ?? []].find(({ isVisible }) => isVisible)
   /** Every document that is open, once, however many tabs show it. */
   const documents = () => [...new Set([...shell()?.widgets('main') ?? []].flatMap(({ context }) => (context?.model ? [context] : [])))]
   const notSaved = () => documents().filter(({ model }) => model.dirty)
@@ -44,7 +47,7 @@
   let last = ''
   function look() {
     if (!shell()) return // not there yet
-    const path = shell().currentWidget?.context?.path
+    const path = front()?.context?.path
     const said = { notebook: path?.endsWith('.ipynb') ? path : null, unsaved: names(notSaved()) }
     const now = JSON.stringify(said)
     if (now === last) return
@@ -60,15 +63,39 @@
     await Promise.allSettled(notSaved().filter(canBeSaved).map((one) => one.save()))
     tell({ saved, left: names(notSaved()) })
   }
-  let had = null // what had the keyboard when it went out of here: the browser forgets it
+
+  // -- the keyboard
+
+  let had = null // what had it when it went out of here: the browser forgets it
+  let wanted = null // what asked for it since
   window.addEventListener('focusout', ({ relatedTarget, target }) => { if (!relatedTarget) had = target }, true)
+  /** JupyterLab gives it to a cell or a question of its own whenever that suits it: as it opens,
+   * when a cell is done. From here it would take it from the console's page, and what is written
+   * there would go on in the notebook, as commands. So it waits until the reader comes. */
+  let clicked = false // the reader comes by a click, and what was clicked asks for it itself
+  window.addEventListener('mousedown', () => {
+    clicked = true
+    setTimeout(() => { clicked = false })
+  }, true)
+  const { focus } = window.HTMLElement.prototype
+  window.HTMLElement.prototype.focus = function (...how) {
+    if (clicked || document.hasFocus()) focus.apply(this, how)
+    else waits(this)
+  }
+  function waits(element) { wanted = element }
+  function giveWanted() {
+    const to = wanted
+    wanted = null
+    if (to?.isConnected) to.focus({ preventScroll: true }) // a click that brought it here finds what it was on
+  }
+  window.addEventListener('focus', giveWanted)
   /** The keyboard goes on where it was. In a notebook that is more than convenience: a cell that is
    * written in takes letters, and one that is only picked takes them as commands (D, D deletes it). */
   function take() {
-    const at = document.activeElement
-    if (at && at !== document.body) return
-    if (had?.isConnected) had.focus()
-    else shell()?.currentWidget?.activate()
+    const nowhere = () => !document.activeElement || document.activeElement === document.body
+    giveWanted()
+    if (nowhere() && had?.isConnected) had.focus()
+    if (nowhere()) front()?.activate()
   }
   window.addEventListener('message', ({ data, origin, source }) => {
     if (origin !== CONSOLE || source !== around || data?.toft !== 'console') return

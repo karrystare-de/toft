@@ -41,12 +41,18 @@ const go = async (address = '/l/acme/notebooks', given = levels({ on: ['acme'] }
 const frames = (page: ShownPage) => page.all<HTMLIFrameElement>('iframe.lab')
 const shows = (frame: HTMLIFrameElement | undefined) => !!frame?.classList.contains('is-shown') && !frame.inert
 /** JupyterLab's page in the frame of `level`, as this page finds it: what it was told, and `says`. */
+/** JupyterLab's own frame, in the console's small page around it. A browser gives it the keyboard
+ * when it is not the one with the focus in that page: it still is when the reader went elsewhere. */
+function innerFrame(src: string) {
+  const one = { src, focused: false, took: 0, contentWindow: { postMessage: vi.fn() }, blur() { one.focused = false }, focus: vi.fn(() => { if (!one.focused) one.took += 1; one.focused = true }) }
+  return one
+}
 function lab(page: ShownPage, level = 'acme') {
   const frame = frames(page).find(({ src }) => src.endsWith(`/lab/${level}`))
   if (!frame) throw new Error(`no JupyterLab for ${level}: ${page.text}`)
   const origin = `http://127.0.0.1:${PORT[level]}`
-  const known = frame.contentDocument?.querySelector('iframe') as unknown as { contentWindow: { postMessage: ReturnType<typeof vi.fn> }; focus: ReturnType<typeof vi.fn> } | null | undefined
-  const inner = known ?? { src: `${origin}/lab`, focus: vi.fn(), contentWindow: { postMessage: vi.fn() } }
+  const known = frame.contentDocument?.querySelector('iframe') as unknown as ReturnType<typeof innerFrame> | null | undefined
+  const inner = known ?? innerFrame(`${origin}/lab`)
   if (!known) Object.defineProperty(frame, 'contentDocument', { configurable: true, value: { querySelector: () => inner } })
   const says = async (said: object | null, from = origin, source: unknown = inner.contentWindow) => {
     const event = new Event('message')
@@ -133,9 +139,13 @@ describe('stopping it', () => {
     expect(starts(page, 'notebook.stop')).toEqual([{}])
     expect(frames(page)).toEqual([])
     expect(page.text).toContain('JupyterLab is not running for acme')
+    expect(document.activeElement?.textContent).toBe('Notebooks') // the button that had it is gone
     await later(20_000)
     expect(starts(page, 'notebook.start')).toEqual([])
-    await page.press('Alt+S')
+    page.button('Start JupyterLab').focus()
+    await page.press('Alt+S', page.button('Start JupyterLab'))
+    await settled()
+    expect(document.activeElement?.textContent).toBe('Notebooks')
     expect(starts(page, 'notebook.start')).toHaveLength(1)
     expect(frames(page)).toHaveLength(1)
   })
@@ -277,6 +287,8 @@ describe('the keyboard', () => {
     await says({ keys: 'Alt+E' })
     expect(document.activeElement?.textContent).toContain('Jobs')
     expect(inner.focus).toHaveBeenCalledTimes(1)
+    await page.press('Alt+E')
+    expect(inner.took).toBe(2)
   })
   it('has the console’s keys in there too: Ctrl+K searches, and the notebook has the focus again after it', async () => {
     const page = await go()

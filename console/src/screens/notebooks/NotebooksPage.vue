@@ -10,6 +10,7 @@ import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
+import { followLost } from '../../focus'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { tell } from '../../notices'
 import { usePoll } from '../../poll'
@@ -113,6 +114,11 @@ async function openInCode(): Promise<void> {
 }
 const noCode = computed(() => archived.value ?? (inCode.value ? 'VS Code is being opened' : null))
 
+// -- the focus: Stop and Start go with what they did
+
+const heading = useTemplateRef('heading')
+followLost([server, starting, lab, missing], () => heading.value)
+
 // -- the place for it
 
 const place = useTemplateRef('place')
@@ -134,11 +140,10 @@ onBeforeUnmount(() => { if (here.value) places.delete(props.level) })
   <section class="page">
     <div class="row lab-head">
       <div class="grow">
-        <h1>Notebooks</h1>
+        <h1 ref="heading" tabindex="-1">Notebooks</h1>
         <div class="muted" :title="server ? wholeMoment(server.since) : undefined">
           <template v-if="server">JupyterLab for {{ name }} · running since {{ startedAt(server.since) }} · rooted at the notebooks scope · kernels on main’s Python, locked to {{ name }}</template>
           <template v-else-if="server === undefined">Asking whether JupyterLab runs for {{ name }}…</template>
-          <template v-else>JupyterLab is not running for {{ name }}</template>
         </div>
       </div>
       <template v-if="server">
