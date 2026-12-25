@@ -5,7 +5,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from .conftest import until
+from toft.contracts import Issue, Status
+
+from .conftest import result, until
 
 SIZED = {"bytes": 40, "unread": 0}
 ACME = "/api/levels/acme/"
@@ -73,10 +75,10 @@ def test_global_gets_how_many_there_are_and_what_they_take_and_no_name(start):
         store = [("S3", "runtimes/store")]
         return {"scopes": [{"id": i, "name": n} for i, n in rows.get(kind or "", store)]}
 
-    up = start({
-        "storage.list": listed, "storage.show": SIZED,
-        **overview(runtime("default"), runtime("dev", findings=[STALE])),
-    })  # fmt: skip
+    (known,) = overview(runtime("default"), runtime("dev", findings=[STALE])).values()
+    told = result("runtimes.overview", known, status=Status.SUCCESS,
+                  warnings=(Issue("RUNTIME_BROKEN", "dev has no folder", "Reset it"),))  # fmt: skip
+    up = start({"storage.list": listed, "storage.show": SIZED, "runtimes.overview": told})
 
     def counted() -> Any:
         reply = up.browser.get(f"{ACME}runtimes/count")

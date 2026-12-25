@@ -8,10 +8,11 @@ from typing import Any
 
 import pytest
 
+from toft.contracts import Issue, Status
 from toft.core.errors import ErrorCategory
 from toft.storage.configs import ProjectConfig
 
-from .conftest import failed
+from .conftest import failed, result
 
 ACME = "/api/levels/acme/"
 
@@ -72,8 +73,9 @@ def test_the_list_shows_when_the_stages_cant_be_read(start):
 def test_global_gets_how_many_there_are_and_no_name(start):
     lines = [line("fx", last={"lint": ran(False), "test": ran(False)}),
              line("poller", last={"lint": None, "test": ran(True)}), line("old")]  # fmt: skip
-    up = start({"storage.projects": {"projects": lines}})
-    reply = up.browser.get(f"{ACME}projects/count")
+    told = result("storage.projects", {"projects": lines}, status=Status.SUCCESS,
+                  warnings=(Issue("TOML_UNREADABLE", "fx has a mistake", "Mend it."),))  # fmt: skip
+    reply = start({"storage.projects": told}).browser.get(f"{ACME}projects/count")
     assert reply.json() == {"projects": 3, "failing": 1, "warnings": []}
     assert "fx" not in reply.text and "poller" not in reply.text
 

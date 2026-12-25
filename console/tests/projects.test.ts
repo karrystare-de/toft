@@ -295,6 +295,7 @@ describe('its buttons', () => {
     ['Alt+U', 'storage.build', {}], ['Alt+O', 'storage.open', {}],
   ])('%s starts %s', async (keys, operation, more) => {
     const { page, calls } = await show()
+    void page.press(keys) // both before the page has drawn that it is being started
     await page.press(keys)
     expect(calls.started.map(({ operation: name, params }) => [name, params])).toEqual([[operation, { scope: 'scn-extract', ...more }]])
     expect(linesOf(page)[0]).toMatch(/^running: /)

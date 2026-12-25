@@ -116,6 +116,17 @@ def slow(fake) -> Callable[..., int]:
     return spawn
 
 
+def test_a_look_is_no_run_whoever_makes_it(fake):
+    make_tenants("acme")
+    with inline_session("acme") as s:
+        s.dispatch("storage.create", scope="fx", kind="project")
+        runs = s.dispatch("runs.list").report["runs"]
+        for look in ("projects", "projects_git", "project_look", "project_files"):
+            of = {"scope": "fx"} if look.startswith("project_") else {}
+            assert s.dispatch(f"storage.{look}", **of).status == "success"
+        assert s.dispatch("runs.list").report["runs"] == runs
+
+
 def test_a_console_that_stops_leaves_no_program_of_a_project_running(fake, slow, monkeypatch):
     make_tenants("acme")
     with inline_session("acme") as s:
