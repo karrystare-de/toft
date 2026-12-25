@@ -6789,16 +6789,18 @@ an example.
   holds, one question for each level of objects, before the step's own SELECT. The columns come in
   the order of their names, whichever thread found a key first. They are the one case where a
   column's name is not written by somebody: the ticket asks for it, and the README says that keys
-  which are people's names go to run history as such. At most 1,000 keys of 1,000 characters each:
-  DuckDB goes through an object's keys once for each one asked for, so 2,000 rows of 1,000 keys take
-  5 s and of 4,096 over a minute, and an object that wide has values for keys. *Rejected:* a list of the keys as an arg, which `add` with `json_get` is.
+  which are people's names go to run history as such. *Rejected:* a list of the keys as an arg, which
+  `add` with `json_get` is.
+- **At most 1,000 keys, of 1,000 characters each.** DuckDB goes through an object's keys once for
+  each one asked for, so 2,000 rows of 1,000 keys take 5 s and of 4,096 over a minute; and an object
+  that wide has values for keys, which belong in rows.
 - **Another day may have other columns.** A later step that names a missing one is refused, and an
   append is `SCHEMA_MISMATCH`: nothing is written beside what was there. For columns that stay the
   same the README names `add` with `json_get`.
 - **Every new value is a text,** as `json_get` gives it. *Rejected:* a type found in the rows, which
   is another one the day a number is `"n/a"`, and rounds an id of 20 digits.
-- **No digit is lost.** DuckDB reads a number with a point or an exponent as a DOUBLE: 1e400 was
-  kept, and `19.990000000000000000001` became 19.99 without a word. So a number of 16 signs or more, or
+- **No digit is lost.** DuckDB reads a number with a point or an exponent as a DOUBLE:
+  `19.990000000000000000001` became 19.99 without a word. So a number of 16 signs or more, or
   with an exponent of three digits, is put in quotes with a mark before DuckDB reads the text, and the
   mark is taken off what comes out. Texts are gone over as wholes, so a number in one is not touched.
 - **A row that can't be read is null, counted and told.** DuckDB's own functions fail on broken JSON
@@ -6818,6 +6820,9 @@ an example.
   DuckDB has no path through it.
 - **`path` is one place:** keys and places in a list from `$` down. DuckDB would take `$..a`, `$.*` and
   `[-1]` too, and give a list of what it finds, or null; those are refused as the pipeline is saved.
+- **Sizes.** On 1,000,000 rows of 226 MB each step took 4 to 7 s of DuckDB's and gave the same rows
+  each time. 200,000 levels of nesting, a text of 50 MB and a list of 1.2 million elements went
+  through.
 
 ### Execution
 

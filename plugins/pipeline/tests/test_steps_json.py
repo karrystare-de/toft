@@ -82,6 +82,14 @@ def test_json_explode_loses_no_row(lakes):
     assert none.num_rows == 0 and none.schema.field("body").type == pa.string()
 
 
+def test_json_explode_keeps_the_order_of_a_long_list(lakes):
+    """Each element stands where the list has it."""
+    lists = [[(n * 7919 + i * 104_729) % 100_003 for i in range(5_000)] for n in range(20)]
+    table = bodies(*(json.dumps({"a": one}) for one in lists))
+    got = same(lakes, table, "json_explode", column="body", path="$.a")
+    assert got["body"].to_pylist() == [str(x) for one in lists for x in one]
+
+
 def test_json_explode_says_what_is_no_list(lakes):
     table = bodies('{"a": {"b": 1}}', '{"a": "' + SECRET + '"}', '{"a": [3]}', '{"a": null}')
     args = {"column": "body", "path": "$.a"}
@@ -276,9 +284,9 @@ def test_a_key_of_any_characters_is_a_column_s_name(lakes):
 @pytest.mark.parametrize(
     ("texts", "args", "code", "said"),
     [
-        (['{"id": 1}'], {}, "DUPLICATE_COLUMNS", "`id`"),
-        (['{"ID": 1}'], {}, "DUPLICATE_COLUMNS", "`ID`"),
-        (['{"body": 1}'], {}, "DUPLICATE_COLUMNS", "`body`"),
+        (['{"id": 1}'], {}, "DUPLICATE_COLUMNS", "`id`, and there is one"),
+        (['{"ID": 1}'], {}, "DUPLICATE_COLUMNS", "`ID`, and there is one"),
+        (['{"body": 1}'], {}, "DUPLICATE_COLUMNS", "`body`, and there is one"),
         (['{"a": 1}', '{"A": 1}'], {}, "DUPLICATE_COLUMNS", "`A` and `a`"),
         (['{"a": {"b": 1}, "a.b": 2}'], {"depth": 2}, "DUPLICATE_COLUMNS", "`a.b` and `a.b`"),
         (['{"": 1}'], {}, "COLUMN_NOT_NAMED", "no column can be called so"),
