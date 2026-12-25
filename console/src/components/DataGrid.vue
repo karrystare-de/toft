@@ -22,8 +22,9 @@ import KeyButton from './KeyButton.vue'
 import KeyHint from './KeyHint.vue'
 
 export interface GridColumn { name: string; type: string; kind: string }
-/** A value as text; null for none; a long text cut, with how many characters it has. */
-export type GridCell = string | null | { cut: string; size: number }
+interface Cut { cut: string; size: number | null }
+/** A value as text; null for none; a long text cut, with how many characters it has if that is known. */
+export type GridCell = string | null | Cut
 
 const props = defineProps<{
   label: string
@@ -31,7 +32,8 @@ const props = defineProps<{
   rows: readonly (readonly GridCell[])[]
   /** How many rows came before the first one here. */
   before?: number
-  /** The whole texts of cells that are cut, by their places among `rows`; needed where there are any. */
+  /** The whole texts of cells that are cut, by their places among `rows`. Without it a cut text is all
+   * there is, and is never called whole. */
   whole?: (cells: readonly (readonly [row: number, column: number])[]) => Promise<string[]>
   /** Whether more rows can be asked for. */
   more?: boolean
@@ -266,31 +268,36 @@ usePartKeys({
         ['First column, last column', 'Home | End'], ['First row, last row', 'Ctrl+Home | Ctrl+End'],
         ['Pick more cells', 'Shift+ArrowUp | Shift+ArrowDown | Shift+ArrowLeft | Shift+ArrowRight'],
         ['Pick the row, the column', 'Shift+Space | Ctrl+Space'], ['Pick all that came', 'Ctrl+A'], ['Pick one cell again', 'Escape'],
-        ['Copy what is picked, whole', 'Ctrl+C'], ['See the whole value; on a column’s name, sort by it', 'Enter'], ['Find in the rows that came', 'Ctrl+F'],
+        [`Copy what is picked${props.whole ? ', whole' : ''}`, 'Ctrl+C'], [`See the ${props.whole ? 'whole ' : ''}value; on a column’s name, sort by it`, 'Enter'], ['Find in the rows that came', 'Ctrl+F'],
       ]),
 })
 
 // -- whole values
 let turn = 0 // of the copies: the last one is on the clipboard
-/** Copy what is picked, each cut text whole; `named`: under the names of its columns. */
+const isCut = (cell: GridCell | undefined): cell is Cut => typeof cell === 'object' && cell !== null
+/** Nobody can give the rest of a cut text: what there is of it, so that it shows, and that it is a part. */
+const partOf = ({ cut }: Cut) => `${cut}…`
+const sayPart = ({ cut, size }: Cut) => `the first ${number(cut.length)}${size === null ? '' : ` of ${number(size)}`} characters: this page has no more of it.`
+const COPIED = 'Copied the whole value.'
+/** Copy what is picked, each cut text whole if there is who gives it; `named`: under the names of its columns. */
 async function copy(named = false): Promise<void> {
   const { rows, from: first, to: end } = taken()
   const count = rows.length * (end - first + 1)
   if (!count) return tell('No cell is picked.')
   const cells = rows.map((row) => (props.rows[row] ?? []).slice(first, end + 1))
-  const letters = count > 1 && count <= CELLS_MAX ? cells.flat().reduce((sum: number, cell) => sum + (cell === null ? 0 : typeof cell === 'string' ? cell.length : cell.size), 0) : 0
+  const letters = count > 1 && count <= CELLS_MAX ? cells.flat().reduce((sum: number, cell) => sum + (cell === null ? 0 : typeof cell === 'string' ? cell.length : (props.whole && cell.size) || cell.cut.length), 0) : 0
   if (count > CELLS_MAX || letters > LETTERS_MAX) {
     const [what, most] = count > CELLS_MAX ? [`${number(count)} cells`, CELLS_MAX] : [`${number(letters)} characters`, LETTERS_MAX]
     return tellFailure({ code: 'TOO_MUCH_TO_COPY', message: `${what} are more than one copy takes: ${number(most)} at most`, hint: `Pick fewer${props.tools ? ', or save all rows to a file' : ''}.` })
   }
   if (count === 1 && cells[0]?.[0] === null && !named) return tell('A null has no text to copy.')
   const mine = ++turn
-  const cut = cells.flatMap((row, place) => row.flatMap((cell, column) => (cell !== null && typeof cell !== 'string' ? [{ place, column }] : [])))
-  let texts: string[] = []
-  if (cut.length) {
+  const cut = cells.flatMap((row, place) => row.flatMap((cell, column) => (isCut(cell) ? [{ place, column, cell }] : [])))
+  let texts = cut.map(({ cell }) => partOf(cell))
+  if (cut.length && props.whole) {
     if (cut.length > 1) tell(`Asking for the whole of ${many(cut.length, 'long text')}…`)
     try {
-      texts = await wholeOf(cut.map(({ place, column }) => [rows[place] ?? 0, first + column]))
+      texts = await props.whole(cut.map(({ place, column }) => [rows[place] ?? 0, first + column]))
     } catch (error) {
       const failure = failureOf(error)
       return mine === turn ? tellFailure({ ...failure, message: `nothing was copied: ${failure.message}` }) : undefined
@@ -300,28 +307,30 @@ async function copy(named = false): Promise<void> {
   for (const [place, { place: row, column }] of cut.entries()) (cells[row] as GridCell[])[column] = texts[place] ?? ''
   const columns = props.columns.slice(first, end + 1)
   const names = `with the name${columns.length === 1 ? ' of its column' : `s of ${number(columns.length)} columns`}`
-  await put(columns, cells as (string | null)[][], named, count === 1 && !named ? 'Copied the whole value.' : `Copied ${many(count, 'cell')}${named ? ` ${names}` : ''}, as Excel reads them.`)
+  const [part] = props.whole ? [] : cut
+  const alone = count === 1 && !named
+  const partly = part && !alone ? `${number(cut.length)} of ${many(count, 'cell')} ${cut.length === 1 ? 'is' : 'are'} cut at ${number(part.cell.cut.length)} characters: this page has no more of ${cut.length === 1 ? 'it' : 'them'}.` : ''
+  await put(columns, cells as (string | null)[][], named, !alone ? `Copied ${many(count, 'cell')}${named ? ` ${names}` : ''}, as Excel reads them.` : part ? `Copied ${sayPart(part.cell)}` : COPIED, partly)
 }
-async function put(columns: readonly GridColumn[], cells: (string | null)[][], named: boolean, done: string): Promise<void> {
+async function put(columns: readonly GridColumn[], cells: (string | null)[][], named: boolean, done: string, partly = ''): Promise<void> {
   const clip = clipOf(columns, cells, named)
-  if (await attempt(() => copyTable(clip.text, clip.html, 'the cells'))) tell(done, { hint: notedOf(clip) })
+  if (await attempt(() => copyTable(clip.text, clip.html, 'the cells'))) tell(done, { hint: [partly, notedOf(clip)].filter(Boolean).join(' ') || null })
 }
-function wholeOf(cells: readonly (readonly [row: number, column: number])[]): Promise<string[]> {
-  if (!props.whole) throw new Error('these rows have a cut text, and nobody to ask for the whole')
-  return props.whole(cells)
-}
-const shown = shallowRef<{ column: GridColumn; row: number; text: string } | null>(null)
+/** `part`: what is said of a text that nobody has the rest of. */
+const shown = shallowRef<{ column: GridColumn; row: number; text: string; part?: string } | null>(null)
 async function open(): Promise<void> {
   const { row, column } = at.value
   const [cell, of] = [props.rows[row]?.[column] ?? null, props.columns[column]]
   if (cell === null || !of) return
+  const place = (props.before ?? 0) + row + 1
+  if (isCut(cell) && !props.whole) { shown.value = { column: of, row: place, text: partOf(cell), part: sayPart(cell) }; return }
   let text: string | undefined
   try {
-    text = typeof cell === 'string' ? cell : (await wholeOf([[row, column]]))[0]
+    text = isCut(cell) ? (await props.whole?.([[row, column]]))?.[0] : cell
   } catch (error) {
     return tellFailure(failureOf(error))
   }
-  shown.value = { column: of, row: (props.before ?? 0) + row + 1, text: text ?? '' }
+  shown.value = { column: of, row: place, text: text ?? '' }
 }
 /** The buttons over the rows take the focus from them: it goes back, and the arrows go on. */
 async function then(run: () => Promise<void>): Promise<void> {
@@ -380,8 +389,8 @@ async function then(run: () => Promise<void>): Promise<void> {
   <FormBox v-if="shown" :title="`${visible(shown.column.name)}, row ${shown.row}`" @cancel="shown = null">
     <pre class="whole" tabindex="0">{{ visible(shown.text) }}</pre>
     <div class="row end">
-      <span class="muted small grow">{{ shown.text.length.toLocaleString('en') }} characters</span>
-      <KeyButton act="copyText" @press="put([shown.column], [[shown.text]], false, 'Copied the whole value.')">Copy all of it</KeyButton>
+      <span class="muted small grow">{{ shown.part ? `Only ${shown.part}` : many(shown.text.length, 'character') }}</span>
+      <KeyButton act="copyText" @press="put([shown.column], [[shown.text]], false, shown.part ? `Copied ${shown.part}` : COPIED)">{{ shown.part ? 'Copy this part' : 'Copy all of it' }}</KeyButton>
       <KeyButton act="cancel" @press="shown = null">Close</KeyButton>
     </div>
   </FormBox>
