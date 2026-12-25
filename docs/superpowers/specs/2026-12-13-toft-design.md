@@ -7410,7 +7410,14 @@ whatever ends it.
     JupyterLab's. It can come from a cell too, so the console takes nothing else from it.
   - **It stays while the console's page does**: a level that is left keeps its frame, hidden and out
     of reach, with its unsaved cells. Stopping it saves first and names what can't be saved. What
-    ended by itself is never started again without a word.
+    ended by itself is never started again without a word, and one that was stopped, here or in a
+    terminal, not by the screen alone for as long as this console runs. JupyterLab's own *Shut Down*
+    is not in its menu there: it asks less, and leaves a box over the page that nothing closes.
+  - **Silence is not an end.** A JupyterLab that gives no answer now (a busy computer, or one that
+    wakes up) may hold a cell's result. So it answers, or it runs and gives no answer, or it is gone,
+    and only its process says which: by its id and the time it began, as a runtime's is told. While
+    it gives none its frame stays, the screen says so, nothing is started beside it
+    (`NOTEBOOK_SILENT`), and Stop ends its process.
 - **VS Code.** `notebook.open --vscode` (and a console button) opens the tenant's `notebooks`
   scope in VS Code, with main's Python as the kernel and the tenant set. Both editors work on
   the same notebook files.
@@ -7418,6 +7425,7 @@ whatever ends it.
   "Sessions"). JupyterLab interrupts a kernel before it ends it, on a restart, a shutdown and its own
   end alike, which cancels the job its cell waits for. So a tenant's JupyterLab has a kernel
   manager of toft's: a kernel whose job runs is ended at once, as a killed one is, and the job goes on.
+  An open cursor is no job, as it ends with its kernel: that one is ended as JupyterLab does.
   "Interrupt Kernel" cancels it still *(call, ticket 48)*.
 - **Jobs.** A cell that calls a runtime operation starts a job. JupyterLab's sidebar in the
   console lists the session's jobs live; in VS Code the cell shows a job line that updates
@@ -7486,8 +7494,13 @@ CLI stays for small lookups, record changes and triggers.
   - Without a viewer, or with one that is switched off, the page offers Download and a tab of its own.
 - **Its second is for JupyterLab** *(ticket 48)*: `frame-src http://127.0.0.1:PORT/lab/`. That path serves
   `/lab/LEVEL`, a page with one frame in it and no script, whose own policy lets it show that level's
-  JupyterLab address and nothing else. No other answer of the console may be framed. There is no
-  `sandbox`: JupyterLab needs all that one takes away, and its own address keeps it apart.
+  JupyterLab address and nothing else. No other answer of the console may be framed. Its own address
+  keeps JupyterLab apart from the console, but for one thing: a page in a frame may put another in the
+  place of the whole tab, and a cell's saved output did so as its notebook was opened. So that frame has
+  a `sandbox` that allows everything else a page may do, windows and downloads too, and no
+  `allow-top-navigation`, not by a click either. In Edge that cost one thing: the browser shows no
+  PDF inside a sandboxed frame, so JupyterLab's own PDF tab is blank there, and *Open in New Browser
+  Tab* shows it. A window that is opened from there has no sandbox.
 - **Files in and out** *(calls, ticket 53)*. A file that a page sends is a body of its own, up to
   `max_copy_bytes`: a line that says what it is, then its bytes. It is read as it comes, at most 4 MiB
   ahead of the disk, into the level's `temp` folder, and nothing stays when it is stopped or the page

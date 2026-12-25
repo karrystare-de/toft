@@ -371,21 +371,26 @@ as open until they expire, or until **Finish now**.
   as many rows as that run did: a dry run reads the first 1,000 unless `rows` says more.
 - **Notebooks** (screen 25) is the level's JupyterLab, in the page. Opening it starts one when none
   runs (`notebook.start`, a run), and shows the one that runs otherwise. Its files are the level's
-  `notebooks` scope, it has no terminal, and its kernels are locked to the level: `toft.init()`
-  needs no argument. **Browse other scopes** opens screen 33. Every key in it is JupyterLab's own, but
+  `notebooks` scope, it has no terminal, and its kernels are locked to the level: `toft.init()` needs
+  no argument. **Browse other scopes** opens screen 33. Every key in it is JupyterLab's own, but
   `Ctrl`+`K`, `Ctrl`+`Shift`+`Space`, `Alt`+`1`…`9`, and `Alt`+`E`, which goes out of it to its jobs
-  and in again, to the cell you were in.
+  and in again, to the cell you were in. Its *Shut Down* is not in its File menu here: **Stop** saves
+  first. **A PDF opens blank in there**, as the browser shows none inside this frame: right-click it,
+  *Open in New Browser Tab*.
 - **Beside it are the jobs** of the notebook in front: of its session, as they run, each with
   **Cancel** (`Alt`+`C`) and a link to its run and log, then the level's other open sessions. Start
   the kernel again and a job goes on: it stays there, and the notebook's next `toft.init()` has it
   with its result. Of a notebook that is open here and in VS Code it is the newest session.
 - **JupyterLab stays as you leave it** while you look at other screens and levels: a cell runs on, and
-  what you typed is there. **Stop** (`Alt`+`P`) asks, has it save your notebooks, names what it could not
-  save, and ends every kernel; none starts again until you say so (`Alt`+`S`). When it ended by itself,
-  the page keeps what was not saved, and goes on with the next one. The browser asks before a
-  reload or a closed tab loses something that is not saved. Ctrl-C at the console leaves JupyterLab
-  and its kernels running, for the next console; the page then can't save any more, so save first.
-  **Open in VS Code** (`Alt`+`O`) opens the same folder there.
+  what you typed is there. **Stop** (`Alt`+`P`) asks, has it save your notebooks, names what it could
+  not save, and ends every kernel; none starts again until you say so (`Alt`+`S`), or until the next
+  console opens the screen. When it ended by itself, the page keeps what was not saved, and goes on
+  with the next one. **When it does not answer** (a busy computer, or one that was asleep) the page
+  says so and stays, and goes on once it does. The browser asks before a reload or a closed tab loses
+  something that is not saved. Ctrl-C at the console leaves JupyterLab and its kernels running, for the
+  next console; the page then can't save any more, so save first. It names what is not saved, which
+  stays in that tab until you close it: copy it from there. **Open in VS Code** (`Alt`+`O`) opens the
+  same folder there.
 - **Storage, Doctor and backups** (screen 33) lists the level's scopes, each with its kind, status,
   classification, owner and size; filter by those, or by part of a name or a purpose. A module's
   scope, a lake and a temp scope are read-only here, and in a tenant so are personal's, which show
@@ -548,12 +553,16 @@ its own with a token of its own (see [notebook](../notebook/README.md)).
 - **The console's page may frame one thing more**: its own `/lab/LEVEL`, a page that holds nothing but the
   frame of that level's address, and may show nothing else. The port is in no other policy.
 - **What a script in a notebook can do**: what the notebook's kernel can, in that level. The console's
-  page and API, and the JupyterLab of any other level, refuse it, as they do any other site. It can tell
-  the page around it what is open, what is not saved, and that one of the six kinds of keys above was
-  pressed: the page takes nothing else from it, and shows names as text.
+  page and API, and the JupyterLab of any other level, refuse it, as they do any other site. It can't
+  put another page in the console's place (the frame's `sandbox`), but it can open a window. It can
+  tell the page around it what is open, what is not saved, and that one of the six kinds of keys above
+  was pressed: the page takes nothing else from it, and shows names as text.
 - **Another program of yours** can start JupyterLab itself, and read its token in the level's `temp/`, as
   it can read toft's catalogs. One that takes the port of a JupyterLab that was killed is taken for
   it while it answers as one: it gets a token that opens nothing any more, and what the page sends.
+- **A cell that sets hundreds of cookies** can log you out of the console, or keep the page from loading,
+  as cookies are the same for every port: delete the cookies of `127.0.0.1` in the browser's settings, and
+  use the link that the console shows in the terminal.
 - JupyterLab asks no other computer: the extension that looks for news is off here. What a cell asks for,
   it gets.
 
@@ -766,7 +775,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/queries`, `…/queries/count` | `query.list` and `query.search`; how many, for Global |
 | `GET …/queries/last` | `runs.latest`: when each query last ran, asked as its page opens or is shown again |
 | `GET …/queries/ready` | `runtimes.explain`: whether an archived tenant has the runtime that a run with this profile needs |
-| `GET …/notebooks` | `notebook.reach`: the JupyterLab that runs, without its token |
+| `GET …/notebooks` | `notebook.reach`: the JupyterLab that runs, without its token, and whether it answers; when none runs `runs.list`, for whether it was stopped since the console began |
 | `GET …/notebooks/beside` | `sessions.list`, `sessions.jobs` and `runs.named`: the session of the open `notebook`, its newest 20 jobs, and the level's other open sessions |
 | `GET /lab/LEVEL` | `notebook.reach`: the page around that JupyterLab's own address |
 | `GET …/lakes`, `…/lakes/count` | `storage.list`, `dataset.tables`: the lakes with their tables' names, and personal's; how many, for Global |
@@ -811,6 +820,7 @@ It is for the console's own page, which is built with it, and changes with it.
 | `LAST_TEXT_NOT_KEPT` (a warning) | It can't be kept at all. Look what is missing in the document, and type it again: then the warning goes. |
 | `TRASH_NOT_EMPTIED` (a warning) | Do what it says, then `toft docs gc` in that level. |
 | `STARTED_NOT_FOUND` | The console was started again, or 50 later calls ended: the call's run is in Runs and jobs. |
+| `NOTEBOOK_SILENT` | JupyterLab runs and does not answer now. Wait a moment, or press **Stop** on the Notebooks screen, which ends it. |
 | `NOTEBOOK_NOT_RUNNING` | JupyterLab ended meanwhile. **Start JupyterLab** on the Notebooks screen, or `toft --tenant NAME notebook start`. |
 | `NOT_INSTALLED` (Notebooks) | JupyterLab, or VS Code's `code` command, is not there: the hint has the command that installs it. |
 | `LEVEL_NOT_FOUND` | Pick a level that `toft tenant list` shows. |

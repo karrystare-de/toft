@@ -40,3 +40,12 @@ the same notebooks in VS Code with one button.
 - [x] Matches the approved mockup (ticket 45).
 - [x] The README, the help text and the ticket's status are updated (`Status: done`, criteria
   ticked).
+
+## Comments
+
+- **Left as it is: a restart in a job's first or last moment.** A kernel that is started again in the
+  first 0.1 to 0.6 s of a job, or in the 0.3 s in which a finished job's file is put in its place, ends
+  that job as `cancelled`, with no file. The kernel manager looks for the job's worker, and just then
+  there is none: main has not started it yet, or it has ended and main applies its result. The rules of
+  tickets 30 and 48 don't cover that cheaply: they begin with a job that a worker holds. Nothing half
+  done stays, and the notebook README says to run it again.

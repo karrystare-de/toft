@@ -23,8 +23,10 @@ toft --tenant acme notebook stop
 `start` runs JupyterLab rooted at the tenant's notebooks folder, so its file browser shows
 only that folder; reach other scopes through toft calls. One server runs per tenant: a second
 `start` reports the running one and how to restart it (`stop`, then `start`), and one that
-comes while another start goes on waits for it. `stop` ends once the server is gone. In the
-background its output goes to `temp/notebook/server.log` in the tenant, which `start`
+comes while another start goes on waits for it. `stop` ends once the server is gone. A server
+that runs and gives no answer now (a busy computer, or one that wakes up) is still the running
+one: `list` says `answers: no`, no other is started beside it (`NOTEBOOK_SILENT`), and `stop`
+ends its process. In the background its output goes to `temp/notebook/server.log` in the tenant, which `start`
 reports; Ctrl-C on `--wait` stops the server and its kernels.
 
 **`open [NOTEBOOK]`** opens a notebook (a path in the folder, `q3/orders.ipynb`), or the
@@ -69,7 +71,9 @@ private `temp/notebook/` folder, and passes nothing secret on its command line:
 - a job goes on when its kernel is started again or shut down, and when JupyterLab is stopped.
   JupyterLab interrupts a kernel before it ends it, which would cancel the job the cell waits
   for; toft's kernel manager ends such a kernel at once instead, and the notebook's next
-  `toft.init()` takes the job over. *Interrupt Kernel* still cancels it.
+  `toft.init()` takes the job over. *Interrupt Kernel* still cancels it, and an open cursor
+  ends with its kernel. **A restart in the job's first half second,** or as it puts its
+  finished file in place, still ends it as `cancelled`, with no file: run it again.
 
 ## VS Code
 
@@ -155,9 +159,9 @@ reports nothing. VS Code's missing `code` command is a note
 | Operation | Tier | What it does |
 |---|---|---|
 | `notebook.start` | S1 | Start JupyterLab for the tenant (`--port`, `--wait`), or report the running one. |
-| `notebook.list` | S0 | The running servers: pid, port, URL without its token, folder, since when. |
+| `notebook.list` | S0 | The running servers: pid, port, URL without its token, folder, since when, and whether each `answers` now. |
 | `notebook.reach` | S0 | How the console's server reaches the running one: its token is in the value, which no result shows and no run keeps. No command. |
-| `notebook.stop` | S0 | Stop the tenant's servers, and wait until they are gone; says so when none runs. |
+| `notebook.stop` | S0 | Stop the tenant's servers, and wait until they are gone; one that gives no answer is ended by its process. Says so when none runs. |
 | `notebook.open` | S1 | Open a notebook, or the folder, in JupyterLab in the browser; `--vscode`: the folder in VS Code on main's Python. |
 | `notebook.doctor` | S0 | Main's packages against the lock, and servers of archived tenants; needs no tenant. |
 
@@ -172,6 +176,7 @@ stops it: stopping changes no data, so it is never refused.
 | `NOT_INSTALLED` | JupyterLab, or ipykernel (VS Code's kernel), is not in main; or VS Code's `code` is not on PATH. | `uv sync --extra main --extra notebook`; or install VS Code and its `code` command. |
 | `NOTEBOOK_FAILED` | JupyterLab stopped while starting (a port taken with `--port`, say). | The hint has the end of its log, the token redacted. |
 | `NOTEBOOK_SLOW` | JupyterLab did not answer within 120 s, or another start goes on for so long. | It may still start: `toft notebook list`. |
+| `NOTEBOOK_SILENT` | JupyterLab runs and does not answer now, so `start` and `open` start none beside it. | Wait a moment, or end it: `toft --tenant NAME notebook stop`. When toft can't tell whether that process is JupyterLab (one an older toft started), the hint names the process and the file to delete if it is another program's. |
 | `NOTEBOOK_NOT_FOUND` | `open` names a notebook that is not in the folder. | The hint has the closest names and the folder's notebooks. |
 | `INVALID_PARAMS` | `start --port` outside 1-65535; `open --vscode` with a notebook. | Leave the port out for a free one; open the notebook from VS Code's explorer. |
 | `EDITOR_FAILED` | VS Code's `code` command ended with an error. | Run `code .` in the folder to see why. |
