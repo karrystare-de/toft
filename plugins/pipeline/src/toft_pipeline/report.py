@@ -17,10 +17,17 @@ from typing import Any
 
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.rules import RuleNotRun, Verdict, failed_rules, rule_places, warned_rules
+from toft.core.rules import (
+    RuleLevel,
+    RuleNotRun,
+    Verdict,
+    failed_rules,
+    rule_places,
+    warned_rules,
+)
 from toft.dispatch.fetch import TRUNCATED
 from toft.dispatch.handler import with_child_run
-from toft_pipeline.ops import StepFile
+from toft_pipeline.ops import StepFile, Unread
 from toft_pipeline.steps.joining import LOOKUP_MISSING
 
 # The report's tables, for the operation that gives it (`Handler.tables`): a notebook shows each
@@ -72,8 +79,17 @@ _SHOWN = 10  # the most writes, or steps, an issue names
 BIND = "bind"  # the kind of one of a source's binds, beside the variables'
 CHECK_FAILED = "CHECK_FAILED"
 CHECK_WARNING = "CHECK_WARNING"
+TEXT_NOT_READ = "TEXT_NOT_READ"
+TEXT_READ_IN_PART = "TEXT_READ_IN_PART"
 # what comes from a rule and rows
-_FROM_ROWS = ("CONTRACT_FAILED", "CONTRACT_WARNING", CHECK_FAILED, CHECK_WARNING)
+_FROM_ROWS = (
+    "CONTRACT_FAILED",
+    "CONTRACT_WARNING",
+    CHECK_FAILED,
+    CHECK_WARNING,
+    TEXT_NOT_READ,
+    TEXT_READ_IN_PART,
+)
 _NOTHING = "Nothing was written."  # how dataset's hints begin, of the one write they know
 
 
@@ -81,7 +97,7 @@ _NOTHING = "Nothing was written."  # how dataset's hints begin, of the one write
 class Finding:
     """A rule that a check's rows or a write's break: its place in the check or the contract (from
     1), its type, its level and how many rows broke it. Its name, its bound and the rows are in
-    `verdicts`."""
+    `verdicts`. Of a step that reads text it is one of the step's own rules (`Unread`)."""
 
     rule: int
     type: str
@@ -244,6 +260,31 @@ def check_warnings(verdicts: Sequence[Verdict]) -> list[Issue]:
             "It stops no run; the report's `verdicts` hold some of the rows that break it.",
         )
         for verdict in warned_rules(verdicts)
+    ]
+
+
+def unread_verdicts(unread: Sequence[Unread]) -> list[dict[str, Any]]:
+    """What a step says of the text it read, as verdicts of rules of its own: each of level warn, as
+    the rows went on."""
+    return [
+        Verdict(
+            f"{n}:{one.rule}", one.rule, None, RuleLevel.WARN, not one.rows, one.rows, []
+        ).to_dict()
+        for n, one in enumerate(unread, 1)
+    ]
+
+
+def not_read(unread: Sequence[Unread]) -> list[Issue]:
+    """TEXT_NOT_READ for each kind of text that a step could not read in some row, and
+    TEXT_READ_IN_PART for what it says of a text that it read."""
+    return [
+        Issue(
+            TEXT_READ_IN_PART if one.in_part else TEXT_NOT_READ,
+            f"{one.rows:,} row{'s' * (one.rows != 1)} {one.why}",
+            one.hint,
+        )
+        for one in unread
+        if one.rows
     ]
 
 

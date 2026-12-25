@@ -24,12 +24,12 @@ from toft_pipeline.steps.shared import (
     SAME_CASE,
     calls_in,
     expression_op,
-    is_column_name,
     ordered,
     refuse_clash,
     refuse_constants,
     refuse_list,
     refuse_names,
+    refuse_out,
     refuse_unknown,
     refuse_ways,
     sql_op,
@@ -44,11 +44,6 @@ _PER = (
 def _refuse_per(per: tuple[str, ...] | None) -> None:
     if per is not None:
         refuse_list("per", per, 'per=["region"]')
-
-
-def _refuse_out(out: str) -> None:
-    if not is_column_name(out):
-        raise bad_args("`out`: no column can be called so", "Give the new column a name.")
 
 
 def _with(known: Columns, new: Mapping[str, str]) -> Columns:
@@ -206,7 +201,7 @@ class RatioToTotalArgs(Params):
     per: tuple[str, ...] | None = field(default=None, metadata={"help": _PER})
 
     def __post_init__(self) -> None:
-        _refuse_out(self.out)
+        refuse_out(self.out)
         _refuse_per(self.per)
 
 
@@ -269,7 +264,7 @@ class PctChangeArgs(Params):
 
     def __post_init__(self) -> None:
         refuse_list("order_by", self.order_by, 'order_by=["month"]')
-        _refuse_out(self.out)
+        refuse_out(self.out)
         _refuse_per(self.per)
 
 
@@ -314,7 +309,7 @@ class CagrArgs(Params):
     out: str = field(metadata={"help": "What the new column is called."})
 
     def __post_init__(self) -> None:
-        _refuse_out(self.out)
+        refuse_out(self.out)
         if isinstance(self.periods, str):
             return
         if isinstance(self.periods, bool) or not (self.periods > 0 and math.isfinite(self.periods)):

@@ -7,6 +7,7 @@ import json
 import os
 import random
 import time
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -25,6 +26,20 @@ from toft.core.mentions import (
 
 def targets(text: str) -> list[str]:
     return [one.target for one in mentions_in(text)]
+
+
+def as_long_as(work: Callable[[str], object], one: str, others: list[str]) -> bool:
+    """Whether `work` takes about as long for `one` text as for all the `others`, which are as
+    much text. By what this thread itself works: a computer that others keep busy, or a slow one,
+    makes both take longer. The clock of that moves in steps, 16 ms on Windows."""
+
+    def works_s(texts: list[str]) -> float:
+        began = time.thread_time()
+        for text in texts:
+            work(text)
+        return time.thread_time() - began
+
+    return works_s([one]) < 3 * works_s(others) + 0.05
 
 
 @pytest.mark.parametrize(
@@ -253,11 +268,13 @@ def test_of_a_target_full_of_cuts_the_first_ones_are_tried():
     assert len(read(many)) == MOST_CUTS + 1
     assert read(many)[0] == (None, many, None)  # the whole of it may still be a name
     assert read(many)[-1][1] == "a"
-    long = "[[" + "x" * 800 + "#" * 199 + "]] "
-    began = time.perf_counter()
-    for one in mentions_in(long * 5000):  # 5 MB
-        assert list(readings(one.target)) == []
-    assert time.perf_counter() - began < 5  # 1 s, and 40 s when each `#` was tried
+
+    def none_is_a_name(text: str) -> None:
+        assert all(list(readings(one.target)) == [] for one in mentions_in(text))
+
+    full = "[[" + "x" * 800 + "#" * 199 + "]] "
+    few = "[[" + "x" * (999 - MOST_CUTS) + "#" * MOST_CUTS + "]] "
+    assert as_long_as(none_is_a_name, full * 1000, [few * 1000])  # 40 times when each was tried
 
 
 def test_the_names_of_personals_say_so():
@@ -325,16 +342,22 @@ def test_an_escaped_name_reads_as_itself(name):
     ],
 )
 def test_a_text_of_any_shape_takes_a_time_that_grows_with_its_length(part):
-    text = part * (500_000 // len(part)) + "\n`x` [[y]]"
-    began = time.perf_counter()
-    for one in mentions_in(text):
-        assert one.end > one.start
-    assert time.perf_counter() - began < 5  # 1 s; one that grew with its square: minutes
+    def text(length: int) -> str:
+        return part * (length // len(part)) + "\n`x` [[y]]"
+
+    def found(text: str) -> None:
+        assert all(one.end > one.start for one in mentions_in(text))
+
+    # eight times as long as them when it grows with the square of its length
+    assert as_long_as(found, text(400_000), [text(50_000)] * 8)
 
 
 def test_points_and_quotes_a_thousand_deep_take_no_longer():
-    deep = ">" * 20_000 + " a\n" + "+\n" * 100_000 + "\t" * 800 + "a\n"
-    deep += "-\t" * 800 + "a\n" + ("\t" * 800 + "b\n") * 300 + "`x` [[y]]"
-    began = time.perf_counter()
-    assert targets(deep) == ["y"]
-    assert time.perf_counter() - began < 5  # 1 s
+    def text(deep: int) -> str:
+        quotes = ">" * 25 * deep + " a\n" + "+\n" * 125 * deep + "\t" * deep + "a\n"
+        return quotes + "-\t" * deep + "a\n" + ("\t" * deep + "b\n") * 300 + "`x` [[y]]"
+
+    def found(text: str) -> None:
+        assert targets(text) == ["y"]
+
+    assert as_long_as(found, text(800), [text(100)] * 8)

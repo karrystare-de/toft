@@ -31,6 +31,7 @@ import time
 from collections import Counter
 from collections.abc import AsyncIterator, Callable
 from concurrent.futures import Future
+from dataclasses import asdict
 from typing import Any, Protocol
 
 from toft.console.changing import ENDS
@@ -90,9 +91,13 @@ class Problem(Protocol):
 
 
 def problem_shown(problem: Problem) -> dict[str, Any]:
-    """`problem` as a page reads it. `over`: there is no use in trying the same again."""
-    said = {"code": problem.code, "message": problem.message, "hint": problem.hint}
-    return said | {"over": True} if problem.code in ENDS else said
+    """`problem` as a page reads it, with the place in the call's own text that it is `at`. `over`:
+    there is no use in trying the same again."""
+    shown = {"code": problem.code, "message": problem.message, "hint": problem.hint}
+    at = getattr(problem, "at", None)  # a refused request has none
+    if at is not None:
+        shown["at"] = asdict(at)
+    return shown | {"over": True} if problem.code in ENDS else shown
 
 
 class Reads(Protocol):

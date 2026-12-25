@@ -167,7 +167,7 @@ describe('saved views', () => {
       if (to) kept.set(name, to)
       else kept.delete(name)
       return undoneBy(() => {
-        if (kept.get(name) !== (to ?? undefined)) return refused(409, 'CHANGED_SINCE', `the view ${name} was changed since`, 'Change it.', true)
+        if (kept.get(name) !== (to ?? undefined)) return refused(409, 'CHANGED_SINCE', `the view ${name} was changed since`, 'Change it.', { over: true })
         if (was) kept.set(name, was)
         else kept.delete(name)
         return {}

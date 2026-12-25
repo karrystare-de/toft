@@ -246,7 +246,7 @@ describe('adding files', () => {
 
   it('leaves a file that was added where it is once a document shows it', async () => {
     made = 0
-    const page = await show(adding({ [`POST ${UNDO}/NEW1/undo`]: refused(409, 'CHANGED_SINCE', "it can't be undone any more: a document shows it now", 'Look at it.', true) }))
+    const page = await show(adding({ [`POST ${UNDO}/NEW1/undo`]: refused(409, 'CHANGED_SINCE', "it can't be undone any more: a document shows it now", 'Look at it.', { over: true }) }))
     await drop(page, [file('a.pdf')])
     await page.press('Ctrl+Enter')
     await page.press('Alt+Z')

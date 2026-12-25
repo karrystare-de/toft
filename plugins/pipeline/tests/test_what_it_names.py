@@ -34,6 +34,8 @@ NAMES_NOTHING = {
     "filter": (),
     "group_by": ("keys", "rollup", "cube", "grouping_sets"),
     "join": ("on", "how", "suffix"),
+    "json_explode": ("column", "path"),  # a path in a text, no file's
+    "json_flatten": ("column", "prefix", "depth", "keys"),
     "lake": (),
     "limit": ("n",),
     "lookup": ("column", "mapping", "key", "value", "to", "on_missing"),
@@ -57,6 +59,8 @@ NAMES_NOTHING = {
     "var": ("name", "value"),
     "window": ("order_by", "per", "descending"),
     "write": ("mode", "keys"),
+    "xml_explode": ("column", "path", "fields"),
+    "xml_get": ("column", "path", "out"),
 }
 REAL = dict(OPS)
 ARGS = [(op, one) for op in REAL.values() for one in describe(op.args)]

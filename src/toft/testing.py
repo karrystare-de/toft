@@ -27,7 +27,8 @@ processes a test killed. `ArrowHeld` says how much Arrow held while a block ran,
 rows are never all in memory; `ctrl_c` presses Ctrl-C
 while one runs, and `ctrl_c_at` at each step of one that a test asks for. `SlowDisk` makes each
 flush of a catalog take long, and counts those one lock is held for; `wait_for_all` lets a test's
-processes start at once. `FakeServer` answers a plugin's HTTP requests (`toft.dispatch.http`) with
+processes start at once. `read_all` reads every file of a folder that others work in.
+`FakeServer` answers a plugin's HTTP requests (`toft.dispatch.http`) with
 `http_answer`s, and keeps what was sent; a server a test really runs on 127.0.0.1 takes its
 certificate from `server_certificate`. `Made` makes a home once for a test worker and gives each
 test a copy, for one that takes long to make.
@@ -597,6 +598,25 @@ def ctrl_c_at(at: Callable[[], bool], *also: ModuleType) -> Iterator[Steps]:
         on.set_events(tool, 0)
         on.free_tool_id(tool)
         on.restart_events()
+
+
+def read_all(folder: Path, wait_s: float = 10.0) -> dict[Path, bytes]:
+    """What each file under `folder` holds, for a test that looks for what no file may hold while
+    a job or a session still works there. But for a lock and SQLite's `-shm`: they hold no text,
+    and Windows lets nobody read one that is in use.
+
+    SQLite takes a catalog's `-wal` away once its rows are in the catalog itself, and Windows
+    refuses it meanwhile. Who had read the catalog before that would miss those rows. So when a
+    file can't be read, all are read again: until each could be, for `wait_s` at most."""
+    until = time.monotonic() + wait_s
+    while True:
+        try:
+            files = [path for path in folder.rglob("*") if path.is_file()]
+            return {p: p.read_bytes() for p in files if not p.name.endswith((".lock", "-shm"))}
+        except (FileNotFoundError, PermissionError):
+            if time.monotonic() > until:
+                raise
+        time.sleep(0.01)
 
 
 class ArrowHeld:

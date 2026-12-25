@@ -161,7 +161,7 @@ def test_single_select_enforced(lakes):
         "SELECT 666 AS id; SELECT * FROM (SELECT 1 WHERE false"
     )
     e = error(sql(lakes, wrapped))
-    assert e.code == "SQL_ERROR" and e.message.startswith("Parser Error")
+    assert e.code == "SQL_NOT_READ" and e.message.startswith("line 1: `)`: ")
     back = ok(sql(lakes, "SELECT max(id) AS m FROM sales.orders")).value
     assert back.to_pylist() == [{"m": 1}]  # the view is the table's, as before
     for query in (
@@ -187,7 +187,8 @@ def test_sql_run_from_inside_a_select_changes_nothing(lakes):
         f"SELECT * FROM json_execute_serialized_sql({serialized})",
         "SELECT * FROM query('SELECT * FROM read_text(''x'')')",
     ):
-        assert error(sql(lakes, query)).code in ("SQL_ERROR", "SQL_SANDBOX_REFUSED"), query
+        refused = ("SQL_ERROR", "SQL_SANDBOX_REFUSED", "NO_SUCH_TABLE")
+        assert error(sql(lakes, query)).code in refused, query
     assert ok(sql(lakes, "SELECT count(*) AS n FROM sales.orders")).value.to_pylist() == [{"n": 2}]
     setting = "SELECT current_setting('enable_external_access') AS on"
     assert ok(sql(lakes, setting)).value.to_pylist() == [{"on": False}]
@@ -254,7 +255,7 @@ def test_with_no_lake_a_query_is_internal_and_names_none():
 def test_an_archived_lake_is_not_visible(lakes):
     ok(lakes.dispatch("storage.mark", scope="crm", status="archived"))
     e = error(sql(lakes, "SELECT * FROM crm.customer"))
-    assert e.code == "SQL_ERROR" and "customer" in e.message
+    assert e.code == "NO_SUCH_TABLE" and "crm.customer" in e.message
     assert ok(sql(lakes, "SELECT 1")).classification == "internal"  # only sales is left
 
 
@@ -348,7 +349,7 @@ def test_sql_error_keeps_values_out_of_history(lakes):
     catalogs = [p for p in home.rglob("*.sqlite*") if p.is_file()]
     assert catalogs  # so the assertion below reads something
     assert all(SENTINEL.encode() not in p.read_bytes() for p in catalogs)
-    # errors about the SQL itself keep their words, so they can be fixed
+    # errors about the SQL itself say its line and its word, so they can be fixed
     e = error(sql(lakes, "SELECT nme FROM crm.customer"))
     assert "nme" in e.message and "toft dataset show" in e.hint
 
@@ -387,7 +388,7 @@ def test_an_unknown_view_gets_close_names(lakes):
         ("SELECT sales.orderz.id FROM sales.orders", '"sales"."orders"'),
     ):
         e = error(sql(lakes, query))
-        assert (e.code, e.category) == ("SQL_ERROR", ErrorCategory.INVALID_INPUT), query
+        assert (e.code, e.category) == ("NO_SUCH_TABLE", ErrorCategory.INVALID_INPUT), query
         assert f"Did you mean {near}?" in e.hint, (query, e.hint)
         assert "toft dataset tables" in e.hint
     e = error(sql(lakes, "SELECT * FROM nothing_like_it"))
@@ -403,7 +404,7 @@ def test_a_missing_function_is_not_in_the_sandbox(lakes):
         ("SELECT bogus_sum(id) FROM sales.orders", "bogus_sum"),
     ):
         e = error(sql(lakes, query))
-        assert (e.code, e.category) == ("SQL_ERROR", ErrorCategory.INVALID_INPUT), query
+        assert (e.code, e.category) == ("NO_SUCH_FUNCTION", ErrorCategory.INVALID_INPUT), query
         assert name in e.message, query
         assert "not available in the SQL sandbox" in e.hint and "built-in" in e.hint, e.hint
         assert "columns" not in e.hint, query
@@ -426,7 +427,7 @@ def test_broken_table_is_skipped(lakes):
     assert SENTINEL not in as_json(res)
     assert sorted(res.report["versions"]) == ["crm.customer", "sales.orders"]
     gone = sql(lakes, "SELECT * FROM sales.broken")  # a skipped table is no view
-    assert error(gone).code == "SQL_ERROR"
+    assert error(gone).code == "NO_SUCH_TABLE"
     assert [w.code for w in gone.warnings] == ["TABLE_SKIPPED", "TABLE_SKIPPED"]
     # the cursor reports the skipped tables when it closes
     opened = ok(lakes.dispatch("dataset.fetch_many", sql="SELECT * FROM range(5)", size=2))
@@ -609,11 +610,11 @@ REPEATS = [  # what DuckDB 2.0's own words repeat
 
 @pytest.mark.parametrize("form", REPEATS)
 def test_no_text_of_a_query_s_is_kept_when_it_fails(lakes, form, capfd):
-    """Neither in the answer nor in what the run keeps of it; the words round it are. (The
+    """Neither in the answer nor in what the run keeps of it, and none of DuckDB's words. (The
     query itself is kept, as what the call was given.)"""
     res = sql(lakes, form.format(REPEATED))
     e = error(res)
-    assert e.code == "SQL_ERROR" and "Error: " in e.message
+    assert e.category is ErrorCategory.INVALID_INPUT and "Error: " not in e.message
     shown = dict(ok(lakes.dispatch("runs.show", run_id=res.run_id)).report)
     given = (shown.pop("params")["sql"], shown.pop("about"))
     assert all("PLANTED" in text for text in given)
@@ -639,6 +640,42 @@ def test_a_python_variable_is_no_table(tmp_path):
             con.run(selected)
     finally:
         con.close()
+
+
+_DRAWS = """
+import os, sys
+from pathlib import Path
+import duckdb  # finds `first` as the process's stdout
+from toft.core.sql import sandboxed
+
+def connect():
+    con = duckdb.connect()
+    con.execute("SET progress_bar_time = 0")  # draw at once, not after two seconds
+    return con
+
+con = sandboxed(connect, None)
+os.dup2(int(sys.argv[1]), 1)  # `first` is closed, so the next file may get its number
+files = [open(f"{n}.txt", "wb") for n in range(6)]
+con.run(lambda c: c.execute("SELECT count(DISTINCT md5(i::VARCHAR)) FROM range(200000) t(i)"))
+con.close()
+print([file.name for file in files if os.path.getsize(file.name)])
+"""
+
+
+def test_duckdb_draws_no_progress_bar(tmp_path):
+    """DuckDB draws one of its own in a process without a script: a prompt, a notebook, a test's
+    worker. On Windows it draws to the handle that was stdout as it was loaded. When stdout is
+    swapped later, that handle's number may be another file's: its own spill file, once, which
+    it then called corrupt."""
+    start = (
+        "import os, sys; second = os.dup(1); first = os.open('first', os.O_CREAT | os.O_WRONLY); "
+        f"os.dup2(first, 1); os.close(first); sys.argv[1] = str(second); exec({_DRAWS!r})"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", start, "second"], cwd=tmp_path, capture_output=True, timeout=60
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.split() == [b"[]"]
 
 
 def test_spill_in_temp_scope(lakes, monkeypatch, tmp_path):

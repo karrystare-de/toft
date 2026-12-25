@@ -101,6 +101,28 @@ Plugin `toft-db` (import `toft_db`), module `db`.
   - Then `toft vault edit erp --settings user=toft_reader --secret -`. Never a superuser,
     and on Oracle never a login with DBA or RESOURCE, or EXECUTE on a procedure that
     writes: whatever the login may do, a query may make it do.
+- **A statement that is wrong says where.** `line 14: REGIN: there is no such column
+  (ORA-00904)`: the line and the word of your own text, a sentence in plain words, and the
+  database's code. The error also has the place as numbers (`at`: `line`, `column` and `length`),
+  which the console marks. A string, a number and a name in double quotes are marked and not said, as each
+  may be a value. The codes with a sentence:
+
+  | Code | What it says | Oracle, PostgreSQL |
+  |---|---|---|
+  | `NO_SUCH_COLUMN` | there is no such column | ORA-00904, 42703 |
+  | `NO_SUCH_TABLE` | there is no such table or view (or, on Oracle, this login may not see it) | ORA-00942, 42P01, 3F000 |
+  | `NO_SUCH_FUNCTION` | there is no such function | ORA-00904, 42883 |
+  | `BRACKET_MISSING` | a closing (or an opening) bracket is missing | ORA-00907, ORA-00906; any text with more of one than of the other |
+  | `SQL_NOT_READ` | the SQL cannot be read on from here, or what is missing there | ORA-00905, 00911, 00920, 00921, 00923, 00933, 00936, 01756, 03048, 03049; 42601 |
+  | `COLUMN_AMBIGUOUS` | more than one table has such a column | ORA-00918, 42702 |
+  | `NOT_GROUPED` | it is neither in GROUP BY nor inside a sum, a count or the like | ORA-00979, ORA-00937, 42803 |
+  | `AGGREGATE_MISPLACED` | a sum, a count or the like cannot stand here | ORA-00934, 42803 |
+  | `TYPES_DO_NOT_FIT` | the types of these values do not fit together | ORA-00932, 42804, 42883 |
+  | `ARGUMENTS_DO_NOT_FIT` | the function takes another number of values | ORA-00909 |
+
+  Any other code is `DB_FAILED` with the code to look up. Python's SQLite gives no place, so toft
+  asks SQLite which place of the word it means. When no place is surely the one, as for a name
+  that is wrong inside a view, the word is said and no line.
 - **Types.** Each column's type is decided before a row is read: Oracle NUMBER(p,s) and
   PostgreSQL numeric(p,s) are decimals, NUMBER(p) up to 18 digits and the integer types
   integers, DATE and TIMESTAMP timestamps (timestamptz in UTC), text and LOBs text or
@@ -168,7 +190,7 @@ Plugin `toft-db` (import `toft_db`), module `db`.
   command to run.
 - **Secrets.** A password is read from the vault for the one call that connects, and
   never appears in a report, an error, run history or a log. Errors name the driver's
-  code (ORA-01017, SQLSTATE 28P01), never its message, which may hold a host or a login.
+  code (ORA-01017, SQLSTATE 28P01), never its message, which may hold a host, a login or a value.
   A PostgreSQL failure on this side has no code and names none: no route
   (`DB_UNREACHABLE`), SSL (`DB_SSL_FAILED`) or a Kerberos login the server asked for
   (`DB_GSSAPI_FAILED`).

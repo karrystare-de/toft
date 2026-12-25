@@ -13,6 +13,7 @@ import { Compartment, EditorState, type Extension, StateEffect, StateField, type
 import {
   EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers,
 } from '@codemirror/view'
+import { type At, box as sqlBox, type Chosen, chosenNow, markWrong, type Part, partOf, send } from './box'
 import { diagrams } from './diagrams'
 import { type Known, draws, embeds } from './embeds'
 import { exact, opening, showing, textOf } from './exact'
@@ -20,7 +21,7 @@ import { files, type Takes } from './files'
 import { links } from './links'
 import { look, marked } from './look'
 import { sectionAt } from './sections'
-import { sql } from './sql'
+import { sql, writtenFor } from './sql'
 import { untaken } from './untaken'
 
 /** Where the reader was in a text: the cursor, and the first line in sight. */
@@ -42,6 +43,15 @@ export interface Editor {
   goTo: (heading: string) => boolean
   /** Draw what is known of the links that show something (`embeds.ts`). */
   draw: (known: Known) => void
+  /** Say which engine's SQL it is. */
+  written: (engine: string) => void
+  /** What a run would send now. */
+  part: () => Part
+  /** Remember that `part` is sent, for `wrong`; the word that was wrong before is no longer. */
+  sends: (part: Part) => void
+  /** Mark the word that the server refused in what was sent, and put the cursor behind it. The line
+   * it is on here; null when it was changed since. */
+  wrong: (at: At) => number | null
   close: () => void
 }
 export interface Opening {
@@ -52,6 +62,11 @@ export interface Opening {
   name: string
   /** What it is written in: Markdown when nothing is said. */
   language?: 'markdown' | 'sql'
+  /** Whose SQL it is: `oracle`, `postgres`, `sqlite`, `duckdb`. */
+  engine?: string
+  /** Hears what a run of the SQL would send, as the cursor moves; null when that is nothing, or the
+   * text is too long to say so at each step. Without it nothing here is run. */
+  chooses?: (now: Chosen | null) => void
   readOnly: boolean
   place?: Place
   /** Called after each change the reader makes. */
@@ -115,7 +130,7 @@ const forNobody = EditorView.updateListener.of(({ view }) => {
   for (const field of view.dom.querySelectorAll('.cm-panels input')) field.setAttribute('autocomplete', 'one-time-code')
 })
 
-export function openEditor({ box, text, name, language = 'markdown', readOnly, place, typed, untaken: missed, follow, sees, takes }: Opening): Editor {
+export function openEditor({ box, text, name, language = 'markdown', engine = '', chooses, readOnly, place, typed, untaken: missed, follow, sees, takes }: Opening): Editor {
   const root = box.shadowRoot ?? box.attachShadow({ mode: 'open' })
   const fixed = new Compartment()
   // a command may forget to ask whether the text is read-only (`insertNewline` does), so none can change it
@@ -130,17 +145,21 @@ export function openEditor({ box, text, name, language = 'markdown', readOnly, p
       doc,
       selection: { anchor: within(place?.cursor ?? 0) },
       extensions: [
-        exact(ends), history(), language === 'sql' ? sql : [follow ? links(follow) : [], sees ? embeds(sees) : [], colours(doc), diagrams(), EditorView.lineWrapping],
+        exact(ends), history(), language === 'sql' ? [sql(engine), sqlBox(!!chooses)] : [follow ? links(follow) : [], sees ? embeds(sees) : [], colours(doc), diagrams(), EditorView.lineWrapping],
         takes ? files(takes) : [], keys, look,
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), highlightSpecialChars(),
         highlightSelectionMatches(), search({ top: true }), forNobody,
         EditorView.contentAttributes.of({ 'aria-label': name, 'aria-description': 'Tab leaves the text' }),
-        EditorView.updateListener.of(({ docChanged }) => { if (docChanged && own) typed() }),
+        EditorView.updateListener.of(({ docChanged, startState, state }) => {
+          if (docChanged && own) typed()
+          if (chosenNow(startState) !== chosenNow(state)) chooses?.(chosenNow(state))
+        }),
         fixed.of(fixedBy(readOnly)), untaken(missed),
       ],
     }),
     scrollTo: place && EditorView.scrollIntoView(within(place.top), { y: 'start', yMargin: 0 }),
   })
+  chooses?.(chosenNow(view.state))
   return {
     text: () => textOf(view.state),
     show(other) {
@@ -166,6 +185,10 @@ export function openEditor({ box, text, name, language = 'markdown', readOnly, p
       return true
     },
     draw: (known) => { view.dispatch({ effects: draws.of(known) }) },
+    written: (now) => { view.dispatch({ effects: writtenFor.of(now) }) },
+    part: () => partOf(view.state),
+    sends: ({ from, to }) => { send(view, from, to) },
+    wrong: (at) => markWrong(view, at),
     close: () => { view.destroy() },
   }
 }

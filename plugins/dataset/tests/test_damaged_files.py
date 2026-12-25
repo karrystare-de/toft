@@ -141,7 +141,7 @@ def test_a_query_skips_the_table_or_says_what_is_wrong_with_it(one_file, damage,
                 folder,
             )
             assert "toft dataset fetch-one sales.t" in skipped.hint
-            assert error(res).code == "SQL_ERROR" and res.warnings == good.warnings
+            assert error(res).code == "NO_SUCH_TABLE" and res.warnings == good.warnings
         else:
             assert good.warnings == ()
             says("sql", res, answer, folder)

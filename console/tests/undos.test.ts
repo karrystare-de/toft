@@ -42,7 +42,7 @@ function make(what: string, more: More = {}, then?: () => void): Listed {
 const refuse = (one: Listed, code: string, message: string, over = false) => {
   const its = `POST /api/levels/acme/changes/${one.run_id}/undo`
   const before = page.answers[its] ?? {}
-  page.answers[its] = refused(409, code, message, 'Look at it.', over)
+  page.answers[its] = refused(409, code, message, 'Look at it.', { over })
   return () => { page.answers[its] = before }
 }
 /** Its answer comes when that is called. */

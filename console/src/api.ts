@@ -8,6 +8,9 @@ export interface Issue {
   /** Of a change that is not taken back: whether it can't be any more. The server says which of its
    * refusals are such an end; after any other one it can be tried again. */
   over?: boolean
+  /** Where in the text it was given, such as SQL, the words are that it is about: both from 1, and
+   * the column and how many they are in characters, line ends too. */
+  at?: { line: number; column: number; length: number } | null
 }
 export type Query = Record<string, string | number | boolean | null | undefined>
 
@@ -16,12 +19,14 @@ export class Failure extends Error implements Issue {
   readonly code: string
   readonly hint: string | null
   readonly over: boolean
+  readonly at: Issue['at']
 
-  constructor({ code, message, hint, over }: Issue) {
+  constructor({ code, message, hint, over, at }: Issue) {
     super(message)
     this.code = code
     this.hint = hint ?? null
     this.over = over ?? false
+    this.at = at ?? null
   }
 }
 

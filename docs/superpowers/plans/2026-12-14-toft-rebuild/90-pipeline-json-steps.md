@@ -7,7 +7,7 @@ the run.
 
 **Blocked by:** 86 Pipeline: core steps
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Design:** "Step catalogue", "Expressions", "Execution"
 
@@ -15,13 +15,16 @@ the run.
 
 ## Acceptance criteria
 
-- [ ] `json_flatten(column, prefix=None, depth=1)` finds the keys in the data and adds one
+- [x] `json_flatten(column, prefix=None, depth=1)` finds the keys in the data and adds one
       column per key, named with the prefix; a nested object flattens to `depth` levels, with
       exact output in a test.
-- [ ] `json_explode(column, path)` gives one row per element of the array at `path`, with
+- [x] `json_flatten(column, keys=[...])` makes exactly these columns, in this order, whatever the
+      rows hold: a missing key is null, a broken row is null and counted, and other keys are left
+      out. It is the way to the same columns every day. *(Added in review, 2026-12-25.)*
+- [x] `json_explode(column, path)` gives one row per element of the array at `path`, with
       exact output in a test.
-- [ ] A row whose JSON is broken gives NULL, and the run goes on.
-- [ ] Both give the same rows as saved steps and as direct functions, and a pipeline that uses
+- [x] A row whose JSON is broken gives NULL, and the run goes on.
+- [x] Both give the same rows as saved steps and as direct functions, and a pipeline that uses
       them runs in main.
-- [ ] The plugin's README shows both steps with an example, and this ticket's status in the
+- [x] The plugin's README shows both steps with an example, and this ticket's status in the
       plan is updated.

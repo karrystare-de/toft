@@ -4680,8 +4680,13 @@
         "idle_s": 480.0,
         "error": {
           "code": "READ_ONLY_SQL",
-          "message": "the SQL starts with DELETE: only a query (SELECT or WITH or VALUES ...) may run",
-          "hint": "A fetch or a download runs one query, read-only: SELECT ... or WITH ... SELECT ..., with no PL/SQL, no sequence's NEXTVAL, and nothing that changes, sets or calls anything. Change data with the database's own tools."
+          "message": "line 1: the SQL starts with DELETE: only a query (SELECT or WITH or VALUES ...) may run",
+          "hint": "A fetch or a download runs one query, read-only: SELECT ... or WITH ... SELECT ..., with no PL/SQL, no sequence's NEXTVAL, and nothing that changes, sets or calls anything. Change data with the database's own tools.",
+          "at": {
+            "line": 1,
+            "column": 1,
+            "length": 6
+          }
         },
         "run_id": "01K00000000000000000000069",
         "batches": 0,
@@ -10529,8 +10534,9 @@
           "problem": {
             "code": "INVALID_PIPELINE",
             "message": "revision 1 of the pipeline `spoilt`: it uses ops this toft does not have: `teleport`",
-            "hint": "Upgrade toft if a newer one saved it, or save it with the ops this one has: add, api, blank_to_null, cagr, cast, check, dedupe, drop, drop_empty_rows, explode, file, fill_null, filter, group_by, join, lake, limit, lookup, map, pct_change, pivot, ratio_to_total, rename, reorder, sample, select, slice, sort, source, sql, standardize_case, top_n, trim, union, unpivot, var, window, write.",
-            "category": "INVALID_INPUT"
+            "hint": "Upgrade toft if a newer one saved it, or save it with the ops this one has: add, api, blank_to_null, cagr, cast, check, dedupe, drop, drop_empty_rows, explode, file, fill_null, filter, group_by, join, json_explode, json_flatten, lake, limit, lookup, map, pct_change, pivot, ratio_to_total, rename, reorder, sample, select, slice, sort, source, sql, standardize_case, top_n, trim, union, unpivot, var, window, write, xml_explode, xml_get.",
+            "category": "INVALID_INPUT",
+            "at": null
           },
           "steps": 2,
           "reads": [
@@ -10881,8 +10887,9 @@
         "problem": {
           "code": "INVALID_PIPELINE",
           "message": "revision 1 of the pipeline `spoilt`: step `store`: `teleport` is no op",
-          "hint": "In step `store`: The ops are add, api, blank_to_null, cagr, cast, check, dedupe, drop, drop_empty_rows, explode, file, fill_null, filter, group_by, join, lake, limit, lookup, map, pct_change, pivot, ratio_to_total, rename, reorder, sample, select, slice, sort, source, sql, standardize_case, top_n, trim, union, unpivot, var, window, write.",
-          "category": "INVALID_INPUT"
+          "hint": "In step `store`: The ops are add, api, blank_to_null, cagr, cast, check, dedupe, drop, drop_empty_rows, explode, file, fill_null, filter, group_by, join, json_explode, json_flatten, lake, limit, lookup, map, pct_change, pivot, ratio_to_total, rename, reorder, sample, select, slice, sort, source, sql, standardize_case, top_n, trim, union, unpivot, var, window, write, xml_explode, xml_get.",
+          "category": "INVALID_INPUT",
+          "at": null
         },
         "warnings": []
       },

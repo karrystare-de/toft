@@ -108,7 +108,7 @@ it('says that today has no log yet, starts it with the cursor in its text, and t
 })
 
 it('asks for a log to be taken back after what was typed in it, and keeps it when the console says that it was written in', async () => {
-  const since = refused(409, 'CHANGED_SINCE', "it can't be undone any more: its text was changed since", 'Look at it.', true)
+  const since = refused(409, 'CHANGED_SINCE', "it can't be undone any more: its text was changed since", 'Look at it.', { over: true })
   const page = await open('/l/acme/daily', served(DAILY.before, { [`POST ${AT}/changes/${STARTED}/undo`]: since }))
   await page.press('Alt+M')
   await written(page)

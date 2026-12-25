@@ -93,6 +93,7 @@ def never(*_given):
 @pytest.mark.parametrize(
     ("kind", "way"),
     [(kind, "select") for kind in OpKind if kind not in (OpKind.SQL, OpKind.SLICE)]
+    + [(kind, "batches") for kind in OpKind if kind is not OpKind.PYTHON]
     + [(kind, "check") for kind in OpKind if kind is not OpKind.CHECK]
     + [(kind, "call") for kind in OpKind if kind not in (OpKind.SOURCE, OpKind.WRITE)]
     + [(kind, "makes") for kind in OpKind if kind is not OpKind.SLICE],
@@ -101,7 +102,8 @@ def test_an_op_says_how_its_own_kind_runs(kind, way):
     """The runner looks at the kind's own function, so another's would never be called."""
     error = refused(replace(KEEP, kind=kind, expressions=(), **{way: never}))
     assert error.code == "INVALID_OP" and f"`{way}`" in error.message
-    assert all(f"`{name}`" in error.hint for name in ("select", "check", "call", "makes"))
+    ways = ("select", "batches", "check", "call", "makes")
+    assert all(f"`{name}`" in error.hint for name in ways)
 
 
 def test_a_slice_says_what_it_keeps_under_which_name():

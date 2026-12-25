@@ -103,7 +103,7 @@ const detailOf = (place: number) => props.told?.verdicts.find((one) => one.step 
     <h3>SQL</h3>
     <ErrorBox v-if="sql?.failure" :issue="sql.failure" />
     <template v-else-if="sql?.said">
-      <SqlEditor :key="sqlOf" v-model="text" :label="`The SQL of step ${visible(step.id)}`" read-only />
+      <SqlEditor :key="sqlOf" v-model="text" :label="`The SQL of step ${visible(step.id)}`" engine="duckdb" read-only />
       <p v-if="sql.said.more" class="muted small">{{ many(sql.said.more, 'more character') }} are not shown.</p>
     </template>
     <p v-else class="muted">Asking for its SQL…</p>

@@ -7,10 +7,10 @@ name it. Which args are expressions, and which columns come out, are the op's to
 a document's expressions are read before anything runs.
 
 It says how its steps run as well: an SQL op writes the SELECT that makes the step's rows
-(`select`), a check gives the rules its input is tested against (`check`), and a source or a
-write names the operation that brings rows in or takes them out (`call`). `child_call` adds what
-every source or write is told, and `toft_pipeline.runner` does the rest, so an op never sees a
-row, a file or a path.
+(`select`), one in Python makes them of its input's, a batch at a time (`batches`), a check gives
+the rules its input is tested against (`check`), and a source or a write names the operation that
+brings rows in or takes them out (`call`). `child_call` adds what every source or write is told, and
+`toft_pipeline.runner` does the rest, so an op never sees a file or a path.
 
 A slice, and a constant, keep something under a name beside the chain: `makes` says what, so that
 the steps after it are known to need it (`toft_pipeline.names`).
@@ -28,7 +28,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from toft.contracts import Issue
 from toft.core.classification import Classification
@@ -36,6 +36,9 @@ from toft.core.config import Config, field_types, union_members
 from toft.core.dsl import Compiled, TypeOf, VariableKind
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.params import Params, describe
+
+if TYPE_CHECKING:
+    import pyarrow as pa
 
 # What a step's id, an op and an op's arg are called. An id names its step's file and its
 # view in SQL; an op's name and its args are Python's in a notebook.
@@ -102,15 +105,22 @@ class Made:
         return f"`{self.called}`"
 
 
+# The rows that a SELECT gives
+type Look = Callable[[str], Sequence[tuple[Any, ...]]]
+
+
 @dataclass(frozen=True)
 class Input:
     """An input of an SQL step, as the step's SELECT reads it: the view that holds its rows,
     quoted already, and each of its columns with its DuckDB type, in order. `type_of` asks DuckDB
-    for the type of a part of an expression over them."""
+    for the type of a part of an expression over them. `look` gives the rows of a SELECT of
+    toft's own over the view, a few that Python holds: an op whose columns, or what it says of the
+    rows, come from their values looks at them first."""
 
     view: str
     columns: Mapping[str, str]
     type_of: TypeOf | None = field(default=None, repr=False, compare=False)
+    look: Look | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -161,9 +171,51 @@ type Resolve = Callable[[Any, Mapping[str, Any], SavedStep | None, Ask], Mapping
 # those the same step had in the revision before: args in place of its own, and what to say of it
 type Pin = Callable[[Any, Mapping[str, Any], Ask], tuple[Mapping[str, Any], Issue | None]]
 
+
+@dataclass(frozen=True)
+class Unread:
+    """The rows whose text a step could not read as what it takes, so it made null of it and went
+    on. `rule` says what the text would have to be, as a rule's type does (`valid_json`), and
+    `rows` how many are not. `why` follows their count in the warning, `3 rows ...`. No part of a
+    text is in it.
+
+    `in_part`: the text was read, and holds nothing of what is looked for, or more than is taken."""
+
+    rule: str
+    rows: int
+    why: str
+    hint: str
+    in_part: bool = False
+
+
+@dataclass(frozen=True)
+class Reading:
+    """The SELECT of a step that reads text, and what it says of its rows, all it looked for: one
+    that no row broke has 0 `rows`."""
+
+    query: Compiled
+    unread: tuple[Unread, ...]
+
+
 # An SQL step's SELECT, from its args, its inputs and each variable's kind. A variable's value
 # is in none of it: the runner binds what `Compiled` names.
-type Select = Callable[[Any, tuple[Input, ...], Mapping[str, VariableKind]], Compiled]
+type Select = Callable[[Any, tuple[Input, ...], Mapping[str, VariableKind]], Compiled | Reading]
+
+
+@dataclass(frozen=True)
+class Reshaped:
+    """What a step in Python makes of its input: the columns that come out, their rows as somebody
+    takes them, a few MiB at a time, and once all are taken what it says of the text it read, as
+    `Reading` does."""
+
+    schema: pa.Schema
+    rows: Iterator[pa.RecordBatch]
+    unread: Callable[[], tuple[Unread, ...]]
+
+
+# How a step in Python makes its rows, from its args, its input's columns and the rows of it, which
+# come a few MiB at a time. Its `Input` has no view to ask: there is no DuckDB
+type Batches = Callable[[Any, Input, pa.RecordBatchReader], Reshaped]
 
 
 @dataclass(frozen=True)
@@ -176,9 +228,9 @@ class Op:
     them, or a mapping of a name to each. `calls` names those that hold calls over many rows
     in the same way (`toft_pipeline.over_rows`), each with an expression in it. `sql` names the
     arg that holds SQL text, which a saved pipeline is shown with by its sha256. `select` is
-    how an SQL op's step runs, `check` how a check's does, and `call` how a source's or a
-    write's does; a pipeline with an op that has none can be saved, and not run
-    (STEP_NOT_RUNNABLE).
+    how an SQL op's step runs, `batches` how one in Python does, `check` how a check's does, and
+    `call` how a source's or a write's does; a pipeline with an op that has none can be saved, and
+    not run (STEP_NOT_RUNNABLE).
 
     Of a slice: `makes` says what it keeps under a name, and `select` the rows it cuts, when that
     is no constant. `lake` names the arg that holds a lake table a step may read in place of an
@@ -200,6 +252,7 @@ class Op:
     calls: tuple[str, ...] = ()
     sql: str | None = None
     select: Select | None = None
+    batches: Batches | None = None
     check: Callable[[Any], Check] | None = None
     call: Callable[[Any], Call] | None = None
     makes: Callable[[Any], Made] | None = None
@@ -281,6 +334,7 @@ def child_call(
 
 _RUN_BY = {
     "select": (OpKind.SQL, OpKind.SLICE),
+    "batches": (OpKind.PYTHON,),
     "check": (OpKind.CHECK,),
     "call": (OpKind.SOURCE, OpKind.WRITE),
     "makes": (OpKind.SLICE,),
@@ -354,8 +408,8 @@ def _refuse_other_way_to_run(op: Op) -> None:
         if getattr(op, name) is not None and op.kind not in kinds:
             raise _invalid(
                 f"the op `{op.name}` is a {op.kind}, which has no `{name}`",
-                "An SQL op has `select`, a check has `check`, a source or a write `call`, and a "
-                "slice `makes` and `select`.",
+                "An SQL op has `select`, one in Python `batches`, a check `check`, a source or a "
+                "write `call`, and a slice `makes` and `select`.",
             )
     if op.kind is OpKind.SLICE and op.makes is None:
         raise _invalid(

@@ -29,7 +29,7 @@ DownloadFormat = Literal["parquet", "csv", "sql"]
 ROW_FORMATS = ("parquet", "csv")  # a query's rows; `sql` is the DDL of objects
 SQL_HELP = (
     "The query: one SELECT (or WITH ... SELECT); its values go in binds, as :name (Oracle, "
-    "SQLite) or %(name)s (PostgreSQL)."
+    "SQLite) or %(name)s (PostgreSQL). A wrong one is told by its line and its word."
 )
 BINDS_HELP = (
     "The query's bind values by name, e.g. region=EU: text, numbers, true/false or null. "

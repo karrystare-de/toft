@@ -41,7 +41,7 @@ from toft.dispatch import (
 from toft.session import Session, TenantCommands, operations
 from toft.sessions import MODULE as SESSIONS
 from toft.storage import MODULE as STORAGE
-from toft.testing import make_tenants
+from toft.testing import make_tenants, read_all
 
 START_S = 30  # the longest a test waits for a console to start, answer or stop
 
@@ -242,19 +242,10 @@ class Browser:
 
 
 def kept_under(folder: Path, but: str = "") -> bytes:
-    """What all files under `folder` hold, but the locks and what is in its folder `but`. The
-    session of a started call closes after its answer is there, and SQLite then puts a catalog's
-    `-wal` in it and takes that and `-shm` away: when a file goes meanwhile, all are read again."""
-
-    def read() -> bytes | None:
-        files = [p for p in folder.rglob("*") if p.is_file() and p.suffix != ".lock"]
-        own = [p for p in files if p.relative_to(folder).parts[0] != but]
-        try:
-            return b"".join(p.read_bytes() for p in own)
-        except FileNotFoundError:
-            return None
-
-    return until(read)
+    """What all files under `folder` hold (`read_all`), but for what is in its folder `but`. The
+    session of a started call closes after its answer is there, and changes files as it does."""
+    held = read_all(folder).items()
+    return b"".join(data for path, data in held if path.relative_to(folder).parts[0] != but)
 
 
 def until[T](true: Callable[[], T]) -> T:

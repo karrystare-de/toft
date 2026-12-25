@@ -4333,8 +4333,9 @@ when it was built (Task 19)").
 
 **Run history keeps the query *(owner, 2026-12-22)*.** A fetch's `sql` is recorded as typed,
 through the secret scrubber (`toft.core.redact`): a token, a password or a connection string
-in it is hidden. A value it quotes (`WHERE customer = 'ACME'`) is kept with it, and DuckDB's
-parser and binder errors keep their words, which can repeat part of the query.
+in it is hidden. A value it quotes (`WHERE customer = 'ACME'`) is kept with it. What the run
+keeps of a refusal is toft's own: the line, the column and the name that is wrong, and none of
+DuckDB's words *(ticket 121)*.
 
 ### Settled when it was built (Task 18a)
 
@@ -4690,7 +4691,19 @@ SQL over lake tables: `dataset.fetch_*(sql=...)`, with the statement test in cor
 - **Errors.** `sql_error` maps DuckDB's errors (see "`toft.core`"); a failure while the
   result streams comes through Arrow as an `OSError` carrying DuckDB's message, so it names
   DuckDB's kind when that is on the allowlist (`the query failed (Conversion Error)`), else
-  `OSError`, and keeps nothing after it. An unknown table (`CatalogException`, `BinderException`) gets the
+  `OSError`, and keeps nothing after it. A query that is wrong as it is written says the line, the
+  word and a sentence *(ticket 121)*, as a refused statement of a database does (see "db"):
+  `line 2: regin: there is no such column`, `NO_SUCH_COLUMN`. The place is DuckDB's own: with
+  `errors_as_json`, which only the connection of a person's query sets, an error is data with the
+  first byte and the length of what it is about (UTF-8, from 0). A query that is asked for as rows
+  has none, so a refused one is asked once more behind `EXPLAIN`, which runs nothing, and the place
+  is counted back. Some functions are DuckDB's macros (`list_max`), and a place can be one in the
+  macro's own text: it counts only when the wrong name stands there, and with no name only when the
+  query calls no macro. With no place (a name in `EXCLUDE` or `USING`) the word is said and no
+  line. The rest of DuckDB's words is dropped: what no sentence is for says `DuckDB cannot run it as
+  it is written (Binder Error)`, as `SQL_ERROR`. A step of a pipeline and an `sql` rule keep
+  DuckDB's words, as before.
+  An unknown table gets the
   closest view in the hint (`Did you mean "sales"."orders"?`), else the views it can read; an
   unknown function (an extension's, as `delta_scan`, or a misspelt one) gets a hint that the
   sandbox runs DuckDB's built-in functions only; an unknown column points to
@@ -5803,6 +5816,30 @@ Ported from `git show dc3289409f21:src/debox/modules/database/`.
   - Rejected: relying on the text screen alone (a parser to keep in step with each dialect;
     the servers refuse most writes already), and refusing every function call (a query
     calls functions all the time: `upper`, `coalesce`, `to_char`).
+- **A refused statement says the line and the word** *(ticket 121)*: `line 14: REGIN: there is no
+  such column (ORA-00904)`, as `NO_SUCH_COLUMN`. The error has the place as numbers too
+  (`HandlerError.at`, `Issue.at`: `line` and `column`, from 1, and `length`, in letters of the SQL
+  as it was sent), which run history keeps. A page marks exactly those letters: which words an error
+  is about is read in one place, the server. Where the SQL ends too early they are its last word. The
+  driver's message is kept nowhere.
+  - **The place** is the driver's own. Oracle's offset (`_Error.offset`) counts bytes of UTF-8 from
+    0, as `DBMS_SQL.LAST_ERROR_POSITION` says of itself; where no word starts at that byte it is
+    read as letters, for a database that keeps another character set. 0 is no place: thin mode then
+    gives the rows it read. PostgreSQL's `statement_position` counts letters from 1 in what psycopg
+    sent, so the `DECLARE ... CURSOR FOR` before the text is taken off, and `$1` and `%` are read
+    back as `%(region)s` and `%%`. Python's `sqlite3` has none (`sqlite3_error_offset` is not in the
+    module), so toft asks SQLite for it, with EXPLAIN, which runs nothing. SQLite reads a word and a
+    name in any case and says the wrong one back as the text writes it: toft writes half of the
+    places in the other case, and the answer says in which half it is, until one is left. A sign or
+    a number has no letters: there the text is cut short after each one, and the first cut that is
+    refused in the same words is the place.
+  - **No line is better than a wrong one.** An answer that fits none of the places (a name inside a
+    view, a name without the letters a to z) is no place: the word is said and no line.
+  - **The word** is said only when it is a plain name or a sign of the text, or a bind: a string, a
+    number and a name in double quotes may be a value, and are marked and not said.
+  - **The sentences** (`toft.core.sql_text`, one `Fault` each) are for the commonest codes, by a
+    table in each engine. A text with more `(` than `)` says so, whatever the code. Any other code
+    says what it said before, with the line.
 - **Not ported *(call)*:** the old `--reuse` extraction cache. Extracts land in the lake, which
   keeps versions.
 
@@ -6731,8 +6768,8 @@ Every step is also a direct function, but the sources, `write` and `var`.
 | Combining | `join(left, right, on, how=inner\|left\|full\|anti\|semi)`, `union(by_name=True)`, `lookup(column, mapping, on_missing=error\|null)`, or `lookup(input, table, column=..., key=..., value=...)` with a second input to look in |
 | Shape | `group_by(keys, agg={out: "sum(x)"})` with `rollup=True` / `cube=True` / `grouping_sets=[...]` and a `level` column, `pivot(on, values, agg)`, `unpivot(columns, name, value)`, `explode(list column)` |
 | Analytics | `window` with `row_number`, `rank`, `dense_rank`, `lag`/`lead`, `first`/`last`, cumulative `sum`/`count`/`min`/`max`/`product`, moving average; `ratio_to_total(col, per)`; `pct_change(col, order_by, per)`; geometric mean (`geomean`), compound growth (`cagr`) |
-| JSON | `json_flatten(col, prefix)`, `json_explode(col, path)` |
-| XML | `xml_get(col, path)`, `xml_explode(col, path, fields)`: parsed in Python with `defusedxml`; paths are an XPath subset (element steps, `//`, `@attr`, `text()`) |
+| JSON | `json_flatten(column, prefix=None, depth=1, keys=None)`, `json_explode(column, path)` *(ticket 90)* |
+| XML | `xml_get(column, path, out)`, `xml_explode(column, path, fields)`: parsed in Python with `defusedxml`; paths are an XPath subset (element steps, `//`, `@attr`, `text()`) *(ticket 91)* |
 | Escape hatch | `sql("select ... from input")`; inputs are visible as views by step id, and as `input`, or `input_1`, `input_2` when there are several; only one `SELECT` statement is allowed, using the old statement-type check (`toft.core.sql`) |
 | Checks | the rules of "Quality rules" but `relationship`, which reads another table, each `level="error"\|"warn"` (an error stops the run); they are compiled by `toft.core.rules` and run on the step's Parquet with the run's DuckDB, in the run's process (main or the pipeline's runtime), with no dataset call |
 | Slices and variables | `slice(name, from_=step or table, where=expr, columns=[...], offset=, length=, distinct=True)`: an operation that cuts rows and columns out of its input and **stores the result under `name`, not in the step chain**. One column gives a variable: a distinct list (the usual case, for example the customer ids touched today) or a scalar. Later steps use it as `filter("id in :ids")`, or `:ids` in a `sql` step. A list compiles to a subquery over its Parquet file, and a scalar to a bound parameter. Several columns give a temporary table, visible by `name` to later `sql`, `join` and `lookup` steps for the rest of the run. `scalar=True` makes the one column a scalar *(ticket 89)*. `var(name, value)` sets a constant. Any variable can be overridden with `p.run(name=value)` |
@@ -6926,12 +6963,122 @@ the args and an example.
 - **`toft.pipeline.slice(table, ...)`** gives the rows it cuts, with their own column names. Its
   `where` has no variables, as no direct function's has.
 
+**Settled when it was built *(ticket 90, calls)*: JSON steps.** The plugin's README has the args and
+an example.
+- **The keys are looked for as the step runs** (`Input.look`): a few rows of DuckDB's that Python
+  holds, one question for each level of objects, before the step's own SELECT. The columns come in
+  the order of their names, whichever thread found a key first. They are the one case where a
+  column's name is not written by somebody: the ticket asks for it, and the README says that keys
+  which are people's names go to run history as such.
+- **`keys` is the way to the same columns every day.** `keys=["no", "customer.id"]` makes these
+  columns, in this order, whatever the rows hold, so nothing is looked for first and a later step is
+  tested against them as the pipeline is saved. A missing key is null, a broken row is null and
+  counted as without `keys`, and other keys are left out. An entry is written as `path` of
+  `json_explode` is, without the `$.`: one grammar, with quotes for a key that has a dot in it. None,
+  one twice, and one that would be a column there is are refused as the pipeline is saved, and so is a
+  `depth` beside them. *Rejected:* `json_get` in an `add` step, which was the advice before: it fails
+  the run on one broken row, rounds a long number, and takes the first of two equal keys.
+- **At most 1,000 keys, of 1,000 characters each.** DuckDB goes through an object's keys once for
+  each one asked for, so 2,000 rows of 1,000 keys take 5 s and of 4,096 over a minute; and an object
+  that wide has values for keys, which belong in rows.
+- **Another day may have other columns.** A later step that names a missing one is refused, and an
+  append is `SCHEMA_MISMATCH`: nothing is written beside what was there.
+- **Every new value is a text.** *Rejected:* a type found in the rows, which
+  is another one the day a number is `"n/a"`, and rounds an id of 20 digits.
+- **No digit is lost.** DuckDB reads a number with a point or an exponent as a DOUBLE:
+  `19.990000000000000000001` became 19.99 without a word. So a number of 16 signs or more, or
+  with an exponent of three digits, is put in quotes between two marks before DuckDB reads the text,
+  and they are taken off what comes out. The mark is the MD5 of the row's own text, so nothing that
+  stands in the text is taken for it. *Rejected:* a fixed mark, which a text can hold and then loses.
+  Texts are gone over as wholes, so a number in one is not touched.
+- **A row that can't be read is null, counted and told.** DuckDB's own functions fail on broken JSON
+  with the row's text in the error. It takes `NaN`, `Infinity` and `[1,]` for JSON, which a cast makes
+  a number of that is none; they are looked for, and count as not read. Of an object with a key twice it takes the first and other
+  readers the last, so neither is taken where the step looks into it. Which rows those are is asked
+  of the text alone, level by level (`$.*`), before any key is looked for: a row that is not read
+  gives no column, and its keys refuse nothing. `select` of an op may give a
+  `Reading`: its query with what it could not read (`Unread`). The run tells it as `TEXT_NOT_READ`
+  and as findings of level `warn`, which is what a check has, so run history and the console show
+  them with no new field; a direct function gives a Python warning. *Rejected:* a column that marks
+  the broken rows, which every later step and the lake would carry, and an error, which would stop
+  a day's load for one row.
+- **`json_flatten` keeps the text, `json_explode` puts the element in its place.** The first makes
+  one row of one, and the text tells a null of the JSON from a key that is not there and from a
+  broken row. The second repeats the row, and with it a text as long as all its elements.
+- **A key that is an object in one row and something else in another** has, below `depth`, the
+  columns of the object's keys and one of its own, for what is no object. An empty object is `{}`
+  there. A key that is empty is a column with a `prefix`, and an object under one stays JSON:
+  DuckDB has no path through it.
+- **`path` is one place:** keys and places in a list from `$` down. DuckDB would take `$..a`, `$.*` and
+  `[-1]` too, and give a list of what it finds, or null; those are refused as the pipeline is saved.
+- **Sizes.** On 1,000,000 rows of 226 MB each step took 4 to 7 s of DuckDB's and gave the same rows
+  each time. 200,000 levels of nesting, a text of 50 MB and a list of 1.2 million elements went
+  through.
+
+**Settled when it was built *(ticket 91, calls)*: XML steps.** The plugin's README has the args, the
+paths and an example.
+- **A path means what XPath says,** but for names: one is found without its namespace, as `file` finds
+  the elements of an XML file, and a prefix in a path is left out. Capitals count. An attribute
+  without a namespace comes before one in one, and two of one name are several values, as two
+  elements are. `path` starts at the document, with `/` or `//`, and each of `fields` in the element,
+  so `.//sku` is at any depth in it. What toft doesn't read (`[2]`, `..`, `.`, `*`, an axis, a
+  function, `|`) is refused as the pipeline is saved, with the step that does it instead.
+  *Rejected:* a mapping of prefixes as an arg; and ElementTree's own paths, which need a tree of the
+  document, and end in no attribute and no text.
+- **Every value is a text, as written,** with its white space: `trim`, `blank_to_null` and `cast` are
+  steps already. An element's value is all the text in it, and `text()` its own, in one piece. An
+  empty element or attribute is null, as a missing one is: a reader of the table can do nothing with
+  the difference.
+- **Of several, `xml_get` takes the first** in the document, as a step makes one row of one, and says
+  in how many rows there were more. A path that ends with `[1]` says that the first is meant, and
+  isn't counted: a warning that each day's run gives is one nobody reads. That is `(//total)[1]` in
+  XPath, whose `//total[1]` is the first in each element. *Rejected:* an error, which would stop a
+  day's load for one row.
+- **A new column takes the place of no other** but the XML's, which goes: a field `id` would else
+  overwrite the table's `id` without a word.
+- **No row goes missing.** `xml_explode` keeps a row with no such element, or with no XML, with nulls
+  in its fields, as `explode` and `json_explode` do. The XML column is not in its rows: each would
+  repeat the whole document.
+- **What a step says of its rows is a count,** as the JSON steps do it (`Unread`, with findings of
+  level `warn`): how many hold no XML, are unsafe or take too much (`TEXT_NOT_READ`), have more than
+  one value, and, when it is so of all of them, that nothing is at `path` or for a field
+  (`TEXT_READ_IN_PART`, as `json_explode` says it of its path). The last two are the only sign of a
+  path with a slip in it.
+- **A document made to do harm is a null, and counted.** defusedxml stops at the first entity a
+  document declares, and fetches nothing. toft refuses three more that it lets through: an
+  attribute's default, which every element of the document would get (100 kB of it in 20,000
+  elements is 2 GB to go through); the use of an entity that a DTD outside declares, which the parser leaves
+  out of the text without a word; and size: over 256 elements in one another, as in the other
+  readers, a tag or a comment over 16 MiB, which the parser holds whole with an object for each
+  attribute, or too much that comes of it. What comes of it is counted as the memory it takes in
+  Python, each row, value and text: 512 MiB at most, and 64 times the document, as elements in one
+  another each give all the text in them.
+- **There is no tree.** A document is followed as it is parsed, all of a step's paths at once, and
+  only the values found are kept, so a step holds a document, its values and some 16 MiB of rows.
+- **The encoding a document declares is not looked at.** The column is text, whatever the file was
+  in, and a declaration of `utf-16` that a source left there would fail every row.
+- **A batch has at most 10,000 rows and some 16 MiB,** coming in and going out: 10,000 rows of 1 MB
+  are 10 GB. `toft.core.arrow.parquet_reader` reads a step's file so, for these steps and for
+  `dataset.write` alike; no dataset scanner is in it. A file has a text that many rows share once,
+  so a text column with a wide one is read as a dictionary and cut by what its rows take. One that
+  is in many lists or structs is not found so: such a batch may be far larger.
+- **Sizes.** On a busy computer, in one thread: 1,000,000 documents of 130 bytes in 70 s, some half
+  of it to make a parser for each; 1,000 of 1 MB in 95 s (`xml_get`) and 275 s (`xml_explode`,
+  12,000,000 rows of five fields). The memory grew by 40 to 200 MiB. One document of 50 MB takes less
+  than a second when it is one text, and up to 50 s when it is 12 million elements; 630,000 order
+  lines with four fields took 22 s and 270 MB. The most memory was 550 MB, for a text in 200
+  elements in one another, which is then refused. 3 million attributes in one element, 100,000
+  levels and a billion laughs are refused at once.
+
 ### Execution
 
 - A run plans the steps in topological order. DuckDB-only stretches are compiled into SQL over
   views of their inputs and run in a sandboxed in-memory DuckDB, one per step *(ticket 83)*.
-  Sources, XML steps and writes run as their own operations through the Dispatcher (sources and
-  writes as the planned children of the run, in the pipeline's runtime, or in main).
+  Sources and writes run as their own operations through the Dispatcher, as the planned
+  children of the run, in the pipeline's runtime, or in main. An XML step runs in the run's own
+  process, a batch at a time, and a direct function with the same code *(call, ticket 91)*: an
+  operation of its own would need a plan, a row in run history and a level for rows that never leave
+  the run, and gives nothing that the run doesn't have.
 - **Nothing is held in memory between steps (decided by the owner).** Every step's output
   (tables, slices, list variables) is written to a Parquet file in the run's temp
   scope, `<step-id>.parquet` *(owner: a pipeline has no folder)*. Memory holds only references:
@@ -7874,6 +8021,17 @@ place where every button registers its key. The keys it replaces are gone the sa
 Alt+Z is the second key for Undo, never the one a notice shows: UniKey can use it to switch
 Vietnamese typing. In a SQL box Ctrl+Enter runs the words that are picked, else the statement that
 the cursor is in.
+
+A SQL box has keys of its own, and they stand under it *(ticket 121)*: Ctrl+/ comments lines in and
+out, Ctrl+] and Ctrl+[ move them in and out, and F6 goes to the rows and back. Enter keeps the indent,
+brackets and quotes close themselves, and Tab leaves the box: it never indents, or the keyboard would
+have no way out. The page cuts a text into statements, and only there: the server gets one statement,
+and refuses two. What ends a statement (a `;`, on Oracle also a line that holds only `/`) and the
+comments behind it are no statement, on the page and on the server: a second one that Ctrl+/ comments
+out does not break the first. Words that hold two statements don't run. After a refusal the word is marked, and the
+cursor stands behind it without picking it, or the next Ctrl+Enter would run that word alone. A
+refusal belongs to the statement that it was asked for: one that comes when another was sent since is
+told with its line, and marks nothing.
 
 The letters after G, as the owner approved them (ticket 112). The menu shows them, and so does a list
 that opens a third of a second after G. Quick capture has none, as it has a key of its own.

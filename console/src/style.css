@@ -679,6 +679,7 @@ aside.of-operation { width: 260px; }
 .sql:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
 .sql.is-fixed { --sql-ground: var(--soft); }
 .form-box .sql { --sql-most: 260px; }
+.sql-keys { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 11.5px; color: var(--muted); }
 .diff-box { max-height: 520px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
 .changes { font: 12px/1.6 var(--mono); }
 .changes td { padding: 0 8px; border: 0; }

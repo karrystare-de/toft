@@ -577,7 +577,7 @@ describe('one scope', () => {
       expect(undo(page)).toHaveLength(0)
     })
     it('whose Undo failed: why, and what there is now', async () => {
-      const page = await trashed({ report: file, ...madeBy('R') }, { 'POST /api/levels/acme/changes/R/undo': refused(409, 'FILE_EXISTS', 'something is in its place', 'Do this.', true) })
+      const page = await trashed({ report: file, ...madeBy('R') }, { 'POST /api/levels/acme/changes/R/undo': refused(409, 'FILE_EXISTS', 'something is in its place', 'Do this.', { over: true }) })
       const counts = page.of('/storage/sizes', 'POST').length
       await page.press('Alt+Z')
       await later(1000)
