@@ -32,6 +32,7 @@ from typing import Any, ClassVar
 
 from toft.core.descriptions import checked_tags, description
 from toft.core.errors import HandlerError
+from toft.core.kept import marks
 from toft.core.names import name_problem, same_name_key
 from toft.core.params import Params
 from toft.core.personal import own_part, personal_part
@@ -320,7 +321,9 @@ class Preset(Kind):
             raise NotACopy(shown.warnings[0].message)
         kept_to: tuple[GivenName, ...] = ()
         if down and (takes := _params_of(context, operation)) is not None:
-            params, kept_to = own_names(takes, params), _kept_to(named_by(takes, params))
+            given = _known(takes, params)
+            kept_to, own = _kept_to(named_by(takes, given)), own_names(takes, given)
+            params = {n: own.get(n, v) for n, v in params.items() if n in own or n not in given}
         return Thing(
             id=line["id"],
             type=self.type,
@@ -343,7 +346,8 @@ class Preset(Kind):
         params = _json_object(texts["params"], "params")
         if (takes := _params_of(context, thing.held["operation"])) is None:
             return []
-        return [one for one in named_by(takes, params) if one.type in OF_A_LEVEL]
+        named = named_by(takes, _known(takes, params))
+        return [one for one in named if one.type in OF_A_LEVEL]
 
     def calls(self, thing: Thing, name: str, texts: Texts) -> list[Call]:
         tags, said = _about(texts.get(ABOUT, ""))
@@ -617,6 +621,13 @@ def _params_of(context: HandlerContext, operation: str) -> type[Params] | None:
         return operation_named(context, operation).params_cls
     except HandlerError:
         return None
+
+
+def _known(takes: type[Params], params: Mapping[str, Any]) -> dict[str, Any]:
+    """Those of a preset's params that hold what they were given. Of the others it keeps a mark in
+    the value's place, as run history does: a document's title, a secret."""
+    marked = marks(takes, params)
+    return {name: value for name, value in params.items() if name not in marked}
 
 
 def _kept_to(named: Iterable[GivenName]) -> tuple[GivenName, ...]:

@@ -60,11 +60,10 @@ def named_by(cls: type[Params], given: Mapping[str, Any]) -> list[GivenName]:
     for one in fields:
         value = given.get(one.name)
         if one.complete is not None and one.revision_of is None:
-            for text in value if isinstance(value, list | tuple) else (value,):
-                if isinstance(text, str) and text:
-                    name, version = _apart(one.complete, text)
-                    of = revisions.get(one.name, [None]) if version is None else [version]
-                    found |= dict.fromkeys(GivenName(one.complete, name, rev) for rev in of)
+            for text in _names(value):
+                name, version = _apart(one.complete, text)
+                of = revisions.get(one.name, [None]) if version is None else [version]
+                found |= dict.fromkeys(GivenName(one.complete, name, rev) for rev in of)
         elif one.lookups:
             found |= dict.fromkeys(GivenName(LOOKUP, name) for name in _lookups(value))
     return list(found)
@@ -72,18 +71,27 @@ def named_by(cls: type[Params], given: Mapping[str, Any]) -> list[GivenName]:
 
 def own_names(cls: type[Params], given: Mapping[str, Any]) -> dict[str, Any]:
     """`given`, params of `cls`, as a level names its own things: with no `personal:` before a
-    name, and with no revision, as that is a number of the level it was written at."""
+    name, and with no revision of what they name, as that is a number of the level it was written
+    at. One of what is not named here stays: it is of whatever the call is given."""
     out = dict(given)
+    named = {one.name for one in describe(cls) if _names(given.get(one.name))}
     for one in describe(cls):
         if one.name not in out:
             continue
         if one.revision_of is not None:
-            del out[one.name]
+            if one.revision_of in named:
+                del out[one.name]
         elif one.complete is not None:
             out[one.name] = _own(one.complete, out[one.name])
         elif one.lookups:
             out[one.name] = _own_lookups(out[one.name])
     return out
+
+
+def _names(value: Any) -> list[str]:
+    """The names a param holds: one, or a list of them."""
+    each = value if isinstance(value, list | tuple) else (value,)
+    return [text for text in each if isinstance(text, str) and text]
 
 
 def _apart(type_: str, name: str) -> tuple[str, str | None]:

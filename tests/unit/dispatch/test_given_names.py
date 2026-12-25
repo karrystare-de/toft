@@ -64,7 +64,7 @@ def test_what_is_no_name_names_nothing(value):
     """The params of a preset, or a document's as somebody wrote it, may hold anything."""
     given = {"query": value, "table": value, "rev": value, "body": value, "gone": "orders"}
     assert named_by(Call, given) == []
-    assert own_names(Call, given).keys() == given.keys() - {"rev"}
+    assert own_names(Call, given) == given  # a revision of whatever the call is given stays
 
 
 def test_as_a_level_s_own_no_name_is_personal_s_and_no_revision_is_there():

@@ -279,6 +279,8 @@ class Using:
     def _how_to_get(self, named: GivenName) -> str | None:
         if named.type == "profile":
             return f"toft vault add {named.name} --platform PLATFORM"  # no login leaves its level
+        if named.type == "runtime":
+            return f"toft runtimes create {named.name}"  # each level builds its own
         if not self._listed(named.type, f"{PREFIX}{named.name}"):
             return None
         if named.type in USED:
@@ -292,9 +294,9 @@ class Using:
         source = next((spec.names[type_] for spec in specs if type_ in spec.names), None)
         if source is None:
             return None
-        if source.operation == "artifacts.find":  # its list ends after some: this one is asked for
-            which = {k: v for k, v in source.params.items() if k != "limit"}
-            return bool(self._artifacts(**which, name=name, exact=True))
+        # an artifact is asked for by its name: a list for completion leaves some of a type out
+        if (artifact := {**source.params, **source.where}.get("type")) is not None:
+            return bool(self._artifacts(type=artifact, name=name, exact=True))
         if type_ not in self._lists:
             self._lists[type_] = self._list(source)
         names = self._lists[type_]

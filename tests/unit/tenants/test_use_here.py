@@ -57,7 +57,9 @@ def pipeline(s: Session, name: str = "daily", *more: dict[str, Any], source: Any
     return ok(s.dispatch("pipeline.save", document=document)).report["id"]
 
 
-def preset(s: Session, name: str = "sizes", operation: str = "storage.show", **params: Any) -> str:
+def preset(
+    s: Session, name: str = "sizes", operation: str = "storage.show", /, **params: Any
+) -> str:
     params = params or {"scope": "raw", "size": True}
     kept = s.dispatch("runs.preset_save", name=name, operation=operation, params=params)
     return ok(kept).report["id"]
@@ -192,6 +194,88 @@ def test_what_a_pipeline_names_is_the_tenant_s_own(s, personal):
     }  # fmt: skip
     assert steps[1]["args"]["path"] == "v1/{{ lookup:rate }}"
     assert steps[2]["args"]["table"] == "raw.orders"
+
+
+def test_a_name_is_found_wherever_it_stands_in_a_pipeline(s, personal):
+    """In an expression, in a slice, as the runtime: the copy names the tenant's own there too, and
+    what the tenant lacks is said."""
+    for each in ("rate", "cap"):
+        ok(personal.dispatch("lookups.set", name=each, data=1))
+    ok(s.dispatch("lookups.set", name="cap", data=1))
+    made_table(s, "raw.orders")
+    cut = {"op": "slice", "inputs": ["s1"], "args": {"name": "big", "where": "qty > lookup('cap')"}}
+    more = (
+        {"op": "slice", "inputs": [], "args": {"name": "ids", "from_": "personal:raw.customers"}},
+        {"op": "filter", "inputs": ["s1"], "args": {"expr": "qty > lookup('personal:rate')"}},
+        {"op": "add", "inputs": ["s3"], "args": {"columns": {"x": "qty * lookup('rate')"}}},
+        cut,
+    )
+    source = {"op": "lake", "args": {"table": "raw.orders"}}
+    document = {"schema_version": 1, "name": "daily", "runtime": "etl", "steps": [source, *more]}
+    ok(personal.dispatch("pipeline.save", document=document))
+    for dry_run in (True, False):
+        done = ok(use(s, "personal:daily", dry_run=dry_run))
+        assert {
+            (one["type"], one["name"]): (one["here"], one["get"]) for one in names_of(done)
+        } == {
+            ("runtime", "etl"): (False, "toft runtimes create etl"),
+            ("lake_table", "raw.orders"): (True, None),
+            ("lake_table", "raw.customers"): (False, None),
+            ("lookup", "rate"): (False, "toft lookups copy personal:rate"),
+            ("lookup", "cap"): (True, None),
+        }
+        said = done.warnings[0].message
+        assert "the runtime etl, the lake table raw.customers, the lookup rate" in said
+    kept = ok(s.dispatch("pipeline.load", name="daily")).report["document"]
+    assert "personal:" not in json.dumps(kept)
+    assert [step["args"] for step in kept["steps"][1:4]] == [
+        {"name": "ids", "from_": "raw.customers"},
+        {"expr": "qty > lookup('rate')"},
+        {"columns": {"x": "qty * lookup('rate')"}},
+    ]
+    assert kept["runtime"] == "etl"
+
+
+def names_of(done: ExecutionResult) -> list[dict[str, Any]]:
+    return list(done.report["names"])
+
+
+@pytest.mark.parametrize(
+    ("operation", "params", "kept", "said"),
+    [
+        (
+            "httpapi.fetch_all",
+            {"profile": "personal:crm", "path": "v1/{{ lookup:personal:rate }}/{{lookup:day}}"},
+            {"profile": "crm", "path": "v1/{{ lookup:rate }}/{{lookup:day}}"},
+            {("profile", "crm"), ("lookup", "rate"), ("lookup", "day")},
+        ),
+        (
+            "toolkit.bundle",
+            {"names": ["personal:fixedwidth", "excel"], "to_scope": "personal:out"},
+            {"names": ["fixedwidth", "excel"], "to_scope": "out"},
+            {("kit", "fixedwidth"), ("kit", "excel"), ("scope", "out")},
+        ),
+        (
+            "dataset.check",
+            {"table": "personal:raw.orders@4", "rules_scope": "personal:rules"},
+            {"table": "raw.orders", "rules_scope": "rules"},
+            {("lake_table", "raw.orders"), ("scope", "rules")},
+        ),
+        (
+            "docs.show",  # history keeps no title, and so no preset: a run is given one
+            {"doc": "personal:Order rules", "from_version": 2},
+            {"doc": "<20 not recorded>", "from_version": 2},
+            set(),
+        ),
+    ],
+)  # fmt: skip
+def test_every_name_in_a_preset_is_the_tenant_s_own(s, personal, operation, params, kept, said):
+    """One in a list of names, and one that a text of an API's reads."""
+    preset(personal, "call", operation, **params)
+    done = ok(use(s, "personal:call"))
+    assert {(one["type"], one["name"]) for one in names_of(done)} == said
+    shown = ok(s.dispatch("runs.preset_show", name="call")).report["params"]
+    assert {name: shown[name] for name in kept} == kept
 
 
 def test_what_a_preset_names_is_the_tenant_s_own(s, personal):
