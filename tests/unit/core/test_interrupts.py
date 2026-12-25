@@ -460,6 +460,36 @@ def test_a_press_at_any_step_leaves_no_start_without_its_end():
         assert step > 10  # it has that many, so they were tried
 
 
+@pytest.mark.parametrize("mark", [finishes, unbroken])
+def test_a_press_waits_for_what_finishes_from_the_moment_it_is_called(mark):
+    """Not only once the mark's own code has begun: what would undo or keep the work before it is
+    called once, and would never be."""
+    done: list[str] = []
+    called: list[bool] = []
+
+    @mark
+    def say() -> None:
+        done.append("said")
+
+    @finishes
+    @interruptible
+    def work() -> None:
+        called.append(True)
+        say()
+
+    for step in itertools.count():
+        left = itertools.count()
+        called.clear()
+        done.clear()
+        with ctrl_c_at(lambda left=left, step=step: called and next(left) == step) as got:
+            work()
+        assert done == ["said"], got.pressed
+        if not got.pressed:
+            break
+        assert got.stopped, got.pressed
+    assert step > 5  # it has that many, so they were tried
+
+
 def in_a_thread(work: Callable[[], object]) -> bool:
     """Whether `work` ends in a thread of its own, within 10 seconds: it may wait for ever."""
     thread = threading.Thread(target=work, daemon=True)

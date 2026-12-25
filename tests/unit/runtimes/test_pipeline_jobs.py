@@ -27,7 +27,7 @@ from toft.runs.handlers import Cancel
 from toft.runtimes.configs import RuntimesConfig
 from toft.runtimes.process import Worker
 from toft.sessions.catalog import SessionsCatalog
-from toft.testing import add_profile, ctrl_c, failed, finish_dead_sessions, ok
+from toft.testing import add_profile, ctrl_c, failed, finish_dead_sessions, ok, read_all
 from toft_pipeline.catalog import PipelineCatalog
 from toft_pipeline.document import PipelineDocument, digest
 
@@ -122,9 +122,9 @@ def in_the_api() -> list[Any]:
 
 def kept_nowhere() -> bool:
     """Whether no file under TOFT_HOME holds the value the run was given."""
-    files = [p for p in toft_home().rglob("*") if p.is_file() and p.suffix != ".lock"]
-    assert any(p.name == "progress.json" for p in files) or jobs() == []
-    return not any(MARKER.encode() in p.read_bytes() for p in files)
+    held = read_all(toft_home())
+    assert any(path.name == "progress.json" for path in held) or jobs() == []
+    return not any(MARKER.encode() in data for data in held.values())
 
 
 def past(s: Any) -> dict[str, Any]:
@@ -677,9 +677,9 @@ def test_a_killed_dry_run_leaves_no_value_of_a_variable(worker_lives, saved, pro
     (job,) = jobs()
     worker = process_watch(job.pid)
     kernel.kill()
-    elsewhere = [p for p in toft_home().rglob("*") if p.is_file() and p.suffix != ".lock"]
-    elsewhere = [p for p in elsewhere if Path(job.temp_folder) not in p.parents]
-    assert elsewhere and not any(MARKER.encode() in p.read_bytes() for p in elsewhere)
+    held = read_all(toft_home()).items()
+    elsewhere = [data for path, data in held if Path(job.temp_folder) not in path.parents]
+    assert elsewhere and not any(MARKER.encode() in data for data in elsewhere)
     if worker_lives:
         saved.go.set()
     else:

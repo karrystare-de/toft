@@ -6,6 +6,7 @@ import contextlib
 import errno
 import functools
 import importlib
+import itertools
 import json
 import os
 import re
@@ -17,7 +18,7 @@ import sys
 import threading
 import time
 import traceback
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
@@ -27,10 +28,11 @@ import pytest
 
 from toft.core import catalog as catalog_module
 from toft.core import locks
-from toft.core.catalog import Catalog, read_only_uri
+from toft.core.catalog import Catalog, held_catalog, read_only_uri
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.interrupts import finishes, interruptible
 from toft.core.scoped_paths import ReadOnlyPath
-from toft.testing import held_open, on_each_move
+from toft.testing import ctrl_c_at, held_open, on_each_move
 
 MARKER = "s3cr3t-marker-7f9c"
 
@@ -778,6 +780,58 @@ def test_a_new_catalog_whose_move_is_refused_is_unavailable_at_once(path, monkey
 
 
 @contextmanager
+def held_by_another(path: Path, access: int, share: int) -> Iterator[Callable[[], None]]:
+    """`path` as another process holds it that opened it so (Windows), until what this gives is
+    called, or the block ends."""
+    import _winapi
+
+    handle = _winapi.CreateFile(str(path), access, share, 0, _winapi.OPEN_EXISTING, 0, 0)
+    let_go = threading.Lock()
+
+    def close() -> None:
+        if let_go.acquire(blocking=False):
+            _winapi.CloseHandle(handle)
+
+    try:
+        yield close
+    finally:
+        close()
+
+
+DELETE, READ = 0x00010000, 0x80000000  # what a file is opened for
+SHARE_READ, SHARE_ALL = 1, 1 | 2 | 4
+# who moves a file holds it so, a moment longer than it takes to be there
+MOVES = (DELETE, SHARE_ALL)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' sharing modes")
+@pytest.mark.parametrize("held", [MOVES, (READ, SHARE_READ)], ids=["moves it", "reads it"])
+def test_a_catalog_someone_holds_for_a_moment_can_be_written_once_it_is_open(path, held):
+    """Such as one that another process made at the same time. SQLite opens a file it may not write
+    just then to read it only, says nothing, and refuses each write to come."""
+    with Probe(path):
+        pass
+    with held_by_another(path, *held) as let_go:
+        threading.Timer(0.1, let_go).start()
+        with Probe(path) as cat, cat.transaction():
+            cat.execute("INSERT INTO a (v) VALUES ('x')")
+    with Probe(path) as cat:
+        assert cat.query("SELECT v FROM a") == [{"v": "x"}]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' sharing modes")
+def test_a_catalog_nobody_may_write_can_still_be_read(path, monkeypatch):
+    with Probe(path) as cat:
+        cat.execute("INSERT INTO a (v) VALUES ('x')")
+    monkeypatch.setattr("toft.core.paths.DENIED_S", 0.05)
+    with held_by_another(path, READ, SHARE_READ), Probe(path) as cat:
+        assert cat.query("SELECT v FROM a") == [{"v": "x"}]
+        with pytest.raises(HandlerError) as caught:
+            cat.execute("INSERT INTO a (v) VALUES ('y')")
+    assert caught.value.code == "CATALOG_UNAVAILABLE"
+
+
+@contextmanager
 def no_new_files(folder: Path) -> Iterator[None]:
     """`folder` as one this user may read and not write in."""
     if sys.platform == "win32":
@@ -1293,6 +1347,40 @@ def test_a_nested_transaction_is_refused_and_the_outer_one_writes_nothing(path):
         assert caught.value.code == "NESTED_TRANSACTION"
         assert caught.value.category is ErrorCategory.INTERNAL and caught.value.hint
         assert cat.query("SELECT * FROM a") == []
+
+
+def test_a_press_at_any_step_of_a_transaction_leaves_none_open(path):
+    """What the clean-up after it writes is kept. In a transaction left open it would be a part of
+    that one, and go with it."""
+    within = False
+
+    @finishes
+    @interruptible
+    def change(cat: Catalog, id_: int) -> None:
+        nonlocal within
+        within = True
+        try:
+            with cat.transaction():
+                cat.execute("INSERT INTO a (v) VALUES ('x')")
+        finally:
+            within = False
+            cat.execute("INSERT INTO a (id, v) VALUES (?, 'said')", (id_,))
+
+    for step in itertools.count():
+        left, id_ = itertools.count(), 1_000_000 - step
+
+        def at(left=left, step=step) -> bool:
+            return within and next(left) == step
+
+        with Probe(path) as cat, ctrl_c_at(at, contextlib) as got:
+            change(cat, id_)
+        with Probe(path) as cat:
+            said = cat.query("SELECT v FROM a WHERE id = ?", (id_,))
+        assert said == [{"v": "said"}] and held_catalog() is None, got.pressed
+        if not got.pressed:
+            break
+        assert got.stopped, got.pressed
+    assert step > 10  # it has that many, so they were tried
 
 
 @dataclass(frozen=True)
