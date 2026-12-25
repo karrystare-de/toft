@@ -6,7 +6,9 @@ note, task, idea, link or file to the current level's inbox; at the global level
 personal's inbox. Each capture is made as what it is, marked unsorted. The Inbox (screen 2)
 lists the level's unsorted artifacts and sorts or deletes one or many at once, with Undo.
 
-**Blocked by:** 51 Documents, 53 Library files, 57 Tasks
+**Blocked by:** 51 Documents, 53 Library files, 57 Tasks, 113 One set of keys, and F1 shows
+them, 114 Walk every list by keyboard, 118 Undo for an hour, and a job that ended says so, 136
+Tasks: words at a line's end, and many at once
 
 **Status:** ready-for-agent
 
@@ -36,6 +38,20 @@ lists the level's unsorted artifacts and sorts or deletes one or many at once, w
       sorting personal's artifacts is refused with `PERSONAL_READ_ONLY`.
 - [ ] Capture asks for missing text in a terminal, every expected error has a hint, and
       loading the Inbox records no run.
+- [ ] The Inbox is sorted by keyboard: arrows walk it, one key files a capture as it is
+      suggested and goes to the next, and there are keys for the kind, for skipping and for
+      deleting, each on its button. The ticket writes down how a suggestion is made.
+- [ ] Capture opened on a run, a table, a query or a document has "About: this run" ticked and
+      keeps the link; those pages, and a failed run, have "Make a task", which opens the same
+      box.
+- [ ] A line for the daily log is a sixth thing to capture, and `toft log "text"` does it too:
+      it goes to the end of today's Log section with the time in front, makes the log when there
+      is none, is not in the Inbox, and has Undo.
+- [ ] A paste says what it is: a lone web address becomes a link, a picture or a file a file
+      with a name from its time, several lines stay a note. The change is shown, and one key
+      takes it back.
+- [ ] A day, `!high` and `#tag` at the end of the line are read with ticket 136's reader and
+      shown as chips.
 - [ ] Matches the approved mockups (the existing mockups for screens 2 and 3).
 - [ ] The README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
 
@@ -47,3 +63,5 @@ lists the level's unsorted artifacts and sorts or deletes one or many at once, w
   declare what it reaches in its metadata, `field(metadata={"outside": Outside(...)})`
   (`toft.core.scoped_paths.Outside`: a file to read by default; `folder=True` for a folder and
   what is inside it; `write=True` only if the operation writes or removes it).
+- 2026-12-25, from the screen review: points 14 and 45 to 48 are criteria now; the window for
+  other programs is 140. The approved pictures of what is new are ticket 112's.
