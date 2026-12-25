@@ -34,14 +34,13 @@ from toft_work.initiative_params import (
     UpdateParams,
 )
 from toft_work.initiatives import EXAMPLE, Initiative, Initiatives, gone
-from toft_work.params import NONE, invalid
+from toft_work.params import CLEARED, invalid
 from toft_work.tasks import Tasks
 from toft_work.undo import changing, undo_id
 
 type Report = dict[str, Any]
 
 GOAL_MAX = 2_000  # characters: what there is more to say is a document of it
-CLEARED = ("", NONE)
 # of an artifact that was named, without what was typed: it may be a title of the owner's
 _UNSAID = {
     "ARTIFACT_NOT_FOUND": (

@@ -198,7 +198,7 @@ def test_an_older_level_gets_its_library_and_keeps_all_it_had(s):
     ok(s.dispatch("docs.design_tick", doc=design, line=1))
     ok(s.dispatch("docs.design_baseline", doc=design))
     ok(s.dispatch("docs.save", doc=design, text="After it."))
-    ok(s.dispatch("docs.set_fields", doc=design, fields={"stage": "designed"}))
+    s.dispatch("docs.set_fields", doc=design, fields={"stage": "designed"}).raise_for_error()
 
     was = ok(s.dispatch("docs.design_show", doc=design))
     assert (was["stage"], was["baseline"], was["since"], was["ticked"]) == ("designed", 1, 1, 1)
@@ -213,6 +213,7 @@ def test_an_older_level_gets_its_library_and_keeps_all_it_had(s):
 
     with closing(sqlite3.connect(catalog_file())) as con, con:
         con.execute("DROP TABLE library_files")
+        con.execute("DROP TABLE starts")
         con.execute(f"PRAGMA user_version = {LIBRARY_IN - 1}")
     before = kept()
     has = {"documents", "versions", "mentions", "daily_logs"}
@@ -222,7 +223,7 @@ def test_an_older_level_gets_its_library_and_keeps_all_it_had(s):
         put(later, "paper.pdf", PDF)
         assert ok(later.dispatch("docs.design_show", doc=design)) == was
     after = kept()
-    assert len(after.pop("library_files")) == 1
+    assert len(after.pop("library_files")) == 1 and after.pop("starts") == []
     assert after == before
 
 
@@ -232,6 +233,7 @@ def test_what_documents_of_an_older_home_show_is_told_from_what_they_name(s):
     s.close()
     with closing(sqlite3.connect(catalog_file())) as con, con:  # as it was before the library
         con.execute("DROP TABLE library_files")
+        con.execute("DROP TABLE starts")
         con.execute("UPDATE mentions SET target = 'paper.pdf' WHERE target LIKE '!%'")
         con.execute(f"PRAGMA user_version = {LIBRARY_IN - 1}")
     with inline_session("t", modules=MODULES) as later:

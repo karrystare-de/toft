@@ -43,12 +43,29 @@ def test_what_the_page_reads_is_dispatched_with_recording_off(start, target, cal
         ("tasks/status", {"status": "waiting", "tasks": [A], "waiting_for": "the DBA"},
          "work.set_status", {"status": "waiting", "tasks": [A], "waiting_for": "the DBA"}),
         (f"tasks/{A}/update", {"due": "none"}, "work.update", {"task": A, "due": "none"}),
+        ("tasks/add", {"line": "Reply fri", "keep": ["fri"], "parent": A,
+                       "read_on": "2026-12-24"}, "work.add",
+         {"line": "Reply fri", "keep": ["fri"], "parent": A, "read_on": "2026-12-24"}),
+        ("tasks/due", {"due": "fri", "tasks": [A], "seen": {A: 2}, "dry_run": True},
+         "work.set_due", {"due": "fri", "tasks": [A], "seen": {A: 2}, "dry_run": True}),
+        ("tasks/priority", {"priority": "low", "tasks": [A], "seen": {A: 2}},
+         "work.set_priority", {"priority": "low", "tasks": [A], "seen": {A: 2}}),
+        ("tasks/status", {"status": "done", "tasks": [A], "seen": {A: 2}}, "work.set_status",
+         {"status": "done", "tasks": [A], "seen": {A: 2}}),
     ],
 )  # fmt: skip
 def test_what_changes_something_is_a_dispatch(start, target, body, operation, params):
     up = start()
     assert up.browser.post(ACME + target, body).status == 200
     assert up.session("acme").calls == [("dispatch", operation, params)]
+
+
+def test_a_line_is_read_as_it_is_typed_in_no_run_and_in_no_address(start):
+    up = start()
+    line = {"line": "Reply fri !high", "keep": ["fri"]}
+    assert up.browser.post(ACME + "tasks/line", line).status == 200
+    assert up.session("acme").calls == [("read", "work.read_line", line)]
+    assert up.browser.get(ACME + "tasks/line?line=Reply").status == 400
 
 
 def test_each_level_s_counts_are_told_apart(start):

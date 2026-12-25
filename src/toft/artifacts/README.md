@@ -334,11 +334,25 @@ many (`GRAPH_RUNS_CUT`).
 
 ## Stages
 
-`set_stage ID STAGE` moves an artifact to any stage, in any order: work is revisited.
+An idea, a design and a project have a stage, as their modules say (`ModuleSpec.stages`); anything
+else is `NO_STAGE`, and is put away with `set_status ID archived`.
+
+`set_stage ID STAGE` moves one to any stage, in any order: work is revisited.
 Status and stage move together, so they never disagree: stage `archived` is status
 `archived`, and moving it from `archived` to another stage makes it active again.
 `set_status ID archived` moves a stage to `archived` too, and `set_status ID active` returns
 the stage it had before (an artifact with no stage keeps none).
+
+**A move is never refused for what is still open.** A design that is moved ahead with open
+questions, or with lines of its review checklist open, moves, and the warnings name them:
+
+```text
+$ toft --tenant acme artifacts set-stage 01MAN building
+warning QUESTIONS_OPEN: 2 open questions: “Who owns the vault entry?”, “Which slot?”
+```
+
+What is named is your own text, so run history keeps the warning without it. The console asks
+first, with `Move anyway`; it reads the same from `artifacts.unfinished ID`, which moves nothing.
 
 ## Undo
 
