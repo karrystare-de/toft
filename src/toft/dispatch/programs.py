@@ -46,8 +46,17 @@ def waiting(run_id: str) -> bool:
 
 def cancel(run_id: str) -> bool:
     """End the programs run `run_id` waits for; False when it waits for none here."""
-    found = [wait for wait in _WAITS if wait.run_id == run_id]
-    for wait in found:
+    return _end([wait for wait in _WAITS if wait.run_id == run_id])
+
+
+def cancel_all() -> bool:
+    """End every program a call of this process waits for, as the process is about to end; False
+    when there is none."""
+    return _end([*_WAITS])
+
+
+def _end(waits: list[_Wait]) -> bool:
+    for wait in waits:
         wait.cancelled = True
         wait.stop()
-    return bool(found)
+    return bool(waits)

@@ -2076,6 +2076,7 @@
       "ended": true,
       "run_id": "01K00000000000000000000032",
       "progress": null,
+      "can_cancel": false,
       "status": "success",
       "report": {
         "scopes": [
@@ -2138,6 +2139,7 @@
       "ended": true,
       "run_id": "01K00000000000000000000033",
       "progress": null,
+      "can_cancel": false,
       "status": "failed",
       "report": {},
       "cut": {},
@@ -3913,6 +3915,7 @@
         "ended": true,
         "run_id": "01K00000000000000000000050",
         "progress": null,
+        "can_cancel": false,
         "status": "success",
         "report": {
           "name": null,
@@ -3955,6 +3958,7 @@
         "ended": true,
         "run_id": "01K00000000000000000000052",
         "progress": null,
+        "can_cancel": false,
         "status": "success",
         "report": {
           "dry_run": true,
@@ -3997,6 +4001,7 @@
         "ended": true,
         "run_id": "01K00000000000000000000053",
         "progress": null,
+        "can_cancel": false,
         "status": "success",
         "report": {
           "dry_run": true,
@@ -4020,6 +4025,7 @@
         "ended": true,
         "run_id": "01K00000000000000000000051",
         "progress": null,
+        "can_cancel": false,
         "status": "success",
         "report": {
           "name": "personal-2026-12-22T1400",
@@ -5314,6 +5320,7 @@
       "ended": true,
       "run_id": "01K00000000000000000000082",
       "progress": null,
+      "can_cancel": false,
       "status": "success",
       "errors": [],
       "version": 1,
@@ -5347,6 +5354,7 @@
       "ended": true,
       "run_id": "01K00000000000000000000081",
       "progress": null,
+      "can_cancel": false,
       "status": "success",
       "errors": [],
       "version": 0,
@@ -5517,6 +5525,7 @@
       "ended": true,
       "run_id": "01K00000000000000000000083",
       "progress": null,
+      "can_cancel": false,
       "status": "success",
       "report": {
         "table": "sales.loose",
@@ -5535,6 +5544,7 @@
       "ended": true,
       "run_id": "01K00000000000000000000085",
       "progress": null,
+      "can_cancel": false,
       "status": "failed",
       "report": {},
       "cut": {},
@@ -10986,6 +10996,7 @@
         "ended": true,
         "run_id": "01K00000000000000000000176",
         "progress": null,
+        "can_cancel": false,
         "status": "success",
         "errors": [],
         "id": "01K00000000000000000000169",
@@ -11252,6 +11263,7 @@
         "ended": true,
         "run_id": "01K00000000000000000000177",
         "progress": null,
+        "can_cancel": false,
         "status": "failed",
         "errors": [
           {
@@ -11528,6 +11540,7 @@
       "ended": true,
       "run_id": "01K00000000000000000000178",
       "progress": null,
+      "can_cancel": false,
       "status": "success",
       "errors": [],
       "id": "01K00000000000000000000169",
@@ -11699,6 +11712,7 @@
       "ended": true,
       "run_id": "01K00000000000000000000179",
       "progress": null,
+      "can_cancel": false,
       "status": "failed",
       "errors": [
         {
@@ -12500,6 +12514,7 @@
       "ended": true,
       "run_id": "01K00000000000000000000189",
       "progress": null,
+      "can_cancel": false,
       "status": "success",
       "report": {
         "scope": "scn-extract",
@@ -12517,6 +12532,7 @@
       "ended": true,
       "run_id": "01K00000000000000000000190",
       "progress": null,
+      "can_cancel": false,
       "status": "success",
       "report": {
         "scope": "scn-extract",
@@ -12549,6 +12565,7 @@
       "ended": true,
       "run_id": "01K00000000000000000000188",
       "progress": null,
+      "can_cancel": false,
       "status": "failed",
       "report": {},
       "cut": {},
@@ -12567,6 +12584,7 @@
       "ended": true,
       "run_id": "01K00000000000000000000191",
       "progress": null,
+      "can_cancel": false,
       "status": "failed",
       "report": {},
       "cut": {},

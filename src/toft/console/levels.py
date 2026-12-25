@@ -229,10 +229,14 @@ class Worker[S: Calls]:
         """Whether its session may still be open: until the thread that closes it has ended."""
         return self._thread.is_alive()
 
+    def wait(self, by: float) -> None:
+        """Wait until the session is closed, at most until `by`."""
+        self._thread.join(max(0.0, by - time.monotonic()))
+
     def closed(self, by: float) -> None:
         """Wait until the session is closed, at most until `by`; then close it here, though a
         call still runs: its record ends, and a job it waits for goes on without it."""
-        self._thread.join(max(0.0, by - time.monotonic()))
+        self.wait(by)
         if self._thread.is_alive() and self._session is not None:
             self._session.close()
 

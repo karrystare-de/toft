@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from toft.console.server import Limits
 from toft.core import jupyter
 from toft.core.ids import new_id
 from toft.core.tenant import toft_home
@@ -104,16 +105,36 @@ def test_what_goes_wrong_in_a_project_has_its_code_and_hint(browser, do, fake, m
     assert [run["operation"] for run in runs[:2]] == ["storage.lint", "storage.open"]
 
 
-def test_a_test_that_goes_on_is_followed_and_cancelled_and_the_next_call_runs(
-    browser, do, fake, monkeypatch
-):
-    new(do, "fx")
+@pytest.fixture
+def slow(fake) -> Callable[..., int]:
+    """`projects.spawn` whose tests are a real program that goes on."""
 
     def spawn(argv: list[str], **options: Any) -> int:
-        slow = [sys.executable, "-c", SLOW]
-        return SPAWN(slow, **options) if argv[1] == "run" else fake(argv, **options)
+        goes_on = [sys.executable, "-c", SLOW]
+        return SPAWN(goes_on, **options) if argv[1] == "run" else fake(argv, **options)
 
-    monkeypatch.setattr(projects, "spawn", spawn)
+    return spawn
+
+
+def test_a_console_that_stops_leaves_no_program_of_a_project_running(fake, slow, monkeypatch):
+    make_tenants("acme")
+    with inline_session("acme") as s:
+        s.dispatch("storage.create", scope="fx", kind="project")
+    monkeypatch.setattr(projects, "spawn", slow)
+    with over_own_sessions(limits=Limits(close_s=0.2)) as browser:
+        body = {"params": {"scope": "fx"}, "once": new_id()}
+        started = browser.post(f"{ACME}commands/storage.test/start", body).json()["started"]
+        now = lambda: browser.get(f"{ACME}started/{started}").json()  # noqa: E731
+        run_id = until(lambda: now()["run_id"] if now()["can_cancel"] else None)
+    with inline_session("acme") as s:
+        assert s.dispatch("runs.show", run_id=run_id).report["status"] == "cancelled"
+
+
+def test_a_test_that_goes_on_is_followed_and_cancelled_and_the_next_call_runs(
+    browser, do, fake, slow, monkeypatch
+):
+    new(do, "fx")
+    monkeypatch.setattr(projects, "spawn", slow)
     body = {"params": {"scope": "fx"}, "once": new_id()}
     started = browser.post(f"{ACME}commands/storage.test/start", body).json()["started"]
     now = lambda: browser.get(f"{ACME}started/{started}").json()  # noqa: E731

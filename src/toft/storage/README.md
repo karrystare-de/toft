@@ -1000,7 +1000,7 @@ toft storage project_update work/fx --dry-run   # the template's parts it lacks
 
 | Operation | Tier | What it does |
 |---|---|---|
-| `approve_secrets SCOPE [--confirm]` | S1 | approves the secrets `[tool.toft.secrets]` asks for |
+| `approve_secrets SCOPE [--confirm] [--seen NAME=PROFILE ...]` | S1 | approves the secrets `[tool.toft.secrets]` asks for |
 | `debug SCOPE TASK [ARGS...]` | S1 | runs a task under debugpy, waiting for VS Code to attach |
 | `project_status SCOPE` | S0 | Python, packages, outdated ones, git branch and changes, the last lint and test |
 | `project_reset SCOPE [--dry-run]` | S1 | clears the caches and makes the venv again from `uv.lock` |
@@ -1021,7 +1021,9 @@ ERP = "erp-prod"
 it needs `--confirm` (`CONFIRM_REQUIRED`, whose hint gives the command), and any answer but
 yes changes nothing (`NOT_APPROVED`). The approval is of the table as it is: the report lists
 the approvals `added` and `removed`, a changed profile in both, and approving it again
-unchanged asks nothing. The project's own code can edit its `pyproject.toml`, so a changed
+unchanged asks nothing. A page or a script that showed the table first gives what it showed
+(`--seen ERP=erp-prod`, once for each): when the file asks for anything else by then, nothing is
+approved (`SECRETS_CHANGED`). The project's own code can edit its `pyproject.toml`, so a changed
 table needs approving again: until then its tasks are `SECRET_NOT_APPROVED`, naming each
 prefix that changed. **Anything able to run toft in main can approve secrets**: a script, a
 notebook or a coding agent running as you included. toft keeps the approvals in the storage
@@ -1057,9 +1059,27 @@ project's venv lacks it. The template's dev group holds debugpy.
 terminal. The outdated packages come from `storage.outdated`, and the last lint and test
 results (their run, exit code and when they ended) from the runs toft started. What it
 can't read is a warning, not a failure: `VENV_MISSING` before a sync, `NOT_LOCKED` with no
-`uv.lock`, git's problem (`NOT_INSTALLED`, `GIT_CONFIG_RUNS_COMMAND`). It runs nothing a
+`uv.lock`, git's problem (`NOT_INSTALLED`, `NOT_A_REPOSITORY`, `GIT_CONFIG_RUNS_COMMAND`). It runs nothing a
 project's git config names. A submodule at another commit is a change; what changed in its folder
 is not looked for, as git would run what the submodule's own config names.
+
+**Looking at projects.** Four hidden operations read projects for a page of the console. They write
+nothing, record no run and ask nothing of the network: which packages have newer releases is what
+the last `storage.outdated` said, with its time (the catalog's `project_outdated`), and git runs
+with its optional locks off.
+
+| Operation | What it gives |
+|---|---|
+| `projects` | The level's projects: kind, purpose, Python, how the last lint and test ended, the parts of the template each lacks. One whose `pyproject.toml` can't be read has its `problem` and is in the list all the same. |
+| `projects_git` | Where git stands in each: the branch, a merge or a rebase that goes on (`doing`), how many files changed. Git is asked of four projects at a time. |
+| `project_look SCOPE` | One project: what `project_status` says, and its tasks, the secrets it asks for (each a variable's prefix, its profile's name and whether it is approved), its debug port, and the first 200,000 bytes of its README. Of the changed files 500 are named, and all counted. |
+| `project_files SCOPE [--dir FOLDER] [--limit N]` | One folder of it, its folders first: 500 entries unless asked for more (5,000 at most), of how many (`total`). `.git`, `.venv`, other folders that can be built again and what git ignores are left out and counted (`left_out`); asking for `.git`, a venv or a cache is `FOLDER_LEFT_OUT`. A link is listed as one, and one that leads out of the project says so and does not open. |
+
+**Ending what runs.** A call that waits for a project's program (a task, `test`, `debug`, uv, git) is
+ended with `runs.cancel` from another session of the same process, as a page of the console does. The
+program is told to stop, and whatever it started ends with it: on Windows uv starts a project's
+command as a program that would go on without it, so each runs in a job object of its own
+(`procs.Together`).
 
 **`project_reset`** removes `.venv`, `.pytest_cache`, `.ruff_cache` and every
 `__pycache__` (a link named as one is removed as itself, never followed), then runs toft's
@@ -1222,6 +1242,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `PATH_FOLDER_DROPPED` (warning) | A folder of your `PATH` holds a `toft` command, so runs in a project don't get it; uv and git still reach them. |
 | `GIT_CONFIG_RUNS_COMMAND` | The project's own git config, or a submodule's, sets a key that runs a command, or includes a file from outside the project; the hint names the keys. |
 | `SECRET_NOT_APPROVED` | The project asks for secrets that are not approved as they are now; the message names each prefix, the hint gives `toft storage approve_secrets SCOPE`. |
+| `SECRETS_CHANGED` | `approve_secrets --seen` of a table that is another one by now; nothing was approved. Look at it again, then approve what it asks for. |
 | `CONFIRM_REQUIRED`, `NOT_APPROVED` | `approve_secrets` off a terminal without `--confirm`; any answer but yes. Nothing changed. |
 | `NOT_AVAILABLE` | A task asks for secrets in a session without the vault. |
 | `SECRET_ENV_INVALID` | The vault answered with a variable outside the project's prefixes (a bug); nothing ran. |
@@ -1233,5 +1254,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `OPEN_FAILED` | VS Code's `code` command could not start, did not end, or failed; open the folder from VS Code. |
 | `TOFT_NOT_ON_PATH` (warning) | `open` found no `toft` for VS Code's buttons: run `uv sync` in toft's checkout. |
 | `NOT_LOCKED` (warning) | `project_status` of a project with no `uv.lock`. |
+| `NOT_A_REPOSITORY` (warning) | `project_status` of a project whose folder has no git repository; `toft storage git SCOPE init` makes one. |
+| `FOLDER_LEFT_OUT` | `project_files` was asked for git's own folder, a venv or a cache, which no page shows; open the project in VS Code. |
 | `UPDATE_BY_HAND` (warning) | `project_update` could not add a part without changing a line; add it by hand. |
 | `PROJECT_TEMPLATE_GAPS` | A doctor finding: a project lacks parts of the template; `project_update` adds them. |

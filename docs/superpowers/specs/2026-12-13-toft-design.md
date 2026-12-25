@@ -1540,7 +1540,9 @@ after it.
   starts (a project task, a test, or a debug run), and nothing else from toft does.
 - **Approving secrets asks for confirmation** when run from an interactive terminal
   (`approve_secrets` prompts with the profile names). Non-interactive callers must pass
-  `confirm=True`. The README states that anything able to run toft in main can approve.
+  `confirm=True`. The README states that anything able to run toft in main can approve. A caller
+  that showed the owner the table first gives what it showed (`seen`), and nothing is approved when
+  the file asks for something else by then (`SECRETS_CHANGED`) *(call, ticket 50)*.
 - **Upgrade path:** an OS sandbox or a separate user per project, if toft ever leaves personal
   use.
 
@@ -1663,6 +1665,15 @@ after it.
 - **Cancel *(owner)*.** `runs.cancel(run_id)` stops a running job (its worker is told to stop,
   then ended, and gone when the cancel is done) and records it as `cancelled`, as Ctrl-C does. What its worker wrote is kept as
   its log, though its kernel is gone. The console's Runs and jobs screen has the button.
+  A call that runs in main and waits for a program, a project's tests say, can be cancelled too, from
+  another session of its own process, as the console's are: the program ends, with what it started,
+  and the call fails with `CALL_CANCELLED` *(call, ticket 50)*. It is main's own process that runs
+  such a call, so no other process can stop it: there `runs.cancel` says so. As the console stops, it
+  ends the programs its pages still wait for, as nobody would follow them and they hold a project's
+  secrets.
+- **The log of a call in main** is read as it is written too, by the sessions of its own process
+  *(call, ticket 50)*: scrubbed as the kept one is, and in whole lines, so a page of the console
+  follows a project's tests.
 - **Re-run *(owner)*.** `runs.rerun(run_id)` dispatches the same operation with the saved
   params, as a new run of that operation: `runs.rerun` leaves none itself, and the new run's
   `rerun_of` names the first. The new call is that of whoever asked for it, so the owner's is
@@ -2450,7 +2461,7 @@ Everything goes through storage's environment operations, like an automatic inst
 | Operation | Tier | What it does |
 |---|---|---|
 | `runtimes.list` | S0 | name, features, status, size (`storage.show --size`: human in the table, and bytes too in `--json`), last used |
-| `runtimes.show NAME` | S0 | `runtime.toml`, installed packages and versions, recent runs (the last 10 whose history records `runtime=NAME`, through `runs.list --where`) |
+| `runtimes.show NAME` | S0 | `runtime.toml`, installed packages and versions, recent runs (the last 10 whose history records `runtime=NAME`, through `runs.list --where`), whose it is, and whether it is the default one |
 | `runtimes.plugins` | S0 | the processor catalog: plugins and kits, their features, one-line help |
 | `runtimes.explain OPERATION [--param value ...]` | S0 | plans a call without running it. Shows the features, the runtime it would use, what it would install, and the profile, scope and operation names it would be allowed. Never values. |
 | `runtimes.create NAME [--features ...] [--expires-after DAYS] [--dry-run]` | S1 | a new runtime, made by hand |
@@ -7794,6 +7805,43 @@ once the owner has turned to something else.
   typed on other pages. Every screen that is loaded so uses the one `lazily` (`console/src/lazy.ts`).
 - **Not on this screen:** writing, renaming and archiving a pipeline. A notebook writes one, `toft
   pipeline rename` renames it, and its artifact page archives it.
+
+### The Projects and Runtimes screens *(ticket 50)*
+
+- **A look at a project** is no run, writes nothing and asks nothing of the network *(call)*. So it is
+  not `storage.project_status`, which asks for newer releases: `storage.project_look` says the same
+  but for that, and `storage.outdated` keeps what it found, with its time (`project_outdated` in the
+  storage catalog). The page shows that, and asks again only when the owner does. Measured on Windows:
+  a list of 12 projects 0.5 to 0.8 s, where git stands in them 0.5 s and asked for after the list, a
+  page of a project of 5,000 files 0.2 s, one folder of 10,000 files 0.3 s.
+- **What can't be read is said, and the rest shows** *(call)*: git that is missing, a folder without a
+  repository, one without a commit, a merge that goes on, a `pyproject.toml` that is broken. The list
+  has such a project too, with why.
+- **The files are read-only, a folder at a time** *(call)*. What git ignores, `.git`, `.venv` and caches
+  are left out and counted. A link that leads out of the project says so, and leads nowhere. A file
+  is opened in VS Code, not here. The README is cleaned as any document is: no script, no HTML, no
+  picture of another site.
+- **What a page starts stays in sight.** Each button is a call of its own, in a session of its own, with
+  its log below as it is written. It is found again by who leaves and comes back, reloads, or has the
+  page in two tabs, and so is what a terminal started: the last runs about that project or runtime
+  are asked for. A button waits while its own operation runs. Reset waits for every call about the
+  project *(call)*.
+- **What it would do comes first** for `project_update`, both resets, a runtime's remove and the clean-up.
+  The dry run is a run, but no line among the calls.
+- **Cancel is there where it ends something** *(call)*: a call that waits for a program. A runtime's
+  reset has none: ended halfway, it would leave a broken runtime. On Windows a project's program
+  runs in a job object, so that what it started ends with it.
+- **Approve secrets** shows a variable's name and its profile's name, and approves the table that it showed
+  (`seen`). The page's data holds no value.
+- **A runtime says whose it is:** made by hand, by a call, or a pipeline's own, which leads there. The sizes
+  are counted beside the page and come after the rest. What Doctor finds of a level's runtimes is read
+  from their files, so it stands on the list and on each runtime's page without being asked for;
+  **Doctor** on a runtime starts it and looks inside.
+- **A level shows its own** *(call)*. A project and a runtime are used in their own level only, so
+  personal's are not beside a tenant's: a link to one opens in Personal.
+- **Not on these screens:** promoting a project (Promote), git beyond its state (VS Code, `toft storage
+  git`), `storage.command`, and bringing back a runtime that was removed: storage restores none, as one
+  is made again from its definition.
 
 ## Knowledge base *(owner)*
 
