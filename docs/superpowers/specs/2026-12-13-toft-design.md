@@ -4604,9 +4604,10 @@ explain in `inline_session`.
   a dropped table (an item `storage.trash_list` marks `lake_table`: a folder trashed from a
   lake): `TRASH_NOT_FOUND` with the
   closest dropped table's id, or `NOT_A_LAKE_TABLE` with the `storage restore` hint. Then
-  `storage.restore` as the owner; its `LAKE_NOT_FOUND` and `RESTORE_CONFLICT` get hints a
-  dataset user can follow (restore the lake first; drop the new table of that name first),
-  since a lake table takes no `--as` or `--to`. The artifact: the one tagged
+  `storage.restore` as the owner; its `RESTORE_CONFLICT` gets a hint a dataset user can follow
+  (drop the new table of that name first), since a lake table takes no `--as` or `--to`; of
+  `LAKE_NOT_FOUND` storage's own says it (restore the lake first, or give it its name again).
+  The artifact: the one tagged
   `trash-<trash_id>` (`artifacts.find(type=lake_table, tags=[...], status=all)`), made active
   (`reactivated`) and untagged (a failed untag is `ARTIFACT_TAG_LEFT`); without one (the
   drop's tag failed, or the table had no artifact), an active one of that exact name
