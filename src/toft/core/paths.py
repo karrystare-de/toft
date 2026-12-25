@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import functools
 import os
 import re
 import sys
@@ -65,6 +66,8 @@ DENIED_POLL_S = 0.005
 # seconds, every other file system finer; and some more, as a clock is read in steps.
 RESTS_S = 3.0
 OTHER_CLOCK_S = 600.0  # the same on a server, whose clock may be slow (Windows lets in 5 minutes)
+_LOOKS = 10  # how often `real_path` asks where a file is that is elsewhere at each look
+_WIN_LINK_LOOP = 1921  # Windows' "can't resolve the name": a link that leads to itself
 PRIVATE = 0o700  # a folder toft makes: only its owner reads it
 
 
@@ -216,6 +219,103 @@ def has_streams(path: str | os.PathLike[str]) -> bool:
         return True
     finally:
         k32.FindClose(handle)
+
+
+def real_path(path: str | os.PathLike[str]) -> str:
+    """Where `path` really is, links followed, in one spelling, so two real paths can be compared
+    (`is_within`, `same_path`): `os.path.realpath`, but right on Windows too while the file is
+    made, moved or deleted. There the system opens what is at a path and only then says where it
+    is, so a file that moves in between is said to be where it went, and one that is deleted in
+    `$Extend\\$Deleted`; and Python keeps the `\\\\?\\` it is told when a second look finds no
+    file. So here:
+
+    - The system is asked by the long form, which takes one look, and follows a link past 260
+      characters whatever the system's setting.
+    - An answer that is the path asked for is right. Any other is a link's, a short name's, or
+      that of a file that went meanwhile, and only another look tells: a link leads to the same
+      place again, a file that went is found where it was asked for, as any missing one is.
+      Its place is never guessed from its folder and its name: that name may be a link by now.
+      One that never comes to rest gives the last answer, for the caller to refuse.
+    - The answer is spelled plain (`C:\\x`, `\\\\host\\share\\x`), but in the long form where the
+      plain one would not lead to it: longer than this process may use, or a name Windows
+      changes (`x `)."""
+    if sys.platform != "win32":
+        return os.path.realpath(path)
+    asked = os.fspath(path)
+    if not asked.startswith("\\\\?\\"):
+        asked = os.path.abspath(asked)  # as Windows reads it: without a last dot or space
+        if not asked.startswith("\\\\.\\"):  # a device has no long form
+            asked = str(long_form(Path(asked)))
+    found = os.path.realpath(asked)
+    for _ in range(_LOOKS):
+        if same_path(found, asked):
+            break
+        before, found = found, os.path.realpath(asked)
+        if same_path(found, before):
+            break
+    plain = plain_spelling(found)
+    leads = os.path.abspath(plain) == plain and (len(plain) < MAX_PATH or _takes_long_paths())
+    return plain if leads else found
+
+
+def resolved(path: str | os.PathLike[str]) -> Path:
+    """`Path(path).resolve()`, but where `real_path` says it is: as there, a link that leads to
+    itself is a RuntimeError, and a name with a null a ValueError."""
+    if sys.platform != "win32":
+        return Path(path).resolve()
+    real = Path(real_path(path))
+    try:
+        real.stat()
+    except OSError as exc:
+        if exc.winerror == _WIN_LINK_LOOP:
+            raise RuntimeError("a link leads to itself") from None
+    return real
+
+
+@functools.cache
+def _takes_long_paths() -> bool:
+    """Whether this process may use a plain path past MAX_PATH: Windows' setting, and Python's
+    own word that it can. Windows only."""
+    import ctypes
+
+    ask = getattr(ctypes.WinDLL("ntdll"), "RtlAreLongPathsEnabled", None)
+    if ask is None:  # before Windows 10 1607, which has no such setting
+        return False
+    ask.restype = ctypes.c_ubyte
+    return bool(ask())
+
+
+def plain_spelling(path: str) -> str:
+    """`path` without Windows' long or device prefix (`\\\\?\\C:\\x` is `C:\\x`)."""
+    if path.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + path[8:]
+    return path.removeprefix("\\\\?\\")
+
+
+def long_form(path: Path) -> Path:
+    """Absolute `path` in Windows' long form (`\\\\?\\C:\\x`), which takes any name as it is and
+    more than 260 characters whatever the system's setting; as it is on other systems."""
+    if sys.platform != "win32":
+        return path
+    plain = plain_spelling(str(path))
+    unc = plain.startswith("\\\\")
+    return Path("\\\\?\\UNC\\" + plain[2:] if unc else "\\\\?\\" + plain)
+
+
+def same_path(a: str | os.PathLike[str], b: str | os.PathLike[str]) -> bool:
+    """Whether two real paths are one, in the volume's case, whichever form each is in."""
+    return _compared(a) == _compared(b)
+
+
+def is_within(path: str | os.PathLike[str], folder: str | os.PathLike[str]) -> bool:
+    """Whether `path` is `folder` or lies under it, both real paths, in the volume's case,
+    whichever form each is in."""
+    p, f = _compared(path), _compared(folder)
+    return p == f or p.startswith(f.rstrip(os.sep) + os.sep)
+
+
+def _compared(path: str | os.PathLike[str]) -> str:
+    return os.path.normcase(plain_spelling(os.fspath(path)))
 
 
 @dataclass(frozen=True)

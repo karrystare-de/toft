@@ -37,11 +37,11 @@ from toft.core.paths import (
     FILES,
     WIN_ACCESS_DENIED,
     held_open,
+    long_form,
     make_private_folder,
     while_held,
     write_atomic,
 )
-from toft.core.scoped_paths import long_form
 
 RESTORE, REPLACED = "restore", "replaced"
 LOCK, JOURNAL, UNFINISHED, STAGE = "lock", "journal.json", "unfinished.json", "new"

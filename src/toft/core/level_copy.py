@@ -36,8 +36,17 @@ from urllib.parse import unquote
 from toft.core import catalog
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import is_segment
-from toft.core.paths import LAKE_LOCKS, Seen, held_open, make_private_folder, seen, while_held
-from toft.core.scoped_paths import final_path_of_file, long_form, open_shared, same_path
+from toft.core.paths import (
+    LAKE_LOCKS,
+    Seen,
+    held_open,
+    long_form,
+    make_private_folder,
+    same_path,
+    seen,
+    while_held,
+)
+from toft.core.scoped_paths import final_path_of_file, open_shared
 from toft.core.sql import ident
 
 CHUNK = 1024 * 1024

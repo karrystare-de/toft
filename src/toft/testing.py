@@ -20,7 +20,8 @@ tenant and commands that run in inline sessions. `ok` and `failed` assert a call
 the smallest example of one. `refused_imports` makes packages missing for a block, as a runtime
 without a plugin's driver has them. `on_each_move` acts just before each file is moved into
 place, to fail a move or to make what came meanwhile, and `act_before` just before a method is
-called, as another process may. `killed_mid_job` and `finish_left_jobs` are the two halves of a
+called, as another process may; `act_as_looked_up` acts as Windows is asked where a path really
+is. `killed_mid_job` and `finish_left_jobs` are the two halves of a
 job that outlives its kernel, for a call whose job writes files, and `finish_dead_sessions` ends
 the sessions of the processes a test killed. `ArrowHeld` says how much Arrow
 held while a block ran, for a test that rows are never all in memory; `ctrl_c` presses Ctrl-C
@@ -70,7 +71,8 @@ from toft.core.ids import new_id
 from toft.core.interrupts import UnbrokenEvent, unbroken
 from toft.core.names import validate_tenant_name
 from toft.core.params import Params
-from toft.core.scoped_paths import ScopedPath
+from toft.core.paths import long_form, same_path
+from toft.core.scoped_paths import ScopedPath, final_path
 from toft.core.tenant import read_tenants, toft_home
 from toft.dispatch import (
     Delivery,
@@ -395,6 +397,43 @@ def act_before(monkeypatch: Any, cls: type, method: str, act: Callable[[], Any])
         return real(self, *args, **kwargs)
 
     monkeypatch.setattr(cls, method, acting)
+
+
+def act_as_looked_up(
+    monkeypatch: Any, path: Path, act: Callable[[], Any], *, after: bool = False
+) -> None:
+    """Run `act` once as Windows is asked where `path` really is, which takes it two steps: it
+    opens what is there, then says where that is by now. `act` runs between the two, or with
+    `after` once it has answered: what another program that renames or deletes the file does
+    by chance. The answer is Windows' own. Windows only."""
+    import _winapi
+    import ntpath
+
+    real, waiting = ntpath._getfinalpathname, [act]  # type: ignore[attr-defined]
+
+    def change() -> None:
+        try:
+            waiting.pop()()
+        except OSError as exc:  # it would pass for Windows' answer
+            raise AssertionError(f"the change itself failed: {exc}") from exc
+
+    share_all, folders_too = 0x1 | 0x2 | 0x4, 0x02000000
+
+    def looked(asked: str) -> str:
+        if not waiting or not same_path(asked, path):
+            return real(asked)
+        if after:
+            found = real(asked)
+            change()
+            return found
+        handle = _winapi.CreateFile(asked, 0, share_all, 0, _winapi.OPEN_EXISTING, folders_too, 0)
+        try:
+            change()
+            return str(long_form(Path(final_path(handle))))
+        finally:
+            _winapi.CloseHandle(handle)
+
+    monkeypatch.setattr(ntpath, "_getfinalpathname", looked)
 
 
 def wait_for_all(folder: Path, me: str, count: int) -> None:

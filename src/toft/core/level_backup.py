@@ -77,8 +77,8 @@ from toft.core.locks import drop, try_lock, unlock
 from toft.core.names import is_scope_name, is_segment
 from toft.core.packages import toft_version
 from toft.core.params import bind_outside_paths
-from toft.core.paths import CATALOGS, FILES, make_private_folder, write_atomic
-from toft.core.scoped_paths import OutsidePath, long_form
+from toft.core.paths import CATALOGS, FILES, long_form, make_private_folder, write_atomic
+from toft.core.scoped_paths import OutsidePath
 from toft.core.tenant import TenantContext, toft_home
 
 MANIFEST, SECRETS, LISTING = "backup.json", "secrets.tftvault", "files.jsonl"
