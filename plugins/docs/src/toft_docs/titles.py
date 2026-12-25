@@ -92,7 +92,6 @@ def set_stage(documents: Documents, found: Document, stage: str) -> tuple[Issue,
         if exc.code != "ARTIFACT_EXISTS":
             raise
         raise taken(documents, found.title, RENAME.format(id=found.id)) from None
-    documents.unsaid(*(one["name"] for one in moved.report["unfinished"]))
     return moved.warnings
 
 

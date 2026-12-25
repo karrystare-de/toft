@@ -25,6 +25,7 @@ from .start_kit import (
     LOST,
     MODULES,
     NAME,
+    as_it_was_held,
     begin,
     broken,
     elsewhere,
@@ -371,6 +372,7 @@ def test_one_that_runs_in_another_process_is_not_taken_over(at, monkeypatch):
     design = at.design
     with session_in(monkeypatch, at("storage.create")) as after:
         elsewhere()
+        as_it_was_held(monkeypatch)
         assert "Wait" in refused(begin(after, design), "START_RUNNING").hint
         assert found_by_doctor(after) == []
         assert ok(after.dispatch("docs.design_show", doc=design))["unfinished_start"] is None

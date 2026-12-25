@@ -109,6 +109,13 @@ def later(monkeypatch: pytest.MonkeyPatch, **by: float) -> None:
     monkeypatch.setattr("toft_work.clock.now", lambda: moment.astimezone())
 
 
+def as_it_was_held(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stop the clock when the start was last held, however long the tests before this one took."""
+    with closing(sqlite3.connect(catalog_file())) as con:
+        ((held_at,),) = con.execute("SELECT held_at FROM starts").fetchall()
+    monkeypatch.setattr(clock, "now", lambda: datetime.fromisoformat(held_at))
+
+
 def starts_kept() -> list[tuple[Any, ...]]:
     """The starts that are not at their end."""
     with closing(sqlite3.connect(catalog_file())) as con:
