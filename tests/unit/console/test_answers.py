@@ -455,10 +455,29 @@ def starts_of(browser: Browser) -> dict[str, Any]:
     at, text = "/api/levels/acme/", "- [ ] Which <b>schema</b>?\n- [x] Who owns it\n- [ ] UTC?\n"
     given = {"title": "Refunds feed", "text": f"## Open questions\n\n{text}", "template": "api"}
     design = browser.post(f"{at}documents/new", given).json()["id"]
+    with Session("personal", opened_by="script") as mine:
+        note = mine.dispatch("docs.new", title="What Ana <i>said</i>", text="Of refunds.\n")
+        task = mine.dispatch("work.create", title="Ask for a raise")
+        its = [one.raise_for_error().report["id"] for one in (note, task)]
+    for one in its:
+        link = {"type": "references", "target": f"personal:{one}"}
+        assert browser.post(f"{at}artifacts/{design}/link", link).status == 200
     before = browser.get(f"{at}designs/{design}").json()
 
     def start(**given: Any) -> Any:
         return browser.post(f"{at}designs/{design}/start", {"base": before["edit"], **given}).json()
+
+    def stopped() -> Any:
+        """The design's page when a kill came before the last step, the context package."""
+        kept = toft_home() / "tenants/acme/catalogs/docs.sqlite"
+        with closing(sqlite3.connect(kept)) as con:
+            was = "UPDATE starts SET state = ?, process = ?"
+            with con:
+                con.execute(was, ("making", "of a process that is gone"))
+            said = browser.get(f"{at}designs/{design}").json()
+            with con:
+                con.execute(was, ("made", "of a process that is gone"))
+        return said
 
     fields = browser.get(f"{at}commands/docs.start_project").json()["fields"]
     return {
@@ -469,8 +488,9 @@ def starts_of(browser: Browser) -> dict[str, Any]:
         "name_taken": start(name="orders-lake"),
         "name_invalid": start(name="Refunds feed"),
         "text_changed": start(base=99),
-        "started": start(leave_out=[before["questions"][0]["line"]]),
+        "started": start(leave_out=[before["questions"][0]["line"]], bring=[f"personal:{its[0]}"]),
         "started_page": browser.get(f"{at}artifacts/{design}").json(),
+        "stopped": stopped(),
     }
 
 

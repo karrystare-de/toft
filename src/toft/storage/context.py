@@ -44,13 +44,13 @@ from toft.core.personal import (
     PREFIX,
     from_tenant,
     linked_personal,
+    not_copied,
     own_part,
     personal_part,
     picked,
 )
 from toft.core.redact import redact
 from toft.core.scoped_paths import ScopedPath
-from toft.core.shell import quoted
 from toft.dispatch import HandlerContext, Outcome, Request
 from toft.storage import scopes, temp_folders
 from toft.storage.catalog import ScopeRow, StorageCatalog, read_catalog
@@ -74,7 +74,6 @@ MENTIONS, IMPLEMENTS = "mentions", "implements"
 GONE = ("missing", "trashed")
 UNKNOWN = "-"  # the type of an artifact that is gone, or of one of personal's that can't be read
 CLOSED = ("done", "dropped")
-SHOWN = 5  # titles that a warning names
 PICK = {"id": str, "type": str, "title": str, "name": str}
 PERSONAL_CHOICE = "context_personal"  # what the shell completes: `Choices`
 FROM_PERSONAL = "Copied from the owner's personal level, as they picked it for this project"
@@ -272,16 +271,7 @@ class Context(ProjectHandler):
                 ErrorCategory.PERMISSION,
             )
         if left := package.choice.of(picked=False):
-            names = ", ".join(f"“{one['title']}”" for one in left[:SHOWN])
-            more = f" and {len(left) - SHOWN} more" if len(left) > SHOWN else ""
-            its = "document or task" if len(left) == 1 else "documents and tasks"
-            yield Issue(
-                "CONTEXT_PERSONAL_LEFT_OUT",
-                f"{len(left)} {its} of personal's linked to {row.name} "
-                f"{'is' if len(left) == 1 else 'are'} not copied into its folder: {names}{more}",
-                f"Copy one there if you want it: {again(row)} --bring {quoted(left[0]['name'])}",
-                ErrorCategory.PERMISSION,
-            )
+            yield Issue.from_error(not_copied(left, row.name, again(row)))
         if self.is_kept_by_git(row):
             yield Issue(
                 "CONTEXT_NOT_IGNORED",
@@ -420,7 +410,7 @@ def linked_to(context: HandlerContext, row: ScopeRow, in_tenant: bool) -> Links:
         one["id"]: str(one["name"])
         for one in own
         if (one["type"], one["direction"], one["end_type"]) == (IMPLEMENTS, "->", "document")
-        and one["status"] == "active" and personal_part(one["id"]) is None
+        and one["status"] not in GONE and personal_part(one["id"]) is None
     }  # fmt: skip
     if not (in_tenant and designs):
         return Links(own)

@@ -246,7 +246,8 @@ interface Real {
     kinds: string[]
     design: Design & Warned
     document: Document & Warned
-    page: ArtifactPage & Warned
+    page: Omit<ArtifactPage, 'links'> & { links: object[] } & Warned
+    stopped: Design & Warned
     name_taken: { error: Issue }
     name_invalid: { error: Issue }
     text_changed: { error: Issue }

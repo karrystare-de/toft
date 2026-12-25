@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.names import validate_row_name
+from toft.core.shell import quoted
 
 if TYPE_CHECKING:
     from toft.core.catalog import Catalog
@@ -166,6 +167,8 @@ def read_levels[C: Catalog](
 
 # -- what the owner picks of personal's, to copy into a tenant ---------------------------------
 
+PERSONAL_LEFT_OUT = "CONTEXT_PERSONAL_LEFT_OUT"
+SHOWN = 5  # titles that it names
 COPIED = ("document", "task")  # what a project's context package can have a copy of
 
 
@@ -215,6 +218,21 @@ def picked(names: Iterable[str], among: Sequence[Mapping[str, str]], what: str) 
             )  # fmt: skip
         ids += its
     return list(dict.fromkeys(ids))
+
+
+def not_copied(left: Sequence[Mapping[str, str]], project: str, bring: str) -> HandlerError:
+    """What a warning says of the ones that were not picked (`left`), with the command that brings
+    one: `bring` and its name."""
+    names = ", ".join(f"“{one['title']}”" for one in left[:SHOWN])
+    more = f" and {len(left) - SHOWN} more" if len(left) > SHOWN else ""
+    its = "1 document or task" if len(left) == 1 else f"{len(left)} documents and tasks"
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        PERSONAL_LEFT_OUT,
+        f"{its} of personal's linked to {project} {'is' if len(left) == 1 else 'are'} not copied "
+        f"into the project's folder: {names}{more}",
+        f"Copy one there if you want it: {bring} --bring {quoted(left[0]['name'])}",
+    )
 
 
 def _key(title: str) -> str:

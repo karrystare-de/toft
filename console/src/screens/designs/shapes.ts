@@ -100,8 +100,11 @@ export interface Design {
   /** What a project of it is called and is, when nobody says otherwise. */
   project_name: string | null
   project_kind: string | null
-  /** The project whose start stopped halfway. */
-  unfinished_start: string | null
+  /** The start of a project from it that stopped halfway: what of it is there, and whether it was
+   * being taken back (`back`), which a new one does first. */
+  unfinished_start: { project: string; run_id: string; back: boolean; made: string[] } | null
+  /** The documents and tasks of personal's that are linked to a tenant's design. */
+  personal: { id: string; type: string; title: string }[]
   read_only: boolean
 }
 export interface Question { line: number; text: string }

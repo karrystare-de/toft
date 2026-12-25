@@ -120,6 +120,6 @@ ROUTES = (
         "POST",
         "designs/{id}/start",
         start,
-        takes=("name", "kind", "leave_out", "base", "keep_stage"),
+        takes=("name", "kind", "leave_out", "base", "keep_stage", "bring"),
     ),
 )

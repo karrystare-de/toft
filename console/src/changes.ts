@@ -4,8 +4,9 @@ import { onBeforeUnmount, ref, shallowRef } from 'vue'
 import { type Failure, inLevel, post, warningsIn } from './api'
 import { attempt, changed, tell, tellFailure } from './notices'
 
-/** What a change says: the run that `changes/RUN_ID/undo` takes back, when it can be. */
-export interface Changed { undo?: string | null }
+/** What a change says: the run that `changes/RUN_ID/undo` takes back, when it can be; or which
+ * operation this one took back itself. */
+export interface Changed { undo?: string | null; undone?: string }
 /** `answer` without the warnings that the reader was shown before it was made. */
 export const butFor = <Answer>(known: readonly string[], answer: Answer): Answer =>
   (known.length ? { ...answer, warnings: warningsIn(answer).filter(({ code }) => !known.includes(code)) } : answer)
@@ -83,9 +84,10 @@ export function useChanges(level: () => string, then: () => Promise<unknown>) {
   ): Promise<boolean> {
     let said = ''
     let run: string | null | undefined
+    let undone: string | undefined
     const done = await attempt(async () => {
       const answer = await post<Answer>(inLevel(there, ...path), typeof body === 'function' ? await body() : body)
-      run = answer.undo
+      ;({ undo: run, undone } = answer)
       said = typeof what === 'string' ? what : what(answer)
       return butFor(known, answer)
     }, refused)
@@ -93,7 +95,7 @@ export function useChanges(level: () => string, then: () => Promise<unknown>) {
       const id = run
       // what there is now shows also when it was not undone: something else changed it since
       changed(said, () => post(inLevel(there, 'changes', id, 'undo')).finally(then))
-    } else if (done) tell('Nothing changed: it was so already.')
+    } else if (done) tell(undone ? said : 'Nothing changed: it was so already.')
     await then()
     return done
   }

@@ -13,7 +13,7 @@ const ID = REALS.design.id
 const LEVEL = '/api/levels/acme'
 const [AT, TEXT, LINKS] = [`${LEVEL}/designs/${ID}`, `${LEVEL}/documents/${ID}`, `${LEVEL}/artifacts/${ID}`]
 const NAME = REALS.started.project
-const PROJECT = REALS.started_page.links[0] as { id: string }
+const PROJECT = (REALS.started_page.links as { id: string; type: string }[]).find(({ type }) => type === 'implements') as { id: string }
 
 afterEach(() => {
   for (const keeper of [...keepers]) keeper.drop()
@@ -83,7 +83,7 @@ it('makes the project as it is told, says so, and takes it back with Undo', asyn
   await press(tick(page, 'library'))
   await press(tick(page, 'Move this design'))
   await page.press('Ctrl+Enter', field(page))
-  expect(sent(page)).toEqual([{ name: 'work/refunds', kind: 'library', base: 1, keep_stage: true, leave_out: [5] }])
+  expect(sent(page)).toEqual([{ name: 'work/refunds', kind: 'library', base: 1, keep_stage: true, leave_out: [5], bring: [] }])
   expect(boxes(page)).toEqual([])
   expect(notice(page)).toContain('Made the project refunds-feed with 1 task; the design is building now (docs.start_project).')
   expect(notice(page)).not.toContain('review checklist are open') // the box said so
@@ -202,7 +202,7 @@ it('makes one for two presses, and tells of it when the box was closed meanwhile
   await page.press('Ctrl+Enter')
   await press(page.the('.form-box button', 'Create project'))
   expect(sent(page).length).toBe(1)
-  expect(page.the('.form-box [role=status]', '').textContent).toContain('Making it.')
+  expect(page.the('.form-box [role=status]', '').textContent).toContain('It is being made.')
   await page.press('Escape')
   expect(boxes(page)).toEqual([])
   await page.press('Alt+Y') // it is not made twice from another box either
@@ -224,7 +224,7 @@ it('is done with the answer, however long the page takes to show what there is n
     page.answers[TEXT] = () => new Promise((ok) => { answers = () => ok(REALS.document) })
     await page.press('Ctrl+Enter')
     expect(boxes(page).length).toBe(boxesLeft)
-    expect(page.text).not.toContain('Making it.')
+    expect(page.text).not.toContain('It is being made.')
     page.answers[TEXT] = REALS.document
     answers()
     await later(1000)
@@ -242,26 +242,74 @@ it('says so in a notice when it is refused after the box was closed', async () =
   expect(notice(page)).toContain('No project was started from “Refunds feed”')
 })
 
-it('goes on with one that stopped halfway, and shows Doctor when that can’t be', async () => {
+const STOPPED = REALS.stopped.unfinished_start as NonNullable<typeof REALS.stopped.unfinished_start>
+
+it('goes on with one that stopped halfway, says what there is, and shows Doctor when that can’t be', async () => {
   const answers = server()
   const really = answers[`POST ${AT}/start`] as () => object
-  answers[AT] = { ...REALS.design, unfinished_start: 'feed' } // the name it was given then
+  answers[AT] = REALS.stopped
   answers[LINKS] = REALS.started_page // so far it came
   answers[`POST ${AT}/start`] = refused(409, 'START_UNFINISHED', 'starting the project refunds-feed stopped halfway', 'Let toft put it right.')
   const page = await design(answers)
-  const goOn = page.button('Go on with the project feed')
-  await press(goOn)
-  expect(page.the('.form-box', '').textContent).toContain('stopped halfway')
+  await press(page.button(`Go on with the project ${NAME}`))
+  expect(page.the('.form-box', '').textContent).toContain(`stopped halfway, with the project ${NAME}, its link to the design, the design at building, 1 task.`)
   expect(page.all('.form-box input')).toEqual([])
   await page.press('Ctrl+Enter')
-  expect(sent(page)).toEqual([{ name: 'feed' }])
+  expect(sent(page)).toEqual([{ name: NAME }])
   expect(page.link('Open Doctor').getAttribute('href')).toBe('/l/acme/storage/doctor')
   await later(500)
   page.answers[AT] = REALS.design
-  page.answers[`POST ${AT}/start`] = () => ({ ...really(), warnings: [{ code: 'START_RESUMED', message: 'it was gone on with', hint: null }] })
+  page.answers[`POST ${AT}/start`] = () => ({ ...really(), warnings: [{ code: 'START_RESUMED', message: 'it was gone on with', hint: null }, { code: 'STAGE_KEPT', message: 'the design stays at in use', hint: null }] })
   await page.press('Ctrl+Enter')
   expect(notice(page)).toContain('Made the project refunds-feed')
   expect(notice(page)).not.toContain('was gone on with') // the box said so
+  expect(notice(page)).toContain('the design stays at in use')
+})
+
+it('takes back one that stopped halfway, and says what stays of it', async () => {
+  const undo = `POST ${LEVEL}/changes/${STOPPED.run_id}/undo`
+  const answers = server({ [AT]: REALS.stopped, [undo]: refused(409, 'CHANGED_SINCE', 'a task that it made was changed since', 'Nothing was changed.') })
+  const page = await box(answers)
+  await press(page.the('.form-box button', 'Take it back'))
+  expect(page.the('.form-box [role=alert]', '').textContent).toContain('a task that it made was changed since')
+  await later(500)
+  page.answers[AT] = REALS.design
+  page.answers[undo] = { undone: 'docs.start_project', stays: ['1 task stays: changed since'] }
+  await press(page.the('.form-box button', 'Take it back'))
+  expect(boxes(page)).toEqual([])
+  expect(notice(page)).toContain('Took back what was made of the project refunds-feed, but not all of it: 1 task stays: changed since (docs.undo).')
+  expect(start(page).textContent).toContain('Start a project from this design')
+  expect(sent(page)).toEqual([])
+})
+
+it('starts a new one when the one before stopped as it was taken back', async () => {
+  const page = await box(server({ [AT]: { ...REALS.stopped, unfinished_start: { ...STOPPED, back: true } }, [LINKS]: REALS.started_page }))
+  expect(page.the('.form-box', '').textContent).toContain('What is left of it is taken back first.')
+  expect(field(page).value).toBe('refunds-feed')
+  await page.press('Ctrl+Enter')
+  expect(sent(page).length).toBe(1)
+  expect(sent(page)[0]).toMatchObject({ kind: 'component', bring: [] })
+})
+
+it('copies what is personal’s only when it is ticked, and says where to', async () => {
+  const page = await box()
+  const [note, task] = REALS.design.personal
+  if (!note || !task) throw new Error('the design has two of personal’s')
+  const part = page.the('.form-box .choices', 'Copied into acme’s project folder only if you tick it')
+  expect(part.textContent).toContain(`${task.title} (a task)`)
+  expect([tick(page, note.title).checked, tick(page, task.title).checked]).toEqual([false, false])
+  await press(tick(page, note.title))
+  await page.press('Escape')
+  await page.press('Alt+Y') // what was picked stays while the tab is open
+  expect([tick(page, note.title).checked, tick(page, task.title).checked]).toEqual([true, false])
+  await page.press('Ctrl+Enter')
+  expect(sent(page)[0]).toMatchObject({ bring: [note.id] })
+  expect(notice(page)).not.toContain('not copied') // the box said so
+})
+
+it('has no such part when nothing of personal’s is linked', async () => {
+  const page = await box(server({ [AT]: { ...REALS.design, personal: [] } }))
+  expect(page.the('.form-box', '').textContent).not.toContain('personal')
 })
 
 it('says of a name that is taken when it is this design’s own project that has it', async () => {
@@ -286,7 +334,7 @@ it('says what it needs: a name, and of a decision record what it is built as', a
   expect((document.activeElement as HTMLInputElement).value).toBe('library')
   await press(tick(page, 'script'))
   await page.press('Ctrl+Enter')
-  expect(sent(page)).toEqual([{ name: 'adr', kind: 'script', base: 1, keep_stage: false, leave_out: [] }])
+  expect(sent(page)).toEqual([{ name: 'adr', kind: 'script', base: 1, keep_stage: false, leave_out: [], bring: [] }])
 })
 
 it('says that the project goes in the design’s initiatives too, and in none of personal’s', async () => {

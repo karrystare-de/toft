@@ -27,10 +27,10 @@ const emit = defineEmits<{ links: [] }>()
 const router = useRouter()
 const design = computed(() => props.acts.design.value)
 const starting = props.acts.starting
-const halfway = computed(() => design.value?.unfinished_start ?? null)
-const [first, others] = [computed(() => (halfway.value ? undefined : props.projects?.[0])), computed(() => (props.projects?.length ?? 1) - 1)]
+const stopped = computed(() => design.value?.unfinished_start ?? null)
+const [first, others] = [computed(() => (stopped.value ? undefined : props.projects?.[0])), computed(() => (props.projects?.length ?? 1) - 1)]
 const says = computed(() => {
-  if (!first.value) return halfway.value ? `Go on with the project ${halfway.value}` : 'Start a project from this design'
+  if (!first.value) return stopped.value && !stopped.value.back ? `Go on with the project ${visible(stopped.value.project)}` : 'Start a project from this design'
   return `${visible(first.value.name)}${others.value ? ` and ${others.value} more implement` : ' implements'} this`
 })
 const cannot = computed(() => (first.value ? null : props.fixed ?? (props.keyless ? 'Its text is not kept yet: see above it why' : null)))
@@ -48,6 +48,6 @@ async function closed(): Promise<void> {
 </script>
 
 <template>
-  <KeyButton v-if="design && (projects || halfway)" ref="button" v-bind="keyless ? { alike: true as const } : { keys: 'Alt+Y' }" :look="first ? 'plain' : 'main'" :unavailable="cannot" @press="press">{{ says }}</KeyButton>
+  <KeyButton v-if="design && (projects || stopped)" ref="button" v-bind="keyless ? { alike: true as const } : { keys: 'Alt+Y' }" :look="first ? 'plain' : 'main'" :unavailable="cannot" @press="press">{{ says }}</KeyButton>
   <StartBox v-if="starting && design" :level="level" :design="design" :acts="acts" :projects="projects ?? []" :change="change" :making="making" @close="closed" />
 </template>
