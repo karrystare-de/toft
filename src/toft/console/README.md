@@ -420,7 +420,8 @@ time to close them: they show as open until they expire, or until **Finish now**
   the rest (`READ_ONLY_SQL`). A profile of the environment `prod` asks first, each time. The rows
   come 200 at a time (or 50, or 500), the next ones with `Alt`+`M`, and the page keeps the last
   5,000. A value shows as it is, a number to its last digit, and a null apart from an empty text.
-  The arrows go through the cells, and `Enter` shows a long one whole.
+  The arrows go through the cells, and `Enter` shows a long one whole. What else they can do is under
+  **Rows on a page**, below.
 
   The profile, the rows at a time and how each value is typed (a date, say) come back with the query,
   the next day too. When that profile was archived or renamed the page says so, and picks no other.
@@ -430,8 +431,47 @@ time to close them: they show as open until they expire, or until **Finish now**
   The rows come from a cursor, which stays open at the database while there may be more. It closes
   when they run out, when you press **Close the cursor** (`Alt`+`C`) or leave the page, and after 8
   minutes without a request for rows: the rows stay on the page, and running it again starts over.
-  `Alt`+`C` also cancels a query that takes too long. To keep the rows of a large one, write them to
-  a lake table: `toft query fetch_all NAME PROFILE --to TABLE`.
+  `Alt`+`C` also cancels a query that takes too long. To keep every row, press **Save all rows…**
+  for a file, or write them to a lake table: `toft query fetch_all NAME PROFILE --to TABLE`.
+- **Rows on a page,** a query's and a lake table's alike, can be picked, copied, saved, looked through
+  and sorted. `F1` in the rows shows all of their keys. Only a save is a run. Nothing of the rest is
+  kept: not in a log, an address or the browser's storage.
+
+  *Pick* with `Shift` and the arrows, or `Shift` and a click. `Shift`+`Space` picks the row,
+  `Ctrl`+`Space` the column, `Ctrl`+`A` all that came; a click on a row's number or `Shift` and a
+  click on a column's name does the same. `Esc` goes back to one cell.
+
+  *Copy* with `Ctrl`+`C`, or with the columns' names with `Alt`+`B`, and paste into Excel with
+  `Ctrl`+`V`. A text arrives as it is, with its tabs, line breaks and quotes, and one such as `=1+1` or
+  `007` stays that text. A day and a moment are Excel's own, unless they have a zone, are finer than a
+  thousandth of a second or are before 1900: then they are text. Good to know:
+  - A null and an empty text are both an empty cell. Only the page tells them apart.
+  - Excel keeps 15 digits of a number. A column that has a longer one arrives as text, all of it, and
+    the notice names it. A floating number (`double`) stays a number, and the notice says that Excel
+    rounds it.
+  - Other programs get the same cells as text with tabs. So does Excel when you paste "text only", and
+    then it does compute `=1+1`: the notice says when a column has such texts.
+  - A long text that the page shows cut is copied whole. When the console no longer holds one of
+    them, nothing is copied, and the notice says so.
+  - One copy takes 30,000 cells and 5,000,000 characters at most. For more, save the rows to a file.
+
+  *Save all rows* (`Alt`+`S`) opens the form of `db.download`, or of `dataset.download` for a lake
+  table, with what was run filled in: the SQL, the profile and the values as they were then, whatever
+  you typed since. Say which scope. It runs anew, so the file has every row, and they may differ from
+  those on the page; on a profile of `prod` it asks first. The file is as strict as its data: a scope
+  that holds less refuses it. The values are in the page's memory with the rows, and in no run's
+  history. After a reload both are gone: run it again, which asks for them.
+
+  *Find* with `Ctrl`+`F` in the rows; elsewhere on the page that is the browser's own. It says how many
+  cells hold what you type, "in the 400 rows that came". `Enter` goes to the next, `Shift`+`Enter` to
+  the one before, `Ctrl`+`C` copies the cell, and `Esc` leaves. Capitals and accents make no
+  difference, and of several words a cell must hold each. `@name` goes to the column whose name begins
+  so. A long text is looked through only as far as the page shows it, and the line says so.
+
+  *Sort* with a click on a column's name, or go up to it and press `Enter`: smallest first, then
+  largest first, then back to the order they came in. Only the rows that came are sorted, and a line
+  over them says that. Numbers go by all of their digits, moments by the moment whatever their zone,
+  texts as in English; a null is last both ways.
 - **Lakes** (screen 19) lists the level's lakes, and personal's beside them, read-only in a tenant,
   with each table: the first sentence of its note, when it was last written and from where, its rows,
   and whether you can trust them. **Need a look** shows those you can't yet: the last write was

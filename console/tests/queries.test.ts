@@ -1179,6 +1179,16 @@ it('what is saved is what was run: the text, the values and the profile as they 
     [said.query.orders.query.sql, '{"region":"EU"}'], ['SELECT 1 AS other WHERE 1 = :region', '{"region":9007199254740993}'],
   ])
 })
+it('a file that is there already and stays is not said to be saved', async () => {
+  const [file] = said.all_saved.report?.files as object[]
+  const skipped = { ...said.all_saved, report: { profile: 'app', format: 'csv', dry_run: false, files: [{ ...file, action: 'skipped' }] } }
+  const { page } = await runs(said.rows.opened, downloads(skipped))
+  await page.press('Alt+S')
+  await later(500)
+  await page.press('Ctrl+Enter')
+  await later(1000)
+  expect(notice.value?.text).toBe('orders.csv is in out already: it stays, and no row was written.')
+})
 it('Save all rows on production asks each time, and why it was refused is said', async () => {
   const asks = ['This uses production: `app` is a profile of prod.']
   const failed = { ...said.all_saved, status: 'failed', report: null, errors: [{ code: 'FILE_EXISTS', message: '1 file(s) of this call already exist', hint: 'Pass if_exists.', field: null }] }

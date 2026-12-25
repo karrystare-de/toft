@@ -365,6 +365,23 @@ it('it goes to the first one from where its reader is, and as letters are added 
   await page.find('ab')
   expect(page.at()).toBe('ab')
 })
+it('of several words a cell that is marked holds each, in any order', async () => {
+  const page = await show({ rows: [['1', 'red apple', null], ['2', 'apple', null], ['3', 'Apple, dark red', null], ['4', 'red', null]] })
+  await page.press('Ctrl+F')
+  await page.find('red apple')
+  expect(page.cells('.is-hit').flat()).toEqual(['red apple', 'Apple, dark red'])
+  expect(page.says()).toContain('1 of 2')
+})
+it('in rows that are the other way round the next one is the one further down', async () => {
+  const page = await show({ rows: [['1', 'a one', null], ['2', 'b', null], ['3', 'a three', null], ['4', 'a four', null]] })
+  await page.click(page.head(0))
+  await page.click(page.head(0)) // largest first: 4, 3, 2, 1
+  await page.press('Ctrl+Home', 'Ctrl+F')
+  await page.find('a')
+  const been = [page.at()]
+  for (const keys of ['Enter', 'Enter', 'Shift+Enter']) { await page.press(keys); been.push(page.at()) }
+  expect(been).toEqual(['a four', 'a three', 'a one', 'a three'])
+})
 it('in sorted rows it goes by what shows, and rows that come are looked through too', async () => {
   const page = await show()
   await page.click(page.head(0))

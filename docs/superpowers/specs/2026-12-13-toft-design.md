@@ -8245,6 +8245,11 @@ criteria of the tickets that were still open.
   column names, and "Save all rows" opens the download's form, filled in. Where Excel would round a
   number (more than 15 digits), the notice says so. Find and sort work on the rows that came, and
   say that. A third press on a column's head brings back the order they came in *(owner, ticket 112)*.
+  *(call, ticket 122)* The clipboard gets the cells as a table (HTML) that says of each what it is, and
+  as text with tabs beside it: in a text alone Excel computes `=1+1` and rounds. A column that has a
+  number of more than 15 digits arrives as text. One copy takes 30,000 cells at most; more is a file.
+  "Save all rows" is a call of its own (`db.download`, or `dataset.download` for a lake table) with the
+  text, profile and values of the run whose rows show. The page holds those with the rows, in memory only.
 - **Names as you type,** in two steps: first SQL words, lake tables and the last result's columns;
   then the table and column names of a profile. Those are loaded only when the owner asks, are kept in
   the tenant with their date, and never leave it but in its backups. The later phase's Sources take
