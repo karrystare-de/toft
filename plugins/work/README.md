@@ -110,7 +110,9 @@ Plugin `toft-work` (import `toft_work`), module `work`.
   report): the last 100, each once and for an hour. Undoing a repeating task's done takes the next one away again, and undoing
   `create` takes the task away. When a later change set the same thing it is `CHANGED_SINCE`, and
   nothing changes. So it is when anything at all was done to a task that would go, or to its
-  subtasks: a title, a date, a tag, a link either way, a pin. Drop that one instead.
+  subtasks: a title, a date, a tag, a link either way, a pin. Drop that one instead. What an undo
+  put back is as the change before it left it, so that one can be undone next: a task's date, then
+  the task.
   `work.undoable` (hidden) lists the runs whose change can be taken back now.
 - **There is no delete.** Drop a task that is not to be done. `toft artifacts set-status ID
   archived` takes one out of every list, its subtasks with it, and `active` brings it back. Until

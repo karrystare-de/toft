@@ -117,6 +117,14 @@ class RenameParams(Params):
             "internal": True,
         },
     )
+    takes_back: list[str] | None = field(
+        default=None,
+        metadata={
+            "help": "The `times` of the change that this one takes back: when nothing changed it "
+            "since, it is last changed when it was before that.",
+            "internal": True,
+        },
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -257,25 +265,42 @@ class Update(ArtifactsHandler):
         return {"id": row.id, "kind": kind}
 
 
+@dataclass(frozen=True, kw_only=True)
+class TouchParams(IdsParams):
+    takes_back: dict[str, list[str]] = field(
+        default_factory=dict,
+        metadata={
+            "help": "Per artifact the `times` of the change of it that is taken back now: when "
+            "nothing changed it since, it is last changed when it was before that."
+        },
+    )
+
+
 class Touch(ArtifactsHandler):
     """Say that what several artifacts stand for changed: `update` of each at once (their module
-    only)."""
+    only). Its `times` say when each was last changed before, and when now."""
 
     name = "artifacts.touch"
-    params_cls = IdsParams
+    params_cls = TouchParams
     hidden = True
     history_keys = ("touched",)
     touches = False
 
-    def run(self, levels: Levels, p: IdsParams, r: Request) -> Report:
+    def run(self, levels: Levels, p: TouchParams, r: Request) -> Report:
         found = [self.changeable(levels, id_).row for id_ in dict.fromkeys(p.ids)]
         for row in found:
             owned(row, r.caller)
-        cat = self.catalog(levels)
+        cat, times = self.catalog(levels), dict[str, list[str]]()
         with cat.transaction():
             for row in found:
-                change(cat, row, kind=row.kind)  # which notes when it changed
-        return {"touched": len(found)}
+                was = cat.artifact(row.id) or row
+                change(cat, was, kind=was.kind)  # which notes when it changed
+                before, after = p.takes_back.get(row.id, (None, None))
+                if before is not None and was.updated_at in (before, after):
+                    cat.changed_at(row.id, before)
+                now = cat.artifact(row.id) or was
+                times[row.id] = [was.updated_at, now.updated_at]
+        return {"touched": len(found), "times": times}
 
 
 class Rename(ArtifactsHandler):
@@ -310,7 +335,11 @@ class Rename(ArtifactsHandler):
                 take_name(cat, renamed, p.instead_of)
             if p.active and row.status != "active":
                 move(cat, renamed, writer(r), status="active")
-        return {"id": row.id, "from": row.name, "to": name}
+            if p.takes_back is not None and row.updated_at == p.takes_back[1]:
+                cat.changed_at(row.id, p.takes_back[0])
+            now = cat.artifact(row.id) or row
+        times = [row.updated_at, now.updated_at]
+        return {"id": row.id, "from": row.name, "to": name, "times": times}
 
 
 class Marks(Read):

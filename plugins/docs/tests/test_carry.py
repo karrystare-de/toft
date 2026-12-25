@@ -314,6 +314,14 @@ def test_an_undo_takes_the_lines_out_again_and_offers_them_again(s, logs):
     assert carry(s)["carried"] == 2
 
 
+def test_two_carry_overs_are_taken_back_one_after_the_other(s, logs):
+    """And a carry-over is still the newest change of the log once its undo's text is there."""
+    first, second = carry(s, lines=[4]), carry(s, lines=[6])
+    assert undo(s, second["undo"])["removed"] == 1
+    assert undo(s, first["undo"])["removed"] == 1
+    assert show(s, logs[1])["text"] == TODAY
+
+
 def test_an_undo_takes_the_run_id_as_it_is_typed(s, logs):
     assert undo(s, f" {carry(s)['undo'].lower()} ")["removed"] == 2
 

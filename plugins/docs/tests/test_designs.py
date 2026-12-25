@@ -101,6 +101,30 @@ def test_what_marks_nothing_new_says_so_and_offers_no_undo(s, id_):
     assert "undo" not in none and "nothing changed" in none["note"]
 
 
+TWICE = {
+    "a tick": (lambda s, id_: tick(s, id_, 1), lambda s, id_: tick(s, id_, 1, off=True)),
+    "a baseline": (lambda s, id_: baseline(s, id_), lambda s, id_: baseline(s, id_, clear=True)),
+    "a line": (lambda s, id_: add(s, id_, "Mine"), lambda s, id_: tick(s, id_, LINES + 1)),
+    "a line that goes": (
+        lambda s, id_: add(s, id_, "Mine"),
+        lambda s, id_: ok(s.dispatch("docs.design_remove_line", doc=id_, line=LINES + 1)),
+    ),
+}
+
+
+@pytest.mark.parametrize("kind", TWICE)
+def test_two_changes_of_one_thing_are_taken_back_one_after_the_other(s, id_, kind):
+    was = [design(s, id_)]
+    first, second = TWICE[kind]
+    one = first(s, id_)
+    was.append(design(s, id_))
+    two = second(s, id_)
+    undo(s, two["undo"])
+    assert design(s, id_) == was[1]
+    undo(s, one["undo"])
+    assert design(s, id_) == was[0]
+
+
 GIVEN = "- [x] Ask Ana\n## Security\n- [X] Who can write is said\n- [ ] Ask Bo\n"
 
 

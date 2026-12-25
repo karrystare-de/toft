@@ -325,9 +325,11 @@ class ViewRow:
 @dataclass
 class Journal:
     """What a change replaced: per artifact, each column it set with its value before and after
-    (as the row stores them), and the links it added and dropped."""
+    (as the row stores them), and when the artifact was last changed before it and by it (`at`);
+    and the links it added and dropped."""
 
     rows: dict[str, dict[str, list[Any]]] = field(default_factory=dict)
+    at: dict[str, list[str]] = field(default_factory=dict)
     added: list[dict[str, Any]] = field(default_factory=list)
     dropped: list[dict[str, Any]] = field(default_factory=list)
 
@@ -711,6 +713,7 @@ class ArtifactCatalog(IndexedCatalog):
 
     def change(self, artifact_id: str, **changes: Any) -> None:
         """Set `changes` (column: value) on the artifact, and its updated_at."""
+        at = now()
         if "tags" in changes:
             changes["tags"] = json.dumps(list(changes["tags"]))
         if "unsorted" in changes:
@@ -720,11 +723,19 @@ class ArtifactCatalog(IndexedCatalog):
             kept = self.journal.rows.setdefault(artifact_id, {})
             for column, value in changes.items():
                 kept[column] = [kept[column][0] if column in kept else before[column], value]
+            self.journal.at[artifact_id] = [
+                self.journal.at.get(artifact_id, [row.updated_at])[0], at,
+            ]  # fmt: skip
         sets = ", ".join(f"{column} = ?" for column in changes)
         self.execute(
             f"UPDATE artifacts SET {sets}, updated_at = ? WHERE id = ?",
-            (*changes.values(), now(), artifact_id),
+            (*changes.values(), at, artifact_id),
         )
+
+    def changed_at(self, artifact_id: str, at: str) -> None:
+        """Its last change was taken back, and nothing changed it since: it is last changed when it
+        was before, so an earlier change finds what it left as it left it."""
+        self.execute("UPDATE artifacts SET updated_at = ? WHERE id = ?", (at, artifact_id))
 
     def delete(self, artifact_id: str) -> None:
         """Remove the artifact, the links it makes, the names it had, its pin and recent rows, and

@@ -8,7 +8,9 @@ after it held it against what is there now:
 - a tag it added goes and one it removed comes back, whatever happened to the other tags;
 - any other column goes back only while it still holds what the change set, else CHANGED_SINCE:
   to undo it would take the later change back too;
-- a link it added goes, and one it dropped comes back as it was (its id, its writer, its time).
+- a link it added goes, and one it dropped comes back as it was (its id, its writer, its time);
+- when nothing else changed the artifact since, it is said to be last changed when it was before:
+  so the change before this one finds it as it left it, and can be undone next.
 
 A change a module makes for a call of its own (storage archives a trashed scope's artifact) is
 not kept: the module's operation is what takes it back. The last `CHANGES_KEPT` are kept, each
@@ -111,6 +113,9 @@ def take_back(cat: ArtifactCatalog, kept: ChangeRow) -> None:
             else:
                 back[column] = before
         put_back(cat, row, back)
+        before, after = what.at.get(artifact_id, (None, None))
+        if before is not None and row.updated_at == after:
+            cat.changed_at(artifact_id, before)
     for link in what.dropped:
         old = LinkRow(**link)
         if cat.link_between(old.source_id, old.type, old.target) is None:

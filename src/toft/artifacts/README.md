@@ -352,7 +352,8 @@ toft --tenant acme artifacts undo 01K...
 
 It takes back that change and no other. Tags added since stay, and a dropped link comes back as
 it was, with its id. A description, stage or status that was changed again since is
-`CHANGED_SINCE`, and nothing happens: undoing it would take the later change back too. The
+`CHANGED_SINCE`, and nothing happens: undoing it would take the later change back too. Several
+changes of one artifact are undone one after the other, the last one first. The
 catalog keeps what the last 100 changes of a level replaced, each until it is undone and for an
 hour at most; run history never holds it. What a module changed for a call of its own (a trashed scope's artifact is
 archived) is taken back by that module (`storage restore`), so it is not kept.
