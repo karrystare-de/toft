@@ -6,6 +6,7 @@ import { get, inLevel } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import MarkedText from '../../components/MarkedText.vue'
+import { usePartKeys } from '../../keys'
 import { marked, wordsOf } from '../../marks'
 import { usePicker } from '../../picker'
 import { usePoll } from '../../poll'
@@ -61,6 +62,10 @@ function enter(event: KeyboardEvent): void {
 }
 const box = useTemplateRef('box')
 onMounted(() => box.value?.focus())
+usePartKeys({
+  name: 'In the list', at: () => box.value, later: 'The arrows walk the list from its field.',
+  lines: () => [['Walk the list', 'ArrowUp | ArrowDown'], ...(picked.value ? [] : [['Take it', 'Enter'] as const])],
+})
 const shown = computed({
   get: () => (picked.value ? picked.value.name : typed.value),
   set: (text) => {

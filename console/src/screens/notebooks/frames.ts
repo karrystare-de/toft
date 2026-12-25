@@ -37,6 +37,7 @@ const LONGEST = 1000 // characters of one
 const alt = (digit: number): [string, KeyboardEventInit] => [`Alt+${digit}`, { key: String(digit), code: `Digit${digit}`, altKey: true }]
 /** The console's keys that JupyterLab's page hands over. Alt+E is there too, and goes out of it. */
 const KEYS = new Map<unknown, KeyboardEventInit>([
+  ['F1', { key: 'F1', code: 'F1' }],
   ['Ctrl+K', { key: 'k', code: 'KeyK', ctrlKey: true }],
   ['Ctrl+Shift+Space', { key: ' ', code: 'Space', ctrlKey: true, shiftKey: true }],
   ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(alt),

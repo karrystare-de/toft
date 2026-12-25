@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { LEVELS } from '../acts'
 import KeyButton from '../components/KeyButton.vue'
 import ShapeIcon from '../components/ShapeIcon.vue'
 import { labelOf, pageIn, start } from '../levels'
@@ -36,35 +37,35 @@ function go(level: string | null): void {
 <template>
   <header>
     <div class="row tight">
-      <KeyButton keys="Alt+ArrowLeft" look="icon" label="Back" :unavailable="back ? null : 'Nothing to go back to'" @press="router.back()">
+      <KeyButton act="back" look="icon" label="Back" :unavailable="back ? null : 'Nothing to go back to'" @press="router.back()">
         <ShapeIcon shape="back" />
       </KeyButton>
-      <KeyButton keys="Alt+ArrowRight" look="icon" label="Forward" :unavailable="forward ? null : 'Nothing to go forward to'" @press="router.forward()">
+      <KeyButton act="forward" look="icon" label="Forward" :unavailable="forward ? null : 'Nothing to go forward to'" @press="router.forward()">
         <ShapeIcon shape="forward" />
       </KeyButton>
-      <KeyButton keys="Alt+A" look="icon" label="Open this page in a new tab" @press="openTab(router, placeOf(route, router))">
+      <KeyButton act="newTab" look="icon" label="Open this page in a new tab" @press="openTab(router, placeOf(route, router))">
         <ShapeIcon shape="tab" />
       </KeyButton>
-      <KeyButton keys="Alt+J" look="icon" :on="!!beside" :label="beside ? 'Close the page beside' : 'Open this page beside it too'" @press="emit('beside')">
+      <KeyButton act="beside" look="icon" :on="!!beside" :label="beside ? 'Close the page beside' : 'Open this page beside it too'" @press="emit('beside')">
         <ShapeIcon shape="beside" />
       </KeyButton>
-      <KeyButton v-if="beside" keys="Alt+V" small @press="emit('other')">Other side</KeyButton>
+      <KeyButton v-if="beside" act="otherSide" small @press="emit('other')">Other side</KeyButton>
     </div>
     <div class="segments" role="group" aria-label="Level">
       <template v-for="(one, at) in levels" :key="one.name">
         <KeyButton
-          v-bind="at < 9 ? { keys: `Alt+${at + 1}` } : { alike: true }" look="segment" tip
+          v-bind="LEVELS[at] ? { act: LEVELS[at] } : { alike: true }" look="segment" tip
           :current="one.name === level" @press="go(one.name)"
         >
           {{ visible(labelOf(one.name)) }}<span v-if="one.status !== 'active'" class="muted"> {{ visible(one.status) }}</span>
         </KeyButton>
       </template>
-      <KeyButton keys="Alt+0" look="segment" tip :current="level === null" @press="go(null)">Global</KeyButton>
+      <KeyButton act="global" look="segment" tip :current="level === null" @press="go(null)">Global</KeyButton>
     </div>
-    <KeyButton keys="Ctrl+K" look="search" @press="emit('search')">
+    <KeyButton act="search" look="search" @press="emit('search')">
       <ShapeIcon shape="search" /><span class="grow">Search and commands</span>
     </KeyButton>
-    <KeyButton keys="Ctrl+Shift+Space" unavailable="Not built yet: quick capture">
+    <KeyButton act="capture" unavailable="Not built yet: quick capture">
       <ShapeIcon shape="plus" />Capture
     </KeyButton>
     <RunningNow v-if="level && known" :key="level" :level="level" />

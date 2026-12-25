@@ -67,8 +67,8 @@ async function again(): Promise<void> {
     </p>
     <SqlEditor :model-value="state.other.text.sql" label="The text that was typed elsewhere" :engine="writtenFor" read-only />
     <div class="row">
-      <KeyButton keys="Alt+Y" look="main" :unavailable="fixed || making" @press="choose('mine')">Go on with mine</KeyButton>
-      <KeyButton keys="Alt+G" :unavailable="fixed || making" @press="choose('other')">Go on with the other</KeyButton>
+      <KeyButton act="mine" look="main" :unavailable="fixed || making" @press="choose('mine')">Go on with mine</KeyButton>
+      <KeyButton act="other" :unavailable="fixed || making" @press="choose('other')">Go on with the other</KeyButton>
     </div>
   </div>
   <div v-else-if="state.phase === 'failing' && state.failure" class="unkept">
@@ -76,6 +76,6 @@ async function again(): Promise<void> {
     <p v-if="state.isPartly">The rest is kept. What is left out is on this page only: it is kept once there is no password in it.</p>
     <p v-else-if="state.text">What you typed is on this page only. It is sent again {{ state.stuck ? 'once you change it' : 'by itself until it is kept' }}.</p>
     <p v-else>You typed the text back to what is saved, but the draft of before is there still{{ state.stuck ? '' : '. It goes by itself in a moment' }}.</p>
-    <div class="row"><KeyButton keys="Alt+K" :unavailable="fixed || (trying ? 'It is being sent' : null)" @press="again">Send it now</KeyButton></div>
+    <div class="row"><KeyButton alike :unavailable="fixed || (trying ? 'It is being sent' : null)" @press="again">Send it now</KeyButton></div>
   </div>
 </template>

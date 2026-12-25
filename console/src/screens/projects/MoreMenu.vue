@@ -21,16 +21,16 @@ async function pick(entry: More): Promise<void> {
   await toggle() // a form that it opens gives the focus back to the menu's button
   emit('pick', entry)
 }
-useKey(() => (open.value ? 'Escape' : undefined), toggle)
+useKey(() => (open.value ? 'cancel' : undefined), toggle, { does: () => 'Close the menu' })
 const cannot = (entry: More) => props.why(entry)
 </script>
 
 <template>
   <div class="menu-place">
-    <KeyButton ref="button" keys="Alt+M" :aria-expanded="open" @press="toggle">More</KeyButton>
+    <KeyButton ref="button" act="menu" :aria-expanded="open" @press="toggle">More</KeyButton>
     <OwnKeys v-if="open">
       <div ref="menu" class="menu" role="group" aria-label="More for this project">
-        <KeyButton v-for="entry in entries" :key="entry.label" :keys="entry.keys" :unavailable="cannot(entry)" @press="pick(entry)">{{ entry.label }}</KeyButton>
+        <KeyButton v-for="entry in entries" :key="entry.label" :act="entry.act" :unavailable="cannot(entry)" @press="pick(entry)">{{ entry.label }}</KeyButton>
       </div>
     </OwnKeys>
   </div>

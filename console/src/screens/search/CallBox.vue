@@ -117,7 +117,7 @@ function say(now: Started, { level, operation, then, said }: Of): void {
   <FormBox v-if="form" :title="visible(title ?? form.name)" @cancel="emit('done')">
     <p>{{ visible(form.help) }}</p>
     <slot />
-    <div v-if="waits" class="row ends"><KeyButton keys="Escape" @press="emit('done')">Cancel</KeyButton></div>
+    <div v-if="waits" class="row ends"><KeyButton act="cancel" @press="emit('done')">Cancel</KeyButton></div>
     <div v-else ref="box">
       <RunForm
         :level="level" :form="form" :at="['commands', operation, 'start']" :filled="filled" :sent="sent" :undone="undone" :shown="shown" :act="act" :fixed="fixed" :edits="edits" :keeps="keeps" in-box :waits="going"

@@ -11,7 +11,7 @@ import ShapeIcon from '../../components/ShapeIcon.vue'
 import StagePill from '../../components/StagePill.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useFilters } from '../../filters'
-import { useKey } from '../../keys'
+import { useFilterKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { usePoll } from '../../poll'
 import { inWords, visible } from '../../text'
@@ -66,7 +66,7 @@ const says = computed(() => {
 const { filters, filtered, pick, clear, typing } = useFilters(['kind', 'stage'], ['text'])
 const text = typing('text')
 const textBox = useTemplateRef('textBox')
-useKey(() => 'Alt+Q', () => textBox.value?.focus())
+useFilterKey(() => textBox.value)
 const [UNREAD, NO_STAGE] = ['unread', 'none'] // no kind can be read; no stage was set
 const kindOf = (line: Line) => line.kind ?? UNREAD
 const stageOf = (line: Line) => line.stage ?? NO_STAGE
@@ -98,7 +98,7 @@ const making = ref(false)
         <h1>Projects</h1>
         <div class="muted">{{ found ? says : `The projects of ${name}.` }}</div>
       </div>
-      <KeyButton v-if="found" keys="Alt+N" look="main" :unavailable="notActive(level)" @press="making = true">New project</KeyButton>
+      <KeyButton v-if="found" act="add" look="main" :unavailable="notActive(level)" @press="making = true">New project</KeyButton>
     </div>
     <NewProject v-if="making" :level="level" @made="making = false; now()" @cancel="making = false" />
     <EmptyState v-if="found && !lines.length" :title="`No projects in ${name} yet`">
@@ -109,14 +109,14 @@ const making = ref(false)
         <label class="field short">
           <ShapeIcon shape="search" />
           <input ref="textBox" v-model="text" type="search" aria-label="Filter projects" maxlength="200" autocomplete="one-time-code" form="nowhere" placeholder="Name or purpose">
-          <KeyHint keys="Alt+Q" />
+          <KeyHint act="filter" />
         </label>
         <div v-for="{ filter, label, all, options } in chips" :key="filter" class="row tight project-chips" role="group" :aria-label="label">
           <span class="choices-name bare">{{ label }}</span>
           <KeyButton alike look="chip" :current="!filters[filter]" @press="pick({ [filter]: '' })">All<span class="count">{{ number(all) }}</span></KeyButton>
           <KeyButton v-for="[value, count] in options" :key="value" alike look="chip" :current="filters[filter] === value" @press="pick({ [filter]: value })">{{ saidOfChip(value) }}<span class="count">{{ number(count) }}</span></KeyButton>
         </div>
-        <KeyButton v-if="filtered" keys="Alt+X" @press="clear">Clear filters</KeyButton>
+        <KeyButton v-if="filtered" act="clearFilters" @press="clear">Clear filters</KeyButton>
       </div>
       <div v-if="rows.length" class="scroll">
         <table class="projects-list" aria-label="Projects">

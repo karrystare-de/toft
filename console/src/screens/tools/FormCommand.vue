@@ -40,6 +40,6 @@ async function copy(): Promise<void> {
 <template>
   <div class="command">
     <code class="grow">{{ visible(made?.of === now ? made.command : usage) }}</code>
-    <KeyButton keys="Alt+G" small :unavailable="copying ? 'It is being copied' : null" @press="copy">Copy as command</KeyButton>
+    <KeyButton act="copyCall" small :unavailable="copying ? 'It is being copied' : null" @press="copy">Copy as command</KeyButton>
   </div>
 </template>

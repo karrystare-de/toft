@@ -48,10 +48,10 @@ const openThing = (thing: Thing) => openIn(props.level, thing)
 </script>
 
 <template>
-  <section ref="box" class="card" tabindex="-1" aria-label="What belongs to it">
+  <section ref="box" class="card" tabindex="-1" aria-label="What belongs to it" data-own-del>
     <div class="row">
       <h2>What belongs to it</h2><span class="muted grow">{{ line }}</span>
-      <KeyButton v-if="!adding" ref="addButton" keys="Alt+L" small :unavailable="fixed" @press="adding = true">Link something</KeyButton>
+      <KeyButton v-if="!adding" ref="addButton" act="addLink" small :unavailable="fixed" @press="adding = true">Link something</KeyButton>
     </div>
     <PickOne v-if="adding" :level="level" :making="making" label="Part of its name" act="Link" none="Pick what belongs to it" without="initiative" @pick="add" @cancel="close" />
     <div v-if="!one.things.length && !one.runs.length && !adding" class="empty">

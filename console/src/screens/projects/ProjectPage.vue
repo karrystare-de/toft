@@ -23,7 +23,7 @@ import OperationBox from '../calls/OperationBox.vue'
 import InitiativeField from '../initiatives/InitiativeField.vue'
 import { useLeft } from '../search/left'
 import ActionsCard from './ActionsCard.vue'
-import type { More } from './acts'
+import type { Started } from './acts'
 import FilesCard from './FilesCard.vue'
 import LinksCard from './LinksCard.vue'
 import ReadmeCard from './ReadmeCard.vue'
@@ -62,7 +62,7 @@ const calls = useCalls({ level: props.level, module: 'storage', name: props.name
   fresh.value += 1
   void now()
 })
-const form = shallowRef<More | null>(null)
+const form = shallowRef<Started | null>(null)
 const would = ref<'reset' | 'update' | null>(null)
 const keeps = computed(() => useLeft(props.level, ['projects', props.name, form.value?.operation ?? '']))
 function started(id: string): void {
@@ -99,7 +99,7 @@ const told = (call: Call) => toldOf(call)
           </div>
           <p v-if="page.purpose" class="muted">{{ visible(page.purpose) }}</p>
         </div>
-        <KeyButton keys="Alt+O" look="main" :unavailable="calls.busy('storage.open')" @press="open">Open in VS Code</KeyButton>
+        <KeyButton act="openInCode" look="main" :unavailable="calls.busy('storage.open')" @press="open">Open in VS Code</KeyButton>
       </div>
       <ActionsCard :project="page" :calls="calls" @form="form = $event" @would="would = $event" />
     </template>

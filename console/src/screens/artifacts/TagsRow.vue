@@ -42,7 +42,7 @@ async function untag(name: string): Promise<void> {
 </script>
 
 <template>
-  <div class="row tight">
+  <div class="row tight" data-own-del>
     <span class="muted">Tags</span>
     <span v-for="name in tags" :key="name" class="tag">
       {{ of ? '' : `#${visible(name)}` }}<RouterLink v-if="of" :to="of(name)">#{{ visible(name) }}<span class="hidden">: every file with this tag</span></RouterLink>
@@ -50,6 +50,6 @@ async function untag(name: string): Promise<void> {
     </span>
     <span v-if="!tags.length && !tagging" class="muted">none</span>
     <NameForm v-if="tagging" label="A tag; it may be nested: orders/daily" act="Add tag" :suggestions="known" :maxlength="100" @save="tag" @cancel="close" />
-    <KeyButton v-else ref="tagButton" keys="Alt+G" small :unavailable="fixed" @press="start">Tag</KeyButton>
+    <KeyButton v-else ref="tagButton" act="tag" small :unavailable="fixed" @press="start">Tag</KeyButton>
   </div>
 </template>

@@ -1,13 +1,14 @@
 <script setup lang="ts">
-// Several of a list, as check boxes: none ticked is all of them. Its key goes to the first.
+// Several of a list, as check boxes: none ticked is all of them. The key of its act goes to the first.
 import { useId, useTemplateRef } from 'vue'
+import type { Act } from '../acts'
 import { useKey } from '../keys'
 import { visible } from '../text'
 import type { Choice } from './ChoiceRow.vue'
 import KeyHint from './KeyHint.vue'
 
 const props = defineProps<{
-  name: string; keys: string; choices: Choice[]
+  name: string; act: Act; choices: Choice[]
   /** What ticking one does, when its name doesn't say it. */
   note?: string
 }>()
@@ -17,7 +18,7 @@ const chosen = defineModel<string[]>({ required: true })
 defineSlots<{ default?: (one: { choice: Choice }) => unknown }>()
 
 const box = useTemplateRef('box')
-useKey(() => props.keys, () => box.value?.querySelector('input')?.focus())
+useKey(() => props.act, () => box.value?.querySelector('input')?.focus(), { does: () => `To ${props.name.toLowerCase()}` })
 const toggle = (value: string) => {
   chosen.value = chosen.value.includes(value) ? chosen.value.filter((one) => one !== value) : [...chosen.value, value]
 }
@@ -25,7 +26,7 @@ const toggle = (value: string) => {
 
 <template>
   <div ref="box" class="choices" role="group" :aria-label="name" :aria-describedby="note ? told : undefined">
-    <div class="choices-name"><span>{{ name }}</span><KeyHint :keys="keys" /></div>
+    <div class="choices-name"><span>{{ name }}</span><KeyHint :act="act" /></div>
     <p v-if="note" :id="told" class="muted small choices-note">{{ note }}</p>
     <label v-for="choice in choices" :key="choice.value" class="choice ticked">
       <input type="checkbox" :checked="chosen.includes(choice.value)" @change="toggle(choice.value)">

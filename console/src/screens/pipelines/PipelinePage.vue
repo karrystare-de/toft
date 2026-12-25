@@ -237,8 +237,8 @@ const openRun = () => run.value && router.push(pageIn(runsIn.value, 'runs', run.
           <p class="small"><RouterLink :to="pageIn(level, 'artifacts', page.id)">Its artifact page</RouterLink> <span class="muted">has its tags and links{{ personal ? '' : ', and archives it' }}.</span></p>
           <MadeFrom :id="page.id" :level="level" />
         </div>
-        <KeyButton keys="Alt+I" :unavailable="cannot" @press="openForm('dry')">Dry run{{ filters.rev ? ` rev ${target}` : '' }}</KeyButton>
-        <KeyButton keys="Alt+R" look="main" :unavailable="cannot" @press="openForm('run')">Run{{ filters.rev ? ` rev ${target}` : '' }}</KeyButton>
+        <KeyButton act="dryRun" :unavailable="cannot" @press="openForm('dry')">Dry run{{ filters.rev ? ` rev ${target}` : '' }}</KeyButton>
+        <KeyButton act="run" look="main" :unavailable="cannot" @press="openForm('run')">Run{{ filters.rev ? ` rev ${target}` : '' }}</KeyButton>
       </div>
       <div ref="tabs" class="tabs">
         <RouterLink v-for="[which, label, count] in tabsOf" :key="which" v-slot="{ href, navigate }" custom :to="withQuery(here, { ...(which ? { tab: which } : {}), ...shownNow })">

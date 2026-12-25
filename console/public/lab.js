@@ -20,6 +20,7 @@
   /** The console's name of the key, if it is one of its own; as `keys.ts` reads a key. */
   function nameOf({ altKey, code, ctrlKey, isComposing, key, metaKey, shiftKey }) {
     const is = (letter) => code === `Key${letter}` || key.toUpperCase() === letter
+    if (key === 'F1' && !altKey && !ctrlKey && !metaKey && !shiftKey) return 'F1' // JupyterLab has nothing on it
     if (isComposing || metaKey || altKey === ctrlKey) return null // both are AltGr, which types a sign
     if (ctrlKey) return shiftKey ? (code === 'Space' ? 'Ctrl+Shift+Space' : null) : is('K') ? 'Ctrl+K' : null
     if (shiftKey || code.startsWith('Numpad')) return null // Alt and a number there type a sign too

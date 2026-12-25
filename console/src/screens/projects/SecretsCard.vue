@@ -24,7 +24,7 @@ function approve(): void {
   <section class="card" aria-label="Secrets it asks for">
     <div class="row">
       <h2 class="grow">Secrets it asks for</h2>
-      <KeyButton v-if="secrets?.length" keys="Alt+K" small :unavailable="cannot" @press="asked = secrets">Approve secrets…</KeyButton>
+      <KeyButton v-if="secrets?.length" act="approve" small :unavailable="cannot" @press="asked = secrets">Approve secrets…</KeyButton>
     </div>
     <p v-if="!secrets" class="muted">Its pyproject.toml can’t be read.</p>
     <p v-else-if="!secrets.length" class="muted">It asks for none.</p>

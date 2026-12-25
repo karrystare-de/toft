@@ -12,7 +12,7 @@ import ShapeIcon from '../../components/ShapeIcon.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useFilters } from '../../filters'
-import { useKey } from '../../keys'
+import { useFilterKey } from '../../keys'
 import { labelOf, pageIn } from '../../levels'
 import { usePoll } from '../../poll'
 import { statusLabel } from '../../status'
@@ -45,7 +45,7 @@ const says = computed(() => {
 const { filters, filtered, pick, clear, typing } = useFilters(['show'], ['text'])
 const text = typing('text')
 const textBox = useTemplateRef('textBox')
-useKey(() => 'Alt+Q', () => textBox.value?.focus())
+useFilterKey(() => textBox.value)
 const SHOWS = [['', 'All'], ['failed', 'Failed'], ['running', 'Running'], ['success', 'Succeeded'], ['stopped', 'Stopped'], [NEVER, 'Never run']] as const
 const count = (group: string) => (group ? lines.value.filter((line) => groupOf(line) === group).length : lines.value.length)
 /** What a stop is counted as shows once there is one: most levels have none. */
@@ -75,7 +75,7 @@ const barsSaid = (line: Line) => before(line).map(({ started_at: moment, status 
       <span>A pipeline reads a source, reshapes its rows and writes them to a lake table, as one run you can repeat. Write one in a notebook, look at it with a dry run, then keep it:</span>
       <pre class="told-how">p.run(dry_run=True)   # reads the first rows of each source, writes nothing
 p.save()              # revision 1, listed here</pre>
-      <KeyButton keys="Alt+N" look="main" @press="router.push(pageIn(level, 'notebooks'))">Open Notebooks</KeyButton>
+      <KeyButton act="add" look="main" @press="router.push(pageIn(level, 'notebooks'))">Open Notebooks</KeyButton>
     </EmptyState>
     <template v-if="lines.length">
       <section v-if="bad?.last" class="card run-told is-failed" aria-label="What needs a look">
@@ -85,19 +85,19 @@ p.save()              # revision 1, listed here</pre>
             <span v-if="bad.last.error">{{ visible(bad.last.error.message) }}</span>
             <b v-if="bad.last.writes.length">Already written: {{ visible(bad.last.writes.map(versionOf).join(', ')) }}</b>
           </div>
-          <KeyButton keys="Alt+O" look="main" @press="router.push(at(bad))">See what happened</KeyButton>
+          <KeyButton act="openBad" look="main" @press="router.push(at(bad))">See what happened</KeyButton>
         </div>
       </section>
       <div class="row">
         <label class="field grow">
           <ShapeIcon shape="search" />
           <input ref="textBox" v-model="text" type="search" aria-label="Filter pipelines" maxlength="200" autocomplete="one-time-code" form="nowhere" placeholder="Filter by name, table or query">
-          <KeyHint keys="Alt+Q" />
+          <KeyHint act="filter" />
         </label>
         <div class="row tight run-chips" role="group" aria-label="Last run">
           <KeyButton v-for="[group, label] in shows" :key="group" alike look="chip" :current="filters.show === group" @press="pick({ show: group })">{{ label }}<span class="count">{{ number(count(group)) }}</span></KeyButton>
         </div>
-        <KeyButton v-if="filtered" keys="Alt+X" @press="clear">Clear</KeyButton>
+        <KeyButton v-if="filtered" act="clearFilters" @press="clear">Clear</KeyButton>
       </div>
       <div v-if="rows.length" class="scroll">
         <table class="pipelines" aria-label="Pipelines">

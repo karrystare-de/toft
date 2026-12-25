@@ -261,7 +261,7 @@ const { failure: lost } = usePoll<Started | null>({
       <h2 v-if="!inBox">Params</h2>
       <p v-if="asLeft" class="small">
         Filled in as you left it{{ fields.some((field) => field.secret) ? ', but for what is typed hidden' : '' }}.
-        <KeyButton keys="Alt+E" small @press="startOver">{{ made ? 'As it was saved' : Object.keys(filled ?? {}).length ? 'Start over' : 'Empty the form' }}</KeyButton>
+        <KeyButton alike small @press="startOver">{{ made ? 'As it was saved' : Object.keys(filled ?? {}).length ? 'Start over' : 'Empty the form' }}</KeyButton>
       </p>
       <p v-if="made?.added.length" class="muted small">
         New since then, with its default unless you give another: <code>{{ visible(made.added.join(', ')) }}</code>.
@@ -273,7 +273,7 @@ const { failure: lost } = usePoll<Started | null>({
         :model-value="values[field.name] ?? nothing(field)" :again="again[field.name] ?? ''" @update:model-value="set(field, $event)" @update:again="setAgain(field, $event)"
       />
       <template v-if="others.length">
-        <div class="row"><KeyButton v-if="first.length" keys="Alt+O" small :on="more" @press="more = !more">Options ({{ others.length }})</KeyButton>
+        <div class="row"><KeyButton v-if="first.length" act="options" small :on="more" @press="more = !more">Options ({{ others.length }})</KeyButton>
           <span v-if="held.length && !more && first.length" class="held small">{{ visible(held.join(' · ')) }}</span></div>
         <template v-if="more || !first.length">
           <FormField
@@ -287,13 +287,13 @@ const { failure: lost } = usePoll<Started | null>({
       <p v-if="!inBox && fields.length" class="muted small">A field left empty has its default, as in the command line; two quote marks, <code>''</code>, are an empty text, and Shift+Enter gives a text another line.</p>
       <slot name="command" :typed="open" :show="show"><code v-if="!inBox" class="muted">{{ visible(form.usage) }}</code></slot>
       <div class="row" :class="{ ends: inBox }">
-        <KeyButton v-if="inBox" keys="Escape" @press="emit('cancel')">Cancel</KeyButton>
-        <KeyButton keys="Ctrl+Enter" look="main" :unavailable="cannot" @press="run()">{{ act ?? 'Run' }}</KeyButton>
-        <KeyButton v-if="form.dry_run && !inBox && !wasDry" keys="Alt+I" :unavailable="cannot" @press="run(true)">Dry run</KeyButton>
+        <KeyButton v-if="inBox" act="cancel" @press="emit('cancel')">Cancel</KeyButton>
+        <KeyButton act="doIt" look="main" :unavailable="cannot" @press="run()">{{ act ?? 'Run' }}</KeyButton>
+        <KeyButton v-if="form.dry_run && !inBox && !wasDry" act="dryRun" :unavailable="cannot" @press="run(true)">Dry run</KeyButton>
         <slot name="acts" :typed="open" :show="show" />
         <span v-if="form.dry_run && !inBox && !wasDry" class="muted small">A dry run says what it would do, and does nothing.</span>
       </div>
-      <ConfirmBox v-if="asks" danger :title="`Run ${visible(operation + asks.about.on)}?`" keep="Don’t run it" :act="asks.more ? 'Yes, run it' : 'Run it'" :act-keys="asks.more ? 'Alt+Y' : 'Enter'" @keep="asks = null" @act="asks && begin(asks.params, asks.sentences)">
+      <ConfirmBox v-if="asks" danger :title="`Run ${visible(operation + asks.about.on)}?`" keep="Don’t run it" :act="asks.more ? 'Yes, run it' : 'Run it'" :by="asks.more ? 'yes' : 'confirm'" @keep="asks = null" @act="asks && begin(asks.params, asks.sentences)">
         <span v-for="sentence in asks.sentences" :key="sentence">{{ visible(sentence) }}</span>
         <ValueTable v-if="Object.keys(asks.about.all).length" :values="asks.about.all" />
       </ConfirmBox>

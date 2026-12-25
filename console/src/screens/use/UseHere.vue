@@ -68,6 +68,6 @@ async function take(to: string): Promise<Failure | null> {
 
 <template>
   <KeyButton v-if="many" alike small :unavailable="cannot" @press="open">Use here<span class="hidden">: {{ visible(of.name) }}</span></KeyButton>
-  <KeyButton v-else keys="Alt+U" look="main" :unavailable="cannot" @press="open">Use here</KeyButton>
+  <KeyButton v-else act="useHere" look="main" :unavailable="cannot" @press="open">Use here</KeyButton>
   <UseBox v-if="using" :level="level" :of="of" :take="take" @cancel="using = false" />
 </template>

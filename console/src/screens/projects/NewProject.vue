@@ -114,6 +114,6 @@ async function started(id: string): Promise<void> {
     <p v-else-if="!errors.length" class="muted">Asking for the form…</p>
     <p v-if="going" class="muted" role="status">It is being made…</p>
     <ErrorBox v-for="(issue, at) in errors" :key="at" :issue="issue" />
-    <div v-if="!form" class="row ends"><KeyButton keys="Escape" @press="emit('cancel')">Cancel</KeyButton></div>
+    <div v-if="!form" class="row ends"><KeyButton act="cancel" @press="emit('cancel')">Cancel</KeyButton></div>
   </FormBox>
 </template>

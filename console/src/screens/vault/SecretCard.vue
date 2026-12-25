@@ -5,7 +5,6 @@ import { computed } from 'vue'
 import KeyButton from '../../components/KeyButton.vue'
 import WarningList from '../../components/WarningList.vue'
 import { ENDED, held } from './clipboard'
-import { KEYS } from './keys'
 import type { Profile } from './shapes'
 import { visible } from '../../text'
 import { SECRETS } from './words'
@@ -38,8 +37,8 @@ const mine = computed(() => (held.value?.level === props.level && held.value.pro
       <span v-else>{{ ENDED[mine.state](visible(one.name)) }}.</span>
     </div>
     <div v-if="!fixed && !one.archived_at && one.secret !== 'needs_none'" class="row">
-      <KeyButton v-if="one.secret === 'set'" :keys="KEYS.copy" :unavailable="making" @press="emit('copy')">Copy without showing</KeyButton>
-      <KeyButton :keys="KEYS.secret" :unavailable="cannotGive" @press="emit('give')">{{ one.secret === 'set' ? 'Give a new one' : 'Give it one' }}</KeyButton>
+      <KeyButton v-if="one.secret === 'set'" act="copySecret" :unavailable="making" @press="emit('copy')">Copy without showing</KeyButton>
+      <KeyButton act="giveSecret" :unavailable="cannotGive" @press="emit('give')">{{ one.secret === 'set' ? 'Give a new one' : 'Give it one' }}</KeyButton>
     </div>
   </section>
 </template>

@@ -7,7 +7,7 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import type { Editor, Place } from '../../editor/editor'
 import type { Known } from '../../editor/embeds'
 import { openWhenLoaded } from '../../editor/load'
-import { useKey } from '../../keys'
+import { useKey, usePartKeys } from '../../keys'
 import { lazily } from '../../lazy'
 import { tell } from '../../notices'
 import { visible } from '../../text'
@@ -73,7 +73,18 @@ const focus = () => editor?.focus()
 function goTo(heading: string): void {
   if (!editor?.goTo(heading)) tell('The document has no section of that name any more.', { hint: 'Its text says what it is called now, or that it is gone.' })
 }
-useKey(() => 'Alt+E', focus)
+useKey(() => 'intoText', focus, { does: () => (box.value === document.activeElement ? '' : 'Into the text') })
+usePartKeys({
+  name: 'In the text', at: () => (open.value ? box.value : null), later: 'Alt+E goes into the text. F1 there shows its keys.',
+  lines: () => [
+    ['Open the [[link]] the cursor is in', 'Ctrl+Enter'], ['Find in it', 'Ctrl+F'],
+    ...(props.readOnly ? [] : [
+      ['Move the line', 'Alt+ArrowUp | Alt+ArrowDown'], ['Copy the line', 'Shift+Alt+ArrowUp | Shift+Alt+ArrowDown'], ['Take the line out', 'Ctrl+Shift+K'],
+      ['Line in, line out', 'Ctrl+] | Ctrl+['], ['Pick the next same word', 'Ctrl+D'], ['Undo what was typed', 'Ctrl+Z'], ['Type it again', 'Ctrl+Y'],
+    ] as const),
+    ['Go to a line', 'Ctrl+Alt+G'], ['Leave it', 'Tab'],
+  ],
+})
 defineExpose({ focus, goTo })
 </script>
 

@@ -90,9 +90,11 @@ export interface Keeper extends Closing {
   /** Have all there is kept, in a version; it throws a `Failure` when that can't be. */
   flush: () => Promise<void>
   keepVersion: (name?: string) => Promise<Saved>
-  /** Of two texts that were written at once, go on with this one, or the other. */
-  takeMine: () => Promise<void>
-  takeTheirs: () => Promise<void>
+  /** Of two texts that were written at once, go on with this one, or the other. It gives the version
+   * that the one left behind is, for the Undo: `takeVersion` goes on with that. */
+  takeMine: () => Promise<number>
+  takeTheirs: () => Promise<number>
+  takeVersion: (version: number) => Promise<void>
   /** Go on as the text of a new document, and what is typed while that is made too; its id.
    * `besides`: what else it is given, as `docs.new` takes it. */
   keepAsNew: (title: string, kind: string, besides?: object) => Promise<string>
@@ -355,6 +357,12 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     })
     me.drop()
   }
+  /** The document has another text now, which the editor shows. */
+  function goesWith(now: Document) {
+    follows(now, now.text ?? '')
+    last = known.text
+    editor?.show(known.text)
+  }
   /** The document has the text of the change `no`, and its page goes on from there. */
   function goesOn(no: number) {
     keptNo = no
@@ -417,9 +425,11 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     takeMine: () => inTurn(async () => {
       const [its, no] = taken()
       const saved = await asked<Saved>('save', { text: its })
+      const behind = state.apart?.theirs ?? 0
       follows({ edit: saved.edit, latest: saved.version }, its)
       goesOn(no)
       state.keptAt = Date.now()
+      return behind
     }),
     takeTheirs: () => inTurn(async () => {
       for (;;) {
@@ -428,13 +438,21 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
         keptNo = no
         const now = await asked<Document>('')
         if (typedNo !== no) continue // more was typed meanwhile
-        follows(now, now.text ?? '')
-        last = known.text
-        editor?.show(known.text)
+        const behind = state.apart?.mine ?? 0
+        goesWith(now)
         goesOn(no)
-        return
+        return behind
       }
     }),
+    async takeVersion(version) {
+      await me.flush()
+      await inTurn(async () => {
+        const [, no] = taken()
+        await asked<Saved>('save', { from_version: version })
+        goesWith(await asked<Document>(''))
+        goesOn(no)
+      })
+    },
     keepAsNew: (called, kind, besides) => inTurn(async () => {
       const [its, no] = taken()
       const made = await asked<Made>('new', { title: called, kind, text: its, ...besides }, inLevel(level, 'documents', 'new'))

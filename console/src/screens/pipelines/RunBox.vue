@@ -94,7 +94,7 @@ const asCommand = (typed: Record<string, unknown>) =>
     <p class="muted">{{ visible(lead) }}</p>
     <div v-if="isNew && pipeline" class="row small" role="status">
       <span><b>Rev {{ latest }} was saved meanwhile.</b> This form runs rev {{ rev }}, as it said.</span>
-      <KeyButton keys="Alt+N" small :unavailable="wanted === latest && !failure ? 'It is on its way' : null" @press="take">Take rev {{ latest }}</KeyButton>
+      <KeyButton act="newest" small :unavailable="wanted === latest && !failure ? 'It is on its way' : null" @press="take">Take rev {{ latest }}</KeyButton>
     </div>
     <ErrorBox v-if="failure && pipeline" :issue="failure" />
     <p v-if="seeks" class="small">
@@ -114,7 +114,7 @@ const asCommand = (typed: Record<string, unknown>) =>
     <template v-else>
       <ErrorBox v-if="failure" :issue="failure" />
       <p v-else class="muted">Asking for its variables…</p>
-      <div class="row end"><KeyButton keys="Escape" @press="emit('cancel')">Cancel</KeyButton></div>
+      <div class="row end"><KeyButton act="cancel" @press="emit('cancel')">Cancel</KeyButton></div>
     </template>
   </FormBox>
 </template>

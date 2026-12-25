@@ -17,7 +17,7 @@ const router = useRouter()
       <p>This screen is not built yet.</p>
       <p class="muted">What it is for: {{ screen.about }}</p>
       <div class="row">
-        <KeyButton keys="Alt+B" @press="router.back()">Back</KeyButton>
+        <KeyButton alike @press="router.back()">Back</KeyButton>
         <RouterLink :to="pageIn(level, FIRST.path)">{{ FIRST.label }}</RouterLink>
       </div>
     </div>

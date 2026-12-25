@@ -103,7 +103,7 @@ defineExpose({ show })
         <KeyButton alike look="segment" :current="view === 'copy'" @press="look('copy')">The copy</KeyButton>
         <KeyButton alike look="segment" :current="view === 'changes'" @press="look('changes')">{{ isChanged(work, id) ? 'What you changed' : 'Nothing changed yet' }}</KeyButton>
       </div>
-      <KeyButton v-if="!editing" ref="editButton" keys="Alt+E" small :unavailable="text === null ? 'It is too long to change here' : null" @press="edit">Edit the copy</KeyButton>
+      <KeyButton v-if="!editing" ref="editButton" act="edit" small :unavailable="text === null ? 'It is too long to change here' : null" @press="edit">Edit the copy</KeyButton>
     </div>
     <div v-if="many" class="card-head" role="group" aria-label="File">
       <div v-if="copy.parts.length <= FEW" class="row tight">
@@ -128,8 +128,8 @@ defineExpose({ show })
           <template v-if="draft.typed.includes(', covered›')">Where it says ‹…, covered›, the original holds a credential. toft never sends it to this page. Put something else there.</template>
           <template v-else>This changes the copy only. The original stays as it is.</template>
         </span>
-        <KeyButton keys="Escape" @press="back(promote.cancelDraft)">Cancel</KeyButton>
-        <KeyButton keys="Ctrl+Enter" look="main" @press="back(() => promote.keepDraft(false))">Keep the change</KeyButton>
+        <KeyButton act="cancel" @press="back(promote.cancelDraft)">Cancel</KeyButton>
+        <KeyButton act="doIt" look="main" @press="back(() => promote.keepDraft(false))">Keep the change</KeyButton>
       </div>
     </div>
     <div v-else-if="view === 'copy'" class="code-lines" role="region" aria-label="The copy, line by line" tabindex="0">

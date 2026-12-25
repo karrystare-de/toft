@@ -126,12 +126,12 @@ const NAMES: Record<string, string> = { ready: '', building: 'is-building', brok
             · {{ sizeOf(sizes?.runtimes[page.scope], sizes?.left ?? 1) }} · last used <span :title="wholeMoment(page.last_used_at)">{{ usedOf(page) }}</span> · expires <span :title="page.expires_at ? wholeMoment(page.expires_at) : undefined">{{ expiresOf(page) }}</span>
           </p>
         </div>
-        <KeyButton keys="Alt+I" :unavailable="whyChange('runtimes.install')" @press="form = 'runtimes.install'">Install…</KeyButton>
-        <KeyButton keys="Alt+U" :unavailable="whyChange('runtimes.uninstall')" @press="form = 'runtimes.uninstall'">Uninstall…</KeyButton>
-        <KeyButton keys="Alt+S" :unavailable="why('runtimes.test')" @press="form = 'runtimes.test'">Test a plugin…</KeyButton>
-        <KeyButton keys="Alt+K" :unavailable="calls.busy('runtimes.doctor')" @press="doctor">Doctor</KeyButton>
-        <KeyButton keys="Alt+R" look="main" :unavailable="whyChange('runtimes.reset')" @press="would = { operation: 'runtimes.reset', name: page.name }">Reset…</KeyButton>
-        <KeyButton keys="Alt+W" look="danger" :unavailable="page.is_default ? 'It is the default: it can only be reset' : whyChange('runtimes.remove')" @press="would = { operation: 'runtimes.remove', name: page.name }">Remove…</KeyButton>
+        <KeyButton act="install" :unavailable="whyChange('runtimes.install')" @press="form = 'runtimes.install'">Install…</KeyButton>
+        <KeyButton alike :unavailable="whyChange('runtimes.uninstall')" @press="form = 'runtimes.uninstall'">Uninstall…</KeyButton>
+        <KeyButton act="test" :unavailable="why('runtimes.test')" @press="form = 'runtimes.test'">Test a plugin…</KeyButton>
+        <KeyButton act="run" :unavailable="calls.busy('runtimes.doctor')" @press="doctor">Doctor</KeyButton>
+        <KeyButton act="reset" look="main" :unavailable="whyChange('runtimes.reset')" @press="would = { operation: 'runtimes.reset', name: page.name }">Reset…</KeyButton>
+        <KeyButton act="remove" look="danger" :unavailable="page.is_default ? 'It is the default: it can only be reset' : whyChange('runtimes.remove')" @press="would = { operation: 'runtimes.remove', name: page.name }">Remove…</KeyButton>
       </div>
       <p v-if="page.is_default" class="muted small">It is the default runtime, which is reset, never removed: calls install into it unless they need another one.</p>
       <p v-if="note" class="runtime-note" :class="NAMES[statusOf(page)]" role="status">{{ visible(note) }}</p>

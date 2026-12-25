@@ -30,7 +30,7 @@ const kindOf = (id: string) => props.links.find((link) => link.id === id)?.kind 
       <p v-for="(place, at) in use.places" :key="at">{{ visible(place.before) }}<mark>{{ visible(place.link) }}</mark>{{ visible(place.after) }}</p>
       <p v-if="use.times > use.places.length" class="muted small">and {{ use.times - use.places.length }} more {{ use.times - use.places.length === 1 ? 'time' : 'times' }} in it</p>
     </div>
-    <KeyButton v-if="uses.length > limit" keys="Alt+U" small @press="limit += 10 * PAGE">Show more ({{ uses.length - limit }})</KeyButton>
+    <KeyButton v-if="uses.length > limit" act="showMore" small @press="limit += 10 * PAGE">Show more ({{ uses.length - limit }})</KeyButton>
     <p v-if="!uses.length && file.status !== 'trashed' && file.embed" class="muted">Paste <code>{{ visible(file.embed) }}</code> into a document, and the file shows there.</p>
     <p v-if="level === 'personal'" class="muted small">Documents of tenants are not counted: Personal reads no tenant.</p>
   </section>

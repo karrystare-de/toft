@@ -11,7 +11,7 @@ import MarkedText from '../../components/MarkedText.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import { useFilters } from '../../filters'
 import { followLost } from '../../focus'
-import { useKey } from '../../keys'
+import { useFilterKey } from '../../keys'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
 import { marked, wordsOf } from '../../marks'
 import { visible } from '../../text'
@@ -32,7 +32,7 @@ const { filters, pick, one, typing } = useFilters(['of', 'about', 'does'], ['tex
 const [about, does] = [one('about'), one('does')]
 const text = typing('text')
 const textBox = useTemplateRef('textBox')
-useKey(() => 'Alt+Q', () => textBox.value?.focus())
+useFilterKey(() => textBox.value)
 const words = computed(() => wordsOf(text.value))
 const front = computed(() => !words.value.length && !filters.value.of && !filters.value.about)
 function clear(): void {
@@ -104,9 +104,9 @@ const moduleAt = (id: string) => withQuery(pageIn(props.level, 'tools'), { of: i
           ref="textBox" v-model="text" type="search" aria-label="Find an operation or a kit" maxlength="200" autocomplete="one-time-code" form="nowhere" spellcheck="false" placeholder="Find: csv, duplicates, kafka…"
           @keydown.enter="openFirst"
         >
-        <KeyHint keys="Alt+Q" />
+        <KeyHint act="filter" />
       </label>
-      <ChoiceRow v-if="tools" v-model="does" name="Safety" keys="Alt+W" :choices="SAFETY" chips />
+      <ChoiceRow v-if="tools" v-model="does" name="Safety" act="safety" :choices="SAFETY" chips />
     </div>
     <template v-if="front">
       <PresetCards :level="level" />
@@ -135,11 +135,11 @@ const moduleAt = (id: string) => withQuery(pageIn(props.level, 'tools'), { of: i
     </template>
     <template v-else-if="tools">
       <div class="row">
-        <KeyButton keys="Alt+X" small @press="clear">All modules</KeyButton>
+        <KeyButton act="clearFilters" small @press="clear">All modules</KeyButton>
         <span role="status"><b>{{ title }}</b> <span class="muted">{{ said }}</span></span>
         <RouterLink v-if="screen && !words.length" :to="pageIn(level, ...screen.path)">Open {{ screen.label }}</RouterLink>
       </div>
-      <ChoiceRow v-if="subjects.length" v-model="about" name="Subject" keys="Alt+S" :choices="subjects" chips named />
+      <ChoiceRow v-if="subjects.length" v-model="about" name="Subject" act="subject" :choices="subjects" chips named />
       <div v-if="rows.length" class="scroll">
         <table ref="table" class="tools">
           <thead><tr><th scope="col">Name</th><th scope="col">What it does</th><th scope="col">Safety</th><th scope="col">Runs in</th></tr></thead>
@@ -153,7 +153,7 @@ const moduleAt = (id: string) => withQuery(pageIn(props.level, 'tools'), { of: i
           </tbody>
         </table>
       </div>
-      <div v-if="rows.length > most"><KeyButton keys="Alt+L" @press="most += PAGE">Show {{ Math.min(PAGE, rows.length - most) }} more</KeyButton></div>
+      <div v-if="rows.length > most"><KeyButton act="showMore" @press="most += PAGE">Show {{ Math.min(PAGE, rows.length - most) }} more</KeyButton></div>
       <EmptyState v-if="!rows.length" :title="words.length ? `Nothing toft has does “${visible(text.trim())}”${filters.of || filters.does || filters.about ? ' with these filters' : ''}` : 'Nothing here with these filters'">
         <span>Try the name of a file type or a system, or look through all modules.</span>
       </EmptyState>

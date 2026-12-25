@@ -15,7 +15,7 @@ import StagePill from '../../components/StagePill.vue'
 import { choicesFrom } from '../../counts'
 import { useFilters } from '../../filters'
 import { screensLike } from '../../goto'
-import { useKey } from '../../keys'
+import { useFilterKey } from '../../keys'
 import { labelOf, pageIn } from '../../levels'
 import { marked, piecesOf, wordsOf } from '../../marks'
 import { usePoll } from '../../poll'
@@ -37,7 +37,7 @@ const { filters, pick, one, typing } = useFilters([...NARROW, 'sort'] as const, 
 const text = typing('text')
 const [type, kind, ofLevel, stage, since, sort] = [one('type'), one('kind'), one('level'), one('stage'), one('since'), one('sort')]
 const textBox = useTemplateRef('textBox')
-useKey(() => 'Alt+Q', () => textBox.value?.focus())
+useFilterKey(() => textBox.value)
 onMounted(() => { if (!filters.value.text) textBox.value?.focus() })
 
 const only = computed(() => onlyOperations(filters.value.text))
@@ -98,10 +98,10 @@ const levelName = (value: string) => (value === 'personal' ? 'Personal' : name.v
 const total = computed(() => all.value.artifacts.length)
 const menus = useWords(props.level)
 const facets = computed(() => [
-  { name: 'Type', keys: 'Alt+P', model: type, choices: choicesFrom(type.value, counted((hit) => some(hit.type)), { total: total.value }) },
-  { name: 'Kind', keys: 'Alt+K', model: kind, choices: choicesFrom(kind.value, counted((hit) => some(hit.kind)), { total: total.value }) },
-  { name: 'Level', keys: 'Alt+L', model: ofLevel, choices: choicesFrom(ofLevel.value, counted((hit) => [hit.level]), { label: levelName, order: ['tenant', 'personal'], total: total.value }) },
-  { name: 'Stage', keys: 'Alt+S', model: stage, choices: choicesFrom(stage.value, counted((hit) => some(hit.stage)), { order: menus.value.stages, total: total.value }) },
+  { name: 'Type', act: 'type' as const, model: type, choices: choicesFrom(type.value, counted((hit) => some(hit.type)), { total: total.value }) },
+  { name: 'Kind', act: 'kind' as const, model: kind, choices: choicesFrom(kind.value, counted((hit) => some(hit.kind)), { total: total.value }) },
+  { name: 'Level', act: 'level' as const, model: ofLevel, choices: choicesFrom(ofLevel.value, counted((hit) => [hit.level]), { label: levelName, order: ['tenant', 'personal'], total: total.value }) },
+  { name: 'Stage', act: 'stage' as const, model: stage, choices: choicesFrom(stage.value, counted((hit) => some(hit.stage)), { order: menus.value.stages, total: total.value }) },
 ].filter(({ choices }) => choices.length > 1))
 const tags = useTags(
   () => filters.value.tags, () => counted((hit) => tagsOf(hit.tags)).map(({ value }) => value), (picked) => pick({ tags: picked }),
@@ -146,15 +146,15 @@ const under = (hit: Hit) => {
     <label class="field big">
       <ShapeIcon shape="search" />
       <input ref="textBox" v-model="text" type="search" aria-label="Search everything" maxlength="500" autocomplete="one-time-code" form="nowhere" spellcheck="false" placeholder="Search names, descriptions, tags and the text of documents; start with > for operations only">
-      <KeyHint keys="Alt+Q" />
+      <KeyHint act="filter" />
     </label>
     <div class="muted small" role="status">{{ said }}</div>
     <div class="with-aside">
       <aside v-if="!only && looked" aria-label="Filters">
-        <ChoiceRow v-for="facet in facets" :key="facet.name" v-model="facet.model.value" :name="facet.name" :keys="facet.keys" :choices="facet.choices" />
+        <ChoiceRow v-for="facet in facets" :key="facet.name" v-model="facet.model.value" :name="facet.name" :act="facet.act" :choices="facet.choices" />
         <TagChips :tags="tags" />
-        <ChoiceRow v-model="since" name="Changed" keys="Alt+W" :choices="CHANGED" />
-        <div v-if="filtered"><KeyButton keys="Alt+X" small @press="clear">Clear filters</KeyButton></div>
+        <ChoiceRow v-model="since" name="Changed" act="when" :choices="CHANGED" />
+        <div v-if="filtered"><KeyButton act="clearFilters" small @press="clear">Clear filters</KeyButton></div>
         <p v-if="all.more" class="muted small">Counted in the best {{ all.artifacts.length }}.</p>
       </aside>
       <div class="stack grow">
@@ -162,7 +162,7 @@ const under = (hit: Hit) => {
         <template v-else-if="looked">
           <div class="row">
             <h2 class="grow">Results</h2>
-            <ChoiceRow v-model="sort" name="Sort" keys="Alt+N" :choices="SORTS" chips />
+            <ChoiceRow v-model="sort" name="Sort" act="sort" :choices="SORTS" chips />
           </div>
           <article v-for="hit in results" :key="hit.id" class="card result" :class="{ stale: waiting }">
             <div class="row tight">

@@ -14,14 +14,12 @@ import { useKept } from '../../visits'
 import { type In, type Linked, listed, nameOf, saidOfLink, saidOfUnlink } from './initiatives'
 import PickOne from './PickOne.vue'
 
-const props = withDefaults(defineProps<{
+const props = defineProps<{
   level: string; id: string; fixed: string | null; making: string | null
   /** What its page holds of the thing: this is asked again whenever the page is. */
   page: unknown
   change: ReturnType<typeof useChanges>['change']
-  /** Its button's, where something else on the page has `Alt+P`. */
-  keys?: string
-}>(), { keys: 'Alt+P' })
+}>()
 const its = shallowRef<In[] | null>(null)
 useKept('its initiatives', its)
 usePoll<{ initiatives: In[] }>({
@@ -52,7 +50,7 @@ followLost(its, () => box.value) // the button goes with its line
 </script>
 
 <template>
-  <div ref="box" class="stack part" tabindex="-1" role="group" aria-label="Initiative">
+  <div ref="box" class="stack part" tabindex="-1" role="group" aria-label="Initiative" data-own-del>
     <span class="choices-name bare">Initiative</span>
     <div v-for="one in its ?? []" :key="one.id" class="belongs">
       <RouterLink class="grow" :to="pageIn(level, 'initiatives', one.id)">{{ nameOf(one) }}</RouterLink>
@@ -65,6 +63,6 @@ followLost(its, () => box.value) // the button goes with its line
       :other="others.length ? `Beside ${others.length > 1 ? 'them' : 'it'}` : undefined" :not-other="already"
       @pick="put($event, true)" @other="put($event, false)" @cancel="close"
     />
-    <div v-else-if="its && !fixed"><KeyButton ref="button" :keys="keys" small @press="picking = true">{{ its.length ? 'Another one…' : 'Put it in one…' }}</KeyButton></div>
+    <div v-else-if="its && !fixed"><KeyButton ref="button" act="initiative" small @press="picking = true">{{ its.length ? 'Another one…' : 'Put it in one…' }}</KeyButton></div>
   </div>
 </template>

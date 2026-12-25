@@ -32,12 +32,12 @@ const emit = defineEmits<{ open: []; more: [] }>()
           {{ told.wroteSaid }} <template v-for="(one, at) in told.wrote" :key="at">{{ at ? ', ' : '' }}<RouterLink class="mono" :to="pageIn(level, 'lakes', one.table)">{{ visible(versionOf(one)) }}</RouterLink></template>.
         </template>
       </span>
-      <KeyButton v-if="opens" keys="Alt+O" small @press="emit('open')">Open the run</KeyButton>
+      <KeyButton v-if="opens" act="openRun" small @press="emit('open')">Open the run</KeyButton>
     </div>
     <ErrorBox v-for="(issue, at) in told.errors" :key="at" :issue="issue" />
     <p v-if="told.rowsLost" class="small">
       Run history keeps no rows, so those that broke the rule are not here.
-      <KeyButton v-if="runs" keys="Alt+M" small @press="emit('more')">Dry run to see them</KeyButton>
+      <KeyButton v-if="runs" alike small @press="emit('more')">Dry run to see them</KeyButton>
     </p>
     <WarningList :warnings="told.warnings" />
   </section>

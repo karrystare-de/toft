@@ -76,7 +76,7 @@ defineExpose({ edit })
     <span v-if="settings" class="grow muted small" :title="settings.changed_at ? wholeMoment(settings.changed_at) : undefined">
       {{ settings.changed_at ? `Saved ${startedAt(settings.changed_at)}` : 'Never set' }}
     </span>
-    <KeyButton v-if="settings?.promote_words.length && isActive(tenant) && !editing" ref="editButton" keys="Alt+E" small @press="edit">Edit</KeyButton>
+    <KeyButton v-if="settings?.promote_words.length && isActive(tenant) && !editing" ref="editButton" act="edit" small @press="edit">Edit</KeyButton>
   </div>
   <p>
     What gives {{ visible(name) }} away: its companies, systems, hosts and codes. Promote looks for each in
@@ -90,7 +90,7 @@ defineExpose({ edit })
   <EmptyState v-else title="No words yet">
     <template v-if="isActive(tenant)">
       <span>Think of what you would not want a stranger to read: the short names of systems, project names, contract codes.</span>
-      <KeyButton ref="editButton" keys="Alt+E" look="main" @press="edit">Add the first words</KeyButton>
+      <KeyButton ref="editButton" act="edit" look="main" @press="edit">Add the first words</KeyButton>
     </template>
     <span v-else>It is archived. Bring it back to add some.</span>
   </EmptyState>

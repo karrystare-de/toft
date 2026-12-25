@@ -28,8 +28,8 @@ function take(free: string): void {
   <div class="stack rename">
     <div class="row">
       <input :id="id" ref="box" v-model="text" class="line grow" type="text" maxlength="200" aria-label="Title" autocomplete="one-time-code" form="nowhere" :aria-invalid="!!taken || undefined" :aria-describedby="taken ? `${id}-why` : undefined" @input="emit('typed')">
-      <KeyButton keys="Enter" look="main" :unavailable="cannot" @press="emit('save', text.trim())">{{ act }}</KeyButton>
-      <KeyButton keys="Escape" @press="emit('cancel')">Cancel</KeyButton>
+      <KeyButton act="confirm" look="main" :unavailable="cannot" @press="emit('save', text.trim())">{{ act }}</KeyButton>
+      <KeyButton act="cancel" @press="emit('cancel')">Cancel</KeyButton>
     </div>
     <div v-if="taken" :id="`${id}-why`" class="error small" role="alert">
       <span>{{ visible(taken.failure.message) }}</span>

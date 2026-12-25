@@ -12,7 +12,9 @@ import CompareBox from './CompareBox.vue'
 import type { Version, Versions } from './shapes'
 
 const PAGE = 30
-const props = defineProps<{ level: string; id: string; moreKeys: string; latest: number; fixed: string | null; bringBack: (version: number) => Promise<boolean>; baseline?: DesignActs }>()
+const props = defineProps<{ level: string; id: string; latest: number; fixed: string | null; bringBack: (version: number) => Promise<boolean>; baseline?: DesignActs
+  /** Something else on the page compares now, and has the key. */
+  keyless?: boolean }>()
 const versions = shallowRef<Version[]>([])
 const more = ref(false)
 const limit = ref(PAGE)
@@ -42,7 +44,7 @@ async function restore(): Promise<void> {
 <template>
   <div class="row">
     <span class="muted small grow">Tick two versions to compare them.</span>
-    <KeyButton keys="Alt+P" small :unavailable="pair.length === 2 ? null : 'Tick two versions first'" @press="comparing = true">Compare{{ pair.length === 2 ? ` ${pair.join(' and ')}` : '' }}</KeyButton>
+    <KeyButton v-bind="keyless ? { alike: true as const } : { act: 'compare' as const }" small :unavailable="pair.length === 2 ? null : 'Tick two versions first'" @press="comparing = true">Compare{{ pair.length === 2 ? ` ${pair.join(' and ')}` : '' }}</KeyButton>
   </div>
   <div v-for="one in versions" :key="one.version" class="version" :class="{ on: picked.includes(one.version) }">
     <label>
@@ -59,7 +61,7 @@ async function restore(): Promise<void> {
       </KeyButton>
     </div>
   </div>
-  <KeyButton v-if="more" :keys="moreKeys" small @press="limit += PAGE">Older versions</KeyButton>
+  <KeyButton v-if="more" act="showMore" small @press="limit += PAGE">Older versions</KeyButton>
   <CompareBox
     v-if="comparing && pair.length === 2" :id="id" :level="level" :a="pair[0]!" :b="pair[1]!" restores :fixed="fixed"
     :title="`Version ${pair[0]} → version ${pair[1]}`" @close="comparing = false" @restore="restore"

@@ -11,13 +11,13 @@ export const DATES: Choice[] = [
   { value: '', label: 'Any date' }, { value: '1d', label: '24 hours' }, { value: '7d', label: '7 days' },
   { value: '30d', label: '30 days' },
 ]
-/** The filters beside the list: their name, their key. */
+/** The filters beside the list: their name, and the act that goes to each. */
 export const FACETS = [
-  { filter: 'type', name: 'Type', keys: 'Alt+P' },
-  { filter: 'kind', name: 'Kind', keys: 'Alt+K' },
-  { filter: 'stage', name: 'Stage', keys: 'Alt+S' },
-  { filter: 'level', name: 'Level', keys: 'Alt+L' },
-  { filter: 'status', name: 'Status', keys: 'Alt+U' },
+  { filter: 'type', name: 'Type', act: 'type' },
+  { filter: 'kind', name: 'Kind', act: 'kind' },
+  { filter: 'stage', name: 'Stage', act: 'stage' },
+  { filter: 'level', name: 'Level', act: 'level' },
+  { filter: 'status', name: 'Status', act: 'status' },
 ] as const
 export const STATUSES = ['active', 'superseded', 'archived']
 

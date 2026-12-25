@@ -85,7 +85,7 @@ const whatOf = ({ what, before: was, after }: Change) =>
           </tr>
         </tbody>
       </table>
-      <div v-if="older > 0" class="row"><KeyButton keys="Alt+L" :unavailable="limit === MOST ? 'They are on their way' : null" @press="limit = MOST">{{ many(older, 'older revision') }}</KeyButton></div>
+      <div v-if="older > 0" class="row"><KeyButton act="showMore" :unavailable="limit === MOST ? 'They are on their way' : null" @press="limit = MOST">{{ many(older, 'older revision') }}</KeyButton></div>
       <p v-else-if="came && came.count > listed.length" class="muted small">These are the last {{ number(listed.length) }} of {{ number(came.count) }}.</p>
       <p class="muted small">Pick a revision to see what it changed, or its number of steps to draw them.</p>
     </section>

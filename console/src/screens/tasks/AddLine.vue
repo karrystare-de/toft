@@ -7,6 +7,7 @@ import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef } from 'vue'
 import { inLevel, post } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
+import { focusedNow } from '../../keys'
 import { visible } from '../../text'
 import { type LineRead, type Read, saidOfRead, type Typed } from './tasks'
 
@@ -87,7 +88,7 @@ defineExpose({ field })
   <div class="stack add-task">
     <div class="row">
       <input ref="field" v-model="typed" type="text" class="line grow" :aria-label="label" :placeholder="placeholder" :maxlength="MOST" autocomplete="one-time-code" form="nowhere" @input="changed" @keydown.enter.prevent="send">
-      <KeyButton keys="Alt+S" @press="send">Add</KeyButton>
+      <KeyButton act="confirm" :key-when="() => field === focusedNow()" @press="send">Add</KeyButton>
     </div>
     <div class="row tight read-off">
       <span class="muted small">{{ read.length ? 'Read:' : 'A day, !high and #tags at the end of the line are read.' }}</span>

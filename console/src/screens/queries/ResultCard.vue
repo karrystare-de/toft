@@ -78,8 +78,8 @@ const openRun = () => router.push(pageIn(props.level, 'runs', props.now.runId ??
         <template v-if="now.state === 'opening'">Reading the first {{ now.ran.size }} rows from {{ visible(now.ran.from) }}.</template>
         <template v-else>from {{ visible(now.ran.from) }}<span v-if="now.at" :title="wholeMoment(now.at.toISOString())">, read {{ startedAt(now.at.toISOString()) }}</span></template>
       </span>
-      <KeyButton v-if="now.runId" keys="Alt+O" @press="openRun">Open the run</KeyButton>
-      <KeyButton v-if="now.state === 'opening'" keys="Alt+C" @press="emit('end')">Cancel</KeyButton>
+      <KeyButton v-if="now.runId" act="openRun" @press="openRun">Open the run</KeyButton>
+      <KeyButton v-if="now.state === 'opening'" act="stopReading" @press="emit('end')">Cancel</KeyButton>
     </div>
     <p v-if="now.unreached" class="problem" role="alert">{{ visible(now.unreached.message) }}: it is asked again. {{ visible(now.unreached.hint ?? '') }}</p>
     <ErrorBox v-if="now.error" :issue="now.error" />
@@ -91,8 +91,8 @@ const openRun = () => router.push(pageIn(props.level, 'runs', props.now.runId ??
       <p v-if="now.before" class="small"><b>The page keeps the last {{ number(KEPT) }} rows:</b> the first {{ number(now.before) }} are gone from it. {{ redo }} to see them.</p>
       <div class="row">
         <span class="muted small grow">{{ foot }}</span>
-        <KeyButton v-if="now.state !== 'ended'" keys="Alt+C" @press="emit('end')">{{ now.state === 'open' ? 'Close the cursor' : 'Cancel' }}</KeyButton>
-        <KeyButton v-if="now.state === 'open' || now.state === 'reading'" keys="Alt+N" look="main" :unavailable="now.state === 'reading' ? 'They are on their way' : null" @press="emit('next')">Next {{ now.ran.size }} rows</KeyButton>
+        <KeyButton v-if="now.state !== 'ended'" act="stopReading" @press="emit('end')">{{ now.state === 'open' ? 'Close the cursor' : 'Cancel' }}</KeyButton>
+        <KeyButton v-if="now.state === 'open' || now.state === 'reading'" act="showMore" look="main" :unavailable="now.state === 'reading' ? 'They are on their way' : null" @press="emit('next')">Next {{ now.ran.size }} rows</KeyButton>
       </div>
     </template>
   </section>

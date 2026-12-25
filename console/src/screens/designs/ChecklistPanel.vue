@@ -2,6 +2,7 @@
 // A design's review checklist: its template's lines and its own, each ticked when it holds.
 import { computed, ref, useTemplateRef } from 'vue'
 import KeyButton from '../../components/KeyButton.vue'
+import { focusedNow } from '../../keys'
 import { visible } from '../../text'
 import { ago, wholeMoment } from '../../time'
 import type { DesignActs } from './design'
@@ -54,7 +55,7 @@ async function remove(one: ChecklistLine): Promise<void> {
             <option v-for="[name] in topics.filter(([each]) => each !== OWN)" :key="name" :value="name">{{ visible(name) }}</option>
           </select>
         </label>
-        <KeyButton keys="Alt+P" small @press="add">Add</KeyButton>
+        <KeyButton act="confirm" :key-when="() => field === focusedNow()" small @press="add">Add</KeyButton>
       </div>
     </div>
   </template>

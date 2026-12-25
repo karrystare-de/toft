@@ -34,8 +34,8 @@ const rename = () => alone(async () => {
     <ErrorBox v-if="failure" :issue="failure" />
     <p class="small"><TypedCommand :command="`--tenant ${level} query rename ${name} ${/^[a-z0-9._-]+$/.test(to.trim()) ? to.trim() : 'NAME'}`" /></p>
     <div class="row end">
-      <KeyButton keys="Escape" @press="emit('cancel')">Cancel</KeyButton>
-      <KeyButton keys="Enter" look="main" :unavailable="making ?? (to.trim() && to.trim() !== name ? null : 'Type another name')" @press="rename">Rename</KeyButton>
+      <KeyButton act="cancel" @press="emit('cancel')">Cancel</KeyButton>
+      <KeyButton act="confirm" look="main" :unavailable="making ?? (to.trim() && to.trim() !== name ? null : 'Type another name')" @press="rename">Rename</KeyButton>
     </div>
   </FormBox>
 </template>

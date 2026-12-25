@@ -22,8 +22,8 @@ defineExpose({ focus: () => button.value?.focus() })
     <span class="grow"><b>In the trash.</b> It can be restored until {{ wholeMoment(until) }}, with its text and every version.</span>
     <NameForm v-if="naming" label="Another title for it" act="Restore" :begin="title" @save="(other) => emit('restore', other)" @cancel="close" />
     <template v-else>
-      <KeyButton ref="button" keys="Alt+W" look="main" :unavailable="unavailable" @press="emit('restore')">Restore</KeyButton>
-      <KeyButton keys="Alt+X" :unavailable="unavailable" @press="naming = true">Restore under another title…</KeyButton>
+      <KeyButton ref="button" act="restore" look="main" :unavailable="unavailable" @press="emit('restore')">Restore</KeyButton>
+      <KeyButton alike :unavailable="unavailable" @press="naming = true">Restore under another title…</KeyButton>
     </template>
   </div>
 </template>

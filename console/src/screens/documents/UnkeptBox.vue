@@ -54,10 +54,10 @@ const keepAsNew = () => alone(async () => {
     <ErrorBox :issue="failure" />
     <p>What you typed is not in the document yet. It stays here, and {{ becomes }}</p>
     <div class="row">
-      <KeyButton keys="Alt+S" :unavailable="trying ? 'It is being sent' : null" @press="again">Send it now</KeyButton>
-      <KeyButton keys="Alt+Y" :look="stopped ? 'main' : undefined" @press="copy">Copy the text</KeyButton>
-      <KeyButton v-if="isDocument" keys="Alt+N" :unavailable="making" @press="keepAsNew">Keep it as a new document</KeyButton>
-      <KeyButton keys="Alt+B" look="danger" @press="dropping = true">Let it go…</KeyButton>
+      <KeyButton alike :unavailable="trying ? 'It is being sent' : null" @press="again">Send it now</KeyButton>
+      <KeyButton act="copyText" :look="stopped ? 'main' : undefined" @press="copy">Copy the text</KeyButton>
+      <KeyButton v-if="isDocument" act="add" :unavailable="making" @press="keepAsNew">Keep it as a new document</KeyButton>
+      <KeyButton alike look="danger" @press="dropping = true">Let it go…</KeyButton>
     </div>
     <ConfirmBox v-if="dropping" title="Let go of what you typed?" keep="Keep it" act="Let it go" danger @keep="dropping = false" @act="emit('dropped')">
       It is in no version and no draft: it would be gone.

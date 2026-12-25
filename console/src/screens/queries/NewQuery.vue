@@ -102,9 +102,9 @@ const toText = () => nextTick(() => { if (!document.activeElement?.closest('dial
     <p class="small"><TypedCommand :command="`--tenant ${level} query save ${/^[a-z0-9._-]+$/.test(text.name.trim()) ? text.name.trim() : 'NAME'} --file FILE --engine ${text.engine}`" /></p>
     <div class="row end">
       <span class="muted small grow"><template v-if="keeper.state.text">Not saved. <KeptLine :state="keeper.state" /></template></span>
-      <KeyButton keys="Alt+X" :unavailable="making ?? (keeper.state.text ? null : 'Nothing is typed')" @press="discard">Discard it</KeyButton>
-      <KeyButton keys="Escape" @press="emit('cancel')">Close, and keep what I typed</KeyButton>
-      <KeyButton keys="Ctrl+S" look="main" :unavailable="why" @press="save">Save</KeyButton>
+      <KeyButton act="discard" :unavailable="making ?? (keeper.state.text ? null : 'Nothing is typed')" @press="discard">Discard it</KeyButton>
+      <KeyButton act="cancel" @press="emit('cancel')">Close, and keep what I typed</KeyButton>
+      <KeyButton act="keepVersion" look="main" :unavailable="why" @press="save">Save</KeyButton>
     </div>
   </FormBox>
 </template>

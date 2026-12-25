@@ -13,7 +13,7 @@ import ShapeIcon from '../../components/ShapeIcon.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useFilters } from '../../filters'
-import { useKey } from '../../keys'
+import { useFilterKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { tellFailure } from '../../notices'
 import { usePoll } from '../../poll'
@@ -43,7 +43,7 @@ const filters = computed(() => picked.value as Filters)
 const [type, ofLevel, status] = [one('type'), one('level'), one('status')]
 const text = typing('text')
 const textBox = useTemplateRef('textBox')
-useKey(() => 'Alt+Q', () => textBox.value?.focus())
+useFilterKey(() => textBox.value)
 const isTrash = computed(() => filters.value.status === 'trashed')
 const filtered = computed(() => ['text', 'type', 'level', 'status', 'tags'].some((name) => filters.value[name as keyof Filters]))
 
@@ -115,7 +115,7 @@ async function begun(): Promise<void> {
         <h1 ref="heading" tabindex="-1">Library</h1>
         <div class="muted">{{ scope }}</div>
       </div>
-      <KeyButton keys="Alt+N" look="main" :unavailable="shut" @press="place?.open()"><ShapeIcon shape="plus" />Add files</KeyButton>
+      <KeyButton act="add" look="main" :unavailable="shut" @press="place?.open()"><ShapeIcon shape="plus" />Add files</KeyButton>
     </div>
     <AddPlace ref="place" :level="level" @begun="begun" />
     <CopyingCard :queue="queue" />
@@ -128,8 +128,8 @@ async function begun(): Promise<void> {
     </div>
     <div v-if="found" class="with-aside">
       <aside aria-label="Filters">
-        <ChoiceRow v-model="type" name="Type" keys="Alt+K" :choices="choices.types" />
-        <ChoiceRow v-if="inTenant" v-model="ofLevel" name="Level" keys="Alt+L" :choices="choices.levels" />
+        <ChoiceRow v-model="type" name="Type" act="type" :choices="choices.types" />
+        <ChoiceRow v-if="inTenant" v-model="ofLevel" name="Level" act="level" :choices="choices.levels" />
         <TagChips :tags="tags" />
       </aside>
       <div class="stack grow">
@@ -137,12 +137,12 @@ async function begun(): Promise<void> {
           <label class="field grow">
             <ShapeIcon shape="search" />
             <input ref="textBox" v-model="text" type="search" aria-label="Find a file" maxlength="200" autocomplete="one-time-code" form="nowhere" placeholder="Find by title, file name, source or tag">
-            <KeyHint keys="Alt+Q" />
+            <KeyHint act="filter" />
           </label>
           <span class="muted small" role="status">{{ rows.length }} of {{ ofStatus }} shown</span>
-          <KeyButton v-if="filtered" keys="Alt+X" @press="clear">Clear</KeyButton>
+          <KeyButton v-if="filtered" act="clearFilters" @press="clear">Clear</KeyButton>
         </div>
-        <ChoiceRow v-model="status" name="Status" keys="Alt+U" :choices="choices.statuses" chips />
+        <ChoiceRow v-model="status" name="Status" act="status" :choices="choices.statuses" chips />
         <EmptyState v-if="begins" :title="`No files in ${name}’s library yet`">
           <span v-if="shut">{{ shut }}.</span>
           <template v-else>
@@ -202,7 +202,7 @@ async function begun(): Promise<void> {
           <span>Try part of its title, its own file name, or where it came from.</span>
         </EmptyState>
         <div v-if="rows.length > limit" class="row">
-          <KeyButton keys="Alt+M" @press="limit += PAGE">More files ({{ rows.length - limit }})</KeyButton>
+          <KeyButton act="showMore" @press="limit += PAGE">More files ({{ rows.length - limit }})</KeyButton>
         </div>
         <p v-if="found.more" class="small waits">There are more files than one page takes: the list has the {{ files.length.toLocaleString('en-US') }} that changed last. <TypedCommand :command="`--tenant ${level} docs library-list --title PART`" /> finds the others.</p>
         <p class="muted small">

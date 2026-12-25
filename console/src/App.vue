@@ -14,6 +14,7 @@ import { FIRST } from './screens'
 import { labs } from './screens/notebooks/frames'
 import { LabFrames } from './screens/notebooks/load'
 import { LEFT } from './screens/search/left'
+import KeysHelp from './shell/KeysHelp.vue'
 import LeftOut from './shell/LeftOut.vue'
 import NotAnswered from './shell/NotAnswered.vue'
 import PageKeys from './shell/PageKeys.vue'
@@ -52,8 +53,9 @@ usePoll({
 })
 
 useFollowing(() => level.value, (of, ...path) => router.push(pageIn(of, ...path)))
+const shownName = () => title.value ?? (route.meta.title as string | undefined)
 watchEffect(() => {
-  const of = title.value ?? (route.meta.title as string | undefined)
+  const of = shownName()
   if (of) nameTab(visible(of))
   document.title = [goingOn(level.value), of, level.value && labelOf(level.value), 'toft']
     .filter((part) => typeof part === 'string').map((part) => visible(part)).join(' · ')
@@ -128,6 +130,7 @@ async function openPicked(place: Place, where: 'here' | 'tab' | 'beside'): Promi
   </div>
   <LabFrames v-if="labs.size" />
   <SearchPalette v-if="searching && start" :level="known ? level : null" @close="searching = false" @open="openPicked" />
+  <KeysHelp :of="() => (inSide() ? side?.name : visible(shownName() ?? '')) || 'This page'" />
   <NoticeBar :level="known ? level : null" />
   <!-- of which every field is, so that the browser keeps nothing typed in one: tests/fields.test.ts -->
   <form id="nowhere" hidden novalidate autocomplete="off" @submit.prevent />

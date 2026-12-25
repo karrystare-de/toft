@@ -51,7 +51,7 @@ defineExpose({ heading })
         <div class="muted small">{{ visible(typeLine) }}</div>
       </div>
       <!-- one button for both, so the focus stays on it -->
-      <KeyButton keys="Alt+L" :unavailable="running === 'copy' ? 'They are being copied' : null" @press="promote.toggle(thing.id)">{{ out ? 'Take it along after all' : 'Leave it out' }}</KeyButton>
+      <KeyButton act="leaveOut" :unavailable="running === 'copy' ? 'They are being copied' : null" @press="promote.toggle(thing.id)">{{ out ? 'Take it along after all' : 'Leave it out' }}</KeyButton>
     </div>
     <div v-if="out" class="empty">Left out: it stays in {{ visible(level) }}, and what is in it no longer holds the others up.</div>
     <template v-else>

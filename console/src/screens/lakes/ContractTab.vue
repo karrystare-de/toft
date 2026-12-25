@@ -139,9 +139,9 @@ const said = computed(() => {
     <template v-if="has">
       <p class="muted small">{{ said }}</p>
       <div class="row">
-        <KeyButton ref="setButton" keys="Alt+R" :unavailable="why" @press="set">Set other rules…</KeyButton>
-        <KeyButton keys="Alt+X" look="danger" :unavailable="why" @press="press">Clear it</KeyButton>
-        <KeyButton ref="checkButton" keys="Alt+K" :unavailable="cannotCheck" @press="start">{{ now?.ended ? 'Check again' : 'Check now' }}</KeyButton>
+        <KeyButton ref="setButton" act="setContract" :unavailable="why" @press="set">Set other rules…</KeyButton>
+        <KeyButton act="remove" look="danger" :unavailable="why" @press="press">Clear it</KeyButton>
+        <KeyButton ref="checkButton" act="check" :unavailable="cannotCheck" @press="start">{{ now?.ended ? 'Check again' : 'Check now' }}</KeyButton>
       </div>
       <p v-if="typedNow" class="small">The rules you typed are kept: “Set other rules” has them.</p>
       <ConfirmBox v-if="asking && contract.unreadable" danger :title="`Clear the contract of ${visible(table.table)}?`" keep="Keep it" act="Yes, clear it" @keep="asking = false" @act="yes">
@@ -179,7 +179,7 @@ const said = computed(() => {
     <template v-else>
       <EmptyState :title="`${visible(table.table)} has no contract`">
         <span>A contract is a list of rules, such as “order_id is never null”. Once set, a write that breaks an error rule is refused, and the table stays as it was.</span>
-        <KeyButton ref="setButton" keys="Alt+R" look="main" :unavailable="why" @press="set">Set a contract…</KeyButton>
+        <KeyButton ref="setButton" act="setContract" look="main" :unavailable="why" @press="set">Set a contract…</KeyButton>
       </EmptyState>
       <p v-if="typedNow" class="small">The rules you typed are kept: “Set a contract” has them.</p>
       <ErrorBox v-if="refused" :issue="refused" />

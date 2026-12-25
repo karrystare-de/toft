@@ -18,8 +18,8 @@ const emit = defineEmits<{ close: []; restore: [] }>()
     <DiffView :id="id" :level="level" :a="a" :b="b" />
     <div class="row">
       <span class="muted small grow">{{ restores ? 'Both versions stay in the history. Restoring makes a new version.' : 'Both versions stay in the history.' }}</span>
-      <KeyButton keys="Escape" @press="emit('close')">Close</KeyButton>
-      <KeyButton v-if="restores" keys="Alt+R" :unavailable="fixed" @press="emit('restore')">Restore the older one</KeyButton>
+      <KeyButton act="cancel" @press="emit('close')">Close</KeyButton>
+      <KeyButton v-if="restores" act="restore" :unavailable="fixed" @press="emit('restore')">Restore the older one</KeyButton>
     </div>
   </FormBox>
 </template>

@@ -9,6 +9,7 @@ import { get, inLevel } from '../../api'
 import { useChanges } from '../../changes'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
+import type { Act } from '../../acts'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import StatusPill from '../../components/StatusPill.vue'
@@ -103,17 +104,14 @@ const follow = useFollow({
 type Panel = 'checklist' | 'backlinks' | 'versions' | 'links' | 'graph'
 const picked = shallowRef<Panel | null>(null)
 useKept('panel', picked)
-/** What shows more of a panel: Alt+U takes a copy of personal's (`UseHere`), where nothing is typed
- * and so nothing has Alt+N. */
-const moreKeys = computed(() => (personal.value ? 'Alt+N' : 'Alt+U'))
 /** A design opens at its checklist, which nothing else has. */
 const panel = computed<Panel>(() => (picked.value && (isDesign.value || picked.value !== 'checklist') ? picked.value : isDesign.value ? 'checklist' : 'backlinks'))
-const panels = computed<{ name: Panel; label: string; keys: string; count?: number | string }[]>(() => [
-  ...(isDesign.value ? [{ name: 'checklist' as const, label: 'Checklist', keys: 'Alt+F', count: about.value ? `${about.value.ticked}/${about.value.lines}` : undefined }] : []),
-  { name: 'backlinks', label: 'Backlinks', keys: 'Alt+Q', count: artifact.value ? backlinksOf(artifact.value.links).length : undefined },
-  { name: 'versions', label: 'Versions', keys: 'Alt+I', count: document.value?.versions },
-  { name: 'links', label: 'Links', keys: 'Alt+L' },
-  { name: 'graph', label: 'Graph', keys: 'Alt+O' },
+const panels = computed<{ name: Panel; label: string; act: Act; count?: number | string }[]>(() => [
+  ...(isDesign.value ? [{ name: 'checklist' as const, label: 'Checklist', act: 'checklist' as const, count: about.value ? `${about.value.ticked}/${about.value.lines}` : undefined }] : []),
+  { name: 'backlinks', label: 'Backlinks', act: 'backlinks', count: artifact.value ? backlinksOf(artifact.value.links).length : undefined },
+  { name: 'versions', label: 'Versions', act: 'versions', count: document.value?.versions },
+  { name: 'links', label: 'Links', act: 'links' },
+  { name: 'graph', label: 'Graph', act: 'graphPanel' },
 ])
 const segment = () => page.value?.querySelector<HTMLElement>('.document-panel .segment[aria-current]')
 // what had the focus in one goes with it
@@ -172,7 +170,7 @@ const size = computed(() => {
       <div class="row about-document">
         <KindRow :document="document" :kinds="words.kinds" :without="isDesign ? 'stage' : undefined" :fixed="fixed" :making="making" @kind="acts.setKind" @fields="acts.setFields" />
         <TagsRow :id="document.id" :level="level" :tags="document.tags" :fixed="fixed" :change="changeArtifact" />
-        <InitiativeField v-if="isDesign" :id="document.id" :level="level" :page="artifact" :fixed="fixed" :making="linking" keys="Alt+C" :change="changeArtifact" />
+        <InitiativeField v-if="isDesign" :id="document.id" :level="level" :page="artifact" :fixed="fixed" :making="linking" :change="changeArtifact" />
         <span class="muted">Created {{ wholeMoment(document.created_at).slice(0, 10) }} · {{ size }}</span>
       </div>
       <DesignBar v-if="isDesign" :level="level" :document="document" :acts="design" :fixed="fixed" :making="making" :projects="projects" :move-to="acts.moveTo" @checklist="showPanel('checklist')" />
@@ -185,12 +183,12 @@ const size = computed(() => {
         <EditorBox ref="editorBox" :key="keeper.writer" :keeper="keeper" :title="title" :read-only="!!fixed || !!gone" :fixed="fixed" :first="first" :heading="heading" @follow="follow" />
         <aside v-if="document && !gone" class="document-panel" :aria-label="isDesign ? 'Checklist, backlinks, versions, links and graph' : 'Backlinks, versions, links and graph'">
           <div class="segments">
-            <KeyButton v-for="one in panels" :key="one.name" :keys="one.keys" look="segment" :current="panel === one.name" @press="picked = one.name">{{ one.label }} <span v-if="one.count !== undefined" class="count">{{ one.count }}</span></KeyButton>
+            <KeyButton v-for="one in panels" :key="one.name" v-bind="one.name === 'links' && panel === 'links' ? { alike: true as const } : { act: one.act }" look="segment" :current="panel === one.name" @press="picked = one.name">{{ one.label }} <span v-if="one.count !== undefined" class="count">{{ one.count }}</span></KeyButton>
           </div>
           <ErrorBox v-if="panel !== 'versions' && panel !== 'checklist' && notLinked" :issue="notLinked" />
           <ChecklistPanel v-if="panel === 'checklist'" :acts="design" :fixed="fixed" />
-          <BacklinksPanel v-else-if="panel === 'backlinks' && (artifact || !notLinked)" :level="level" :more-keys="moreKeys" :links="artifact?.links ?? null" />
-          <VersionsPanel v-else-if="panel === 'versions'" :id="document.id" :level="level" :more-keys="moreKeys" :latest="Math.max(document.latest, keeper.state.latest)" :fixed="fixed" :bring-back="acts.restoreVersion" :baseline="isDesign ? design : undefined" />
+          <BacklinksPanel v-else-if="panel === 'backlinks' && (artifact || !notLinked)" :level="level" :links="artifact?.links ?? null" />
+          <VersionsPanel v-else-if="panel === 'versions'" :id="document.id" :level="level" :latest="Math.max(document.latest, keeper.state.latest)" :fixed="fixed" :bring-back="acts.restoreVersion" :baseline="isDesign ? design : undefined" />
           <LinksPanel v-else-if="panel === 'links'" :level="level" :page="artifact" :fixed="fixed" :change="changeArtifact" />
           <NeighboursGraph v-else-if="panel === 'graph'" :id="document.id" :level="level" :name="title" :links="artifact?.links ?? null" />
         </aside>

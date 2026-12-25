@@ -6,7 +6,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId,
 import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
-import { useKey } from '../../keys'
+import { useKey, usePartKeys } from '../../keys'
 import { pageIn } from '../../levels'
 import { tell } from '../../notices'
 import { visible } from '../../text'
@@ -30,6 +30,7 @@ const props = defineProps<{
 const emit = defineEmits<{ older: [status: Status] }>()
 const box = useTemplateRef('box')
 const { focusOn } = useTaskFocus(() => box.value)
+const cardsBox = useTemplateRef('cardsBox')
 const how = useId()
 
 interface Held { id: string; to: Status; drag: boolean }
@@ -143,7 +144,13 @@ function goTo(task: Task, [across, down]: [number, number]): void {
   }
   if (to) void focusOn(to.id)
 }
-useKey(() => (byKeys.value ? 'Escape' : undefined), putBack) // also when the focus went elsewhere
+usePartKeys({
+  name: 'On the board', at: () => (props.stopped ? null : cardsBox.value), later: 'Tab goes to the cards. F1 there shows their keys.',
+  lines: () => (byKeys.value
+    ? [['Move it to another column', 'ArrowLeft | ArrowRight'], ['Set it down', 'Space | Enter']]
+    : [['Walk the cards', 'ArrowUp | ArrowDown | ArrowLeft | ArrowRight'], ['Pick the card up', 'Space'], ['Open the task', 'Enter']]),
+})
+useKey(() => (byKeys.value ? 'cancel' : undefined), putBack, { does: () => 'Put the card back' }) // also when the focus went elsewhere
 // a press of the mouse anywhere puts a card that the keys hold back
 const pointed = () => { if (byKeys.value) putBack() }
 onMounted(() => { document.addEventListener('pointerdown', pointed) })
@@ -192,7 +199,7 @@ const line = computed(() => {
       <span class="row tight"><kbd>Space</kbd> picks one up</span>
       <span class="row tight"><kbd>Enter</kbd> opens it</span>
     </div>
-    <div class="board">
+    <div ref="cardsBox" class="board">
       <div
         v-for="column in columns" :key="column.status" class="column" :class="{ over: isTarget(column.status) }" role="group" :aria-label="NAMES[column.status]"
         @dragover="over($event, column.status)" @drop="drop($event, column.status)"

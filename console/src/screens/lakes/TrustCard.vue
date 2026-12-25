@@ -6,6 +6,7 @@ import { RouterLink, useRouter } from 'vue-router'
 import { get, inLevel, type Issue } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyHint from '../../components/KeyHint.vue'
+import { ACTS } from '../../acts'
 import { ariaKeys, useKey } from '../../keys'
 import { pageIn } from '../../levels'
 import { usePoll } from '../../poll'
@@ -86,7 +87,7 @@ const about = computed(() => {
 const router = useRouter()
 const address = computed(() => about.value && pageIn(about.value.level, 'runs', about.value.run))
 const has = computed(() => props.keyed && !!address.value)
-useKey(() => (has.value ? 'Alt+O' : undefined), () => { if (address.value) void router.push(address.value) })
+useKey(() => (has.value ? 'openRun' : undefined), () => { if (address.value) void router.push(address.value) }, { does: () => 'Open the run' })
 const WRONG: Trust[] = ['refused', 'failed', 'broken']
 const wrong = computed(() => (WRONG.includes(trust.value) ? about.value?.run ?? '' : ''))
 const errors = shallowRef<{ of: string; errors: Issue[] }>({ of: '', errors: [] })
@@ -106,7 +107,7 @@ usePoll({
     <div class="row">
       <TrustPill :trust="trust" />
       <span class="grow"><b>{{ said[0] }}</b> {{ said[1] }}</span>
-      <RouterLink v-if="address" class="button small" :to="address" :aria-keyshortcuts="has ? ariaKeys('Alt+O') : undefined">Open the run<KeyHint v-if="has" keys="Alt+O" /></RouterLink>
+      <RouterLink v-if="address" class="button small" :to="address" :aria-keyshortcuts="has ? ariaKeys(ACTS.openRun) : undefined">Open the run<KeyHint v-if="has" act="openRun" /></RouterLink>
       <slot />
     </div>
     <template v-if="wrong && errors.of === wrong"><ErrorBox v-for="(issue, at) in errors.errors" :key="at" :issue="issue" /></template>

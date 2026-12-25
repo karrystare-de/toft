@@ -79,10 +79,10 @@ async function changed(ended?: Started): Promise<void> {
       <div class="row">
         <div class="row grow"><h1 class="mono">{{ visible(one.name) }}</h1><ScopeTags :scope="one" /></div>
         <template v-if="!fixed">
-          <KeyButton keys="Alt+K" @press="call('storage.mark')">Mark…</KeyButton>
-          <KeyButton keys="Alt+I" @press="call('storage.copy_in', inFolder)">Copy in…</KeyButton>
-          <KeyButton keys="Alt+N" @press="call('storage.mkdir', inFolder)">New folder…</KeyButton>
-          <KeyButton keys="Alt+X" look="danger" @press="call('storage.trash')">Trash scope…</KeyButton>
+          <KeyButton act="mark" @press="call('storage.mark')">Mark…</KeyButton>
+          <KeyButton act="copyIn" @press="call('storage.copy_in', inFolder)">Copy in…</KeyButton>
+          <KeyButton act="add" @press="call('storage.mkdir', inFolder)">New folder…</KeyButton>
+          <KeyButton act="remove" look="danger" @press="call('storage.trash')">Trash scope…</KeyButton>
         </template>
       </div>
       <div v-if="fixed" class="personal-note">{{ visible(fixed) }}</div>

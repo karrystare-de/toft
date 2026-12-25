@@ -7,14 +7,14 @@ import { notActive } from '../../levels'
 import { visible } from '../../text'
 import { useKept } from '../../visits'
 import type { Calls } from '../calls/calls'
-import { MORE, type More, READS } from './acts'
+import { MORE, type More, READS, type Started } from './acts'
 import MoreMenu from './MoreMenu.vue'
 import type { Project } from './shapes'
 import { wordsOf } from './words'
 
 const props = defineProps<{ project: Project; calls: Calls }>()
 /** `form`: one that takes something first; `would`: one that says first what it would do. */
-const emit = defineEmits<{ form: [entry: More]; would: [what: 'reset' | 'update'] }>()
+const emit = defineEmits<{ form: [entry: Started]; would: [what: 'reset' | 'update'] }>()
 const { calls } = props
 const level = calls.level
 const start = (operation: string, says: string, params: Record<string, unknown> = {}) =>
@@ -40,7 +40,7 @@ const tasks = computed(() => (props.project.tasks ?? []).filter((task) => !task.
 const picked = ref('')
 const task = computed(() => (tasks.value.some(({ name }) => name === picked.value) ? picked.value : tasks.value[0]?.name ?? ''))
 const noTask = computed(() => (!props.project.tasks ? 'Its pyproject.toml can’t be read' : tasks.value.length ? null : 'It has no other task: add one under [tool.toft.tasks] in its pyproject.toml'))
-const DEBUG: More = { label: 'Debug a task…', keys: '', operation: 'storage.debug', says: 'Debug', form: { act: 'Start and wait', shown: ['task'] } }
+const DEBUG: Started = { label: 'Debug a task…', operation: 'storage.debug', says: 'Debug', form: { act: 'Start and wait', shown: ['task'] } }
 /** A reset takes the venv from under what runs in it. */
 const inUse = computed(() => {
   const [one] = calls.going.value
@@ -55,28 +55,28 @@ function pick(entry: More): void {
 <template>
   <section class="card" aria-label="What to do with it">
     <div class="row">
-      <KeyButton keys="Alt+L" :unavailable="why('storage.lint')" @press="start('storage.lint', 'Lint')">Lint</KeyButton>
+      <KeyButton act="lint" :unavailable="why('storage.lint')" @press="start('storage.lint', 'Lint')">Lint</KeyButton>
       <span class="row tight">
-        <KeyButton keys="Alt+F" :unavailable="why('storage.format')" @press="format">Format</KeyButton>
+        <KeyButton alike :unavailable="why('storage.format')" @press="format">Format</KeyButton>
         <label class="labelled small"><input v-model="reportOnly" type="checkbox"> report only</label>
       </span>
       <span class="row tight">
         <input ref="field" v-model="typed" class="project-words" :aria-invalid="wrong" aria-label="Words for the test" maxlength="500" placeholder="-k name" autocomplete="one-time-code" form="nowhere" @input="wrong = false">
-        <KeyButton keys="Alt+S" :unavailable="why('storage.test')" @press="test">Test</KeyButton>
+        <KeyButton act="test" :unavailable="why('storage.test')" @press="test">Test</KeyButton>
       </span>
       <span class="row tight">
         <select v-if="tasks.length" :value="task" aria-label="Task" @change="picked = ($event.target as HTMLSelectElement).value">
           <option v-for="one in tasks" :key="one.name" :value="one.name" :title="visible(one.command)">{{ visible(one.name) }}</option>
         </select>
-        <KeyButton keys="Alt+R" :unavailable="noTask ?? why('storage.run')" @press="start('storage.run', `Run ${task}`, { task })">Run {{ visible(task) || 'a task' }}</KeyButton>
+        <KeyButton act="run" :unavailable="noTask ?? why('storage.run')" @press="start('storage.run', `Run ${task}`, { task })">Run {{ visible(task) || 'a task' }}</KeyButton>
       </span>
-      <KeyButton keys="Alt+B" :unavailable="why('storage.debug')" @press="emit('form', DEBUG)">Debug a task…</KeyButton>
+      <KeyButton alike :unavailable="why('storage.debug')" @press="emit('form', DEBUG)">Debug a task…</KeyButton>
     </div>
     <p v-if="wrong" class="small project-bad" role="alert">A quote in the words for the test is not closed: close it, or take it out.</p>
     <div class="row">
-      <KeyButton keys="Alt+U" :unavailable="why('storage.build')" @press="start('storage.build', 'Build')">Build</KeyButton>
-      <KeyButton keys="Alt+I" :unavailable="why('storage.project_update')" @press="emit('would', 'update')">Update from template…</KeyButton>
-      <KeyButton keys="Alt+W" :unavailable="why('storage.project_reset') ?? inUse" @press="emit('would', 'reset')">Reset…</KeyButton>
+      <KeyButton act="build" :unavailable="why('storage.build')" @press="start('storage.build', 'Build')">Build</KeyButton>
+      <KeyButton alike :unavailable="why('storage.project_update')" @press="emit('would', 'update')">Update from template…</KeyButton>
+      <KeyButton act="reset" :unavailable="why('storage.project_reset') ?? inUse" @press="emit('would', 'reset')">Reset…</KeyButton>
       <MoreMenu :entries="MORE" :why="(entry) => why(entry.operation)" @pick="pick" />
     </div>
   </section>

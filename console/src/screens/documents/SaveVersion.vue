@@ -29,5 +29,5 @@ async function save(called: string): Promise<void> {
 
 <template>
   <NameForm v-if="naming" label="Name this version, or leave it empty" act="Save" optional @save="save" @cancel="close" />
-  <KeyButton v-else ref="button" keys="Ctrl+S" :unavailable="fixed" @press="naming = true">Save version</KeyButton>
+  <KeyButton v-else ref="button" act="keepVersion" :unavailable="fixed" @press="naming = true">Save version</KeyButton>
 </template>

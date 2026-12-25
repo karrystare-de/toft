@@ -40,7 +40,7 @@ function saved(preset: Saved): void {
 </script>
 
 <template>
-  <KeyButton keys="Alt+S" :unavailable="notActive(level) ?? (looking ? 'It is being looked at' : null)" @press="open">Save as preset…</KeyButton>
+  <KeyButton act="savePreset" :unavailable="notActive(level) ?? (looking ? 'It is being looked at' : null)" @press="open">Save as preset…</KeyButton>
   <SavePreset
     v-if="keeping" :level="level" title="Save as preset" :called="keeping.called" :operation="operation" :params="kept(keeping)" :asks="keeping.asks.map((field) => ({ field }))" :from="{ operation, params: keeping.params }"
     @saved="saved" @cancel="keeping = null"

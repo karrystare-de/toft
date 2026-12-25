@@ -14,13 +14,13 @@ export const PICKED = [
 export const STARTED: Choice[] = [
   { value: '', label: 'Any date' }, { value: 'today', label: 'Today' }, { value: '7d', label: 'Last 7 days' },
 ]
-/** The filters beside the list: their name, their key, and how a value is shown. */
+/** The filters beside the list: their name, the act that goes to each, and how a value is shown. */
 export const FACETS = [
-  { filter: 'status', name: 'Status', keys: 'Alt+S' },
-  { filter: 'runtime', name: 'Runs in', keys: 'Alt+I' },
-  { filter: 'module', name: 'Module', keys: 'Alt+M' },
-  { filter: 'in_environment', name: 'Environment', keys: 'Alt+N' },
-  { filter: 'opened_by', name: 'Started from', keys: 'Alt+O' },
+  { filter: 'status', name: 'Status', act: 'status' },
+  { filter: 'runtime', name: 'Runs in', act: 'runsIn' },
+  { filter: 'module', name: 'Module', act: 'module' },
+  { filter: 'in_environment', name: 'Environment', act: 'environment' },
+  { filter: 'opened_by', name: 'Started from', act: 'startedFrom' },
 ] as const
 const NONE = '-'
 

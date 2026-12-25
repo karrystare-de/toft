@@ -78,8 +78,6 @@ const nothing = computed(() => (isTyped.value ? 'What changed since is in no ver
 // each of the two goes with what it does or what takes that back, and the other stands in its place
 const [compare, mark] = [useTemplateRef('compare'), useTemplateRef('mark')]
 followLost(() => design.value?.baseline, () => compare.value ?? mark.value)
-/** In the trash that key is Restore's. */
-const whatKeys = computed(() => (props.document.status === 'trashed' ? { alike: true as const } : { keys: 'Alt+W' }))
 </script>
 
 <template>
@@ -93,18 +91,18 @@ const whatKeys = computed(() => (props.document.status === 'trashed' ? { alike: 
       <li v-if="questions.length">Open questions: {{ named(questions) }}</li>
       <li v-if="lines.length">Checklist: {{ named(lines) }}</li>
     </ul>
-    <KeyButton v-if="lines.length" keys="Alt+F" small @press="instead(() => emit('checklist'))">Show the checklist</KeyButton>
-    <KeyButton v-if="isUnbuilt(asking)" keys="Alt+Y" small @press="instead(() => acts.startHere())">Start a project</KeyButton>
+    <KeyButton v-if="lines.length" act="checklist" small @press="instead(() => emit('checklist'))">Show the checklist</KeyButton>
+    <KeyButton v-if="isUnbuilt(asking)" act="project" small @press="instead(() => acts.startHere())">Start a project</KeyButton>
   </ConfirmBox>
   <div v-if="design" class="row design-base">
     <template v-if="design.baseline">
       <span class="pill stage-designed">baseline v{{ design.baseline }}</span>
       <span class="muted" :title="wholeMoment(design.baseline_saved_at)">{{ design.baseline_name ? `${visible(design.baseline_name)}, ` : '' }}{{ monthDay(wholeMoment(design.baseline_saved_at).slice(0, 10), midnight()) }} · {{ since }}</span>
-      <KeyButton ref="compare" v-bind="whatKeys" small :unavailable="acts.since.value ? null : nothing" @press="comparing = true">See what changed</KeyButton>
+      <KeyButton ref="compare" v-bind="document.status === 'trashed' ? { alike: true as const } : { act: 'compare' as const }" small :unavailable="acts.since.value ? null : nothing" @press="comparing = true">See what changed</KeyButton>
     </template>
     <template v-else>
       <span class="muted">No baseline yet: it is the version everyone agreed on.</span>
-      <KeyButton v-if="!fixed" ref="mark" keys="Alt+W" small :unavailable="acts.making.value" @press="acts.markNow()">Mark version {{ acts.latest.value + (isTyped ? 1 : 0) }}</KeyButton>
+      <KeyButton v-if="!fixed" ref="mark" act="markVersion" small :unavailable="acts.making.value" @press="acts.markNow()">Mark version {{ acts.latest.value + (isTyped ? 1 : 0) }}</KeyButton>
     </template>
     <span class="grow" />
     <span class="muted">Checklist</span><ChecklistBar :ticked="design.ticked" :lines="design.lines" />

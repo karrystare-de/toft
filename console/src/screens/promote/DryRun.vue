@@ -66,7 +66,7 @@ function pillOf({ id }: Thing): { word: string; look: string } {
           </li>
         </ol>
         <span class="row">
-          <KeyButton keys="Alt+S" look="main" @press="emit('scan')">Scan them again</KeyButton>
+          <KeyButton act="scan" look="main" @press="emit('scan')">Scan them again</KeyButton>
           <KeyButton alike @press="emit('others')">Pick others</KeyButton>
         </span>
       </template>
@@ -76,8 +76,8 @@ function pillOf({ id }: Thing): { word: string; look: string } {
         <span class="pill">{{ said.word }}</span>
         <span class="grow" role="status"><b>{{ said.head }}</b> {{ said.text }}</span>
         <span class="row">
-          <KeyButton keys="Alt+S" :look="verdict.is === 'stale' ? 'main' : 'plain'" :unavailable="busy" @press="emit('scan')">{{ running === 'scan' ? 'Scanning…' : 'Scan again' }}</KeyButton>
-          <KeyButton keys="Alt+P" :look="verdict.is === 'stale' ? 'plain' : 'main'" :unavailable="cannot" @press="emit('confirm')">
+          <KeyButton act="scan" :look="verdict.is === 'stale' ? 'main' : 'plain'" :unavailable="busy" @press="emit('scan')">{{ running === 'scan' ? 'Scanning…' : 'Scan again' }}</KeyButton>
+          <KeyButton act="doIt" :look="verdict.is === 'stale' ? 'plain' : 'main'" :unavailable="cannot" @press="emit('confirm')">
             {{ running === 'copy' ? 'Copying…' : verdict.going ? `Confirm: copy ${counted(verdict.going, 'thing')}` : 'Confirm' }}
           </KeyButton>
         </span>

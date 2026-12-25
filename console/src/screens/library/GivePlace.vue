@@ -29,7 +29,7 @@ const path = ref('')
 const refused = shallowRef<Failure | null>(null)
 const taking = ref(false)
 const onPath = () => document.activeElement === pathBox.value
-useKey(() => 'Alt+Q', () => pathBox.value?.focus())
+useKey(() => 'path', () => pathBox.value?.focus(), { does: () => 'To the path' })
 async function takePath(): Promise<void> {
   if (taking.value) return
   taking.value = true
@@ -51,13 +51,13 @@ defineExpose({ focus: () => pick.value?.focus() })
 <template>
   <div class="drop-here">
     <span>{{ one ? 'Drop the file here' : 'Drop files here' }}</span><span class="muted">or</span>
-    <KeyButton ref="pick" keys="Alt+F" @press="picker?.click()">{{ one ? 'Pick the file…' : 'Pick files…' }}</KeyButton>
+    <KeyButton ref="pick" act="pickFiles" @press="picker?.click()">{{ one ? 'Pick the file…' : 'Pick files…' }}</KeyButton>
     <input ref="picker" type="file" :multiple="!one" hidden tabindex="-1" :aria-label="one ? 'The file' : 'Files to add'" autocomplete="one-time-code" form="nowhere" @change="picked">
   </div>
   <div class="row path-row">
-    <label class="muted" :for="id">or a path on this computer</label><KeyHint keys="Alt+Q" />
+    <label class="muted" :for="id">or a path on this computer</label><KeyHint act="path" />
     <input :id="id" ref="pathBox" v-model="path" class="line grow mono" type="text" maxlength="4000" spellcheck="false" autocomplete="one-time-code" form="nowhere" :aria-invalid="!!refused || undefined" @input="refused = null">
-    <KeyButton keys="Enter" :key-when="onPath" :unavailable="taking ? 'toft looks for it' : path.trim() ? null : 'Type its path first'" @press="takePath">Take it</KeyButton>
+    <KeyButton act="confirm" :key-when="onPath" :unavailable="taking ? 'toft looks for it' : path.trim() ? null : 'Type its path first'" @press="takePath">Take it</KeyButton>
   </div>
   <ErrorBox v-if="refused" :issue="refused" />
 </template>

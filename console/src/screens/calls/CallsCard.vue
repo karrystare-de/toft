@@ -77,7 +77,7 @@ function words(call: Call): string {
         <span class="muted small grow" :title="wholeMoment(call.at)">{{ startedAt(call.at) }}</span>
         <KeyButton v-if="call.run_id" alike small :on="open === call" @press="toggle(call)">Log<span class="hidden"> of {{ visible(call.says) }}</span></KeyButton>
         <template v-if="stops(call)">
-          <KeyButton v-if="ends === call" keys="Alt+C" small look="danger" @press="asked = call">Cancel…</KeyButton>
+          <KeyButton v-if="ends === call" act="stop" small look="danger" @press="asked = call">Cancel…</KeyButton>
           <KeyButton v-else alike small look="danger" @press="asked = call">Cancel…<span class="hidden"> {{ visible(call.says) }}</span></KeyButton>
         </template>
         <RouterLink v-if="call.run_id" :to="pageIn(level, 'runs', call.run_id)">Open its run<span class="hidden"> ({{ visible(call.says) }})</span></RouterLink>

@@ -78,10 +78,10 @@ const deleted = (view: View) => alone(() => remove(view))
       <span class="count">{{ view.artifacts ?? '?' }}</span>
     </KeyButton>
     <NameForm v-if="naming" label="The view’s name" act="Save view" @save="(name) => alone(() => saveNow(name))" @cancel="done" />
-    <KeyButton v-else ref="saveButton" keys="Alt+E" look="chip" @press="naming = true"><ShapeIcon shape="plus" />Save current view</KeyButton>
+    <KeyButton v-else ref="saveButton" act="saveView" look="chip" @press="naming = true"><ShapeIcon shape="plus" />Save current view</KeyButton>
     <template v-if="open && !naming">
-      <KeyButton keys="Alt+I" look="chip" :unavailable="making" @press="pinned(open)">{{ open.pinned ? 'Unpin' : 'Pin' }} {{ visible(open.name) }}</KeyButton>
-      <KeyButton keys="Alt+R" look="chip" :unavailable="making" @press="deleted(open)">Delete it</KeyButton>
+      <KeyButton act="pin" look="chip" :unavailable="making" @press="pinned(open)">{{ open.pinned ? 'Unpin' : 'Pin' }} {{ visible(open.name) }}</KeyButton>
+      <KeyButton act="remove" look="chip" :unavailable="making" @press="deleted(open)">Delete it</KeyButton>
     </template>
   </div>
 </template>

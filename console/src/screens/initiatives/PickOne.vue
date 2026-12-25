@@ -23,8 +23,8 @@ const one = defineModel<One | null>({ default: null })
 <template>
   <div class="form-row">
     <ArtifactPicker v-model="one" :level="level" :label="label" :type="type" :own="own" :without="without" except="" />
-    <KeyButton keys="Enter" look="main" class="wraps" :unavailable="one ? making ?? not : none" @press="one && emit('pick', one)">{{ act }}</KeyButton>
-    <KeyButton v-if="other" keys="Alt+Enter" :unavailable="one ? making ?? notOther : none" @press="one && emit('other', one)">{{ other }}</KeyButton>
-    <KeyButton keys="Escape" @press="emit('cancel')">Cancel</KeyButton>
+    <KeyButton act="confirm" look="main" class="wraps" :unavailable="one ? making ?? not : none" @press="one && emit('pick', one)">{{ act }}</KeyButton>
+    <KeyButton v-if="other" act="besideIt" :unavailable="one ? making ?? notOther : none" @press="one && emit('other', one)">{{ other }}</KeyButton>
+    <KeyButton act="cancel" @press="emit('cancel')">Cancel</KeyButton>
   </div>
 </template>

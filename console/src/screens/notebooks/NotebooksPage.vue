@@ -4,6 +4,7 @@
 // its notebooks as they are.
 import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
+import { HANDED } from '../../acts'
 import { type Failure, failureOf, get, inLevel } from '../../api'
 import ConfirmBox from '../../components/ConfirmBox.vue'
 import EmptyState from '../../components/EmptyState.vue'
@@ -11,6 +12,7 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { followLost } from '../../focus'
+import { usePartKeys } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { tell } from '../../notices'
 import { usePoll } from '../../poll'
@@ -137,6 +139,10 @@ watch([place, () => places.has(props.level)], ([mine, had], before) => {
   if (mine && !had) take()
 }, { flush: 'post' })
 onBeforeUnmount(() => { if (here.value) places.delete(props.level) })
+usePartKeys({
+  name: 'In JupyterLab', at: () => (here.value ? place.value : null), leaves: HANDED, later: 'Alt+E goes into JupyterLab, where nearly every key is its own.',
+  lines: () => [['JupyterLab’s own keys', 'Ctrl+Shift+H']],
+})
 </script>
 
 <template>
@@ -151,10 +157,10 @@ onBeforeUnmount(() => { if (here.value) places.delete(props.level) })
       </div>
       <template v-if="server">
         <RouterLink class="button" :to="pageIn(level, 'storage')">Browse other scopes</RouterLink>
-        <KeyButton keys="Alt+E" :unavailable="here ? null : 'It shows on the other side'" @press="enter(level)">In and out of JupyterLab</KeyButton>
-        <KeyButton keys="Alt+P" look="danger" :unavailable="stopping ? 'It is being stopped' : null" @press="askToStop">Stop</KeyButton>
+        <KeyButton act="intoLab" :unavailable="here ? null : 'It shows on the other side'" @press="enter(level)">In and out of JupyterLab</KeyButton>
+        <KeyButton act="stopLab" look="danger" :unavailable="stopping ? 'It is being stopped' : null" @press="askToStop">Stop</KeyButton>
       </template>
-      <KeyButton keys="Alt+O" look="main" :unavailable="noCode" @press="openInCode">Open in VS Code</KeyButton>
+      <KeyButton act="openInCode" look="main" :unavailable="noCode" @press="openInCode">Open in VS Code</KeyButton>
     </div>
     <ErrorBox v-if="refused" :issue="refused" />
     <div v-if="kept.length" class="card lab-ended" role="status">
@@ -170,7 +176,7 @@ onBeforeUnmount(() => { if (here.value) places.delete(props.level) })
       <div v-if="lab" class="card lab-ended" role="status">
         <b>JupyterLab has ended for {{ name }}, and this is not saved: {{ names(lab.unsaved) }}</b>
         <span>Start it again and the page below goes on with it: save it there. What its kernels held in memory is gone.</span>
-        <div class="row"><KeyButton keys="Alt+S" look="main" :unavailable="archived ?? (starting ? 'It is starting' : null)" @press="begin">Start JupyterLab</KeyButton></div>
+        <div class="row"><KeyButton act="startLab" look="main" :unavailable="archived ?? (starting ? 'It is starting' : null)" @press="begin">Start JupyterLab</KeyButton></div>
       </div>
       <div v-else-if="starting" class="empty" role="status"><b>Starting JupyterLab for {{ name }}…</b><span>It takes some seconds, and opens here.</span></div>
       <EmptyState v-else :title="`JupyterLab is not running for ${name}`">
@@ -179,7 +185,7 @@ onBeforeUnmount(() => { if (here.value) places.delete(props.level) })
           locked to {{ name }}. Or open the same notebooks in VS Code.
         </span>
         <span class="row">
-          <KeyButton keys="Alt+S" look="main" :unavailable="archived" @press="begin">Start JupyterLab</KeyButton>
+          <KeyButton act="startLab" look="main" :unavailable="archived" @press="begin">Start JupyterLab</KeyButton>
           <KeyButton alike :unavailable="noCode" @press="openInCode">Open in VS Code</KeyButton>
         </span>
         <TypedCommand :command="`--tenant ${level} notebook start`" />
@@ -196,10 +202,10 @@ onBeforeUnmount(() => { if (here.value) places.delete(props.level) })
       </div>
       <NotebookJobs ref="jobs" :level="level" :notebook="lab.notebook" />
     </div>
-    <p v-if="here" class="muted small">In JupyterLab every key is its own, but for Ctrl+K, Ctrl+Shift+Space, Alt+1 to 9, and Alt+E, which goes out of it to its jobs and in again.</p>
+    <p v-if="here" class="muted small">In JupyterLab every key is its own, but for F1, Ctrl+K, Ctrl+Shift+Space, Alt+1 to 9, and Alt+E, which goes out of it to its jobs and in again.</p>
     <ConfirmBox
       v-if="asking" over danger :title="asking.first ? `Stop JupyterLab for ${name}?` : 'Stop it, and lose what is not saved?'"
-      :act-keys="asking.first ? 'Enter' : 'Alt+Y'" keep="Keep it running" act="Stop" @keep="asking = null" @act="stop"
+      :by="asking.first ? 'confirm' : 'yes'" keep="Keep it running" act="Stop" @keep="asking = null" @act="stop"
     >
       <ul v-if="asking.first">
         <li>Every kernel it runs ends, and what they hold in memory is gone: variables, and a cell that runs now.</li>

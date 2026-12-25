@@ -124,11 +124,11 @@ async function copy(): Promise<void> {
           <span v-if="run.about" class="muted">{{ visible(run.about) }}</span>
           <StatusPill :status="run.status" />
         </div>
-        <KeyButton v-if="running && run.can_cancel" keys="Alt+C" look="danger" @press="asking = true">{{ cancelling }}</KeyButton>
-        <KeyButton v-if="run.undo" keys="Alt+U" :unavailable="archived ?? (undoing ? 'It is being taken back' : null)" @press="undo(run)">Undo</KeyButton>
-        <KeyButton keys="Alt+R" look="main" :unavailable="cannotRerun" @press="rerun(runId)">Re-run</KeyButton>
-        <KeyButton keys="Alt+P" :unavailable="never ?? archived" @press="saving = true">Save as preset</KeyButton>
-        <KeyButton keys="Alt+G" :unavailable="never ?? (copying ? 'It is being copied' : null)" @press="copy">Copy as command</KeyButton>
+        <KeyButton v-if="running && run.can_cancel" act="stop" look="danger" @press="asking = true">{{ cancelling }}</KeyButton>
+        <KeyButton v-if="run.undo" alike :unavailable="archived ?? (undoing ? 'It is being taken back' : null)" @press="undo(run)">Undo</KeyButton>
+        <KeyButton act="run" look="main" :unavailable="cannotRerun" @press="rerun(runId)">Re-run</KeyButton>
+        <KeyButton act="savePreset" :unavailable="never ?? archived" @press="saving = true">Save as preset</KeyButton>
+        <KeyButton act="copyCall" :unavailable="never ?? (copying ? 'It is being copied' : null)" @press="copy">Copy as command</KeyButton>
       </div>
       <RerunRun v-if="of" :level="level" :run-id="of" @done="rerunDone" />
       <SavePreset

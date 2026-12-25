@@ -41,7 +41,7 @@ async function read(): Promise<void> {
   <div class="stack">
     <div v-if="!gone" class="row">
       <span class="muted small grow">The first rows, as the table gives them: a table has no order of its own. Reading them is a run, which keeps none of them.</span>
-      <KeyButton keys="Ctrl+Enter" :look="shown ? 'plain' : 'main'" :unavailable="starting ? 'It is being started' : null" @press="read">{{ shown ? 'Read them again' : `Read the first ${SIZE} rows` }}</KeyButton>
+      <KeyButton act="doIt" :look="shown ? 'plain' : 'main'" :unavailable="starting ? 'It is being started' : null" @press="read">{{ shown ? 'Read them again' : `Read the first ${SIZE} rows` }}</KeyButton>
     </div>
     <ErrorBox v-if="refused" :issue="refused" />
     <ResultCard v-if="shown" :level="level" :name="name" :now="shown" :whole="whole" @next="next" @end="end()" />

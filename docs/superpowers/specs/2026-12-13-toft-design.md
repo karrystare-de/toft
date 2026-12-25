@@ -8155,6 +8155,11 @@ key. A button says its act, not its key.
   picture or a mark that can be taken off has the focus. **Closing a tab is Alt+End**, not Alt+Del: a
   thumb that leaves Alt too soon would trash what the tab shows.
 - **The yes is never on the key that asked.** A key that is held asks once.
+- **What ends, deletes, discards or replaces something asks, or leaves an Undo**, at the first press:
+  its letter is a harmless act's on another page. `HARMS` in that file names these acts, and a test
+  presses each. What does neither has no key: empty the trash, prune backups, uninstall from a runtime,
+  undo a run on its own page, format a project, start a form over. Alt+C ends at once only what reads:
+  a job that looks through a table, a cursor.
 - **The console's own keys** are no page's: Alt+0 to 9, Alt+← and →, Alt+PgUp and PgDn, Alt+End,
   Alt+A a new tab, Alt+J beside, Alt+V the other side, Alt+T try again, Alt+D what a notice offers,
   Alt+H hide it.

@@ -64,9 +64,9 @@ async function begin(): Promise<void> {
       </template>
     </div>
     <div class="row ends">
-      <KeyButton keys="Escape" @press="emit('done')">{{ failure || none() ? 'Close' : keep }}</KeyButton>
+      <KeyButton act="cancel" @press="emit('done')">{{ failure || none() ? 'Close' : keep }}</KeyButton>
       <KeyButton
-        v-if="would && !none()" :key="asks.length ? 'again' : 'first'" :keys="asks.length ? 'Alt+Y' : 'Enter'" :look="danger ? 'danger-main' : 'main'"
+        v-if="would && !none()" :key="asks.length ? 'again' : 'first'" :act="asks.length ? 'yes' : 'confirm'" :look="danger ? 'danger-main' : 'main'"
         :unavailable="beginning ? 'It is being started' : calls.busy(operation)" @press="begin"
       >
         {{ asks.length ? `Yes, ${act.toLowerCase()}` : act }}

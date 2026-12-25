@@ -12,7 +12,7 @@ import MarkedText from '../components/MarkedText.vue'
 import ShapeIcon from '../components/ShapeIcon.vue'
 import WarningList from '../components/WarningList.vue'
 import { screensLike, type Way } from '../goto'
-import { useKey, useOwnKeys } from '../keys'
+import { useKey, useOwnKeys, usePartKeys } from '../keys'
 import { labelOf, pageIn, start } from '../levels'
 import { lookingFor, type Place } from '../looking'
 import { marked, type Piece, piecesOf, wordsOf } from '../marks'
@@ -191,10 +191,14 @@ function open(where: Where, pick = active.value): void {
     toOpen.value = where
   }
 }
-useKey(() => 'Enter', () => open('here'))
-useKey(() => 'Ctrl+Enter', () => open('tab'))
-useKey(() => 'Alt+Enter', () => open('beside'))
-useKey(() => 'Ctrl+K', () => emit('close'))
+useKey(() => 'open', () => open('here'), { does: () => 'Open it' })
+useKey(() => 'openInTab', () => open('tab'), { does: () => 'Open it in a tab' })
+useKey(() => 'openBeside', () => open('beside'), { does: () => 'Open it beside' })
+useKey(() => 'search', () => emit('close'), { does: () => 'Close this' })
+usePartKeys({
+  name: 'In the list', at: () => field.value, later: 'The arrows walk the list from the field.',
+  lines: () => [['Walk the list', 'ArrowUp | ArrowDown'], ...(props.level === null ? [] : [['Operations only', '>'] as const])],
+})
 function openAt(event: MouseEvent, pick: Pick): void {
   chosen.value = pick.key
   open(event.ctrlKey || event.metaKey ? 'tab' : event.altKey ? 'beside' : 'here', pick)
@@ -227,7 +231,7 @@ const said = computed(() => {
         :placeholder="level === null ? 'Count what matches in each level, or go to a screen' : 'Open anything by part of its name, a document by its text, or type an operation'"
         @keydown.down.exact.prevent="move(1)" @keydown.up.exact.prevent="move(-1)"
       >
-      <KeyButton keys="Escape" small @press="emit('close')">Close</KeyButton>
+      <KeyButton act="cancel" small @press="emit('close')">Close</KeyButton>
     </div>
     <div :id="`${id}-list`" class="palette-list" role="listbox" aria-label="What there is to open" :aria-busy="waiting">
       <div v-for="(group, place) in groups" :key="group.name" role="group" :aria-labelledby="`${id}-group-${place}`">
@@ -256,11 +260,11 @@ const said = computed(() => {
     </div>
     <div class="palette-foot">
       <span><KeyHint keys="ArrowUp" /> <KeyHint keys="ArrowDown" /> move</span>
-      <span><KeyHint keys="Enter" /> {{ toOpen ? 'opens the first once it is there' : 'open' }}</span>
-      <span><KeyHint keys="Ctrl+Enter" /> in a tab</span>
-      <span><KeyHint keys="Alt+Enter" /> beside</span>
+      <span><KeyHint act="open" /> {{ toOpen ? 'opens the first once it is there' : 'open' }}</span>
+      <span><KeyHint act="openInTab" /> in a tab</span>
+      <span><KeyHint act="openBeside" /> beside</span>
       <span v-if="level !== null"><KeyHint keys=">" /> operations only</span>
-      <KeyButton v-if="level !== null && looked" keys="Alt+A" small @press="openAll">All results</KeyButton>
+      <KeyButton v-if="level !== null && looked" act="allResults" small @press="openAll">All results</KeyButton>
     </div>
     <span class="hidden" role="status">{{ said }}</span>
   </dialog>

@@ -5,6 +5,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, useTemplateRef, watch } from 'vue'
 import { failureOf } from '../api'
 import { columnsInSight, ROW, rowsInSight, SAMPLE, startsOf, widthOf } from '../grid'
+import { usePartKeys } from '../keys'
 import { attempt, tell, tellFailure } from '../notices'
 import { visible } from '../text'
 import FormBox from './FormBox.vue'
@@ -143,6 +144,14 @@ async function copy(): Promise<void> {
   if (text === null) tell('A null has no text to copy.')
   else if (await attempt(() => navigator.clipboard.writeText(text))) tell('Copied the whole value.')
 }
+usePartKeys({
+  name: 'In the rows', at: () => box.value, later: 'Tab goes into the rows. F1 there shows their keys.',
+  lines: () => [
+    ['Move', 'ArrowUp | ArrowDown | ArrowLeft | ArrowRight'], [`${PAGE} rows up, or down`, 'PageUp | PageDown'],
+    ['First column, last column', 'Home | End'], ['First row, last row', 'Ctrl+Home | Ctrl+End'],
+    ['Copy the whole value', 'Ctrl+C'], ['See the whole value', 'Enter'],
+  ],
+})
 const shown = ref<{ name: string; text: string } | null>(null)
 async function open(): Promise<void> {
   const { row, column } = at.value
@@ -184,8 +193,8 @@ async function open(): Promise<void> {
     <pre class="whole" tabindex="0">{{ visible(shown.text) }}</pre>
     <div class="row end">
       <span class="muted small grow">{{ shown.text.length.toLocaleString('en') }} characters</span>
-      <KeyButton keys="Alt+C" @press="copy">Copy all of it</KeyButton>
-      <KeyButton keys="Escape" @press="shown = null">Close</KeyButton>
+      <KeyButton act="copyText" @press="copy">Copy all of it</KeyButton>
+      <KeyButton act="cancel" @press="shown = null">Close</KeyButton>
     </div>
   </FormBox>
 </template>

@@ -114,7 +114,7 @@ const facts = computed(() => {
       <div v-else-if="stopped" class="personal-note">{{ stopped }}</div>
       <div v-if="one.archived" class="archived-note">
         <span class="grow"><b>This one is archived.</b> It is out of the lists; what is linked to it stays as it is.</span>
-        <KeyButton v-if="!stopped" ref="backButton" keys="E" :unavailable="making" @press="archive">Bring it back</KeyButton>
+        <KeyButton v-if="!stopped" ref="backButton" act="restore" :unavailable="making" @press="archive">Bring it back</KeyButton>
       </div>
       <div class="row top">
         <div class="stack grow heading">
@@ -126,9 +126,9 @@ const facts = computed(() => {
           </div>
           <p class="the-goal">{{ visible(one.goal) }}</p>
         </div>
-        <KeyButton keys="Alt+E" :unavailable="fixed" @press="editing = true">Edit…</KeyButton>
-        <KeyButton keys="Alt+C" @press="copyLink">Copy link</KeyButton>
-        <KeyButton v-if="!one.archived" ref="awayButton" keys="E" :unavailable="stopped ?? making" @press="archive">Archive</KeyButton>
+        <KeyButton act="edit" :unavailable="fixed" @press="editing = true">Edit…</KeyButton>
+        <KeyButton act="copyLink" @press="copyLink">Copy link</KeyButton>
+        <KeyButton v-if="!one.archived" ref="awayButton" act="remove" :unavailable="stopped ?? making" @press="archive">Archive</KeyButton>
       </div>
       <div class="cards">
         <NextCard :level="level" :one="one" :today="today" :fixed="fixed" :toggle="toggle" :add="add" />

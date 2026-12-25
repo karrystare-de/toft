@@ -19,7 +19,7 @@ import GraphPicture from '../../graph/GraphPicture.vue'
 import GraphSign from '../../graph/GraphSign.vue'
 import { nameOf } from '../../graph/look'
 import { countOf, type GraphAnswer, type GraphNode } from '../../graph/shapes'
-import { useKey } from '../../keys'
+import { useFilterKey, useKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { lookingFor } from '../../looking'
 import { usePoll } from '../../poll'
@@ -53,7 +53,7 @@ const near = computed(() => filters.value.near || null)
 const DEPTHS: Choice[] = ['1', '2', '3', '4', '5'].map((value) => ({ value, label: value }))
 const depth = computed({ get: () => filters.value.depth || '1', set: (value) => void pick({ depth: value === '1' ? '' : value }) })
 const toggleLinked = () => void pick({ linked: filters.value.linked ? '' : 'true' })
-useKey(() => 'Alt+W', toggleLinked)
+useKey(() => 'unlinked', toggleLinked, { does: () => (filters.value.linked ? 'Show those with no links' : 'Hide those with no links') })
 
 const question = computed(() => ({
   level: filters.value.level, kinds: filters.value.kinds, tags: filters.value.tags, link_types: filters.value.links,
@@ -128,7 +128,7 @@ const tags = useTags(
 
 const text = typing('name')
 const textBox = useTemplateRef('textBox')
-useKey(() => 'Alt+Q', () => textBox.value?.focus())
+useFilterKey(() => textBox.value)
 const wanted = computed(() => filters.value.name)
 const matches = computed(() => {
   const name = wanted.value.toLowerCase()
@@ -163,7 +163,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 const node = computed(() => nodes.value.find(({ id }) => id === picked.value) ?? null)
 
 const graph = useTemplateRef('graph')
-useKey(() => 'Alt+G', () => graph.value?.focus())
+useKey(() => 'intoGraph', () => graph.value?.focus(), { does: () => 'Into the graph' })
 /** After a button that goes with what it did, the focus is on the graph, once there is one: a move
  * of the router alone would leave it at the start of the page. */
 const page = useTemplateRef('page')
@@ -219,29 +219,29 @@ async function open(at: GraphNode): Promise<void> {
           ref="textBox" v-model="text" type="search" aria-label="Light up by name" maxlength="200" autocomplete="one-time-code" form="nowhere"
           placeholder="Light up by name" @keydown.enter="toMatches"
         >
-        <KeyHint keys="Alt+Q" />
+        <KeyHint act="filter" />
       </label>
     </div>
     <div class="with-aside">
       <aside aria-label="Filters">
-        <ChoiceRow v-if="inTenant" v-model="chosenLevel" name="Level" keys="Alt+L" :choices="levels" />
+        <ChoiceRow v-if="inTenant" v-model="chosenLevel" name="Level" act="level" :choices="levels" />
         <p v-else class="muted small">Personal alone: what tenants hold is not shown.</p>
-        <CheckRow v-if="kindChoices.length" v-model="kinds" name="Kind" keys="Alt+K" :choices="kindChoices">
+        <CheckRow v-if="kindChoices.length" v-model="kinds" name="Kind" act="kind" :choices="kindChoices">
           <template #default="{ choice }"><GraphSign :kind="choice.value" :round="round.has(choice.value)" /></template>
         </CheckRow>
         <TagChips :tags="tags" />
-        <CheckRow v-if="linkChoices.length" v-model="links" name="Link type" keys="Alt+Y" :choices="linkChoices">
+        <CheckRow v-if="linkChoices.length" v-model="links" name="Link type" act="type" :choices="linkChoices">
           <template #default="{ choice }"><GraphSign :link="choice.value" /></template>
         </CheckRow>
-        <label class="check"><input type="checkbox" :checked="!!filters.linked" @change="toggleLinked">Hide those with no links <KeyHint keys="Alt+W" /></label>
-        <KeyButton v-if="narrowed || wanted" keys="Alt+X" @press="clear">Clear filters</KeyButton>
+        <label class="check"><input type="checkbox" :checked="!!filters.linked" @change="toggleLinked">Hide those with no links <KeyHint act="unlinked" /></label>
+        <KeyButton v-if="narrowed || wanted" act="clearFilters" @press="clear">Clear filters</KeyButton>
       </aside>
       <div class="graph-side">
         <div class="stack graph-main">
           <div v-if="near && !gone" class="row">
             <span class="grow">Only what is linked to <b>{{ middle ? nameOf(middle) : 'it' }}</b></span>
-            <ChoiceRow v-model="depth" name="Steps away" keys="Alt+S" :choices="DEPTHS" chips named />
-            <KeyButton keys="Alt+E" @press="everything">Show everything</KeyButton>
+            <ChoiceRow v-model="depth" name="Steps away" act="steps" :choices="DEPTHS" chips named />
+            <KeyButton act="everything" @press="everything">Show everything</KeyButton>
           </div>
           <div class="graph-told" role="status">
             <span v-if="!answer && !gone && !wrong" class="muted">Asking for the graph of {{ name }}…</span>
@@ -251,7 +251,7 @@ async function open(at: GraphNode): Promise<void> {
           </div>
           <EmptyState v-if="gone" title="This artifact is not here any more">
             <span>It was deleted, or it is of another level.</span>
-            <KeyButton keys="Alt+E" look="main" @press="everything">Show everything</KeyButton>
+            <KeyButton act="everything" look="main" @press="everything">Show everything</KeyButton>
           </EmptyState>
           <ErrorBox v-else-if="wrong && !answer" :issue="wrong" />
           <EmptyState v-else-if="isNew && !nodes.length" :title="`No artifacts in ${name} yet`">
@@ -273,10 +273,10 @@ async function open(at: GraphNode): Promise<void> {
             </div>
             <div class="row">
               <div class="row tight" role="group" aria-label="Zoom">
-                <KeyButton keys="Alt+O" look="icon" label="Zoom out" @press="graph?.further()">−</KeyButton>
+                <KeyButton act="zoomOut" look="icon" label="Zoom out" @press="graph?.further()">−</KeyButton>
                 <span class="graph-scale" aria-live="off">{{ Math.round((graph?.scale ?? 1) * 100) }}%</span>
-                <KeyButton keys="Alt+I" look="icon" label="Zoom in" @press="graph?.closer()">+</KeyButton>
-                <KeyButton keys="Alt+F" @press="graph?.fit()">Fit</KeyButton>
+                <KeyButton act="zoomIn" look="icon" label="Zoom in" @press="graph?.closer()">+</KeyButton>
+                <KeyButton act="fit" @press="graph?.fit()">Fit</KeyButton>
               </div>
               <span class="muted small grow">
                 <GraphSign kind="" round /> a document <GraphSign kind="" /> any other artifact<template v-if="inTenant"> · a double edge: Personal’s</template> · pale with a dashed edge: archived or superseded
@@ -294,7 +294,7 @@ async function open(at: GraphNode): Promise<void> {
             </div>
             <div class="graph-told stack" role="status"><p v-for="note in cut" :key="note" class="note is-cut">{{ note }}</p></div>
             <p class="muted small">
-              Press an artifact to see its links, and twice to open its page. By keyboard, <KeyHint keys="Alt+G" /> goes to the graph: the
+              Press an artifact to see its links, and twice to open its page. By keyboard, <KeyHint act="intoGraph" /> goes to the graph: the
               arrows follow the links, Shift and an arrow goes to the nearest one, linked or not, PgUp and PgDn go through all of them by
               name, Enter opens the page and Esc lets go.
             </p>

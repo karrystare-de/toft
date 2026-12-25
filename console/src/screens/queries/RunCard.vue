@@ -131,7 +131,7 @@ async function run(): Promise<void> {
         <span>Rows at a time</span>
         <select :value="given.size" aria-label="Rows at a time" @change="setSize(Number(($event.target as HTMLSelectElement).value))"><option v-for="n in SIZES" :key="n" :value="n">{{ n }}</option></select>
       </label>
-      <KeyButton keys="Ctrl+Enter" look="main" :unavailable="why" @press="run">{{ act }}</KeyButton>
+      <KeyButton act="doIt" look="main" :unavailable="why" @press="run">{{ act }}</KeyButton>
     </div>
     <p v-if="!profiles.length" class="small">
       No profile of this level is on {{ engine }}. Add one first: <TypedCommand :command="`--tenant ${level} vault add NAME --platform ${engine}`" />.

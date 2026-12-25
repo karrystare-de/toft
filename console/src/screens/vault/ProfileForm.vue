@@ -16,7 +16,6 @@ import { visible } from '../../text'
 import { askBeforeLosing } from '../../unsaved'
 import HiddenInput from '../search/HiddenInput.vue'
 import FieldBox from './FieldBox.vue'
-import { KEYS } from './keys'
 import type { Changed, Forms, OneProfile, Profile } from './shapes'
 import { given, missing, opened, type Part, partOf, settingsOf, type Wrong } from './typed'
 import { inVault } from './vault'
@@ -224,13 +223,13 @@ onMounted(() => { if (props.secret) box.value?.querySelector<HTMLElement>('input
     <ErrorBox v-if="refused" :issue="refused" />
     <div class="command">
       <code class="grow">{{ visible(made?.of === now ? made.command : `toft ${USAGE}`) }}</code>
-      <KeyButton :keys="KEYS.command" small :unavailable="copying ? 'It is being copied' : null" @press="copy">Copy as command</KeyButton>
+      <KeyButton act="copyCall" small :unavailable="copying ? 'It is being copied' : null" @press="copy">Copy as command</KeyButton>
     </div>
     <div class="row ends">
-      <KeyButton :keys="KEYS.cancel" @press="emit('cancel')">Cancel</KeyButton>
-      <KeyButton :keys="KEYS.keep" look="main" :unavailable="cannot" @press="press">{{ was ? 'Save' : 'Add it' }}</KeyButton>
+      <KeyButton act="cancel" @press="emit('cancel')">Cancel</KeyButton>
+      <KeyButton act="doIt" look="main" :unavailable="cannot" @press="press">{{ was ? 'Save' : 'Add it' }}</KeyButton>
     </div>
-    <ConfirmBox v-if="asks && was" over :danger="prod" :title="`Save the changes to ${called}?`" keep="Back to the form" :act="prod ? 'Change production' : 'Save'" :act-keys="prod ? KEYS.yes : 'Enter'" @keep="asks = null" @act="asks && send(asks)">
+    <ConfirmBox v-if="asks && was" over :danger="prod" :title="`Save the changes to ${called}?`" keep="Back to the form" :act="prod ? 'Change production' : 'Save'" :by="prod ? 'yes' : 'confirm'" @keep="asks = null" @act="asks && send(asks)">
       <p v-if="prod" class="vault-bar"><b>PRODUCTION</b> <span class="mono">{{ called }}</span></p>
       <p>What you gave replaces {{ replaced }}. toft keeps no copy of what it replaces, so this has no Undo.</p>
       <p v-if="prod && naming">{{ things(naming) }} in {{ name }} {{ naming === 1 ? 'names' : 'name' }} this profile, and will log in with what you gave from the next run on.</p>

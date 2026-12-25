@@ -1,12 +1,14 @@
 <script setup lang="ts">
-// The one button of the console. It has a key, which it shows: `keys` press it from anywhere on
-// the page; one of many `alike` (a button in each row of a table) is reached with Tab and
-// pressed with Enter, which it shows while it has the focus.
+// The one button of the console. It names its act, and has the act's key (`acts.ts`), which it shows
+// and which presses it from anywhere on the page; one of many `alike` (a button in each row of a
+// table), or one whose act has no key, is reached with Tab and pressed with Enter, which it shows
+// while it has the focus.
 import { computed, useTemplateRef } from 'vue'
+import { type Act, ACTS } from '../acts'
 import { ariaKeys, useKey } from '../keys'
 import KeyHint from './KeyHint.vue'
 
-type Keyed = { keys: string; alike?: never } | { alike: true; keys?: never }
+type Keyed = { act: Act; alike?: never } | { alike: true; act?: never }
 const props = withDefaults(defineProps<
   Keyed & {
     look?: 'plain' | 'main' | 'danger' | 'danger-main' | 'icon' | 'link' | 'segment' | 'search' | 'chip' | 'head' | 'bare'
@@ -31,11 +33,12 @@ const props = withDefaults(defineProps<
 const emit = defineEmits<{ press: [] }>()
 
 const button = useTemplateRef('button')
+const keys = computed(() => props.act && ACTS[props.act])
 const keyInTip = computed(() => props.tip || !!props.label)
 const press = () => {
   if (!props.unavailable) emit('press')
 }
-useKey(() => props.keys, press, () => !props.unavailable && (props.keyWhen?.() ?? true), () => button.value)
+useKey(() => props.act, press, { enabled: () => !props.unavailable && (props.keyWhen?.() ?? true), button: () => button.value })
 defineExpose({ focus: () => button.value?.focus() })
 </script>
 

@@ -60,8 +60,8 @@ const cannot = computed(() => (making.value ? 'It is being made' : title.value.t
     </div>
     <ErrorBox v-if="refused" :issue="refused" />
     <div class="row ends">
-      <KeyButton keys="Escape" @press="emit('cancel')">Cancel</KeyButton>
-      <KeyButton keys="Enter" look="main" :unavailable="cannot" @press="make">Make it</KeyButton>
+      <KeyButton act="cancel" @press="emit('cancel')">Cancel</KeyButton>
+      <KeyButton act="doIt" look="main" :unavailable="cannot" @press="make">Make it</KeyButton>
     </div>
   </FormBox>
 </template>

@@ -107,9 +107,9 @@ const doctor = () => void calls.begin('runtimes.doctor', {}, 'Doctor')
         <div class="muted">{{ found ? says : `The runtimes of ${name}.` }}</div>
       </div>
       <template v-if="found">
-        <KeyButton keys="Alt+K" :unavailable="calls.busy('runtimes.doctor')" @press="doctor">Doctor</KeyButton>
-        <KeyButton keys="Alt+L" :unavailable="closed ?? calls.busy('runtimes.download')" @press="form = 'runtimes.download'">Download ahead…</KeyButton>
-        <KeyButton keys="Alt+N" look="main" :unavailable="closed ?? calls.busy('runtimes.create')" @press="form = 'runtimes.create'">New runtime</KeyButton>
+        <KeyButton act="run" :unavailable="calls.busy('runtimes.doctor')" @press="doctor">Doctor</KeyButton>
+        <KeyButton act="downloadAhead" :unavailable="closed ?? calls.busy('runtimes.download')" @press="form = 'runtimes.download'">Download ahead…</KeyButton>
+        <KeyButton act="add" look="main" :unavailable="closed ?? calls.busy('runtimes.create')" @press="form = 'runtimes.create'">New runtime</KeyButton>
       </template>
     </div>
     <CallsCard :calls="calls" :told="toldOf" />
@@ -130,7 +130,7 @@ const doctor = () => void calls.begin('runtimes.doctor', {}, 'Doctor')
               <KeyButton alike look="chip" :current="!filters.made" @press="pick({ made: '' })">Any way</KeyButton>
               <KeyButton v-for="by in made" :key="by" alike look="chip" :current="filters.made === by" @press="pick({ made: by })">{{ MADE[by] ?? inWords(by) }}</KeyButton>
             </div>
-            <KeyButton v-if="filtered" keys="Alt+X" @press="clear">Clear filters</KeyButton>
+            <KeyButton v-if="filtered" act="clearFilters" @press="clear">Clear filters</KeyButton>
           </div>
           <div v-if="rows.length" class="scroll">
             <table class="runtimes-list" aria-label="Runtimes">
@@ -155,7 +155,7 @@ const doctor = () => void calls.begin('runtimes.doctor', {}, 'Doctor')
           <h2>What Doctor finds <span v-if="findings.length" class="count">{{ number(findings.length) }}</span></h2>
           <p v-if="!findings.length" class="muted">Nothing: each runtime is built, fits toft’s checkout, and has its packages pinned.</p>
           <FindingCard v-for="{ finding, runtime, key } in findings.slice(0, shown)" :key="key" :level="level" :doctor="runtime" :finding="finding" @run="fixIt" />
-          <div v-if="findings.length > shown" class="row"><KeyButton keys="Alt+M" @press="shown += 50">More findings</KeyButton><span class="muted small">{{ number(shown) }} of {{ number(findings.length) }} shown</span></div>
+          <div v-if="findings.length > shown" class="row"><KeyButton act="showMore" @press="shown += 50">More findings</KeyButton><span class="muted small">{{ number(shown) }} of {{ number(findings.length) }} shown</span></div>
         </section>
       </div>
       <aside class="stack">
@@ -172,7 +172,7 @@ const doctor = () => void calls.begin('runtimes.doctor', {}, 'Doctor')
         <section class="card" aria-label="Clean up">
           <h2>Clean up</h2>
           <p class="small">Removes runtimes that expired or that toft made and no call used for a month, those of pipelines that are gone, and wheels no runtime uses. It says first what it would remove.</p>
-          <div class="row"><KeyButton keys="Alt+U" :unavailable="closed ?? calls.busy('runtimes.gc')" @press="would = { operation: 'runtimes.gc' }">What would go…</KeyButton></div>
+          <div class="row"><KeyButton act="dryRun" :unavailable="closed ?? calls.busy('runtimes.gc')" @press="would = { operation: 'runtimes.gc' }">What would go…</KeyButton></div>
         </section>
       </aside>
     </div>

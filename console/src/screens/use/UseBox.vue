@@ -125,8 +125,8 @@ const theirPage = ({ type, name, get }: Look['names'][number]) =>
     <ErrorBox v-if="failure" :issue="failure" />
     <p class="small"><TypedCommand :command="command" /></p>
     <div class="row ends">
-      <KeyButton keys="Escape" @press="emit('cancel')">Cancel</KeyButton>
-      <KeyButton keys="Enter" look="main" :unavailable="cannot" @press="copy">Copy it into {{ here }}</KeyButton>
+      <KeyButton act="cancel" @press="emit('cancel')">Cancel</KeyButton>
+      <KeyButton act="confirm" look="main" :unavailable="cannot" @press="copy">Copy it into {{ here }}</KeyButton>
     </div>
   </FormBox>
 </template>

@@ -26,7 +26,7 @@ async function save(text: string): Promise<void> {
   <section class="card" aria-label="Description">
     <div class="row">
       <h2 class="grow">Description</h2>
-      <KeyButton v-if="!editing" ref="editButton" keys="Alt+E" small :unavailable="fixed" @press="editing = true">Edit</KeyButton>
+      <KeyButton v-if="!editing" ref="editButton" act="edit" small :unavailable="fixed" @press="editing = true">Edit</KeyButton>
     </div>
     <TextForm v-if="editing" :text="artifact.description ?? ''" @save="save" @cancel="close" />
     <p v-else-if="artifact.description" class="described">{{ visible(artifact.description) }}</p>

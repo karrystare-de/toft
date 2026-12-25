@@ -50,7 +50,7 @@ async function cancel(): Promise<void> {
     <CancelBox v-if="asking && running" :of="job.operation" job @keep="asking = false" @act="cancel" />
     <div v-else class="row tight">
       <RouterLink ref="run" class="button small" :to="pageIn(level, 'runs', job.run_id)">Open the run and its log</RouterLink>
-      <KeyButton v-if="running" v-bind="keyed ? { keys: 'Alt+C' } : { alike: true }" ref="button" small @press="cancelled = false; asking = true">Cancel</KeyButton>
+      <KeyButton v-if="running" v-bind="keyed ? { act: 'stop' as const } : { alike: true }" ref="button" small @press="cancelled = false; asking = true">Cancel</KeyButton>
     </div>
   </div>
 </template>

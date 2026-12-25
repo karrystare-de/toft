@@ -60,7 +60,7 @@ const words = useTemplateRef('words')
           <div class="muted">{{ said }}</div>
         </div>
         <!-- one button for both, so the focus stays on it -->
-        <KeyButton v-if="level && !tenant.personal" ref="archiveButton" keys="Alt+R" :look="active ? 'danger' : 'plain'" :unavailable="making" @press="active ? (asking = true) : bringBack(tenant)">
+        <KeyButton v-if="level && !tenant.personal" ref="archiveButton" :act="active ? 'remove' : 'restore'" :look="active ? 'danger' : 'plain'" :unavailable="making" @press="active ? (asking = true) : bringBack(tenant)">
           {{ active ? 'Archive' : 'Bring back' }}
         </KeyButton>
       </div>

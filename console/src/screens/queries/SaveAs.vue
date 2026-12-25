@@ -49,8 +49,8 @@ const save = () => alone(async () => {
     <label class="stack">Its name<input v-model="to" class="line mono" type="text" maxlength="100" autocomplete="one-time-code" form="nowhere" spellcheck="false" :aria-invalid="!!failure"></label>
     <ErrorBox v-if="failure" :issue="failure" />
     <div class="row end">
-      <KeyButton keys="Escape" @press="emit('cancel')">Cancel</KeyButton>
-      <KeyButton keys="Enter" look="main" :unavailable="making ?? (to.trim() ? null : 'It needs a name')" @press="save">Save</KeyButton>
+      <KeyButton act="cancel" @press="emit('cancel')">Cancel</KeyButton>
+      <KeyButton act="confirm" look="main" :unavailable="making ?? (to.trim() ? null : 'It needs a name')" @press="save">Save</KeyButton>
     </div>
   </FormBox>
 </template>

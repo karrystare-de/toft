@@ -133,7 +133,7 @@ const [lake, own] = [computed(() => bare(props.name).split('.')[0] ?? ''), compu
       <div v-if="gone" class="row">
         <RouterLink class="button" :to="pageIn(level, 'lakes')">See the lakes of {{ levelName }}</RouterLink>
         <RouterLink v-if="page?.artifact_id" class="button" :to="pageIn(level, 'artifacts', theirs ? `personal:${bare(page.artifact_id)}` : page.artifact_id)">Its artifact page</RouterLink>
-        <KeyButton v-if="typed" keys="Alt+U" @press="copyNote">Copy the note you typed</KeyButton>
+        <KeyButton v-if="typed" act="copyText" @press="copyNote">Copy the note you typed</KeyButton>
       </div>
     </div>
     <p class="hidden" role="status">{{ heard }}</p>
@@ -152,11 +152,11 @@ const [lake, own] = [computed(() => bare(props.name).split('.')[0] ?? ''), compu
           </div>
           <NoteBox :level="level" :table="name" :note="table.note" :fixed="fixed" @now="noted" />
         </div>
-        <KeyButton keys="Alt+U" @press="copyName">{{ theirs ? 'Copy the call that reads it' : 'Copy name' }}</KeyButton>
+        <KeyButton act="copyCall" @press="copyName">{{ theirs ? 'Copy the call that reads it' : 'Copy name' }}</KeyButton>
       </div>
       <TrustCard :level="level" :table="table" :judged="judged" :keyed="tab !== 'rows'">
         <KeyButton
-          v-if="canCheck && tab !== 'contract'" keys="Alt+K" small look="main"
+          v-if="canCheck && tab !== 'contract'" act="check" small look="main"
           :unavailable="checking ? 'A job checks it now' : cannotCheck && visible(cannotCheck)" @press="checkNow"
         >Check now</KeyButton>
       </TrustCard>

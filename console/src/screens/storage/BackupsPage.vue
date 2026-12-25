@@ -68,8 +68,8 @@ const said = (operation: string) => (report: Record<string, unknown>): string =>
         the passphrase nowhere: without it the backup can’t be restored.
       </p>
       <p v-else class="grow muted">Asking for the backups of {{ name }}…</p>
-      <KeyButton keys="Alt+P" :unavailable="cannot" @press="ask('prune', `Prune backups of ${name}`)">Prune…</KeyButton>
-      <KeyButton keys="Alt+B" look="main" :unavailable="cannot" @press="ask('create', `Back up ${name} now`)">Back up now</KeyButton>
+      <KeyButton alike :unavailable="cannot" @press="ask('prune', `Prune backups of ${name}`)">Prune…</KeyButton>
+      <KeyButton act="backUp" look="main" :unavailable="cannot" @press="ask('create', `Back up ${name} now`)">Back up now</KeyButton>
     </div>
     <p v-if="going && underWay.get(level)?.what !== 'backup.restore'" class="note" role="status">{{ going }}</p>
     <div v-if="rows.length" class="scroll">
@@ -104,7 +104,7 @@ const said = (operation: string) => (report: Record<string, unknown>): string =>
       <span v-if="!notActive(level)">Press Back up now, or run <TypedCommand :command="`--tenant ${level} backup create`" />.</span>
     </EmptyState>
     <div v-if="found && found.backups.length > rows.length" class="row">
-      <KeyButton keys="Alt+M" @press="shown += PAGE">More backups</KeyButton><span class="muted small">{{ rows.length }} of {{ found.backups.length }} shown</span>
+      <KeyButton act="showMore" @press="shown += PAGE">More backups</KeyButton><span class="muted small">{{ rows.length }} of {{ found.backups.length }} shown</span>
     </div>
     <p v-if="rows.length" class="muted small">
       A restore puts the whole level back as it was, and needs it to itself: close its notebooks and wait for its jobs first. Its pages

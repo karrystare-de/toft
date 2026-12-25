@@ -43,7 +43,7 @@ get<Form>(inLevel(props.level, 'commands', props.operation))
     <template v-else>
       <ErrorBox v-if="failure" :issue="failure" />
       <p v-else class="muted">Asking for its form…</p>
-      <div class="row ends"><KeyButton keys="Escape" @press="emit('cancel')">Cancel</KeyButton></div>
+      <div class="row ends"><KeyButton act="cancel" @press="emit('cancel')">Cancel</KeyButton></div>
     </template>
   </FormBox>
 </template>

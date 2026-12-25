@@ -18,7 +18,6 @@ import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import { number } from '../lakes/words'
 import ArchiveBox from './ArchiveBox.vue'
-import { KEYS } from './keys'
 import ProfileForm from './ProfileForm.vue'
 import SecretCard from './SecretCard.vue'
 import type { Changed, Naming, OneProfile, Profile } from './shapes'
@@ -134,7 +133,7 @@ followLost(() => [one.value, form.value], start) // the button that had it may b
           <b :title="wholeMoment(one.archived_at)">Archived {{ startedAt(one.archived_at) }}.</b> No call can use it, and its secret was deleted from the OS keyring.
           An archived profile can’t be brought back; its name is free, so you can add it again.
         </span>
-        <KeyButton v-if="!fixed" :keys="KEYS.add" :unavailable="cannotForm" @press="form = { like: one }">Add it again</KeyButton>
+        <KeyButton v-if="!fixed" act="add" :unavailable="cannotForm" @press="form = { like: one }">Add it again</KeyButton>
       </div>
       <div v-if="fixed" class="vault-note"><span class="grow"><b>{{ fixed }}.</b> This profile can only be looked at.</span></div>
       <div class="row top">
@@ -148,16 +147,16 @@ followLost(() => [one.value, form.value], start) // the button that had it may b
           <p>{{ visible(about) }}</p>
         </div>
         <template v-if="!one.archived_at && !fixed">
-          <KeyButton :keys="KEYS.edit" :unavailable="cannotForm" @press="form = { was: one }">Edit</KeyButton>
-          <KeyButton :keys="KEYS.archive" look="danger" :unavailable="making" @press="archiving = true">Archive</KeyButton>
+          <KeyButton act="edit" :unavailable="cannotForm" @press="form = { was: one }">Edit</KeyButton>
+          <KeyButton act="remove" look="danger" :unavailable="making" @press="archiving = true">Archive</KeyButton>
         </template>
       </div>
       <section v-if="!one.archived_at && verdict" class="card vault-verdict" :class="`told-${verdict.look}`" aria-label="Its last test">
         <div class="row">
           <span class="pill" :class="`is-${verdict.look}`">{{ verdict.pill }}</span>
           <span class="grow" role="status"><b>{{ head.said }}</b> {{ head.more }}</span>
-          <KeyButton v-if="one.last_test" :keys="KEYS.run" small @press="openRun">Open the run</KeyButton>
-          <KeyButton v-if="!fixed" :keys="KEYS.test" small look="main" :unavailable="testing ? 'It is being tested' : null" @press="test(one)">
+          <KeyButton v-if="one.last_test" act="openRun" small @press="openRun">Open the run</KeyButton>
+          <KeyButton v-if="!fixed" act="check" small look="main" :unavailable="testing ? 'It is being tested' : null" @press="test(one)">
             {{ testing ? 'Testing…' : prod ? 'Test in production…' : one.last_test ? 'Test again' : 'Test it' }}
           </KeyButton>
         </div>

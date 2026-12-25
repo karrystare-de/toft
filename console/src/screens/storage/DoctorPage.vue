@@ -86,7 +86,7 @@ const left = computed(() => picked.value.reduce((sum, { more }) => sum + more, 0
 <template>
   <section ref="list" class="page">
     <StorageHead :level="level" :storage="storage" :doctor="doctor">
-      <KeyButton keys="Alt+R" look="main" :unavailable="busy" @press="run">{{ look ? 'Run Doctor again' : 'Run Doctor' }}</KeyButton>
+      <KeyButton act="run" look="main" :unavailable="busy" @press="run">{{ look ? 'Run Doctor again' : 'Run Doctor' }}</KeyButton>
     </StorageHead>
     <CallBox
       v-if="fixing?.fix.operation && fixing.fix.values" :level="level" :operation="fixing.fix.operation" :filled="fixing.fix.values" :then="fixing.then"
@@ -107,9 +107,9 @@ const left = computed(() => picked.value.reduce((sum, { more }) => sum + more, 0
           <li v-for="each in doctors" :key="each.operation"><span class="mono">{{ moduleOf(each) }}</span> <span class="pill" :class="says(each).look">{{ says(each).text }}</span></li>
         </ul>
       </section>
-      <ChoiceRow v-if="choices.length > 1" v-model="of" name="Doctor" keys="Alt+F" :choices="choices" chips />
+      <ChoiceRow v-if="choices.length > 1" v-model="of" name="Doctor" act="kind" :choices="choices" chips />
       <FindingCard v-for="{ finding, doctor: its, key } in findings.slice(0, shown)" :key="key" :level="level" :doctor="its" :finding="finding" :state="fixes.get(key)" @run="fixIt($event, key)" />
-      <div v-if="findings.length > shown" class="row"><KeyButton keys="Alt+M" @press="shown += 100">More findings</KeyButton><span class="muted small">{{ shown }} of {{ findings.length }} shown</span></div>
+      <div v-if="findings.length > shown" class="row"><KeyButton act="showMore" @press="shown += 100">More findings</KeyButton><span class="muted small">{{ shown }} of {{ findings.length }} shown</span></div>
       <p v-if="left && findings.length <= shown" class="muted">{{ left }} more: <TypedCommand :command="`--tenant ${level} doctor`" /> lists them all.</p>
       <template v-for="each in picked" :key="each.operation">
         <p v-for="(note, at) in notesOf(each)" :key="at" class="note"><span class="mono">{{ moduleOf(each) }}</span> {{ visible(note.message) }}<template v-if="note.hint"> {{ visible(note.hint) }}</template></p>
