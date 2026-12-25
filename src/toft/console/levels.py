@@ -31,6 +31,7 @@ import time
 from collections import Counter
 from collections.abc import AsyncIterator, Callable
 from concurrent.futures import Future
+from dataclasses import asdict
 from typing import Any, Protocol
 
 from toft.console.run_script import toft_here
@@ -89,8 +90,10 @@ class Problem(Protocol):
 
 
 def problem_shown(problem: Problem) -> dict[str, Any]:
-    """`problem` as a page reads it."""
-    return {"code": problem.code, "message": problem.message, "hint": problem.hint}
+    """`problem` as a page reads it, with the place in the call's own text that it is `at`."""
+    shown = {"code": problem.code, "message": problem.message, "hint": problem.hint}
+    at = getattr(problem, "at", None)  # a refused request has none
+    return shown if at is None else {**shown, "at": asdict(at)}
 
 
 class Reads(Protocol):

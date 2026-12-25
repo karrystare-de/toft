@@ -21,7 +21,15 @@ and comments too.
 `match_binds` holds a call's binds against the ones its SQL declares, and `refuse_other_platform`
 a saved query's platform against its profile's: before a server is asked anything.
 
-Light: no driver. A message never holds the text's own words.
+`refused_sql` is what a database's refusal of a text is told as: the line and the word it is
+about, and a sentence in plain words (`Fault`), never the driver's message. A driver gives the
+place in letters, in bytes (`letters_in`), or only the name that is wrong (`names_of`, `is_name`).
+
+So the module has two jobs, reading a text and saying where one is wrong. They stay together as a
+refusal needs the splitter: a place is said by the word that stands there.
+
+Light: no driver. A message never holds the text's own words, but for a name that is no more than
+a word of it: a string, a number and a quoted name may be a value.
 """
 
 from __future__ import annotations
@@ -32,7 +40,7 @@ from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, NamedTuple
 
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import ErrorCategory, HandlerError, Place
 from toft.core.redact import redact
 
 ORACLE = "oracle"
@@ -40,6 +48,7 @@ POSTGRES = "postgres"
 SQLITE = "sqlite"
 DUCKDB = "duckdb"  # the SQL toft runs itself; no server's
 SQL_UNREADABLE = "SQL_UNREADABLE"
+_CLOSE = "Close it: what follows it is read as part of it."
 
 BIND_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
 _NAMED = 10  # binds a message names at most, of those missing and of those it does not know
@@ -55,7 +64,7 @@ STRAY_PERCENT = (  # a refusal's message and hint
     "Write each % that is no bind as %%: WHERE name LIKE 'A%%' AND region = %(region)s.",
 )
 _Q_CLOSE = {"[": "]", "{": "}", "<": ">", "(": ")"}
-_DOLLAR_TAG = re.compile(r"\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$")
+_DOLLAR_TAG = re.compile(r"\$(?:[A-Za-z_\u0080-\U0010ffff][A-Za-z0-9_\u0080-\U0010ffff]*)?\$")
 
 TokenKind = Literal["word", "name", "string", "comment", "other"]
 
@@ -81,15 +90,19 @@ class _Dialect:
     dollar_quotes: bool = False  # PostgreSQL, DuckDB: $$ ... $$, $tag$ ... $tag$
 
 
+# PostgreSQL and SQLite take any letter that is not ASCII in a word, and signs too; a blank of
+# another kind (a no-break space) is left a blank, as in what is pasted it is none of a name's
+_ANY_WORD = re.compile(r"(?:[^\W\d]|[^\x00-\x7f\s])(?:[\w$]|[^\x00-\x7f\s])*")
+
 _DIALECTS = {
     ORACLE: _Dialect(
-        re.compile(r"[A-Za-z][A-Za-z0-9_$#]*"),
+        re.compile(r"[^\W\d_][\w$#]*"),
         {'"': '"'},
         bind=re.compile(r':\s*(?P<name>[\w$#]+|")'),
         q_quotes=True,
     ),
     POSTGRES: _Dialect(
-        re.compile(r"[A-Za-z_][A-Za-z0-9_$]*"),
+        _ANY_WORD,
         {'"': '"'},
         line_end=re.compile(r"[\r\n]"),
         nested_comments=True,
@@ -106,18 +119,19 @@ _DIALECTS = {
     ),
 }
 _SQLITE = _Dialect(
-    re.compile(r"[A-Za-z_][A-Za-z0-9_$]*"),
+    _ANY_WORD,
     {'"': '"', "`": "`", "[": "]"},
     bind=re.compile(r"[:@$](?P<name>(?:[\w$]|::)+)|(?P<unnamed>\?)"),
 )
 
 
 class UnendedSql(Exception):
-    """A quote, a quoted name or a comment runs to the end of the SQL."""
+    """A quote, a quoted name or a comment runs to the end of the SQL, from `start`."""
 
-    def __init__(self, what: str) -> None:
+    def __init__(self, what: str, start: int) -> None:
         super().__init__(what)
         self.what = what
+        self.start = start
 
 
 def sql_tokens(sql: str, platform: str) -> Iterator[SqlToken]:
@@ -139,21 +153,21 @@ def sql_tokens(sql: str, platform: str) -> Iterator[SqlToken]:
             i = _comment_end(sql, i, dialect.nested_comments)
             kind, text = "comment", sql[start + 2 : i - 2]
         elif ch == "'":
-            i = _string_end(sql, i, backslash=False)
+            i = _string_end(sql, i, i, backslash=False)
         elif ch in dialect.names:
             text, i = _quoted_name(sql, i, dialect.names[ch])
             kind = "name"
         elif dialect.dollar_quotes and (tag := _DOLLAR_TAG.match(sql, i)):
             i = sql.find(tag.group(), tag.end())
             if i < 0:
-                raise UnendedSql("a $-quoted string")
+                raise UnendedSql("a $-quoted string", start)
             i += len(tag.group())
         elif found := dialect.word.match(sql, i):
             word, i = found.group().upper(), found.end()
             if sql.startswith("'", i) and dialect.q_quotes and word in ("Q", "NQ"):
-                i = _q_quote_end(sql, i)
+                i = _q_quote_end(sql, i, start)
             elif sql.startswith("'", i) and dialect.e_strings and word == "E":
-                i = _string_end(sql, i, backslash=True)
+                i = _string_end(sql, i, start, backslash=True)
             else:
                 kind, text = "word", word
         else:
@@ -167,6 +181,33 @@ def sql_words(text: str, platform: str) -> list[str]:
     return [w.upper() for w in _DIALECTS.get(platform, _SQLITE).word.findall(text)]
 
 
+def without_end(sql: str, platform: str) -> str:
+    """`sql` without what a person ends a statement with: a `;`, and on Oracle a line that holds
+    only `/`, with the blanks and the comments after it. An engine that runs one statement refuses
+    some of these, and toft puts brackets round some queries, where none can stand."""
+    end, ended = 0, False
+    try:
+        for token in sql_tokens(sql, platform):
+            if token.kind == "other" and (
+                token.text == ";" or (platform == ORACLE and _is_slash(sql, token))
+            ):
+                ended = True
+            elif token.kind != "comment":
+                end, ended = token.end, False
+    except UnendedSql:
+        return sql
+    return sql[:end] if ended else sql.rstrip()
+
+
+def _is_slash(sql: str, token: SqlToken) -> bool:
+    """Whether `token` is a `/` alone on its line, which runs what stands before it in SQL*Plus."""
+    if token.text != "/":
+        return False
+    line_end = sql.find("\n", token.end)
+    line = sql[sql.rfind("\n", 0, token.start) + 1 : len(sql) if line_end < 0 else line_end]
+    return line.strip() == "/"
+
+
 def bind_names(sql: str, platform: str) -> tuple[str, ...]:
     """The binds `sql` declares on `platform`, each once, in the order it first uses them (see
     the module for what a bind is, and for SQL_UNREADABLE)."""
@@ -176,10 +217,11 @@ def bind_names(sql: str, platform: str) -> tuple[str, ...]:
         else:
             names = [*_marked_binds(sql, platform).values()]
     except UnendedSql as exc:
-        raise _unreadable(
+        refused = _unreadable(
             f"the SQL holds {exc.what} that never ends",
-            "Close it: what follows it is read as part of it.",
-        ) from None
+            _CLOSE,
+        )
+        raise placed(refused, sql, platform, exc.start) from None
     first: dict[str, str] = {}
     for name in names:
         first.setdefault(bind_key(name, platform), name)
@@ -346,22 +388,352 @@ def has_stray_percent(sql: str) -> bool:
     )
 
 
+# -- where in a text an error is --------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Fault:
+    """What is wrong with a SQL text, in plain words that read on after the place."""
+
+    code: str
+    why: str
+    hint: str
+
+
+_LOOK = "Look at that word and at the one before it"
+NO_COLUMN = Fault(
+    "NO_SUCH_COLUMN",
+    "there is no such column",
+    "Look for a letter too many, or for the table's short name before it. A text stands in "
+    "single quotes: 'EU'.",
+)
+NO_TABLE = Fault(
+    "NO_SUCH_TABLE",
+    "there is no such table or view",
+    "Look at how it is written, and whether it needs its schema before it.",
+)
+NO_FUNCTION = Fault(
+    "NO_SUCH_FUNCTION",
+    "there is no such function",
+    "Look at how it is written, and at the values it is given.",
+)
+TWO_COLUMNS = Fault(
+    "COLUMN_AMBIGUOUS",
+    "more than one table has such a column",
+    "Write the table's name or its short name before it: o.id.",
+)
+NOT_READ = Fault(
+    "SQL_NOT_READ",
+    "the SQL cannot be read on from here",
+    f"{_LOOK}: one is spelled wrong, or something is missing between them or too much.",
+)
+TOO_SHORT = Fault(
+    "SQL_NOT_READ",
+    "the SQL ends too early",
+    "Something is missing at its end.",
+)
+NO_BRACKET = Fault(
+    "BRACKET_MISSING",
+    "a closing bracket is missing",
+    "Each `(` needs its `)`.",
+)
+NOT_GROUPED = Fault(
+    "NOT_GROUPED",
+    "it is neither in GROUP BY nor inside a sum, a count or the like",
+    "Add it to GROUP BY, or put it inside an aggregate: max(region).",
+)
+MISPLACED = Fault(
+    "AGGREGATE_MISPLACED",
+    "a sum, a count or the like cannot stand here",
+    "Test it in HAVING, not in WHERE, or take it from a subquery.",
+)
+OTHER_VALUES = Fault(
+    "ARGUMENTS_DO_NOT_FIT",
+    "the function takes another number of values",
+    "Count what stands between its brackets.",
+)
+OTHER_WIDTHS = Fault(
+    "COLUMNS_DO_NOT_FIT",
+    "the queries that are joined give different numbers of columns",
+    "Give each SELECT of a UNION, and a subquery that is compared, the columns the other has.",
+)
+OTHER_TYPES = Fault(
+    "TYPES_DO_NOT_FIT",
+    "the types of these values do not fit together",
+    "Change one of them to the other's type first: CAST(amount AS INTEGER).",
+)
+
+_ONE_STATEMENT = Fault(
+    NOT_READ.code,
+    "only one statement runs at a time",
+    "Take out the `;` and what follows it, and run that on its own.",
+)
+
+_WORD_MOST = 128  # letters of a word that a message says
+_NAMES = ("word", "name")
+_SIGNS = frozenset("(),;=<>+-*/|%.:[]{}!&^~?@#")
+
+
+def refused_sql(
+    sql: str,
+    platform: str,
+    fault: Fault,
+    at: int | None,
+    said: str = "",
+    hint: str = "",
+    name: str = "",
+) -> HandlerError:
+    """`fault`, the refusal of `sql` as `platform` reads it: `at` is the letter it is about, from
+    0, or None when no place is known; then `name`, the one that is wrong, is said without a line,
+    when it is a word of `sql`. `said` is the database's own code, and `hint` stands for
+    the fault's. A text that can't be read is told of the bracket it misses, or that it holds
+    two statements."""
+    if fault.code in (NOT_READ.code, NO_BRACKET.code):
+        second = _second_statement(sql, platform)
+        if second is not None:
+            fault, at = _ONE_STATEMENT, second if at is None else at
+        fault = _bracket(sql, platform) or fault
+        unended = _unended(sql, platform)
+        if unended is not None:
+            fault = Fault(NOT_READ.code, f"{unended.what} never ends", _CLOSE)
+            at = unended.start
+    why = f"{fault.why} ({said})" if said else fault.why
+    if at is None:
+        why = f"{_before(_written(sql, platform, name) or 'the SQL was refused')}{why}"
+    error = HandlerError(ErrorCategory.INVALID_INPUT, fault.code, why, hint or fault.hint)
+    return error if at is None else placed(error, sql, platform, at)
+
+
+def placed(
+    error: HandlerError, sql: str, platform: str, at: int, *, with_word: bool = True
+) -> HandlerError:
+    """`error` about letter `at` of `sql`, from 0: its message says the line and the word first
+    (`line 14: REGIN: ...`), or the line alone where no name can stand (`with_word`)."""
+    where, place = _where(sql, platform, at)
+    if not with_word:
+        where = f"line {place.line}: "
+    return HandlerError(error.category, error.code, f"{where}{error.message}", error.hint, at=place)
+
+
+def starts_at(sql: str, platform: str, at: int) -> bool:
+    """Whether a part of `sql`, a word or a sign, starts at letter `at`."""
+    return any(token.start == at for token in _tokens(sql, platform))
+
+
+def psycopg_at(sql: str, at: int) -> int:
+    """The letter of `sql` that letter `at` of what psycopg sends for it is, when it is run with
+    binds: `$1` stands there for `%(region)s`, by a bind's first use, and `%` for `%%`."""
+    names: list[str] = []
+    past = sent = 0  # how far `sql` is read, and how many letters are sent for that
+    for found in _PSYCOPG_PERCENT.finditer(sql):
+        sent += found.start() - past
+        if at < sent:
+            return at - sent + found.start()
+        name = found["name"]
+        if name is not None and name not in names:
+            names.append(name)
+        sent += 1 if name is None else len(f"${names.index(name) + 1}")
+        if at < sent:
+            return found.start()
+        past = found.end()
+    return min(past + at - sent, len(sql))
+
+
+def letters_in(sql: str, size: int) -> int | None:
+    """How many letters of `sql` its first `size` bytes of UTF-8 are, for a driver that counts
+    those; None when that is no place between two letters of it."""
+    whole = sql.encode("utf-8", "surrogatepass")
+    if not 0 <= size <= len(whole):
+        return None
+    try:
+        return len(whole[:size].decode("utf-8", "surrogatepass"))
+    except UnicodeDecodeError:
+        return None
+
+
+class SqlName(NamedTuple):
+    """A name of a SQL text with those a dot joins to it: `o.regin`."""
+
+    parts: tuple[str, ...]  # each folded and without its quotes
+    start: int
+    end: int
+    called: bool  # a `(` follows it: a function's
+    plain: bool  # none of it stands in quotes
+
+
+def names_of(sql: str, platform: str) -> list[SqlName]:
+    """The names and the words of `sql`, in their order: none in a string or a comment."""
+    tokens, found, i = _tokens(sql, platform), [], 0
+    while i < len(tokens):
+        path = _path(tokens, i)
+        i += max(len(path), 1)
+        if path:
+            parts = tuple(sql_name(sql, part).casefold() for part in path[::2])
+            called = i < len(tokens) and tokens[i].text == "("
+            plain = all(token.kind != "name" for token in path)
+            found.append(SqlName(parts, path[0].start, path[-1].end, called, plain))
+    return found
+
+
+def name_at(sql: str, platform: str, at: int | None) -> SqlName | None:
+    """The name that starts at letter `at` of `sql`, if one does."""
+    return next((name for name in names_of(sql, platform) if name.start == at), None)
+
+
+def is_name(name: SqlName, said: str) -> bool:
+    """Whether a database that says `said` (`o.regin`, `regin`) may mean `name`: it can leave out
+    what stands before a name."""
+    return f".{'.'.join(name.parts)}".endswith(f".{said.casefold()}")
+
+
+def sql_name(sql: str, token: SqlToken) -> str:
+    """A word or a quoted name as it is written, without its quotes."""
+    return sql[token.start : token.end] if token.kind == "word" else token.text
+
+
+def _where(sql: str, platform: str, at: int) -> tuple[str, Place]:
+    """`line 14: REGIN: ` and its place, for the word that stands at `at` or next after it."""
+    tokens = _tokens(sql, platform)
+    i = next((i for i, token in enumerate(tokens) if token.end > at), None)
+    if i is None:
+        start, end = _last_word(sql, platform, tokens)
+        return f"line {_place(sql, end, end).line}, at the end: ", _place(sql, start, end)
+    token = tokens[i]
+    name = name_at(sql, platform, token.start)
+    word = _bind_at(sql, platform, token.start) or (_sayable(sql, name) if name else "")
+    end = name.end if name else token.start + len(word) if word else _end_of(sql, token)
+    if not word and token.kind == "other" and token.text in _SIGNS and end == token.end:
+        word = f"`{token.text}`"
+    place = _place(sql, token.start, end)
+    return f"line {place.line}: {_before(word) if word else ''}", place
+
+
+def _before(word: str) -> str:
+    """`word` as a sentence about it begins: in backticks when it is a secret's name, or what
+    keeps secrets out of a run takes the sentence for its value (token: <redacted> is no ...)."""
+    return f"{word}: " if redact(f"{word}: x") == f"{word}: x" else f"`{word}`: "
+
+
+def _last_word(sql: str, platform: str, tokens: list[SqlToken]) -> tuple[int, int]:
+    """Where the last word or sign of `sql` stands, all of a name with dots; (0, 0) for none."""
+    if not tokens:
+        return 0, 0
+    names = names_of(sql, platform)
+    end = tokens[-1].end
+    return (names[-1].start if names and names[-1].end == end else tokens[-1].start), end
+
+
+def _end_of(sql: str, token: SqlToken) -> int:
+    """Just past `token`, and past the number that starts with it."""
+    number = _NUMBER.match(sql, token.start) if token.kind == "other" else None
+    return number.end() if number else token.end
+
+
+def _tokens(sql: str, platform: str) -> list[SqlToken]:
+    """The parts of `sql` without its comments, whatever is wrong with it: a quote that never
+    ends is a string to its end."""
+    tokens = []
+    try:
+        for token in sql_tokens(sql, platform):
+            if token.kind != "comment":
+                tokens.append(token)
+    except UnendedSql as exc:
+        tokens.append(SqlToken("string", "", exc.start, len(sql)))
+    return tokens
+
+
+def _path(tokens: list[SqlToken], i: int) -> list[SqlToken]:
+    """The name that starts at token `i` with the names a dot joins to it (`o`, `.`, `regin`);
+    [] when none does."""
+    if tokens[i].kind not in _NAMES:
+        return []
+    end = i + 1
+    while end + 1 < len(tokens) and _is_dot(tokens[end]) and tokens[end + 1].kind in _NAMES:
+        end += 2
+    return tokens[i:end]
+
+
+def _is_dot(token: SqlToken) -> bool:
+    return token.kind == "other" and token.text == "."
+
+
+def _bind_at(sql: str, platform: str, at: int) -> str:
+    """The bind that starts at `at`, as it is written, or "": a call names it in the open."""
+    form = _PSYCOPG_PERCENT if platform == POSTGRES else _DIALECTS.get(platform, _SQLITE).bind
+    found = form.match(sql, at) if form else None
+    name = found and found["name"]
+    return found[0] if found and name and BIND_NAME.fullmatch(name) else ""
+
+
+def _written(sql: str, platform: str, said: str) -> str:
+    """The name that a database says as `said`, as `sql` writes it, when that may be said."""
+    names = names_of(sql, platform) if said else []
+    return next((_sayable(sql, name) for name in names if is_name(name, said) and name.plain), "")
+
+
+def _sayable(sql: str, name: SqlName) -> str:
+    """The name as an error may say it, which run history keeps: never a value."""
+    word = sql[name.start : name.end]
+    return word if name.plain and len(word) <= _WORD_MOST and redact(word) == word else ""
+
+
+_LINE_END = re.compile(r"\r\n?|\n")
+_NUMBER = re.compile(r"0[xX]\w+|\.?\d(?:[eE][+-](?=\d)|[\w.])*")
+
+
+def _place(sql: str, start: int, end: int) -> Place:
+    lines = [line.end() for line in _LINE_END.finditer(sql, 0, start)]
+    return Place(len(lines) + 1, start - (lines[-1] if lines else 0) + 1, end - start)
+
+
+def _unended(sql: str, platform: str) -> UnendedSql | None:
+    try:
+        for _ in sql_tokens(sql, platform):
+            pass
+    except UnendedSql as exc:
+        return exc
+    return None
+
+
+def _second_statement(sql: str, platform: str) -> int | None:
+    """Where a statement starts after a `;`, if one does."""
+    ended = False
+    for token in _tokens(sql, platform):
+        is_end = token.kind == "other" and token.text == ";"
+        if ended and not is_end:
+            return token.start
+        ended = ended or is_end
+    return None
+
+
+def _bracket(sql: str, platform: str) -> Fault | None:
+    """What is missing when `sql` has more of one bracket than of the other."""
+    signs = [token.text for token in _tokens(sql, platform) if token.kind == "other"]
+    opened, closed = signs.count("("), signs.count(")")
+    if opened == closed:
+        return None
+    which = "a closing" if opened > closed else "an opening"
+    why = f"{which} bracket is missing: it has {opened} `(` and {closed} `)`"
+    return Fault(NO_BRACKET.code, why, NO_BRACKET.hint)
+
+
 def _quoted_name(sql: str, start: int, closing: str) -> tuple[str, int]:
     """The quoted name that opens at `start`, and just past it ("a""b" is a"b)."""
     opening, parts, i = sql[start], [], start
     while True:
         end = sql.find(closing, i + 1)
         if end < 0:
-            raise UnendedSql("a quoted name")
+            raise UnendedSql("a quoted name", start)
         parts.append(sql[i + 1 : end])
         i = end + 1
         if not (opening == closing and sql.startswith(closing, i)):
             return closing.join(parts), i
 
 
-def _string_end(sql: str, start: int, *, backslash: bool) -> int:
-    """Just past the string that opens at `start` ('it''s'; with `backslash`, 'it\\'s' too)."""
-    i = start + 1
+def _string_end(sql: str, quote: int, start: int, *, backslash: bool) -> int:
+    """Just past the string whose first quote is at `quote` ('it''s'; with `backslash`,
+    E'it\\'s' too); `start` is where what stands before that quote does."""
+    i = quote + 1
     while i < len(sql):
         if backslash and sql[i] == "\\" or sql.startswith("''", i):
             i += 2
@@ -369,17 +741,17 @@ def _string_end(sql: str, start: int, *, backslash: bool) -> int:
             return i + 1
         else:
             i += 1
-    raise UnendedSql("a quote")
+    raise UnendedSql("a quote", start)
 
 
-def _q_quote_end(sql: str, quote: int) -> int:
+def _q_quote_end(sql: str, quote: int, start: int) -> int:
     """Just past Oracle's q'<delimiter>...<delimiter>' whose first quote is at `quote`."""
     if quote + 1 >= len(sql):
-        raise UnendedSql("a quote")
+        raise UnendedSql("a quote", start)
     opening = sql[quote + 1]
     end = sql.find(_Q_CLOSE.get(opening, opening) + "'", quote + 2)
     if end < 0:
-        raise UnendedSql("a quote")
+        raise UnendedSql("a quote", start)
     return end + 2
 
 
@@ -395,7 +767,7 @@ def _comment_end(sql: str, start: int, nested: bool) -> int:
                 return i
         else:
             i += 1
-    raise UnendedSql("a comment")
+    raise UnendedSql("a comment", start)
 
 
 def _unreadable(message: str, hint: str) -> HandlerError:

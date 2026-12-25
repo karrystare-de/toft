@@ -96,19 +96,19 @@ export function opening(text: string): { doc: Text; own: Ends } {
   return { doc: Text.of(lines), own: { own, odd: marks.finish() } }
 }
 
-/** The text the editor holds, exactly. */
-export function textOf(state: EditorState): string {
-  const { doc } = state
+/** The text the editor holds, exactly; or a part of it. */
+export function textOf(state: EditorState, from = 0, to = state.doc.length): string {
   const { own, odd } = state.field(field)
-  if (odd.size === 0) return doc.sliceString(0, doc.length, own)
+  if (odd.size === 0) return state.doc.sliceString(from, to, own)
   const parts: string[] = []
-  const marks = odd.iter()
-  let at = 0
+  const marks = odd.iter(from)
+  while (marks.value && marks.from < from) marks.next()
+  let at = from
   let last: End | undefined
-  for (const line of doc.iterLines()) {
+  for (const line of state.doc.slice(from, to).iterLines()) {
     parts.push(line)
     at += line.length
-    if (at === doc.length) break // the last line has no end
+    if (at === to) break // the last line has no end
     let end = own
     if (marks.value && marks.from === at) {
       end = marks.value.end

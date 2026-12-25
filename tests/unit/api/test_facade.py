@@ -19,7 +19,7 @@ import pytest
 from toft.api import Facade, Item, OperationError, Rows, command_groups, method_name, raise_or_warn
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.config import ModuleConfig
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import ErrorCategory, HandlerError, Place
 from toft.core.params import Params
 from toft.dispatch import (
     Dispatcher,
@@ -143,7 +143,9 @@ def test_a_failed_call_raises_an_error_that_carries_code_message_hint_and_result
         run_id="R1",
         operation="kw.say",
         status=Status.FAILED,
-        errors=(Issue("NOPE", "it failed", "Do it right.", ErrorCategory.NOT_FOUND),),
+        errors=(
+            Issue("NOPE", "it failed", "Do it right.", ErrorCategory.NOT_FOUND, Place(3, 8, 5)),
+        ),
     )
     with pytest.raises(OperationError) as e:
         raise_or_warn(failed, stacklevel=1)
@@ -152,6 +154,7 @@ def test_a_failed_call_raises_an_error_that_carries_code_message_hint_and_result
     assert (error.code, error.message, error.hint) == ("NOPE", "it failed", "Do it right.")
     assert error.category is ErrorCategory.NOT_FOUND and error.result is failed
     assert str(error) == "NOPE: it failed\nhint: Do it right."  # a notebook shows the fix
+    assert error.at == Place(3, 8, 5)
     assert pickle.loads(pickle.dumps(error)).code == "NOPE"
 
 

@@ -4330,8 +4330,9 @@ when it was built (Task 19)").
 
 **Run history keeps the query *(owner, 2026-12-22)*.** A fetch's `sql` is recorded as typed,
 through the secret scrubber (`toft.core.redact`): a token, a password or a connection string
-in it is hidden. A value it quotes (`WHERE customer = 'ACME'`) is kept with it, and DuckDB's
-parser and binder errors keep their words, which can repeat part of the query.
+in it is hidden. A value it quotes (`WHERE customer = 'ACME'`) is kept with it. What the run
+keeps of a refusal is toft's own: the line, the column and the name that is wrong, and none of
+DuckDB's words *(ticket 121)*.
 
 ### Settled when it was built (Task 18a)
 
@@ -4687,7 +4688,19 @@ SQL over lake tables: `dataset.fetch_*(sql=...)`, with the statement test in cor
 - **Errors.** `sql_error` maps DuckDB's errors (see "`toft.core`"); a failure while the
   result streams comes through Arrow as an `OSError` carrying DuckDB's message, so it names
   DuckDB's kind when that is on the allowlist (`the query failed (Conversion Error)`), else
-  `OSError`, and keeps nothing after it. An unknown table (`CatalogException`, `BinderException`) gets the
+  `OSError`, and keeps nothing after it. A query that is wrong as it is written says the line, the
+  word and a sentence *(ticket 121)*, as a refused statement of a database does (see "db"):
+  `line 2: regin: there is no such column`, `NO_SUCH_COLUMN`. The place is DuckDB's own: with
+  `errors_as_json`, which only the connection of a person's query sets, an error is data with the
+  first byte and the length of what it is about (UTF-8, from 0). A query that is asked for as rows
+  has none, so a refused one is asked once more behind `EXPLAIN`, which runs nothing, and the place
+  is counted back. Some functions are DuckDB's macros (`list_max`), and a place can be one in the
+  macro's own text: it counts only when the wrong name stands there, and with no name only when the
+  query calls no macro. With no place (a name in `EXCLUDE` or `USING`) the word is said and no
+  line. The rest of DuckDB's words is dropped: what no sentence is for says `DuckDB cannot run it as
+  it is written (Binder Error)`, as `SQL_ERROR`. A step of a pipeline and an `sql` rule keep
+  DuckDB's words, as before.
+  An unknown table gets the
   closest view in the hint (`Did you mean "sales"."orders"?`), else the views it can read; an
   unknown function (an extension's, as `delta_scan`, or a misspelt one) gets a hint that the
   sandbox runs DuckDB's built-in functions only; an unknown column points to
@@ -5800,6 +5813,30 @@ Ported from `git show dc3289409f21:src/debox/modules/database/`.
   - Rejected: relying on the text screen alone (a parser to keep in step with each dialect;
     the servers refuse most writes already), and refusing every function call (a query
     calls functions all the time: `upper`, `coalesce`, `to_char`).
+- **A refused statement says the line and the word** *(ticket 121)*: `line 14: REGIN: there is no
+  such column (ORA-00904)`, as `NO_SUCH_COLUMN`. The error has the place as numbers too
+  (`HandlerError.at`, `Issue.at`: `line` and `column`, from 1, and `length`, in letters of the SQL
+  as it was sent), which run history keeps. A page marks exactly those letters: which words an error
+  is about is read in one place, the server. Where the SQL ends too early they are its last word. The
+  driver's message is kept nowhere.
+  - **The place** is the driver's own. Oracle's offset (`_Error.offset`) counts bytes of UTF-8 from
+    0, as `DBMS_SQL.LAST_ERROR_POSITION` says of itself; where no word starts at that byte it is
+    read as letters, for a database that keeps another character set. 0 is no place: thin mode then
+    gives the rows it read. PostgreSQL's `statement_position` counts letters from 1 in what psycopg
+    sent, so the `DECLARE ... CURSOR FOR` before the text is taken off, and `$1` and `%` are read
+    back as `%(region)s` and `%%`. Python's `sqlite3` has none (`sqlite3_error_offset` is not in the
+    module), so toft asks SQLite for it, with EXPLAIN, which runs nothing. SQLite reads a word and a
+    name in any case and says the wrong one back as the text writes it: toft writes half of the
+    places in the other case, and the answer says in which half it is, until one is left. A sign or
+    a number has no letters: there the text is cut short after each one, and the first cut that is
+    refused in the same words is the place.
+  - **No line is better than a wrong one.** An answer that fits none of the places (a name inside a
+    view, a name without the letters a to z) is no place: the word is said and no line.
+  - **The word** is said only when it is a plain name or a sign of the text, or a bind: a string, a
+    number and a name in double quotes may be a value, and are marked and not said.
+  - **The sentences** (`toft.core.sql_text`, one `Fault` each) are for the commonest codes, by a
+    table in each engine. A text with more `(` than `)` says so, whatever the code. Any other code
+    says what it said before, with the line.
 - **Not ported *(call)*:** the old `--reuse` extraction cache. Extracts land in the lake, which
   keeps versions.
 
@@ -7923,6 +7960,17 @@ place where every button registers its key. The keys it replaces are gone the sa
 Alt+Z is the second key for Undo, never the one a notice shows: UniKey can use it to switch
 Vietnamese typing. In a SQL box Ctrl+Enter runs the words that are picked, else the statement that
 the cursor is in.
+
+A SQL box has keys of its own, and they stand under it *(ticket 121)*: Ctrl+/ comments lines in and
+out, Ctrl+] and Ctrl+[ move them in and out, and F6 goes to the rows and back. Enter keeps the indent,
+brackets and quotes close themselves, and Tab leaves the box: it never indents, or the keyboard would
+have no way out. The page cuts a text into statements, and only there: the server gets one statement,
+and refuses two. What ends a statement (a `;`, on Oracle also a line that holds only `/`) and the
+comments behind it are no statement, on the page and on the server: a second one that Ctrl+/ comments
+out does not break the first. Words that hold two statements don't run. After a refusal the word is marked, and the
+cursor stands behind it without picking it, or the next Ctrl+Enter would run that word alone. A
+refusal belongs to the statement that it was asked for: one that comes when another was sent since is
+told with its line, and marks nothing.
 
 The letters after G, as the owner approved them (ticket 112). The menu shows them, and so does a list
 that opens a third of a second after G. Quick capture has none, as it has a key of its own.

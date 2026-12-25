@@ -13,7 +13,7 @@ import pytest
 
 from toft.contracts import ExecutionResult, Status
 from toft.core.config import ModuleConfig
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import ErrorCategory, HandlerError, Place
 from toft.core.params import Params
 from toft.core.tenant import RuntimeTenantContext
 from toft.dispatch import (
@@ -267,7 +267,10 @@ def test_a_child_whose_plan_is_refused_says_so_in_a_job_and_never_runs(s, monkey
 
     def plan(cls: type[Handler], params: NameParams, planner: Planner) -> None:
         if params.name == "b":
-            raise HandlerError(ErrorCategory.NOT_FOUND, "NO_BOAT", "there is none", "Build one.")
+            at = Place(3, 8, 5)
+            raise HandlerError(
+                ErrorCategory.NOT_FOUND, "NO_BOAT", "there is none", "Build one.", at=at
+            )
 
     def planned(planner: Planner) -> None:
         with pytest.raises(HandlerError, match="NO_BOAT"):
@@ -278,7 +281,7 @@ def test_a_child_whose_plan_is_refused_says_so_in_a_job_and_never_runs(s, monkey
     Trip.act = staticmethod(lambda context, request: context.dispatch("port.far", name="b"))
     error = refused(s.dispatch("port.trip", far=True), "NO_BOAT")
     assert (error.category, error.message) == ("NOT_FOUND", "there is none")
-    assert error.hint.startswith("Build one.")
+    assert error.hint.startswith("Build one.") and error.at == Place(3, 8, 5)
     assert [given.name for name, given in _Port.done if name == "port.far"] == ["a"]
 
 

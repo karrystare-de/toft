@@ -1,27 +1,47 @@
 <script setup lang="ts">
 // SQL to read and to edit, in the editor that documents have (`editor/editor.ts`): what it holds is
-// the text to the letter, with each line's end.
-import { onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
+// the text to the letter, with each line's end. Its keys stand under it (`editor/box.ts` has them).
+// Where a page runs it (`runs`), the lines a run would send have a bar: the words that are picked,
+// else the statement at the cursor.
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { type Failure, failureOf } from '../api'
+import type { At, Chosen, Part } from '../editor/box'
 import type { Editor } from '../editor/editor'
 import { openWhenLoaded, UNTAKEN } from '../editor/load'
+import { useKey, useTakenKey } from '../keys'
+import { visible } from '../text'
 import ErrorBox from './ErrorBox.vue'
+import KeyHint from './KeyHint.vue'
 
-const props = defineProps<{ label: string; readOnly?: boolean }>()
+const props = defineProps<{ label: string; engine: string; readOnly?: boolean; runs?: boolean }>()
+const emit = defineEmits<{
+  /** What a run would send now; null when that is nothing, or the text is too long to say. */
+  chooses: [now: Chosen | null]
+  /** Its reader wants to go to the rows. */
+  toRows: []
+}>()
 const text = defineModel<string>({ required: true })
 const box = useTemplateRef('box')
 const failure = shallowRef<Failure | null>(null)
 const open = ref(false)
 const missed = ref(false)
+const chosen = shallowRef<Chosen | null>(null)
 let editor: Editor | null = null
 
+/** Say what a run would send, once there is an editor to ask for it: it says so first while it is made. */
+function choose(now: Chosen | null): void {
+  chosen.value = now
+  if (editor) emit('chooses', now)
+}
 onMounted(async () => {
   try {
     editor = await openWhenLoaded(() => box.value && {
-      box: box.value, text: text.value, name: props.label, language: 'sql', readOnly: props.readOnly,
+      box: box.value, text: text.value, name: props.label, language: 'sql', engine: props.engine, readOnly: props.readOnly,
+      chooses: props.runs ? choose : undefined,
       typed() { if (editor) text.value = editor.text() }, untaken(is) { missed.value = is },
     })
     open.value = !!editor
+    if (props.runs) choose(chosen.value)
   } catch (error) {
     failure.value = failureOf(error)
   }
@@ -29,6 +49,35 @@ onMounted(async () => {
 onBeforeUnmount(() => editor?.close())
 watch(text, (now) => { if (editor && editor.text() !== now) editor.show(now) }, { flush: 'post' })
 watch(() => props.readOnly, (on) => editor?.fix(on))
+watch(() => props.engine, (now) => editor?.written(now))
+
+const TAKEN = [['Ctrl+/', 'comments lines in and out'], ['Ctrl+]', 'moves lines in'], ['Ctrl+[', 'moves them out']] as const
+for (const [keys, does] of TAKEN) useTakenKey(() => (props.readOnly ? undefined : keys), does)
+const ROWS = 'goes to the rows and back'
+useKey(() => (props.runs ? 'F6' : undefined), () => {
+  if (box.value === document.activeElement) emit('toRows')
+  else editor?.focus()
+}, undefined, undefined, ROWS)
+const runsWhat = computed(() => {
+  const now = chosen.value
+  if (!now) return 'runs the statement at the cursor, or the words you pick'
+  const [first, last] = now.lines
+  const at = first === last ? `line ${first}` : `lines ${first} to ${last}`
+  if (now.many > 1) return `runs one statement at a time, and ${now.many} are picked`
+  return `runs ${now.picked ? 'the picked text only' : now.of > 1 ? `statement ${now.no} of ${now.of}` : 'the statement'}, ${at}`
+})
+const said = computed(() => {
+  const runs = props.runs ? [['Ctrl+Enter', runsWhat.value], ['F6', ROWS]] : []
+  const keys = [...runs.slice(0, 1), ...(props.readOnly ? [] : TAKEN), ...runs.slice(1)]
+  return keys.length ? [...keys, ['Tab', 'leaves the box']] : []
+})
+
+defineExpose({
+  /** What a run would send now; null when there is no editor. */
+  part: (): Part | null => editor?.part() ?? null,
+  sends: (part: Part) => editor?.sends(part),
+  wrong: (at: At): number | null => editor?.wrong(at) ?? null,
+})
 </script>
 
 <template>
@@ -36,4 +85,7 @@ watch(() => props.readOnly, (on) => editor?.fix(on))
   <p v-else-if="!open" class="muted">Opening the text…</p>
   <p v-if="missed" class="unkept" role="alert">{{ UNTAKEN }}.</p>
   <div v-show="open" ref="box" class="sql" :class="{ 'is-fixed': readOnly }" />
+  <div v-if="open && said.length" class="sql-keys" role="group" :aria-label="`Keys of ${visible(label)}`">
+    <span v-for="[keys = '', does] in said" :key="keys"><KeyHint :keys="keys" said /> {{ does }}</span>
+  </div>
 </template>

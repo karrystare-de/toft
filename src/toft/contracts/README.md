@@ -29,7 +29,7 @@ Every call returns an `ExecutionResult`:
 | `operation` | `<module>.<operation>`, such as `storage.write_files`. |
 | `status` | `Status.SUCCESS`, `PARTIAL` or `FAILED` (`"success"`, `"partial"`, `"failed"`). |
 | `report` | What the call did, as JSON values. Read-only. |
-| `warnings`, `errors` | `Issue`s: `code`, `message`, `hint` and `category`. |
+| `warnings`, `errors` | `Issue`s: `code`, `message`, `hint` and `category`. One about a text that the call was given (its SQL) also has `at`: the `line`, the `column` and the `length` of the words that it is about, in letters. A line and a column count from 1. |
 | `metrics` | Numbers about the run, such as `{"rows": 3}`. Read-only. |
 | `classification` | How sensitive the data the call gave is, or None when it gave none. |
 | `artifacts` | The ids of the artifacts the call touched. |
@@ -72,7 +72,7 @@ A result also has, in the process only:
 `ExecutionResult.failed(run_id, operation, issue)` builds a result failed with that one issue
 and nothing else: a call refused before it ran, or a runtime's result that can't be sent.
 - `raise_for_error()`: the result itself, or, when it failed, its first error raised as a
-  `HandlerError` with the error's category, code, message and hint. A failed result with no
+  `HandlerError` with the error's category, code, message, hint and place. A failed result with no
   error raises `FAILED_WITHOUT_ERROR`, the error `failed_without_error(operation, run_id)`
   in `toft.contracts.result` builds; the Dispatcher gives such a result the same error.
 
