@@ -21,7 +21,7 @@ import json
 import math
 import os
 import re
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -508,6 +508,19 @@ def _restore_path(
 
 
 def _gone(cat: StorageCatalog, item: TrashRow, code: str, what: str) -> HandlerError:
+    if (now := _renamed(cat, item)) is not None:
+        group, _, last = item.scope.rpartition("/")
+        beside = now.name.rpartition("/")[0] == group
+        way = (
+            f"toft storage rename {now.name} {last}" if beside else "toft storage move, and rename"
+        )
+        return HandlerError(
+            ErrorCategory.NOT_FOUND,
+            code,
+            f"the {what} {item.scope} it came from is called {now.name} now",
+            f"An entry goes back to the name it came from: give the {what} that one again ({way}), "
+            f"restore this, and call it {now.name} once more.",
+        )
     first = _its_scope(cat, item)
     return HandlerError(
         ErrorCategory.NOT_FOUND,
@@ -518,6 +531,13 @@ def _gone(cat: StorageCatalog, item: TrashRow, code: str, what: str) -> HandlerE
         if first is not None
         else f"Create the {what} again (toft storage create {item.scope}), then restore this.",
     )
+
+
+def _renamed(cat: StorageCatalog, item: TrashRow) -> ScopeRow | None:
+    """The very scope that `item` came from, when it is there under another name: renamed since, or
+    restored under one."""
+    row = cat.scope_with_id(_scope_id(item) or "")
+    return row if row is not None and row.name != item.scope else None
 
 
 def _its_scope(cat: StorageCatalog, item: TrashRow) -> str | None:
@@ -545,8 +565,8 @@ def place(
         if cat.scope_with_id(old.id) is None and taken(cat, files, item.scope):
             places = free_places(cat, files, item.scope, who, kind=old.kind)
             free = [name.rpartition("/")[2] for name in places]
-    elif row is None:
-        first = _its_scope(cat, item)
+    elif row is None:  # one that is there under another name is no scope to restore first
+        first = _its_scope(cat, item) if _renamed(cat, item) is None else None
     else:
         path = scoped(tenant, row, item.relative_path or "", writable=False)
         if path.lexists() and not item.lake_table:  # a table keeps its name
@@ -592,11 +612,11 @@ def gc(
     # of the ids given: restored or emptied since, or not old enough
     skipped = 0 if only is None else len(wanted) - len(items)
     report: dict[str, Any] = {"older_than": given, "skipped": skipped}
+    issues = [] if only is None else _left_out(rows, wanted, skipped, given)
     if dry_run:
         total = sum(i["bytes"] for i in items)
         return {**report, "items": items, "total_bytes": total, "size": human_size(total),
-                "dry_run": True}, []  # fmt: skip
-    issues: list[Issue] = []
+                "dry_run": True}, issues  # fmt: skip
     holder = temp_folders.folder(tenant, TRASH)
     if holder is not None:
         others = {r.id for r in rows} - wanted
@@ -626,6 +646,40 @@ def gc(
     total = sum(i["bytes"] for i in emptied)
     return {**report, "emptied": emptied, "total_bytes": total, "size": human_size(total),
             "dry_run": False}, issues  # fmt: skip
+
+
+CLOSE = 0.85  # how alike two ids are of which one is the other with a slip: three letters or so
+
+
+def _left_out(rows: Sequence[TrashRow], wanted: set[str], skipped: int, given: str) -> list[Issue]:
+    """Why gc leaves `skipped` of the ids it was given: nothing in the trash has them, or it went
+    there too short a time ago. The closest id is that of a slip alone, with what it is: whoever
+    takes the hint deletes that for good."""
+    held = {r.id: r for r in rows}
+    unknown = sorted(wanted - held.keys())
+    issues = []
+    if unknown:
+        what = (
+            "nothing in the trash has the id given"
+            if len(wanted) == 1
+            else f"nothing in the trash has {len(unknown)} of the {len(wanted)} ids given"
+        )
+        others = [i for i in held if i not in wanted]
+        near = [n for i in unknown for n in difflib.get_close_matches(i, others, n=1, cutoff=CLOSE)]
+        meant = f"Did you mean `{near[0]}` ({_place_of(held[near[0]])})? " if near else ""
+        fix = f"{meant}See what the trash holds: {LIST_ALL}"
+        issues.append(Issue("TRASH_NOT_FOUND", what, fix, ErrorCategory.NOT_FOUND))
+    if kept := skipped - len(unknown):
+        what = f"{kept} {'entry' if kept == 1 else 'entries'} given went to the trash after that"
+        fix = (
+            f"This takes what is {given} old, and leaves the rest. For all of them: --older-than 0s"
+        )
+        issues.append(Issue("TRASH_KEPT", what, fix, ErrorCategory.CONFLICT))
+    return issues
+
+
+def _place_of(row: TrashRow) -> str:
+    return f"{row.scope} {row.relative_path}" if row.relative_path else row.scope
 
 
 def _doomed(cat: StorageCatalog, holder: ScopedPath | None, entry: str) -> bool:

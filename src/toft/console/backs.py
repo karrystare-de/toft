@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 import threading
 import time
 import unicodedata
@@ -211,7 +210,6 @@ def _backup(read: Read, at: str) -> Thing:
 
 
 IN = "\0"  # between a scope and a path in it, as neither can have it
-SHOWN = 1000  # entries of a folder, as many as one look at it gives
 
 
 def _stored_at(report: Mapping[str, Any]) -> str:
@@ -220,28 +218,17 @@ def _stored_at(report: Mapping[str, Any]) -> str:
 
 
 def _stored(read: Read, at: str) -> Thing:
-    """A scope, or what is at a path in one. What is in a folder is told by its entries, and by
-    how many each folder among them has: deeper down nothing is looked at, as that may take
-    minutes. The trash keeps whatever goes there with it."""
+    """A scope, or what is at a path in one, and all that it holds, however deep: that goes to the
+    trash with it. When it holds more than one look takes in, nobody can say what is new there, so
+    it is not taken back."""
     scope, _, path = at.partition(IN)
-    its: dict[str, Any] = {"id": read("storage.show", scope=scope)["id"]}
-    if path:
-        one = _entry(read, scope, path)
-        its = {"id": f"{its['id']} {path} {one['kind']}", "held": [one["bytes"], one["modified"]]}
-        if one["kind"] != "folder":
-            return Thing(at, its)
-    held = read("storage.browse", scope=scope, dir=path, limit=SHOWN)["entries"]
-    return Thing(at, its | {"held": [[*one.values()] for one in held]})
-
-
-def _entry(read: Read, scope: str, path: str) -> Mapping[str, Any]:
-    folder, _, name = path.rpartition("/")
-    just = "?" + re.sub(r"[*?[]", r"[\g<0>]", name[1:])  # a glob of its name, and hardly another's
-    found = read("storage.browse", scope=scope, dir=folder, name=just, limit=SHOWN)["entries"]
-    for one in found:
-        if one["name"] == name:
-            return one
-    raise _gone("it")
+    now = read("storage.contents", scope=scope, path=path)
+    if now["more"]:
+        most = f"{now['looked_through']:,}"
+        raise changed_since(
+            f"it holds more than {most} files and folders, too many to look through"
+        )
+    return Thing(at, {"id": f"{now['scope_id']} {path} {now['kind']}", "held": now["held"]})
 
 
 def _table(read: Read, at: str) -> Thing:
@@ -621,8 +608,32 @@ def refuse_changed(did: Did, now: Thing | None, *, whole: bool) -> None:
                             "there is one of its name again")  # fmt: skip
     names = {**left, **found} if whole else ["status", *did.changed]
     for name in names:
-        if left.get(name) != found.get(name):
+        was, now_is = left.get(name), found.get(name)
+        if was != now_is:
+            if isinstance(was, Mapping) and isinstance(now_is, Mapping) and name == "held":
+                raise changed_since(_what_is_new(was, now_is))
             raise changed_since(f"its {SAID.get(name, name)} was changed since")
+
+
+NAMED = 3  # paths that a refusal names of each kind
+
+
+def _what_is_new(was: Mapping[str, Any], now: Mapping[str, Any]) -> str:
+    """How what a place holds differs from what it held: `new in it: a.csv, b.csv; changed in it:
+    c.csv`. A place that is one file holds itself."""
+    if "" in was:
+        return f"its {SAID['held']} was changed since"
+    kinds = {
+        "new in it": [path for path in now if path not in was],
+        "changed in it": [path for path in now if path in was and was[path] != now[path]],
+        "gone from it": [path for path in was if path not in now],
+    }
+    return "; ".join(f"{said}: {_first(paths)}" for said, paths in kinds.items() if paths)
+
+
+def _first(paths: list[str]) -> str:
+    shown = ", ".join(sorted(paths)[:NAMED])
+    return shown if len(paths) <= NAMED else f"{shown} and {len(paths) - NAMED} more"
 
 
 def _is_shown_since(did: Did, now: Thing | None, read: Read) -> bool:

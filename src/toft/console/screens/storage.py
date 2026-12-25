@@ -68,13 +68,16 @@ def _of_personal(asked: Asked) -> list[Report]:
 
 
 def _trash(asked: Asked) -> Report:
-    """How much the trash takes; what is in it is `storage.trash_list`'s to say."""
-    items = asked.read("storage.trash_list")["trash"]  # the oldest first
+    """How much the trash takes, and for how many days it keeps an entry; what is in it is
+    `storage.trash_list`'s to say."""
+    said = asked.read("storage.trash_list")
+    items = said["trash"]  # the oldest first
     taken = sum(item["bytes"] for item in items)
     return {
         "entries": len(items),
         "bytes": taken,
         "oldest": items[0]["deleted_at"] if items else None,
+        "trash_days": said["trash_days"],
     }
 
 

@@ -9,7 +9,6 @@ and its contract back too."""
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
 
 from toft.console.screens.base import Asked, Report, Route, limit_of, limited
 from toft.core.search import without_accents
@@ -21,7 +20,7 @@ NAMED = 6  # entries that the question before the trash is emptied says by their
 def trash(asked: Asked) -> Report:
     """The entries whose name or kind has every word of `text`, the oldest first, up to `limit`,
     and `which` of them: how many there are of each, and what there is in the whole trash."""
-    every = _entries(asked)
+    every, days = _entries(asked)
     left = _found(every, str(asked.given.get("text", "")))
     of = {ALL: left, **_by_days(left)}
     which = asked.given.get("which")
@@ -31,7 +30,7 @@ def trash(asked: Asked) -> Report:
         "entries": len(every),
         "past": len(_by_days(every)[PAST]),
         "bytes": _bytes(every),
-        "trash_days": _days(asked),
+        "trash_days": days,
     }
 
 
@@ -39,12 +38,8 @@ def emptying(asked: Asked) -> Report:
     """What would go for good of what there is now: what is `past` its days, and `all` of it. The
     page asks with these names, and empties these entries (`ids`) and no other: one that comes to
     the trash while the question stands is none of them."""
-    every = _entries(asked)
-    return {
-        PAST: _taken(_by_days(every)[PAST]),
-        ALL: _taken(every),
-        "trash_days": _days(asked),
-    }
+    every, days = _entries(asked)
+    return {PAST: _taken(_by_days(every)[PAST]), ALL: _taken(every), "trash_days": days}
 
 
 def place(asked: Asked) -> Report:
@@ -54,8 +49,10 @@ def place(asked: Asked) -> Report:
     return {key: found[key] for key in ("free", "scope_trash_id")}
 
 
-def _entries(asked: Asked) -> list[Report]:
-    return [_entry(row) for row in asked.read("storage.trash_list")["trash"]]
+def _entries(asked: Asked) -> tuple[list[Report], int]:
+    """What is in the trash, the oldest first, and for how many days it keeps an entry."""
+    said = asked.read("storage.trash_list")
+    return [_entry(row) for row in said["trash"]], said["trash_days"]
 
 
 def _entry(row: Report) -> Report:
@@ -96,10 +93,6 @@ def _taken(rows: Sequence[Report]) -> Report:
 
 def _bytes(rows: Sequence[Report]) -> int:
     return sum(row["bytes"] for row in rows)
-
-
-def _days(asked: Asked) -> Any:
-    return asked.read("storage.trash_rule")["trash_days"]
 
 
 ROUTES = (

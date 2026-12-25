@@ -61,7 +61,7 @@ def test_a_refusal_comes_back_as_json_with_its_code_and_hint(run):
 
 def test_trash_with_no_scope_lists_what_is_there_and_leaves_no_run(run, stored_runs):
     (code, out, _), tenant = run("storage", "trash"), stored_runs.in_tenant("acme")
-    assert (code, out.strip()) == (0, "(no trash)")
+    assert (code, out.split()) == (0, ["trash:", "none", "trash_days:", "7"])
     for name in ("work", "old"):
         run("storage", "create", name)
     run("storage", "mkdir", "work", "raw")
@@ -105,6 +105,21 @@ def test_the_shell_completes_scope_names(run):
         assert offered("storage", op, "e") == ["erp"]
     assert offered("storage", "list", "--under", "") == ["erp", "work/q3", "work/q4", "@last"]
     assert "create" in offered("storage", "")
+
+
+def test_the_shell_completes_the_ids_of_the_trash(run):
+    def offered(*words: str) -> list[str]:
+        code, out, err = run("_complete", *words)
+        assert code == 0 and err == ""
+        return out.split()
+
+    ids = []
+    for name in ("work", "old"):
+        run("storage", "create", name)
+        ids.append(json.loads(run("--json", "storage", "trash", name)[1])["report"]["trash_id"])
+    assert sorted(offered("storage", "gc", "--only", "")) == sorted(ids)
+    assert offered("storage", "gc", "--only", ids[0], "--only", ids[1][:-1]) == [ids[1]]
+    assert sorted(offered("storage", "restore", "")) == sorted(ids)
 
 
 def test_the_shell_completes_a_path_a_folder_at_a_time(run):

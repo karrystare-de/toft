@@ -534,9 +534,11 @@ time to close them: they show as open until they expire, or until **Finish now**
   size, when it went there, and the days it is still kept, the oldest first and 50 at a time.
   Filter by part of a name or a kind, or by whether its 7 days are over. toft empties nothing by
   itself. **Restore**, on its row, puts an entry back where it was, and **Undo** takes it to the trash
-  again, unless it was changed since. When its name is taken meanwhile, the row says by what, with a
-  free name to bring it back under; when its scope is in the trash too, it offers to restore that
-  first. A lake table comes back with its note and contract, under its own name only.
+  again, unless anything in it was changed or came to it since: then it says what. (Of more than 20,000
+  files and folders toft can't tell, and says at once that the restore can't be undone.) When its name is
+  taken meanwhile, the row says by what, with a free name to bring it back under; when its scope is in
+  the trash too, it offers to restore that first, and when its scope has another name by now, it says
+  which. A lake table comes back with its note and contract, under its own name only.
   **Empty the trash…** asks first how much goes, and names it: what is past its 7 days, or
   everything. Nothing takes that back, so its yes is `Alt`+`Y`. It deletes what the question counted,
   and nothing that came to the trash since.
@@ -988,7 +990,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/storage/scopes/SCOPE`, `…/files` | `storage.show`; `storage.browse`. Personal's scope is `personal:NAME` |
 | `GET …/storage/used` | `storage.list` and `storage.trash_list`: how many scopes and bytes, for Global |
 | `POST …/storage/sizes` | `storage.show --size` of each scope, or of one (`scope`), beside the page |
-| `GET …/storage/trash`, `…/trash/emptying` | `storage.trash_list`, `storage.trash_rule`: the entries by `text` and `which` (`past` its days, `kept`), `limit` of them; what emptying would take, by its ids and first names |
+| `GET …/storage/trash`, `…/trash/emptying` | `storage.trash_list`: the entries by `text` and `which` (`past` its days, `kept`), `limit` of them; what emptying would take, by its ids and first names |
 | `GET …/storage/trash/ID/place` | `storage.trash_place`: a free name, and the entry of its scope when that is to come back first |
 | `GET …/storage/backups` | `backup.list` |
 | `GET …/storage/doctor`, `POST` the same | none: what the last look found; every `<module>.doctor`, once |

@@ -14,6 +14,7 @@ import pytest
 from toft.cli.main import main
 from toft.core.tenant import TenantContext, toft_home
 from toft.session import Session
+from toft.storage import browsing
 from toft.storage.catalog import StorageCatalog
 from toft.storage.configs import StorageConfig
 from toft.testing import ok
@@ -187,6 +188,20 @@ def test_a_lake_table_is_one_and_says_what_brings_it_back(page, hand):  # noqa: 
     assert names(got(page, "storage/trash?text=lake+table")) == ["sales.orders"]
 
 
+def test_an_entry_with_a_day_left_is_not_past_and_goes_with_no_other(real):
+    """Its last day has begun and is not over: `past` says what a plain gc would take."""
+    make(raw="folder")
+    for name in ("a.csv", "b.csv"):
+        write("raw", name)
+    last_day = trash("raw", "a.csv", timedelta(days=6, hours=12))
+    past = trash("raw", "b.csv", WEEK)
+    said = got(real, "storage/trash")
+    assert {row["trash_id"]: row["days_left"] for row in said["trash"]} == {past: 0, last_day: 1}
+    assert (said["past"], said["counts"]) == (1, {"all": 2, "past": 1, "kept": 1})
+    assert got(real, "storage/trash/emptying")["past"]["ids"] == [past]
+    assert [row["trash_id"] for row in got(real, "storage/trash?which=kept")["trash"]] == [last_day]
+
+
 # -- the Undo of a restore -------------------------------------------------------------------------
 
 
@@ -196,8 +211,15 @@ def at(path: str) -> Path:
 
 @pytest.mark.parametrize(
     ("path", "as_"),
-    [("a.csv", None), ("a.csv", "b.csv"), ("sub", None), ("sub/in/b[1].csv", None), (None, None)],
-    ids=["a file", "under another name", "a folder", "one of odd letters", "a scope"],
+    [
+        ("a.csv", None),
+        ("a.csv", "b.csv"),
+        ("a.csv", "x"),
+        ("sub", None),
+        ("sub/in/b[1].csv", None),
+        (None, None),
+    ],
+    ids=["a file", "another name", "one letter", "a folder", "one of odd letters", "a scope"],
 )
 def test_a_restore_is_taken_back_to_the_trash(page, hand, path, as_):  # noqa: F811
     trashed(hand, path)
@@ -212,7 +234,7 @@ def test_a_restore_is_taken_back_to_the_trash(page, hand, path, as_):  # noqa: F
 
 def trashed(s: Session, path: str | None) -> None:
     ok(s.dispatch("storage.create", scope="raw", kind="folder"))
-    for name in ("a.csv", "sub/in/b[1].csv", "sub/c.csv"):
+    for name in ("a.csv", "sub/in/b[1].csv", "sub/in/d/e.csv", "sub/c.csv"):
         write("raw", name)
     ok(s.dispatch("storage.trash", scope="raw", **({} if path is None else {"path": path})))
 
@@ -222,24 +244,67 @@ def its_id(browser: Browser) -> str:
 
 
 @pytest.mark.parametrize(
-    ("path", "since"),
+    ("path", "since", "said"),
     [
-        ("a.csv", lambda: at("a.csv").write_bytes(b"longer than it was")),
-        ("sub", lambda: at("sub/new.csv").write_bytes(b"x")),
-        ("sub", lambda: at("sub/in/new.csv").write_bytes(b"x")),
-        (None, lambda: at("new.csv").write_bytes(b"x")),
-        (None, lambda: at("sub/new.csv").write_bytes(b"x")),
-        ("a.csv", lambda: (at("a.csv").unlink(), at("a.csv").mkdir())),
+        ("a.csv", lambda: at("a.csv").write_bytes(b"longer than it was"), "its content was"),
+        ("sub", lambda: at("sub/new.csv").write_bytes(b"x"), "new in it: new.csv"),
+        ("sub", lambda: at("sub/in/d/w.csv").write_bytes(b"x"), "new in it: in/d/w.csv"),
+        ("sub", lambda: at("sub/in/d/e.csv").write_bytes(b"much"), "changed in it: in/d/e.csv"),
+        ("sub", lambda: at("sub/in/d/e.csv").unlink(), "gone from it: in/d/e.csv"),
+        ("sub", lambda: at("sub/in/none").mkdir(), "new in it: in/none"),
+        (None, lambda: at("new.csv").write_bytes(b"x"), "new in it: new.csv"),
+        (None, lambda: at("sub/in/d/w.csv").write_bytes(b"x"), "new in it: sub/in/d/w.csv"),
+        ("a.csv", lambda: (at("a.csv").unlink(), at("a.csv").mkdir()), "another one has its name"),
     ],
-    ids=["a file", "a folder", "one in it", "a scope", "a folder in it", "another thing"],
-)
-def test_what_was_written_since_it_came_back_stays(page, hand, path, since):  # noqa: F811
+    ids=["a file", "a new one", "one deep in it", "a change deep in it", "a deletion",
+         "an empty folder", "one in a scope", "one deep in a scope", "another thing"],
+)  # fmt: skip
+def test_what_was_written_since_it_came_back_stays(page, hand, path, since, said):  # noqa: F811
     trashed(hand, path)
     run = change(page, "storage.restore", trash_id=its_id(page))
     since()
     error = undo(page, run)
     assert error is not None and error["code"] == "CHANGED_SINCE", error
+    assert said in error["message"], error
     assert (folder("raw") if path is None else at(path)).exists()
+
+
+def test_the_1004th_file_is_looked_at_too_and_what_is_new_is_told_by_its_first(page, hand):  # noqa: F811
+    trashed(hand, "a.csv")
+    for n in range(1004):
+        write("raw", f"many/{n:04}.csv", b"1")
+    ok(hand.dispatch("storage.trash", scope="raw", path="many"))
+    (many,) = [e["trash_id"] for e in got(page, "storage/trash?text=many")["trash"]]
+    run = change(page, "storage.restore", trash_id=many)
+    at("many/1003.csv").write_bytes(b"new work")
+    for n in range(5):
+        write("raw", f"many/new-{n}.csv")
+    error = undo(page, run)
+    assert error is not None and error["code"] == "CHANGED_SINCE"
+    assert (
+        "new in it: new-0.csv, new-1.csv, new-2.csv and 2 more; changed in it: 1003.csv"
+        in (error["message"])
+    )
+
+
+def test_what_is_too_much_to_look_through_is_not_said_to_go_back(page, hand, monkeypatch):  # noqa: F811
+    trashed(hand, "sub")  # in it: in, in/b[1].csv, in/d, in/d/e.csv and c.csv
+    monkeypatch.setattr(browsing, "LOOKED_THROUGH", 4)
+    given = {"params": {"trash_id": its_id(page)}}
+    (made,) = page.post(f"{ACME}make/storage.restore", given).json()["runs_made"]
+    assert made["undoable"] is False
+    error = undo(page, made["run_id"])
+    assert error is not None and at("sub/c.csv").exists()
+
+
+def test_a_folder_that_grew_too_large_to_look_through_stays(page, hand, monkeypatch):  # noqa: F811
+    trashed(hand, "sub")
+    monkeypatch.setattr(browsing, "LOOKED_THROUGH", 5)
+    run = change(page, "storage.restore", trash_id=its_id(page))
+    write("raw", "sub/new.csv")
+    error = undo(page, run)
+    assert error is not None and error["code"] == "CHANGED_SINCE"
+    assert "more than 5 files and folders" in error["message"] and at("sub/new.csv").exists()
 
 
 def test_another_scope_of_its_name_is_not_touched(page, hand):  # noqa: F811

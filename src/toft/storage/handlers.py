@@ -186,7 +186,7 @@ class TrashParams(Params):
 class RestoreParams(Params):
     trash_id: str = field(
         metadata={"help": "The trash id trash reported, e.g. 01J9ZK3M7TQ8V5R2X4N6B1C0DE.",
-                  "positional": True}
+                  "positional": True, "complete": "restorable"}
     )  # fmt: skip
     as_: str | None = field(
         default=None,
@@ -211,7 +211,8 @@ class GcParams(Params):
         default=None,
         metadata={
             "help": "Of those, only the entries with these trash ids, as toft storage trash "
-            "lists them; one that was restored meanwhile is skipped."
+            "lists them; one that was restored meanwhile is skipped.",
+            "complete": "trashed",
         },
     )
     dry_run: bool = field(
@@ -568,24 +569,10 @@ class TrashList(StorageHandler):
     }  # fmt: skip
 
     def on_handle(self, request: Request) -> Outcome:
-        keeps = timedelta(days=self.context.config.trash_days)
+        days = self.context.config.trash_days
         with read_catalog(self.tenant) as cat:
-            items = [] if cat is None else trash_list(cat, keeps)
-        return Outcome(report={"trash": items}, metrics={"items": len(items)})
-
-
-class TrashRule(StorageHandler):
-    """How many days the trash keeps an entry before a plain gc takes it, for the page that
-    lists it: an empty trash has no entry to tell it by."""
-
-    name = "storage.trash_rule"
-    safety_tier = "S0"
-    reads_only = True
-    recorded = False
-    hidden = True
-
-    def on_handle(self, request: Request) -> Outcome:
-        return Outcome(report={"trash_days": self.context.config.trash_days})
+            items = [] if cat is None else trash_list(cat, timedelta(days=days))
+        return Outcome(report={"trash": items, "trash_days": days}, metrics={"items": len(items)})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1085,7 +1072,7 @@ HANDLERS = (
     ResolvePath,
     ResolveReadPath,
 )
-HANDLERS += (TrashList, TrashRule, TrashPlace)
+HANDLERS += (TrashList, TrashPlace)
 HANDLERS += (TempCreate, TempDiscard, TempHold, TempSweep, TempFinish, TempRelease)
 HANDLERS += (TempTakeOver, TempHeld)
 HANDLERS += (Doctor, SyncArtifact)

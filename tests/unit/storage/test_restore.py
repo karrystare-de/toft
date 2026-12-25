@@ -471,7 +471,7 @@ def test_a_module_restores_into_a_user_scope_as_it_writes_there(d, work):
 
 
 def test_trash_list_lists_every_item_and_marks_the_dropped_lake_tables(d, work):
-    assert ok(d.dispatch("storage.trash_list")) == {"trash": []}
+    assert ok(d.dispatch("storage.trash_list")) == {"trash": [], "trash_days": 7}
     ok(d.dispatch("storage.create", scope="erp", kind="lake"))
     ok(d.dispatch("dataset.write", scope="erp", relative="orders/part-0.parquet"))
     plain = trash(d, path="raw/a.csv")

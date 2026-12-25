@@ -66,7 +66,7 @@ def test_the_days_are_the_configs(home, work, d):  # noqa: F811
                     NullRunStore()) as longer:  # fmt: skip
         longer.register(STORAGE)
         assert [i["days_left"] for i in listed(longer)] == [28]
-        assert ok(longer.read("storage.trash_rule")) == {"trash_days": 30}
+        assert ok(longer.read("storage.trash_list"))["trash_days"] == 30
 
 
 def test_the_list_says_which_module_brings_an_entry_back(d, files, work):  # noqa: F811
@@ -175,6 +175,40 @@ def test_the_scope_that_went_later_is_named_by_its_trash_id(d, work):  # noqa: F
     ok(restore(d, file))
 
 
+@pytest.mark.parametrize("how", ["restored as another", "renamed", "moved"])
+def test_a_scope_that_has_another_name_now_is_named_by_it(d, work, how):  # noqa: F811
+    """And no other scope of its old name is offered, though one is in the trash."""
+    file = trash(d, path="raw/a.csv")
+    now = "work/q3-old" if how != "moved" else "old/q3"
+    if how == "restored as another":
+        ok(restore(d, trash(d), as_="q3-old"))
+    elif how == "renamed":
+        ok(d.dispatch("storage.rename", scope="work/q3", new="q3-old"))
+    else:
+        ok(d.dispatch("storage.move", scope="work/q3", under="old"))
+    ok(d.dispatch("storage.create", scope="work/q3"))
+    other = trash(d)
+    e = err(restore(d, file), "SCOPE_NOT_FOUND")
+    assert e.message == f"the scope work/q3 it came from is called {now} now"
+    assert other not in e.hint and "toft storage" in e.hint
+    assert place(d, file) == {"trash_id": file, "free": None, "scope_trash_id": None}
+    if how != "moved":
+        assert "(toft storage rename work/q3-old q3)" in e.hint
+        ok(d.dispatch("storage.rename", scope="work/q3-old", new="q3"))
+        ok(restore(d, file))
+
+
+def test_of_the_scopes_of_its_name_the_last_one_is_offered(d, work):  # noqa: F811
+    """When the very scope is gone for good."""
+    file, ours = trash(d, path="raw/a.csv"), trash(d)
+    ok(d.dispatch("storage.gc", older_than="0s", only=(ours,)))
+    of_its_name = []
+    for _ in range(2):
+        ok(d.dispatch("storage.create", scope="work/q3"))
+        of_its_name.append(trash(d))
+    assert place(d, file)["scope_trash_id"] == of_its_name[1]
+
+
 def test_a_scope_that_is_gone_for_good_is_made_again(d, work):  # noqa: F811
     file, scope = trash(d, path="raw/a.csv"), trash(d)
     ok(d.dispatch("storage.gc", older_than="0s", only=(scope,)))
@@ -210,6 +244,54 @@ def test_gc_leaves_a_given_entry_that_is_not_old_enough_or_was_restored(d, home,
     done = ok(d.dispatch("storage.gc", only=(old, new, back)))
     assert [i["trash_id"] for i in done["emptied"]] == [old] and done["skipped"] == 2
     assert slots(home) == [new] and (work / "raw").is_dir()
+
+
+def test_a_dry_run_lists_only_the_entries_it_is_given(d, home, work):  # noqa: F811
+    first, second = trash(d, path="raw/a.csv"), trash(d, path="raw")
+    would_go = ok(d.dispatch("storage.gc", older_than="0s", only=(first,), dry_run=True))
+    assert [i["trash_id"] for i in would_go["items"]] == [first]
+    assert (would_go["total_bytes"], would_go["skipped"]) == (5, 0)
+    assert slots(home) == sorted([first, second])
+
+
+def test_an_id_in_small_letters_is_the_same_entry(d, home, work):  # noqa: F811
+    first, second = trash(d, path="raw/a.csv"), trash(d, path="raw")
+    done = d.dispatch("storage.gc", older_than="0s", only=(first.lower(), first))
+    assert [i["trash_id"] for i in ok(done)["emptied"]] == [first]
+    assert (done.report["skipped"], done.warnings, slots(home)) == (0, (), [second])
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_an_id_that_the_trash_does_not_hold_is_said_with_the_closest(d, home, work, dry_run):  # noqa: F811
+    tid = trash(d, path="raw/a.csv")
+    typed = tid[:-1] + ("0" if tid[-1] != "0" else "1")
+    done = d.dispatch("storage.gc", older_than="0s", only=(typed, "no id"), dry_run=dry_run)
+    assert ok(done)["skipped"] == 2 and slots(home) == [tid]
+    (warning,) = done.warnings
+    assert warning.code == "TRASH_NOT_FOUND"
+    assert warning.message == "nothing in the trash has 2 of the 2 ids given"
+    assert f"Did you mean `{tid}` (work/q3 raw/a.csv)?" in warning.hint
+    assert "toft storage trash" in warning.hint
+
+
+def test_the_closest_is_never_an_entry_that_is_only_as_old(d, home, work):  # noqa: F811
+    """What `gc` is given goes for good: a hint names no other entry than the one that was meant."""
+    gone, other = trash(d, path="raw/a.csv"), trash(d, path="raw")
+    ok(restore(d, other))
+    ok(restore(d, gone))
+    trash(d, path="raw")
+    (warning,) = d.dispatch("storage.gc", older_than="0s", only=(gone,)).warnings
+    assert warning.message == "nothing in the trash has the id given"
+    assert "Did you mean" not in warning.hint
+
+
+def test_an_entry_that_is_not_old_enough_is_said_with_what_takes_it(d, home, work):  # noqa: F811
+    tid = trash(d, path="raw/a.csv")
+    done = d.dispatch("storage.gc", only=(tid,))
+    assert ok(done)["skipped"] == 1 and slots(home) == [tid]
+    (warning,) = done.warnings
+    assert warning.code == "TRASH_KEPT" and "1 entry given" in warning.message
+    assert "what is 7d old" in warning.hint and "--older-than 0s" in warning.hint
 
 
 def test_gc_of_no_entry_takes_none(d, home, work):  # noqa: F811

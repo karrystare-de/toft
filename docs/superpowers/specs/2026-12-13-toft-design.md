@@ -1352,7 +1352,8 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
     put there. Two emptyings at once share the work: each says what it deleted itself (`emptied`), and an
     entry that can't be taken is a warning, after which it goes on.
   - A name that was taken meanwhile is `RESTORE_CONFLICT`, which says what is there now, a free name in
-    its hint. An entry whose scope is in the trash too gets the command that restores the scope first.
+    its hint. An entry whose scope is in the trash too gets the command that restores the scope first; one
+    whose scope is there under another name is told that name, and no other scope of the old one.
 - **Classification is enforced, not just stored.**
   - **Carrying it:** `Outcome.classification` carries the strictest level of the data a call
     returns: the profile's level for a fetch from a source (part of the `vault.resolve`
@@ -8253,7 +8254,10 @@ criteria of the tickets that were still open.
   - **What is asked before it.** The console reads the thing again right before, by its id, and refuses
     with `CHANGED_SINCE` when what the change changed is no longer as it left it. When taking it back puts
     the whole thing away, all of it must be so: a document that was written in since stays, and so does a
-    new query with an edit that is not saved, as its page would go from under who types in it. Where the
+    new query with an edit that is not saved, as its page would go from under who types in it. Of a folder
+    or a scope that was restored, everything below it is compared (`storage.contents`: name, size and
+    time), and the refusal names what is new there. With more than 20,000 files and folders in it nobody
+    can say that in time, so the restore says at once that it can't be undone *(ticket 130)*. Where the
     operation itself takes what it replaces (a note, a contract), it is given that too. After an undo, what
     it brought back counts as what the change before it left, so two changes of one thing go back one
     after the other.

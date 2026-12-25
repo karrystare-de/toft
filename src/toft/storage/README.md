@@ -504,7 +504,8 @@ toft storage gc --only ID --older-than 0s   # empty that entry alone
 ```
 
 `toft storage trash` with nothing after it is `trash_list`: every entry of the trash, oldest first,
-as `gc` lists one (its id, scope, path, kind, size and age), with
+as `gc` lists one (its id, scope, path, kind, size and age), and `trash_days`, how long the trash keeps
+one. Each has
 
 - `days_left`: the days it is still kept, a day that has begun among them. 0 is an entry that a plain
   `toft storage gc` would take now, by the same rule. toft empties nothing by itself, so it stays, and
@@ -528,7 +529,8 @@ never writes over anything: of two at once to one place, one comes back and the 
 trash (`RESTORE_CONFLICT`), and so does one whose place another program took a moment ago.
 An id the trash does not hold is `TRASH_NOT_FOUND`, with the closest id. A path whose scope
 went is `SCOPE_NOT_FOUND`, and a lake's table whose lake went is `LAKE_NOT_FOUND`; when that is in the
-trash too, the hint has the command that restores it first. A lake comes back with its alias, or a
+trash too, the hint has the command that restores it first, and when it is there under another name by
+now (renamed, or restored with `--as`), the refusal names that one. A lake comes back with its alias, or a
 free one (`sales-2`, and a `note` says so) when another lake took it meanwhile.
 
 A restore takes the gates and the level rule a write there takes: a path comes back into your
@@ -549,8 +551,10 @@ one) is `TRASH_LINKED`; nothing is moved through it.
 and the total (run history keeps the total and `dry_run`). `--only ID` (repeat it for more) takes only
 the entries with these trash ids, of those that are old enough: so the console's question takes what it
 named, and never what went to the trash while it stood there. `emptied` lists what this call deleted,
-and `skipped` counts what it left out: an id that is not old enough, and an entry that was restored, or
-emptied by another gc, before its turn came. It deletes through the guarded delete (`tree.py`), never
+and `skipped` counts what it left out: an id that is not old enough (a `TRASH_KEPT` warning), one that
+the trash does not hold (`TRASH_NOT_FOUND`, with the closest id when it is that with a slip), and an
+entry that was restored, or emptied by another gc, before its turn came. `Tab` offers the ids, after
+`restore` too. It deletes through the guarded delete (`tree.py`), never
 following a link. An entry is first renamed `<id>.deleting`, so one that can't be removed all at once (a
 file another program holds open) is never restored half: it stays with a `TRASH_NOT_EMPTIED`
 warning, and the next gc finishes it.
