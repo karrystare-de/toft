@@ -7940,6 +7940,7 @@ CLI stays for small lookups, record changes and triggers.
 - It listens on `127.0.0.1` only, on a port chosen at the first start and kept in `TOFT_HOME`. Each
   later start takes the same one, so links and bookmarks go on working; another only while it is
   busy, and the console says so *(owner, ticket 119)*. The token and the one-time URL stay as they are.
+  Who else could answer there, and what they would get, is under "The console's address" below.
 - **A token made at each start,** kept in a cookie for the session *(call)*. Every request needs
   it. The URL the console opens carries another token, which works once: it is swapped for the
   cookie, so what the browser's history keeps is worth nothing. A fresh URL shows in the terminal
@@ -7997,6 +7998,56 @@ CLI stays for small lookups, record changes and triggers.
   exclusion formats; the closest each other OS offers), clears it after 30 seconds unless it
   changed, and logs the copy by profile name, never the value. The secret never reaches the
   browser.
+
+### The console's address *(ticket 119)*
+
+The port is picked at random between 20000 and 32767, where no system hands out ports by itself, and
+kept with a random key in `TOFT_HOME/console.json`. So each home has an address of its own, and a
+second console of one home takes another one for as long as it runs: only the first address is kept.
+
+**Who else can answer there.** While the console runs, nobody: its socket is exclusive. While it is
+stopped, any program of this computer can: one of another account, a container or a WSL system whose
+ports are passed on, a development server by accident. The owner's own programs can too, but those
+can read `TOFT_HOME` as it is. A page of a site can't listen at all.
+
+**What such a program would get, and what stands before it.** With a port picked anew at each start it
+could wait on the one that was just let go, for the tabs that were still open there. So the first four
+rows are no worse than before, and better; the fifth and the sixth are what a lasting address adds.
+
+| What | What stands before it |
+|---|---|
+| The cookie of the console that stopped | It opens nothing: each start makes another token. |
+| The cookie of a console that runs on another port meanwhile, as this one was taken | A browser sends each cookie of `127.0.0.1` to every port. So an open tab first asks who is there, *without* cookies, and sends no request to a stranger. |
+| The texts that open tabs still hold | The same: nothing that was typed goes out before the console was recognised. |
+| Belief: a tab that shows its answers, or says "kept" for it | No answer counts that doesn't prove whose it is. |
+| The owner's visit, by a bookmark or a reload while it answers there | Its own page shows, and the browser sends it the cookies, as it does for any page on `127.0.0.1`. *Not stopped.* The console says when another program has its address, and not to go there. |
+| What its page leaves in the browser for later: a kept page or a service worker, which would show in the console's place, let in by the console's own link *(tried in Edge)* | The answer to the link has the browser drop all it holds for the address (`Clear-Site-Data`). A link that comes through a service worker, which the browser says (`Sec-Fetch-Dest`), is refused and used up, and the terminal shows another. |
+| Its page itself, still open in a tab when the console is back | *Not stopped.* It is at the console's own address, so once the browser is let in it can ask what the console's page can. It takes a program that answered there and an owner who opened its page and left it open. |
+
+**How a tab recognises its console.** With its first answer a page gets a number and a key, which the
+console makes of the home's key, the home's path and the number (HMAC-SHA256), so it has to remember no
+page. With every request the page sends the number and a word used once; the answer has to hold the HMAC
+of the console's own address and that word, under the page's key. A console started again can say that,
+and one of another home can't, also at the same address and with a level of the same name: no text goes
+into another home. A program that passes the question on to a console on another port gets an answer
+for *that* address. When the last proof is older than a second, or a request failed, the page asks first,
+without cookies; the console refuses that as it refuses anyone who was not let in, and proves itself in
+the refusal. So the proof opens nothing, and the token, the link, `Host` and `Origin` are asked for as
+before. What is left is a second: a program that takes the port and is asked within one second of the
+console's last answer gets that one request.
+
+**When the address is taken**, the console takes one the system picks, keeps the first, and tries it
+again at the next start. The terminal and the page say so, and by whom: another console of this home,
+which proves itself in the same way; another program; or the system, which keeps ports back (Windows
+does, for Hyper-V).
+
+**A tab that was open goes on** once the fresh link was opened in that browser: then it holds the new
+cookie. Until then what it can't send stays in it, and it says that the console does not answer. A tab at
+an address that was not the kept one can't go on, and says that too.
+
+**JupyterLab's addresses are not kept** *(ticket 48)*: each level's is picked as a page first shows it. After a
+restart the page asks for the address again when it is loaded, and finds the JupyterLab that ran on. A
+frame that was open before can't reach it any more.
 
 ### Screens
 
