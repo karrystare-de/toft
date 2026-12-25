@@ -123,6 +123,8 @@ def test_a_draft_stays_at_its_own_level(s, personal):
     assert ok(s.dispatch("query.drafts"))["drafts"] == []
     assert ok(s.dispatch("query.typed", of="new"))["sql"] is None
     ref = f"personal:{made['id']}"
+    ok(s.dispatch("query.draft", of="new", sql="SELECT 'mine'"))
+    refused(s.dispatch("query.typed", of="personal:new"), "QUERY_NOT_FOUND")  # not the tenant's
     e = refused(s.dispatch("query.typed", of=ref), "QUERY_NOT_FOUND")
     assert "toft --tenant personal query drafts" in e.hint
     for op, params in (

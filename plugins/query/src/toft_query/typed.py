@@ -73,7 +73,8 @@ class Draft(Change):
             "edit": done.row.edit,
             "typed_at": done.row.typed_at,
         }
-        return Outcome(report=report, warnings=(late(of, done.row),) if done.late else ())
+        lost = done.late and not done.kept
+        return Outcome(report=report, warnings=(late(of, done.row),) if lost else ())
 
     def typed(self, p: DraftParams) -> Typed | None:
         """What was typed, once it is something a catalog can hold; None to throw the draft away."""

@@ -35,7 +35,7 @@ SAID_MAX = 10_000  # bytes of a new query's name, and of its description
 @dataclass(frozen=True)
 class Kept:
     """What became of a text: whether the draft is that text now, or is dropped as it asked, and
-    the draft's row. `late`: a later one of its writer's was there."""
+    the draft's row. `late`: a later one of its writer's was there, or this very one."""
 
     row: DraftRow
     late: bool = False

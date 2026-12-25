@@ -397,6 +397,22 @@ describe('thrown away', () => {
     expect((await keeper.discard())?.sql).toBe('a')
     expect([sqlOf(keeper), server.text?.sql]).toEqual(['theirs', 'theirs'])
   })
+  it('what is typed meanwhile stays, and is kept', async () => {
+    const keeper = begin()
+    type(keeper, 'a')
+    await later(2000)
+    let answer = () => {}
+    server.before = () => new Promise<void>((done) => { answer = done })
+    const under = keeper.discard()
+    await later(0)
+    type(keeper, 'typed since')
+    server.before = null
+    answer()
+    expect((await under)?.sql).toBe('a')
+    expect(sqlOf(keeper)).toBe('typed since')
+    await later(2000)
+    expect([server.text?.sql, keeper.state.phase]).toEqual(['typed since', 'kept'])
+  })
   it('does not come back over what was typed since', async () => {
     const keeper = begin()
     type(keeper, 'a')

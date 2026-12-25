@@ -10,9 +10,12 @@ from typing import Any, get_args, get_type_hints
 
 import pytest
 
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.tenant import toft_home
 from toft.runs.catalog import RunCatalog
+from toft_query import drafts as typing
+from toft_query import saving
 from toft_query.catalog import QueryCatalog
 from toft_query.params import DraftParams
 
@@ -86,8 +89,31 @@ def test_the_drafts_of_a_level_are_listed_without_their_text(s, orders):
     assert (one["name"], one["description"], one["sql"]) == ("Next one", "What it says", "SELECT 1")
 
 
+def test_the_drafts_are_listed_the_one_typed_last_first(s, orders, monkeypatch):
+    seconds = iter(range(10, 60))
+    monkeypatch.setattr(typing, "stamp", lambda at: f"2026-12-25T09:00:{next(seconds)}Z")
+    keep(s, orders)
+    keep(s, "new", "SELECT 1")
+    assert [row["of"] for row in drafts(s)] == ["new", orders]
+    keep(s, orders, "SELECT 1", base=1)
+    assert [row["of"] for row in drafts(s)] == [orders, "new"]
+
+
 @pytest.mark.parametrize(
-    "half", ["SELECT 'x", 'SELECT "x', "SELECT 1 /* and", "SELECT :", "SELEC", "", "  \n"]
+    "half",
+    [
+        "SELECT 'x",
+        'SELECT "x',
+        "SELECT 1 /* and",
+        "SELECT :",
+        "SELEC",
+        "",
+        "  \n",
+        # a password may come next, and has none yet
+        "ALTER USER scott PASSWORD '",
+        'ALTER USER scott IDENTIFIED BY "',
+        'SELECT password "the na',
+    ],
 )
 def test_half_typed_sql_is_kept_as_it_is(s, orders, half):
     assert keep(s, orders, half)["draft"] is True
@@ -105,6 +131,21 @@ def test_a_text_typed_back_to_what_is_saved_is_no_draft(s, orders):
     save(s, sql="SELECT 2")
     assert keep(s, orders, ORDERS, after=2, rev=1)["draft"] is True
     assert (typed(s, orders)["after"], typed(s, orders)["rev"]) == (2, 1)
+
+
+def test_an_edit_says_which_revision_it_was_made_from_whatever_is_the_latest_by_now(s, orders):
+    save(s, sql="SELECT 2")
+    keep(s, orders, after=1)  # its page has not seen the second one yet
+    assert (typed(s, orders)["after"], typed(s, orders)["rev"]) == (1, 1)
+    keep(s, orders, "SELECT 3", base=1)  # and one that says none is of the latest
+    assert (typed(s, orders)["after"], typed(s, orders)["rev"]) == (2, 2)
+
+
+@pytest.mark.parametrize("back_to", [ORDERS, "SELECT 2"], ids=["made from", "the latest by now"])
+def test_an_edit_that_is_typed_back_to_what_is_saved_is_no_draft_over_a_save(s, orders, back_to):
+    save(s, sql="SELECT 2")
+    keep(s, orders, after=1, writer="a", number=1)
+    assert keep(s, orders, back_to, after=1, writer="a", number=2)["draft"] is False
 
 
 def test_a_form_with_nothing_in_it_is_no_draft_of_the_new_query(s):
@@ -137,6 +178,19 @@ def test_what_it_is_of_is_an_id_or_new(s, orders):
 
 
 # -- whose text it is ------------------------------------------------------------------------------
+
+
+def test_a_text_that_comes_late_and_is_the_draft_already_is_kept(s, orders):
+    keep(s, orders, "one", writer="a", number=1)
+    again = keep(s, orders, "one", writer="a", number=1)  # its answer was lost: it is sent again
+    assert (again["kept"], again["edit"]) == (True, 1)
+
+
+@pytest.mark.parametrize("writer", ["", "w" * 101])
+def test_a_writer_has_a_short_name(s, orders, writer):
+    refused(
+        s.dispatch("query.draft", of=orders, sql=EDIT, writer=writer, number=1), "INVALID_PARAMS"
+    )
 
 
 def test_a_page_s_next_text_takes_its_own_older_one_s_place(s, orders):
@@ -227,7 +281,7 @@ def test_what_was_typed_while_it_was_saved_stays(s, orders):
 def test_the_very_text_sent_again_as_its_page_closed_goes_with_the_save(s, orders):
     keep(s, orders, writer="a", number=3)  # the save was sent before it, and comes after
     save(s, sql=EDIT, writer="a", number=2)
-    assert drafts(s) == []
+    assert drafts(s) == [] and typed(s, orders)["edit"] == 2  # so no other page's text follows it
     late(s.dispatch("query.draft", of=orders, sql="SELECT 0", writer="a", number=3))
     assert keep(s, orders, "SELECT 0", writer="a", number=4)["draft"] is True
 
@@ -269,6 +323,23 @@ def test_a_save_that_keeps_nothing_leaves_the_draft(s, orders, sql, more, code):
     assert typed(s, orders)["sql"] == EDIT
 
 
+def test_the_draft_goes_in_the_transaction_that_makes_the_revision(s, orders, monkeypatch):
+    """A crash between the two would leave a draft of what is saved, or lose what was typed."""
+    keep(s, orders, writer="a", number=1)
+
+    def dies(*_):
+        raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "locked")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(saving, "saved_as", dies)
+        result = s.dispatch(
+            "query.save", name="orders", sql=EDIT, engine="sqlite", writer="a", number=2
+        )
+    refused(result, "CATALOG_BUSY")
+    assert ok(s.dispatch("query.show", name="orders"))["latest"] == 1
+    assert typed(s, orders)["sql"] == EDIT
+
+
 # -- a credential ----------------------------------------------------------------------------------
 
 SECRET = "tr0ub4dor-9f"
@@ -306,6 +377,13 @@ def test_a_text_with_a_credential_is_not_kept_nor_told(s, caplog, capfd, sql, en
     assert drafts(s) == [] and held() == []
     out, err = capfd.readouterr()
     assert SECRET not in out + err + caplog.text
+
+
+def test_the_sql_is_read_as_the_query_s_own_engine_reads_it(s):
+    of = save(s, engine="postgres", sql="SELECT 1 AS one FROM t")["id"]
+    sql = f"ALTER USER scott PASSWORD $${SECRET}$$"
+    refused(s.dispatch("query.draft", of=of, sql=sql), "SECRET_IN_TEXT")
+    refused(s.dispatch("query.draft", of="new", sql=sql, engine="postgres"), "SECRET_IN_TEXT")
 
 
 PROSE = [

@@ -346,3 +346,6 @@ def test_one_that_another_text_came_before_is_told_until_it_is_typed_in_again(st
     assert warnings(up.browser, f"{at}/typed") == ["LAST_TEXT_NOT_KEPT"]
     up.browser.post(f"{at}/draft", {"sql": TYPED, "writer": "w", "number": 5})
     assert warnings(up.browser, f"{at}/typed") == ["LAST_TEXT_NOT_KEPT"]  # that one failed too
+    answers["query.draft"] = {"kept": True, "draft": True, "edit": 2, "typed_at": None}
+    assert up.browser.post(f"{at}/draft", {"sql": TYPED, "writer": "w", "number": 6}).status == 200
+    assert warnings(up.browser, f"{at}/typed") == []
