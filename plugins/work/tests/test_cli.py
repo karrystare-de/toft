@@ -145,7 +145,7 @@ def test_the_help_says_what_each_command_is_for(cli, capsys):
     )
     out = helped(cli, capsys, "work", "create", "--help")
     assert "tomorrow" in out and "FREQ=WEEKLY" in out
-    assert "'Ask the DBA fri !high #oracle'" in helped(cli, capsys, "work", "add", "--help")
+    assert '"Ask the DBA fri !high #oracle"' in helped(cli, capsys, "work", "add", "--help")
 
 
 def test_last_among_several_tasks(s):
