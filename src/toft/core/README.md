@@ -30,11 +30,11 @@ tenant a call runs in:
 | `diff.py` | `text_diff`: what changed between two texts, line by line, as a unified diff (`TextDiff`), in seconds at most whatever they hold. |
 | `editor.py` | The person's own text editor: `find_editor` (what `$VISUAL`, else `$EDITOR`, names; `NO_EDITOR`), and `run_editor`, which runs it on a file in a folder until it ends, and looks at the file meanwhile. |
 | `tenant.py` | `toft_home`, `TenantContext`, the tenant list (`TenantCatalog`), `resolve_tenant`, `locked_out`, and `default_environment` (`TOFT_ENVIRONMENT`). |
-| `paths.py` | `TOFT_HOME`'s layout names, `locate` (where a path lies under `TOFT_HOME`, by file identity), `refuse_other_tenant`, `make_private_folder`, `same_name_key` (one key for one name: NFC, then casefolded on Windows and macOS), `path_too_long` / `held_open` for Windows' errors, `while_held` to try again what one of them refuses for a moment, and `seen`: a file as it was when a read of it began, which tells whether a later write shows, surely did not come, or can be told by the content alone (a file saved twice within a tick of its disk's clock has one time). |
+| `paths.py` | `TOFT_HOME`'s layout names, `locate` (where a path lies under `TOFT_HOME`, by file identity), `real_path` and `resolved` (where a path really is, in one spelling) with `is_within`, `really_within` and `same_path` to compare two of them, `refuse_other_tenant`, `make_private_folder`, `same_name_key` (one key for one name: NFC, then casefolded on Windows and macOS), `path_too_long` / `held_open` for Windows' errors, `while_held` to try again what one of them refuses for a moment, and `seen`: a file as it was when a read of it began, which tells whether a later write shows, surely did not come, or can be told by the content alone (a file saved twice within a tick of its disk's clock has one time). |
 | `scoped_paths.py` | The three kinds of path a handler holds (`ScopedPath`, `OutsidePath`, `ReadOnlyPath`) and `relative_parts`. |
 | `packages.py` | `check_packages`: the rule for a plain package a person names (a requirement from the index: no path, URL, option or toft itself, refused by position, never by value), and `normal`, a package name's comparable form. `needs` runs a package's lazy import: `NOT_INSTALLED`, saying what can't run without it and how to get it, when it is missing. |
 | `personal.py` | `PERSONAL`, the personal level's name; `PREFIX` (`personal:`), `personal_part`, `own_part` and `from_tenant`, how a call from a tenant names one of personal's things; `level_name`, the name a call gives (a lookup's, a pipeline's) held to the row name rule, with whether it is personal's; `personal_read_only` and `refuse_change`, the error a tenant session gets for changing one; and `personal_catalog`, personal's catalog opened read-only from a tenant, `CATALOG_OUTDATED` with the command that brings it up to date when it is older than this toft; `level_catalog`, the call's own catalog or personal's; `read_levels`, the catalogs a list reads, the call's own then personal's, an outdated personal left out with why; and what the owner picks of personal's to copy into a tenant: `linked_personal`, `picked`, and `not_copied`, what is said of the rest. |
-| `processes.py` | A process named once only (`ProcessIdentity`: its pid and start time, and on Windows its job object's name), so any process tells whether it still runs (`liveness`, never fooled by a reused pid) and ends it with what it started (`end`): a job's worker, which outlives the kernel that started it. `own_start` is this process's own start, which run history keeps with each run. |
+| `processes.py` | A process named once only (`ProcessIdentity`: its pid and start time, and on Windows its job object's name), so any process tells whether it still runs (`liveness`, never fooled by a reused pid) and ends it with what it started (`end`): a job's worker, which outlives the kernel that started it. `started_by` (POSIX) names what a process started, for `storage.procs`, which ends a project's program with that. `own_start` is this process's own start, which run history keeps with each run. |
 | `programs.py` | `find_on_path` and `find_in`: which file a program's name stands for, on `PATH` or in a folder. Use it where the name comes from a person or a project: `shutil.which` looks in main's own current folder first on Windows, which may hold a program of that name. `start_script`: a script of toft's own, started with the standard library alone, that goes on when toft has ended (the vault's clipboard). It says when it can't: in a Windows job object that lets no process out, the script ends with toft's (`Started.ends_with_main`). |
 | `jupyter.py` | A tenant's JupyterLab servers (`Servers`: start, find, wait for, stop, the page that opens one logged in), named by the caller (`Names`: its runtime folder, failure codes, list command and contents manager) and run through `Processes` (`LOCAL`, or a fake). A server reads no Jupyter config but toft's (`jupyter_variables`, its temporary files in its runtime folder too), its guarding settings and server extensions are pinned on its command line (`PINNED`, `EXTENSIONS`, the terminal's only when the caller turns it on), its kernels start from toft's spec (`kernel_spec`), `within_root` tells a contents manager what lies in its root, `kernel_variables` is what its kernels get, and `find_code` / `launch` run VS Code's `code` command. The notebook module runs both through it. |
 | `checkout.py` | toft's own checkout, when main is installed from one (`checkout`), its `uv.lock` (`lock`), its plugins' and kits' `pyproject.toml` read for a module (`described`: each folder's `[project]` and `[tool.<table>]` tables, or why they can't be read), what it declares can't be installed together (`declared_conflicts`, `conflicting`: its `[tool.uv] conflicts`), and a feature's parts (`split_feature`, `feature_text`: `db[oracle]`). |
@@ -47,7 +47,7 @@ tenant a call runs in:
 | `sql_text.py` | A caller's own SQL as text: `sql_tokens` splits it as Oracle, PostgreSQL, SQLite or DuckDB does (`ORACLE`, `POSTGRES`, `SQLITE`, `DUCKDB`: words, quoted names, strings, comments), and `bind_names` gives the binds it declares outside strings, comments and quoted names (`:region`, or `%(region)s` on PostgreSQL). `refused_sql` is what a database's refusal of a text is told as: the line and the word, and one of its sentences in plain words (`Fault`: `NO_COLUMN`, `NO_TABLE`, ...), never the driver's message; `placed` puts the line and the word before any other error. A place is a letter from 0: `letters_in` reads one a driver gives in bytes, `psycopg_at` one in what psycopg sent, and `names_of` and `is_name` find the name that is wrong when the driver gives no place. `without_end` is a statement without its `;` and the comments behind it. `SQL_UNREADABLE` for a quote or a comment that never ends, a bind with no plain name (`?`, `:1`, `%s`), and on PostgreSQL a `%` that is no bind in a text with binds (`has_stray_percent`, which db's own binds are held to too). `match_binds` holds a call's binds against the ones its SQL declares (`BIND_MISMATCH`), and `refuse_other_platform` a saved query's platform against its profile's (`ENGINE_MISMATCH`). |
 | `arrow.py` | An Arrow type rewritten part by part: `retyped` (each plain type in a list, map, struct or dictionary), `holds`, `inner_types`, `structs`, `is_list` and `is_list_view`. What a lake makes of a type, and what a pipeline step's file does, is said with it. `no_file_holds` names the first column of a type that no Parquet file has. |
 | `dsl.py` | The expression language of a pipeline step and of an `expect` rule (`amount >= 0 and status in ('open', 'paid')`), compiled to DuckDB SQL: `parse` (the syntax only: an `Expression`, with the `variables` and the `lookups` it names, and the conditions in it that name nothing: `constant_conditions`) and `to_sql`, of a text or of what `parse` gave (`Compiled`: the SQL and the variables it binds, by `VariableKind`), columns and variables matched to the caller's, calls to `FUNCTIONS` (a `Function` each: its arguments, its literal one, its SQL); a bad one is `ExpressionError` (`EXPRESSION_INVALID`). `AGGREGATES` and `WINDOW_FUNCTIONS` name what takes many rows, which no expression may call; `outer_call` reads one, `sum(price * qty)`, as its name and its arguments, for the pipeline's steps that have them. `variable_sql` is the SQL of one variable, for a text that is SQL already. See "Expressions". |
-| `rules.py` | Quality rules (`RuleType`, `RuleLevel`): `parse_rules_toml` reads a file of `[[rules]]` tables (a TOML error names the file and the line), `load_rules` validates them (`INVALID_RULES`, naming the rule), `compile_rule` turns one into SQL over a view (a lake table's or a pipeline step's alike), `evaluate` runs them on a DuckDB connection into `Verdict`s (a rule that cannot run is a `RuleNotRun`, which names it by its place), `failed_rules`, `warned_rules` and `rule_places` pick the ones that failed and name them in a message with none of their own text, and `json_safe` makes sample rows JSON. It imports no driver. |
+| `rules.py` | Quality rules (`RuleType`, `RuleLevel`): `parse_rules_toml` reads a file of `[[rules]]` tables (a TOML error names the file and the line), `load_rules` validates them (`INVALID_RULES`, naming the rule), `constant_rules` tells the `expect` rules that are the same for each row, as a condition in them names no column, `compile_rule` turns one into SQL over a view (a lake table's or a pipeline step's alike), `evaluate` runs them on a DuckDB connection into `Verdict`s (a rule that cannot run is a `RuleNotRun`, which names it by its place), `failed_rules`, `warned_rules` and `rule_places` pick the ones that failed and name them in a message with none of their own text, and `json_safe` makes sample rows JSON. It imports no driver. |
 
 ## Errors
 
@@ -291,21 +291,40 @@ value `sanitize` leaves out) and what a handler marked secret. One pass replaces
   (`REDACT_MIN`) goes wherever it is; a shorter one only as a whole token. So a bind value is
   never kept, at a cost: a bound `7` hides the 7 in `row 7`, a bound `2026` the year in
   `2026-12-17`;
+- a piece of such a value, 4 characters or more, beside the `...`, `…`, `[...]` or `[33 chars]` of a
+  text that leaves the rest out. pytest and unittest write a failure so
+  (`assert 'Qz7Kp2mV9xRb...aE1uQo0iXzWq3' == 'x'`). A piece of 3 characters stays, and with more
+  than 512 values one between two such marks. The cost: a bound `Berlin North` hides the first
+  word of `Berlin...`;
 - the value after a secret's name: `PGPASSWORD=x`, `DB_PASSWORD: x`, `"client_secret": "x"`,
   `?sig=x`, `Authorization: Bearer x`, and a bearer or basic credential anywhere. A name with
   a number or an age behind it is one too (`password1`, `DB_PASSWORD_PROD`, `PASSWORD_OLD`),
   and `dbpass`;
+- the cell beside such a name in a row of a table: `| password | hunter2 |`,
+  `| DB password | q7x9Lm2Tz4Kp |`. A table about params or tokens has words there, so the cell must
+  look made up: beside a password's name it is no word, or 6 digits or more; beside any other name,
+  or with words before the name, it is random. In `| **Password:** | sunshine |` the colon says it,
+  and any cell goes. `| password | required |`, `| token | base64url |` and
+  `| PASS | test_orders_v2 |` stay. So do about 4 in 100 random passwords of 16 characters with
+  many marks in them, which look like code, and a cell under a `password` in the table's head: a log
+  is read in parts, and the head may be in one long gone;
+- a code in an address that opens something: `/back?code=0.AXoA9f3K...`, 20 characters or more
+  and random. `?code=404` and `?code=ORDER_NOT_FOUND` stay;
 - a token known by its shape, anywhere: GitHub's (`ghp_...`, `github_pat_...`), GitLab's,
   Slack's (`xoxb-...`, and the URL of a hook), an AWS access key id (`AKIA...`), npm's, PyPI's,
-  Stripe's, Google's, Databricks', SendGrid's, Hugging Face's, a JWT (`eyJ...`) and an `sk-...`
-  API key. They are one table, `redact.TOKENS`: a new one is a line there;
+  Stripe's, Google's, Databricks', SendGrid's, Hugging Face's, the secret of a client of Azure
+  (`...8Q~...`), age's private key (`AGE-SECRET-KEY-...`), a JWT (`eyJ...`) and an `sk-...` API
+  key. They are one table, `redact.TOKENS`: a new one is a line there, a `Token` with what it
+  begins with and the pattern of the rest. Promote's scan finds it too;
 - a private key's block, from its `-----BEGIN` line to its `-----END` line;
 - a connection string, whole, by `<connection string>`: a URL with user info (to the last `@`
   before the host, so a password holding `@`, `/` or `:` goes too), Oracle's
   `user/password@host`, and `key=value` pairs naming two or more of a connection string's keys
   (`host=db user=scott`, `Server=db;Uid=sa;`).
 
-10,000 values over a 1 MiB log take about half a second.
+10,000 values over a 1 MiB log take about half a second. Making the `Scrubber` of 100,000 ids
+takes a quarter of a second, and a short text then nothing to speak of: make it once and keep it.
+A call's own is `Capture.scrubber`, which the Dispatcher makes again only for a new secret.
 
 ```python
 from toft.core.params import secret_values
@@ -324,7 +343,8 @@ What keeps text for good refuses a credential in it instead. There are two rules
 - `holds_unmistakable_credential(text)`: a URL with a password in its login, a connection
   string with a password written in it, a token known by its shape, a bearer or basic token
   that is no word, or a private key. For text that may be SQL, an expression or a sentence:
-  `where token = :t`, `Basic plan` and `raw/orders@2026.csv` are none.
+  `where token = :t`, `Basic plan` and `raw/orders@2026.csv` are none. Neither is a table's
+  cell or an address's code: `redact` hides those, and this rule lets them be.
 
 ```python
 from toft.core.redact import holds_credential, holds_unmistakable_credential
@@ -621,6 +641,15 @@ except HandlerError as e:
   tenant: every tenant may read it. It asks `locate`, which decides by file identity and
   on-disk names, links followed: on a case-insensitive volume `TENANTS/Acme` is acme's
   folder.
+- **Where a path really is.** To compare two real paths, take each from
+  `toft.core.paths.real_path(path)` (text; `resolved(path)` gives a `Path`, and refuses a link
+  that leads to itself) and ask `is_within(path, folder)` or `same_path(a, b)`.
+  `really_within(path, folder)` does both for two paths as given. Never compare what
+  `os.path.realpath` or `Path.resolve` says: on Windows a file that is moved or deleted as it
+  is looked at is said to be where it went, or in another spelling (`\\?\C:\x`), and a file
+  inside a folder reads as outside. `real_path` believes that a path leads elsewhere only when
+  a link, a short name or a drive on its way leads there. Elsewhere than on Windows it is
+  `os.path.realpath`.
 
 ## Paths
 
@@ -642,7 +671,9 @@ makes or removes a file any other way.
     name like any other (`会议记录：2026.docx`, `Q＆A？.txt`), and every name is kept composed
     (Unicode NFC), so `é` typed as `e` and an accent names the same file;
   - a link or junction that leads out of the scope's folder, whenever it was made, is
-    `PATH_OUTSIDE_SCOPE` at the use it would redirect: every use resolves the path again;
+    `PATH_OUTSIDE_SCOPE` at the use it would redirect: every use resolves the path again. A
+    file that another program moves or deletes just then is gone, not outside: the use says
+    so as for any missing file (`FileNotFoundError`);
   - a hard-linked file is not read (`HARD_LINKED_FILE`): its other name may be in another
     tenant's folder;
   - a pipe or a device is not read (`NOT_A_FILE`), and opening one never waits for whoever
@@ -896,7 +927,9 @@ the pipeline's steps `group_by`, `pivot` and `window`, and refused here with the
 `1 == 1` two numbers. `parse` and `to_sql` take it, and `Expression.constant_conditions` gives each
 one: a comparison, a call that gives true or false (`Function.condition`), and what `and`, `or`,
 `not` and `case` take, that names no column, no variable and no lookup. A pipeline's steps refuse
-them, with the column's name in the hint. `dataset.check` and a contract take one as it is.
+them, and so do `dataset.check` and a new contract, with the column's name in the hint:
+`meant_columns` finds the columns that the texts in one are the names of. A contract that is stored
+keeps such a rule.
 
 | Group | Functions |
 |---|---|

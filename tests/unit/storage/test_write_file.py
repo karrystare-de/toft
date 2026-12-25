@@ -17,7 +17,7 @@ import pytest
 import toft
 from toft.core.names import WINDOWS_NAME_RULE
 from toft.core.paths import LONG_PATHS_HINT
-from toft.testing import held_open, on_each_move
+from toft.testing import act_as_looked_up, held_open, on_each_move
 
 from .conftest import as_, err, ok
 from .test_runtime_scopes import RUNTIMES, make_sealed
@@ -448,6 +448,17 @@ def test_staged_comes_only_from_a_temp_scope_of_the_session(d, home, work, stage
     err(staged(d, folder / "sub"), "NOT_STAGED")
     err(staged(d, folder / "missing.csv"), "FILE_NOT_FOUND")
     assert loose.exists() and (work / "in-scope.csv").read_bytes() == b"x"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="how Windows says where a file is")
+@pytest.mark.parametrize("after", [False, True], ids=["as it is asked", "right after"])
+def test_a_staged_file_that_goes_as_toft_looks_is_missing_not_elsewhere(
+    d, work, stage, monkeypatch, after
+):
+    src = stage()
+    act_as_looked_up(monkeypatch, src, src.unlink, after=after)
+    err(staged(d, src), "FILE_NOT_FOUND")
+    assert not src.exists() and not (work / "a.csv").exists()
 
 
 def test_staged_is_internal(d, work, stage):

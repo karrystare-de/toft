@@ -422,6 +422,19 @@ def test_creation_ends_with_one_first_commit_holding_every_file(d, files, uv):
     assert not (root / ".git/hooks").exists() or not list((root / ".git/hooks").iterdir())
 
 
+def test_nothing_of_gits_goes_on_after_the_first_commit(d, files, uv, tmp_path, monkeypatch):
+    """git starts its maintenance after a commit, and does not wait for it: a new project has
+    nothing for it to do, and may be taken away at once."""
+    events = tmp_path / "events.jsonl"
+    config = tmp_path / "xdg/git/config"
+    config.parent.mkdir(parents=True)
+    config.write_text(f'[trace2]\n\teventTarget = "{events.as_posix()}"\n', encoding="utf-8")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    make(d, **CONFIG)
+    said = events.read_text(encoding="utf-8")
+    assert '"commit"' in said and "maintenance" not in said.replace("maintenance.auto", "")
+
+
 def test_git_runs_with_hooks_and_fsmonitor_off(d, files, uv, tmp_path, monkeypatch):
     """A global config that sets a hooks path, an fsmonitor and an init template with hooks:
     none of them runs, and the new repo holds no hook."""

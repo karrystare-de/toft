@@ -120,7 +120,7 @@ it('Global opens its own page once it has one, and the others still ask for a le
   const shown = await open('/global')
   expect(shown.the('h1', '').textContent).toBe('Every level')
   close()
-  expect((await open('/global/projects')).the('h1', '').textContent).toBe('Projects: pick a level')
+  expect((await open('/global/dictionaries')).the('h1', '').textContent).toBe('Dictionaries: pick a level')
 })
 
 it('a page’s address holds any name as one part of it', () => {

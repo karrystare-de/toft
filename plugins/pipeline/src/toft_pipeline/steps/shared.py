@@ -13,11 +13,10 @@ import itertools
 import json
 import math
 import re
-import unicodedata
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import Any
 
-from toft.core.dsl import Compiled, VariableKind, can_name, parse, to_sql
+from toft.core.dsl import Compiled, VariableKind, can_name, meant_columns, parse, to_sql
 from toft.core.errors import did_you_mean
 from toft.core.names import slug
 from toft.core.params import Params
@@ -187,18 +186,18 @@ def refuse_constant_conditions(
 def _unquoted(texts: Iterable[str], known: Columns, example: str) -> str:
     """How to name each column that one of `texts` is the name of; else, how one is named, as in
     `example`."""
-    by_name = {_folded(column): column for column in known or ()}
-    found = dict.fromkeys(by_name[_folded(t)] for t in texts if _folded(t) in by_name)
+    found = meant_columns(texts, known or ())
     if not found:
         return (
             f"Name a column of the input, without quotes: {example} A column whose name has a "
             "blank is given another first, in a step before this one: "
             'rename(columns={"Unit price": "unit_price"}).'
         )
+    taken = {column.casefold() for column in known or ()}
     renames: dict[str, str] = {}
     for column in found:
         if not can_name(column):
-            renames[column] = _plain(column, {*by_name, *renames.values()})
+            renames[column] = _plain(column, {*taken, *renames.values()})
     a_text = "it is a text" if len(found) == 1 else "each is a text"
     write = f"write {' and '.join(renames.get(c, c) for c in found)} without quotes."
     if not renames:
@@ -210,12 +209,6 @@ def _unquoted(texts: Iterable[str], known: Columns, example: str) -> str:
         f"In quotes {a_text}, and an expression can't write {that if len(renames) == 1 else those} "
         f"in a step before this one, rename(columns={names}), and {write}"
     )
-
-
-def _folded(name: str) -> str:
-    """A name to look for in whatever case, and with its accents as letters of their own or not:
-    a file's heading may have either."""
-    return unicodedata.normalize("NFC", name).casefold()
 
 
 def _plain(column: str, taken: Collection[str]) -> str:

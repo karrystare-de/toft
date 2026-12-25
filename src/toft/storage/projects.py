@@ -26,14 +26,16 @@ import subprocess
 import sys
 import tomllib
 from collections import deque
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Any
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.interrupts import unbroken
 from toft.core.params import Params
+from toft.core.paths import is_within, real_path
 from toft.core.redact import Scrubber
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import (
@@ -44,7 +46,18 @@ from toft.core.tenant import (
     toft_home,
 )
 from toft.dispatch import HandlerContext, Outcome, Request
-from toft.storage import scopes, temp_folders, temp_problems, template, tree, uv
+from toft.storage import (
+    halfway,
+    procs,
+    putback,
+    rebuilding,
+    scopes,
+    temp_folders,
+    temp_problems,
+    template,
+    tree,
+    uv,
+)
 from toft.storage.base import StorageHandler
 from toft.storage.catalog import ScopeRow, StorageCatalog, TaskResult, now, read_catalog
 from toft.storage.configs import (
@@ -64,14 +77,16 @@ TOFT_COMMANDS = ("toft", "toft.exe", "toft.cmd", "toft.bat")
 LAUNCHER = "launcher"  # a project temp's folder holding main's `toft` command alone
 # The repository's own config could name commands git runs (fsmonitor, hooks): never them.
 GIT_SAFE = ("-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}")
-# for a call that only reads: git fetches nothing that a partial clone lacks
-GIT_READS = {"GIT_NO_LAZY_FETCH": "1"}
+# for a call that only reads: git fetches nothing that a partial clone lacks, and does not write
+# what it learned of each file back to its index
+GIT_READS = {"GIT_NO_LAZY_FETCH": "1", "GIT_OPTIONAL_LOCKS": "0"}
 OWN_SCOPES = frozenset({"local", "worktree"})  # of `git config --show-scope`: the project's own
 # The first commit is toft's, made the same on every machine: toft's name, no signing, and
-# the files stored as written (LF), whatever the owner's line-end settings.
+# the files stored as written (LF), whatever the owner's line-end settings. No maintenance goes on
+# after it: there is nothing for it to do yet, and the project may be taken away at once.
 FIRST_COMMIT_SETTINGS = (
     "-c", "user.name=toft", "-c", "user.email=toft@localhost", "-c", "commit.gpgsign=false",
-    "-c", "core.autocrlf=false", "-c", "core.safecrlf=false",
+    "-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c", "maintenance.auto=false",
 )  # fmt: skip
 FIRST_COMMIT = "New project from toft's template"
 FIRST_OF_SOURCE = "First commit"  # of a project made of given files: nothing says whose
@@ -129,12 +144,14 @@ PYTHON_FILE = ".python-version"
 UV_TOML = "uv.toml"
 VENV = uv.VENV
 TOOLS_FOLDER = "bin"  # in a project's temp: the uv and git toft found, when PATH lost them
+RESET = "reset"  # in a project's temp: its old venv, while a reset makes the new one
 DRY_RUN = "dry-run"  # in a project's temp: a dry run's copies of pyproject.toml and uv.lock
 SECRET_ENV = "vault.secret_env"  # the vault's child-only answer: a project's secret variables
 RESOLVE = "vault.resolve"  # a profile, never its secret: whether this session may use it
 SECRET_SUFFIX = "_SECRET"  # `<PREFIX>_SECRET` holds a profile's secret; its settings, the rest
 KEPT_TASKS = ("lint", "test")  # whose last result `storage.project_status` shows
 APPROVE = "toft storage approve_secrets {scope}"
+FORMAT_GOES_ON = "the project's files are being written, and one could be left cut off."
 
 
 # -- the tools -------------------------------------------------------------------------------
@@ -386,6 +403,11 @@ def dry_run_folder(tenant: TenantContext, row: ScopeRow) -> ScopedPath:
     return _temp_scoped(tenant, row.id, DRY_RUN)
 
 
+def reset_folder(tenant: TenantContext, row: ScopeRow) -> ScopedPath:
+    """Where a reset keeps the old venv until the new one is whole (`rebuilding.venv_anew`)."""
+    return _temp_scoped(tenant, row.id, RESET)
+
+
 def _temp_folder(tenant: TenantContext, *names: str) -> Path:
     """`temp/projects/<names>` (`_temp_scoped`) as its real path, for the processes a run
     starts."""
@@ -417,6 +439,9 @@ def spawn(
     hide: Sequence[str] = (),
     tail: deque[str] | None = None,
     stdout: IO[bytes] | None = None,
+    waits_for: Callable[
+        [Callable[[], None]], contextlib.AbstractContextManager[None]
+    ] = contextlib.nullcontext,
 ) -> int:
     """Run `argv` (a list, never a shell string) in `cwd` with exactly `env`, and give its
     exit code. Its output, stdout and stderr together, is copied to toft's stderr line by
@@ -425,36 +450,38 @@ def spawn(
     through core's `Scrubber` first: every text in `hide` (in its encoded forms too) and
     whatever looks like a secret is replaced. `tail` keeps the last lines shown, for an
     error to quote; with `stdout` (a file), the program's stdout goes there instead, as data
-    for toft to read, and only its stderr is shown."""
-    try:
-        process = subprocess.Popen(
-            list(argv),
-            cwd=cwd,
-            env=dict(env),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE if stdout is None else stdout,
-            stderr=subprocess.STDOUT if stdout is None else subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-        )
-    except FileNotFoundError:
-        hint = "Check that it is still installed, then retry."
-        raise not_installed(Path(argv[0]).stem, hint) from None
-    scrubber = Scrubber(hide)
-    with process:
-        shown = process.stdout if stdout is None else process.stderr
-        assert shown is not None
+    for toft to read, and only its stderr is shown. `waits_for`: told how to end the program
+    while it runs (`HandlerContext.waits_for`). Ctrl-C ends it too, with what it started."""
+    scrubber, program = Scrubber(hide), procs.Together()
+    with waits_for(program.end):
         try:
-            for raw in shown:
-                line = scrubber.scrub(raw)
-                sys.stderr.write(line)
-                if tail is not None:
-                    tail.append(line)
-        except BaseException:
-            process.kill()
-            raise
-        return process.wait()
+            process = program.start(
+                argv,
+                cwd=cwd,
+                env=dict(env),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE if stdout is None else stdout,
+                stderr=subprocess.STDOUT if stdout is None else subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+        except FileNotFoundError:
+            hint = "Check that it is still installed, then retry."
+            raise not_installed(Path(argv[0]).stem, hint) from None
+        with process:
+            shown = process.stdout if stdout is None else process.stderr
+            assert shown is not None
+            try:
+                for raw in shown:
+                    line = scrubber.scrub(raw)
+                    sys.stderr.write(line)
+                    if tail is not None:
+                        tail.append(line)
+            except BaseException:
+                program.end()
+                raise
+            return process.wait()
 
 
 def spawn_hiding(
@@ -466,14 +493,17 @@ def spawn_hiding(
     tail: deque[str] | None = None,
     stdout: IO[bytes] | None = None,
     secrets: Sequence[str] = (),
+    keeps: str | None = None,
 ) -> int:
     """`spawn` for a handler's call: its output hides the values of the index and proxy
     variables in `env` and the `secrets` it was given, and so do the call's log and run
-    history (each is marked secret)."""
+    history (each is marked secret). `keeps`: why it can't be cancelled, when it can't
+    (`HandlerContext.waits_for`)."""
     hide = (*uv.network_secrets(env), *secrets)
     for text in hide:
         context.mark_secret(text)
-    return spawn(argv, cwd=cwd, env=env, hide=hide, tail=tail, stdout=stdout)
+    waits_for = functools.partial(context.waits_for, keeps=keeps)
+    return spawn(argv, cwd=cwd, env=env, hide=hide, tail=tail, stdout=stdout, waits_for=waits_for)
 
 
 def git_variables(tenant: TenantContext, row: ScopeRow, root: Path) -> dict[str, str]:
@@ -491,7 +521,7 @@ def refuse_config_commands(
     `config.worktree` too) sets a key that makes git run a command, or includes a file from
     outside the project; the same of each of its `submodules`, which most git commands enter.
     Listing one runs nothing. A folder with no repository has no config of its own."""
-    top = _git_folder(root)
+    top = git_folder(root)
     if top is None:
         return
     _refuse_commands(git, root, env, scope, None, top)
@@ -537,7 +567,7 @@ def _refuse_commands(
         )
 
 
-def _git_folder(folder: Path) -> Path | None:
+def git_folder(folder: Path) -> Path | None:
     """The git folder of the repository in `folder`: its `.git`, or what a file there names."""
     at = folder / ".git"
     if not at.is_file():
@@ -556,7 +586,7 @@ def _submodules(
     seen: set[str] = set()
 
     def first(path: Path) -> bool:
-        key = os.path.normcase(os.path.realpath(path))
+        key = os.path.normcase(real_path(path))
         return key not in seen and not seen.add(key)
 
     def kept(folder: Path, name: str) -> Iterator[tuple[str, Path]]:
@@ -575,17 +605,32 @@ def _submodules(
         listed = git_output(git, folder, env, "ls-files", "--stage", "-z") or ""
         for line in listed.split("\0"):
             mode, _, path = line.partition("\t")
-            if mode.startswith("160000 ") and (at := _git_folder(folder / path)) is not None:
+            if mode.startswith("160000 ") and (at := git_folder(folder / path)) is not None:
                 yield f"{name}{path}", at
                 yield from kept(at / "modules", f"{name}{path}/")
                 yield from shown(folder / path, f"{name}{path}/")
 
     given: set[str] = set()
     for name, at in (*kept(top / "modules", ""), *shown(root, "")):
-        key = os.path.normcase(os.path.realpath(at))
+        key = os.path.normcase(real_path(at))
         if key not in given:
             given.add(key)
             yield "".join(char if char.isprintable() else "?" for char in name), at
+
+
+GITLINK = (0o160000).to_bytes(4)  # the mode of a submodule in git's index
+
+
+def may_hold_submodules(root: Path) -> bool:
+    """Whether the repository in `root` may hold a submodule, by the bytes of its index: no git is
+    started to know that most hold none. One whose index is split says yes, as the other part
+    has the most of it."""
+    top = git_folder(root)
+    try:
+        index = b"" if top is None else (top / "index").read_bytes()
+    except OSError:
+        return False  # it has none before the first `git add`
+    return GITLINK in index or b"link" in index
 
 
 def runs_command(key: str, value: str | None, root: Path, git_folder: Path) -> bool:
@@ -612,11 +657,7 @@ def _outside(path: str, root: Path, git_folder: Path) -> bool:
     """Whether config file `path` (relative to the git folder, `~` for the user's) is outside
     `root`."""
     full = os.path.join(git_folder, os.path.expanduser(path))
-    real, top = (os.path.normcase(os.path.realpath(p)) for p in (full, root))
-    try:
-        return os.path.commonpath([real, top]) != top
-    except ValueError:  # another drive
-        return True
+    return not is_within(real_path(full), real_path(root))
 
 
 def git_output(git: str, root: Path, env: Mapping[str, str], *args: str) -> str | None:
@@ -915,12 +956,35 @@ def _bad_project(why: str) -> HandlerError:
     )
 
 
+def read_text(path: ScopedPath) -> str | None:
+    """A text file of the project, or None when there is none: BAD_PROJECT, which names it, when
+    it is not UTF-8, or no file toft may read."""
+    try:
+        return path.read_text()
+    except FileNotFoundError:
+        return None
+    except NotADirectoryError:  # `a/b` where `a` is a file: its caller knows what that means
+        raise
+    except UnicodeDecodeError:
+        why = "is not UTF-8 text"
+        fix = (
+            "Save it again as UTF-8 (in VS Code: Save with Encoding), then retry. Windows "
+            "PowerShell 5 writes UTF-16 with `>`."
+        )
+    except OSError:
+        why = "can't be read"
+        fix = "Make sure it is a file, that you may read it, and that no program holds it."
+    raise HandlerError(
+        ErrorCategory.INVALID_INPUT, "BAD_PROJECT", f"the project's {path.relative} {why}", fix
+    )
+
+
 def read_toml(path: ScopedPath, hint: str) -> dict[str, Any] | None:
     """A TOML file of the project (`pyproject.toml`, `uv.toml`), read again at each run, or
-    None when there is none: BAD_PROJECT, with `hint`, when it is not valid TOML."""
-    try:
-        text = path.read_text()
-    except FileNotFoundError:
+    None when there is none: BAD_PROJECT, with `hint`, when it is not valid TOML (`read_text`
+    when it is no text)."""
+    text = read_text(path)
+    if text is None:
         return None
     try:
         return tomllib.loads(text)
@@ -936,10 +1000,8 @@ def read_toml(path: ScopedPath, hint: str) -> dict[str, Any] | None:
 def read_python(version: ScopedPath) -> str:
     """The Python of a project, from its `.python-version`: `3.12`, or `3.12.4`. It is the
     project's own file, so it is checked again at each run."""
-    try:
-        text = version.read_text().strip()
-    except FileNotFoundError:
-        text = None
+    text = read_text(version)
+    text = None if text is None else text.strip()
     if text is None or not PYTHON_VERSION.fullmatch(text):
         why = "is missing" if text is None else "must hold one Python version, like 3.12"
         raise HandlerError(
@@ -1050,11 +1112,9 @@ class ProjectFolder:
         """Whether `path` stays in the project as the system follows it: a link the
         package's folder is reached through, then `..`, can lead elsewhere than the name."""
         try:
-            real = os.path.realpath(self.root / path)
-            rest = os.path.relpath(real, os.path.realpath(self.root))
-        except (ValueError, OSError):  # another drive; a name the system refuses
+            return is_within(real_path(self.root / path), real_path(self.root))
+        except (ValueError, OSError):  # a NUL, a name the system refuses
             return False
-        return rest != os.pardir and not rest.startswith(os.pardir + os.sep)
 
     def holds(self, name: str) -> bool:
         try:
@@ -1075,6 +1135,12 @@ class ProjectHandler(StorageHandler):
     def project(self, scope: str) -> ScopeRow:
         """Scope `scope`'s row, when it is a project: NOT_A_PROJECT otherwise (a runtime
         included)."""
+        row = self.project_row(scope)
+        self.put_back_left(row)
+        return row
+
+    def project_row(self, scope: str) -> ScopeRow:
+        """The same, for one that writes nothing: what a call that died left stays."""
         name = scopes.validate_scope_name(scope)
         with read_catalog(self.tenant) as cat:
             row = scopes.find_scope(cat, name)
@@ -1085,16 +1151,19 @@ class ProjectHandler(StorageHandler):
                 f"{name} is a {row.kind}, not a project",
                 NEW_PROJECT,
             )
-        self.put_back_dry_run(row)
         return row
 
-    def put_back_dry_run(self, row: ScopeRow) -> None:
-        """Project `row`'s `pyproject.toml` and `uv.lock` put back, before anything reads
-        them, when a dry run died before it put them back (`uv.put_back_left`)."""
-        kept = temp_folders.folder(self.tenant, temp_folders.PROJECTS, row.id, DRY_RUN)
-        if kept is not None:
-            files = scopes.scoped(self.tenant, row, writable=True)
-            uv.put_back_left(row.name, files, kept)
+    def put_back_left(self, row: ScopeRow) -> None:
+        """What a call on project `row` kept and died before it put it back, put back before
+        anything reads it: its `pyproject.toml` and `uv.lock` (`putback.put_back_left`), and its
+        venv (`rebuilding.put_back_left`)."""
+        for name, puts_back in (
+            (DRY_RUN, putback.put_back_left),
+            (RESET, rebuilding.put_back_left),
+        ):
+            kept = temp_folders.folder(self.tenant, temp_folders.PROJECTS, row.id, name)
+            if kept is not None:
+                puts_back(row.name, scopes.scoped(self.tenant, row, writable=True), kept)
 
     def settings(self, row: ScopeRow) -> Settings:
         return read_settings(scopes.scoped(self.tenant, row, PYPROJECT, writable=False))
@@ -1154,11 +1223,12 @@ class ProjectHandler(StorageHandler):
         tail: deque[str] | None = None,
         stdout: IO[bytes] | None = None,
         secrets: Sequence[str] = (),
+        keeps: str | None = None,
     ) -> int:
         """Run `argv` in the project's folder `root` with exactly `env` (`spawn_hiding`),
-        hiding the `secrets` it was given too."""
+        hiding the `secrets` it was given too. `keeps`: why it can't be cancelled."""
         return spawn_hiding(
-            self.context, root, argv, env, tail=tail, stdout=stdout, secrets=secrets
+            self.context, root, argv, env, tail=tail, stdout=stdout, secrets=secrets, keeps=keeps
         )
 
     def approved_secrets(self, row: ScopeRow, settings: Settings) -> dict[str, str]:
@@ -1256,17 +1326,19 @@ class ProjectHandler(StorageHandler):
         args: Sequence[str],
         request: Request,
         extra: Mapping[str, Any] | None = None,
+        keeps: str | None = None,
     ) -> Outcome:
         """Run project task `task` with `args` after its own words, in the project's folder
         and venv, with the clean variables, the project's own and its approved secrets: first
         toft's own sync (`uv.sync`), then `uv run --no-sync`. Its report (with `extra`), or
-        SYNC_FAILED, or TASK_FAILED. How lint and test ended is kept for status."""
+        SYNC_FAILED, or TASK_FAILED. How lint and test ended is kept for status. `keeps`: why
+        the task can't be cancelled, once the sync is done."""
         ready = self.ready_task(row, task)
         assert task is not None  # ready_task refused a missing one
         project, command = ready.project, ready.command
         argv = [project.uv, "run", "--no-sync", "--project", str(project.root), "--"]
         words = [*argv, *split_command(command), *args]
-        code = self.spawn_in(project.root, words, ready.env, secrets=ready.secrets)
+        code = self.spawn_in(project.root, words, ready.env, secrets=ready.secrets, keeps=keeps)
         self.keep_result(row, task, request, code)
         if code != 0:
             raise HandlerError(
@@ -1370,7 +1442,8 @@ class Lint(ProjectHandler):
 
     def on_handle(self, request: Request) -> Outcome:
         p: ArgsParams = request.params
-        return self.run_task(self.project(p.scope), "lint", p.args, request)
+        keeps = FORMAT_GOES_ON if "--fix" in p.args else None
+        return self.run_task(self.project(p.scope), "lint", p.args, request, keeps=keeps)
 
 
 class Format(ProjectHandler):
@@ -1383,7 +1456,10 @@ class Format(ProjectHandler):
     def on_handle(self, request: Request) -> Outcome:
         p: FormatParams = request.params
         args = ("--check",) if p.check_ else ()
-        return self.run_task(self.project(p.scope), "format", args, request, {"check": p.check_})
+        keeps = None if p.check_ else FORMAT_GOES_ON
+        row = self.project(p.scope)
+        extra = {"check": p.check_}
+        return self.run_task(row, "format", args, request, extra=extra, keeps=keeps)
 
 
 class Test(ProjectHandler):
@@ -1433,16 +1509,38 @@ class Git(ProjectHandler):
         args = list(p.args)
         if args[0] in DIFFING:  # a diff driver or textconv the attributes name runs nothing
             args[1:1] = NO_DIFF_COMMANDS
-        code = self.spawn_in(root, [git, "-C", str(root), *GIT_SAFE, *args], env)
+        files = scopes.scoped(self.tenant, row, writable=True)
+        locks = halfway.GitLocks(files, root, git_folder(root))
+        keeps = None if args[0] in halfway.STOPPABLE else halfway.GIT_GOES_ON
+        try:
+            code = self.spawn_in(root, [git, "-C", str(root), *GIT_SAFE, *args], env, keeps=keeps)
+        except Exception:
+            raise
+        except BaseException:  # it was ended part way
+            unbroken(locks.drop)(args[0])
+            raise
         if code != 0:
-            raise HandlerError(
-                ErrorCategory.EXTERNAL,
-                "GIT_FAILED",
-                f"git {p.args[0]} exited with code {code} in {row.name}",
-                "git's own message is above; fix what it says, then run it again.",
-            )
+            raise git_failed(row.name, p.args[0], code, locks.in_the_way())
         report = {"scope": row.name, "command": p.args[0], "exit_code": code}
         return Outcome(report=report, warnings=variables.warnings)
+
+
+def git_failed(scope: str, command: str, code: int, locks: Sequence[str]) -> HandlerError:
+    """GIT_FAILED; with `locks`, files that say another git is at work, which one and what to do."""
+    said, hint = "", "git's own message is above; fix what it says, then run it again."
+    if locks:
+        said = f": {' and '.join(locks)} was there already"
+        hint = (
+            "Another git at work in the project makes that file (VS Code's, a terminal's): wait "
+            "for it to end, then run this again. With none at work, one that was ended left it: "
+            f"delete it in the project's folder (toft storage show {scope} gives it)."
+        )
+    return HandlerError(
+        ErrorCategory.EXTERNAL,
+        "GIT_FAILED",
+        f"git {command} exited with code {code} in {scope}{said}",
+        hint,
+    )
 
 
 class Tasks(ProjectHandler):

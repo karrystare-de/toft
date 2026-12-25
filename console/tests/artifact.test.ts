@@ -1,6 +1,7 @@
 // The page of any artifact: what it is, what it links to, the runs that touched it, and its changes,
 // each a run that Undo takes back.
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { openIn } from '../src/screens/artifacts/address'
 import { artifactOf, REAL } from './answers'
 import { type Answers, type Asked, close, focused, later, open, refused, settled } from './page'
 
@@ -315,11 +316,14 @@ it('of a level that is archived offers no change, by a button or a key', async (
   expect(page.button('Copy link').getAttribute('aria-disabled')).toBeNull() // that changes nothing
 })
 
-it.each([['lake_table', 'lake table', 'lakes'], ['pipeline', 'pipeline', 'pipelines']])('of a %s opens the page of its name, and none once it is archived', async (type, said, path) => {
+it.each([['lake_table', 'lake table', 'lakes'], ['pipeline', 'pipeline', 'pipelines'], ['project', 'project', 'projects'], ['runtime', 'runtime', 'runtimes']])('of a %s opens the page of its name, and none once it is archived', async (type, said, path) => {
   const one = (status: string) => ({ [AT]: { ...project, artifact: { ...project.artifact, type, name: 'sales.orders', status } } })
   expect((await show(one('active'))).link(`Open the ${said}`).getAttribute('href')).toBe(`/l/acme/${path}/sales.orders`)
   close()
   expect((await show(one('archived'))).text).not.toContain(`Open the ${said}`)
+})
+it.each([['lake_table', '/l/acme/lakes/personal%3Akit'], ['project', '/l/personal/projects/kit'], ['runtime', '/l/personal/runtimes/kit']])('of personal’s %s opens where its page is', (type, page) => {
+  expect(openIn('acme', { id: 'personal:01A', type, name: 'personal:kit', status: 'active' })).toBe(page)
 })
 
 describe('its stage', () => {

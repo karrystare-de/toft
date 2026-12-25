@@ -6,6 +6,8 @@ The driver's half needs paramiko: uv run pytest -m "integration and sftp" plugin
 from __future__ import annotations
 
 import contextlib
+import gc
+import itertools
 import socket
 import threading
 from collections.abc import Callable, Iterator
@@ -15,6 +17,7 @@ from typing import Any
 
 import pytest
 
+from toft.testing import ctrl_c_at
 from toft_transfer.credentials import Password
 from toft_transfer.server import Connection, Entry, Kind, ServerFailed, Sftp, Trouble
 
@@ -192,6 +195,89 @@ def _numbers(*numbers: int) -> Any:
         message.add_int(number)
     message.rewind()
     return message
+
+
+def _to_no_server(ours: socket.socket) -> None:
+    """A connection to a server that can't be reached."""
+    from toft_transfer.types.sftp import ParamikoSsh
+
+    with ours, fails(Trouble.UNREACHABLE):
+        ParamikoSsh(5).connect("sftp.test", 22)
+
+
+def _closed(ours: socket.socket) -> None:
+    """A connection that is closed, as every job ends."""
+    _connection(ours).close()
+
+
+def _connection(ours: socket.socket) -> Connection:
+    """One whose socket is `ours`, and whose transport has nothing to do."""
+    from toft_transfer.server import HostKey
+    from toft_transfer.types.sftp import _Connection, _Steps
+
+    class Quiet:
+        def close(self) -> None:
+            pass
+
+    steps = _Steps(5)
+    steps.take(lambda: steps.owns(ours))
+    return _Connection(steps, Quiet(), HostKey("ssh-ed25519", b""))  # type: ignore[arg-type]
+
+
+def _hangs_up(theirs: socket.socket) -> bool:
+    """Whether the socket that `theirs` is the other end of is closed."""
+    for seconds in (0.1, 5):
+        theirs.settimeout(seconds)
+        with contextlib.suppress(TimeoutError):
+            return theirs.recv(1) == b""
+        gc.collect()  # what the press raised can hold it in a cycle
+    return False
+
+
+def _helpers_left() -> list[threading.Thread]:
+    def helpers() -> list[threading.Thread]:
+        return [thread for thread in threading.enumerate() if thread.name == "toft-sftp"]
+
+    if helpers():
+        gc.collect()  # as above
+    for thread in helpers():
+        thread.join(5)
+    return helpers()
+
+
+def test_a_connection_that_nobody_closes_ends_when_it_is_dropped():
+    pytest.importorskip("paramiko")
+    ours, theirs = socket.socketpair()
+    with theirs:
+        _connection(ours)
+        assert not _helpers_left()
+        assert _hangs_up(theirs)
+
+
+# outside a call Python drops a press that comes as it drops the connection, and says so
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnraisableExceptionWarning")
+@pytest.mark.parametrize("act", [_to_no_server, _closed])
+def test_ctrl_c_at_any_step_ends_the_helper_thread_and_closes_the_socket(
+    monkeypatch, act: Callable[[socket.socket], None]
+):
+    pytest.importorskip("paramiko")
+    from toft_transfer.types import sftp
+
+    def nobody(*_args: Any, **_more: Any) -> socket.socket:
+        raise ConnectionRefusedError
+
+    monkeypatch.setattr(socket, "create_connection", nobody)
+    for step in itertools.count():
+        steps, (ours, theirs) = itertools.count(), socket.socketpair()
+        with theirs:
+            with ctrl_c_at(lambda steps=steps, step=step: next(steps) == step, sftp) as got:
+                act(ours)
+            del ours
+            assert not _helpers_left(), got.pressed
+            assert _hangs_up(theirs), got.pressed
+        if not got.pressed:
+            break
+    assert step > 10
 
 
 def _takes(transport: Any) -> None:

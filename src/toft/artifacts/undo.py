@@ -12,7 +12,7 @@ after it held it against what is there now:
 
 A change a module makes for a call of its own (storage archives a trashed scope's artifact) is
 not kept: the module's operation is what takes it back. The last `CHANGES_KEPT` are kept, each
-until it is undone."""
+until it is undone, or until the first change to the level's artifacts after `UNDO_FOR`."""
 
 from __future__ import annotations
 

@@ -127,6 +127,7 @@ class Call:
     cwd: Path
     env: dict[str, str]
     hide: tuple[str, ...]
+    keeps: str | None = None  # why it can't be cancelled
 
     @property
     def cmd(self) -> str:
@@ -158,10 +159,11 @@ class FakeUv:
         self.locked: list[str] | None = None  # the wheels a runtime's lock names (None: all)
         self.hooks: dict[str, Callable[[Call], None]] = {}
 
-    def __call__(self, argv, *, cwd, env, hide=(), tail=None, stdout=None) -> int:
+    def __call__(self, argv, *, cwd, env, hide=(), tail=None, stdout=None, waits_for=None) -> int:
         if self.real is not None and str(argv[0]) != self.exe:
             return self.real(argv, cwd=cwd, env=env, hide=hide, tail=tail, stdout=stdout)
-        call = Call([str(a) for a in argv[1:]], Path(cwd), dict(env), tuple(hide))
+        keeps = waits_for.keywords["keeps"] if waits_for else None  # `HandlerContext.waits_for`
+        call = Call([str(a) for a in argv[1:]], Path(cwd), dict(env), tuple(hide), keeps)
         self.calls.append(call)
         if hook := self.hooks.get(call.cmd):
             hook(call)
@@ -1079,6 +1081,17 @@ def test_env_reset_keeps_only_runtime_toml(d, uv, root):
     assert runtime_def(root).built_at >= first
     fetch = [c for c in uv.calls if c.cmd == "pip compile"][-2]
     assert "--offline" not in fetch.argv  # a rebuild asks the index first
+
+
+def test_what_changes_a_runtime_goes_on_to_its_end(d, uv, root):
+    """Ended halfway, it would leave a broken runtime: its fetch does not change it, but the next
+    step does. What only fills the store, or looks, can be cancelled."""
+    make_envs(d)
+    for op in ("env_add", "env_sync", "env_reset", "env_remove", "env_download"):
+        uv.calls.clear()
+        ok(rt(d, op, **OPS[op]))
+        goes_on = op != "env_download"
+        assert uv.calls and {c.keeps is not None for c in uv.calls} == {goes_on}, op
 
 
 def test_env_reset_deletes_nothing_when_the_fetch_fails(d, uv, root):

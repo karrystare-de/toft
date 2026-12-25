@@ -167,7 +167,7 @@ class NamedIn(PipelineHandler):
     history_keys = ()
     reads_only = True
     hidden = True
-    tables = {"names": {"type": str, "name": str, "revision": str}}
+    tables = {"names": {"type": str, "name": str, "revision": str, "made": bool}}
 
     def on_handle(self, request: Request[NamedParams]) -> Outcome:
         document = json_value(request.params.document)

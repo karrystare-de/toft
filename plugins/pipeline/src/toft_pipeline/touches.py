@@ -13,11 +13,12 @@ it says what is wrong (light: no driver)."""
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from toft.core.dsl import ExpressionError, outer_call, parse, rename_lookups
 from toft.core.errors import HandlerError
+from toft.core.names import same_name_key
 from toft.core.personal import own_part
 from toft.dispatch.fetch import LAKE_TABLE
 from toft.dispatch.given_names import LOOKUP, GivenName, named_by, own_names
@@ -76,17 +77,29 @@ def _named(step: Step) -> list[GivenName] | None:
 
 
 def named_in(document: Mapping[str, Any]) -> list[GivenName]:
-    """What a document names outside itself, each once, as it stands there."""
+    """What a document names outside itself, each once, as it stands there. A lake table that it
+    writes is `made` by its first run, unless it reads it too: a run is planned before any step
+    writes, so the table must be there."""
     found: dict[GivenName, None] = {}
+    wrote: set[str] = set()
+    read: set[str] = set()
     if isinstance(runtime := document.get("runtime"), str) and runtime:
         found[GivenName("runtime", runtime)] = None
     for step in _steps(document):
         op, args = _read(step)
         if op is not None:
-            found |= dict.fromkeys(named_by(op.args, args))
+            named = named_by(op.args, args)
+            found |= dict.fromkeys(named)
+            tables = wrote if op.kind is OpKind.WRITE else read
+            tables |= {_table_key(one) for one in named if one.type == LAKE_TABLE}
             texts = _expressions(op, args)
             found |= dict.fromkeys(GivenName(LOOKUP, one) for t in texts for one in _lookups(t))
-    return list(found)
+    made = wrote - read
+    return [replace(one, made=one.type == LAKE_TABLE and _table_key(one) in made) for one in found]
+
+
+def _table_key(table: GivenName) -> str:
+    return same_name_key(own_part(table.name))
 
 
 def as_own(document: Mapping[str, Any]) -> dict[str, Any]:

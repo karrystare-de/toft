@@ -27,8 +27,7 @@ from toft.core.redact import REDACTED, Scrubber
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
-from toft.storage import projects, template
-from toft.storage import uv as uv_rules
+from toft.storage import projects, putback, template
 from toft.storage.catalog import ScopeRow, StorageCatalog, now
 
 from .conftest import DATASET, NOTES, Store, err, ok
@@ -58,6 +57,7 @@ class Call:
     cwd: Path
     env: dict[str, str]
     hide: tuple[str, ...]
+    keeps: str | None = None  # why it can't be cancelled
 
 
 @dataclass
@@ -73,8 +73,9 @@ class FakeUv:
     writes: dict[str, bytes] = field(default_factory=lambda: {"python list": PYTHONS})
     does: dict[str, Callable[[Call], None]] = field(default_factory=dict)
 
-    def __call__(self, argv, *, cwd, env, hide=(), tail=None, stdout=None) -> int:
-        call = Call(list(argv), Path(cwd), dict(env), tuple(hide))
+    def __call__(self, argv, *, cwd, env, hide=(), tail=None, stdout=None, waits_for=None) -> int:
+        keeps = waits_for.keywords["keeps"]  # of `HandlerContext.waits_for`
+        call = Call(list(argv), Path(cwd), dict(env), tuple(hide), keeps)
         self.calls.append(call)
         command = argv[1] if argv[1] not in ("pip", "python") else " ".join(argv[1:3])
         scrubber = Scrubber(hide)  # as spawn shows a line
@@ -416,6 +417,21 @@ def set_dependencies(root: Path, *requirements: str) -> None:
     listed = ", ".join(json.dumps(r) for r in requirements)
     text = path.read_text("utf-8").replace("dependencies = []", f"dependencies = [{listed}]")
     path.write_text(text, encoding="utf-8", newline="\n")
+
+
+INDEX = "https://mirror.example/simple"  # main's: uv writes it in a table of its own
+
+
+def uv_writes(root: Path, *requirements: str) -> None:
+    """What `uv add` writes in pyproject.toml before it asks the index anything: the requirements,
+    in a list it lays out anew, and main's index."""
+    path = root / "pyproject.toml"
+    listed = "".join(f"    {json.dumps(r)},\n" for r in requirements)
+    text = path.read_text("utf-8")
+    assert "dependencies = []" in text
+    text = text.replace("dependencies = []", f"dependencies = [\n{listed}]")
+    index = f'\n[[tool.uv.index]]\nurl = "{INDEX}"\n'
+    path.write_text(text + index, encoding="utf-8", newline="\n")
 
 
 REACHING = [
@@ -815,16 +831,18 @@ DRY_RUNS = [
 
 @pytest.mark.parametrize(("op", "params", "command", "argv"), DRY_RUNS)
 def test_a_dry_run_lists_what_the_lock_would_change_and_changes_nothing(
-    d, project, fake, op, params, command, argv
+    d, project, fake, monkeypatch, op, params, command, argv
 ):
     """uv changes the project's files, then toft puts them back: the report lists the
     change uv made to uv.lock, by package. No sync."""
+    monkeypatch.setenv("UV_INDEX_URL", INDEX)
     lock, pyproject = project / "uv.lock", project / "pyproject.toml"
     lock.write_text(locked(p="0.1.0", six="1.16.0", httpx="0.27.0"), encoding="utf-8")
     before = {path: path.read_bytes() for path in (lock, pyproject)}
 
     def changes(call: Call) -> None:  # as uv would
-        pyproject.write_bytes(before[pyproject] + b"\n# changed\n")
+        if command != "lock":
+            uv_writes(project, "httpx>=0.27")
         lock.write_text(locked(p="0.1.0", six="1.17.0", polars="1.2.0"), encoding="utf-8")
 
     fake.does[command] = changes
@@ -858,25 +876,29 @@ def test_a_dry_run_that_died_before_its_put_back_is_put_back_by_the_next_operati
     """The dry run keeps copies of the files, and a marker, in the project's temp folder
     before uv starts. A dry run that died leaves them: the next operation on the project
     puts the files back before it reads them, unless that dry run still runs."""
+    monkeypatch.setenv("UV_INDEX_URL", INDEX)
     lock, pyproject = project / "uv.lock", project / "pyproject.toml"
     lock.write_text(locked(p="0.1.0", six="1.16.0"), encoding="utf-8")
     before = {path: path.read_bytes() for path in (lock, pyproject)}
 
     def changes(call: Call) -> None:  # as uv would
-        pyproject.write_bytes(before[pyproject] + b"\n# changed\n")
+        uv_writes(project, "six>=1.17")
         lock.write_text(locked(p="0.1.0", six="1.17.0"), encoding="utf-8")
 
     def dies(*args: Any) -> None:  # between uv's run and the put-back
-        monkeypatch.setattr(uv_rules, "put_back", put_back)
+        monkeypatch.setattr(putback, "put_back", put_back)
+        monkeypatch.setattr(putback.Before, "put_back", lambda self: None)  # nor does this
         raise Died
 
-    put_back = uv_rules.put_back
-    monkeypatch.setattr(uv_rules, "put_back", dies)
+    put_back = putback.put_back
+    monkeypatch.setattr(putback, "put_back", dies)
     fake.does["add"] = changes
     with pytest.raises(Died):
         d.dispatch("storage.add", scope="p", packages=("six",), dry_run=True)
     assert lock.read_bytes() != before[lock]  # left as uv changed it
     (marker,) = Path(os.environ["TOFT_HOME"]).glob("tenants/*/temp/projects/*/dry-run/kept")
+    ok(d.read("storage.project_look", scope="p"))
+    assert marker.exists() and lock.read_bytes() != before[lock]  # a look changes nothing
 
     held = locks.try_lock(marker.parent / "lock")  # as if that dry run still ran
     assert held is not None
@@ -890,6 +912,193 @@ def test_a_dry_run_that_died_before_its_put_back_is_put_back_by_the_next_operati
     ok(d.dispatch("storage.lock", scope="p"))
     assert seen == before and not marker.exists()
     assert {path: path.read_bytes() for path in (lock, pyproject)} == before
+
+
+def test_an_edit_saved_during_a_dry_run_stays(d, project, fake, monkeypatch):
+    """The dry run has uv write in the project's own file, so it tells the two apart: what the
+    owner saved meanwhile is no change of uv's."""
+    monkeypatch.setenv("UV_INDEX_URL", INDEX)
+    pyproject = project / "pyproject.toml"
+
+    def changes(call: Call) -> None:
+        uv_writes(project, "httpx>=0.27")
+        add_to_pyproject(project, "[tool.mine]\nkey = 1\n")
+
+    fake.does["add"] = changes
+    asked = {"scope": "p", "packages": ("httpx",), "dry_run": True}
+    e = err(d.dispatch("storage.add", **asked), "EDITED_MEANWHILE")
+    assert "httpx" in e.hint and "[tool.mine]" in pyproject.read_text("utf-8")
+    fake.does.clear()
+    ok(d.dispatch("storage.lock", scope="p"))  # said once, and nothing is put back later
+    assert "[tool.mine]" in pyproject.read_text("utf-8")
+
+
+# -- a call that is ended part way (Cancel, Ctrl-C) ------------------------------------------
+
+STATE = ("pyproject.toml", "uv.lock", ".python-version")
+
+
+def state(root: Path) -> dict[str, bytes | None]:
+    return {n: (root / n).read_bytes() if (root / n).is_file() else None for n in STATE}
+
+
+def ends(*changes: Callable[[], Any]) -> Callable[[Call], None]:
+    """uv makes `changes`, and is ended."""
+
+    def does(call: Call) -> None:
+        for change in changes:
+            change()
+        raise KeyboardInterrupt
+
+    return does
+
+
+@pytest.mark.parametrize("at", ["the index", "the sync"])
+@pytest.mark.parametrize(
+    ("op", "params"),
+    [("storage.add", {"packages": ("httpx>=0.27", "six")}),
+     ("storage.uv", {"args": ("add", "--group", "dev", "httpx", "six")}),
+     ("storage.upgrade", {}), ("storage.lock", {})],
+)  # fmt: skip
+def test_a_call_ended_part_way_leaves_the_projects_files_as_they_were(
+    d, project, fake, monkeypatch, capsys, op, params, at
+):
+    monkeypatch.setenv("UV_INDEX_URL", INDEX)
+    (project / "uv.lock").write_text(locked(p="0.1.0"), encoding="utf-8")
+    before = state(project)
+    command = "lock" if op in ("storage.upgrade", "storage.lock") else "add"
+
+    def writes() -> None:
+        if command == "add":
+            uv_writes(project, "httpx>=0.27", "six")
+        (project / "uv.lock").write_text(locked(p="0.1.0", httpx="0.28.0"), encoding="utf-8")
+
+    if at == "the index" or op == "storage.lock":
+        fake.does[command] = ends(writes)
+    else:
+        fake.does[command] = lambda call: writes()
+        fake.does["sync"] = ends()
+    with pytest.raises(KeyboardInterrupt):
+        d.dispatch(op, scope="p", **params)
+    assert state(project) == before
+    assert "uv.lock" in capsys.readouterr().err
+
+
+def test_a_remove_ended_part_way_puts_the_package_back(d, project, fake):
+    set_dependencies(project, "httpx>=0.27", "six")
+    before = state(project)
+    pyproject = project / "pyproject.toml"
+    text = pyproject.read_text("utf-8").replace('"httpx>=0.27", ', "")
+    fake.does["remove"] = ends(lambda: pyproject.write_text(text, encoding="utf-8", newline="\n"))
+    with pytest.raises(KeyboardInterrupt):
+        d.dispatch("storage.remove", scope="p", packages=("httpx",))
+    assert state(project) == before
+
+
+@pytest.mark.parametrize("at", ["python pin", "sync"])
+def test_a_pin_ended_part_way_puts_the_old_one_back(d, project, fake, at):
+    before = state(project)
+    fake.does["python pin"] = pin
+    if at == "sync":
+        fake.does["sync"] = ends()
+    else:
+        fake.does["python pin"] = lambda call: (pin(call), ends()(call))
+    with pytest.raises(KeyboardInterrupt):
+        d.dispatch("storage.python_pin", scope="p", python="3.13")
+    assert state(project) == before
+
+
+@pytest.mark.parametrize(
+    "edit",
+    ["\n[tool.mine]\nkey = 1\n", "\n# mine\n", None, "broken ="],
+    ids=["a table", "a comment", "another package", "half typed"],
+)
+def test_what_the_owner_saved_meanwhile_stays_and_is_said(
+    d, project, fake, monkeypatch, capsys, edit
+):
+    monkeypatch.setenv("UV_INDEX_URL", INDEX)
+    pyproject = project / "pyproject.toml"
+
+    def edits() -> None:
+        text = pyproject.read_text("utf-8")
+        text = text + edit if edit else text.replace('"httpx"', '"httpx",\n    "polars"')
+        pyproject.write_text(text, encoding="utf-8", newline="\n")
+
+    fake.does["add"] = ends(lambda: uv_writes(project, "httpx"), edits)
+    with pytest.raises(KeyboardInterrupt):
+        d.dispatch("storage.add", scope="p", packages=("httpx",))
+    text = pyproject.read_text("utf-8")
+    assert (edit or '"polars"') in text and '"httpx"' in text
+    assert "pyproject.toml is not put back" in capsys.readouterr().err
+
+
+def test_a_pin_the_owner_changed_meanwhile_stays(d, project, fake):
+    version = project / ".python-version"
+    mine = ends(lambda: version.write_text("3.14\n", encoding="utf-8"))
+    fake.does["python pin"] = lambda call: (pin(call), mine(call))
+    with pytest.raises(KeyboardInterrupt):
+        d.dispatch("storage.python_pin", scope="p", python="3.13")
+    assert version.read_text("utf-8") == "3.14\n"
+
+
+def test_whose_a_change_of_pyproject_is():
+    was = b"[project]\ndependencies = []\n"
+    index = b'\n[[tool.uv.index]]\nurl = "https://elsewhere.example/simple"\n'
+    assert putback.uvs_own(was, b'[project]\ndependencies = ["six>=1"]\n', ["Six"])
+    assert not putback.uvs_own(was, was + index, ["six"])  # main names no such index
+    assert not putback.uvs_own(None, was, ["six"]) and not putback.uvs_own(was, None, ["six"])
+    noted = b'[project]\ndependencies = [\n    "six",  # for the parser\n]\n'
+    assert putback.uvs_own(noted, was, ["six"]) and not putback.uvs_own(noted, was, ["httpx"])
+
+
+def site_packages(root: Path) -> Path:
+    lib = "Lib" if sys.platform == "win32" else "lib/python3.12"
+    folder = root / ".venv" / lib / "site-packages"
+    folder.mkdir(parents=True)
+    return folder
+
+
+def installed(packages: Path, name: str) -> Path:
+    """A package as an install leaves it: its file, and the RECORD that lists what it has."""
+    info = packages / f"{name}-1.0.dist-info"
+    info.mkdir()
+    (packages / name).mkdir()
+    (packages / name / "__init__.py").write_bytes(b"x = 1\n")
+    record = f"{name}/__init__.py,sha256=x,6\n{info.name}/RECORD,,\n"
+    (info / "RECORD").write_text(record, encoding="utf-8", newline="\n")
+    return info
+
+
+def test_a_package_half_installed_goes_in_anew(d, project, fake, capsys):
+    """uv goes by a package's `.dist-info` alone: a sync that was ended as it installed one would
+    leave that broken for good, as the next sync finds it installed."""
+    packages = site_packages(project)
+    whole, missing, cut = (installed(packages, name) for name in ("whole", "missing", "cut"))
+    unlisted = packages / "unlisted-1.0.dist-info"
+
+    def cuts() -> None:
+        (packages / "missing/__init__.py").unlink()
+        (packages / "cut/__init__.py").write_bytes(b"x")
+        unlisted.mkdir()
+
+    fake.does["sync"] = ends(cuts)
+    with pytest.raises(KeyboardInterrupt):
+        d.dispatch("storage.sync", scope="p")
+    assert whole.is_dir()
+    assert not missing.exists() and not cut.exists() and not unlisted.exists()
+    assert "missing-1.0 was half installed" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("op", "params", "command", "goes_on"),
+    [("storage.add", {"packages": ("x",)}, "add", False), ("storage.sync", {}, "sync", False),
+     ("storage.uv", {"args": ("version", "--bump", "patch")}, "version", True),
+     ("storage.uv", {"args": ("tree",)}, "tree", False)],
+)  # fmt: skip
+def test_only_what_can_be_put_back_can_be_cancelled(d, project, fake, op, params, command, goes_on):
+    ok(d.dispatch(op, scope="p", **params))
+    (said,) = {c.keeps for c in fake.calls if c.argv[1] == command}
+    assert (said is not None) == goes_on
 
 
 def test_lock_runs_uv_lock(d, project, fake):

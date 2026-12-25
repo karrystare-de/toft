@@ -37,11 +37,12 @@ from toft.core.paths import (
     FILES,
     WIN_ACCESS_DENIED,
     held_open,
+    long_form,
     make_private_folder,
+    real_path,
     while_held,
     write_atomic,
 )
-from toft.core.scoped_paths import long_form
 
 RESTORE, REPLACED = "restore", "replaced"
 LOCK, JOURNAL, UNFINISHED, STAGE = "lock", "journal.json", "unfinished.json", "new"
@@ -481,7 +482,7 @@ def _emptied(folder: Path) -> bool:
 
 
 def _key(root: str | os.PathLike[str]) -> str:
-    return os.path.normcase(os.path.realpath(root))  # one level, by whatever way it is named
+    return os.path.normcase(real_path(root))  # one level, by whatever way it is named
 
 
 # -- what restores left ----------------------------------------------------------------------------

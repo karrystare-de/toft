@@ -30,11 +30,13 @@ _READS = f"{LOOKUP}:"  # how a hole that is filled from a lookup starts; any oth
 @dataclass(frozen=True)
 class GivenName:
     """Something a call names: its type, as a field's `complete` has it, its name, and the revision
-    of it that the call keeps to, a number of the level it was written at (None: the newest)."""
+    of it that the call keeps to, a number of the level it was written at (None: the newest).
+    `made`: a lake table that the call makes when it isn't there, as a pipeline says of its own."""
 
     type: str
     name: str
     revision: str | None = None
+    made: bool = False
 
     @property
     def written(self) -> str:

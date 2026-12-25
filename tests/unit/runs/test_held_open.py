@@ -5,6 +5,7 @@ running leaves the history as it should be."""
 from __future__ import annotations
 
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -168,7 +169,11 @@ def test_a_call_that_runs_is_seen_by_others_and_locks_nothing(s, home, elsewhere
 def test_a_call_whose_process_is_killed_is_seen_as_left_behind(s, home, elsewhere):
     proc, _ = elsewhere
     run_id = the_run(s, "waits.here")["run_id"]
-    proc.kill()  # without warning: nothing of it runs again
+    (row,) = [r for r in rows(home) if r["id"] == run_id]
+    # without warning: nothing of it runs again. The process of the run itself, as a venv's python
+    # is only a launcher on Windows: that one, killed, is gone some ms before what it started, which
+    # still has the history open. Left alone, it ends after it.
+    os.kill(row["pid"], getattr(signal, "SIGKILL", signal.SIGTERM))
     proc.wait()
     assert show(s, run_id)["status"] == "interrupted"
     (row,) = [r for r in rows(home) if r["id"] == run_id]

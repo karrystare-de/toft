@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import sys
 import threading
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from typing import ClassVar
 
@@ -13,6 +14,7 @@ import pytest
 from toft.contracts import ErrorCategory, Status
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
+from toft.core.redact import Scrubber
 from toft.dispatch import Dispatcher, Handler, HandlerError, ModuleSpec, Outcome, Request
 
 WROTE_TO: list[object] = []  # the sys.stderr each `h.say` saw
@@ -56,6 +58,18 @@ class Say(_H):
             "rows": [p.password],
         }
         return Outcome(report=report, metrics={"rows": 3}, artifacts=("A1",))
+
+
+class Many(_H):
+    """Run `h.say` `times` times as a child, each given the same secret."""
+
+    name = "h.many"
+
+    def on_handle(self, request: Request) -> Outcome:
+        p = request.params
+        for i in range(p.times):
+            self.context.dispatch("h.say", text=f"{i} of {p.password}", password=p.password)
+        return Outcome()
 
 
 class Quiet(_H):
@@ -196,6 +210,7 @@ H = ModuleSpec(
     ModuleConfig,
     (
         Say,
+        Many,
         Quiet,
         Listing,
         Secret,
@@ -390,6 +405,26 @@ def test_metrics_that_are_not_numbers_are_refused_and_never_stored(tenant, store
     (error,) = res.errors
     assert (error.code, error.category) == ("INVALID_RESULT", ErrorCategory.INTERNAL)
     assert error.hint and "hunter2" not in repr(res) + repr(store.results)
+
+
+def test_a_call_makes_no_scrubber_for_each_of_its_children(tenant, store, marker, monkeypatch):
+    built: list[object] = []
+    init = Scrubber.__init__
+
+    def counted(self: Scrubber, secrets: Iterable[str] = ()) -> None:
+        built.append(self)
+        init(self, secrets)
+
+    monkeypatch.setattr(Scrubber, "__init__", counted)
+    counts = []
+    d = make(tenant, store)
+    for times in (1, 9):
+        built.clear()
+        assert d.dispatch("h.many", password=marker, times=times).ok
+        counts.append(len(built))
+    assert counts[0] == counts[1]
+    said = [r["params"]["text"] for r in store.started_runs if r["operation"] == "h.say"]
+    assert said == [f"{i} of <redacted>" for i in (0, *range(9))]
 
 
 def test_metrics_that_are_numbers_are_kept(tenant, store):
