@@ -71,13 +71,14 @@ let on = false
 let busy = false // a question is asked, or waits for its turn
 let timer: number | undefined
 let due = Infinity
+let titled = -Infinity // when a call that just began here shows in the title, if it still runs
 let here: () => string | null = () => null
 let open: (level: string | null, ...path: string[]) => unknown = () => undefined
 
 /** When to ask again: null when nobody sees the page and nothing runs. A call that a page asks for
  * itself, as it does while it is seen, is not asked for here too. */
 function again(): number | null {
-  const soon = waiting.size > 0 || (!document.hidden && toSee.size > 0) || calls.value.some(({ id, status }) =>
+  const soon = waiting.size > 0 || performance.now() < titled || (!document.hidden && toSee.size > 0) || calls.value.some(({ id, status }) =>
     status === RUNNING ? document.hidden || !claimed.has(id) : performance.now() - (endedAt.get(id) ?? 0) <= OTHERS)
   if (document.hidden) return soon ? AWAY : null
   return soon ? GAP : IDLE
@@ -142,7 +143,8 @@ const runKey = (run: string) => `run ${run}`
  * gives it up. */
 export function claim(id: string): () => void {
   claimed.set(id, (claimed.get(id) ?? 0) + 1)
-  plan(COUNTS) // for the tab's title, when it still runs
+  titled = performance.now() + COUNTS
+  plan(COUNTS)
   let held = true
   return () => {
     if (!held) return
@@ -252,6 +254,7 @@ export function forgetCalls(): void {
   line = Promise.resolve()
   busy = false
   due = Infinity
+  titled = -Infinity
   calls.value = []
   toSee = new Set()
   for (const each of [endedAt, seen, waiting, claimed, readOut]) each.clear()

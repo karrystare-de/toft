@@ -195,7 +195,7 @@ describe('a call that this page started', () => {
   const run = WELL.run_id ?? ''
   const its = (more: Partial<Call> = {}) => call('1', { operation: 'storage.create', run_id: run, ...more })
   async function begun(): Promise<ReturnType<typeof console_> & { page: ShownPage }> {
-    const it = console_([its()])
+    const it = console_([its({ began_at: new Date('2026-12-22T15:00:00Z').toISOString() })]) // as `open` begins
     const page = await open('/l/acme/commands/storage.create', form(it.answers))
     await page.fill('scope', 'raw')
     await page.press('Ctrl+Enter')
