@@ -206,6 +206,22 @@ def _backup(read: Read, at: str) -> Thing:
     raise _gone("the backup")
 
 
+def _pipeline(read: Read, at: str) -> Thing:
+    now = read("pipeline.show", name=at)
+    return Thing(now["name"], {key: now[key] for key in ("id", "name", "latest")})
+
+
+COPIED = {"query": _query, "pipeline": _pipeline, "preset": _preset}  # each found by its name
+
+
+def _copy(read: Read, at: str) -> Thing:
+    """What was copied from personal, whatever it is, by its id."""
+    its = read("artifacts.get", id=at)
+    find = COPIED.get(its["type"])
+    now = _document(read, at) if find is None else find(read, its["name"])
+    return Thing(at, {**now.facts, "status": its["status"]})
+
+
 def _gone(what: str) -> HandlerError:
     return HandlerError(ErrorCategory.NOT_FOUND, "THING_NOT_FOUND", f"{what} is gone", None)
 
@@ -326,10 +342,14 @@ def _contract_back(did: Did) -> list[Call] | None:
     return [("dataset.contract", {**given, "rules": json.dumps(rules)})]
 
 
+def _put_away(did: Did) -> list[Call]:
+    return [("artifacts.set_status", {"id": did.after().facts["id"], "status": "archived"})]
+
+
 def _preset_back(did: Did) -> list[Call]:
     """A new one is archived; one that took another call's place gives it back."""
     if did.was is None:
-        return [("artifacts.set_status", {"id": did.after().facts["id"], "status": "archived"})]
+        return _put_away(did)
     was = {key: did.was.facts[key] for key in ("name", "operation", "params")}
     description = did.was.facts["description"] or ""
     how = {"description": description, "if_exists": "overwrite"}
@@ -373,6 +393,7 @@ BACKS: dict[str, Back] = {
     "runs.preset_save": Back(_preset, _preset_back, "name", "name"),
     "tenant.archive": Back(_tenant, _by("tenant.unarchive", "name"), "name"),
     "tenant.unarchive": Back(_tenant, _by("tenant.archive", "name"), "name"),
+    "tenant.use_here": Back(_copy, _put_away, says="id", whole=True),
     "backup.create": Back(
         _backup, _by("backup.delete", "name"), says="name", whole=True, waits=True
     ),

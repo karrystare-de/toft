@@ -143,6 +143,11 @@ def there(s: Hand) -> list[Any]:
     return documents(s, "active", "archived")
 
 
+def own(s: Hand) -> list[Any]:
+    """The tenant's own that are in lists: a copy that was made is archived."""
+    return [row for row in documents(s, "active") if not row[0].startswith("personal:")]
+
+
 def files(s: Hand) -> list[Any]:
     found = []
     for status in ("active", "archived", "trashed"):
@@ -230,8 +235,52 @@ def preset_again(s: Hand) -> None:
     preset(s, 9)
 
 
+def pipelines(s: Hand) -> list[Any]:
+    names = [one["name"] for one in s.read("pipeline.list").report["pipelines"]]
+    shown = [s.read("pipeline.show", name=name).report for name in names]
+    return sorted([one["id"], one["name"], one["latest"]] for one in shown)
+
+
+def pipeline(s: Hand, table: str = "raw.orders") -> None:
+    steps = [{"op": "lake", "args": {"table": table}}]
+    do(s, "pipeline.save", document={"schema_version": 1, "name": "daily", "steps": steps})
+
+
+def personals(make: Callable[[Hand], Any]) -> Callable[[Hand], None]:
+    """What `make` makes is personal's, for a copy to be taken of it."""
+
+    def before(_: Hand) -> None:
+        with inline_session("personal") as personal:
+            make(personal)
+
+    return before
+
+
 OVER = {"if_exists": "overwrite"}
 KINDS: dict[str, Kind] = {
+    "a copy of personal's query": Kind(
+        ("tenant.use_here", {"name": "personal:q"}), queries,
+        before=personals(lambda s: query(s, "select 1")),
+        since=lambda s: query(s, "select 1", "select 2"),
+        another=renamed_away("query.rename", "name", "q", lambda s: query(s, "select 1")),
+    ),
+    "a copy of personal's preset": Kind(
+        ("tenant.use_here", {"name": "personal:p"}), presets,
+        before=personals(preset),
+        since=lambda s: preset(s, 9, **OVER),
+        another=preset_again,
+    ),
+    "a copy of personal's document": Kind(
+        ("tenant.use_here", {"name": f"personal:{WHO}"}), own,
+        before=personals(note),
+        since=lambda s: do(s, "docs.save", doc=WHO, text="Written in"),
+        another=renamed_away("docs.rename", "doc", WHO, note),
+    ),
+    "a copy of personal's pipeline": Kind(
+        ("tenant.use_here", {"name": "personal:daily"}), pipelines,
+        before=personals(pipeline),
+        since=lambda s: pipeline(s, "raw.items"),
+    ),
     "a query renamed": Kind(
         ("query.rename", {"name": "q", "to": "q2"}), queries,
         before=lambda s: query(s, "select 1"),

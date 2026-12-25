@@ -172,11 +172,21 @@ SHOWN = 5  # titles that it names
 COPIED = ("document", "task")  # what a project's context package can have a copy of
 
 
+def is_original(link: Mapping[str, Any]) -> bool:
+    """Whether a line of `artifacts.linked` leads from a copy that Use here made to its original in
+    personal: the tenant has that text already, as its own, so nothing offers it once more."""
+    # Its `revision` tells: every copy's link says which one it was made of, and no other link has
+    # one, as only a module can give it and only `tenant.use_here` does. Not the type: a design that
+    # `docs.new` starts from a document of personal's is `derived_from` it too, and that text is not
+    # in the tenant. Nor `written_by`, which says the module and not what the link means.
+    return bool(link["revision"]) and personal_part(link["id"]) is not None
+
+
 def linked_personal(links: Iterable[Mapping[str, Any]]) -> list[dict[str, str]]:
     """Of the lines of `artifacts.linked`, as a tenant sees them: personal's documents and tasks
     they lead to, each once. Its id, its type, its title, and the `name` a call takes for it, which
-    is its title unless two have that. What only `mentions` something is not linked to it, and what
-    is put away is not offered."""
+    is its title unless two have that. What only `mentions` something is not linked to it, what is
+    put away is not offered, and neither is what the tenant has a copy of (`is_original`)."""
     found = {
         one["id"]: (one["end_type"], own_part(one["name"]))
         for one in links
@@ -184,6 +194,7 @@ def linked_personal(links: Iterable[Mapping[str, Any]]) -> list[dict[str, str]]:
         and one["end_type"] in COPIED
         and one["type"] != "mentions"
         and one["status"] == "active"
+        and not is_original(one)
     }
     many = Counter(_key(title) for _, title in found.values())
     return [

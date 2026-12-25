@@ -36,6 +36,7 @@ class RequestParams(Params):
             "v1/branches/{{branch}}/orders. {{name}} is filled from binds, {{lookup:NAME}} "
             "from a lookup.",
             "positional": True,
+            "lookups": True,
         }
     )
     method: Method = field(
@@ -47,11 +48,16 @@ class RequestParams(Params):
             "help": "The query's parameters, e.g. since=2026-01-01; a list gives one more than "
             "once.",
             "names_only": True,
+            "lookups": True,
         },
     )
     body: Mapping[str, Any] | Sequence[Any] | None = field(
         default=None,
-        metadata={"help": "The body of a POST: a JSON object or a list.", "unrecorded": True},
+        metadata={
+            "help": "The body of a POST: a JSON object or a list.",
+            "unrecorded": True,
+            "lookups": True,
+        },
     )
     binds: Mapping[str, Any] = field(
         default_factory=dict,

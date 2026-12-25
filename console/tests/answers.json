@@ -1069,7 +1069,8 @@
           "status": "active",
           "link_id": "01K00000000000000000000026",
           "written_by": "owner",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         },
         {
           "link": "-> supersedes",
@@ -1082,7 +1083,8 @@
           "status": "superseded",
           "link_id": "01K00000000000000000000028",
           "written_by": "owner",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         },
         {
           "link": "-> supports",
@@ -1095,7 +1097,8 @@
           "status": "missing",
           "link_id": "01K00000000000000000000029",
           "written_by": "owner",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         },
         {
           "link": "<- references",
@@ -1108,7 +1111,8 @@
           "status": "superseded",
           "link_id": "01K00000000000000000000027",
           "written_by": "owner",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         }
       ],
       "unfinished": [],
@@ -1153,7 +1157,8 @@
           "status": "active",
           "link_id": "01K00000000000000000000027",
           "written_by": "owner",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         },
         {
           "link": "<- supersedes",
@@ -1166,7 +1171,8 @@
           "status": "active",
           "link_id": "01K00000000000000000000028",
           "written_by": "owner",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         }
       ],
       "unfinished": [],
@@ -2963,7 +2969,8 @@
           "status": "active",
           "link_id": "01K00000000000000000000048",
           "written_by": "docs",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         }
       ],
       "unfinished": [],
@@ -5999,7 +6006,8 @@
             "status": "active",
             "link_id": "01K00000000000000000000103",
             "written_by": "owner",
-            "created_at": "2026-12-22T14:00:00.000+00:00"
+            "created_at": "2026-12-22T14:00:00.000+00:00",
+            "revision": null
           }
         ],
         "initiatives": [],
@@ -10002,7 +10010,8 @@
           "status": "active",
           "link_id": "01K00000000000000000000179",
           "written_by": "docs",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         },
         {
           "link": "<- mentions",
@@ -10015,7 +10024,8 @@
           "status": "active",
           "link_id": "01K00000000000000000000181",
           "written_by": "docs",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         }
       ],
       "unfinished": [],
@@ -13649,7 +13659,8 @@
           "status": "active",
           "link_id": "01K00000000000000000000233",
           "written_by": "owner",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         },
         {
           "link": "-> references",
@@ -13662,7 +13673,8 @@
           "status": "active",
           "link_id": "01K00000000000000000000234",
           "written_by": "owner",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         }
       ],
       "unfinished": [
@@ -13794,7 +13806,8 @@
           "status": "active",
           "link_id": "01K00000000000000000000233",
           "written_by": "owner",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         },
         {
           "link": "-> references",
@@ -13807,7 +13820,8 @@
           "status": "active",
           "link_id": "01K00000000000000000000234",
           "written_by": "owner",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         },
         {
           "link": "<- implements",
@@ -13820,7 +13834,8 @@
           "status": "active",
           "link_id": "01K00000000000000000000239",
           "written_by": "owner",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         }
       ],
       "unfinished": [
@@ -14290,129 +14305,395 @@
       ]
     }
   },
+  "use": {
+    "look": {
+      "type": "preset",
+      "name": "fetch-rates",
+      "id": null,
+      "original": "personal:fetch-rates",
+      "from": "personal:01K00000000000000000000248",
+      "revision": "2026-12-22T14:00:00.000+00:00",
+      "names": [
+        {
+          "type": "query",
+          "name": "rates",
+          "here": false,
+          "get": "toft use personal:rates"
+        },
+        {
+          "type": "profile",
+          "name": "bank",
+          "here": false,
+          "get": "toft vault add bank --platform PLATFORM"
+        }
+      ],
+      "pins": [],
+      "notes": [],
+      "earlier": [],
+      "dry_run": true,
+      "taken": false,
+      "free": null,
+      "problem": null,
+      "ambiguous": false,
+      "warnings": []
+    },
+    "refused": {
+      "error": {
+        "code": "USE_NOT_PERSONAL",
+        "message": "that names nothing of personal's: its names start with personal:",
+        "hint": "Write toft use personal:NAME. Use here copies a query, a pipeline, a preset or a document of personal's. See them: toft artifacts find --level personal"
+      }
+    },
+    "copy": {
+      "type": "preset",
+      "name": "fetch-rates",
+      "id": "01K00000000000000000000252",
+      "original": "personal:fetch-rates",
+      "from": "personal:01K00000000000000000000248",
+      "revision": "2026-12-22T14:00:00.000+00:00",
+      "names": [
+        {
+          "type": "query",
+          "name": "rates",
+          "here": false,
+          "get": "toft use personal:rates"
+        },
+        {
+          "type": "profile",
+          "name": "bank",
+          "here": false,
+          "get": "toft vault add bank --platform PLATFORM"
+        }
+      ],
+      "pins": [],
+      "notes": [],
+      "earlier": [],
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000251",
+          "level": "acme",
+          "operation": "tenant.use_here",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": true
+        }
+      ],
+      "warnings": [
+        {
+          "code": "PRESET_ASKS",
+          "message": "the copy 01K00000000000000000000252 in acme: `binds`: not saved, as run history would not keep it whole; it is asked for each time the preset runs",
+          "hint": "Give it with the run, by its flag or by name; a terminal and the console ask."
+        },
+        {
+          "code": "COPY_NAMES_MISSING",
+          "message": "the copy names what acme doesn't have: the query rates, the profile bank",
+          "hint": null
+        }
+      ]
+    },
+    "again": {
+      "type": "preset",
+      "name": "fetch-rates",
+      "id": null,
+      "original": "personal:fetch-rates",
+      "from": "personal:01K00000000000000000000248",
+      "revision": "2026-12-22T14:00:00.000+00:00",
+      "names": [
+        {
+          "type": "query",
+          "name": "rates",
+          "here": false,
+          "get": "toft use personal:rates"
+        },
+        {
+          "type": "profile",
+          "name": "bank",
+          "here": false,
+          "get": "toft vault add bank --platform PLATFORM"
+        }
+      ],
+      "pins": [],
+      "notes": [],
+      "earlier": [
+        {
+          "id": "01K00000000000000000000252",
+          "name": "fetch-rates",
+          "status": "active",
+          "revision": "2026-12-22T14:00:00.000+00:00"
+        }
+      ],
+      "dry_run": true,
+      "taken": true,
+      "free": "fetch-rates-2",
+      "problem": null,
+      "ambiguous": false,
+      "warnings": []
+    },
+    "pinned": {
+      "type": "preset",
+      "name": "days",
+      "id": null,
+      "original": "personal:days",
+      "from": "personal:01K00000000000000000000249",
+      "revision": "2026-12-22T14:00:00.000+00:00",
+      "names": [
+        {
+          "type": "query",
+          "name": "days",
+          "here": false,
+          "get": "toft use personal:days --type query"
+        },
+        {
+          "type": "profile",
+          "name": "bank",
+          "here": false,
+          "get": "toft vault add bank --platform PLATFORM"
+        }
+      ],
+      "pins": [
+        {
+          "type": "query",
+          "name": "days",
+          "revision": "1",
+          "how": "To keep to a revision again, save the preset again with one of acme's own",
+          "command": "toft query show days"
+        }
+      ],
+      "notes": [],
+      "earlier": [],
+      "dry_run": true,
+      "taken": false,
+      "free": null,
+      "problem": null,
+      "ambiguous": true,
+      "warnings": []
+    },
+    "taken": {
+      "error": {
+        "code": "USE_NAME_TAKEN",
+        "message": "acme has a preset of that name already, the copy of this one that was made before",
+        "hint": "Type another name: fetch-rates-2 is free."
+      }
+    },
+    "query": {
+      "type": "query",
+      "name": "rates",
+      "id": "01K00000000000000000000254",
+      "original": "personal:rates",
+      "from": "personal:01K00000000000000000000247",
+      "revision": "1",
+      "names": [],
+      "pins": [],
+      "notes": [],
+      "earlier": [],
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000253",
+          "level": "acme",
+          "operation": "tenant.use_here",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": true
+        }
+      ],
+      "warnings": []
+    },
+    "document": {
+      "type": "document",
+      "name": "House rules",
+      "id": "01K00000000000000000000256",
+      "original": "personal:House rules",
+      "from": "personal:01K00000000000000000000250",
+      "revision": "1",
+      "names": [],
+      "pins": [],
+      "notes": [],
+      "earlier": [],
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000255",
+          "level": "acme",
+          "operation": "tenant.use_here",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": true
+        }
+      ],
+      "warnings": []
+    },
+    "of_unchanged": {
+      "original": {
+        "id": "personal:01K00000000000000000000247",
+        "type": "query",
+        "name": "personal:rates",
+        "status": "active",
+        "revision": "1",
+        "newest": "1",
+        "changed": false,
+        "why": null
+      },
+      "warnings": []
+    },
+    "of_query": {
+      "original": {
+        "id": "personal:01K00000000000000000000247",
+        "type": "query",
+        "name": "personal:rates",
+        "status": "active",
+        "revision": "1",
+        "newest": "2",
+        "changed": true,
+        "why": null
+      },
+      "warnings": []
+    },
+    "of_document": {
+      "original": {
+        "id": "personal:01K00000000000000000000250",
+        "type": "document",
+        "name": "personal:House rules",
+        "status": "active",
+        "revision": "1",
+        "newest": "2",
+        "changed": true,
+        "why": null
+      },
+      "warnings": []
+    },
+    "of_preset": {
+      "original": {
+        "id": "personal:01K00000000000000000000248",
+        "type": "preset",
+        "name": "personal:fetch-rates",
+        "status": "active",
+        "revision": "2026-12-22T14:00:00.000+00:00",
+        "newest": "2026-12-22T14:00:00.000+00:00",
+        "changed": false,
+        "why": null
+      },
+      "warnings": []
+    }
+  },
   "changes": [
     {
       "run_id": "run_id-0",
+      "operation": "tenant.use_here",
+      "about": "House rules",
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-1",
+      "operation": "tenant.use_here",
+      "about": "rates",
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-2",
+      "operation": "tenant.use_here",
+      "about": "fetch-rates",
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-3",
       "operation": "work.set_priority",
       "about": "Time a full load",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
-      "run_id": "run_id-1",
+      "run_id": "run_id-4",
       "operation": "work.set_due",
       "about": "Time a full load",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
-      "run_id": "run_id-2",
+      "run_id": "run_id-5",
       "operation": "work.set_status",
       "about": "Order the disks",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
-      "run_id": "run_id-3",
+      "run_id": "run_id-6",
       "operation": "work.create",
       "about": "Order the disks",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
-      "run_id": "run_id-4",
+      "run_id": "run_id-7",
       "operation": "work.create",
       "about": "Look at the alerts",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
-      "run_id": "run_id-5",
+      "run_id": "run_id-8",
       "operation": "work.add",
       "about": "Time a full load",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
-      "run_id": "run_id-6",
+      "run_id": "run_id-9",
       "operation": "docs.start_project",
       "about": "refunds-feed",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
-      "run_id": "run_id-7",
-      "operation": "artifacts.link",
-      "about": "Refunds feed",
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-8",
-      "operation": "artifacts.link",
-      "about": "Refunds feed",
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-9",
-      "operation": "docs.new",
-      "about": "Refunds feed",
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
       "run_id": "run_id-10",
-      "operation": "docs.library_rename",
-      "about": null,
+      "operation": "artifacts.link",
+      "about": "01K00000000000000000000230",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-11",
-      "operation": "docs.library_set_source",
-      "about": null,
+      "operation": "artifacts.link",
+      "about": "01K00000000000000000000230",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-12",
-      "operation": "docs.library_delete",
+      "operation": "docs.new",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-13",
-      "operation": "docs.new",
+      "operation": "docs.library_rename",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-14",
-      "operation": "docs.new",
+      "operation": "docs.library_set_source",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-15",
-      "operation": "docs.library_put",
+      "operation": "docs.library_delete",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-16",
-      "operation": "docs.library_put",
+      "operation": "docs.new",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-17",
-      "operation": "docs.library_put",
+      "operation": "docs.new",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
@@ -14440,297 +14721,297 @@
     },
     {
       "run_id": "run_id-21",
-      "operation": "docs.new",
+      "operation": "docs.library_put",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-22",
-      "operation": "docs.design_add_line",
+      "operation": "docs.library_put",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-23",
-      "operation": "docs.design_tick",
+      "operation": "docs.library_put",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-24",
-      "operation": "docs.set_fields",
+      "operation": "docs.new",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-25",
-      "operation": "docs.save",
+      "operation": "docs.design_add_line",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": false
+      "undoable": true
     },
     {
       "run_id": "run_id-26",
-      "operation": "docs.design_baseline",
+      "operation": "docs.design_tick",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-27",
-      "operation": "docs.save",
-      "about": null,
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": false
-    },
-    {
-      "run_id": "run_id-28",
-      "operation": "docs.new",
-      "about": null,
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-29",
-      "operation": "docs.new",
-      "about": null,
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-30",
-      "operation": "tenant.promote",
-      "about": null,
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": false
-    },
-    {
-      "run_id": "run_id-31",
-      "operation": "tenant.promote",
-      "about": null,
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": false
-    },
-    {
-      "run_id": "run_id-32",
-      "operation": "tenant.promote",
-      "about": null,
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": false
-    },
-    {
-      "run_id": "run_id-33",
-      "operation": "docs.daily_carry",
-      "about": null,
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": false
-    },
-    {
-      "run_id": "run_id-34",
-      "operation": "docs.daily",
-      "about": null,
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-35",
-      "operation": "docs.save",
-      "about": null,
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": false
-    },
-    {
-      "run_id": "run_id-36",
-      "operation": "docs.daily",
-      "about": null,
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-37",
-      "operation": "work.initiative_unlink",
-      "about": null,
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-38",
-      "operation": "work.initiative_link",
-      "about": null,
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-39",
-      "operation": "work.initiative_set_status",
-      "about": "done",
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-40",
-      "operation": "work.set_status",
-      "about": "done",
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-41",
-      "operation": "work.create",
-      "about": "normal",
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-42",
-      "operation": "work.set_status",
-      "about": "waiting",
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-43",
-      "operation": "work.create",
-      "about": "normal",
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-44",
-      "operation": "work.create",
-      "about": "2031-01-06",
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-45",
-      "operation": "work.update",
-      "about": null,
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-46",
-      "operation": "work.set_status",
-      "about": "done",
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-47",
-      "operation": "work.set_status",
-      "about": "done",
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-48",
-      "operation": "work.create",
-      "about": "normal",
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-49",
-      "operation": "work.create",
-      "about": "2031-01-20",
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-50",
-      "operation": "work.create",
-      "about": "2031-02-03",
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-51",
-      "operation": "work.create",
-      "about": "2031-01-06",
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-52",
-      "operation": "work.set_status",
-      "about": "waiting",
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-53",
-      "operation": "work.create",
-      "about": "2026-12-01",
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-54",
-      "operation": "runs.preset_save",
-      "about": "storage.list",
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-55",
-      "operation": "docs.rename",
-      "about": null,
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-56",
-      "operation": "docs.delete",
-      "about": null,
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-57",
-      "operation": "docs.set_kind",
-      "about": null,
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-58",
       "operation": "docs.set_fields",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
-      "run_id": "run_id-59",
+      "run_id": "run_id-28",
+      "operation": "docs.save",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": false
+    },
+    {
+      "run_id": "run_id-29",
+      "operation": "docs.design_baseline",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-30",
+      "operation": "docs.save",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": false
+    },
+    {
+      "run_id": "run_id-31",
       "operation": "docs.new",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-32",
+      "operation": "docs.new",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-33",
+      "operation": "tenant.promote",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": false
+    },
+    {
+      "run_id": "run_id-34",
+      "operation": "tenant.promote",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": false
+    },
+    {
+      "run_id": "run_id-35",
+      "operation": "tenant.promote",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": false
+    },
+    {
+      "run_id": "run_id-36",
+      "operation": "docs.daily_carry",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": false
+    },
+    {
+      "run_id": "run_id-37",
+      "operation": "docs.daily",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-38",
+      "operation": "docs.save",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": false
+    },
+    {
+      "run_id": "run_id-39",
+      "operation": "docs.daily",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-40",
+      "operation": "work.initiative_unlink",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-41",
+      "operation": "work.initiative_link",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-42",
+      "operation": "work.initiative_set_status",
+      "about": "done",
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-43",
+      "operation": "work.set_status",
+      "about": "done",
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-44",
+      "operation": "work.create",
+      "about": "normal",
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-45",
+      "operation": "work.set_status",
+      "about": "waiting",
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-46",
+      "operation": "work.create",
+      "about": "normal",
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-47",
+      "operation": "work.create",
+      "about": "2031-01-06",
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-48",
+      "operation": "work.update",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-49",
+      "operation": "work.set_status",
+      "about": "done",
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-50",
+      "operation": "work.set_status",
+      "about": "done",
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-51",
+      "operation": "work.create",
+      "about": "normal",
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-52",
+      "operation": "work.create",
+      "about": "2031-01-20",
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-53",
+      "operation": "work.create",
+      "about": "2031-02-03",
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-54",
+      "operation": "work.create",
+      "about": "2031-01-06",
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-55",
+      "operation": "work.set_status",
+      "about": "waiting",
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-56",
+      "operation": "work.create",
+      "about": "2026-12-01",
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-57",
+      "operation": "runs.preset_save",
+      "about": "storage.list",
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-58",
+      "operation": "docs.rename",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-59",
+      "operation": "docs.delete",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-60",
-      "operation": "docs.new",
+      "operation": "docs.set_kind",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-61",
-      "operation": "docs.save",
+      "operation": "docs.set_fields",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": false
+      "undoable": true
     },
     {
       "run_id": "run_id-62",
-      "operation": "docs.save",
+      "operation": "docs.new",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": false
+      "undoable": true
     },
     {
       "run_id": "run_id-63",
@@ -14741,20 +15022,41 @@
     },
     {
       "run_id": "run_id-64",
+      "operation": "docs.save",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": false
+    },
+    {
+      "run_id": "run_id-65",
+      "operation": "docs.save",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": false
+    },
+    {
+      "run_id": "run_id-66",
+      "operation": "docs.new",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-67",
       "operation": "runs.preset_save",
       "about": "artifacts.describe",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
-      "run_id": "run_id-65",
+      "run_id": "run_id-68",
       "operation": "artifacts.tag",
       "about": "01K00000000000000000000020",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
-      "run_id": "run_id-66",
+      "run_id": "run_id-69",
       "operation": "runs.cancel",
       "about": "01K00000000000000000000012",
       "at": "2026-12-22T14:00:00.000+00:00",

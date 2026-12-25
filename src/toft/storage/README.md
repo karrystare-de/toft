@@ -1135,7 +1135,8 @@ coding agents that work in it: they read the project's folder and nothing of tof
 - **What is personal's is not copied into a tenant's project unless you pick it.** The answer names
   the documents and tasks of personal's that are linked to the project, or to a design it implements
   (`CONTEXT_PERSONAL_LEFT_OUT`; with `--json` as `personal_left_out`). The folder says only how many
-  there are, and has no title of one, in a link neither.
+  there are, and has no title of one, in a link neither. The original of a copy that `toft use` made
+  is not among them, as the tenant has its text, unless you linked the two yourself.
 
   ```sh
   toft storage context orders --bring "My notes on SCN"       # and again at each refresh

@@ -169,8 +169,8 @@ operation's. In Python, a param of the call with the name of one of these goes i
   form gives it always, so a run, and a yes to what it replaces, is for the params on the page. A
   terminal does it by itself: a secret typed for one call is not given to another.
 - **Personal's presets** are listed in every tenant as `personal:NAME`, to read. A tenant's runs use
-  only its own, so running one is `PERSONAL_NOT_COPIED`: save it in the tenant first, by any name
-  (the console has a button for it).
+  only its own, so running one is `PERSONAL_NOT_COPIED`: take a copy first, `toft use personal:NAME`
+  (**Use here** in the console; see [tenants](../tenants/README.md#use-here-take-a-copy-of-what-personal-has)).
 - **A run of a preset is a run of its operation.** Its report names the preset (`preset`), and
   `presets` says when each last ran at this level and how it went. A run made before toft kept that,
   or by a re-run, is not counted.
@@ -336,7 +336,7 @@ latest run ids and `@last-run`.
 | `PRESET_EXISTS` | The name is taken. | Another name, or `--if-exists overwrite`. |
 | `PRESET_CHANGED` | The preset was saved again after the time the call gave (`saved_at`), so it may make another call. | `toft runs preset_show NAME`, then run what it calls now; in the console, reload the page. |
 | `PRESET_VALUE_REFUSED` | A warning: a value the preset has is one its operation takes no longer. | What it takes now; give another with the run, or save the preset again. |
-| `PERSONAL_NOT_COPIED` | Personal's preset was run in a tenant. | Save it in the tenant first. |
+| `PERSONAL_NOT_COPIED` | Personal's preset was run in a tenant. | Take a copy, and run that: `toft use personal:NAME`. |
 | `SECRET_IN_TEXT` | A preset's name or description holds a secret or a bound value of its call. | Leave it out. |
 | `INVALID_CONFIG` | `RunsConfig` out of range (`max_log_bytes` below 0, `keep_log_days` below 1). | The range, with an example. |
 | `NOT_A_RUNNING_JOB` | `runs cancel` of a run that is no running job: it ended, or it is a cursor (which closes with its session). A conflict: the run is there, in another state. | `toft runs show RUN_ID`; the running jobs: `toft sessions list`. |

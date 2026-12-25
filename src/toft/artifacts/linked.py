@@ -92,6 +92,7 @@ def said(link: LinkRow, arrow: str, of: str, other: str, personal: bool) -> dict
         "direction": arrow,
         "type": link.type,
         "id": as_seen(other, personal),
+        "revision": link.revision or None,
         "link_id": link_ref(link, personal),
         "written_by": link.written_by,
         "created_at": link.created_at,

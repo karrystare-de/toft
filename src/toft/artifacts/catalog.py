@@ -214,6 +214,8 @@ MIGRATIONS = (
         PRIMARY KEY (name_key, artifact_id)
     ) WITHOUT ROWID
     """,
+    # 6: which revision of its target a link means, for a copy that was made of it
+    "ALTER TABLE links ADD COLUMN revision TEXT NOT NULL DEFAULT ''",
 )
 
 
@@ -292,7 +294,8 @@ class NodeRow(NamedTuple):
 @dataclass(frozen=True)
 class LinkRow:
     """A link: `source_id` relates to `target` as `type` says. A target is an artifact id,
-    `run:<run_id>`, or `personal:<id>` (written from a tenant)."""
+    `run:<run_id>`, or `personal:<id>` (written from a tenant). `revision`: the one of the target
+    that is meant, as its module names it; empty when the link says none."""
 
     id: str
     source_id: str
@@ -300,6 +303,7 @@ class LinkRow:
     target: str
     created_at: str
     written_by: str
+    revision: str = ""
 
 
 @dataclass(frozen=True)
@@ -871,9 +875,9 @@ class ArtifactCatalog(IndexedCatalog):
         if self.journal is not None:
             self.journal.added.append(asdict(row))
         self.execute(
-            "INSERT INTO links (id, source_id, type, target, created_at, written_by) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (row.id, row.source_id, row.type, row.target, row.created_at, row.written_by),
+            "INSERT INTO links (id, source_id, type, target, created_at, written_by, revision) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            tuple(asdict(row).values()),
         )
 
     def drop_link(self, link_id: str) -> None:

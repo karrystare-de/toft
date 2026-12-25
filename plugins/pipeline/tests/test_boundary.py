@@ -308,11 +308,10 @@ def test_personal_s_pipelines_are_read_in_a_tenant_and_run_only_as_a_copy(s, per
     for dry_run in (False, True):
         res = s.dispatch("pipeline.run", name="personal:theirs", dry_run=dry_run)
         error = refused(res, "PERSONAL_NOT_COPIED")
-        assert "toft.pipeline.load('personal:theirs')" in error.hint and "p.save()" in error.hint
+        assert "Use here" in error.hint and "toft use personal:theirs" in error.hint
     refused(s.dispatch("pipeline.rename", name="personal:theirs", to="mine"), "PERSONAL_READ_ONLY")
     ok(personal.dispatch("pipeline.run", name="theirs"))  # at home it runs
     # and what the hint says works
-    p = s.pipeline.load("personal:theirs")
-    p.name = "theirs"
-    p.save()
+    copied = s.dispatch("tenant.use_here", name="personal:theirs")
+    assert copied.ok and [w.code for w in copied.warnings] == ["COPY_NAMES_MISSING"]  # its table
     assert ok(s.dispatch("pipeline.load", name="theirs"))["rev"] == 1

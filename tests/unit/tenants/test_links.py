@@ -1,4 +1,4 @@
-"""A document's links in a copy for personal."""
+"""A document's links in a copy for personal, and in one for a tenant."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from toft.tenants.links import Unlinked, links_of, unlinked
+from toft.tenants.links import Unlinked, linked_back, links_of, unlinked
 
 
 @pytest.mark.parametrize(
@@ -39,9 +39,27 @@ def test_a_link_to_the_tenants_own_things_becomes_its_text(text, wanted):
     assert unlinked(text) == wanted
 
 
+@pytest.mark.parametrize(
+    ("text", "wanted", "links"),
+    [
+        ("no link", "no link", 0),
+        ("see [[Order rules]].", "see [[personal:Order rules]].", 1),
+        ("[[a#Flow|its flow]] ![[b.png]]", "[[personal:a#Flow|its flow]] ![[personal:b.png]]", 2),
+        ("[[query:orders]]", "[[personal:query:orders]]", 1),
+        ("[[personal:a]] [[ personal:b]]", "[[personal:a]] [[ personal:b]]", 2),
+        ("[[#Flow]]", "[[#Flow]]", 0),
+        ("`[[ -f x ]]` [[y]]", "`[[ -f x ]]` [[personal:y]]", 1),
+        ("```sh\n[[ -f x ]]\n```\n", "```sh\n[[ -f x ]]\n```\n", 0),
+    ],
+)
+def test_a_link_of_personals_names_personals_thing_in_a_tenant(text, wanted, links):
+    assert linked_back(text) == (wanted, links)
+
+
 @pytest.mark.parametrize("part", ["`", "``` ", "```\n", "[[", "[[x", "![[", "``x`", "~~~\n[["])
 def test_a_text_made_to_be_slow_is_not(part):
     begun = time.perf_counter()
     unlinked(part * 100_000)
     links_of(part * 100_000)
+    linked_back(part * 100_000)
     assert time.perf_counter() - begun < 5

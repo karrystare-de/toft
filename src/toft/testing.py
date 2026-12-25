@@ -813,7 +813,15 @@ def inline_session(
     def executor(context: HandlerContext) -> InlineExecutor:
         return InlineExecutor(context, specs)
 
-    runtimes = ModuleSpec(EXECUTOR_MODULE, ModuleConfig, _INLINE_HANDLERS, executor=executor)
+    real = next(spec for spec in known_modules.MODULES if spec.name == EXECUTOR_MODULE)
+    runtimes = ModuleSpec(
+        EXECUTOR_MODULE,
+        ModuleConfig,
+        _INLINE_HANDLERS,
+        artifact_types=real.artifact_types,
+        executor=executor,
+        names={"runtime": real.names["runtime"]},  # asked of the artifacts, as with the real one
+    )
     return Session(tenant, environment, configs=configs, specs=(*specs, runtimes))
 
 
