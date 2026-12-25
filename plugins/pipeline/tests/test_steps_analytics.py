@@ -9,6 +9,8 @@ from decimal import Decimal
 import pyarrow as pa
 import pytest
 
+from toft.core.dsl import AGGREGATES, WINDOW_FUNCTIONS
+
 from .stepping import both_refuse, same
 
 D = Decimal
@@ -33,12 +35,23 @@ def by_id(table: pa.Table, name: str) -> dict[int, object]:
 def windowed(lakes, call: str, table: pa.Table = DAYS, **args) -> dict[int, object]:
     """What the call gives each row of the shop's days, by its id; every row where it stood."""
     args = {"order_by": ["day"], "per": ["shop"], "outputs": {"out": call}} | args
-    got = same(lakes, table, "window", **args)
+    got = lakes.pipeline.window(table, **args)
     assert got["id"].to_pylist() == table["id"].to_pylist()
     return by_id(got, "out")
 
 
 # shop a by day: 3 (day 1), 5 and 6 (day 2, as they came in), 1 (day 3); shop b: 2, 4
+
+
+def test_each_window_function_is_the_same_in_a_run(lakes):
+    """So that the tests below, of a function each, need no run for each."""
+    calls = {name: f"{name}()" for name in ("row_number", "rank", "dense_rank", "cumcount")}
+    taking = [name for name in (*WINDOW_FUNCTIONS, *AGGREGATES) if name not in calls]
+    calls |= {name: f"{name}(amount{', 2' * (name == 'moving_avg')})" for name in taking}
+    args = {"order_by": ["day"], "outputs": calls}
+    same(lakes, DAYS, "window", **args, per=["shop"], descending=True)
+    same(lakes, DAYS, "window", **args)
+    assert same(lakes, DAYS.slice(0, 0), "window", **args).num_rows == 0
 
 
 @pytest.mark.parametrize(
@@ -104,10 +117,6 @@ def test_a_running_product_and_mean_leave_out_what_has_no_logarithm(lakes):
     ]  # fmt: skip
     late = table.slice(1)
     assert windowed(lakes, "cumprod(x)", late, order_by=["id"], per=None)[2] is None
-
-
-def test_a_window_over_no_row_makes_none(lakes):
-    assert windowed(lakes, "cumsum(amount)", DAYS.slice(0, 0)) == {}
 
 
 # -- ratio_to_total ---------------------------------------------------------------------------

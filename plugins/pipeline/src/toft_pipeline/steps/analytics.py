@@ -76,7 +76,7 @@ class _Groups:
     @property
     def in_order(self) -> str:
         """In the order asked for, and as they came in where that says nothing."""
-        return f"{self._per}ORDER BY {f'{self._by}, ' if self._by else ''}{ROW}"
+        return f"{self._per}ORDER BY {f'{self._by}, ' if self._by else ''}{ROW} DESC"
 
     def rows(self, first: str, last: str = "CURRENT ROW") -> str:
         """The rows of the group from the `first` to the `last`, by their place beside this one."""

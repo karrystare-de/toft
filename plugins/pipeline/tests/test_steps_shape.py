@@ -10,7 +10,9 @@ from decimal import Decimal
 import pyarrow as pa
 import pytest
 
-from .stepping import SECRET, all_refuse, both_refuse, same
+from toft.core.dsl import AGGREGATES
+
+from .stepping import SECRET, all_refuse, both_refuse, refusal, same
 
 D = Decimal
 SALES = pa.table(
@@ -142,8 +144,14 @@ def test_a_group_with_no_value_has_a_count_of_0_and_nulls(lakes):
 
 def one(lakes, values: pa.Array, call: str):
     """What `call` gives of the column `x`, with its type."""
-    got = same(lakes, pa.table({"x": values}), "group_by", keys=[], agg={"out": call})
+    got = lakes.pipeline.group_by(pa.table({"x": values}), keys=[], agg={"out": call})
     return got.column("out")[0].as_py(), str(got.schema.field("out").type)
+
+
+def test_each_aggregate_is_the_same_in_a_run(lakes):
+    """So that the tests below, of many small tables, need no run for each."""
+    of = {f"{f} {x}": f"{f}({x})" for f in AGGREGATES for x in ("price", "qty", "price / 3")}
+    assert same(lakes, SALES, "group_by", keys=["region"], agg=of).num_rows == 3
 
 
 def test_the_median_of_money_is_the_mean_of_the_two_in_the_middle(lakes):
@@ -186,8 +194,7 @@ def test_doubles_are_added_so_that_no_small_one_is_lost(lakes):
     assert one(lakes, pa.array([math.inf, 1.0]), "sum(x)")[0] == math.inf
     for call in ("sum(x)", "avg(x)", "product(x)"):
         table = pa.table({"x": [1.7e308, 1.7e308]})
-        for error in both_refuse(lakes, table, "group_by", keys=[], agg={"out": call}):
-            assert error.code == "NUMBER_OVERFLOW", call
+        assert refusal(lambda t=table, c=call: one(lakes, t["x"], c)).code == "NUMBER_OVERFLOW"
     assert one(lakes, pa.array([1.6e308, 1.7e308]), "median(x)")[0] == 0.8e308 + 0.85e308
 
 
@@ -207,9 +214,8 @@ def test_the_product_is_right_whatever_it_passes_on_its_way(lakes):
     # on the way it is a number that a DOUBLE holds with a few digits alone
     small = pa.array([1e-200, 1e-120, 1e300])
     assert one(lakes, small, "product(x)")[0] == pytest.approx(1e-20, rel=1e-12)
-    table = pa.table({"x": [1e-200, 1e-200]})
-    for error in both_refuse(lakes, table, "group_by", keys=[], agg={"out": "product(x)"}):
-        assert error.code == "NUMBER_OVERFLOW"
+    error = refusal(lambda: one(lakes, pa.array([1e-200, 1e-200]), "product(x)"))
+    assert error.code == "NUMBER_OVERFLOW"
 
 
 # -- pivot ------------------------------------------------------------------------------------
