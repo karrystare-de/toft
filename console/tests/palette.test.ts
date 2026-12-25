@@ -38,6 +38,22 @@ describe('Ctrl+K', () => {
     expect(page.all('dialog')).toEqual([])
     expect(document.activeElement?.id).toBe('main')
   })
+  it('has the sheet of keys for whoever looks for it, and it says those of the page, not of this search', async () => {
+    const page = await open('/l/acme/runs', ANSWERS)
+    const before = page.link('Open sessions')
+    before.focus()
+    await page.press('Ctrl+K')
+    for (const text of ['shortcuts', 'help', 'keyboard']) {
+      await look(page, text)
+      expect(picks(page), text).toContain('Keys of this pageF1')
+    }
+    await page.press('ArrowUp') // the last one
+    await page.press('Enter')
+    expect(page.all('dialog.palette')).toEqual([])
+    expect(page.the('.key-sheet', '').textContent).toContain('To the filter')
+    await page.press('Escape')
+    expect(document.activeElement).toBe(before)
+  })
   it('applies a pinned view', async () => {
     const page = await open('/l/acme/runs', ANSWERS)
     await page.press('Ctrl+K')

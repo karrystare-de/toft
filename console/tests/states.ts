@@ -36,6 +36,8 @@ async function write(page: ShownPage, text: string, box = '.sql, .editor'): Prom
   editor.dispatch({ changes: { from: editor.state.doc.length, insert: text }, userEvent: 'input.type' })
   await settled()
 }
+// happy-dom tells of a selection while it is being set, and an editor refuses that; a browser does afterwards
+window.addEventListener('selectionchange', (event) => event.stopImmediatePropagation(), true)
 /** Close the page, and forget what was typed on it: what it threw is no matter of the next one. */
 export function leave(): void {
   for (const keeper of [...keepers]) keeper.drop()

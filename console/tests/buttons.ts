@@ -44,6 +44,12 @@ export function literalsOf(code: string): string[] {
   const texts = [...code.matchAll(/'([^']*)'|`([^`$]*)/g)].map(([, one, other]) => (one ?? other ?? '').trim())
   return [...new Set([between, ...texts])].filter((one) => /[A-Za-z]/.test(one))
 }
+/** What a button that is drawn says, without its key. */
+export function saysOf(button: Element): string {
+  const words = button.cloneNode(true) as Element
+  for (const other of words.querySelectorAll('.keys, .tip, .count')) other.remove()
+  return button.getAttribute('aria-label') ?? (words.textContent ?? '').replace(/\s+/g, ' ').trim()
+}
 /** The table's keys, and what a button says that has one: nothing else is behind that key, and what says
  * so has no other. */
 export const KEY_OF_WORDS: [keys: string, words: RegExp][] = [

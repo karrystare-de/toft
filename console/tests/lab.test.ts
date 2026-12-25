@@ -57,6 +57,7 @@ it.each([
   ['Alt+2', 'Digit2', 'é', { altKey: true }], // a French keyboard: by its place, as the console does
   ['Alt+E', 'KeyE', 'e', { altKey: true }],
   ['Alt+E', 'KeyD', 'e', { altKey: true }], // Dvorak
+  ['F1', 'F1', 'F1', {}],
 ])('it hands %s over, before JupyterLab has it', (keys, code, key, held) => {
   const lab = labPage()
   expect(lab.press(code, key, held)).toBe(true)
@@ -74,6 +75,8 @@ it.each([
   ['Shift+Alt+1', 'Digit1', '1', { altKey: true, shiftKey: true }],
   ['Ctrl+Shift+K', 'KeyK', 'k', { ctrlKey: true, shiftKey: true }],
   ['Ctrl+Enter', 'Enter', 'Enter', { ctrlKey: true }],
+  ['Shift+F1', 'F1', 'F1', { shiftKey: true }],
+  ['a ?, which a notebook is full of', 'Slash', '?', { shiftKey: true }],
   ['Ctrl+K while a sign is composed', 'KeyK', 'k', { ctrlKey: true, isComposing: true }],
   ['Meta+K', 'KeyK', 'k', { metaKey: true }],
   ['Ctrl+Meta+K', 'KeyK', 'k', { ctrlKey: true, metaKey: true }],

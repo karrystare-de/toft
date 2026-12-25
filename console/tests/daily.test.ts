@@ -218,7 +218,7 @@ describe('the focus goes on', () => {
 
 it('closes the box again when a part of the rest was carried over', async () => {
   const page = await show(DAILY.answered)
-  await page.press('Alt+C')
+  await page.press('Alt+L')
   expect(page.all('.carry label')).toHaveLength(1)
   await page.press('Alt+C')
   expect(posted(page, '/daily/carry')).toHaveLength(1)
@@ -426,7 +426,7 @@ it('leaves them, and shows them again when asked', async () => {
   expect(page.text).toContain('1 unticked line of the log of Fri 11 Dec was left there.')
   expect(focused()).toContain('Look again')
   await later(500)
-  await page.press('Alt+C')
+  await page.press('Alt+L')
   expect(page.all('.carry label')).toHaveLength(1)
   await page.press('Alt+L')
   expect(page.all('.carry')).toEqual([])

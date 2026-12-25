@@ -8,7 +8,7 @@ import type * as Keys from '../src/keys'
 import { onTop } from '../src/modal'
 import { addresses } from './addresses'
 import { formOf, REAL } from './answers'
-import { literalsOf, registered, wordsKey, written } from './buttons'
+import { literalsOf, registered, saysOf, wordsKey, written } from './buttons'
 import { type Answers, later, open, settled, type ShownPage, undoneBy } from './page'
 import { FURTHER, leave, type State } from './states'
 
@@ -65,8 +65,6 @@ const taken: string[] = []
 const LOOKS = /\/(visit|seen|draft|aside|binds|look|plan|facts|remember|left|command|scan|next|end)$/
 
 afterEach(() => { live.clear(); leave() })
-// happy-dom tells of a selection while it is being set, and an editor refuses that; a browser does afterwards
-window.addEventListener('selectionchange', (event) => event.stopImmediatePropagation(), true)
 
 /** The page in this state, once a second change need not wait for the first. */
 async function there(state: State): Promise<ShownPage> {
@@ -90,11 +88,6 @@ async function there(state: State): Promise<ShownPage> {
 }
 /** The buttons that can be reached: those of the box on top, when one is open. */
 const buttonsOf = (page: ShownPage) => page.all<HTMLButtonElement>('button').filter((one) => !one.closest('header, nav') && (!onTop.value || onTop.value.contains(one)))
-const saysOf = (button: Element) => {
-  const words = button.cloneNode(true) as Element
-  for (const other of words.querySelectorAll('.keys, .tip, .count')) other.remove()
-  return button.getAttribute('aria-label') ?? (words.textContent ?? '').replace(/\s+/g, ' ').trim()
-}
 const asked = (page: ShownPage) => page.all('[role=alertdialog], dialog').length
 const undos = (page: ShownPage) => page.all('.notice').filter((one) => one.textContent?.includes('Undo')).map((one) => one.textContent).join()
 /** What came of a press: a question, a form or an Undo; or else what the server took all the same. */
