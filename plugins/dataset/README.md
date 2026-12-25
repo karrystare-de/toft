@@ -18,6 +18,7 @@ Plugin `toft-dataset` (import `toft_dataset`), module `dataset`.
 | `dataset.check` | runtime | S0 | Check a lake table against quality rules: one verdict per rule, with sample rows. |
 | `dataset.contract` | main | S1 | Set a lake table's contract: quality rules every write to the table must keep. |
 | `dataset.contract_rules` | main | S0 | Read a lake table's contract rules, for a write or a check (none when it has none). |
+| `dataset.contracts` | main | S0 | Tell which lake tables have a contract that looks at other tables, and at which. |
 | `dataset.doctor` | main | S0 | Test the lakes: their folders, notes and contracts, and lake_table artifacts. |
 | `dataset.drop` | main | S1 | Drop a lake table: move its folder, every version, to the trash and archive its artifact. |
 | `dataset.facts` | main | S0 | Tell of lake tables what a list of them shows, a part at a time. |

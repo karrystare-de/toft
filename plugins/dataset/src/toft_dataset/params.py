@@ -73,6 +73,11 @@ class NewestParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class ContractsParams(Params):
+    """It takes none."""
+
+
+@dataclass(frozen=True, kw_only=True)
 class RowsParams(Params):
     """What the fetch verbs read: one lake table, at its latest version or at `@N`, or one
     SELECT over every active lake's tables. Exactly one of the two, refused otherwise as the

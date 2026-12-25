@@ -4,6 +4,7 @@ when it was committed. It looks at each table's log alone, so one bad table hide
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from datetime import datetime
 from pathlib import Path
@@ -58,6 +59,31 @@ def test_a_table_made_anew_in_its_place_has_the_number_and_another_id(t):
     (after,) = newest(t, "sales.orders")
     assert after["version"] == before["version"] == 0
     assert after["version_id"] != before["version_id"]
+
+
+COMMIT = b'{"commitInfo":{"timestamp":1000}}\n'
+LONG = b'{"pad":"' + b"x" * 2**20 + b'"}\n' + COMMIT
+
+
+@pytest.mark.parametrize(
+    ("text", "id_"), [(COMMIT, "8ba7c5436077b747"), (LONG, "26fa831e33cb84f6")]
+)
+def test_the_id_of_a_version_is_made_as_the_runs_that_keep_it_know_it(t, text, id_):
+    """The sha256 of the entry's first MB and of its size, 16 digits of it, as `sha256sum` gives
+    it. Made any other way, each pipeline that ran before would say that its inputs are newer."""
+    entry(t, "orders", 0).write_bytes(text)
+    (told,) = newest(t, "sales.orders")
+    assert (told["version_id"], told["at"]) == (id_, "1970-01-01T00:00:01+00:00")
+
+
+def test_another_entry_in_its_place_is_read_though_it_says_the_same_time(t):
+    """A list that is asked for again opens only the entries that are new since."""
+    path, ids = entry(t, "orders", 0), []
+    for text in (COMMIT, COMMIT + b"\n"):
+        path.write_bytes(text)
+        os.utime(path, ns=(10**18, 10**18))
+        ids.append(newest(t, "sales.orders")[0]["version_id"])
+    assert ids[0] != ids[1]
 
 
 def test_it_opens_no_table_and_leaves_no_run(t, monkeypatch):

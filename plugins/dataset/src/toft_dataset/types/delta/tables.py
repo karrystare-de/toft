@@ -30,7 +30,7 @@ from toft.core.ids import new_id
 from toft.core.packages import needs
 from toft.core.scoped_paths import ReadOnlyPath, ScopedPath
 from toft.core.sql import ident
-from toft_dataset.refs import DELTA_LOG, Located, is_there, table_not_found
+from toft_dataset.refs import DELTA_LOG, Located, TableRef, is_there, table_not_found
 from toft_dataset.types import IN_MAIN_OR_A_RUNTIME
 from toft_dataset.types.delta import commits, damage
 from toft_dataset.types.delta.columns import Fit, fits, key_columns
@@ -468,17 +468,14 @@ def stamp(found: Located) -> str:
         raise damage.why_unopened(found, exc) from None
 
 
-def told(found: Located, log: ReadOnlyPath) -> dict[str, Any]:
+def told(ref: TableRef, log: ReadOnlyPath) -> dict[str, Any]:
     """Which version the table is at, or the one it is named at (`@N`): the `version`, its
     `version_id` (`commits.info`) and when it was committed (`at`, None when its commit gives no
-    time). Its log is looked at, and the table is not opened (`commits.told`)."""
-    ref = found.ref
-    try:
-        entry = commits.told(log, ref.version)
-    except (OSError, ValueError) as exc:
-        raise damage.why_unopened(found, exc) from None
+    time). Its `log` is looked at, and the table is not opened (`commits.told`). One that can't be
+    looked into, or says nothing, is an OSError or a ValueError (`damage.why_unopened`)."""
+    entry = commits.told(log, ref.version)
     if entry is None and ref.version is None:
-        raise damage.why_unopened(found, FileNotFoundError())
+        raise FileNotFoundError
     if entry is None:
         raise HandlerError(
             ErrorCategory.NOT_FOUND,
