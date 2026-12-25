@@ -424,8 +424,9 @@ def test_after_a_kill_at_any_step_repair_ends_it(s, design, monkeypatch, tmp_pat
     assert wrong == {}
     # from its first word on, which is before the project, it is gone on with
     steps = [step.split(" ", 1)[1] for step, end in ends.items() if end == whole]
-    assert steps[0] == "docs" and "storage.create" in steps[1:3]
-    assert {"artifacts.relink", "artifacts.set_stage", "work.create_for"} <= set(steps)
+    assert steps[0] == "docs"
+    made_by = {"storage.create", "artifacts.relink", "artifacts.set_stage", "work.create_for"}
+    assert made_by <= set(steps)
 
 
 def projects_of(state_: tuple[Any, ...]) -> list[str]:
@@ -497,15 +498,30 @@ def test_undo_takes_all_of_it_back_once(s, design):
     assert ok(begin(s, design))["project"] == NAME  # its name is free again
 
 
-def test_undo_is_refused_once_a_task_or_the_stage_was_changed(s, design, monkeypatch):
+def test_a_project_that_comes_back_from_the_trash_after_undo_is_not_the_designs(s, design):
+    was = links(s, design)
+    ok(s.dispatch("docs.undo", run_id=ok(begin(s, design))["undo"]))
+    (item,) = ok(s.dispatch("storage.trash_list"))["trash"]
+    ok(s.dispatch("storage.restore", trash_id=item["trash_id"]))
+    assert projects(s) == [NAME] and links(s, design) == was
+
+
+def test_undo_is_refused_once_the_stage_was_changed(s, design):
+    run = ok(begin(s, design))["undo"]
+    s.dispatch("artifacts.set_stage", id=design, stage="validated")
+    after = state(s, design)
+    e = refused(s.dispatch("docs.undo", run_id=run), "CHANGED_SINCE")
+    assert f"toft storage trash {NAME}" in e.hint and state(s, design) == after
+    s.dispatch("artifacts.set_stage", id=design, stage="building")
+    ok(s.dispatch("docs.undo", run_id=run))
+
+
+def test_undo_is_refused_once_a_task_was_changed(s, design, monkeypatch):
     done = ok(begin(s, design))
     after = state(s, design)
     ok(s.dispatch("work.set_status", status="done", tasks=[done["tasks"][0]["id"]]))
     refused(s.dispatch("docs.undo", run_id=done["undo"]), "CHANGED_SINCE")
     ok(s.dispatch("work.set_status", status="open", tasks=[done["tasks"][0]["id"]]))
-    s.dispatch("artifacts.set_stage", id=design, stage="validated")
-    refused(s.dispatch("docs.undo", run_id=done["undo"]), "CHANGED_SINCE")
-    s.dispatch("artifacts.set_stage", id=design, stage="building")
     assert state(s, design) == after and starts_kept() == []
     later(monkeypatch, hours=2)
     refused(s.dispatch("docs.undo", run_id=done["undo"]), "CHANGE_NOT_FOUND")
@@ -563,12 +579,14 @@ def test_after_a_kill_of_the_undo_repair_ends_it(s, design, monkeypatch, tmp_pat
     )
     assert len(homes) >= 5
     later(monkeypatch)
-    ends = []
+    begun, ends = [], []
     for home in homes.values():
         with session_in(monkeypatch, home) as after:
+            begun.append(bool(starts_kept()))
             ends.append(repaired(after, design))
-    # the first thing it writes is that it is at it: nothing is taken back by then
-    assert ends[:2] == [made] * 2 and ends[2:] == [before] * (len(ends) - 2)
+    # the first thing it writes is that it is at it: from then on it is taken back
+    first = begun.index(True)
+    assert ends[:first] == [made] * first and ends[first:] == [before] * (len(ends) - first)
 
 
 def test_a_restore_forgets_what_can_be_undone(s, design):

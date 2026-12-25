@@ -198,7 +198,7 @@ it('makes one for two presses, and tells of it when the box was closed meanwhile
   const really = answers[`POST ${AT}/start`] as () => object
   answers[`POST ${AT}/start`] = () => new Promise((ok) => { answer = () => ok(really()) })
   const page = await box(answers)
-  await page.press('Ctrl+Enter')
+  await Promise.all([page.press('Ctrl+Enter'), page.press('Ctrl+Enter')]) // before the page is drawn again
   await page.press('Ctrl+Enter')
   await press(page.the('.form-box button', 'Create project'))
   expect(sent(page).length).toBe(1)
@@ -245,16 +245,16 @@ it('says so in a notice when it is refused after the box was closed', async () =
 it('goes on with one that stopped halfway, and shows Doctor when that can’t be', async () => {
   const answers = server()
   const really = answers[`POST ${AT}/start`] as () => object
-  answers[AT] = { ...REALS.design, unfinished_start: 'refunds-feed' }
+  answers[AT] = { ...REALS.design, unfinished_start: 'feed' } // the name it was given then
   answers[LINKS] = REALS.started_page // so far it came
   answers[`POST ${AT}/start`] = refused(409, 'START_UNFINISHED', 'starting the project refunds-feed stopped halfway', 'Let toft put it right.')
   const page = await design(answers)
-  const goOn = page.button('Go on with the project refunds-feed')
+  const goOn = page.button('Go on with the project feed')
   await press(goOn)
   expect(page.the('.form-box', '').textContent).toContain('stopped halfway')
   expect(page.all('.form-box input')).toEqual([])
   await page.press('Ctrl+Enter')
-  expect(sent(page)).toEqual([{ name: 'refunds-feed' }])
+  expect(sent(page)).toEqual([{ name: 'feed' }])
   expect(page.link('Open Doctor').getAttribute('href')).toBe('/l/acme/storage/doctor')
   await later(500)
   page.answers[AT] = REALS.design

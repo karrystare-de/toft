@@ -275,7 +275,7 @@ class Starting:
             if gone.errors[0].code != "CHANGE_NOT_FOUND":
                 gone.raise_for_error()
             if self.row.state == "undoing" and self.has_tasks():
-                raise self.stays("its tasks were made more than an hour ago")
+                raise self.stays("its tasks are kept for Undo no longer")
         design = self.design()
         if self.plan.moves and design.about["stage"] == BUILDING:
             set_stage(self.documents, design, self.plan.stage_was or stages(design)[0])
