@@ -3,6 +3,7 @@ a saved step and as a direct function, and what they say of text they could not 
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import warnings
@@ -455,6 +456,52 @@ def test_no_number_loses_a_digit(lakes):
     got = same(lakes, listed, "json_explode", column="body", path="$.l")["body"].to_pylist()
     assert got[::3] == list(NUMBERS.values()) and got[1::3] == [json.loads(t) for t in texts]
     assert got[2::3] == [f"[{n}]" for n in NUMBERS.values()]
+
+
+def test_each_of_many_long_numbers_in_one_value_keeps_its_digits(lakes):
+    one, two = "0.2222222222222222222222", "-3.3333333333333333333333"
+    inside = f'{{"a":{one},"b":[{two},{one},{two}],"t":"{one}","c":{two}}}'
+    table = bodies(f'{{"o": {inside}, "l": [{inside}, [{one},{two}]]}}')
+    got = same(lakes, table, "json_flatten", column="body").to_pylist()[0]
+    assert (got["o"], got["l"]) == (inside, f"[{inside},[{one},{two}]]")
+    listed = same(lakes, table, "json_explode", column="body", path="$.l")
+    assert listed["body"].to_pylist() == [inside, f"[{one},{two}]"]
+
+
+def test_what_toft_puts_round_a_long_number_can_stand_in_a_text(lakes):
+    """So nothing that a row holds is taken for it, beside a long number either."""
+    long, held = "0.12345678901234567890", ["\1toft:5", "\1toft:hello", '"\1toft:5"', "\1", "\1\1"]
+    held += [hashlib.md5(b"5").hexdigest() + "5"]
+    texts = [json.dumps({"v": v, "o": {"v": v}}) for v in held]
+    texts += [f'{text[:-1]}, "n": {long}, "l": [{long}]}}' for text in texts]
+    got = same(lakes, bodies(*texts), "json_flatten", column="body").to_pydict()
+    assert (
+        got["v"] == held * 2 and [json.loads(o) for o in got["o"]] == [{"v": v} for v in held] * 2
+    )
+    assert got["n"] == [None] * len(held) + [long] * len(held)
+    assert got["l"] == [None] * len(held) + [f"[{long}]"] * len(held)
+
+
+HELPERS = ("_whole", "_text", "_mark", "_exact", "_item", "_values", "_opened")
+
+
+@pytest.mark.parametrize("args", [{}, {"depth": 2}, {"keys": ["n", "o.n"]}, {"path": "$.l"}])
+def test_the_names_a_step_uses_inside_can_be_the_input_s(lakes, args):
+    """Its own column too, and in another case."""
+    long = "0.12345678901234567890"
+    text = f'{{"n": {long}, "o": {{"n": {long}}}, "l": [{long}]}}'
+    called = [*HELPERS, "_EXACT_2"]
+    table = pa.table({"id": [1, 2]} | {name: [text, '{"o": 1}'] for name in called})
+    op = "json_explode" if "path" in args else "json_flatten"
+    plain = same(lakes, bodies(text, '{"o": 1}'), op, column="body", **args)
+    for name in called:
+        got = same(lakes, table, op, column=name, **args)
+        assert got.column_names[:9] == ["id", *called]
+        others = [other for other in called if other != name]
+        rows_of = [text] * (got.num_rows - 1) + ['{"o": 1}']
+        assert all(got[other].to_pylist() == rows_of for other in others)
+        assert got[name].to_pylist() == plain["body"].to_pylist()
+        assert got.select(got.column_names[9:]).equals(plain.select(plain.column_names[2:]))
 
 
 def test_a_text_is_read_as_it_is(lakes):

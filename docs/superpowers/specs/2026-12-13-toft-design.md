@@ -6842,8 +6842,10 @@ an example.
   is another one the day a number is `"n/a"`, and rounds an id of 20 digits.
 - **No digit is lost.** DuckDB reads a number with a point or an exponent as a DOUBLE:
   `19.990000000000000000001` became 19.99 without a word. So a number of 16 signs or more, or
-  with an exponent of three digits, is put in quotes with a mark before DuckDB reads the text, and the
-  mark is taken off what comes out. Texts are gone over as wholes, so a number in one is not touched.
+  with an exponent of three digits, is put in quotes between two marks before DuckDB reads the text,
+  and they are taken off what comes out. The mark is the MD5 of the row's own text, so nothing that
+  stands in the text is taken for it. *Rejected:* a fixed mark, which a text can hold and then loses.
+  Texts are gone over as wholes, so a number in one is not touched.
 - **A row that can't be read is null, counted and told.** DuckDB's own functions fail on broken JSON
   with the row's text in the error. It takes `NaN`, `Infinity` and `[1,]` for JSON, which a cast makes
   a number of that is none; they are looked for, and count as not read. Of an object with a key twice it takes the first and other

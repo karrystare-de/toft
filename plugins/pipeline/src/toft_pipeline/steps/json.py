@@ -54,16 +54,16 @@ _LONG = r"-?[0-9.]{16,}(?:[eE][-+]?[0-9]+)?|-?[0-9.]+[eE][-+]?[0-9]{3,}"
 _MAY_BE_LONG = r"[0-9.]{16}|[0-9][eE][-+]?[0-9]{3}"
 # What DuckDB takes for JSON and is none, once the texts are out: NaN, Infinity, a last comma
 _LAX = r"(?i)nan|inf|,\s*[\]}]"
-_CUT = "chr(1)"  # in no JSON: a control character is written `\u0001` there
-_MARK = "toft:"  # after that character, what a long number in quotes begins with
 
 
 class _Json:
     """The JSON in a text column of `rows`, as a SELECT reads it. `twice` says of a text of JSON
     whether an object that the step looks into has a key twice: from the text and from what a
-    lambda may call its item. `source` is `rows` with three more columns: `whole` is the text, or
-    null when it is no JSON; `text` is null too when a key is there twice, so it has the rows that
-    are read; and `exact` is that text once more, in which a function of DuckDB loses no digit."""
+    lambda may call its item. `source` is `rows` with more columns: `whole` is the text, or null
+    when it is no JSON; `text` is null too when a key is there twice, so it has the rows that are
+    read; `exact` is that text once more, in which a function of DuckDB loses no digit; and `mark`,
+    null in a row with no long number, stands round each one there. It is the text's own MD5, and
+    nobody knows how to write a text that holds its own."""
 
     def __init__(self, rows: Input, column: str, twice: Callable[[str, str], str]) -> None:
         held = rows.columns[column]
@@ -73,43 +73,40 @@ class _Json:
                 "Write a list or a struct as JSON in an `add` step before this one: to_json(tags).",
             )
         self.rows, self.column = rows, ident(column)
-        names = ("_whole", "_text", "_exact", "_item")
-        self.whole, self.text, self.exact, self.item = (ident(free_name(n, rows)) for n in names)
+        names = ("_whole", "_text", "_mark", "_exact", "_item")
+        self.whole, self.text, self.mark, self.exact, self.item = (
+            ident(free_name(name, rows)) for name in names
+        )
         text = f"CAST({self.column} AS VARCHAR)"
         strict = f"NOT (regexp_matches({text}, {literal(_LAX)}) AND {_lax(text)})"  # few get so far
+        long = f"regexp_matches({self.text}, {literal(_MAY_BE_LONG)})"
         self.source = (
-            f"(SELECT *, {self._marked()} AS {self.exact} FROM (SELECT *, CASE WHEN NOT "
+            f"(SELECT *, {self._marked()} AS {self.exact} FROM "
+            f"(SELECT *, CASE WHEN {long} THEN md5({self.text}) END AS {self.mark} FROM "
+            "(SELECT *, CASE WHEN NOT "
             f"{twice(self.whole, self.item)} THEN {self.whole} END AS {self.text} FROM "
             f"(SELECT *, CASE WHEN json_valid({text}) AND {strict} THEN {text} END AS {self.whole} "
-            f"FROM {rows.view})))"
+            f"FROM {rows.view}))))"
         )
 
     def _marked(self) -> str:
-        """The text with each long number in it in quotes, marked. The texts in it are gone over as
-        wholes, so a number in one is left as it is."""
+        """The text with each long number in it in quotes, between two marks. The texts in it are
+        gone over as wholes, so a number in one is left as it is."""
+        opened, closed = f"'\"' || {self.mark}", f"{self.mark} || '\"'"
         cut = (
             f"regexp_replace({self.text}, {literal(f'({_TEXT})|({_LONG})')}, "
-            rf"'\1' || {_CUT} || '\2' || {_CUT}, 'g')"
+            rf"'\1' || {opened} || '\2' || {closed}, 'g')"
         )
-        numbers = f"replace({cut}, {_CUT} || {_CUT}, '')"  # a text has both behind it
-        quoted = (
-            f"regexp_replace({numbers}, {_CUT} || '([^' || {_CUT} || ']*)' || {_CUT}, "
-            rf"""'"\\u0001{_MARK}\1"', 'g')"""
-        )
-        return (
-            f"CASE WHEN regexp_matches({self.text}, {literal(_MAY_BE_LONG)}) THEN {quoted} "
-            f"ELSE {self.text} END"
-        )
+        numbers = f"replace({cut}, {opened} || {closed}, '')"  # a text has both behind it
+        return f"CASE WHEN {self.mark} IS NULL THEN {self.text} ELSE {numbers} END"
 
     def unmarked(self, values: str) -> str:
         """The list of texts `values`, which come out of `exact`, with no mark left in them."""
-        item, mark = self.item, f"{_CUT} || '{_MARK}'"
-        inside = rf"""'"\\u0001{_MARK}([^"]*)"'"""
+        item, mark = self.item, self.mark
+        bare = f"replace(replace({item}, '\"' || {mark}, ''), {mark} || '\"', '')"
         return (
-            f"list_transform({values}, lambda {item}: "
-            f"CASE WHEN starts_with({item}, {mark}) THEN substr({item}, {len(_MARK) + 2}) "
-            rf"""WHEN contains({item}, '"\u0001{_MARK}') """
-            rf"THEN regexp_replace({item}, {inside}, '\1', 'g') ELSE {item} END)"
+            f"CASE WHEN {mark} IS NULL THEN {values} ELSE "
+            f"list_transform({values}, lambda {item}: replace({bare}, {mark}, '')) END"
         )
 
     def count(self, *tests: str) -> list[int]:
