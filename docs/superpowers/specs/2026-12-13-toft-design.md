@@ -7620,10 +7620,29 @@ place where every button registers its key. The keys it replaces are gone the sa
 | Clear the filters | Alt+X |
 | Show more rows | Alt+M |
 | Undo | Ctrl+Z outside a field; Alt+Z too |
+| Fold or open the menu | Ctrl+\, also inside a text *(owner, ticket 112)* |
 
 Alt+Z is the second key for Undo, never the one a notice shows: UniKey can use it to switch
 Vietnamese typing. In a SQL box Ctrl+Enter runs the words that are picked, else the statement that
 the cursor is in.
+
+The letters after G, as the owner approved them (ticket 112). The menu shows them, and so does a list
+that opens a third of a second after G. Quick capture has none, as it has a key of its own.
+
+| Group | After G |
+|---|---|
+| Home | Today **T**, Inbox **I**, Quick capture **none**, Search and commands **F**, Weekly review **W** |
+| Work | Tasks **K**, Schedule **C**, Initiatives **V** |
+| Knowledge base | Knowledge home **H**, Document page **E**, Daily log **Y**, Library **B**, Knowledge graph **G**, Templates **M**, Review queue **X** |
+| Design space | Design library **D L**, New design **D N**, Design page **D P** |
+| Data | Lakes **L**, Sources **D S**, Queries **Q**, Pipelines **P**, Dictionaries **D I** |
+| Build | Projects **J**, Notebooks **N**, Tools **O**, Runtimes **U** |
+| Operations | Runs and jobs **R**, Artifacts **A** |
+| Safety and admin | Vault **S V**, Promote **S P**, Tenants and settings **S T**, Storage, Doctor and backups **S D** |
+| Global | Global schedule and metrics **0** |
+
+No page takes Alt+I while a text of several lines has the cursor: Edge keeps it for itself there, and
+the page hears no key at all after it *(tried in Edge on 2026-12-25)*.
 
 ### What the screen review settled *(owner, 2026-12-25)*
 
@@ -7638,11 +7657,13 @@ criteria of the tickets that were still open.
   case, words in any order. What has the marks as they were typed comes first.
 - **A Scratch page for each level** (screen 21) holds SQL that has no name: several statements in one
   text, kept as it is typed, on a profile or on the level's lake tables. It only reads. A change to
-  data stays an operation with a form, which asks twice.
+  data stays an operation with a form, which asks twice. While production is open, a red band over the
+  box says until when, with "Ask again from now on". A statement on the lakes can't be saved as a query
+  yet: the button is grey and says why *(owner, ticket 112)*.
 - **Rows leave the grid:** Ctrl+C copies the cells that are picked, a button copies them with their
   column names, and "Save all rows" opens the download's form, filled in. Where Excel would round a
   number (more than 15 digits), the notice says so. Find and sort work on the rows that came, and
-  say that.
+  say that. A third press on a column's head brings back the order they came in *(owner, ticket 112)*.
 - **Names as you type,** in two steps: first SQL words, lake tables and the last result's columns;
   then the table and column names of a profile. Those are loaded only when the owner asks, are kept in
   the tenant with their date, and never leave it but in its backups. The later phase's Sources take
@@ -7661,13 +7682,19 @@ criteria of the tickets that were still open.
   inside the console follows it. A page of a document that is printed stays light.
 - **Levels are told apart:** each tenant has a colour that toft gives it and the owner can change, on its
   dot, its name, a line under the header and the tab's icon. A tenant keeps its number; archived ones
-  stand under "More".
+  stand under "More". The tab's icon is the tenant's letter, white on its colour. A colour that another
+  tenant has is swapped with it, with Undo *(owner, ticket 112)*.
 - **Capture from any program:** `toft capture --window` opens a small window that works without the
   console, on a key the owner gives its Start-menu shortcut (Ctrl+Alt+J is offered; Windows allows no
   Space there). One command makes the shortcut, and only on request. It names the level it saves to,
-  large and in its colour: the one last worked in, and Alt+1 to 9 change it.
+  large and in its colour: the one last worked in, and Alt+1 to 9 change it. After it saved, it says
+  where the thing went, offers Undo and closes itself after 2.5 seconds, unless "Keep it open" is ticked
+  *(owner, ticket 112)*.
 - **Words at a line's end are read,** English ones only: a day (`fri`, `24 Dec`), `!high`, `#tag`. They
-  are shown as chips, and one press puts them back into the title.
+  are shown as chips, and one press puts them back into the title. A note that ends in a day or `!high`
+  stays a note, with the words in its title; Alt+T makes it a task *(owner, ticket 112)*.
+- **Start here** stands on Today of an empty tenant. "New tenant" opens that page, and "Three things to
+  do first" on the tenant's own page goes *(owner, ticket 112)*.
 - **Copy as update** gives plain lines under Done, In progress, Waiting and Next, titles as they are
   written; lines can be unticked first.
 - **Doctor warns of old backups:** none in seven days (a config field), or a folder on the same physical

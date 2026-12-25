@@ -26,3 +26,6 @@ step.
 ## Comments
 
 - 2026-12-25: `console/src/editor/sql.ts` only colours, and `editor.ts` loads no completion.
+- 2026-12-25, from the approved mockup (ticket 112): the list opens after two letters
+  or a dot, or with Ctrl+Space; Enter or Tab takes a name. With no names loaded it says so and offers
+  "Load the names".
