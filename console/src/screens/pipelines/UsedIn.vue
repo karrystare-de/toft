@@ -25,7 +25,7 @@ const lines = computed(() => [
   ...(props.uses?.may ?? []).map(({ name }) => ({ name, how: 'may use it: toft can’t read all of it' })),
 ])
 const contracts = computed(() => (props.uses?.contracts ?? []).map(({ table, readable }) => ({
-  table, how: readable ? 'its contract looks at it, and refuses a write once it is gone' : 'its contract may look at it: toft can’t read that',
+  table, how: readable ? 'its contract looks at it: a write there is refused once it is gone, unless the rule only warns' : 'its contract may look at it: toft can’t read that',
 })))
 const shown = computed(() => (all.value || lines.value.length <= FIRST ? lines.value : lines.value.slice(0, FIRST)))
 const list = useTemplateRef('list')

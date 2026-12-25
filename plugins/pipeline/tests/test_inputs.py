@@ -20,8 +20,8 @@ from toft_pipeline.document import digest
 from toft_pipeline.inputs import Inputs, InputState, NewerTable, in_words
 from toft_pipeline.touches import Source, SourceKind
 
-from .conftest import ok, refused
-from .running import NoArgs, chain, orders, run, version_id
+from .conftest import ok, real_session, refused
+from .running import Look, NoArgs, chain, orders, run, version_id
 from .test_overview import overview, personals  # noqa: F401
 from .test_run_index import MARKER, past
 from .test_saved import catalog_file, edit
@@ -588,6 +588,24 @@ def test_one_whose_every_run_failed_has_to_run_first_and_one_nobody_ran_is_a_dra
     edit("UPDATE runs SET status = 'failed' WHERE pipeline_id = ?", overview(lakes)["draft"]["id"])
     assert of(lakes, "draft")["state"] == "no_good_run"
     assert (of(lakes, "second")["state"], of(lakes, "second")["after"]) == ("after", ["draft"])
+
+
+def test_one_that_runs_now_goes_first_only_when_it_never_ran_well(lakes):
+    put(lakes, "sales.a")
+    made(lakes, "second", "sales.a", "sales.b")
+    first = chain(LAKE, ("look", {}), write(), name="first")
+    ok(lakes.dispatch("pipeline.save", document=first))
+    seen: list[str] = []
+
+    def look(folder: Path) -> None:
+        with real_session() as other:
+            seen.append(words(other, "second"))
+
+    Look.act = look
+    ok(lakes.dispatch("pipeline.run", name="first"))
+    ok(lakes.dispatch("pipeline.run", name="second"))
+    ok(lakes.dispatch("pipeline.run", name="first"))
+    assert seen == ["Run first: first", "No input is newer"]
 
 
 def test_one_that_reads_a_pinned_version_waits_for_nobody_and_none_waits_for_itself(lakes):

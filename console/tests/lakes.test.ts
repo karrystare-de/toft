@@ -331,6 +331,7 @@ describe('a table', () => {
     const side = page.the('section', 'Links and place')
     expect(textOf(side)).toContain('Looking for the pipelines that use it…')
     expect(textOf(side)).not.toContain('No pipeline')
+    expect(textOf(side)).not.toContain('contract') // whether one looks at it is not known yet, which is no answer
     expect(page.of('/pipelines/uses').map(({ query }) => query)).toEqual([{ table: ORDERS.table }])
     const [first] = uses.pipelines
     const through = [{ table: 'sales.facts', steps: ['facts'] }]
@@ -342,7 +343,7 @@ describe('a table', () => {
     expect([...list.children].map((line) => textOf(line))).toEqual(['by_region reads it in step orders, writes it in steps store, again', 'facts writes sales.facts, whose contract looks at it, in step facts', 'spoilt may use it: toft can’t read all of it'])
     expect(page.link('by_region').getAttribute('href')).toBe('/l/acme/pipelines/by_region')
     const looking = page.the('ul', 'Tables whose contract looks at this table')
-    expect([...looking.children].map((line) => textOf(line))).toEqual(['sales.facts its contract looks at it, and refuses a write once it is gone', 'sales.bad its contract may look at it: toft can’t read that'])
+    expect([...looking.children].map((line) => textOf(line))).toEqual(['sales.facts its contract looks at it: a write there is refused once it is gone, unless the rule only warns', 'sales.bad its contract may look at it: toft can’t read that'])
     expect(page.link('sales.bad').getAttribute('href')).toBe('/l/acme/lakes/sales.bad')
     const none = { pipelines: [], may: [], contracts: [], said: [] }
     const nowSays = async (answer: object) => {
