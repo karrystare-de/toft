@@ -504,6 +504,12 @@ the tenant's `TOFT_HOME/tenants/<tenant>/catalogs/notes.sqlite`.
   So a handler that calls one there is refused, `DISPATCH_IN_TRANSACTION`: call it first, and
   take the lock for your own rows. The refusal knows the calling thread's transactions
   (`held_catalog`), not one that is open on another thread.
+- **Kept open between uses.** `with catalog.kept():` opens it at its first use and closes it at
+  the end of the block, for uses that other work comes between: run history is written as a call
+  starts and as it ends, and to open and close it takes longer than either. Between two uses it
+  has no transaction, so nothing waits for it. `close_kept()` closes what this thread keeps so,
+  until its next use: a restore calls it before it renames the level's folders, as its own run
+  has the history open.
 - **Windows.** A catalog's connection belongs to the thread that opened it. Close it (leave
   its `with` block) before deleting or moving its file: Windows refuses to delete an open file.
 - **A catalog that a restore replaced.** A backup's copy takes the catalog's place, and the

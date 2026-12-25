@@ -1650,6 +1650,23 @@ after it.
   sanitized params, the result contract, and `artifacts` (the ids the operation touched).
 - The Dispatcher writes through the `RunStore` protocol that `runs` implements, injected when
   the session is built.
+- **A run's start is written by itself, and its history is opened once** *(call)*. The start can't
+  wait for the end: a killed call must be seen as left behind, and a restore and an archive read
+  the `running` rows of other processes. No lock may be held while the work runs. But to open and
+  close the catalog for each of the two took half of a short call. Options, with the time of a
+  short call and of one that makes ten (on a Linux runner; before: 4.2 and 35 ms):
+  - A: the call's thread keeps the connection open from its start to its end, for the calls it makes
+    there too, with no transaction between two writes. 3.1 and 12 ms.
+  - B: the session keeps one. It saves the last opening too (1.3 ms), but an idle notebook then has
+    the file open for days, and so has each thread of the console: SQLite's connections belong to
+    their threads, so a restore could not close those before it moves the folder.
+  - C: a read is written at its end only. No quicker than A, and a read that is killed, or runs for
+    an hour, is seen by nobody, a restore included.
+  - D: the start's connection closes without folding SQLite's own log into the file. About half of
+    what A saves on one call, and each call it makes still opens the file twice.
+
+  **A.** A restore closes what its thread keeps open before it renames the folders
+  (`toft.core.catalog.close_kept`), so its own run ends in the history it put there.
 - **Params are sanitized** before storing: secret fields and every bind value are dropped,
   and an `unrecorded` field (a batch's names) is kept as how many it holds. A bind that is a
   constant of a saved document is no secret: a handler says so (`mark_open`), and only the

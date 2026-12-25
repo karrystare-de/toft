@@ -12,7 +12,8 @@ import pytest
 
 from toft.console.screens.vault import ROUTES
 from toft.core.ids import new_id
-from toft.core.tenant import toft_home
+from toft.core.tenant import TenantContext, toft_home
+from toft.runs.catalog import RunCatalog
 from toft.session import Session, TenantCommands
 from toft.testing import MemoryClipboard, MemorySecrets, inline_session, make_tenants
 from toft.vault.configs import VaultConfig
@@ -163,6 +164,19 @@ def test_an_archived_profile_is_reached_by_its_id_and_has_its_own_runs(page):
     add(page)
     was, now = (said(page.get(f"{VAULT}/profile/{one}")) for one in (old, "erp"))
     assert was["profile"]["archived_at"] and was["profile"]["id"] == old
+    assert [run["operation"] for run in was["runs"]] == ["vault.archive", "vault.add"]
+    assert [run["operation"] for run in now["runs"]] == ["vault.add"]
+
+
+def test_an_archive_that_took_no_millisecond_is_among_the_profile_s_runs(page):
+    """Its run began when the profile was archived, as far as both times tell."""
+    old = add(page)["id"]
+    run_id = said(archive(page))["run_id"]
+    at = said(page.get(f"{VAULT}/profile/{old}"))["profile"]["archived_at"]
+    with RunCatalog.for_tenant(TenantContext.at(toft_home(), "acme")) as cat, cat.transaction():
+        cat.execute("UPDATE runs SET started_at = ? WHERE id = ?", (at, run_id))
+    add(page)
+    was, now = (said(page.get(f"{VAULT}/profile/{one}")) for one in (old, "erp"))
     assert [run["operation"] for run in was["runs"]] == ["vault.archive", "vault.add"]
     assert [run["operation"] for run in now["runs"]] == ["vault.add"]
 
