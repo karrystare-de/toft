@@ -29,6 +29,7 @@ A draft is no run, and no search finds it."""
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -92,14 +93,15 @@ class LeftOut:
 
     lines: Mapping[str, tuple[int, ...]]
     texts: tuple[str, ...]
+    of: str = "`{}`"  # how it calls one of them
 
     @property
     def issue(self) -> Issue:
         """The warning that the draft has none of it."""
         what = [
-            f"line{'s' if len(lines) > 1 else ''} {ranges(lines)} of `{name}`"
+            f"line{'s' if len(lines) > 1 else ''} {ranges(lines)} of {self.of.format(name)}"
             for name, lines in self.lines.items()
-        ] + [f"`{name}`" for name in self.texts]
+        ] + [self.of.format(name) for name in self.texts]
         some = len(what) > 1 or any(len(lines) > 1 for lines in self.lines.values())
         return Issue(
             "SECRET_IN_TEXT",
@@ -129,7 +131,7 @@ class Draft(ArtifactsHandler):
         refuse_unknown(cat, of)
         if p.run_id is not None and (p.texts is None or not is_id(p.run_id)):
             raise invalid("`run_id` is the run that saves `texts`", "Pass both, or neither.")
-        rest, was, left_out = None, None, None
+        rest, was, left_out, old = None, None, None, None
         if p.texts is not None:
             fields = {f.name: f for f in describe(params)}
             was = checked(p.was or {}, fields)
@@ -139,9 +141,10 @@ class Draft(ArtifactsHandler):
                 if text != was.get(name, "") and text not in ([], [""])
             }
             rest, left_out = without_credentials(typed)
+            was, old = without_credentials(was)
         row, kept, late, went = keep(cat, p.save, of, rest, was, p)
-        if went and left_out is not None:
-            cat.empty_log()  # it is overwritten in the file, and the log still has it
+        if cat.log_is_due or (went and left_out is not None):
+            cat.empty_log(waits=False)  # it is overwritten in the file, and the log still has it
         report: Report = {
             "kept": kept,
             "draft": row.texts is not None,
@@ -154,6 +157,8 @@ class Draft(ArtifactsHandler):
             lines = {name: list(of_it) for name, of_it in left_out.lines.items()}
             report["left_out"] = {"lines": lines, "texts": list(left_out.texts), "rest": rest or {}}
             warnings.append(left_out.issue)
+        if old is not None:
+            warnings.append(dataclasses.replace(old, of="what `{}` was before").issue)
         return {**report, WARNINGS: warnings}
 
     def params_of(self, save: str) -> type[Params]:
@@ -180,6 +185,8 @@ class TypedTexts(Read):
         # one of personal's is typed on in personal alone
         if levels.own is not None and not (personal is not None and levels.from_tenant):
             row = levels.own.draft(p.save, of)
+            if levels.own.log_is_due:  # another was reading as a password went from the drafts
+                levels.own.empty_log(waits=False)
         row = row or DraftRow(save=p.save, of=of)
         return {
             "save": row.save,

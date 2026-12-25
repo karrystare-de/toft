@@ -98,9 +98,11 @@ def test_two_active_ones_never_share_a_name(s):
     error = refused(
         s.dispatch("work.initiative_create", name="BILLING", goal=GOAL), "INITIATIVE_EXISTS"
     )
-    assert "Billing" not in error.message
+    assert ("Billing" in error.message, error.param) == (False, "name")
     other = start(s, "Payroll")
-    refused(update(s, other, name="billing"), "INITIATIVE_EXISTS")
+    assert refused(update(s, other, name="billing"), "INITIATIVE_EXISTS").param == "name"
+    secret = update(s, other, name="password=hunter2-hunter2")
+    assert refused(secret, "SECRET_IN_TEXT").param == "name"
     assert names(s) == ["Payroll", "Billing"]
     artifact(s, "set_status", id=first, status="archived")
     second = start(s, "Billing")  # the name is free again

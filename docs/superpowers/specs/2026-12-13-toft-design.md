@@ -8439,7 +8439,8 @@ criteria of the tickets that were still open.
   from (`was`), and the server refuses it when that is no longer there, so it holds between two looks of
   the page too.
 - **A refusal is about a field** when the operation says so: `HandlerError.param`, and `about(param)`
-  around what reads one. The console's form shows it there, and never guesses it from the words. The form
+  around what reads one. A part of a call may name a param of its own, so the Dispatcher lets out only
+  those that the call has. The console's form shows it there, and never guesses it from the words. The form
   stays as it was typed, with the focus in that field.
 - **Ctrl+Z after a discard** *(with ticket 118)*. Something new that is typed in that place holds the
   undo of the discard back, as it would replace it. A press then names that, and the next one goes on to

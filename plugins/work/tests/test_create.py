@@ -81,7 +81,8 @@ def test_what_is_no_day_or_no_rule_is_refused_before_anything_is_made(s, given, 
 
 @pytest.mark.parametrize(
     ("param", "value"),
-    [("title", "two\nlines"), ("due", "fryday"), ("repeat", "each full moon"),
+    [("title", "two\nlines"), ("title", "password=hunter2-hunter2"), ("due", "fryday"),
+     ("repeat", "each full moon"),
      ("description", "a" * 100_001), ("description", "password=hunter2-hunter2"),
      ("parent", "Nothing"), ("initiative", "Nothing")],
 )  # fmt: skip

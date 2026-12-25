@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import shutil
 import sqlite3
+import time
 from collections.abc import Iterator
 from contextlib import closing
 from typing import Any
@@ -97,11 +98,13 @@ def test_a_text_of_elsewhere_is_not_replaced_unseen(s, a):
     assert typed(s, a)["texts"] == {"text": "three"}
 
 
+CATALOG = "tenants/acme/catalogs/artifacts.sqlite"
+
+
 @pytest.fixture
 def reader(s, home) -> Iterator[None]:
     """Another program has the catalog open: so SQLite doesn't empty its log by itself."""
-    path = home / "tenants" / "acme" / "catalogs" / "artifacts.sqlite"
-    with closing(sqlite3.connect(path)) as con:
+    with closing(sqlite3.connect(home / CATALOG)) as con:
         con.execute("SELECT count(*) FROM links").fetchall()
         yield
 
@@ -122,6 +125,35 @@ def test_a_line_with_a_password_is_left_out_and_said_and_is_in_no_file(s, a, hom
     assert b"password=hunt" not in catalog_bytes(home)
     assert MARKER.encode() not in catalog_bytes(home)
     assert MARKER.encode() not in catalog_bytes(home, name="runs")
+
+
+def test_what_it_said_before_is_held_against_the_same_rule(s, a, home):
+    was = {"text": f"one\npassword={MARKER}\nthree"}
+    result = s.dispatch("artifacts.draft", save=SAVE, of=a, texts={"text": "two"}, was=was)
+    assert (ok(result)["left_out"], typed(s, a)["was"]) == (None, {"text": "one\nthree"})
+    (warning,) = result.warnings
+    assert warning.code == "SECRET_IN_TEXT"
+    assert "line 2 of what `text` was before holds" in warning.message
+    assert MARKER.encode() not in catalog_bytes(home)
+    both = {"texts": {"text": f"password={MARKER}"}, "was": was}
+    said = s.dispatch("artifacts.draft", save=SAVE, of=a, base=1, **both)
+    assert [w.code for w in said.warnings] == ["SECRET_IN_TEXT"] * 2
+
+
+def test_a_half_typed_password_leaves_the_log_once_nobody_reads(s, a, home, reader):
+    """SQLite can't empty its log while another is in the middle of a read: the next question of
+    the page does, and nobody waits for it."""
+    draft(s, a, texts={"text": "password=hunt"}, writer="p", number=1)  # not one yet
+    with closing(sqlite3.connect(home / CATALOG, isolation_level=None)) as other:
+        other.execute("BEGIN")
+        other.execute("SELECT count(*) FROM links").fetchall()
+        began = time.monotonic()
+        draft(s, a, texts={"text": f"password={MARKER}"}, writer="p", number=2)
+        typed(s, a)
+        assert time.monotonic() - began < 2  # SQLite would wait 5 s for it, each time
+        assert b"password=hunt" in catalog_bytes(home)
+    typed(s, a)
+    assert b"password=hunt" not in catalog_bytes(home)
 
 
 def test_a_text_that_is_all_password_leaves_the_others(s, home):
