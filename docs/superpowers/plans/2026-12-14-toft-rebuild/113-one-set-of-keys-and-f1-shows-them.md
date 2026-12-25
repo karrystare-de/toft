@@ -7,7 +7,7 @@ that work on this page now.
 starting a project from a design, 97 The vault screen and copy without showing, 98 Use here:
 personal items in a tenant, 112 Mockups: what the screen review adds
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "One set of keys", "Console QoL"
 
