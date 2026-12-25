@@ -26,14 +26,14 @@ onMounted(() => {
     <ErrorBox :issue="why">
       <div class="row">
         <template v-if="help.scope_trash_id">
-          <KeyButton ref="first" act="confirm" look="main" :key-when="inBox" :unavailable="waits" @press="emit('first')">Restore the scope first</KeyButton>
+          <KeyButton ref="first" act="yes" look="main" :unavailable="waits" @press="emit('first')">Restore the scope first</KeyButton>
         </template>
         <template v-else-if="help.free">
           <label class="labelled grow">
             <span>Bring it back as</span>
             <input ref="field" v-model="typed" type="text" class="line mono grow" maxlength="255" spellcheck="false" autocomplete="one-time-code" form="nowhere">
           </label>
-          <KeyButton act="confirm" look="main" :key-when="inBox" :unavailable="waits ?? (typed.trim() ? null : 'Type a name first')" @press="emit('as', typed.trim())">Restore as this</KeyButton>
+          <KeyButton act="confirm" look="main" :key-when="inBox" :unavailable="waits ?? (typed.trim() ? null : 'Type a name first')" @press="emit('as', typed.trim())">Use this name</KeyButton>
         </template>
         <KeyButton ref="leave" act="cancel" @press="emit('leave')">Leave it in the trash</KeyButton>
       </div>

@@ -494,7 +494,7 @@ def test_a_job_that_ended_waits_in_an_archived_tenant_and_is_collected_once_it_i
     assert left_in_temp() == NOTHING and jobs() == []
 
 
-def test_nothing_that_tidies_up_takes_a_job_that_waits(s, monkeypatch):
+def test_nothing_that_tidies_up_takes_a_job_that_waits(s, monkeypatch, capsys):
     """A sweep, and every doctor, a month after."""
     run_id = left(s)
     s.close()
@@ -504,7 +504,10 @@ def test_nothing_that_tidies_up_takes_a_job_that_waits(s, monkeypatch):
     with session() as archived:
         ok(archived.dispatch("sessions.doctor"))
         assert not ok(archived.dispatch("storage.doctor")).warnings
-    assert main(["--tenant", "acme", "doctor"]) == 0
+    capsys.readouterr()
+    main(["--tenant", "acme", "doctor"])
+    found = [line for line in capsys.readouterr().out.splitlines() if line.endswith(": found")]
+    assert found == ["backup.doctor: found"]  # nothing backed it up before it was archived
     unchanged(run_id)
 
 
