@@ -13,7 +13,7 @@ from typing import Literal
 
 from toft.core.dsl import Compiled
 from toft.core.params import Params
-from toft.core.sql import VALUE_NOT_TAKEN, fitted, ident, literal
+from toft.core.sql import ident, literal
 from toft_pipeline._common import bad_args
 from toft_pipeline.ops import Columns, Input
 from toft_pipeline.steps.shared import (
@@ -34,7 +34,6 @@ from toft_pipeline.steps.types import (
     ONLY_NULLS,
     alike,
     as_keys,
-    common,
     comparable,
     own_type,
     read,
@@ -163,16 +162,9 @@ def _join(args: JoinArgs, inputs: tuple[Input, ...]) -> Compiled:
 
 def _in_one_type(parts: Parts, name: str, values: Sequence[str], types: Sequence[str]) -> list[str]:
     """The SQL of each of `values`, columns of these `types` that make the one column `name`, as
-    the type for all of them: each number as it is, or VALUE_NOT_TAKEN."""
-    made = common(types)
-    if made is None:
-        return [*values]
-    error = parts.error(
-        VALUE_NOT_TAKEN,
-        f"a number has too many digits for {made}, the type for that column of all inputs",
-        f"The column is `{name}`. Make it one type in a `cast` step before this one.",
-    )
-    return [fitted(value, type_, made, error) for value, type_ in zip(values, types, strict=True)]
+    the type for all of them."""
+    hint = f"The column is `{name}`. Make it one type in a `cast` step before this one."
+    return parts.in_one_type(values, types, "that column of all inputs", hint)
 
 
 def _aliases(left: Input, right: Input) -> tuple[str, str]:

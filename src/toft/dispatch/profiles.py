@@ -13,13 +13,17 @@ from __future__ import annotations
 
 import difflib
 import re
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from abc import abstractmethod
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import asdict, dataclass, field
+from typing import TYPE_CHECKING, Any, ClassVar
 
+from toft.contracts import Issue
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError, with_names
+from toft.core.params import Params
 from toft.core.shell import word
+from toft.dispatch.handler import Handler, Outcome, Request
 
 if TYPE_CHECKING:
     from toft.dispatch.handler import HandlerContext
@@ -28,6 +32,10 @@ if TYPE_CHECKING:
 RESOLVE = "vault.resolve"  # a profile's platform and settings, never its secret
 SECRET = "vault.secret"
 PORT_FIX = "--settings port=N"
+NAMES_PROFILE = "names_profile"  # `<module>.names_profile`, a `NamesProfile`
+NAMES_NOT_TOLD = "NAMES_NOT_TOLD"  # something may name a profile, and nobody can tell
+NAMED_SHOWN = 100  # of the things of one module that name a profile
+UNREAD_SHOWN = 3  # of those that can't be read, in the warning's words
 _PORT = re.compile(r"[0-9]{1,9}")
 
 
@@ -136,3 +144,67 @@ def port_in_range(profile: str, port: int) -> None:
     """SETTINGS_INVALID for a port no server has, also one read from an address."""
     if not 0 < port < 65536:
         raise settings_invalid(profile, "its `port` is not 1 to 65535", PORT_FIX)
+
+
+# -- what names a profile --------------------------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class NamesProfileParams(Params):
+    profile: str = field(metadata={"help": "The profile's name, in any case."})
+
+
+@dataclass(frozen=True)
+class Naming:
+    """Something the owner keeps that names a profile: its artifact's type, and its name."""
+
+    type: str
+    name: str
+
+
+class Unread(Naming):
+    """One that may name the profile, but this toft can't read it: it is damaged, say, or was
+    saved by a newer toft."""
+
+
+class NamesProfile(Handler):
+    """Tell what the module keeps that names a vault profile, and fails without it.
+
+    A module that keeps calls for later (a saved pipeline, a preset, a project's secrets) has a
+    `<module>.names_profile` of this base; the vault asks each (`vault.named_by`), so it knows of
+    none of them. It tells of the call's own level, the first `NAMED_SHOWN` by name and how many
+    there are. What it can't read is never left out in silence: a `NAMES_NOT_TOLD` warning counts
+    it, and names the first."""
+
+    params_cls = NamesProfileParams
+    safety_tier = "S0"
+    hidden = True
+    reads_only = True
+    history_keys = ("total",)
+    show: ClassVar[str] = ""  # the command that shows one of its things, and what is wrong with it
+
+    def on_handle(self, request: Request[NamesProfileParams]) -> Outcome:
+        found = sorted(self.naming(request.params.profile.lower()), key=lambda one: one.name)
+        unread = [one for one in found if isinstance(one, Unread)]
+        named = [asdict(one) for one in found if not isinstance(one, Unread)]
+        return Outcome(
+            report={"named": named[:NAMED_SHOWN], "total": len(named)},
+            warnings=(self._not_told(unread),) if unread else (),
+        )
+
+    @abstractmethod
+    def naming(self, profile: str) -> Iterable[Naming]:
+        """Each thing, once, that names the profile `profile`, given in lower case, as the vault
+        compares names; as `Unread` one that can't be read and so may name it."""
+
+    def _not_told(self, unread: Sequence[Unread]) -> Issue:
+        names = ", ".join(f"{one.type} {one.name}" for one in unread[:UNREAD_SHOWN])
+        if len(unread) > UNREAD_SHOWN:
+            names += f" and {len(unread) - UNREAD_SHOWN} more"
+        look = f": {self.show}" if self.show else ""
+        return Issue(
+            NAMES_NOT_TOLD,
+            f"{self.module} has {len(unread)} that can't be read, and that may name the profile: "
+            f"{names}",
+            f"Look at each before you archive the profile{look}",
+        )

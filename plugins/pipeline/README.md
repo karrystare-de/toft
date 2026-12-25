@@ -17,6 +17,7 @@ Plugin `toft-pipeline` (import `toft_pipeline`), module `pipeline`.
 | `pipeline.diff` | main | S0 | Compare two revisions of a pipeline: what changed in its document from A to B. |
 | `pipeline.list` | main | S0 | List the pipelines by name, each with its latest revision and its last run. |
 | `pipeline.load` | main | S0 | Load a pipeline's document, the latest or another revision, with why it can't run if so. |
+| `pipeline.names_profile` | main | S0 | Tell the pipelines whose latest revision connects with a vault profile. |
 | `pipeline.overview` | main | S0 | Tell of each pipeline what a page that lists them shows. |
 | `pipeline.prepare` | main | S1 | Make the runtime a run of a pipeline needs, or bring it up to date, and run nothing. |
 | `pipeline.record_run` | main | S0 | Write in the run index that a run began, or how it ended, once. |
@@ -305,6 +306,114 @@ refused, and nothing is overwritten that you didn't name.
   (`LOOKUP_KEY_TWICE`), once a row looks it up. So do two keys of a `mapping` that are one in the
   column's type, as `"1"` and `"01"` are for a whole number. In a dry run that read only the first
   rows of the second input, a missing key is a warning and gives null: a real run reads it whole.
+
+*Groups and other shapes.*
+
+| Step | Args | What it does |
+|---|---|---|
+| `group_by` | `keys`, `agg`, `rollup`, `cube`, `grouping_sets` | Makes one row of all rows whose `keys` are equal, with the new columns of `agg`: `{name: "sum(price * qty)"}`. The rows come in the order of the keys, null last. `rollup=True` adds subtotals over the last keys and a grand total, `cube=True` those of every combination, and `grouping_sets=[["region", "month"], ["region"], []]` the ones you list; a column `level` then says which rows they are. With `keys=[]` all rows make one. |
+| `pivot` | `on`, `values`, `agg` | Makes a column of each of the `values` of the column `on`, as `["north", "south"]`, or with a name for each, `{"n": "north", "none": None}`. Each holds what `agg` gives of its rows, `"sum(amount)"`. The columns that are neither `on` nor in `agg` say which row it goes to: leave out those you don't want with a `select` first. Where there is no row it is null, and 0 for a count. |
+| `unpivot` | `columns`, `name`, `value` | Makes a row of each of these columns: its name in the column `name`, its value in `value`. The other columns are repeated, and a null is a row too. |
+| `explode` | `column` | Makes a row of each item of a list, in the list's order. A row whose list is empty or null stays, with a null. |
+
+```pycon
+>>> pl.group_by(orders, ["region"], {"total": "sum(amount)", "n": "count(*)"}).to_pydict()
+{'region': ['north', 'south', None], 'n': [2, 1, 1], 'total': [10.0, 4.0, 6.0]}
+>>> pl.group_by(orders, ["region"], {"total": "sum(amount)"}, rollup=True).to_pydict()
+{'region': ['north', 'south', None, None], 'total': [10.0, 4.0, 6.0, 20.0], 'level': [0, 0, 0, 1]}
+>>> stock = pa.table(
+...     {
+...         "sku": ["a", "a", "b"],
+...         "shop": ["HN", "SG", "HN"],
+...         "qty": [3, 5, 4],
+...         "tags": [["x", "y"], [], ["z"]],
+...     }
+... )
+>>> wide = pl.pivot(stock.drop(["tags"]), on="shop", values=["HN", "SG"], agg="sum(qty)")
+>>> wide.to_pylist()
+[{'sku': 'a', 'HN': 3, 'SG': 5}, {'sku': 'b', 'HN': 4, 'SG': None}]
+>>> pl.unpivot(wide, ["HN", "SG"], name="shop", value="qty")["qty"].to_pylist()
+[3, 5, 4, None]
+>>> pl.explode(stock, "tags").select(["sku", "tags"]).to_pydict()
+{'sku': ['a', 'a', 'a', 'b'], 'tags': ['x', 'y', None, 'z']}
+```
+
+- **What `agg` holds is one call** of a function that takes many rows, and nothing around it. What it
+  takes is an expression over one row, so `sum(price * qty)` and `sum(case(status == 'open', 1, 0))`
+  are right; calculate with the result in an `add` step after it. These functions are for `agg` and
+  the `outputs` of a `window` alone: a `filter` or an `add` that has one is refused. So is a call
+  inside another, `sum(max(x))`: work out the inner one in a step before.
+- **It names a column, without quotes.** In quotes it is a text, so `count("Unit price")` would count
+  every row: a call that names no column is refused, `count(1)` too, and `count(*)` counts rows. An
+  expression can't write a name with a blank or a sign in it. Give such a column another in a step
+  before: `rename(columns={"Unit price": "unit_price"})`, then `sum(unit_price)`.
+
+| Function | What it gives of a group |
+|---|---|
+| `count(*)`, `count(x)`, `count_distinct(x)` | How many rows; how many that are not null; how many different values. |
+| `sum(x)` | Every digit of it. Of whole numbers it is a `BIGINT`, of decimals one with 38 digits, of a `DOUBLE` a `DOUBLE`. |
+| `avg(x)` | The mean. Of whole numbers and decimals it is a decimal with ten places more than they have (fewer where 38 digits would leave less than 18 before the point), rounded half away from zero: 10.00, 10.00 and 10.01 make 10.003333333333. |
+| `median(x)` | The middle value, or the mean of the two in the middle: a decimal with one place more, so 19.99 and 20.00 make 19.995. |
+| `min(x)`, `max(x)` | The lowest and the highest value, of any type. |
+| `geomean(x)` | The geometric mean, `exp(avg(ln(x)))`. **A value that is 0 or below has no logarithm and is left out**; null when none is left. |
+| `product(x)` | All values multiplied, a `DOUBLE`. |
+
+- **A null is left out** by each of them: a group with no other value has a `count` of 0, and null for
+  the rest. `sum(coalesce(x, 0))` counts it as 0.
+- **No total is a wrong number.** One that has no room in its type fails the step
+  (`NUMBER_OVERFLOW`): add whole numbers past a `BIGINT` with `sum(cast(x, 'decimal(38,0)'))`. A
+  `DOUBLE` holds some 15 digits, and what is made of it has no more: `cast` money that comes as one
+  to a decimal first. `geomean` and `product` give one whatever they take. The same rows in the same
+  order give the same digits each time.
+- **`level` tells a subtotal from a group whose key is null.** It is 0 in a plain row, and has a bit
+  for each key that the row is over, the last key's the lowest: with `keys=["region", "month"]`, 1 is
+  a region's subtotal, 2 a month's and 3 the grand total. A subtotal comes after its rows.
+- **A pivot's columns are known before it runs,** as a name goes to run history and to the lake, and
+  no value of a row does. So you list the values, and a row with another one, or with null, fails
+  the step (`VALUE_NOT_LISTED`) where its amount would be missing from the table. `filter` first
+  when you want a part. Two of them that are one in the column's type, as `"1"` and `"01"` are for a
+  whole number, fail it too (`VALUE_TWICE`). Columns that come from a list are called as the values are.
+
+*Along the rows.* These keep every row where it stands and add a column. `per` names the columns that
+say which group a row is in; without it all rows are one.
+
+| Step | Args | What it does |
+|---|---|---|
+| `window` | `order_by`, `outputs`, `per`, `descending` | Adds the columns of `outputs`, `{name: "cumsum(amount)"}`, in the order of their names. Each is worked out along the rows of the group, in the order of `order_by`. `descending` is one for all its columns, or a list with one for each. |
+| `ratio_to_total` | `column`, `out`, `per` | Adds which part a value is of its group's sum, in the column `out`: 0.25 is a quarter. Null when the sum is 0. |
+| `pct_change` | `column`, `order_by`, `out`, `per` | Adds the change from the row before, `(value - before) / before`: 0.1 is 10 % more. After a value below 0 the sign turns: from -100 up to -50 is -0.5, and from -50 to 50 is -2. Null in the first row of each group, beside a null, and after a 0. |
+| `cagr` | `start`, `end`, `periods`, `out` | Adds the compound growth rate, `(end / start) ** (1 / periods) - 1`, of two columns; `periods` is a number or a column. From 100 to 225 in 2 years is 0.5. Null when `start` or `periods` is not above 0, or `end` is below 0. |
+
+```pycon
+>>> days = pa.table({"shop": ["HN", "SG", "HN", "HN"], "day": [2, 1, 1, 3], "sold": [30, 7, 20, 15]})
+>>> pl.window(
+...     days, order_by=["day"], per=["shop"], outputs={"so_far": "cumsum(sold)", "n": "rank()"}
+... ).select(["so_far", "n"]).to_pydict()
+{'so_far': [50, 7, 20, 65], 'n': [2, 1, 1, 3]}
+>>> pl.ratio_to_total(days, "sold", "part")["part"].to_pylist()
+[0.4166666666666667, 0.09722222222222222, 0.2777777777777778, 0.20833333333333334]
+>>> pl.pct_change(days, "sold", order_by=["day"], per=["shop"], out="change")["change"].to_pylist()
+[0.5, None, None, -0.5]
+>>> funds = pa.table({"was": [100, 50], "is": [150, 50], "years": [1, 4]})
+>>> pl.cagr(funds, "was", "is", "years", "rate")["rate"].to_pylist()
+[0.5, 0.0]
+```
+
+| Function of `outputs` | What it gives a row |
+|---|---|
+| `row_number()`, `cumcount()` | Its place in the group, from 1. |
+| `rank()`, `dense_rank()` | Its place by `order_by` alone: rows that tie have one rank. The next has a gap before it (1, 2, 2, 4) with `rank`, and none (1, 2, 2, 3) with `dense_rank`. |
+| `lag(x, n)`, `lead(x, n)` | The value `n` rows before it, or after it (1 when left out), null where there is none. |
+| `first(x)`, `last(x)` | The value in the first or the last row of the group, null too. |
+| `cumsum(x)`, `cummin(x)`, `cummax(x)` | The sum, the lowest and the highest of the group's rows up to this one. |
+| `cumprod(x)` | Their product, a `DOUBLE`. As in `geomean`, **a value that is 0 or below is left out**. |
+| `moving_avg(x, n)` | The mean of this row and the `n - 1` before it, of fewer where the group begins; as exact as `avg`. |
+| `sum(x)` and the other functions of `agg` | That of the whole group, in each of its rows. |
+
+- **Rows that tie** in `order_by` follow in the order they came in, so a running total has one answer.
+  A lake table has no order of its own: name columns in `order_by` that leave no tie.
+- **A null in `x`** is left out of a running total, which stays as it was in that row. `lag`, `lead`,
+  `first` and `last` give a null as they find it.
 
 *Your own SQL.*
 
@@ -967,7 +1076,12 @@ don't compress: those that do hold less, and say little. Each line is three runs
   `trim` and `blank_to_null` 7 s for one column of text; `dedupe`, `sort`, `join` and `lookup`
   3 to 5 s, and `top_n` for each of a million groups 7 s. The most memory was a full join's, 1.0
   GiB. With a limit of 512 MiB they spill to the run's temp folder, and hold under 600 MiB: a sort
-  took 8 s so, and a join 10 s.
+  took 8 s so, and a join 10 s. In memory, of rows with ten columns, a `group_by` in 700,000 groups
+  took 1 to 3 s and up to 600 MiB, and a running total 8 s and 1.3 GiB.
+- **A pivot of many values** takes longer with each column it makes: 1,000 of a million rows took
+  1 s, and 5,000 of 200,000 rows 4 to 6 s. A `cube` takes ten keys at most, as each more makes
+  twice as many totals. One that large may not fit a direct call, which holds everything in memory:
+  save a pipeline with the step, as a run spills to its temp folder.
 - **When it isn't enough** the step fails with `SQL_ERROR` and a hint to read fewer or narrower
   columns, to raise `memory_bytes` or to lower `threads`.
 - **What memory does not hold goes to files** in the run's temp folder. On Windows another
@@ -986,8 +1100,10 @@ don't compress: those that do hold less, and say little. Each line is three runs
 function are made from what it holds. A module that builds steps adds each with
 `register(Op(...))`: its name, its kind (`source`, `sql`, `python`, `check`,
 `write` or `slice`), its args (a `Params` class), which of them hold expressions
-(`expressions=("expr",)`) and how many inputs it takes. A name taken already is `OP_EXISTS`;
-a kind that is no `OpKind`, or an expression arg the op doesn't have, is `INVALID_OP`.
+(`expressions=("expr",)`), which hold calls over many rows (`calls=("agg",)`: `sum(price * qty)`,
+whose `price * qty` is an expression like any other) and how many inputs it takes. A name taken
+already is `OP_EXISTS`; a kind that is no `OpKind`, or such an arg the op doesn't have, is
+`INVALID_OP`.
 `sql="query"` names the arg that holds a source's SQL, whose sha256 `show` gives, and
 `binds="binds"` the one that holds its binds, to which a run may give values. `columns` gives an op's output columns from its args, for the steps after it.
 An op's name can be none a pipeline has for itself (`save`, `run`, `document`, ...), and no arg is
@@ -1015,7 +1131,8 @@ The ops of this package are in `toft_pipeline.steps`, a module for each group. `
 has what a new one needs: `sql_op`, which refuses a wrong column with the same words when a
 pipeline is saved, in a run and in a direct function; `Parts`, for expressions and for errors of
 its own, whose `select` keeps the rows in order when an expression reads a list; and `numbered`,
-which keeps them in order through a join, a group or a sort.
+which keeps them in order through a join, a group or a sort. `steps/aggregates.py` has the SQL of a
+sum, a mean and the others over many rows, exact where the numbers are.
 
 Three more fields of an op with a `call`: `in_runtime` says that its operation runs in a runtime,
 so the run is a job; `resolve` gives the params that only main knows, as the run is planned (a saved

@@ -15,6 +15,8 @@ from .stepping import SECRET
 ROWS = pa.table({"note": ["1", SECRET, SECRET], "n": [1, 2, 3]})
 TABLE = pa.table({"note": ["1", SECRET, SECRET], "name": ["one", "two", "three"]})
 
+TOO_MUCH, BY_ZERO = "sum(n * 3000000000000000000)", "cummax(length(note) / (n - 2))"
+
 
 @pytest.mark.parametrize(
     ("op", "args", "inputs", "code"),
@@ -25,6 +27,10 @@ TABLE = pa.table({"note": ["1", SECRET, SECRET], "name": ["one", "two", "three"]
         ("map", {"columns": {"x": "cast(note, 'integer') + 1"}}, 1, "SQL_ERROR"),
         ("map", {"columns": {"x": "length(note) / (n - 2)"}}, 1, "DIVISION_BY_ZERO"),
         ("filter", {"expr": "cast(note, 'double') > 1"}, 1, "SQL_ERROR"),
+        ("group_by", {"keys": [], "agg": {"x": "sum(cast(note, 'bigint'))"}}, 1, "SQL_ERROR"),
+        ("group_by", {"keys": [], "agg": {"x": TOO_MUCH}}, 1, "NUMBER_OVERFLOW"),
+        ("pivot", {"on": "note", "values": ["1"], "agg": "sum(n)"}, 1, "VALUE_NOT_LISTED"),
+        ("window", {"order_by": ["n"], "outputs": {"x": BY_ZERO}}, 1, "DIVISION_BY_ZERO"),
         ("sql", {"query": "select note::int as a from input"}, 1, "SQL_ERROR"),
         ("sql", {"query": "select error(note) as a from input"}, 1, "SQL_ERROR"),
         ("sql", {"query": "select * from (pivot input on note using sum(n))"}, 1, "READ_ONLY_SQL"),

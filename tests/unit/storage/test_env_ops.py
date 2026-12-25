@@ -1597,7 +1597,8 @@ def test_env_spawn_refuses_another_tenants_temp_scope(d, uv, home, runs, main_py
         )
         res = rt(d, "env_spawn", scope=DEV, argv=["-c", "pass"], temp=theirs["scope"])
     e = err(res, "OTHER_TENANT_TEMP_SCOPE")
-    assert "acme" in e.message and "beta" not in e.message + e.hint
+    said = (e.message + e.hint).replace(theirs["scope"], "")  # an id may hold "beta"
+    assert "acme" in e.message and "beta" not in said
 
 
 def test_env_spawn_needs_a_python_that_starts(d, uv, root, monkeypatch):

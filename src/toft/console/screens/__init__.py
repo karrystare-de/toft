@@ -26,6 +26,7 @@ from toft.console.screens import (
     tasks,
     tenants,
     tools,
+    vault,
 )
 from toft.console.screens.base import Action, Asked, Place, Route
 
@@ -52,6 +53,7 @@ ROUTES: tuple[Route, ...] = (
     *tenants.ROUTES,
     *promote.ROUTES,
     *tools.ROUTES,
+    *vault.ROUTES,
 )
 
 __all__ = ["ROUTES", "Action", "Asked", "Place", "Route"]

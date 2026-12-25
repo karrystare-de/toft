@@ -196,6 +196,7 @@ def by_hand(sql: str) -> None:
         con.execute(sql)
 
 
+NOT_FOUND, BOTH = "PIPELINE_NOT_FOUND", {"a": 1, "b": 1}
 FAILS = "CREATE TRIGGER fails BEFORE {} BEGIN SELECT RAISE(ABORT, 'full'); END"
 
 
@@ -230,6 +231,21 @@ def test_a_first_save_that_is_stopped_leaves_its_name_and_the_next_one_completes
     assert listed(s)["orders"]["rev"] is None
     kept = save(s)
     assert (kept["id"], kept["rev"]) == (left["id"], 1)
+
+
+def test_a_name_whose_level_has_no_catalog_yet_has_no_revision(s):
+    """Its first save stopped before it made the file."""
+    id_ = save(s)["id"]
+    catalog_file().unlink()
+    said = "its first save has not finished"
+    line = listed(s)["orders"]
+    assert line["rev"] is None and said in problem(line, "PIPELINE_NOT_FOUND")
+    for operation, more in (("load", {}), ("load", {"rev": 1}), ("show", {}), ("diff", BOTH)):
+        error = refused(s.dispatch(f"pipeline.{operation}", name="orders", **more), NOT_FOUND)
+        assert said in error.message and f"set_status {id_} archived" in error.hint
+    assert not catalog_file().exists()
+    kept = save(s)
+    assert (kept["id"], kept["rev"], ok(load(s))["rev"]) == (id_, 1, 1)
 
 
 def test_a_save_whose_catalog_cannot_open_registers_no_name(s, monkeypatch):

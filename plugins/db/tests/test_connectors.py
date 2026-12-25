@@ -21,6 +21,7 @@ from toft.dispatch import FetchConfig
 from toft.testing import failed, ok
 from toft_db.configs import DbConfig, OracleConfig, PostgresConfig, SqliteConfig
 from toft_db.platforms import layered
+from toft_db.settings import _ORACLE_KEYS, _POSTGRES_KEYS, _SQLITE_KEYS
 
 from .conftest import DRIVERS
 
@@ -216,3 +217,19 @@ def test_connector_values_layer_default_then_profile_then_call():
     assert (made.arraysize, made.prefetchrows) == (50, 7)
     pg = layered("postgres", {"itersize": 9}, {"oracle": {"arraysize": 1}})  # not its platform
     assert (pg.itersize, pg.statement_timeout_ms) == (9, None)
+
+
+@pytest.mark.parametrize(
+    ("cls", "takes"),
+    [
+        (OracleConfig, _ORACLE_KEYS),
+        (PostgresConfig, _POSTGRES_KEYS),
+        (SqliteConfig, _SQLITE_KEYS),
+    ],
+)
+def test_the_console_s_form_asks_for_every_setting_a_profile_takes(cls, takes):
+    form = cls.profile_form()
+    asked = [one.name for one in (*form.settings, *form.more)]
+    assert sorted(asked) == sorted(takes)
+    assert all(one.help for one in (*form.settings, *form.more))
+    assert (form.secret is None) is (cls is SqliteConfig)
