@@ -7,6 +7,7 @@ named like DuckDB's: `sql_error` judges an exception by its class name.
 from __future__ import annotations
 
 import contextlib
+import gc
 import itertools
 import json
 import subprocess
@@ -391,6 +392,27 @@ def test_a_failure_while_rows_stream_names_duckdbs_kind_only(text, kind, fix, no
 
 
 @pytest.mark.parametrize(
+    "words",
+    [
+        "Overflow in SUM of DECIMAL: the result does not fit in DECIMAL(38)",
+        f"Overflow in HUGEINT addition: {SENTINEL} + 1",
+        f"Overflow in multiplication of INT64 ({SENTINEL} * 3)!",
+    ],
+)
+def test_a_number_that_grew_too_large_is_said_to_be_so_without_it(words):
+    """DuckDB's message has the two numbers in it, whether it raises or a result streams."""
+    for exc in (type("OutOfRangeException", (Exception,), {}), OSError):
+        e = sql_error(exc(f"Out of Range Error: {words}"), "SELECT sum(a) FROM t")
+        assert (e.code, e.category) == ("NUMBER_OVERFLOW", ErrorCategory.INVALID_INPUT)
+        assert SENTINEL not in e.message + str(e.hint) and "decimal" in str(e.hint)
+
+
+def test_a_value_that_says_so_is_no_number_that_grew_too_large():
+    words = "Conversion Error: Could not convert string 'Out of Range Error: Overflow in ' to INT32"
+    assert sql_error(ConversionException(words), "SELECT 1").code == "SQL_ERROR"
+
+
+@pytest.mark.parametrize(
     ("exc", "fixes"),
     [
         (ConversionException("x"), ("casts",)),
@@ -682,7 +704,7 @@ def test_a_connection_that_is_closed_leaves_no_thread():
 
 
 def test_ctrl_c_as_a_connection_s_thread_starts_leaves_no_thread(monkeypatch):
-    """Nobody has the connection yet, so nobody else can end its thread."""
+    """Nobody has the connection yet, so nobody else can end its thread or wait for that."""
     start = threading.Thread.start
 
     def pressed(thread: threading.Thread) -> None:
@@ -691,11 +713,39 @@ def test_ctrl_c_as_a_connection_s_thread_starts_leaves_no_thread(monkeypatch):
 
     before = query_threads()
     monkeypatch.setattr(threading.Thread, "start", pressed)
-    with pytest.raises(KeyboardInterrupt):
+    with threads_end_slowly(threading.Event()):
+        with pytest.raises(KeyboardInterrupt):
+            Stoppable(Answers())
+        assert query_threads() == before
+
+
+def test_a_connection_whose_thread_can_t_start_says_so(monkeypatch):
+    """Not that it can't wait for a thread that never began."""
+
+    def fails(_thread: threading.Thread) -> None:
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(threading.Thread, "start", fails)
+    with pytest.raises(RuntimeError, match="can't start new thread"):
         Stoppable(Answers())
-    for thread in query_threads():
-        thread.join(1)
-    assert query_threads() == before
+
+
+@pytest.mark.parametrize("presses", [1, 2])
+def test_ctrl_c_at_any_step_of_opening_a_connection_leaves_no_thread_for_good(presses, tmp_path):
+    """Also before whoever opens it could keep it: nobody can close it then, so its thread ends
+    when it is dropped."""
+    for step in itertools.count():
+        steps = itertools.count()
+        with ctrl_c_at(lambda steps=steps, step=step: 0 <= next(steps) - step < presses) as got:
+            sandboxed(Opened, tmp_path).close()
+        if query_threads():
+            gc.collect()  # what the press raised can hold it in a cycle
+        for thread in query_threads():
+            thread.join(10)
+        assert not query_threads(), got.pressed
+        if not got.pressed:
+            break
+    assert step > 20
 
 
 def test_ctrl_c_while_it_closes_leaves_no_thread_and_no_open_connection():

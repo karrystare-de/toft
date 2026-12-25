@@ -7,6 +7,8 @@ module of its own:
 - `cleaning`: `trim`, `blank_to_null`, `fill_null`, `standardize_case`, `dedupe`, `drop_empty_rows`
 - `rows`: `filter`, `sort`, `limit`, `top_n`, `sample`
 - `joining`: `join`, `union`, `lookup`
+- `shape`: `group_by`, `pivot`, `unpivot`, `explode`
+- `analytics`: `window`, `ratio_to_total`, `pct_change`, `cagr`
 - `query`: `sql`
 - `slices`: `slice`, `var`
 - `checks`: `check`
@@ -27,6 +29,7 @@ Light: no driver."""
 from __future__ import annotations
 
 from toft_pipeline.steps import (
+    analytics,
     checks,
     cleaning,
     columns,
@@ -34,11 +37,13 @@ from toft_pipeline.steps import (
     lakes,
     query,
     rows,
+    shape,
     slices,
     sources,
 )
 
 __all__ = [
+    "analytics",
     "checks",
     "cleaning",
     "columns",
@@ -46,6 +51,7 @@ __all__ = [
     "lakes",
     "query",
     "rows",
+    "shape",
     "slices",
     "sources",
 ]

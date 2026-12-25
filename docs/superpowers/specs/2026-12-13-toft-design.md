@@ -1726,6 +1726,29 @@ after it.
   short steps, and starts a thread with `start_thread`. The other is what SQLite calls back (the
   artifacts catalog's functions, db's authorizer): SQLite drops what is raised there and says
   only that the statement failed, so Ctrl-C is answered once SQLite is done.
+- Python drops a Ctrl-C itself, with an `Exception ignored in` on the screen, when it comes in
+  code that Python runs of its own accord: a `__del__`, a weakref's callback, one of the garbage
+  collector's *(found after ticket 53: a source of a billion rows was read on, and a CI job
+  hung)*. While a call runs, `sys.unraisablehook` is therefore toft's. It prints nothing for such
+  a press, and has it raised again once the code that Python broke into goes on. Before that,
+  Python may run more of its own in the same step, such as the `__del__` of all that a list held:
+  it would drop the press again, and each of them would lose its clean-up. But that step may hang,
+  or never end. So after 0.1 s (`STEP_S`) the press is raised in it all the same; in code that
+  dropped it before it waits twice as long each time, up to 1 s. To ask at each step of Python's
+  whether that code goes on takes longer than a small `__del__` does, so toft asks for 10 ms at a
+  time. A thread ends the rest after that: it sends the signal, never after the call. So a press
+  may come some tens of ms late. What the press raised first is what is raised again, so a handler
+  of the person's own is not asked twice; and a press that the work caught is not raised again
+  when an error from its clean-up is dropped later. The hook that was there (pytest's, a
+  notebook's) is told of all else, and is put back as the call ends. So it is in a kernel, in the
+  CLI and in a worker that is told to stop; the console runs its calls in threads, which no signal
+  reaches. SIGTERM is treated the same. Accepted gaps: Python drops a press as ever outside any
+  call of toft's; in the few places in C that tell nobody (the `close()` that Python calls for a
+  file object nobody holds any more); and, once the work has put a hook of its own in place of
+  toft's, while that hook runs, or when it does not tell the one it found. The next press is then
+  the one that is answered. On Windows a `time.sleep` that comes right after such a press ends
+  first: two real signals at the same moment end the process there, so the thread uses Python's
+  `interrupt_main`.
 - A pipeline's write that was committed as Ctrl-C came is the run's all the same: dataset says on
   the exception which version it made (`say_committed`), and the run keeps it in its index and
   links the table to itself before it ends, which Ctrl-C waits for (`unbroken`) *(ticket 85)*.
@@ -4689,8 +4712,9 @@ The expression language and the rule engine in `toft.core`.
   `EXCLUDE_NOT_FOUND` warning that names it and suggests a close column; `summary` lists only
   the columns it skipped.
 - **A group only one side has** is reported whatever its sum (even an all-NULL one).
-- **A failed comparison** (a decimal too wide for `DECIMAL(38, s)` at the wider scale, an
-  overflowing sum) is `SQL_ERROR` with the error's type only and a hint that names `exclude`.
+- **A failed comparison** keeps no value, and its hint names `exclude`: a decimal too wide for
+  `DECIMAL(38, s)` at the wider scale is `SQL_ERROR` with the error's type only, and a sum that
+  overflows is `NUMBER_OVERFLOW` *(ticket 88)*.
 - **Classification** is the strictest of the two tables' lakes.
 - **Params** take lists from Python (`keys=["id"]`); the CLI repeats the flag.
 
@@ -6580,7 +6604,7 @@ Every step is also a direct function, but the sources, `write` and `var`.
 | Cleaning | `trim` (all text or named columns), `blank_to_null`, `fill_null`, `standardize_case`, `dedupe(keys, keep="first"\|"last", order_by)`, `drop_empty_rows` |
 | Rows | `filter(expr)`, `sort`, `limit`, `top_n(n, by, per=keys)`, `sample` |
 | Combining | `join(left, right, on, how=inner\|left\|full\|anti\|semi)`, `union(by_name=True)`, `lookup(column, mapping, on_missing=error\|null)`, or `lookup(input, table, column=..., key=..., value=...)` with a second input to look in |
-| Shape | `group_by(keys).agg(...)` with `rollup=True` / `cube=True` / `grouping_sets=[...]` and a `level` column, `pivot`, `unpivot`, `explode(list column)` |
+| Shape | `group_by(keys, agg={out: "sum(x)"})` with `rollup=True` / `cube=True` / `grouping_sets=[...]` and a `level` column, `pivot(on, values, agg)`, `unpivot(columns, name, value)`, `explode(list column)` |
 | Analytics | `window` with `row_number`, `rank`, `dense_rank`, `lag`/`lead`, `first`/`last`, cumulative `sum`/`count`/`min`/`max`/`product`, moving average; `ratio_to_total(col, per)`; `pct_change(col, order_by, per)`; geometric mean (`geomean`), compound growth (`cagr`) |
 | JSON | `json_flatten(col, prefix)`, `json_explode(col, path)` |
 | XML | `xml_get(col, path)`, `xml_explode(col, path, fields)`: parsed in Python with `defusedxml`; paths are an XPath subset (element steps, `//`, `@attr`, `text()`) |
@@ -6624,6 +6648,48 @@ example.
   which reads the whole table, may have it.
 - **A join that makes more rows than both its inputs have** is a `ROWS_MULTIPLIED` warning: that
   comes only of a key that is in each of them more than once.
+
+**Settled when it was built *(ticket 88, calls)*: shape and analytics.** The plugin's README has each
+step's args, the functions and an example.
+- **`agg` and `outputs` hold one call each, and nothing around it.** What the call takes is an
+  expression over one row, compiled as any other; what is made of the result goes in an `add` step.
+  An op names such args in `Op.calls`, so a wrong function, column or variable in one is refused as
+  the pipeline is saved. *Rejected:* aggregates in the row language, where `price - sum(price)` would
+  have to say over which rows. `toft.core.dsl` knows their names, to say where they belong.
+- **A call that names no column is refused.** `count("Unit price")` is a text to an expression, and
+  would count every row without a word. The hint gives the `rename` that makes the column one an
+  expression can write. *Rejected:* a way to quote a column in an expression, which every step's
+  language would need.
+- **No aggregate is DuckDB's own where that gives another number.** The median of a DECIMAL
+  drops a digit (19.99 and 20.00 make 19.99), an average is a DOUBLE, and a sum of DOUBLEs differs
+  from run to run on several threads. So `avg` and `median` of whole numbers and decimals are
+  decimals, worked out digit by digit and rounded once, half away from zero: `avg` with ten places
+  more than its values (fewer where less than 18 digits would be left before the point), `median` with
+  one. DOUBLEs are added in the rows' order with Kahan's sum. Of values that are equal and not the
+  same, 0.0 and -0.0 or two NaNs, `min`, `max`, `median` and the keys always give one. `geomean`,
+  `product`, `cumprod`, the ratios and the growth rates are DOUBLEs.
+- **A sum is a BIGINT, a DECIMAL of 38 digits or an error.** DuckDB's sum of whole numbers is a
+  HUGEINT, which a Parquet file keeps as a DOUBLE. An overflow is `NUMBER_OVERFLOW` in all SQL of
+  toft.
+- **`level` is the bits of `GROUPING(keys)`,** the last key's the lowest: 0 is a plain row. A
+  subtotal comes after its rows, and a null key before the subtotal. A key or an output called
+  `level` is refused beside a roll-up.
+- **A pivot's `values` are values of `on`, which the owner lists,** and not the column to add up, as
+  it is in pandas: that one is in `agg`. A column's name must be written by somebody
+  (`COLUMN_NOT_NAMED`). A row whose value is not listed fails the step (`VALUE_NOT_LISTED`): left
+  out, its amount would be missing and nobody would see it. *Rejected:* a column for the rest, which
+  no later step would know to add.
+- **No row goes missing:** `explode` keeps the row of an empty or null list, with a null, and
+  `unpivot` keeps nulls. A `filter` after it says so when they are not wanted.
+- **`window` breaks ties by the rows' order,** so `lag` and a running total have one answer; `rank`
+  and `dense_rank` go by `order_by` alone. `descending` is `sort`'s, which the ticket did not name.
+  `first`, `last` and the aggregates are those of the whole group, not of the rows so far.
+  `cumcount` counts from 1, as `row_number` does; pandas' counts from 0.
+- **What has no value is null:** a ratio to a total of 0, a change from 0 or beside a null, and a
+  growth from a start, or over periods, not above 0. A change is a part: 0.1 is 10 %.
+- **Sizes.** On 1,000,000 rows of ten columns each step took 0.5 to 5 s and held 1.2 GiB at most, and
+  four runs of one step gave the same bytes. A pivot goes through DuckDB's `PIVOT ... IN`: with a
+  `FILTER` for each value, 300 values did not finish.
 
 **Settled when it was built *(ticket 89, calls)*: slices and variables.** The plugin's README has
 the args and an example.

@@ -2,7 +2,8 @@
 query, the profile and the scope that a source reads with, the lookups its texts and its expressions
 read, and the runtime it runs in. A temporary table is the pipeline's own, so a step that takes one
 names nothing here. Every op says it of its own args, in their fields' metadata
-(`toft.dispatch.given_names`), and of the expressions in them (`Op.expressions`).
+(`toft.dispatch.given_names`), and of the expressions in them (`Op.expressions`, and `Op.calls`,
+where one stands in a call over many rows).
 
 `touched` and `connects_with` tell it of a step that can be read, one that this toft can't run any
 more too, so a page finds and links what it can. `named_in` and `as_own` tell it of a document as
@@ -11,11 +12,11 @@ it says what is wrong (light: no driver)."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from toft.core.dsl import ExpressionError, parse, rename_lookups
+from toft.core.dsl import ExpressionError, outer_call, parse, rename_lookups
 from toft.core.errors import HandlerError
 from toft.core.personal import own_part
 from toft.dispatch.fetch import LAKE_TABLE
@@ -83,7 +84,7 @@ def named_in(document: Mapping[str, Any]) -> list[GivenName]:
         op, args = _read(step)
         if op is not None:
             found |= dict.fromkeys(named_by(op.args, args))
-            texts = (text for name in op.expressions for text in _texts(args.get(name)))
+            texts = _expressions(op, args)
             found |= dict.fromkeys(GivenName(LOOKUP, one) for t in texts for one in _lookups(t))
     return list(found)
 
@@ -105,7 +106,8 @@ def _own_step(step: Any) -> Any:
     if op is None:
         return step
     own = own_names(op.args, args)
-    own |= {name: _own_texts(own[name]) for name in op.expressions if name in own}
+    own |= {name: _own_texts(own[name], _own_expression) for name in op.expressions if name in own}
+    own |= {name: _own_texts(own[name], _own_call) for name in op.calls if name in own}
     return {**step, "args": own}
 
 
@@ -121,6 +123,15 @@ def _read(step: Any) -> tuple[Op | None, Mapping[str, Any]]:
     return None, {}
 
 
+def _expressions(op: Op, args: Mapping[str, Any]) -> Iterator[str]:
+    """Each expression over a row in an op's args, those that a call over many rows takes too."""
+    for name in op.expressions:
+        yield from _texts(args.get(name))
+    for name in op.calls:
+        for text in _texts(args.get(name)):
+            yield from _taken(text)
+
+
 def _texts(value: Any) -> Iterator[str]:
     """The expressions an arg holds: one, a list of them, or a mapping of a name to each."""
     if isinstance(value, str):
@@ -130,14 +141,33 @@ def _texts(value: Any) -> Iterator[str]:
             yield from _texts(one)
 
 
-def _own_texts(value: Any) -> Any:
+def _own_texts(value: Any, own: Callable[[str], str]) -> Any:
+    """An arg that holds texts as `_texts` finds them, each as `own` gives it."""
     if isinstance(value, Mapping):
-        return {name: _own_texts(one) for name, one in value.items()}
+        return {name: _own_texts(one, own) for name, one in value.items()}
     if isinstance(value, list):
-        return [_own_texts(one) for one in value]
-    if isinstance(value, str) and _lookups(value):
-        return rename_lookups(value, own_part)
-    return value
+        return [_own_texts(one, own) for one in value]
+    return own(value) if isinstance(value, str) else value
+
+
+def _own_expression(expression: str) -> str:
+    return rename_lookups(expression, own_part) if _lookups(expression) else expression
+
+
+def _taken(call: str) -> tuple[str, ...]:
+    """What a call over many rows takes, each an expression (or a `*`); nothing when it is none."""
+    if not is_text(call):
+        return ()
+    try:
+        return outer_call(call).args
+    except ExpressionError:
+        return ()
+
+
+def _own_call(call: str) -> str:
+    taken = _taken(call)
+    own = tuple(map(_own_expression, taken))
+    return call if own == taken else f"{outer_call(call).name}({', '.join(own)})"
 
 
 def _lookups(expression: str) -> tuple[str, ...]:

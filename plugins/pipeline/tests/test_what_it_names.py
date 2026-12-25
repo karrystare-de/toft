@@ -22,19 +22,25 @@ NAMES_NOTHING = {
     "add": (),
     "api": ("method", "binds", "repeat_post", "paginate", *READS),
     "blank_to_null": ("columns",),
+    "cagr": ("start", "end", "periods", "out"),
     "cast": ("columns", "on_error"),
     "check": ("rules",),  # a rule of another table is refused, and an `expect` reads no lookup
     "dedupe": ("keys", "keep", "order_by"),
     "drop": ("columns",),
     "drop_empty_rows": (),
+    "explode": ("column",),
     "file": ("path", "add_file_column", *READS),  # the path is in the scope
     "fill_null": ("columns",),
     "filter": (),
+    "group_by": ("keys", "rollup", "cube", "grouping_sets"),
     "join": ("on", "how", "suffix"),
     "lake": (),
     "limit": ("n",),
     "lookup": ("column", "mapping", "key", "value", "to", "on_missing"),
     "map": ("keep",),
+    "pct_change": ("column", "order_by", "out", "per"),
+    "pivot": ("on", "values"),
+    "ratio_to_total": ("column", "out", "per"),
     "rename": ("columns",),
     "reorder": ("columns",),
     "sample": ("n", "fraction", "seed"),
@@ -47,7 +53,9 @@ NAMES_NOTHING = {
     "top_n": ("n", "by", "per"),
     "trim": ("columns",),
     "union": ("by_name",),
+    "unpivot": ("columns", "name", "value"),
     "var": ("name", "value"),
+    "window": ("order_by", "per", "descending"),
     "write": ("mode", "keys"),
 }
 REAL = dict(OPS)
@@ -73,7 +81,8 @@ def test_every_arg_of_every_op_is_said_to_name_something_or_nothing():
     unsaid = [
         f"{op.name}.{one.name}"
         for op, one in NAMES_ONE
-        if not (one.complete or one.revision_of or one.lookups or one.name in op.expressions)
+        if not (one.complete or one.revision_of or one.lookups)
+        if one.name not in (*op.expressions, *op.calls)
     ]
     assert unsaid == []
 
@@ -102,6 +111,8 @@ def _named(op: Op, arg: FieldInfo) -> tuple[dict[str, Any], str]:
     if arg.name in op.expressions:
         text = "a > lookup('personal:rate')"
         return {arg.name: {"b": text} if arg.name == "columns" else text}, "lookup"
+    if arg.name in op.calls:
+        return {arg.name: {"b": "sum(case(a > lookup('personal:rate'), qty, 0))"}}, "lookup"
     if arg.lookups:
         hole = "{{lookup:personal:rate}}"
         return {arg.name: f"v1/{hole}" if arg.name == "path" else {"a": [hole]}}, "lookup"
@@ -151,6 +162,31 @@ def test_the_whole_document_names_these(s):
 
 
 @pytest.mark.parametrize(
+    ("written", "own"),
+    [
+        ("sum(lookup('personal:a') * qty)", "sum(lookup('a') * qty)"),
+        ("lag(case(x == ') , (', lookup('personal:a'), 1), 2)",
+         "lag(case(x == ') , (', lookup('a'), 1), 2)"),
+        ("max(\n  qty  # (all\n  - lookup('personal:a')\n)",
+         "max((qty  # (all\n  - lookup('a')\n))"),
+        ("sum( lookup('a')*x )", "sum( lookup('a')*x )"),  # nothing of personal's: as written
+        ("count( * )", "count( * )"),
+        ("sum(x) + lookup('personal:a')", "sum(x) + lookup('personal:a')"),  # no one call
+        ("median(lookup('personal:a'))", "median(lookup('a'))"),  # one that this toft has not
+    ],
+)  # fmt: skip
+@pytest.mark.parametrize("shape", [lambda one: one, lambda one: [one], lambda one: {"n": one}])
+def test_a_lookup_in_a_call_over_many_rows(s, written, own, shape):
+    """`agg` and `outputs` hold such calls: one, a list of them, or a mapping of a name to each."""
+    told = said(s, of({"op": "group_by", "args": {"keys": ["k"], "agg": shape(written)}}))
+    (step,) = told["document"]["steps"]
+    assert step["args"] == {"keys": ["k"], "agg": shape(own)}
+    one_call = "lookup(" in own and not written.startswith("sum(x)")
+    names = [one["name"].removeprefix("personal:") for one in told["names"]]
+    assert names == (["a"] if one_call else [])
+
+
+@pytest.mark.parametrize(
     "steps",
     [
         None,
@@ -161,6 +197,8 @@ def test_the_whole_document_names_these(s):
         [{"op": "gone", "args": {"table": "personal:a.b"}}],
         [{"op": "filter", "args": {"expr": 7}}, {"op": "filter", "args": {"expr": "a > lookup("}}],
         [{"op": "add", "args": {"columns": 7}}, {"op": "add", "args": {"columns": {"a": None}}}],
+        [{"op": "group_by", "args": {"agg": {"a": "sum(\ud800, lookup('personal:c'))", "b": 7}}}],
+        [{"op": "pivot", "args": {"agg": "sum(lookup('personal:c')"}}],
         [{"op": "filter", "args": {"expr": "a == '\ud800' and b > lookup('personal:c')"}}],
     ],
 )
