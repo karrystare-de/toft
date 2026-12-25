@@ -8121,7 +8121,9 @@ the page hears no key at all after it *(tried in Edge on 2026-12-25)*.
 
 The acts that several screens have and the table does not name *(call, ticket 113)*. They keep to the
 table, then to the approved boards, then to the key that most screens had, then to a first letter. An
-act that can't get a good key has none: Tab goes to its button, and Enter presses it.
+act that can't get a good key has none: Tab goes to its button, and Enter presses it. In Quick capture
+Alt+T makes a note a task *(owner)* and does not try again: that box is over the page, and no key of
+the page works under it.
 
 | Act | Key |
 |---|---|

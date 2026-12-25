@@ -70,3 +70,8 @@ Tasks: words at a line's end, and many at once
   saves to the level one is in. A note that ends in a day or `!high` stays a note, with the words in
   its title; Alt+T makes it a task (owner). Of several lines the first is the title, and the only
   one read. In a list of weekdays today's own name means next week.
+- 2026-12-26, from ticket 113: every key is in `console/src/acts.ts` now, and none of the box's is there
+  yet. Alt+T is "Try again" on every page, and makes a note a task in this box (owner): add that act
+  here, and name it in `console/tests/acts.test.ts` ("of the table and of the shell do nothing else
+  anywhere") as the one exception, beside `confirm`. The box has its keys by `useOwnKeys(true)`, so no
+  key of the page works under it. Check the letters of the kinds against `ACTS` the same way.
