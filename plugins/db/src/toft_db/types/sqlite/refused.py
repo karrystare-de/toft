@@ -128,12 +128,16 @@ def _cut_short(conn: sqlite3.Connection, sql: str, wheres: Sequence[_Where]) -> 
 
 def _words(sql: str, word: str) -> list[_Where]:
     """Where `word`, a word or a sign as SQLite reads one, stands in `sql`."""
-    found = []
+    found, past = [], 0
     try:
         for part in sql_tokens(sql, SQLITE):
+            if part.kind == "comment" or part.start < past:
+                continue
+            if sign := _LONG_SIGN.match(sql, part.start):
+                past = sign.end()  # its letters are no signs of their own
             end = part.start + len(word)
-            whole = not (_IN_A_WORD.match(word[-1]) and _IN_A_WORD.match(sql, end))
-            if part.kind != "comment" and whole and sql.startswith(word, part.start):
+            whole = past <= end and not (_IN_A_WORD.match(word[-1]) and _IN_A_WORD.match(sql, end))
+            if whole and sql.startswith(word, part.start):
                 found.append((part.start, end))
     except UnendedSql:  # a quote that never ends: what stands before it
         pass
@@ -141,6 +145,7 @@ def _words(sql: str, word: str) -> list[_Where]:
 
 
 _IN_A_WORD = re.compile(r"[\w$]")
+_LONG_SIGN = re.compile(r"->>?|\|\||<[<=>]|>[>=]|==|!=")
 
 
 def _said(conn: sqlite3.Connection, sql: str) -> str:
