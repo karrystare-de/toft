@@ -528,6 +528,23 @@ def test_the_sql_of_a_step_is_found_by_its_sha256(page):
     assert gone["code"] == "STEP_SQL_NOT_FOUND" and gone["hint"]
 
 
+def test_the_list_says_what_is_newer_and_the_question_before_a_drop_who_reads_it(page):
+    run(page, "daily")
+    assert listed(page)["daily"]["inputs"]["state"] == "none_newer"
+    with session("acme") as s:
+        ok(s.dispatch("dataset.write", rows(), table="sales.orders"))
+    (newer,) = listed(page)["daily"]["inputs"]["newer"]
+    assert newer["table"] == "sales.orders" and newer["at"]
+    before = len(runs())
+    used = page.get(f"{ACME}pipelines/uses?table=sales.orders").json()
+    assert [(one["name"], one["reads"]) for one in used["pipelines"]] == [
+        ("daily", ["s1"]), ("strict", ["s1"]),
+    ]  # fmt: skip
+    asks = begin(page, "dataset.drop", new_id(), None, table="sales.orders").json()["asks"]
+    said = "2 pipelines use it: `daily` reads it in step s1; `strict` reads it in step s1."
+    assert said in asks and len(runs()) == before
+
+
 def test_personals_pipeline_is_read_from_a_tenant_and_not_run_there(page):
     year = f"{ACME}pipelines/pipeline/personal:year"
     shown = page.get(year).json()

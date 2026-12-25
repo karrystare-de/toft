@@ -27,6 +27,7 @@ Plugin `toft-pipeline` (import `toft_pipeline`), module `pipeline`.
 | `pipeline.runs` | main | S0 | List a pipeline's real runs, the newest first, each with what its steps did and wrote. |
 | `pipeline.save` | main | S1 | Keep a pipeline's document: a new pipeline, or a new revision of the one of its name. |
 | `pipeline.show` | main | S0 | Show a pipeline: its steps, what each takes and does, its variables and its revisions. |
+| `pipeline.uses` | main | S0 | Tell which pipelines read or write a lake table, or run a saved query. |
 
 ## Features
 
@@ -685,10 +686,10 @@ print(report.samples["s2"][0])
 ```
 
 ```text
-id  op      rows  columns                                   first_rows  seconds  findings  error
-s1  lake    6     {"id":"BIGINT","amount":"DOUBLE","day":…  -           0.542    []        -
-s2  filter  3     {"id":"BIGINT","amount":"DOUBLE","day":…  -           0.202    []        -
-s3  write   3     {"id":"BIGINT","amount":"DOUBLE","day":…  -           0.299    []        -
+id  op      rows  columns                                   first_rows  seconds  findings  error  read
+s1  lake    6     {"id":"BIGINT","amount":"DOUBLE","day":…  -           0.542    []        -      {"table":"sales.orders","version":0,"ve…
+s2  filter  3     {"id":"BIGINT","amount":"DOUBLE","day":…  -           0.202    []        -      -
+s3  write   3     {"id":"BIGINT","amount":"DOUBLE","day":…  -           0.299    []        -      -
 {'id': 4, 'amount': 3.0, 'day': '2026-03-04', 'status': None}
 ```
 
@@ -1133,13 +1134,14 @@ of which three are kept, its run gives this report:
   "steps": [
     {"id": "orders", "op": "lake", "rows": 6,
      "columns": {"id": "BIGINT", "amount": "DOUBLE", "day": "DATE"},
-     "first_rows": null, "seconds": 0.139, "findings": [], "error": null},
+     "first_rows": null, "seconds": 0.139, "findings": [], "error": null,
+     "read": {"table": "sales.orders", "version": 1, "version_id": "5c1b0f9e77d2a486"}},
     {"id": "big", "op": "filter", "rows": 3,
      "columns": {"id": "BIGINT", "amount": "DOUBLE", "day": "DATE"},
-     "first_rows": null, "seconds": 0.021, "findings": [], "error": null},
+     "first_rows": null, "seconds": 0.021, "findings": [], "error": null, "read": null},
     {"id": "store", "op": "write", "rows": 3,
      "columns": {"id": "BIGINT", "amount": "DOUBLE", "day": "DATE"},
-     "first_rows": null, "seconds": 0.264, "findings": [], "error": null}
+     "first_rows": null, "seconds": 0.264, "findings": [], "error": null, "read": null}
   ],
   "failed": null,
   "variables": [{"name": "since", "kind": "scalar"}],
@@ -1157,7 +1159,7 @@ of which three are kept, its run gives this report:
   | Key | What it holds |
   |---|---|
   | `id`, `rev`, `sha256` | The pipeline and the revision that ran; null for a document that was never saved. |
-  | `steps` | Each step that ran: how many rows it made (a write: how many it wrote), their columns with their DuckDB types, its seconds, its error, and as `findings` the rules its rows break, a check's own, those of a write's contract, or those of a step that reads JSON or XML: each rule's place there, type, level and number of violations. |
+  | `steps` | Each step that ran: how many rows it made (a write: how many it wrote), their columns with their DuckDB types, its seconds, its error, and as `findings` the rules its rows break, a check's own, those of a write's contract, or those of a step that reads JSON or XML: each rule's place there, type, level and number of violations. `read` is the version of the lake table it read, with the `version_id` that no other version has, not even one that gets its number later. |
   | `failed` | The id of the first step that failed. |
   | `writes` | Each committed write: its step, table, version and rows. In a dry run, those it would have made. |
   | `variable_values` | In a dry run, each variable's name and kind with its `value`; a list's first 20, and its `count`. One cut by a step the run did not get to is not there. |

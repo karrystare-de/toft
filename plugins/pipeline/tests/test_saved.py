@@ -717,6 +717,7 @@ def test_a_listing_gives_each_pipeline_s_latest_revision_and_description(s):
         "saved_at": kept["saved_at"],
         "problem": None,
         **NEVER_RAN,
+        "inputs": "Never ran",
     }
 
 
@@ -919,6 +920,7 @@ def test_a_tenant_lists_and_loads_personal_s_pipelines_with_the_prefix(s, person
         "saved_at": theirs["saved_at"],
         "problem": None,
         **NEVER_RAN,
+        "inputs": "Shown in personal",
     }
     loaded = ok(load(s, "personal:orders", rev=1))
     assert loaded["document"]["steps"][1]["args"] == {"expr": "amount > 9"}

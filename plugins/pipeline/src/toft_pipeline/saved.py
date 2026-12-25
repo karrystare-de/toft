@@ -29,6 +29,7 @@ import dataclasses
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any, cast
 
 from toft.contracts import Issue, json_value
@@ -66,6 +67,7 @@ from toft_pipeline.document import (
     read_json,
     unknown_fields,
 )
+from toft_pipeline.inputs import IN_PERSONAL, UNREAD, Inputs, in_words, inputs_of
 from toft_pipeline.ops import OPS
 from toft_pipeline.own_runtime import ARTIFACT_TYPE, refuse_conflict, runs_in
 from toft_pipeline.touches import touched
@@ -119,7 +121,8 @@ class LoadedPipeline:
 class PipelineLine:
     """A pipeline as a listing shows it: its latest revision, or why it can't be loaded
     (`problem`, with the code loading it gives and a hint), as far as that is known without
-    reading its document; and its last real run, None when it never ran."""
+    reading its document; its last real run, None when it never ran; and what is known of its
+    `inputs` (`toft_pipeline.inputs`), when that was asked for."""
 
     id: str
     name: str
@@ -130,6 +133,7 @@ class PipelineLine:
     last_run: str | None = None
     last_status: str | None = None
     last_started: str | None = None
+    inputs: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -391,9 +395,10 @@ class SavedPipelines:
             warnings=warnings,
         )
 
-    def listing(self) -> Listing:
+    def listing(self, *, inputs: bool = False) -> Listing:
         """The active pipelines by name: the level's own, then, from a tenant, personal's. An
-        archived or superseded one is left out, as artifacts leaves it out."""
+        archived or superseded one is left out, as artifacts leaves it out. With `inputs` each
+        says whether what it reads is newer than its last good run."""
         lines: list[PipelineLine] = []
         warnings: list[Issue] = []
         for level in read_levels(PipelineCatalog, self.tenant, UPGRADE, "pipelines"):
@@ -405,11 +410,27 @@ class SavedPipelines:
             catalog = level.catalog
             rows = catalog.every_latest() if catalog is not None else {}
             runs = catalog.every_recent_run(1) if catalog is not None else {}
+            found: list[PipelineLine] = []
             for pipeline in sorted(pipelines, key=lambda p: p.name.name):
                 line = self._line(catalog, pipeline, *rows.get(pipeline.id, (None, None)))
                 last = next(iter(runs.get(pipeline.id, ())), None)
-                lines.append(self._with_last_run(line, last, level.personal))
+                found.append(self._with_last_run(line, last, level.personal))
+            lines += found if not inputs else self._with_inputs(found, catalog, level.personal)
         return Listing(pipelines=tuple(lines), warnings=tuple(warnings))
+
+    def _with_inputs(
+        self, lines: Sequence[PipelineLine], catalog: PipelineCatalog | None, personal: bool
+    ) -> list[PipelineLine]:
+        known: Mapping[str, Inputs] = {}
+        if catalog is not None and not personal:
+            rows = catalog.every_latest()
+            read = [(one, catalog.steps(rows.get(one.id, (None, None))[1])) for one in lines]
+            known = inputs_of(self.context, catalog, read)
+        other, now = IN_PERSONAL if personal else UNREAD, datetime.now(UTC)
+        return [
+            dataclasses.replace(one, inputs=in_words(known.get(one.id, other), now))
+            for one in lines
+        ]
 
     def _line(
         self,

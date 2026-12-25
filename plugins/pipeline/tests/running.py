@@ -101,6 +101,12 @@ def ids(s: Session, table: str) -> list[int]:
     return read.value.column("id").to_pylist()
 
 
+def version_id(s: Session, table: str) -> str:
+    """What tells a lake table's newest version, or the one named (`@N`), from any other."""
+    report = s.dispatch("dataset.newest", tables=[table]).raise_for_error().report
+    return report["tables"][0]["version_id"]
+
+
 def lake_files(s: Session, scope: str = "work/sales") -> dict[str, tuple[int, int]]:
     """Every file in a lake, with its size and when it was last changed."""
     path = s.dispatch("storage.path", scope=scope).raise_for_error().report["path"]

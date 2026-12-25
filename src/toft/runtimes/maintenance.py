@@ -373,7 +373,7 @@ class GcRules:
         """The runtimes that this level's pipelines name now, in the documents their runs take:
         asked each time, as a session keeps its handler, and one may be saved meanwhile. Raises
         when one can't be read: it may name any."""
-        listed = self.context.dispatch("pipeline.list", check=False)
+        listed = self.context.dispatch("pipeline.list", check=False, inputs=False)
         if not listed.ok:
             if listed.errors[0].code == "UNKNOWN_OPERATION":  # this toft has no pipelines
                 return frozenset()
