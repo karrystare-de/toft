@@ -3312,7 +3312,7 @@ to select which package to install")*.
 | Plugin | Features (dependencies) | Runs in a runtime | Runs in main | Catalog, scope | Artifact types |
 |---|---|---|---|---|---|
 | db | `db` (pyarrow), `db[oracle]` (oracledb), `db[postgres]` (psycopg), `db[sqlite]` (none) | probe, list, show, fetch_*, download | connector_schema | none | none |
-| dataset | `dataset` (pyarrow, deltalake, duckdb) | stats, check, reconcile, inspect_tables; fetch_* and write as a job's step | fetch_* and write (ADR 0004), show, history, tables, facts, annotate, contract, contract_rules, drop, restore, doctor | DatasetCatalog; lakes | lake_table |
+| dataset | `dataset` (pyarrow, deltalake, duckdb) | stats, check, reconcile, inspect_tables; fetch_* and write as a job's step | fetch_*, write (ADR 0004) and download *(ticket 122)*, show, history, tables, facts, annotate, contract, contract_rules, drop, restore, doctor | DatasetCatalog; lakes | lake_table |
 | files | `files` (pyarrow), `files[excel]` (openpyxl), `files[xml]` (defusedxml) | fetch_* | show, write (Parquet, CSV, JSON, XML, Excel), pack, unpack | none | none |
 | query | `query` (none): a job whose plan asks `query.text` gets it | none | save, show, list, search, diff, rename, text, compare and binds (hidden: of a text that is not saved), draft, drafts, typed, remember (hidden), fetch_* (its child `db.fetch_*` runs in a runtime) | QueryCatalog; `query` | query |
 | httpapi | `httpapi` (pyarrow) | probe, fetch_*, download | connector_schema | none | none |
@@ -3340,14 +3340,15 @@ plugins, so main's package stays small and every module has the same shape.
 | **External → Arrow** | `<module>.fetch_one`, `fetch_many`, `fetch_all` | a source: a profile plus a query, an endpoint or a remote file | Arrow in memory, in the caller. The main notebook processes it however it likes. |
 | **External → file** | `<module>.download` | a source, and where to write: a storage scope, a folder, a file name | files in that scope |
 | **Internal file → Arrow** | `files.fetch_*`, `dataset.fetch_*` | a file in a storage scope, or a lake table | Arrow in memory |
+| **Lake table → internal file** *(ticket 122)* | `dataset.download` | a lake table, or a query over the lakes | one Parquet or CSV file in a scope, as strict as the lake, written in main |
 | **Outside file → internal file** | `storage.copy_in` | a path outside toft (a local folder, a network share) and where to put it | the file in a scope (see "Files from outside toft") |
 | **Outside file → Arrow** | `files.fetch_*(outside=...)`, a shortcut | a path outside toft | Arrow in memory. The file is copied into the call's temp scope first. |
 | **Internal file → internal file** | `files.unpack` / `files.pack` natively; a kit for special handling | a file in a scope, and where to write | files in a scope |
 | **Arrow → internal** *(call)* | `files.write` (a file), `dataset.write` (a lake table) | a table, and where to write | a file or a lake table |
 
 - **The rule.** An operation that reads data and returns it as Arrow is a `fetch_*`. An
-  operation that brings files in from a source is a `download`. Nothing else uses those
-  names.
+  operation that brings files in from a source is a `download`, and so is the one that writes a lake
+  table's rows as a file *(call, ticket 122)*. Nothing else uses those names.
 - **Reports are not data *(call)*.** Listings and descriptions (`list`, `show`, `probe`,
   `history`) return small reports (`Rows`, `Item`), as `runs.list` does, even though
   `to_arrow()` works on them. So do `dataset.check`, `reconcile` and
