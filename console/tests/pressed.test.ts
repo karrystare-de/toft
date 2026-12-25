@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { getCurrentInstance } from 'vue'
 import { type Act, ACTS, HARMS } from '../src/acts'
 import type * as Keys from '../src/keys'
+import { shownKeys } from '../src/keys'
 import { onTop } from '../src/modal'
 import { addresses } from './addresses'
 import { formOf, REAL } from './answers'
@@ -105,6 +106,8 @@ const isHarm = (act: Act) => HARMS.some((one) => one === act)
 const ANSWERS: readonly Act[] = ['confirm', 'doIt', 'yes', 'cancel', 'open']
 const been = new Set<State>()
 const came = new Map<string, Set<string>>()
+/** Each button that was drawn: its key, and what it says. */
+const drawn = new Set<string>()
 
 it.each(STATES)('$name: a key that ends or replaces something asks, or leaves an Undo', { timeout: 30_000 }, async (state) => {
   let page = await there(state)
@@ -117,6 +120,7 @@ it.each(STATES)('$name: a key that ends or replaces something asks, or leaves an
       if (!one || onTop.value && !onTop.value.contains(one)) continue
       const [says, key] = [saysOf(one), ACTS[act]]
       const rule = wordsKey(says)
+      drawn.add(`${shownKeys(key).join('+')} ${says}`)
       if (!ANSWERS.includes(act) && (rule ?? key) !== key) wrong.push(`“${says}” is on ${key}, not on ${rule}`)
       if (isHarm(act) && can() && !harms.has(`${file} ${act}`)) harms.set(`${file} ${act}`, by)
     }
@@ -155,4 +159,17 @@ it('each button and each key of the sources was there, and each that ends someth
   expect(Object.keys(ACTS).filter((act) => ![...seen].some((one) => one.endsWith(` ${act}`)))).toEqual([])
   const did = (one: string) => came.get(one)?.has('asks') || came.get(one)?.has('undo')
   expect([...wants].filter((one) => isHarm(one.split(' ')[1] as Act) && !did(one))).toEqual([])
+})
+
+/** The page's README, and the one for who builds a screen. */
+const READMES = import.meta.glob<string>(['../README.md', '../../src/toft/console/README.md'], { query: '?raw', import: 'default', eager: true })
+it('a button that a README names with its key has that key', () => {
+  expect(been.size, 'the tests above').toBe(STATES.length)
+  const all = new Set(Object.values(ACTS).map((keys) => shownKeys(keys).join('+')))
+  const named = Object.values(READMES).flatMap((text) => [...text.replace(/\s+/g, ' ').matchAll(/\*\*([^*]+)\*\* \(((?:`[^`]+`\+?)+)[);,]/g)]
+    .map(([, says = '', keys = '']) => ({ says: says.replace(/…$/, ''), keys: keys.replaceAll('`', '') })).filter(({ keys }) => all.has(keys)))
+  expect(named.length).toBeGreaterThan(50)
+  const plain = (said: string) => said.replace(/’/g, '\'')
+  const wrong = named.filter(({ says, keys }) => ![...drawn].some((one) => plain(one).startsWith(`${keys} ${plain(says)}`)))
+  expect(wrong.map(({ says, keys }) => `${says} is on ${[...new Set([...drawn].filter((one) => one.includes(` ${says}`)).map((one) => one.split(' ')[0]))].join(' or ') || 'no button'}, not on ${keys}`)).toEqual([])
 })

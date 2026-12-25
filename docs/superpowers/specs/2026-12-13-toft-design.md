@@ -7876,7 +7876,7 @@ whatever ends it.
     else, so the console's policy names no port (see "Security").
   - **What the two pages tell each other**: a script that the server puts into JupyterLab's page says
     which notebook is in front and what is not saved, and hands over the console's keys: `Ctrl+K`,
-    `Ctrl+Shift+Space`, `Alt+1` to `Alt+9`, and `Alt+E`, which leaves the frame. Every other key is
+    `Ctrl+Shift+Space`, `Alt+1` to `Alt+9`, `F1`, and `Alt+E`, which leaves the frame. Every other key is
     JupyterLab's. It can come from a cell too, so the console takes nothing else from it.
   - **It stays while the console's page does**: a level that is left keeps its frame, hidden and out
     of reach, with its unsaved cells. Stopping it saves first and names what can't be saved. What
@@ -8146,7 +8146,7 @@ act that can't get a good key has none: Tab goes to its button, and Enter presse
 | Columns; the other view of a list; let go of what is picked | Alt+O; Alt+B; Alt+C |
 | Filters: kind, type, status, stage, level, when | Alt+K, Alt+Y, Alt+U, Alt+S, Alt+L, Alt+W |
 
-Three acts with one letter never stand on one page at the same time: the later one there has no key.
+Two acts with one key never stand on one page at the same time: one of them has no key there.
 What one screen has alone stands with all others in `console/src/acts.ts`, the one place that names a
 key. A button says its act, not its key.
 

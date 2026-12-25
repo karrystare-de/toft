@@ -98,7 +98,7 @@ defineExpose({ focus, goTo })
     <p v-if="open" class="muted small editor-foot">
       <template v-if="leftOut">{{ leftOut }} </template>
       <template v-if="readOnly">Read-only here. Ctrl+F finds in the text, Ctrl+Enter opens the [[link]] the cursor is in.</template>
-      <template v-else>Markdown. Tab leaves the text, Alt+E goes to it. Ctrl+] and Ctrl+[ move a line in and out, Ctrl+F finds, Ctrl+Enter opens the [[link]] the cursor is in. Paste or drop a file, and the text shows it.</template>
+      <template v-else>Markdown. Tab leaves the text, Alt+E goes to it, and F1 shows its keys. Ctrl+Enter opens the [[link]] the cursor is in. Paste or drop a file, and the text shows it.</template>
     </p>
   </section>
 </template>

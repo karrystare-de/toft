@@ -167,7 +167,9 @@ Its server part comes first: "Add a screen" in the server's README. Then:
    gives a page to read, `click` and `press` keys on, and what the server was asked. An error the
    page throws fails its test. What an empty level answers to every page is in `NOTHING`
    (`tests/page.ts`); give each address of the screen its line in `SAMPLES`
-   (`tests/everykey.test.ts`).
+   (`tests/addresses.ts`), and what shows there only once something was done or refused (a question, a
+   box about two texts) its line in `FURTHER` (`tests/states.ts`): the tests of the keys open both, and
+   say which button they never saw.
 
 4. Test it with the server's own answers too, so that its types are true: a null they leave out
    stops the page. Ask for them in `tests/unit/console/test_answers.py`, of data of every kind

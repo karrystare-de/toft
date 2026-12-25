@@ -74,14 +74,14 @@ time to close them: they show as open until they expire, or until **Finish now**
   job its document says: its form says "runs in main, or as a job in a runtime". While such a job
   runs, the page shows the steps it has done so far, and its run's page cancels it.
   A question also says what `@last` is, and the call gets just that, whatever was touched since.
-  **Dry run** (`Alt`+`I`) says what it would do. The call goes on when you leave the page: its run, or its job, is in Runs and jobs. What an operation itself refuses is said in
+  **Dry run** (`Alt`+`W`) says what it would do. The call goes on when you leave the page: its run, or its job, is in Runs and jobs. What an operation itself refuses is said in
   its own words, which may name a flag: the flag is beside its field. An answer shows up to 200
   rows of each table, and none over 512 KiB. It shows under the form, with the way to its run; beside
   it are the operation's presets and its last runs, asked for as the page opens or is shown again and
   after a run of it.
-- **What a form holds** is a `toft` command with `Alt`+`G`, and a preset with `Alt`+`S`; neither runs
+- **What a form holds** is a `toft` command with `Alt`+`G`, and a preset with `Alt`+`P`; neither runs
   anything. What you typed and did not run is there when you come to the form again, until you reload
-  the page, and `Alt`+`E` empties it. **Options** are open when something is filled in under them; closed,
+  the page, and **Empty the form** or **Start over** clears it. **Options** are open when something is filled in under them; closed,
   they say what they hold. What is typed hidden goes to the call and nowhere else: a preset
   or a command asks for it each time.
 - **An operation without a form** says where it starts instead: one that takes rows or bytes, or gives rows
@@ -128,8 +128,8 @@ time to close them: they show as open until they expire, or until **Finish now**
 - **An initiative's page** has its goal, its next tasks with a line that adds one, what moved it, and
   all that belongs to it by type. **Link something** (`Alt`+`L`) finds it by part of its name, `×`
   takes it out, and neither changes the thing itself. **Edit** (`Alt`+`E`) sends only what you changed;
-  a day that you empty is none. `E` archives it and brings it back. On a task's page and an
-  artifact's, **Initiative** (`Alt`+`P`) puts the thing in one, in place of the one it was in.
+  a day that you empty is none. `Del` archives it, and `Alt`+`W` brings it back. On a task's page and an
+  artifact's, **Put it in one…** (`Alt`+`N`) puts the thing in one, in place of the one it was in.
 - **Tabs, and two pages side by side.** `Alt`+`A` opens the page in a new tab, `Alt`+`J` beside
   itself, and `Alt`+`V` goes to the other side. Each side has its own back, and the keys work on
   the side you are in. The tabs of a level show in that level only. They are in the page's memory:
@@ -146,7 +146,7 @@ time to close them: they show as open until they expire, or until **Finish now**
   VS Code: **Open in VS Code** (`Alt`+`O`), and without its `code` command it says how to have it.
 - **What a project's buttons do** is one operation of storage each: lint, format, the tests, a task you
   pick, a debug run, a build, a sync, a lock, packages, the Python, the
-  context package for coding agents (**More**). **Update from template…** (`Alt`+`I`) and **Reset…** (`Alt`+`W`) show first what they would add or delete. Each is a run, and
+  context package for coding agents (**More**). **Update from template…** and **Reset…** (`Alt`+`W`) show first what they would add or delete. Each is a run, and
   shows below the buttons with its log as it is written, until you put it away; two may go on at
   once. Leave the page, or load it again, and what still runs is there when you come back, also what
   a terminal or a notebook started. **Cancel…** (`Alt`+`C`) ends what waits for a program, and toft
@@ -160,11 +160,11 @@ time to close them: they show as open until they expire, or until **Finish now**
 - **Runtimes** (screen 27) lists the level's runtimes: whose each is (made by hand, by a call, or for
   a pipeline, which it links to), its features, status, last use and expiry, and its size, which is
   counted beside the page. Below them is what Doctor finds wrong with each, with the command that
-  fixes it, and beside them the package store. **Doctor** (`Alt`+`K`) runs it as `toft runtimes doctor`
-  does, **What would go…** (`Alt`+`U`) shows what a clean-up would remove, with why, and **Download
+  fixes it, and beside them the package store. **Doctor** (`Alt`+`R`) runs it as `toft runtimes doctor`
+  does, **What would go…** (`Alt`+`W`) shows what a clean-up would remove, with why, and **Download
   ahead…** (`Alt`+`L`) fills the store before you go offline.
 - **A runtime's page** has its `runtime.toml`, the packages in it with whether a lock pins each, and its
-  last runs. **Doctor** starts the runtime and looks inside it. **Reset…** (`Alt`+`R`) shows what it
+  last runs. **Doctor** starts the runtime and looks inside it. **Reset…** (`Alt`+`W`) shows what it
   would rebuild first, then waits a minute at most for the runs in it (`RUNTIME_BUSY`: nothing was
   changed). No change of a runtime can be cancelled: ended halfway, it would be broken. **Remove…** asks twice; the default runtime can only be reset.
 - **Runs and jobs** (screen 28) lists a level's runs, live and past, 50 at a time. Filter by
@@ -179,7 +179,7 @@ time to close them: they show as open until they expire, or until **Finish now**
   such as a project's tests, has its log and **Cancel run** there too. The notice says how the run
   ended, which may be before the cancel came. A run that goes on says how long it usually takes,
   once its operation ran three times on the same thing and those took about as long. **Undo**
-  (`Alt`+`U`) is there for as long as what it changed can be taken back, also when a terminal or a
+  is there for as long as what it changed can be taken back, also when a terminal or a
   notebook made it.
 - **Re-run** (`Alt`+`R`) is `toft runs rerun`: the same call, as a new run, which the notice opens.
   It starts at once when run history kept all of it, and otherwise shows the operation's form with
@@ -214,11 +214,11 @@ time to close them: they show as open until they expire, or until **Finish now**
   queries, pipelines, presets and projects, and **Scan them** (`Alt`+`S`): that is a dry run, and each
   thing shows what gives the tenant away, beside its text. Put something else in its place, edit the
   copy (`Alt`+`E`), or leave the thing out (`Alt`+`L`); the original never changes. Scan again after a
-  change. **Confirm** (`Alt`+`P`) works once nothing is open. A credential that was found is covered: its
+  change. **Confirm** (`Ctrl`+`Enter`) works once nothing is open. A credential that was found is covered: its
   text never reaches the page. What you change is kept while you look at other pages, and in this tab
   alone: a reload asks first, and then it is gone. Personal and Global say which tenant to start in. See
   [tenants](../tenants/README.md#promote-take-what-you-wrote-to-personal).
-- **Use here** (`Alt`+`U`) stands on the page of each query, pipeline, preset, document and design of
+- **Use here** (`Alt`+`N`) stands on the page of each query, pipeline, preset, document and design of
   personal's in a tenant, on its artifact's page, and on its card in Tools: a tenant reads what
   personal has, and runs and changes only its own. It opens a box that looks first: the name the copy
   gets here (a free one when that is taken), what the thing names that the tenant doesn't have, with
@@ -239,7 +239,7 @@ time to close them: they show as open until they expire, or until **Finish now**
   the word `personal`. Tick kinds, tags and types of link to narrow it, or hide what has no link; the
   number beside each is what picking it would leave. Press an artifact to light it up with its links,
   and twice to open its page. **Only its neighbours** (`Alt`+`N`) draws what is linked to it, 1 to 5
-  steps away. **Light up by name** (`Alt`+`Q`) finds one in the picture. The wheel zooms.
+  steps away. `Alt`+`Q` goes to **Light up by name**, which finds one in the picture. The wheel zooms.
   Under the mouse one says its whole name, its kind and its level.
   Without a mouse, `Alt`+`G` goes to the graph: the arrows follow the links, and one with no link
   that way stays and says so; `Shift` and an arrow goes to the nearest one, linked or not. `PgUp` and
@@ -257,13 +257,13 @@ time to close them: they show as open until they expire, or until **Finish now**
   loaded: line ends, tabs, blanks at the end of a line, control characters. What you paste gets the
   line ends the document has. A paragraph of over 100,000 letters is not coloured, so that typing
   stays quick. `Tab` leaves the text, and `Alt`+`E` goes back to it. Tick two versions to compare
-  only the lines that changed, or to bring the older one back. **More** (`Alt`+`M`) renames,
-  archives and deletes; each has an **Undo**. A rename also puts the new title in the text of each
+  only the lines that changed, or to bring the older one back. **More** (`Alt`+`U`) renames
+  (`F2`), archives and moves to the trash (`Del`); each has an **Undo**. A rename also puts the new title in the text of each
   document that links to this one, and says how many.
 - **Links between documents.** `[[Name]]` in a text links to what has that name, once a version of
   it is kept. `Ctrl`+`Enter` opens the link the cursor is in, and `Ctrl`+click any: a document opens
   in its page, at the section a `[[Name#section]]` names, and anything else on its own. One that
-  names nothing says so. **Backlinks** (`Alt`+`Q`) lists what links here, each once, those put away
+  names nothing says so. **Backlinks** (`Alt`+`B`) lists what links here, each once, those put away
   last; in a tenant, what links to one of personal's is the tenant's own and personal's, and in
   personal only personal's. When something a text links to is renamed while its page is open, the
   page shows the new title in it, and says why; what you type meanwhile stays.
@@ -276,7 +276,7 @@ time to close them: they show as open until they expire, or until **Finish now**
   one from a path goes on.
 - **A file's page** shows a PDF in the browser's own viewer, a picture, or the first lines of a text,
   with its source, tags, links, and the sentence around it in every document. Of any other file it
-  shows name, type and size. `Alt`+`S` downloads it. **More** (`Alt`+`M`) moves it to the trash without a
+  shows name, type and size. `Alt`+`S` downloads it. **Move to the trash** (`Del`), under **More** (`Alt`+`U`), asks no
   question: the notice says how many documents show it, and has **Undo**. It goes for good with the
   documents that are deleted: 30 days later, as the console starts. A file that is missing can be given
   back there, from a copy.
@@ -291,12 +291,12 @@ time to close them: they show as open until they expire, or until **Finish now**
   out both.
 - **Daily log** (screen 11) opens at today's, with the days before it: `Alt`+`P` and `Alt`+`F` step
   to the days that have a log, `Alt`+`O` comes back to today. Looking makes nothing: **Start today's
-  log** (`Alt`+`M`) makes it from its template, and its **Undo** moves it to the trash, as long as nothing
+  log** (`Alt`+`N`) makes it from its template, and its **Undo** moves it to the trash, as long as nothing
   was typed in it. The unticked
   lines of your last log stand above it, each to be ticked or not; of two that say the same it gives
   the numbers. `Alt`+`C` carries those that are ticked over into today's plan, with an **Undo**,
   which says which lines stay and why (later than its notice: `toft docs undo RUN_ID`, for an hour);
-  `Alt`+`L` leaves them all, and **Look again** shows them once more. The text is written and kept
+  `Alt`+`L` leaves them all, and again (**Look again**) shows them once more. The text is written and kept
   as on its document's page, which a link opens. Beside today's are the tasks that are late or due
   and what runs now; beside every log, what it links to. When a new day begins while the page is
   open, it stays at its day and says so. Global has no log: it says which levels have started
@@ -325,15 +325,15 @@ time to close them: they show as open until they expire, or until **Finish now**
   project to the design, moves the design to `building` and writes the project's context package
   (`.toft/docs`). Documents and tasks of your own, from personal, that the design is linked to are
   listed with a box each: one is copied into the tenant's project folder only if you tick it
-  (`Alt`+`P`). **Undo** takes all of it back, for an hour, while you changed none of it. When a start
+  (`Alt`+`P` goes there). **Undo** takes all of it back, for an hour, while you changed none of it. When a start
   stopped halfway, the button says **Go on with the project**, and the box what there is of it, with
-  **Take it back** (`Alt`+`B`). Once a project implements the design, the button leads there. The **baseline** is the version agreed on: mark the text as it is now
+  **Take it back**. Once a project implements the design, the button leads there. The **baseline** is the version agreed on: mark the text as it is now
   (`Alt`+`W`; what is in no version yet is made one first), or any version under **Versions**
-  (`Alt`+`I`). Marking another moves it, and `Alt`+`W` then shows what changed since. On the left
+  (`Alt`+`S`). Marking another moves it, and `Alt`+`W` then shows what changed since. On the left
   are its template's sections, and which have nothing written in them yet; press one to go there.
   The **Checklist** (`Alt`+`F`) is ticked beside the text and is no part of it; you may add lines
   for this design alone. A tick, a line and the baseline each have an **Undo**, for an hour.
-  **Initiative** says what it belongs to, and `Alt`+`C` puts it in one.
+  **Initiative** says what it belongs to, and `Alt`+`N` puts it in one.
 - **What you type is kept as you go,** and the line beside the title says so: as a draft within 2
   seconds (up to 15 for a text of several MB), and as a version after 60 seconds without a letter,
   when you leave the page or close the browser, and with **Save version** (`Ctrl`+`S`), which can
@@ -371,39 +371,39 @@ time to close them: they show as open until they expire, or until **Finish now**
   from where, and how that went if it did not succeed ("no run since 4 March" when only the newest
   part of a long history was looked at). The search (`Alt`+`Q`) finds words in names, tags and the SQL itself.
   **New query** (`Alt`+`N`) keeps a first text: its form has what you typed there last, until you save
-  it or press **Discard it** (`Alt`+`X`). A query that is archived or superseded is among the artifacts
+  it or press **Discard it** (`Alt`+`L`). A query that is archived or superseded is among the artifacts
   only; the list names one that still has an edit.
 - **A query's page** has its SQL in an editor, with colours, kept to the letter as a document's is.
   Its keys stand under it: `Ctrl`+`/` comments lines in and out, `Ctrl`+`]` and `Ctrl`+`[` move lines
   in and out, `Enter` keeps the indent, brackets and quotes close themselves, and `Tab` leaves the box.
   **Save** (`Ctrl`+`S`) makes a new revision, and **Revisions** lists them with what each changed
-  and shows what differs between any two, or in your edit (`Alt`+`S`). An earlier one can be made
+  and shows what differs between any two, or in your edit (`Alt`+`W`). An earlier one can be made
   the latest again, with **Undo**. When another revision is the latest since your edit began, a new
   one or an earlier one again, the page says so, shows what changed, and saves over it only when you
   say so.
 - **SQL you type is kept as you go,** two seconds after the last letter, as the query's draft: the line
   above the text says when, and `edited, not saved` stands beside the name, in the list too. It is
   there after a reload, a crash of the browser and a restart of the console. A save or **Discard the
-  edit** (`Alt`+`X`) drops it, each with an **Undo** that brings it back.
+  edit** (`Alt`+`L`) drops it, each with an **Undo** that brings it back.
   - **Undo of a save** makes the revision before it the latest again; of a first save it archives the
     query, and **New query** has your text. What you typed after the save, here or in another tab, stays
     as it is: the text that was saved is still in its revision.
   - **Typed in two places at once** (two tabs, say), neither text is lost: the page that comes second
-    shows both, and **Go on with mine** (`Alt`+`Y`) or **Go on with the other** (`Alt`+`G`) says which
+    shows both, and **Go on with mine** (`Alt`+`Y`) or **Go on with the other** (`Alt`+`N`) says which
     one stays, with an **Undo**. Yours is on that page only until then. A page where you typed nothing
     new shows the newer text, says so, and has an **Undo** too.
   - **When another query takes the name** (this one was renamed or archived, and one was saved under
     its name), nothing you typed goes into that one. The page says so and shows your text above it:
-    go on with it under the query's new name, save it as a new query (`Alt`+`B`) or discard it
-    (`Alt`+`W`).
+    go on with it under the query's new name, save it as a new query (`Alt`+`N`) or discard it
+    (`Alt`+`L`).
   - **A line with a password or a token** is not kept: the page says which one, and has it only until
     you reload. The rest of the text is kept. Use a profile and a bind instead.
   - **When it can't be kept** (the console was stopped, the tenant is archived), the page says why and
-    tries again by itself, or at once with `Alt`+`K`. The browser asks before it closes such a page. A
+    tries again by itself, or at once with **Send it now**. The browser asks before it closes such a page. A
     console that was started again has another address, which the old page can't reach: copy the text
     first. When the browser itself is killed, what you typed in the last two seconds is lost (up to 15
     while you type on without a pause).
-- **Run a query** (`Ctrl`+`Enter`), saved or edited. When a text holds several statements, the one at
+- **Run a query,** saved or edited, with `Ctrl`+`Enter`. When a text holds several statements, the one at
   the cursor runs: a blue bar stands beside its lines, and the button names it, **Run statement 2**.
   Pick words, and they alone run; two statements never run at once. A `;` in a text or a comment parts
   nothing, and a block (`BEGIN … END`, a function) is one statement. The `;` that ends a statement and
@@ -418,7 +418,7 @@ time to close them: they show as open until they expire, or until **Finish now**
   It runs with a profile and a value for each bind: a
   text, a number, a date, true or false, an empty text, or null. Only what reads runs: `db` refuses
   the rest (`READ_ONLY_SQL`). A profile of the environment `prod` asks first, each time. The rows
-  come 200 at a time (or 50, or 500), the next ones with `Alt`+`N`, and the page keeps the last
+  come 200 at a time (or 50, or 500), the next ones with `Alt`+`M`, and the page keeps the last
   5,000. A value shows as it is, a number to its last digit, and a null apart from an empty text.
   The arrows go through the cells, and `Enter` shows a long one whole.
 
@@ -441,7 +441,7 @@ time to close them: they show as open until they expire, or until **Finish now**
   tables at first, and more with **More tables**.
 - **A table's page** has its note, its columns, its contract, its history and its rows, and what it is
   linked to. Nothing on it shows a file's own smallest and largest values, or what an operation was
-  given. **Edit the note** (`Alt`+`W`) and **Set other rules** (`Alt`+`R`) change only the note or the
+  given. **Edit the note** (`Alt`+`E`) and **Set other rules** (`Alt`+`S`) change only the note or the
   contract that you saw: when it was changed meanwhile, what you typed stays and the page says so.
   Each has an **Undo**, which is a run of its own. A contract that is refused says why in its form, and
   nothing changes.
@@ -465,20 +465,20 @@ time to close them: they show as open until they expire, or until **Finish now**
   at the step that did, with why and what was already written. One that was stopped shows the step it
   was in, and the page says when it is not known whether that one wrote. **Runs** has every run, dry
   ones too, and **Revisions** what changed between any two.
-- **Run** (`Alt`+`R`) and **Dry run** (`Alt`+`I`) open a form of the pipeline's variables; one left
+- **Run** (`Alt`+`R`) and **Dry run** (`Alt`+`W`) open a form of the pipeline's variables; one left
   empty has the document's own value, and a number stays one. They run the latest revision, or the one
   that you picked. When another is saved while the form is open, it still runs the one it says, and
   offers the new one (`Alt`+`N`). The page follows the run, and **Open the run** (`Alt`+`O`) shows it on
   Runs and jobs, where you can cancel it.
   A dry run shows the first rows of each step and the rows that broke a rule. **Those rows are in this
   page only**: they are gone when you reload or close it, and run history has none. Nor has it a value
-  that you gave a variable. **Dry run to see them** (`Alt`+`M`), beside a run that a rule stopped, reads
+  that you gave a variable. **Dry run to see them**, beside a run that a rule stopped, reads
   as many rows as that run did: a dry run reads the first 1,000 unless `rows` says more.
 - **Notebooks** (screen 25) is the level's JupyterLab, in the page. Opening it starts one when none
   runs (`notebook.start`, a run), and shows the one that runs otherwise. Its files are the level's
   `notebooks` scope, it has no terminal, and its kernels are locked to the level: `toft.init()` needs
   no argument. **Browse other scopes** opens screen 33. Every key in it is JupyterLab's own, but
-  `Ctrl`+`K`, `Ctrl`+`Shift`+`Space`, `Alt`+`1`…`9`, and `Alt`+`E`, which goes out of it to its jobs
+  `Ctrl`+`K`, `Ctrl`+`Shift`+`Space`, `Alt`+`1`…`9`, `F1`, and `Alt`+`E`, which goes out of it to its jobs
   and in again, to the cell you were in. Its *Shut Down* is not in its File menu here: **Stop** saves
   first. **A PDF opens blank in there**, as the browser shows none inside this frame: right-click it,
   *Open in New Browser Tab*.
@@ -505,7 +505,7 @@ time to close them: they show as open until they expire, or until **Finish now**
 - **A profile's page** has its settings, the pipelines, presets and projects that name it and would
   fail without it, and its latest runs. **Test it** (`Alt`+`K`) logs in and runs one trivial call: one
   of a production profile asks first, and runs in a session of its own that is opened in production,
-  while the console stays where it is. **Copy without showing** (`Alt`+`C`) puts the secret on the
+  while the console stays where it is. **Copy without showing** (`Alt`+`P`) puts the secret on the
   clipboard of this computer for 30 seconds and says when it is off again, or that nobody can tell
   (see [toft.vault](../vault/README.md), "Copy without showing"). What could not be read, and so may
   name the profile too, is counted and named, also before it is archived.
@@ -541,7 +541,7 @@ time to close them: they show as open until they expire, or until **Finish now**
   its fix in words. A doctor that takes over 15 s shows as running, and the others go on. It never
   runs by itself. What the last look found stands beside the screen in the navigation.
 - **Backups** lists the level's backups with their size and what they hold, and says where they
-  go and how many are kept. **Back up now** (`Alt`+`B`), **Restore…** and **Prune…** (`Alt`+`P`)
+  go and how many are kept. **Back up now** (`Alt`+`B`), **Restore…** and **Prune…**
   each show first what they would do; the form below has the passphrase, which goes to that call
   and is kept nowhere. A restore, a prune and a delete ask twice. After a backup, **Undo** deletes
   it. The operations have their own forms in Tools too, and those say the same. A restore keeps the level as it was: it
@@ -587,9 +587,21 @@ time to close them: they show as open until they expire, or until **Finish now**
   has not told yet: run history has it.
 - **Notices** go after 6 seconds, but not while the mouse or the focus is on one, nor while the page is
   not in sight. They keep out of the way of the line you type in.
-- **Keys.** Every button shows its key, in it or in its tip. `Alt`+`1`…`9` picks a level,
-  `Alt`+`0` Global, `Alt`+`←` and `Alt`+`→` go back and forward, `Esc` and `Enter` answer a
-  question.
+- **Keys.** Every button shows its key, in it or in its tip, and one act has one key on every page.
+  - `F1` opens a sheet of the keys that work where you are now, and so does `?` outside a field.
+    `F1`, `Esc` or a click beside it closes it. It has the keys that no button shows too: those of the
+    rows, the graph, the board, a text and a SQL box, while you are in one. In a form or a question it
+    has that one's alone. **Keys of this page** in Ctrl+K is the same sheet.
+  - The ones to know: `F2` renames, `Del` moves to the trash, archives or deletes, `Alt`+`R` runs,
+    `Ctrl`+`Enter` does what the form is for, `Ctrl`+`S` keeps a version or a revision, `Alt`+`Q` goes to
+    the filter, `Alt`+`X` clears the filters, `Alt`+`M` shows more, `Alt`+`N` makes a new one, `Alt`+`E`
+    edits and `Alt`+`U` is **More**. `Alt`+`1`…`9` picks a level, `Alt`+`0` Global, and `Alt`+`←` and
+    `Alt`+`→` go back and forward.
+  - `Del` asks first or leaves an **Undo**, and is the field's own while you type. The yes to a question is
+    `Enter`, and `Alt`+`Y` to one that is asked a second time or that deletes a secret: never the key
+    that asked.
+  - What deletes for good (**Empty trash**, **Prune…**), and what is one of many alike, has no key: `Tab`
+    goes to it and `Enter` presses it.
 - **Screens in grey are not built yet**, and say what they will be for.
 
 ## What is recorded
@@ -710,7 +722,7 @@ its own with a token of its own (see [notebook](../notebook/README.md)).
 - **What a script in a notebook can do**: what the notebook's kernel can, in that level. The console's
   page and API, and the JupyterLab of any other level, refuse it, as they do any other site. It can't
   put another page in the console's place (the frame's `sandbox`), but it can open a window. It can
-  tell the page around it what is open, what is not saved, and that one of the six kinds of keys above
+  tell the page around it what is open, what is not saved, and that one of the keys above
   was pressed: the page takes nothing else from it, and shows names as text.
 - **Another program of yours** can start JupyterLab itself, and read its token in the level's `temp/`, as
   it can read toft's catalogs. One that takes the port of a JupyterLab that was killed is taken for
