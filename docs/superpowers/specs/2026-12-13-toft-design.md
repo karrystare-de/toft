@@ -1708,6 +1708,29 @@ after it.
   short steps, and starts a thread with `start_thread`. The other is what SQLite calls back (the
   artifacts catalog's functions, db's authorizer): SQLite drops what is raised there and says
   only that the statement failed, so Ctrl-C is answered once SQLite is done.
+- Python drops a Ctrl-C itself, with an `Exception ignored in` on the screen, when it comes in
+  code that Python runs of its own accord: a `__del__`, a weakref's callback, one of the garbage
+  collector's *(found after ticket 53: a source of a billion rows was read on, and a CI job
+  hung)*. While a call runs, `sys.unraisablehook` is therefore toft's. It prints nothing for such
+  a press, and has it raised again once the code that Python broke into goes on. Before that,
+  Python may run more of its own in the same step, such as the `__del__` of all that a list held:
+  it would drop the press again, and each of them would lose its clean-up. But that step may hang,
+  or never end. So after 0.1 s (`STEP_S`) the press is raised in it all the same; in code that
+  dropped it before it waits twice as long each time, up to 1 s. To ask at each step of Python's
+  whether that code goes on takes longer than a small `__del__` does, so toft asks for 10 ms at a
+  time. A thread ends the rest after that: it sends the signal, never after the call. So a press
+  may come some tens of ms late. What the press raised first is what is raised again, so a handler
+  of the person's own is not asked twice; and a press that the work caught is not raised again
+  when an error from its clean-up is dropped later. The hook that was there (pytest's, a
+  notebook's) is told of all else, and is put back as the call ends. So it is in a kernel, in the
+  CLI and in a worker that is told to stop; the console runs its calls in threads, which no signal
+  reaches. SIGTERM is treated the same. Accepted gaps: Python drops a press as ever outside any
+  call of toft's; in the few places in C that tell nobody (the `close()` that Python calls for a
+  file object nobody holds any more); and, once the work has put a hook of its own in place of
+  toft's, while that hook runs, or when it does not tell the one it found. The next press is then
+  the one that is answered. On Windows a `time.sleep` that comes right after such a press ends
+  first: two real signals at the same moment end the process there, so the thread uses Python's
+  `interrupt_main`.
 - A pipeline's write that was committed as Ctrl-C came is the run's all the same: dataset says on
   the exception which version it made (`say_committed`), and the run keeps it in its index and
   links the table to itself before it ends, which Ctrl-C waits for (`unbroken`) *(ticket 85)*.

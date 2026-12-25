@@ -477,12 +477,12 @@ def test_the_names_of_a_text_are_read_before_the_catalog_is_locked(s, monkeypatc
 
 
 def test_run_history_holds_no_name_of_a_link(s):
-    a = new(s, "A", "see [[zebra-crossing]]")
-    save(s, a, "see [[zebra-crossing]] twice [[zebra-crossing#giraffe]]")
-    new(s, "Zebra-crossing")
+    a = new(s, "A", "see [[heron-crossing]]")
+    save(s, a, "see [[heron-crossing]] twice [[heron-crossing#giraffe]]")
+    new(s, "Heron-crossing")
     ok(s.dispatch("docs.doctor"))
     kept = json.dumps(rows("SELECT * FROM runs", module="runs"), default=str).lower()
-    assert "zebra" not in kept and "giraffe" not in kept
+    assert "heron" not in kept and "giraffe" not in kept
 
 
 @pytest.mark.parametrize("name", ["a [b] c", "C# notes", "docs:one", "a|b", "Café", "x `y` z"])

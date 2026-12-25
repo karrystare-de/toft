@@ -15,6 +15,7 @@ import re
 import sys
 import threading
 import time
+import weakref
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future
 from dataclasses import dataclass
@@ -423,6 +424,8 @@ class Stoppable[C: Running]:
         self._con = con
         self._closed = False
         self._jobs: SimpleQueue[Callable[[], None] | None] = SimpleQueue()
+        # nobody can close this when a Ctrl-C comes before its maker has it: dropped, it ends too
+        weakref.finalize(self, self._jobs.put, None).atexit = False
         # a daemon: a query that would not stop must not keep the process alive
         self._thread = threading.Thread(
             target=_do_each, args=(self._jobs,), name="toft-duckdb", daemon=True
@@ -430,7 +433,7 @@ class Stoppable[C: Running]:
         try:
             start_thread(self._thread)
         except BaseException:  # Ctrl-C, before anyone has this to close it
-            self._jobs.put(None)
+            self._end_thread()
             raise
 
     @finishes
@@ -510,10 +513,16 @@ class Stoppable[C: Running]:
             self._con.close()
             return
         ran, _ = self._ask(lambda con: con.close())
-        self._jobs.put(None)
-        self._thread.join(_STOP_S)
+        self._end_thread()
         if ran.done():
             ran.result()
+
+    @finishes
+    def _end_thread(self) -> None:
+        """It is gone when this returns, unless its query takes longer than `_STOP_S`."""
+        self._jobs.put(None)
+        if self._thread.is_alive():  # else it is over, or could not start
+            self._thread.join(_STOP_S)
 
 
 def _until(over: UnbrokenEvent) -> None:
