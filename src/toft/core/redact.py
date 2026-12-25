@@ -32,7 +32,8 @@ from __future__ import annotations
 import functools
 import json
 import re
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from bisect import bisect_left
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from enum import Enum, auto
 from typing import NamedTuple
 from urllib.parse import quote, quote_plus, unquote, unquote_plus
@@ -252,6 +253,10 @@ _OTHER = re.compile(
 _ONE_FORM = re.compile(r"[A-Za-z0-9_.~-]+")
 _SAME_IN_CODE = re.compile(r"[ !#-&(-\[\]-~]+")
 _WORD = re.compile(r"\w+")
+# What a text has where it leaves out the middle or the end of something long: `...`, `…`, and what
+# Python's own unittest writes there. Each holds one of these.
+_MARKS = ("...", "…", " chars]")
+_LEFT_OUT = re.compile(r"\.{3,}|…|\[\d{1,9} chars\]")
 # With no more long values than this, each is looked for itself (a scan of the text each);
 # with more, first only those whose first characters the text holds, up to `_SOME`.
 _FEW = 32
@@ -537,6 +542,7 @@ class Scrubber:
         joined, so a secret is never kept in part."""
         found = [(s.start, s.end, s.replacement) for s in sights(text)]
         found += self._values(text)
+        found += self._pieces(text)
         found.sort(key=lambda r: (r[0], -r[1]))
         merged: list[tuple[int, int, str]] = []
         for start, end, replacement in found:
@@ -595,6 +601,63 @@ class Scrubber:
             head: sorted({len(v) for v in values}, reverse=True)
             for head, values in self._by_head.items()
         }
+
+    def _pieces(self, text: str) -> Iterator[tuple[int, int, str]]:
+        """The pieces of a long value that a text shows shortened, as pytest's one line for a
+        failure does (`'Qz7Kp2mV9xRb...aE1uQo0iXzWq3' == 'x'`): the value's beginning right before
+        a `...`, and its end right behind one. That line may be cut once more, in the end it
+        shows, so what stands between two marks is looked for too, unless the values are many. A
+        piece shorter than `REDACT_MIN` tells too little, and may be any word's."""
+        if not self._long or not any(mark in text for mark in _MARKS):
+            return
+        marks = [m.span() for m in _LEFT_OUT.finditer(text)]
+        before = 0  # where the mark before ends
+        for (start, end), (after, _) in zip(marks, [*marks[1:], (len(text), 0)], strict=True):
+            if (first := self._beginning(text, before, start)) is not None:
+                yield first, start, REDACTED
+            if (last := self._end(text, end, after)) is not None:
+                yield end, last, REDACTED
+            if after < len(text) and self._in_one(text[end:after]):
+                yield end, after, REDACTED
+            before = end
+
+    def _beginning(self, text: str, first: int, mark: int) -> int | None:
+        """Where the longest beginning of a value starts that ends at `mark`, from `first` on."""
+        values, _, _ = self._ordered
+        for at in range(max(first, mark - self._longest), mark - REDACT_MIN + 1):
+            if text[at : at + REDACT_MIN] in self._by_head and _begins_one(text[at:mark], values):
+                return at
+        return None
+
+    def _end(self, text: str, mark: int, last: int) -> int | None:
+        """Where the longest end of a value stops that starts at `mark`, up to `last`."""
+        _, backwards, tails = self._ordered
+        for at in range(min(last, mark + self._longest), mark + REDACT_MIN - 1, -1):
+            if text[at - REDACT_MIN : at] in tails and _begins_one(text[mark:at][::-1], backwards):
+                return at
+        return None
+
+    def _in_one(self, piece: str) -> bool:
+        """Whether `piece` is in one of the values; False when they are too many to look."""
+        fits = REDACT_MIN <= len(piece) <= self._longest and len(self._long) <= _SOME
+        return fits and any(piece in value for value in self._long)
+
+    @functools.cached_property
+    def _longest(self) -> int:
+        return max(map(len, self._long), default=0)
+
+    @functools.cached_property
+    def _ordered(self) -> tuple[list[str], list[str], frozenset[str]]:
+        """The long values in order, the same written backwards, and the last `REDACT_MIN`
+        characters of each: what tells at once whether one begins, or ends, with a piece."""
+        backwards = sorted(v[::-1] for v in self._long)
+        return sorted(self._long), backwards, frozenset(v[-REDACT_MIN:] for v in self._long)
+
+
+def _begins_one(piece: str, ordered: Sequence[str]) -> bool:
+    """Whether one of `ordered`, which are in order, begins with `piece`."""
+    at = bisect_left(ordered, piece)
+    return at < len(ordered) and ordered[at].startswith(piece)
 
 
 def _grams(text: str) -> Iterable[str]:

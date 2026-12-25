@@ -621,6 +621,61 @@ def test_the_forms_of_a_value_are_all_there_whatever_is_in_it(value):
     assert forms(value) == wanted | {unquote(value), unquote_plus(value)}
 
 
+# -- a value that a text shows in part ---------------------------------------------------------
+
+LONG = "Qz7Kp2mV9xRb" + "4LwP8sNc6HfJ3dG" + "aE1uQo0iXzWq3"
+
+
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [  # how pytest shortens a failure: in its middle, then the line at the terminal's width
+        (
+            f"assert '{LONG[:12]}...{LONG[-13:]}' == 'x'",
+            f"assert '{REDACTED}...{REDACTED}' == 'x'",
+        ),
+        (f"cannot log in with {LONG[:20]}...", f"cannot log in with {REDACTED}..."),
+        (f"assert '{LONG[:12]}...{LONG[-13:-6]}...", f"assert '{REDACTED}...{REDACTED}..."),
+        (f"{{'a': 1, 'pas...{LONG[-9:]}'}}", f"{{'a': 1, 'pas...{REDACTED}'}}"),
+        (f"| {LONG[:9]}… |", f"| {REDACTED}… |"),  # a table's cell
+        (f"'{LONG[:5]}[33 chars]{LONG[-5:]}' != 'x'", f"'{REDACTED}[33 chars]{REDACTED}' != 'x'"),
+        (f"a value{LONG[:4]}... b", f"a value{REDACTED}... b"),
+    ],
+)
+def test_a_piece_of_a_value_beside_what_shortens_it_is_redacted(text, said):
+    assert redact(text, {LONG}) == said
+    many = {LONG, *(f"other-{n}" for n in range(100))}
+    assert redact(text, many) == said
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"assert '{LONG[:3]}...{LONG[-3:]}' == 'x'",  # too short to tell anything
+        "loading... done ... and so on",
+        f"{LONG[:12]} ... {LONG[-13:]}",  # nothing is cut there
+        f"{LONG[2:12]}...",  # no text is cut before the value begins
+    ],
+)
+def test_what_stands_beside_dots_and_is_no_piece_of_a_value_is_kept(text):
+    assert redact(text, {LONG}) == text
+
+
+def test_a_piece_of_a_value_is_no_whole_one():
+    """Who asks where a value is (promote's scan, a preset) asks for the whole one."""
+    scrubber = Scrubber({LONG})
+    assert not scrubber.holds(f"{LONG[:12]}...") and scrubber.values_in(f"{LONG[:12]}...") == []
+    assert scrubber.spans(f"{LONG[:12]}...") == [(0, 12)]
+
+
+@pytest.mark.parametrize("unit", ["abcd...", "...", "abcd" * 50 + "...", "…abcd"])
+def test_a_text_full_of_dots_is_scrubbed_in_time_that_grows_with_its_length(unit):
+    values = {"abcd" * 100 + str(n) for n in range(300)}
+    text = unit * (200_000 // len(unit))
+    started = time.perf_counter()
+    Scrubber(values).scrub(text)
+    assert time.perf_counter() - started < 5
+
+
 # -- text that comes in pieces: StreamScrubber -------------------------------------------------
 
 
