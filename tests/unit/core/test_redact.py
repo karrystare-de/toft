@@ -142,6 +142,70 @@ def test_backticks_after_a_name_in_code_take_no_more_than_before():
     assert redact(said) == "the `password=<redacted> key of `profiles.toml`"
 
 
+@pytest.mark.parametrize(
+    ("row", "said"),
+    [
+        ("| password | kP9(x2Lm#qz7Tw |", "| password | <redacted> |"),  # marks of code in it
+        ("| password | aB3=x9{Lq}2!Zt |", "| password | <redacted> |"),
+        ("| password | q7`x9Lm2`Tz4 |", "| password | <redacted> |"),
+        (r"| password | q7x\|9Lm2Tz4 |", "| password | <redacted> |"),  # a bar in a cell
+        ("| password | A92NV-LM1RK-8YPFF-UBSB5 |", "| password | <redacted> |"),
+        ("| password | 12345678 |", "| password | <redacted> |"),
+        ("| DB password | q7x9Lm2Tz4Kp |", "| DB password | <redacted> |"),
+        ("| **Access token** | q7x9Lm2Tz4Kp |", "| **Access token** | <redacted> |"),
+        ("| token | 3f2a9c1e-4a57-8d0f-b1c2 |", "| token | <redacted> |"),
+        ("| **Password:** | hunter2x9 |", "| **Password:** | <redacted> |"),  # a colon in the cell
+        ("| **Password**: | sunshine |", "| **Password**: | <redacted> |"),
+        ("| Password : | hunter2x9 |", "| Password : | <redacted> |"),
+        ("  |password|hunter2x9|", "  |password|<redacted>|"),  # set in, as in a list
+    ],
+)
+def test_the_cell_beside_a_secrets_name_is_redacted(row, said):
+    assert redact(row) == said
+
+
+@pytest.mark.parametrize(
+    "row",
+    [  # a report of tests, and tables about tokens, about code and about what is allowed
+        "| PASS | test_orders_v2 |",
+        "| PASS | 3f2a9c1e4a578d0f |",  # the commit that passed
+        "| pass | tests/unit/test_x1.py |",
+        "pass | sha256sum",
+        "| auth | service-v2 |",
+        "| auth | OAuth2Client |",
+        "| token | base64url |",
+        "| token | openid,profile,email |",
+        "| token | ann.smith@example.com |",
+        "| Token | gpt-4o-mini-2024 |",
+        "| token | https://x.example.com/v2/reset?for=ann |",
+        "| signature | ed25519 |",
+        "| signature | hmac-sha256 |",
+        "| password | [A-Za-z0-9]{8,64} |",
+        r"| password | ^[A-Za-z\d@$!%*?&]{12,}$ |",
+        "| password | secrets['A1b2C3d4E5'] |",
+        "| token | https://x.example.com/t3st?x9=A1b2C3d4 |",
+        r"| token | C:\Keys\9a8b7c\x1y2z3.txt |",
+        "| token | a1b2c3.d4e5f6@x9y8z7.example.com |",
+        "| password | os.environ['PG_PASSWORD_1'] |",
+        "| password | vault://team/reader-2 |",
+        "| password | 128 |",
+        "| reset the password | step-2 |",
+        "| Password: | <your password> |",
+    ],
+)
+def test_the_cell_beside_a_secrets_name_that_is_none_is_kept(row):
+    assert redact(row) == row
+
+
+def test_few_random_passwords_in_a_row_of_a_table_are_missed():
+    """The scrubber leans to keeping there, but not much: of 2,000 made with a password maker's
+    marks it kept 700."""
+    rng = random.Random(5)
+    letters = string.ascii_letters + string.digits + "!@#$%^&*()-_=+"
+    made = ["".join(rng.choices(letters, k=16)) for _ in range(2_000)]
+    assert sum(p[-8:] in redact(f"| password | {p} |") for p in made) < 100
+
+
 # -- connection strings ----------------------------------------------------------------------
 
 
@@ -275,6 +339,7 @@ CODE = "SplxlOBe" + "ZQQYbYS6" + "WxSbIA"  # a code for a token, as an address b
             f"https://app.example/back?a=1&code={REDACTED}",
         ),
         (f"href='/back?a=1&amp;code={CODE}'", f"href='/back?a=1&amp;code={REDACTED}'"),
+        (f"'/back?a=1\\u0026code={CODE}'", f"'/back?a=1\\u0026code={REDACTED}'"),  # in JSON
         (f"https://app.example/#code={CODE} now", f"https://app.example/#code={REDACTED} now"),
         (
             f"https://f.example/api/load?Code={CODE * 2}==",
@@ -295,6 +360,7 @@ def test_a_code_in_an_address_that_opens_something_is_redacted(text, said):
         "/x?code=INVALID_PARAMS_OF_THE_CALL",
         "/x?code=12345678901234567890",
         "/x?code=orders-by-region-and-by-day-2026",
+        "/x?code=CS1061ArgumentException",
         "/x?code=Order%20not%20found%20in%20the%20table",
         "/x?code={code}&zip_code=" + CODE,
         f"code={CODE}",  # in no address
@@ -597,6 +663,16 @@ def test_of_many_values_that_begin_alike_the_longer_one_goes_whole():
     assert redact(text, values) == f"{REDACTED}, {REDACTED} and ORD-7"
 
 
+def test_a_value_at_the_end_of_a_text_ends_there():
+    """One look for each length finds a shorter value where a longer one would go on."""
+    scrubber = Scrubber({f"ORD-{n}" for n in range(1000, 2000)} | {"ORD-1500-north"})
+    assert scrubber.values_in("see ORD-1500") == [(4, 12)]
+    stream = StreamScrubber(lambda: {f"ORD-{n}" for n in range(1000, 2000)} | {"ORD-1500-north"})
+    assert stream.feed("rows 5\npassword=ORD-1500") + stream.finish() == (
+        f"rows 5\npassword={REDACTED}"
+    )
+
+
 def test_many_values_that_begin_alike_are_found_as_fast_as_others():
     """100,000 ids such as `ORD-1000001` took 56 seconds over 60,000 characters: each was tried
     wherever one could begin. The bound is far above what a slow machine needs."""
@@ -647,6 +723,8 @@ LONG = "Qz7Kp2mV9xRb" + "4LwP8sNc6HfJ3dG" + "aE1uQo0iXzWq3"
         (f"| {LONG[:9]}… |", f"| {REDACTED}… |"),  # a table's cell
         (f"'{LONG[:5]}[33 chars]{LONG[-5:]}' != 'x'", f"'{REDACTED}[33 chars]{REDACTED}' != 'x'"),
         (f"a value{LONG[:4]}... b", f"a value{REDACTED}... b"),
+        (f"'{LONG[:12]}'... is long", f"'{REDACTED}'... is long"),
+        (f"{LONG[:12]}[...]{LONG[-9:]} x", f"{REDACTED}[...]{REDACTED} x"),
     ],
 )
 def test_a_piece_of_a_value_beside_what_shortens_it_is_redacted(text, said):
@@ -688,6 +766,26 @@ def test_a_text_full_of_dots_is_scrubbed_in_time_that_grows_with_its_length(unit
     started = time.perf_counter()
     Scrubber(values).scrub(text)
     assert time.perf_counter() - started < 5
+
+
+def test_a_long_value_that_repeats_itself_is_looked_for_in_time():
+    """Each place where a piece may begin was compared whole: 7 seconds for 160,000 letters."""
+    value = "a" * 160_000
+    started = time.perf_counter()
+    for text in (f"...b{value[1:]}", f"{value[1:]}b..."):
+        assert "aaaa" not in redact(text, {value})
+    assert time.perf_counter() - started < 2
+
+
+def test_a_log_full_of_dots_is_scrubbed_in_little_more_time_as_it_is_written():
+    """Each piece that comes has what came before looked at again: 1,000 lines took 22 seconds."""
+    rng = random.Random(3)
+    values = {rng.randbytes(16).hex() for _ in range(500)}
+    stream = StreamScrubber(lambda: values)
+    started = time.perf_counter()
+    said = "".join(stream.feed(f"Loading table_{n:04d}... done\n") for n in range(500))
+    assert time.perf_counter() - started < 6
+    assert (said + stream.finish()).count("... done\n") == 500
 
 
 # -- text that comes in pieces: StreamScrubber -------------------------------------------------

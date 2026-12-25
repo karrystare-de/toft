@@ -1686,7 +1686,11 @@ after it.
   - **The piece of a secret *(call)*** that a text shows beside its `...` is hidden too. pytest
     shortens a failure's line to the terminal's width, and showed up to 39 of a secret's 43
     characters. Hiding them costs a look at each `...`, only in a call that was given a secret. At
-    most 3 characters stay, and what is known only by its shape is not known by a piece.
+    most 3 characters stay beside a `...`. A piece between two of them is looked for among 512
+    values at most, and what is known only by its shape is not known by a piece.
+  - **A cell beside a secret's name *(call)*** is hidden only when it looks made up: a table of
+    params, of tokens or of tests that passed has words there, and a log full of `<redacted>` tells
+    nothing. Promote's scan takes any cell there that may be one.
   - **A call makes its scrubber once *(call)***, for its own run, those of its children, their
     warnings and the log, and again only when a new secret is marked. Made for each text, it took
     20 seconds in a call given 100,000 ids.

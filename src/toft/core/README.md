@@ -289,8 +289,8 @@ value `sanitize` leaves out) and what a handler marked secret. One pass replaces
   (`REDACT_MIN`) goes wherever it is; a shorter one only as a whole token. So a bind value is
   never kept, at a cost: a bound `7` hides the 7 in `row 7`, a bound `2026` the year in
   `2026-12-17`;
-- a piece of such a value, 4 characters or more, beside the `...`, `…` or `[33 chars]` of a text
-  that leaves the rest out. pytest and unittest write a failure so
+- a piece of such a value, 4 characters or more, beside the `...`, `…`, `[...]` or `[33 chars]` of a
+  text that leaves the rest out. pytest and unittest write a failure so
   (`assert 'Qz7Kp2mV9xRb...aE1uQo0iXzWq3' == 'x'`). A piece of 3 characters stays, and with more
   than 512 values one between two such marks. The cost: a bound `Berlin North` hides the first
   word of `Berlin...`;
@@ -298,9 +298,14 @@ value `sanitize` leaves out) and what a handler marked secret. One pass replaces
   `?sig=x`, `Authorization: Bearer x`, and a bearer or basic credential anywhere. A name with
   a number or an age behind it is one too (`password1`, `DB_PASSWORD_PROD`, `PASSWORD_OLD`),
   and `dbpass`;
-- the cell beside such a name in a row of a table, when it is no word (`is_no_word`):
-  `| password | hunter2 |`, never `| password | required |`. A cell under a `password` in the
-  table's head stays: a log is read in parts, and the head may be in one long gone;
+- the cell beside such a name in a row of a table: `| password | hunter2 |`,
+  `| DB password | q7x9Lm2Tz4Kp |`. A table about params or tokens has words there, so the cell must
+  look made up: beside a password's name it is no word, or 6 digits or more; beside any other name,
+  or with words before the name, it is random. In `| **Password:** | sunshine |` the colon says it,
+  and any cell goes. `| password | required |`, `| token | base64url |` and
+  `| PASS | test_orders_v2 |` stay. So do about 4 in 100 random passwords of 16 characters with
+  many marks in them, which look like code, and a cell under a `password` in the table's head: a log
+  is read in parts, and the head may be in one long gone;
 - a code in an address that opens something: `/back?code=0.AXoA9f3K...`, 20 characters or more
   and random. `?code=404` and `?code=ORDER_NOT_FOUND` stay;
 - a token known by its shape, anywhere: GitHub's (`ghp_...`, `github_pat_...`), GitLab's,

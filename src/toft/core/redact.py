@@ -11,8 +11,9 @@ history or logs).
   shows beside what it left out (`Qz7Kp2mV9xRb...`), as pytest's one line for a failure does.
 - **The value after a secret's name** (`is_secret_name`): `password=x`, `DB_PASSWORD: x`,
   `"client_secret": "x"`, `**Password:** x`, `?sig=x`, `Authorization: Bearer x`, and a bearer
-  or basic credential anywhere. Also the cell beside it in a row of a table, when it is no word
-  (`| password | hunter2 |`), and a random `?code=` in an address, which opens what it leads to.
+  or basic credential anywhere. Also the cell beside it in a row of a table, when it looks made up
+  (`| password | hunter2 |`; `_is_set`), and a random `?code=` in an address, which opens what it
+  leads to.
 - **Tokens known by their shape** (`TOKENS`), wherever they stand: GitHub's (`ghp_...`), Slack's
   (`xoxb-...`), an AWS access key id (`AKIA...`), a JWT (`eyJ....`), an API key in the `sk-...`
   shape, those of GitLab, npm, PyPI, Stripe, Google, Databricks and SendGrid, and the secret of
@@ -29,8 +30,8 @@ Every pattern replaces at most `MAX_SPAN` characters, so text cut anywhere loses
 
 What it can't tell stays, unless the call was given it: a password that nothing beside it says
 is one, also under a `password` in a table's head, which may stand in a part of the text long
-gone; a secret that is a word in a table's row; and a token known by its shape once a text shows
-only a piece of it.
+gone; a cell in a table's row that may as well be a word, a kind of token or code; and a token known
+by its shape once a text shows only a piece of it.
 
 `StreamScrubber(secrets)` scrubs text that comes in pieces (a job's log, read from its process
 as it is written): it gives text back only where no secret can still run across the cut, and
@@ -41,7 +42,7 @@ from __future__ import annotations
 import functools
 import json
 import re
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from enum import Enum, auto
 from typing import NamedTuple
@@ -104,18 +105,24 @@ SEPARATOR = (
     r"""|`(?:\*\*)?[ \t]*[:=][ \t]*(?=`[^`\n]{1,1024}`))"""
 )
 _NAME_SEP = re.compile(rf"(?<![\w.-])(?P<name>[\w.-]{{1,{_NAME_MAX}}}){SEPARATOR}")
-# The cell beside a name in a row of a table, `| password | x |`, also in bold or in backticks. A
-# table that describes params has a word there, so only what is no word is a secret. What
-# stands under a name in the table's head is not looked for: a text is read in parts, and the head
-# may be in one long gone.
-_ROW = re.compile(
-    rf"(?P<name>[\w.-]{{1,{_NAME_MAX}}})[*`]{{0,4}}(?P<bar>[ \t]{{0,1000}}\|[ \t]{{0,1000}})"
-    r"[*_`]{0,4}(?P<value>[^\s|`]{1,1024})"
+# What stands between a name and its value in a row of a table, `| password | x |`, also in bold, in
+# backticks or with a colon of its own.
+BAR = (
+    r"(?:[*`]{0,4}(?P<colon>[ \t]{0,8}:)?[*_`]{0,4})(?P<bar>[ \t]{0,1000}\|[ \t]{0,1000})[*_`]{0,4}"
 )
-_CELL_BEGINS = re.compile(r"(?:^|\|)[ \t]{0,40}[*_`]{0,4}\Z", re.MULTILINE)
+_ROW = re.compile(  # `\|` is a bar in a cell
+    rf"(?P<name>[\w.-]{{1,{_NAME_MAX}}}){BAR}"
+    r"(?P<value>(?:[^\s|]|(?<=\\)\|){1,4000}?)(?=[*_`]{0,4}(?:\s|(?<!\\)\||\Z))"
+)
+# Words before the name may say whose it is: `| DB password | x |`.
+_CELL_BEGINS = re.compile(
+    r"(?:^|\|)[ \t]{0,40}[*_`]{0,4}(?P<whose>(?:[\w-]{1,20}[ \t]){0,3})\Z", re.MULTILINE
+)
+_REST_OF_CELL = re.compile(r"[^|\n]{0,4000}")
+_PASSWORD = re.compile(r"pass(?:word|wd|phrase)|pwd|.pass\Z", re.IGNORECASE)
 # The code in an address that opens something: what a login hands back (`/back?code=...`), the
 # key of an Azure function. `?code=404` and `?code=NOT_FOUND` open nothing (`_opens`).
-_CODE = re.compile(r"(?:[?&#]|&amp;)code=(?P<code>[\w.~%/+=!*$-]{20,2048})", re.IGNORECASE)
+_CODE = re.compile(r"(?:[?&#]|&amp;|\\u0026)code=(?P<code>[\w.~%/+=!*$-]{20,8000})", re.IGNORECASE)
 _SCHEMES = r"bearer|basic|token|digest|negotiate|ntlm"
 _VALUE = re.compile(
     rf"(?P<scheme>(?:{_SCHEMES})[ \t]+)?"
@@ -223,6 +230,15 @@ _PLACEHOLDER = re.compile(r"(?::[A-Za-z]\w*|\$\{[^{}]*\}|<[^<>]*>|\*+)?")
 _WORDS = re.compile(r"[a-z]{0,19}(?:[A-Z][a-z]{1,19})*\d{0,14}|[A-Z]{1,19}\d{0,14}")
 _BETWEEN_WORDS = re.compile(r"[-._~+/=]")
 _RANDOM_MIN = 10  # so many characters of a token in no word make it a real one
+# the same, for a text of any kind (`_is_jumble`): what joins its words, and those in a longer one
+_JOINED = re.compile(r"[-._~+/=:,]")
+_IN_WORDS = re.compile(r"[A-Z]?[a-z]{3,12}(?![a-z])")
+# an address, a path, a mail's address, a piece of code (`os.environ["X"]`) and a pattern (`[a-z]+`)
+_NO_JUMBLE = re.compile(
+    r"[A-Za-z][\w+.-]*://.*|[A-Za-z]:[\\/].*|[\w.+-]+@[\w-]+\.[\w.-]+"
+    r"|[A-Za-z_]\w*(?:\.\w+)*[(\[].*[)\]]|.*(?:\\[dwsDWSbB]|\(\?|\[\^?\w-\w|[\])]\{\d).*",
+    re.DOTALL,
+)
 
 # what stands where a secret would, and is none: nothing, `:name`, `${NAME}`, `{name}`, `$NAME`,
 # `%s`, `%(name)s`, `<your password>`, `***`, `...`, `?`, what covers one already
@@ -265,11 +281,16 @@ _WORD = re.compile(r"\w+")
 # What a text has where it leaves out the middle or the end of something long: `...`, `…`, and what
 # Python's own unittest writes there. Each holds one of these.
 _MARKS = ("...", "…", " chars]")
-_LEFT_OUT = re.compile(r"\.{3,}|…|\[\d{1,9} chars\]")
+# A quote or a bracket beside it is of the text: `'abc'...`, `abc[...]xyz`.
+_LEFT_OUT = re.compile(r"\.\.\.+[\"'\])]{0,2}|…[\"'\])]{0,2}|\[\d{1,9} chars\]")
+_OPENS = "\"'[("
 # With no more long values than this, each is looked for itself (a scan of the text each);
 # with more, first only those whose first characters the text holds, up to `_SOME`.
 _FEW = 32
 _SOME = 512
+_INSIDE_MAX = 200_000  # characters of all values, to look for a piece from the middle of one
+# What gives the characters at each position of a text (`_grams`), listed once for all who ask.
+_TextGrams = Callable[[], frozenset[str]]
 
 
 class Shape(Enum):
@@ -354,12 +375,13 @@ def _named(text: str, low: str) -> Iterator[Sight]:
     cell of a table's row."""
     rows = "|" in text
     for start in _words_with_names(text, low):
-        m = _NAME_SEP.match(text, start)
-        if m is not None:
-            if is_secret_name(m["name"]):
-                yield from _set(text, m)
-        elif rows and (one := _in_a_row(text, start)) is not None:
-            yield one
+        if rows and (row := _row(text, start)) is not None:
+            if _is_set(row, text):
+                first, last = row.span("value")
+                shown = f"{text[start:first]}{REDACTED}"
+                yield Sight(Shape.NAMED, start, last, shown, first, last, row["name"])
+        elif (m := _NAME_SEP.match(text, start)) is not None and is_secret_name(m["name"]):
+            yield from _set(text, m)
 
 
 def _words_with_names(text: str, low: str) -> list[int]:
@@ -413,19 +435,39 @@ def _runs_of_pairs(text: str, low: str) -> Iterator[re.Match[str]]:
             yield from _PAIRS.finditer(text, text.rfind("\n", 0, m.start()) + 1, until)
 
 
-def _in_a_row(text: str, start: int) -> Sight | None:
-    """The cell beside the secret's name that begins at `start`, when it is no word."""
+def _row(text: str, start: int) -> re.Match[str] | None:
+    """The secret's name that begins at `start` and the cell beside it, in a row of a table."""
     m = _ROW.match(text, start)
-    if m is None or not is_secret_name(m["name"].strip("_")) or not is_no_word(m["value"]):
+    if m is None or not is_secret_name(m["name"].strip("_")):
         return None
-    if _CELL_BEGINS.search(text, max(0, start - 50), start) is None:
+    if _CELL_BEGINS.search(text, max(0, start - 120), start) is None:
         return None
-    if m["bar"] == "|":  # `|password|x|`, or the words of a pattern: `Expired|InvalidToken|x`
-        line = text.rfind("\n", max(0, start - MAX_SPAN), start) + 1
-        if text[line : line + 1] != "|":
-            return None
-    first, last = m.span("value")
-    return Sight(Shape.NAMED, start, last, f"{text[start:first]}{REDACTED}", first, last, m["name"])
+    # `|password|x|` or `| password: | x |`, and no words of a pattern: `Expired|InvalidToken|x`
+    sure = m["colon"] is None and m["bar"] != "|"
+    return m if sure or _begins_with_a_bar(text, start) else None
+
+
+def _begins_with_a_bar(text: str, at: int) -> bool:
+    """Whether the line that `text[at]` is in begins with a `|`."""
+    line = text.rfind("\n", max(0, at - MAX_SPAN), at) + 1
+    return text[line:at].lstrip(" \t")[:1] == "|"
+
+
+def _is_set(row: re.Match[str], text: str) -> bool:
+    """Whether the cell beside a secret's name holds one. A table that describes params has a word
+    there, and one about tokens a kind of them, so but for a password only what is random counts;
+    `pass` alone says that a test did. A name with a colon says that its value follows."""
+    value = row["value"]
+    cell = _REST_OF_CELL.match(text, row.start("value"))
+    if any(is_placeholder(v) or describes(v) for v in (value, cell[0].strip() if cell else "")):
+        return False
+    if row["colon"]:
+        return True
+    begins = _CELL_BEGINS.search(text, max(0, row.start() - 120), row.start())
+    whose = begins is not None and begins["whose"]
+    if whose or not _PASSWORD.search(row["name"]):
+        return row["name"].lower() != "pass" and _is_jumble(value)
+    return is_no_word(value) or _is_jumble(value) or (value.isdecimal() and len(value) >= 6)
 
 
 def _codes(text: str, low: str) -> Iterator[re.Match[str]]:
@@ -437,7 +479,7 @@ def _codes(text: str, low: str) -> Iterator[re.Match[str]]:
 def _opens(code: str) -> bool:
     """Whether an address's code is a random one: no number, no words (`Order%20not%20found`)."""
     said = unquote_plus(code).replace(" ", "-")
-    return is_random(said) and any(c.isalpha() for c in said)
+    return _is_jumble(said) and any(c.isalpha() for c in said)
 
 
 def _set(text: str, m: re.Match[str]) -> Iterator[Sight]:
@@ -535,12 +577,12 @@ class Scrubber:
 
     def holds(self, text: str) -> bool:
         """Whether one of the values is in `text`, whatever else in it looks like a secret."""
-        return any(True for _ in self._values(text))
+        return any(True for _ in self._values(text, _listed(text)))
 
     def values_in(self, text: str) -> list[tuple[int, int]]:
         """Where the values themselves are in `text`, in order, whatever else in it looks like a
         secret. They may overlap."""
-        return sorted((start, end) for start, end, _ in self._values(text))
+        return sorted((start, end) for start, end, _ in self._values(text, _listed(text)))
 
     def spans(self, text: str) -> list[tuple[int, int]]:
         """Where `scrub` replaces text, in order: no two overlap."""
@@ -550,8 +592,10 @@ class Scrubber:
         """Every replacement: (start, end, the text that goes there). Overlapping finds are
         joined, so a secret is never kept in part."""
         found = [(s.start, s.end, s.replacement) for s in sights(text)]
-        found += self._values(text)
-        found += self._pieces(text)
+        grams = _listed(text)
+        found += self._values(text, grams)
+        if self._long and any(mark in text for mark in _MARKS):
+            found += self._pieces.of(text, grams)
         found.sort(key=lambda r: (r[0], -r[1]))
         merged: list[tuple[int, int, str]] = []
         for start, end, replacement in found:
@@ -565,9 +609,9 @@ class Scrubber:
                 merged.append((start, end, replacement))
         return merged
 
-    def _values(self, text: str) -> Iterable[tuple[int, int, str]]:
+    def _values(self, text: str, grams: _TextGrams) -> Iterable[tuple[int, int, str]]:
         if self._long:
-            yield from self._long_values(text)
+            yield from self._long_values(text, grams)
         if self._short_words:
             for m in _WORD.finditer(text):
                 if m[0] in self._short_words:
@@ -576,13 +620,13 @@ class Scrubber:
             for m in self._short_others.finditer(text):
                 yield m.start(), m.end(), REDACTED
 
-    def _long_values(self, text: str) -> Iterable[tuple[int, int, str]]:
+    def _long_values(self, text: str, grams: _TextGrams) -> Iterable[tuple[int, int, str]]:
         """Each long value wherever it is. A few values are each looked for. Of many, only
         those whose first `REDACT_MIN` characters the text holds are; when many of those
         are left, each position's first characters say how long a value there may be."""
         values: Iterable[str] = self._long
         if len(self._long) > _FEW:
-            held = self._by_head.keys() & set(_grams(text))
+            held = self._by_head.keys() & grams()
             if sum(len(self._by_head[head]) for head in held) > _SOME:
                 yield from self._at_each_position(text)
                 return
@@ -597,7 +641,7 @@ class Scrubber:
         lengths = self._lengths
         for at, gram in enumerate(_grams(text)):
             for length in lengths.get(gram, ()):
-                if text[at : at + length] in self._long:
+                if at + length <= len(text) and text[at : at + length] in self._long:
                     yield at, at + length, REDACTED
                     break
 
@@ -611,56 +655,121 @@ class Scrubber:
             for head, values in self._by_head.items()
         }
 
-    def _pieces(self, text: str) -> Iterator[tuple[int, int, str]]:
-        """The pieces of a long value that a text shows shortened, as pytest's one line for a
-        failure does (`'Qz7Kp2mV9xRb...aE1uQo0iXzWq3' == 'x'`): the value's beginning right before
-        a `...`, and its end right behind one. That line may be cut once more, in the end it
-        shows, so what stands between two marks is looked for too, unless the values are many. A
-        piece shorter than `REDACT_MIN` tells too little, and may be any word's."""
-        if not self._long or not any(mark in text for mark in _MARKS):
-            return
+    @functools.cached_property
+    def _pieces(self) -> _Pieces:
+        return _Pieces(self._long)
+
+
+class _Pieces:
+    """Finds the pieces of `values` that a text shows shortened, as pytest's one line for a failure
+    does (`'Qz7Kp2mV9xRb...aE1uQo0iXzWq3' == 'x'`): a value's beginning right before a `...`, and
+    its end right behind one. That line may be cut once more, in the end it shows, so what stands
+    between two marks is looked for too, unless the values are many. A piece shorter than
+    `REDACT_MIN` tells too little, and may be any word's."""
+
+    def __init__(self, values: frozenset[str]) -> None:
+        self._values = values
+        self._longest = max(map(len, values))
+        self._ordered = sorted(values)
+        self._backwards = sorted(v[::-1] for v in values)
+        self._heads = frozenset(v[:REDACT_MIN] for v in values)
+        self._tails = frozenset(v[-REDACT_MIN:] for v in values)
+
+    @functools.cached_property
+    def _inside(self) -> frozenset[str]:
+        """What stands anywhere in the values, `REDACT_MIN` characters each; nothing when they are
+        too many or too long to look through."""
+        if len(self._values) > _SOME or sum(map(len, self._values)) > _INSIDE_MAX:
+            return frozenset()
+        return frozenset(gram for v in self._values for gram in _grams(v))
+
+    def of(self, text: str, grams: _TextGrams) -> Iterator[tuple[int, int, str]]:
         marks = [m.span() for m in _LEFT_OUT.finditer(text)]
-        before = 0  # where the mark before ends
-        for (start, end), (after, _) in zip(marks, [*marks[1:], (len(text), 0)], strict=True):
-            if (first := self._beginning(text, before, start)) is not None:
-                yield first, start, REDACTED
-            if (last := self._end(text, end, after)) is not None:
-                yield end, last, REDACTED
-            if after < len(text) and self._in_one(text[end:after]):
-                yield end, after, REDACTED
-            before = end
+        heads, tails = (_places(text, some, grams) for some in (self._heads, self._tails))
+        effort = _Effort(len(text))
+        if heads:
+            before = 0  # where the mark before ends
+            for start, end in marks:
+                for _ in range(2):
+                    if start > before and text[start - 1] in _OPENS:
+                        start -= 1
+                places = _between(heads, max(before, start - self._longest), start - REDACT_MIN)
+                if places and (at := self._beginning(text, places, start, effort)) is not None:
+                    yield at, start, REDACTED
+                before = end
+        ends = [*(start for start, _ in marks[1:]), len(text)]
+        if tails:
+            for (_, start), end in zip(marks, ends, strict=True):
+                last = min(end, start + self._longest)
+                places = _between(tails, start, last - REDACT_MIN)
+                if places and (stop := self._end(text, start, places, effort)) is not None:
+                    yield start, stop, REDACTED
+        if inside := self._inside:
+            for (_, start), end in zip(marks[:-1], ends[:-1], strict=True):
+                head = text[start : start + REDACT_MIN]
+                if head in inside and self._in_one(text, start, end, effort):
+                    yield start, end, REDACTED
 
-    def _beginning(self, text: str, first: int, mark: int) -> int | None:
-        """Where the longest beginning of a value starts that ends at `mark`, from `first` on."""
-        values, _, _ = self._ordered
-        for at in range(max(first, mark - self._longest), mark - REDACT_MIN + 1):
-            if text[at : at + REDACT_MIN] in self._by_head and _begins_one(text[at:mark], values):
+    def _beginning(self, text: str, begins: list[int], mark: int, effort: _Effort) -> int | None:
+        """Where the longest beginning of a value begins that ends at `mark`."""
+        for at in begins:
+            if effort.spent(mark - at):
+                return begins[0]
+            if _begins_one(text[at:mark], self._ordered):
                 return at
         return None
 
-    def _end(self, text: str, mark: int, last: int) -> int | None:
-        """Where the longest end of a value stops that starts at `mark`, up to `last`."""
-        _, backwards, tails = self._ordered
-        for at in range(min(last, mark + self._longest), mark + REDACT_MIN - 1, -1):
-            if text[at - REDACT_MIN : at] in tails and _begins_one(text[mark:at][::-1], backwards):
-                return at
+    def _end(self, text: str, mark: int, ends: list[int], effort: _Effort) -> int | None:
+        """Where the longest end of a value stops that begins at `mark`."""
+        for at in reversed(ends):
+            stop = at + REDACT_MIN
+            if effort.spent(stop - mark):
+                return ends[-1] + REDACT_MIN
+            if _begins_one(text[mark:stop][::-1], self._backwards):
+                return stop
         return None
 
-    def _in_one(self, piece: str) -> bool:
-        """Whether `piece` is in one of the values; False when they are too many to look."""
-        fits = REDACT_MIN <= len(piece) <= self._longest and len(self._long) <= _SOME
-        return fits and any(piece in value for value in self._long)
+    def _in_one(self, text: str, start: int, end: int, effort: _Effort) -> bool:
+        """Whether `text[start:end]` is in one of the values."""
+        if not REDACT_MIN <= end - start <= self._longest:
+            return False
+        if text[end - REDACT_MIN : end] not in self._inside:
+            return False
+        piece = text[start:end]
+        return effort.spent(len(self._values)) or any(piece in value for value in self._values)
 
-    @functools.cached_property
-    def _longest(self) -> int:
-        return max(map(len, self._long), default=0)
 
-    @functools.cached_property
-    def _ordered(self) -> tuple[list[str], list[str], frozenset[str]]:
-        """The long values in order, the same written backwards, and the last `REDACT_MIN`
-        characters of each: what tells at once whether one begins, or ends, with a piece."""
-        backwards = sorted(v[::-1] for v in self._long)
-        return sorted(self._long), backwards, frozenset(v[-REDACT_MIN:] for v in self._long)
+class _Effort:
+    """How much was compared, of what a text of `size` characters may cost: a value that repeats
+    itself, or a text made to, must not take time that grows faster than the text. What there is no
+    time to compare is hidden: it had a value's first characters."""
+
+    def __init__(self, size: int) -> None:
+        self._left = 1_000_000 + 64 * size
+
+    def spent(self, more: int) -> bool:
+        self._left -= more
+        return self._left < 0
+
+
+def _places(text: str, some: frozenset[str], grams: _TextGrams) -> list[int]:
+    """Where `text` holds one of `some`, `REDACT_MIN` characters each, in order."""
+    if len(some) > _FEW:
+        some = some & grams()
+    if len(some) > _FEW:
+        return [at for at, gram in enumerate(_grams(text)) if gram in some]
+    found = []
+    for one in some:
+        at = text.find(one)
+        while at >= 0:
+            found.append(at)
+            at = text.find(one, at + 1)
+    return sorted(found)
+
+
+def _between(places: list[int], first: int, last: int) -> list[int]:
+    """Those of `places`, which are in order, from `first` to `last`."""
+    return places[bisect_left(places, first) : bisect_right(places, last)]
 
 
 def _begins_one(piece: str, ordered: Sequence[str]) -> bool:
@@ -672,6 +781,11 @@ def _begins_one(piece: str, ordered: Sequence[str]) -> bool:
 def _grams(text: str) -> Iterable[str]:
     """The `REDACT_MIN` characters at each position of `text`, in order."""
     return map("".join, zip(*(text[i:] for i in range(REDACT_MIN)), strict=False))
+
+
+def _listed(text: str) -> _TextGrams:
+    """`_grams` of `text`, listed when they are first asked for."""
+    return functools.cache(lambda: frozenset(_grams(text)))
 
 
 def _around(
@@ -794,6 +908,15 @@ def is_random(token: str) -> bool:
     """Whether `token` is no words joined by `-`, `_` or the like: `sk-orders-by-region` is."""
     odd = (part for part in _BETWEEN_WORDS.split(token) if not _WORDS.fullmatch(part))
     return sum(map(len, odd)) >= _RANDOM_MIN
+
+
+def _is_jumble(value: str) -> bool:
+    """Whether `value` is random, and no words however they are joined (`openid,profile`,
+    `OAuth2Client`), no address, no path and no code."""
+    if _NO_JUMBLE.fullmatch(value):
+        return False
+    odd = (part for part in _JOINED.split(value) if not _WORDS.fullmatch(part))
+    return sum(len(_IN_WORDS.sub("", part)) for part in odd) >= _RANDOM_MIN
 
 
 def is_no_word(value: str) -> bool:
