@@ -41,7 +41,7 @@ def operations(name: str) -> list[str]:
 
 def holding(home: Path, text: str) -> list[str]:
     """The files of the home whose name or content holds `text`, in any case: as UTF-8, as
-    UTF-16 and as JSON writes it."""
+    UTF-16 and as JSON writes it. `text` needs an i, l, o or u: an id may hold any other."""
     forms = {text.lower().encode(how) for how in ("utf-8", "utf-16-le")}
     return sorted(
         path.relative_to(home).as_posix()
@@ -60,25 +60,27 @@ def outside_the_list(home: Path, text: str) -> list[str]:
 
 
 def test_a_tenants_life_stands_in_its_own_history(commands):
-    commands.dispatch("tenant.create", name="acme").raise_for_error()
-    commands.dispatch("tenant.create", name="beta").raise_for_error()
-    commands.dispatch("tenant.archive", name="acme").raise_for_error()
-    assert operations("acme") == ["tenant.create", "tenant.archive"]
-    commands.dispatch("tenant.unarchive", name="acme").raise_for_error()
-    kept = runs("acme")
+    commands.dispatch("tenant.create", name="olive").raise_for_error()
+    commands.dispatch("tenant.create", name="lotus").raise_for_error()
+    commands.dispatch("tenant.archive", name="olive").raise_for_error()
+    assert operations("olive") == ["tenant.create", "tenant.archive"]
+    commands.dispatch("tenant.unarchive", name="olive").raise_for_error()
+    kept = runs("olive")
     assert [r["operation"] for r in kept] == ["tenant.create", "tenant.archive", "tenant.unarchive"]
     assert {(r["tenant"], r["level"], r["status"], r["opened_by"]) for r in kept} == {
-        ("acme", "tenant", "success", "cli")
+        ("olive", "tenant", "success", "cli")
     }
-    commands.dispatch("tenant.unarchive", name="acme").raise_for_error()
-    assert [r["result"]["report"] for r in runs("acme")[1:]] == [
+    commands.dispatch("tenant.unarchive", name="olive").raise_for_error()
+    assert [r["result"]["report"] for r in runs("olive")[1:]] == [
         {"already": False, "running": 0, "waiting": 0}, {"already": False}, {"already": True},
     ]  # fmt: skip
-    assert operations("beta") == ["tenant.create"]
+    assert operations("lotus") == ["tenant.create"]
     assert operations("personal") == []  # the first tenant's create made it: personal says nothing
     home = toft_home()
-    assert not [n for n in holding(home, "beta") if n.startswith("tenants/acme/")]
-    assert not [n for n in holding(home, "acme") if n.startswith(("tenants/beta", "tenants/pers"))]
+    assert not [n for n in holding(home, "lotus") if n.startswith("tenants/olive/")]
+    assert not [
+        n for n in holding(home, "olive") if n.startswith(("tenants/lotus", "tenants/pers"))
+    ]
 
 
 def test_what_is_read_of_a_tenant_stands_in_its_history_too_and_a_list_in_none(commands):
@@ -103,16 +105,16 @@ def test_a_read_with_recording_off_leaves_no_run(commands):
 
 
 def test_a_command_about_no_tenant_there_is_leaves_no_run_and_makes_nothing(commands):
-    assert commands.dispatch("tenant.archive", name="acme").errors[0].code == "TENANT_NOT_FOUND"
+    assert commands.dispatch("tenant.archive", name="olive").errors[0].code == "TENANT_NOT_FOUND"
     assert commands.dispatch("tenant.create", name="No Good").errors[0].code == "INVALID_NAME"
     assert not toft_home().exists()
-    commands.dispatch("tenant.create", name="acme").raise_for_error()
-    commands.dispatch("tenant.create", name="beta").raise_for_error()
+    commands.dispatch("tenant.create", name="olive").raise_for_error()
+    commands.dispatch("tenant.create", name="lotus").raise_for_error()
     home = toft_home()
     # its hint lists every tenant: in no history may that stand
-    assert "beta" in commands.dispatch("tenant.archive", name="acmee").errors[0].hint
-    assert not (home / "tenants" / "acmee").exists()
-    assert outside_the_list(home, "acmee") == []
+    assert "lotus" in commands.dispatch("tenant.archive", name="olivee").errors[0].hint
+    assert not (home / "tenants" / "olivee").exists()
+    assert outside_the_list(home, "olivee") == []
 
 
 def test_a_create_that_was_refused_leaves_no_run_in_the_tenant_of_that_name(commands):

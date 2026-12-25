@@ -30,7 +30,7 @@ from typing import Any, NamedTuple
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.rules import Connection
-from toft.core.sql import SQL_ERROR, ident, literal, sql_error
+from toft.core.sql import NUMBER_OVERFLOW, SQL_ERROR, ident, literal, sql_error
 
 LEFT, RIGHT = "__left", "__right"
 _NUMERIC = re.compile(r"^(TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT|U\w*INT|DECIMAL\((\d+),(\d+)\))$")
@@ -134,7 +134,7 @@ def _failed(exc: BaseException) -> HandlerError:
     """`sql_error` (its text is safe to keep), with a hint for a comparison: the query is
     toft's own, so a failure is a value that does not fit it, or data that can't be read."""
     error = sql_error(exc, "")
-    if error.code != SQL_ERROR:
+    if error.code not in (SQL_ERROR, NUMBER_OVERFLOW):
         return error
     hint = _DID_NOT_FIT if type(exc).__name__ in _VALUE_ERRORS else _NOT_READ
     return HandlerError(error.category, error.code, error.message, hint)
