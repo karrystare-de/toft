@@ -5,7 +5,9 @@ from __future__ import annotations
 import difflib
 import re
 from collections.abc import Iterable
+from dataclasses import dataclass
 from enum import StrEnum
+from typing import Any
 
 # A code is stable and upper case (`NOT_FOUND`, `INVALID_PARAMS`): callers and tests match on it.
 CODE_PATTERN = re.compile(r"^[A-Z][A-Z0-9_]*$")
@@ -22,9 +24,18 @@ class ErrorCategory(StrEnum):
     INTERNAL = "INTERNAL"
 
 
+@dataclass(frozen=True)
+class Place:
+    """Where in the text that a call was given (its SQL) an error is, in letters, both from 1."""
+
+    line: int
+    column: int
+
+
 class HandlerError(Exception):
     """An expected failure: a category, a stable upper-case code, a message that never holds a
-    given value, and a `hint` that says how to fix it."""
+    given value, and a `hint` that says how to fix it. `at` is the place in the text it is
+    about, for a page to mark; the message says it too."""
 
     def __init__(
         self,
@@ -32,6 +43,8 @@ class HandlerError(Exception):
         code: str,
         message: str,
         hint: str | None = None,
+        *,
+        at: Place | None = None,
     ) -> None:
         if not isinstance(category, ErrorCategory):
             raise TypeError(f"category is an ErrorCategory: one of {', '.join(ErrorCategory)}")
@@ -42,6 +55,7 @@ class HandlerError(Exception):
         self.code = code
         self.message = message
         self.hint = hint
+        self.at = at
 
     def __str__(self) -> str:
         return f"{self.code}: {self.message}"
@@ -49,8 +63,9 @@ class HandlerError(Exception):
     def __repr__(self) -> str:
         return f"HandlerError({self.category.value}, {self.code!r}, {self.message!r})"
 
-    def __reduce__(self) -> tuple[type[HandlerError], tuple[ErrorCategory, str, str, str | None]]:
-        return (type(self), (self.category, self.code, self.message, self.hint))
+    def __reduce__(self) -> tuple[Any, ...]:
+        parts = (self.category, self.code, self.message, self.hint)
+        return (type(self), parts, {"at": self.at})
 
 
 def add_hint(exc: BaseException, more: str) -> None:

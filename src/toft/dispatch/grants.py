@@ -270,9 +270,7 @@ class Grants:
         if (self.match(call) == "child") != runs_here(handler):
             raise not_granted(caller, operation)
         if (error := self.refused.get(call.key())) is not None:
-            raise HandlerError(
-                error.category or ErrorCategory.INTERNAL, error.code, error.message, error.hint
-            )
+            raise error.to_error()
 
     def take_ticket_call(self, handler: type[Handler]) -> None:
         """Allow the one top-level call a runtime runs: the ticket's own operation, one of a

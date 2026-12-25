@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from toft.contracts import ErrorCategory, Issue
-from toft.core.errors import HandlerError
+from toft.core.errors import HandlerError, Place
 
 
 def test_an_issue_round_trips_through_its_dict():
@@ -44,6 +44,24 @@ def test_an_issue_is_made_from_a_handler_error():
     )
 
 
+def test_an_error_about_a_text_says_where_in_it():
+    error = HandlerError(
+        ErrorCategory.INVALID_INPUT, "NO_SUCH_COLUMN", "no such column", at=Place(14, 3)
+    )
+
+    issue = Issue.from_error(error)
+
+    assert issue.at == Place(14, 3)
+    assert issue.to_dict()["at"] == {"line": 14, "column": 3}
+    assert Issue.from_dict(issue.to_dict()) == issue
+
+
+def test_an_issue_that_says_no_place_has_none():
+    """As every issue that an older toft wrote."""
+    assert Issue.from_dict({"code": "X", "message": "m", "at": None}).at is None
+    assert Issue.from_dict({"code": "X", "message": "m"}).at is None
+
+
 def test_the_reader_ignores_a_field_it_does_not_know():
     data = {"code": "X", "message": "m", "category": "INTERNAL", "added_later": {"any": 1}}
 
@@ -62,6 +80,9 @@ def test_the_reader_ignores_a_field_it_does_not_know():
             {"code": "X", "message": "m", "category": "SECRET-MARKER"},
             "`category` holds a value this toft does not know",
         ),
+        ({"code": "X", "message": "m", "at": "SECRET-MARKER"}, "`at` has the wrong type"),
+        ({"code": "X", "message": "m", "at": {"line": 1}}, "missing `column`"),
+        ({"code": "X", "message": "m", "at": {"line": "1", "column": 2}}, "`line` has the wrong"),
     ],
 )
 def test_a_malformed_issue_is_an_invalid_contract_that_echoes_no_value(data, said):

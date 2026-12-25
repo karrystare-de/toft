@@ -8,7 +8,7 @@ import warnings
 from types import FrameType
 
 from toft.contracts import ExecutionResult
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import ErrorCategory, HandlerError, Place
 
 
 class OperationError(HandlerError):
@@ -23,8 +23,10 @@ class OperationError(HandlerError):
         message: str,
         hint: str | None = None,
         result: ExecutionResult | None = None,
+        *,
+        at: Place | None = None,
     ) -> None:
-        super().__init__(category, code, message, hint)
+        super().__init__(category, code, message, hint, at=at)
         self.result = result
 
     @classmethod
@@ -33,7 +35,7 @@ class OperationError(HandlerError):
         try:
             result.raise_for_error()
         except HandlerError as e:
-            return cls(e.category, e.code, e.message, e.hint, result)
+            return cls(e.category, e.code, e.message, e.hint, result, at=e.at)
         raise ValueError(f"{result.operation} did not fail")
 
     def __str__(self) -> str:

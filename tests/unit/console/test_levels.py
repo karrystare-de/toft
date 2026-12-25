@@ -20,7 +20,8 @@ from toft.cli.main import main
 from toft.console.levels import APART, APART_OF_ONE, Levels
 from toft.console.pages import Pages
 from toft.console.server import Console, Limits
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.contracts import ExecutionResult, Issue
+from toft.core.errors import ErrorCategory, HandlerError, Place
 from toft.core.tenant import TenantContext, toft_home
 from toft.session import TenantCommands, current_session
 from toft.sessions import catalog as sessions_catalog
@@ -222,6 +223,17 @@ def test_the_levels_that_cannot_be_read_are_an_error_with_its_fix(start):
     for target in ("/api/start", runs("acme")):
         reply = up.browser.get(target)
         assert reply.status == 500 and reply.error["code"] == "CATALOG_LOCKED"
+
+
+def test_a_page_is_told_where_in_its_text_an_error_is(start):
+    wrong = Issue(
+        "NO_SUCH_COLUMN", "line 3: no", category=ErrorCategory.INVALID_INPUT, at=Place(3, 8)
+    )
+    up = start(tenants=ExecutionResult.failed("R", "tenant.list", wrong))
+    assert up.browser.get("/api/start").error == {
+        "code": "NO_SUCH_COLUMN", "message": "line 3: no", "hint": None,
+        "at": {"line": 3, "column": 8},
+    }  # fmt: skip
 
 
 def test_a_console_that_stops_closes_its_sessions(start):
