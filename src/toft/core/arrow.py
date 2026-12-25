@@ -172,11 +172,11 @@ def _repeats(file: pq.ParquetFile, group: int, names: list[str], rows: int) -> l
     import pyarrow.compute as pc
 
     first = next(file.iter_batches(1, row_groups=[group], columns=names))
-    longest = {
-        name: pc.max(pc.binary_length(first.column(name).dictionary)).as_py() for name in names
-    }
-    # none at all: its first page has no value, so nothing is known
-    return [name for name, most in longest.items() if most is None or most * rows > PIECE_BYTES]
+
+    def longest(name: str) -> int:
+        return pc.max(pc.binary_length(first.column(name).dictionary)).as_py() or 0
+
+    return [name for name in names if longest(name) * rows > PIECE_BYTES]
 
 
 def _spelled_out(batch: pa.RecordBatch, schema: pa.Schema) -> Iterator[pa.RecordBatch]:

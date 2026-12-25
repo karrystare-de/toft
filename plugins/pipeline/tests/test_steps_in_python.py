@@ -5,6 +5,7 @@ Its op here gives its input's rows as they came, and does what a test says after
 from __future__ import annotations
 
 import datetime as dt
+import decimal
 import signal
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -89,6 +90,13 @@ def test_a_column_of_any_type_goes_through_as_through_an_sql_step(lakes):
     # and an SQL step after it reads the same columns as one after the source
     assert shown(run_over(lakes, table, ("echo", {}), every)) == shown(made)
     same(lakes, table.schema.empty_table(), "echo")
+
+
+def test_a_decimal_of_more_digits_than_duckdb_has_is_the_nearest_double(lakes):
+    """Arrow's own cast is one place off for these."""
+    prices = [decimal.Decimal("8464189488.65"), decimal.Decimal("-1.1"), None]
+    table = pa.table({"price": pa.array(prices, pa.decimal256(50, 2))})
+    assert same(lakes, table, "echo")["price"].to_pylist() == [8464189488.65, -1.1, None]
 
 
 def test_a_time_with_a_time_zone_that_a_step_before_made_goes_through(lakes):
