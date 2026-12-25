@@ -7534,12 +7534,40 @@ whatever ends it.
   screen embeds it, with the jobs sidebar beside it.
 - **Embedding *(owner)*.** The console starts JupyterLab with a token of its own and serves it
   through the console's address, so the console's token and Host and Origin validation
-  cover it; only the console may frame it (`frame-ancestors`).
+  cover it; only the console may frame it (`frame-ancestors`). How *(calls, ticket 48)*:
+  - **An address for each level**: the console's server listens on `127.0.0.1` at one more port for
+    each level whose JupyterLab a page shows, and hands all that comes there on, web sockets too. The
+    same cookie, Host and Origin validation cover it. JupyterLab keeps its own port and token, which
+    the server puts on what it hands on and takes out of what comes back; the browser never has it.
+  - **Not a path of the console's own address** (`/lab/LEVEL/`), which needs no port: what a cell writes
+    runs as a script in JupyterLab's page. There it read the console's page and every level's
+    answers, in Edge, and JupyterLab needs scripts of a kind that the console's policy refuses. On a
+    port of its own the console and every other level's JupyterLab refuse it.
+  - **The page around it**: `/lab/LEVEL`, of the console's own address, frames that port and nothing
+    else, so the console's policy names no port (see "Security").
+  - **What the two pages tell each other**: a script that the server puts into JupyterLab's page says
+    which notebook is in front and what is not saved, and hands over the console's keys: `Ctrl+K`,
+    `Ctrl+Shift+Space`, `Alt+1` to `Alt+9`, and `Alt+E`, which leaves the frame. Every other key is
+    JupyterLab's. It can come from a cell too, so the console takes nothing else from it.
+  - **It stays while the console's page does**: a level that is left keeps its frame, hidden and out
+    of reach, with its unsaved cells. Stopping it saves first and names what can't be saved. What
+    ended by itself is never started again without a word, and one that was stopped, here or in a
+    terminal, not by the screen alone for as long as this console runs. JupyterLab's own *Shut Down*
+    is not in its menu there: it asks less, and leaves a box over the page that nothing closes.
+  - **Silence is not an end.** A JupyterLab that gives no answer now (a busy computer, or one that
+    wakes up) may hold a cell's result. So it answers, or it runs and gives no answer, or it is gone,
+    and only its process says which: by its id and the time it began, as a runtime's is told. While
+    it gives none its frame stays, the screen says so, nothing is started beside it
+    (`NOTEBOOK_SILENT`), and Stop ends its process.
 - **VS Code.** `notebook.open --vscode` (and a console button) opens the tenant's `notebooks`
   scope in VS Code, with main's Python as the kernel and the tenant set. Both editors work on
   the same notebook files.
 - **Sessions.** A notebook starts with `toft.init()` and resumes after a kernel restart (see
-  "Sessions").
+  "Sessions"). JupyterLab interrupts a kernel before it ends it, on a restart, a shutdown and its own
+  end alike, which cancels the job its cell waits for. So a tenant's JupyterLab has a kernel
+  manager of toft's: a kernel whose job runs is ended at once, as a killed one is, and the job goes on.
+  An open cursor is no job, as it ends with its kernel: that one is ended as JupyterLab does.
+  "Interrupt Kernel" cancels it still *(call, ticket 48)*.
 - **Jobs.** A cell that calls a runtime operation starts a job. JupyterLab's sidebar in the
   console lists the session's jobs live; in VS Code the cell shows a job line that updates
   while the job runs. The Runs and jobs screen lists every job.
@@ -7592,11 +7620,10 @@ CLI stays for small lookups, record changes and triggers.
   first, the owner's other programs) is in the console's README.
 - **A strict policy for its own pages** *(ticket 46)*: scripts, styles and requests of its own origin
   alone, no page inside it, and none around it (`frame-ancestors 'none'`).
-- **Its one opening is for a PDF of the library** *(owner, ticket 53)*, shown in the browser's own
+- **Its first opening is for a PDF of the library** *(owner, ticket 53)*, shown in the browser's own
   viewer inside the page: `frame-src http://127.0.0.1:PORT/pdf/`. That path serves `/pdf/LEVEL/ID` and
   nothing else, and only a file whose first bytes are a PDF's, as `application/pdf` with `nosniff`;
-  any other is refused there. It is the one answer that may be framed, and by the console alone
-  (`frame-ancestors 'self'`). It needs the cookie as every address does. No wider than that: with
+  any other is refused there. It may be framed by the console alone (`frame-ancestors 'self'`). It needs the cookie as every address does. No wider than that: with
   `'self'` a page could frame any answer of the console, and a file that is no PDF would run as one of
   its pages.
   - A `sandbox` on the frame or on the answer switches the browser's viewer off, so there is none.
@@ -7606,6 +7633,15 @@ CLI stays for small lookups, record changes and triggers.
     and only while the focus is in the PDF, where that click puts it. The other site gets no
     referrer and no hold on the console.
   - Without a viewer, or with one that is switched off, the page offers Download and a tab of its own.
+- **Its second is for JupyterLab** *(ticket 48)*: `frame-src http://127.0.0.1:PORT/lab/`. That path serves
+  `/lab/LEVEL`, a page with one frame in it and no script, whose own policy lets it show that level's
+  JupyterLab address and nothing else. No other answer of the console may be framed. Its own address
+  keeps JupyterLab apart from the console, but for one thing: a page in a frame may put another in the
+  place of the whole tab, and a cell's saved output did so as its notebook was opened. So that frame has
+  a `sandbox` that allows everything else a page may do, windows and downloads too, and no
+  `allow-top-navigation`, not by a click either. In Edge that cost one thing: the browser shows no
+  PDF inside a sandboxed frame, so JupyterLab's own PDF tab is blank there, and *Open in New Browser
+  Tab* shows it. A window that is opened from there has no sandbox.
 - **Files in and out** *(calls, ticket 53)*. A file that a page sends is a body of its own, up to
   `max_copy_bytes`: a line that says what it is, then its bytes. It is read as it comes, at most 4 MiB
   ahead of the disk, into the level's `temp` folder, and nothing stays when it is stopped or the page

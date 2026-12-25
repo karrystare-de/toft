@@ -284,7 +284,8 @@ TENANTS = {
     ]
 }
 PAGES = Pages({"/index.html": (b"<!doctype html><title>toft</title>", "text/html"),
-               "/assets/app-1.js": (b"export {}", "text/javascript")})  # fmt: skip
+               "/assets/app-1.js": (b"export {}", "text/javascript"),
+               "/lab.js": (b"/* asks */", "text/javascript")})  # fmt: skip
 
 
 @dataclass
@@ -398,17 +399,17 @@ def real(acme_and_beta: None) -> Iterator[Browser]:
 
 
 @pytest.fixture
-def gone_session() -> Callable[[str], str]:
+def gone_session() -> Callable[..., str]:
     """`gone_session(tenant)`: a session whose process went without closing it: its record
     stays open, and its lock is free. Its token."""
 
-    def make(tenant: str) -> str:
+    def make(tenant: str, notebook: str = "load.ipynb") -> str:
         d = Dispatcher(
             TenantContext.at(toft_home(), tenant), {}, NullRunStore(), session_id=new_id()
         )
         for spec in (SESSIONS, STORAGE):
             d.register(spec)
-        d.session_call("sessions.open", notebook="load.ipynb", opened_by="notebook")
+        d.session_call("sessions.open", notebook=notebook, opened_by="notebook")
         d.close()
         return str(d.session_id)
 

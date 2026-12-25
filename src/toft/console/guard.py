@@ -115,13 +115,15 @@ class Guard:
             return NOT_OURS
         if self.is_link(method, target) and _same(target, self._entry):
             return None
-        if not any(_same(v, self._cookie_token) for v in self._cookies(headers)):
+        if not self.let_in(headers):
             return NO_TOKEN
         if self.is_link(method, target):  # one used before, or another console's
             return None
-        if self.holds_token(target) or self.holds_token(unquote(target)):
-            return MISPLACED
-        return None
+        return self.misplaced(target)
+
+    def misplaced(self, target: str) -> Refusal | None:
+        """Why an address is refused that has the token in it."""
+        return MISPLACED if any(map(self.holds_token, (target, unquote(target)))) else None
 
     def is_link(self, method: str, target: str) -> bool:
         """Whether the request opens a link of a console, used or not."""
@@ -143,12 +145,64 @@ class Guard:
         """`text` without what would let a browser in."""
         return text.replace(self._cookie_token, REDACTED).replace(self._link_token, REDACTED)
 
+    def let_in(self, headers: Headers) -> bool:
+        """Whether the request has the cookie of a browser that was let in."""
+        return any(_same(v, self._cookie_token) for v in self._cookies(headers))
+
     def _cookies(self, headers: Headers) -> list[str]:
         """Every value the request gives the console's cookie: another program of this machine
         may have set one of the same name."""
         sent = ";".join(headers.get_list("Cookie"))
         pairs = (part.partition("=") for part in sent.split(";"))
         return [value.strip() for name, _, value in pairs if name.strip() == self.cookie]
+
+
+READS = frozenset({"GET", "HEAD"})
+IN_FRAME = re.compile(r"/lab(/tree/[^?]*)?")  # what the console's page puts in its frame
+
+
+@dataclass(frozen=True)
+class LabGuard:
+    """Which requests a level's JupyterLab gets through the console (`toft.console.labs`): those of
+    JupyterLab's own page, on the level's own address, from a browser that the console let in. As
+    `Guard` does it: **Host** is that address; **Origin**, when there is one, is that address's,
+    and a change or a web socket has one; the **cookie** is the console's (cookies ignore ports).
+
+    That address is no other's, so `Sec-Fetch-Site` tells its own page from any other on this
+    machine: the console's page, another level's JupyterLab, another program's. Those may do one
+    thing, put JupyterLab's page in a frame. The console does, and for any other the browser then
+    shows nothing, as the page says who may be around it (`frame-ancestors`)."""
+
+    port: int
+    console: Guard
+
+    @property
+    def host(self) -> str:
+        return f"{HERE}:{self.port}"
+
+    @property
+    def origin(self) -> str:
+        return f"http://{self.host}"
+
+    def refusal(self, method: str, target: str, headers: Headers) -> Refusal | None:
+        """Why the request for `target` is refused; None when it is not."""
+        if list(headers.get_list("Host")) != [self.host]:
+            return NOT_HERE
+        origins = list(headers.get_list("Origin"))
+        reads = method in READS and not headers.get_list("Upgrade")
+        if origins != [self.origin] and (origins or not reads):
+            return NOT_OURS
+        own = OWN_SITES.issuperset(headers.get_list("Sec-Fetch-Site"))
+        if not own and not (method == "GET" and self._in_frame(target, headers)):
+            return NOT_OURS
+        return self.console.misplaced(target) if self.console.let_in(headers) else NO_TOKEN
+
+    def _in_frame(self, target: str, headers: Headers) -> bool:
+        """Whether a page of this machine puts JupyterLab's page in a frame."""
+        how = [headers.get_list(f"Sec-Fetch-{name}") for name in ("Site", "Mode", "Dest")]
+        return how == [["same-site"], ["navigate"], ["iframe"]] and (
+            IN_FRAME.fullmatch(target) is not None
+        )
 
 
 def _same(given: str, wanted: str) -> bool:

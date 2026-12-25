@@ -19,6 +19,7 @@ import LakesAcross from './screens/lakes/LakesAcross.vue'
 import LakesPage from './screens/lakes/LakesPage.vue'
 import TablePage from './screens/lakes/TablePage.vue'
 import { FilePage, LibraryAcross, LibraryPage as FilesPage } from './screens/library/load'
+import { NotebooksAcross, NotebooksPage } from './screens/notebooks/load'
 import { PipelinePage, PipelinesAcross, PipelinesPage } from './screens/pipelines/load'
 import PromoteAcross from './screens/promote/PromoteAcross.vue'
 import PromotePage from './screens/promote/PromotePage.vue'
@@ -200,6 +201,15 @@ const PIPELINES: Screen = {
   across: PipelinesAcross,
 }
 
+const NOTEBOOKS: Screen = {
+  number: 25,
+  label: 'Notebooks',
+  path: 'notebooks',
+  about: 'JupyterLab, with the jobs of its notebooks beside it.',
+  pages: [{ path: 'notebooks', view: NotebooksPage, title: 'Notebooks' }],
+  across: NotebooksAcross,
+}
+
 const VAULT: Screen = {
   number: 30,
   label: 'Vault',
@@ -377,7 +387,7 @@ export const GROUPS: Group[] = [
     open: true,
     screens: [
       later(24, 'Projects', 'projects', 'Projects, their state, and a page for each.'),
-      later(25, 'Notebooks', 'notebooks', 'JupyterLab, with the jobs of its notebooks beside it.'),
+      NOTEBOOKS,
       TOOLS,
       later(27, 'Runtimes', 'runtimes', 'The runtimes, what is installed in them, and their health.'),
     ],
