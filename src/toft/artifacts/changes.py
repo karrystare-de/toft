@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 
 from toft.artifacts import fields
-from toft.artifacts.base import ID, ArtifactsHandler, Report, change, move, writer
+from toft.artifacts.base import ID, WARNINGS, ArtifactsHandler, Report, change, move, writer
 from toft.artifacts.catalog import (
     OWNER,
     ArchivedBecause,
@@ -20,6 +20,7 @@ from toft.artifacts.catalog import (
     now,
 )
 from toft.artifacts.levels import RUN, Levels
+from toft.artifacts.stages import Open, is_ahead, refuse_no_stage, still_open
 from toft.core.descriptions import checked_tags, description
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
@@ -90,6 +91,11 @@ class StageParams(Params):
             "positional": True,
         }
     )
+
+
+@dataclass(frozen=True, kw_only=True)
+class StageLookedUp(StageParams):
+    unfinished: tuple[Open, ...] = ()  # what it is moved ahead with
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -208,13 +214,25 @@ class SetStatus(Change):
 
 
 class SetStage(Change):
-    """Move an artifact to a stage, in any order; its status moves with it."""
+    """Move an idea, a design or a project to a stage, in any order; its status moves with it.
+
+    It is never refused for what is still open: a design moved ahead warns of its open questions
+    and of what its review checklist still has."""
 
     name = "artifacts.set_stage"
     params_cls = StageParams
     history_keys = ("id", "stage", "changed")
+    tables = {"unfinished": {"code": str, "name": str}}
 
-    def run(self, levels: Levels, p: StageParams, r: Request) -> Report:
+    def looked_up(self, levels: Levels, params: StageParams) -> StageLookedUp:
+        """With what is still open of one that is moved ahead; NO_STAGE for what has none."""
+        found = self.changeable(levels, params.id)
+        refuse_no_stage(self.context.dispatcher.modules(), found.row)
+        ahead = is_ahead(found.row, params.stage)
+        open_ = still_open(self.context, found) if ahead else ()
+        return StageLookedUp(id=params.id, stage=params.stage, unfinished=open_)
+
+    def run(self, levels: Levels, p: StageLookedUp, r: Request) -> Report:
         row = self.changeable(levels, p.id).row
         cat = self.catalog(levels)
         move(cat, row, writer(r), stage=p.stage)
@@ -225,6 +243,13 @@ class SetStage(Change):
             "stage": moved.stage,
             "status": moved.status,
             "changed": moved.stage != row.stage,
+            # what the warnings name: whoever passes them on keeps it out of its run history too
+            "unfinished": [
+                {"code": one.warning.code, "name": name}
+                for one in p.unfinished
+                for name in one.names
+            ],
+            WARNINGS: tuple(one.warning for one in p.unfinished),
         }
 
 

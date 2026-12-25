@@ -68,6 +68,19 @@ class Shortcut:
 
 
 @dataclass(frozen=True)
+class Staged:
+    """An artifact type whose artifacts have a stage (`artifacts.set_stage`): those of its `kinds`
+    alone, when it names some. `unfinished` is the module's hidden read-only operation that says
+    what is still open of one, by its `id`: its report lists it under `unfinished`, each with the
+    `code`, the `message` and the `hint` of a warning, and in `names` the owner's words in them,
+    which run history keeps out. A move ahead gives those warnings, and is never refused for
+    them."""
+
+    kinds: tuple[str, ...] = ()
+    unfinished: str | None = None
+
+
+@dataclass(frozen=True)
 class ModuleSpec:
     name: str
     config_cls: type[ModuleConfig]
@@ -78,6 +91,8 @@ class ModuleSpec:
     # those of them whose active artifacts may share a name, as a task's title does; an
     # artifact of any other type has its name alone
     shared_names: tuple[str, ...] = ()
+    # those of them whose artifacts have a stage; one of any other type or kind has none
+    stages: Mapping[str, Staged] = MappingProxyType({})
     # platform -> its engine's config; the plugin that holds a platform owns its feature
     connector_configs: Mapping[str, type[ConnectorConfig]] = MappingProxyType({})
     # the class of the module's catalog, when it keeps one: a restore migrates and settles the
@@ -105,5 +120,6 @@ class ModuleSpec:
         object.__setattr__(
             self, "connector_configs", MappingProxyType(dict(self.connector_configs))
         )
+        object.__setattr__(self, "stages", MappingProxyType(dict(self.stages)))
         object.__setattr__(self, "names", MappingProxyType(dict(self.names)))
         object.__setattr__(self, "shortcuts", MappingProxyType(dict(self.shortcuts)))

@@ -22,10 +22,10 @@ import { wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import NameForm from '../artifacts/NameForm.vue'
-import type { ArtifactPage } from '../artifacts/shapes'
+import { type ArtifactPage, implementing } from '../artifacts/shapes'
 import TagsRow from '../artifacts/TagsRow.vue'
 import { useDesign } from '../designs/design'
-import { ChecklistPanel, DesignBar, DesignSections } from '../designs/load'
+import { ChecklistPanel, DesignBar, DesignSections, ProjectButton } from '../designs/load'
 import { InitiativeField } from '../initiatives/load'
 import MadeFrom from '../use/MadeFrom.vue'
 import UseHere from '../use/UseHere.vue'
@@ -66,6 +66,8 @@ const { failure: notLinked, now: nowLinked } = usePoll<ArtifactPage>({
 })
 const design = useDesign(() => props.level, document, keeper)
 const { isDesign, design: about } = design
+/** The projects that implement a design; null until that is known. */
+const projects = computed(() => (artifact.value ? implementing(artifact.value.links) : notLinked.value ? [] : null))
 /** The screen it is on in any level. */
 const screen = computed(() => (isDesign.value ? 'design' : 'documents'))
 const { change: changeArtifact, making: linking } = useChanges(() => props.level, async () => { await Promise.all([nowLinked(), now()]) })
@@ -116,8 +118,8 @@ const panels = computed<{ name: Panel; label: string; keys: string; count?: numb
 const segment = () => page.value?.querySelector<HTMLElement>('.document-panel .segment[aria-current]')
 // what had the focus in one goes with it
 followLost(panel, segment)
-async function showChecklist(): Promise<void> {
-  picked.value = 'checklist'
+async function showPanel(name: Panel): Promise<void> {
+  picked.value = name
   await nextTick()
   segment()?.focus()
 }
@@ -162,6 +164,7 @@ const size = computed(() => {
         <div class="row document-acts">
           <SaveLine v-if="keeper" :keeper="keeper" :document="document" :read-only="!!fixed" :elsewhere="elsewhere" />
           <SaveVersion :keeper="keeper" :fixed="fixed" @saved="now" />
+          <ProjectButton v-if="isDesign && !trashed" :level="level" :acts="design" :projects="projects" :fixed="fixed" :change="changeArtifact" :making="linking" :keyless="!keeper || ['failing', 'apart'].includes(keeper.state.phase)" @links="showPanel('links')" />
           <MoreMenu v-if="!trashed" ref="more" :level="level" :document="document" :fixed="fixed" :making="making" @rename="renaming = true" @copy="copyLink" @archive="acts.toggleArchive" @trash="acts.trash" />
         </div>
       </div>
@@ -172,7 +175,7 @@ const size = computed(() => {
         <InitiativeField v-if="isDesign" :id="document.id" :level="level" :page="artifact" :fixed="fixed" :making="linking" keys="Alt+C" :change="changeArtifact" />
         <span class="muted">Created {{ wholeMoment(document.created_at).slice(0, 10) }} · {{ size }}</span>
       </div>
-      <DesignBar v-if="isDesign" :level="level" :document="document" :acts="design" :fixed="fixed" :making="making" :move-to="acts.moveTo" @checklist="showChecklist" />
+      <DesignBar v-if="isDesign" :level="level" :document="document" :acts="design" :fixed="fixed" :making="making" :projects="projects" :move-to="acts.moveTo" @checklist="showPanel('checklist')" />
     </template>
     <template v-if="keeper">
       <ApartBox v-if="keeper.state.apart" :keeper="keeper" :apart="keeper.state.apart" :to-text="() => editorBox?.focus()" />

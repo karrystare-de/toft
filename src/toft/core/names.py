@@ -42,6 +42,7 @@ WINDOWS_RESERVED = frozenset(
 )
 # what a hint says the list is
 RESERVED_TEXT = "con, prn, aux, nul, com0-9, com¹-³, lpt0-9, lpt¹-³, conin$, conout$ and clock$"
+KEBAB_MAX = 60  # characters of a name made of a title: it is typed, and stands in paths
 MAX_NAME_BYTES = 255  # file systems limit a name's bytes, not its characters
 # what no file or folder name may hold: what Windows forbids, both separators, control
 # characters, and a lone surrogate (no file system's text)
@@ -203,6 +204,16 @@ def slug(segment: str) -> str:
         head, dot, rest = s.partition(".")
         s = f"{head}-1{dot}{rest}"[:100].rstrip(".")
     return s
+
+
+def kebab(text: str) -> str:
+    """A name for what `text` is the title of, in kebab case: `Orders extract, by SCN` ->
+    `orders-extract-by-scn`. It is a segment that follows the rule, of 60 characters at most, or
+    "" when no letter or digit is left."""
+    plain = unicodedata.normalize("NFKD", text.casefold().replace("đ", "d"))
+    words = re.findall(r"[a-z0-9]+", "".join(c for c in plain if not unicodedata.combining(c)))
+    name = "-".join(words)[:KEBAB_MAX].rstrip("-")
+    return f"{name}-1" if name and is_reserved(name) else name
 
 
 def tenant_slug(name: str) -> str:

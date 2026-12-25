@@ -9,8 +9,8 @@ history or logs).
   value of `REDACT_MIN` characters or more goes wherever it is; a shorter one (an id bound as
   `7`) only as a whole token, so `7` in `777` stays.
 - **The value after a secret's name** (`is_secret_name`): `password=x`, `DB_PASSWORD: x`,
-  `"client_secret": "x"`, `?sig=x`, `Authorization: Bearer x`, and a bearer or basic
-  credential anywhere.
+  `"client_secret": "x"`, `**Password:** x`, `?sig=x`, `Authorization: Bearer x`, and a bearer
+  or basic credential anywhere.
 - **Tokens known by their shape** (`TOKENS`), wherever they stand: GitHub's (`ghp_...`), Slack's
   (`xoxb-...`), an AWS access key id (`AKIA...`), a JWT (`eyJ....`), an API key in the `sk-...`
   shape, and those of GitLab, npm, PyPI, Stripe, Google, Databricks and SendGrid.
@@ -86,11 +86,19 @@ _ORACLE = re.compile(
 )
 # A name and its separator: the name is a secret's (`is_secret_name`) or the value is kept.
 _NAME_MAX = 64
-_NAME_SEP = re.compile(rf"""(?<![\w.-])(?P<name>[\w.-]{{1,{_NAME_MAX}}})["']?[ \t]*[:=][ \t]*""")
+# What stands between a name and its value: also in Markdown, as `**password:** x` and
+# `**password**: x`. A name in backticks has a value in backticks too: text that describes a param
+# (`password`: what the user types) sets none.
+SEPARATOR = (
+    r"""(?:["']?(?:\*\*)?[ \t]*[:=](?:\*\*|__)?[ \t]*"""
+    r"""|`(?:\*\*)?[ \t]*[:=][ \t]*(?=`[^`\n]{1,1024}`))"""
+)
+_NAME_SEP = re.compile(rf"(?<![\w.-])(?P<name>[\w.-]{{1,{_NAME_MAX}}}){SEPARATOR}")
 _SCHEMES = r"bearer|basic|token|digest|negotiate|ntlm"
 _VALUE = re.compile(
     rf"(?P<scheme>(?:{_SCHEMES})[ \t]+)?"
-    r"""(?P<value>"[^"\n]{0,1024}"|'[^'\n]{0,1024}'|(?:<redacted>|[^\s,;&"'<>]){1,1024})""",
+    r"""(?P<value>"[^"\n]{0,1024}"|'[^'\n]{0,1024}'|(?<=[ \t*_])`[^`\n]{0,1024}`"""
+    r"""|(?:<redacted>|[^\s,;&"'<>]){1,1024})""",
     re.IGNORECASE,
 )
 _AUTH = re.compile(r"(?:[\w.-]*[_.-])?auth(?:orization)?", re.IGNORECASE)
@@ -321,7 +329,8 @@ def _named(text: str, m: re.Match[str]) -> Iterator[Sight]:
     # itself (password=basic)
     scheme = value["scheme"] or ""
     keep = scheme if scheme and _AUTH.fullmatch(m["name"]) else ""
-    quoted = value["value"][0] if value["value"][0] in "'\"" else ""
+    said = value["value"]
+    quoted = said[0] if said[0] in "'\"`" and said[0] == said[-1] and len(said) > 1 else ""
     first, last = value.span("value")
     if scheme and not keep:
         first = value.start()

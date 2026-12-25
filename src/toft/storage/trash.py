@@ -503,6 +503,11 @@ def trash_list(cat: StorageCatalog) -> list[dict[str, Any]]:
     ]
 
 
+def holds_scope(cat: StorageCatalog, scope_id: str) -> bool:
+    """Whether the whole scope with that id is in the trash."""
+    return any(r.kind == TrashKind.SCOPE and _scope_id(r) == scope_id for r in cat.trash_items())
+
+
 def _scope_id(row: TrashRow) -> str | None:
     return json.loads(row.snapshot or "{}").get("id")
 
