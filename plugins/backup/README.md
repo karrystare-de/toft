@@ -73,7 +73,9 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
   all the time) is a `BACKUP_LEFT_OUT` warning that names it, the call is `partial`, and `list`
   shows the backup as not whole. `--dry-run` opens every file, so it says the same beforehand. A
   damaged catalog stops the backup (`CATALOG_CORRUPT`), as a copy of it would restore nothing; a
-  broken search index alone does not, as `toft doctor` says how to make it again.
+  broken search index alone does not, as `toft doctor` says how to make it again. A catalog that
+  toft can't open stops it too (`CATALOG_UNAVAILABLE`), mostly as another program holds it: nothing
+  is wrong with it, so try again once that program lets go of it.
 - **A backup that is not whole** is restored only when you say so: `toft backup restore NAME`
   names what does not come back and changes nothing (`BACKUP_NOT_WHOLE`); with `--incomplete` it
   restores the rest, and the call is `partial`.
