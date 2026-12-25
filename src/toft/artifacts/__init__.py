@@ -53,7 +53,7 @@ def last_artifact(dispatch: Callable[..., ExecutionResult], complete: str) -> st
         raise HandlerError(
             ErrorCategory.NOT_FOUND,
             "NO_ARTIFACTS",
-            f"@last names no {complete}: no run here touched one yet",
+            f"@last names no {complete.replace('_', ' ')}: no run here touched one yet",
             "Pass its name, or find it first: toft artifacts find",
         )
     return str(rows[0]["id" if complete in BY_ID else "name"])

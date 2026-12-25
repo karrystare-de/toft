@@ -22,6 +22,7 @@ from toft.tenants.configs import TenantConfig
 from toft.tenants.picked import WHAT_QUALIFIES
 from toft.tenants.promote import Promote
 from toft.tenants.reported import FINDINGS, NOTES, THINGS
+from toft.tenants.use_here import MadeFrom, PersonalThings, UseHere
 from toft.tenants.written import KINDS
 
 # what archiving warns of
@@ -478,6 +479,9 @@ HANDLERS = (
     UndoSettings,
     PromoteHere,
     PromoteKinds,
+    UseHere,
+    PersonalThings,
+    MadeFrom,
     CopySettings,
     RestoreSettings,
 )

@@ -11,7 +11,7 @@ import { backlinksOf } from './backlinks'
 import type { Link } from '../artifacts/shapes'
 
 const PAGE = 100
-const props = defineProps<{ level: string; links: Link[] | null }>()
+const props = defineProps<{ level: string; moreKeys: string; links: Link[] | null }>()
 const all = computed(() => backlinksOf(props.links ?? []))
 const limit = ref(PAGE)
 const isPersonals = (id: string) => props.level !== 'personal' && id.startsWith('personal:')
@@ -37,6 +37,6 @@ const isPersonals = (id: string) => props.level !== 'personal' && id.startsWith(
         </span>
       </li>
     </ul>
-    <KeyButton v-if="all.length > limit" keys="Alt+U" small @press="limit += 10 * PAGE">Show more ({{ all.length - limit }})</KeyButton>
+    <KeyButton v-if="all.length > limit" :keys="moreKeys" small @press="limit += 10 * PAGE">Show more ({{ all.length - limit }})</KeyButton>
   </template>
 </template>

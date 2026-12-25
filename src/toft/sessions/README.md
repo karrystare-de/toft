@@ -393,7 +393,7 @@ tenant with no sessions yet leaves its `catalogs/` folder as it was.
 | `JOB_NOT_FOUND` | A job's end was taken for a ticket no grant record names (its catalog was lost). A toft bug. | Report it; the jobs recorded now: `toft sessions list`. |
 | `JOB_UNHELD` (doctor's note) | A running job whose session a CLI command finished: no open session holds it. | Nothing: the next session finishes it once it ends. Stop it: `toft runs cancel RUN_ID`. |
 | `JOB_NOT_FINISHED` (doctor's note) | A job that ended after its kernel was gone, and that no session has finished: what it made is not in place yet. | Nothing: the next session of its environment finishes it, or an open one is doing so. If it stays, `toft storage doctor` names the lock file in the way. In an archived tenant it waits until you bring the tenant back: `toft tenant unarchive NAME`. |
-| `FACADE_NAME_CLASH` | A module's command group is named like toft's own (`use`, `current`, `personal`, ...). | Rename the operations. |
+| `FACADE_NAME_CLASH` | A module's command group is named like toft's own (`current`, `personal`, ...; `use` is `MODULE_NAME_RESERVED`, as `toft use` is a command too). | Rename the operations. |
 
 ## Tests
 
