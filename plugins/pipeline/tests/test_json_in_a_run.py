@@ -22,7 +22,7 @@ from .conftest import ok, real_session, refused
 from .running import Look, Numbers, chain, run
 from .stepping import SECRET, refusal
 
-pytestmark = pytest.mark.filterwarnings("ignore:TEXT_NOT_READ")
+pytestmark = pytest.mark.filterwarnings("ignore:TEXT_NOT_READ", "ignore:TEXT_READ_IN_PART")
 
 FLAT = ("json_flatten", {"column": "body"})
 

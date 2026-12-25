@@ -3,7 +3,8 @@
 Each step's rows are a Parquet file, `<step-id>.parquet`, in the run's temp scope; memory holds
 only what a later step needs to know of it (`_Output`). A source brings its rows in through its
 own operation, which streams them into the file (`fetch_all`'s `to_parquet`); an SQL step's
-file is written by DuckDB as it reads its inputs' files, and no others; a check tests its input's
+file is written by DuckDB as it reads its inputs' files, and no others; a step in Python reads its
+input's file and writes its own here, a batch at a time; a check tests its input's
 file with a DuckDB like it, and hands the file on; and a write gives it to `dataset.write`. A slice
 is an SQL step beside the chain, of a lake table that it reads first when its args name one: its
 file is what later steps read as a list variable, or by the name of a temporary table, and one
@@ -341,6 +342,20 @@ class _Run:
             self.warnings.append(report.of_step(multiplied, ready.name, None))
         return self._told(ready, self._output(ready, inputs, columns, count), missed)
 
+    def _reshape(self, ready: Runnable, inputs: Sequence[_Output]) -> _Ran:
+        """A step in Python: what it makes of its input's rows as it reads their file, a batch at a
+        time, into its own."""
+        from toft_pipeline.types.duckdb import batches
+
+        assert (make := ready.op.batches) is not None
+        ((name, given),) = self._own(ready, inputs)
+        rows, file = Input(ident(name), given.columns), file_name(ready.id)
+        count, missed = batches.in_files(
+            self.db, name, file, lambda held: make(ready.args, rows, held)
+        )
+        columns = self.db.show(ready.id, file)
+        return self._told(ready, self._output(ready, inputs, columns, count), missed)
+
     def _told(self, ready: Runnable, ran: _Ran, missed: Sequence[Unread]) -> _Ran:
         """What a step that reads text gave, with what it says of the rows whose text it `missed`:
         a warning, and a finding of the step."""
@@ -479,6 +494,7 @@ class _Run:
 _RUNNERS: Mapping[OpKind, Callable[[_Run, Runnable, Sequence[_Output]], _Ran]] = {
     OpKind.SOURCE: _Run._read,
     OpKind.SQL: _Run._select,
+    OpKind.PYTHON: _Run._reshape,
     OpKind.CHECK: _Run._check,
     OpKind.WRITE: _Run._write,
     OpKind.SLICE: _Run._slice,

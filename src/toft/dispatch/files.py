@@ -456,11 +456,18 @@ class JsonOptions(Config):
             )
 
 
-_XML_NAME = re.compile(r"(?:[^\W\d][\w.-]*:)?([^\W\d][\w.-]*)")  # a prefix is left out
+_XML_NAME = re.compile(r"(?:[^\W\d][\w.-]*:)?([^\W\d][\w.-]*)")
 _XML_PATH_HINT = (
     "Use a path of element names: orders/order (from the root) or //order (at any depth); "
     "a record's attributes are read as its @name columns."
 )
+
+
+def xml_name(text: str) -> str | None:
+    """The name that an element or an attribute called `text` has without its prefix, by which toft
+    finds it; None for what is no name."""
+    found = _XML_NAME.fullmatch(text)
+    return None if found is None else found[1]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -487,10 +494,10 @@ class XmlOptions(Config):
             if part == "" and not any_depth:  # `a//b`: any depth before b
                 any_depth = True
                 continue
-            match = _XML_NAME.fullmatch(part.strip())
-            if match is None:
+            name = xml_name(part.strip())
+            if name is None:
                 raise _records_unsupported(self.records, part)
-            steps.append((any_depth, match[1]))
+            steps.append((any_depth, name))
             any_depth = False
         if any_depth or not steps:
             raise _records_unsupported(self.records, "")

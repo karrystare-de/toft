@@ -24,7 +24,7 @@ from toft.core.dsl import Compiled
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.redact import holds_unmistakable_credential
-from toft.core.sql import TEXTS, ident, literal
+from toft.core.sql import ident, literal
 from toft_pipeline._common import bad_args
 from toft_pipeline.ops import Columns, Input, Reading, Unread
 from toft_pipeline.steps.shared import (
@@ -34,12 +34,12 @@ from toft_pipeline.steps.shared import (
     named,
     refuse_clash,
     refuse_names,
+    refuse_no_text,
     refuse_unknown,
     same_columns,
     several,
     sql_op,
 )
-from toft_pipeline.steps.types import ONLY_NULLS, said
 
 # From the whole text down: a key of an object, or a place in a list
 type _Path = tuple[str | int, ...]
@@ -66,12 +66,12 @@ class _Json:
     nobody knows how to write a text that holds its own."""
 
     def __init__(self, rows: Input, column: str, twice: Callable[[str, str], str]) -> None:
-        held = rows.columns[column]
-        if held not in TEXTS and held != ONLY_NULLS:
-            raise bad_args(
-                f"`column` holds {said(held)}, and this step reads JSON from text",
-                "Write a list or a struct as JSON in an `add` step before this one: to_json(tags).",
-            )
+        refuse_no_text(
+            column,
+            rows,
+            "JSON",
+            "Write a list or a struct as JSON in an `add` step before this one: to_json(tags).",
+        )
         self.rows, self.column = rows, ident(column)
         names = ("_whole", "_text", "_mark", "_exact", "_item")
         self.whole, self.text, self.mark, self.exact, self.item = (
@@ -274,12 +274,13 @@ def _unlisted(held: _Json, kind: str) -> tuple[Unread, ...]:
     null = "each stays, with a null"
     why = f"with something else than a list at `path`: {null}"
     hint = 'Take one value out with a `json_flatten` step, as with keys=["total"].'
-    if nothing and not something:
+    nowhere = bool(nothing and not something)
+    if nowhere:
         other, why = nothing, f"with JSON, and none has anything at `path`: {null}"
         hint = "Look at the path: a key is found in its own case, and `$` is the whole text."
     return (
         held.broken(broken, lax, null),
-        Unread("json_list", other, why, hint),
+        Unread("json_list", other, why, hint, in_part=nowhere),
         Unread(
             "json_unique_keys",
             two,
