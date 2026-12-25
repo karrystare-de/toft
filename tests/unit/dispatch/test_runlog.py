@@ -65,6 +65,19 @@ def test_a_progress_line_cut_through_a_token_keeps_no_tail_of_it(monkeypatch):
     assert no_piece_of(token, log.text)
 
 
+def test_a_call_makes_its_scrubber_once_and_again_only_for_a_new_secret():
+    """Each run and each issue of a call is scrubbed: with 100,000 ids given, a scrubber made for
+    each took a pipeline of three steps 20 seconds."""
+    capture = Capture(1000)
+    capture.add_secrets([SECRET])
+    first, known = capture.scrubber, capture.secrets
+    capture.add_secrets([SECRET, ""])
+    assert capture.scrubber is first and capture.secrets is known == {SECRET}
+    capture.add_params(["another-7"])
+    assert capture.scrubber.scrub(f"{SECRET} another-7") == "<redacted> <redacted>"
+    assert capture.secrets == {SECRET, "another-7"} and known == {SECRET}
+
+
 def test_a_secret_written_in_pieces_is_redacted_whole(monkeypatch):
     terminal(monkeypatch)
     log = logged(1000, "A" + SECRET[:5], SECRET[5:9], SECRET[9:] + "\n")

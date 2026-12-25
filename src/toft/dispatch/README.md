@@ -298,7 +298,8 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   back after. The tee is found by identity: never put on twice, and a wrapper a library leaves over it never
   doubles a line. The outermost recorded run hands the log to `finished` or `cancelled` as
   a `RunLog(text, written, cut)`: redacted first (`toft.core.redact`, with the secrets of
-  every run in the call and what handlers marked secret), then cut to the store's
+  every run in the call and what handlers marked secret; one `Scrubber` for the whole call,
+  `Capture.scrubber`, made again only for a new secret), then cut to the store's
   `max_log_bytes`, keeping the end from a line start; `cut` says how many bytes were left
   out. Memory holds the raw end only; where it dropped the front, a further `reach`
   characters go too, so a secret the drop cut through leaves no piece. A store with

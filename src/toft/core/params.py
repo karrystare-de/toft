@@ -772,7 +772,7 @@ def _walk(value: Any, hide: bool, hidden: set[str], scrub: Callable[[str], str])
         met: Counter[Any] = Counter()  # two keys the scrub makes one are still two entries
         for k, v in value.items():
             secret = isinstance(k, str) and is_secret_name(k)
-            key = scrub(k) if isinstance(k, str) else k
+            key = scrub(k) if isinstance(k, str) and not hide else k
             met[key] += 1
             name = key if met[key] == 1 else f"{key} ({met[key]})"
             walked[name] = _walk(v, hide or secret, hidden, scrub)
@@ -785,7 +785,8 @@ def _walk(value: Any, hide: bool, hidden: set[str], scrub: Callable[[str], str])
     elif isinstance(value, str | int | float):
         if hide:
             hidden.add(str(value))
-        walked = scrub(value) if isinstance(value, str) else value
+        # what is hidden is not kept, so there is nothing to scrub: a call may bind 100,000 texts
+        walked = scrub(value) if isinstance(value, str) and not hide else value
     else:
         walked = value
     # that nothing was given is no secret, and a re-run then has nothing to ask for
