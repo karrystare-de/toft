@@ -1096,27 +1096,27 @@ it('what a run is given that can’t be kept is said, and the run goes on', asyn
 it('a null, an empty text and a cut text each show as what they are', async () => {
   const rows: Cell[][] = [[null, ''], ['null', 'two\nlines'], ['١٢', { cut: 'long', size: 9000 }]]
   const columns = [{ name: 'a', type: 'large_string', kind: 'text' }, { name: 'b', type: 'large_string', kind: 'text' }]
-  const { page } = await runs(told('open', { batches: 1, rows: 3, batch: { number: 1, columns, rows } }), { [`${CURSOR}/cell`]: { text: 'long, and all of it' } })
+  const { page } = await runs(told('open', { batches: 1, rows: 3, batch: { number: 1, columns, rows } }), { [`POST ${CURSOR}/cells`]: { texts: ['long, and all of it'] } })
   expect(cells(page)).toEqual([['null', "''"], ['null', 'two ⏎ lines'], ['١٢', 'long…']])
   expect(page.all('.is-none').map((cell) => cell.textContent?.trim())).toEqual(['null']) // the text `null` is none
   const grid = page.the('[role=grid]', '')
   grid.focus()
   await page.press('Ctrl+End')
   await page.press('Enter')
-  expect(page.of('/cell')[0]?.query).toEqual({ batch: '1', row: '2', column: '1' })
+  expect(page.of('/cells', 'POST').map(({ body }) => body)).toEqual([{ cells: [[1, 2, 1]] }])
   expect(page.the('dialog', 'b, row 3').textContent).toContain('long, and all of it')
 })
 it('Ctrl+C copies the whole value of a cell', async () => {
-  const { page } = await runs(said.rows.opened, { [`${CURSOR}/cell`]: said.cell })
-  const copied = vi.fn<(text: string) => Promise<void>>(async () => undefined)
-  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: copied } })
+  const { page } = await runs(said.rows.opened, { [`POST ${CURSOR}/cells`]: said.cells })
+  const copied: string[] = []
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { write: async ([item]: ClipboardItem[]) => { copied.push(await (await item?.getType('text/plain'))?.text() ?? '') } } })
   page.the('[role=grid]', '').focus()
   await page.press('ArrowDown')
   await page.press('Ctrl+C')
   await page.press('ArrowRight')
   await page.press('ArrowRight')
   await page.press('Ctrl+C')
-  expect(copied.mock.calls).toEqual([['9007199254740993'], [said.cell.text]])
+  expect(copied).toEqual(['9007199254740993', said.cells.texts[0]])
 })
 it('the next batch is asked for on request, and comes under the first', async () => {
   const { page, cursor } = await runs([said.rows.opened])

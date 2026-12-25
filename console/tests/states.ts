@@ -103,7 +103,7 @@ function stale(): Answers {
     return said409(QUERIES.typed.stale)
   } })
 }
-const rows: Answers = query({ [`POST ${AT}/query/orders/rows`]: { ...QUERIES.begun, started: 'C' }, [`${AT}/cursors/C`]: QUERIES.rows.opened, [`${AT}/cursors/C/cell`]: QUERIES.cell, [`POST ${AT}/queries/binds`]: { binds: ['region'] } })
+const rows: Answers = query({ [`POST ${AT}/query/orders/rows`]: { ...QUERIES.begun, started: 'C' }, [`${AT}/cursors/C`]: QUERIES.rows.opened, [`POST ${AT}/cursors/C/cells`]: QUERIES.cells, [`POST ${AT}/queries/binds`]: { binds: ['region'] } })
 async function ran(page: ShownPage): Promise<void> {
   await page.fill(':region', 'EU')
   await page.press('Ctrl+Enter')

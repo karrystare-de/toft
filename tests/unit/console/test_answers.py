@@ -784,7 +784,9 @@ def queries_of(folder: Path) -> dict[str, Any]:
                 "done": read(begun["started"], "ended", have=1),
                 "failed": read(rows(once="4", sql="DELETE FROM orders")["started"], "ended"),
             },
-            "cell": get(f"cursors/{begun['started']}/cell?batch=1&row=1&column=2"),
+            "cells": browser.post(
+                f"{at}/cursors/{begun['started']}/cells", {"cells": [[1, 1, 2]]}
+            ).json(),
             "typed": typed_in(browser, at, saved["id"], second),
         }
 

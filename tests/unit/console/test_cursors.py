@@ -263,10 +263,10 @@ def test_the_rows_go_as_the_page_does_not_when_the_database_has_closed_the_curso
     id_ = held.start()
     held.when(id_, "open")
     cursor = held.cursors.of("acme", id_)
-    assert cursor.cell(1, 0, 0) == "x" * 1000
+    assert cursor.cells([(1, 0, 0)]) == ["x" * 1000]
     cursor.end("left")
     with pytest.raises(HandlerError):
-        cursor.cell(1, 0, 0)
+        cursor.cells([(1, 0, 0)])
     closes.set()
 
 
@@ -333,7 +333,7 @@ def test_the_rows_of_one_that_ended_go_too_when_nobody_looks_at_them(hold):
     held.when(id_, "ended")
     until(lambda: not held.cursors.kept)
     with pytest.raises(HandlerError) as gone:
-        cursor.cell(1, 0, 0)
+        cursor.cells([(1, 0, 0)])
     assert gone.value.code == "CELL_NOT_KEPT"
 
 
@@ -575,13 +575,13 @@ def test_a_cut_cell_comes_whole_when_it_is_asked_for(hold):
     cell = held.when(id_, "open")["batch"]["rows"][0][0]
     assert cell["size"] == 1000
     cursor = held.cursors.of("acme", id_)
-    assert cursor.cell(1, 0, 0) == "x" * 1000
+    assert cursor.cells([(1, 0, 0)]) == ["x" * 1000]
     cursor.next(after=1)
     held.when(id_, "ended", have=1)
-    assert cursor.cell(1, 0, 0) == "x" * 1000 and cursor.cell(2, 0, 0) == "y" * 2000
+    assert cursor.cells([(1, 0, 0)]) == ["x" * 1000] and cursor.cells([(2, 0, 0)]) == ["y" * 2000]
     for none in ((1, 1, 0), (3, 0, 0)):  # it was not cut; there is none
         with pytest.raises(HandlerError) as refused:
-            cursor.cell(*none)
+            cursor.cells([none])
         assert refused.value.code == "CELL_NOT_KEPT"
 
 
@@ -594,9 +594,9 @@ def test_the_whole_texts_kept_have_a_limit_and_the_oldest_go_first(hold, monkeyp
         held.when(id_, "open", have=have - 1)
         cursor.next(after=have)
         until(lambda have=have: held.at(id_, have)["batches"] == have + 1)
-    assert cursor.cell(3, 0, 0) == "z" * 1000 and cursor.cell(2, 0, 0) == "y" * 1000
+    assert cursor.cells([(3, 0, 0)]) == ["z" * 1000] and cursor.cells([(2, 0, 0)]) == ["y" * 1000]
     with pytest.raises(HandlerError) as gone:
-        cursor.cell(1, 0, 0)
+        cursor.cells([(1, 0, 0)])
     assert gone.value.code == "CELL_NOT_KEPT" and "Run it again" in gone.value.hint
 
 

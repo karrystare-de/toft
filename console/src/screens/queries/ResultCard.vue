@@ -10,9 +10,9 @@ import { followLost } from '../../focus'
 import { pageIn } from '../../levels'
 import { visible } from '../../text'
 import { lasting, startedAt, wholeMoment } from '../../time'
-import { KEPT, type Shown } from './rows'
+import { KEPT, type Shown, type Whole } from './rows'
 
-const props = defineProps<{ level: string; name: string; now: Shown; whole: (row: number, column: number) => Promise<string> }>()
+const props = defineProps<{ level: string; name: string; now: Shown; whole: Whole }>()
 const emit = defineEmits<{ next: []; end: [] }>()
 const router = useRouter()
 
@@ -87,7 +87,7 @@ const openRun = () => router.push(pageIn(props.level, 'runs', props.now.runId ??
     <p v-if="!now.at && now.state === 'ended' && !now.error" class="muted">It read nothing. {{ redo }} to start over.</p>
     <template v-if="now.at">
       <p v-if="!now.rows.length && now.how === 'done'" class="muted">{{ isTable ? 'The table holds no rows.' : 'The query ran, and no row fits it.' }} Its columns:</p>
-      <DataGrid :label="`Rows of ${visible(name)}`" :columns="now.columns" :rows="now.rows" :before="now.before" :whole="whole" />
+      <DataGrid :label="`Rows of ${visible(name)}`" :columns="now.columns" :rows="now.rows" :before="now.before" :whole="whole" :more="now.state !== 'ended'" tools />
       <p v-if="now.before" class="small"><b>The page keeps the last {{ number(KEPT) }} rows:</b> the first {{ number(now.before) }} are gone from it. {{ redo }} to see them.</p>
       <div class="row">
         <span class="muted small grow">{{ foot }}</span>

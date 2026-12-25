@@ -474,16 +474,25 @@ def test_a_reason_or_a_place_that_is_none_is_refused(page):
     assert page.post(f"{at}/end", {"why": "done"}).error["code"] == "INVALID_REQUEST"
     assert page.post(f"{at}/next", {"after": "x"}).error["code"] == "INVALID_REQUEST"
     assert page.get(f"{at}?have=-1").error["code"] == "INVALID_REQUEST"
-    assert page.get(f"{at}/cell?batch=1&row=0&column=0").error["code"] == "CELL_NOT_KEPT"
+    for none in (None, {}, [[1, 0]], [[1, 0, "x"]], [[1, 0, 0, 0]], ["100"], [[1, 0, -1]]):
+        assert page.post(f"{at}/cells", {"cells": none}).error["code"] == "INVALID_REQUEST"
 
 
-def test_a_cut_cell_is_read_whole(page):
-    save(page, sql="SELECT printf('%.*c', 5000, 'x') AS long")
+def test_cut_cells_are_read_whole_all_at_once_or_none_of_them(page):
+    sql = "SELECT 1 AS n, printf('%.*c', 5000, 'x') AS a, printf('%.*c', 4000, 'y') AS b"
+    save(page, sql=sql)
     cursor = run(page)["started"]
-    cell = when(page, cursor, "ended")["batch"]["rows"][0][0]
-    assert cell["size"] == 5000 and len(cell["cut"]) < 1000
-    whole = page.get(f"{ACME}cursors/{cursor}/cell?batch=1&row=0&column=0").json()["text"]
-    assert whole == "x" * 5000
+    row = when(page, cursor, "ended")["batch"]["rows"][0]
+    before = [run["run_id"] for run in runs(page)]
+    assert row[1]["size"] == 5000 and len(row[1]["cut"]) < 1000
+    at = f"{ACME}cursors/{cursor}/cells"
+    whole = page.post(at, {"cells": [[1, 0, 2], [1, 0, 1]]}).json()["texts"]
+    assert whole == ["y" * 4000, "x" * 5000]  # in the order they were asked for
+    of_two = [[1, 0, 1], [1, 0, 0]]
+    for cells, words in (([[1, 0, 0]], "of this cell"), (of_two, "of 1 of these 2")):
+        refused = page.post(at, {"cells": cells}).error
+        assert refused["code"] == "CELL_NOT_KEPT" and words in refused["message"]
+    assert [run["run_id"] for run in runs(page)] == before  # to read them is no run
 
 
 def test_a_busy_level_holds_back_no_cursor(page, monkeypatch):

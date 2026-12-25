@@ -198,7 +198,7 @@ interface Real {
     asks: BegunRows & Warned
     wrong: BegunRows & Warned
     rows: Record<keyof typeof answers.queries.rows, RowsTold & Warned>
-    cell: { text: string } & Warned
+    cells: { texts: string[] } & Warned
     typed: {
       [asked in 'none' | 'some' | 'new']: { typed: Typed } & Warned
     } & {

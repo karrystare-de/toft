@@ -23,6 +23,8 @@ export interface Ran {
   /** How its refusal is told, when a box holds what was sent. */
   placed?: (issue: Issue) => Issue
 }
+/** Asks for the whole texts of cells that are cut, by their places among the rows that show. */
+export type Whole = (cells: readonly (readonly [row: number, column: number])[]) => Promise<string[]>
 export interface Shown {
   ran: Ran
   cursor: string
@@ -147,10 +149,10 @@ export function useRows(level: () => string, left: () => void) {
     if (shown.value?.cursor === cursor) look(0)
   }
 
-  /** The whole text of a cell that is cut. */
-  async function whole(row: number, column: number): Promise<string> {
-    const [batch, place] = shown.value?.places[row] ?? [0, 0]
-    return (await get<{ text: string }>(at('cell'), { batch, row: place, column })).text
+  /** The whole texts of cells that are cut, in their order: all of them, or it fails. */
+  const whole: Whole = async (cells) => {
+    const asked = cells.map(([row, column]) => [...shown.value?.places[row] ?? [0, 0], column])
+    return (await post<{ texts: string[] }>(at('cells'), { cells: asked })).texts
   }
 
   /** Let the server close it and forget its rows. Whether a cursor was open. */

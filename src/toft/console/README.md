@@ -1020,7 +1020,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/queries/binds`, `…/query/NAME/compare` | `query.binds`, `query.compare`: of an edited text, which only a body can hold. They read, and are no runs |
 | `POST …/query/NAME/save`, `…/query/NAME/rename` | `query.save`, `query.rename` |
 | `POST …/query/NAME/rows` | `query.fetch_many`, or `db.fetch_many` for an edited text, in a session and a thread of its own |
-| `GET …/cursors/ID`, `…/cursors/ID/cell`, `POST …/cursors/ID/next`, `…/end` | none: how those rows go, the next batch and its end |
+| `GET …/cursors/ID`, `POST …/cursors/ID/next`, `…/end`, `…/cells` | none: how those rows go, the next batch, its end, and the whole texts of cells that were cut. They are no runs |
 
 It is for the console's own page, which is built with it, and changes with it.
 
