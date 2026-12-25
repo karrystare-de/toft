@@ -558,6 +558,8 @@ def test_the_elements_come_in_the_document_s_order_and_each_once(lakes):
         (1, "4", "4"),
     ]
     assert rows_of(lakes, "/r", {"n": "b/@n", "deep": "c/b/@n"}, text) == [(1, "4", "1")]
+    same_twice = {"n": "@n", "again": "@n", "own": "text()", "text": "text()"}
+    assert rows_of(lakes, "/r/b", same_twice, "<r><b n='1'>x</b></r>") == [(1, "1", "1", "x", "x")]
 
 
 def test_a_new_column_may_take_the_place_of_another(lakes):
