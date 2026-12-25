@@ -786,7 +786,8 @@ command groups, `completion` or `doctor` (`MODULE_NAME_RESERVED`).
     `dataset.write` read lake tables into Arrow, query them with one SELECT and write Arrow
     back, in main, where a write also checks its table's contract with DuckDB *(ticket 34,
     2026-12-22: a contract is checked wherever the write runs)*. Dataset opens no table
-    for anything else there but `show` and `history`. The same operations also run inside a runtime as a job's
+    for anything else there but `show`, `history` and `download`, whose rows go to a file
+    *(ticket 122)*. The same operations also run inside a runtime as a job's
     step (an Oracle read whose rows a dataset write puts into a lake): linking a source to
     a lake always needs a runtime. *(Call on how: the handlers are `runs_in="main"`, and a
     runtime with the `dataset` feature runs them as planned children.)* This changes what
@@ -4074,7 +4075,8 @@ Ported from `git show dc3289409f21:src/debox/lake/` and `src/debox/datasets/qual
 
 - **Lake reads and writes *(owner, ADR 0004)*.** `fetch_*` and `write` run in main when
   called from main: a notebook reads a lake table into Arrow and saves Arrow back without a
-  worker start. deltalake is installed in main for this, and only dataset imports it. In a
+  worker start, and `download` writes one to a file *(ticket 122)*. deltalake is installed in main
+  for this, and only dataset imports it. In a
   runtime they are a job's step (see "In a runtime"). This changes what was built. `show`
   and `history` run in main the same way, so opening the Lakes screen starts no job *(owner)*:
   its summary and its check, which read a whole table, are the jobs it has *(ticket 69)*.

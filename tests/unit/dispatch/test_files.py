@@ -303,6 +303,18 @@ def test_a_written_format_takes_its_own_options():
     assert options_for_writing(Blocks(csv=CsvOptions(), json={}), "jsonl") == JsonOptions()
 
 
+def test_a_caller_that_writes_two_formats_has_the_blocks_of_those_two():
+    @dataclass(frozen=True, kw_only=True)
+    class Two(Params):
+        csv: dict[str, Any] = field(default_factory=dict)
+        parquet: dict[str, Any] = field(default_factory=dict)
+
+    got = options_for_writing(Two(parquet={"compression": "gzip"}), "parquet")
+    assert got == ParquetOptions(compression="gzip")
+    e = refused(lambda: options_for_writing(Two(csv={"delimiter": ";"}), "parquet"))
+    assert e.code == "INVALID_PARAMS" and "`csv`" in e.message
+
+
 @pytest.mark.parametrize(
     ("fmt", "given", "words"),
     [

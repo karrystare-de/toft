@@ -34,3 +34,11 @@ whole tables because someone asked for just that, still run in a runtime.
 *Amended 2026-12-25:* the hint of a refused rule names the table's columns, so main opens the
 table's Delta log for it, as `show` does: while it plans a `check`, and as a contract is set. A rule
 that is not refused opens nothing.
+
+*Amended 2026-12-26 (ticket 122):* `dataset.download` joined main's reads. It reads what a fetch
+reads, a table or one sandboxed SELECT, and its rows go to a Parquet or CSV file in a scope as they
+come. It is the same decision: the owner asked for the rows, and they are read where the call runs.
+Starting a runtime was the other choice: that takes longer than the read of most tables, and the file
+would come from the same code. Unlike `fetch_all`, it holds one batch at a time, so a large table takes
+main's time and not its memory. `stats`, `check` and `reconcile` still run in a runtime: they read a
+whole table to compute, and give no rows.
