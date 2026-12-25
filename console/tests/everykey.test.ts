@@ -55,6 +55,12 @@ const PIPELINES: Answers = {
   [`${PIPE}/revisions`]: { count: 40, revisions: Array.from({ length: 21 }, (_, at) => ({ ...REAL.pipelines.revisions.revisions[0], rev: 40 - at })) },
   [`${PIPE}/runs`]: { ...REAL.pipelines.runs.nightly, more: true },
 }
+const VAULT = '/api/levels/acme/vault'
+const ofVault: Answers = {
+  [VAULT]: REAL.vault.list, [`${VAULT}/forms`]: REAL.vault.forms, [`${VAULT}/copied`]: REAL.vault.on,
+  [`${VAULT}/profile/dwh`]: { ...REAL.vault.one.dwh, total: 20 }, [`${VAULT}/profile/partner`]: REAL.vault.one.partner,
+  [`${VAULT}/profile/${REAL.vault.archived.profile.id}`]: REAL.vault.archived,
+}
 /** What each page is shown with: its address after the level, and what the server says there, so
  * that every button it can have is there. */
 const SAMPLES: Record<string, { at: string; typed?: Record<string, string>; answers: Answers }> = {
@@ -131,6 +137,8 @@ const SAMPLES: Record<string, { at: string; typed?: Record<string, string>; answ
   'library/:id': { at: `library/${LIBRARY.page.pdf.id}`, answers: ofLibrary },
   pipelines: { at: 'pipelines?show=failed', typed: { filter: 'nightly' }, answers: PIPELINES },
   'pipelines/:name': { at: 'pipelines/nightly', answers: PIPELINES },
+  vault: { at: 'vault?show=look', answers: ofVault },
+  'vault/:profile': { at: 'vault/partner', answers: ofVault },
   promote: {
     at: 'promote?type=preset', // its dry run has no address of its own: promote.test.ts opens it
     answers: { '/api/levels/acme/promote': { things: [], counts: [{ type: 'preset', things: 0 }], words: 0 } },
@@ -169,6 +177,7 @@ const addresses = [
   ...['contract', 'history', 'rows'].map((tab) => ({ path: 'lakes/:name', address: `/l/acme/lakes/sales.returns?tab=${tab}`, typed: undefined, answers: LAKES })),
   ...FILES.slice(1).map(({ id }) => ({ path: 'library/:id', address: `/l/acme/library/${encodeURIComponent(id)}`, typed: undefined, answers: ofLibrary })),
   ...['runs', 'revisions'].map((tab) => ({ path: 'pipelines/:name', address: `/l/acme/pipelines/nightly?tab=${tab}`, typed: undefined, answers: PIPELINES })),
+  ...['dwh', REAL.vault.archived.profile.id].map((one) => ({ path: 'vault/:profile', address: `/l/acme/vault/${one}`, typed: undefined, answers: ofVault })),
   { path: GLOBAL.path, address: '/global', typed: undefined, answers: {} },
 ]
 
@@ -237,7 +246,7 @@ it('each letter alone that the README names is on a page', async () => {
 })
 
 it('the keys the README says the shell takes are those it takes', async () => {
-  const page = await all('/l/acme/vault', {})
+  const page = await all('/l/acme/projects', {})
   const [, said = ''] = /The shell has ([^.]*)\./.exec(readme.replace(/\s+/g, ' ')) ?? []
   const taken = [...said.matchAll(/`([^`]+)`/g)].map(([, key]) => key)
   const ownKeys = ['Alt+B'] // this page's own
@@ -248,10 +257,10 @@ it('the keys the README says the shell takes are those it takes', async () => {
 })
 
 it('a key for two things in one view is an error the page shows', async () => {
-  const vault = SCREENS.find((screen) => screen.path === 'vault') ?? GLOBAL
+  const later = SCREENS.find((screen) => screen.path === 'projects') ?? GLOBAL
   const twice = ref(true)
-  vault.pages = [{
-    path: 'vault', title: 'Vault',
+  later.pages = [{
+    path: 'projects', title: 'Projects',
     view: defineComponent(() => {
       const none = () => undefined
       useKey(() => 'Alt+D', none)
@@ -260,7 +269,7 @@ it('a key for two things in one view is an error the page shows', async () => {
     }),
   }]
   try {
-    const page = await open('/l/acme/vault')
+    const page = await open('/l/acme/projects')
     expect(page.the('main', '').textContent).toContain('here')
     expect(page.the('[role=alert]', '').textContent).toContain('PAGE_FAILED')
     expect(String(page.threw())).toContain('Alt+D')
@@ -268,6 +277,6 @@ it('a key for two things in one view is an error the page shows', async () => {
     await settled()
     expect(page.threw()).toBeNull()
   } finally {
-    delete vault.pages
+    delete later.pages
   }
 })

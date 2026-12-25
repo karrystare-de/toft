@@ -611,6 +611,13 @@ aside.commands { width: 280px; gap: 4px; }
 .param-value .row { width: 100%; flex-wrap: nowrap; }
 .param input[type=text], .param input[type=password] { width: 100%; max-width: 520px; height: 30px; padding: 0 8px; }
 .param textarea { max-width: 640px; font: 12px/1.5 var(--mono); }
+/* a secret's field shows nothing, not even how long it is: what is beside it says that it is typed */
+.typed-hidden { width: 100%; max-width: 520px; display: flex; align-items: center; gap: 8px; color: var(--muted); white-space: nowrap; }
+.typed-hidden .is-typed { color: #1b6e3d; font-weight: 600; }
+.param input.no-ink { flex: 1; width: 0; color: transparent; caret-color: transparent; -webkit-text-fill-color: transparent; forced-color-adjust: none; }
+.param input.no-ink::placeholder { -webkit-text-fill-color: #6a6c72; color: #6a6c72; }
+.param input.no-ink::selection { background: transparent; color: transparent; }
+.param input.no-ink::-ms-reveal { display: none; }
 .dropped input:placeholder-shown, .dropped textarea:placeholder-shown { border-color: #dc9a3c; background: #fffbf3; }
 .dropped .why { color: var(--ink-2); }
 .pill.is-dropped { background: #fdf1dc; color: #7a4d06; }
@@ -854,6 +861,7 @@ label.stack { gap: 4px; font-size: 12px; color: var(--ink-2); }
 .confirm.over .confirm-said { flex-basis: 100%; flex-direction: column; }
 .confirm .button { height: auto; min-height: 30px; max-width: 100%; white-space: normal; }
 .confirm.over b { font-size: 15px; }
+.confirm.over .fix b { font-size: inherit; }
 .confirm ul { margin: 0; padding-left: 18px; color: var(--ink-2); }
 .confirm .still-open { flex-basis: 100%; }
 .confirm::backdrop { background: rgb(20 21 24 / .32); }
@@ -1013,3 +1021,46 @@ div.to-add { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px
 .linked-runs { min-width: 420px; }
 .linked-runs th:last-child { width: 24px; }
 @media (max-width: 760px) { .initiative { grid-template-columns: minmax(0, 1fr); } }
+
+/* the vault */
+.vault-group { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.vault-prod { padding: 1px 8px; border-radius: 4px; background: var(--bad); color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .05em; }
+.vault-profiles { min-width: 730px; table-layout: fixed; }
+.vault-profiles th:nth-child(1) { width: 34%; }
+.vault-profiles th:nth-child(2) { width: 21%; }
+.vault-profiles th:nth-child(3) { width: 12%; }
+.vault-profiles th:nth-child(4) { width: 13%; }
+.vault-profiles td { vertical-align: top; overflow-wrap: anywhere; }
+.vault-profiles.is-prod { border-color: #e3b1ab; }
+.vault-profiles.is-prod td:first-child { box-shadow: inset 4px 0 var(--bad); }
+.vault-secret { color: var(--ink-2); font-size: 12.5px; font-weight: 500; }
+.vault-secret.is-set { color: #1b6e3d; }
+.vault-secret.is-lacking { color: #8a4b00; }
+.vault-bar { margin: 0; padding: 8px 14px; border-radius: 8px; background: var(--bad); color: #fff; font-size: 12.5px; font-weight: 500; overflow-wrap: anywhere; }
+.confirm.over .vault-bar b { margin-right: 8px; font-size: 12.5px; letter-spacing: .05em; }
+.vault-bar b { margin-right: 8px; letter-spacing: .05em; }
+:is(.form-box, .confirm-said) > .vault-bar { order: -1; }
+.vault-note { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--white); }
+.vault-note .grow { flex-basis: 320px; }
+.vault-verdict { gap: 8px; }
+.vault-verdict > .row > .grow { flex-basis: 300px; }
+.vault-verdict.told-running { border-color: #c9d5f5; background: #fafbff; }
+.vault-verdict.told-success { border-color: #cfe6d8; }
+.vault-verdict.told-failed { border-color: #f3c9c4; background: #fff8f7; }
+.vault-verdict.told-partial { border-color: #f0dfbc; background: #fffdf8; }
+.vault-list { margin: 0; padding: 4px 14px; list-style: none; }
+.vault-list li { display: flex; align-items: center; gap: 10px; padding: 5px 0; overflow-wrap: anywhere; }
+.vault-list .under { display: block; }
+.vault-head .grow { flex-basis: 0; }
+.vault-list li + li { border-top: 1px solid var(--line-soft); }
+.vault-clip { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 6px; background: #f6f6f3; font-size: 12.5px; }
+.vault-clip progress { width: 100%; height: 4px; accent-color: var(--ink); }
+.form-box.of-profile { width: 700px; }
+.vault-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+.param.vault-field { display: flex; flex-direction: column; gap: 4px; padding: 0; border: 0; }
+.param.vault-field.is-wide { grid-column: 1 / -1; }
+.vault-field .param-name { width: 100%; flex-flow: row wrap; align-items: center; gap: 2px 8px; }
+.param.vault-field .param-value :is(input, select, textarea, .typed-hidden) { width: 100%; max-width: none; }
+.param.vault-field .param-value input.no-ink { width: 0; }
+.vault-fix { color: var(--ink-2); }
+@media (max-width: 720px) { .vault-fields { grid-template-columns: minmax(0, 1fr); } }

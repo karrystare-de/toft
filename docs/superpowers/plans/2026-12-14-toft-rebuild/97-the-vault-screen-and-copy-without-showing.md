@@ -9,7 +9,7 @@ from the CLI too.
 **Blocked by:** 19 The vault, 46 The console, with Runs and jobs, 93 Mockups: vault, promote,
 tenants and settings, global
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Design:** "Copy without showing", "Security", "Vault and connectors (module `vault`,
 main)", "Settled when it was built (Task 17b)", "Screens", "Console QoL"
@@ -19,26 +19,26 @@ main)", "Settled when it was built (Task 17b)", "Screens", "Console QoL"
 
 ## Acceptance criteria
 
-- [ ] `vault.copy(profile, field)` (S1, runs in main) puts the secret on the clipboard; the
+- [x] `vault.copy(profile, field)` (S1, runs in main) puts the secret on the clipboard; the
       value is in no result, run, log or error, and the run records the profile's name and the
       field.
-- [ ] The clipboard entry is marked to stay out of clipboard history and cloud sync (Windows'
+- [x] The clipboard entry is marked to stay out of clipboard history and cloud sync (Windows'
       clipboard exclusion formats, and the closest each other OS offers), and is cleared after
       30 seconds unless the clipboard changed meanwhile; tests use a fake clipboard and clock.
-- [ ] A profile without a secret is refused with the hint `toft vault edit NAME --secret -`,
+- [x] A profile without a secret is refused with the hint `toft vault edit NAME --secret -`,
       an unknown profile gets close names, an archived tenant gives `TENANT_ARCHIVED`, and a
       machine with no usable clipboard is refused with a hint, printing nothing else.
-- [ ] Screen 30 lists the level's profiles with their name, platform, environment tag,
+- [x] Screen 30 lists the level's profiles with their name, platform, environment tag,
       classification, settings and whether a secret is set, never a value.
-- [ ] Its add and edit forms take a secret write-only: typed hidden, never echoed or read
+- [x] Its add and edit forms take a secret write-only: typed hidden, never echoed or read
       back. Archive asks to confirm, and Test dispatches `vault.test` and shows `ok` or the
       probe's code and hint.
-- [ ] The copy button dispatches `vault.copy`, and the secret never reaches the browser: a
+- [x] The copy button dispatches `vault.copy`, and the secret never reaches the browser: a
       test drives every vault request of the console's server with a planted secret and finds
       it in no response.
-- [ ] Changes are recorded dispatches with a notice; loading the screen records no run.
-- [ ] Matches the approved mockup (ticket 93).
-- [ ] The vault README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
+- [x] Changes are recorded dispatches with a notice; loading the screen records no run.
+- [x] Matches the approved mockup (ticket 93).
+- [x] The vault README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
 
 ## Comments
 

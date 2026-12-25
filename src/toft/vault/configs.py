@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 
 from toft.core.classification import Classification
 from toft.core.config import ModuleConfig
+from toft.vault.clipboard import Clipboard
 from toft.vault.store import SecretStore
 
 
@@ -34,4 +35,11 @@ class VaultConfig(ModuleConfig):
         compare=False,
         repr=False,
         metadata={"help": "Where secrets are kept; None is the OS keyring (main's extra)."},
+    )
+    # from Python only, as `secret_store` is (toft.testing.MemoryClipboard)
+    clipboard: Clipboard | None = field(
+        default=None,
+        compare=False,
+        repr=False,
+        metadata={"help": "Where vault.copy puts a secret; None is this machine's clipboard."},
     )

@@ -46,6 +46,7 @@ import TenantsPage from './screens/tenants/TenantsPage.vue'
 import OperationPage from './screens/tools/OperationPage.vue'
 import ToolsAcross from './screens/tools/ToolsAcross.vue'
 import ToolsPage from './screens/tools/ToolsPage.vue'
+import { ProfilePage, VaultAcross, VaultPage } from './screens/vault/load'
 
 export interface Page {
   /** Its address after `/l/LEVEL/` (Global's own begin with `global`); a `:name` part is a prop
@@ -197,6 +198,18 @@ const PIPELINES: Screen = {
     { path: 'pipelines/:name', view: PipelinePage, title: 'Pipeline' },
   ],
   across: PipelinesAcross,
+}
+
+const VAULT: Screen = {
+  number: 30,
+  label: 'Vault',
+  path: 'vault',
+  about: 'Profiles, and their secrets copied without being shown.',
+  pages: [
+    { path: 'vault', view: VaultPage, title: 'Vault' },
+    { path: 'vault/:profile', view: ProfilePage, title: 'Profile' },
+  ],
+  across: VaultAcross,
 }
 
 const TENANTS: Screen = {
@@ -381,7 +394,7 @@ export const GROUPS: Group[] = [
     name: 'Safety and admin',
     open: true,
     screens: [
-      later(30, 'Vault', 'vault', 'Profiles, and their secrets copied without being shown.'),
+      VAULT,
       PROMOTE,
       TENANTS,
       STORAGE,

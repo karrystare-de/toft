@@ -394,6 +394,26 @@ class ModuleConfig(Config):
     )
 
 
+@dataclass(frozen=True)
+class ProfileSetting:
+    """A setting of a profile, as a form asks for it."""
+
+    name: str
+    help: str = ""
+    example: str = ""
+    required: bool = False
+
+
+@dataclass(frozen=True, kw_only=True)
+class ProfileForm:
+    """What a form asks for a profile on a platform: the settings most profiles have, `more`
+    that some do, and what its `secret` is, in words (None: such a profile needs none)."""
+
+    settings: tuple[ProfileSetting, ...] = ()
+    more: tuple[ProfileSetting, ...] = ()
+    secret: str | None = "a password, a key or a token"
+
+
 @dataclass(frozen=True, kw_only=True)
 class ConnectorConfig(Config):
     """Base for engine configs."""
@@ -403,3 +423,10 @@ class ConnectorConfig(Config):
         """The settings a profile on the platform takes, each with its help: `vault.add` and
         `vault.edit` refuse another. None: the plugin says so only where a profile is used."""
         return None
+
+    @classmethod
+    def profile_form(cls) -> ProfileForm:
+        """What a form asks for a profile on the platform, so the console can ask in the
+        platform's own words. It refuses nothing: a profile may have other settings."""
+        known = cls.profile_settings() or {}
+        return ProfileForm(settings=tuple(ProfileSetting(n, h) for n, h in known.items()))
