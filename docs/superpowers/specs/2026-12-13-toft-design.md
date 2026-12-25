@@ -6427,6 +6427,8 @@ recorded run.
     what was changed by hand in that row, so its text is the one that sha256 is of.
   - **A number is never used twice.** The next is one more than the highest of the latest,
     the revisions and the run index, so a recorded run never comes to mean another document.
+    A query's number follows the same rule. It is written once, in `toft.dispatch.named`
+    (`next_rev`), as is how both are found by their names and refused.
   - **A pipeline is kept under its artifact's id,** and its name is only the artifact's, so a
     rename changes one catalog. A document is given back under the pipeline's name now. The
     second of two renames of one pipeline at once is `PIPELINE_NOT_FOUND`, as a query's is.
@@ -7474,7 +7476,9 @@ CLI stays for small lookups, record changes and triggers.
 
 ### Security
 
-- It listens on `127.0.0.1` only, on a port chosen at start.
+- It listens on `127.0.0.1` only, on a port chosen at the first start and kept in `TOFT_HOME`. Each
+  later start takes the same one, so links and bookmarks go on working; another only while it is
+  busy, and the console says so *(owner, ticket 119)*. The token and the one-time URL stay as they are.
 - **A token made at each start,** kept in a cookie for the session *(call)*. Every request needs
   it. The URL the console opens carries another token, which works once: it is swapped for the
   cookie, so what the browser's history keeps is worth nothing. A fresh URL shows in the terminal
@@ -7511,7 +7515,8 @@ CLI stays for small lookups, record changes and triggers.
   runs in a session of its own opened in production: the rest of the console stays where it is
   *(owner, ticket 93)*. It is so wherever a page uses one, a saved query, a run form or a preset:
   the call runs in a session of its profile's environment, and one of `prod` asks first, each time
-  *(call, ticket 101)*. A run is made again only in its own environment, as in a terminal, and asks
+  *(call, ticket 101)*. The Scratch page alone, which can only read, asks once for a profile, and
+  again when the page was left or 30 minutes have passed *(owner, ticket 123)*. A run is made again only in its own environment, as in a terminal, and asks
   in the same way. A word that stands for a name (`@last`) is looked up before the question, which
   says what it is; the call gets that name, and is asked about again when the word names another by
   the time of the yes.
@@ -7569,7 +7574,8 @@ criteria come from this text and its mockup.
 - **What is typed into a field of a page is kept** when the field is left, or the page *(call, ticket
   57)*: a due date, what a task waits for. A value that is refused stays in its field, with why.
 - **Quick capture** is Ctrl+Shift+Space anywhere in the console *(owner)*.
-- Every change shows a notice with **Undo** where it can be undone.
+- Every change shows a notice with **Undo** where it can be undone, and Undo works on after its notice
+  went: see "One set of keys" *(owner, ticket 118)*.
 - Tabs, two pages side by side, back and forward; keyboard hints on every button; empty
   states that say what to do next. The tabs are the page's own, by level, and in its memory
   only: a reload leaves the page the owner is on *(call, ticket 47)*.
@@ -7581,6 +7587,87 @@ criteria come from this text and its mockup.
   *(call, ticket 47)*. An operation of tier S2 asks twice *(owner, ticket 67)*, wherever the console
   starts it: from its form, a preset or a run. The second yes is on another key than the first
   *(call, ticket 101)*.
+
+### One set of keys *(owner, 2026-12-25, ticket 113)*
+
+One act has one key on every screen, and the key that other programs have for it where there is one.
+A key that trashes, archives or deletes does nothing else anywhere. The set is held by a test on the
+place where every button registers its key. The keys it replaces are gone the same day.
+
+| Act | Key |
+|---|---|
+| Find or do anything | Ctrl+K |
+| Quick capture | Ctrl+Shift+Space |
+| Go to a screen | G, then a letter, outside a field |
+| Change the level | Alt+1 to 9 |
+| All keys of this page | F1, or ? outside a field |
+| To the filter of a list | Alt+Q |
+| Walk a list | Down from the filter, then Up and Down |
+| Open a row; in a tab; beside | Enter; Ctrl+Enter; Alt+Enter |
+| Tick a row | Space (on the board it picks a card up) |
+| Find inside this page | Ctrl+F |
+| Do it: run, save a form | Ctrl+Enter |
+| Run or run again, from a page | Alt+R |
+| Keep a version | Ctrl+S, and the cursor stays in the text |
+| Rename | F2 |
+| Trash, archive, delete | Del, with a question or an Undo |
+| Clear the filters | Alt+X |
+| Show more rows | Alt+M |
+| Undo | Ctrl+Z outside a field; Alt+Z too |
+
+Alt+Z is the second key for Undo, never the one a notice shows: UniKey can use it to switch
+Vietnamese typing. In a SQL box Ctrl+Enter runs the words that are picked, else the statement that
+the cursor is in.
+
+### What the screen review settled *(owner, 2026-12-25)*
+
+A review of all screens gave 67 points, and the owner took them all. They are tickets 112 to 142, and
+criteria of the tickets that were still open.
+
+- **Nothing typed is lost.** What documents do holds everywhere: a task's text and edited SQL are
+  drafts on the server two seconds after the last letter, until they are saved or thrown away. A SQL
+  text that holds a credential is not kept, and the page says so.
+- **Undo reaches back** over the last ten changes of this console, for the hour that toft can undo them.
+- **One rule for finding words,** in every index, filter and highlight: no marks, `đ` as `d`, any
+  case, words in any order. What has the marks as they were typed comes first.
+- **A Scratch page for each level** (screen 21) holds SQL that has no name: several statements in one
+  text, kept as it is typed, on a profile or on the level's lake tables. It only reads. A change to
+  data stays an operation with a form, which asks twice.
+- **Rows leave the grid:** Ctrl+C copies the cells that are picked, a button copies them with their
+  column names, and "Save all rows" opens the download's form, filled in. Where Excel would round a
+  number (more than 15 digits), the notice says so. Find and sort work on the rows that came, and
+  say that.
+- **Names as you type,** in two steps: first SQL words, lake tables and the last result's columns;
+  then the table and column names of a profile. Those are loaded only when the owner asks, are kept in
+  the tenant with their date, and never leave it but in its backups. The later phase's Sources take
+  their place.
+- **Dates as words** in a variable's default or a preset's value: `@today`, `@yesterday`, `@today-7`,
+  `@month` (the first of this month), `@last-month`. They are worked out once, as the call is planned,
+  and shown above Run. A preset works them out anew each time; a run that is made again keeps the
+  dates it had.
+- **Run beside a task or in a runbook** opens the form, filled in, and never starts by itself. When the
+  run succeeded, its notice offers to tick the task.
+- **A job that ended says so** on any page of the console, and in the tab's title; a failure stays until
+  it is seen. No desktop notification: reminders stay out of v1.
+- **A screen opens as it was left,** the next day too: picked filters, sort, list or board, open menu
+  groups, by level. Words typed to find something are not kept, and open tabs are not brought back.
+- **The dark look follows the computer,** with a switch (light, dark, as the computer). JupyterLab
+  inside the console follows it. A page of a document that is printed stays light.
+- **Levels are told apart:** each tenant has a colour that toft gives it and the owner can change, on its
+  dot, its name, a line under the header and the tab's icon. A tenant keeps its number; archived ones
+  stand under "More".
+- **Capture from any program:** `toft capture --window` opens a small window that works without the
+  console, on a key the owner gives its Start-menu shortcut (Ctrl+Alt+J is offered; Windows allows no
+  Space there). One command makes the shortcut, and only on request. It names the level it saves to,
+  large and in its colour: the one last worked in, and Alt+1 to 9 change it.
+- **Words at a line's end are read,** English ones only: a day (`fri`, `24 Dec`), `!high`, `#tag`. They
+  are shown as chips, and one press puts them back into the title.
+- **Copy as update** gives plain lines under Done, In progress, Waiting and Next, titles as they are
+  written; lines can be unticked first.
+- **Doctor warns of old backups:** none in seven days (a config field), or a folder on the same physical
+  disk as `TOFT_HOME`.
+- **The shared pieces come first** (keys, walking a list, one rule for words, Undo, drafts), so that the
+  editor's comforts, the Inbox and Today are built on them once.
 
 ### The Queries screen's cursor *(ticket 100)*
 
@@ -8225,6 +8312,8 @@ starts that time again *(owner, ticket 56)*.
   saves a note, task, idea, link or file to the current level's inbox, with nothing else
   required. At the global level it saves to personal's inbox, because global holds no work
   of its own *(owner)*.
+- **A line for today's log** *(owner, ticket 59)* is a sixth thing to capture, or `toft log "text"`: it goes
+  to the end of today's Log section with the time in front, and there is nothing to sort.
 - **Inbox:** what was captured and not yet sorted. Sorting gives an item a kind, links or an
   initiative, or deletes it, one at a time or in bulk.
 - **Today:** today's schedule, tasks due or carried over, today's daily log, running jobs and

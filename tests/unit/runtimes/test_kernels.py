@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -15,10 +16,13 @@ SILENT = [sys.executable, "-c", "import time; time.sleep(300)"]
 
 @pytest.fixture
 def silent(monkeypatch):
-    """Each process these tests start says nothing, and never ends by itself."""
-    real = subprocess.Popen
+    """Each process `kernels` starts says nothing, and never ends by itself. Only its own: on macOS
+    `process_watch` asks `ps`, which would be silent too, for the ten seconds that it is given."""
+    its = SimpleNamespace(
+        PIPE=subprocess.PIPE, Popen=lambda argv, **how: subprocess.Popen(SILENT, **how)
+    )
     monkeypatch.setattr(kernels, "WAIT_S", 1)
-    monkeypatch.setattr(kernels.subprocess, "Popen", lambda argv, **how: real(SILENT, **how))
+    monkeypatch.setattr(kernels, "subprocess", its)
 
 
 def test_a_kernel_that_never_halts_is_ended(silent, process_watch):

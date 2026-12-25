@@ -251,10 +251,10 @@ def test_a_file_that_is_being_added_now_is_no_finding(s):
     for as long as a file of its size takes to be read."""
     put(s, "photo.png", PNG)
     left(PDF, ago_s=5)
-    large = left(b"", "large.bin", ago_s=300)
+    large = left(b"", "large.bin")
     with large.open("r+b") as file:
-        file.truncate(4 * 1024**3)  # 4 GB take over six minutes at 10 MB/s
-    os.utime(large.parent, (time.time() - 300,) * 2)
+        file.truncate(1024**3)  # 1 GB takes over 100 s at 10 MB/s, and Windows writes it all
+    os.utime(large.parent, (time.time() - 90,) * 2)
     assert found(s) == []
     ok(s.dispatch("docs.doctor", repair=True))
     assert large.exists() and titles(s) == ["photo.png"]
