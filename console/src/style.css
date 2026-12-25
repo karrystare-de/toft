@@ -438,7 +438,7 @@ table.tasks { min-width: 700px; table-layout: fixed; }
 .tenants th:nth-child(1) { width: 24%; }
 .tenants th:nth-child(2) { width: 72px; }
 .tenants th:nth-child(3), .tenants th:nth-child(4) { width: 14%; }
-.tenants th:nth-child(6) { width: 200px; }
+.tenants th:nth-child(6) { position: relative; width: 200px; } /* it holds its hidden name, which else widens the page beside */
 .tenants .named { align-items: flex-start; }
 .colour-button { min-width: 84px; justify-content: flex-start; }
 .colour-pop { width: 372px; }

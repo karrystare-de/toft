@@ -37,7 +37,8 @@ const up = ref(false)
 onMounted(async () => {
   const { left: from, right, top, bottom, height } = box.value?.getBoundingClientRect() ?? new DOMRect()
   const { clientWidth, clientHeight } = document.documentElement
-  const edge = box.value?.closest('.panes > *')?.getBoundingClientRect().right ?? clientWidth
+  const side = box.value?.closest('.panes > *') // of two pages, which may have a scrollbar of its own
+  const edge = side ? side.getBoundingClientRect().left + side.clientLeft + side.clientWidth : clientWidth
   past.value = Math.max(0, Math.min(right + EDGE - edge, from - EDGE))
   up.value = bottom > clientHeight && top > height + 2 * EDGE + (document.querySelector('header')?.offsetHeight ?? 0)
   await nextTick()
