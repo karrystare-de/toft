@@ -102,7 +102,7 @@ function sent(keys: string): KeyboardEventInit {
 const HOT = /^(Shift\+)?(Ctrl|Alt)\+|^F\d+$/
 /** What a part takes that is an act's key or the browser's: each is the same thing there. */
 const SAME: Record<string, string> = {
-  'In the rows Ctrl+C': 'it copies, the whole value', 'In the SQL Ctrl+Z': 'Undo, of what was typed', 'In the text Ctrl+Z': 'Undo, of what was typed',
+  'In the rows Ctrl+C': 'it copies, the whole values', 'In the rows Ctrl+A': 'all of it, the rows', 'In the SQL Ctrl+Z': 'Undo, of what was typed', 'In the text Ctrl+Z': 'Undo, of what was typed',
   'In the text Ctrl+Enter': 'it opens a link, as on a row', 'In the SQL Ctrl+D': 'the browser’s bookmark is no use in a text', 'In the text Ctrl+D': 'as in the SQL',
   'On the board Tab': 'a card that is picked up stays with who holds it',
 }

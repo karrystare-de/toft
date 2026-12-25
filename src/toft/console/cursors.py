@@ -22,7 +22,7 @@ from __future__ import annotations
 import dataclasses
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
@@ -215,19 +215,21 @@ class Cursor:
             return "left" if self._unseen() else None
         return "idle" if self._state == "open" else None
 
-    def cell(self, batch: int, row: int, column: int) -> str:
-        """The whole text of a cell that was cut."""
+    def cells(self, places: Sequence[tuple[int, int, int]]) -> list[str]:
+        """The whole texts of cells that were cut, by their batch, row and column: all, or none."""
         with self._changed:
-            text = self._whole.get((batch, row, column))
+            texts = [self._whole.get(place) for place in places]
             self._look()
-        if text is None:
+        whole = [text for text in texts if text is not None]
+        if gone := len(places) - len(whole):
+            which = "this cell" if len(places) == 1 else f"{gone:,} of these {len(places):,} cells"
             raise HandlerError(
                 ErrorCategory.NOT_FOUND,
                 "CELL_NOT_KEPT",
-                "the console no longer holds the whole text of this cell",
+                f"the console no longer holds the whole text of {which}",
                 "Run it again to read it once more: only the last long texts are kept.",
             )
-        return text
+        return whole
 
     def _has(self, have: int) -> None:
         if have >= self._batches:

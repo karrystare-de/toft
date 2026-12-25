@@ -263,10 +263,10 @@ def test_the_rows_go_as_the_page_does_not_when_the_database_has_closed_the_curso
     id_ = held.start()
     held.when(id_, "open")
     cursor = held.cursors.of("acme", id_)
-    assert cursor.cell(1, 0, 0) == "x" * 1000
+    assert cursor.cells([(1, 0, 0)]) == ["x" * 1000]
     cursor.end("left")
     with pytest.raises(HandlerError):
-        cursor.cell(1, 0, 0)
+        cursor.cells([(1, 0, 0)])
     closes.set()
 
 
@@ -333,7 +333,7 @@ def test_the_rows_of_one_that_ended_go_too_when_nobody_looks_at_them(hold):
     held.when(id_, "ended")
     until(lambda: not held.cursors.kept)
     with pytest.raises(HandlerError) as gone:
-        cursor.cell(1, 0, 0)
+        cursor.cells([(1, 0, 0)])
     assert gone.value.code == "CELL_NOT_KEPT"
 
 
@@ -343,6 +343,27 @@ def test_asking_how_it_goes_does_not_keep_it_open(hold):
     id_ = held.start()
     assert held.when(id_, "ended")["how"] == "idle"  # asked again and again meanwhile
     assert source.steps == ["open", "close"]
+
+
+def test_a_copy_of_whole_texts_keeps_it_open(hold):
+    """Who copies looks at the rows, as who asks for more of them does."""
+    clock, looks = [1_000.0], []
+
+    def wall() -> float:
+        looks.append(1)  # the watch reads it at each of its looks
+        return clock[0]
+
+    held = hold(Source(["x" * 1000], [2]), look_s=600, tick_s=0.01, wall=wall)
+    id_ = held.start()
+    held.when(id_, "open")
+    for _ in range(2):  # 800 seconds in all
+        clock[0] += 400
+        assert held.cursors.of("acme", id_).cells([(1, 0, 0)]) == ["x" * 1000]
+        seen = len(looks)
+        until(lambda seen=seen: len(looks) > seen + 2)
+        assert held.at(id_)["state"] == "open"
+    clock[0] += 700
+    assert held.when(id_, "ended")["how"] == "idle"
 
 
 def test_a_batch_that_takes_longer_than_the_limit_is_no_idle_time(hold):
@@ -575,13 +596,13 @@ def test_a_cut_cell_comes_whole_when_it_is_asked_for(hold):
     cell = held.when(id_, "open")["batch"]["rows"][0][0]
     assert cell["size"] == 1000
     cursor = held.cursors.of("acme", id_)
-    assert cursor.cell(1, 0, 0) == "x" * 1000
+    assert cursor.cells([(1, 0, 0)]) == ["x" * 1000]
     cursor.next(after=1)
     held.when(id_, "ended", have=1)
-    assert cursor.cell(1, 0, 0) == "x" * 1000 and cursor.cell(2, 0, 0) == "y" * 2000
+    assert cursor.cells([(1, 0, 0)]) == ["x" * 1000] and cursor.cells([(2, 0, 0)]) == ["y" * 2000]
     for none in ((1, 1, 0), (3, 0, 0)):  # it was not cut; there is none
         with pytest.raises(HandlerError) as refused:
-            cursor.cell(*none)
+            cursor.cells([none])
         assert refused.value.code == "CELL_NOT_KEPT"
 
 
@@ -594,9 +615,9 @@ def test_the_whole_texts_kept_have_a_limit_and_the_oldest_go_first(hold, monkeyp
         held.when(id_, "open", have=have - 1)
         cursor.next(after=have)
         until(lambda have=have: held.at(id_, have)["batches"] == have + 1)
-    assert cursor.cell(3, 0, 0) == "z" * 1000 and cursor.cell(2, 0, 0) == "y" * 1000
+    assert cursor.cells([(3, 0, 0)]) == ["z" * 1000] and cursor.cells([(2, 0, 0)]) == ["y" * 1000]
     with pytest.raises(HandlerError) as gone:
-        cursor.cell(1, 0, 0)
+        cursor.cells([(1, 0, 0)])
     assert gone.value.code == "CELL_NOT_KEPT" and "Run it again" in gone.value.hint
 
 
