@@ -27,6 +27,7 @@ from toft.notebook import drift, machine, registration
 SCOPE = "notebooks"  # the module's scope (MODULE.scope), made on first use
 RUNTIME = "notebook"  # the servers' runtime files, in the tenant's temp/
 CONTENTS = "toft.notebook.types.jupyterlab.contents.InsideContentsManager"
+KERNELS = "toft.notebook.types.jupyterlab.kernels.JobsGoOnKernelManager"
 INSTALL_HINT = "Run: uv sync --extra main --extra notebook"
 CODE_HINT = (
     "Install VS Code (https://code.visualstudio.com) and put its `code` command on PATH: its "
@@ -74,6 +75,7 @@ def names(tenant: str) -> jupyter.Names:
         slow="NOTEBOOK_SLOW",
         list_command=f"toft --tenant {tenant} notebook list",
         contents_manager=CONTENTS,
+        kernel_manager=KERNELS,
     )
 
 
@@ -111,6 +113,37 @@ class _Notebook(_OnMachine):
     def command(self, words: str) -> str:
         """The CLI command `toft notebook <words>` for this tenant."""
         return f"toft --tenant {self.context.tenant.name} notebook {words}"
+
+    def found(self, servers: jupyter.Servers) -> jupyter.Server | None:
+        """The tenant's running server, for a start; NOTEBOOK_SILENT when it gives no answer
+        now, as another one would write the same notebooks."""
+        for server in servers.running(prune=True):
+            if not server.answers:
+                raise self.silent(servers, server)
+            return server  # there is one per tenant
+        return None
+
+    def silent(self, servers: jupyter.Servers, server: jupyter.Server) -> HandlerError:
+        """The server runs and gives no answer. `stop` ends its process, but for one that toft
+        can't tell from another program that has its id by now."""
+        name = self.context.tenant.name
+        if servers.knows(server):
+            hint = (
+                "A busy computer can do that: wait a moment, then try again. To end it, with "
+                f"every kernel it runs: {self.command('stop')}"
+            )
+        else:
+            hint = (
+                "A busy computer can do that: wait a moment, then try again. toft can't tell "
+                f"whether process {server.pid} is JupyterLab. If it is, end it yourself; if it "
+                f"is another program, delete {servers.file_of(server)}"
+            )
+        return HandlerError(
+            ErrorCategory.EXTERNAL,
+            "NOTEBOOK_SILENT",
+            f"JupyterLab runs for {name} (process {server.pid}) and does not answer now",
+            hint,
+        )
 
     def need_jupyterlab(self) -> None:
         if not self.machine.importable("jupyterlab"):
@@ -167,15 +200,14 @@ class Start(_Notebook):
         self.need_jupyterlab()
         root = self.folder()
         servers = self.servers()
-        running = servers.running(prune=True)
-        if running:  # one server per tenant
-            server = running[0]
-            report = {**self.shown(server), "note": self.restart_note(server, p)}
-            return self.synced(root, report)
-        if not p.wait:
-            return self.started(servers, root, p.port)[1]
-        outcome = self.synced(root, {})  # before the server holds the call
-        launched = servers.start(root.os_path_to_write(), port=p.port, foreground=True)
+        with servers.one_at_a_time():
+            if (server := self.found(servers)) is not None:  # one server per tenant
+                report = {**self.shown(server), "note": self.restart_note(server, p)}
+                return self.synced(root, report)
+            if not p.wait:
+                return self.started(servers, root, p.port)[1]
+            outcome = self.synced(root, {})  # before the server holds the call
+            launched = servers.start(root.os_path_to_write(), port=p.port, foreground=True)
         report = {**self.shown(launched.server), **outcome.report}
         report["exit_code"] = servers.wait(launched)
         return dataclasses.replace(outcome, report=report)
@@ -203,8 +235,18 @@ class Stop(_Notebook):
     def on_handle(self, request: Request) -> Outcome:
         servers = self.servers()
         running = servers.running(prune=True)
-        report: Report = {"stopped": [s.public() for s in running if servers.stop(s)]}
+        stopped = [s for s in running if servers.stop(s)]
+        report: Report = {"stopped": [s.public() for s in stopped]}
+        for server in running:
+            if server not in stopped and not servers.gone(server):
+                raise self.silent(servers, server)
         notes = [] if running else [f"no JupyterLab runs for {self.context.tenant.name}"]
+        notes += [
+            f"JupyterLab (process {s.pid}) was asked to stop and is still ending; "
+            f"{self.command('list')} shows it until it is gone"
+            for s in stopped
+            if not servers.ended(s)
+        ]
         tenant = self.context.tenant
         folder = None
         if tenant.archived or tenant.read_only:
@@ -220,13 +262,38 @@ class Stop(_Notebook):
 
 
 class List(_Notebook):
-    """List this tenant's running JupyterLab servers (pid, port, URL without its token)."""
+    """List this tenant's running JupyterLab servers (pid, port, URL without its token).
+
+    `answers` is false for one that runs and gives no answer now."""
 
     name = "notebook.list"
     safety_tier = "S0"
+    reads_only = True
 
     def on_handle(self, request: Request) -> Outcome:
         return Outcome(report={"servers": [s.public() for s in self.servers().running()]})
+
+
+class Reach(_Notebook):
+    """Say how the console's server reaches this tenant's JupyterLab, its token included.
+
+    The token is in the value, which no result shows and no run keeps; the report has what
+    `notebook.list` says of it, or None when none runs. NOT_INSTALLED when none could. One that
+    gives no answer now is where it was: a page that is open there goes on once it does."""
+
+    name = "notebook.reach"
+    safety_tier = "S0"
+    reads_only = True
+    hidden = True
+
+    def on_handle(self, request: Request) -> Outcome:
+        running = self.servers().running()
+        if not running:
+            self.need_jupyterlab()
+            return Outcome(report={"server": None})
+        server = running[0]
+        self.context.mark_secret(server.token)
+        return Outcome(report={"server": server.public()}, value=server)
 
 
 class Open(_Notebook):
@@ -259,19 +326,19 @@ class Open(_Notebook):
         folder = self.folder()
         path = self.notebook(folder, notebook) if notebook else ""
         servers = self.servers()
-        running = servers.running(prune=True)
-        if running:
-            server = running[0]
-            outcome = self.synced(folder, self.shown(server))
-        else:
-            server, outcome = self.started(servers, folder, None)
+        with servers.one_at_a_time():
+            running = self.found(servers)
+            if running is not None:
+                server, outcome = running, self.synced(folder, self.shown(running))
+            else:
+                server, outcome = self.started(servers, folder, None)
         self.machine.open_browser(servers.redirect(server, path))
         report = {
             **outcome.report,
             "folder": server.folder,
             "editor": "jupyterlab",
             "url": server.page_url(path),
-            "started": not running,
+            "started": running is None,
         }
         return dataclasses.replace(outcome, report=report)
 
@@ -412,4 +479,4 @@ class Doctor(_OnMachine):
         return found
 
 
-HANDLERS = (Start, Stop, List, Open, Doctor)
+HANDLERS = (Start, Stop, List, Reach, Open, Doctor)

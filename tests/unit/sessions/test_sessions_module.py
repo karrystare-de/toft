@@ -220,6 +220,7 @@ def test_the_session_s_own_operations_are_hidden(create):
         "sessions.close": True,
         "sessions.resume": True,
         "sessions.list": False,
+        "sessions.jobs": True,  # what the console lists beside a notebook
         "sessions.waiting_jobs": True,  # what archiving a tenant counts
         "sessions.finish": False,
         "sessions.doctor": False,

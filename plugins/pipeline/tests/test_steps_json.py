@@ -284,7 +284,13 @@ def test_a_key_of_any_characters_is_a_column_s_name(lakes):
         (['{"": 1}'], {}, "COLUMN_NOT_NAMED", "no column can be called so"),
         (['{" ": 1}'], {}, "COLUMN_NOT_NAMED", "no column can be called so"),
         (['{"a\\u0000b": 1}'], {"prefix": "x"}, "COLUMN_NOT_NAMED", "no column can be called so"),
-        ([json.dumps({"k" * 1001: 1})], {}, "JSON_TOO_WIDE", "over 1,000 characters"),
+        ([json.dumps({"k" * 1001: 1})], {}, "JSON_TOO_WIDE", "a key of over 1,000 characters"),
+        (
+            [json.dumps({"k" * 600: {"l" * 600: 1}})],
+            {"depth": 2},
+            "JSON_TOO_WIDE",
+            "make a name of over 1,000 characters",
+        ),
         (
             [json.dumps(dict.fromkeys(map(str, range(1001))))],
             {},

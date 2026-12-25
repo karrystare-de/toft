@@ -301,7 +301,7 @@ class JsonFlattenArgs(Params):
             )
 
 
-def _flattened(args: JsonFlattenArgs, inputs: tuple[Columns, ...]) -> Columns | None:
+def _flattened(args: JsonFlattenArgs, inputs: tuple[Columns, ...]) -> Columns:
     refuse_unknown("column", args.column, inputs[0])
     return None  # the keys are in the rows
 

@@ -49,6 +49,12 @@ from toft.sessions.finish import (
 
 
 @dataclass(frozen=True, kw_only=True)
+class JobsParams(Params):
+    token: str = field(metadata={"help": "The session's token.", "complete": "session"})
+    limit: int = field(default=20, metadata={"help": "At most this many, the newest first."})
+
+
+@dataclass(frozen=True, kw_only=True)
 class OpenParams(Params):
     notebook: str | None = field(
         default=None, metadata={"help": "The notebook that opened the session, when known."}
@@ -404,6 +410,28 @@ class ListSessions(Handler):
         )
 
 
+class SessionJobs(Handler):
+    """List the runs of the jobs a session holds, and of those that ended, the newest first.
+
+    One that it took over with the session it resumed is among them. That run's own record names
+    the session it was started in, so no list of a session's runs has it."""
+
+    name = "sessions.jobs"
+    module = "sessions"
+    safety_tier = "S0"
+    reads_only = True
+    hidden = True
+    params_cls = JobsParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: JobsParams = request.params
+        catalog = SessionsCatalog.existing(self.context.tenant)
+        if catalog is None:
+            return Outcome(report={"runs": []})
+        with catalog:
+            return Outcome(report={"runs": catalog.runs_of_jobs(p.token, max(0, p.limit))})
+
+
 class WaitingJobs(Handler):
     """List the jobs that have ended with their session gone and that no session has collected.
 
@@ -547,6 +575,7 @@ HANDLERS: tuple[type[Handler], ...] = (
     Close,
     Resume,
     ListSessions,
+    SessionJobs,
     WaitingJobs,
     Finish,
     Doctor,
