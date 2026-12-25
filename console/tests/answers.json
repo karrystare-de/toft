@@ -4769,12 +4769,63 @@
             "others": []
           },
           "problem": null
+        },
+        {
+          "table": "sales.returns",
+          "mark": "1.2.3",
+          "table_id": "01K00000000000000000000063/returns",
+          "version": 0,
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "operation": "WRITE",
+          "run_id": "01K00000000000000000000067",
+          "outside": false,
+          "version_id": "0000000000000006",
+          "rows": 3,
+          "files": 1,
+          "bytes": 2048,
+          "columns": [
+            "id",
+            "status"
+          ],
+          "more_columns": 0,
+          "note": null,
+          "contract": {
+            "count": 1,
+            "id": "01K00000000000000000000077",
+            "checked_as": "01K00000000000000000000077@0.0000000000000006",
+            "tested": false,
+            "broken": null,
+            "fresh_for_s": null,
+            "others": []
+          },
+          "problem": null
+        },
+        {
+          "table": "personal:mine.budget",
+          "mark": "1.2.3",
+          "table_id": "01K00000000000000000000060/budget",
+          "version": 0,
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "operation": "WRITE",
+          "run_id": "01K00000000000000000000061",
+          "outside": false,
+          "version_id": "0000000000000007",
+          "rows": 1,
+          "files": 1,
+          "bytes": 2048,
+          "columns": [
+            "id",
+            "status"
+          ],
+          "more_columns": 0,
+          "note": null,
+          "contract": {
+            "count": 0
+          },
+          "problem": null
         }
       ],
-      "left": [
-        "sales.returns",
-        "personal:mine.budget"
-      ],
+      "left": [],
       "warnings": []
     },
     "last": {

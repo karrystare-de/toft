@@ -745,6 +745,9 @@ def lakes_of() -> dict[str, Any]:
         listed = get()
         names = [table["table"] for lake in listed["lakes"] for table in lake["tables"]]
         facts = post("/facts", tables=names, marks=[""] * len(names))
+        while left := facts["left"]:  # on a busy computer one answer has no time for all of them
+            more = post("/facts", tables=left, marks=[""] * len(left))
+            facts = {**more, "tables": facts["tables"] + more["tables"]}
         for fact in facts["tables"]:
             fact["bytes"] = 2048
         return {
