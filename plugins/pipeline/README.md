@@ -451,11 +451,12 @@ say which group a row is in; without it all rows are one.
 ```
 
 - **For the same columns every day, name them: `keys=["no", "customer.id"]`.** They come in this
-  order whatever the rows hold. A key that a row has not is null, and other keys are left out
-  without a word, so look at the first run for a slip. A key in an object is written with a dot, and
-  one with a dot, a blank or another sign of its own in double quotes, as in `path` below:
-  `keys=['"a.b"', 'customer."home town"']`. A key says itself how deep it is, so `depth` goes with no
-  `keys`. Later steps that name another column are refused as the pipeline is saved.
+  order whatever the rows hold. A key is found in its own case. One that a row has not is null, and
+  other keys are left out, both without a word, so look at the first run for a slip. A key in an
+  object is written with a dot, and one with a dot, a blank or another sign of its own in double
+  quotes, as in `path` below: `keys=['"a.b"', 'customer."home town"']`. A key says itself how deep
+  it is, so `depth` goes with no `keys`. Later steps that name another column are refused as the
+  pipeline is saved.
 - **Without `keys` the columns are the keys in the rows, so another day may have others.** A step
   that names one that no row has is refused, and so is the append of a table with other columns than
   the lake's (`SCHEMA_MISMATCH`). A dry run finds only the keys of the rows it reads.
