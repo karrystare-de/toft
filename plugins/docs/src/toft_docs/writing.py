@@ -26,7 +26,7 @@ from toft.core.ages import stamp
 from toft.core.diff import text_diff
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.mentions import renames, reworded
-from toft.dispatch.writing import follows, is_late
+from toft.dispatch.writing import follows, goes_over, is_late
 from toft_docs import clock
 from toft_docs.catalog import (
     Current,
@@ -221,7 +221,7 @@ def write(cat: DocsCatalog, id_: str, new: Text, caught_up: CaughtUp | None = No
         return Written(new.text == now.text, row)
     new, only_names = (caught_up or CaughtUp(cat, id_, new)).at(row)
     same = new.text == now.text
-    if not (mine or same or new.unconditional or new.base == row.edit):
+    if not (same or new.unconditional or goes_over(new, row)):
         raise HandlerError(
             ErrorCategory.CONFLICT,
             "DRAFT_STALE",

@@ -29,7 +29,7 @@ from toft.contracts import Issue
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch.named import NamedArtifact, ranges
-from toft.dispatch.writing import Writing, follows, is_late
+from toft.dispatch.writing import Writing, follows, goes_over, is_late
 from toft_query.catalog import DraftRow, QueryCatalog, Typed, digest
 from toft_query.credentials import credential_lines, holds_credential, with_credentials
 
@@ -124,7 +124,7 @@ def _change(
     same = not refused and row.typed == rest
     if is_late(sent, row):
         return Kept(row, late=True, kept=same, left_out=left_out if same else None), False
-    if row.typed is not None and not (same or follows(sent, row) or sent.base == row.edit):
+    if row.typed is not None and not (same or goes_over(sent, row)):
         raise _stale(row)
     if refused:
         _put(catalog, row, row.typed if whole else None, sent)
@@ -146,7 +146,7 @@ def saved_as(catalog: QueryCatalog, of: str, sql: str, sent: Writing) -> None:
                 dataclasses.replace(row, edit=row.edit + 1, typed=None, typed_at=None)
             )
         return
-    if typed is None or typed.sql == sql or follows(sent, row) or sent.base == row.edit:
+    if typed is None or typed.sql == sql or goes_over(sent, row):
         _put(catalog, row, None, sent)
 
 

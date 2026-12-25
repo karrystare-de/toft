@@ -11,7 +11,10 @@ last (`Place`):
 - one with a number no higher than its writer's last is `late`, and is dropped: a newer one of the
   same writer is there;
 - any other is made from a text it has not seen the end of, unless `base` is the place's `edit`. It
-  takes no other text's place: the operation refuses it, and the writer shows both."""
+  takes no other text's place: the operation refuses it (DRAFT_STALE), and the writer shows both.
+
+`goes_over` says whether a text that is not late may take the place of the one there is. What an
+operation adds is its own: a text that is the same, or a place that is empty, stops nothing."""
 
 from __future__ import annotations
 
@@ -32,11 +35,15 @@ class Sent(Protocol):
     def writer(self) -> str | None: ...
     @property
     def number(self) -> int | None: ...
+    @property
+    def base(self) -> int | None: ...
 
 
 class Place(Protocol):
     """Where such a text is kept: whose the current one is."""
 
+    @property
+    def edit(self) -> int: ...
     @property
     def writer(self) -> str | None: ...
     @property
@@ -54,6 +61,11 @@ def is_late(new: Sent, place: Place) -> bool:
         return False
     assert new.number is not None and place.number is not None  # a writer counts its texts
     return new.number <= place.number
+
+
+def goes_over(new: Sent, place: Place) -> bool:
+    """Whether its writer knows the current text: he wrote it, or made the new one from it."""
+    return follows(new, place) or new.base == place.edit
 
 
 @dataclass(frozen=True, kw_only=True)
