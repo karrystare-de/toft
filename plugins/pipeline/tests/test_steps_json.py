@@ -398,6 +398,32 @@ def test_a_name_that_is_too_long_is_told_what_makes_it_so(lakes, held, args, sai
     assert same(lakes, table, "json_flatten", column="body", **args | mended).num_columns == 3
 
 
+def test_each_call_of_a_function_warns_of_its_own_rows(lakes):
+    """In a loop too: Python shows a warning once for a line, so the nulls of the second table came
+    without a word. What the caller sets for warnings still holds."""
+    tables = [bodies('{"a": 1}', "broken"), bodies("broken", '{"a": 2}')]
+
+    def go(op: str, **args: Any) -> list[tuple[str, str, int]]:
+        with warnings.catch_warnings(record=True) as seen:
+            warnings.resetwarnings()  # Python's own: once for a line
+            warnings.filterwarnings("ignore", module="somebody.else")
+            for table in tables:
+                getattr(lakes.pipeline, op)(table, column="body", **args)
+        return [(str(one.message)[:13], one.filename, one.lineno) for one in seen]
+
+    line = go.__code__.co_firstlineno + 5
+    assert go("json_flatten") == [("TEXT_NOT_READ", __file__, line)] * 2
+    assert go("json_explode", path="$") == [("TEXT_NOT_READ", __file__, line)] * 4
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.resetwarnings()
+        warnings.filterwarnings("ignore", message="TEXT_NOT_READ", module=re.escape(__name__))
+        lakes.pipeline.json_flatten(tables[0], column="body")
+        assert not seen
+        warnings.simplefilter("error")
+        with pytest.raises(UserWarning, match="TEXT_NOT_READ"):
+            lakes.pipeline.json_flatten(tables[0], column="body")
+
+
 # -- json_flatten with keys --------------------------------------------------------------------
 
 KEPT = ["no", "customer.id", "customer", '"a.b"', 'customer."home town".zip', "gone.away"]

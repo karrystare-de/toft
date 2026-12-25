@@ -13,6 +13,7 @@ Light: DuckDB is imported when a function runs."""
 
 from __future__ import annotations
 
+import sys
 import warnings
 from collections.abc import Callable, Mapping
 from types import SimpleNamespace
@@ -52,7 +53,7 @@ _TABLE_NOTE = (
     "Runs on {rows} you hold, in this process, and returns {gives}. Without a table it is a step "
     "for a pipeline: put it in `Pipeline(name, [...])`."
 )
-_ABOVE = 5  # the frames of a warning from the caller's line: `_warn`, `_run`, `call`, `made`
+_ABOVE = 4  # the frames from `_warn` up to the caller's line: `_warn`, `_run`, `call`, `made`
 _FINDINGS = "its findings: Rows, one verdict per rule, as `toft.dataset.check` gives them"
 
 
@@ -148,11 +149,19 @@ def _run(op: Op, asked: OpCall, config: PipelineConfig, operations: Operations) 
 
 
 def _warn(op: Op, reading: Reading) -> None:
-    """Tell the caller, as Python warns, of the rows whose text the function could not read."""
+    """Tell the caller, as Python warns, of the rows whose text the function could not read.
+
+    Each call tells its own: Python keeps what a line has shown and shows it once, so a loop over
+    two tables would say nothing of the second one's nulls. The caller's filters hold."""
+    line = sys._getframe(_ABOVE)
     for issue in not_read(reading.unread):
-        warnings.warn(
+        warnings.warn_explicit(
             f"{issue.code}: pipeline.{op.name}: {issue.message} (hint: {issue.hint})",
-            stacklevel=_ABOVE,
+            UserWarning,
+            line.f_code.co_filename,
+            line.f_lineno,
+            module=line.f_globals.get("__name__"),
+            registry={},  # what this line has shown before, which is nothing
         )
 
 
