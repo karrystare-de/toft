@@ -324,6 +324,10 @@ def test_a_contract_the_table_had_is_put_back_as_it_was(t):
     refused(contract(t, rules=had[:2]), place=2)
     ok(contract(t, rules=had, put_back=True))
     assert contract_rules(t) == had
+    filed = in_a_file(t, had)
+    assert error(contract(t, **filed)).code == "EXPRESSION_INVALID"
+    ok(contract(t, **filed, put_back=True))
+    assert contract_rules(t) == had
     e = error(contract(t, rules=[expect("evil(amount) > 1")], put_back=True))
     assert e.code == "EXPRESSION_INVALID"  # it was never one a contract had
 

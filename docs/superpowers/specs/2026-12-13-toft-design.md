@@ -4120,13 +4120,13 @@ copied. Each rule gives one `Verdict`.
 the same for each row, and nearly always a column's name in quotes, which is a text:
 `"Trạng thái" != 'cancelled'` passed whatever the table held, and `==` failed for every row. Which
 conditions those are is the same as for a pipeline's steps (see "Settled when it was built", ticket
-88), two constants such as `1 == 1` among them, and the refusal comes while the call is planned, before a
-runtime starts. `core.rules.constant_rules` tells them.
+88), two constants such as `1 == 1` among them, and the refusal comes while the call is planned,
+before a runtime starts. `core.rules.constant_rules` tells them.
 - **The hint names the column that was meant,** or one that is close to it (`Did you mean`). A name
   that an expression can write goes without quotes. Any other can't be renamed, as a pipeline's step
   would: the rule is on a lake table's own column. So the hint shows an `accepted_values` rule and a
-  `sql` rule with that name in it; every type but `expect` takes a name as it is. *Rejected:* a way to quote
-  a column in an expression, as in the pipeline's steps.
+  `sql` rule with that name in it; every type but `expect` takes a name as it is. *Rejected:* a way
+  to quote a column in an expression, as in the pipeline's steps.
 - **Its columns are read for that hint alone,** from the table's Delta log. A contract with good
   rules opens no table still, and for a table that can't be opened the rule is refused with a hint
   that names no column.
@@ -4134,12 +4134,12 @@ runtime starts. `core.rules.constant_rules` tells them.
   before its own refusal, whose hint has the `rename`; a refusal there would hide the better one.
 - **A contract that has one since before keeps it,** and it means what it meant: no write starts to
   fail. `dataset.show` says which rules they are and what to write (`CONTRACT_RULE_CONSTANT`), so
-  the console's page of the table does too. `dataset.doctor` finds them in every table, without its columns,
-  as it opens none: a rule that always passes fails nowhere, so nobody would look at that table for
-  it. Neither changes one: which rule was meant is the owner's to say. A write and a check of the
-  contract say nothing of it, as they tell how the rules went, on each run anew.
-- **Putting a contract back is not setting a new one.** The console clears one without a question, as
-  its Undo brings it back, so `contract` takes `put_back` for rules that the table had: they are
+  the console's page of the table does too. `dataset.doctor` finds them in every table, without its
+  columns, as it opens none: a rule that always passes fails nowhere, so nobody would look at that
+  table for it. Neither changes one: which rule was meant is the owner's to say. A write and a check
+  of the contract say nothing of it, as they tell how the rules went, on each run anew.
+- **Putting a contract back is not setting a new one.** The console clears one without a question,
+  as its Undo brings it back, so `contract` takes `put_back` for rules that the table had: they are
   read as stored ones are. Without it, Undo would be refused and the other rules lost.
 
 ### Contracts
