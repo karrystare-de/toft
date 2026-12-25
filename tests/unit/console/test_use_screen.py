@@ -62,6 +62,26 @@ def test_a_look_says_what_a_copy_would_be_and_makes_none(browser, theirs):
     assert [r["operation"] for r in runs("acme") if not r["parent_run_id"]] == ["tenant.use_here"]
 
 
+def test_a_revision_that_the_original_keeps_to_is_said_in_the_box_and_after(browser, theirs):
+    """The box says it itself; the notice of the copy says it with how to keep to one again."""
+    with inline_session("personal") as s:
+        ok(s.dispatch("query.save", name="orders", sql="SELECT 2", engine="sqlite"))
+        kept = s.dispatch(
+            "runs.preset_save", name="orders", operation="query.fetch_all",
+            params={"name": "orders", "rev": 1, "profile": "erp"},
+        )  # fmt: skip
+        pinned = ok(kept).report["id"]
+    shown = look(browser, pinned)
+    (pin,) = shown["pins"]
+    assert (pin["type"], pin["name"], pin["revision"]) == ("query", "orders", "1")
+    assert pin["command"] == "toft query show orders" and "save the preset again" in pin["how"]
+    assert shown["ambiguous"] is True  # the query has this name too
+    assert not shown.get("warnings")
+    warnings = said(copy(browser, pinned, to="then"))["warnings"]
+    (one,) = (one for one in warnings if one["code"] == "COPY_NOT_PINNED")
+    assert "rev 1 of the query orders" in one["message"] and one["hint"]
+
+
 def test_a_copy_is_the_tenants_and_says_what_it_was_made_of(browser, theirs):
     made = said(copy(browser, theirs["orders"], to="orders"))
     assert (made["type"], made["name"]) == ("query", "orders") and made["id"] != theirs["orders"]

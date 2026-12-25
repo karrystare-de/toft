@@ -13,12 +13,15 @@ from toft.core.errors import HandlerError
 
 USE = "tenant.use_here"
 # what the box says itself, and what its reader can do nothing with there
-_SAID = ("USE_NAME_TAKEN", "USED_BEFORE", "COPY_NAMES_MISSING", "COPY_REFUSED")
+_SAID = (
+    "USE_NAME_TAKEN", "USED_BEFORE", "COPY_NAMES_MISSING", "COPY_NOT_PINNED", "COPY_REFUSED",
+)  # fmt: skip
 
 
 def look(asked: Action) -> Report:
     """What a copy would be: its name, and a free one when that is taken; what it names, and
-    whether the tenant has that; the copies there are; and why the tenant would refuse it."""
+    whether the tenant has that; which revision of personal's it does not keep to; the copies there
+    are; and why the tenant would refuse it."""
     report = asked.do(
         USE, from_cli=False, name=asked.given.get("of"), to=asked.given.get("to"), dry_run=True
     )

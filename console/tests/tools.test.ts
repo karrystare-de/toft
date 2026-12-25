@@ -257,6 +257,12 @@ describe('the presets to run', () => {
     expect(location.pathname).toBe('/l/acme/tools') // more may be taken from here
     expect(page.of('/presets').length).toBeGreaterThan(asked)
     expect(focused()).toContain('Use here')
+    page.answers[`POST ${LEVEL}/artifacts/${REAL.use.copy.id}/status`] = {}
+    const once = page.of('/presets').length
+    await page.press('Alt+Z')
+    expect(page.of(`${REAL.use.copy.id}/status`, 'POST').map(({ body }) => body)).toEqual([{ status: 'archived' }])
+    expect(page.of('/presets').length).toBeGreaterThan(once) // the copy is gone from the list
+    expect(location.pathname).toBe('/l/acme/tools') // the reader was not on its page
   })
   it('say how to make the first', async () => {
     const page = await list({ [`${LEVEL}/presets`]: { presets: [] } })

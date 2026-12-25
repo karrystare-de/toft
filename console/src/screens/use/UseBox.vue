@@ -66,8 +66,11 @@ const command = computed(() => {
   const name = bare(props.of.name)
   const other = to.value.trim()
   const as = other === name ? '' : ` --to ${PLAIN.test(other) ? other : 'NAME'}`
-  return `--tenant ${props.level} use ${PLAIN.test(name) ? props.of.name : props.of.id}${as}`
+  const which = PLAIN.test(name) ? `${props.of.name}${look.value?.ambiguous ? ` --type ${props.of.type}` : ''}` : props.of.id
+  return `--tenant ${props.level} use ${which}${as}`
 })
+/** A command that an answer gives, as it is typed for this tenant. */
+const typedHere = (typed: string) => `--tenant ${props.level} ${typed.replace(/^toft /, '')}`
 const missing = computed(() => look.value?.names.filter((one) => one.here !== true) ?? [])
 const there = computed(() => look.value?.names.filter((one) => one.here === true) ?? [])
 /** The page of one of personal's that a copy can be taken of too. */
@@ -97,11 +100,20 @@ const theirPage = ({ type, name, get }: Look['names'][number]) =>
           <li v-for="one in missing" :key="`${one.type} ${one.name}`">
             {{ visible(theOne(one.type, one.name)) }}<template v-if="one.here === null"> <span class="muted small">(toft can’t say whether it is here)</span></template>
             <template v-if="theirPage(one)">: <RouterLink :to="theirPage(one) ?? ''">Personal has one</RouterLink> to use here first</template>
-            <template v-else-if="one.get">: <TypedCommand :command="`--tenant ${level} ${one.get.replace(/^toft /, '')}`" /></template>
+            <template v-else-if="one.get">: <TypedCommand :command="typedHere(one.get)" /></template>
           </li>
         </ul>
       </div>
       <p v-if="there.length" class="small">It names {{ visible(there.map((one) => theOne(one.type, one.name)).join(', ')) }}: from now on those of {{ here }}.</p>
+      <div v-if="look.pins.length" class="use-names">
+        <b>It keeps to a revision of Personal’s, and the copy runs the newest of {{ here }}’s own, which may differ:</b>
+        <ul>
+          <li v-for="one in look.pins" :key="`${one.type} ${one.name} ${one.revision}`">
+            {{ visible(revisionOf(one.type, one.revision)) }} of {{ one.name ? visible(theOne(one.type, one.name)) : `a ${inWords(one.type)} that it does not name` }}.
+            <span class="small">{{ visible(one.how) }}<template v-if="one.command">: <TypedCommand :command="typedHere(one.command)" /></template></span>
+          </li>
+        </ul>
+      </div>
       <p v-for="{ note } in look.notes" :key="note" class="small">{{ visible(note) }}</p>
       <p v-if="look.earlier.length" class="small">
         {{ here }} has {{ look.earlier.length === 1 ? 'a copy' : `${look.earlier.length} copies` }} of it already, which this one does not change:

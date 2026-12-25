@@ -35,7 +35,7 @@ type Told<T> = T extends string ? string : T extends readonly (infer One)[] ? To
 type SavedProfile = Omit<Told<Profile>, 'settings' | 'connector'> & { settings: object; connector: object }
 type SavedOne = Omit<Told<OneProfile>, 'profile'> & { profile: SavedProfile }
 interface Real {
-  use: Record<'look' | 'again', UseLook & { from: string }> & Record<'copy' | 'query' | 'document', UsedHere> & Record<'taken' | 'refused', { error: Issue }>
+  use: Record<'look' | 'again' | 'pinned', UseLook & { from: string }> & Record<'copy' | 'query' | 'document', UsedHere> & Record<'taken' | 'refused', { error: Issue }>
     & Record<'of_unchanged' | 'of_query' | 'of_document' | 'of_preset', { original: Original | null }>
   start: Start
   runs: RunPage & Warned

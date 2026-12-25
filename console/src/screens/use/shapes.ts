@@ -23,6 +23,11 @@ export interface Look {
   free: string | null
   /** What the copy names: whether the tenant has it (null: nobody can say), and the command that gets it. */
   names: { type: string; name: string; here: boolean | null; get: string | null }[]
+  /** Whether personal has another thing of this name: a command then says the type. */
+  ambiguous: boolean
+  /** The revisions of personal's that it keeps to, and the copy does not (no name: of what it does
+   * not say). `how` to keep to one again, and the command that shows what there is to keep to. */
+  pins: { type: string; name: string; revision: string; how: string; command: string | null }[]
   /** What stays behind, in sentences. */
   notes: { note: string }[]
   earlier: { id: string; name: string; status: string; revision: string }[]
@@ -31,7 +36,8 @@ export interface Look {
 }
 /** The copy that was made. */
 export interface Copied { id: string; type: string; name: string; warnings?: Issue[] }
-/** What a copy was made of, as it is now; what is gone has no name and no type. */
+/** What a copy was made of, as it is now; what is gone has no name and no type, and neither has what
+ * can't be read. `why`: what of it can't be read, and what to do. */
 export interface Original {
   id: string
   type: string | null
@@ -40,6 +46,7 @@ export interface Original {
   revision: string
   newest: string | null
   changed: boolean
+  why: string | null
 }
 
 export const bare = (name: string): string => name.replace(/^personal:/, '')
@@ -55,7 +62,7 @@ export function showing(level: string, of: Opened & { kind?: string | null }): s
 /** One of its revisions, in words: `rev 2`, `version 3`; a preset has only when it was saved. */
 export function revisionOf(type: string | null, revision: string): string {
   if (type === 'preset') return `as it was saved ${startedAt(revision)}`
-  return `${type === 'document' ? 'version' : 'rev'} ${revision}`
+  return `${type === 'document' || type === 'lake_table' ? 'version' : 'rev'} ${revision}`
 }
 /** `the lake table orders` */
 export const theOne = (type: string, name: string): string => `the ${inWords(type)} ${name}`
