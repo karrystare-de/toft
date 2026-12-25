@@ -935,7 +935,9 @@ null. A list or an object comes as JSON.
 - **A path** goes from the whole text, `$`, down: `$.a.b`, `$.lines[0].sku`, `$."order lines"` for a key
   with a blank or a sign in it. One with a `*`, `$.lines[*].sku`, gives a list of texts.
 - **What it costs:** some 0.2 s more for a million rows of 200 characters, for each `json_get`, and
-  1.6 s when each row has a number of 16 signs or more, or the path a `*`.
+  1.6 s when each row has a number of 16 signs or more, or the path a `*`. DuckDB holds some 2,000
+  rows for each function that reads JSON, so a `case` with `json_valid` takes the memory of two.
+  With texts of 100 kB, leave the broken ones out in a `filter` step before.
 
 `parse_json(x)` is DuckDB's own: a number with a point is a DOUBLE in it, and a text that is no JSON
 fails without its cause. So take a value out of the text itself, not out of what `parse_json` gives.
