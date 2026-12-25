@@ -6,9 +6,10 @@ paramiko does the protocol, and never its own policy: the server's key is handed
 Every call of it runs in the connection's one helper thread with a time limit (`_Steps`).
 paramiko's own limits don't hold against a server that means harm: one that sends a byte a
 second is never late for it. A step that is late ends the connection, and the thread is left
-behind: it is a daemon, and ends with the job's process at the latest. What paramiko would read
-or count without end (one short answer that claims 2^32 attributes is two hours of work, a
-closed connection or not) is refused first (`guarded`).
+behind: it is a daemon, and ends with the job's process at the latest. No other is left: a
+connection that a Ctrl-C kept from whoever would close it ends when it is dropped. What paramiko
+would read or count without end (one short answer that claims 2^32 attributes is two hours of
+work, a closed connection or not) is refused first (`guarded`).
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ import queue
 import socket
 import stat
 import threading
+import weakref
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
@@ -74,13 +76,21 @@ class ParamikoSsh:
 
 class _Steps:
     """Runs one step after another in a daemon thread, each with a time limit. After a late
-    one, and after `end`, the socket is closed and nothing more is run."""
+    one, and after `end`, the socket is closed and nothing more is run; also once nobody holds
+    this any more."""
 
     def __init__(self, timeout_s: float) -> None:
         self.timeout_s, self._ended = timeout_s, False
-        self._sock: socket.socket | None = None
+        self._socks: list[socket.socket] = []  # one, once the server is reached
         self._work: queue.SimpleQueue[Any] = queue.SimpleQueue()
-        start_thread(threading.Thread(target=self._run, name="toft-sftp", daemon=True))
+        weakref.finalize(self, _end, self._work, self._socks).atexit = False
+        try:
+            start_thread(
+                threading.Thread(target=_do_each, args=(self._work,), name="toft-sftp", daemon=True)
+            )
+        except BaseException:  # Ctrl-C, with the thread begun
+            self.end()
+            raise
 
     def take[T](
         self,
@@ -109,25 +119,32 @@ class _Steps:
 
     def owns(self, sock: socket.socket) -> socket.socket:
         """Close `sock` when the steps end, or now when they have (it came too late)."""
-        self._sock = sock
+        self._socks.append(sock)
         if self._ended:
             sock.close()
         return sock
 
     def end(self) -> None:
         self._ended = True
-        self._work.put(None)
-        if self._sock is not None:
-            with contextlib.suppress(OSError):
-                self._sock.close()
+        _end(self._work, self._socks)
 
-    def _run(self) -> None:
-        while (job := self._work.get()) is not None:
-            step, answer = job
-            try:
-                answer.put((step(), None))
-            except BaseException as exc:  # reported by `take`, in the thread that asked
-                answer.put((None, exc))
+
+def _end(work: queue.SimpleQueue[Any], socks: list[socket.socket]) -> None:
+    work.put(None)
+    for sock in socks:
+        with contextlib.suppress(OSError):
+            sock.close()
+
+
+def _do_each(work: queue.SimpleQueue[Any]) -> None:
+    """The thread of a `_Steps`, which it doesn't hold: that would never be dropped then."""
+    while (job := work.get()) is not None:
+        step, answer = job
+        try:
+            answer.put((step(), None))
+        except BaseException as exc:  # reported by `take`, in the thread that asked
+            answer.put((None, exc))
+        del job, step, answer  # what they hold goes now, not when the next one comes
 
 
 class _Connection:
@@ -170,9 +187,11 @@ class _Connection:
         return _Sftp(client, self._take)
 
     def close(self) -> None:
-        with contextlib.suppress(ServerFailed):
-            self._steps.take(self._transport.close, seconds=CLOSE_S)
-        self._steps.end()
+        try:
+            with contextlib.suppress(ServerFailed):
+                self._steps.take(self._transport.close, seconds=CLOSE_S)
+        finally:  # after a Ctrl-C too
+            self._steps.end()
 
     def _take[T](self, step: Callable[[], T], **limits: Any) -> T:
         """A step on this connection. When the connection is gone, that is why it failed,
