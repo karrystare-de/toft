@@ -497,6 +497,20 @@ describe('one scope', () => {
     expect(page.all('table.files tbody tr')).toHaveLength(FILES.top.entries.length)
     expect(document.activeElement?.textContent).toBe('2026') // the link it was left by
   })
+  it('goes back to the folder that was opened, and to no other that has the focus meanwhile', async () => {
+    const [folder] = FILES.top.entries
+    const named = (dir: string, ...names: string[]) => ({ ...FILES.top, dir, entries: names.map((name) => ({ ...folder, name })) })
+    const page = await open('/l/acme/storage/scopes/sales', sales({
+      [`${AT}/scopes/sales/files`]: ({ query }: { query: Record<string, string> }) => (query.dir ? named(query.dir, 'x', 'y') : named('', 'a', 'b', 'c')),
+    }))
+    const link = page.the('table.files [data-row=b] a', '')
+    link.focus()
+    await page.click(link)
+    expect(document.activeElement?.textContent).toBe('x')
+    window.history.back()
+    await later(50)
+    expect(document.activeElement?.textContent).toBe('b')
+  })
   it('names the file that a row’s Trash is for by the folder the row is in', async () => {
     const page = await open('/l/acme/storage/scopes/sales?dir=2026', sales({
       [`${AT}/scopes/sales/files`]: { ...FILES.top, dir: '2026' }, '/api/levels/acme/commands/storage.trash': formOf('storage.trash'),
