@@ -89,9 +89,10 @@ class FakeLab:
             handler.finish(self.token[20:] + ">")
         elif path == "/files/ends":  # as the token begins
             handler.finish("the end: " + self.token[:6])
-        elif path in ("/files/half", "/files/none"):  # it ends while it answers, or before
-            handler.set_header("Content-Length", "100")
-            if path == "/files/half":
+        elif path in ("/files/half", "/files/none", "/files/half-parts"):
+            if path != "/files/half-parts":  # else it says of each part how long that is
+                handler.set_header("Content-Length", "100")
+            if path != "/files/none":  # it ends while it answers, or before
                 handler.write("x" * 10)
                 handler.flush()
             handler.request.connection.stream.close()
@@ -581,8 +582,9 @@ def test_a_body_without_its_length_is_refused(start, lab):
 
 def test_one_that_ends_while_it_answers_leaves_no_half_an_answer(start, lab):
     acme = inside(start(reached(lab)).browser)
-    with pytest.raises(http.client.IncompleteRead):
-        acme.get("/files/half")
+    for target in ("/files/half", "/files/half-parts"):  # the second would look whole
+        with pytest.raises(http.client.IncompleteRead):
+            acme.get(target)
     reply = acme.get("/files/none")
     assert reply.status == 502 and "ended before it answered" in reply.text
 

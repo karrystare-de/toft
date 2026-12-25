@@ -67,7 +67,8 @@ def test_reach_is_no_command_and_in_no_facade():
     assert [o.hidden for o in operations() if o.name == "notebook.reach"] in ([], [True])
 
 
-def test_two_starts_at_once_make_one_server(home, lab, monkeypatch):
+@pytest.mark.parametrize("second", ["notebook.start", "notebook.open"])
+def test_two_starts_at_once_make_one_server(home, lab, notebook_machine, monkeypatch, second):
     """Two tabs of the console, or the console and a terminal: the second waits for the first,
     and reports its server."""
     begun, go = threading.Event(), threading.Event()
@@ -81,13 +82,13 @@ def test_two_starts_at_once_make_one_server(home, lab, monkeypatch):
     monkeypatch.setattr(lab, "popen", slow)
     reports = []
 
-    def start() -> None:
+    def start(operation: str) -> None:
         with Dispatcher(TenantContext.at(home, "acme"), {}, NullRunStore()) as d:
             for spec in (STORAGE, ARTIFACTS, NOTEBOOK):
                 d.register(spec)
-            reports.append(ok(d.dispatch("notebook.start")))
+            reports.append(ok(d.dispatch(operation)))
 
-    threads = [threading.Thread(target=start) for _ in range(2)]
+    threads = [threading.Thread(target=start, args=(o,)) for o in ("notebook.start", second)]
     threads[0].start()
     assert begun.wait(30)
     threads[1].start()
@@ -96,8 +97,11 @@ def test_two_starts_at_once_make_one_server(home, lab, monkeypatch):
     go.set()
     for thread in threads:
         thread.join(30)
-    assert len(lab.starts) == 1 and [r["pid"] for r in reports] == [77, 77]
-    assert "already running" in reports[1]["note"]
+    assert len(lab.starts) == 1 and reports[0]["pid"] == 77
+    if second == "notebook.start":
+        assert reports[1]["pid"] == 77 and "already running" in reports[1]["note"]
+    else:
+        assert reports[1]["started"] is False and len(notebook_machine.opened) == 1
 
 
 def test_a_start_that_waits_too_long_for_another_says_so(d, lab, runtime, monkeypatch):
