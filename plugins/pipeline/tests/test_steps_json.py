@@ -1,0 +1,376 @@
+"""The steps for JSON in a text column, `json_explode` and `json_flatten`: each one's exact rows, as
+a saved step and as a direct function, and what they say of text they could not read."""
+
+from __future__ import annotations
+
+import json
+import re
+import warnings
+from typing import Any
+
+import pyarrow as pa
+import pytest
+
+from .running import Numbers, run
+from .stepping import SECRET, all_refuse, both_refuse, same
+
+
+pytestmark = pytest.mark.filterwarnings("ignore:TEXT_NOT_READ")  # `told` reads them
+
+
+def bodies(*texts: str | None) -> pa.Table:
+    """Rows with an id, from 1, and each of `texts` in the column `body`."""
+    return pa.table({"id": range(1, len(texts) + 1), "body": pa.array(texts, pa.string())})
+
+
+def rows(table: pa.Table) -> list[tuple]:
+    return [tuple(row.values()) for row in table.to_pylist()]
+
+
+def told(s: Any, table: pa.Table, op: str, **args: Any) -> list[tuple[str, int]]:
+    """What a run and a direct function say of the rows of `table` that the step could not read:
+    each finding's type and count, once the warnings of both say the same of them."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        getattr(s.pipeline, op)(table, **args)
+    Numbers.held = (table,)
+    res = run(s, ("numbers", {"n": 1}), {"id": "it", "op": op, "args": args}).raise_for_error()
+    direct = [str(one.message) for one in caught]
+    assert all(one.filename == __file__ for one in caught)  # it is said of the caller's line
+    name = f"step `it` ({op}): "
+    assert direct == [
+        f"{w.code}: pipeline.{op}: {w.message.removeprefix(name)} (hint: {w.hint})"
+        for w in res.warnings
+    ]
+    assert SECRET not in json.dumps(res.to_dict(), default=str) + "".join(direct)
+    found = res.report["steps"][1]["findings"]
+    assert all(w.code == "TEXT_NOT_READ" and w.message.startswith(name) for w in res.warnings)
+    assert len(found) == len(res.warnings) and {one["level"] for one in found} <= {"warn"}
+    return [(one["type"], one["violations"]) for one in found]
+
+
+# -- json_explode -----------------------------------------------------------------------------
+
+
+def test_json_explode_makes_a_row_of_each_element(lakes):
+    table = bodies(
+        '{"no": 7, "items": [{"sku": "a", "qty": 2}, {"sku": "b", "qty": 1}]}',
+        '{"no": 8, "items": ["plain", 1.5, true, null, [1, 2]]}',
+    )
+    got = same(lakes, table, "json_explode", column="body", path="$.items")
+    assert got.column_names == ["id", "body"] and got.schema.field("body").type == pa.string()
+    assert rows(got) == [
+        (1, '{"sku":"a","qty":2}'),
+        (1, '{"sku":"b","qty":1}'),
+        (2, "plain"),
+        (2, "1.5"),
+        (2, "true"),
+        (2, None),
+        (2, "[1,2]"),
+    ]
+    assert told(lakes, table, "json_explode", column="body", path="$.items") == []
+
+
+def test_json_explode_loses_no_row(lakes):
+    """An empty list, a null, nothing at the path and no text at all give a row with a null, as
+    `explode` does; so does broken JSON, which is said."""
+    texts = ['{"a": []}', '{"a": null}', "{}", "null", None, '{"a": [1]', "", '{"a": [2]}']
+    table = bodies(*texts)
+    got = same(lakes, table, "json_explode", column="body", path="$.a")
+    assert rows(got) == [*((n, None) for n in range(1, 8)), (8, "2")]
+    assert told(lakes, table, "json_explode", column="body", path="$.a") == [("valid_json", 2)]
+    none = same(lakes, table.slice(0, 0), "json_explode", column="body", path="$.a")
+    assert none.num_rows == 0 and none.schema.field("body").type == pa.string()
+
+
+def test_json_explode_says_what_is_no_list(lakes):
+    table = bodies('{"a": {"b": 1}}', '{"a": "' + SECRET + '"}', '{"a": [3]}', '{"a": null}')
+    args = {"column": "body", "path": "$.a"}
+    assert rows(same(lakes, table, "json_explode", **args)) == [
+        (1, None), (2, None), (3, "3"), (4, None),
+    ]  # fmt: skip
+    assert told(lakes, table, "json_explode", **args) == [("json_list", 2)]
+
+
+def test_json_explode_says_when_no_row_has_anything_at_the_path(lakes):
+    """Most often it is a path with a slip in it."""
+    table = bodies('{"items": [1]}', '{"items": [2]}', None)
+    args = {"column": "body", "path": "$.itmes"}
+    assert rows(same(lakes, table, "json_explode", **args)) == [(1, None), (2, None), (3, None)]
+    assert told(lakes, table, "json_explode", **args) == [("json_list", 2)]
+
+
+def test_json_explode_does_not_choose_between_two_values_of_one_key(lakes):
+    table = bodies(
+        '{"a": [1], "a": [2]}', '{"b": 1, "b": 2, "a": [3]}', '{"a": [{"c": 1, "c": 2}]}'
+    )
+    args = {"column": "body", "path": "$.a"}
+    assert rows(same(lakes, table, "json_explode", **args)) == [
+        (1, None), (2, "3"), (3, '{"c":1,"c":2}'),
+    ]  # fmt: skip
+    assert told(lakes, table, "json_explode", **args) == [("json_unique_keys", 1)]
+    deeper = bodies('{"x": {"a": [1], "a": [2]}}')
+    args["path"] = "$.x.a"
+    assert rows(same(lakes, deeper, "json_explode", **args)) == [(1, None)]
+    assert told(lakes, deeper, "json_explode", **args) == [("json_unique_keys", 1)]
+
+
+@pytest.mark.parametrize(
+    ("path", "document", "elements"),
+    [
+        ("$", "[1, 2]", ["1", "2"]),
+        ("$.a.b", '{"a": {"b": [1]}}', ["1"]),
+        ("$.a[1]", '{"a": [[1], [2, 3]]}', ["2", "3"]),
+        ("$[0].a", '[{"a": [1]}, {"a": [2]}]', ["1"]),
+        ('$."order lines"', '{"order lines": [1]}', ["1"]),
+        ('$."a.b"."c\\"d"', '{"a.b": {"c\\"d": [1]}, "a": {"b": [2]}}', ["1"]),
+        ('$."a\\\\b"', '{"a\\\\b": [1]}', ["1"]),
+        ("$.Đơn", '{"Đơn": [1]}', ["1"]),
+        ("$.ĐƠN", '{"Đơn": [1], "ĐƠN": [2]}', ["2"]),
+        ('$."0"', '{"0": [1]}', ["1"]),
+        ('$."*"', '{"*": [1], "a": [2]}', ["1"]),
+        ("$.a-b", '{"a-b": [1]}', ["1"]),
+    ],
+)
+def test_the_paths_json_explode_takes(lakes, path, document, elements):
+    got = same(lakes, bodies(document), "json_explode", column="body", path=path)
+    assert got["body"].to_pylist() == elements
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "", "items", "data.items", "/items", "$items", "$.", "$..a", "$.a.", "$.a[*]", "$.*",
+        "$.a[-1]", "$.a[]", "$.a[x]", "$.a[1", "$.order lines", '$."a', '$."a"b', '$.""',
+        '$."a\\n"', "$.a\0", "$ .a", " $.a", "$.a ", "$.a[?(@.b > 1)]", "$.a[99999999999999999999]",
+        "$" + ".a" * 101,
+    ],
+)  # fmt: skip
+def test_another_path_is_refused_as_the_pipeline_is_saved(lakes, path):
+    said = all_refuse(lakes, bodies("{}"), "json_explode", column="body", path=path)
+    assert said.startswith("`path`")
+
+
+def test_a_path_is_never_repeated(lakes):
+    for error in both_refuse(lakes, bodies("{}"), "json_explode", column="body", path=SECRET):
+        assert "$.items" in str(error.hint)
+
+
+def test_json_is_read_from_text_alone(lakes):
+    said = all_refuse(lakes, bodies("{}"), "json_explode", column=SECRET, path="$")
+    assert said == "`column` is none of its input's"
+    for error in both_refuse(lakes, bodies("{}"), "json_explode", column="id", path="$"):
+        assert "`column` holds BIGINT" in error.message
+
+
+# -- json_flatten -----------------------------------------------------------------------------
+
+
+def test_json_flatten_adds_a_column_for_each_key(lakes):
+    """Of every row's keys, in the order of their names; a key a row has not is null there."""
+    table = bodies(
+        '{"name": "An", "qty": 2, "paid": true}', '{"qty": 1.5, "note": null, "day": "2026-03-01"}'
+    )
+    got = same(lakes, table, "json_flatten", column="body")
+    assert got.column_names == ["id", "body", "day", "name", "note", "paid", "qty"]
+    assert {str(field.type) for field in got.schema} == {"int64", "string"}
+    assert [row[2:] for row in rows(got)] == [
+        (None, "An", None, "true", "2"),
+        ("2026-03-01", None, None, None, "1.5"),
+    ]
+    assert got.select(["id", "body"]).equals(table)
+    assert told(lakes, table, "json_flatten", column="body") == []
+    named = same(lakes, table, "json_flatten", column="body", prefix="body_")
+    assert named.column_names[2:] == [f"body_{name}" for name in got.column_names[2:]]
+
+
+def test_json_flatten_goes_as_deep_as_it_is_told(lakes):
+    one = '{"no": 1, "customer": {"id": 7, "home": {"city": "Huế", "zip": null}}, "tags": ["a", 1]}'
+    table = bodies(one, '{"no": 2, "customer": {"id": 8, "vip": true}}')
+    flat = same(lakes, table, "json_flatten", column="body").drop(["id", "body"])
+    assert flat.to_pylist() == [
+        {
+            "customer": '{"id":7,"home":{"city":"Huế","zip":null}}',
+            "no": "1",
+            "tags": '["a",1]',
+        },
+        {"customer": '{"id":8,"vip":true}', "no": "2", "tags": None},
+    ]
+    two = same(lakes, table, "json_flatten", column="body", prefix="", depth=2)
+    assert two.drop(["id", "body"]).to_pydict() == {
+        "customer.home": ['{"city":"Huế","zip":null}', None],
+        "customer.id": ["7", "8"],
+        "customer.vip": [None, "true"],
+        "no": ["1", "2"],
+        "tags": ['["a",1]', None],
+    }
+    all_ = same(lakes, table, "json_flatten", column="body", prefix="b.", depth=100)
+    assert all_.drop(["id", "body"]).to_pydict() == {
+        "b.customer.home.city": ["Huế", None],
+        "b.customer.home.zip": [None, None],
+        "b.customer.id": ["7", "8"],
+        "b.customer.vip": [None, "true"],
+        "b.no": ["1", "2"],
+        "b.tags": ['["a",1]', None],
+    }
+
+
+def test_a_key_that_is_an_object_in_some_rows_loses_no_value(lakes):
+    """It has a column of its own for what is no object, and for an empty one. A null makes none."""
+    table = bodies('{"c": {"x": 1}}', '{"c": "none"}', '{"c": {}}', '{"c": null}', '{"c": [1]}')
+    got = same(lakes, table, "json_flatten", column="body", depth=2).drop(["id", "body"])
+    assert got.to_pydict() == {
+        "c": [None, "none", "{}", None, "[1]"],
+        "c.x": ["1", None, None, None, None],
+    }
+    objects = same(lakes, table.take([3, 0]), "json_flatten", column="body", depth=2)
+    assert objects.drop(["id", "body"]).to_pydict() == {"c.x": [None, "1"]}
+    nulls = same(lakes, table.slice(3, 1), "json_flatten", column="body", depth=2)
+    assert nulls.drop(["id", "body"]).to_pydict() == {"c": [None]}
+
+
+def test_json_flatten_goes_on_after_a_row_it_cannot_read(lakes):
+    texts = ['{"a": 1', "", None, "null", '[{"b": 1}]', '"' + SECRET + '"', '{"a": 2}']
+    table = bodies(*texts, '{"a": 3, "a": 4, "c": 5}', '{"a": {"d": 1, "d": 2}}')
+    got = same(lakes, table, "json_flatten", column="body")
+    assert got.column_names == ["id", "body", "a", "c"]
+    assert got["a"].to_pylist() == [None] * 6 + ["2", None, '{"d":1,"d":2}']
+    assert got["c"].to_pylist() == [None] * 9
+    assert told(lakes, table, "json_flatten", column="body") == [
+        ("valid_json", 2), ("json_object", 2), ("json_unique_keys", 1),
+    ]  # fmt: skip
+    deeper = told(lakes, table, "json_flatten", column="body", depth=2)
+    assert deeper[2] == ("json_unique_keys", 2)
+
+
+def test_json_flatten_of_no_key_adds_no_column(lakes):
+    for table in (bodies(), bodies(None, None), bodies("{}", "null"), bodies("{", "[1]")):
+        assert same(lakes, table, "json_flatten", column="body").equals(table)
+    unknown = pa.table({"body": pa.nulls(2)})  # a column whose type nothing says
+    assert same(lakes, unknown, "json_flatten", column="body").column_names == ["body"]
+    assert same(lakes, unknown, "json_explode", column="body", path="$").num_rows == 2
+
+
+KEYS = [
+    "a b", "a.b", 'a"b', "a\\b", "Đơn giá", "*", "0", "$", "'", "a\nb", "/", "~1", "😀", "x" * 300,
+]  # fmt: skip
+
+
+def test_a_key_of_any_characters_is_a_column_s_name(lakes):
+    """As it is, and a column of the input keeps its own, whatever the step calls its helpers."""
+    text = json.dumps({key: n for n, key in enumerate(KEYS)}, ensure_ascii=False)
+    table = pa.table({"_text": [text, "[7]"], "_item": [1, 2], "_values": [3, 4], "k": [5, 6]})
+    got = same(lakes, table, "json_flatten", column="_text")
+    assert got.column_names == [*table.column_names, *sorted(KEYS)]
+    assert got.slice(0, 1).to_pylist()[0] == table.slice(0, 1).to_pylist()[0] | {
+        key: str(n) for n, key in enumerate(KEYS)
+    }
+    assert got.select(["_item", "_values", "k"]).equals(table.select(["_item", "_values", "k"]))
+    nested = bodies(json.dumps({"c": {key: n for n, key in enumerate([*KEYS, ""])}}))
+    deep = same(lakes, nested, "json_flatten", column="body", depth=2)
+    assert deep.column_names[2:] == sorted(f"c.{key}" for key in [*KEYS, ""])
+    assert deep["c."].to_pylist() == [str(len(KEYS))]
+    exploded = same(lakes, table, "json_explode", column="_text", path='$."Đơn giá"')
+    assert exploded["_text"].to_pylist() == [None, None] and exploded["k"].to_pylist() == [5, 6]
+
+
+@pytest.mark.parametrize(
+    ("texts", "args", "code", "said"),
+    [
+        (['{"id": 1}'], {}, "DUPLICATE_COLUMNS", "`id`"),
+        (['{"ID": 1}'], {}, "DUPLICATE_COLUMNS", "`ID`"),
+        (['{"body": 1}'], {}, "DUPLICATE_COLUMNS", "`body`"),
+        (['{"a": 1}', '{"A": 1}'], {}, "DUPLICATE_COLUMNS", "`A` and `a`"),
+        (['{"a": {"b": 1}, "a.b": 2}'], {"depth": 2}, "DUPLICATE_COLUMNS", "`a.b` and `a.b`"),
+        (['{"": 1}'], {}, "COLUMN_NOT_NAMED", "no column can be called so"),
+        (['{" ": 1}'], {}, "COLUMN_NOT_NAMED", "no column can be called so"),
+        (['{"a\\u0000b": 1}'], {"prefix": "x"}, "COLUMN_NOT_NAMED", "no column can be called so"),
+        ([json.dumps({"k" * 1001: 1})], {}, "JSON_TOO_WIDE", "over 1,000 characters"),
+        ([json.dumps(dict.fromkeys(map(str, range(4097))))], {}, "JSON_TOO_WIDE", "over 4,096"),
+    ],
+)
+def test_keys_that_can_be_no_columns_are_refused(lakes, texts, args, code, said):
+    table = bodies(*texts)
+    for error in both_refuse(lakes, table, "json_flatten", column="body", **args):
+        assert error.code == code and said in error.message and error.hint
+    prefix = re.search(r'such as "(\w+)"', str(error.hint))
+    if prefix and "\\u0000" not in texts[0]:  # the way out that is told is one
+        assert same(lakes, table, "json_flatten", column="body", prefix=prefix[1]).num_columns == 3
+
+
+@pytest.mark.parametrize(
+    ("args", "said"),
+    [
+        ({"column": SECRET}, "`column` is none of its input's"),
+        ({"column": "body", "depth": 0}, "`depth`"),
+        ({"column": "body", "depth": 101}, "`depth`"),
+        ({"column": "body", "prefix": "a\0"}, "`prefix`"),
+    ],
+)
+def test_wrong_args_of_json_flatten_are_refused_as_the_pipeline_is_saved(lakes, args, said):
+    assert all_refuse(lakes, bodies("{}"), "json_flatten", **args).startswith(said)
+
+
+# -- values -----------------------------------------------------------------------------------
+
+NUMBERS = {
+    "0": "0", "-1": "-1", "1.0": "1.0", "1.50": "1.5", "0.1": "0.1", "1e2": "100.0",
+    "9007199254740993": "9007199254740993",
+    "123456789012345678901234567890123456789012": "123456789012345678901234567890123456789012",
+    "9007199254740993.0": "9007199254740993.0",
+    "19.990000000000000000001": "19.990000000000000000001",
+    "-0.3333333333333333333333333333333333333333": "-0.3333333333333333333333333333333333333333",
+    "0.30000000000000004": "0.30000000000000004",
+    "1.2345678901234567890E-5": "1.2345678901234567890E-5",
+    "1e400": "1e400", "-1e-400": "-1e-400", "2.5e+0300": "2.5e+0300",
+}  # fmt: skip
+
+
+def test_no_number_loses_a_digit(lakes):
+    """Wherever it stands: a value of its own, in an object or a list that stays JSON, or beside a
+    text that looks like one."""
+    texts = [json.dumps(f'"{written}", {written}, ') for written in NUMBERS]
+    each = list(zip(NUMBERS, texts, strict=True))
+    table = bodies(*(f'{{"t": {t}, "n" : {n} , "o": {{"n": {n}, "t": {t}}}}}' for n, t in each))
+    got = same(lakes, table, "json_flatten", column="body").to_pydict()
+    assert got["n"] == list(NUMBERS.values()) and got["t"] == [json.loads(t) for t in texts]
+    kept = zip(NUMBERS.values(), texts, strict=True)
+    assert got["o"] == [f'{{"n":{n},"t":{t}}}' for n, t in kept]
+    listed = bodies(*(f'{{"l": [{n}, {t}, [{n}]]}}' for n, t in each))
+    got = same(lakes, listed, "json_explode", column="body", path="$.l")["body"].to_pylist()
+    assert got[::3] == list(NUMBERS.values()) and got[1::3] == [json.loads(t) for t in texts]
+    assert got[2::3] == [f"[{n}]" for n in NUMBERS.values()]
+
+
+def test_a_text_is_read_as_it_is(lakes):
+    texts = {
+        "plain": "a",
+        "line": "x\ny\t",
+        "quote": 'a"b\\',
+        "wide": "Đơn 😀",
+        "empty": "",
+        "nul": "\0",
+    }
+    got = same(lakes, bodies(json.dumps(texts)), "json_flatten", column="body").to_pylist()[0]
+    assert {key: got[key] for key in texts} == texts
+
+
+def test_what_is_json_and_what_is_not(lakes):
+    """As DuckDB reads it, but for a byte order mark, which some programs begin a text with."""
+    read = ['\ufeff{"a": 1}', ' {"a": 1}\n', '{"a": 1,}', '{"a": NaN}', '{"a": "\\ud83d\\ude00"}']
+    broken = ['{"a": "\\ud83d"}', "{'a': 1}", '{"a": 1} {"a": 2}', '{"a": 01}', '{"a": "\1"}', "a"]
+    table = bodies(*read, *broken)
+    got = same(lakes, table, "json_flatten", column="body")["a"].to_pylist()
+    assert got == ["1", "1", "1", "NaN", "😀"] + [None] * len(broken)
+    assert told(lakes, table, "json_flatten", column="body") == [("valid_json", len(broken))]
+
+
+def test_a_column_of_json_s_own_type_is_read_too(lakes):
+    """`to_json` in an `add` step makes one, which is how a list or a struct gets here."""
+    table = pa.table({"tags": [["a", "b"], None]})
+    made = lakes.pipeline.add(table, {"tags": "to_json(tags)"})
+    assert same(lakes, made, "json_explode", column="tags", path="$")["tags"].to_pylist() == [
+        "a", "b", None,
+    ]  # fmt: skip
+    for error in both_refuse(lakes, table, "json_explode", column="tags", path="$"):
+        assert "`column` holds VARCHAR[]" in error.message and "to_json(" in str(error.hint)
