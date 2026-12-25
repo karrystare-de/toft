@@ -47,7 +47,7 @@ CI builds the page again and fails when it is not what is committed.
 | `src/screens/lakes/` | `trust.ts`: how far a table's rows can be trusted, of its newest version, the last write and the last check. `facts.ts`: what a list says of each table, asked a part at a time, by marks. `jobs.ts`: `useJob`, a job of a table that its page finds again; what it found is asked of the console each time. |
 | `src/lazy.ts` | `lazily`: a page, or a part of one, that is loaded when it is first opened, so that the console's own file stays small. Export a screen's pages from one file, and give the list of screens `lazily(async () => (await import('./pages')).PipelinesPage)` for each (`src/screens/pipelines/load.ts`); a part has a second argument, what it is in words. One that can't be had is among what the shell could not ask: its **Try again** loads it where it is, and so does the next visit. No other loader for a component is needed. |
 | `src/screens/pipelines/` | `layout.ts`: where each step stands in the diagram, and the lines between them. `words.ts`: what a run and each of its steps is said to have done. `given.ts`: the form of a pipeline's variables. `mine.ts`: `useMine`, a run that the page started, and the rows it alone has. |
-| `src/screens/vault/` | `keys.ts`: every key of its pages. `clipboard.ts`: the secret that was copied last and how long it stays there, asked of the server until it is off, wherever the reader is; the secret itself is never in the page. `typed.ts`: what a profile's form holds, and what is sent of it: of a change only what changes. `words.ts`: where a system is, as its settings say it, whatever its platform. |
+| `src/screens/vault/` | `clipboard.ts`: the secret that was copied last and how long it stays there, asked of the server until it is off, wherever the reader is; the secret itself is never in the page. `typed.ts`: what a profile's form holds, and what is sent of it: of a change only what changes. `words.ts`: where a system is, as its settings say it, whatever its platform. |
 | `src/screens/search/HiddenInput.vue` | A secret's field, for every form: it shows nothing, not even how long the secret is, and says beside it that something is typed. |
 | `src/screens/initiatives/` | `InitiativeField`: which initiatives a thing belongs to, and putting it in one, for the thing's own page: take it from `load.ts`. `PickOne.vue`: an artifact by part of its name, on the page itself. |
 | `src/screens/calls/` | What a page started about one thing, and what still runs of it: `useCalls` (`begin`, `follow`, `look` for a dry run) keeps them while the reader is elsewhere, and finds those of another page or a terminal in run history (`runs/about`). `CallsCard` shows them, each with its log and its Cancel; `OperationBox` is an operation's form that starts one, `DryRunBox` shows what one would do and then does it. `told` gives words for a call that ended well only: one that was stopped says that. A project's page and a runtime's use them. |
@@ -196,7 +196,12 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   own are taken by nothing, two buttons with the same words have the same key, and one that says Rename,
   Delete or Archive has the table's. One that ends, deletes, discards
   or replaces something stands in `HARMS` too: `tests/pressed.test.ts` presses it wherever it is, and
-  it asks or leaves an Undo.
+  it asks or leaves an Undo. No test sees a harm that is called a yes: under `confirm`, `yes` or `doIt`
+  with no question or form before it, it runs at one press, so a reviewer looks for that.
+- **A key is heard by `useKey`**, by a part of the page (`usePartKeys`), and by a field its Enter, Esc and
+  arrows. `tests/acts.test.ts` reads the sources and refuses any other listener, an `accesskey`, and an
+  act whose name it can't read: one in a list of the page's own gets its line in `BY_NAME`
+  (`tests/buttons.ts`).
 - **The shell's keys are no page's.** The shell has `Alt+1` to `Alt+9` and `Alt+0` (the levels), `Alt+←`,
   `Alt+→`, `Alt+A` (a new tab), `Alt+J` (a page beside), `Ctrl+K`, `Ctrl+Shift+Space`, `Alt+T` (try
   again), `Ctrl+Z` (undo), `Alt+D` and `Alt+H` (a notice), `F1` (the sheet of keys). `?` opens that sheet

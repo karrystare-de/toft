@@ -165,8 +165,8 @@ keyring's tool.
 
 `toft vault copy erp` puts the profile's secret on this machine's clipboard, for you to paste where
 it is asked for, and shows it nowhere: it is in no report, run, log, error or file, and the run
-keeps the profile's name and the field (`--field secret`, the only one there is). The console's
-copy button (**Vault**, `Alt`+`C` on a profile's page) is this operation, so a page never gets the
+keeps the profile's name and the field (`--field secret`, the only one there is). In the console,
+**Copy without showing** (`Alt`+`P`) on a profile's page is this operation, so a page never gets the
 secret.
 
 - **It is taken off after 30 seconds**, unless you copied something else meanwhile, which is

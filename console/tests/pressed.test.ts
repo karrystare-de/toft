@@ -1,7 +1,8 @@
 // What each key does at one press, on every page of the console and in what opens there. The keys are
-// the pages' own registrations, so none is missed: a button that a page has only after something was
-// done gets a line in `FURTHER` (states.ts), or the last test here says that nobody saw it.
-import { readFileSync } from 'node:fs'
+// the pages' own registrations, and the last test holds them to the sources, both ways: a button that a
+// page has only after something was done gets a line in `FURTHER` (states.ts), or nobody saw it. That a
+// key is registered at all, acts.test.ts reads. A harm under a yes with no question is seen by neither.
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { type Act, ACTS, HARMS } from '../src/acts'
@@ -161,15 +162,26 @@ it('each button and each key of the sources was there, and each that ends someth
   expect([...wants].filter((one) => isHarm(one.split(' ')[1] as Act) && !did(one))).toEqual([])
 })
 
-/** The page's README, and the one for who builds a screen. Not `?raw`: see acts.test.ts. */
-const READMES = ['../../src/toft/console/README.md', '../README.md'].map((name) => readFileSync(join(__dirname, name), 'utf-8'))
+/** Every README, but those of what is installed: the page's own, the one for who builds a screen, and the
+ * modules', which name a button of their page here and there. Not `?raw`: see acts.test.ts. */
+const ROOT = join(__dirname, '../..')
+const READMES = ['README.md', 'console/README.md', ...['src/toft', 'plugins', 'toolkit'].flatMap((folder) => readdirSync(join(ROOT, folder), { recursive: true, encoding: 'utf-8' })
+  .filter((path) => /(^|[\\/])README\.md$/.test(path) && !/node_modules|\.venv/.test(path)).map((path) => `${folder}/${path.replaceAll('\\', '/')}`))]
+  .map((path) => ({ path, text: readFileSync(join(ROOT, path), 'utf-8').replace(/\s+/g, ' ') }))
+const NAMED = /\*\*([^*]+)\*\* \(((?:`[^`]+`\+?)+)[);,]/g
 it('a button that a README names with its key has that key', () => {
   expect(been.size, 'the tests above').toBe(STATES.length)
   const all = new Set(Object.values(ACTS).map((keys) => shownKeys(keys).join('+')))
-  const named = READMES.flatMap((text) => [...text.replace(/\s+/g, ' ').matchAll(/\*\*([^*]+)\*\* \(((?:`[^`]+`\+?)+)[);,]/g)]
+  const named = READMES.flatMap(({ text }) => [...text.matchAll(NAMED)]
     .map(([, says = '', keys = '']) => ({ says: says.replace(/…$/, ''), keys: keys.replaceAll('`', '') })).filter(({ keys }) => all.has(keys)))
   expect(named.length).toBeGreaterThan(50)
   const plain = (said: string) => said.replace(/’/g, '\'')
   const wrong = named.filter(({ says, keys }) => ![...drawn].some((one) => plain(one).startsWith(`${keys} ${plain(says)}`)))
   expect(wrong.map(({ says, keys }) => `${says} is on ${[...new Set([...drawn].filter((one) => one.includes(` ${says}`)).map((one) => one.split(' ')[0]))].join(' or ') || 'no button'}, not on ${keys}`)).toEqual([])
+})
+it('no other README names a key of a page but beside its button, so that the test above reads it', () => {
+  const others = READMES.filter(({ path }) => !/console\/README\.md$/.test(path))
+  expect(others.length).toBeGreaterThan(15)
+  const left = others.flatMap(({ path, text }) => [...text.replace(NAMED, '').matchAll(/`?\b(Alt|F(?:[1-9]|1[0-2]))\b`?(\s?\+\s?`?[^\s`,.;)]+)?/g)].map(([keys]) => `${path}: ${keys}`))
+  expect(left).toEqual([])
 })
