@@ -372,6 +372,16 @@ describe('thrown away', () => {
     expect(await refusal(keeper.discard())).toBe('LEVEL_BUSY')
     expect(sqlOf(keeper)).toBe('a')
   })
+  it('one whose answer was lost is thrown away at the server too', async () => {
+    const keeper = begin()
+    server.lost = true
+    type(keeper, 'a')
+    await later(2000)
+    expect([server.text?.sql, keeper.state.phase]).toEqual(['a', 'failing']) // it came, and nobody here knows
+    server.lost = false
+    await keeper.discard()
+    expect([server.text, sqlOf(keeper)]).toEqual([null, undefined])
+  })
   it('nothing is asked of a server that has none of it', async () => {
     const keeper = begin()
     type(keeper, 'password')

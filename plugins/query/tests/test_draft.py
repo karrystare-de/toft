@@ -11,6 +11,7 @@ import pytest
 
 from toft.core.tenant import toft_home
 from toft.runs.catalog import RunCatalog
+from toft_query.catalog import QueryCatalog
 
 from .conftest import ORDERS, names, ok, refused, save
 
@@ -320,6 +321,19 @@ def test_a_draft_with_the_beginning_of_the_credential_goes_with_it(s, orders):
     assert drafts(s) == [] and held() == []
     late(s.dispatch("query.draft", of=orders, sql=begun, writer="a", number=1))
     keep(s, orders, writer="a", number=3)
+
+
+def test_the_beginning_goes_from_the_log_as_well_while_another_has_the_catalog_open(s, orders):
+    with QueryCatalog.for_tenant(s.context) as other:  # so SQLite empties no log as it closes
+        assert other.drafts() == []
+        begun = f"-- postgres://scott:{SECRET}"
+        keep(s, orders, begun, writer="a", number=1)
+        assert held() != []  # so that this looks where it is
+        whole = f"{begun}@db7/sales\nSELECT 1"
+        refused(
+            s.dispatch("query.draft", of=orders, sql=whole, writer="a", number=2), "SECRET_IN_TEXT"
+        )
+        assert held() == []
 
 
 def test_a_draft_that_had_none_of_it_stays(s, orders):

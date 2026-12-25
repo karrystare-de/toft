@@ -74,6 +74,24 @@ def test_what_fails_for_now_is_kept_later(start, fails):
     assert all(s.closed for s in up.opened[1:] if s.level == "acme")  # each try has its own
 
 
+def test_what_was_typed_for_a_query_is_kept_later_too(start):
+    may, kept, lost = threading.Event(), [], Lost()
+
+    def draft(session, **typed: Any):
+        if not may.is_set():
+            return failed("query.draft", "CATALOG_BUSY", ErrorCategory.RESOURCE, "locked")
+        kept.append(typed)
+        return {"of": D, **KEPT, "draft": True, "typed_at": None}
+
+    up = start({"query.draft": draft}, tells=lost)
+    left = {"sql": f"SELECT 1 -- {TYPED}", "after": 1, "rev": 1, "base": 1, "writer": "w"}
+    at = f"/api/levels/acme/queries/{D}/left"
+    assert up.browser.post(at, {**left, "number": 4}).json()["kept"] == "later"
+    may.set()
+    until(lambda: kept)
+    assert kept == [{"of": D, **left, "number": 4}] and lost == []
+
+
 def test_a_level_that_answers_another_call_holds_up_nothing_that_is_left(start):
     goes_on, lost = threading.Event(), Lost()
 
