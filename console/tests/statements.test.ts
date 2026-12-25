@@ -34,18 +34,24 @@ it.each<[string, string, string[]]>([
   ['oracle', `${BLOCK}\n/\nSELECT 2`, [BLOCK, 'SELECT 2']],
   ['oracle', `${BLOCK}\nSELECT 2`, [`${BLOCK}\nSELECT 2`]], // nothing says where it ends
   ['oracle', `DECLARE\n  n NUMBER;\n${BLOCK}\n / \nSELECT 2`, [`DECLARE\n  n NUMBER;\n${BLOCK}`, 'SELECT 2']],
+  ['oracle', `<<main>> <<"Đầu">>\n${BLOCK}\n/\nSELECT 2`, [`<<main>> <<"Đầu">>\n${BLOCK}`, 'SELECT 2']], // names it
+  ['oracle', `<<main>>\nDECLARE n NUMBER; ${BLOCK}\n/\nSELECT 2`, [`<<main>>\nDECLARE n NUMBER; ${BLOCK}`, 'SELECT 2']],
   ['oracle', `CREATE OR REPLACE PROCEDURE p IS ${BLOCK}\r\n/\r\nSELECT 2`, [`CREATE OR REPLACE PROCEDURE p IS ${BLOCK}`, 'SELECT 2']],
   ['oracle', `${FUNCTION}\n/\nSELECT 2;`, [FUNCTION, 'SELECT 2']],
   ['oracle', 'WITH function AS (SELECT 1 FROM dual) SELECT 2 FROM function; SELECT 3', ['WITH function AS (SELECT 1 FROM dual) SELECT 2 FROM function', 'SELECT 3']],
   ['oracle', 'SELECT 1 FROM dual\n/\nSELECT 4 / 2 FROM dual', ['SELECT 1 FROM dual', 'SELECT 4 / 2 FROM dual']],
   ['oracle', 'CREATE TABLE t (a INT); SELECT 2', ['CREATE TABLE t (a INT)', 'SELECT 2']],
   ['postgres', "SELECT $$ a; 'b $$, $q$ $$; $q$, E'it\\'s;'; SELECT 2", ["SELECT $$ a; 'b $$, $q$ $$; $q$, E'it\\'s;'", 'SELECT 2']],
+  ...['postgres', 'duckdb'].map((engine): [string, string, string[]] => // a tag may have any letter
+    [engine, 'SELECT $Đ$;$Đ$, $a1đ$;$$;$a1đ$; SELECT 2', ['SELECT $Đ$;$Đ$, $a1đ$;$$;$a1đ$', 'SELECT 2']]),
   ['postgres', 'SELECT 1 /* a /* b; */ c; */; SELECT 2', ['SELECT 1', 'SELECT 2']],
   ['postgres', `${ATOMIC}; SELECT 2`, [ATOMIC, 'SELECT 2']],
   ['postgres', 'BEGIN; SELECT 1; END; SELECT 2', ['BEGIN', 'SELECT 1', 'END', 'SELECT 2']],
   ['postgres', 'SELECT 4\n/\n2', ['SELECT 4\n/\n2']],
   ['sqlite', 'SELECT [a;b], `c;d`; SELECT 2', ['SELECT [a;b], `c;d`', 'SELECT 2']],
   ['sqlite', `${TRIGGER}; SELECT 2`, [TRIGGER, 'SELECT 2']],
+  ...['EXPLAIN ', 'explain query plan '].map((asks): [string, string, string[]] =>
+    ['sqlite', `${asks}${TRIGGER.replace('TRIGGER', 'TEMP TRIGGER')}; SELECT 2`, [asks + TRIGGER.replace('TRIGGER', 'TEMP TRIGGER'), 'SELECT 2']]),
   ['duckdb', 'SELECT $$ a; $$, `c;d` /* a /* b; */ c; */; SELECT 2', ['SELECT $$ a; $$, `c;d`', 'SELECT 2']],
 ])('on %s, %j is cut as its own tools cut it', (engine, sql, statements) => {
   expect(cut(sql, engine)).toEqual(statements)

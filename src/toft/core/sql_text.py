@@ -62,7 +62,7 @@ STRAY_PERCENT = (  # a refusal's message and hint
     "Write each % that is no bind as %%: WHERE name LIKE 'A%%' AND region = %(region)s.",
 )
 _Q_CLOSE = {"[": "]", "{": "}", "<": ">", "(": ")"}
-_DOLLAR_TAG = re.compile(r"\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$")
+_DOLLAR_TAG = re.compile(r"\$(?:[A-Za-z_\u0080-\U0010ffff][A-Za-z0-9_\u0080-\U0010ffff]*)?\$")
 
 TokenKind = Literal["word", "name", "string", "comment", "other"]
 

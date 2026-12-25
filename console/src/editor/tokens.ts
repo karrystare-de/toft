@@ -29,7 +29,7 @@ const DIALECTS: Record<string, Dialect> = {
 }
 const SQLITE: Dialect = { word: ANY_WORD, names: { '"': '"', '`': '`', '[': ']' }, lineEnd: /\n/g }
 const Q_CLOSE: Record<string, string> = { '[': ']', '{': '}', '<': '>', '(': ')' }
-const DOLLAR_TAG = /\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/y
+const DOLLAR_TAG = /\$(?:[A-Za-z_\u{80}-\u{10ffff}][\w\u{80}-\u{10ffff}]*)?\$/uy
 const BLANKS = new RegExp(`[${BLANK}]+`, 'y')
 
 /** Where `what` matches at `at`, up to where; -1 when it doesn't. */

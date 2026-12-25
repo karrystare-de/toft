@@ -2,9 +2,10 @@
 // parts them, but for one in a text, a name in quotes or a comment (`tokens.ts`), and those in a
 // block, which is one statement, so that no half of it runs:
 //  - Oracle: from BEGIN, DECLARE, CREATE FUNCTION and the like, or WITH FUNCTION to a line that
-//    holds only `/`, as SQL*Plus has it. Such a line ends any statement there.
+//    holds only `/`, as SQL*Plus has it, and so with a `<<name>>` before it. Such a line ends any
+//    statement there.
 //  - PostgreSQL: BEGIN ATOMIC ... END in CREATE FUNCTION, as psql has it.
-//  - SQLite: CREATE TRIGGER, to `; END;`.
+//  - SQLite: CREATE TRIGGER, to `; END;`, also when EXPLAIN asks about it.
 // It only says what is sent. What may run is the server's to say.
 import { type Token, tokensOf } from './tokens'
 
@@ -18,17 +19,26 @@ export interface Statement {
 
 const CREATES = /^CREATE (?:OR REPLACE )?(?:(?:NON)?EDITIONABLE )?(?:FUNCTION|PROCEDURE|PACKAGE|TRIGGER|TYPE)\b/
 const PLSQL = /^(?:BEGIN\b|DECLARE\b|WITH (?:FUNCTION|PROCEDURE) (?!AS\b))/
-const MANY = 5 // words that say what a statement is
+const TRIGGER = /^(?:EXPLAIN (?:QUERY PLAN )?)?CREATE (?:TEMP |TEMPORARY )?TRIGGER\b/
+const MANY = 6 // words that say what a statement is
 
 /** Whether the `;` after these parts ends no statement: they are in a block that is open. */
 function opens(sql: string, engine: string, parts: Token[]): boolean {
-  const words = parts.slice(0, MANY).map(({ kind, from, to }) => (kind === 'word' ? sql.slice(from, to).toUpperCase() : '?')).join(' ')
+  const first = engine === 'oracle' ? afterLabels(sql, parts) : 0
+  const words = parts.slice(first, first + MANY).map(({ kind, from, to }) => (kind === 'word' ? sql.slice(from, to).toUpperCase() : '?')).join(' ')
   if (engine === 'oracle') return CREATES.test(words) || (PLSQL.test(words) && !/^BEGIN(?: TRANSACTION| WORK)?$/.test(words))
   if (engine === 'postgres') return CREATES.test(words) && inAtomic(sql, parts)
   if (engine === 'duckdb') return false
-  if (!/^CREATE (?:TEMP |TEMPORARY )?TRIGGER\b/.test(words)) return false
+  if (!TRIGGER.test(words)) return false
   const [before, last] = parts.slice(-2)
   return !(last && before && sql.slice(before.from, before.to) === ';' && /^end$/i.test(sql.slice(last.from, last.to)))
+}
+/** Which part comes after the `<<name>>`s that a block may begin with. */
+function afterLabels(sql: string, parts: Token[]): number {
+  let at = 0
+  const sign = (i: number, is: string): boolean => parts[at + i]?.kind === 'other' && sql[parts[at + i]?.from ?? 0] === is
+  while (sign(0, '<') && sign(1, '<') && sign(3, '>') && sign(4, '>')) at += 5
+  return at
 }
 function inAtomic(sql: string, parts: Token[]): boolean {
   let depth = 0

@@ -380,6 +380,13 @@ def test_the_letter_that_psycopg_sent_as_another():
     assert psycopg_at(many, sent.index("regin")) == many.index("regin")
 
 
+@pytest.mark.parametrize("platform", [POSTGRES, DUCKDB])
+@pytest.mark.parametrize("tag", ["$$", "$a1$", "$Đ$", "$đơn_1$", "$\U0001f600$", "$\u00a0$"])
+def test_a_text_between_dollars_may_have_a_tag_of_any_letters(platform, tag):
+    kinds = [token.kind for token in sql_tokens(f"SELECT {tag};'{tag}, 1", platform)]
+    assert kinds == ["word", "string", "other", "other"]
+
+
 @pytest.mark.parametrize(
     ("platform", "sql", "statement"),
     [
@@ -505,6 +512,8 @@ PIECES += [
     "ti\u1ebfng",
     "e\u0300",
     "\u0110\u1ed3ng ",
+    "$\u0110$",
+    "$a1\u0111$",
     "\U0001f600",
     "\U00020000",
     "\u00b2",
