@@ -7,7 +7,7 @@ that work on this page now.
 starting a project from a design, 97 The vault screen and copy without showing, 98 Use here:
 personal items in a tenant, 112 Mockups: what the screen review adds
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "One set of keys", "Console QoL"
 
@@ -15,19 +15,19 @@ personal items in a tenant, 112 Mockups: what the screen review adds
 
 ## Acceptance criteria
 
-- [ ] Every screen uses the design's table; the keys it replaces are gone. Alt+X only clears
+- [x] Every screen uses the design's table; the keys it replaces are gone. Alt+X only clears
       filters, Alt+R only runs, Del is the only key that trashes, archives or deletes, F2
       renames.
-- [ ] A test reads every button that registers a key and fails when one act has two keys, when a
+- [x] A test reads every button that registers a key and fails when one act has two keys, when a
       key of the table does something else, or when a key that deletes also does another thing.
-- [ ] No key that the browser or JupyterLab keeps for itself is taken.
-- [ ] F1, and ? outside a field, open a sheet of the keys that work on this page now, made from
+- [x] No key that the browser or JupyterLab keeps for itself is taken.
+- [x] F1, and ? outside a field, open a sheet of the keys that work on this page now, made from
       the same registrations, with the keys of the grid, the graph, the board and the editor,
       which no button shows.
-- [ ] Archiving a profile (it deletes its secret) still asks, and the yes is on another key than
+- [x] Archiving a profile (it deletes its secret) still asks, and the yes is on another key than
       the act.
-- [ ] What each hint, notice and README says about keys is true.
-- [ ] The README, the help text and this ticket's status are updated (`Status: done`, criteria
+- [x] What each hint, notice and README says about keys is true.
+- [x] The README, the help text and this ticket's status are updated (`Status: done`, criteria
       ticked).
 
 ## Comments
