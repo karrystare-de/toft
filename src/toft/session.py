@@ -329,16 +329,17 @@ def filling(shortcuts: Mapping[str, Shortcut], word: str, complete: str | None) 
 
 def not_available(word: str, complete: str, *, filled: bool) -> HandlerError:
     """NOT_AVAILABLE: shortcut `word` is `filled` by no module yet, or names no `complete`."""
+    said = complete.replace("_", " ")
     if not filled:
         message = f"{word} is not available yet"
         why = f"{word} names the newest one once toft keeps a record of what runs touched."
     else:
-        message, why = f"{word} names no {complete}", ""
+        message, why = f"{word} names no {said}", ""
     return HandlerError(
         ErrorCategory.NOT_FOUND,
         "NOT_AVAILABLE",
         message,
-        f"Pass the {complete}'s name itself. {why}".strip(),
+        f"Pass the {said}'s name itself. {why}".strip(),
     )
 
 

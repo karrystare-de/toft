@@ -1,16 +1,29 @@
-"""What a step reads and writes outside its pipeline, by name: the lake table that a source reads,
-a slice cuts or a write writes, and the saved query that a source runs. A temporary table is the
-pipeline's own, so a step that takes one reads nothing here. It is told of any document that can be
-read, one that this toft can't run any more too, so a page finds and links what it can (light: no
-driver)."""
+"""What a pipeline names outside itself: the lake table that a step reads, cuts or writes, the saved
+query, the profile and the scope that a source reads with, the lookups its texts and its expressions
+read, and the runtime it runs in. A temporary table is the pipeline's own, so a step that takes one
+names nothing here. Every op says it of its own args, in their fields' metadata
+(`toft.dispatch.given_names`), and of the expressions in them (`Op.expressions`, and `Op.calls`,
+where one stands in a call over many rows).
+
+`touched` and `connects_with` tell it of a step that can be read, one that this toft can't run any
+more too, so a page finds and links what it can. `named_in` and `as_own` tell it of a document as
+somebody wrote it, for a copy in another level: what can't be read names nothing there, as saving
+it says what is wrong (light: no driver)."""
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
+from typing import Any
 
+from toft.core.dsl import ExpressionError, outer_call, parse, rename_lookups
 from toft.core.errors import HandlerError
+from toft.core.personal import own_part
+from toft.dispatch.fetch import LAKE_TABLE
+from toft.dispatch.given_names import LOOKUP, GivenName, named_by, own_names
+from toft_pipeline._common import entries, is_text
 from toft_pipeline.document import Step
-from toft_pipeline.ops import OPS, OpKind
+from toft_pipeline.ops import OPS, Op, OpKind
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -25,18 +38,14 @@ class Touched:
 
 def touched(step: Step) -> Touched:
     """What `step` reads and writes: nothing for an op this toft lacks, or args it can't read."""
-    op = OPS.get(step.op)
-    if op is None or (op.kind not in (OpKind.SOURCE, OpKind.WRITE) and op.lake is None):
-        return Touched()
-    try:
-        args = step.read
-    except HandlerError:
-        return Touched()
-    held = (op.lake or "table", "saved_query")
-    table, query = (_name(getattr(args, arg, None)) for arg in held)
-    if op.kind is OpKind.WRITE:
+    named = _named(step)
+    table, query = (
+        next((one.name for one in named or () if one.type == type_), None)
+        for type_ in (LAKE_TABLE, "query")
+    )
+    if step.op in OPS and OPS[step.op].kind is OpKind.WRITE:
         return Touched(writes=table)
-    return Touched(reads=None if table is None else table.partition("@")[0], query=query)
+    return Touched(reads=table, query=query)
 
 
 def connects_with(step: Step, profile: str) -> bool | None:
@@ -45,14 +54,127 @@ def connects_with(step: Step, profile: str) -> bool | None:
     op = OPS.get(step.op)
     if op is not None and op.kind is not OpKind.SOURCE:
         return False
-    try:
-        args = None if op is None else step.read
-    except HandlerError:
-        args = None
-    if args is None:
+    named = _named(step)
+    if named is None:
         return None if step.says(profile) else False
-    return (_name(getattr(args, "profile", None)) or "").lower() == profile
+    return any(one.type == "profile" and one.name.lower() == profile for one in named)
 
 
-def _name(value: object) -> str | None:
-    return value if isinstance(value, str) else None
+def _named(step: Step) -> list[GivenName] | None:
+    """What the args of `step` name; None for an op this toft lacks, or args it can't read."""
+    op = OPS.get(step.op)
+    if op is None:
+        return None
+    try:
+        _ = step.read
+    except HandlerError:
+        return None
+    return named_by(op.args, step.args)
+
+
+# -- of a document, for a copy in another level --------------------------------------------------
+
+
+def named_in(document: Mapping[str, Any]) -> list[GivenName]:
+    """What a document names outside itself, each once, as it stands there."""
+    found: dict[GivenName, None] = {}
+    if isinstance(runtime := document.get("runtime"), str) and runtime:
+        found[GivenName("runtime", runtime)] = None
+    for step in _steps(document):
+        op, args = _read(step)
+        if op is not None:
+            found |= dict.fromkeys(named_by(op.args, args))
+            texts = _expressions(op, args)
+            found |= dict.fromkeys(GivenName(LOOKUP, one) for t in texts for one in _lookups(t))
+    return list(found)
+
+
+def as_own(document: Mapping[str, Any]) -> dict[str, Any]:
+    """A document as a level calls its own things: with no `personal:` before a name, wherever one
+    stands, and with no revision of what it names, a number of the level it was written at. All
+    the rest is as it was."""
+    out = dict(document)
+    if isinstance(out.get("runtime"), str):
+        out["runtime"] = own_part(out["runtime"])
+    if steps := _steps(document):
+        out["steps"] = [_own_step(step) for step in steps]
+    return out
+
+
+def _own_step(step: Any) -> Any:
+    op, args = _read(step)
+    if op is None:
+        return step
+    own = own_names(op.args, args)
+    own |= {name: _own_texts(own[name], _own_expression) for name in op.expressions if name in own}
+    own |= {name: _own_texts(own[name], _own_call) for name in op.calls if name in own}
+    return {**step, "args": own}
+
+
+def _steps(document: Mapping[str, Any]) -> list[Any]:
+    steps = document.get("steps")
+    return steps if isinstance(steps, list) else []
+
+
+def _read(step: Any) -> tuple[Op | None, Mapping[str, Any]]:
+    """A step's op and its args; no op when it is one this toft lacks, or its args are none."""
+    if isinstance(step, Mapping) and isinstance(step.get("args"), Mapping):
+        return OPS.get(str(step.get("op"))), step["args"]
+    return None, {}
+
+
+def _expressions(op: Op, args: Mapping[str, Any]) -> Iterator[str]:
+    """Each expression over a row in an op's args, those that a call over many rows takes too."""
+    for name in op.expressions:
+        yield from _texts(args.get(name))
+    for name in op.calls:
+        for text in _texts(args.get(name)):
+            yield from _taken(text)
+
+
+def _texts(value: Any) -> Iterator[str]:
+    """The expressions an arg holds: one, a list of them, or a mapping of a name to each."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, Mapping | list):
+        for _, one in entries(value):
+            yield from _texts(one)
+
+
+def _own_texts(value: Any, own: Callable[[str], str]) -> Any:
+    """An arg that holds texts as `_texts` finds them, each as `own` gives it."""
+    if isinstance(value, Mapping):
+        return {name: _own_texts(one, own) for name, one in value.items()}
+    if isinstance(value, list):
+        return [_own_texts(one, own) for one in value]
+    return own(value) if isinstance(value, str) else value
+
+
+def _own_expression(expression: str) -> str:
+    return rename_lookups(expression, own_part) if _lookups(expression) else expression
+
+
+def _taken(call: str) -> tuple[str, ...]:
+    """What a call over many rows takes, each an expression (or a `*`); nothing when it is none."""
+    if not is_text(call):
+        return ()
+    try:
+        return outer_call(call).args
+    except ExpressionError:
+        return ()
+
+
+def _own_call(call: str) -> str:
+    taken = _taken(call)
+    own = tuple(map(_own_expression, taken))
+    return call if own == taken else f"{outer_call(call).name}({', '.join(own)})"
+
+
+def _lookups(expression: str) -> tuple[str, ...]:
+    """The lookups an expression reads; none when it can't be read."""
+    if not is_text(expression):
+        return ()
+    try:
+        return parse(expression, lookups=True, stored=True).lookups
+    except ExpressionError:
+        return ()

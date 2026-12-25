@@ -33,7 +33,6 @@ from toft.core.kept import CONFIRM, Kept, given_again, left_out, marks, other_ty
 from toft.core.params import (
     Params,
     Problem,
-    describe,
     parse,
     parse_part,
     problems_in,
@@ -53,6 +52,7 @@ from toft.core.redact import Scrubber
 from toft.core.tenant import TenantContext
 from toft.dispatch import Handler, HandlerContext, OperationInfo, Outcome, Request
 from toft.dispatch.asking import operation_named
+from toft.dispatch.given_names import named_by
 from toft.dispatch.named import NamedArtifact, NamedArtifacts
 from toft.dispatch.profiles import NamesProfile, Naming, Unread
 from toft.runs.again import (
@@ -461,15 +461,7 @@ def runnable(context: HandlerContext, text: str, saved_at: str | None = None) ->
     at = presets.at(name)
     tenant = presets.tenant
     if name.personal or (not from_tenant(tenant) and tenant.read_only):
-        shown = LevelName(name.name, personal=True).shown
-        assert at.row is not None
-        raise HandlerError(
-            ErrorCategory.PERMISSION,
-            "PERSONAL_NOT_COPIED",
-            f"`{shown}` is personal's preset, and a tenant's runs use only the tenant's own",
-            f"Copy it first, then run the copy: toft runs preset_show {shown} gives its params, "
-            f"for toft runs preset_save {name.name} {at.row.operation} ...",
-        )
+        raise presets.named.not_copied(name)
     if saved_at is not None and at.row is not None and at.row.saved_at != saved_at:
         raise HandlerError(
             ErrorCategory.CONFLICT,
@@ -706,16 +698,9 @@ class NamesProfileOfPresets(NamesProfile):
                 if profile in at.row.params_json.lower():
                     yield Unread(ARTIFACT_TYPE, name)
                 continue
-            if profile in {text.lower() for text in _profiles_in(operation, at.params or {})}:
+            named = named_by(operation.params_cls, at.params or {})
+            if any(one.type == "profile" and one.name.lower() == profile for one in named):
                 yield Naming(ARTIFACT_TYPE, name)
-
-
-def _profiles_in(operation: OperationInfo, given: Report) -> Iterator[str]:
-    """The profiles a preset's params name: those its operation completes with a profile's name."""
-    for one in describe(operation.params_cls):
-        value = given.get(one.name)
-        if one.complete == "profile":
-            yield from (v for v in (value if isinstance(value, list) else [value]) if v is not None)
 
 
 HANDLERS = (PresetSave, PresetRun, ListPresets, PresetShow, WhatIsKept, NamesProfileOfPresets)

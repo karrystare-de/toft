@@ -348,15 +348,19 @@ def test_the_tenant_commands_are_a_managing_module():
         "tenant.undo_settings": "S1",
         "tenant.promote": "S1",
         "tenant.promote_kinds": "S0",
+        "tenant.use_here": "S1",
+        "tenant.personal_things": "S0",
+        "tenant.made_from": "S0",
         "tenant.copy_settings": "S0",
         "tenant.restore_settings": "S1",
     }
     assert all(h.__doc__.splitlines()[0].endswith(".") for h in ops.values())  # their help
 
 
-def test_the_tenant_commands_need_no_tenant_but_promote(tenants, create):
+def test_the_tenant_commands_need_no_tenant_but_what_copies(tenants, create):
     of_a_tenant = [h.name for h in MODULE.handlers if h.needs_tenant]
-    assert of_a_tenant == ["tenant.promote", "tenant.promote_kinds"]
+    copying = ("promote", "promote_kinds", "use_here", "personal_things", "made_from")
+    assert of_a_tenant == [f"tenant.{name}" for name in copying]
     create("acme")
     assert ok(tenants.dispatch("tenant.archive", name="acme"))["status"] == "archived"
     assert ok(tenants.dispatch("tenant.unarchive", name="acme"))["status"] == "active"
