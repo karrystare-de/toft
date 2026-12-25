@@ -1,6 +1,7 @@
 // Undo for an hour: which change a press takes back, what it says, and what keeps one from going.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { post } from '../src/api'
+import { openEditor } from '../src/editor/editor'
 import { attempt, changed, hide, tell } from '../src/notices'
 import { changedSince, inPage, type Listed, takenBack } from '../src/undos'
 import { type Answers, type Asked, close, later, open, refused, settled, type ShownPage } from './page'
@@ -533,5 +534,41 @@ describe('a notice', () => {
     tell('Copied')
     await settled()
     expect(page.the('.notice-place', '').classList.contains('up')).toBe(false)
+  })
+  it('gives way to the line that is typed in, not to the whole editor, and stays where it went', async () => {
+    const page = await shown()
+    const box = document.body.appendChild(document.createElement('div'))
+    const editor = openEditor({ box, text: 'one\ntwo', name: 'Text of Plan', readOnly: false, typed: () => undefined, untaken: () => undefined, follow: () => undefined })
+    const tree = box.shadowRoot as ShadowRoot & { getSelection?: () => unknown }
+    const at = (top: number, bottom = top + 20) => ({ top, bottom, left: 0, right: 500 }) as DOMRect
+    let [line, caret] = [at(300, 760), at(320) as DOMRect | undefined] // a paragraph of many rows
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.matches('.notice')) return at(...(this.parentElement?.classList.contains('up') ? [60, 90] : [690, 720]) as [number, number])
+      return this.matches('.cm-activeLine') ? line : at(0, 760) // the editor is as tall as its page
+    })
+    tree.getSelection = () => ({ rangeCount: 1, getRangeAt: () => ({ getClientRects: () => (caret ? [caret] : []) }) })
+    const up = async () => {
+      document.dispatchEvent(new Event('input'))
+      await settled()
+      return page.the('.notice-place', '').classList.contains('up')
+    }
+    const letters = async () => [await up(), await up(), await up()]
+    try {
+      tree.querySelector<HTMLElement>('.cm-content')?.focus()
+      tell('Copied')
+      expect(await letters()).toEqual([false, false, false]) // it is written far above
+      caret = at(700)
+      expect(await letters()).toEqual([true, true, true])
+      caret = at(65)
+      expect(await letters()).toEqual([false, false, false])
+      ;[line, caret] = [at(695), undefined] // an empty line has a cursor and no text
+      expect(await letters()).toEqual([true, true, true])
+      delete tree.getSelection // a browser that does not say
+      line = at(0, 760)
+      expect(new Set(await letters()).size).toBe(1) // no place is free: it stays in one
+    } finally {
+      editor.close()
+      box.remove()
+    }
   })
 })

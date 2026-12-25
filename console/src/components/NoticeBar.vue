@@ -58,13 +58,19 @@ const up = ref(false)
 function typedAt(): DOMRect | null {
   if (!isTyping()) return null
   const at = document.activeElement as HTMLElement
-  const cursor = at.shadowRoot?.querySelector('.cm-cursor-primary') ?? at.querySelector('.cm-cursor-primary')
-  return (cursor ?? at).getBoundingClientRect()
+  const line = at.shadowRoot?.querySelector('.cm-activeLine') // an editor, which is as tall as its page
+  if (!line) return at.getBoundingClientRect()
+  // one line of a text is a whole paragraph on the page. Not every browser tells the row of the cursor
+  const chosen = (at.shadowRoot as { getSelection?: () => Selection | null }).getSelection?.()
+  const cursor = chosen?.rangeCount ? chosen.getRangeAt(0).getClientRects()[0] : undefined
+  return cursor ?? line.getBoundingClientRect()
 }
 function giveWay(): void {
   const [typed, mine] = [typedAt(), box.value?.querySelector('.notice')?.getBoundingClientRect()]
   if (!typed || !mine) return
-  if (typed.bottom > mine.top && typed.top < mine.bottom && typed.right > mine.left && typed.left < mine.right) up.value = !up.value
+  const over = typed.bottom > mine.top && typed.top < mine.bottom && typed.right > mine.left && typed.left < mine.right
+  // to the other end from what is typed in: one as tall as the page would send it to and fro with each letter
+  if (over) up.value = typed.top + typed.bottom > window.innerHeight
 }
 watch(notice, async (now) => {
   up.value = false
