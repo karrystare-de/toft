@@ -49,6 +49,7 @@ def queries(asked: Asked) -> Report:
         "own": len(every) - personal,
         "personal": personal,
         "tags": [{"tag": name, "queries": n} for name, n in sorted(tags.items())],
+        "drafts": asked.read("query.drafts")["drafts"],
     }
 
 
@@ -83,7 +84,8 @@ def count(asked: Asked) -> Report:
 
 def query(asked: Asked) -> Report:
     """A query at its latest revision, or at `rev`: its text and binds, its revisions, what links
-    to it, and the profiles on its engine."""
+    to it, the profiles on its engine, and what was typed and is not saved (`typed`), for a query
+    of this level."""
     rev = asked.given.get("rev")
     shown = asked.read(
         "query.show", name=asked.path["name"], limit=REVISIONS,
@@ -95,6 +97,7 @@ def query(asked: Asked) -> Report:
         "query": shown,
         "links": [link for link in links if link["direction"] == "<-"],
         "profiles": _profiles(asked, shown["engine"]) if mine else [],
+        "typed": _typed(asked, shown["id"]) if mine else None,
     }
 
 
@@ -142,6 +145,33 @@ def save(asked: Action) -> Report:
     if type(after) is not int:
         raise invalid("a save says which revision its text was made from", "Reload the page.")
     return asked.do("query.save", name=asked.path["name"], **asked.given)
+
+
+# -- what is typed and not saved -------------------------------------------------------------------
+
+
+def _typed(asked: Asked, of: str) -> Report:
+    """The draft of a query, by its id, or of `new`; and what its page says of a text that was
+    left as another one closed."""
+    asked.warnings += asked.leaving.told(asked.level, of, "this query")
+    return asked.read("query.typed", of=of)
+
+
+def typed(asked: Asked) -> Report:
+    return {"typed": _typed(asked, asked.path["id"])}
+
+
+def draft(asked: Action) -> Report:
+    """Keep what was typed as the draft, or `discard` it. A page that closes sends its last text to
+    `left`, which is the same, but done again by the console when it fails for now."""
+    done = asked.do("query.draft", of=asked.path["id"], **asked.given)
+    asked.leaving.seen(asked.level, asked.path["id"])
+    return done
+
+
+def remember(asked: Action) -> Report:
+    """Keep what the query's runs were given, but for the values."""
+    return asked.do("query.remember", of=asked.path["id"], **asked.given)
 
 
 def rename(asked: Action) -> Report:
@@ -235,17 +265,24 @@ def _text(asked: Asked, name: str) -> str:
     return found
 
 
+WRITING = ("base", "writer", "number")  # which text this is (`toft.dispatch.writing`)
+TYPED = ("sql", "after", "rev", "name", "engine", "description", *WRITING)
 ROUTES: Sequence[Route] = (
     Route("GET", "queries", queries, takes=("text", "tag", "limit")),
     Route("GET", "queries/last", last_runs),
     Route("GET", "queries/ready", ready, takes=("profile",)),
     Route("GET", "queries/count", count, opens=False),
     Route("POST", "queries/binds", binds, takes=("sql", "engine"), body=BODY),
+    Route("GET", "queries/{id}/typed", typed, exact=True),
+    Route("POST", "queries/{id}/draft", draft, takes=("discard", *TYPED), body=BODY),
+    # a browser lets a closing page send no more than the console takes of any request
+    Route("POST", "queries/{id}/left", draft, takes=TYPED, insists=("sql",)),
+    Route("POST", "queries/{id}/remember", remember, takes=("profile", "size", "kinds")),
     Route("GET", "query/{name}", query, takes=("rev",), exact=True),
     Route("GET", "query/{name}/diff", diff, takes=("a", "b")),
     Route("POST", "query/{name}/compare", compare, takes=("rev", "sql"), body=BODY),
     Route("POST", "query/{name}/save", save,
-          takes=("sql", "engine", "description", "after"), body=BODY),
+          takes=("sql", "engine", "description", "after", "draft", *WRITING), body=BODY),
     Route("POST", "query/{name}/rename", rename, takes=("to",)),
     Route("POST", "query/{name}/rows", rows,
           takes=("profile", "binds", "size", "rev", "sql", "once", "confirmed"), body=BODY),

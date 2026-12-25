@@ -141,7 +141,7 @@ def _untidied(level: str, why: Issue) -> None:
 def _unkept(level: str, id_: str, why: Issue) -> None:
     """Say in the terminal that what a page left as it closed is lost, and never what it said."""
     # both as an address gave them
-    which = f"document {id_}" if is_id(id_) else "a document"
+    which = f"document or query {id_}" if is_id(id_) else "a document or a query"
     where = level if level.isprintable() else "a level"
     print(
         f"warning: what was typed last in {which} of {where}, on a page that was closed, could "

@@ -118,6 +118,29 @@ class Leaving:
             lost = self._lost.get((level, id_))
         return Issue.from_error(waits[0]) if waits else None, lost
 
+    def told(self, level: str, id_: str, what: str) -> list[Issue]:
+        """What the page that opens `what` next says of a text that was left of it."""
+        waits, lost = self.of(level, id_)
+        typed = f"what was typed last in {what}, on a page that was closed,"
+        told = []
+        if waits is not None:
+            told.append(
+                Issue(
+                    "LAST_TEXT_WAITS",
+                    f"{typed} is not kept yet ({waits.code}: {waits.message})",
+                    f"{waits.hint or ''} The console tries again until it is.".strip(),
+                )
+            )
+        if lost is not None:
+            told.append(
+                Issue(
+                    "LAST_TEXT_NOT_KEPT",
+                    f"{typed} could not be kept ({lost.code}: {lost.message})",
+                    "Look what is missing, and type it again: then this goes.",
+                )
+            )
+        return told
+
     def seen(self, level: str, id_: str) -> None:
         """Someone writes this document again: that a text of it was lost is told no more."""
         with self._lock:
@@ -185,8 +208,8 @@ def _waits(left: _Left) -> HandlerError:
     return HandlerError(
         ErrorCategory.RESOURCE,
         "LAST_TEXT_WAITS",
-        f"what was typed last in document {left.id}, on a page that was closed, is not kept yet "
-        f"({left.why.code}: {left.why.message}), and this would leave it behind",
+        f"what was typed last in document or query {left.id}, on a page that was closed, is not "
+        f"kept yet ({left.why.code}: {left.why.message}), and this would leave it behind",
         f"{left.why.hint or ''} The console tries again until it is kept: then do this "
         "again.".strip(),
     )

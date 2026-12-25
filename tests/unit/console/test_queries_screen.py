@@ -40,6 +40,7 @@ def line(name: str, **fields: Any) -> dict[str, Any]:
 
 def test_the_library_is_read_with_recording_off(start):
     answers = {
+        "query.drafts": {"drafts": []},
         "query.list": {"queries": [line("a", tags=["x", "y"]), line("b", tags=["x"]),
                                    line("personal:c")]},
     }  # fmt: skip
@@ -82,6 +83,7 @@ def test_the_last_run_of_a_query_is_the_newest_that_has_its_id_or_only_its_name(
 
 def test_a_search_and_a_tag_leave_those_that_have_both(start):
     answers = {
+        "query.drafts": {"drafts": []},
         "query.list": {"queries": [line("a", tags=["x"]), line("b"), line("c", tags=["x"])]},
         "query.search": {"queries": [line("c", tags=["x"], snippet="**region**"),
                                      line("b", snippet=None)]},
@@ -93,7 +95,8 @@ def test_a_search_and_a_tag_leave_those_that_have_both(start):
 
 
 def test_the_library_gives_a_part_and_says_how_many_there_are(start):
-    answers = {"query.list": {"queries": [line(f"q{i:04}") for i in range(300)]}}
+    listed = {"queries": [line(f"q{i:04}") for i in range(300)]}
+    answers = {"query.list": listed, "query.drafts": {"drafts": []}}
     up = start(answers)
     said = up.browser.get(ACME + "queries").json()
     assert (len(said["queries"]), said["found"]) == (50, 300)
@@ -218,6 +221,65 @@ def test_a_query_is_saved_shown_compared_and_renamed(page):
     assert page.get(ACME + "query/orders-eu").status == 200
 
 
+def of(page: Browser, name: str = "orders") -> dict[str, Any]:
+    """The query as its page gets it."""
+    reply = page.get(f"{ACME}query/{name}")
+    assert reply.status == 200, reply.text
+    return reply.json()
+
+
+def test_what_was_typed_is_kept_without_a_run_and_goes_as_it_is_saved(page):
+    save(page)
+    id_, before = of(page)["query"]["id"], len(runs(page))
+    assert of(page)["typed"]["sql"] is None
+    typing = {"sql": "SELECT 'half", "after": 1, "rev": 1, "base": 0, "writer": "a", "number": 1}
+    said = page.post(f"{ACME}queries/{id_}/draft", typing).json()
+    assert (said["kept"], said["draft"], said["edit"]) == (True, True, 1)
+    typed = of(page)["typed"]
+    assert (typed["sql"], typed["after"], typed["rev"], typed["edit"]) == ("SELECT 'half", 1, 1, 1)
+    assert of(page)["query"]["sql"] == ORDERS
+    new = {"sql": "SELECT 2", "name": "next", "engine": "sqlite", "description": "It says"}
+    page.post(f"{ACME}queries/new/draft", {**new, "writer": "b", "number": 1})
+    listed = page.get(ACME + "queries").json()["drafts"]
+    assert {(row["of"], row["name"]) for row in listed} == {(id_, "orders"), ("new", "next")}
+    assert "SELECT" not in str(listed)
+    assert page.get(f"{ACME}queries/new/typed").json()["typed"]["sql"] == "SELECT 2"
+    assert len(runs(page)) == before
+    save(page, sql="SELECT 1", after=1, writer="a", number=2)
+    save(page, name="next", sql="SELECT 2", writer="b", number=2, draft="new")
+    assert page.get(ACME + "queries").json()["drafts"] == []
+    gone = page.post(f"{ACME}queries/{id_}/draft", {"discard": True, "writer": "a", "number": 3})
+    assert gone.json()["draft"] is False
+
+
+def test_a_draft_another_page_wrote_is_not_gone_over(page):
+    save(page)
+    at = f"{ACME}queries/{of(page)['query']['id']}/draft"
+    page.post(at, {"sql": "of a", "base": 0, "writer": "a", "number": 1})
+    error = page.post(at, {"sql": "of b", "base": 0, "writer": "b", "number": 1}).error
+    assert error["code"] == "DRAFT_STALE"
+    assert of(page)["typed"]["sql"] == "of a"
+
+
+def test_what_a_run_was_given_is_had_again_and_its_values_never(page):
+    save(page)
+    id_, before = of(page)["query"]["id"], len(runs(page))
+    given = {"profile": "local", "size": 50, "kinds": {"region": "text"}}
+    assert page.post(f"{ACME}queries/{id_}/remember", given).json()["run"] == given
+    assert of(page)["typed"]["run"] == given and len(runs(page)) == before
+    refused = page.post(f"{ACME}queries/{id_}/remember", {**given, "values": {"region": "EU"}})
+    assert refused.error["code"] == "INVALID_REQUEST"
+
+
+def test_personal_s_draft_is_not_shown_in_a_tenant(page):
+    with inline_session("personal") as mine:
+        saved = {"name": "days", "sql": "SELECT 1", "engine": "sqlite"}
+        id_ = mine.dispatch("query.save", **saved).raise_for_error().report["id"]
+        mine.dispatch("query.draft", of=id_, sql="SELECT 2").raise_for_error()
+    assert of(page, "personal:days")["typed"] is None
+    assert page.get(ACME + "queries").json()["drafts"] == []
+
+
 def test_a_text_as_large_as_a_query_takes_is_saved_compared_and_run(page):
     """JSON writes some letters in six bytes that are one or two of the text."""
     (query,) = (spec for spec in modules.MODULES if spec.name == "query")
@@ -226,7 +288,11 @@ def test_a_text_as_large_as_a_query_takes_is_saved_compared_and_run(page):
     sql = "SELECT 1 AS a -- "
     sql += "\x7f" * (most - len(sql))
     assert save(page, sql=sql).status == 200
-    assert page.get(ACME + "query/orders").json()["query"]["sql"] == sql
+    shown = page.get(ACME + "query/orders").json()["query"]
+    assert shown["sql"] == sql
+    draft = f"{sql[:-1]}x"
+    assert page.post(f"{ACME}queries/{shown['id']}/draft", {"sql": draft}).status == 200
+    assert of(page)["typed"]["sql"] == draft
     assert page.post(ACME + "query/orders/compare", {"rev": 1, "sql": sql}).status == 200
     assert page.post(ACME + "queries/binds", {"sql": sql, "engine": "sqlite"}).status == 200
     begun = run(page, sql=sql)
@@ -238,7 +304,9 @@ def test_a_text_that_holds_a_link_into_the_console_is_not_shown_with_the_link_ta
     with inline_session("acme") as s:
         sql = f"SELECT '{page.console.link}'"
         s.dispatch("query.save", name="q", sql=sql, engine="sqlite").raise_for_error()
+        s.dispatch("query.draft", of="new", sql=sql).raise_for_error()
     assert page.get(ACME + "query/q").error["code"] == "HOLDS_LINK"
+    assert page.get(ACME + "queries/new/typed").error["code"] == "HOLDS_LINK"
 
 
 def test_a_save_over_another_editors_is_refused_and_says_so(page):
