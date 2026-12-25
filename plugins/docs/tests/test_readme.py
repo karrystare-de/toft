@@ -103,8 +103,11 @@ def test_each_command_the_readme_shows_of_starting_a_project_runs(cli):
     text = "## Open questions\n\n- [ ] UTC or the source's time?\n- [ ] How late can a day be?\n"
     given = ("--template", "data pipeline", "--text", text)
     assert cli("docs", "new", "Orders pipeline", *given)[0] == 0
+    assert cli("docs", "new", "My notes on SCN", "--tenant", "personal")[0] == 0
+    mine = "personal:My notes on SCN"
+    assert cli("artifacts", "link", "Orders pipeline", "references", mine)[0] == 0
     run_id = ""
-    for line in commands(3, 3):
+    for line in commands(3, 4):
         words = shlex.split(line.replace("RUN_ID", run_id), comments=True)
         code, out, err = cli(*words[1:])
         assert code == 0, (line, out, err)

@@ -302,7 +302,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     toft docs start-project "Orders pipeline" --dry-run      # what it would make
     toft docs start-project "Orders pipeline"                # the project orders-pipeline
     toft docs start-project "Orders pipeline" --name work/orders --kind library --leave-out 3
-    toft docs start-project "Orders pipeline" --bring "My notes on SCN"    # one of personal's too
+    toft docs start-project "Orders pipeline" --name orders-2 --bring "My notes on SCN"   # personal's
     toft docs undo RUN_ID                                    # for an hour: all of it goes back
     ```
 
@@ -321,8 +321,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
       that you made under that name meanwhile is yours.
     - What you did since the kill wins. A stage you moved stays (`STAGE_KEPT`), so does an archived
       design, and a project you took away is not made again: what is left of the start is taken back.
-      When going on fails, what was there stays; the hint says how to go on, and
-      `toft docs undo RUN_ID` takes a halfway one back at any time.
+      When going on fails, what was there stays; the hint says how to go on, and `docs undo` with
+      the run it names takes a halfway one back at any time.
   - **Undo.** `docs.undo`, with the run that a report gives as `undo`, takes one of these changes back:
     once, for an hour, and only while what it changed is still so (`CHANGED_SINCE`). Of a project's
     start that is its tasks, the design's stage and every file in the project's folder: one you
