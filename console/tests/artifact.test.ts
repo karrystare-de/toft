@@ -291,8 +291,10 @@ describe('a change', () => {
 const CHANGES = ['Delete', 'Alt+S', 'Alt+E', 'Alt+G', 'Alt+L']
 it.each(CHANGES)('one’s own is changed, or a form for it opened, by %s', async (keys) => {
   const page = await show({ [`POST ${AT}/archive`]: REAL.changed })
+  const came = () => did(page).length + page.all('main .form-row, main textarea, main input[type=text]').length
+  const before = came()
   await page.press(keys)
-  expect(did(page).length + page.all('main .form-row, main textarea').length).toBeGreaterThan(0)
+  expect(came()).toBeGreaterThan(before)
 })
 describe('personal’s, in a tenant', () => {
   const PERSONAL = `personal:${ID}`
