@@ -1265,9 +1265,11 @@ def json_whole(text: str, item: str, *, broken: str = "") -> str:
     in `json_value`, and "" for a text that DuckDB wrote itself (`to_json`). `item` is what the
     names of the lambdas' parameters may begin with.
 
-    As there, the text is read once and first, and looked at after that."""
+    As there, the text is read once and first, and looked at after that. What it gives is right as
+    it is for most texts with a long number too, as a program writes a float with no more digits
+    than it needs. So that is asked before the text is gone over, which takes memory."""
     read, value = f"json({text})", f"{item}_value"
-    kept = f"WHEN {json_has_long(text)} THEN {_whole_exact(text, item)}"
+    kept = f"WHEN {_is_rounded(text, item)} THEN {_whole_exact(text, item)}"
     if broken:
         odd = _matches(text, f"{_MAY_BE_LAX}|{_MAY_BE_LONG}")
         read = f"TRY({read})"
@@ -1276,6 +1278,19 @@ def json_whole(text: str, item: str, *, broken: str = "") -> str:
             f"(CASE WHEN {_matches(text, _LAX)} THEN {broken} {kept} ELSE {value} END)"
         )
     return f"list_transform([{read}], lambda {value}: CASE {kept} ELSE {value} END)[1]"
+
+
+def _is_rounded(text: str, item: str) -> str:
+    """Whether DuckDB rounds a number in the JSON `text`. A text that the JSON holds may have what
+    only looks like one. Where DuckDB can't read that, TRY gives a null, which is not counted; else
+    it may be counted, and the text is gone over for nothing."""
+    part, written = f"{item}_part", f"{item}_written"
+    long = f"regexp_extract_all({text}, {literal(_VALUE_LONG)}, 2)"
+    other = (
+        f"list_transform([TRY(CAST(json({part}) AS VARCHAR))], lambda {written}: "
+        f"NOT ({_same_number(part, written)}))[1]"
+    )
+    return f"len(list_filter({long}, lambda {part}: {other})) > 0"
 
 
 def _whole_exact(text: str, item: str) -> str:
@@ -1303,7 +1318,7 @@ def _same_number(number: str, written: str) -> str:
     DOUBLE that is nearest, which is never ten times as large: so they are the same when their
     digits are, from the first to the last that is no 0. Two easier questions go first, as a text
     can have thousands of numbers: whether it wrote the same, as it does most of them, and, without
-    an exponent, whether only zeros at the end differ."""
+    an exponent, whether it left out only zeros at the end."""
 
     def digits(one: str) -> str:
         return f"trim(replace(regexp_extract({one}, '[0-9.]+'), '.', ''), '0')"
@@ -1312,7 +1327,8 @@ def _same_number(number: str, written: str) -> str:
         f"CASE WHEN {number} = {written} THEN true "
         f"WHEN {_matches(f'{number} || {written}', '[eE]')} "
         f"THEN {digits(number)} = {digits(written)} "
-        f"ELSE rtrim({number}, '0') = rtrim({written}, '0') END"
+        f"ELSE starts_with({number}, {written}) "
+        f"AND ltrim(substr({number}, length({written}) + 1), '0') = '' END"
     )
 
 

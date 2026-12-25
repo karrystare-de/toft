@@ -6791,11 +6791,13 @@ recorded run.
     for a million rows) and keeps the text as it is: with its blanks each stored result would change,
     and two texts that differ only in blanks would no longer be the same. *Rejected:* every number of
     16 signs and more as the text has it, as in `json_get`: it changes `19.9900000000000000` and
-    `1.2345678901234567e5`, which lost nothing, and saves 0.4 s of the 2.1 s below. A key twice stays
-    there twice, as nothing is taken. *Measured:* a million rows of 200 characters take 0.3 s, and
-    took 0.1 s; when each row has a long number, 2.1 s, and up to twice the memory. The worst are
-    lists of floats, with 17 digits each: 8,192 rows of 1,536 take 20 s and 2 GiB, and took 1.5 s and
-    0.5 GiB; a `json_get` of such a list takes 14 s and 2 GiB.
+    `1.2345678901234567e5`, which lost nothing, and saves 0.6 s of the 2.4 s below. A key twice stays
+    there twice, as nothing is taken. Whether a number loses digits is asked before the text is gone
+    over with marks: most long numbers are floats that a program wrote with no more digits than they
+    need, and the marks took four times the memory, 2 GiB for lists of 1,536 floats, which is all that
+    a step has. *Measured:* a million rows of 200 characters take 0.3 s, and took 0.1 s; when each row
+    has a number that would lose digits, 2.4 s, and one that is only long, 0.9 s. 16,384 lists of 1,536
+    floats take 22 s, and took 3 s, in the same 0.5 GiB.
   - **Toft's own SQL raises them** with DuckDB's `error('...')`, and `Compiled.raises` lists
     what it may raise, so `sql_error` keeps those words and no others: a query a person wrote can
     raise any text, a row's value too.

@@ -368,6 +368,8 @@ def test_parse_json_keeps_all_else_that_a_text_holds(lakes):
         f'["{LONG}", {LONG}, "NaN, ,]"]': f'["{LONG}",{LONG},"NaN, ,]"]',
         f'["\\"", {LONG}, "\\u0001toft:5"]': f'["\\"",{LONG},"\\u0001toft:5"]',
     }
+    like = '": 00123456789012345678, 1.2.3.4.5.6.7.8.9, 04e9800998, -"'  # numbers, but in no JSON
+    given |= {like: like, f"[{like}, {LONG}, 1.50]": f"[{like},{LONG},1.5]"}
     assert taken(lakes, bodies(*given, None), "parse_json(body)") == [*given.values(), None]
 
 
@@ -583,6 +585,19 @@ def test_wide_texts_take_no_more_memory_than_duckdb_s_own_function(lakes, name):
     with real_session(pipeline=PipelineConfig(memory_bytes=mib * 2**20, threads=1)) as small:
         got = small.pipeline.map(bodies(*texts), columns={"x": expr})
         assert got["x"].to_pylist() == want
+
+
+def test_lists_of_floats_that_lose_no_digit_take_little_memory(lakes):
+    """Such as embeddings: a program writes a float with all the digits it needs, 17 or fewer, so
+    DuckDB's `json` rounds none. To look at each number takes more than twice this memory when the
+    whole text is gone over for it."""
+    rng = random.Random(1)
+    table = bodies(*[json.dumps([rng.random() for _ in range(500)]) for _ in range(256)] * 8)
+    lakes.close()
+    with real_session(pipeline=PipelineConfig(memory_bytes=300 * 2**20, threads=1)) as small:
+        got = small.pipeline.map(table, columns={"x": "length(parse_json(body))"})
+        own = small.pipeline.raw(table, sql="SELECT length(json(body)) AS x FROM {0}")
+    assert got["x"].to_pylist() == own["x"].to_pylist()
 
 
 def test_a_path_with_many_long_keys_is_read_as_fast(lakes):

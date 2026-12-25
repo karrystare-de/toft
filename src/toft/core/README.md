@@ -997,10 +997,10 @@ between its parts, and `1.50` as `1.5`.
 - **Of a value that is no text,** such as a struct, it reads the JSON that `to_json` makes. Put no
   `to_json` round a `parse_json`: DuckDB reads the JSON again there, and rounds.
 - **To take one value** `json_get(body, '$.a')` is enough, with no `parse_json` in it.
-- **What it costs:** some 0.2 s more for a million rows of 200 characters, 2 s more when each row has a
-  number of 16 signs or more, and about 1 s for each further million of such numbers. Such rows take
-  up to twice the memory too. A list of 1,500 floats in each row is the worst: 8,000 rows take 20 s,
-  where DuckDB takes 1.5 s, and four times the memory.
+- **What it costs:** some 0.2 s more for a million rows of 200 characters, and about 1 s more for each
+  million numbers of 16 signs or more in them, or 2 s where such a number would lose digits. So 16,000
+  lists of 1,500 floats take 22 s, where DuckDB takes 3 s. The memory is what DuckDB needs; only rows
+  with a number that would lose digits take two to four times as much.
 
 ### Numbers of two types
 
