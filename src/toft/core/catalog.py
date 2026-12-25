@@ -358,7 +358,7 @@ class Catalog:
         _remove_abandoned(self.path.parent)
         if not self.path.exists():
             self._make()
-        with _held_to_write(self.path):
+        with held_to_write(self.path):
             return sqlite3.connect(self.path, autocommit=True)
 
     def _make(self) -> None:
@@ -681,12 +681,13 @@ def _make_private_file(path: Path) -> None:
 
 
 @contextmanager
-def _held_to_write(path: Path) -> Iterator[None]:
+def held_to_write(path: Path) -> Iterator[None]:
     """Hold the catalog at `path` open to write in the block, in which SQLite opens it. Windows
     refuses that while another process holds the file in a way that shares no write: who has
     just moved it into its place does so for a moment (`_move_in`), a backup program may.
-    SQLite then opens it to read only and says nothing: each write to come fails. It asks for just
-    what this asks for, so it is not refused once this was not.
+    SQLite then opens it to read only and says nothing: each write to come fails, and a
+    BEGIN IMMEDIATE keeps nobody out. It asks for just what this asks for, so it is not refused
+    once this was not.
 
     A file that nobody may write is left to SQLite, which can still read it. POSIX refuses nobody,
     and a handle more would harm there (`_make_private_file`)."""

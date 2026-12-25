@@ -23,7 +23,7 @@ import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import TagsCell from '../artifacts/TagsCell.vue'
-import { draftOf } from './drafts'
+import { NEW, typedNew, typedOf } from './keeper'
 import LastRunCell from './LastRunCell.vue'
 import NewQuery from './NewQuery.vue'
 import { runsKnown } from './rows'
@@ -84,7 +84,19 @@ const says = computed(() => {
   return inTenant.value ? `${own}, and ${now.personal} of Personal’s, read-only here.` : `${own}. Every tenant sees them, read-only.`
 })
 const isPersonals = (line: Line) => line.name.startsWith('personal:')
-const edited = (line: Line) => !!draftOf(props.level, line.id)
+const listed = (of: string) => library.value?.drafts.find((draft) => draft.of === of)
+// what this page has typed is what counts: the list may be of before it
+const hasDraft = (id: string) => {
+  const typed = typedOf(props.level, id)
+  return typed === undefined ? !!listed(id) : !!typed
+}
+/** What was typed for a new query, by its name there. */
+const newDraft = computed(() => {
+  const typed = typedNew(props.level)
+  return (typed === undefined ? listed(NEW) : typed) ?? null
+})
+/** Of queries that the list has no line for: what was typed is with them still. */
+const unlisted = computed(() => (library.value?.drafts ?? []).filter(({ of, status }) => of !== NEW && status !== 'active' && hasDraft(of)))
 
 const making = ref(false)
 function made(query: string): void {
@@ -102,6 +114,7 @@ function made(query: string): void {
       </div>
       <KeyButton keys="Alt+N" look="main" :unavailable="fixed" @press="making = true">New query…</KeyButton>
     </div>
+    <p v-if="newDraft">What you typed for a new query{{ newDraft.name ? `, ${visible(newDraft.name)},` : '' }} is not saved yet: New query has it.</p>
     <div class="row">
       <label class="field grow">
         <ShapeIcon shape="search" />
@@ -125,7 +138,7 @@ function made(query: string): void {
               <div class="named">
                 <LevelDot :personal="isPersonals(line) || !inTenant" :read-only="isPersonals(line)" />
                 <RouterLink class="mono strong" :to="pageIn(level, 'queries', line.name)">{{ visible(line.name) }}</RouterLink>
-                <span v-if="edited(line)" class="pill is-partial">edited, not saved</span>
+                <span v-if="hasDraft(line.id)" class="pill is-partial">edited, not saved</span>
                 <TagsCell v-if="line.tags.length" :tags="line.tags" />
               </div>
               <div v-if="line.description" class="muted small clamped">{{ visible(line.description) }}</div>
@@ -166,6 +179,10 @@ function made(query: string): void {
       <KeyButton v-if="!full" keys="Alt+M" :unavailable="loadingMore ? 'They are on their way' : null" @press="loadMore">More queries</KeyButton>
       <span v-else class="muted">The list stops at {{ MOST }}: a search finds the others.</span>
     </div>
+    <p v-if="unlisted.length" class="small">
+      Typed, and not saved, for queries that are not listed any more:
+      <template v-for="(one, at) in unlisted" :key="one.of">{{ at ? ', ' : '' }}<RouterLink v-if="one.name" class="mono" :to="pageIn(level, 'artifacts', one.of)">{{ visible(one.name) }}</RouterLink><span v-else class="mono">{{ one.of }}</span> ({{ one.status ?? 'gone' }})</template>.
+    </p>
     <p class="muted small">Each save keeps the text before it, so any two revisions can be compared. Reading this page records no run.</p>
     <NewQuery v-if="making" :level="level" @cancel="making = false" @done="made" />
   </section>

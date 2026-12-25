@@ -183,6 +183,7 @@ _PRIVATE_KEY = re.compile(
     r"-----BEGIN (?:[A-Z0-9]{1,16} ){0,4}PRIVATE KEY(?: BLOCK)?-----"
     r"(?:(?:[^-]|-(?!----)){0,8000}+-----END [A-Z0-9 ]{0,40}-----|[A-Za-z0-9+/=\s\\]{0,8000})"
 )
+_KEY_ENDS = re.compile(r"-----END [A-Z0-9 ]{0,40}-----")
 
 # A key=value connection string: libpq's (spaces between pairs) or ODBC's (semicolons).
 _CONN_KEYS = frozenset(
@@ -893,16 +894,31 @@ def holds_unmistakable_credential(text: str) -> bool:
     connection string with a password written in it, a token known by its shape, a bearer or
     basic token that is no word, or a private key. `token = :t`, `pass = 1`, `Basic plan` and
     a path with an `@` are none. `redact` hides everything this finds."""
-    if _PRIVATE_KEY.search(text):
-        return True
-    if any(not m[0].startswith("sk-") or is_random(m[0]) for m in _tokens(text)):
-        return True
-    if any(is_random(m["token"]) for m in _BEARER.finditer(text)):
-        return True
-    urls = _around(text, "://", _URL, _URL_START, 40)
-    if any(_URL_PASSWORD.search(text, start, end) for start, end in urls):
-        return True
-    return any(_sets_password(m[0]) for m in _PAIRS.finditer(text))
+    return next(unmistakable_credentials(text), None) is not None
+
+
+def unmistakable_credentials(text: str) -> Iterator[tuple[int, int]]:
+    """Where in `text` each such credential begins and ends, in no order, for what keeps the rest.
+    A private key goes to its end, whatever stands between its lines (a comment's marks), or to
+    the text's when it has none."""
+    until = 0
+    for m in _PRIVATE_KEY.finditer(text):
+        if m.start() >= until:  # else it is in the one before
+            ends = _KEY_ENDS.search(text, m.start())
+            until = ends.end() if ends else len(text)
+            yield m.start(), until
+    for m in _tokens(text):
+        if not m[0].startswith("sk-") or is_random(m[0]):
+            yield m.span()
+    for m in _BEARER.finditer(text):
+        if is_random(m["token"]):
+            yield m.span()
+    for start, end in _around(text, "://", _URL, _URL_START, 40):
+        if _URL_PASSWORD.search(text, start, end):
+            yield start, end
+    for m in _PAIRS.finditer(text):
+        if _sets_password(m[0]):
+            yield m.span()
 
 
 def is_random(token: str) -> bool:

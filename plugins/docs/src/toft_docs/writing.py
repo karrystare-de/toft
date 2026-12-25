@@ -1,15 +1,11 @@
 """Writing a document's text: its draft, and the version cut from it.
 
-**Nothing typed is lost, and nothing replaced unnoticed.** A caller that writes says what its text
-was made from (`base`, the document's `edit` it last saw) and, when it sends several, which of its
-own texts this is (`writer`, a name it gives itself, and `number`, higher each time):
-
-- the text of the writer that wrote last, with a higher number, takes the place of its own older
-  one, whatever its `base`: a page needs no answer to the last draft before it sends the next;
-- one with a number no higher than its writer's last is *late*: it is dropped, and the answer says
-  so (`kept`: whether the document has exactly that text);
-- any other text must have been made from the current one, or be the same as it; else it is
-  refused as DRAFT_STALE, and nothing changes. Someone else wrote meanwhile: a page shows both.
+**Nothing typed is lost, and nothing replaced unnoticed.** A caller that writes says where its text
+comes from, by the rule of `toft.dispatch.writing`: what it was made from (`base`, the document's
+`edit` it last saw), who writes (`writer`) and which of its own texts this is (`number`). One that
+is late is dropped, and the answer says so (`kept`: whether the document has exactly that text). One
+that is made from another text than the current one, and not the same as it, is refused as
+DRAFT_STALE, and nothing changes. Someone else wrote meanwhile: a page shows both.
 
 One more change is no stranger's: toft's own, a rename's other name in the links of a text, or the
 lines carried over into a daily log (`toft_docs.meanwhile`), whoever is writing in it. A text made
@@ -30,6 +26,7 @@ from toft.core.ages import stamp
 from toft.core.diff import text_diff
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.mentions import renames, reworded
+from toft.dispatch.writing import follows, goes_over, is_late
 from toft_docs import clock
 from toft_docs.catalog import (
     Current,
@@ -70,17 +67,6 @@ class Text:
     @property
     def unconditional(self) -> bool:
         return self.base is None and self.writer is None
-
-    def follows(self, row: DocumentRow) -> bool:
-        """Whether its writer wrote the current text too."""
-        return self.writer is not None and self.writer == row.writer
-
-    def late(self, row: DocumentRow) -> bool:
-        """Whether its writer wrote a later text already."""
-        if not self.follows(row):
-            return False
-        assert self.number is not None and row.number is not None  # a writer counts its texts
-        return self.number <= row.number
 
 
 @dataclass(frozen=True)
@@ -206,18 +192,18 @@ class CaughtUp:
 
     def is_known(self, row: DocumentRow) -> bool:
         new = self._new
-        if new.base is None or new.base >= row.edit or new.late(row):
+        if new.base is None or new.base >= row.edit or is_late(new, row):
             return True  # nothing is to be done in it
         return self._made is not None and self._made[0] == row.edit
 
     def at(self, row: DocumentRow) -> tuple[Text, bool]:
         """The text to write in the document `row`, and whether only names were changed in it."""
         new, only_names = self._new, True
-        if new.base is None or new.base >= row.edit or new.late(row):
+        if new.base is None or new.base >= row.edit or is_late(new, row):
             return new, True
         if self._made is None or self._made[0] != row.edit:
             since = changes_since(self._cat, self._id, new.base)
-            if new.follows(row) or new.base + len(since) == row.edit:  # nothing else happened
+            if follows(new, row) or new.base + len(since) == row.edit:  # nothing else happened
                 for change in since:
                     changed = change.to(new.text)
                     only_names = only_names and (change.renames or changed == new.text)
@@ -230,12 +216,12 @@ def write(cat: DocsCatalog, id_: str, new: Text, caught_up: CaughtUp | None = No
     """Make `new` the document's current text, by the rules above. Run it in a transaction."""
     now = holding(cat, id_)
     row, given = now.row, new.text
-    mine = new.follows(row)
-    if new.late(row):
+    mine = follows(new, row)
+    if is_late(new, row):
         return Written(new.text == now.text, row)
     new, only_names = (caught_up or CaughtUp(cat, id_, new)).at(row)
     same = new.text == now.text
-    if not (mine or same or new.unconditional or new.base == row.edit):
+    if not (same or new.unconditional or goes_over(new, row)):
         raise HandlerError(
             ErrorCategory.CONFLICT,
             "DRAFT_STALE",
@@ -273,7 +259,7 @@ def cut(cat: DocsCatalog, id_: str, new: Text | None, name: str | None) -> Cut:
     caught_up = None if new is None else CaughtUp(cat, id_, new)
 
     def texts(before: str, now: Current) -> Iterable[str]:
-        if new is None or caught_up is None or new.late(now.row):
+        if new is None or caught_up is None or is_late(new, now.row):
             return before, now.text
         text = caught_up.at(now.row)[0].text
         return (before, now.text, text) if new.unconditional else (before, text)
@@ -452,7 +438,7 @@ def version_line(row: VersionRow) -> dict[str, Any]:
 
 
 def not_kept(row: DocumentRow) -> Issue:
-    """The warning for a text that came late (`Text.late`)."""
+    """The warning for a text that came late (`is_late`)."""
     return Issue(
         "TEXT_NOT_KEPT",
         "the text was not kept: its writer sent a later one of its texts before it",

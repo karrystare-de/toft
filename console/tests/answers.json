@@ -4134,6 +4134,7 @@
           "queries": 1
         }
       ],
+      "drafts": [],
       "warnings": []
     },
     "searched": {
@@ -4168,6 +4169,7 @@
           "queries": 1
         }
       ],
+      "drafts": [],
       "warnings": []
     },
     "last": {
@@ -4243,6 +4245,20 @@
             "production": true
           }
         ],
+        "typed": {
+          "of": "01K00000000000000000000055",
+          "name": "orders",
+          "status": "active",
+          "engine": "sqlite",
+          "after": null,
+          "bytes": null,
+          "typed_at": null,
+          "rev": null,
+          "description": null,
+          "sql": null,
+          "edit": 0,
+          "run": null
+        },
         "warnings": []
       },
       "other": {
@@ -4274,6 +4290,20 @@
         },
         "links": [],
         "profiles": [],
+        "typed": {
+          "of": "01K00000000000000000000056",
+          "name": "other",
+          "status": "active",
+          "engine": "postgres",
+          "after": null,
+          "bytes": null,
+          "typed_at": null,
+          "rev": null,
+          "description": null,
+          "sql": null,
+          "edit": 0,
+          "run": null
+        },
         "warnings": []
       },
       "personal:days": {
@@ -4305,6 +4335,7 @@
         },
         "links": [],
         "profiles": [],
+        "typed": null,
         "warnings": []
       }
     },
@@ -4366,6 +4397,20 @@
           "production": true
         }
       ],
+      "typed": {
+        "of": "01K00000000000000000000055",
+        "name": "orders",
+        "status": "active",
+        "engine": "sqlite",
+        "after": null,
+        "bytes": null,
+        "typed_at": null,
+        "rev": null,
+        "description": null,
+        "sql": null,
+        "edit": 0,
+        "run": null
+      },
       "warnings": []
     },
     "diff": {
@@ -4578,6 +4623,312 @@
     "cell": {
       "text": "<b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> ",
       "warnings": []
+    },
+    "typed": {
+      "none": {
+        "typed": {
+          "of": "01K00000000000000000000055",
+          "name": "orders",
+          "status": "active",
+          "engine": "sqlite",
+          "after": null,
+          "bytes": null,
+          "typed_at": null,
+          "rev": null,
+          "description": null,
+          "sql": null,
+          "edit": 0,
+          "run": null
+        },
+        "warnings": []
+      },
+      "drafted": {
+        "of": "01K00000000000000000000055",
+        "kept": true,
+        "draft": true,
+        "edit": 1,
+        "typed_at": "2026-12-22T14:00:00.000+00:00",
+        "left_out": null,
+        "warnings": []
+      },
+      "late": {
+        "of": "01K00000000000000000000055",
+        "kept": false,
+        "draft": true,
+        "edit": 1,
+        "typed_at": "2026-12-22T14:00:00.000+00:00",
+        "left_out": null,
+        "warnings": [
+          {
+            "code": "TEXT_NOT_KEPT",
+            "message": "the text was not kept: its writer sent a later one, a save or a discard before it",
+            "hint": "See the draft there is: toft query typed 01K00000000000000000000055. To write over it, send the text with a number above 1, or as a new writer."
+          }
+        ]
+      },
+      "stale": {
+        "error": {
+          "code": "DRAFT_STALE",
+          "message": "another text was typed meanwhile (at 2026-12-22T14:00:00.000+00:00), so it was not written over",
+          "hint": "Nothing is lost: see it (toft query typed 01K00000000000000000000055), and then send yours, or the two put together, with --base 1."
+        }
+      },
+      "remembered": {
+        "of": "01K00000000000000000000055",
+        "run": {
+          "profile": "app-prod",
+          "size": 50,
+          "kinds": {
+            "region": "text",
+            "day": "date"
+          }
+        },
+        "warnings": []
+      },
+      "some": {
+        "typed": {
+          "of": "01K00000000000000000000055",
+          "name": "orders",
+          "status": "active",
+          "engine": "sqlite",
+          "after": 2,
+          "bytes": 87,
+          "typed_at": "2026-12-22T14:00:00.000+00:00",
+          "rev": 2,
+          "description": null,
+          "sql": "SELECT id, region, note, amount\nFROM orders\nWHERE region = :region\nORDER BY id\nLIMIT 5\n",
+          "edit": 1,
+          "run": {
+            "profile": "app-prod",
+            "size": 50,
+            "kinds": {
+              "region": "text",
+              "day": "date"
+            }
+          }
+        },
+        "warnings": []
+      },
+      "drafted_new": {
+        "of": "new",
+        "kept": true,
+        "draft": true,
+        "edit": 1,
+        "typed_at": "2026-12-22T14:00:00.000+00:00",
+        "left_out": null,
+        "warnings": []
+      },
+      "new": {
+        "typed": {
+          "of": "new",
+          "name": "days",
+          "status": null,
+          "engine": "oracle",
+          "after": null,
+          "bytes": 8,
+          "typed_at": "2026-12-22T14:00:00.000+00:00",
+          "rev": null,
+          "description": null,
+          "sql": "SELECT 1",
+          "edit": 1,
+          "run": null
+        },
+        "warnings": []
+      },
+      "query": {
+        "query": {
+          "name": "orders",
+          "id": "01K00000000000000000000055",
+          "engine": "sqlite",
+          "rev": 2,
+          "latest": 2,
+          "description": "Orders of one region.",
+          "tags": [
+            "orders",
+            "sales"
+          ],
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "bytes": 79,
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "binds": [
+            "region"
+          ],
+          "sql": "SELECT id, region, note, amount\nFROM orders\nWHERE region = :region\nORDER BY id\n",
+          "revisions": [
+            {
+              "rev": 2,
+              "saved_at": "2026-12-22T14:00:00.000+00:00",
+              "bytes": 79,
+              "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+              "added": 1,
+              "removed": 1,
+              "changed": "SELECT id, region, note, amount"
+            },
+            {
+              "rev": 1,
+              "saved_at": "2026-12-22T14:00:00.000+00:00",
+              "bytes": 71,
+              "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+              "added": null,
+              "removed": null,
+              "changed": null
+            }
+          ],
+          "count": 2
+        },
+        "links": [],
+        "profiles": [
+          {
+            "name": "app",
+            "environment": null,
+            "classification": "internal",
+            "has_secret": false,
+            "production": false
+          },
+          {
+            "name": "app-prod",
+            "environment": "prod",
+            "classification": "confidential",
+            "has_secret": false,
+            "production": true
+          }
+        ],
+        "typed": {
+          "of": "01K00000000000000000000055",
+          "name": "orders",
+          "status": "active",
+          "engine": "sqlite",
+          "after": 2,
+          "bytes": 87,
+          "typed_at": "2026-12-22T14:00:00.000+00:00",
+          "rev": 2,
+          "description": null,
+          "sql": "SELECT id, region, note, amount\nFROM orders\nWHERE region = :region\nORDER BY id\nLIMIT 5\n",
+          "edit": 1,
+          "run": {
+            "profile": "app-prod",
+            "size": 50,
+            "kinds": {
+              "region": "text",
+              "day": "date"
+            }
+          }
+        },
+        "warnings": []
+      },
+      "library": {
+        "queries": [
+          {
+            "name": "orders",
+            "engine": "sqlite",
+            "rev": 2,
+            "description": "Orders of one region.",
+            "tags": [
+              "orders",
+              "sales"
+            ],
+            "updated": "2026-12-22 14:00:00",
+            "id": "01K00000000000000000000055",
+            "added": 1,
+            "removed": 1,
+            "changed": "SELECT id, region, note, amount"
+          },
+          {
+            "name": "other",
+            "engine": "postgres",
+            "rev": 1,
+            "description": null,
+            "tags": [],
+            "updated": "2026-12-22 14:00:00",
+            "id": "01K00000000000000000000056",
+            "added": null,
+            "removed": null,
+            "changed": null
+          },
+          {
+            "name": "personal:days",
+            "engine": "sqlite",
+            "rev": 1,
+            "description": null,
+            "tags": [],
+            "updated": "2026-12-22 14:00:00",
+            "id": "personal:01K00000000000000000000054",
+            "added": null,
+            "removed": null,
+            "changed": null
+          }
+        ],
+        "found": 3,
+        "own": 2,
+        "personal": 1,
+        "tags": [
+          {
+            "tag": "orders",
+            "queries": 1
+          },
+          {
+            "tag": "sales",
+            "queries": 1
+          }
+        ],
+        "drafts": [
+          {
+            "of": "new",
+            "name": "days",
+            "status": null,
+            "engine": "oracle",
+            "after": null,
+            "bytes": 8,
+            "typed_at": "2026-12-22T14:00:00.000+00:00"
+          },
+          {
+            "of": "01K00000000000000000000055",
+            "name": "orders",
+            "status": "active",
+            "engine": "sqlite",
+            "after": 2,
+            "bytes": 87,
+            "typed_at": "2026-12-22T14:00:00.000+00:00"
+          }
+        ],
+        "warnings": []
+      },
+      "secret": {
+        "error": {
+          "code": "SECRET_IN_TEXT",
+          "message": "the text holds what looks like a password or a token: it was not kept",
+          "hint": "Take it out: a query runs with a profile, whose secret stays in the vault, and a value it needs is a bind."
+        }
+      },
+      "partly": {
+        "of": "01K00000000000000000000055",
+        "kept": true,
+        "draft": true,
+        "edit": 1,
+        "typed_at": "2026-12-22T14:00:00.000+00:00",
+        "left_out": {
+          "lines": [
+            6
+          ],
+          "texts": []
+        },
+        "warnings": [
+          {
+            "code": "SECRET_IN_TEXT",
+            "message": "line 6 holds what looks like a password or a token: the draft is kept without it",
+            "hint": "Take it out: a query runs with a profile, whose secret stays in the vault, and a value it needs is a bind."
+          }
+        ]
+      },
+      "same": {
+        "of": "01K00000000000000000000055",
+        "kept": true,
+        "draft": false,
+        "edit": 2,
+        "typed_at": null,
+        "left_out": null,
+        "warnings": []
+      }
     }
   },
   "lakes": {

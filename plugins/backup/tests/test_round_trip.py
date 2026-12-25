@@ -231,15 +231,34 @@ def test_the_library_comes_back_with_its_files(filled, tmp_path):
     assert wrong(filled) == []
 
 
+def test_what_was_typed_for_a_query_comes_back_and_no_page_of_today_goes_over_it(filled):
+    made = ok(filled.dispatch("query.save", name="orders", sql="SELECT 1", engine="sqlite"))["id"]
+    page = {"writer": "a page", "after": 1}
+    ok(filled.dispatch("query.draft", of=made, sql="SELECT 1 -- then", number=1, **page))
+    ok(filled.dispatch("query.draft", of="new", sql="SELECT 'half", name="next"))
+    given = {"profile": "sales", "size": 50, "kinds": {"day": "date"}}
+    ok(filled.dispatch("query.remember", of=made, **given))
+    name = back_up(filled)
+    now = ok(filled.dispatch("query.draft", of=made, sql="SELECT 1 -- now", number=2, **page))
+    ok(filled.dispatch("query.draft", of="new", discard=True, base=1))
+    ok(restore(filled, name))
+    typed = ok(filled.dispatch("query.typed", of=made))
+    assert (typed["sql"], typed["after"], typed["run"]) == ("SELECT 1 -- then", 1, given)
+    assert ok(filled.dispatch("query.typed", of="new"))["sql"] == "SELECT 'half"
+    # the page still has today's text: it neither follows the restored one, nor was made from it
+    late = {"sql": "SELECT 1 -- now, more", "number": 3, "base": now["edit"], **page}
+    failed(filled.dispatch("query.draft", of=made, **late), "DRAFT_STALE")
+
+
 def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
     """Its run history has no index by operation, and its queries' revisions say nothing of what
     each changed: both came with the console's Queries screen. Nor do its runs name their preset,
     which came later, with the Tools screen. Its documents have no search index and no links by
     name, and its artifacts no former names: those came with ticket 52. Nor has it daily logs,
     which came with ticket 55, nor what is kept of a design beside its text (ticket 62), nor a
-    library, which came with ticket 53, nor projects started from a design (ticket 63). Nor do its
-    links say which revision they mean (ticket 98), and one that the owner made is there afterwards
-    all the same."""
+    library, which came with ticket 53, nor projects started from a design (ticket 63), nor
+    drafts of queries (ticket 120). Nor do its links say which revision they mean (ticket 98), and
+    one that the owner made is there afterwards all the same."""
     orders = new(filled, "Orders")
     a = new(filled, "A", "alpha, see [[Orders]]")
     query = {"name": "orders", "engine": "sqlite"}
@@ -257,7 +276,9 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
             "DROP INDEX runs_by_operation",
         ],
         "query": [
-            f"ALTER TABLE revisions DROP COLUMN {c}" for c in ("added", "removed", "changed")
+            "DROP TABLE drafts",
+            "DROP TABLE remembered",
+            *(f"ALTER TABLE revisions DROP COLUMN {c}" for c in ("added", "removed", "changed")),
         ],
         "docs": [
             "DROP TABLE starts",
@@ -280,7 +301,7 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
         ],
     }
     # how many the steps take back, where it is not one
-    migrations = {"runs": 3, "docs": 5, "artifacts": 2}
+    migrations = {"runs": 3, "docs": 5, "artifacts": 2, "query": 2}
     manifest = json.loads((place() / name / "backup.json").read_bytes())
     versions = {}
     for catalog in manifest["catalogs"]:

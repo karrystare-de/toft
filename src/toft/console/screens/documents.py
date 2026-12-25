@@ -25,7 +25,6 @@ from toft.console.screens.base import (
     limited,
     warn_not_emptied,
 )
-from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 
 TEXT_MAX = 10_000_000  # bytes of UTF-8 a document holds (`DocsConfig`)
@@ -55,24 +54,7 @@ def words(asked: Asked) -> Report:
 
 def document(asked: Asked) -> Report:
     """The document, and what of the text that was typed last there is not in it."""
-    waits, lost = asked.leaving.of(asked.level, asked.path["id"])
-    typed = "what was typed last in this document, on a page that was closed,"
-    if waits is not None:
-        asked.warnings.append(
-            Issue(
-                "LAST_TEXT_WAITS",
-                f"{typed} is not kept yet ({waits.code}: {waits.message})",
-                f"{waits.hint or ''} The console tries again until it is.".strip(),
-            )
-        )
-    if lost is not None:
-        asked.warnings.append(
-            Issue(
-                "LAST_TEXT_NOT_KEPT",
-                f"{typed} could not be kept ({lost.code}: {lost.message})",
-                "Look what is missing, and type it again: then this goes.",
-            )
-        )
+    asked.warnings += asked.leaving.told(asked.level, asked.path["id"], "this document")
     return asked.read("docs.show", doc=asked.path["id"], **asked.given)
 
 

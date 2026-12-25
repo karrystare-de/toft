@@ -330,7 +330,7 @@ describe('a new tenant', () => {
     await page.fill('name', 'delta')
     await post.give(refused(503, 'CATALOG_BUSY', 'the tenant list is in use', 'Try again.'))
     expect(page.the('.notice', '').textContent).toContain('gamma was not made: the tenant list is in use')
-    expect(page.all('dialog [role=alert]')).toEqual([])
+    expect(page.all('dialog [role=alert]:not(.notice)')).toEqual([]) // the form itself says nothing of it
     const second = waiting()
     page.answers['POST /api/tenants'] = second.answer
     await Promise.all([page.press('Ctrl+Enter'), page.press('Ctrl+Enter')])

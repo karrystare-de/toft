@@ -1,5 +1,5 @@
-// What a run's form has for each bind of its SQL: how the value is typed, and the value. It is in
-// the page's memory until the page is left.
+// What a run's form has for each bind of its SQL: how the value is typed, and the value
+// (`given.ts` says what is kept of it).
 export const KINDS = [
   ['text', 'Text'], ['number', 'Number'], ['date', 'Date'], ['yes_no', 'True or false'], ['empty', 'Empty text'], ['null', 'Null'],
 ] as const

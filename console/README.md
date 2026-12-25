@@ -37,8 +37,11 @@ CI builds the page again and fails when it is not what is committed.
 | `src/screens/notebooks/`, `public/lab.js` | JupyterLab in the page: `frames.ts` keeps one frame for each level, `LabFrames.vue` lays it, and `lab.js` runs in JupyterLab's own page. |
 | `src/screens/library/` | Loaded when it is opened (`load.ts`). `copying.ts`: the files on their way, which go on while the reader is elsewhere in the console. `sending.ts`: one file in one request. `weighing.ts`: what the server says of files before one is sent. `PdfView.vue` is the one place with a frame in it. |
 | `src/drops.ts` | Whether what is dragged or pasted has files. |
-| `src/components/` | The parts screens are made from. A `toft` command is a `TypedCommand`, so it works as it is typed. `SqlEditor`: SQL to read and to edit, with its keys under it; `engine` says whose SQL it is, and what it exposes is in its one `defineExpose`: `part()` (what a run would send now), `sends(part)` (say that it goes out) and `wrong(at)` (mark the letters of it that the server says are wrong). A page that runs it asks `useToRun`, not these. `DataGrid`: rows of data by the thousand, with the arrows, of which only what is in sight is drawn (`src/grid.ts`). `DiffTable`: what changed between two texts, by line. `KeysWhile`: the keys of a part of a page, only while it shows. `OwnKeys`: a menu's, before the page's until it goes. |
+| `src/components/` | The parts screens are made from. A `toft` command is a `TypedCommand`, so it works as it is typed. `SqlEditor`: SQL to read and to edit, with its keys under it; `engine` says whose SQL it is, and what it exposes is in its one `defineExpose`: `focus()`, `part()` (what a run would send now), `sends(part)` (say that it goes out) and `wrong(at)` (mark the letters of it that the server says are wrong). A page that runs it asks `useToRun`, not these last three. `DataGrid`: rows of data by the thousand, with the arrows, of which only what is in sight is drawn (`src/grid.ts`). `DiffTable`: what changed between two texts, by line. `KeysWhile`: the keys of a part of a page, only while it shows. `OwnKeys`: a menu's, before the page's until it goes. |
 | `src/diff.ts` | `diffLines`: the server's diff as lines to show; `changeSaid`: `3 lines added, 1 removed`. |
+| `src/screens/queries/keeper.ts` | `editOf`, `newOf`: what keeps the SQL of a query, or of the new one, as it is typed, also once its page was left; one for each at a level. The one place that sends one. `KeptLine.vue` says how it is with it, `KeptBox.vue` why it is not kept and which of two texts goes on, `LeftText.vue` what was typed for a query whose name another one has now. |
+| `src/screens/queries/given.ts` | What a query's runs are given. The profile, the rows at a time and the kind of each value are kept with the query; the values are in the page's memory, by level and query. |
+| `src/sending.ts` | What the keepers share: how long they wait, how much a closing page may send (`Closing`), and that nothing waits when it closes (`leaveAll`). |
 | `src/screens/queries/rows.ts` | `useRows`: the rows of a cursor that the console holds, and that it is closed when their reader goes. |
 | `src/screens/queries/torun.ts` | `useToRun`: what a run of a `SqlEditor` sends (give that `runs`): the words that are picked, the statement at the cursor, or the whole text without the `;` that ends it. `take()` at each run gives what goes out, and how a refusal of *that* is told: with the box's own line and its word marked, or without the mark once another run went out. |
 | `src/screens/lakes/` | `trust.ts`: how far a table's rows can be trusted, of its newest version, the last write and the last check. `facts.ts`: what a list says of each table, asked a part at a time, by marks. `jobs.ts`: `useJob`, a job of a table that its page finds again; what it found is asked of the console each time. |
@@ -70,6 +73,7 @@ CI builds the page again and fails when it is not what is committed.
 | `src/copy.ts` | `copyText`: put a text on the clipboard, or say why the browser did not. |
 | `src/notices.ts` | `attempt` a change, then say it was `changed`, with its undo, and with what the reader may want next (`act`, `Alt+D`): the run that a re-run became. Its notice shows the answer's warnings too. |
 | `src/keys.ts`, `src/text.ts` | The keyboard; text of other programs. |
+| `src/modal.ts` | The dialogs that are open over the page (`openOver`, `closeBox`). The notice of the last change goes into the one on top, as a browser lets nothing behind it be pressed: its Undo works with a form open too. |
 | `tests/` | The whole page, with a server made up for the test (`tests/page.ts`). `tests/answers.json` is what the real server answers, and `tests/mentions.json` which `[[links]]` it sees in random texts, which the editor must see too. `tests/sqltokens.json` has how `toft.core.sql_text` splits random SQL, which `tokens.ts` must do too: write it again with `TOFT_WRITE_ANSWERS=1 uv run pytest tests/unit/core/test_sql_text.py -k console`. `tests/outline.json` has the list points and the headings that the server finds in random texts, which the editor must find too. |
 
 ## Add a screen
@@ -229,10 +233,13 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   page would go on saying "Saved". So `untaken.ts` compares what the page shows with the text as an
   exception comes, and again a moment later: a page that opens an editor has to say what it is told
   there (`Opening.untaken`).
-- **A text that is being typed is never replaced, nor dropped, without a word**: ask the keeper
+- **A text that is being typed is never replaced, nor dropped, without a word**: ask a document's keeper
   (`flush`) before a change that is about the text, and have it show another one (`seen`). Only
   toft's own changes are made in it: the new title of what it links to (`State.renames`), and the
-  lines that are carried over into a daily log (`State.carries`).
+  lines that are carried over into a daily log (`State.carries`). SQL has a keeper of its own
+  (`screens/queries/keeper.ts`): a save goes through it (`saving`), a text that came from elsewhere is
+  shown by it (`seen`, which gives the one it took the place of, for the notice's Undo), and no page
+  says "Kept" but by its `state`.
 - **The operations are one list** (`screens/tools/tools.ts`), by module (`groups.ts`): a new module needs
   its few words there, with the path of the screen that shows what it works on. A test says when one
   has none.

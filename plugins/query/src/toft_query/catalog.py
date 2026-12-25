@@ -16,15 +16,22 @@ save goes on without a broken one (`toft_query.saving`): the queries are whole.
 A revision's row says what it changed in the one before it (`Change`), for lists to show without
 reading two files of each query. Nothing is decided by it, and a revision may have none: the first,
 one kept before toft wrote it, one after a revision whose file was damaged, and one the doctor
-read in."""
+read in.
+
+What was typed and is not saved is a row of `drafts` (`toft_query.drafts`): one for each query, by
+its id, and one for the query that is not there yet. The row stays when its text is dropped, so
+`edit` only goes up and no old text is taken for a newer one. A text that is dropped, or a draft
+that began a password, is overwritten in the file too (`SECURE_DELETE`). `remembered` has what the
+query's runs were last given in the console, but for the values."""
 
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable, Collection, Iterable
-from dataclasses import dataclass
+import json
+from collections.abc import Callable, Collection, Iterable, Mapping
+from dataclasses import dataclass, fields
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Self
 
 from toft.core.ages import stamp
 from toft.core.errors import HandlerError
@@ -76,8 +83,30 @@ MIGRATIONS = (
     ALTER TABLE revisions ADD COLUMN removed INTEGER;
     ALTER TABLE revisions ADD COLUMN changed TEXT
     """,
+    """
+    CREATE TABLE drafts (
+        of TEXT PRIMARY KEY,
+        edit INTEGER NOT NULL,
+        writer TEXT,
+        number INTEGER,
+        typed_at TEXT,
+        sql TEXT,
+        after INTEGER,
+        rev INTEGER,
+        name TEXT,
+        engine TEXT,
+        description TEXT
+    ) STRICT;
+    CREATE TABLE remembered (
+        of TEXT PRIMARY KEY,
+        profile TEXT,
+        size INTEGER,
+        kinds TEXT NOT NULL
+    ) STRICT
+    """,
 )
 _REVISION = "query_id, rev, sha256, bytes, saved_at, added, removed, changed"
+_DRAFT = "of, edit, writer, number, typed_at, sql, after, rev, name, engine, description"
 _NUMBERS = (RevNumbers("queries", "id", "latest"), RevNumbers("revisions", "query_id", "rev"))
 
 
@@ -122,6 +151,44 @@ class RevisionRow:
         return Change(self.added, self.removed, self.changed)
 
 
+@dataclass(frozen=True, kw_only=True)
+class Typed:
+    """What was typed: the SQL, the query's latest revision when that began (`after`) and the
+    revision whose text it began as (`rev`); or, of a new query, its name, its engine and its
+    description as its form has them."""
+
+    sql: str
+    after: int | None = None
+    rev: int | None = None
+    name: str | None = None
+    engine: str | None = None
+    description: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class DraftRow:
+    """The draft `of` a query, by its id, or of the new one. `typed`: None when there is none now.
+    `edit` goes up with each change, and `writer` and `number` say who wrote last
+    (`toft.dispatch.writing`)."""
+
+    of: str
+    edit: int = 0
+    writer: str | None = None
+    number: int | None = None
+    typed_at: str | None = None
+    typed: Typed | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class Given:
+    """What a query's runs were last given: the profile, how many rows at a time, and how the value
+    of each bind was typed, never the value."""
+
+    profile: str | None = None
+    size: int | None = None
+    kinds: Mapping[str, str]
+
+
 def digest(sql: bytes) -> str:
     return hashlib.sha256(sql).hexdigest()
 
@@ -136,6 +203,21 @@ class QueryCatalog(IndexedCatalog):
     NAME = "query"
     MIGRATIONS = MIGRATIONS
     INDEX = INDEX
+    SECURE_DELETE = True  # a draft that was dropped is gone from the file too
+
+    def carry_over(self, today: Self | None) -> None:
+        """The drafts are the backup's. A page may still have a text of today's: none of them
+        follows the restored one, whoever typed it (`writer`), nor was made from it (`edit` counts
+        on from the higher one, also where the backup has no draft)."""
+        with self.transaction():
+            self.execute("UPDATE drafts SET writer = NULL, number = NULL")
+            for row in today.query("SELECT of, edit FROM drafts") if today is not None else ():
+                self.execute(
+                    "INSERT INTO drafts (of, edit) VALUES (?, ?) ON CONFLICT (of) DO UPDATE"
+                    " SET edit = max(edit, excluded.edit)",
+                    (row["of"], row["edit"]),
+                )
+            self.execute("UPDATE drafts SET edit = edit + 1")
 
     # -- reads -------------------------------------------------------------------------------
 
@@ -178,6 +260,15 @@ class QueryCatalog(IndexedCatalog):
             row=RevisionRow,
         )
 
+    def saved_with(self, sha256: str, engine: str | None) -> set[str]:
+        """The ids of the queries, for `engine` when it is given, that hold the text of `sha256`."""
+        rows = self.query(
+            "SELECT query_id FROM revisions JOIN queries ON id = query_id"
+            " WHERE sha256 = ? AND engine = coalesce(?, engine)",
+            (sha256, engine),
+        )
+        return {row["query_id"] for row in rows}
+
     def revisions(self, query_id: str, limit: int) -> list[RevisionRow]:
         """A query's revisions, the newest first, up to `limit`."""
         return self.query(
@@ -191,7 +282,40 @@ class QueryCatalog(IndexedCatalog):
         rows = self.query("SELECT rev FROM revisions WHERE query_id = ? ORDER BY rev", (query_id,))
         return [r["rev"] for r in rows]
 
+    def draft(self, of: str) -> DraftRow:
+        """The draft of a query, by its id, or of the new one; one that was never typed is as one
+        that was dropped, at edit 0."""
+        found = self.query(f"SELECT {_DRAFT} FROM drafts WHERE of = ?", (of,))
+        return _draft_in(found[0]) if found else DraftRow(of=of)
+
+    def drafts(self) -> list[DraftRow]:
+        """Those that hold a text, the one typed last first."""
+        rows = self.query(
+            f"SELECT {_DRAFT} FROM drafts WHERE sql IS NOT NULL ORDER BY typed_at DESC, of"
+        )
+        return [_draft_in(row) for row in rows]
+
+    def remembered(self, of: str) -> Given | None:
+        row = self.one("SELECT profile, size, kinds FROM remembered WHERE of = ?", (of,))
+        return None if row is None else Given(**{**row, "kinds": json.loads(row["kinds"])})
+
     # -- changes -----------------------------------------------------------------------------
+
+    def remember(self, of: str, given: Given) -> None:
+        self.execute(
+            "INSERT OR REPLACE INTO remembered (of, profile, size, kinds) VALUES (?, ?, ?, ?)",
+            (of, given.profile, given.size, json.dumps(dict(given.kinds))),
+        )
+
+    def put_draft(self, row: DraftRow) -> None:
+        """Make `row` the draft of its query. Run it in the transaction that read the one before."""
+        typed = vars(row.typed) if row.typed is not None else {}
+        given = {**vars(row), **typed}
+        columns = _DRAFT.split(", ")
+        self.execute(
+            f"INSERT OR REPLACE INTO drafts ({_DRAFT}) VALUES ({', '.join('?' * len(columns))})",
+            tuple(given.get(column) for column in columns),
+        )
 
     def next_rev(self, query_id: str) -> int:
         """The number a new revision of the query takes, as far as its rows tell: its files may
@@ -310,6 +434,12 @@ class QueryCatalog(IndexedCatalog):
             (query_id,),
         )
         return None if found is None else snippet_of(found["sql"], words)
+
+
+def _draft_in(row: dict[str, Any]) -> DraftRow:
+    typed = {field.name: row[field.name] for field in fields(Typed)}
+    its = {name: value for name, value in row.items() if name not in typed}
+    return DraftRow(**its, typed=None if row["sql"] is None else Typed(**typed))
 
 
 def _any(words: Iterable[str]) -> str:
