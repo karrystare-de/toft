@@ -231,5 +231,6 @@ def test_a_question_names_five_and_says_how_many_more(start):
     sentence = asks(start(found(*many)))[1]
     assert sentence.startswith("7 pipelines use it: `p0` ")
     assert "`p4`" in sentence and "`p5`" not in sentence and sentence.endswith("; and 2 more.")
-    unread = asks(start(found(may=("a", "b"))))[1]
+    unread, fails = asks(start(found(may=("a", "b"))))[1:]
     assert unread == "toft can't read 2 pipelines, and each may use it: `a`; `b`."
+    assert fails == "A pipeline that reads it fails until it is there again."
