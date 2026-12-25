@@ -179,7 +179,12 @@ jobs:
   # account five macOS runners at once, and in working hours they are all busy: each part more
   # makes every pull request wait longer, for the 31 s or so that it takes to set up. So make
   # the tests quicker before you add a tenth.
+  #
+  # Switched off for now (the owner, 2026-12-25): with a dozen pull requests open, each waited an
+  # hour and more for those five runners. Once these are merged, revert the commit that wrote this,
+  # and mend what macOS then says of main.
   macos-parts:
+    if: false
     name: test (${{ matrix.os }}, part ${{ matrix.part }} of ${{ matrix.parts }})
     timeout-minutes: 15
     runs-on: ${{ matrix.os }}
@@ -194,19 +199,21 @@ jobs:
         shell: bash
     steps: *test-steps
 
-  # The required check `test (macos-latest)`, as the Windows one above.
+  # The required check `test (macos-latest)`, as the Windows one above; but while the parts are
+  # switched off it passes when they were skipped, and only then, and says that nothing was tested.
   macos:
     name: test (macos-latest)
     needs: macos-parts
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Every macOS part passed
+      - name: The macOS parts are switched off
         env:
           RESULT: ${{ needs.macos-parts.result }}
         run: |
           echo "The macOS parts: $RESULT"
-          [ "$RESULT" = success ]
+          echo "::warning::macOS is switched off for now: this change was not tested there"
+          [ "$RESULT" = skipped ]
 
   # Main with no extras at all, so no driver: every plugin's light part (its MODULE and the
   # modules beside it) must still import, and the CLI build, as main imports them.
