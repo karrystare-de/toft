@@ -329,6 +329,80 @@ def test_wrong_args_of_json_flatten_are_refused_as_the_pipeline_is_saved(lakes, 
     assert all_refuse(lakes, bodies("{}"), "json_flatten", **args).startswith(said)
 
 
+# -- json_flatten with keys --------------------------------------------------------------------
+
+KEPT = ["no", "customer.id", "customer", '"a.b"', 'customer."home town".zip', "gone.away"]
+
+
+def test_json_flatten_with_keys_makes_these_columns_whatever_the_rows_hold(lakes):
+    """In the order they are given, each value a text with all its digits. A key a row has not is
+    null, and so is each of a row that can't be read, which is counted; other keys are left out."""
+    table = bodies(
+        '{"other": 1, "customer": {"id": 7, "home town": {"zip": 0.12345678901234567890}},"no": 1}',
+        '{"no": "A-2", "a.b": true, "a": {"b": "no"}, "customer": "none", "ID": 1}',
+        "broken",
+        '{"no": 3, "no": 4}',
+        "[1]",
+        None,
+        "{}",
+    )
+    args = {"column": "body", "keys": KEPT}
+    got = same(lakes, table, "json_flatten", **args)
+    names = ["no", "customer.id", "customer", "a.b", "customer.home town.zip", "gone.away"]
+    assert got.column_names == ["id", "body", *names]
+    town = '{"zip":0.12345678901234567890}'
+    assert [row[2:] for row in rows(got)] == [
+        ("1", "7", f'{{"id":7,"home town":{town}}}', None, "0.12345678901234567890", None),
+        ("A-2", None, "none", "true", None, None),
+        *[(None,) * 6] * 5,
+    ]
+    counted = [("valid_json", 1), ("json_object", 1), ("json_unique_keys", 1)]
+    assert told(lakes, table, "json_flatten", **args) == counted
+    for other in (bodies(), bodies(None), bodies("{", "[]"), bodies('{"new": {"no": 1}}')):
+        nothing = same(lakes, other, "json_flatten", **args, prefix="p_")
+        assert nothing.column_names == ["id", "body", *(f"p_{name}" for name in names)]
+        assert nothing.select(names and nothing.column_names[2:]).to_pylist() == [
+            dict.fromkeys(nothing.column_names[2:])
+        ] * len(other)
+
+
+def test_a_key_twice_beside_the_keys_that_are_asked_for_is_a_row_not_read(lakes):
+    """In an object that the step looks into, as without `keys`; in another it is not looked for."""
+    table = bodies('{"no": 1, "x": 1, "x": 2}', '{"no": 2, "o": {"x": 1, "x": 2}}')
+    got = same(lakes, table, "json_flatten", column="body", keys=["no"])
+    assert got["no"].to_pylist() == [None, "2"]
+    deeper = same(lakes, table, "json_flatten", column="body", keys=["no", "o.y"])
+    assert deeper["no"].to_pylist() == [None, None]
+
+
+@pytest.mark.parametrize(
+    ("args", "said"),
+    [
+        ({"keys": []}, "`keys` names no key"),
+        ({"keys": ["no", "x", "no"]}, "`keys`, entry 3: `keys`, entry 1 gives a column"),
+        ({"keys": ["no", "NO"]}, "`keys`, entry 2: `keys`, entry 1 gives a column"),
+        ({"keys": ["a.b", '"a.b"']}, "`keys`, entry 2: `keys`, entry 1 gives a column"),
+        ({"keys": ["no", "id"]}, "`keys`, entry 2: another column has that name already"),
+        ({"keys": ["Body"]}, "`keys`, entry 1: another column has that name already"),
+        ({"keys": ["y"], "prefix": "bod"}, "`keys`, entry 1: another column has that name already"),
+        ({"keys": ["no"], "depth": 2}, "`depth` goes with no `keys`"),
+        ({"keys": ["k" * 1001]}, "`keys`, entry 1: the column's name has over 1,000 characters"),
+        ({"keys": ["k" * 999], "prefix": "p_"}, "`keys`, entry 1: the column's name has over"),
+        ({"keys": [f"k{n}" for n in range(1001)]}, "`keys` has over 1,000 entries"),
+        ({"keys": ['" "']}, "`keys`, entry 1: no column can be called so"),
+        *(
+            ({"keys": ["no", key]}, "`keys`, entry 2 is no key")
+            for key in (
+                "", ".no", "a.", "a..b", "$.no", "$", "home town", "a[0]", "[0]", "*", "a.*", '""',
+                '"a', "a\0", SECRET + "!", ".".join("a" * 101),
+            )
+        ),
+    ],
+)  # fmt: skip
+def test_keys_that_make_no_columns_are_refused_as_the_pipeline_is_saved(lakes, args, said):
+    assert all_refuse(lakes, bodies("{}"), "json_flatten", column="body", **args).startswith(said)
+
+
 # -- values -----------------------------------------------------------------------------------
 
 NUMBERS = {

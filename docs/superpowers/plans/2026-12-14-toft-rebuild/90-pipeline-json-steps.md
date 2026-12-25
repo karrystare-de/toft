@@ -18,6 +18,9 @@ the run.
 - [x] `json_flatten(column, prefix=None, depth=1)` finds the keys in the data and adds one
       column per key, named with the prefix; a nested object flattens to `depth` levels, with
       exact output in a test.
+- [x] `json_flatten(column, keys=[...])` makes exactly these columns, in this order, whatever the
+      rows hold: a missing key is null, a broken row is null and counted, and other keys are left
+      out. It is the way to the same columns every day. *(Added in review, 2026-12-25.)*
 - [x] `json_explode(column, path)` gives one row per element of the array at `path`, with
       exact output in a test.
 - [x] A row whose JSON is broken gives NULL, and the run goes on.

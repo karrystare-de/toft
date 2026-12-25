@@ -9,7 +9,7 @@ DuckDB reads the JSON, and what it takes without a word is looked for here:
 - **A key that an object has twice:** DuckDB takes the first, other readers the last. Neither is
   taken here, and it is counted.
 
-Values are texts, as `json_get` of an expression gives them.
+Values are texts.
 
 Light: no driver."""
 
@@ -31,6 +31,8 @@ from toft_pipeline.steps.shared import (
     is_column_name,
     made,
     named,
+    refuse_clash,
+    refuse_names,
     refuse_unknown,
     same_columns,
     several,
@@ -42,6 +44,7 @@ from toft_pipeline.steps.types import ONLY_NULLS, said
 type _Path = tuple[str | int, ...]
 
 _MOST_PARTS = 100  # of a path
+_MEND = "Mend it where the JSON is made: one reader takes the first of the two, another the last."
 _BOM = 0xFEFF  # some programs begin a file with it; JSON has none
 
 # A text in JSON, and the numbers a DOUBLE may not hold: those of 16 digits and more, and those with
@@ -161,8 +164,8 @@ _PART = re.compile(
 )
 
 
-def _read_path(path: str) -> _Path:
-    """The parts of the arg `path`: keys, plain or in quotes, and places in a list."""
+def _read_path(path: str) -> _Path | None:
+    """The parts of `path`: keys, plain or in quotes, and places in a list. None if it is none."""
     parts: list[str | int] = []
     at = 1
     while path.startswith("$") and at < len(path):
@@ -175,12 +178,7 @@ def _read_path(path: str) -> _Path:
         else:
             parts.append(found["plain"] or re.sub(r"\\(.)", r"\1", found["quoted"]))
     if not path.startswith("$") or at < len(path):
-        raise bad_args(
-            "`path` is no path to one list",
-            "Write it from the whole text, `$`, down: $.items, $.data.items, $.pages[0].items. A "
-            "key with another character than letters, digits, _ and - goes in quotes: "
-            '$."order lines". For the lists in each element of a list, use this step twice.',
-        )
+        return None
     return tuple(parts)
 
 
@@ -206,7 +204,16 @@ class JsonExplodeArgs(Params):
     @property
     def parts(self) -> _Path:
         """The keys, and places in a list, on the way to the list."""
-        return _read_path(self.path)
+        parts = _read_path(self.path)
+        if parts is None:
+            raise bad_args(
+                "`path` is no path to one list",
+                "Write it from the whole text, `$`, down: $.items, $.data.items, "
+                "$.pages[0].items. A key with another character than letters, digits, _ and - "
+                'goes in quotes: $."order lines". For the lists in each element of a list, use '
+                "this step twice.",
+            )
+        return parts
 
 
 def _exploded(args: JsonExplodeArgs, inputs: tuple[Columns, ...]) -> Columns:
@@ -244,7 +251,7 @@ def _unlisted(held: _Json, path: _Path, twice: str, kind: str) -> tuple[Unread, 
     )
     null = "each stays, with a null"
     why = f"with something else than a list at `path`: {null}"
-    hint = "Take one value out with json_get(x, '$.a') in an `add` step."
+    hint = 'Take one value out with a `json_flatten` step, as with keys=["total"].'
     if nothing and not something:
         other, why = nothing, f"with JSON, and none has anything at `path`: {null}"
         hint = "Look at the path: a key is found in its own case, and `$` is the whole text."
@@ -256,7 +263,7 @@ def _unlisted(held: _Json, path: _Path, twice: str, kind: str) -> tuple[Unread, 
             two,
             "with a key of `path` twice in one object, and nothing says which of them counts: "
             f"{null}",
-            "Mend it where the JSON is made, or take the first of them with json_get(x, '$.a').",
+            _MEND,
         ),
     )
 
@@ -266,6 +273,7 @@ def _unlisted(held: _Json, path: _Path, twice: str, kind: str) -> tuple[Unread, 
 _MOST_DEPTH = 100
 _MOST_KEYS = 1_000  # DuckDB goes through an object's keys once for each one asked for
 _MOST_NAME = 1_000  # characters of a key
+_ANOTHER_PREFIX = 'Set a `prefix` that makes other names, such as "body_".'
 _WORDS = re.compile(r"[^\W\d]\w{0,60}(\.[^\W\d]\w{0,60})*")  # keys that a message may say
 
 
@@ -273,8 +281,8 @@ _WORDS = re.compile(r"[^\W\d]\w{0,60}(\.[^\W\d]\w{0,60})*")  # keys that a messa
 class JsonFlattenArgs(Params):
     """Add a column for each key of the objects in a column's JSON, in the order of their names.
     Every value is a text, a list or an object JSON; a key that a row has not is null there, and so
-    is each of a row whose JSON is broken. The keys are those the rows hold: other rows may give
-    other columns."""
+    is each of a row whose JSON is broken. The keys are those the rows hold, so other rows may give
+    other columns: name them in `keys` for the same ones each time."""
 
     column: str = field(metadata={"help": "The text column with the JSON; it stays."})
     prefix: str | None = field(
@@ -285,7 +293,15 @@ class JsonFlattenArgs(Params):
         default=1,
         metadata={
             "help": "How many levels of objects become columns: at 2, the keys of an object in the "
-            "object too, as `customer.id`."
+            "object too, as `customer.id`. It goes with no `keys`."
+        },
+    )
+    keys: list[str] | None = field(
+        default=None,
+        metadata={
+            "help": 'The keys to make columns of, in this order, and no others: "no", '
+            '"customer.id" for one in an object, and \'"a.b"\', in quotes, for one with another '
+            "character than letters, digits, _ and -."
         },
     )
 
@@ -299,17 +315,75 @@ class JsonFlattenArgs(Params):
             raise bad_args(
                 "`prefix`: no column's name can begin so", "Leave out the NUL and half characters."
             )
+        if self.keys is not None:
+            self._refuse_keys(self.keys)
+
+    def _refuse_keys(self, keys: list[str]) -> None:
+        if not keys:
+            raise bad_args(
+                "`keys` names no key", "Name at least one, or leave it out to take every key."
+            )
+        if len(keys) > _MOST_KEYS:
+            raise bad_args(
+                f"`keys` has over {_MOST_KEYS:,} entries", "Take them in two steps, one part each."
+            )
+        if self.depth != 1:
+            raise bad_args(
+                "`depth` goes with no `keys`",
+                "Leave it out: a key says itself how deep it is, as customer.id does.",
+            )
+        for n, path in enumerate(map(_read_key, keys), 1):
+            if path is None:
+                raise bad_args(
+                    f"`keys`, entry {n} is no key",
+                    "Write no, or customer.id for a key in an object. One with another character "
+                    "than letters, digits, _ and - goes in double quotes: '\"a.b\"', "
+                    "'customer.\"home town\"'. For what is in a list, use a `json_explode` step.",
+                )
+            if len(self.name(path)) > _MOST_NAME:
+                raise bad_args(
+                    f"`keys`, entry {n}: the column's name has over {_MOST_NAME:,} characters",
+                    "Set a shorter `prefix`, or leave the key out.",
+                )
+        refuse_names("keys", map(self.name, self.paths), keys=False)
+
+    @property
+    def paths(self) -> list[_Path]:
+        """Where the `keys` are, in their order."""
+        return [path for path in map(_read_key, self.keys or ()) if path is not None]
+
+    def name(self, path: _Path) -> str:
+        """What the column of the key at `path` is called."""
+        return (self.prefix or "") + ".".join(map(str, path))
+
+
+def _read_key(key: str) -> _Path | None:
+    """The path of an entry of `keys`, which is written as `path` of `json_explode` is, without the
+    `$.` before it. None for what is no key, a place in a list too."""
+    path = _read_path(f"$.{key}")
+    return None if path is None or any(isinstance(part, int) for part in path) else path
 
 
 def _flattened(args: JsonFlattenArgs, inputs: tuple[Columns, ...]) -> Columns:
     refuse_unknown("column", args.column, inputs[0])
-    return None  # the keys are in the rows
+    if args.keys is None or inputs[0] is None:
+        return None  # the keys are in the rows, or nobody knows the other columns
+    names = [args.name(path) for path in args.paths]
+    for n, name in enumerate(names, 1):
+        refuse_clash(f"`keys`, entry {n}", name, inputs[0], _ANOTHER_PREFIX)
+    return inputs[0] | set(names)
 
 
 def _flatten(args: JsonFlattenArgs, inputs: tuple[Input, ...]) -> Reading:
     (rows,) = inputs
     held = _Json(rows, args.column)
-    keys = _find(held, args.depth)
+    if args.keys is None:
+        keys = _find(held, args.depth)
+        names = _names(rows, keys.own, args)
+    else:
+        over = {path[:n] for path in args.paths for n in range(len(path))}
+        keys = _Keys(sorted(over), args.paths)
+        names = {args.name(path): path for path in args.paths}
     twice = (
         f"coalesce(len(list_filter(json_keys({held.text}, {_paths(keys.opened)}), "
         f"lambda {held.item}: len({held.item}) <> len(list_distinct({held.item})))) > 0, false)"
@@ -331,19 +405,21 @@ def _flatten(args: JsonFlattenArgs, inputs: tuple[Input, ...]) -> Reading:
             "json_unique_keys",
             two,
             f"with a key twice in one object, and nothing says which of them counts: {null}",
-            "Mend it where the JSON is made, or take the first of them with json_get(x, '$.a') in "
-            "an `add` step.",
+            _MEND,
         ),
     )
-    return Reading(Compiled(_with_columns(held, keys, twice, args.prefix or "")), unread)
+    query = _with_columns(held, keys, names, twice, split=args.keys is None)
+    return Reading(Compiled(query), unread)
 
 
-def _with_columns(held: _Json, keys: _Keys, twice: str, prefix: str) -> str:
-    """The SELECT of the input's columns and, in the order of their names, one of each key."""
-    columns = _names(held.rows, keys.own, prefix)
+def _with_columns(
+    held: _Json, keys: _Keys, columns: dict[str, _Path], twice: str, *, split: bool
+) -> str:
+    """The SELECT of the input's columns and of `columns`, each a key's path by its name. `split`
+    says that an object whose keys have columns is in no column itself."""
     if not columns:
         return f"SELECT * FROM {held.rows.view}"
-    opened_too = set(keys.opened)
+    opened_too = set(keys.opened) if split else set()
     both = {path: n for n, path in enumerate((p for p in keys.own if p in opened_too), 1)}
     values, opened = (ident(free_name(name, held.rows)) for name in ("_values", "_opened"))
     ends = [path for path in keys.own if path[-1] == ""]  # DuckDB has a path of its own to these
@@ -431,15 +507,16 @@ def _too_wide(held: _Json) -> HandlerError:
         "JSON_TOO_WIDE",
         f"the JSON in `column` has over {_MOST_KEYS:,} keys, or a key of over {_MOST_NAME:,} "
         "characters: they are more like values than like columns' names",
-        "Make rows of them in a `sql` step: SELECT input.*, one.key, one.value FROM input, "
-        f"json_each(input.{held.column}) AS one.",
+        'Name those you need, as in keys=["no", "customer.id"], or make rows of them all in a '
+        f"`sql` step: SELECT input.*, one.key, one.value FROM input, json_each(CASE WHEN "
+        f"json_valid({held.column}) THEN {held.column} END) AS one.",
     )
 
 
-def _names(rows: Input, paths: Iterable[_Path], prefix: str) -> dict[str, _Path]:
+def _names(rows: Input, paths: Iterable[_Path], args: JsonFlattenArgs) -> dict[str, _Path]:
     """The path of each new column by the column's name, in the order of the names: refused where
     one can be no column's, or is another's."""
-    names = sorted((prefix + ".".join(map(str, path)), path) for path in paths)
+    names = sorted((args.name(path), path) for path in paths)
     before = {name.casefold() for name in rows.columns}
     seen: dict[str, str] = {}
     for name, _ in names:
@@ -447,8 +524,8 @@ def _names(rows: Input, paths: Iterable[_Path], prefix: str) -> dict[str, _Path]
             raise _bad_key(
                 "COLUMN_NOT_NAMED",
                 "a key is empty, blank or holds a NUL: no column can be called so",
-                'Set `prefix`, such as "body_", if it is empty or blank. Else take what you need '
-                "of the other keys with json_get(x, '$.a') in an `add` step.",
+                'Set `prefix`, such as "body_", if it is empty or blank. Else name the keys you '
+                'need, as in keys=["no", "customer.id"].',
             )
         if len(name) > _MOST_NAME:
             raise _bad_key(
@@ -460,15 +537,15 @@ def _names(rows: Input, paths: Iterable[_Path], prefix: str) -> dict[str, _Path]
             raise _bad_key(
                 "DUPLICATE_COLUMNS",
                 f"a key makes a column called {_say(name)}, and there is one already",
-                'Set a `prefix` that makes other names, such as "body_".',
+                _ANOTHER_PREFIX,
             )
         if name.casefold() in seen:
             two = f"{_say(seen[name.casefold()])} and {_say(name)}"
             raise _bad_key(
                 "DUPLICATE_COLUMNS",
                 f"two keys make columns of one name, {two}",
-                "Take each with json_get(x, '$.a') in an `add` step, which gives it a name; `a` "
-                "and `A` are one to a lake.",
+                'Name the keys you need, as in keys=["a"]. A second step can take the other with '
+                "another `prefix`: `a` and `A` are one to a lake.",
             )
         seen[name.casefold()] = name
     return dict(names)

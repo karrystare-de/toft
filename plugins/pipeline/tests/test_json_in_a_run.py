@@ -13,11 +13,13 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from toft.core.errors import HandlerError
 from toft.session import Session
 from toft_pipeline.configs import PipelineConfig
+from toft_pipeline.document import PipelineDocument
 
 from .conftest import ok, real_session, refused
-from .running import Look, Numbers, run
+from .running import Look, Numbers, chain, run
 from .stepping import SECRET, refusal
 
 pytestmark = pytest.mark.filterwarnings("ignore:TEXT_NOT_READ")
@@ -79,12 +81,35 @@ def test_another_day_s_keys_are_refused_and_never_written_beside(lakes):
     error = refused(run(lakes, *steps, named, write), "INVALID_PARAMS")
     assert "column 3 of `columns` is none of its input's" in error.message
     assert table_of(lakes, "sales.flat").num_rows == 1
-    fixed = {"a": "json_get(body, '$.a')", "b": "json_get(body, '$.b')"}
-    ok(run(lakes, steps[0], ("add", {"columns": fixed}), steps[2], write))
-    assert table_of(lakes, "sales.flat").sort_by("a").to_pylist() == [
-        {"day": 1, "a": "1", "b": "2"},
-        {"day": 1, "a": "3", "b": None},
+
+
+def test_with_keys_every_day_goes_into_one_table(lakes):
+    """Whatever a day holds, a broken row and a key that nobody has seen too."""
+    steps = [
+        ("lake", {"table": "sales.bodies"}),
+        ("json_flatten", {"column": "body", "keys": ["a", "o.b"]}),
+        ("select", {"columns": ["day", "a", "o.b"]}),
+        ("write", {"table": "sales.kept"}),
     ]
+    for texts in (['{"a": 1, "o": {"b": 2}}'], ['{"new": 1}', "broken", '{"a": 3}'], ["[1]"]):
+        put(lakes, *texts)
+        run(lakes, *steps).raise_for_error()
+    kept = [tuple(row.values()) for row in table_of(lakes, "sales.kept").to_pylist()]
+    assert sorted(kept, key=str) == [
+        (1, "1", "2"), (1, None, None), (1, None, None), (2, None, None), (3, "3", None),
+    ]  # fmt: skip
+
+
+def test_the_columns_of_keys_are_known_as_the_pipeline_is_saved(lakes):
+    """So a slip in a later step is found there; without `keys` nobody knows them yet."""
+    known = [("lake", {"table": "sales.bodies"}), ("select", {"columns": ["day", "body"]})]
+    slip = ("select", {"columns": ["day", "nope"]})
+    kept = ("json_flatten", {"column": "body", "keys": ["no"], "prefix": "o_"})
+    good = ("select", {"columns": ["day", "o_no"]})
+    PipelineDocument.from_dict(chain(*known, kept, good)).validate()
+    with pytest.raises(HandlerError, match="column 2 of `columns` is none of its input's"):
+        PipelineDocument.from_dict(chain(*known, kept, slip)).validate()
+    PipelineDocument.from_dict(chain(*known, FLAT, slip)).validate()
 
 
 def test_a_dry_run_finds_the_keys_of_the_first_rows(lakes):
@@ -208,11 +233,24 @@ def test_the_query_a_warning_tells_of_shows_the_broken_rows(lakes):
 def test_the_query_a_refusal_tells_of_makes_rows_of_the_keys(lakes):
     """An object whose keys are values has no end of columns."""
     by_day = {f"2026-{n:05}": n for n in range(5000)}
-    table = pa.table({"id": [1, 2], "Body": [json.dumps(by_day), '{"2025-1": "x"}']})
+    texts = [json.dumps(by_day), '{"2025-1": "x"}', "broken", None]
+    table = pa.table({"id": [1, 2, 3, 4], "Body": texts})
     error = refusal(lambda: lakes.pipeline.json_flatten(table, column="Body"))
     assert error.code == "JSON_TOO_WIDE"
     got = lakes.pipeline.sql(table, hinted(error.hint))
     assert got.num_rows == 5001 and got.column_names == ["id", "Body", "key", "value"]
+    assert "keys=[" in str(error.hint)
+
+
+def test_two_keys_of_one_name_are_taken_in_two_steps(lakes):
+    """As the refusal says."""
+    table = pa.table({"id": [1], "body": ['{"a": 1, "A": 2}']})
+    error = refusal(lambda: lakes.pipeline.json_flatten(table, column="body"))
+    assert error.code == "DUPLICATE_COLUMNS" and 'keys=["a"]' in str(error.hint)
+    assert "json_get" not in str(error.hint) and "`prefix`" in str(error.hint)
+    once = lakes.pipeline.json_flatten(table, column="body", keys=["a"])
+    twice = lakes.pipeline.json_flatten(once, column="body", keys=["A"], prefix="big_")
+    assert twice.select(["a", "big_A"]).to_pylist() == [{"a": "1", "big_A": "2"}]
 
 
 @pytest.mark.parametrize(

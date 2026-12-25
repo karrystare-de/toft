@@ -419,7 +419,7 @@ say which group a row is in; without it all rows are one.
 
 | Step | Args | What it does |
 |---|---|---|
-| `json_flatten` | `column`, `prefix`, `depth` | Adds a column for each key of the objects in `column`, in the order of their names, after the columns there are. `prefix` begins each new name. With `depth=2` the keys of an object in the object become columns too, as `customer.id`; with 1, the default, it is one column of JSON. |
+| `json_flatten` | `column`, `prefix`, `depth`, `keys` | Adds a column for each key of the objects in `column`, in the order of their names, after the columns there are. `prefix` begins each new name. With `depth=2` the keys of an object in the object become columns too, as `customer.id`; with 1, the default, it is one column of JSON. With `keys` it adds the columns of these keys, in this order, and no others. |
 | `json_explode` | `column`, `path` | Makes a row of each element of the list at `path`, in the list's order, with the other columns repeated. `column` holds the element then. A row with no list there, or an empty one, stays, with a null. |
 
 ```pycon
@@ -437,6 +437,9 @@ say which group a row is in; without it all rows are one.
 ['id', 'body', 'order_customer.id', 'order_lines', 'order_no', 'order_paid']
 >>> flat.select(["order_customer.id", "order_no", "order_paid"]).to_pydict()
 {'order_customer.id': ['7', None], 'order_no': ['A-1', 'A-2'], 'order_paid': [None, 'true']}
+>>> same = pl.json_flatten(sent, "body", keys=["no", "customer.id", "coupon"])
+>>> same.select(["no", "customer.id", "coupon"]).to_pylist()[0]
+{'no': 'A-1', 'customer.id': '7', 'coupon': None}
 >>> lines = pl.json_explode(sent, "body", "$.lines")
 >>> lines.to_pydict()
 {'id': [1, 1, 2], 'body': ['{"sku":"tea"}', '{"sku":"cup"}', None]}
@@ -447,16 +450,20 @@ say which group a row is in; without it all rows are one.
 [1, 2, 1]
 ```
 
-- **The columns are the keys in the rows, so another day may have others.** A step that names one
-  that no row has is refused, and so is the append of a table with other columns than the lake's
-  (`SCHEMA_MISMATCH`). Where the columns must be the same each time, name them yourself:
-  `add(columns={"no": "json_get(body, '$.no')"})` makes one column whether a row has the key or not.
-  A dry run finds only the keys of the rows it reads.
-- **Its columns are named after what is in the rows,** and a column's name goes to run history and to
+- **For the same columns every day, name them: `keys=["no", "customer.id"]`.** They come in this
+  order whatever the rows hold. A key that a row has not is null, and other keys are left out
+  without a word, so look at the first run for a slip. A key in an object is written with a dot, and
+  one with a dot, a blank or another sign of its own in double quotes, as in `path` below:
+  `keys=['"a.b"', 'customer."home town"']`. A key says itself how deep it is, so `depth` goes with no
+  `keys`. Later steps that name another column are refused as the pipeline is saved.
+- **Without `keys` the columns are the keys in the rows, so another day may have others.** A step
+  that names one that no row has is refused, and so is the append of a table with other columns than
+  the lake's (`SCHEMA_MISMATCH`). A dry run finds only the keys of the rows it reads.
+- **Those columns are named after what is in the rows,** and a column's name goes to run history and to
   the lake. Don't use it on an object whose keys are people's names or addresses.
-  Over 1,000 keys, or one of over 1,000 characters, are `JSON_TOO_WIDE`: the hint has the `sql` step
-  that makes rows of them.
-- **Every value is a text,** as `json_get` gives it, whatever the rows of that day hold: `cast` the
+  Over 1,000 keys, or one of over 1,000 characters, are `JSON_TOO_WIDE`: name those you need, or make
+  rows of them with the `sql` step in the hint.
+- **Every value is a text,** whatever the rows of that day hold: `cast` the
   columns that are numbers or days. A text has no quotes, a list or an object is JSON, and true is
   `true`. A number keeps each of its digits: one of 16 signs or more is as it was written, a shorter
   one as DuckDB writes it (`1.50` is `1.5`). A null in the JSON is null.
@@ -471,7 +478,8 @@ say which group a row is in; without it all rows are one.
   `$` alone. A key with another character than letters, digits, `_` and `-` is in quotes:
   `$."order lines"`. For the lists in each element of a list, use the step twice.
 - **Two names that are one:** a key that would make a column the table has already, or two that
-  differ in case alone, are refused (`DUPLICATE_COLUMNS`). A `prefix` helps against the first.
+  differ in case alone, are refused (`DUPLICATE_COLUMNS`). A `prefix` helps against the first, and
+  `keys` against the second.
 - **A list or a struct is no text.** Write it as JSON first: `add(columns={"tags": "to_json(tags)"})`.
 - **The place of an element** in its list is not kept, but the order is: a `window` step numbers the
   lines, as in the example, by a column that says which row they come from.

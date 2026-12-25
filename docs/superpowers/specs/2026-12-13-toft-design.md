@@ -6623,7 +6623,7 @@ Every step is also a direct function, but the sources, `write` and `var`.
 | Combining | `join(left, right, on, how=inner\|left\|full\|anti\|semi)`, `union(by_name=True)`, `lookup(column, mapping, on_missing=error\|null)`, or `lookup(input, table, column=..., key=..., value=...)` with a second input to look in |
 | Shape | `group_by(keys, agg={out: "sum(x)"})` with `rollup=True` / `cube=True` / `grouping_sets=[...]` and a `level` column, `pivot(on, values, agg)`, `unpivot(columns, name, value)`, `explode(list column)` |
 | Analytics | `window` with `row_number`, `rank`, `dense_rank`, `lag`/`lead`, `first`/`last`, cumulative `sum`/`count`/`min`/`max`/`product`, moving average; `ratio_to_total(col, per)`; `pct_change(col, order_by, per)`; geometric mean (`geomean`), compound growth (`cagr`) |
-| JSON | `json_flatten(column, prefix=None, depth=1)`, `json_explode(column, path)` *(ticket 90)* |
+| JSON | `json_flatten(column, prefix=None, depth=1, keys=None)`, `json_explode(column, path)` *(ticket 90)* |
 | XML | `xml_get(col, path)`, `xml_explode(col, path, fields)`: parsed in Python with `defusedxml`; paths are an XPath subset (element steps, `//`, `@attr`, `text()`) |
 | Escape hatch | `sql("select ... from input")`; inputs are visible as views by step id, and as `input`, or `input_1`, `input_2` when there are several; only one `SELECT` statement is allowed, using the old statement-type check (`toft.core.sql`) |
 | Checks | the rules of "Quality rules" but `relationship`, which reads another table, each `level="error"\|"warn"` (an error stops the run); they are compiled by `toft.core.rules` and run on the step's Parquet with the run's DuckDB, in the run's process (main or the pipeline's runtime), with no dataset call |
@@ -6824,15 +6824,21 @@ an example.
   holds, one question for each level of objects, before the step's own SELECT. The columns come in
   the order of their names, whichever thread found a key first. They are the one case where a
   column's name is not written by somebody: the ticket asks for it, and the README says that keys
-  which are people's names go to run history as such. *Rejected:* a list of the keys as an arg, which
-  `add` with `json_get` is.
+  which are people's names go to run history as such.
+- **`keys` is the way to the same columns every day.** `keys=["no", "customer.id"]` makes these
+  columns, in this order, whatever the rows hold, so nothing is looked for first and a later step is
+  tested against them as the pipeline is saved. A missing key is null, a broken row is null and
+  counted as without `keys`, and other keys are left out. An entry is written as `path` of
+  `json_explode` is, without the `$.`: one grammar, with quotes for a key that has a dot in it. None,
+  one twice, and one that would be a column there is are refused as the pipeline is saved, and so is a
+  `depth` beside them. *Rejected:* `json_get` in an `add` step, which was the advice before: it fails
+  the run on one broken row, rounds a long number, and takes the first of two equal keys.
 - **At most 1,000 keys, of 1,000 characters each.** DuckDB goes through an object's keys once for
   each one asked for, so 2,000 rows of 1,000 keys take 5 s and of 4,096 over a minute; and an object
   that wide has values for keys, which belong in rows.
 - **Another day may have other columns.** A later step that names a missing one is refused, and an
-  append is `SCHEMA_MISMATCH`: nothing is written beside what was there. For columns that stay the
-  same the README names `add` with `json_get`.
-- **Every new value is a text,** as `json_get` gives it. *Rejected:* a type found in the rows, which
+  append is `SCHEMA_MISMATCH`: nothing is written beside what was there.
+- **Every new value is a text.** *Rejected:* a type found in the rows, which
   is another one the day a number is `"n/a"`, and rounds an id of 20 digits.
 - **No digit is lost.** DuckDB reads a number with a point or an exponent as a DOUBLE:
   `19.990000000000000000001` became 19.99 without a word. So a number of 16 signs or more, or
