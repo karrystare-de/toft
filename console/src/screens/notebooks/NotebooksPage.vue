@@ -117,7 +117,7 @@ const noCode = computed(() => archived.value ?? (inCode.value ? 'VS Code is bein
 // -- the focus: Stop and Start go with what they did
 
 const heading = useTemplateRef('heading')
-followLost([server, starting, lab, missing], () => heading.value)
+followLost(() => [server.value, starting.value, lab.value, missing.value], () => heading.value)
 
 // -- the place for it
 

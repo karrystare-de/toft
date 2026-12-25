@@ -34,6 +34,7 @@ CI builds the page again and fails when it is not what is committed.
 | `src/screens/designs/` | The design space. A design's page is the document's (`screens/documents/DocumentPage.vue`), with these parts around the text; `design.ts` (`useDesign`) has its baseline and its checklist, asked for apart from the text. The parts come in one file of their own (`pages.ts`), so others import them from `load.ts` there. |
 | `src/screens/documents/fresh.ts` | What a document's page opens with: the cursor in a new one's text, or at a section. In the page's memory, for once: a heading is never in an address. |
 | `src/screens/documents/InText.vue` | What a text shows of the library (`embedded.ts` asks for the links in sight), and files that are pasted or dropped in it (`bringing.ts`). Loaded with the first `![[` or the first file. |
+| `src/screens/notebooks/`, `public/lab.js` | JupyterLab in the page: `frames.ts` keeps one frame for each level, `LabFrames.vue` lays it, and `lab.js` runs in JupyterLab's own page. |
 | `src/screens/library/` | Loaded when it is opened (`load.ts`). `copying.ts`: the files on their way, which go on while the reader is elsewhere in the console. `sending.ts`: one file in one request. `weighing.ts`: what the server says of files before one is sent. `PdfView.vue` is the one place with a frame in it. |
 | `src/drops.ts` | Whether what is dragged or pasted has files. |
 | `src/components/` | The parts screens are made from. A `toft` command is a `TypedCommand`, so it works as it is typed. `SqlEditor`: SQL to read and to edit. `DataGrid`: rows of data by the thousand, with the arrows, of which only what is in sight is drawn (`src/grid.ts`). `DiffTable`: what changed between two texts, by line. `KeysWhile`: the keys of a part of a page, only while it shows. `OwnKeys`: a menu's, before the page's until it goes. |
@@ -68,7 +69,7 @@ CI builds the page again and fails when it is not what is committed.
 
 Its server part comes first: "Add a screen" in the server's README. Then:
 
-1. Write its view, `src/screens/<name>/<Name>Page.vue`. It gets `level`, and each `:name` of its
+1. Write its view, `src/screens/<name>/<Name>Page.vue` (Recipes, here, is made up). It gets `level`, and each `:name` of its
    address, as props. It is made anew for each level and address, so it needs no clearing.
 
    ```vue
@@ -84,19 +85,19 @@ Its server part comes first: "Add a screen" in the server's README. Then:
    const props = defineProps<{ level: string }>()
    const found = shallowRef<{ id: string; name: string }[]>([])
    useKept('found', found) // back gives it at once
-   const { now } = usePoll<{ notebooks: { id: string; name: string }[] }>({
-     ask: (signal) => get(inLevel(props.level, 'notebooks'), {}, signal),
-     got: (answer) => { found.value = answer.notebooks },
+   const { now } = usePoll<{ recipes: { id: string; name: string }[] }>({
+     ask: (signal) => get(inLevel(props.level, 'recipes'), {}, signal),
+     got: (answer) => { found.value = answer.recipes },
      every: () => 5000, // null: only when something changes
    })
    // a run, then a notice whose Undo takes back that run (`artifacts.undo`), and `now()`
    const { change, making } = useChanges(() => props.level, now)
-   const star = (id: string) => change(['notebooks', id, 'tag'], { tags: ['star'] }, 'Tagged it star.')
+   const star = (id: string) => change(['recipes', id, 'tag'], { tags: ['star'] }, 'Tagged it star.')
    </script>
 
    <template>
      <section class="page">
-       <h1>Notebooks</h1>
+       <h1>Recipes</h1>
        <div v-for="one in found" :key="one.id">
          {{ visible(one.name) }} <KeyButton alike small :unavailable="making" @press="star(one.id)">Star</KeyButton>
        </div>
@@ -112,7 +113,7 @@ Its server part comes first: "Add a screen" in the server's README. Then:
    const text = typing('text') // v-model of a text field; one('type') of a ChoiceRow
    const { rows, more, loadOlder } = useList<Row, typeof filters.value>({
      question: () => filters.value,
-     ask: (of, before, signal) => get(inLevel(props.level, 'notebooks'), { ...of, before }, signal),
+     ask: (of, before, signal) => get(inLevel(props.level, 'recipes'), { ...of, before }, signal),
      id: (row) => row.id,
      every: () => 5000,
    })
@@ -125,17 +126,17 @@ Its server part comes first: "Add a screen" in the server's README. Then:
 
    ```ts
    {
-     number: 25, label: 'Notebooks', path: 'notebooks',
-     about: 'Every notebook, and what each is linked to.',
+     number: 35, label: 'Recipes', path: 'recipes',
+     about: 'Every recipe, and what each is linked to.',
      pages: [
-       { path: 'notebooks', view: NotebooksPage, title: 'Notebooks' },
-       { path: 'notebooks/:id', view: NotebookPage, title: 'Notebook' }, // useTitle gives its name, once known
+       { path: 'recipes', view: RecipesPage, title: 'Recipes' },
+       { path: 'recipes/:id', view: RecipePage, title: 'Recipe' }, // useTitle gives its name, once known
      ],
    }
    ```
 
    Its navigation entry is no longer grey, its addresses work, and switching level stays on it. In
-   Global it says how many runs each level had; `across: NotebooksAcross` shows something else there,
+   Global it says how many runs each level had; `across: RecipesAcross` shows something else there,
    made of `shell/AcrossLevels.vue`: counts, never a name. A page with `global: true` shows itself
    there, at `/global/PATH`, without a `level`: Tenants and settings, which is of no one level.
 
@@ -148,7 +149,7 @@ Its server part comes first: "Add a screen" in the server's README. Then:
    under a comment with the screen's name, and put that in `OWN` in `tests/styles.test.ts`: it fails when
    another page has one of them.
 
-3. Test it through the whole page: `await open('/l/acme/notebooks', { '/api/levels/acme/notebooks': … })`
+3. Test it through the whole page: `await open('/l/acme/recipes', { '/api/levels/acme/recipes': … })`
    gives a page to read, `click` and `press` keys on, and what the server was asked. An error the
    page throws fails its test. What an empty level answers to every page is in `NOTHING`
    (`tests/page.ts`); give each address of the screen its line in `SAMPLES`
@@ -201,6 +202,15 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   (`data:`), so nothing a text says runs, is a link or asks another host. Its text stays above it,
   which is also what it says to a screen reader, and a fault shows under the last picture there was.
   A new Mermaid version, which `package.json` pins, is looked at again with `tests/diagrams.test.ts`.
+- **JupyterLab is over the page, not in it** (`screens/notebooks/frames.ts`): a frame that is taken from
+  the page or moved in it loads anew, and what was not saved is lost. So each level's frame stays
+  where `LabFrames.vue` has it, under the whole console, and is laid over the place that the screen
+  keeps for it, or is hidden and `inert`. It is on another address, so the page can't look into it:
+  `public/lab.js`, which the server puts into JupyterLab's page, tells what is open and hands the
+  console's keys over. What it says is another program's text, and may be a cell's own: only those keys
+  and names are taken from it. JupyterLab asks for the keyboard whenever it likes, and gets it only
+  once the reader is in there. Look at this again in a real browser with another JupyterLab: a test has
+  no second page.
 - **CodeMirror reads a typed letter back from the page**, and 6.44.5 still forgets the line break
   behind a block (`block: true`) that stands between two lines. So a drawing stands in its fence's
   last line. The gap above the drawn part of a long text is such a block as well: when several lines
