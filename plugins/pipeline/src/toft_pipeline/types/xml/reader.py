@@ -209,7 +209,9 @@ def _refuse_default(
         raise _NotFilledIn
 
 
-# The use of an entity, but for the five that XML has itself, in the group; or what holds none
+# The use of an entity, but for the five that XML has itself, in the group; or what holds none.
+# Only for the part of a document behind its DOCTYPE, and once the parser took it: there each of
+# these signs is a real one, and what it opens is closed, so no part is looked through twice
 _ENTITY = re.compile(
     rb"<!\[CDATA\[.*?\]\]>|<!--.*?-->|<\?.*?\?>"
     rb"|(&(?!(?:amp|lt|gt|quot|apos);)[^\s#&;<][^\s&;<]*;)",
@@ -284,15 +286,15 @@ def _parser() -> Callable[[pa.Buffer, _Paths | None, _Paths, Found], _Document |
         parser = DefusedXMLParser(target=object(), encoding="utf-8")
         expat = parser.parser
         document = _Document(expat, each, fields, text.size)
-        declares: list[str] = []
+        content: list[int] = []  # where the DOCTYPE ends, if there is one
         expat.StartElementHandler, expat.EndElementHandler = document.start, document.end
         expat.DefaultHandlerExpand = None  # it is told of each text that nobody listens for
         expat.AttlistDeclHandler = _refuse_default
-        expat.StartDoctypeDeclHandler = lambda name, *_: declares.append(name)
+        expat.EndDoctypeDeclHandler = lambda: content.append(expat.CurrentByteIndex)
         try:
             parser.feed(text)
             parser.close()
-            if declares and any(match[1] for match in _ENTITY.finditer(text)):
+            if content and any(match[1] for match in _ENTITY.finditer(text, content[0])):
                 raise _NotFilledIn
         except ParseError as exc:
             exc.with_traceback(None)  # ElementTree keeps it where it raised it, with what is there
@@ -304,7 +306,8 @@ def _parser() -> Callable[[pa.Buffer, _Paths | None, _Paths, Found], _Document |
         else:
             return document
         finally:  # each has the other: without this a document would stay until Python looks for it
-            expat.StartElementHandler = expat.EndElementHandler = expat.CharacterDataHandler = None
+            expat.StartElementHandler = expat.EndElementHandler = None
+            expat.CharacterDataHandler = expat.EndDoctypeDeclHandler = None
         return None
 
     return parse

@@ -320,9 +320,19 @@ def test_a_doctype_that_declares_nothing_is_read(lakes):
     text = '<!DOCTYPE cXML SYSTEM "http://127.0.0.1:9/cXML.dtd"><cXML b="&lt;">1&#38;&amp;</cXML>'
     began = time.perf_counter()
     assert got(lakes, "/cXML", text, "<!DOCTYPE cXML><cXML>2</cXML>") == ["1&&", "2"]
-    text = "<!DOCTYPE a><a><!-- &b; --><?c &b;?><![CDATA[&b;]]></a>"  # no entity in any
-    assert got(lakes, "/a", text) == ["&b;"]
     assert time.perf_counter() - began < 30
+    # no entity in any of these
+    text = "<!DOCTYPE a SYSTEM 'x&b;y'><a><!-- &b; --><?c &b;?><![CDATA[&b;]]></a>"
+    assert got(lakes, "/a", text) == ["&b;"]
+
+
+@pytest.mark.parametrize("sign", ["<!--", "<?", "<![CDATA["])
+def test_a_doctype_of_a_million_signs_takes_no_minutes(sign):
+    documents = reader.Documents(None, [read_path("x", "/a")])
+    text = f"<!DOCTYPE a SYSTEM '{sign * 250_000}'><a>x</a>"
+    began = time.perf_counter()
+    assert documents.read(pa.py_buffer(text.encode())) == (1, [{0: "x"}])
+    assert time.perf_counter() - began < 10
 
 
 # -- documents made to do harm ------------------------------------------------------------------
@@ -338,6 +348,8 @@ UNSAFE = {
     "a file outside": '<!DOCTYPE a [<!ENTITY b SYSTEM "file:///etc/passwd">]><a>&b;</a>',
     "a DTD's own": '<!DOCTYPE a [<!ENTITY % b SYSTEM "http://127.0.0.1:9/b"> %b;]><a>1</a>',
     "one a DTD outside may have": '<!DOCTYPE a SYSTEM "http://127.0.0.1:9/a.dtd"><a>1&nbsp;</a>',
+    "one behind what looks like a comment": '<!DOCTYPE a SYSTEM "<!--"><a>1&e;<!-- --></a>',
+    "one behind what looks like a PI": "<!DOCTYPE a SYSTEM '<?'><a>1&e;<?b ?></a>",
     "and in an attribute": '<!DOCTYPE a SYSTEM "http://127.0.0.1:9/a"><a b="&eacute;">1</a>',
     "a default for each element": '<!DOCTYPE a [<!ATTLIST b c CDATA "'
     + "y" * 100_000
