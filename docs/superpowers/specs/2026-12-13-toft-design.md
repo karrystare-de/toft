@@ -1691,7 +1691,8 @@ after it.
   leave), `runs.show`, `runs.recent`, `runs.log`, `runs.cancel`, `runs.rerun`,
   `runs.preset_save`, `runs.preset_run`, `runs.presets` and `runs.preset_show`; and for modules,
   hidden, `runs.touching` (the last runs that changed one of each group of artifacts) and
-  `runs.named` (what some runs were) *(ticket 64)*. `runs.show` says of a run that goes on how long it
+  `runs.named` (what some runs were) *(ticket 64)*, and `runs.ended` (those that ended well since a
+  moment, for what an undo would go back past) *(ticket 118)*. `runs.show` says of a run that goes on how long it
   usually takes: the middle of the last ten of its operation about the same thing, from the third on,
   and nothing when more than a third of them took under half or over twice that *(call, ticket 118)*.
   `runs.list --where KEY=VALUE` filters on a key run history keeps, compared as text; `true` or

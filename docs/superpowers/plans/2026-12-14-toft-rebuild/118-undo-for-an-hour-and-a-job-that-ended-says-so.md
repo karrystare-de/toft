@@ -36,5 +36,11 @@ ended or failed says so on any page.
 - The key itself moves into the table of ticket 113 when that one lands.
 - 2026-12-25, as built: every call that a page started is followed, not only jobs. A change is
   taken back by the module that made it; archiving a vault profile has no Undo, as its secret is
-  deleted. The documents and the library take a change back from the page's memory only: a
-  `docs.undo` for them is a ticket of its own, if it is wanted.
+  deleted.
+- 2026-12-25, after both reviews: a press is about the newest change, and takes back that very
+  thing as it was left, or nothing (design, "Undo reaches back"). The page gives a run's id and
+  nothing else. For what no module keeps (documents, the library, queries, saved views, notes,
+  contracts, presets, archiving a tenant, a backup) the console remembers it, in memory and for the
+  hour (`console/backs.py`), so a console that is started again can only name those. To have them
+  outlive that, or undone in a terminal, each module would need an `undo` of its own: a ticket of its
+  own, if it is wanted.
