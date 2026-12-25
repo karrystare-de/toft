@@ -15,7 +15,8 @@ import pytest
 from toft_pipeline.types.xml import reader
 from toft_pipeline.xml_paths import read_path
 
-from .stepping import SECRET, all_refuse, both_refuse, same
+from .stepping import SECRET, all_refuse, both_refuse, same, shown
+from .test_direct import PLAIN
 
 pytestmark = pytest.mark.filterwarnings("ignore:TEXT_NOT_READ")
 
@@ -518,6 +519,17 @@ def test_xml_explode_makes_a_row_of_each_element(lakes):
             for n, tags in ((2, []), (3, None), (4, ["c"]))
         ),
     ]
+
+
+@pytest.mark.parametrize("kind", PLAIN)
+def test_a_column_of_any_type_is_repeated_as_explode_repeats_it(lakes, kind):
+    rows = len(PLAIN[kind])
+    table = pa.table({"n": range(rows), "c": PLAIN[kind]})
+    twice = table.append_column("b", pa.array([["1", "2"]] * rows, pa.list_(pa.string())))
+    texts = table.append_column("b", pa.array(["<a><b>1</b><b>2</b></a>"] * rows, pa.string()))
+    args = {"column": "b", "path": "/a/b", "fields": {"b": "text()"}}
+    made = same(lakes, texts, "xml_explode", **args)
+    assert shown(made) == shown(lakes.pipeline.explode(twice, "b"))
 
 
 def test_the_elements_come_in_the_document_s_order_and_each_once(lakes):

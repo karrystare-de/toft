@@ -130,6 +130,21 @@ def test_the_rows_a_warning_tells_of_are_found_as_it_says(lakes):
     assert made["total"].to_pylist() == ["43.85"]
 
 
+def test_bytes_are_made_text_as_the_hint_says(lakes):
+    Numbers.held = (pa.table({"id": [1, 2], "body": [ORDER.encode(), b"<order/>"]}),)
+    decode = ("sql", {"query": "SELECT * REPLACE (decode(body) AS body) FROM input"})
+    seen: list[list[Any]] = []
+
+    def look(folder: Path) -> None:
+        seen.append(pq.read_table(folder / "s3.parquet")["total"].to_pylist())
+
+    Look.act = look
+    ok(run(lakes, ("numbers", {"n": 1}), decode, TOTAL, ("look", {})))
+    assert seen == [["43.85", None]]
+    error = refused(run(lakes, ("numbers", {"n": 1}), TOTAL, ("look", {})), "INVALID_PARAMS")
+    assert "decode(body)" in error.hint
+
+
 # -- what it needs installed ----------------------------------------------------------------------
 
 
