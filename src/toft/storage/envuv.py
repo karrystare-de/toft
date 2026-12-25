@@ -98,9 +98,10 @@ class _Kept:
         *,
         tail: deque[str] | None = None,
         stdout: IO[bytes] | None = None,
+        keeps: str | None = None,
     ) -> int:
         try:
-            code = self.runner.spawn_in(root, argv, env, tail=tail, stdout=stdout)
+            code = self.runner.spawn_in(root, argv, env, tail=tail, stdout=stdout, keeps=keeps)
         except OSError as exc:
             if path_too_long(exc):
                 raise too_long("uv can't start") from None

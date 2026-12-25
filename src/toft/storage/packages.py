@@ -20,7 +20,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import plain_packages
 from toft.core.params import Params
 from toft.dispatch import Outcome, Request
-from toft.storage import scopes, template, uv
+from toft.storage import putback, scopes, template, uv
 from toft.storage.catalog import OutdatedThen, ScopeRow, StorageCatalog, now
 from toft.storage.configs import PYTHON_VERSION
 from toft.storage.projects import (
@@ -39,6 +39,9 @@ _PACKAGES = {
     "help": "Packages from the index, each with an optional version, e.g. polars 'httpx>=0.27'.",
     "positional": True,
 }
+
+
+VERSION_GOES_ON = "uv is writing the project's new version in its files."
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -101,7 +104,8 @@ class PackageHandler(ProjectHandler):
         first = self.before(p, row, self.folder(row, root))
         project = self.prepare(row, root)
         try:
-            report = self.act(p, project, first)
+            with putback.as_it_was(project, self.asks(p, first)):
+                report = self.act(p, project, first)
         except uv.UvFailed as e:
             failed = {"scope": row.name, **self.call_report(p, first), "exit_code": e.exit_code}
             return Outcome(
@@ -118,8 +122,13 @@ class PackageHandler(ProjectHandler):
         anything starts, and before the run's variables are made."""
         return None
 
+    def asks(self, p: Any, first: Any) -> putback.Asked:
+        """What the call asks uv to write in the project's files."""
+        return putback.NOTHING
+
     def act(self, p: Any, project: uv.Project, first: Any) -> dict[str, Any]:
-        """Run uv on the project: the report, after the scope."""
+        """Run uv on the project: the report, after the scope. Ended part way (Cancel, Ctrl-C),
+        the project's files are put back as they were (`putback.as_it_was`)."""
         raise NotImplementedError
 
     def uv_on_project(self, project: uv.Project, command: str, *flags: str) -> int:
@@ -135,13 +144,14 @@ class PackageHandler(ProjectHandler):
         self, p: PackagesParams, project: uv.Project, command: str, *flags: str
     ) -> dict[str, Any]:
         """`uv COMMAND` on the project, then toft's own sync; with `dry_run`, only what it
-        would change in uv.lock (`uv.dry_run`)."""
+        would change in uv.lock (`putback.dry_run`)."""
         words = on_project(project, command, *flags)
         failed = partial(uv.uv_failed, project.scope, command)
         report: dict[str, Any] = {"packages": list(p.packages)}
         if p.dry_run:
             kept = dry_run_folder(self.tenant, project.row)
-            changes = uv.dry_run(self, project, words, failed, kept)
+            asked = self.asks(p, None)
+            changes = putback.dry_run(self, project, words, failed, kept, asked)
             return {**report, "dry_run": True, "changes": changes, "exit_code": 0}
         uv.run_uv(self, project, words, failed)
         return {**report, "exit_code": uv.sync(self, project)}
@@ -203,6 +213,12 @@ class Uv(PackageHandler):
     def call_report(self, p: UvParams, first: uv.UvCommand) -> dict[str, Any]:
         return {"command": first.name}
 
+    def asks(self, p: UvParams, first: uv.UvCommand) -> putback.Asked:
+        named = tuple(word for word in first.rest if not word.startswith("-"))
+        if first.name == "python pin":
+            return putback.Asked(python=named[0] if named else None)
+        return putback.Asked(named if first.name in ("add", "remove") else ())
+
     def act(self, p: UvParams, project: uv.Project, first: uv.UvCommand) -> dict[str, Any]:
         command = first
         given: list[str] = []
@@ -216,7 +232,8 @@ class Uv(PackageHandler):
             given.append("--no-sync")  # toft syncs: the project's code never sees the index
         words = [*command.words, *given, *command.rest]
         failed = partial(uv.uv_failed, project.scope, command.name)
-        code = uv.run_uv(self, project, words, failed)
+        keeps = VERSION_GOES_ON if command.name == "version" else None
+        code = uv.run_uv(self, project, words, failed, keeps=keeps)
         if command.name in ("add", "remove") and not {"--no-sync", "--frozen"} & command.options:
             uv.sync(self, project)
         return {"command": command.name, "exit_code": code}
@@ -232,6 +249,9 @@ class Add(PackageHandler):
     def before(self, p: PackagesParams, row: ScopeRow, folder: ProjectFolder) -> None:
         _need_packages(p, row.name, "add")
 
+    def asks(self, p: PackagesParams, first: None) -> putback.Asked:
+        return putback.Asked(p.packages)
+
     def act(self, p: PackagesParams, project: uv.Project, first: None) -> dict[str, Any]:
         return self.change(p, project, "add")
 
@@ -245,6 +265,9 @@ class Remove(PackageHandler):
 
     def before(self, p: PackagesParams, row: ScopeRow, folder: ProjectFolder) -> None:
         _need_packages(p, row.name, "remove")
+
+    def asks(self, p: PackagesParams, first: None) -> putback.Asked:
+        return putback.Asked(p.packages)
 
     def act(self, p: PackagesParams, project: uv.Project, first: None) -> dict[str, Any]:
         return self.change(p, project, "remove")
@@ -344,20 +367,19 @@ class PythonPin(PackageHandler):
     params_cls = PinParams
     history_keys = ("python", "exit_code")
 
+    def asks(self, p: PinParams, first: None) -> putback.Asked:
+        return putback.Asked(python=p.python)
+
     def act(self, p: PinParams, project: uv.Project, first: None) -> dict[str, Any]:
         self.refuse_unknown_python(project, p.python)
-        version = project.files / PYTHON_FILE
-        kept = version.read_bytes() if version.is_file() else None
+        before = putback.Before(project, self.asks(p, first))
         failed = partial(uv.uv_failed, project.scope, "python pin")
         uv.run_uv(self, project, ["python", "pin", p.python], failed)
         pinned = dataclasses.replace(project, python=self.python(project.row))  # uv's own
         try:
             code = uv.sync(self, pinned)
         except uv.UvFailed as e:  # the pin goes back: the project is left as it was
-            if kept is None:
-                version.unlink(missing_ok=True)
-            else:
-                version.write_bytes(kept)
+            before.put_back()
             hint = f"toft put {PYTHON_FILE} back to {project.python}. {e.hint}"
             raise uv.UvFailed(e.code, e.message, hint, e.exit_code) from None
         return {"python": pinned.python, "exit_code": code}

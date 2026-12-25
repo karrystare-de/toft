@@ -38,6 +38,7 @@ class Spawned:
     cwd: Path
     env: dict[str, str]
     hide: tuple[str, ...] = ()
+    keeps: str | None = None  # why it can't be cancelled
 
 
 SYNC_STEPS = ("sync", "pip")  # the commands of toft's own sync
@@ -54,7 +55,8 @@ class Recorder:
     output: tuple[str, ...] = ()  # the lines every other call shows
 
     def __call__(self, argv, *, cwd, env, hide=(), tail=None, stdout=None, waits_for=None) -> int:
-        self.calls.append(Spawned(list(argv), Path(cwd), dict(env), tuple(hide)))
+        keeps = waits_for.keywords["keeps"]  # of `HandlerContext.waits_for`
+        self.calls.append(Spawned(list(argv), Path(cwd), dict(env), tuple(hide), keeps))
         if argv[1] in SYNC_STEPS:
             return self.sync_exit_code
         if tail is not None:
@@ -103,6 +105,21 @@ def test_run_runs_a_task_in_the_project_folder_and_venv(d, project, uv, spawned)
     report = ok(d.dispatch("storage.run", scope="p", task="load", args=("--day", "1")))
     assert task_words(spawned.last, project, uv) == ["python", "-m", "p", "--all", "--day", "1"]
     assert report == {"scope": "p", "task": "load", "command": "python -m p --all", "exit_code": 0}
+
+
+def test_a_task_that_writes_the_projects_files_goes_on_to_its_end(d, project, spawned):
+    """One that was cancelled as ruff writes a file would leave that cut off. The sync before it
+    can be cancelled, and so can a task of the owner's own."""
+    for operation, params, goes_on in (
+        ("storage.format", {}, True), ("storage.format", {"check_": True}, False),
+        ("storage.lint", {}, False), ("storage.lint", {"args": ("--fix",)}, True),
+        ("storage.test", {}, False), ("storage.run", {"task": "load"}, False),
+    ):  # fmt: skip
+        spawned.calls.clear()
+        ok(d.dispatch(operation, scope="p", **params))
+        *syncs, task = spawned.calls
+        assert (task.keeps is not None) == goes_on, operation
+        assert syncs and not any(call.keeps for call in syncs)
 
 
 def test_lint_format_and_test_run_their_tasks_and_pass_words_on(d, project, uv, spawned):

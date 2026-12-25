@@ -115,6 +115,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "storage.list": {},
     "storage.project_files": {"scope": "work/fx"},
     "storage.project_look": {"scope": "work/fx"},
+    "storage.project_place": {"scope": "work/fy"},
     "storage.projects": {},
     "storage.projects_git": {},
     "storage.copy_limits": "a child of docs.library_plan",
@@ -203,6 +204,7 @@ def _filled(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator
         s.dispatch("dataset.annotate", **noted).raise_for_error()
         saved = {"name": "orders", "sql": "SELECT * FROM raw", "engine": "sqlite"}
         s.dispatch("query.save", **saved).raise_for_error()
+        s.dispatch("storage.create", scope="work/fx", kind="project").raise_for_error()
         add_profile(s, "app", "sqlite", settings={"path": str(folder / "app.db")})
         for table in ("raw.a", "raw.b"):
             read = {"op": "lake", "args": {"table": table}}
@@ -275,9 +277,6 @@ def test_each_operation_that_says_it_only_reads_has_a_case_here():
 
 @pytest.mark.parametrize("operation", [n for n, given in CASES.items() if isinstance(given, dict)])
 def test_it_changes_nothing(level, operation):
-    if operation.startswith("storage.project"):  # made for these alone: it takes git a second
-        with Session("acme") as s:
-            s.dispatch("storage.create", scope="work/fx", kind="project").raise_for_error()
     # the tenant commands run without a tenant, as the console calls them
     acme = TenantContext.at(toft_home(), "acme") if MARKED[operation].needs_tenant else None
     with Dispatcher(acme, {}, NullRunStore(), session_id=new_id()) as d:

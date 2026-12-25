@@ -8,8 +8,8 @@ moment passes in which it runs, or waits to run, outside it. Windows only.
   say to break away from those.
 - `give(job, process)`: a handle to the job in a process that runs in it, which then lasts as
   long as that process does.
-- `around(process)`: a job object around a process that Python started, to end it with what it
-  starts from then on. Closing it ends nothing.
+- `around(process)`: a job object around a process that Python started and that has yet to run
+  (`SUSPENDED`), to end it with what it starts. Closing it ends nothing. `run(process)` lets it run.
 
 Python's own `CreateProcess` (`subprocess`) knows no job list, and a process that joins a job
 after it was created is outside it until then: whoever created it can die in between.
@@ -25,6 +25,7 @@ from ctypes import wintypes
 
 from toft.core.processes import kernel32
 
+SUSPENDED = 0x00000004  # CREATE_SUSPENDED: a process that runs nothing until it is let
 _EXTENDED_LIMIT_INFORMATION = 9  # JobObjectExtendedLimitInformation
 _KILL_ON_JOB_CLOSE = 0x00002000
 _BREAKAWAY_OK = 0x00000800
@@ -110,13 +111,23 @@ def create(name: str | None) -> int:
 def around(process: int) -> int:
     """A handle to a new job object with `process` (a handle to it) in it: what it starts from
     now on is in it too, but what asks to break away, as a job's worker does. OSError when
-    Windows refuses, as it does for a process that has ended."""
+    Windows refuses."""
     job = _made(None, _BREAKAWAY_OK)
     if not kernel32().AssignProcessToJobObject(job, process):
         error = _win_error()
         kernel32().CloseHandle(job)
         raise error
     return job
+
+
+def run(process: int) -> None:
+    """Let `process` run, which was created `SUSPENDED`. Python closes the handle to its thread,
+    which `ResumeThread` would take; this is how a debugger lets a whole process go on. OSError
+    when Windows refuses."""
+    ntdll = ctypes.WinDLL("ntdll")  # type: ignore[attr-defined]
+    status = ntdll.NtResumeProcess(wintypes.HANDLE(process))
+    if status != 0:
+        raise OSError(f"Windows did not let the process run (status {status & 0xFFFFFFFF:#010x})")
 
 
 def _made(name: str | None, limits: int) -> int:

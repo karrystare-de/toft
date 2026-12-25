@@ -9,8 +9,10 @@ use `Standing`. A part that can't be read is a warning with its fix, and the res
 
 from __future__ import annotations
 
+import contextlib
+import os
 import subprocess
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -25,7 +27,7 @@ from toft.core.tenant import TenantContext
 from toft.dispatch import Outcome, Request
 from toft.storage import scopes, temp_folders, template, uv
 from toft.storage.browsing import listed_in, place_of, shown_entry
-from toft.storage.catalog import ScopeRow, read_catalog
+from toft.storage.catalog import OutdatedThen, ScopeRow, TaskResult, read_catalog
 from toft.storage.configs import ProjectKind
 from toft.storage.projects import (
     GIT_READS,
@@ -42,6 +44,7 @@ from toft.storage.projects import (
     git_folder,
     git_output,
     known_debug_port,
+    may_hold_submodules,
     read_toml,
     refuse_config_commands,
 )
@@ -71,6 +74,18 @@ CHANGED = {"A": "new", "D": "deleted", "R": "renamed", "C": "new"}
 
 def issue_of(e: HandlerError) -> Issue:
     return Issue.from_error(e)
+
+
+@contextlib.contextmanager
+def the_rest_shows(row: ScopeRow, problems: list[Issue]) -> Iterator[None]:
+    """Why a part of project `row` can't be read is added to `problems`: its other parts, and the
+    other projects, show all the same."""
+    try:
+        yield
+    except HandlerError as e:
+        problems.append(issue_of(e))
+    except OSError:  # a folder of it that the system does not let toft into, say
+        problems.append(issue_of(scopes.unreadable(row.name)))
 
 
 def venv_version(text: str) -> str | None:
@@ -105,25 +120,22 @@ class Standing(ProjectHandler):
         """The Python its `.python-version` pins, and the one its venv has (None before a
         sync made it)."""
         pinned = venv = None
-        try:
+        with the_rest_shows(row, problems):
             pinned = self.python(row)
-        except HandlerError as e:
-            problems.append(issue_of(e))
-        try:
+        with the_rest_shows(row, problems):
             config = scopes.scoped(self.tenant, row, VENV_CONFIG, writable=False)
-            venv = venv_version(config.read_text())
-        except FileNotFoundError:
-            pass  # no venv yet: outdated says so, with how to make it
-        except HandlerError as e:  # a link out of the project, say
-            problems.append(issue_of(e))
+            # `python -m venv` writes it in the computer's own code page
+            with contextlib.suppress(FileNotFoundError):  # outdated says so, and how to make it
+                venv = venv_version(config.read_bytes().decode("utf-8", errors="replace"))
         return {"pinned": pinned, "venv": venv}
 
     def packages(self, row: ScopeRow, problems: list[Issue]) -> list[dict[str, str]] | None:
-        lock = scopes.scoped(self.tenant, row, LOCK, writable=False)
-        try:
+        before = len(problems)
+        found = None
+        with the_rest_shows(row, problems):
+            lock = scopes.scoped(self.tenant, row, LOCK, writable=False)
             found = read_toml(lock, f"Lock it again: toft storage lock {row.name}")
-        except HandlerError as e:
-            problems.append(issue_of(e))
+        if len(problems) > before:
             return None
         if found is None:
             problems.append(
@@ -139,8 +151,12 @@ class Standing(ProjectHandler):
 
     def last_results(self, row: ScopeRow) -> dict[str, dict[str, Any] | None]:
         with read_catalog(self.tenant) as cat:
-            kept = {} if cat is None else cat.task_results(row.id)
-        return {task: kept[task].report() if task in kept else None for task in KEPT_TASKS}
+            return last_results({} if cat is None else cat.task_results(row.id))
+
+
+def last_results(kept: Mapping[str, TaskResult]) -> dict[str, dict[str, Any] | None]:
+    """How the last run of each task whose results are kept ended; None for one that never ran."""
+    return {task: kept[task].report() if task in kept else None for task in KEPT_TASKS}
 
 
 # -- git ---------------------------------------------------------------------------------------
@@ -156,25 +172,59 @@ class Commit:
         return {"id": self.id, "at": self.at, "subject": self.subject}
 
 
+@dataclass(frozen=True, order=True)
+class Change:
+    """A changed file, with git's two marks for it: how it changed in the index, and since then
+    (`.`: it did not). A renamed one is under its new name (`was`: the one it had)."""
+
+    path: str
+    marks: str
+    was: str | None = None
+
+    @property
+    def what(self) -> str:
+        if self.marks == "??":
+            return "new"
+        if "U" in self.marks or self.marks in ("AA", "DD"):
+            return "conflict"
+        if self.marks[1] == "D":
+            return CHANGED["D"]
+        return CHANGED.get(self.marks[0]) or CHANGED.get(self.marks[1], "changed")
+
+    @property
+    def line(self) -> str:
+        """As `git status --short` says it."""
+        named = self.path if self.was is None else f"{self.was} -> {self.path}"
+        return f"{self.marks.replace('.', ' ')} {named}"
+
+
 @dataclass(frozen=True)
 class GitState:
     """Where git stands in a project: its branch (None on no branch), whether it waits in the
-    middle of something (`doing`: a merge), every changed file with how it changed, and the last
-    commit (None before the first one, and where it was not asked for)."""
+    middle of something (`doing`: a merge), every changed file, and the last commit (None before
+    the first one, and where it was not asked for). `unseen`: why a changed file in a submodule
+    of its does not show; None when each does."""
 
     branch: str | None
     doing: str | None
-    changes: tuple[tuple[str, str], ...]
+    changes: tuple[Change, ...]
+    unseen: Issue | None
     last: Commit | None
 
     def report(self) -> dict[str, Any]:
-        named = [{"path": path, "what": what} for path, what in self.changes[:CHANGES_MAX]]
+        named = [{"path": one.path, "what": one.what} for one in self.changes[:CHANGES_MAX]]
+        return {
+            **self.brief(),
+            "changes": named,
+            "last": None if self.last is None else self.last.report(),
+        }
+
+    def brief(self) -> dict[str, Any]:
         return {
             "branch": self.branch,
             "doing": self.doing,
             "changed": len(self.changes),
-            "changes": named,
-            "last": None if self.last is None else self.last.report(),
+            "unseen": None if self.unseen is None else self.unseen.to_dict(),
         }
 
 
@@ -182,10 +232,10 @@ def git_state(tenant: TenantContext, row: ScopeRow, *, last: bool = True) -> Git
     """Where git stands in project `row`, with nothing its own git config names run and nothing
     written. NOT_INSTALLED, NOT_A_REPOSITORY, GIT_CONFIG_RUNS_COMMAND or GIT_FAILED otherwise."""
     git, root, env = git_to_read(tenant, row)
-    # `dirty`: to look for changes in a submodule, git would run what its own config names
+    unseen = _unseen(git, root, env, row.name)
     said = git_output(
         git, root, env, "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all",
-        "--ignore-submodules=dirty",
+        f"--ignore-submodules={'none' if unseen is None else 'dirty'}",
     )  # fmt: skip
     if said is None:
         raise HandlerError(
@@ -203,8 +253,21 @@ def git_state(tenant: TenantContext, row: ScopeRow, *, last: bool = True) -> Git
         branch=None if head == "(detached)" else head,
         doing=doing,
         changes=tuple(sorted(changes)),
+        unseen=unseen,
         last=_last_commit(git, root, env) if begun and last else None,
     )
+
+
+def _unseen(git: str, root: Path, env: Mapping[str, str], scope: str) -> Issue | None:
+    """Why git is not asked for the changed files in the project's submodules: it would run what
+    the config of one of them names. None when it is asked, and where there is no submodule."""
+    if not may_hold_submodules(root):
+        return None
+    try:
+        refuse_config_commands(git, root, env, scope)
+    except HandlerError as e:
+        return issue_of(e)
+    return None
 
 
 def git_to_read(tenant: TenantContext, row: ScopeRow) -> tuple[str, Path, dict[str, str]]:
@@ -227,11 +290,11 @@ def git_to_read(tenant: TenantContext, row: ScopeRow) -> tuple[str, Path, dict[s
     return git, root, env
 
 
-def _status(said: str) -> tuple[dict[str, str], list[tuple[str, str]]]:
+def _status(said: str) -> tuple[dict[str, str], list[Change]]:
     """`git status --porcelain=v2 --branch -z`: what it says of the branch, and each changed
-    path with how it changed."""
+    file."""
     heads: dict[str, str] = {}
-    changes: list[tuple[str, str]] = []
+    changes: list[Change] = []
     lines = iter(said.split("\0"))
     for line in lines:
         kind, _, rest = line.partition(" ")
@@ -239,22 +302,14 @@ def _status(said: str) -> tuple[dict[str, str], list[tuple[str, str]]]:
             key, _, value = rest.partition(" ")
             heads[key] = value
         elif kind == "?":
-            changes.append((rest, "new"))
+            changes.append(Change(rest, "??"))
         elif kind == "u":  # XY sub m1 m2 m3 mW h1 h2 h3 path
-            changes.append((rest.split(" ", 9)[-1], "conflict"))
+            changes.append(Change(rest.split(" ", 9)[-1], rest[:2]))
         elif kind == "1":  # XY sub mH mI mW hH hI path
-            changes.append((rest.split(" ", 7)[-1], _change(rest[:2])))
+            changes.append(Change(rest.split(" ", 7)[-1], rest[:2]))
         elif kind == "2":  # XY sub mH mI mW hH hI X100 path, then the path it had
-            changes.append((rest.split(" ", 8)[-1], _change(rest[:2])))
-            next(lines, None)
+            changes.append(Change(rest.split(" ", 8)[-1], rest[:2], next(lines, None)))
     return heads, changes
-
-
-def _change(marks: str) -> str:
-    """How a file changed, from its two marks (in the index, then in the folder)."""
-    if marks[1] == "D":
-        return CHANGED["D"]
-    return CHANGED.get(marks[0]) or CHANGED.get(marks[1], "changed")
 
 
 def _last_commit(git: str, root: Path, env: Mapping[str, str]) -> Commit | None:
@@ -297,6 +352,24 @@ class NoParams(Params):
     pass
 
 
+@dataclass(frozen=True, kw_only=True)
+class ProjectsParams(Params):
+    brief: bool = field(
+        default=False,
+        metadata={"help": "Only what toft keeps of each: no file of a project is read."},
+    )
+
+
+@dataclass(frozen=True)
+class Kept:
+    """What the level's catalog keeps of its projects, read once for all of them."""
+
+    rows: tuple[ScopeRow, ...] = ()
+    results: Mapping[str, Mapping[str, TaskResult]] = field(default_factory=dict)
+    outdated: Mapping[str, OutdatedThen] = field(default_factory=dict)
+    ports: Mapping[str, int] = field(default_factory=dict)
+
+
 class LevelLook(Standing):
     """A look at every project of the level."""
 
@@ -316,35 +389,53 @@ class Projects(LevelLook):
     parts of the template it lacks. Git is asked beside it (`storage.projects_git`)."""
 
     name = "storage.projects"
+    params_cls = ProjectsParams
 
     def on_handle(self, request: Request) -> Outcome:
-        return Outcome(report={"projects": [self.line(row) for row in self.rows()]})
+        p: ProjectsParams = request.params
+        kept = self.kept()
+        lines = [self.kept_line(row, kept) for row in kept.rows]
+        if not p.brief:
+            with ThreadPoolExecutor(AT_ONCE) as pool:  # each waits for the disk
+                read = pool.map(lambda row: self.read(row, kept), kept.rows)
+                lines = [{**line, **more} for line, more in zip(lines, read, strict=True)]
+        return Outcome(report={"projects": lines})
 
-    def line(self, row: ScopeRow) -> dict[str, Any]:
-        """One project. `problem`: the first thing that kept a part of it from being read."""
-        problems: list[Issue] = []
-        python, kind, missing = None, None, None
-        try:
-            _refuse_missing(self.tenant, row)
-            python = self.python_state(row, problems)["pinned"]
-            kind = project_kind(self.toml(row))
-            missing = template_gaps(self.tenant, row)
-        except HandlerError as e:
-            problems.append(issue_of(e))
+    def kept(self) -> Kept:
         with read_catalog(self.tenant) as cat:
-            outdated = None if cat is None else cat.outdated(row.id)
+            if cat is None:
+                return Kept()
+            return Kept(
+                tuple(cat.scopes(kind="project")),
+                cat.every_task_result(),
+                cat.every_outdated(),
+                cat.every_debug_port(),
+            )
+
+    def kept_line(self, row: ScopeRow, kept: Kept) -> dict[str, Any]:
+        outdated = kept.outdated.get(row.id)
         return {
             **about(row),
+            "last": last_results(kept.results.get(row.id, {})),
+            "outdated": None if outdated is None else outdated.report(),
+        }
+
+    def read(self, row: ScopeRow, kept: Kept) -> dict[str, Any]:
+        """What its own files say. `problem`: the first thing that kept a part from being read."""
+        problems: list[Issue] = []
+        python, kind, missing = None, None, None
+        with the_rest_shows(row, problems):
+            _refuse_missing(self.tenant, row)
+            with the_rest_shows(row, problems):
+                python = self.python(row)
+            kind = project_kind(_pyproject(self.tenant, row))
+            missing = template_gaps(self.tenant, row, kept.ports.get(row.id))
+        return {
             "kind": kind,
             "python": python,
             "missing": missing,
-            "last": self.last_results(row),
-            "outdated": None if outdated is None else outdated.report(),
             "problem": problems[0].to_dict() if problems else None,
         }
-
-    def toml(self, row: ScopeRow) -> dict[str, Any]:
-        return _pyproject(self.tenant, row)
 
 
 class ProjectsGit(LevelLook):
@@ -354,13 +445,12 @@ class ProjectsGit(LevelLook):
 
     def on_handle(self, request: Request) -> Outcome:
         def state(row: ScopeRow) -> dict[str, Any]:
-            try:
-                found = git_state(self.tenant, row, last=False)
-            except HandlerError as e:
-                said = {"branch": None, "doing": None, "changed": None}
-                return {"scope": row.name, **said, "problem": issue_of(e).to_dict()}
-            said = {"branch": found.branch, "doing": found.doing, "changed": len(found.changes)}
-            return {"scope": row.name, **said, "problem": None}
+            problems: list[Issue] = []
+            said: dict[str, Any] = dict.fromkeys(("branch", "doing", "changed", "unseen"))
+            with the_rest_shows(row, problems):
+                said = git_state(self.tenant, row, last=False).brief()
+            problem = problems[0].to_dict() if problems else None
+            return {"scope": row.name, **said, "problem": problem}
 
         with ThreadPoolExecutor(AT_ONCE) as pool:  # each waits for git, a process
             return Outcome(report={"projects": list(pool.map(state, self.rows()))})
@@ -420,19 +510,21 @@ class ProjectLook(Standing):
         problems: list[Issue] = []
         packages = self.packages(row, problems)
 
-        def part[T](read: Any) -> Any:
-            try:
-                return read()
-            except HandlerError as e:
-                problems.append(issue_of(e))
-                return None
-
-        settings: Settings | None = part(lambda: self.settings(row))
-        meta = part(lambda: _pyproject(self.tenant, row))
-        state = part(lambda: git_state(self.tenant, row))
+        settings, kind, state, missing, readme = None, None, None, None, None
+        with the_rest_shows(row, problems):
+            settings = self.settings(row)
+        with the_rest_shows(row, problems):
+            kind = project_kind(_pyproject(self.tenant, row))
+        with the_rest_shows(row, problems):
+            state = git_state(self.tenant, row)
+            problems += [state.unseen] if state.unseen else []
+        with the_rest_shows(row, problems):
+            missing = template_gaps(self.tenant, row)
+        with the_rest_shows(row, problems):
+            readme = _readme(self.tenant, row)
         report = {
             **about(row),
-            "kind": None if meta is None else project_kind(meta),
+            "kind": kind,
             "python": self.python_state(row, problems),
             "packages": packages,
             "outdated": self.outdated_then(row, packages),
@@ -441,8 +533,8 @@ class ProjectLook(Standing):
             "tasks": None if settings is None else _tasks(settings),
             "secrets": None if settings is None else self.asked_secrets(row, settings),
             "port": known_debug_port(self.tenant, row),
-            "missing": part(lambda: template_gaps(self.tenant, row)),
-            "readme": part(lambda: _readme(self.tenant, row)),
+            "missing": missing,
+            "readme": readme,
         }
         # the same file may fail more than one part, in the same words but for the fix
         said = {(one.code, one.message): one for one in reversed(problems)}
@@ -562,4 +654,55 @@ def _in(folder: ScopedPath, name: str) -> str:
     return f"{folder.relative}/{name}" if folder.relative else name
 
 
-HANDLERS: Iterable[type[ProjectHandler]] = (Projects, ProjectsGit, ProjectLook, ProjectFiles)
+# -- a place for a new one -------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class PlaceParams(Params):
+    scope: str = field(metadata={"help": "The name of the new project, e.g. work/fx."})
+
+
+class ProjectPlace(ProjectHandler):
+    """What is at the place of a project that is not made yet.
+
+    What `storage.create` refuses of its name is refused here too (`SCOPE_EXISTS`). A folder that is
+    there already becomes the project's: `holds` counts what is in it, `git` says whether it is a
+    repository. Nothing is made."""
+
+    name = "storage.project_place"
+    params_cls = PlaceParams
+    safety_tier = "S0"
+    reads_only = True
+    hidden = True
+    recorded = False
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: PlaceParams = request.params
+        name = scopes.validate_scope_name(p.scope)
+        with read_catalog(self.tenant) as cat:
+            if cat is None:  # no scope was ever made here
+                folder = scopes.checked_folder(self.tenant, name)
+            else:
+                _, folder = scopes.planned(
+                    cat, self.tenant, name, "project", alias=None, classification=None,
+                    purpose=None, who=self.requester(request),
+                )  # fmt: skip
+        try:
+            held = os.listdir(folder)
+        except FileNotFoundError:
+            held = None
+        except OSError:
+            raise scopes.unreadable(name) from None
+        there = held is not None
+        report = {
+            "scope": name,
+            "there": there,
+            "holds": len(held or ()),
+            "git": ".git" in (held or ()),
+        }
+        return Outcome(report=report)
+
+
+HANDLERS: Iterable[type[ProjectHandler]] = (
+    Projects, ProjectsGit, ProjectLook, ProjectFiles, ProjectPlace,
+)  # fmt: skip

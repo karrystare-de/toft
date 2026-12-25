@@ -117,22 +117,43 @@ def start_options(*, outlive_main: bool = False) -> dict[str, Any]:
 
 
 class Together:
-    """`process`, a program of a project, with what it starts, for whoever ends it: uv starts a
-    project's command as a program of its own, which on Windows goes on without uv, and still
-    writes to the pipe that toft reads. Make it at once: what the program started before is not
-    in it on Windows (uv has yet to read its arguments by then)."""
+    """A program of a project, with what it starts, for whoever ends it: uv starts a project's
+    command as a program of its own, which on Windows goes on without uv, and still writes to the
+    pipe that toft reads. There the program runs nothing before it is in a job object, so whatever
+    it starts is in it too."""
 
-    def __init__(self, process: subprocess.Popen[Any]) -> None:
-        self._process = process
+    def __init__(self) -> None:
+        self._process: subprocess.Popen[Any] | None = None
         self._job: int | None = None
+        self._ended = False
+
+    def start(self, argv: Sequence[str], **options: Any) -> subprocess.Popen[Any]:
+        """Start it, as `subprocess.Popen` does with `options`. One that `end` came for before is
+        ended at once."""
         if sys.platform == "win32":
-            with contextlib.suppress(OSError):  # it is over already
-                self._job = job_objects.around(int(process._handle))  # type: ignore[attr-defined]
-                weakref.finalize(self, kernel32().CloseHandle, self._job)
+            options["creationflags"] = options.get("creationflags", 0) | job_objects.SUSPENDED
+        process = subprocess.Popen(list(argv), **options)
+        try:
+            if sys.platform == "win32":
+                handle = int(process._handle)  # type: ignore[attr-defined]
+                with contextlib.suppress(OSError):  # a job with limits may take no other in it
+                    self._job = job_objects.around(handle)
+                    weakref.finalize(self, kernel32().CloseHandle, self._job)
+                job_objects.run(handle)
+            self._process = process
+        except BaseException:  # Ctrl-C too: it would wait for good
+            process.kill()
+            raise
+        if self._ended:
+            self.end()
+        return process
 
     def end(self) -> None:
         """End them. They are asked first, as uv passes that on to the command; Windows has no
-        asking. Harmless once they have ended, and from any thread."""
+        asking. Harmless before it started and once they have ended, and from any thread."""
+        self._ended = True  # first: `start` looks at it once there is a process to end
+        if self._process is None:
+            return
         if self._job is not None:
             kernel32().TerminateJobObject(self._job, 1)
             return

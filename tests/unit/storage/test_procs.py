@@ -565,3 +565,51 @@ def _said(main: subprocess.Popen[bytes]) -> list[str]:
     child's."""
     assert main.stdout is not None
     return main.stdout.readline().decode().split()
+
+
+# -- a program of a project ------------------------------------------------------------------
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows has job objects")
+def test_a_program_runs_nothing_before_it_is_in_its_job(monkeypatch):
+    """What it started before would be in no job, and outlive a cancel."""
+    let_run = procs.job_objects.run
+    held: list[int] = []
+    monkeypatch.setattr(procs.job_objects, "run", held.append)
+    process = procs.Together().start([sys.executable, "-I", "-c", "pass"])
+    try:
+        with pytest.raises(subprocess.TimeoutExpired):
+            process.wait(1)
+        let_run(held[0])
+        assert process.wait(WAIT_S) == 0
+    finally:
+        process.kill()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows has job objects")
+def test_a_program_that_can_not_be_let_run_is_no_process_left(monkeypatch):
+    started = []
+    popen = subprocess.Popen
+
+    def starts(*args: Any, **options: Any) -> Any:
+        started.append(popen(*args, **options))
+        return started[0]
+
+    def refuses(process: int) -> None:
+        raise OSError("Windows refused")
+
+    monkeypatch.setattr(procs.subprocess, "Popen", starts)
+    monkeypatch.setattr(procs.job_objects, "run", refuses)
+    with pytest.raises(OSError, match="refused"):
+        procs.Together().start([sys.executable, "-I", "-c", "pass"])
+    assert started[0].wait(WAIT_S) != 0
+
+
+def test_a_program_that_was_to_end_before_it_started_ends():
+    program = procs.Together()
+    program.end()
+    process = program.start([sys.executable, "-I", "-c", "import time; time.sleep(600)"])
+    try:
+        assert process.wait(WAIT_S) != 0
+    finally:
+        process.kill()

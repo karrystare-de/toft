@@ -39,6 +39,7 @@ from toft.storage.projects import (
     buttons_template,
     known_debug_port,
     project_debug_port,
+    read_text,
     read_toml,
 )
 
@@ -125,9 +126,10 @@ def plan_update(tenant: TenantContext, row: ScopeRow, debug_port: int | None = N
     return plan
 
 
-def template_gaps(tenant: TenantContext, row: ScopeRow) -> list[str]:
-    """The parts of the template project `row` lacks, by name: what the doctor lists."""
-    return plan_update(tenant, row).parts()
+def template_gaps(tenant: TenantContext, row: ScopeRow, debug_port: int | None = None) -> list[str]:
+    """The parts of the template project `row` lacks, by name: what the doctor lists.
+    `debug_port`: its own, for one who has it already."""
+    return plan_update(tenant, row, debug_port).parts()
 
 
 def _config(files: ScopedPath, scope: str) -> ProjectConfig:
@@ -135,7 +137,7 @@ def _config(files: ScopedPath, scope: str) -> ProjectConfig:
     say (`ProjectConfig`'s defaults where they say nothing a template could use)."""
     meta = read_toml(files / PYPROJECT, _fix_toml(scope)) or {}
     kind = _table(_table(meta, "tool"), "toft").get("kind")
-    python = (_read(files / PYTHON_FILE) or "").strip()
+    python = (read_text(files / PYTHON_FILE) or "").strip()
     try:
         return ProjectConfig(
             kind=ProjectKind(kind) if kind in set(ProjectKind) else ProjectKind.LIBRARY,
@@ -149,13 +151,6 @@ def _fix_toml(scope: str) -> str:
     return f"Fix it, then retry: toft storage project_update {scope} --dry-run."
 
 
-def _read(path: ScopedPath) -> str | None:
-    try:
-        return path.read_bytes().decode("utf-8")
-    except FileNotFoundError:
-        return None
-
-
 def _add_files(
     plan: Plan, files: ScopedPath, part: Part, rels: Sequence[str], made: Mapping[str, str]
 ) -> None:
@@ -167,7 +162,7 @@ def _add_files(
 
 def _ignore(plan: Plan, gitignore: ScopedPath, rels: Sequence[str]) -> None:
     """The ignore lines of the files that name this machine, at the end of `.gitignore`."""
-    text = _read(gitignore) or ""
+    text = read_text(gitignore) or ""
     have = {line.strip() for line in text.splitlines()}
     missing = [rel for rel in rels if rel not in have]
     if not missing:
@@ -188,7 +183,7 @@ def _ignore(plan: Plan, gitignore: ScopedPath, rels: Sequence[str]) -> None:
 def _pyproject(plan: Plan, path: ScopedPath, scope: str, made: str, has_package: bool) -> None:
     """The parts of the template's `pyproject.toml` (`made`) the project's lacks."""
     meta = read_toml(path, _fix_toml(scope))
-    text = _read(path)
+    text = read_text(path)
     if meta is None or text is None:
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
@@ -325,10 +320,10 @@ def _merge_json(plan: Plan, path: ScopedPath, made: str, arrays: Sequence[tuple[
     names one in each of its `arrays`, added after the last entry of each: every entry it has
     stays as it is. A file toft can't read as plain JSON is `unreadable`; one whose layout
     hides where an entry goes is left by hand."""
-    text = _read(path) or ""
     try:
+        text = read_text(path) or ""
         have = json.loads(text)
-    except ValueError:
+    except (ValueError, HandlerError):
         have = None
     if not isinstance(have, dict):
         plan.unreadable.append(Addition(Part.VSCODE, path.relative))

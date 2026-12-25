@@ -114,6 +114,74 @@ def test_the_list_says_that_a_projects_folder_is_gone_and_shows_the_others(d, pr
     assert p["problem"]["code"] == "SCOPE_FOLDER_MISSING" and fx["problem"] is None
 
 
+UTF16 = b"\xff\xfe" + "xé\n".encode("utf-16-le")  # what `>` writes in Windows PowerShell 5
+
+
+@pytest.mark.parametrize(
+    ("name", "why"),
+    [("pyproject.toml", "UTF-8"), (".python-version", "UTF-8"), (".gitignore", None),
+     (".venv/pyvenv.cfg", None), ("README.md", None), ("uv.lock", None)],
+)  # fmt: skip
+def test_a_file_that_is_no_utf8_is_said_of_its_project_alone(d, project, name, why):
+    path = project / name
+    path.parent.mkdir(exist_ok=True)
+    path.write_bytes(UTF16)
+    p, fx = ok(d.read("storage.projects"))["projects"]
+    assert fx["problem"] is None and fx["kind"] == "experiment"
+    report, warnings = look(d)
+    assert (p["problem"] is None) == (why is None)
+    if why is not None:
+        assert name in p["problem"]["message"] and why in p["problem"]["message"]
+        assert "PowerShell" in p["problem"]["hint"]
+        assert name in warnings["BAD_PROJECT"].message
+    if name == "uv.lock":
+        assert "uv.lock is not UTF-8" in warnings["BAD_PROJECT"].message
+        assert report["packages"] is None and "NOT_LOCKED" not in warnings
+
+
+@pytest.mark.parametrize("name", ["pyproject.toml", ".python-version", ".gitignore", "README.md"])
+def test_a_folder_where_a_file_belongs_is_said_of_its_project_alone(d, project, name):
+    (project / name).unlink()
+    (project / name).mkdir()
+    p, fx = ok(d.read("storage.projects"))["projects"]
+    assert fx["problem"] is None and p["scope"] == "p"
+    report, warnings = look(d)
+    assert report["git"] is not None
+    if name in ("pyproject.toml", ".python-version"):
+        assert name in p["problem"]["message"] and name in warnings["BAD_PROJECT"].message
+
+
+def test_a_folder_that_toft_may_not_read_is_said_of_its_project_alone(d, monkeypatch):
+    real = looking.template_gaps
+
+    def refuses(tenant, row, *port):
+        if row.name == "p":
+            raise PermissionError(13, "Access is denied", "D:/somewhere/else")
+        return real(tenant, row, *port)
+
+    monkeypatch.setattr(looking, "template_gaps", refuses)
+    p, fx = ok(d.read("storage.projects"))["projects"]
+    assert p["problem"]["code"] == "FOLDER_UNREADABLE" and "somewhere" not in str(p["problem"])
+    assert fx["problem"] is None and look(d)[1]["FOLDER_UNREADABLE"]
+
+
+def test_a_venvs_python_shows_though_its_config_is_in_the_computers_own_code_page(d, project):
+    config = "home = D:\\Người\nversion = 3.12.1\n".encode("cp1258", "replace")
+    (project / ".venv").mkdir()
+    (project / ".venv/pyvenv.cfg").write_bytes(config)
+    report, warnings = look(d)
+    assert report["python"] == {"pinned": "3.12", "venv": "3.12.1"}
+    assert set(warnings) == {"NOT_LOCKED"}
+
+
+def test_a_brief_list_reads_no_file_of_a_project(d, project, fake, monkeypatch):
+    fake.exits = {"run": 1}
+    err(d.dispatch("storage.test", scope="p"), "TASK_FAILED")
+    monkeypatch.setattr(looking.scopes, "scoped", lambda *a, **k: pytest.fail("it read a file"))
+    p, fx = ok(d.read("storage.projects", brief=True))["projects"]
+    assert p["last"]["test"]["passed"] is False and fx["last"]["test"] is None
+
+
 def test_the_list_asks_no_git_and_git_is_asked_for_beside_it(d, project, monkeypatch):
     put(project / "new.py")
     (project / "README.md").unlink()
@@ -201,6 +269,55 @@ def test_without_git_and_without_a_repository_the_rest_still_shows(d, project, m
     monkeypatch.setattr(projects, "find_git", lambda: None)
     shown, warned = look(d)
     assert shown["git"] is None and warned["NOT_INSTALLED"].hint and shown["readme"]
+
+
+def with_submodule(project: Path) -> Path:
+    """A repository of its own in the project, which the project's git holds as a submodule."""
+    own = project / "vendor/kit"
+    put(own / "a.txt")
+    git(own, "init", "-q")
+    git(own, "add", "--all")
+    git(own, "commit", "-q", "-m", "x")
+    git(project, "add", "--all")
+    git(project, "commit", "-q", "-m", "x")
+    return own
+
+
+def test_a_changed_file_in_a_submodule_is_a_change(d, project):
+    own = with_submodule(project)
+    states = lambda: {s["scope"]: s for s in ok(d.read("storage.projects_git"))["projects"]}  # noqa: E731
+    assert (states()["p"]["changed"], states()["p"]["unseen"]) == (0, None)
+    put(own / "a.txt", "b\n")
+    assert states()["p"]["changed"] == 1
+    assert look(d)[0]["git"]["changes"] == [{"path": "vendor/kit", "what": "changed"}]
+
+
+def test_a_submodule_whose_config_runs_a_command_is_not_looked_into_and_that_is_said(
+    d, project, tmp_path
+):
+    own, ran = with_submodule(project), tmp_path / "ran"
+    git(own, "config", "--local", "core.fsmonitor", f"touch '{ran.as_posix()}' #")
+    put(own / "a.txt", "b\n")
+    p = {s["scope"]: s for s in ok(d.read("storage.projects_git"))["projects"]}["p"]
+    assert p["changed"] == 0 and p["problem"] is None
+    assert p["unseen"]["code"] == "GIT_CONFIG_RUNS_COMMAND"
+    assert "vendor/kit" in p["unseen"]["message"]
+    report, warnings = look(d)
+    assert report["git"]["changed"] == 0 and "vendor/kit" in warnings[p["unseen"]["code"]].message
+    assert not ran.exists()
+
+
+def test_a_project_without_a_submodule_starts_no_git_more(d, project, monkeypatch):
+    asked = []
+    real = looking.refuse_config_commands
+
+    def refuse(*args: Any, submodules: bool = True) -> None:
+        asked.append(submodules)
+        real(*args, submodules=submodules)
+
+    monkeypatch.setattr(looking, "refuse_config_commands", refuse)
+    look(d)
+    assert asked == [False]
 
 
 def test_a_look_runs_nothing_a_projects_git_config_names(d, project, tmp_path):
@@ -389,3 +506,34 @@ def test_in_an_archived_tenant_it_is_asked_for_and_not_kept(home, project, fake)
         d.register(STORAGE)
         assert ok(d.dispatch("storage.outdated", scope="p"))["packages"]
         assert look(d)[0]["outdated"] is None
+
+
+# -- a place for a new one -------------------------------------------------------------------------
+
+
+def test_the_place_of_a_new_project_says_what_is_there_already(d, project):
+    place = lambda name: d.read("storage.project_place", scope=name)  # noqa: E731
+    nothing = {"there": False, "holds": 0, "git": False}
+    assert ok(place("fy")) == {"scope": "fy", **nothing}
+    mine = project.with_name("mine")
+    put(mine / "a.txt")
+    put(mine / "b/c.txt")
+    assert ok(place("mine")) == {"scope": "mine", "there": True, "holds": 2, "git": False}
+    git(mine, "init", "-q")
+    assert ok(place("mine"))["git"] is True
+    assert sorted(p.name for p in mine.iterdir()) == [".git", "a.txt", "b"]  # and nothing is made
+
+
+@pytest.mark.parametrize(
+    ("name", "code"),
+    [("p", "SCOPE_EXISTS"), ("p/in", "SCOPE_NESTED"), ("..", "INVALID_NAME")],
+)
+def test_a_name_that_no_new_project_can_have_is_refused_as_create_refuses_it(d, name, code):
+    said = err(d.read("storage.project_place", scope=name), code)
+    assert said.hint == err(d.dispatch("storage.create", scope=name, kind="project"), code).hint
+
+
+def test_the_place_in_a_level_without_a_scope_is_free(home):
+    with Dispatcher(TenantContext.at(home, "personal"), {}, NullRunStore()) as d:
+        d.register(STORAGE)
+        assert ok(d.read("storage.project_place", scope="fx"))["there"] is False

@@ -403,6 +403,30 @@ class StorageCatalog(Catalog):
         )
         return {r.task: r for r in found}
 
+    def every_task_result(self) -> dict[str, dict[str, TaskResult]]:
+        """`task_results` of every project, by its scope's id."""
+        columns = ", ".join(TaskResult.__dataclass_fields__)
+        found: dict[str, dict[str, TaskResult]] = {}
+        for row in self.query(f"SELECT scope_id, {columns} FROM project_results ORDER BY task"):
+            kept = {name: row[name] for name in TaskResult.__dataclass_fields__}
+            found.setdefault(row["scope_id"], {})[row["task"]] = TaskResult(**kept)
+        return found
+
+    def every_outdated(self) -> dict[str, OutdatedThen]:
+        """`outdated` of every project that was asked for, by its scope's id."""
+        sql = "SELECT scope_id, run_id, asked_at, packages_json FROM project_outdated"
+        return {
+            row["scope_id"]: OutdatedThen(
+                row["run_id"], row["asked_at"], json.loads(row["packages_json"])
+            )
+            for row in self.query(sql)
+        }
+
+    def every_debug_port(self) -> dict[str, int]:
+        """`debug_port` of every project that has one, by its scope's id."""
+        found = self.query("SELECT scope_id, port FROM project_ports")
+        return {row["scope_id"]: int(row["port"]) for row in found}
+
     def keep_outdated(self, scope_id: str, found: OutdatedThen) -> None:
         self.execute(
             "INSERT OR REPLACE INTO project_outdated (scope_id, run_id, asked_at, packages_json) "
