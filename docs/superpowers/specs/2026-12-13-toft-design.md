@@ -6588,7 +6588,7 @@ Every step is also a direct function, but the sources, `write` and `var`.
 | Combining | `join(left, right, on, how=inner\|left\|full\|anti\|semi)`, `union(by_name=True)`, `lookup(column, mapping, on_missing=error\|null)`, or `lookup(input, table, column=..., key=..., value=...)` with a second input to look in |
 | Shape | `group_by(keys, agg={out: "sum(x)"})` with `rollup=True` / `cube=True` / `grouping_sets=[...]` and a `level` column, `pivot(on, values, agg)`, `unpivot(columns, name, value)`, `explode(list column)` |
 | Analytics | `window` with `row_number`, `rank`, `dense_rank`, `lag`/`lead`, `first`/`last`, cumulative `sum`/`count`/`min`/`max`/`product`, moving average; `ratio_to_total(col, per)`; `pct_change(col, order_by, per)`; geometric mean (`geomean`), compound growth (`cagr`) |
-| JSON | `json_flatten(col, prefix)`, `json_explode(col, path)` |
+| JSON | `json_flatten(column, prefix=None, depth=1)`, `json_explode(column, path)` *(ticket 90)* |
 | XML | `xml_get(col, path)`, `xml_explode(col, path, fields)`: parsed in Python with `defusedxml`; paths are an XPath subset (element steps, `//`, `@attr`, `text()`) |
 | Escape hatch | `sql("select ... from input")`; inputs are visible as views by step id, and as `input`, or `input_1`, `input_2` when there are several; only one `SELECT` statement is allowed, using the old statement-type check (`toft.core.sql`) |
 | Checks | the rules of "Quality rules" but `relationship`, which reads another table, each `level="error"\|"warn"` (an error stops the run); they are compiled by `toft.core.rules` and run on the step's Parquet with the run's DuckDB, in the run's process (main or the pipeline's runtime), with no dataset call |
@@ -6763,6 +6763,42 @@ the args and an example.
   temporary table among its `inputs`, that "its input `big` is no step here", which does not name the op.
 - **`toft.pipeline.slice(table, ...)`** gives the rows it cuts, with their own column names. Its
   `where` has no variables, as no direct function's has.
+
+**Settled when it was built *(ticket 90, calls)*: JSON steps.** The plugin's README has the args and
+an example.
+- **The keys are looked for as the step runs** (`Input.look`): a few rows of DuckDB's that Python
+  holds, one question for each level of objects, before the step's own SELECT. The columns come in
+  the order of their names, whichever thread found a key first. They are the one case where a
+  column's name is not written by somebody: the ticket asks for it, and the README says that keys
+  which are people's names go to run history as such. At most 1,000 keys of 1,000 characters each:
+  DuckDB goes through an object's keys once for each one asked for, so 2,000 rows of 1,000 keys take
+  5 s and of 4,096 over a minute, and an object that wide has values for keys. *Rejected:* a list of the keys as an arg, which `add` with `json_get` is.
+- **Another day may have other columns.** A later step that names a missing one is refused, and an
+  append is `SCHEMA_MISMATCH`: nothing is written beside what was there. For columns that stay the
+  same the README names `add` with `json_get`.
+- **Every new value is a text,** as `json_get` gives it. *Rejected:* a type found in the rows, which
+  is another one the day a number is `"n/a"`, and rounds an id of 20 digits.
+- **No digit is lost.** DuckDB reads a number with a point or an exponent as a DOUBLE: 1e400 was
+  kept, and `19.990000000000000000001` became 19.99 without a word. So a number of 16 signs or more, or
+  with an exponent of three digits, is put in quotes with a mark before DuckDB reads the text, and the
+  mark is taken off what comes out. Texts are gone over as wholes, so a number in one is not touched.
+- **A row that can't be read is null, counted and told.** DuckDB's own functions fail on broken JSON
+  with the row's text in the error. Of an object with a key twice it takes the first and other
+  readers the last, so neither is taken where the step looks into it. `select` of an op may give a
+  `Reading`: its query with what it could not read (`Unread`). The run tells it as `TEXT_NOT_READ`
+  and as findings of level `warn`, which is what a check has, so run history and the console show
+  them with no new field; a direct function gives a Python warning. *Rejected:* a column that marks
+  the broken rows, which every later step and the lake would carry, and an error, which would stop
+  a day's load for one row.
+- **`json_flatten` keeps the text, `json_explode` puts the element in its place.** The first makes
+  one row of one, and the text tells a null of the JSON from a key that is not there and from a
+  broken row. The second repeats the row, and with it a text as long as all its elements.
+- **A key that is an object in one row and something else in another** has, below `depth`, the
+  columns of the object's keys and one of its own, for what is no object. An empty object is `{}`
+  there. A key that is empty is a column with a `prefix`, and an object under one stays JSON:
+  DuckDB has no path through it.
+- **`path` is one place:** keys and places in a list from `$` down. DuckDB would take `$..a`, `$.*` and
+  `[-1]` too, and give a list of what it finds, or null; those are refused as the pipeline is saved.
 
 ### Execution
 

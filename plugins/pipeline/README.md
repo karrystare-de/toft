@@ -415,6 +415,65 @@ say which group a row is in; without it all rows are one.
 - **A null in `x`** is left out of a running total, which stays as it was in that row. `lag`, `lead`,
   `first` and `last` give a null as they find it.
 
+*JSON in a text column.*
+
+| Step | Args | What it does |
+|---|---|---|
+| `json_flatten` | `column`, `prefix`, `depth` | Adds a column for each key of the objects in `column`, in the order of their names, after the columns there are. `prefix` begins each new name. With `depth=2` the keys of an object in the object become columns too, as `customer.id`; with 1, the default, it is one column of JSON. |
+| `json_explode` | `column`, `path` | Makes a row of each element of the list at `path`, in the list's order, with the other columns repeated. `column` holds the element then. A row with no list there, or an empty one, stays, with a null. |
+
+```pycon
+>>> sent = pa.table(
+...     {
+...         "id": [1, 2],
+...         "body": [
+...             '{"no": "A-1", "customer": {"id": 7}, "lines": [{"sku": "tea"}, {"sku": "cup"}]}',
+...             '{"no": "A-2", "paid": true, "lines": []}',
+...         ],
+...     }
+... )
+>>> flat = pl.json_flatten(sent, "body", prefix="order_", depth=2)
+>>> flat.column_names
+['id', 'body', 'order_customer.id', 'order_lines', 'order_no', 'order_paid']
+>>> flat.select(["order_customer.id", "order_no", "order_paid"]).to_pydict()
+{'order_customer.id': ['7', None], 'order_no': ['A-1', 'A-2'], 'order_paid': [None, 'true']}
+>>> lines = pl.json_explode(sent, "body", "$.lines")
+>>> lines.to_pydict()
+{'id': [1, 1, 2], 'body': ['{"sku":"tea"}', '{"sku":"cup"}', None]}
+>>> pl.json_flatten(lines, "body")["sku"].to_pylist()
+['tea', 'cup', None]
+```
+
+- **The columns are the keys in the rows, so another day may have others.** A step that names one
+  that no row has is refused, and so is the append of a table with other columns than the lake's
+  (`SCHEMA_MISMATCH`). Where the columns must be the same each time, name them yourself:
+  `add(columns={"no": "json_get(body, '$.no')"})` makes one column whether a row has the key or not.
+  A dry run finds only the keys of the rows it reads.
+- **This is the one step that names columns after what is in the rows,** and a column's name goes to
+  run history and to the lake. Don't use it on an object whose keys are people's names or addresses.
+  Over 1,000 keys, or one of over 1,000 characters, are `JSON_TOO_WIDE`: the hint has the `sql` step
+  that makes rows of them.
+- **Every value is a text,** as `json_get` gives it, whatever the rows of that day hold: `cast` the
+  columns that are numbers or days. A text has no quotes, a list or an object is JSON, and true is
+  `true`. A number keeps each of its digits: one of 16 signs or more is as it was written, a shorter
+  one as DuckDB writes it (`1.50` is `1.5`). A null in the JSON is null.
+- **A row that can't be read goes on, with null,** and the step says how many there are: a
+  `TEXT_NOT_READ` warning, and a finding of level `warn` in the run's `steps`. A direct function
+  gives a Python warning. The rules are the step's own: `valid_json`, that the text is JSON;
+  `json_object` or `json_list`, that it is an object, or that there is a list at `path`; and
+  `json_unique_keys`, that no object it looks into has a key twice, as nothing says which of the
+  two counts. When no row has anything at `path`, it says so of all of them. To fail the run
+  instead, put a `check` step after it, on a column that has to have a value.
+- **`path` goes from the whole text, `$`, down to one list:** `$.data.items`, `$.pages[0].items`, or
+  `$` alone. A key with another character than letters, digits, `_` and `-` is in quotes:
+  `$."order lines"`. For the lists in each element of a list, use the step twice.
+- **Two names that are one:** a key that would make a column the table has already, or two that
+  differ in case alone, are refused (`DUPLICATE_COLUMNS`). A `prefix` helps against the first.
+- **A list or a struct is no text.** Write it as JSON first: `add(columns={"tags": "to_json(tags)"})`.
+- **The place of an element** in its list is not kept, but the order is: with a column that says which
+  row a line comes from, `window(order_by=["id"], per=["id"], outputs={"line": "row_number()"})`
+  numbers them.
+
 *Your own SQL.*
 
 | Step | Args | What it does |
@@ -996,12 +1055,12 @@ of which three are kept, its run gives this report:
   | Key | What it holds |
   |---|---|
   | `id`, `rev`, `sha256` | The pipeline and the revision that ran; null for a document that was never saved. |
-  | `steps` | Each step that ran: how many rows it made (a write: how many it wrote), their columns with their DuckDB types, its seconds, its error, and as `findings` the rules its rows break, a check's own or those of a write's contract: each rule's place there, type, level and number of violations. |
+  | `steps` | Each step that ran: how many rows it made (a write: how many it wrote), their columns with their DuckDB types, its seconds, its error, and as `findings` the rules its rows break, a check's own, those of a write's contract, or those of a step that reads JSON: each rule's place there, type, level and number of violations. |
   | `failed` | The id of the first step that failed. |
   | `writes` | Each committed write: its step, table, version and rows. In a dry run, those it would have made. |
   | `variable_values` | In a dry run, each variable's name and kind with its `value`; a list's first 20, and its `count`. One cut by a step the run did not get to is not there. |
   | `samples` | In a dry run, the first five rows of each step, by its id, with long values cut. A slice that makes a variable has none: its values are above. |
-  | `verdicts` | All that each check and each write's contract said, passed or not, with the rule's name and up to `sample_rows` rows that broke it. |
+  | `verdicts` | All that each check, each write's contract and each step that reads JSON said, passed or not, with the rule's name and up to `sample_rows` rows that broke it. |
 
   Only the last three hold what is in rows, and none of them is kept: run history has the revision and
   what failed, and `toft pipeline runs` has `writes` and `steps`: without their columns, and with
@@ -1131,7 +1190,9 @@ The ops of this package are in `toft_pipeline.steps`, a module for each group. `
 has what a new one needs: `sql_op`, which refuses a wrong column with the same words when a
 pipeline is saved, in a run and in a direct function; `Parts`, for expressions and for errors of
 its own, whose `select` keeps the rows in order when an expression reads a list; and `numbered`,
-which keeps them in order through a join, a group or a sort. `steps/aggregates.py` has the SQL of a
+which keeps them in order through a join, a group or a sort. An op whose SQL comes from the rows
+themselves looks at a few first (`Input.look`), and one that reads text gives a `Reading`: its SQL
+with how many rows it could not read (`Unread`), which toft tells. `steps/aggregates.py` has the SQL of a
 sum, a mean and the others over many rows, exact where the numbers are.
 
 Three more fields of an op with a `call`: `in_runtime` says that its operation runs in a runtime,

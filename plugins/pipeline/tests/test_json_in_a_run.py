@@ -133,8 +133,9 @@ def many() -> pa.Table:
         if n > MANY - 4:
             held[f"z{MANY - n}"] = "late"
         text = json.dumps(held)
-        long = f', "long": {n}.000000000000000001}}'
-        texts.append(text[: n % 20] if n % 1000 == 999 else f"{text[:-1]}{long}")
+        if n % 5 == 0:
+            text = f'{text[:-1]}, "long": {n}.000000000000000001}}'
+        texts.append(text[: n % 20] if n % 1000 == 999 else text)
     return pa.table({"id": range(MANY), "body": texts})
 
 

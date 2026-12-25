@@ -267,7 +267,7 @@ def _unlisted(held: _Json, path: _Path, twice: str, kind: str) -> tuple[Unread, 
 # -- json_flatten -----------------------------------------------------------------------------
 
 _MOST_DEPTH = 100
-_MOST_KEYS = 4_096  # as the columns of an API's rows
+_MOST_KEYS = 1_000  # DuckDB goes through an object's keys once for each one asked for
 _MOST_NAME = 1_000  # characters of a key
 _WORDS = re.compile(r"[^\W\d]\w{0,60}(\.[^\W\d]\w{0,60})*")  # keys that a message may say
 
