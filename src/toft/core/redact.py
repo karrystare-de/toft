@@ -248,6 +248,9 @@ _OTHER = re.compile(
     r"[\w.-]{2,}=(?!=|\Z).*|[A-Z][A-Z0-9]*(?:[_-][A-Z0-9]+)+|.*(?:[|\\()\[\]{}]|://).*", re.DOTALL
 )
 
+# a value that all its forms are, as most values (`forms`), and one that Python and JSON write as is
+_ONE_FORM = re.compile(r"[A-Za-z0-9_.~-]+")
+_SAME_IN_CODE = re.compile(r"[ !#-&(-\[\]-~]+")
 _WORD = re.compile(r"\w+")
 # With no more long values than this, each is looked for itself (a scan of the text each);
 # with more, first only those whose first characters the text holds, up to `_SOME`.
@@ -454,16 +457,18 @@ def forms(value: str) -> set[str]:
     repr and JSON write it between quotes (`a\\b`), which is how a printed config shows it. A
     value that is not text (a lone surrogate) is encoded as it is, never refused: redacting
     must not fail on what it hides."""
+    if _ONE_FORM.fullmatch(value):
+        return {value}
     found = {
         value,
-        repr(value)[1:-1],
-        json.dumps(value)[1:-1],
-        json.dumps(value, ensure_ascii=False)[1:-1],
         quote(value, safe="", errors="surrogatepass"),
         quote_plus(value, errors="surrogatepass"),
-        unquote(value),
-        unquote_plus(value),
     }
+    if "%" in value or "+" in value:
+        found |= {unquote(value), unquote_plus(value)}
+    if not _SAME_IN_CODE.fullmatch(value):
+        found |= {repr(value)[1:-1], json.dumps(value)[1:-1]}
+        found.add(json.dumps(value, ensure_ascii=False)[1:-1])
     return {f for f in found if f}
 
 
@@ -474,7 +479,7 @@ class Scrubber:
 
     def __init__(self, secrets: Iterable[str] = ()) -> None:
         values = {f for s in secrets if s for f in forms(s)}
-        self._long = sorted((v for v in values if len(v) >= REDACT_MIN), key=len, reverse=True)
+        self._long = frozenset(v for v in values if len(v) >= REDACT_MIN)
         short = [v for v in values if len(v) < REDACT_MIN]
         self._short_words = frozenset(v for v in short if _WORD.fullmatch(v))
         others = sorted((v for v in short if not _WORD.fullmatch(v)), key=len, reverse=True)
@@ -484,7 +489,7 @@ class Scrubber:
             else None
         )
         self._by_head: dict[str, list[str]] = {}
-        for v in self._long:  # longest first within each head, so a longer value goes whole
+        for v in self._long:
             self._by_head.setdefault(v[:REDACT_MIN], []).append(v)
         self.reach = max([MAX_SPAN, *(len(v) for v in values)])
 
@@ -559,15 +564,14 @@ class Scrubber:
     def _long_values(self, text: str) -> Iterable[tuple[int, int, str]]:
         """Each long value wherever it is. A few values are each looked for. Of many, only
         those whose first `REDACT_MIN` characters the text holds are; when many of those
-        are left, each position's first characters say which to try there."""
-        values = list(self._long)
-        if len(values) > _FEW:
+        are left, each position's first characters say how long a value there may be."""
+        values: Iterable[str] = self._long
+        if len(self._long) > _FEW:
             held = self._by_head.keys() & set(_grams(text))
-            values = [v for head in held for v in self._by_head[head]]
-            if len(values) > _SOME:
+            if sum(len(self._by_head[head]) for head in held) > _SOME:
                 yield from self._at_each_position(text)
                 return
-        values.sort(key=len, reverse=True)  # a longer value holding a shorter one goes whole
+            values = [v for head in held for v in self._by_head[head]]
         for value in values:
             at = text.find(value)
             while at >= 0:
@@ -575,12 +579,22 @@ class Scrubber:
                 at = text.find(value, at + 1)  # overlapping ones too: joined, never cut
 
     def _at_each_position(self, text: str) -> Iterable[tuple[int, int, str]]:
-        heads = self._by_head
+        lengths = self._lengths
         for at, gram in enumerate(_grams(text)):
-            for value in heads.get(gram, ()):
-                if text.startswith(value, at):
-                    yield at, at + len(value), REDACTED
+            for length in lengths.get(gram, ()):
+                if text[at : at + length] in self._long:
+                    yield at, at + length, REDACTED
                     break
+
+    @functools.cached_property
+    def _lengths(self) -> dict[str, list[int]]:
+        """How long the values are that begin with each head, longest first, so that a longer value
+        goes whole. 100,000 ids that begin alike have a few lengths: one look for each, where it
+        was one for each id."""
+        return {
+            head: sorted({len(v) for v in values}, reverse=True)
+            for head, values in self._by_head.items()
+        }
 
 
 def _grams(text: str) -> Iterable[str]:

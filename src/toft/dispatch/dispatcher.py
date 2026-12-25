@@ -105,7 +105,7 @@ from toft.core.params import (
     texts_of,
 )
 from toft.core.personal import PERSONAL, personal_read_only
-from toft.core.redact import Scrubber, redact
+from toft.core.redact import Scrubber
 from toft.core.scoped_paths import OutsidePlacement, ScopedPath
 from toft.core.tenant import tenant_required, toft_home
 from toft.dispatch.calls import own_temp
@@ -154,7 +154,7 @@ from toft.dispatch.handoff import HandedBy, HandOff, handed_on, refuse_hand_off,
 from toft.dispatch.module import SHORTCUT_WORDS, ModuleSpec
 from toft.dispatch.planner import Ending, Planner, call_of
 from toft.dispatch.runlog import Capture, RunLog, capturing
-from toft.dispatch.scrubbing import scrubbed_json, scrubbed_params, scrubbed_result
+from toft.dispatch.scrubbing import Scrub, scrubbed_json, scrubbed_params, scrubbed_result
 from toft.dispatch.values import answered_path
 from toft.dispatch.wire import to_json
 
@@ -309,6 +309,11 @@ class _Frame:
     @property
     def secrets(self) -> frozenset[str]:
         return self.capture.secrets if self.capture is not None else frozenset()
+
+    @property
+    def scrub(self) -> Scrub:
+        """What takes the call's secrets out of a text."""
+        return (self.capture.scrubber if self.capture is not None else Scrubber()).scrub
 
 
 @dataclass(frozen=True)
@@ -805,7 +810,7 @@ class Dispatcher:
             level=self._level(),
             environment=self.tenant.environment if self.tenant else None,
             session_id=self.session_id,
-            params=sanitize(params, scrub=Scrubber(call.secrets).scrub),
+            params=sanitize(params, scrub=call.scrubber.scrub),
             started_at=started,
             opener=self._opener,
             handed_by=handed_by.run_id if handed_by is not None else None,
@@ -864,7 +869,7 @@ class Dispatcher:
     ) -> Issue | None:
         """Finish the run of `result` in history, with its log: both scrubbed of every
         secret the call met. A problem recording it, as a warning to add."""
-        failed = self._finish(_for_history(result, keys, frame.secrets, names), frame.log())
+        failed = self._finish(_for_history(result, keys, frame.scrub, names), frame.log())
         frame.telling.whole &= failed is None
         return failed
 
@@ -1130,9 +1135,8 @@ class Dispatcher:
         """What `run` gives at `level`, kept in this history too: as a child of `frame`'s run,
         under an id of its own. The log is the outermost run's here, and that level's there."""
         run_id = new_id()
-        secrets = secret_values(params)
-        if frame.capture is not None:
-            frame.capture.add_secrets(secrets)
+        capture = frame.capture if frame.capture is not None else Capture(0)
+        capture.add_secrets(secret_values(params))
         start = RunStart(
             run_id=run_id,
             operation=cls.name,
@@ -1144,7 +1148,7 @@ class Dispatcher:
             level="personal" if level == PERSONAL else "tenant",
             environment=None,
             session_id=self.session_id,
-            params=sanitize(params, scrub=Scrubber(frame.secrets | secrets).scrub),
+            params=sanitize(params, scrub=capture.scrubber.scrub),
             started_at=_now(),
             opener=self._opener,
         )
@@ -1155,7 +1159,7 @@ class Dispatcher:
             reason = type(exc).__name__
             self._record("cancelled", lambda: self._store.cancelled(run_id, reason))
             raise
-        kept = _for_history(result, cls.history_keys, frame.secrets | secrets)
+        kept = _for_history(result, cls.history_keys, capture.scrubber.scrub)
         return _noted(result, self._finish(kept, None) or note)
 
     def _child(
@@ -1278,8 +1282,8 @@ class Dispatcher:
         given, status = None, "cancelled"
         if result is not None and not ending.cancelled:  # a cancelled job's says only that
             frame = self._frame.get()
-            secrets = frame.secrets if frame is not None else frozenset()
-            given = scrubbed_result(result.to_dict(), Scrubber(secrets).scrub, cls.result_names)
+            scrub = frame.scrub if frame is not None else Scrubber().scrub
+            given = scrubbed_result(result.to_dict(), scrub, cls.result_names)
             status = result.status.value
         given = with_progress(given, ending.progress)
         return self._tell_end(cls, request.run_id, ending.params, status, given)
@@ -1582,14 +1586,13 @@ class Dispatcher:
             if run_id in frame.applied:
                 raise _applied(run_id)
             frame.applied.add(run_id)
-        secrets = frame.capture.secrets if frame.capture else frozenset()
         parent = frame.recorded[-1] if frame.recorded else None
         window = (frame.started, _now())
         ids = {r.get("run_id") for r in records}
         notes: list[Issue] = []
         for record in records:
             try:
-                run = self._imported(record, ids, parent, secrets, window, frame.tenant)
+                run = self._imported(record, ids, parent, frame.scrub, window, frame.tenant)
             except HandlerError as exc:
                 note: Issue | None = Issue.from_error(exc)
             else:
@@ -1632,8 +1635,7 @@ class Dispatcher:
         result = _result(job.run_id, job.operation, placed)
         cls = self._ops.get(job.operation)
         if cls is not None and cls.ends_with is not None and job.at_end is not None:
-            scrub = Scrubber(frame.secrets).scrub
-            given = scrubbed_result(result.to_dict(), scrub, cls.result_names)
+            given = scrubbed_result(result.to_dict(), frame.scrub, cls.result_names)
             given = with_progress(given, job.progress)
             with self._in(cls.module, frame):
                 told = self._tell_end(cls, job.run_id, job.at_end, result.status.value, given)
@@ -1656,7 +1658,7 @@ class Dispatcher:
         record: Mapping[str, Any],
         ids: Collection[Any],
         parent: str | None,
-        secrets: Collection[str],
+        scrub: Scrub,
         window: tuple[datetime | None, datetime],
         called_at: str | None = None,
     ) -> _ImportedRun:
@@ -1690,7 +1692,7 @@ class Dispatcher:
             level=_level_of(name),
             environment=tenant.environment if tenant else None,
             session_id=self.session_id,
-            params=scrubbed_params(params, Scrubber(secrets).scrub, own),
+            params=scrubbed_params(params, scrub, own),
             started_at=began,
             opener=self._opener,
         )
@@ -1708,7 +1710,7 @@ class Dispatcher:
         if (result.run_id, result.operation) != (run_id, operation):
             raise _record_invalid("it holds the result of another run")
         keys, names = (cls.history_keys, cls.result_names) if cls else ((), ())
-        return _ImportedRun(start, _for_history(result, keys, secrets, names), "", finished_at)
+        return _ImportedRun(start, _for_history(result, keys, scrub, names), "", finished_at)
 
     def _finish(self, result: ExecutionResult, log: RunLog | None) -> Issue | None:
         failed = self._record("finished", lambda: self._store.finished(result, log=log))
@@ -2254,26 +2256,26 @@ def _invalid_metric(run_id: str, operation: str, what: str) -> Issue:
 def _for_history(
     result: ExecutionResult,
     keys: Sequence[str],
-    secrets: Collection[str],
+    scrub: Scrub,
     names: Sequence[str] = (),
 ) -> ExecutionResult:
     """The result as run history keeps it: of the report, only the handler's `history_keys`
     whose values are short text, numbers or yes/no (a report can quote rows, files and
     secrets: `vault.secret` names none, so its secret is never stored), and those of
-    EXECUTOR_HISTORY_KEYS an executor added; each warning and error redacted with the call's
-    `secrets`, and each text of the report but its `names` (`Handler.result_names`); never the
-    value."""
+    EXECUTOR_HISTORY_KEYS an executor added; the call's secrets taken (`scrub`) out of each
+    warning and error, and of each text of the report but its `names` (`Handler.result_names`);
+    never the value."""
     keys = (*keys, *(k for k in EXECUTOR_HISTORY_KEYS if k in result.executor_keys))
     report = {
-        k: redact(v, secrets) if isinstance(v, str) and f"report.{k}" not in names else v
+        k: scrub(v) if isinstance(v, str) and f"report.{k}" not in names else v
         for k in keys
         if k in result.report and _short(v := result.report[k])
     }
     return dataclasses.replace(
         result,
         report=report,
-        warnings=tuple(_redacted(w, secrets) for w in result.warnings),
-        errors=tuple(_redacted(e, secrets) for e in result.errors),
+        warnings=tuple(_redacted(w, scrub) for w in result.warnings),
+        errors=tuple(_redacted(e, scrub) for e in result.errors),
         value=None,
     )
 
@@ -2359,9 +2361,9 @@ def _short(value: Any) -> bool:
     return isinstance(value, str) and len(value) <= HISTORY_TEXT_MAX
 
 
-def _redacted(issue: Issue, secrets: Collection[str]) -> Issue:
-    hint = redact(issue.hint, secrets) if issue.hint is not None else None
-    return dataclasses.replace(issue, message=redact(issue.message, secrets), hint=hint)
+def _redacted(issue: Issue, scrub: Scrub) -> Issue:
+    hint = scrub(issue.hint) if issue.hint is not None else None
+    return dataclasses.replace(issue, message=scrub(issue.message), hint=hint)
 
 
 def _shut_down(handler: Handler) -> list[Issue]:

@@ -10,6 +10,7 @@ import string
 import time
 from collections.abc import Callable
 from typing import Any
+from urllib.parse import quote, quote_plus, unquote, unquote_plus
 
 import pytest
 
@@ -19,6 +20,7 @@ from toft.core.redact import (
     REDACTED,
     Scrubber,
     StreamScrubber,
+    forms,
     holds_credential,
     holds_unmistakable_credential,
     is_secret_name,
@@ -585,6 +587,38 @@ def test_ten_thousand_values_over_a_mebibyte_are_found_without_a_scan_per_value(
     few = _Counted(text)
     Scrubber([value for _, value in long[:10]]).scrub(few)
     assert few.finds > 0  # the count sees the scrubber's scans: each of a few values is one
+
+
+def test_many_values_that_begin_alike_are_found_as_fast_as_others():
+    """100,000 ids such as `ORD-1000001` took 56 seconds over 60,000 characters: each was tried
+    wherever one could begin. The bound is far above what a slow machine needs."""
+    values = [f"ORD-{n}" for n in range(1_000_000, 1_050_000)]
+    text = "\n".join(f"line {n} of ORD-{1_000_000 + n} and ORD-7" for n in range(2_000))
+    started = time.perf_counter()
+    scrubber = Scrubber(values)
+    out = scrubber.scrub(text)
+    assert time.perf_counter() - started < 5
+    assert out == "\n".join(f"line {n} of {REDACTED} and ORD-7" for n in range(2_000))
+    assert scrubber.scrub("xORD-10000019") == f"x{REDACTED}9"  # the longest there, in a word too
+
+
+def test_many_values_and_many_short_texts_take_little_time_for_each():
+    """Each text of a result is scrubbed by itself: each took 5 ms with 100,000 values."""
+    scrubber = Scrubber([str(n) for n in range(1_000_000, 1_100_000)])
+    texts = [f"loaded {n} rows of 1000{n:03d}" for n in range(1_000)]
+    started = time.perf_counter()
+    assert [scrubber.scrub(text) for text in texts][7] == f"loaded 7 rows of {REDACTED}"
+    assert time.perf_counter() - started < 2
+
+
+@pytest.mark.parametrize(
+    "value", ["1000001", "a-b_c.d~e", "a b", "a+b", "50%", "a%20b", "é", "it's", 'say "x"', "\x7f"]
+)
+def test_the_forms_of_a_value_are_all_there_whatever_is_in_it(value):
+    """Most values are written one way, and only those that are not are worked out."""
+    wanted = {value, repr(value)[1:-1], json.dumps(value)[1:-1], quote(value, safe="")}
+    wanted |= {json.dumps(value, ensure_ascii=False)[1:-1], quote_plus(value)}
+    assert forms(value) == wanted | {unquote(value), unquote_plus(value)}
 
 
 # -- text that comes in pieces: StreamScrubber -------------------------------------------------

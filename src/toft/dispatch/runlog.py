@@ -66,6 +66,8 @@ class Capture:
     def __init__(self, limit: int) -> None:
         self.limit = limit
         self._secrets: set[str] = set()
+        self._known: frozenset[str] | None = frozenset()  # `_secrets`, until one is added
+        self._scrubber: Scrubber | None = None  # of them, once it is asked for
         self._open: set[str] = set()  # what is no secret as a param of a call made in this one
         self._parts: list[str] = []
         self._held = 0  # characters in _parts
@@ -81,17 +83,34 @@ class Capture:
 
     @property
     def secrets(self) -> frozenset[str]:
-        """Every value the call's log and history are redacted of."""
+        """Every value the call's log and history are redacted of: the same object until there is
+        another."""
         with self._lock:
-            return frozenset(self._secrets)
+            if self._known is None:
+                self._known = frozenset(self._secrets)
+            return self._known
+
+    @property
+    def scrubber(self) -> Scrubber:
+        """The scrubber of `secrets`, made once until there is another: it serves every run and
+        every issue of the call, and making it takes long when a list of many ids was given."""
+        with self._lock:
+            if self._scrubber is None:
+                self._scrubber = Scrubber(self._secrets)
+            return self._scrubber
 
     def add_secrets(self, values: Iterable[str]) -> None:
         """Redact these from the call's log and history too (a run's params, a secret a
         handler resolved)."""
-        values = [v for v in values if v]
-        reach = Scrubber.reach_of(values)
+        given = {v for v in values if v}
         with self._lock:
-            self._secrets.update(values)
+            new = given - self._secrets
+        if not new:
+            return
+        reach = Scrubber.reach_of(new)
+        with self._lock:
+            self._secrets |= new
+            self._known = self._scrubber = None
             self._margin = max(self._margin, reach)
 
     def add_params(self, values: Iterable[str]) -> None:
@@ -130,7 +149,7 @@ class Capture:
             return None
         with self._lock:
             text, written, trimmed = "".join(self._parts), self._written, self._trimmed
-            scrubber = Scrubber(self._secrets)
+            scrubber = self.scrubber
         # a trimmed front may have cut a secret: drop what could hold a piece of one
         data = _encoded(scrubber.scrub_after(text, scrubber.reach if trimmed else 0))
         if len(data) > self.limit:

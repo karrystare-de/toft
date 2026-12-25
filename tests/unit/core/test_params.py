@@ -1074,6 +1074,36 @@ def test_sanitize_scrubs_the_keys_of_a_mapping_too():
     assert kept == {"rules": ({"expect": {"<redacted>": "integer", 3: "id"}},)}
 
 
+def test_sanitize_scrubs_nothing_that_it_leaves_out():
+    """100,000 texts bound to a query were scrubbed one by one for each run, and thrown away."""
+
+    @dataclass(frozen=True, kw_only=True)
+    class Q(Params):
+        sql: str
+        binds: Mapping[str, Any]
+        options: Mapping[str, Any]
+
+    seen: list[str] = []
+
+    def scrub(text: str) -> str:
+        seen.append(text)
+        return text
+
+    params = Q(
+        sql="select 1",
+        binds={"ids": ["a-1", "a-2"], "by": {"inner": "a-3"}},
+        options={"password": ["a-4"], "mode": "fast"},
+    )
+    kept = sanitize(params, scrub=scrub)
+    assert kept == {
+        "sql": "select 1",
+        "binds": "<redacted>",
+        "options": {"password": "<redacted>", "mode": "fast"},
+    }
+    assert seen == ["select 1", "password", "mode", "fast"]
+    assert secret_values(params) == {"a-1", "a-2", "a-3", "a-4"}
+
+
 def test_sanitize_keeps_a_configs_own_field_names():
     """A config's field names are toft's, never what the caller typed: a bind that holds one
     as its value (`host`) hides no option's name. Its values are scrubbed as any text."""
