@@ -27,6 +27,7 @@ from toft.core.sql import (
     Value,
     among,
     compared,
+    data_of,
     fitted,
     ident,
     in_one_type,
@@ -41,6 +42,7 @@ from toft.core.sql import (
     single_select,
     sql_error,
     without_end,
+    words_of,
 )
 from toft.testing import ctrl_c, ctrl_c_at
 
@@ -491,6 +493,29 @@ def test_a_sandboxed_connection_is_locked_in_before_the_caller_has_it(tmp_path):
         held.execute("SELECT 1")
         assert con.ran[-1] == "SELECT 1"
     assert con.closed and not query_threads()
+
+
+def test_a_connection_gives_its_errors_as_data_only_when_that_is_asked_for(tmp_path):
+    con = Opened()
+    with contextlib.closing(sandboxed(lambda: con, tmp_path, errors_as_data=True)):
+        assert con.ran == ["SET errors_as_json = true", *sandbox_statements([], tmp_path)]
+
+
+def test_an_error_that_comes_as_data_is_read_as_one_that_comes_in_words():
+    words = 'Referenced column "a\\"b" not found in FROM clause!\n\nLINE 1: SELECT 7777'
+    data = {"exception_message": words, "position": "7", "name": 'a"b'}
+    as_data = BinderException(f"Binder Error: {json.dumps(data)}")
+    in_words = BinderException(f"Binder Error: {words}")
+    assert data_of(as_data) == data and data_of(in_words) == {}
+    assert words_of(as_data) == words_of(in_words) == str(in_words)
+    assert str(sql_error(as_data, "")) == str(sql_error(in_words, ""))
+    for no_data in ("Binder Error: {not json", "Binder Error: {}", "", "Binder Error: [1]"):
+        exc = BinderException(no_data)
+        assert data_of(exc) == {} and words_of(exc) == no_data
+    streamed = OSError(
+        f"Out of Range Error: {json.dumps({'exception_message': 'Overflow in a sum'})}"
+    )
+    assert sql_error(streamed, "").code == "NUMBER_OVERFLOW"
 
 
 def test_a_connection_that_cannot_be_locked_in_is_closed(tmp_path):

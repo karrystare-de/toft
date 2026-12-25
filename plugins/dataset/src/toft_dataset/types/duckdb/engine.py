@@ -26,7 +26,7 @@ from toft.core.ids import new_id
 from toft.core.packages import needs
 from toft.core.rules import Connection
 from toft.core.scoped_paths import ScopedPath
-from toft.core.sql import ident, single_select, sql_error
+from toft.core.sql import ident, single_select, sql_error, words_of
 from toft.core.sql_text import DUCKDB, wheres_of
 from toft_dataset.refs import Located, TableRef, VisibleLake, scan
 from toft_dataset.rulesets import rule_cannot_run
@@ -73,19 +73,23 @@ class Lake(Connection, Protocol):
     def register(self, view_name: str, python_object: Any, /) -> Any: ...
 
 
-def sandboxed(spill: ScopedPath) -> core_sql.Stoppable[Any]:
+def sandboxed(spill: ScopedPath, *, errors_as_data: bool = False) -> core_sql.Stoppable[Any]:
     """A new in-memory DuckDB connection (no database file), locked in by the sandbox
     before anything else runs on it; closed again if a SET fails. Ctrl-C stops its queries. No
     folder is allowed: DuckDB allows its own spill folder in `spill` (a folder of the call's
     own), and nothing else."""
-    return core_sql.sandboxed(duckdb().connect, spill.os_path_to_write())
+    return core_sql.sandboxed(
+        duckdb().connect, spill.os_path_to_write(), errors_as_data=errors_as_data
+    )
 
 
 @contextmanager
-def connected(spill: ScopedPath) -> Iterator[core_sql.Stoppable[Any]]:
+def connected(
+    spill: ScopedPath, *, errors_as_data: bool = False
+) -> Iterator[core_sql.Stoppable[Any]]:
     """A sandboxed connection (`sandboxed`) for one call, closed when the block ends, on every
     path."""
-    with closing(sandboxed(spill)) as con:
+    with closing(sandboxed(spill, errors_as_data=errors_as_data)) as con:
         yield con
 
 
@@ -375,11 +379,12 @@ class Query:
 
         db = duckdb(FOR_SQL)
         tables.deltalake()  # NOT_INSTALLED now, not as a skipped table for every table
-        with connected(self.spill) as con:
+        # the place of a mistake in a person's SQL is only in an error that comes as data
+        with connected(self.spill, errors_as_data=True) as con:
             try:
                 con.extract_statements(self.sql)
-            except db.ParserException:
-                raise refused.unread(con, self.sql) from None
+            except db.ParserException as exc:
+                raise refused.unread(exc, self.sql) from None
             single_select(con, self.sql)  # before any lake is read: refused, nothing opened
             views = self._views(con)
             try:
@@ -430,7 +435,7 @@ class Query:
     def _unread(self, exc: BaseException) -> HandlerError | None:
         """What is wrong with the table whose files `exc` says could not be read; None when it
         says nothing of the kind."""
-        named = _SCAN_OF.search(str(exc))
+        named = _SCAN_OF.search(words_of(exc))
         read = self._made.get(named[1]) if named else None
         return None if read is None else damage.why_unread(read.found, read.table, exc)
 

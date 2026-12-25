@@ -42,10 +42,10 @@ line and word it is about.
     `CREATE FUNCTION` to a line that holds only `/`, as in SQL*Plus; on PostgreSQL `BEGIN ATOMIC`; on
     SQLite `CREATE TRIGGER`.
   - **The place of each engine.** Oracle gives bytes of UTF-8 and PostgreSQL letters, in what was
-    sent. Python's SQLite gives none, and DuckDB gives one only for a text it cannot read. For those
-    two the *name* that is wrong is read from the message and looked for in the text; where it stands
-    at several places, the engine is asked about each, and when none is surely the one no line is
-    said. No other word of a message is used, and none is kept.
+    sent. DuckDB gives bytes too, as data (`errors_as_json`), and toft holds them against the name
+    that is wrong. Python's SQLite gives none: there the *name* that is wrong is read from the
+    message and looked for in the text, and a line is said only when one place is surely the one.
+    No other word of a message is used, and none is kept.
   - **The word is said** when it is a sign, a bind or a name without quotes. A string, a number and a
     name in quotes may be a value, so they are marked and not said.
   - **Lines in run history** are those of the SQL that was sent. The page shows the box's own.

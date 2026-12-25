@@ -4,6 +4,9 @@ message is kept nowhere."""
 
 from __future__ import annotations
 
+import contextlib
+
+import duckdb
 import pytest
 
 from toft.core.errors import ErrorCategory, Place
@@ -32,20 +35,22 @@ def refused(s, query: str, code: str):
         (f"SELECT id,\n regin {SALES}", "NO_SUCH_COLUMN", "2: regin: there is no", (2, 2)),
         (f"SELECT id,\n o.regin {SALES} o", "NO_SUCH_COLUMN", "2: o.regin: there", (2, 2)),
         (f"SELECT id,\n COALESCE(nope, 1) {SALES}", "NO_SUCH_COLUMN", "2: nope: ", (2, 11)),
-        (f"SELECT *\nEXCLUDE (nope) {SALES}", "NO_SUCH_COLUMN", "2: nope: ", (2, 10)),
-        (f"SELECT 1 {SALES}\nJOIN crm.customer USING (d)", "NO_SUCH_COLUMN", "2: d: ", (2, 26)),
+        ("SELECT id,\n b.nope\nFROM sales.orders b", "NO_SUCH_COLUMN", "2: b.nope: ", (2, 2)),
         ("SELECT id\nFROM sales.orderz", "NO_SUCH_TABLE", "2: sales.orderz: there", (2, 6)),
         ("SELECT id\nFROM sale.orders", "NO_SUCH_TABLE", "2: sale.orders: there", (2, 6)),
         (f"SELECT 1,\n x.id {SALES}", "NO_SUCH_TABLE", "2: x.id: the query reads no", (2, 2)),
         (f"SELECT 1,\n sales.orderz.id {SALES}", "NO_SUCH_TABLE", "2: sales.orderz.id: ", (2, 2)),
         ("SELECT 1,\n lenght('abc')", "NO_SUCH_FUNCTION", "2: lenght: there is no", (2, 2)),
-        ("SELECT *\nFROM delta_scan('x')", "NO_SUCH_FUNCTION", "2: delta_scan: ", (2, 6)),
         (f"SELECT\nid {SALES}, crm.customer", "COLUMN_AMBIGUOUS", "2: id: more than", (2, 1)),
         (f"SELECT\nnote, count(*) {SALES}", "NOT_GROUPED", "2: note: it is", (2, 1)),
-        (f"SELECT id {SALES}\nWHERE sum(id) > 1", "AGGREGATE_MISPLACED", None, None),
+        (f"SELECT id {SALES}\nWHERE sum(id) > 1", "AGGREGATE_MISPLACED", "2: sum: a sum", (2, 7)),
+        (f"SELECT (\nSELECT id, note {SALES})", "COLUMNS_DO_NOT_FIT", "1: `(`: ", (1, 8)),
         (f"SELECT\nsum(note) {SALES}", "TYPES_DO_NOT_FIT", "2: sum: the types", (2, 1)),
         (f"SELECT 1,\nnote - 1 {SALES}", "TYPES_DO_NOT_FIT", "2: `-`: the types", (2, 6)),
         (f"SELECT\nabs() {SALES}", "TYPES_DO_NOT_FIT", "2: abs: ", (2, 1)),
+        (f"SELECT id\n% note {SALES}", "TYPES_DO_NOT_FIT", "2: `%`: the types", (2, 1)),
+        (f"SELECT id\nLIKE 'a' {SALES}", "TYPES_DO_NOT_FIT", "2: LIKE: the types", (2, 1)),
+        ("SELECT\nunnest(1)", "SQL_ERROR", "2: unnest: DuckDB cannot run it", (2, 1)),
         ("SELECT CAST(1 AS\nfoo)", "NO_SUCH_TYPE", "2: foo: there is no such type", (2, 1)),
         ("SELECT id FORM\nsales.orders o", "SQL_NOT_READ", "2: sales.orders: the SQL", (2, 1)),
         (f"SELECT count(id\n{SALES}", "BRACKET_MISSING", "2: FROM: a closing", (2, 1)),
@@ -55,7 +60,7 @@ def refused(s, query: str, code: str):
 )  # fmt: skip
 def test_a_query_says_the_line_and_the_word(lakes, query, code, said, place):
     e = refused(lakes, query, code)
-    if said is None:  # DuckDB names nothing to look for
+    if said is None:  # DuckDB gives no place
         assert e.at is None and e.message.startswith("the SQL was refused: ")
     else:
         assert e.message.startswith(f"line {said}") and e.at == Place(*place), e
@@ -67,6 +72,94 @@ def test_the_place_is_right_after_tabs_and_letters_of_more_than_a_byte(lakes):
     assert e.message.startswith("line 3: regin: ") and e.at == Place(3, 3)
     e = refused(lakes, f"{before}id x FORM\r\n\t{SALES} o", "SQL_NOT_READ")
     assert e.message.startswith("line 3: FORM: ") and e.at == Place(3, 8)
+
+
+@pytest.mark.parametrize(
+    ("query", "code", "said", "place"),
+    [
+        (
+            "SELECT customer,\n id\nFROM sales.orders\nJOIN customer USING (id)",
+            "NO_SUCH_TABLE", "line 4: customer: there", (4, 6),
+        ),
+        (
+            f"SELECT (SELECT max(o.id) {SALES} o),\n o.id\n{SALES}",
+            "NO_SUCH_TABLE", "line 2: o.id: the query", (2, 2),
+        ),
+        (
+            f"SELECT x.id {SALES} x\nWHERE EXISTS (SELECT 1 {SALES} y\n"
+            " WHERE y.note = x.note\n AND y.id = x.r)",
+            "NO_SUCH_COLUMN", "line 4: x.r: there", (4, 13),
+        ),
+        (
+            f"SELECT id,\n summ(id), sum(id) AS summ {SALES}",
+            "NO_SUCH_FUNCTION", "line 2: summ: there", (2, 2),
+        ),
+        (
+            f"SELECT sum(id) AS a\n, sum(note) {SALES}",
+            "TYPES_DO_NOT_FIT", "line 2: sum: the types", (2, 3),
+        ),
+        (
+            f"SELECT 1 - id\n, 2 - (note\n - 1) {SALES}",
+            "TYPES_DO_NOT_FIT", "line 3: `-`: the types", (3, 2),
+        ),
+    ],
+)  # fmt: skip
+def test_a_name_that_stands_at_several_places_is_marked_at_the_wrong_one(
+    lakes, query, code, said, place
+):
+    """The first of them would be another one: the place is DuckDB's own."""
+    e = refused(lakes, query, code)
+    assert e.message.startswith(said) and e.at == Place(*place), e
+
+
+@pytest.mark.parametrize(
+    ("query", "code", "said"),
+    [
+        # what stands in brackets here has no place in DuckDB's answer
+        (f"SELECT *\nEXCLUDE (nope) {SALES}", "NO_SUCH_COLUMN", "nope: there is no such"),
+        (f"SELECT id {SALES}\nJOIN crm.customer USING (d)", "NO_SUCH_COLUMN", "d: there is no"),
+        (f"SELECT\nx.* {SALES}", "NO_SUCH_TABLE", "x: the query reads no table"),
+        ("SELECT *\nFROM delta_scan('x')", "NO_SUCH_FUNCTION", "delta_scan: there is no such"),
+        # DuckDB writes these functions with others, and its place is one in its own text
+        (f"SELECT id,\n  id,\n list_max(note) {SALES}", "TYPES_DO_NOT_FIT", "the SQL was"),
+        (f"SELECT id {SALES}\n\nWHERE weighted_avg(id, id) > 1", "AGGREGATE_MISPLACED", "the S"),
+        (f"SELECT id {SALES}\nGROUP BY 7", "SQL_ERROR", "the SQL was refused: DuckDB"),
+    ],
+)  # fmt: skip
+def test_a_place_that_duckdb_does_not_give_is_not_guessed(lakes, query, code, said):
+    e = refused(lakes, query, code)
+    assert e.at is None and e.message.startswith(said) and "line" not in e.message, e
+
+
+def test_a_place_in_what_duckdb_writes_itself_is_never_said(lakes):
+    """`weighted_avg` is one of DuckDB's own macros: the place it gives is one in the macro's
+    text, and here a whole call stands at that place of the query too."""
+    query = f"SELECT id, id, id, id,           sum(id) {SALES} WHERE weighted_avg(id, id) > 1"
+    e = refused(lakes, query, "AGGREGATE_MISPLACED")
+    assert e.at is None, e
+
+
+def test_the_other_readers_of_duckdbs_words_read_what_they_read_before(lakes):
+    """An error of this connection comes as data; what is kept of it is the same."""
+    e = refused(lakes, f"SELECT CAST(note AS INT) {SALES}", "SQL_ERROR")
+    assert "(ConversionException)" in e.message and e.at is None
+    e = refused(lakes, f"SELECT 9000000000000000000 * (id + 5) {SALES}", "NUMBER_OVERFLOW")
+    assert "too large" in e.message
+    third = "1.1234567890123456789012345::DECIMAL(38, 25)"
+    e = refused(lakes, f"SELECT {third} * {third}", "NUMBER_OVERFLOW")
+    assert "two decimals" in e.message
+    e = error(lakes.dispatch("dataset.fetch_all", sql="SELECT * FROM read_csv('C:/x.csv')"))
+    assert e.code == "SQL_SANDBOX_REFUSED"
+
+
+def test_only_the_connection_that_runs_a_persons_query_gives_errors_as_data(tmp_path):
+    from toft.core import sql as core_sql
+
+    def setting(**asked):
+        with contextlib.closing(core_sql.sandboxed(duckdb.connect, tmp_path, **asked)) as con:
+            return con.execute("SELECT current_setting('errors_as_json')").fetchone()[0]
+
+    assert setting() is False and setting(errors_as_data=True) is True
 
 
 def test_a_column_that_is_right_elsewhere_is_marked_where_it_is_wrong(lakes):

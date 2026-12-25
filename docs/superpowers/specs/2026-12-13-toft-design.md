@@ -4572,12 +4572,16 @@ SQL over lake tables: `dataset.fetch_*(sql=...)`, with the statement test in cor
   DuckDB's kind when that is on the allowlist (`the query failed (Conversion Error)`), else
   `OSError`, and keeps nothing after it. A query that is wrong as it is written says the line, the
   word and a sentence *(ticket 121)*, as a refused statement of a database does (see "db"):
-  `line 2: regin: there is no such column`, `NO_SUCH_COLUMN`. DuckDB gives the place of a text it
-  cannot read as data (`json_serialize_sql`: bytes of UTF-8 from 0). It gives none for a name it
-  does not know, so the name is read from its words, and looked for in the query; when it stands
-  at several places, DuckDB is asked with NULL at the others, which runs nothing. The rest of its
-  words is dropped: what no sentence is for says `DuckDB cannot run it as it is written (Binder
-  Error)`, as `SQL_ERROR`. A step of a pipeline and an `sql` rule keep DuckDB's words, as before.
+  `line 2: regin: there is no such column`, `NO_SUCH_COLUMN`. The place is DuckDB's own: with
+  `errors_as_json`, which only the connection of a person's query sets, an error is data with the
+  first byte and the length of what it is about (UTF-8, from 0). A query that is asked for as rows
+  has none, so a refused one is asked once more behind `EXPLAIN`, which runs nothing, and the place
+  is counted back. Some functions are DuckDB's macros (`list_max`), and a place can be one in the
+  macro's own text: it counts only when the wrong name stands there, and with no name only when the
+  query calls no macro. With no place (a name in `EXCLUDE` or `USING`) the word is said and no
+  line. The rest of DuckDB's words is dropped: what no sentence is for says `DuckDB cannot run it as
+  it is written (Binder Error)`, as `SQL_ERROR`. A step of a pipeline and an `sql` rule keep
+  DuckDB's words, as before.
   An unknown table gets the
   closest view in the hint (`Did you mean "sales"."orders"?`), else the views it can read; an
   unknown function (an extension's, as `delta_scan`, or a misspelt one) gets a hint that the

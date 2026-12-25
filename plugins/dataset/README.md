@@ -315,9 +315,9 @@ cur = s.dataset.fetch_many(sql="SELECT * FROM sales.orders", size=1000)
   it (see the db plugin's README for the codes; a lake's also has `NO_SUCH_TYPE` and
   `COLUMNS_DO_NOT_FIT`). An unknown table hints the closest view
   (`Did you mean "sales"."orders"?`), an unknown column the closest one of the tables the query
-  names, and an unknown function says only DuckDB's built-in functions run. DuckDB says the place
-  of a text it cannot read. For a name it does not know, toft looks for the name in the query,
-  and says no line when it stands at several places and none is surely the wrong one.
+  names, and an unknown function says only DuckDB's built-in functions run. The place is the
+  one DuckDB gives. For a few mistakes it gives none, such as a name in `EXCLUDE (...)` or in
+  `USING (...)`: then the word is said and no line.
 - **Errors keep no values,** and none of DuckDB's words, which can repeat a value of the query's
   or of a row: an error toft has no sentence for names DuckDB's kind alone (`Binder Error`,
   `Conversion Error`), with the code `SQL_ERROR`. Run history keeps the query, with any token,

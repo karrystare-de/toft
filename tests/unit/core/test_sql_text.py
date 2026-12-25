@@ -27,8 +27,11 @@ from toft.core.sql_text import (
     certain_binds,
     column_at,
     letters_in,
+    name_at,
+    names_in,
     psycopg_at,
     refused_sql,
+    sign_at,
     sql_tokens,
     wheres_of,
 )
@@ -283,6 +286,36 @@ def test_a_refusal_that_no_place_is_known_of_says_none():
     e = refused_sql("SELECT regin FROM t", ORACLE, NO_COLUMN, None, "ORA-00904")
     assert e.at is None
     assert e.message == "the SQL was refused: there is no such column (ORA-00904)"
+
+
+@pytest.mark.parametrize(
+    ("name", "said"),
+    [
+        ("regin", "Regin: there is no such column"),  # as the text writes it
+        ("Marker7", "the SQL was refused: there is no such column"),  # in quotes there
+        ("nope", "the SQL was refused: there is no such column"),  # in a string, a comment
+        ("r", "the SQL was refused: there is no such column"),
+        ("", "the SQL was refused: there is no such column"),
+    ],
+)
+def test_a_name_of_no_known_place_is_said_without_a_line(name, said):
+    sql = "SELECT Regin, 'nope', \"Marker7\" /* nope */ FROM t"
+    e = refused_sql(sql, SQLITE, NO_COLUMN, None, name=name)
+    assert e.at is None and e.message == said
+
+
+def test_the_name_or_the_sign_that_stands_at_a_letter():
+    sql = "SELECT O.\"Regin\", 'x' - 1 - (a // b) FROM t -- a - b"
+    assert name_at(sql, DUCKDB, 7) == "o.regin" and name_at(sql, DUCKDB, 9) == "regin"
+    for nowhere in (6, 8, 10, 18, len(sql) - 5, len(sql) + 3):
+        assert name_at(sql, DUCKDB, nowhere) == ""
+    first, second = sql.index("- 1"), sql.index("- (")
+    assert sign_at(sql, DUCKDB, "-", first, first) == first
+    assert sign_at(sql, DUCKDB, "-", second, len(sql)) == second
+    assert sign_at(sql, DUCKDB, "//", second, len(sql)) == sql.index("//")
+    assert sign_at(sql, DUCKDB, "-", 7, len(sql)) is None  # two of them: which one is not known
+    assert sign_at(sql, DUCKDB, "-", sql.index("//"), len(sql)) is None  # in a comment
+    assert names_in(sql, DUCKDB) == {"select", "o", "regin", "a", "b", "from", "t"}
 
 
 def test_a_word_that_history_would_hide_is_not_said():

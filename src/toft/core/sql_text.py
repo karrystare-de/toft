@@ -448,10 +448,17 @@ _SIGNS = frozenset("(),;=<>+-*/|%.:[]{}!&^~?@#")
 
 
 def refused_sql(
-    sql: str, platform: str, fault: Fault, at: int | None, said: str = "", hint: str = ""
+    sql: str,
+    platform: str,
+    fault: Fault,
+    at: int | None,
+    said: str = "",
+    hint: str = "",
+    name: str = "",
 ) -> HandlerError:
     """`fault`, the refusal of `sql` as `platform` reads it: `at` is the letter it is about, from
-    0, or None when no place is known. `said` is the database's own code, and `hint` stands for
+    0, or None when no place is known; then `name`, the one that is wrong, is said without a line,
+    when it is a word of `sql`. `said` is the database's own code, and `hint` stands for
     the fault's. A text that can't be read is told of the bracket it misses, or that it holds
     two statements."""
     if fault.code in (NOT_READ.code, NO_BRACKET.code):
@@ -465,7 +472,7 @@ def refused_sql(
             at = unended.start
     why = f"{fault.why} ({said})" if said else fault.why
     if at is None:
-        why = f"the SQL was refused: {why}"
+        why = f"{_written(sql, platform, name) or 'the SQL was refused'}: {why}"
     error = HandlerError(ErrorCategory.INVALID_INPUT, fault.code, why, hint or fault.hint)
     return error if at is None else placed(error, sql, platform, at)
 
@@ -551,10 +558,28 @@ def wheres_of(sql: str, platform: str, name: str, of: NameOf = "any") -> list[tu
     return found
 
 
-def signs_of(sql: str, platform: str, sign: str) -> list[int]:
-    """Where `sign` (`-`) stands in `sql`, outside its strings, its names and its comments."""
-    found = [t for t in _tokens(sql, platform) if t.kind == "other" and t.text == sign]
-    return [token.start for token in found]
+def names_in(sql: str, platform: str) -> frozenset[str]:
+    """Every name and word of `sql`, folded and without its quotes: none in a string or a
+    comment."""
+    named = (token for token in _tokens(sql, platform) if token.kind in _NAMES)
+    return frozenset(sql_name(sql, token).casefold() for token in named)
+
+
+def name_at(sql: str, platform: str, at: int) -> str:
+    """The name that starts at letter `at` of `sql` with those a dot joins to it (`o.regin`),
+    folded and without its quotes; "" when none starts there."""
+    tokens = _tokens(sql, platform)
+    i = next((i for i, token in enumerate(tokens) if token.start == at), None)
+    path = [] if i is None else _path(tokens, i)
+    return ".".join(sql_name(sql, part).casefold() for part in path[::2])
+
+
+def sign_at(sql: str, platform: str, sign: str, start: int, end: int) -> int | None:
+    """Where `sign` (`-`, `//`) stands in `sql` from letter `start`: there, or else the one time
+    that it does before `end`, outside strings, names and comments."""
+    signs = [t.start for t in _tokens(sql, platform) if t.kind == "other"]
+    found = [at for at in signs if sql.startswith(sign, at) and (at == start or start < at < end)]
+    return found[0] if start in found or len(found) == 1 else None
 
 
 def column_at(sql: str, platform: str, name: str, refused: Callable[[str], bool]) -> int | None:
@@ -627,6 +652,15 @@ def _bind_at(sql: str, platform: str, at: int) -> str:
     found = form.match(sql, at) if form else None
     name = found and found["name"]
     return found[0] if found and name and BIND_NAME.fullmatch(name) else ""
+
+
+def _written(sql: str, platform: str, name: str) -> str:
+    """`name` as `sql` writes it, when it does so as a word that may be said, or ""."""
+    looked = name.casefold()
+    for token in _tokens(sql, platform) if looked else ():
+        if token.kind == "word" and sql_name(sql, token).casefold() == looked:
+            return _sayable(sql, [token])
+    return ""
 
 
 def _sayable(sql: str, path: list[SqlToken]) -> str:
