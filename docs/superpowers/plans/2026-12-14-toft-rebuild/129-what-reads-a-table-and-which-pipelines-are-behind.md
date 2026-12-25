@@ -5,7 +5,7 @@ tables are newer than its last good run.
 
 **Blocked by:** 108 The pipeline plugin takes its names from `toft.dispatch.named`
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Pipeline (`toft-pipeline`)", "What the screen review settled", "Dataset"
 
