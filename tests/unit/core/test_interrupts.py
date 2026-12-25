@@ -11,7 +11,6 @@ import importlib
 import io
 import itertools
 import signal
-import socket
 import subprocess
 import sys
 import threading
@@ -527,6 +526,15 @@ def go_on(done: list[str]) -> None:
     done.append("went on")
 
 
+def work_on(done: list[str]) -> None:
+    """The next steps of work that takes long. A press that Python dropped comes in one of them:
+    it is made again in a moment."""
+    ends = time.monotonic() + 10  # else one that is lost would hang the test
+    while time.monotonic() < ends:
+        pass
+    done.append("worked to its end")
+
+
 class Broken:
     """Fails as it is dropped, for a reason of its own."""
 
@@ -586,7 +594,7 @@ def in_a_del_that_another_one_calls() -> None:
     class Outer:
         def __del__(self) -> None:
             Pressed()
-            go_on([])  # raised here, and dropped again
+            work_on([])  # raised here, and dropped again
 
     Outer()
 
@@ -615,7 +623,7 @@ def test_a_press_that_python_drops_stops_the_call_and_nobody_is_told(drop, told)
     @interruptible
     def work() -> None:
         drop()
-        go_on(done)
+        work_on(done)
 
     with pytest.raises(KeyboardInterrupt):
         finishes(work)()
@@ -649,7 +657,7 @@ def test_a_sigterm_that_python_drops_stops_the_call_too(told):
     @interruptible
     def work() -> None:
         Ended()
-        go_on(done)
+        work_on(done)
 
     with answered_by(signal.SIGTERM, end), pytest.raises(Terminated):
         finishes(work)()
@@ -662,7 +670,7 @@ def test_an_error_raised_in_place_of_a_press_is_told_and_the_press_stops_the_cal
     @interruptible
     def work() -> None:
         fails_after_a_press()
-        go_on(done)
+        work_on(done)
 
     with pytest.raises(KeyboardInterrupt):
         finishes(work)()
@@ -677,7 +685,7 @@ def test_a_dropped_press_is_answered_once(told):
     def work() -> None:
         try:
             in_a_del()
-            go_on(done)
+            work_on(done)
         except KeyboardInterrupt:
             Broken()
             done.append("handled")
@@ -698,7 +706,7 @@ def test_the_program_s_own_answer_to_a_dropped_press_is_asked_for_once(told):
         raise KeyboardInterrupt if len(asked) == 1 else RuntimeError
 
     with answered_by(signal.SIGINT, stops), pytest.raises(KeyboardInterrupt):
-        finishes(interruptible(lambda: (in_a_del(), go_on([]))))()
+        finishes(interruptible(lambda: (in_a_del(), work_on([]))))()
     assert asked == ["stop"] and told == []
 
 
@@ -813,7 +821,7 @@ def test_what_python_drops_a_second_time_is_no_second_press(told):
     def work() -> None:
         with contextlib.suppress(KeyboardInterrupt):
             Keeps()
-            go_on(done)
+            work_on(done)
         FailsAgain()
         done.append("worked")
 
@@ -821,10 +829,11 @@ def test_what_python_drops_a_second_time_is_no_second_press(told):
     assert done == ["worked"] and told == ["KeyboardInterrupt"]
 
 
-def test_a_dropped_press_cuts_short_nothing_that_python_runs_next(told, monkeypatch):
+def test_a_dropped_press_does_not_cut_short_what_python_runs_next(told, monkeypatch):
     """What a list held is cleaned up in one step of the code that drops the list. Raised at
     once, the press would be dropped again and again, and cost each of them its clean-up."""
-    monkeypatch.setattr("toft.core.interrupts.DROPS_S", 60.0)  # however slow the machine is
+    monkeypatch.setattr("toft.core.interrupts.AGAIN_S", 10.0)  # however slow the machine is
+    monkeypatch.setattr("toft.core.interrupts.AGAIN_AT_MOST_S", 10.0)
     begun, done = [], []
 
     class Kept:
@@ -838,64 +847,30 @@ def test_a_dropped_press_cuts_short_nothing_that_python_runs_next(told, monkeypa
     def work() -> None:
         held = [Kept() for _ in range(100)]
         del held
-        go_on(done)
 
-    with pytest.raises(KeyboardInterrupt):
+    with pytest.raises(KeyboardInterrupt):  # as the call ends, before the press comes again
         finishes(work)()
     assert len(begun) == 100 and done == begun[1:] and told == []
 
 
-def test_a_dropped_press_cuts_short_little_of_a_step_that_goes_on(told, monkeypatch):
-    """Raised after a while and dropped again, it waits as long again as it did until then."""
-
-    class Clock:
-        now = 1000.0
-
-        def perf_counter(self) -> float:
-            return self.now
-
-    clock, done = Clock(), []
-    monkeypatch.setattr(importlib.import_module("toft.core.interrupts"), "time", clock)
-
-    class Kept:
-        def __del__(self) -> None:
-            clock.now += 0.01
-            if clock.now < 1000.015:
-                press()
-            done.append(self)
+def test_a_press_that_python_drops_again_and_again_waits_longer_each_time(told):
+    """Up to a tenth of a second. So it costs few of what a long step cleans up their clean-up,
+    and does not wait for the whole of that step."""
+    done = []
 
     @interruptible
     def work() -> None:
-        held = [Kept() for _ in range(1000)]  # 10 s
-        del held
-        go_on(done)
+        press_comes = [OnDel(lambda: work_on(done)) for _ in range(12)]
+        press_comes.append(Pressed())  # a list lets go of its last one first
+        del press_comes
+        work_on(done)
 
+    began = time.monotonic()
     with pytest.raises(KeyboardInterrupt):
         finishes(work)()
-    assert 1000 - 8 <= len(done) < 1000 and told == []
-
-
-def test_a_dropped_press_wakes_an_event_loop_once(told, monkeypatch):
-    """A kernel's, say, which Python tells of each press on a socket: thousands would fill that."""
-    monkeypatch.setattr("toft.core.interrupts.DROPS_S", 60.0)
-
-    @interruptible
-    def work() -> None:
-        held = [OnDel(lambda: go_on([])) for _ in range(100)]
-        held.append(Pressed())  # a list lets go of its last one first
-        del held
-        go_on([])
-
-    woken, wakes = socket.socketpair()
-    with woken, wakes:
-        wakes.setblocking(False)
-        before = signal.set_wakeup_fd(wakes.fileno())
-        try:
-            with pytest.raises(KeyboardInterrupt):
-                finishes(work)()
-        finally:
-            assert signal.set_wakeup_fd(before) == wakes.fileno()
-        assert woken.recv(1000) == bytes([signal.SIGINT])
+    # 1, 2, 4 ... 64 ms, and 100 ms each from then on; without an end to it, 8 s
+    assert 0.6 < time.monotonic() - began < 6
+    assert done == [] and told == []
 
 
 @pytest.mark.parametrize("kind", ["trace", "profile"])
@@ -915,7 +890,7 @@ def test_a_dropped_press_stops_the_call_under_a_debugger_too(kind, told):
         traced(traces)
         try:
             del held
-            go_on(done)
+            work_on(done)
         finally:
             traced(before)
 
@@ -924,14 +899,16 @@ def test_a_dropped_press_stops_the_call_under_a_debugger_too(kind, told):
     assert done == [] and "KeyboardInterrupt" not in told
 
 
-def test_a_dropped_press_is_raised_as_that_step_ends(told):
-    """Before the next one, such as a commit in C."""
+@pytest.mark.skipif(sys.platform == "win32", reason="a sleep that has begun ends first there")
+def test_a_dropped_press_ends_a_wait_as_one_from_outside_does(told):
+    """The main thread may be in `time.sleep` or in a read by the time that it is made again."""
     done = []
 
     @interruptible
     def work() -> None:
-        repr([Pressed()])
-        done.append("went on")
+        in_a_del()
+        time.sleep(10)
+        done.append("slept to its end")
 
     with pytest.raises(KeyboardInterrupt):
         finishes(work)()
@@ -987,7 +964,7 @@ def test_what_a_dropped_press_stopped_is_let_go_of_at_once(told):
         file = threading.Event()  # anything that can be referred to
         held.append(weakref.ref(file))
         Pressed()
-        go_on([])
+        work_on([])
 
     @interruptible
     def work() -> None:
@@ -1072,7 +1049,7 @@ def test_the_next_presses_wait_for_the_clean_up_after_a_dropped_one(told):
     def work() -> None:
         try:
             in_a_del()
-            go_on(done)
+            work_on(done)
         finally:
             press(2)
             in_a_del()
@@ -1147,14 +1124,13 @@ def test_a_press_is_not_lost_when_a_hook_that_the_work_set_tells_the_one_it_foun
         def hook(what: sys.UnraisableHookArgs) -> None:
             more.append(what.exc_type.__name__)
             found(what)
-            go_on([])
 
         sys.unraisablehook = hook
 
     with pytest.raises(KeyboardInterrupt):  # in the same call, and in the next one
-        finishes(interruptible(lambda: (sets_a_hook(), in_a_del(), go_on([]))))()
+        finishes(interruptible(lambda: (sets_a_hook(), in_a_del(), work_on([]))))()
     with pytest.raises(KeyboardInterrupt):
-        finishes(interruptible(lambda: (fails_after_a_press(), go_on([]))))()
+        finishes(interruptible(lambda: (fails_after_a_press(), work_on([]))))()
     assert more == ["KeyboardInterrupt", "OSError"] and told == ["OSError"]
 
 
@@ -1203,7 +1179,7 @@ def test_a_second_press_while_the_hook_that_was_there_is_told_of_the_first(
         answered_by(signal.SIGTERM, end),
         pytest.raises(Terminated if second == signal.SIGTERM else KeyboardInterrupt),
     ):
-        finishes(interruptible(lambda: (fails_after_a_press(), go_on([]))))()
+        finishes(interruptible(lambda: (fails_after_a_press(), work_on([]))))()
     assert told == ["OSError"] and capsys.readouterr().err == ""
 
 
@@ -1218,7 +1194,7 @@ def test_a_press_while_python_itself_tells_of_an_error_stops_the_call(monkeypatc
     monkeypatch.setattr(sys, "unraisablehook", sys.__unraisablehook__)
     monkeypatch.setattr(sys, "stderr", Screen())
     with pytest.raises(KeyboardInterrupt):
-        finishes(interruptible(lambda: (drops_an_error(), go_on([]))))()
+        finishes(interruptible(lambda: (drops_an_error(), work_on([]))))()
     assert "OSError: no press" in sys.stderr.getvalue()
 
 
@@ -1230,7 +1206,7 @@ def test_a_press_while_the_hook_that_was_there_is_told_stops_the_call(monkeypatc
     @interruptible
     def work() -> None:
         Broken()
-        go_on(done)
+        work_on(done)
 
     with pytest.raises(KeyboardInterrupt):
         finishes(work)()

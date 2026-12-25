@@ -6,6 +6,7 @@ from __future__ import annotations
 import itertools
 import signal
 import sys
+import time
 import traceback
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -68,7 +69,9 @@ class Dropped(Fine):
                 signal.raise_signal(signal.SIGINT)
 
         Used()
-        self.context.dispatch("p.fine")
+        ends = time.monotonic() + 10  # it comes again in a moment
+        while time.monotonic() < ends:
+            pass
         raise AssertionError("Ctrl-C did not stop it")
 
 

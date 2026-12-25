@@ -238,8 +238,10 @@ def test_a_job_told_to_stop_in_code_whose_errors_python_drops_is_interrupted(
             while time.monotonic() < ends:
                 time.sleep(0.001)
 
-    def drops(_seconds: float) -> None:
-        Used()
+    def drops(seconds: float) -> None:
+        if not asked:
+            Used()
+        time.sleep(seconds)
 
     asked: list[str] = []
     monkeypatch.setattr(probe, "time", SimpleNamespace(sleep=drops, monotonic=time.monotonic))
