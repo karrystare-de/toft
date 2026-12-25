@@ -7,7 +7,7 @@ main, as saved steps and as direct functions.
 
 **Blocked by:** 86 Pipeline: core steps
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Step catalogue", "Execution", "Locality (decided by the owner)", "Direct pipeline
 functions"
