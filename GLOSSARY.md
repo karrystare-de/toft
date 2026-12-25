@@ -71,10 +71,15 @@ A call kept under a name, an operation and its params, to run again as it is or 
 params. It keeps what run history keeps, so no secret and no bound value.
 _Avoid_: template, shortcut, favourite, saved query (a query's own text, with revisions)
 
+**Scratch page**:
+The one page of a level for SQL that has no name: it is kept as it is typed, it only reads, and any
+of it can be saved as a query.
+_Avoid_: scratchpad, console (the console is the web app), worksheet, unsaved query
+
 **Log**:
 What a call wrote to stderr, kept with its run: redacted before anything else, then its end
 only, and pruned after a month while the run stays.
-_Avoid_: output, transcript, trace
+_Avoid_: output, transcript, trace, daily log (a kind of document)
 
 ### Levels
 
@@ -249,7 +254,12 @@ _Avoid_: todo, issue, ticket, job (a job is a run in a runtime)
 **Inbox**:
 Where quick captures land, at the level the owner is working in, until they are sorted: given
 a kind, links or an initiative, or deleted.
-_Avoid_: drafts, queue
+_Avoid_: draft (what is typed and not saved), queue
+
+**Draft**:
+What was typed and not saved yet, kept by toft so that no crash loses it: of a document, a task's
+text or a query. It is no version, and it goes when it is saved or thrown away.
+_Avoid_: autosave, temporary copy, unsaved changes
 
 **Schedule**:
 The calendar of meetings, deadlines, time blocks and task due dates. It never runs anything.

@@ -71,7 +71,6 @@ def _run(*args: str) -> subprocess.CompletedProcess[str]:
 
 
 def test_the_real_tree_has_no_violation():
-    assert arch.find_violations(ROOT) == []
     result = _run()
     assert (result.returncode, result.stdout) == (0, ""), result.stdout + result.stderr
     assert "no violations" in result.stderr
