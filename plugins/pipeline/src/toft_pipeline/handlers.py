@@ -34,7 +34,7 @@ from toft_pipeline.catalog import RUNNING, PipelineCatalog, RevisionRow
 from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.document import PipelineDocument, digest, read_json
 from toft_pipeline.ops import OPS
-from toft_pipeline.overview import Overview
+from toft_pipeline.overview import NamesProfileOfPipelines, Overview
 from toft_pipeline.own_runtime import made_for, needs_runtime, plan_runtime
 from toft_pipeline.params import (
     DiffParams,
@@ -552,6 +552,7 @@ HANDLERS: tuple[type[Handler], ...] = (
     Load,
     List,
     Overview,
+    NamesProfileOfPipelines,
     Show,
     Runs,
     Diff,

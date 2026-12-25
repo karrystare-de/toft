@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
+CREATE_BREAKAWAY_FROM_JOB = 0x01000000  # Windows: not in the job object this process runs in
 _PS_S = 10.0  # the longest `ps` may take to say when a process started (macOS)
 
 

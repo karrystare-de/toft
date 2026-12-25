@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 import pytest
 
 from toft.contracts import Status
-from toft.core.config import ConnectorConfig, ModuleConfig
+from toft.core.config import ConnectorConfig, ModuleConfig, ProfileForm, ProfileSetting
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import (
@@ -25,6 +25,14 @@ class FakeOracle(ConnectorConfig):
     service: str = field(default="ORCL", metadata={"help": "The service name."})
     port: int = field(default=1521, metadata={"help": "The listener's port."})
     tags: tuple[str, ...] = ()
+
+    @classmethod
+    def profile_form(cls):
+        return ProfileForm(
+            settings=(ProfileSetting("dsn", "Where it is.", example="db1/ORCL", required=True),),
+            more=(ProfileSetting("host", "Instead of dsn."),),
+            secret="the password",
+        )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -76,20 +84,19 @@ def test_the_operation_is_hidden_read_only_and_runs_in_main():
         (info,) = [o for o in d.operations() if o.name == "fakedb.connector_schema"]
     assert info.module == "fakedb"
     assert (info.safety_tier, info.runs_in, info.hidden) == ("S0", "main", True)
+    assert info.handler.reads_only
     assert info.help
 
 
 def test_it_lists_the_fields_of_a_platform():
     res = schema(platform="oracle")
     assert res.status is Status.SUCCESS, res.errors
-    assert res.report == {
-        "platform": "oracle",
-        "fields": [
-            {"name": "service", "type": "str", "default": "ORCL", "help": "The service name."},
-            {"name": "port", "type": "int", "default": 1521, "help": "The listener's port."},
-            {"name": "tags", "type": "tuple[str, ...]", "default": [], "help": ""},
-        ],
-    }
+    assert res.report["platform"] == "oracle"
+    assert res.report["fields"] == [
+        {"name": "service", "type": "str", "default": "ORCL", "help": "The service name."},
+        {"name": "port", "type": "int", "default": 1521, "help": "The listener's port."},
+        {"name": "tags", "type": "tuple[str, ...]", "default": [], "help": ""},
+    ]
 
 
 def test_good_values_pass_where_the_class_lives():
@@ -230,3 +237,25 @@ def test_a_module_with_connector_configs_and_no_connector_schema_is_refused_at_r
     assert "bare.connector_schema" in e.value.message and "bareplat" in e.value.message
     assert "toft.dispatch.connector_schema_handler('bare')" in e.value.hint
     assert [s.name for s in d.modules()] == []  # nothing registered
+
+
+def test_a_form_asks_for_what_the_platform_says_its_profiles_take():
+    # the console's forms are made from it; `profile_settings` alone refuses a setting
+    form = schema(platform="oracle").report["form"]
+    assert form["secret"] == "the password"
+    assert form["settings"] == [
+        {"name": "dsn", "help": "Where it is.", "example": "db1/ORCL", "required": True}
+    ]
+    assert form["more"] == [
+        {"name": "host", "help": "Instead of dsn.", "example": "", "required": False}
+    ]
+
+
+def test_a_platform_that_only_names_its_settings_has_a_form_of_them():
+    form = schema(platform="postgres").report["form"]
+    assert [(s["name"], s["help"]) for s in form["settings"]] == [
+        ("host", "The server."),
+        ("user", ""),
+    ]
+    assert form["secret"] == "a password, a key or a token" and form["more"] == []
+    assert schema(platform="key").report["form"]["settings"] == []

@@ -369,6 +369,25 @@ as open until they expire, or until **Finish now**.
   page only**: they are gone when you reload or close it, and run history has none. Nor has it a value
   that you gave a variable. **Dry run to see them** (`Alt`+`M`), beside a run that a rule stopped, reads
   as many rows as that run did: a dry run reads the first 1,000 unless `rows` says more.
+- **Vault** (screen 30) lists the level's profiles, those of production first: where each system is
+  and who logs in, how its last test went, and whether it has a secret. **A secret is a word here**
+  (`set`, `not set`, `set, but gone from the keyring`), never a value: the page is not given it.
+  **Need a look** has those that failed their last test, were changed since it, or lack a secret;
+  **Archived** has the ones that no call can use any more. `Alt`+`Q` finds part of a name, a platform,
+  a host or a user.
+- **A profile's page** has its settings, the pipelines, presets and projects that name it and would
+  fail without it, and its latest runs. **Test it** (`Alt`+`K`) logs in and runs one trivial call: one
+  of a production profile asks first, and runs in a session of its own that is opened in production,
+  while the console stays where it is. **Copy without showing** (`Alt`+`C`) puts the secret on the
+  clipboard of this computer for 30 seconds and says when it is off again, or that nobody can tell
+  (see [toft.vault](../vault/README.md), "Copy without showing"). What could not be read, and so may
+  name the profile too, is counted and named, also before it is archived.
+- **Add a profile** (`Alt`+`N`), **Edit** (`Alt`+`E`) and **Give a new one** (`Alt`+`S`, for the secret) ask
+  for what its platform takes. The secret goes in and never comes back. A change says what it
+  replaces before it is made: toft keeps no copy of that, so there is no Undo. Nor is there one of
+  **Archive** (`Del`, then `Alt`+`Y`), which deletes the secret from the OS keyring: **Add it again**
+  opens the form with the settings it had. An added profile's page opens, to test it from; after an
+  archive the list does.
 - **Storage, Doctor and backups** (screen 33) lists the level's scopes, each with its kind, status,
   classification, owner and size; filter by those, or by part of a name or a purpose. A module's
   scope, a lake and a temp scope are read-only here, and in a tenant so are personal's, which show
@@ -469,7 +488,8 @@ browser asks about first, and the other site is not told where you came from. An
 is never a page here: a picture is drawn, a text is read and shown as text, and the rest, HTML too, is
 a download. A file's name and title are in no address.
 
-A secret typed in a form is typed hidden. It is in the page's memory until the call starts, and in
+A secret typed in a form is typed hidden: its field shows nothing, not even how long it is, and
+beside it stands `typed, hidden`. It is in the page's memory until the call starts, and in
 the request's body: never in an address, the browser's storage, a tab, an answer or run history.
 Nothing typed in a field, a bind value or a search too, is for the browser to remember: each says so
 in the two ways that Edge heeds, as it writes what is typed in any other to its profile, to offer it
@@ -733,6 +753,12 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/pipelines/pipeline/NAME/runs` | `pipeline.runs`, and `runs.list` for the dry ones, the newest first: `limit` of them |
 | `GET …/pipelines/pipeline/NAME/diff`, `…/sql` | `pipeline.diff` of `a` and `b`; `pipeline.load`: the SQL of one step |
 | `GET …/pipelines/answer/ID` | how a run that was started from the page goes, and what it found |
+| `GET …/vault`, `…/vault/count` | `vault.overview`: every profile with its last test, and its secret as a word; `vault.list`: how many, for Global |
+| `GET …/vault/profile/NAME` | the same of one, with `vault.named_by`, `runs.list` and why its last test failed. An archived one is found by its id |
+| `GET …/vault/forms` | `vault.forms`: what a form asks for on each platform |
+| `GET …/vault/copied` | `vault.copied`: what became of the last secret that was copied, never the secret |
+| `POST …/vault`, `…/vault/profile/NAME/edit`, `…/archive`, `…/copy` | `vault.add`, `vault.edit`, `vault.archive`, `vault.copy`. A secret is in the body of the first two and in no answer |
+| `POST …/vault/command` | the command that does what a form holds. It says that there is a secret (`--secret=-`), and is not given it |
 | `GET …/query/NAME`, `…/query/NAME/diff` | `query.show`, `artifacts.related` and `vault.list`; `query.diff` |
 | `POST …/queries/binds`, `…/query/NAME/compare` | `query.binds`, `query.compare`: of an edited text, which only a body can hold. They read, and are no runs |
 | `POST …/query/NAME/save`, `…/query/NAME/rename` | `query.save`, `query.rename` |
