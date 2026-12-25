@@ -230,6 +230,17 @@ def test_it_goes_through_no_link(s, project, tmp_path):
     assert not (inside / "README.md").exists() and list(outside.iterdir()) == []
 
 
+@pytest.mark.parametrize("folder", ["designs", "decisions", "documents"])
+def test_nor_through_one_in_the_place_of_its_folders(s, project, tmp_path, folder):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "theirs.md").write_text("theirs\n", encoding="utf-8")
+    _junction(project / ".toft/docs" / folder, outside)
+    link(s, "orders", "references", new(s, "Orders extract"))
+    refused(write(s), "CONTEXT_PLACE_TAKEN")
+    assert [p.name for p in outside.iterdir()] == ["theirs.md"]
+
+
 def _junction(link_: Path, target: Path) -> None:
     if os.name == "nt":
         import _winapi
@@ -284,6 +295,20 @@ def test_a_secret_in_a_text_reaches_no_file(s, project):
     # nor does the file's name, which is the title's, reach run history
     kept = (toft_home() / "tenants/t/catalogs/runs.sqlite").read_bytes()
     assert b"CONTEXT_SECRETS_HIDDEN" in kept and b"login.md" not in kept
+
+
+def test_a_short_password_that_a_title_or_a_task_may_have_reaches_no_file(s, project):
+    """Only what surely is a secret is refused in them; what may be one is hidden in a copy."""
+    link(s, "orders", "references", new(s, "The password: t1ger"))
+    link(s, ok(s.dispatch("work.create", title="Set password=t2ger"))["id"], "part_of", "orders")
+    trashed = new(s, "Use password: t3ger")
+    link(s, "orders", "references", trashed)
+    ok(s.dispatch("artifacts.set_status", id=trashed, status="archived"))
+    done = write(s)
+    assert [w.code for w in done.warnings] == ["CONTEXT_SECRETS_HIDDEN"]
+    found = files(project)
+    assert "# Open tasks" in found["tasks.md"] and "Also linked" not in found["README.md"]
+    assert not [path for path, text in found.items() for n in "123" if f"t{n}ger" in text]
 
 
 def test_more_than_it_takes_is_left_out_and_said(s, project, monkeypatch):

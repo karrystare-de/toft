@@ -119,7 +119,11 @@ it('counts no project that is gone, and shows the links when several implement i
 
 it('says nothing of a project until it is known, and offers one when it can’t be', async () => {
   let answer: (it: unknown) => void = () => {}
-  const page = await design(server({ [LINKS]: () => new Promise((ok) => { answer = ok }) }))
+  const never = { [LINKS]: () => new Promise((ok) => { answer = ok }) }
+  const half = await design(server({ ...never, [AT]: REALS.stopped }))
+  expect(half.button(`Go on with the project ${NAME}`)).toBeDefined() // that is known without them
+  close()
+  const page = await design(server(never))
   expect(page.all('.document-acts button').some((one) => one.textContent?.includes('project'))).toBe(false)
   answer(refused(409, 'LEVEL_BUSY', 'something else writes in acme', 'Try again.'))
   await settled()
@@ -328,7 +332,7 @@ it('says what it needs: a name, and of a decision record what it is built as', a
   const create = () => page.the('.form-box button', 'Create project').textContent
   expect(page.text).toContain('It has no open question: the project starts with no task.')
   expect(create()).toContain('Give the project a name first')
-  await page.fill('Project name', 'adr')
+  await page.fill('Project name', ' adr ') // a space comes with a name that is pasted
   expect(create()).toContain('Say what kind of project it is first')
   await page.press('Alt+K')
   expect((document.activeElement as HTMLInputElement).value).toBe('library')
