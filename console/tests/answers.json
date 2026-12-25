@@ -11751,12 +11751,6 @@
           "purpose": "Tables by SCN, <b>only new</b> rows",
           "classification": "internal",
           "updated_at": "2026-12-22T14:00:00.000+00:00",
-          "kind": "library",
-          "python": "3.12",
-          "missing": [
-            "agent files",
-            "VS Code"
-          ],
           "last": {
             "lint": {
               "task": "lint",
@@ -11786,6 +11780,12 @@
               }
             ]
           },
+          "kind": "library",
+          "python": "3.12",
+          "missing": [
+            "agent files",
+            "VS Code"
+          ],
           "problem": null,
           "stage": null
         },
@@ -11796,14 +11796,14 @@
           "purpose": null,
           "classification": null,
           "updated_at": "2026-12-22T14:00:00.000+00:00",
-          "kind": null,
-          "python": "3.12",
-          "missing": null,
           "last": {
             "lint": null,
             "test": null
           },
           "outdated": null,
+          "kind": null,
+          "python": "3.12",
+          "missing": null,
           "problem": {
             "code": "BAD_PROJECT",
             "message": "the project's pyproject.toml: is not valid TOML",
@@ -11819,14 +11819,14 @@
           "purpose": null,
           "classification": null,
           "updated_at": "2026-12-22T14:00:00.000+00:00",
-          "kind": "experiment",
-          "python": "3.12",
-          "missing": [],
           "last": {
             "lint": null,
             "test": null
           },
           "outdated": null,
+          "kind": "experiment",
+          "python": "3.12",
+          "missing": [],
           "problem": null,
           "stage": null
         }
@@ -11841,6 +11841,7 @@
           "branch": "main",
           "doing": null,
           "changed": 5,
+          "unseen": null,
           "problem": null
         },
         {
@@ -11848,6 +11849,7 @@
           "branch": "main",
           "doing": null,
           "changed": 1,
+          "unseen": null,
           "problem": null
         },
         {
@@ -11855,6 +11857,7 @@
           "branch": "main",
           "doing": null,
           "changed": 0,
+          "unseen": null,
           "problem": null
         }
       ],
@@ -12026,6 +12029,29 @@
       ],
       "warnings": []
     },
+    "place": {
+      "fx": {
+        "scope": "fx",
+        "there": false,
+        "holds": 0,
+        "git": false,
+        "warnings": []
+      },
+      "mine": {
+        "scope": "mine",
+        "there": true,
+        "holds": 1,
+        "git": false,
+        "warnings": []
+      },
+      "torn": {
+        "error": {
+          "code": "SCOPE_EXISTS",
+          "message": "scope 'torn' exists",
+          "hint": "See it: toft storage show torn, or pick a free name: torn-2, torn-3, torn-4."
+        }
+      }
+    },
     "one": {
       "id": "01K00000000000000000000181",
       "scope": "scn-extract",
@@ -12063,6 +12089,7 @@
         "branch": "main",
         "doing": null,
         "changed": 5,
+        "unseen": null,
         "changes": [
           {
             "path": "CLAUDE.md",
@@ -12905,6 +12932,23 @@
       },
       "left": 0,
       "warnings": []
+    },
+    "resetting": {
+      "now": {
+        "operation": "runtimes.reset",
+        "ended": false,
+        "run_id": "01K00000000000000000000192",
+        "progress": null,
+        "can_cancel": false,
+        "warnings": []
+      },
+      "cancel": {
+        "error": {
+          "code": "NOT_CANCELLABLE",
+          "message": "run 01K00000000000000000000192 (runtimes.reset) can't be cancelled: a runtime that is changed only in part is broken.",
+          "hint": "It ends by itself. Follow it: toft runs log 01K00000000000000000000192"
+        }
+      }
     }
   }
 }

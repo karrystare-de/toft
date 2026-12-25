@@ -152,6 +152,28 @@ def test_a_failure_that_came_of_the_stop_is_the_cancel_and_any_other_is_itself()
     assert not programs.waiting("R1")
 
 
+def test_a_program_that_is_over_at_once_does_not_let_its_call_go_on():
+    """`stop` may return only once the program has ended, and its call was let go by then."""
+    began, over, went_on = threading.Event(), threading.Event(), []
+
+    def waits() -> None:
+        with contextlib.suppress(KeyboardInterrupt), programs.call("R1"):
+            with programs.waits_for("R1", stop):
+                began.set()
+                assert over.wait(WAIT_S)
+            went_on.append("R1")
+
+    def stop() -> None:
+        over.set()
+        thread.join(WAIT_S)
+
+    thread = threading.Thread(target=waits)
+    thread.start()
+    assert began.wait(WAIT_S) and programs.cancel("R1")
+    thread.join(WAIT_S)
+    assert went_on == []
+
+
 def test_a_cancel_between_two_programs_holds_for_the_call():
     """Each task syncs first, so a call has gaps in which it waits for nothing."""
     ended: list[str] = []

@@ -18,6 +18,8 @@ export class Calls {
   readonly says: Record<string, Partial<Started>> = {}
   /** Whether what goes on waits for a program, which a cancel ends. */
   waits = true
+  /** What the server says of an operation while it goes on, by its name; else what `waits` says. */
+  readonly going: Record<string, Partial<Started>> = {}
   logs: Record<string, string> = {}
   forgets = false
 
@@ -59,7 +61,8 @@ export class Calls {
     if (!call || this.forgets) return refused(404, 'STARTED_NOT_FOUND', 'the console has no such call', 'See run history.')
     const end = this.#ended.get(id)
     const base = { operation: call.operation, run_id: call.run, warnings: [], ended: !!end, can_cancel: this.waits && !end }
-    return end ? { status: end.errors?.length ? 'failed' : 'success', report: {}, errors: [], ...base, ...end } : base
+    return end ? { status: end.errors?.length ? 'failed' : 'success', report: {}, errors: [], ...base, ...end }
+      : { ...base, ...this.going[call.operation], operation: call.operation, run_id: call.run }
   }
 
   /** The last call of `operation`. */

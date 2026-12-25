@@ -56,7 +56,7 @@ const why = (operation: string) => closed.value ?? calls.busy(operation)
 /** The one that changes it now: a second would only wait for the first, and may give up. */
 const changing = computed(() => {
   const one = calls.going.value.find(({ operation }) => !['runtimes.doctor', 'runtimes.test'].includes(operation))
-  return one ? `${one.says} goes on: wait for it, or cancel it` : null
+  return one ? `${one.says} goes on: wait for it` : null // no change of a runtime is ended halfway
 })
 const whyChange = (operation: string) => why(operation) ?? changing.value
 

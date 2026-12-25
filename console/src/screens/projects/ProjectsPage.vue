@@ -27,18 +27,30 @@ const props = defineProps<{ level: string }>()
 const name = computed(() => visible(labelOf(props.level)))
 const found = shallowRef<Listed | null>(null)
 useKept('projects', found)
+/** Asked four times less often once an answer was slow: many projects, on a busy computer. */
+const SLOW = 2000 // ms
+function paced<T>(every: number, path: string[]) {
+  let slow = false
+  return {
+    ask: async (signal: AbortSignal): Promise<T> => {
+      const began = performance.now()
+      const answer = await get<T>(inLevel(props.level, ...path), {}, signal)
+      slow = performance.now() - began > SLOW
+      return answer
+    },
+    every: () => (slow ? 4 : 1) * every,
+  }
+}
 const { failure, now } = usePoll<Listed>({
-  ask: (signal) => get(inLevel(props.level, 'projects'), {}, signal),
+  ...paced(15_000, ['projects']),
   got: (answer) => { found.value = answer },
-  every: () => 15_000,
   whenShown: true,
 })
 const git = shallowRef<Record<string, GitLine>>({})
 useKept('git', git)
 usePoll<{ projects: GitLine[] }>({
-  ask: (signal) => get(inLevel(props.level, 'projects', 'git'), {}, signal),
+  ...paced(30_000, ['projects', 'git']),
   got: ({ projects }) => { git.value = Object.fromEntries(projects.map((one) => [one.scope, one])) },
-  every: () => 30_000,
   whenShown: true,
   key: () => found.value?.projects.length,
 })
@@ -126,7 +138,7 @@ const making = ref(false)
                 </template>
                 <span v-else class="muted">not run</span>
               </td>
-              <td><span class="mono small" :title="visible(git[line.scope]?.problem?.message ?? '')">{{ visible(gitSaid(line)) }}</span></td>
+              <td><span class="mono small" :title="visible((git[line.scope]?.problem ?? git[line.scope]?.unseen)?.message ?? '')">{{ visible(gitSaid(line)) }}</span></td>
               <td>{{ visible(line.python ?? '–') }}<div v-if="line.outdated?.packages.length" class="muted small" :title="`asked ${wholeMoment(line.outdated.asked_at)}`">{{ outdatedOf(line.outdated.packages) }}</div></td>
             </tr>
           </tbody>

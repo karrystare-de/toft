@@ -2,21 +2,22 @@
 // One run: what it was given, what came of it, what it touched, and its log.
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { failureOf, get, inLevel, post } from '../../api'
-import ConfirmBox from '../../components/ConfirmBox.vue'
+import { failureOf, get, inLevel } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import ValueTable from '../../components/ValueTable.vue'
 import WarningList from '../../components/WarningList.vue'
 import { notActive, pageIn } from '../../levels'
-import { attempt, changed, tellFailure } from '../../notices'
+import { tellFailure } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import { copyCommand, nameFor, saidSaved, shortId, useRerun } from './again'
+import { cancelRun } from './cancel'
+import CancelBox from './CancelBox.vue'
 import { ranIn } from './filters'
 import RerunRun from './RerunRun.vue'
 import RunLog from './RunLog.vue'
@@ -57,11 +58,8 @@ const asking = ref(false)
 const cancelling = computed(() => (run.value?.job ? 'Cancel job' : 'Cancel run'))
 async function cancel(): Promise<void> {
   asking.value = false
-  const operation = run.value?.operation
-  const done = await attempt(() => post(inLevel(props.level, 'runs', props.runId, 'cancel')))
   const { level, runId } = props
-  const again = { label: 'Re-run', run: () => (gone ? router.push(pageIn(level, 'runs', runId)) : rerun(runId)) }
-  if (done) changed(`Cancelled ${operation}.`, undefined, again)
+  await cancelRun(level, runId, { label: 'Re-run', run: () => (gone ? router.push(pageIn(level, 'runs', runId)) : rerun(runId)) })
   await now()
 }
 
@@ -124,12 +122,7 @@ async function copy(): Promise<void> {
         v-if="saving" :level="level" title="Save as preset" :called="nameFor(run.operation, run.about)" :operation="run.operation" :params="run.params ?? {}" :asks="run.asks_for" :from="{ run_id: run.run_id }"
         @saved="saved" @cancel="saving = false"
       />
-      <ConfirmBox
-        v-if="asking && running" danger :title="`Cancel ${visible(run.operation)}?`" keep="Keep running" :act="cancelling"
-        @keep="asking = false" @act="cancel"
-      >
-        <span>{{ run.job ? 'Its worker' : 'The program it waits for' }} is told to stop, then ended, and the run is recorded as cancelled. What it wrote before stays.</span>
-      </ConfirmBox>
+      <CancelBox v-if="asking && running" :of="run.operation" :job="run.job" @keep="asking = false" @act="cancel" />
       <div class="cards">
         <section class="card" aria-label="Summary">
           <h2>Summary</h2>

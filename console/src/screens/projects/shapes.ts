@@ -26,12 +26,21 @@ export interface Listed { projects: Line[]; more: number }
 
 /** Where git stands: null for the branch of a commit that is on none, and `doing` for a merge or a
  * rebase that is not over. */
-export interface GitLine { scope: string; branch: string | null; doing: string | null; changed: number | null; problem: Issue | null }
+export interface GitLine {
+  scope: string
+  branch: string | null
+  doing: string | null
+  changed: number | null
+  /** Why a changed file in a submodule of its does not show; null when each does. */
+  unseen: Issue | null
+  problem: Issue | null
+}
 export interface Change { path: string; what: 'new' | 'deleted' | 'renamed' | 'changed' | 'conflict' }
 export interface Git {
   branch: string | null
   doing: string | null
   changed: number
+  unseen: Issue | null
   /** The first of them. */
   changes: Change[]
   last: { id: string; at: string; subject: string } | null
@@ -41,7 +50,7 @@ export interface Task { name: string; command: string; default: boolean }
 export interface Secret { name: string; profile: string; approved: boolean }
 export interface Project extends About {
   python: { pinned: string | null; venv: string | null }
-  /** Null without a uv.lock. */
+  /** Null without a uv.lock, and when it can't be read: a warning says which. */
   packages: { name: string; version: string }[] | null
   /** Null when git could not say: a warning says why. */
   git: Git | null
@@ -50,6 +59,8 @@ export interface Project extends About {
   port: number | null
   readme: { name: string; text: string; more: boolean } | null
 }
+/** What is at the place of a project that is not made yet. */
+export interface Place { scope: string; there: boolean; holds: number; git: boolean }
 export interface Entry {
   name: string
   kind: 'folder' | 'file' | 'link' | 'other'

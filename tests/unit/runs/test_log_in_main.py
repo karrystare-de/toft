@@ -137,6 +137,22 @@ def test_a_call_that_ended_or_runs_in_another_process_is_not_followed():
         assert runlog.running(call.run_id) is None and call.part(limit=10)["live"] is False
 
 
+def test_a_long_one_is_read_from_where_what_is_held_of_it_begins():
+    """Bounds from before that, of a reader who came early, give its first lines."""
+    with calling() as call:
+        call.writes("".join(f"line {n:07}\n" for n in range(250_000)))  # 3,250,000 bytes
+        end = call.part(limit=100)
+        first = end["first"]
+        assert first > 1_000_000 and end["end"] == end["size"] == 3_250_000
+        begins = f"line {first // 13:07}\n"
+        for bounds in ({"after": 0}, {"after": first}, {"before": first + 130, "limit": 5000}):
+            part = call.part(**{"limit": 130} | bounds)
+            assert part["start"] == first and part["log"].startswith(begins), bounds
+            assert part["end"] == first + 130
+        before = call.part(before=5, limit=100)
+        assert (before["start"], before["end"], before["log"]) == (first, first, "")
+
+
 # -- the memory it takes ------------------------------------------------------------------------
 
 
@@ -168,3 +184,15 @@ def test_one_that_wrote_more_than_memory_holds_between_two_looks_goes_on_from_th
     then, more = followed(capture)
     assert then > start + len(text) and more.endswith("8999 <redacted>\n")
     assert "LEAK" not in more and "0123456789" not in more
+
+
+@pytest.mark.parametrize("cut", range(0, 33, 4))
+def test_one_whose_front_was_cut_in_a_secret_shows_no_rest_of_it(monkeypatch, cut):
+    monkeypatch.setattr(runlog, "MARGIN", 100)
+    capture = runlog.Capture(20_000)
+    capture.add_secrets([SECRET])
+    capture.write("first\n")
+    followed(capture)
+    capture.write("x" * cut + f"{SECRET}\n" * 3000)
+    _, more = followed(capture)
+    assert more.endswith("<redacted>\n") and set(more.splitlines()) == {"<redacted>"}

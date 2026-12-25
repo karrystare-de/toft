@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The form of a new project, made of its config's typed params. It stays until the project is made:
 // what was typed is still there when toft refuses it.
-import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { failureOf, get, inLevel, type Issue } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
@@ -13,8 +13,9 @@ import { visible } from '../../text'
 import type { Form, Problem, Started, Values } from '../search/form'
 import { useLeft } from '../search/left'
 import RunForm from '../search/RunForm.vue'
-import { follow } from '../search/started'
-import { KINDS, MADE_WITH } from './words'
+import { follow, failureIn } from '../search/started'
+import type { Place } from './shapes'
+import { KINDS, MADE_WITH, placeOf } from './words'
 
 const props = defineProps<{ level: string }>()
 const emit = defineEmits<{ made: []; cancel: [] }>()
@@ -32,7 +33,29 @@ const keeps = {
   keep(now: Values) { left.keep(now); values.value = now },
   drop() { left.drop(); values.value = {} },
 }
+const going = ref(false)
 const kind = computed(() => KINDS[String(values.value.kind || 'library')] ?? '')
+
+/** What is at its place already, or why its name is refused: asked once the name has rested. */
+const RESTED = 400 // ms
+const place = shallowRef<{ said: string; refused: boolean } | null>(null)
+watch(() => String(values.value.scope ?? '').trim(), (scope, _, onCleanup) => {
+  place.value = null
+  if (!scope) return
+  const asked = new AbortController()
+  const rests = window.setTimeout(async () => {
+    try {
+      place.value = { said: placeOf(await get<Place>(inLevel(props.level, 'projects', 'place'), { scope }, asked.signal)), refused: false }
+    } catch (error) {
+      const { message, hint } = failureOf(error)
+      if (!asked.signal.aborted && !going.value) place.value = { said: `${message}. ${hint ?? ''}`, refused: true }
+    }
+  }, RESTED)
+  onCleanup(() => {
+    clearTimeout(rests)
+    asked.abort()
+  })
+}, { immediate: true })
 
 const PAIRS = ['tasks', 'env', 'secrets']
 const listOf = (value: unknown) => (Array.isArray(value) ? value.map(String) : [])
@@ -49,12 +72,12 @@ function sends({ scope, ...config }: Record<string, unknown>): Record<string, un
   return { scope, kind: 'project', project: JSON.stringify({ ...config, ...Object.fromEntries(pairs) }) }
 }
 
-const going = ref(false)
 let gone = false
 onBeforeUnmount(() => { gone = true })
 async function started(id: string): Promise<void> {
   going.value = true
   errors.value = []
+  place.value = null
   const { level } = props // the form may be closed meanwhile: it is made all the same
   let now: Started | undefined
   try {
@@ -64,9 +87,9 @@ async function started(id: string): Promise<void> {
   }
   going.value = false
   if (!now) return gone ? tellFailure(errors.value[0] as Issue) : undefined
-  errors.value = now.errors ?? []
-  const [error] = errors.value
-  if (error) return gone ? tellFailure({ ...error, message: `No project was made: ${error.message}` }) : undefined
+  const why = failureIn(now)
+  if (why) errors.value = now.errors?.length ? now.errors : [why]
+  if (why) return gone ? tellFailure({ code: why.code, hint: why.hint, message: `No project was made: ${why.message}` }) : undefined
   left.drop()
   emit('made')
   const name = String(now.report?.name ?? '')
@@ -82,7 +105,10 @@ async function started(id: string): Promise<void> {
       v-if="form" :level="level" :form="form" :at="['commands', 'storage.create', 'start']" :keeps="keeps" :shown="['kind', 'python', 'classification', 'purpose']" :sends="sends" :wrong-in="wrongIn"
       :waits="going" act="Create project" in-box @started="started" @cancel="emit('cancel')"
     >
-      <template #command><p class="muted small">{{ kind }} {{ MADE_WITH }}</p></template>
+      <template #command>
+        <p v-if="place?.said" class="small" :class="{ 'project-bad': place.refused }" role="status">{{ visible(place.said) }}</p>
+        <p class="muted small">{{ kind }} {{ MADE_WITH }}</p>
+      </template>
     </RunForm>
     <p v-else-if="!errors.length" class="muted">Asking for the form…</p>
     <p v-if="going" class="muted" role="status">It is being made…</p>

@@ -4,6 +4,7 @@
 import { computed, ref, type ShallowRef, shallowRef } from 'vue'
 import { Failure, failureOf, get, inLevel, type Issue, post } from '../../api'
 import { usePoll } from '../../poll'
+import { wentWell } from '../../status'
 import type { Run, RunRow } from '../runs/shapes'
 import type { Begun, Started } from '../search/form'
 import { awaited, make } from '../search/started'
@@ -74,7 +75,7 @@ export function useCalls(about: About, went: () => void) {
   function end(call: Call, ended: Ended): void {
     if (call.started) awaited.delete(inLevel(level, 'started', call.started))
     change(call.key, { ended })
-    if (!ended.errors.length) call.well?.()
+    if (wentWell(ended.status)) call.well?.()
     went()
   }
 

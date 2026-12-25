@@ -260,8 +260,10 @@ toft runs cancel RUN_ID       # stop a running job, from any session or a termin
 
 `toft runs cancel RUN_ID` tells the job's worker to stop (the call is interrupted, as Ctrl-C
 would), gives it 5 s, then ends it and what it started, and records the run `cancelled`;
-nothing it would have written is applied. A run that is not a running job is
-`NOT_A_RUNNING_JOB`.
+toft applies nothing that it made, and what it changed itself, in a database say, stays changed.
+A run that is not a running job is `NOT_A_RUNNING_JOB`. A change of a runtime (`create`,
+`install`, `uninstall`, `reset`) is not cancelled (`NOT_CANCELLABLE`): a runtime that is changed only
+in part is broken. It ends by itself.
 
 The trade-off: a crash of main no longer stops its jobs. A job that runs away is stopped
 with `toft runs cancel`, not by closing the notebook.

@@ -81,6 +81,7 @@ const NOTHING: Record<string, object> = {
   '/projects': { projects: [], more: 0 },
   '/projects/git': { projects: [] },
   '/projects/count': { projects: 0, failing: 0 },
+  '/projects/place': { scope: '', there: false, holds: 0, git: false },
   '/runtimes': { runtimes: [], store_large_at: 2 ** 31 },
   '/runtimes/count': { runtimes: 0, found: 0, bytes: 0, left: 0 },
   '/runtimes/sizes': { runtimes: {}, store: null, left: 0 },

@@ -13,7 +13,7 @@ from toft.dispatch import Dispatcher, NullRunStore
 from toft.runtimes import MODULE as RUNTIMES
 from toft.storage import MODULE as STORAGE
 
-from .conftest import STORE, ago, err, failure, ok, rows, set_row
+from .conftest import STORE, _Definition, ago, err, failure, ok, rows, set_row
 
 
 def overview(d) -> dict[str, dict]:
@@ -101,8 +101,12 @@ def test_showing_one_changes_nothing(d, storage):
     assert seen == {"storage.env_status", "storage.read_path"}
 
 
-def test_one_whose_definition_cant_be_read_shows_the_rest(d, storage):
+def test_one_whose_definition_cant_be_read_shows_the_rest(d, storage, monkeypatch):
     ok(d.dispatch("runtimes.create", name="dev"))
+    with monkeypatch.context() as patched:  # one that an editor saved in another encoding
+        patched.setattr(_Definition, "read_text", lambda self: b"\xff\xfe#".decode("utf-8"))
+        shown = ok(d.read("runtimes.show", name="dev"))
+    assert shown["definition"] is None and shown["installed"]
     storage.fail["storage.read_path"] = failure("FILE_NOT_FOUND", ErrorCategory.NOT_FOUND)
     shown = ok(d.read("runtimes.show", name="dev"))
     assert shown["definition"] is None and shown["installed"]

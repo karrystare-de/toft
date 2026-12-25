@@ -224,13 +224,20 @@ describe('the page of a runtime', () => {
     await later(800)
     expect(page.the('.started-calls', '').textContent).toMatch(/IMPORT_FAILED.*Reset it: toft runtimes reset dev/)
     await page.press('Alt+K')
+    await later(800)
+    for (const name of ['Install…', 'Reset…', 'Remove…']) expect(off(page, name), name).toBeNull() // it changes nothing
     calls.end('runtimes.doctor', { report: { name: 'dev', ok: true } })
     await later(800)
     expect(page.text).toContain('dev works:')
+    await page.press('Alt+K')
+    calls.end('runtimes.doctor', { status: 'cancelled', report: null })
+    await later(800)
+    expect(textOf(page.all('.started-call')[0])).toContain('It was cancelled before its end.')
+    expect(textOf(page.all('.started-call')[0])).not.toContain('dev works:')
   })
   it('Reset shows what it would rebuild, then does it as a run that is followed', async () => {
     const { page, calls } = await show()
-    calls.waits = false
+    calls.going['runtimes.reset'] = said.resetting.now // the server's own word: no cancel ends it halfway
     calls.says['runtimes.reset dry'] = { report: { features: ['db'], packages: ['polars==1.9.0'], would_delete: ['.venv', 'pyproject.toml', 'uv.lock'] } }
     calls.asks['runtimes.reset'] = ['Everything in the runtime but its runtime.toml is deleted.']
     await page.press('Alt+R')
@@ -241,7 +248,8 @@ describe('the page of a runtime', () => {
     calls.logs = { R2: 'waiting for a run in it\n' }
     await later(1100)
     expect(page.the('[role=log]', '').textContent).toContain('waiting for a run in it')
-    expect(page.all('button').some((button) => button.textContent?.includes('Cancel…'))).toBe(false) // no program to end
+    expect(page.all('button').some((button) => button.textContent?.includes('Cancel…'))).toBe(false)
+    expect(page.button('Install…').textContent).toMatch(/Reset dev goes on: wait for it\s*$/)
     // nothing else changes it meanwhile
     for (const name of ['Install…', 'Uninstall…', 'Remove…', 'Reset…']) expect(off(page, name), name).toBe('true')
     calls.end('runtimes.reset', { errors: [{ code: 'RUNTIME_BUSY', message: 'dev is in use', hint: 'Wait for its runs, then try again.', field: null }] })
@@ -262,6 +270,7 @@ describe('the page of a runtime', () => {
     calls.twice.add('runtimes.remove')
     await page.press('Alt+W')
     await has('200 MiB')
+    void page.press('Enter') // twice, before the page has drawn that it is being started
     await page.press('Enter')
     expect(calls.of('runtimes.remove')?.params).toEqual({ name: 'dev', dry_run: true }) // it was not started yet
     expect(page.text).toContain(TWICE)

@@ -6,12 +6,14 @@ from __future__ import annotations
 
 import json
 import sys
+import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from toft.console.levels import Worker
 from toft.console.server import Limits
 from toft.core import jupyter
 from toft.core.ids import new_id
@@ -22,7 +24,7 @@ from toft.testing import MemorySecrets, add_profile, inline_session, make_tenant
 from toft.vault.configs import VaultConfig
 
 from ..storage.test_project_uv import FakeUv
-from .conftest import Browser, over_own_sessions
+from .conftest import START_S, Browser, over_own_sessions
 from .test_commands import ACME, ended, until
 
 MARKER = "S3CRET-CONSOLE-PROJECT-4b1d"
@@ -139,6 +141,70 @@ def test_a_console_that_stops_leaves_no_program_of_a_project_running(fake, slow,
         run_id = until(lambda: now()["run_id"] if now()["can_cancel"] else None)
     with inline_session("acme") as s:
         assert s.dispatch("runs.show", run_id=run_id).report["status"] == "cancelled"
+
+
+class Stopping:
+    """A console that stops while the tests of `fx` run, a program that is made up: how long the
+    call's own worker is waited for, and whether it is over then."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, fake: FakeUv) -> None:
+        self.waits = [threading.Event(), threading.Event()]  # for it to end by itself; ended
+        self.over: list[bool] = []
+        self.ends_by_itself = True
+        self._thread: threading.Thread | None = None
+        self._stopped = threading.Event()
+        begun = iter(self.waits)
+        wait, closed = Worker.wait, Worker.closed
+
+        def waits(worker: Worker, by: float) -> None:
+            if worker._thread is self._thread:
+                next(begun).set()
+            wait(worker, by)
+
+        def closes(worker: Worker, by: float) -> None:
+            closed(worker, by)
+            if worker._thread is self._thread:
+                self.over.append(not worker._thread.is_alive())
+
+        def spawn(argv: list[str], **options: Any) -> int:
+            return self._tests(**options) if argv[1] == "run" else fake(argv, **options)
+
+        monkeypatch.setattr(Worker, "wait", waits)
+        monkeypatch.setattr(Worker, "closed", closes)
+        monkeypatch.setattr(projects, "spawn", spawn)
+
+    def _tests(self, *, waits_for: Any, **_: Any) -> int:
+        with waits_for(self._stopped.set):
+            self._thread = threading.current_thread()
+            if self.ends_by_itself:
+                assert self.waits[0].wait(START_S)
+            else:
+                assert self._stopped.wait(START_S)
+                assert self.waits[1].wait(START_S)  # what a call still does once it was stopped
+        return 0
+
+    def status(self) -> str:
+        """How the run of the tests ended, once the console has stopped."""
+        with over_own_sessions(limits=Limits(close_s=0.2)) as browser:
+            body = {"params": {"scope": "fx"}, "once": new_id()}
+            started = browser.post(f"{ACME}commands/storage.test/start", body).json()["started"]
+            until(lambda: self._thread)
+            run_id = until(lambda: browser.get(f"{ACME}started/{started}").json()["run_id"])
+        with inline_session("acme") as s:
+            return s.dispatch("runs.show", run_id=run_id).report["status"]
+
+
+@pytest.mark.parametrize("by_itself", [True, False])
+def test_a_program_may_end_by_itself_as_the_console_stops_and_its_call_has_time_to_end(
+    fake, monkeypatch, by_itself
+):
+    make_tenants("acme")
+    with inline_session("acme") as s:
+        s.dispatch("storage.create", scope="fx", kind="project")
+    stopping = Stopping(monkeypatch, fake)
+    stopping.ends_by_itself = by_itself
+    assert stopping.status() == ("success" if by_itself else "cancelled")
+    assert stopping.over == [True]
 
 
 def test_a_test_that_goes_on_is_followed_and_cancelled_and_the_next_call_runs(

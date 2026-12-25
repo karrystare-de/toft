@@ -1667,10 +1667,18 @@ after it.
   its log, though its kernel is gone. The console's Runs and jobs screen has the button.
   A call that runs in main and waits for a program, a project's tests say, can be cancelled too, from
   another session of its own process, as the console's are: the program ends, with what it started,
-  and the call fails with `CALL_CANCELLED` *(call, ticket 50)*. It is main's own process that runs
-  such a call, so no other process can stop it: there `runs.cancel` says so. As the console stops, it
-  ends the programs its pages still wait for, as nobody would follow them and they hold a project's
-  secrets.
+  and the call fails with `CALL_CANCELLED` *(call, ticket 50)*. A cancel holds for the whole call, so
+  one that comes between two of its programs lets no second one start. It is main's own process that
+  runs such a call, so no other process can stop it: there `runs.cancel` says where it can be stopped.
+  As the console stops, it ends the programs its pages still wait for, as nobody would follow them and
+  they hold a project's secrets.
+- **What Cancel ends leaves a project as it was, or there is no Cancel** *(call, ticket 50)*. A call
+  that uv was changing a project's files for puts `pyproject.toml`, `uv.lock` and `.python-version`
+  back, but for what the owner changed meanwhile, and a git that was ended leaves no lock of its own.
+  Where that can't be held, `runs.cancel` answers `NOT_CANCELLABLE` with the reason: a change of a
+  runtime, `uv version`, a build, a format, and a git command that changes files or history (a
+  checkout, a commit, a merge). What a project's own task wrote stays: toft can't know it. Rejected:
+  a copy of the project's whole folder before each call, which takes minutes for a large one.
 - **The log of a call in main** is read as it is written too, by the sessions of its own process
   *(call, ticket 50)*: scrubbed as the kept one is, and in whole lines, so a page of the console
   follows a project's tests.
@@ -6238,7 +6246,7 @@ project's venv and variables.
 | `storage.upgrade SCOPE [PKG...]` | S1 | upgrades the lock (all, or the named packages), then syncs |
 | `storage.outdated SCOPE` | S0 | the packages with newer releases |
 | `storage.python_pin SCOPE VERSION` | S1 | pins the project's Python, then syncs |
-| `storage.project_reset SCOPE [--dry-run]` | S1 | clears caches and rebuilds `.venv` from the lock |
+| `storage.project_reset SCOPE [--dry-run]` | S1 | clears caches and makes `.venv` again from the lock; the old one stays until the new one is whole |
 | `storage.build SCOPE` | S1 | `uv build` into `dist/` |
 | `storage.project_status SCOPE` | S0 | Python, packages, outdated ones, git branch and changes, and the last lint and test results |
 | `storage.command SCOPE ARGV...` | S2 | main's escape hatch: runs one command in the project's folder, recorded. uv and git stay on its PATH, so `command -- uv ...` goes around `storage.uv`'s refusals: that is what an escape hatch is for, and why it is S2 and recorded |
@@ -7927,10 +7935,12 @@ once the owner has turned to something else.
   but for that, and `storage.outdated` keeps what it found, with its time (`project_outdated` in the
   storage catalog). The page shows that, and asks again only when the owner does. Measured on Windows:
   a list of 12 projects 0.5 to 0.8 s, where git stands in them 0.5 s and asked for after the list, a
-  page of a project of 5,000 files 0.2 s, one folder of 10,000 files 0.3 s.
+  page of a project of 5,000 files 0.2 s, one folder of 10,000 files 0.3 s. PERF_LINE
 - **What can't be read is said, and the rest shows** *(call)*: git that is missing, a folder without a
-  repository, one without a commit, a merge that goes on, a `pyproject.toml` that is broken. The list
-  has such a project too, with why.
+  repository, one without a commit, a merge that goes on, a file that is broken or not UTF-8 (what `>`
+  writes in Windows PowerShell 5). One project's trouble stands on its own row and page, with the
+  file's name and what to do. A changed file in a submodule counts; where git would run a command that
+  a submodule's config names, it is not looked for, and that is said in place of "clean".
 - **The files are read-only, a folder at a time** *(call)*. What git ignores, `.git`, `.venv` and caches
   are left out and counted. A link that leads out of the project says so, and leads nowhere. A file
   is opened in VS Code, not here. The README is cleaned as any document is: no script, no HTML, no
@@ -7942,9 +7952,16 @@ once the owner has turned to something else.
   project *(call)*.
 - **What it would do comes first** for `project_update`, both resets, a runtime's remove and the clean-up.
   The dry run is a run, but no line among the calls.
-- **Cancel is there where it ends something** *(call)*: a call that waits for a program. A runtime's
-  reset has none: ended halfway, it would leave a broken runtime. On Windows a project's program
-  runs in a job object, so that what it started ends with it.
+- **A new project over a folder that is there** takes it over: toft adds what the template has and the
+  folder lacks. The form says so while the name is typed, by a read (`storage.project_place`) *(call)*.
+- **Success is said of a success only.** A call that was cancelled or stopped, from a terminal too, says
+  that, and none of what it would have done.
+- **Cancel is there where it ends something, and leaves nothing half changed** *(call)*: a call that
+  waits for a program. No change of a runtime has it, a reset nor an install: ended halfway, it would
+  leave a broken runtime. The server refuses it, not the page alone. On Windows a project's program
+  runs in a job object from its first moment, so that what it started ends with it.
+- **A reset of a project** moves the old venv aside and deletes it once the new one is whole. When the
+  new one can't be made, without a network say, the old one is put back *(call)*.
 - **Approve secrets** shows a variable's name and its profile's name, and approves the table that it showed
   (`seen`). The page's data holds no value.
 - **A runtime says whose it is:** made by hand, by a call, or a pipeline's own, which leads there. The sizes
@@ -7954,7 +7971,7 @@ once the owner has turned to something else.
 - **A level shows its own** *(call)*. A project and a runtime are used in their own level only, so
   personal's are not beside a tenant's: a link to one opens in Personal.
 - **Not on these screens:** promoting a project (Promote), git beyond its state (VS Code, `toft storage
-  git`), `storage.command`, and bringing back a runtime that was removed: storage restores none, as one
+  git`, Tools), `storage.command` (Tools, a terminal), and bringing back a runtime that was removed: storage restores none, as one
   is made again from its definition.
 
 ## Knowledge base *(owner)*

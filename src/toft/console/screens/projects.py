@@ -37,7 +37,8 @@ def _stages(asked: Asked) -> dict[str, str | None]:
     """The stage of each project's artifact, by its id; none, with a warning, when the artifacts
     can't be read: the projects show all the same."""
     try:
-        found = asked.read("artifacts.find", type="project", wide=True, limit=MOST)["artifacts"]
+        # an archived one too: archiving moves the stage
+        found = asked.read("artifacts.find", type="project", status="all", limit=MOST)["artifacts"]
     except HandlerError as exc:
         asked.warnings.append(Issue.from_error(exc))
         return {}
@@ -52,7 +53,7 @@ def git(asked: Asked) -> Report:
 def count(asked: Asked) -> Report:
     """How many projects the level has, and of how many the last tests failed: all that Global
     shows of them."""
-    found = asked.read("storage.projects")["projects"]
+    found = asked.read("storage.projects", brief=True)["projects"]
     asked.warnings.clear()  # they may name a project
     tests = [row["last"]["test"] for row in found]
     return {
@@ -75,6 +76,11 @@ def form(asked: Asked) -> Report:
     return {**form_of(info), "dry_run": False, "fields": [field_of(f) for f in asks]}
 
 
+def place(asked: Asked) -> Report:
+    """What is at the place of a new project, before it is made."""
+    return asked.read("storage.project_place", **asked.given)
+
+
 def project(asked: Asked) -> Report:
     return asked.read("storage.project_look", scope=asked.path["scope"])
 
@@ -90,6 +96,7 @@ ROUTES = (
     Route("GET", "projects/git", git, apart=True),
     Route("GET", "projects/count", count, apart=True),
     Route("GET", "projects/form", form),
+    Route("GET", "projects/place", place, takes=("scope",)),
     Route("GET", PROJECT, project, apart=True),
     Route("GET", f"{PROJECT}/files", files, takes=("dir", "limit"), apart=True),
 )

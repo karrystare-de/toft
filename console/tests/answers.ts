@@ -18,7 +18,7 @@ import type { BegunRows, Diff as SqlDiff, LastRuns, Library, QueryAnswer, Told a
 import type { Answer as JobAnswer, Fact, Lakes, Last, Link, Table, Versions as TableVersions } from '../src/screens/lakes/shapes'
 import type { Added, Found as LibraryFound, LibraryFile, Lines, Looked, Plan, Shown } from '../src/screens/library/shapes'
 import type { Answer as PipelineAnswer, Diff as PipelineDiff, Listed as Pipelines, Pipeline, Revisions, Runs as PipelineRuns } from '../src/screens/pipelines/shapes'
-import type { Folder as Files, GitLine, Listed as Projects, Project } from '../src/screens/projects/shapes'
+import type { Folder as Files, GitLine, Listed as Projects, Place, Project } from '../src/screens/projects/shapes'
 import type { Listed as Runtimes, Runtime, Sizes } from '../src/screens/runtimes/shapes'
 import type { Backups, Folder, Look, OneScope, Scopes, Used } from '../src/screens/storage/shapes'
 import type { Counts as TaskCounts, Found as Tasks, StatusSet, Task, Updated, Whole } from '../src/screens/tasks/tasks'
@@ -233,6 +233,7 @@ interface Real {
     git: { projects: GitLine[] } & Warned
     count: { projects: number; failing: number } & Warned
     form: Told<Omit<Form, 'fields'>> & { fields: object[] }
+    place: { fx: Place & Warned; mine: Place & Warned; torn: { error: Issue } }
     one: Told<Project> & Warned
     bare: Told<Project> & Warned
     torn: Told<Project> & Warned
@@ -251,6 +252,8 @@ interface Real {
     one: Record<keyof typeof answers.runtimes.one, Told<Omit<Runtime, 'findings'>> & { findings: object[] } & Warned>
     gone: { error: Issue }
     sizes: Sizes & Warned
+    /** Of a reset while its uv runs, and of who asks that it is cancelled. */
+    resetting: { now: Started; cancel: { error: Issue } }
   }
   pipelines: {
     list: Pipelines & Warned

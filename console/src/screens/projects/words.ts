@@ -2,7 +2,7 @@
 import { ago } from '../../time'
 import type { Call } from '../calls/calls'
 import { many, number } from '../lakes/words'
-import type { Git, GitLine, Went } from './shapes'
+import type { Git, GitLine, Place, Went } from './shapes'
 
 /** What the template does for a kind, as the form of a new project says it. */
 export const KINDS: Record<string, string> = {
@@ -15,11 +15,19 @@ export const KINDS: Record<string, string> = {
 }
 export const MADE_WITH = 'Every project gets src/, tests/ with one passing test, notebooks/, inputs/, outputs/, .vscode/ and the agent files, then git init with one first commit.'
 
+/** What becomes of a folder that is at a new project's place already; '' when nothing is there. */
+export function placeOf({ scope, there, holds, git }: Place): string {
+  if (!there || !holds) return ''
+  return `The folder ${scope} is there already, with ${holds === 1 ? 'one file or folder' : `${number(holds)} files and folders`} in it. It becomes the project’s: toft adds what it lacks of the template, and changes nothing that is there.${git ? ' It is a git repository, so toft makes no commit in it.' : ''}`
+}
+
 /** `passed`, `failed`: how the last lint or test went. */
 export const wentOf = (went: Went): string => (went.passed ? 'passed' : 'failed')
-/** `main · 3 changed`, `main · clean`, `no branch · a merge goes on`. */
-export function gitOf({ branch, doing, changed }: Pick<GitLine | Git, 'branch' | 'doing' | 'changed'>): string {
-  return [branch ?? 'no branch', doing && `a ${doing} goes on`, changed ? `${number(changed)} changed` : changed === 0 && !doing ? 'clean' : ''].filter(Boolean).join(' · ')
+/** `main · 3 changed`, `main · clean`, `no branch · a merge goes on`; of one with a submodule that
+ * git was not asked to look into, that. */
+export function gitOf({ branch, doing, changed, unseen }: Pick<GitLine | Git, 'branch' | 'doing' | 'changed' | 'unseen'>): string {
+  const how = changed ? `${number(changed)} changed` : unseen || doing || changed === null ? '' : 'clean'
+  return [branch ?? 'no branch', doing && `a ${doing} goes on`, how, unseen && 'a submodule not looked into'].filter(Boolean).join(' · ')
 }
 export const outdatedOf = (packages: readonly unknown[]): string => (packages.length ? `${number(packages.length)} outdated` : 'none outdated')
 /** `2 outdated, asked 3 h ago`. */

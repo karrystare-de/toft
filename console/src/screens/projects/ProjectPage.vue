@@ -132,10 +132,10 @@ const told = (call: Call) => toldOf(call)
       <DryRunBox
         v-if="would === 'reset'" :calls="calls" operation="storage.project_reset" :params="{ scope: page.scope }" :title="`Reset ${page.scope}?`" keep="Keep it as it is" act="Reset" says="Reset" danger @done="would = null"
       >
-        <p>Deletes its caches and its venv, then makes the venv again from uv.lock. Your files stay.</p>
+        <p>Deletes its caches and makes its venv again from uv.lock. The venv it has goes only once the new one is whole: when that can’t be made, without a network say, the old one stays. Your files stay.</p>
         <template #would="{ report }">
           <ul v-if="cachesOf(report).length" class="project-would"><li v-for="cache in cachesOf(report)" :key="cache" class="mono">{{ visible(cache) }}</li></ul>
-          <p v-else>There is no cache to delete: it only makes the venv.</p>
+          <p v-else>There is nothing to delete: it only makes the venv.</p>
         </template>
       </DryRunBox>
       <DryRunBox

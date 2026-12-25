@@ -18,6 +18,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+import threading
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
@@ -44,6 +45,8 @@ from toft.vault.configs import VaultConfig
 
 from ..runtimes.conftest import STORE, FakeStorage
 from ..runtimes.executor_helpers import Spawns, executor_storage
+from ..storage.test_env_ops import FakeUv as RuntimesUv
+from ..storage.test_env_ops import fake_checkout
 from ..storage.test_project_uv import FakeUv, venv_python
 from ..storage.test_temp import insert_temp_row
 from .conftest import Browser, over_own_sessions
@@ -1040,6 +1043,9 @@ def projects_of(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         (root / "pyproject.toml").write_text(more, encoding="utf-8", newline="\n")
         page = "projects/project/scn-extract"
         one = get(page)
+        mine = root.with_name("mine")  # a folder that nobody told toft of
+        mine.mkdir()
+        (mine / "notes.txt").write_text("x", encoding="utf-8")
         # neither is the same the next time
         one["git"]["last"]["id"], one["port"] = "a41c9e2", 24817
         return {
@@ -1047,6 +1053,7 @@ def projects_of(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
             "git": get("projects/git"),
             "count": get("projects/count"),
             "form": get("projects/form"),
+            "place": {name: get(f"projects/place?scope={name}") for name in ("fx", "mine", "torn")},
             "one": one,
             "bare": get("projects/project/work%2Frates") | {"port": 24818, "git": None},
             "torn": get("projects/project/torn") | {"port": None, "git": None},
@@ -1062,6 +1069,7 @@ def projects_of(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
 
 YARD = "/api/levels/yard/"
+QUAY = "/api/levels/quay/"
 
 
 def runtimes_of(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
@@ -1105,6 +1113,56 @@ def runtimes_of(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
                     lambda: now if (now := get("runtimes/sizes"))["left"] == 0 else None
                 ),
             }
+
+
+def resetting(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """What is said of a runtime's reset while its uv runs, and of who would cancel it: over the
+    real storage, with a checkout and a uv that are made up."""
+    make_tenants("quay")
+    at, going, over = toft_home().parent, threading.Event(), threading.Event()
+
+    def runs(call: Any) -> None:
+        going.set()
+        assert over.wait(30)
+
+    with monkeypatch.context() as patched:
+        fake_checkout(at, patched)
+        uv = RuntimesUv(sys.executable)
+        patched.setattr(storage_projects, "find_uv", lambda: sys.executable)  # never run
+        patched.setattr(storage_projects, "spawn", waited_for(uv))
+        with Session("quay") as s:
+            s.dispatch("runtimes.create", name="dev", features=["echo"]).raise_for_error()
+        with over_own_sessions() as browser:
+            uv.hooks["sync"] = uv.hooks["add"] = runs
+            body = {"params": {"name": "dev"}, "once": new_id()}
+            start = f"{QUAY}commands/runtimes.reset/start"
+            begun = browser.post(start, body).json()
+            begun = browser.post(start, body | {"confirmed": begun["asks"]}).json()["started"]
+            assert going.wait(30), browser.get(f"{QUAY}started/{begun}").json()
+            now = browser.get(f"{QUAY}started/{begun}").json()
+            run = browser.get(f"{QUAY}runs/{now['run_id']}").json()
+            refused = browser.post(f"{QUAY}runs/{now['run_id']}/cancel")
+            assert (refused.status, run["can_cancel"]) == (409, False)
+            over.set()
+            ended = until(
+                lambda: (
+                    end if (end := browser.get(f"{QUAY}started/{begun}").json())["ended"] else None
+                )
+            )
+            assert ended["status"] == "success", ended  # and it went on to its end
+            shown = browser.get(f"{QUAY}runtimes/runtime/dev").json()
+            assert (shown["status"], shown["findings"]) == ("ready", [])
+    return {"now": now, "cancel": refused.json()}
+
+
+def waited_for(uv: Any) -> Any:
+    """`uv` run as `projects.spawn` runs a program: a cancel is told of it."""
+
+    def spawn(argv: Any, *, waits_for: Any, **how: Any) -> int:
+        with waits_for(lambda: None):
+            return uv(argv, waits_for=waits_for, **how)
+
+    return spawn
 
 
 def daily_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
@@ -1223,7 +1281,7 @@ def answers(tmp_path, start_job, gone_session, monkeypatch) -> dict[str, Any]:
                 "library": library_of(browser, tmp_path / "files"),
                 "pipelines": pipelines_of(),  # the last, so the other ids stay as they were
                 "projects": projects_of(monkeypatch),
-                "runtimes": runtimes_of(monkeypatch),
+                "runtimes": runtimes_of(monkeypatch) | {"resetting": resetting(monkeypatch)},
             }
         )
 

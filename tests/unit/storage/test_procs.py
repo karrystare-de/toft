@@ -605,6 +605,42 @@ def test_a_program_that_can_not_be_let_run_is_no_process_left(monkeypatch):
     assert started[0].wait(WAIT_S) != 0
 
 
+# starts `LEFT` with the flags it is given, and ends at once
+LEAVES = """
+import subprocess, sys
+flags = int(sys.argv[1])
+nothing = subprocess.DEVNULL
+subprocess.Popen([sys.executable, "-I", "-c", sys.argv[2], sys.argv[3]], stdin=nothing,
+                 stdout=nothing, stderr=nothing, creationflags=flags)
+"""
+LEFT = """
+import sys, time
+from pathlib import Path
+folder, until = Path(sys.argv[1]), time.monotonic() + 60
+while not (folder / "asks").exists() and time.monotonic() < until:
+    time.sleep(0.02)
+(folder / "answer").write_text("here")
+"""
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows has job objects")
+@pytest.mark.parametrize("flag", ["", "CREATE_BREAKAWAY_FROM_JOB"])
+def test_what_a_program_leaves_running_goes_on_as_in_a_terminal(tmp_path, flag):
+    """A server a task started, say; and one that asks to leave the job object may."""
+    base = getattr(sys, "_base_executable", sys.executable)  # a venv's one has a job of its own
+    flags = str(getattr(subprocess, flag) if flag else 0)
+    program = procs.Together()
+    process = program.start([base, "-I", "-c", LEAVES, flags, LEFT, str(tmp_path)])
+    assert process.wait(WAIT_S) == 0
+    del program, process  # and the handle of its job object
+    gc.collect()
+    (tmp_path / "asks").touch()
+    until = time.monotonic() + WAIT_S
+    while not (tmp_path / "answer").exists():
+        assert time.monotonic() < until, "it ended with the program"
+        time.sleep(0.02)
+
+
 def test_a_program_that_was_to_end_before_it_started_ends():
     program = procs.Together()
     program.end()

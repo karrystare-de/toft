@@ -685,6 +685,9 @@ def test_build_puts_the_distributions_in_dist_offline_without_the_index_variable
     assert fake.argvs == [first, backends, words, offline]  # with its backends, not after
     (call,) = [c for c in fake.calls if c.argv[1] == "build"]
     assert "UV_INDEX_URL" not in call.env  # the project's own code runs in a build
+    # half a wheel in dist/ would look like one, so a build is not cancelled; what comes before is
+    keeps = {c.argv[1]: c.keeps for c in fake.calls}
+    assert keeps["build"] and keeps["sync"] is None
 
 
 def test_building_again_lists_what_it_wrote_over(d, project, fake, syncs):

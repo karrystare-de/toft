@@ -3,8 +3,6 @@
 // button that ends it, and what went wrong. Its keys come before the page's.
 import { computed, ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { inLevel, post } from '../../api'
-import ConfirmBox from '../../components/ConfirmBox.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import StatusPill from '../../components/StatusPill.vue'
@@ -12,10 +10,11 @@ import WarningList from '../../components/WarningList.vue'
 import { followLost } from '../../focus'
 import { useOwnKeys } from '../../keys'
 import { pageIn } from '../../levels'
-import { attempt, changed } from '../../notices'
-import { statusLabel } from '../../status'
+import { statusLabel, wentWell } from '../../status'
 import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
+import { cancelRun } from '../runs/cancel'
+import CancelBox from '../runs/CancelBox.vue'
 import RunLog from '../runs/RunLog.vue'
 import type { Call, Calls } from './calls'
 
@@ -44,7 +43,7 @@ const asked = shallowRef<Call | null>(null)
 const asking = computed(() => calls.value.find(({ key, ended }) => key === asked.value?.key && !ended))
 async function cancel(call: Call): Promise<void> {
   asked.value = null
-  if (await attempt(() => post(inLevel(level, 'runs', call.run_id ?? '', 'cancel')))) changed(`Cancelled ${call.operation}.`)
+  await cancelRun(level, call.run_id ?? '')
 }
 /** For a screen reader: how the last one ended. */
 const said = ref('')
@@ -54,7 +53,12 @@ watch(calls, (now, was) => {
 })
 const box = ref<HTMLElement | null>(null)
 followLost(calls, () => box.value)
-const words = (call: Call) => (call.ended && !call.ended.errors.length ? props.told?.(call) ?? '' : '')
+/** What it did; of one that was stopped, that it was: it did not do what it says when it ends well. */
+function words(call: Call): string {
+  if (!call.ended || call.ended.errors.length) return ''
+  if (wentWell(call.ended.status)) return props.told?.(call) ?? ''
+  return `It was ${call.ended.status === 'cancelled' ? 'cancelled' : 'stopped'} before its end. Its log says how far it came.`
+}
 </script>
 
 <template>
@@ -75,9 +79,7 @@ const words = (call: Call) => (call.ended && !call.ended.errors.length ? props.t
         <RouterLink v-if="call.run_id" :to="pageIn(level, 'runs', call.run_id)">Open its run<span class="hidden"> ({{ visible(call.says) }})</span></RouterLink>
         <KeyButton v-if="call.ended" alike look="bare" :label="`Put away ${visible(call.says)}`" @press="put(call.key)">×</KeyButton>
       </div>
-      <ConfirmBox v-if="asking === call" danger :title="`Cancel ${visible(call.says)}?`" keep="Keep running" act="Cancel run" @keep="asked = null" @act="cancel(call)">
-        <span>The program it waits for is told to stop, then ended, and the run is recorded as cancelled. What it wrote before stays.</span>
-      </ConfirmBox>
+      <CancelBox v-if="asking === call" :of="call.says" @keep="asked = null" @act="cancel(call)" />
       <template v-if="call.ended">
         <ErrorBox v-for="(issue, at) in call.ended.errors" :key="at" :issue="issue" />
         <WarningList :warnings="call.ended.warnings" />

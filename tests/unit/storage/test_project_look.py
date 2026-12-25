@@ -252,6 +252,29 @@ def test_a_merge_that_waits_says_so_and_names_what_conflicts(d, project):
     assert state["changes"] == [{"path": "README.md", "what": "conflict"}]
 
 
+def test_a_file_that_was_deleted_is_no_changed_one(d, project):
+    (project / "README.md").unlink()
+    put(project / "AGENTS.md", "other")
+    git(project, "add", "AGENTS.md")
+    (project / "AGENTS.md").unlink()  # staged as changed, and gone since
+    assert look(d)[0]["git"]["changes"] == [
+        {"path": "AGENTS.md", "what": "deleted"},
+        {"path": "README.md", "what": "deleted"},
+    ]
+
+
+def test_a_repository_around_the_project_is_not_its_own(d, project):
+    """git goes up from a folder whose `.git` is none, to whatever repository is above it."""
+    files = project.parent
+    git(files, "init", "-q", "-b", "of-the-files")
+    (project / ".git").rename(project.with_name("was-git"))
+    (project / ".git").mkdir()
+    shown, warned = look(d)
+    assert shown["git"] is None and shown["readme"]
+    assert len(warned) == 2 and "NOT_LOCKED" in warned  # the other: why git was not asked
+    assert "of-the-files" not in str(ok(d.read("storage.projects_git")))
+
+
 def test_a_repository_without_a_commit_and_one_on_no_branch_are_told_apart(d, project):
     git(project, "checkout", "-q", "--detach")
     state = look(d)[0]["git"]
@@ -361,15 +384,24 @@ def test_a_look_writes_nothing_though_git_would_refresh_its_index(d, project, ho
     assert {p.name for p in (home / "tenants/acme/temp").rglob("*")} == temp
 
 
-def test_a_long_readme_is_cut_and_says_so_and_one_that_leads_out_is_not_read(
-    d, project, monkeypatch, tmp_path
-):
+def test_a_long_readme_is_cut_and_says_so(d, project, monkeypatch):
     monkeypatch.setattr(looking, "README_MAX", 10)
     put(project / "README.md", "# é" + "x" * 20)
     readme = look(d)[0]["readme"]
     assert readme["more"] is True and readme["text"] == "# éxxxxxx"
     (project / "README.md").unlink()
     assert look(d)[0]["readme"] is None
+
+
+def test_a_readme_that_leads_out_of_the_project_is_not_read(d, project, tmp_path):
+    outside = put(tmp_path / "secret.md", "zq-marker")
+    (project / "README.md").unlink()
+    try:
+        (project / "README.md").symlink_to(outside)
+    except OSError:
+        pytest.skip("this system makes no file symlinks")
+    shown, warned = look(d)
+    assert shown["readme"] is None and "zq-marker" not in str((shown, warned))
 
 
 def test_a_scope_that_is_no_project_is_refused(d):
@@ -423,6 +455,13 @@ def test_without_git_the_files_show_and_a_warning_says_that_ignored_ones_may(
     result = d.read("storage.project_files", scope="p")
     assert "ignored.log" in names(ok(result)) and ".git/" not in names(ok(result))
     assert result.warnings[0].code == "NOT_INSTALLED"
+
+
+def test_where_git_cant_say_what_is_ignored_the_files_show_and_a_warning_says_so(d, project):
+    (project / ".git/index").write_bytes(b"no index")
+    result = d.read("storage.project_files", scope="p")
+    assert "README.md" in names(ok(result))
+    assert [w.code for w in result.warnings] == ["GIT_FAILED"]
 
 
 def test_a_long_folder_shows_its_first_and_how_many_there_are(d, project):
@@ -522,6 +561,9 @@ def test_the_place_of_a_new_project_says_what_is_there_already(d, project):
     git(mine, "init", "-q")
     assert ok(place("mine"))["git"] is True
     assert sorted(p.name for p in mine.iterdir()) == [".git", "a.txt", "b"]  # and nothing is made
+    ok(d.dispatch("storage.create", scope="mine", kind="project"))  # it takes the folder over
+    assert (mine / "a.txt").read_text() == "x" and (mine / "pyproject.toml").exists()
+    assert git(mine, "log", fails=True) == ""  # with no commit in the owner's repository
 
 
 @pytest.mark.parametrize(

@@ -897,6 +897,8 @@ def test_a_dry_run_that_died_before_its_put_back_is_put_back_by_the_next_operati
         d.dispatch("storage.add", scope="p", packages=("six",), dry_run=True)
     assert lock.read_bytes() != before[lock]  # left as uv changed it
     (marker,) = Path(os.environ["TOFT_HOME"]).glob("tenants/*/temp/projects/*/dry-run/kept")
+    ok(d.read("storage.project_look", scope="p"))
+    assert marker.exists() and lock.read_bytes() != before[lock]  # a look changes nothing
 
     held = locks.try_lock(marker.parent / "lock")  # as if that dry run still ran
     assert held is not None

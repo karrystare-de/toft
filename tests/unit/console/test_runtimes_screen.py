@@ -96,4 +96,10 @@ def test_a_runtimes_page_is_what_show_says_and_what_the_doctor_finds(start):
     assert got["definition"] == "x = 1" and got["findings"][0]["code"] == "RUNTIME_STALE"
     asked = {op: params for _, op, params in up.calls}
     assert asked["runtimes.overview"] == {"name": "dev"} == asked["runtimes.show"]
+    stale = Issue("RUNTIME_STALE", "runtime dev does not match the checkout", "Rebuild it")
+    other = Issue("LOCK_UNREADABLE", "its uv.lock is no TOML", "Rebuild it")
+    said = result("runtimes.show", shown, status=Status.SUCCESS, warnings=(stale, other))
+    up = start({"runtimes.show": said, **overview(runtime("dev", findings=[STALE]))})
+    got = up.browser.get(f"{ACME}runtimes/runtime/dev").json()
+    assert [w["code"] for w in got["warnings"]] == ["LOCK_UNREADABLE"]  # what is no finding
     assert {how for how, _, _ in up.calls} == {"read"}

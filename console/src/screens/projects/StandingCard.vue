@@ -16,6 +16,11 @@ const props = defineProps<{ level: string; project: Project; warnings: Issue[] }
 const SHOWN = 6 // changed files
 const lasts = computed(() => ([['Last lint', props.project.last.lint], ['Last test', props.project.last.test]] as const))
 const changes = computed(() => props.project.git?.changes.slice(0, SHOWN) ?? [])
+const packages = computed(() => {
+  const { packages: found } = props.project
+  if (found) return `${many(found.length, 'package')} from uv.lock`
+  return props.warnings.some(({ code }) => code === 'NOT_LOCKED') ? 'no uv.lock yet: Lock again makes it' : 'its uv.lock can’t be read'
+})
 const rest = computed(() => (props.project.git?.changed ?? 0) - changes.value.length)
 </script>
 
@@ -40,7 +45,7 @@ const rest = computed(() => (props.project.git?.changed ?? 0) - changes.value.le
         <span class="choices-name bare">Python</span>
         <span>{{ visible(project.python.pinned ?? 'not pinned') }}</span>
         <span class="muted small">{{ project.python.venv ? `its venv has ${visible(project.python.venv)}` : 'no venv yet: Sync makes it' }}</span>
-        <span class="muted small">{{ project.packages ? `${many(project.packages.length, 'package')} from uv.lock` : 'no uv.lock yet' }}</span>
+        <span class="muted small">{{ packages }}</span>
       </div>
     </div>
     <ul v-if="changes.length" class="project-changes" aria-label="Changed files">
