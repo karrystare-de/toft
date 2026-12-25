@@ -231,25 +231,28 @@ def test_one_without_a_dry_run_is_never_only_asked(acme, home) -> None:
     assert not (home / "tenants" / "personal" / "files" / "changed.txt").exists()
 
 
-def test_personals_history_does_not_say_where_it_came_from(acme, home) -> None:
-    ok(acme.dispatch("tenant.across", operation="probe.change"))
+def test_personals_history_does_not_say_where_it_came_from(create) -> None:
+    home = create("olive")  # no id can hold it: ids have no i, l, o or u
+    with Session("olive") as s:
+        ok(s.dispatch("tenant.across", operation="probe.change"))
     (run,) = rows(home, "personal")
     assert (run["operation"], run["status"]) == ("probe.change", "success")
     assert (run["parent_run_id"], run["caller"], run["environment"]) == (None, None, None)
-    known = {run["id"] for run in rows(home, "acme")} | {acme.token}
+    known = {run["id"] for run in rows(home, "olive")} | {s.token}
     said = json.dumps(run)
-    assert "acme" not in said.casefold() and not any(one in said for one in known)
+    assert "olive" not in said.casefold() and not any(one in said for one in known)
 
 
-def test_the_environment_and_the_notebook_of_the_call_stay_behind(home, monkeypatch) -> None:
+def test_the_environment_and_the_notebook_of_the_call_stay_behind(create, monkeypatch) -> None:
     """Both may be named after the tenant."""
-    monkeypatch.setenv("JPY_SESSION_NAME", str(home.parent / "acme-orders.ipynb"))
-    monkeypatch.setenv("TOFT_ENVIRONMENT", "acme-prod")
-    with Session("acme") as s:
+    home = create("olive")
+    monkeypatch.setenv("JPY_SESSION_NAME", str(home.parent / "olive-orders.ipynb"))
+    monkeypatch.setenv("TOFT_ENVIRONMENT", "olive-prod")
+    with Session("olive") as s:
         seen = ok(s.dispatch("tenant.across", operation="probe.look")).report["got"]
         ok(s.dispatch("tenant.across", operation="probe.change"))
     assert (seen["tenant"], seen["environment"]) == ("personal", None)
-    assert "acme" not in json.dumps(rows(home, "personal")).casefold()
+    assert "olive" not in json.dumps(rows(home, "personal")).casefold()
 
 
 def test_one_that_fails_there_is_a_failed_run_in_both(acme, home) -> None:

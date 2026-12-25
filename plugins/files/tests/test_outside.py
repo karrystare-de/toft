@@ -187,8 +187,8 @@ def test_an_outside_file_that_cannot_be_read_says_why(s, tmp_path, monkeypatch, 
 
 def test_an_outside_file_under_the_home_folder_leaves_the_user_s_name_out(s, tmp_path, monkeypatch):
     """Run history keeps `outside` as it was given, with the home folder as `~`: the
-    read's run and the copy_in child's both."""
-    home = tmp_path / "Users" / "ann"
+    read's run and the copy_in child's both. (No id can hold `willow`: ids have no i, l, o, u.)"""
+    home = tmp_path / "Users" / "willow"
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
     source = home / "Downloads" / "orders.csv"
     source.parent.mkdir(parents=True)
@@ -196,7 +196,7 @@ def test_an_outside_file_under_the_home_folder_leaves_the_user_s_name_out(s, tmp
     res = ok(s.dispatch("files.fetch_all", outside=str(source)))
     history = as_json(s.dispatch("runs.list", all=True, limit=200))
     shown = [as_json(ok(s.dispatch("runs.show", run_id=c["run_id"]))) for c in copies(s)]
-    assert "ann" not in as_json(res) and "ann" not in history and "ann" not in "".join(shown)
+    assert not [text for text in (as_json(res), history, *shown) if "willow" in text]
     (read,) = ok(s.dispatch("runs.list", operation="files.fetch_all", all=True)).report["runs"]
     params = ok(s.dispatch("runs.show", run_id=read["run_id"])).report["params"]
     assert params["outside"] == str(Path("~") / "Downloads" / "orders.csv")
