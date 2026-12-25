@@ -37,7 +37,7 @@ callback, one of the garbage collector's. It drops what is raised there, a press
   as the `__del__` of all that a list held. It would drop the press again, and each of them would
   lose its clean-up;
 - after `STEP_S` in any case, as the step that the code is in may never end, or may hang in one of
-  those. Dropped again, it waits twice as long for the next try, and so on up to `LONGEST_S`.
+  those. In code that dropped it before it waits twice as long each time, up to `LONGEST_S`.
 
 Only `_pressed` can see whether that code goes on. To ask it at each step takes longer than a small
 `__del__` does, so it is asked for `BURST_S` only. A thread ends the rest that follows: so the press
@@ -62,12 +62,12 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
 from inspect import CO_ASYNC_GENERATOR, CO_COROUTINE, CO_GENERATOR
-from types import FrameType
+from types import CodeType, FrameType
 from typing import Any, NamedTuple, cast
 
 CLEAN_UP_S = 10.0  # how long after a press the next one waits for what it stopped
 STEP_S = 0.1  # after this long a dropped press is raised though that step is not over
-LONGEST_S = 1.0  # and after this long at most when it was dropped before
+LONGEST_S = 1.0  # and after this long at most in code that dropped it before
 BURST_S = 0.01  # how long `_pressed` is asked at each step whether it is
 REST_S = 0.005  # how often a thread looks whether to ask it again
 _SIGNALS = (signal.SIGTERM, signal.SIGINT)
@@ -82,7 +82,7 @@ class _Answered(NamedTuple):
     signum: int
     raised: float  # the last time: Python may have dropped it since it came
     steps: Mapping[int, int]  # where `_answer` was then: `_steps`
-    waits: float  # how long the next try waits if it is dropped: `STEP_S`, and then ever longer
+    waits: Mapping[CodeType, float]  # how long it waits in code that dropped it: ever longer
 
 
 class _Dropped(NamedTuple):
@@ -92,7 +92,7 @@ class _Dropped(NamedTuple):
     frame_id: int  # of the code that Python broke into
     step: int
     since: float
-    waits: float = 0.0  # for that step to be over
+    waits: Mapping[CodeType, float]  # for that step to be over: as in `_Answered`
     asked: int = 0  # how often `_pressed` was, and put it off
     burst_ends: float = 0.0  # 0: none has begun, or it rests after one
 
@@ -245,7 +245,7 @@ def _answer(signum: int, frame: FrameType | None, again: BaseException | None) -
         else:
             _answers[signum](signum, frame)
     except BaseException as exc:
-        waits = STEP_S if again is None else min(2 * _answered(again).waits, LONGEST_S)
+        waits = {} if again is None else _answered(again).waits
         answered = _Answered(signum, time.perf_counter(), _steps(sys._getframe()), waits)
         exc.toft_answered = answered  # type: ignore[attr-defined]
         raise
@@ -344,27 +344,34 @@ def _lost_with(exc: BaseException | None) -> _Dropped | None:
         if left.tb_next is None or not left.tb_frame.f_code.co_flags & _GENERATORS:
             return None
         left = left.tb_next
-    now = time.perf_counter()
-    return _Dropped(press, id(broke_into), broke_into.f_lasti, now, answered.waits)
+    code = exc.__traceback__.tb_frame.f_code
+    waited = answered.waits.get(code, STEP_S / 2)
+    waits = {**answered.waits, code: min(2 * waited, LONGEST_S)}
+    return _Dropped(press, id(broke_into), broke_into.f_lasti, time.perf_counter(), waits)
 
 
 def _raise_after_this_step(lost: _Dropped) -> None:
     press = cast(BaseException, lost.raises)
     press.__traceback__ = None  # it would keep alive what the work holds
     press.__dict__.pop("toft_committed", None)  # it was a call in the dropped code that did
-    signum = _answered(press).signum
-    _keep(signum, lost)
-    _press_at_the_next_step(signum)
+    answered = _answered(press)._replace(waits=lost.waits)
+    press.toft_answered = answered  # type: ignore[attr-defined]
+    _keep(answered.signum, lost)
+    _press_at_the_next_step(answered.signum)
 
 
 def _would_drop_again(signum: int, frame: FrameType | None) -> bool:
     """Whether Python would drop the press at `frame` too, as that is in the rest of what Python
-    runs in the step in which it dropped it. A guess, so only for as long as the press `waits`."""
+    runs in the step in which it dropped it. A guess, so only for as long as the press waits."""
     dropped = _dropped.get(signum)
-    if dropped is None or frame is None or time.perf_counter() - dropped.since > dropped.waits:
+    if dropped is None or frame is None:
         return False
-    step = (dropped.frame_id, dropped.step)
-    return any((id(at), at.f_lasti) == step for at in _stack(frame.f_back))
+    ran = frame
+    for at in _stack(frame.f_back):
+        if id(at) == dropped.frame_id and at.f_lasti == dropped.step:
+            return time.perf_counter() - dropped.since < dropped.waits.get(ran.f_code, STEP_S)
+        ran = at
+    return False
 
 
 def _put_off(signum: int) -> None:
@@ -372,7 +379,7 @@ def _put_off(signum: int) -> None:
     now = time.perf_counter()
     dropped = _dropped.get(signum)
     if dropped is None:  # it came while `_ignored` runs
-        dropped = _Dropped(None, 0, 0, now)
+        dropped = _Dropped(None, 0, 0, now, {})
         _keep(signum, dropped)
     burst_ends = dropped.burst_ends or now + BURST_S
     bursts = now < burst_ends
@@ -397,18 +404,18 @@ def _press_at_the_next_step(signum: int) -> None:
 
 
 def _press_later(signum: int, since: float, main: int) -> None:
-    """In a thread of its own: press while `_dropped` keeps that press, `since` then, but not in a
-    burst, not twice for one answer, and not when the work answers the signal itself."""
+    """In a thread of its own: press while `_dropped` keeps that press, `since` then. But not when
+    the work answers the signal itself, and only once until `_pressed` is asked: a wait in C that
+    begins anew after each signal would never end."""
     pressed = -1  # how often `_pressed` had been asked by the last press
     while True:
         time.sleep(REST_S)
-        answer, now = signal.getsignal(signum), time.perf_counter()
+        answer = signal.getsignal(signum)
         # Python goes on with another thread only after a call: `main` does nothing from here on
         if signum not in _dropped or _dropped[signum].since != since:
             return
-        asked, bursts = _dropped[signum].asked, now < _dropped[signum].burst_ends
-        if answer is _pressed and asked != pressed and not bursts:
-            pressed = asked
+        if answer is _pressed and _dropped[signum].asked != pressed:
+            pressed = _dropped[signum].asked
             if sys.platform == "win32":
                 # a real one would end the process when a person presses at that very moment:
                 # Windows takes the handler away while it is called

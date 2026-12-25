@@ -977,7 +977,7 @@ def test_a_dropped_press_cuts_short_nothing_that_python_runs_next(does, told):
 
 def test_a_dropped_press_cuts_short_little_of_a_step_that_goes_on(told, monkeypatch):
     """That it goes on may mean that it hangs, so after a while the press is raised in it. When
-    Python drops it there too, it waits twice as long for the next try."""
+    Python drops it there too, it waits as long again, and then twice as long each time."""
     monkeypatch.setattr("toft.core.interrupts.STEP_S", 0.1)
     begun, done = [], []
 
@@ -997,8 +997,30 @@ def test_a_dropped_press_cuts_short_little_of_a_step_that_goes_on(told, monkeypa
     with pytest.raises(KeyboardInterrupt):
         finishes(work)()
     took = time.perf_counter() - began
-    tries = sum(took > after for after in (0.1, 0.3, 0.7, *(1.5 + n for n in range(60))))
+    tries = sum(took > after for after in (0.1, 0.2, 0.4, 0.8, *(1.6 + n for n in range(60))))
     assert 1 <= len(begun) - len(done) <= tries and told == []
+
+
+def test_a_dropped_press_is_raised_sooner_in_code_that_did_not_drop_it(told, monkeypatch):
+    """What reads the rows here, in one step for good. In a clean-up it would be dropped again."""
+    begun, done = [], []
+
+    class Row:
+        def __del__(self) -> None:
+            begun.append(self)
+            if len(begun) == 1:
+                press()
+            monkeypatch.setattr("toft.core.interrupts.STEP_S", 0.0)
+            drops_nothing()
+            done.append(self)
+
+    def rows() -> Iterator[object]:
+        yield [Row() for _ in range(10)]
+        yield from goes_on(done)
+
+    with pytest.raises(KeyboardInterrupt):
+        finishes(interruptible(collections.deque))(rows(), maxlen=0)
+    assert len(begun) == 10 and done == begun[1:] and told == []
 
 
 def test_a_dropped_press_stops_one_clean_up_after_the_other_that_hangs(told, monkeypatch):
@@ -1122,6 +1144,29 @@ def test_a_press_that_rests_waits_for_an_answer_that_the_work_sets(told, press_l
     with pytest.raises(KeyboardInterrupt):
         finishes(work)()
     assert done == asked == told == press_later == []
+
+
+def test_a_press_that_rests_is_made_once_until_it_is_answered(told, press_later, monkeypatch):
+    """A wait in C that begins anew after each signal would never end."""
+    monkeypatch.setattr("toft.core.interrupts.BURST_S", 0.05)
+    sent: list[int] = []
+
+    @interruptible
+    def work() -> None:
+        held = [OnDel(lambda: work_for(0.1)), Pressed()]
+        del held
+        monkeypatch.setattr(_thread, "interrupt_main", sent.append)
+        if sys.platform != "win32":
+            monkeypatch.setattr(signal, "pthread_kill", lambda _main, signum: sent.append(signum))
+        threading.Thread(target=press_later.pop()).start()
+        ends = time.monotonic() + 10
+        while not sent:
+            assert time.monotonic() < ends
+        work_for(0.1)
+
+    with pytest.raises(KeyboardInterrupt):
+        finishes(work)()
+    assert sent == [signal.SIGINT] and told == []
 
 
 @pytest.mark.parametrize("kind", ["trace", "profile"])
