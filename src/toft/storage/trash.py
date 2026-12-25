@@ -339,17 +339,12 @@ def _conflict(trash_id: str, what: str, there: Standing, free: list[str]) -> Han
     )
 
 
-def _restore_scope(
-    cat: StorageCatalog,
-    tenant: TenantContext,
-    item: TrashRow,
-    data: ScopedPath,
-    as_: str | None,
-    who: Requester,
-) -> dict[str, Any]:
-    """A whole scope back, its row first, then its folder, or neither. A runtime or the store
-    comes back only for the runtimes module, and only at its own shape; any scope goes back
-    only where the placement guard takes it."""
+def _place_of_scope(
+    cat: StorageCatalog, tenant: TenantContext, item: TrashRow, as_: str | None, who: Requester
+) -> tuple[ScopeRow, str | None]:
+    """The row that trashed scope `item` comes back with, and what is another than it was, for
+    the user. A runtime or the store comes back only for the runtimes module, and only at its own
+    shape; any scope goes back only where the placement guard takes it and nothing is."""
     old = ScopeRow(**json.loads(item.snapshot or "{}"))
     refuse_whole(old, who, "restore")
     group = old.name.rpartition("/")[0]
@@ -369,20 +364,45 @@ def _restore_scope(
             f"storage restore {item.id}",
         )
     if taken(cat, files, new):
-        free = free_places(cat, files, new, who, kind=old.kind)
-        there = _scope_standing(cat, files, new)
-        raise _conflict(item.id, f"scope {new!r}", there, [f.rpartition("/")[2] for f in free])
+        raise _scope_conflict(cat, tenant, item, new, who, _scope_standing(cat, files, new))
     note = None
     alias = old.alias
     if alias is not None and cat.alias_user(alias) is not None:
         alias = free_names(alias, lambda a: cat.alias_user(a) is not None, 1)[0]
         note = f"the alias {old.alias!r} is taken, so the lake's alias is now {alias!r}"
-    row = dataclasses.replace(old, name=new, alias=alias, updated_at=now())
-    dst = folder_to_change(tenant, new, who, "restoring a scope")
+    return dataclasses.replace(old, name=new, alias=alias, updated_at=now()), note
+
+
+def _scope_conflict(
+    cat: StorageCatalog,
+    tenant: TenantContext,
+    item: TrashRow,
+    new: str,
+    who: Requester,
+    there: Standing,
+) -> HandlerError:
+    kind = ScopeRow(**json.loads(item.snapshot or "{}")).kind
+    free = free_places(cat, tenant.files_root, new, who, kind=kind)
+    return _conflict(item.id, f"scope {new!r}", there, [f.rpartition("/")[2] for f in free])
+
+
+def _restore_scope(
+    cat: StorageCatalog,
+    tenant: TenantContext,
+    item: TrashRow,
+    data: ScopedPath,
+    as_: str | None,
+    who: Requester,
+) -> dict[str, Any]:
+    """A whole scope back, its row first, then its folder, or neither."""
+    files = tenant.files_root
     made: list[Path] = []
     moved: Path | None = None
     try:
-        with cat.transaction():
+        with cat.transaction():  # no other restore, and no new scope, until it is in its place
+            _item(cat, tenant, item.id)
+            row, note = _place_of_scope(cat, tenant, item, as_, who)
+            dst = folder_to_change(tenant, row.name, who, "restoring a scope")
             cat.untrashed(item.id)
             cat.add(row)
             made = make_folders(files, dst.parent) if dst.parent != files else []
@@ -392,7 +412,10 @@ def _restore_scope(
                     os.rename(moved, dst)
                 except OSError as exc:
                     moved = None
-                    raise move_error(exc, f"scope {new!r}") from exc
+                    if os.path.lexists(dst):  # another program made it a moment ago
+                        there = _standing(dst)
+                        raise _scope_conflict(cat, tenant, item, row.name, who, there) from exc
+                    raise move_error(exc, f"scope {row.name!r}") from exc
             else:  # it had no folder when it was trashed
                 made += make_folders(files, dst)
             if row.is_lake:
@@ -402,24 +425,24 @@ def _restore_scope(
             _move_back(dst, moved, exc)
         undo_folders(made)
         raise
-    report: dict[str, Any] = {"scope": new, "path": None}
+    report: dict[str, Any] = {"scope": row.name, "path": None}
     if note:
         report["note"] = note
     return report
 
 
-def _restore_path(
+def _place_of_path(
     cat: StorageCatalog,
     tenant: TenantContext,
     item: TrashRow,
-    data: ScopedPath,
     as_: str | None,
     who: Requester,
     allow: Classification | None,
-) -> dict[str, Any]:
-    """A file, folder or link back into its scope, through the gate and the level rule a
-    write takes there: a lake's table only by the dataset module, and only into a lake;
-    never into a runtime or the store, a temp scope or a module's scope but its own."""
+) -> tuple[ScopedPath, dict[str, str] | None]:
+    """Where `item`, a file, folder or link, goes back into its scope, and the level that `allow`
+    let through, by the gate and the level rule a write takes there: a lake's table only by the
+    dataset module, and only into a lake; never into a runtime or the store, a temp scope or a
+    module's scope but its own."""
     rel = item.relative_path or ""
     if as_ is not None:
         rel = f"{rel.rpartition('/')[0]}/{as_}".lstrip("/")
@@ -442,20 +465,43 @@ def _restore_path(
         refuse_writing(row, who, "restoring a file")
     path = scoped(tenant, row, rel, writable=True)
     was = json.loads(item.snapshot).get("classification") if item.snapshot else None
-    override = level_check(row, was, allow)
-    if not data.lexists():
-        raise _no_data(item.id)
-    refuse_file_on_the_way(path)
-    if path.lexists():
+    return path, level_check(row, was, allow)
+
+
+def _restore_path(
+    cat: StorageCatalog,
+    tenant: TenantContext,
+    item: TrashRow,
+    data: ScopedPath,
+    as_: str | None,
+    who: Requester,
+    allow: Classification | None,
+) -> dict[str, Any]:
+    """A file, folder or link back into its scope, only where nothing is: also not what another
+    restore, or another program, put there a moment ago."""
+
+    def conflict() -> HandlerError:
         there = _standing(path.os_path_itself())
-        raise _conflict(item.id, f"{item.scope}:{rel}", there, free_beside(path, 1))
-    with cat.transaction():  # a move refused keeps the item in the trash
+        return _conflict(item.id, f"{path.scope}:{path.relative}", there, free_beside(path, 1))
+
+    with cat.transaction():  # no other restore until it is in its place; refused, it stays here
+        _item(cat, tenant, item.id)
+        path, override = _place_of_path(cat, tenant, item, as_, who, allow)
+        if not data.lexists():
+            raise _no_data(item.id)
+        refuse_file_on_the_way(path)
+        if path.lexists():
+            raise conflict()
         cat.untrashed(item.id)
         try:
-            written(path, lambda p: p.replace_from(data.os_path_itself()))
+            written(path, lambda p: p.create_from(data.os_path_itself()))
         except OSError as exc:
             raise move_error(exc, "the item") from exc
-    report: dict[str, Any] = {"scope": row.name, "path": rel}
+        except HandlerError as exc:
+            if exc.code == "FILE_EXISTS" and path.lexists():
+                raise conflict() from exc
+            raise
+    report: dict[str, Any] = {"scope": path.scope, "path": path.relative}
     if override:
         report["classification_override"] = override
     return report
@@ -543,9 +589,9 @@ def gc(
         for r in rows
         if r.id in wanted and _kept_for(r, older_than, moment) <= timedelta()
     ]
-    report: dict[str, Any] = {"older_than": given}
-    if only is not None:  # restored or emptied since, or not old enough
-        report["skipped"] = len(wanted) - len(items)
+    # of the ids given: restored or emptied since, or not old enough
+    skipped = 0 if only is None else len(wanted) - len(items)
+    report: dict[str, Any] = {"older_than": given, "skipped": skipped}
     if dry_run:
         total = sum(i["bytes"] for i in items)
         return {**report, "items": items, "total_bytes": total, "size": human_size(total),
@@ -558,28 +604,51 @@ def gc(
             if name.endswith(DELETING) and name.removesuffix(DELETING) not in others:
                 _remove(holder, name, issues)
     emptied: list[dict[str, Any]] = []
-    for item in items:
-        slot, doomed = f"{item['trash_id']}", f"{item['trash_id']}{DELETING}"
-        if holder is not None and os.path.lexists(Path(holder.os_path_to_read(), slot)):
-            try:
-                place = holder.os_path_to_write()
-                os.rename(Path(place, slot), Path(place, doomed))
-            except OSError as exc:
-                busy = busy_error(exc, f"trash item {slot}")
-                if busy is None:
-                    raise
-                issues.append(Issue("TRASH_NOT_EMPTIED", busy.message, busy.hint, busy.category))
-                continue
-        with cat.transaction():
-            ours = cat.trash_item(item["trash_id"]) is not None
-            cat.untrashed(item["trash_id"])
+    for at, item in enumerate(items):
+        entry = item["trash_id"]
+        try:
+            ours = _doomed(cat, holder, entry)
+        except OSError as exc:
+            issues.append(_stayed(entry, exc))
+            continue
+        except HandlerError as exc:
+            if not emptied:
+                raise
+            what = f"what was left ({len(items) - at}) stayed in the trash: {exc.message}"
+            issues.append(Issue("TRASH_NOT_EMPTIED", what, exc.hint, exc.category))
+            break
+        if not ours:
+            report["skipped"] += 1
+            continue
+        emptied.append(item)
         if holder is not None:
-            _remove(holder, doomed, issues)
-        if ours:  # else a restore took it out just before: only its empty slot was left
-            emptied.append(item)
+            _remove(holder, f"{entry}{DELETING}", issues)
     total = sum(i["bytes"] for i in emptied)
     return {**report, "emptied": emptied, "total_bytes": total, "size": human_size(total),
             "dry_run": False}, issues  # fmt: skip
+
+
+def _doomed(cat: StorageCatalog, holder: ScopedPath | None, entry: str) -> bool:
+    """Take `entry` out of the trash: its slot renamed `<id>.deleting`, and its row dropped, both
+    or neither. False when it is not there any more: restored, or taken by another gc."""
+    with cat.transaction():  # a restore, or another gc, has it or this one, never two
+        if cat.trash_item(entry) is None:
+            return False
+        cat.untrashed(entry)
+        if holder is not None and (holder / entry).lexists():
+            place = holder.os_path_to_write()
+            os.rename(Path(place, entry), Path(place, f"{entry}{DELETING}"))
+    return True
+
+
+def _stayed(entry: str, exc: OSError) -> Issue:
+    why = busy_error(exc, f"trash item {entry}") or HandlerError(
+        ErrorCategory.RESOURCE,
+        "TRASH_NOT_EMPTIED",
+        f"trash item {entry} stayed in the trash ({exc.strerror or type(exc).__name__})",
+        "Nothing of it was deleted; the next toft storage gc tries again.",
+    )
+    return Issue("TRASH_NOT_EMPTIED", why.message, why.hint, why.category)
 
 
 def _remove(holder: ScopedPath, name: str, issues: list[Issue]) -> None:

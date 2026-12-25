@@ -477,10 +477,8 @@ def _mounted(real: str, root: str) -> str | None:
         for line in lines:
             mount, _, of = line.partition(" - ")
             point = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), mount.split()[4])
-            if is_within(real, point) and len(point) >= len(
-                at
-            ):  # the last one lies over the others
-                at, source = point, of.split()[1]
+            if is_within(real, point) and len(point) >= len(at):
+                at, source = point, of.split()[1]  # of two at one place, the last lies on top
     return source if source is not None and source.startswith("/dev/") else None
 
 

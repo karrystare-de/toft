@@ -1346,6 +1346,11 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   - `gc(only=[…])` takes only the entries with these ids, and of them only those that are old enough. So
     a page empties what its question named: what went to the trash while the question stood there stays,
     and one that was restored meanwhile is skipped and counted (`skipped`).
+  - An entry leaves the trash under the lock of storage's catalog, restored or emptied, its files moved
+    before the lock is given back. So one entry is never both, and of two restores to one place the
+    second finds it taken. A restore moves with `create_from`, which never replaces what another program
+    put there. Two emptyings at once share the work: each says what it deleted itself (`emptied`), and an
+    entry that can't be taken is a warning, after which it goes on.
   - A name that was taken meanwhile is `RESTORE_CONFLICT`, which says what is there now, a free name in
     its hint. An entry whose scope is in the trash too gets the command that restores the scope first.
 - **Classification is enforced, not just stored.**
