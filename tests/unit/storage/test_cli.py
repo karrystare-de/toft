@@ -9,6 +9,7 @@ import pytest
 
 from toft.cli import main
 from toft.core.tenant import toft_home
+from toft.session import operations
 
 
 @pytest.fixture
@@ -131,3 +132,10 @@ def test_copy_in_takes_a_path_from_the_terminal(run, tmp_path):
     assert code == 0 and json.loads(out)["report"]["path"] == f"2026/{source.name}"
     code, _, err = run("storage", "copy-in", "work", str(source), "--overwrite")
     assert code == 2 and "Did you mean `--if-exists overwrite`?" in err
+
+
+def test_every_storage_operation_has_a_whole_sentence_of_help():
+    # the help is the docstring's first line, in the CLI and above a form of the console
+    said = {o.name: o.help for o in operations() if o.name.startswith("storage.") and not o.hidden}
+    assert "storage.uv" in said
+    assert [name for name, help in said.items() if not help.endswith(".")] == []

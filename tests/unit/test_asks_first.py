@@ -125,7 +125,7 @@ NEEDS_NO_QUESTION |= dict.fromkeys(
         "lookups.get", "lookups.list", "lookups.search", "mail.list", "mail.probe",
         "notebook.doctor", "notebook.list", "runtimes.doctor",
         "runtimes.list", "runtimes.plugins",
-        "runtimes.show", "storage.doctor", "storage.outdated",
+        "storage.doctor", "storage.outdated",
         "storage.project_status", "storage.search",
         "transfer.list", "transfer.probe", "vault.doctor",
         "vault.show", "vault.test",

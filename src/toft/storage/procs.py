@@ -65,7 +65,14 @@ from typing import IO, Any
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
-from toft.core.processes import ProcessIdentity, kernel32, kill_group, start_or_empty
+from toft.core.processes import (
+    ProcessIdentity,
+    end,
+    kernel32,
+    kill_group,
+    start_or_empty,
+    started_by,
+)
 
 if sys.platform == "win32":
     from toft.storage import job_objects
@@ -73,6 +80,7 @@ if sys.platform == "win32":
 CREATE_BREAKAWAY_FROM_JOB = 0x01000000  # Windows: not in the job main runs in
 _ACCESS_DENIED = 5  # what CreateProcess says when main's job allows no breakaway
 JOB_PREFIX = "toft-job-"  # a job's worker's job object is named this and an id
+STOPS_WITHIN_S = 5  # a program of a project that was asked to end, before it is made to
 _ENDING_S = 1.0  # how long a process that takes no handle any more may take to be gone
 # how CPython 3.12's `Popen` calls the method that creates the process on Windows, as far as
 # `RuntimeProcess._execute_child`, which takes its place, reads what it is given
@@ -106,6 +114,36 @@ def start_options(*, outlive_main: bool = False) -> dict[str, Any]:
             flags |= CREATE_BREAKAWAY_FROM_JOB
         return {"creationflags": flags}
     return {"start_new_session": True}
+
+
+class Together:
+    """`process`, a program of a project, with what it starts, for whoever ends it: uv starts a
+    project's command as a program of its own, which on Windows goes on without uv, and still
+    writes to the pipe that toft reads. Make it at once: what the program started before is not
+    in it on Windows (uv has yet to read its arguments by then)."""
+
+    def __init__(self, process: subprocess.Popen[Any]) -> None:
+        self._process = process
+        self._job: int | None = None
+        if sys.platform == "win32":
+            with contextlib.suppress(OSError):  # it is over already
+                self._job = job_objects.around(int(process._handle))  # type: ignore[attr-defined]
+                weakref.finalize(self, kernel32().CloseHandle, self._job)
+
+    def end(self) -> None:
+        """End them. They are asked first, as uv passes that on to the command; Windows has no
+        asking. Harmless once they have ended, and from any thread."""
+        if self._job is not None:
+            kernel32().TerminateJobObject(self._job, 1)
+            return
+        started = [] if sys.platform == "win32" else started_by(self._process.pid)
+        self._process.terminate()
+        try:
+            self._process.wait(STOPS_WITHIN_S)
+        except subprocess.TimeoutExpired:
+            self._process.kill()
+        for one in started:
+            end(one)
 
 
 class RuntimeProcess(subprocess.Popen[bytes]):

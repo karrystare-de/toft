@@ -21,12 +21,15 @@ from toft.core.config import ModuleConfig
 from toft.core.params import Params
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request, programs
 from toft.session import Session
+from toft.storage import procs
 from toft.storage.projects import spawn_hiding
 
 from .conftest import PROBE, err, ok, show
 
 WAIT_S = 30
 WAITS = "import sys, time; print('up', flush=True); time.sleep(float(sys.argv[1]))"
+# as uv starts a project's command: what waits, and writes, is the program that this one started
+STARTS = "import subprocess, sys; sys.exit(subprocess.call([sys.executable, '-c', *sys.argv[1:]]))"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -41,12 +44,13 @@ class Program(Handler):
     module = "main"
     safety_tier = "S0"
     params_cls = SleepParams
+    starts: ClassVar[tuple[str, ...]]
     began: ClassVar[Queue[str]]
     went_on: ClassVar[list[str]]
 
     def on_handle(self, request: Request) -> Outcome:
         self.began.put(request.run_id)
-        argv = [sys.executable, "-c", WAITS, str(request.params.seconds)]
+        argv = [sys.executable, "-c", *self.starts, WAITS, str(request.params.seconds)]
         code = spawn_hiding(self.context, Path.cwd(), argv, dict(os.environ))
         self.went_on.append(request.run_id)
         return Outcome(report={"code": code})
@@ -68,7 +72,7 @@ class Holds(Handler):
 def program(home, monkeypatch) -> None:
     spec = ModuleSpec("main", ModuleConfig, (Program, Holds))
     monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, PROBE, spec), raising=False)
-    Program.began, Program.went_on = Queue(), []
+    Program.starts, Program.began, Program.went_on = (), Queue(), []
 
 
 @contextmanager
@@ -107,6 +111,25 @@ def test_the_program_ends_and_the_run_is_recorded_cancelled(operation):
         assert shown["status"] == "cancelled" and shown["can_cancel"] is False
         assert ok(after.read("runs.log", run_id=run_id))["log"] == "up\n"
         assert err(after.dispatch("runs.cancel", run_id=run_id)).code == "NOT_A_RUNNING_JOB"
+
+
+def test_what_the_program_started_ends_with_it():
+    """Else the call goes on: what is left holds the pipe that toft reads the output from."""
+    Program.starts = (STARTS,)
+    with running() as (other, run_id, ended):
+        ok(other.dispatch("runs.cancel", run_id=run_id))
+    assert ended == ["interrupted"] and Program.went_on == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no signal to ask with")
+def test_one_that_does_not_end_when_asked_is_ended(monkeypatch):
+    monkeypatch.setattr(procs, "STOPS_WITHIN_S", 0.2)
+    deaf = "import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+    Program.starts = (deaf + STARTS,)
+    monkeypatch.setitem(globals(), "WAITS", deaf + WAITS)
+    with running() as (other, run_id, ended):
+        ok(other.dispatch("runs.cancel", run_id=run_id))
+    assert ended == ["interrupted"]
 
 
 def test_one_that_waits_for_no_program_is_not_stopped(s):

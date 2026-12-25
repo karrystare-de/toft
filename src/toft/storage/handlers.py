@@ -520,8 +520,9 @@ class TrashList(StorageHandler):
 
 
 class ResolvePath(StorageHandler):
-    """Give a scoped path inside a scope: to read, or (`--write`) to write for its owner. The
-    report says the scope's kind and level (`scope_level`), and the level of what is under
+    """Give a scoped path inside a scope: to read, or (`--write`) to write for its owner.
+
+    The report says the scope's kind and level (`scope_level`), and the level of what is under
     the path (`level`): no scope lies inside another, so they are one level, a scope nobody
     classified (and a temp scope) internal. A reader rates its rows by them.
 

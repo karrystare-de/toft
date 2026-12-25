@@ -187,10 +187,11 @@ def _need_packages(p: PackagesParams, scope: str, operation: str) -> None:
 
 
 class Uv(PackageHandler):
-    """Run a uv command on the project, and on nothing beyond it: tree, export, lock
-    --upgrade-package NAME, pip list and the like. toft gives it the project and its Python
-    (uv pip the project's venv); what could reach beyond the project (uv tool, uv self, uv
-    cache, uv python install, another folder, another index) is refused."""
+    """Run a uv command on the project, and on nothing beyond it.
+
+    Such as tree, export, lock --upgrade-package NAME or pip list. toft gives it the project and
+    its Python (uv pip the project's venv); what could reach beyond the project (uv tool, uv self,
+    uv cache, uv python install, another folder, another index) is refused."""
 
     name = "storage.uv"
     params_cls = UvParams
@@ -250,8 +251,9 @@ class Remove(PackageHandler):
 
 
 class Sync(PackageHandler):
-    """Make or update the project's venv from its uv.lock (uv sync, on the project's own
-    Python): the same sync a task runs first."""
+    """Make or update the project's venv from its uv.lock, as a task does first.
+
+    It is uv sync, on the project's own Python."""
 
     name = "storage.sync"
     params_cls = ScopeParams
@@ -273,8 +275,9 @@ class Lock(PackageHandler):
 
 
 class Upgrade(PackageHandler):
-    """Upgrade the packages in the project's uv.lock to their newest allowed releases, every
-    one or only those named, then sync its venv."""
+    """Upgrade the packages in the project's uv.lock to their newest allowed releases.
+
+    Every one, or only those named; then its venv is synced."""
 
     name = "storage.upgrade"
     params_cls = UpgradeParams
@@ -286,8 +289,9 @@ class Upgrade(PackageHandler):
 
 
 class Outdated(PackageHandler):
-    """List the packages in the project's venv that have newer releases on the index, with
-    the installed and the newest version."""
+    """List the packages in the project's venv that have newer releases on the index.
+
+    Each with the installed and the newest version."""
 
     name = "storage.outdated"
     params_cls = ScopeParams
@@ -331,8 +335,10 @@ def _outdated(listed: Any) -> list[dict[str, Any]]:
 
 
 class PythonPin(PackageHandler):
-    """Pin the project's Python (uv python pin, which holds it against requires-python),
-    then sync its venv on it; .python-version holds the new version."""
+    """Pin the project's Python, and sync its venv on it.
+
+    It is uv python pin, which holds the version against requires-python; .python-version keeps
+    it."""
 
     name = "storage.python_pin"
     params_cls = PinParams

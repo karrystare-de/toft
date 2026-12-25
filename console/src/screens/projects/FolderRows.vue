@@ -12,6 +12,7 @@ import { visible } from '../../text'
 import { wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import { number } from '../lakes/words'
+import { COUNTED } from '../storage/shapes'
 import type { Entry, Folder } from './shapes'
 
 const [FIRST, MORE, MOST] = [200, 1000, 5000]
@@ -43,7 +44,7 @@ const notes = computed(() => {
   const { left_out: out = 0 } = found.value ?? {}
   return out ? `${number(out)} left out: git ignores ${out === 1 ? 'it' : 'them'}, or toft made ${out === 1 ? 'it' : 'them'}.` : ''
 })
-const said = ({ kind, bytes, entries, why }: Entry) => why ?? (kind === 'folder' ? (entries === null ? '' : `${number(entries)} in it`) : bytes === null ? '' : humanSize(bytes))
+const said = ({ kind, bytes, entries, why }: Entry) => why ?? (kind === 'folder' ? (entries === null ? '' : `${number(entries)}${entries >= COUNTED ? ' or more' : ''} in it`) : bytes === null ? '' : humanSize(bytes))
 </script>
 
 <template>

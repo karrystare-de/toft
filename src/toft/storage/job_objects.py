@@ -8,6 +8,8 @@ moment passes in which it runs, or waits to run, outside it. Windows only.
   say to break away from those.
 - `give(job, process)`: a handle to the job in a process that runs in it, which then lasts as
   long as that process does.
+- `around(process)`: a job object around a process that Python started, to end it with what it
+  starts from then on. Closing it ends nothing.
 
 Python's own `CreateProcess` (`subprocess`) knows no job list, and a process that joins a job
 after it was created is outside it until then: whoever created it can die in between.
@@ -25,6 +27,7 @@ from toft.core.processes import kernel32
 
 _EXTENDED_LIMIT_INFORMATION = 9  # JobObjectExtendedLimitInformation
 _KILL_ON_JOB_CLOSE = 0x00002000
+_BREAKAWAY_OK = 0x00000800
 _SAME_ACCESS = 0x00000002  # DUPLICATE_SAME_ACCESS
 _EXTENDED_STARTUPINFO_PRESENT = 0x00080000
 _CREATE_UNICODE_ENVIRONMENT = 0x00000400
@@ -101,11 +104,27 @@ class _ProcessInformation(ctypes.Structure):
 def create(name: str | None) -> int:
     """A handle to a new job object, `name`d or not, that ends every process in it once its
     last handle closes. OSError when Windows makes none."""
+    return _made(name, _KILL_ON_JOB_CLOSE)
+
+
+def around(process: int) -> int:
+    """A handle to a new job object with `process` (a handle to it) in it: what it starts from
+    now on is in it too, but what asks to break away, as a job's worker does. OSError when
+    Windows refuses, as it does for a process that has ended."""
+    job = _made(None, _BREAKAWAY_OK)
+    if not kernel32().AssignProcessToJobObject(job, process):
+        error = _win_error()
+        kernel32().CloseHandle(job)
+        raise error
+    return job
+
+
+def _made(name: str | None, limits: int) -> int:
     job = kernel32().CreateJobObjectW(None, name)
     if not job:
         raise _win_error()
     info = _ExtendedLimit()
-    info.BasicLimitInformation.LimitFlags = _KILL_ON_JOB_CLOSE
+    info.BasicLimitInformation.LimitFlags = limits
     if not kernel32().SetInformationJobObject(
         job, _EXTENDED_LIMIT_INFORMATION, ctypes.byref(info), ctypes.sizeof(info)
     ):

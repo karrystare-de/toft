@@ -14,7 +14,11 @@ import { visible } from '../../text'
 import { appended, earlier, endsAt, type Held, startOf, startsAt, textOf } from './log'
 import type { Log } from './shapes'
 
-const props = defineProps<{ level: string; runId: string; running: boolean }>()
+const props = defineProps<{
+  level: string; runId: string; running: boolean
+  /** A run that ended without a line takes one line here too. */
+  brief?: boolean
+}>()
 const address = computed(() => inLevel(props.level, 'runs', props.runId, 'log'))
 
 const held = shallowRef<Held>([])
@@ -89,7 +93,8 @@ const said = computed(() => {
 </script>
 
 <template>
-  <section class="card log-card" aria-label="Log">
+  <p v-if="brief && !running && last && !held.length" class="muted small">Its log: {{ visible(last.note ?? 'it wrote nothing') }}.</p>
+  <section v-else class="card log-card" aria-label="Log">
     <div class="log-head">
       <h2>Log</h2>
       <span class="muted small grow">{{ said }}</span>

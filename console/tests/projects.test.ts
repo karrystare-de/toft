@@ -266,6 +266,11 @@ describe('its files', () => {
     expect(page.all('.project-file')).toHaveLength(1200)
     expect(textOf(card(page, 'Files'))).toContain('Tệp 1199.csv')
   })
+  it('a folder says how many are in it, as far as storage counts them', async () => {
+    const folder = (name: string, entries: number | null) => entry(name, { kind: 'folder', bytes: null, entries })
+    const { page } = await show(ONE, { [pathOf(ONE.scope, 'files')]: { ...said.files, entries: [folder('few', 999), folder('many', 1000), folder('shut', null)], total: 3, left_out: 0 } })
+    expect(page.all('.project-file').map(textOf)).toEqual(['few/ 999 in it', 'many/ 1,000 or more in it', 'shut/'])
+  })
   it('a link that leads out, or a folder that is not read, says why and does not open', async () => {
     const entries = [entry('data', { kind: 'link', bytes: null, why: 'a link that leads out of the project' }), entry('venv', { kind: 'folder', bytes: null, why: 'left out' })]
     const { page } = await show(ONE, { [pathOf(ONE.scope, 'files')]: { ...said.files, entries, total: 2, left_out: 0 } })
@@ -365,6 +370,20 @@ describe('its buttons', () => {
     expect(page.text).toContain('Its output is above.')
     expect(page.the('[role=log]', '').textContent).toContain('linting') // what the reader follows stays
   })
+  it('the key that cancels is of the one whose log shows, and of the one that goes on once that is over', async () => {
+    const { page, calls } = await show()
+    calls.logs = { R1: 'testing\n', R2: 'linting\n' }
+    await page.press('Alt+S')
+    await page.press('Alt+L')
+    await later(800)
+    const keyed = () => page.all('.started-call').findIndex((line) => line.querySelector('[aria-keyshortcuts="Alt+C"]'))
+    expect(keyed()).toBe(0)
+    calls.end('storage.lint')
+    await later(800)
+    expect(linesOf(page)).toEqual(['succeeded: Lint', 'running: Test'])
+    expect(keyed()).toBe(1)
+    expect(page.all('.started-call')[0]?.textContent).toContain('linting') // its log is under its own line
+  })
   it.each([
     ['Alt+S', 'storage.test', said.failed], ['Alt+S', 'storage.test', said.refused],
   ])('a failure shows its code and its hint (%s, %s)', async (keys, operation, how) => {
@@ -390,6 +409,8 @@ describe('its buttons', () => {
     await later(800)
     expect(page.text).toContain('NOT_INSTALLED')
     expect(page.text).toContain('Add it to PATH.')
+    expect(page.text).toContain('Its log: it wrote nothing to stderr.') // and no empty box
+    expect(page.all('[role=log]')).toHaveLength(0)
     await page.press('Alt+L')
     expect(calls.of('storage.lint')).toBeTruthy()
   })

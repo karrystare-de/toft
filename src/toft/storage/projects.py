@@ -43,7 +43,7 @@ from toft.core.tenant import (
     toft_home,
 )
 from toft.dispatch import HandlerContext, Outcome, Request
-from toft.storage import scopes, temp_folders, temp_problems, template, tree, uv
+from toft.storage import procs, scopes, temp_folders, temp_problems, template, tree, uv
 from toft.storage.base import StorageHandler
 from toft.storage.catalog import ScopeRow, StorageCatalog, TaskResult, now, read_catalog
 from toft.storage.configs import (
@@ -75,7 +75,6 @@ FIRST_COMMIT_SETTINGS = (
 )  # fmt: skip
 FIRST_COMMIT = "New project from toft's template"
 FIRST_OF_SOURCE = "First commit"  # of a project made of given files: nothing says whose
-STOPS_WITHIN_S = 5  # a program that was asked to end, before it is made to
 GIT_TIMEOUT = 60
 COMMAND_MAX = 20_000  # characters of names in one command line: Windows takes 32,767 in all
 # what `storage.git` adds to the clean variables, so push and pull use the owner's own SSH
@@ -447,7 +446,7 @@ def spawn(
         hint = "Check that it is still installed, then retry."
         raise not_installed(Path(argv[0]).stem, hint) from None
     scrubber = Scrubber(hide)
-    with waits_for(lambda: _ended(process)), process:
+    with waits_for(procs.Together(process).end), process:
         shown = process.stdout if stdout is None else process.stderr
         assert shown is not None
         try:
@@ -460,16 +459,6 @@ def spawn(
             process.kill()
             raise
         return process.wait()
-
-
-def _ended(process: subprocess.Popen[str]) -> None:
-    """End a program that still runs: asked first, as uv passes that on to the command it runs
-    (Windows has no asking: there the command ends with uv)."""
-    process.terminate()
-    try:
-        process.wait(STOPS_WITHIN_S)
-    except subprocess.TimeoutExpired:
-        process.kill()
 
 
 def spawn_hiding(

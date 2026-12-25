@@ -15,6 +15,8 @@ of the job object it runs in.
   runtime's worker does: `storage.procs` starts it in a session of its own), else the
   process (`kill_group`). Nothing is ended unless the process that runs with the pid is the
   one named.
+- `started_by(pid)` (POSIX): what a process started and what that started, each by its
+  identity, for one that ends them with it.
 - `kernel32()` (Windows): toft's one set of kernel32 bindings, for this module,
   `storage.procs` and `storage.job_objects`.
 
@@ -135,7 +137,44 @@ def kill_group(pid: int) -> bool:
 # -- POSIX ------------------------------------------------------------------------------------
 
 
-def _linux_started(pid: int) -> str | None:
+def started_by(pid: int) -> list[ProcessIdentity]:
+    """POSIX: the processes that `pid` started and that still run, then those they started.
+    None for a process that can't be looked at, or whose own parent ended before."""
+    children: dict[int, list[int]] = {}
+    for one, parent in _linux_parents() if sys.platform.startswith("linux") else _ps_parents():
+        children.setdefault(parent, []).append(one)
+    found = [pid]
+    for one in found:  # it grows meanwhile
+        found += children.get(one, [])
+    return [ProcessIdentity(one, start_or_empty(one)) for one in found[1:]]
+
+
+def _linux_parents() -> list[tuple[int, int]]:
+    """Each process that runs, with the one that started it."""
+    pairs = []
+    for name in os.listdir("/proc"):
+        with contextlib.suppress(StartUnknown):
+            if name.isdecimal() and (fields := _linux_stat(int(name))) is not None:
+                pairs.append((int(name), int(fields[1])))  # ppid, field 4 of proc(5)
+    return pairs
+
+
+def _ps_parents() -> list[tuple[int, int]]:
+    try:
+        done = subprocess.run(
+            ["ps", "-A", "-o", "pid=", "-o", "ppid="],
+            capture_output=True,
+            text=True,
+            timeout=_PS_S,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    return [(int(one), int(parent)) for one, parent in map(str.split, done.stdout.splitlines())]
+
+
+def _linux_stat(pid: int) -> list[str] | None:
+    """The fields of `pid`'s stat from its state (field 3 of proc(5)) on; None once it ended."""
     try:
         with open(f"/proc/{pid}/stat", encoding="utf-8", errors="replace") as f:
             stat = f.read()
@@ -147,9 +186,12 @@ def _linux_started(pid: int) -> str | None:
     fields = stat[stat.rfind(")") + 2 :].split()
     if len(fields) < 20:
         raise StartUnknown(f"process {pid}: its /proc stat can't be read")
-    if fields[0] in ("Z", "X"):  # ended: a zombie, or dead
-        return None
-    return fields[19]  # starttime, field 22 of proc(5)
+    return None if fields[0] in ("Z", "X") else fields  # ended: a zombie, or dead
+
+
+def _linux_started(pid: int) -> str | None:
+    fields = _linux_stat(pid)
+    return None if fields is None else fields[19]  # starttime, field 22 of proc(5)
 
 
 def _ps_started(pid: int) -> str | None:
@@ -203,6 +245,7 @@ def kernel32() -> Any:
         "OpenJobObjectW": (handle, (dword, flag, wide)),
         "CreateJobObjectW": (handle, (pointer, wide)),
         "SetInformationJobObject": (flag, (handle, ctypes.c_int, pointer, dword)),
+        "AssignProcessToJobObject": (flag, (handle, handle)),
         "TerminateJobObject": (flag, (handle, wintypes.UINT)),
         "CloseHandle": (flag, (handle,)),
         "GetCurrentProcess": (handle, ()),

@@ -823,7 +823,11 @@ def test_a_job_left_before_an_upgrade_is_finished_after_it(s):
             "DROP INDEX jobs_untold; ALTER TABLE jobs DROP COLUMN told; "
             "ALTER TABLE jobs DROP COLUMN tries; DROP TABLE job_effects",
         ),
-        ("storage", 5, "ALTER TABLE scopes DROP COLUMN moving"),
+        (
+            "storage",
+            5,
+            "ALTER TABLE scopes DROP COLUMN moving; DROP TABLE project_outdated",
+        ),
     ):
         with contextlib.closing(sqlite3.connect(tenant().catalog_path(name))) as con:
             con.executescript(f"{undo}; PRAGMA user_version = {version};")

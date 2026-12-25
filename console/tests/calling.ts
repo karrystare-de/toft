@@ -26,7 +26,9 @@ export class Calls {
       ...Object.fromEntries(Array.from({ length: 30 }, (_, at) => [`${AT}/started/S${at + 1}`, () => this.#now(`S${at + 1}`)])),
       ...Object.fromEntries(Array.from({ length: 30 }, (_, at) => [`${AT}/runs/R${at + 1}/log`, () => {
         const text = this.logs[`R${at + 1}`] ?? ''
-        return { log: text, start: 0, end: text.length, size: text.length, live: !this.#ended.has(`S${at + 1}`) }
+        const live = !this.#ended.has(`S${at + 1}`)
+        if (!live && !text) return { log: null, live, note: 'it wrote nothing to stderr' } // as the server says it
+        return { log: text, start: 0, end: text.length, size: text.length, live }
       }])),
     }
   }

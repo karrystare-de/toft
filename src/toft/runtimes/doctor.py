@@ -203,9 +203,10 @@ class OverviewParams(Params):
 
 
 class Overview(Findings, CatalogLook):
-    """Every runtime with what is wrong with it, for the console's list: what `runtimes.list` and
-    `runtimes.doctor` say, but for the sizes, which are slow to count. `store_large_at`: from how
-    many bytes the package store is a finding too."""
+    """Every runtime with what is wrong with it, for the console's list.
+
+    What `runtimes.list` and `runtimes.doctor` say, but for the sizes, which are slow to count.
+    `store_large_at`: from how many bytes the package store is a finding too."""
 
     name = "runtimes.overview"
     params_cls = OverviewParams

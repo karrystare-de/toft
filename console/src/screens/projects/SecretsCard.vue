@@ -35,7 +35,7 @@ function approve(): void {
     <ConfirmBox v-if="asked" over :title="`Approve secrets for ${visible(scope)}?`" keep="Cancel" act="Approve" @keep="asked = null" @act="approve">
       <span>The runs toft starts for this project will get the secret of each of these profiles, as variables of the run. toft never writes one into the project’s files.</span>
       <ul class="project-secrets">
-        <li v-for="secret in asked" :key="secret.name"><span class="mono grow">{{ visible(secret.name) }}</span><span class="muted">from the profile <b class="mono">{{ visible(secret.profile) }}</b></span></li>
+        <li v-for="secret in asked" :key="secret.name"><span class="mono grow">{{ visible(secret.name) }}</span><span class="muted">from the profile <span class="mono">{{ visible(secret.profile) }}</span></span></li>
       </ul>
       <span class="muted small">Any code in the project can read them in such a run. When it asks for another one, it gets none until you approve again.</span>
     </ConfirmBox>
