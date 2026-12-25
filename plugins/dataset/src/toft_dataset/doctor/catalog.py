@@ -17,7 +17,7 @@ from toft_dataset.catalog import DatasetCatalog, Stored, contract_unreadable
 from toft_dataset.doctor.lakes import Finding, LakeReader, ReadLake, Seen, Trash
 from toft_dataset.doctor.repair import GONE_FOR_GOOD, LEFT, REPAIR, leaves
 from toft_dataset.handlers import Locating
-from toft_dataset.rulesets import contract_targets
+from toft_dataset.rulesets import constant_in_contract, contract_targets
 
 
 def in_catalog(
@@ -46,6 +46,9 @@ def in_catalog(
             found.append(_unreadable(lake, row, row.entry.unreadable))
         elif lake is not None and here is Seen.TABLE and row.entry.rules:
             found += _targets(read, row, row.entry.rules, lake)
+            constant = constant_in_contract(_label(row, lake), row.entry.rules)
+            if constant is not None:
+                found.append(Finding(constant, frozenset({lake.lake_id})))
     return found
 
 

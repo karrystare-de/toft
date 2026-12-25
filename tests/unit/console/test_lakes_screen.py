@@ -562,6 +562,25 @@ def test_the_form_that_sets_a_contract_never_replaces_one_that_its_page_did_not_
     assert shown(page)["contract"]["id"] == kept
 
 
+def test_undo_puts_back_a_contract_that_no_new_one_may_be(page):
+    """Its rule names no column, and an older toft took it: Clear shows no box, as Undo brings the
+    contract back. The page says what is wrong with it; the form refuses it as a new one."""
+    text = json.dumps([*UNIQUE, {"type": "expect", "expr": "\"name\" != 'x'", "level": "error"}])
+    assert put(page, rules=text)["status"] == "success"
+    assert json.loads(shown(page)["contract"]["text"]) == json.loads(text)
+    (warning,) = page.get(ORDERS).json()["warnings"]
+    assert warning["code"] == "CONTRACT_RULE_CONSTANT"
+    assert "write name without quotes" in warning["hint"]
+    kept = shown(page)["contract"]["id"]
+    params = {"table": "sales.orders", "replaces": kept, "rules": text}
+    asked = {"params": params, "once": "9"}
+    start = f"{ACME}commands/dataset.contract/start"
+    asks = page.post(start, asked).json()["asks"]
+    said = ended(page, page.post(start, {**asked, "confirmed": asks}).json(), "started")
+    assert said["errors"][0]["code"] == "INVALID_RULES"
+    assert shown(page)["contract"]["id"] == kept
+
+
 # -- its jobs --------------------------------------------------------------------------------------
 
 
