@@ -230,6 +230,7 @@ describe('the page of a runtime', () => {
   })
   it('Reset shows what it would rebuild, then does it as a run that is followed', async () => {
     const { page, calls } = await show()
+    calls.waits = false
     calls.says['runtimes.reset dry'] = { report: { features: ['db'], packages: ['polars==1.9.0'], would_delete: ['.venv', 'pyproject.toml', 'uv.lock'] } }
     calls.asks['runtimes.reset'] = ['Everything in the runtime but its runtime.toml is deleted.']
     await page.press('Alt+R')
@@ -240,6 +241,7 @@ describe('the page of a runtime', () => {
     calls.logs = { R2: 'waiting for a run in it\n' }
     await later(1100)
     expect(page.the('[role=log]', '').textContent).toContain('waiting for a run in it')
+    expect(page.all('button').some((button) => button.textContent?.includes('Cancel…'))).toBe(false) // no program to end
     // nothing else changes it meanwhile
     for (const name of ['Install…', 'Uninstall…', 'Remove…', 'Reset…']) expect(off(page, name), name).toBe('true')
     calls.end('runtimes.reset', { errors: [{ code: 'RUNTIME_BUSY', message: 'dev is in use', hint: 'Wait for its runs, then try again.', field: null }] })
@@ -305,7 +307,7 @@ describe('the page of a runtime', () => {
 })
 
 it('a question gives the focus back to the button whose key opened it, when nothing had the focus', async () => {
-  const { page } = await show(DEV, { [`${AT}/runs/about`]: { runs: [{ ...REAL.projects.runs.runs[0], run_id: 'R9', status: 'running', operation: 'runtimes.test' }], more: false } })
+  const { page } = await show(DEV, { [`${AT}/runs/about`]: { runs: [{ ...REAL.projects.runs.runs[0], run_id: 'R9', status: 'running', operation: 'runtimes.test' }], more: false }, [`${AT}/runs/R9`]: { ...REAL.run, run_id: 'R9', status: 'running', result: null, can_cancel: true } })
   ;(document.activeElement as HTMLElement | null)?.blur()
   await page.press('Alt+C')
   await later(600)

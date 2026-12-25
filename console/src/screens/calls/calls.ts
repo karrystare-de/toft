@@ -19,6 +19,8 @@ export interface Call {
   /** Its run, once it is known. */
   run_id: string | null
   at: string
+  /** It waited for a program by now, which a cancel ends: between two of them it still counts. */
+  stops: boolean
   /** What came of it; null while it goes on. */
   ended: Ended | null
   /** Told once it ended well. */
@@ -64,7 +66,7 @@ export function useCalls(about: About, went: () => void) {
     calls.value = calls.value.map((call) => (call.key === key ? { ...call, ...to } : call))
   }
   function add(call: Pick<Call, 'operation' | 'says'> & Partial<Call>): Call {
-    const one: Call = { key: crypto.randomUUID(), started: null, run_id: null, at: new Date().toISOString(), ended: null, ...call }
+    const one: Call = { key: crypto.randomUUID(), started: null, run_id: null, at: new Date().toISOString(), stops: false, ended: null, ...call }
     let over = 0
     calls.value = [one, ...calls.value].filter(({ ended }) => !ended || ++over <= KEPT)
     return one
@@ -91,6 +93,7 @@ export function useCalls(about: About, went: () => void) {
       for (const { key, now } of said) {
         const call = calls.value.find((one) => one.key === key)
         if (!call || call.ended) continue
+        if (now?.can_cancel && !call.stops) change(key, { stops: true })
         if (!now) {
           if (call.run_id) change(key, { started: null })
           else put(key) // whether it ran, and how it went, run history says

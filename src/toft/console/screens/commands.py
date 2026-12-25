@@ -30,7 +30,7 @@ from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.kept import given_again
 from toft.core.params import FieldInfo, Wrong, describe, parse, parse_part, problems_in
 from toft.core.redact import redact
-from toft.dispatch import Handler, OperationInfo, Returns, asked_first
+from toft.dispatch import Handler, OperationInfo, Returns, asked_first, programs
 
 NAMES_SHOWN = 50  # names in one answer
 GIVEN_ONCE = ("tenant.promote",)  # its answer may hold whole texts of the owner's
@@ -304,6 +304,8 @@ def _said(call: Started) -> Report:
         "ended": ended,
         "run_id": call.run_id,
         "progress": {"done": done, "total": total} if total and not ended else None,
+        # it waits for a program, which `runs.cancel` ends; a job's own run says that of it
+        "can_cancel": call.run_id is not None and programs.waiting(call.run_id),
     }
 
 

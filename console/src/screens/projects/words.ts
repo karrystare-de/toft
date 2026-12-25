@@ -49,9 +49,12 @@ export function wordsOf(text: string): string[] | null {
 export function toldOf({ operation, ended }: Call): string {
   const report = ended?.report ?? {}
   if (operation === 'storage.open') return 'VS Code has it.'
-  if (operation === 'storage.approve_secrets') return 'A run gets them from now on: approve again after a change of what it asks for.'
+  if (operation === 'storage.approve_secrets') return `${ended?.warnings.length ? 'A run gets each once its profile is there' : 'A run gets them from now on'}: approve again after a change of what it asks for.`
   if (operation === 'storage.outdated' && Array.isArray(report.packages)) return `${many(report.packages.length, 'package')} with a newer release.`
   if (operation === 'storage.project_update' && Array.isArray(report.added)) return `${many(report.added.length, 'part')} added. Look at git’s changes before you commit them.`
-  if (operation === 'storage.project_reset' && Array.isArray(report.removed)) return `${many(report.removed.length, 'cache')} removed, and its venv made again.`
+  if (operation === 'storage.project_reset' && Array.isArray(report.removed)) {
+    const caches = report.removed.filter((one) => one !== '.venv').length
+    return `Its venv was made again${caches ? `, and ${many(caches, 'cache')} removed` : ''}.`
+  }
   return ''
 }

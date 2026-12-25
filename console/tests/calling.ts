@@ -16,6 +16,8 @@ export class Calls {
   readonly twice = new Set<string>()
   /** What an operation says at once, as its dry run does; by its name, `dry` for a dry run of it. */
   readonly says: Record<string, Partial<Started>> = {}
+  /** Whether what goes on waits for a program, which a cancel ends. */
+  waits = true
   logs: Record<string, string> = {}
   forgets = false
 
@@ -56,7 +58,7 @@ export class Calls {
     const call = this.started.find((one) => one.id === id)
     if (!call || this.forgets) return refused(404, 'STARTED_NOT_FOUND', 'the console has no such call', 'See run history.')
     const end = this.#ended.get(id)
-    const base = { operation: call.operation, run_id: call.run, warnings: [], ended: !!end }
+    const base = { operation: call.operation, run_id: call.run, warnings: [], ended: !!end, can_cancel: this.waits && !end }
     return end ? { status: end.errors?.length ? 'failed' : 'success', report: {}, errors: [], ...base, ...end } : base
   }
 

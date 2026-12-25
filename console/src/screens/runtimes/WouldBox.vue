@@ -15,6 +15,7 @@ const emit = defineEmits<{ done: [] }>()
 const WHEELS = 5 // are named
 type Report = Record<string, unknown>
 interface Item { kind: string; name: string; reason: string; bytes: number }
+const sentence = (said: string) => `${said.charAt(0).toUpperCase()}${said.slice(1)}.`
 const texts = (value: unknown) => (Array.isArray(value) ? value.map(String) : [])
 const itemsOf = (report: Report, kind: string) => (Array.isArray(report.items) ? report.items as Item[] : []).filter((item) => item.kind === kind)
 const bytesOf = (items: readonly Item[]) => humanSize(items.reduce((sum, { bytes }) => sum + bytes, 0))
@@ -37,7 +38,7 @@ const waits = computed(() => (props.used ? `${many(props.used, 'run')} in it ${p
   <DryRunBox v-else-if="would.operation === 'runtimes.remove'" :calls="calls" operation="runtimes.remove" :params="params" :title="`Remove ${name}?`" keep="Keep it" act="Remove" :says="`Remove ${name}`" danger @done="emit('done')">
     <p>It goes to the trash with its runtime.toml, and no call picks it any more. No button puts it back: make it again with New runtime.</p>
     <p v-if="waits">{{ waits }}</p>
-    <template #would="{ report }"><p>{{ visible(String(report.note ?? '')) }}</p></template>
+    <template #would="{ report }"><p v-if="report.note">{{ visible(sentence(String(report.note))) }}</p></template>
   </DryRunBox>
   <DryRunBox
     v-else :calls="calls" operation="runtimes.gc" :params="{}" title="What a clean-up would remove" keep="Keep them" act="Remove them" says="Clean up" danger

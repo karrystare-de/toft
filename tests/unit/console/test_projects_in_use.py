@@ -5,6 +5,7 @@ answer of the console."""
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -21,10 +22,12 @@ from toft.vault.configs import VaultConfig
 
 from ..storage.test_project_uv import FakeUv
 from .conftest import Browser, over_own_sessions
-from .test_commands import ACME, ended
+from .test_commands import ACME, ended, until
 
 MARKER = "S3CRET-CONSOLE-PROJECT-4b1d"
 HOST = "db-9f31.example.invalid"
+SPAWN = projects.spawn
+SLOW = "import time; print('up', flush=True); time.sleep(120)"
 type Do = Callable[..., dict[str, Any]]
 
 
@@ -99,6 +102,32 @@ def test_what_goes_wrong_in_a_project_has_its_code_and_hint(browser, do, fake, m
     assert do("storage.lint", scope="fx")["status"] == "success"
     runs = browser.get(f"{ACME}runs/about?module=storage&name=fx").json()["runs"]
     assert [run["operation"] for run in runs[:2]] == ["storage.lint", "storage.open"]
+
+
+def test_a_test_that_goes_on_is_followed_and_cancelled_and_the_next_call_runs(
+    browser, do, fake, monkeypatch
+):
+    new(do, "fx")
+
+    def spawn(argv: list[str], **options: Any) -> int:
+        slow = [sys.executable, "-c", SLOW]
+        return SPAWN(slow, **options) if argv[1] == "run" else fake(argv, **options)
+
+    monkeypatch.setattr(projects, "spawn", spawn)
+    body = {"params": {"scope": "fx"}, "once": new_id()}
+    started = browser.post(f"{ACME}commands/storage.test/start", body).json()["started"]
+    now = lambda: browser.get(f"{ACME}started/{started}").json()  # noqa: E731
+    run_id = until(lambda: now()["run_id"] if now()["can_cancel"] else None)
+    # the page that was left finds it, and its log as it is written
+    (run, *_) = browser.get(f"{ACME}runs/about?module=storage&name=fx").json()["runs"]
+    assert (run["run_id"], run["status"]) == (run_id, "running")
+    until(lambda: browser.get(f"{ACME}runs/{run_id}/log").json()["log"] or None)
+    assert browser.post(f"{ACME}runs/{run_id}/cancel").status == 200
+    said = ended(browser, started)
+    assert (said["status"], codes(said)) == ("cancelled", ["CALL_CANCELLED"])
+    assert not said["can_cancel"]
+    monkeypatch.setattr(projects, "spawn", fake)
+    assert do("storage.test", scope="fx")["status"] == "success"
 
 
 def test_a_secret_is_approved_as_it_was_shown_and_is_in_no_answer(browser, do, fake):

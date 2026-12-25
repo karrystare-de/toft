@@ -60,7 +60,7 @@ const goingLog = { log: 'x', start: 5, end: 6, size: 6, live: true }
 const PROJECTS: Answers = {
   '/api/levels/acme/projects': REAL.projects.list, '/api/levels/acme/projects/git': REAL.projects.git, '/api/levels/acme/projects/project/scn-extract': ofProject,
   '/api/levels/acme/projects/project/scn-extract/files': { ...REAL.projects.files, more: true }, '/api/levels/acme/runs/about': manyRuns,
-  ...Object.fromEntries([0, 1, 2].flatMap((at) => [[`${RUNS}/G${at}`, { ...REAL.run, run_id: `G${at}`, status: 'running', result: null }], [`${RUNS}/G${at}/log`, goingLog]])),
+  ...Object.fromEntries([0, 1, 2].flatMap((at) => [[`${RUNS}/G${at}`, { ...REAL.run, run_id: `G${at}`, status: 'running', result: null, can_cancel: true }], [`${RUNS}/G${at}/log`, goingLog]])),
 }
 const [, dev] = REAL.runtimes.list.runtimes as [object, { findings: object[] }]
 const RUNTIMES: Answers = {

@@ -487,9 +487,9 @@ describe('what says first what it would do', () => {
     await page.press('Enter')
     expect(calls.of('storage.project_reset')).toMatchObject({ params: { scope: 'scn-extract' }, confirmed: ['Its caches and its .venv are deleted.'] })
     expect(linesOf(page)).toEqual(['running: Reset'])
-    calls.end('storage.project_reset', { report: { removed: ['.venv'] } })
+    calls.end('storage.project_reset', { report: { removed: ['.ruff_cache', '.venv'] } })
     await later(800)
-    expect(page.text).toContain('1 cache removed, and its venv made again.')
+    expect(page.text).toContain('Its venv was made again, and 1 cache removed.')
   })
   it('Esc leaves everything as it is, and gives the focus back', async () => {
     const { page, calls } = await show()

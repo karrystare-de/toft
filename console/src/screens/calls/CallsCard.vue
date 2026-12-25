@@ -35,8 +35,10 @@ watch(newest, (now, was) => { if (now !== was) picked.value = null })
 const open = computed(() => (picked.value === '' ? undefined : calls.value.find(({ key }) => key === (picked.value ?? newest.value))))
 const toggle = ({ key }: Call) => { picked.value = open.value?.key === key ? '' : key }
 
-/** The one Alt+C asks about: the one whose log shows, or the last that goes on. */
-const ends = computed(() => (open.value && !open.value.ended ? open.value : calls.value.find(({ ended }) => !ended)))
+/** Whether a cancel ends it: a call that waits for nothing but toft itself is waited for. */
+const stops = (call: Call) => call.stops && !!call.run_id && !call.ended
+/** The one Alt+C asks about: the one whose log shows, or the last that can be ended. */
+const ends = computed(() => (open.value && stops(open.value) ? open.value : calls.value.find(stops)))
 
 const asked = shallowRef<Call | null>(null)
 const asking = computed(() => calls.value.find(({ key, ended }) => key === asked.value?.key && !ended))
@@ -66,9 +68,9 @@ const words = (call: Call) => (call.ended && !call.ended.errors.length ? props.t
         <span v-if="call.says !== call.operation" class="muted mono small">{{ visible(call.operation) }}</span>
         <span class="muted small grow" :title="wholeMoment(call.at)">{{ startedAt(call.at) }}</span>
         <KeyButton v-if="call.run_id" alike small :on="open === call" @press="toggle(call)">Log<span class="hidden"> of {{ visible(call.says) }}</span></KeyButton>
-        <template v-if="!call.ended">
-          <KeyButton v-if="ends === call" keys="Alt+C" small look="danger" :unavailable="call.run_id ? null : 'It is being started'" @press="asked = call">Cancel…</KeyButton>
-          <KeyButton v-else alike small look="danger" :unavailable="call.run_id ? null : 'It is being started'" @press="asked = call">Cancel…<span class="hidden"> {{ visible(call.says) }}</span></KeyButton>
+        <template v-if="stops(call)">
+          <KeyButton v-if="ends === call" keys="Alt+C" small look="danger" @press="asked = call">Cancel…</KeyButton>
+          <KeyButton v-else alike small look="danger" @press="asked = call">Cancel…<span class="hidden"> {{ visible(call.says) }}</span></KeyButton>
         </template>
         <RouterLink v-if="call.run_id" :to="pageIn(level, 'runs', call.run_id)">Open its run<span class="hidden"> ({{ visible(call.says) }})</span></RouterLink>
         <KeyButton v-if="call.ended" alike look="bare" :label="`Put away ${visible(call.says)}`" @press="put(call.key)">×</KeyButton>
