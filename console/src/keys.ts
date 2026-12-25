@@ -1,22 +1,35 @@
 // The keyboard: one listener, and what each key is for now. A page has its keys before the shell
 // (`usePageKeys`: of two side by side, the one with the focus), and a dialog before both
 // (`useOwnKeys`), until it goes. In one view a key is for one thing: for two is an error, which
-// the page shows.
+// the page shows. Which key an act has is in `acts.ts`; what works now, in words, is `keysNow`.
 import { type ComponentInternalInstance, getCurrentInstance, inject, type InjectionKey, nextTick, onBeforeUnmount, provide, watch } from 'vue'
+import { type Act, ACTS, LEVELS } from './acts'
 import { broken } from './opened'
 
 type Run = () => void
 interface Bound {
-  keys: string
+  act: Act
   run: Run
   /** Whether the key does it now. One that shows its key and can't be pressed has it all the same. */
   enabled?: () => boolean
-  /** What the key presses, when it is a button: Enter on it is its own. */
+  /** What the key presses, when it is a button: Enter on it is its own, and it says what it does. */
   button?: () => Element | null | undefined
-  /** What it does, for one that no button shows. */
-  does?: string
+  /** What it does now, for one that no button shows; '' while that is done, as going where one is. */
+  does?: () => string
   /** The view it is in: the shell's when none is given. */
   view?: View
+}
+/** Keys that a part of the page takes itself while it has the focus: rows, a picture, a text. */
+export interface PartKeys {
+  /** `In the rows`. */
+  name: string
+  /** What each does, and its key; several that go together with ` | ` between them. None: it has none now. */
+  lines: () => readonly (readonly [does: string, keys: string])[]
+  at: () => Element | null | undefined
+  /** How to get there, for the sheet while the focus is elsewhere. */
+  later: string
+  /** The page's keys that work in there, when every other one is its own. */
+  leaves?: readonly Act[]
 }
 interface View {
   /** Of two views with a key, the one further above has it. */
@@ -35,21 +48,24 @@ const modals: View[] = [] // those that are open, the last one on top
 let dialogs = 1 // the last one that opened is above the others
 
 const bound: Bound[] = []
+const parts: (PartKeys & { view: View })[] = []
+const keysOf = ({ act }: Bound): string => ACTS[act]
+const viewOf = ({ view }: { view?: View }): View => view ?? SHELL
 const NAMES: Record<string, string> = {
   ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Escape: 'Esc', PageUp: 'PgUp',
   PageDown: 'PgDn', Delete: 'Del',
 }
 
 /** `Alt+ArrowLeft` as the keyboard shows it: `Alt`, `←`. */
-export const shownKeys = (keys: string): string[] => keys.split('+').map((k) => NAMES[k] ?? k)
+export const shownKeys = (keys: string): string[] => keys.split(/(?<=.)\+/).map((k) => NAMES[k] ?? k)
 
 /** `Alt+ArrowLeft` as `aria-keyshortcuts` takes it. */
 export const ariaKeys = (keys: string): string => keys.replace('Ctrl', 'Control')
 
-/** Run `run` on `keys` (`Alt+C`, `Escape`, `F`) until the function this gives is called. */
-export function onKey(keys: string, run: Run, more: Omit<Bound, 'keys' | 'run'> = {}): () => void {
+/** Run `run` on the key of `act` until the function this gives is called. */
+export function onKey(act: Act, run: Run, more: Omit<Bound, 'act' | 'run'> = {}): () => void {
   if (!bound.length) window.addEventListener('keydown', pressed)
-  const one = { keys, run, ...more }
+  const one = { act, run, ...more }
   bound.push(one)
   void nextTick(refuseTwice) // once the page is as it will be: a key may pass from one to another
   return () => {
@@ -60,16 +76,20 @@ export function onKey(keys: string, run: Run, more: Omit<Bound, 'keys' | 'run'> 
 }
 
 function refuseTwice(): void {
-  const of = (one: Bound) => one.view ?? SHELL
-  const twice = bound.find((one, at) => bound.some((other, place) => {
-    if (other.keys !== one.keys) return false
-    if (of(other) === of(one)) return place < at
-    return !!of(one).anywhere || (!!of(one).page && of(other) === SHELL)
-  }))
-  if (!twice) return
-  broken.value = new Error(`${twice.keys} is for two things in one view`)
+  const clash = (one: View, other: View) => one !== other && (!!one.anywhere || (!!one.page && other === SHELL))
+  const twice = bound.find((one, at) => bound.some((other, place) => keysOf(other) === keysOf(one)
+    && (viewOf(other) === viewOf(one) ? place < at : clash(viewOf(one), viewOf(other)))))
+  // Ctrl+Z takes back what is typed in a text, and the last change outside it: both are Undo
+  const taken = parts.flatMap(({ lines, view }) => lines().flatMap(([, keys]) => keys.split(' | ')).filter((keys) => HOT.test(keys))
+    .map((keys) => ({ keys, of: bound.find((one) => one.act !== 'undo' && keysOf(one) === keys && (viewOf(one) === view || clash(view, viewOf(one)) || clash(viewOf(one), view))) })))
+    .find(({ of }) => of)
+  const keys = twice ? keysOf(twice) : taken?.keys
+  if (!keys) return
+  broken.value = new Error(`${keys} is for two things in one view`)
   console.error(broken.value)
 }
+/** Not one that a part of the page and the page may both have, as arrows, Enter and a letter are. */
+const HOT = /^(Shift\+)?(Ctrl|Alt)\+|^F\d+$/
 
 /** This component's keys, and those of what is in it, are a view of their own, before the page's.
  * In a page, they work while the page's do, and `here` says so too. `modal` is for a dialog that
@@ -107,16 +127,19 @@ export function useKeysWhile(here: () => boolean): void {
   provide(VIEW, { ...view, here: () => here() && (view.here?.() ?? true) })
 }
 
-/** `onKey` for as long as a component is on the page; it does something while `enabled` says so. */
-export function useKey(
-  keys: () => string | undefined, run: Run, enabled: () => boolean = () => true,
-  button?: Bound['button'], does?: string,
-): void {
+/** What a key presses, or what it does where no button shows it. */
+type Told = { button: NonNullable<Bound['button']>; does?: never } | { does: () => string; button?: never }
+function useView(): View {
   const me = getCurrentInstance()
-  const view = (me && own.get(me)) ?? inject(VIEW, SHELL)
+  return (me && own.get(me)) ?? inject(VIEW, SHELL)
+}
+
+/** `onKey` for as long as a component is on the page; it does something while `enabled` says so. */
+export function useKey(act: () => Act | undefined, run: Run, { enabled = () => true, button, does }: Told & { enabled?: () => boolean }): void {
+  const view = useView()
   let off: (() => void) | undefined
   watch(
-    keys,
+    act,
     (now) => {
       off?.()
       off = now ? onKey(now, run, { enabled, button, does, view }) : undefined
@@ -125,23 +148,89 @@ export function useKey(
   )
   onBeforeUnmount(() => off?.())
 }
+/** The key to a page's list filter (`box`), while there is one. */
+export const useFilterKey = (box: () => HTMLInputElement | null | undefined, when: () => boolean = () => true): void =>
+  useKey(() => (when() ? 'filter' : undefined), () => box()?.focus(), { does: () => (focusedNow() === box() ? '' : 'To the filter') })
 
-/** A key that what has the focus takes for itself, as the SQL box does. It is one of the view's all
- * the same: nothing else there has it, and what it `does` is known. */
-export const useTakenKey = (keys: () => string | undefined, does: string): void =>
-  useKey(keys, () => undefined, () => false, undefined, does)
+/** The keys that a part of the page takes itself. Nothing else in the view has one of those with
+ * Ctrl or Alt, and the sheet of keys (F1) says them all. */
+export function usePartKeys(part: PartKeys): void {
+  const one = { ...part, view: useView() }
+  parts.push(one)
+  void nextTick(refuseTwice)
+  onBeforeUnmount(() => { parts.splice(parts.indexOf(one), 1) })
+}
+
+// -- what works now
+/** `keys`: several that do it with ` | ` between them, and what is said there when it isn't "or". */
+export interface KeyLine { does: string; keys: string; joined?: string }
+export interface KeyGroup { name: string; lines: KeyLine[]; later?: string }
+
+const words = (one: Bound): string => {
+  const button = one.button?.()
+  if (!button) return one.does?.() ?? ''
+  const label = button.getAttribute('aria-label')
+  if (label) return label
+  const text = button.cloneNode(true) as Element
+  for (const other of text.querySelectorAll('.keys, .tip, .count')) other.remove()
+  return (text.textContent ?? '').replace(/\s+/g, ' ').trim()
+}
+const ORDER = Object.keys(ACTS)
+/** In the order of `acts.ts`, so that a key stands in the same place for every page; with one line for
+ * the keys of one thing, and one for the levels. */
+function linesOf(some: Bound[]): KeyLine[] {
+  const lines = new Map<string, KeyLine>()
+  for (const one of [...some].sort((a, b) => ORDER.indexOf(a.act) - ORDER.indexOf(b.act))) {
+    const isLevel = LEVELS.some((level) => level === one.act)
+    const does = isLevel ? 'Change the level' : words(one)
+    const had = lines.get(does)
+    if (!had) lines.set(does, { does, keys: keysOf(one) })
+    else if (isLevel) lines.set(does, { does, keys: `${had.keys.split(' | ')[0]} | ${one.act.slice('level'.length)}`, joined: 'to' })
+    else lines.set(does, { does, keys: `${had.keys} | ${keysOf(one)}` })
+  }
+  return [...lines.values()]
+}
+/** Every key that does something now, in groups, as the sheet shows them: `named` is what is open over
+ * the page, whose keys are the only ones then. */
+export function keysNow(named?: string): KeyGroup[] {
+  const at = focusedNow()
+  const under = modals.at(-1)?.above ?? 0
+  const isHere = (view: View) => view.above >= under && (view.here?.() ?? true)
+  const isIn = ({ at: place }: PartKeys) => !!at && (!!place()?.contains(at) || !!place()?.shadowRoot?.contains(at))
+  const shown = parts.filter((part) => isHere(part.view) && part.at()?.isConnected && part.lines().length)
+  const inside = shown.find(isIn)
+  const taken = new Set(inside?.lines().flatMap(([, keys]) => keys.split(' | ')))
+  const able = bound.filter((one) => isHere(viewOf(one)) && (one.enabled?.() ?? true) && words(one)
+    && !taken.has(keysOf(one)) && (inside?.leaves?.includes(one.act) ?? true))
+  const first = able.filter((one, place) => !able.some((other, where) => keysOf(other) === keysOf(one)
+    && (viewOf(other).above > viewOf(one).above || (viewOf(other).above === viewOf(one).above && where > place))))
+  const waits = first.filter((one) => isKept(one, at) && !['Enter', 'Escape', '?'].includes(keysOf(one)))
+  const works = first.filter((one) => !isKept(one, at))
+  const everywhere = (one: Bound) => viewOf(one) === SHELL || !!viewOf(one).anywhere
+  const isOpen = (one: Bound) => !everywhere(one) && viewOf(one).above > 1
+  const groups: KeyGroup[] = [
+    { name: named ?? 'What is open here', lines: linesOf(works.filter(isOpen)) },
+    { name: 'This page', lines: linesOf(works.filter((one) => !everywhere(one) && !isOpen(one))) },
+    ...shown.map((part) => (isIn(part)
+      ? { name: part.name, lines: part.lines().map(([does, keys]) => ({ does, keys })) }
+      : { name: part.name, lines: [], later: part.later })),
+    { name: 'On every page', lines: linesOf(works.filter(everywhere)) },
+  ]
+  const [one] = groups.filter(({ lines }) => lines.length)
+  if (one && waits.length) one.later = `Once you are out of here: ${linesOf(waits).map(({ does, keys }) => `${shownKeys(keys).join('+')}, ${does}`).join('; ')}.`
+  return groups.filter(({ lines, later: how }) => lines.length || how)
+}
 
 function pressed(event: KeyboardEvent): void {
   if (event.isComposing || event.defaultPrevented) return // what has the focus took it
-  const above = (one: Bound) => (one.view ?? SHELL).above
+  const above = (one: Bound) => viewOf(one).above
   const under = modals.at(-1)?.above ?? 0
   const able = bound.filter((one) =>
-    matches(event, one.keys) && above(one) >= under && (one.enabled?.() ?? true) && (one.view?.here?.() ?? true))
+    matches(event, keysOf(one)) && above(one) >= under && (one.enabled?.() ?? true) && (one.view?.here?.() ?? true))
   const [first, ...others] = able
   if (!first) return
   const found = others.reduce((top, one) => (above(one) >= above(top) ? one : top), first)
-  const plain = !event.altKey && !event.ctrlKey && !event.metaKey && !/^F\d+$/.test(event.key)
-  if (plain && event.key !== 'Escape' && isTakenBy(event.composedPath()[0], event.key, found)) return
+  if (isKept(found, event.composedPath()[0])) return
   event.preventDefault()
   if (event.repeat) return
   byKey = found.button?.() ?? null
@@ -158,15 +247,21 @@ export function openedBy(): HTMLElement | null {
   return by instanceof HTMLElement ? by : null
 }
 
+/** What has the focus, also in a tree of its own, as an editor's text is. */
+export function focusedNow(): Element | null {
+  let at = document.activeElement
+  while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement
+  return at
+}
 /** Whether the focus is in a field that takes text, which has an undo of its own. */
 export function isTyping(): boolean {
-  let at = document.activeElement
-  while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement // an editor's
+  const at = focusedNow()
   return at instanceof HTMLElement && (at.isContentEditable || at.matches(TEXT))
 }
 const TEXT = `textarea, input${['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file'].map((type) => `:not([type=${type}])`).join('')}`
 
 function matches(event: KeyboardEvent, keys: string): boolean {
+  if (keys === '?') return event.key === '?' && !event.altKey && !event.ctrlKey && !event.metaKey // Shift or not
   const parts = keys.split('+')
   const key = parts.pop() ?? ''
   const wants = (name: string) => parts.includes(name)
@@ -179,10 +274,18 @@ function matches(event: KeyboardEvent, keys: string): boolean {
   return event.key === key || event.code === key
 }
 
-/** Whether a plain key belongs to what has the focus: a letter to the field it is typed in,
- * Enter to another button or link. A field may be in a tree of its own, as the editor is. */
-function isTakenBy(target: EventTarget | undefined, key: string, found: Bound): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  if (key === 'Enter') return target !== found.button?.() && !!target.closest('button, a, summary')
+/** Whether a plain key of a page belongs to what has the focus: a letter to the field it is typed in,
+ * Enter to another button or link, Del to nearly all. A field may be in a tree of its own, as the
+ * editor is. */
+function isKept(found: Bound, target: EventTarget | null | undefined): boolean {
+  const keys = keysOf(found)
+  if (/[^+]\+|^F\d+$/.test(keys) || keys === 'Escape' || !(target instanceof HTMLElement)) return false
+  if (keys === 'Enter') return target !== found.button?.() && !!target.closest('button, a, summary')
+  if (keys === 'Delete' && !isOfPage(target, found.button?.())) return true
   return target.isContentEditable || !!target.closest('input:not([type=radio], [type=checkbox]), textarea, select')
 }
+/** Whether Del there means the thing that the page is about, whose button is `button`: only while no
+ * more than the page itself has the focus, or what is marked `data-del`, the thing's own title and
+ * buttons. All else is of another thing: a row, a tag, a line, a tab; and a link leads to one. */
+const isOfPage = (target: Element, button?: Element | null): boolean =>
+  target === document.body || !!button && target !== button && target.contains(button) || !!target.closest('[data-del]') && !target.closest('a[href]')

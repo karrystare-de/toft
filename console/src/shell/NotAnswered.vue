@@ -37,6 +37,6 @@ function again(): void {
   <section v-if="broken || reasons.length" class="page not-answered">
     <ErrorBox v-if="broken" :issue="failureOf(broken)" />
     <ErrorBox v-for="reason in reasons" :key="reason.code + reason.message" :issue="reason" />
-    <div v-if="reasons.length"><KeyButton keys="Alt+T" @press="again">Try again</KeyButton></div>
+    <div v-if="reasons.length"><KeyButton act="tryAgain" @press="again">Try again</KeyButton></div>
   </section>
 </template>

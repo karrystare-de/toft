@@ -22,7 +22,7 @@ const props = defineProps<{
   profiles: Profile[]
   binds: string[]
   /** What the button does: `Run`, `Run the edit`, `Run rev 2`. */
-  act: string
+  does: string
   edited: boolean
   /** Waits until `binds` are those of the text that would run: an edited one is asked about once
    * its reader pauses. False when they can't be known. */
@@ -131,7 +131,7 @@ async function run(): Promise<void> {
         <span>Rows at a time</span>
         <select :value="given.size" aria-label="Rows at a time" @change="setSize(Number(($event.target as HTMLSelectElement).value))"><option v-for="n in SIZES" :key="n" :value="n">{{ n }}</option></select>
       </label>
-      <KeyButton keys="Ctrl+Enter" look="main" :unavailable="why" @press="run">{{ act }}</KeyButton>
+      <KeyButton act="doIt" look="main" :unavailable="why" @press="run">{{ does }}</KeyButton>
     </div>
     <p v-if="!profiles.length" class="small">
       No profile of this level is on {{ engine }}. Add one first: <TypedCommand :command="`--tenant ${level} vault add NAME --platform ${engine}`" />.

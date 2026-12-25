@@ -34,8 +34,8 @@ const picked = computed(() => props.offer.lines.filter(isPicked).map(({ line }) 
     </label>
     <span v-if="offer.more" class="muted small">The other {{ offer.more }} are not listed: once these went over, Look again lists them.</span>
     <div class="row">
-      <KeyButton ref="carryButton" keys="Alt+C" look="main" :unavailable="stopped ?? (picked.length ? null : 'Tick a line first')" @press="emit('carry', picked)">Carry over to today’s plan</KeyButton>
-      <KeyButton keys="Alt+L" :unavailable="stopped" @press="emit('leave')">Leave them</KeyButton>
+      <KeyButton ref="carryButton" act="carry" look="main" :unavailable="stopped ?? (picked.length ? null : 'Tick a line first')" @press="emit('carry', picked)">Carry over to today’s plan</KeyButton>
+      <KeyButton act="leaveThem" :unavailable="stopped" @press="emit('leave')">Leave them</KeyButton>
     </div>
   </section>
 </template>

@@ -25,6 +25,8 @@ const props = defineProps<{
   projects: Link[] | null
   /** Move it to a stage, after the move that is on its way; `known`: what was said of it before. */
   moveTo: (stage: string, known?: readonly string[]) => Promise<unknown>
+  /** Something else on the page has the key that compares. */
+  keyless: boolean
 }>()
 const emit = defineEmits<{ checklist: [] }>()
 const design = computed(() => props.acts.design.value)
@@ -78,33 +80,31 @@ const nothing = computed(() => (isTyped.value ? 'What changed since is in no ver
 // each of the two goes with what it does or what takes that back, and the other stands in its place
 const [compare, mark] = [useTemplateRef('compare'), useTemplateRef('mark')]
 followLost(() => design.value?.baseline, () => compare.value ?? mark.value)
-/** In the trash that key is Restore's. */
-const whatKeys = computed(() => (props.document.status === 'trashed' ? { alike: true as const } : { keys: 'Alt+W' }))
 </script>
 
 <template>
   <div class="row design-stages" role="group" aria-label="Stage">
     <KeyButton v-for="one in STAGES" :key="one" alike look="chip" :current="one === stage" :unavailable="fixed ?? making" @press="move(one)"><span v-if="passed(one)" aria-hidden="true">✓</span>{{ inWords(one) }}</KeyButton>
   </div>
-  <ConfirmBox v-if="asking" :key="asking" :title="asks" keep="Cancel" act="Move anyway" @keep="asking = null" @act="go(asking, STILL_OPEN)">
+  <ConfirmBox v-if="asking" :key="asking" :title="asks" keep="Cancel" does="Move anyway" @keep="asking = null" @act="go(asking, STILL_OPEN)">
     <span v-if="isUnbuilt(asking)">Building usually has a project that implements this design. None does yet.</span>
     <span v-else-if="CHECKED.includes(asking) && lines.length">“{{ inWords(asking) }}” usually means that the checklist is done.</span>
     <ul v-if="isOpen" class="still-open">
       <li v-if="questions.length">Open questions: {{ named(questions) }}</li>
       <li v-if="lines.length">Checklist: {{ named(lines) }}</li>
     </ul>
-    <KeyButton v-if="lines.length" keys="Alt+F" small @press="instead(() => emit('checklist'))">Show the checklist</KeyButton>
-    <KeyButton v-if="isUnbuilt(asking)" keys="Alt+Y" small @press="instead(() => acts.startHere())">Start a project</KeyButton>
+    <KeyButton v-if="lines.length" act="checklist" small @press="instead(() => emit('checklist'))">Show the checklist</KeyButton>
+    <KeyButton v-if="isUnbuilt(asking)" act="project" small @press="instead(() => acts.startHere())">Start a project</KeyButton>
   </ConfirmBox>
   <div v-if="design" class="row design-base">
     <template v-if="design.baseline">
       <span class="pill stage-designed">baseline v{{ design.baseline }}</span>
       <span class="muted" :title="wholeMoment(design.baseline_saved_at)">{{ design.baseline_name ? `${visible(design.baseline_name)}, ` : '' }}{{ monthDay(wholeMoment(design.baseline_saved_at).slice(0, 10), midnight()) }} · {{ since }}</span>
-      <KeyButton ref="compare" v-bind="whatKeys" small :unavailable="acts.since.value ? null : nothing" @press="comparing = true">See what changed</KeyButton>
+      <KeyButton ref="compare" v-bind="keyless ? { alike: true as const } : { act: 'compare' as const }" small :unavailable="acts.since.value ? null : nothing" @press="comparing = true">See what changed</KeyButton>
     </template>
     <template v-else>
       <span class="muted">No baseline yet: it is the version everyone agreed on.</span>
-      <KeyButton v-if="!fixed" ref="mark" keys="Alt+W" small :unavailable="acts.making.value" @press="acts.markNow()">Mark version {{ acts.latest.value + (isTyped ? 1 : 0) }}</KeyButton>
+      <KeyButton v-if="!fixed" ref="mark" v-bind="keyless ? { alike: true as const } : { act: 'markVersion' as const }" small :unavailable="acts.making.value" @press="acts.markNow()">Mark version {{ acts.latest.value + (isTyped ? 1 : 0) }}</KeyButton>
     </template>
     <span class="grow" />
     <span class="muted">Checklist</span><ChecklistBar :ticked="design.ticked" :lines="design.lines" />

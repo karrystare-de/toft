@@ -65,7 +65,7 @@ async function make(given: NewNames): Promise<Failure | null> {
         <h1>Tenants and settings</h1>
         <div class="muted">{{ tenants ? line : failure ? 'The tenants can’t be shown now.' : 'Asking for the tenants…' }}</div>
       </div>
-      <KeyButton v-if="level" keys="Alt+N" look="main" @press="add">New tenant</KeyButton>
+      <KeyButton v-if="level" act="add" look="main" @press="add">New tenant</KeyButton>
     </div>
     <div v-if="!level" class="form-row">
       <span class="grow"><b>Global is read-only.</b> Make, archive or bring back a tenant from Personal.</span>

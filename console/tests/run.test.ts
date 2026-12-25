@@ -74,7 +74,7 @@ describe('a run’s page', () => {
       [RUN]: () => run({ operation: 'artifacts.tag', about: 'raw', undo: left }),
       'POST /api/levels/acme/changes/R/undo': () => { left = false; return {} },
     })
-    await page.press('Alt+U')
+    await page.click(page.button('Undo'))
     expect(page.of('/changes/R/undo', 'POST')).toHaveLength(1)
     expect(page.the('.notice', '').textContent).toMatch(/Undone: artifacts\.tag of raw, at \d\d:00:07\./)
     expect(page.all('main button').map((one) => one.textContent)).not.toContainEqual(expect.stringContaining('Undo'))
@@ -85,9 +85,9 @@ describe('a run’s page', () => {
       [RUN]: () => run({ undo: true }),
       'POST /api/levels/acme/changes/R/undo': () => new Promise((answer) => { done = answer }),
     })
-    await page.press('Alt+U')
+    await page.click(page.button('Undo'))
     expect(page.button('Undo').getAttribute('aria-disabled')).toBe('true')
-    await page.press('Alt+U')
+    await page.click(page.button('Undo'))
     done({})
     await settled()
     expect(page.of('/changes/R/undo', 'POST')).toHaveLength(1)
@@ -109,7 +109,7 @@ describe('a run’s page', () => {
   })
   it('has no Undo for a run that nothing takes back', async () => {
     const page = await show({ undo: false })
-    await page.press('Alt+U')
+    expect(page.all('main button').map((one) => one.textContent)).not.toContainEqual(expect.stringContaining('Undo'))
     expect(page.asked.filter(({ path }) => path.includes('/changes'))).toEqual([])
   })
   it('asks nothing more once the run ended', async () => {
@@ -215,6 +215,18 @@ describe('a running job', () => {
     expect(page.the('h1 + *', '').textContent + page.text).toContain('cancelled')
     expect(page.the('.notice', '').textContent).toContain('This can\'t be undone')
     expect(page.all('button').some((b) => b.textContent?.includes('Cancel job'))).toBe(false)
+  })
+  it('is not cancelled by an Enter that comes before the question can be read', async () => {
+    const page = await show(RUNNING, log('one\n', { live: true }), { [`POST ${RUN}/cancel`]: { run_id: 'R', operation: 'dataset.load', status: 'cancelled' } })
+    await page.press('Alt+C')
+    for (const ms of [0, 450]) {
+      await later(ms)
+      await page.press('Enter')
+      expect(page.of('/cancel', 'POST'), `${ms} ms after it`).toEqual([])
+    }
+    await later(50)
+    await page.press('Enter')
+    expect(page.of('/cancel', 'POST')).toHaveLength(1)
   })
   it('says why when it can’t be cancelled', async () => {
     const page = await show(RUNNING, log('one\n', { live: true }), {

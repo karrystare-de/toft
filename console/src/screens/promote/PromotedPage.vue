@@ -29,10 +29,10 @@ const idOf = (copy: string) => copy.replace(/^personal:/, '')
         <b>{{ counted(done.rows.length, 'copy', 'copies') }} made in Personal.</b> They have new ids, don’t link back
         here and don’t name {{ name }}. The originals stay as they were. To take a copy back, archive it in Personal.
       </span>
-      <KeyButton keys="Alt+O" small @press="openRun">Open the run</KeyButton>
+      <KeyButton act="openRun" small @press="openRun">Open the run</KeyButton>
     </div>
     <ErrorBox v-if="done.failure" :issue="done.failure">
-      <KeyButton v-if="left" keys="Alt+S" look="main" @press="emit('rest')">Scan the {{ left === 1 ? 'other one' : `other ${left}` }} again</KeyButton>
+      <KeyButton v-if="left" act="scan" look="main" @press="emit('rest')">Scan the {{ left === 1 ? 'other one' : `other ${left}` }} again</KeyButton>
     </ErrorBox>
     <WarningList :warnings="done.warnings" />
     <div class="scroll">
@@ -58,7 +58,7 @@ const idOf = (copy: string) => copy.replace(/^personal:/, '')
       they were created, and nothing about where from.
     </p>
     <div class="row">
-      <KeyButton keys="Alt+N" @press="emit('more')">Promote something else</KeyButton>
+      <KeyButton act="add" @press="emit('more')">Promote something else</KeyButton>
       <RouterLink class="button" :to="pageIn('personal', 'artifacts')">Go to Personal</RouterLink>
     </div>
   </section>

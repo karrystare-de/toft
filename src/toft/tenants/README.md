@@ -109,7 +109,7 @@ Archive its profiles first (`toft --tenant NAME vault archive PROFILE`) when you
 for good.
 
 In the console all of this is **Tenants and settings** (screen 32), promote is **Promote** (screen
-31), and Use here is a button (`Alt`+`U`) on the page of what personal has.
+31), and **Use here** (`Alt`+`N`) is a button on the page of what personal has.
 
 ## Settings: the promote word list
 

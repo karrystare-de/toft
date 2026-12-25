@@ -48,16 +48,16 @@ const words = computed(() => (broken.value
     <div v-if="kind !== 'other'" class="row preview-bar">
       <template v-if="kind === 'pdf' && viewer">
         <span>In the browser’s own viewer</span>
-        <KeyButton keys="Alt+P" small @press="pdf?.focus()">Go into it</KeyButton>
+        <KeyButton act="intoPreview" small @press="pdf?.focus()">Go into it</KeyButton>
         <span class="muted" role="status">{{ inside ? 'The keys are the viewer’s now. Tab goes through its buttons and back to the page; a click outside it does so at once.' : '' }}</span>
       </template>
       <template v-else-if="kind === 'image'">
         <span v-if="size">{{ size }}</span>
-        <KeyButton keys="Alt+P" small @press="real = !real">{{ real ? 'Fit it in' : 'Real size' }}</KeyButton>
+        <KeyButton act="intoPreview" small @press="real = !real">{{ real ? 'Fit it in' : 'Real size' }}</KeyButton>
       </template>
       <span v-else-if="kind === 'text'" role="status">{{ lines }}</span>
       <span class="grow" />
-      <KeyButton keys="Alt+W" small @press="wide = !wide">{{ wide ? 'Beside its details' : 'Wider' }}</KeyButton>
+      <KeyButton act="wide" small @press="wide = !wide">{{ wide ? 'Beside its details' : 'Wider' }}</KeyButton>
     </div>
     <template v-if="kind === 'pdf' && viewer">
       <PdfView ref="pdf" :address="`${frameAt}#view=FitH`" :name="`${visible(file.name)}, in the browser’s viewer`" />

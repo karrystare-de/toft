@@ -44,7 +44,7 @@ const from = ({ opened_by: opener, notebook }: Run) =>
           </tbody>
         </table>
       </div>
-      <div v-if="more" class="row"><KeyButton keys="Alt+L" @press="emit('older')">Older runs</KeyButton></div>
+      <div v-if="more" class="row"><KeyButton act="showMore" @press="emit('older')">Older runs</KeyButton></div>
       <p class="muted small">Pick a start time to draw its steps. The run id opens it on Runs and jobs. Dry runs are listed too: they wrote nothing, and run history has neither their steps nor their rows.</p>
     </template>
     <EmptyState v-else :title="`It has never run in ${levelName}`"><span>Start with a dry run: it reads the first rows of each source, and writes nothing.</span></EmptyState>

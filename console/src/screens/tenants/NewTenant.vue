@@ -96,10 +96,10 @@ async function copy(): Promise<void> {
     <ErrorBox v-if="notCopied" :issue="notCopied" />
     <p v-if="copied" class="small" role="status">Copied, for bash or PowerShell: <code>{{ visible(copied) }}</code></p>
     <div class="row apart">
-      <KeyButton keys="Alt+G" @press="copy">Copy as command</KeyButton>
+      <KeyButton act="copyCall" @press="copy">Copy as command</KeyButton>
       <div class="row">
-        <KeyButton keys="Escape" @press="emit('cancel')">Cancel</KeyButton>
-        <KeyButton keys="Ctrl+Enter" look="main" :unavailable="cannot" @press="makeIt">Make it</KeyButton>
+        <KeyButton act="cancel" @press="emit('cancel')">Cancel</KeyButton>
+        <KeyButton act="doIt" look="main" :unavailable="cannot" @press="makeIt">Make it</KeyButton>
       </div>
     </div>
   </FormBox>

@@ -11,7 +11,7 @@ import LevelDot from '../../components/LevelDot.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useFilters } from '../../filters'
-import { useKey } from '../../keys'
+import { useFilterKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { visible } from '../../text'
 import { ago, wholeMoment } from '../../time'
@@ -30,11 +30,11 @@ const doctor = useLook(props.level)
 const { found, failure } = storage
 
 const { filters, filtered, clear, one, typing } = useFilters(PICKED, ['text'])
-const FACETS = [['kind', 'Kind', 'Alt+K'], ['status', 'Status', 'Alt+U'], ['classification', 'Classification', 'Alt+C']] as const
+const FACETS = [['kind', 'Kind', 'kind'], ['status', 'Status', 'status'], ['classification', 'Classification', 'classification']] as const
 const chosen = Object.fromEntries(FACETS.map(([filter]) => [filter, one(filter)]))
 const text = typing('text')
 const textBox = useTemplateRef('textBox')
-useKey(() => 'Alt+Q', () => textBox.value?.focus())
+useFilterKey(() => textBox.value)
 
 const all = computed(() => [...found.value?.scopes ?? [], ...found.value?.personal ?? []])
 const personal = computed(() => new Set(found.value?.personal.map(({ id }) => id)))
@@ -54,17 +54,17 @@ const making = ref(false)
 <template>
   <section class="page">
     <StorageHead :level="level" :storage="storage" :doctor="doctor">
-      <KeyButton keys="Alt+N" look="main" :unavailable="notActive(level)" @press="making = true"><ShapeIcon shape="plus" />New scope</KeyButton>
+      <KeyButton act="add" look="main" :unavailable="notActive(level)" @press="making = true"><ShapeIcon shape="plus" />New scope</KeyButton>
     </StorageHead>
     <CallBox v-if="making" :level="level" operation="storage.create" :filled="{}" :then="touch" @done="making = false" />
     <div class="row">
       <label class="field grow">
         <ShapeIcon shape="search" />
         <input ref="textBox" v-model="text" type="search" aria-label="Filter scopes" maxlength="200" autocomplete="one-time-code" form="nowhere" placeholder="Filter scopes by name or purpose">
-        <KeyHint keys="Alt+Q" />
+        <KeyHint act="filter" />
       </label>
-      <ChoiceRow v-for="[filter, called, keys] in FACETS" :key="filter" v-model="chosen[filter]!.value" :name="called" :keys="keys" :choices="choicesOf(filter, all, filters)" chips named />
-      <KeyButton v-if="filtered" keys="Alt+X" @press="clear">Clear filters</KeyButton>
+      <ChoiceRow v-for="[filter, called, act] in FACETS" :key="filter" v-model="chosen[filter]!.value" :name="called" :act="act" :choices="choicesOf(filter, all, filters)" chips named />
+      <KeyButton v-if="filtered" act="clearFilters" @press="clear">Clear filters</KeyButton>
     </div>
     <EmptyState v-if="none" :title="`No scopes in ${name} yet`">
       <span v-if="!notActive(level)">A scope is a folder toft keeps for you: files, a project or a lake. Make one with New scope, or
@@ -99,7 +99,7 @@ const making = ref(false)
     <EmptyState v-else-if="all.length" title="No scopes match these filters"><span>Clear them to see all {{ all.length }}.</span></EmptyState>
     <p v-else-if="!found && !failure" class="muted">Asking for the scopes of {{ name }}…</p>
     <div v-if="matching.length > rows.length" class="row">
-      <KeyButton keys="Alt+M" @press="shown += PAGE">More scopes</KeyButton><span class="muted small">{{ rows.length }} of {{ matching.length }} shown</span>
+      <KeyButton act="showMore" @press="shown += PAGE">More scopes</KeyButton><span class="muted small">{{ rows.length }} of {{ matching.length }} shown</span>
     </div>
     <SizesNote v-if="found && all.length" :left="found.left" :at="oldestOf(all)" @again="countAgain(level)" />
     <p class="muted small">

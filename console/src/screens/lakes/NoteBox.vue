@@ -79,7 +79,7 @@ function press(): void {
   <div v-if="draft" class="stack note-edit">
     <div v-if="meanwhile" class="row changed-since" role="alert">
       <span class="grow"><b>The note was changed since you began.</b> {{ note ? `It says now: ${visible(note)}` : 'It is empty now.' }}</span>
-      <KeyButton keys="Alt+Y" @press="save(theirs)">Save mine over it</KeyButton>
+      <KeyButton act="mine" @press="save(theirs)">Save mine over it</KeyButton>
     </div>
     <TextForm label="Note" :text="draft.text" :maxlength="4000" @typed="typed" @save="press" @cancel="cancel">What the table is, and what to know before using it. An empty note clears it.</TextForm>
     <ErrorBox v-if="refused" :issue="refused" />
@@ -87,6 +87,6 @@ function press(): void {
   <p v-else>
     <span v-if="note" class="described">{{ visible(note) }}</span>
     <span v-else class="muted">No note yet{{ fixed ? '' : ': say what the table is and what to know before using it' }}.</span>
-    <KeyButton ref="button" class="after" keys="Alt+W" small :unavailable="fixed" @press="edit">{{ note ? 'Edit the note' : 'Write one' }}</KeyButton>
+    <KeyButton ref="button" class="after" act="edit" small :unavailable="fixed" @press="edit">{{ note ? 'Edit the note' : 'Write one' }}</KeyButton>
   </p>
 </template>

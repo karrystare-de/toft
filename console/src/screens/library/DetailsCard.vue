@@ -15,7 +15,7 @@ import { dayAt, type LibraryFile } from './shapes'
 const props = defineProps<{ level: string; file: LibraryFile; fixed: string | null; picture: string | null; change: Change; keep: (source: string) => Promise<boolean> }>()
 const { text, dirty, leave, drop } = useLeft(() => props.file.source ?? '', (source) => props.keep(source))
 const box = useTemplateRef('box')
-useKey(() => (props.fixed ? undefined : 'Alt+O'), () => { box.value?.focus(); box.value?.select() })
+useKey(() => (props.fixed ? undefined : 'source'), () => { box.value?.focus(); box.value?.select() }, { does: () => 'To its source' })
 askBeforeLosing(() => dirty.value)
 onBeforeUnmount(() => void leave()) // the page was left with the focus in it
 
@@ -38,7 +38,7 @@ const facts = computed((): [string, string, string?][] => [
       <div class="row tight source-head">
         <span class="muted">Source</span>
         <a v-if="address" class="small" :href="address" target="_blank" rel="noopener noreferrer">Open it ↗</a>
-        <KeyHint v-if="!fixed" keys="Alt+O" />
+        <KeyHint v-if="!fixed" act="source" />
       </div>
       <template v-if="!fixed">
         <input ref="box" v-model="text" class="line" type="text" maxlength="1000" aria-label="Source" placeholder="An address, or who sent it" autocomplete="one-time-code" form="nowhere" @blur="leave" @keydown.enter.prevent="box?.blur()" @keydown.esc.stop.prevent="drop">

@@ -29,14 +29,14 @@ const labelOf = (name: string) => name.charAt(0).toUpperCase() + name.slice(1)
       <option v-for="name in names" :key="name">{{ name }}</option>
     </select>
   </label>
-  <KeyButton v-if="kind !== document.kind" keys="Alt+K" small look="main" :unavailable="making" @press="emit('kind', kind)">Make it: {{ kind }}</KeyButton>
+  <KeyButton v-if="kind !== document.kind" act="setPicked" small look="main" :unavailable="making" @press="emit('kind', kind)">Make it: {{ kind }}</KeyButton>
   <label v-for="field in shown" :key="field.name" class="labelled">
     <span class="muted">{{ labelOf(field.name) }}</span>
     <select v-model="picked[field.name]" :aria-label="labelOf(field.name)" :disabled="!!fixed" :title="field.help">
       <option v-for="choice in field.choices" :key="choice">{{ choice }}</option>
     </select>
   </label>
-  <KeyButton v-if="Object.keys(others).length" keys="Alt+F" small look="main" :unavailable="making" @press="emit('fields', others)">
+  <KeyButton v-if="Object.keys(others).length" v-bind="kind === document.kind ? { act: 'setPicked' as const } : { alike: true as const }" small look="main" :unavailable="making" @press="emit('fields', others)">
     Set {{ Object.entries(others).map(([name, value]) => `${name} to ${visible(value)}`).join(', ') }}
   </KeyButton>
   <span v-if="kinds.length && !fields.length" class="muted">No extra fields for this kind</span>

@@ -11,13 +11,12 @@ import KeyHint from '../../components/KeyHint.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import { useFilters } from '../../filters'
 import { followLost } from '../../focus'
-import { useKey } from '../../keys'
+import { useFilterKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { useKept } from '../../visits'
 import { many, number } from '../lakes/words'
-import { KEYS } from './keys'
 import ProfileForm from './ProfileForm.vue'
 import ProfileTable from './ProfileTable.vue'
 import type { Changed, Listed, Profile } from './shapes'
@@ -47,7 +46,7 @@ const fixed = computed(() => notActive(props.level))
 const { filters, filtered, pick, clear, typing } = useFilters(['show'], ['text'])
 const text = typing('text')
 const textBox = useTemplateRef('textBox')
-useKey(() => (all.value.length ? KEYS.find : undefined), () => textBox.value?.focus())
+useFilterKey(() => textBox.value, () => !!all.value.length)
 const CHIPS = [['', 'All', isLive], ['look', 'Need a look', needsALook], ['archived', 'Archived', isArchived]] as const
 const chosen = computed(() => CHIPS.find(([which]) => which === filters.value.show) ?? CHIPS[0])
 const among = computed(() => all.value.filter(chosen.value[2]))
@@ -84,7 +83,7 @@ followLost(rows, (had) => {
         <h1>Vault</h1>
         <div class="muted">{{ found ? lineOf(live, name) : `The profiles of ${name}.` }}</div>
       </div>
-      <KeyButton v-if="all.length && !fixed" :keys="KEYS.add" look="main" :unavailable="cannotAdd" @press="form = {}">Add a profile</KeyButton>
+      <KeyButton v-if="all.length && !fixed" act="add" look="main" :unavailable="cannotAdd" @press="form = {}">Add a profile</KeyButton>
     </div>
     <div v-if="fixed" class="vault-note">
       <span class="grow">
@@ -98,12 +97,12 @@ followLost(rows, (had) => {
         <label class="field grow">
           <ShapeIcon shape="search" />
           <input ref="textBox" v-model="text" type="search" aria-label="Find a profile" maxlength="200" autocomplete="one-time-code" form="nowhere" placeholder="Find a profile by name, platform, host or user">
-          <KeyHint :keys="KEYS.find" />
+          <KeyHint act="filter" />
         </label>
         <div class="row tight" role="group" aria-label="Show">
           <KeyButton v-for="[which, label, is] in CHIPS" :key="which" alike look="chip" :current="chosen[0] === which" @press="pick({ show: which })">{{ label }}<span class="count">{{ number(all.filter(is).length) }}</span></KeyButton>
         </div>
-        <KeyButton v-if="filtered" :keys="KEYS.all" @press="clear">Show all</KeyButton>
+        <KeyButton v-if="filtered" act="clearFilters" @press="clear">Show all</KeyButton>
         <span v-if="filtered && rows.length" class="muted small" role="status">Shows {{ number(rows.length) }} of {{ many(all.length, 'profile') }}</span>
       </div>
       <section v-for="group in groups" :key="group.name" class="vault-group" :aria-label="visible(group.name)">
@@ -121,7 +120,7 @@ followLost(rows, (had) => {
     <EmptyState v-else-if="found" :title="`${name} has no profiles`">
       <template v-if="!fixed">
         <span>A profile is where a system is and who logs in to it. Its secret goes to the OS keyring, and toft uses it from there. Add the first, then test it.</span>
-        <KeyButton :keys="KEYS.add" look="main" :unavailable="cannotAdd" @press="form = {}">Add a profile</KeyButton>
+        <KeyButton act="add" look="main" :unavailable="cannotAdd" @press="form = {}">Add a profile</KeyButton>
       </template>
     </EmptyState>
     <p v-else-if="!failure" class="muted">Asking for the profiles of {{ name }}…</p>

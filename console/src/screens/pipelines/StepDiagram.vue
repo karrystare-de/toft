@@ -4,6 +4,7 @@
 // for the eye alone: each step's card says what it takes.
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import KeyButton from '../../components/KeyButton.vue'
+import { usePartKeys } from '../../keys'
 import { visible } from '../../text'
 import { drawingOf } from './layout'
 import type { Step } from './shapes'
@@ -55,6 +56,10 @@ function nextOf(key: string): number | undefined {
   const row = nodes.filter(({ depth }) => depth === from.depth).sort((a, b) => a.lane - b.lane)
   return row[row.indexOf(from) + (key === 'ArrowLeft' ? -1 : 1)]?.at ?? from.at
 }
+usePartKeys({
+  name: 'In the diagram', at: () => box.value, later: 'Tab goes to the steps. F1 there shows their keys.',
+  lines: () => [['Walk the steps', 'ArrowUp | ArrowDown | ArrowLeft | ArrowRight'], ['First step, last step', 'Home | End'], ['Show what the step does', 'Enter']],
+})
 const said = ({ id, op }: Step) => {
   const { says, more } = props.shown.get(id) ?? { says: '', more: '' }
   return visible([id, op, says, more].filter(Boolean).join(', '))

@@ -92,7 +92,7 @@ describe('what links to a document', () => {
     const page = await show({ [`${LEVEL}/artifacts/${ID}`]: linked(Array.from({ length: 1000 }, (_, i) => link(`D${i}`))) })
     expect(page.all('.backlinks li')).toHaveLength(100)
     expect(page.the('.backlinks li:nth-child(3)', '').textContent).toContain('name D2')
-    await page.press('Alt+U')
+    await page.press('Alt+M')
     expect(page.all('.backlinks li')).toHaveLength(1000)
   })
   it('says that there is none yet, and why it can’t be told', async () => {
@@ -114,7 +114,7 @@ describe('a panel beside the text', () => {
     [`${LEVEL}/documents/${ID}/versions`]: { ...DOCS.versions, more: true },
     [`POST ${LEVEL}/documents/${ID}/draft`]: refused(404, 'DOCUMENT_TRASHED', 'it is in the trash', 'Restore it.'),
   }
-  it.each([['Alt+Q', 'Alt+I'], ['Alt+I', 'Alt+L'], ['Alt+L', 'Alt+I'], ['Alt+L', 'Alt+Q']])('that goes with the focus in it (%s, then %s) gives it to the button of the next one', async (first, next) => {
+  it.each([['Alt+B', 'Alt+S'], ['Alt+S', 'Alt+L'], ['Alt+L', 'Alt+S'], ['Alt+L', 'Alt+B']])('that goes with the focus in it (%s, then %s) gives it to the button of the next one', async (first, next) => {
     const page = await show(LONG)
     await page.press(first)
     page.all('.document-panel :is(button, input):not(.segment)')[0]?.focus()
@@ -127,7 +127,7 @@ describe('a panel beside the text', () => {
   it('takes the focus from nothing else', async () => {
     const page = await show(LONG)
     editor(page).focus()
-    await page.press('Alt+I')
+    await page.press('Alt+S')
     expect(document.activeElement?.className).toBe('editor')
   })
   it('has keys no other thing on the page has, also while a text is not kept', async () => {
@@ -135,7 +135,7 @@ describe('a panel beside the text', () => {
     editor(page).dispatch({ changes: { from: 0, insert: 'x' }, userEvent: 'input.type' })
     await later(3000)
     expect(page.button('Let it go')).toBeTruthy()
-    for (const keys of ['Alt+I', 'Alt+L', 'Alt+Q']) {
+    for (const keys of ['Alt+S', 'Alt+L', 'Alt+B']) {
       await page.press(keys) // a key for two things is an error, which `close` finds
       const shown = page.all('.keys:not(.focused)').map((hint) => [...hint.querySelectorAll('kbd')].map((k) => k.textContent).join('+'))
       expect(shown.filter((key, place) => shown.indexOf(key) < place)).toEqual([])
@@ -143,7 +143,7 @@ describe('a panel beside the text', () => {
   })
   it('is the one that was open, for a reader who comes back', async () => {
     const page = await show()
-    await page.press('Alt+I')
+    await page.press('Alt+S')
     await page.click(page.link('Knowledge base'))
     await page.press('Alt+ArrowLeft')
     expect(page.the('.document-panel .segment[aria-current]', '').textContent).toContain('Versions')
@@ -282,8 +282,8 @@ it('a rename says in how many texts it changed the title, keeps what was typed, 
     [`POST ${LEVEL}/documents/${ID}/rename`]: { ...DOCS.renamed, changed: 2 },
   })
   const rename = async (to: string) => {
-    await page.press('Alt+M')
-    await page.press('Alt+R')
+    await page.press('Alt+U')
+    await page.press('F2')
     await page.fill('Its title', to)
     await page.press('Enter')
     await later(500)

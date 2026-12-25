@@ -39,7 +39,7 @@ function more(): void {
       <li v-for="(line, at) in lines" :key="at">{{ visible(line) }}</li>
     </ol>
     <div class="row muted small">
-      <KeyButton v-if="!all" keys="Alt+P" small @press="more">Show more</KeyButton>
+      <KeyButton v-if="!all" act="showMore" small @press="more">Show more</KeyButton>
       <template v-else>
         <span>{{ !lines.length ? 'There is nothing in it.' : found.whole ? 'That is all of it.' : 'The preview stops here. Download it for the rest.' }}</span>
       </template>

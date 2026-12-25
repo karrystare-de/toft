@@ -20,7 +20,7 @@ const pick = () => {
   <div class="form-row">
     <span>{{ visible(artifact.name) }} is superseded by another {{ visible(artifact.type) }}:</span>
     <ArtifactPicker v-model="by" :level="level" label="What supersedes it" :type="artifact.type" own :except="artifact.id" />
-    <KeyButton keys="Enter" look="main" :unavailable="by ? null : 'Pick what supersedes it'" @press="pick">Supersede</KeyButton>
-    <KeyButton keys="Escape" @press="emit('cancel')">Cancel</KeyButton>
+    <KeyButton act="confirm" look="main" :unavailable="by ? null : 'Pick what supersedes it'" @press="pick">Supersede</KeyButton>
+    <KeyButton act="cancel" @press="emit('cancel')">Cancel</KeyButton>
   </div>
 </template>

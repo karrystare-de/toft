@@ -4,6 +4,7 @@
 // In Global it says how many match in each level, never which.
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { countMatches, useAcross } from '../across'
+import { ACTS } from '../acts'
 import { type Failure, failureOf, get, inLevel, once } from '../api'
 import ErrorBox from '../components/ErrorBox.vue'
 import KeyButton from '../components/KeyButton.vue'
@@ -12,7 +13,7 @@ import MarkedText from '../components/MarkedText.vue'
 import ShapeIcon from '../components/ShapeIcon.vue'
 import WarningList from '../components/WarningList.vue'
 import { screensLike, type Way } from '../goto'
-import { useKey, useOwnKeys } from '../keys'
+import { useKey, useOwnKeys, usePartKeys } from '../keys'
 import { labelOf, pageIn, start } from '../levels'
 import { lookingFor, type Place } from '../looking'
 import { marked, type Piece, piecesOf, wordsOf } from '../marks'
@@ -27,11 +28,12 @@ import { askOperations, lookedFor, matching, onlyOperations, type Operation } fr
 
 const props = defineProps<{ level: string | null }>()
 type Where = 'here' | 'tab' | 'beside'
-const emit = defineEmits<{ close: []; open: [place: Place, where: Where] }>()
+const emit = defineEmits<{ close: []; keys: []; open: [place: Place, where: Where] }>()
 
 const PAUSE = 80 // ms without typing, before the artifacts are asked for
 const MOST = 8 // artifacts, and operations beside them
-interface Pick extends Way { under?: Piece[] }
+/** One with no `to` is the sheet of keys. */
+interface Pick extends Omit<Way, 'to'> { under?: Piece[]; to?: Place }
 interface Group { name: string; picks: Pick[]; old?: boolean }
 
 useOwnKeys(true)
@@ -109,6 +111,8 @@ const counts = useAcross(
   () => (props.level === null && looked.value && !onlyOperations(typed.value) ? looked.value : null), 3 * PAUSE,
 )
 
+/** What a person may type who looks for the sheet of keys. */
+const KEYS_LIKE = 'keys of this page, keyboard, shortcuts, help, f1'
 const plain = (text: string): Piece[] => [{ text, hit: false }]
 const artifactPick = (group: string, one: { id: string; name: string; type: string }): Pick => ({
   key: `${group} ${one.id}`, label: marked(one.name, words.value), hint: one.type,
@@ -166,6 +170,9 @@ const groups = computed<Group[]>(() => {
   }
   if (looked.value && !onlyOperations(typed.value)) {
     all.push({ name: 'Screens', picks: screensLike(words.value, level) })
+    if (words.value.every((word) => KEYS_LIKE.includes(word))) {
+      all.push({ name: 'Do it', picks: [{ key: 'keys', label: marked('Keys of this page', words.value), hint: ACTS.keys }] })
+    }
   }
   return all.filter(({ name, picks }) => picks.length || (name === 'Artifacts' && old.value))
 })
@@ -183,6 +190,7 @@ watch(waiting, (still) => {
 })
 function open(where: Where, pick = active.value): void {
   if (pick) {
+    if (!pick.to) return emit('keys')
     picked = true
     emit('open', pick.to, where)
   } else if (waiting.value) {
@@ -191,10 +199,14 @@ function open(where: Where, pick = active.value): void {
     toOpen.value = where
   }
 }
-useKey(() => 'Enter', () => open('here'))
-useKey(() => 'Ctrl+Enter', () => open('tab'))
-useKey(() => 'Alt+Enter', () => open('beside'))
-useKey(() => 'Ctrl+K', () => emit('close'))
+useKey(() => 'open', () => open('here'), { does: () => 'Open it' })
+useKey(() => 'openInTab', () => open('tab'), { does: () => 'Open it in a tab' })
+useKey(() => 'openBeside', () => open('beside'), { does: () => 'Open it beside' })
+useKey(() => 'search', () => emit('close'), { does: () => 'Close' })
+usePartKeys({
+  name: 'In the list', at: () => field.value, later: 'The arrows walk the list from the field.',
+  lines: () => [['Walk the list', 'ArrowUp | ArrowDown'], ...(props.level === null ? [] : [['Operations only', '>'] as const])],
+})
 function openAt(event: MouseEvent, pick: Pick): void {
   chosen.value = pick.key
   open(event.ctrlKey || event.metaKey ? 'tab' : event.altKey ? 'beside' : 'here', pick)
@@ -227,7 +239,7 @@ const said = computed(() => {
         :placeholder="level === null ? 'Count what matches in each level, or go to a screen' : 'Open anything by part of its name, a document by its text, or type an operation'"
         @keydown.down.exact.prevent="move(1)" @keydown.up.exact.prevent="move(-1)"
       >
-      <KeyButton keys="Escape" small @press="emit('close')">Close</KeyButton>
+      <KeyButton act="cancel" small @press="emit('close')">Close</KeyButton>
     </div>
     <div :id="`${id}-list`" class="palette-list" role="listbox" aria-label="What there is to open" :aria-busy="waiting">
       <div v-for="(group, place) in groups" :key="group.name" role="group" :aria-labelledby="`${id}-group-${place}`">
@@ -256,11 +268,11 @@ const said = computed(() => {
     </div>
     <div class="palette-foot">
       <span><KeyHint keys="ArrowUp" /> <KeyHint keys="ArrowDown" /> move</span>
-      <span><KeyHint keys="Enter" /> {{ toOpen ? 'opens the first once it is there' : 'open' }}</span>
-      <span><KeyHint keys="Ctrl+Enter" /> in a tab</span>
-      <span><KeyHint keys="Alt+Enter" /> beside</span>
+      <span><KeyHint act="open" /> {{ toOpen ? 'opens the first once it is there' : 'open' }}</span>
+      <span><KeyHint act="openInTab" /> in a tab</span>
+      <span><KeyHint act="openBeside" /> beside</span>
       <span v-if="level !== null"><KeyHint keys=">" /> operations only</span>
-      <KeyButton v-if="level !== null && looked" keys="Alt+A" small @press="openAll">All results</KeyButton>
+      <KeyButton v-if="level !== null && looked" act="allResults" small @press="openAll">All results</KeyButton>
     </div>
     <span class="hidden" role="status">{{ said }}</span>
   </dialog>

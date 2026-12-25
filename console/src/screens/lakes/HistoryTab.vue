@@ -48,7 +48,7 @@ const earlier = computed(() => {
     </div>
     <p v-else-if="!failure" class="muted">Asking for its versions…</p>
     <div v-if="more && rows.length" class="row">
-      <KeyButton v-if="!full" keys="Alt+L" :unavailable="loadingMore ? 'They are on their way' : null" @press="loadMore">Older versions</KeyButton>
+      <KeyButton v-if="!full" act="showMore" :unavailable="loadingMore ? 'They are on their way' : null" @press="loadMore">Older versions</KeyButton>
       <span v-else class="small"><b>The list stops at {{ number(MOST) }} versions.</b> <TypedCommand :command="`--tenant ${table.level} dataset history ${bare(table.table)} --limit N`" /> shows more.</span>
     </div>
     <p v-if="rows.length" class="muted small">Read an earlier one by its number, in a notebook{{ theirs ? '' : ' or on the command line' }}: <code>{{ visible(earlier) }}</code></p>

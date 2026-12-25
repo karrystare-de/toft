@@ -23,7 +23,7 @@ import OperationBox from '../calls/OperationBox.vue'
 import InitiativeField from '../initiatives/InitiativeField.vue'
 import { useLeft } from '../search/left'
 import ActionsCard from './ActionsCard.vue'
-import type { More } from './acts'
+import type { Started } from './acts'
 import FilesCard from './FilesCard.vue'
 import LinksCard from './LinksCard.vue'
 import ReadmeCard from './ReadmeCard.vue'
@@ -62,7 +62,7 @@ const calls = useCalls({ level: props.level, module: 'storage', name: props.name
   fresh.value += 1
   void now()
 })
-const form = shallowRef<More | null>(null)
+const form = shallowRef<Started | null>(null)
 const would = ref<'reset' | 'update' | null>(null)
 const keeps = computed(() => useLeft(props.level, ['projects', props.name, form.value?.operation ?? '']))
 function started(id: string): void {
@@ -99,7 +99,7 @@ const told = (call: Call) => toldOf(call)
           </div>
           <p v-if="page.purpose" class="muted">{{ visible(page.purpose) }}</p>
         </div>
-        <KeyButton keys="Alt+O" look="main" :unavailable="calls.busy('storage.open')" @press="open">Open in VS Code</KeyButton>
+        <KeyButton act="openInCode" look="main" :unavailable="calls.busy('storage.open')" @press="open">Open in VS Code</KeyButton>
       </div>
       <ActionsCard :project="page" :calls="calls" @form="form = $event" @would="would = $event" />
     </template>
@@ -120,7 +120,7 @@ const told = (call: Call) => toldOf(call)
         </aside>
       </div>
       <OperationBox
-        v-if="form?.form" :level="level" :operation="form.operation" :title="`${form.label.replace('…', '')} · ${page.scope}`" :act="form.form.act" :filled="{ scope: page.scope }" :shown="form.form.shown" :keeps="keeps"
+        v-if="form?.form" :level="level" :operation="form.operation" :title="`${form.label.replace('…', '')} · ${page.scope}`" :does="form.form.does" :filled="{ scope: page.scope }" :shown="form.form.shown" :keeps="keeps"
         @started="started" @cancel="form = null"
       >
         <p v-if="form.form.note" class="small">{{ form.form.note }}</p>
@@ -130,7 +130,7 @@ const told = (call: Call) => toldOf(call)
         </template>
       </OperationBox>
       <DryRunBox
-        v-if="would === 'reset'" :calls="calls" operation="storage.project_reset" :params="{ scope: page.scope }" :title="`Reset ${page.scope}?`" keep="Keep it as it is" act="Reset" says="Reset" danger @done="would = null"
+        v-if="would === 'reset'" :calls="calls" operation="storage.project_reset" :params="{ scope: page.scope }" :title="`Reset ${page.scope}?`" keep="Keep it as it is" does="Reset" says="Reset" danger @done="would = null"
       >
         <p>Deletes its caches and makes its venv again from uv.lock. The venv it has goes only once the new one is whole: when that can’t be made, without a network say, the old one stays. Your files stay.</p>
         <template #would="{ report }">
@@ -139,7 +139,7 @@ const told = (call: Call) => toldOf(call)
         </template>
       </DryRunBox>
       <DryRunBox
-        v-if="would === 'update'" :calls="calls" operation="storage.project_update" :params="{ scope: page.scope }" :title="`Update ${page.scope} from the template`" keep="Leave it as it is" act="Add them" says="Update from template"
+        v-if="would === 'update'" :calls="calls" operation="storage.project_update" :params="{ scope: page.scope }" :title="`Update ${page.scope} from the template`" keep="Leave it as it is" does="Add them" says="Update from template"
         :nothing="(report) => (partsOf(report, 'added').length ? null : partsOf(report, 'by_hand').length ? 'There is nothing that toft can add by itself.' : 'It has every part of the template.')" @done="would = null"
       >
         <p>Adds what the template has and this project lacks, and changes no line of yours.</p>

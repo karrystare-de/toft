@@ -227,14 +227,14 @@ describe('a line that adds a task', () => {
     const page = await open(`/l/acme/initiatives/${billing.id}`, {
       [`${LEVEL}/initiatives/${billing.id}`]: billing, [`POST ${LEVEL}/tasks/line`]: read, [`POST ${LEVEL}/tasks/add`]: { ...REAL.many.added, ...madeBy(RUN) },
     })
-    await page.press('Alt+S')
+    field(page, 'Add a task to it').focus()
     expect(document.activeElement).toBe(field(page, 'Add a task to it'))
     await typed(page, LINE, 'Add a task to it')
     const chip = page.the('.read-chip', '#oracle')
     chip.focus()
     expect(focused()).toContain('put it back into the title')
     await page.click(chip) // Enter on it: a browser's own click
-    await page.press('Alt+S')
+    await page.press('Enter')
     expect(added(page)).toEqual([{ line: LINE, keep: ['#oracle'], read_on: ON, initiative: billing.id }])
     expect(notice(page)).toContain('(work.add)')
   })

@@ -88,8 +88,8 @@ function leave(): void {
     </div>
     <div class="row ends">
       <span class="grow muted" role="status">{{ giving ? 'Comparing what is in it…' : '' }}</span>
-      <KeyButton keys="Escape" @press="leave">Cancel</KeyButton>
-      <KeyButton keys="Ctrl+Enter" look="main" :unavailable="cannot" @press="give">Give it this file</KeyButton>
+      <KeyButton act="cancel" @press="leave">Cancel</KeyButton>
+      <KeyButton act="doIt" look="main" :unavailable="cannot" @press="give">Give it this file</KeyButton>
     </div>
   </FormBox>
 </template>

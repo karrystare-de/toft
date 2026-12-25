@@ -14,7 +14,7 @@ import StagePill from '../../components/StagePill.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useFilters } from '../../filters'
-import { useKey } from '../../keys'
+import { useFilterKey } from '../../keys'
 import { labelOf, pageIn, withQuery } from '../../levels'
 import { MOST, useSortedList } from '../../list'
 import { usePoll } from '../../poll'
@@ -43,7 +43,7 @@ const chosen = Object.fromEntries(FACETS.map(({ filter }) => [filter, one(filter
 const since = one('since')
 const text = typing('text')
 const textBox = useTemplateRef('textBox')
-useKey(() => 'Alt+Q', () => textBox.value?.focus())
+useFilterKey(() => textBox.value)
 
 const { rows, more, failure, loading, loadingMore, full, loadMore } = useSortedList({
   question: () => questionOf(filters.value), // not for other columns
@@ -124,23 +124,23 @@ const heads = computed(() => [...HEADS, ...columns.value.map((column): [string, 
     <div class="with-aside">
       <aside aria-label="Filters">
         <ChoiceRow
-          v-for="{ filter, name: called, keys } in FACETS" :key="filter" v-model="chosen[filter]!.value"
-          :name="called" :keys="keys" :choices="choicesOf(filter, filters[filter], counts, words.stages, name)"
+          v-for="{ filter, name: called, act } in FACETS" :key="filter" v-model="chosen[filter]!.value"
+          :name="called" :act="act" :choices="choicesOf(filter, filters[filter], counts, words.stages, name)"
         />
         <TagChips :tags="tags" />
-        <div><KeyButton keys="Alt+B" look="chip" small :on="!!filters.broken" @press="toggleBroken">With a broken link</KeyButton></div>
+        <div><KeyButton act="broken" look="chip" small :on="!!filters.broken" @press="toggleBroken">With a broken link</KeyButton></div>
       </aside>
       <div class="stack grow">
         <div class="row">
           <label class="field grow">
             <ShapeIcon shape="search" />
             <input ref="textBox" v-model="text" type="search" aria-label="Filter artifacts" maxlength="500" autocomplete="one-time-code" form="nowhere" placeholder="Filter by name, description or tag">
-            <KeyHint keys="Alt+Q" />
+            <KeyHint act="filter" />
           </label>
-          <ChoiceRow v-model="since" name="Updated" keys="Alt+W" :choices="DATES" chips />
+          <ChoiceRow v-model="since" name="Updated" act="when" :choices="DATES" chips />
           <span v-if="total !== null && !loading" class="muted small">{{ rows.length }} of {{ total }} shown</span>
-          <KeyButton keys="Alt+O" :on="choosing" @press="choosing = !choosing">Columns</KeyButton>
-          <KeyButton v-if="filtered" keys="Alt+X" @press="clear">Clear filters</KeyButton>
+          <KeyButton act="columns" :on="choosing" @press="choosing = !choosing">Columns</KeyButton>
+          <KeyButton v-if="filtered" act="clearFilters" @press="clear">Clear filters</KeyButton>
         </div>
         <div v-if="choosing" class="row" role="group" aria-label="Columns to show">
           <label v-for="(label, column) in COLUMNS" :key="column" class="check">
@@ -191,7 +191,7 @@ const heads = computed(() => [...HEADS, ...columns.value.map((column): [string, 
         </EmptyState>
         <p v-else-if="loading && !failure" class="muted">Asking for the artifacts of {{ name }}…</p>
         <div v-if="more && rows.length" class="row">
-          <KeyButton v-if="!full" keys="Alt+M" :unavailable="loadingMore ? 'They are on their way' : null" @press="loadMore">More artifacts</KeyButton>
+          <KeyButton v-if="!full" act="showMore" :unavailable="loadingMore ? 'They are on their way' : null" @press="loadMore">More artifacts</KeyButton>
           <span v-else class="muted">The list stops at {{ MOST }}: a filter finds the others.</span>
         </div>
         <p class="muted small">

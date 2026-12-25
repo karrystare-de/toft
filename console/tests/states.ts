@@ -1,0 +1,222 @@
+// What a page shows only after something was done or refused there: a question, a box about two texts,
+// what is picked. The buttons of `addresses.ts` open the rest.
+import { EditorView } from '@codemirror/view'
+import { vi } from 'vitest'
+import { focusedNow } from '../src/keys'
+import { pageIn } from '../src/levels'
+import { changed } from '../src/notices'
+import { forget } from '../src/screens/designs/starting'
+import { keepers } from '../src/screens/documents/keeper'
+import { forgetGiven } from '../src/screens/queries/given'
+import { forgetKeepers } from '../src/screens/queries/keeper'
+import { beside } from '../src/tabs'
+import { inPage } from '../src/undos'
+import { SAMPLES } from './addresses'
+import { artifactOf, initiativeOf, REAL } from './answers'
+import { Calls } from './calling'
+import { type Answers, type Asked, close, later, refused, settled, type ShownPage, START, undoneBy } from './page'
+
+export interface State {
+  /** What is there. */
+  name: string
+  address: string
+  typed?: Record<string, string>
+  /** What the server says there; a function when it changes with what it is sent. */
+  answers: Answers | (() => Answers)
+  /** What is done on the page to have it there. */
+  go: (page: ShownPage) => Promise<void> | void
+}
+const AT = '/api/levels/acme'
+const said409 = ({ error }: { error: { code: string; message: string; hint?: string | null } }) => refused(409, error.code, error.message, error.hint ?? '')
+
+/** Type `text` at the end of the editor in `box`. */
+async function write(page: ShownPage, text: string, box = '.sql, .editor'): Promise<void> {
+  const found = () => EditorView.findFromDOM(page.all(box).at(-1)?.shadowRoot?.querySelector('.cm-content') as HTMLElement)
+  await vi.waitFor(async () => { await settled(); if (!found()) throw new Error(`no editor: ${page.text}`) }, { timeout: 5000 })
+  const editor = found() as EditorView
+  editor.dispatch({ changes: { from: editor.state.doc.length, insert: text }, userEvent: 'input.type' })
+  await settled()
+}
+// happy-dom tells of a selection while it is being set, and an editor refuses that; a browser does afterwards
+window.addEventListener('selectionchange', (event) => event.stopImmediatePropagation(), true)
+/** Close the page, and forget what was typed on it: what it threw is no matter of the next one. */
+export function leave(): void {
+  for (const keeper of [...keepers]) keeper.drop()
+  forgetKeepers()
+  forgetGiven()
+  forget('acme', STARTS)
+  beside.value = null
+  close()
+}
+const click = (page: ShownPage, name: string) => page.click(page.button(name))
+
+// -- one of each
+const { documents: DOCS, designs: DESIGNS, queries: QUERIES, promote: PROMOTE } = REAL
+const DOC = `${AT}/documents/${DOCS.document.id}`
+const oneDocument = (more: Answers = {}): Answers => ({ ...SAMPLES['documents/:id']?.answers, ...more })
+const DOC_AT = `/l/acme/documents/${DOCS.document.id}`
+/** A document that another page writes to as soon as this one does. */
+function apart(): Answers {
+  let now: object = DOCS.document
+  return oneDocument({
+    [DOC]: () => now, [`${DOC}/diff`]: DOCS.diff, [`POST ${DOC}/aside`]: { mine: 7, theirs: 8, edit: 9, ...undoneBy() },
+    [`POST ${DOC}/draft`]: () => { now = { ...now, text: 'theirs', edit: 9 }; return Response.json(DOCS.stale, { status: 409 }) },
+  })
+}
+const DESIGN = DESIGNS.design.id
+const aDesign = (more: object = {}): Answers => ({ ...SAMPLES['design/:id']?.answers, [`${AT}/designs/${DESIGN}`]: { ...DESIGNS.design, ticked: 1, ...more } })
+const STARTS = REAL.starts.design.id
+const starting: Answers = {
+  [`${AT}/designs/${STARTS}`]: REAL.starts.design, [`${AT}/designs/templates`]: DESIGNS.templates, [`${AT}/documents/${STARTS}`]: REAL.starts.document,
+  [`${AT}/documents/words`]: DOCS.words, [`${AT}/artifacts/${STARTS}`]: REAL.starts.page,
+}
+const ORDERS = QUERIES.query.orders.query.id
+const typedOf = (typed: object = QUERIES.typed.none.typed): Answers => ({ [`${AT}/queries/${ORDERS}/typed`]: { typed }, [`POST ${AT}/queries/${ORDERS}/left`]: ({ body }: Asked) => ({ of: ORDERS, kept: true, draft: true, edit: 9, typed_at: null, ...(body as object) }) })
+const query = (more: Answers = {}): Answers => ({ [`${AT}/query/orders`]: QUERIES.query.orders, ...typedOf(), [`POST ${AT}/queries/${ORDERS}/draft`]: QUERIES.typed.drafted, ...more })
+const TABLE = `${AT}/lakes/table/sales.returns`
+const LAKES = SAMPLES.lakes?.answers ?? {}
+/** A table whose note another page saves as soon as this one does. */
+function noted(): Answers {
+  let now: object = LAKES[TABLE] ?? {}
+  return { ...LAKES, [TABLE]: () => now, [`POST ${TABLE}/note`]: ({ body }: Asked) => {
+    if ('note' in now && now.note === 'theirs' && (body as { was: string }).was === 'theirs') return { ...REAL.lakes.noted, ...undoneBy() }
+    now = { ...now, note: 'theirs' }
+    return said409(REAL.lakes.note_conflict)
+  } }
+}
+const ARTIFACT = artifactOf('linked')
+const anArtifact = (more: object): Answers => ({ [`${AT}/artifacts/A`]: { ...ARTIFACT, artifact: { ...ARTIFACT.artifact, id: 'A', ...more } } })
+const [cleanOne] = PROMOTE.clean.copies
+const bothClean = { ...PROMOTE.clean, copies: [cleanOne, { ...cleanOne, id: PROMOTE.list.things[0]?.id, name: 'refunds', type: 'query', original: 'refunds' }] }
+const promoted = (call: object): Answers => ({ [`${AT}/promote`]: PROMOTE.list, [`POST ${AT}/promote/scan`]: { started: 'C' }, [`POST ${AT}/promote/copy`]: { started: 'D' }, [`${AT}/promote/calls/C`]: call, [`${AT}/promote/calls/D`]: PROMOTE.copied })
+async function scan(page: ShownPage, ...more: string[]): Promise<void> {
+  for (const name of [PROMOTE.found.copies[0]?.name ?? '', ...more]) await page.click(page.the('.written label', name))
+  await click(page, 'Scan them')
+  await later(300)
+}
+/** A query that another page typed on: the first text of this one is refused. */
+function stale(): Answers {
+  let first = true
+  return query({ ...typedOf(QUERIES.typed.some.typed), [`POST ${AT}/queries/${ORDERS}/draft`]: () => {
+    if (!first) return QUERIES.typed.drafted
+    first = false
+    return said409(QUERIES.typed.stale)
+  } })
+}
+const rows: Answers = query({ [`POST ${AT}/query/orders/rows`]: { ...QUERIES.begun, started: 'C' }, [`${AT}/cursors/C`]: QUERIES.rows.opened, [`${AT}/cursors/C/cell`]: QUERIES.cell, [`POST ${AT}/queries/binds`]: { binds: ['region'] } })
+async function ran(page: ShownPage): Promise<void> {
+  await page.fill(':region', 'EU')
+  await page.press('Ctrl+Enter')
+  await later(300)
+}
+/** The project while nothing runs in it: `operation` says of its dry run what it would do. */
+function project(operation: string, would: object, twice = false): Answers {
+  const calls = new Calls()
+  calls.says[`${operation} dry`] = would
+  calls.asks[operation] = ['It removes its .venv.']
+  if (twice) calls.twice.add(operation)
+  return { ...SAMPLES['projects/:name']?.answers, [`${AT}/runs/about`]: { runs: [], more: false }, ...calls.answers(operation) }
+}
+const PIPE = `${AT}/pipelines/pipeline/nightly`
+const NIGHTLY = REAL.pipelines.one.nightly
+const RUN = `${AT}/runs/A`
+const going = { ...SAMPLES['runs/:runId']?.answers, [RUN]: { ...REAL.run.running, run_id: 'A' }, [`${RUN}/log`]: { ...REAL.log.live, start: 5, end: 9, size: 90, log: 'one\n', live: true } }
+const NONE = { initiatives: [], total: 0, counts: { active: 0, paused: 1, done: 0, dropped: 0, archived: 0 } }
+
+export const FURTHER: State[] = [
+  { name: 'an artifact that is archived', address: '/l/acme/artifacts/A', answers: anArtifact({ status: 'archived' }), go: () => undefined },
+  { name: 'another stage picked for an artifact', address: '/l/acme/artifacts/A', answers: { ...anArtifact({ status: 'active', type: 'project' }), [`${AT}/artifacts/words`]: REAL.words }, go: async (page) => {
+    const [stages] = page.all<HTMLSelectElement>('.row select')
+    await page.fill('Stage', [...stages?.options ?? []].map(({ value }) => value).find((value) => value && value !== stages?.value) ?? '')
+  } },
+  { name: 'what supersedes an artifact', address: '/l/acme/artifacts/A', answers: anArtifact({ status: 'active' }), go: (page) => click(page, 'Supersede…') },
+  { name: 'what a reset would do', address: '/l/acme/projects/scn-extract', answers: () => project('storage.project_reset', REAL.projects.reset), go: (page) => click(page, 'Reset…') },
+  { name: 'the second question of a reset', address: '/l/acme/projects/scn-extract', answers: () => project('storage.project_reset', REAL.projects.reset, true), go: async (page) => { await click(page, 'Reset…'); await later(1000); await page.press('Enter'); await later(1000) } },
+  { name: 'a day whose lines were carried over', address: '/l/acme/daily', answers: { ...SAMPLES.daily?.answers, [`${AT}/daily`]: REAL.daily.answered, [`${AT}/daily/today`]: REAL.daily.answered, [`${AT}/documents/${REAL.daily.answered.id}`]: REAL.daily.log }, go: () => undefined },
+  { name: 'a stage that a design is not ready for', address: `/l/acme/design/${DESIGN}`, answers: aDesign({ stage: 'captured' }), go: (page) => click(page, 'building') },
+  { name: 'a design without a baseline', address: `/l/acme/design/${DESIGN}`, answers: aDesign({ baseline: null, baseline_name: null, since: null }), go: () => undefined },
+  { name: 'a project that starts from a design', address: `/l/acme/design/${STARTS}`, answers: starting, go: (page) => page.press('Alt+Y') },
+  { name: 'two texts of a document', address: DOC_AT, answers: apart, go: async (page) => { await write(page, ' mine'); await later(2500) } },
+  { name: 'a text that a document does not take', address: DOC_AT, answers: oneDocument({ [`POST ${DOC}/draft`]: () => refused(409, 'DOCUMENT_TRASHED', 'that document is in the trash', 'Restore it first.') }), go: async (page) => { await write(page, ' mine'); await later(2500) } },
+  { name: 'many documents that link to one', address: DOC_AT, answers: oneDocument({ [`${AT}/artifacts/${DOCS.document.id}`]: { ...ARTIFACT, links: Array.from({ length: 120 }, (_, at) => ({ ...ARTIFACT.links[0], id: `D${at}`, direction: '<-' })) } }), go: (page) => page.press('Alt+B') },
+  { name: 'two versions side by side', address: DOC_AT, answers: oneDocument({ [`${DOC}/diff`]: DOCS.diff, [`POST ${DOC}/save`]: () => ({ ...DOCS.saved, ...undoneBy() }) }), go: async (page) => {
+    await page.press('Alt+S')
+    for (const box of page.all<HTMLInputElement>('.version input').slice(0, 2)) await page.click(box)
+    await click(page, 'Compare')
+  } },
+  { name: 'another kind picked for a document', address: DOC_AT, answers: oneDocument(), go: (page) => page.fill('Kind', 'idea') },
+  { name: 'an initiative that is archived', address: '/l/acme/initiatives/I', answers: { [`${AT}/initiatives/I`]: initiativeOf('archived') }, go: () => undefined },
+  { name: 'no initiative of the status that is asked for', address: '/l/acme/initiatives?status=active', answers: { [`${AT}/initiatives`]: { ...NONE, total: 1 } }, go: () => undefined },
+  { name: 'another initiative for a design', address: `/l/acme/design/${DESIGN}`, answers: { ...aDesign(), [`${AT}/initiatives/names`]: { initiatives: REAL.initiatives.found.initiatives }, [`${AT}/initiatives/of/${DESIGN}`]: { ...REAL.initiatives.of_a_task, id: DESIGN } }, go: (page) => page.press('Alt+N') },
+  { name: 'no column that fits', address: '/l/acme/lakes/sales.returns', answers: LAKES, go: (page) => page.type('Filter columns', 'zz') },
+  { name: 'a note that another one was saved over', address: '/l/acme/lakes/sales.returns', answers: noted, go: async (page) => { await page.press('Alt+E'); await page.fill('Note', 'mine'); await page.press('Ctrl+Enter'); await later(100) } },
+  { name: 'a file to add by its path', address: '/l/acme/library', answers: { ...SAMPLES.library?.answers, [`POST ${AT}/library/plan`]: REAL.library.plan, [`POST ${AT}/library/look`]: REAL.library.looked }, go: async (page) => {
+    await click(page, 'Add files')
+    await page.press('Alt+P')
+    await page.fill('or a path on this computer', 'C:/x.pdf')
+    await page.press('Enter')
+    await later(1000)
+  } },
+  { name: 'JupyterLab that does not run', address: '/l/acme/notebooks', answers: { [`${AT}/notebooks`]: REAL.notebooks.none, [`${AT}/notebooks/beside`]: REAL.notebooks.alone }, go: () => undefined },
+  { name: 'no pipeline yet', address: '/l/acme/pipelines', answers: { [`${AT}/pipelines`]: { pipelines: [], more: 0 } }, go: () => undefined },
+  { name: 'a run of a pipeline that was saved again meanwhile', address: '/l/acme/pipelines/nightly', answers: SAMPLES['pipelines/:name']?.answers ?? {}, go: async (page) => {
+    await page.press('Alt+R')
+    page.answers[PIPE] = { ...NIGHTLY, rev: 2, latest: 2, count: 41 }
+    await later(16_000)
+  } },
+  { name: 'a run of a revision that is another pipeline’s by now', address: '/l/acme/pipelines/nightly', answers: { ...SAMPLES['pipelines/:name']?.answers, [PIPE]: ({ query: { rev } }: Asked) => ({ ...NIGHTLY, latest: NIGHTLY.latest + 1, ...(rev ? { id: 'ANOTHER' } : {}) }) }, go: (page) => page.press('Alt+R') },
+  { name: 'nine levels, and what a notice offers', address: '/l/acme/runs', answers: { '/api/start': { ...START, levels: [...START.levels, ...[4, 5, 6, 7, 8, 9].map((at) => ({ ...START.levels[1], name: `t${at}` }))] } }, go: async () => { changed('Moved it', inPage('acme', async () => undefined), { act: { label: 'Open it', run: () => undefined } }); await settled() } },
+  { name: 'a dry run of promote', address: '/l/acme/promote', answers: promoted(PROMOTE.found), go: async (page) => { await scan(page); await page.press('Alt+E') } },
+  { name: 'things picked to promote', address: '/l/acme/promote', answers: promoted(PROMOTE.found), go: (page) => page.click(page.all<HTMLInputElement>('.written input[type=checkbox]')[0] as HTMLElement) },
+  { name: 'what was promoted, but for one', address: '/l/acme/promote', answers: { ...promoted(bothClean), [`${AT}/promote/calls/D`]: { ...PROMOTE.copied, errors: [{ code: 'LEVEL_BUSY', message: 'another process writes', hint: 'Try again.' }] } }, go: async (page) => { await scan(page, 'refunds'); await page.press('Ctrl+Enter'); await later(300) } },
+  { name: 'two texts of a query', address: '/l/acme/queries/orders', answers: stale, go: async (page) => { await write(page, ' -- mine', '.sql'); await later(2000) } },
+  { name: 'a query that was saved while it is edited', address: '/l/acme/queries/orders', answers: query(), go: async (page) => {
+    await write(page, ' -- mine', '.sql')
+    const { orders } = QUERIES.query
+    page.answers[`${AT}/query/orders`] = { ...orders, query: { ...orders.query, latest: orders.query.latest + 1, rev: orders.query.rev + 1, sql: 'SELECT 9' } }
+    await later(12_000)
+  } },
+  { name: 'a query that is gone, and its edit', address: '/l/acme/queries/orders', answers: query(), go: async (page) => {
+    await write(page, ' -- mine', '.sql')
+    page.answers[`${AT}/query/orders`] = refused(404, 'QUERY_NOT_FOUND', 'there is no query `orders`', 'See them: toft query list')
+    await later(15_000)
+  } },
+  { name: 'a new query that is typed', address: '/l/acme/queries', answers: { [`${AT}/queries`]: QUERIES.library, [`${AT}/queries/new/typed`]: { typed: { ...QUERIES.typed.none.typed, of: 'new', name: null, status: null, engine: null } } }, go: async (page) => { await click(page, 'New query…'); await write(page, 'SELECT 1', 'dialog .sql') } },
+  { name: 'a text of a query that is another one now', address: '/l/acme/queries/orders', answers: query(), go: async (page) => {
+    await write(page, ' -- mine', '.sql')
+    await later(2000)
+    const { orders } = QUERIES.query
+    page.answers[`${AT}/query/orders`] = { ...orders, query: { ...orders.query, id: 'OTHER' } }
+    page.answers[`${AT}/queries/OTHER/typed`] = { typed: { ...QUERIES.typed.none.typed, of: 'OTHER' } }
+    await later(12_000)
+  } },
+  { name: 'the rows of a query', address: '/l/acme/queries/orders', answers: rows, go: ran },
+  { name: 'the whole of a value', address: '/l/acme/queries/orders', answers: rows, go: async (page) => { await ran(page); page.the('[role=grid]', '').focus(); for (const keys of ['ArrowDown', 'ArrowRight', 'ArrowRight', 'Enter']) await page.press(keys) } },
+  { name: 'a runtime while nothing runs', address: '/l/acme/runtimes/dev', answers: { ...SAMPLES['runtimes/:name']?.answers, [`${AT}/runs/about`]: { runs: [], more: false } }, go: () => undefined },
+  { name: 'a line to carry over', address: '/l/acme/daily', answers: { ...SAMPLES.daily?.answers, [`${AT}/daily`]: REAL.daily.offered, [`POST ${AT}/daily/carry`]: () => ({ ...REAL.daily.carried, ...undoneBy() }) }, go: () => undefined },
+  { name: 'a run that goes on, and its log scrolled up', address: '/l/acme/runs/A', answers: going, go: (page) => page.press('F') },
+  { name: 'a preset whose name is taken', address: '/l/acme/runs/A', answers: { [RUN]: { ...REAL.run.succeeded, run_id: 'A' }, [`POST ${AT}/presets`]: () => refused(409, 'PRESET_EXISTS', 'there is a preset of this name here already', 'Pick another name.') }, go: async (page) => { await click(page, 'Save as preset'); await later(500); await page.press('Ctrl+Enter') } },
+  { name: 'a card that is picked up with the keys', address: '/l/acme/tasks', answers: SAMPLES.tasks?.answers ?? {}, go: async (page) => { page.all('.board a')[0]?.focus(); await page.press(' ') } },
+  { name: 'tasks that are picked', address: '/l/acme/tasks?show=list', answers: { ...SAMPLES.tasks?.answers, [`POST ${AT}/tasks/priority`]: () => ({ ...REAL.many.priority, ...undoneBy() }), [`POST ${AT}/tasks/status`]: () => ({ ...REAL.tasks.done, ...undoneBy() }) }, go: async (page) => { for (const box of page.all<HTMLInputElement>('tbody input[type=checkbox]').slice(0, 2)) await page.click(box); await page.fill('Set the priority to', 'high').catch(() => undefined) } },
+  { name: 'a tenant that is archived', address: '/l/acme/tenants/dunmore', answers: { '/api/tenants': { tenants: REAL.tenants.tenants.map((one, at) => (at ? one : { ...one, name: 'dunmore', status: 'archived', personal: false })) }, '/api/start': { ...REAL.start, levels: [...REAL.start.levels, { name: 'dunmore', display_name: null, status: 'archived', current: false }] } }, go: () => undefined },
+  { name: 'a tool that has no form', address: '/l/acme/commands/toolkit.x', answers: { [`${AT}/tools`]: { operations: [{ ...REAL.tools.list.operations.find(({ kit, no_form }) => kit && no_form), name: 'toolkit.x' }] }, [`${AT}/commands/toolkit.x`]: () => refused(403, 'OPERATION_NOT_OFFERED', 'no', 'Elsewhere.') }, go: () => undefined },
+  { name: 'a copy of Personal’s to take', address: '/l/acme/presets/personal%3Afetch-rates', answers: { [`${AT}/presets/personal%3Afetch-rates`]: { ...REAL.preset, id: REAL.use.look.from, name: 'personal:fetch-rates' }, [`POST ${AT}/use/look`]: REAL.use.look }, go: (page) => page.press('Alt+N') },
+  { name: 'a search that found some of a kind', address: '/l/acme/search?type=document', typed: { text: 'sales' }, answers: { [`${AT}/commands`]: { operations: REAL.operations }, [`${AT}/search`]: { ...REAL.search, artifacts: REAL.search.artifacts.map((hit, at) => ({ ...hit, kind: at ? 'runbook' : 'design' })) } }, go: () => undefined },
+  { name: 'Ctrl+K', address: '/l/acme/runs', answers: { [`${AT}/commands`]: { operations: REAL.operations }, [`${AT}/views`]: REAL.views }, go: async (page) => { await page.press('Ctrl+K'); await page.fill('Search and commands', 'sto'); await later(300) } },
+  { name: 'the sheet of keys', address: '/l/acme/runs', answers: {}, go: (page) => page.press('F1') },
+  { name: 'a page beside another', address: '/l/acme/runs', answers: {}, go: async () => { beside.value = { level: 'acme', place: pageIn('acme', 'sessions') }; await settled() } },
+]
+
+/** Each part of a page that takes keys itself (`usePartKeys`): its name, a state that has it, and where
+ * the focus goes in it; none where it has the focus already. */
+export const PARTS: [name: string, state: string, box: string][] = [
+  ['In the rows', 'the rows of a query', '[role=grid]'], ['In the graph', 'graph', '.graph'], ['On the board', 'tasks', '.board a'], ['On the board', 'a card that is picked up with the keys', ''],
+  ['In the diagram', 'pipelines/:name', '.steps-box button[tabindex="0"]'], ['In the SQL', 'queries/:name', '.sql'], ['In the text', 'documents/:id', '.editor'],
+  ['In the list', 'what supersedes an artifact', '[role=combobox]'], ['In the list', 'Ctrl+K', ''],
+]
+/** The focus goes into `box`: what has it then. */
+export function into(page: ShownPage, box: string): Element | null {
+  const [found] = page.all(box || 'nothing')
+  if (box) (found?.shadowRoot?.querySelector<HTMLElement>('.cm-content') ?? found)?.focus()
+  return focusedNow()
+}

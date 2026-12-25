@@ -22,10 +22,10 @@ const copy = () => void attempt(() => copyCommand({ ...whole(command), lacks: ['
     <div v-if="fixed" class="fix"><b>How to fix:</b> {{ fixed }}</div>
     <div v-else class="fix stack">
       <span><b>How to fix:</b> give toft the same file again, {{ file.size }}. It looks into the file, and takes it only if nothing in it has changed.</span>
-      <div class="row"><KeyButton keys="Alt+F" look="main" @press="emit('mend')">Give the file again…</KeyButton></div>
+      <div class="row"><KeyButton act="giveFile" look="main" @press="emit('mend')">Give the file again…</KeyButton></div>
       <div class="command">
         <span class="grow"><TypedCommand :command="command" /></span>
-        <KeyButton keys="Alt+Y" small @press="copy">Copy the command</KeyButton>
+        <KeyButton alike small @press="copy">Copy the command</KeyButton>
       </div>
     </div>
   </section>

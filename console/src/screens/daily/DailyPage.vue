@@ -83,11 +83,11 @@ followLost(() => `${said.value?.id} ${said.value?.status}`, () => previous.value
     <div class="row">
       <h1 class="grow">{{ said ? longDay(said.day) : 'Daily log' }}</h1>
       <template v-if="said">
-        <KeyButton ref="previous" keys="Alt+P" :unavailable="said.previous ? null : 'No earlier day has a log'" @press="open(said.previous!)"><ShapeIcon shape="back" />Previous</KeyButton>
-        <KeyButton keys="Alt+O" :look="isToday ? undefined : 'main'" :unavailable="isToday ? 'This is today' : null" @press="openToday">Today</KeyButton>
-        <KeyButton keys="Alt+F" :unavailable="said.next ? null : noNext" @press="open(said.next!)">Next<ShapeIcon shape="forward" /></KeyButton>
+        <KeyButton ref="previous" act="previous" :unavailable="said.previous ? null : 'No earlier day has a log'" @press="open(said.previous!)"><ShapeIcon shape="back" />Previous</KeyButton>
+        <KeyButton act="today" :look="isToday ? undefined : 'main'" :unavailable="isToday ? 'This is today' : null" @press="openToday">Today</KeyButton>
+        <KeyButton act="next" :unavailable="said.next ? null : noNext" @press="open(said.next!)">Next<ShapeIcon shape="forward" /></KeyButton>
       </template>
-      <KeyButton v-else-if="failure" keys="Alt+O" look="main" @press="openToday">Today</KeyButton>
+      <KeyButton v-else-if="failure" act="today" look="main" @press="openToday">Today</KeyButton>
     </div>
     <template v-if="said">
       <p v-if="!isToday && !day" class="warnings">A new day began while this page was open: today is {{ longDay(said.today) }}. This is still the log of {{ longDay(said.day) }}.</p>
@@ -103,13 +103,13 @@ followLost(() => `${said.value?.id} ${said.value?.status}`, () => previous.value
         <TrashNote :title="said.title ?? ''" :until="said.restore_by" :unavailable="fixed" @restore="restore" />
         <EmptyState v-if="isToday" title="Today’s log is in the trash">
           <span>Restore it, or start another one: the one in the trash is no daily log any more then.</span>
-          <KeyButton keys="Alt+M" :unavailable="fixed" @press="start">Start another log for today</KeyButton>
+          <KeyButton act="add" :unavailable="fixed" @press="start">Start another log for today</KeyButton>
         </EmptyState>
       </template>
       <DayLog v-else-if="said.id" :id="said.id" :key="said.id" :level="level" :day="said" :look="now" :failing="!!failure" />
       <EmptyState v-else-if="isToday" title="No log for today yet">
         <span>It starts from the daily log template{{ said.previous ? `, and offers the unticked lines of your last log, ${shortDay(said.previous, said.today)}` : '' }}.</span>
-        <KeyButton keys="Alt+M" look="main" :unavailable="fixed" @press="start">Start today’s log</KeyButton>
+        <KeyButton act="add" look="main" :unavailable="fixed" @press="start">Start today’s log</KeyButton>
       </EmptyState>
       <EmptyState v-else :title="said.day > said.today ? 'That day is still to come' : 'No log on that day'">
         <span>{{ said.day > said.today ? 'Its log opens on the day itself, from the template.' : 'A log is made on its own day. Previous and Next step over the days without one.' }}</span>

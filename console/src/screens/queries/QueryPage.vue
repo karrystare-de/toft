@@ -347,7 +347,7 @@ async function copyEdited(): Promise<void> {
       <span class="row">
         <RouterLink class="button" :to="pageIn(level, 'queries')">See the queries of {{ levelName }}</RouterLink>
         <RouterLink v-if="query" class="button" :to="pageIn(level, 'artifacts', query.id)">Its artifact page</RouterLink>
-        <KeyButton v-if="draft" keys="Alt+C" @press="copyEdited">Copy the edited text</KeyButton>
+        <KeyButton v-if="draft" act="copyText" @press="copyEdited">Copy the edited text</KeyButton>
       </span>
     </EmptyState>
     <div v-else-if="failure" class="stack">
@@ -378,7 +378,7 @@ async function copyEdited(): Promise<void> {
           </p>
           <MadeFrom :id="query.id" :level="level" />
         </div>
-        <KeyButton ref="renameButton" keys="Alt+E" :unavailable="fixed" @press="renaming = true">Rename…</KeyButton>
+        <KeyButton ref="renameButton" act="rename" :unavailable="fixed" @press="renaming = true">Rename…</KeyButton>
       </div>
       <div ref="tabs" class="tabs">
         <RouterLink v-slot="{ href, navigate }" custom :to="withQuery(pageIn(level, 'queries', name), filters.rev ? { rev: filters.rev } : {})">
@@ -393,7 +393,7 @@ async function copyEdited(): Promise<void> {
       <div v-if="meanwhile && !keeper?.state.other" class="row changed-since" role="alert">
         <span class="grow"><b>Rev {{ meanwhile }} is the latest now, and your edit began from rev {{ draft?.after }}.</b> Your text has none of what changed.</span>
         <RouterLink class="button" :to="withQuery(pageIn(level, 'queries', name), { tab: 'revisions', from: draft?.after, to: meanwhile })">See what it changed</RouterLink>
-        <KeyButton keys="Alt+Y" :unavailable="fixed" @press="saveOver(meanwhile)">Save mine over it</KeyButton>
+        <KeyButton act="mine" :unavailable="fixed" @press="saveOver(meanwhile)">Save mine over it</KeyButton>
       </div>
       <KeysWhile :here="!inRevisions">
         <div v-show="!inRevisions" class="stack">
@@ -414,15 +414,15 @@ async function copyEdited(): Promise<void> {
                 <template v-else-if="isLatest">Saved <span :title="wholeMoment(query.saved_at)">{{ startedAt(query.saved_at) }}</span>. Click the text to edit it.</template>
                 <template v-else>Not the latest text. Edit it, or make it the latest again as it is.</template>
               </span>
-              <KeyButton v-if="editing" keys="Alt+X" :unavailable="fixed" @press="discard">Discard the edit</KeyButton>
-              <KeyButton v-if="editing" keys="Alt+S" @press="pick({ tab: 'revisions', to: 'edited' })">See the change</KeyButton>
-              <KeyButton v-if="editing || !isLatest" keys="Ctrl+S" :look="editing ? 'main' : 'plain'" :unavailable="fixed" @press="save">{{ editing ? `Save as rev ${nextRev}` : `Make rev ${query.rev} the latest` }}</KeyButton>
+              <KeyButton v-if="editing" act="discard" :unavailable="fixed" @press="discard">Discard the edit</KeyButton>
+              <KeyButton v-if="editing" act="compare" @press="pick({ tab: 'revisions', to: 'edited' })">See the change</KeyButton>
+              <KeyButton v-if="editing || !isLatest" :act="editing ? 'keepVersion' : 'restore'" :look="editing ? 'main' : 'plain'" :unavailable="fixed" @press="save">{{ editing ? `Save as rev ${nextRev}` : `Make rev ${query.rev} the latest` }}</KeyButton>
             </div>
             <SqlEditor ref="sqlBox" v-model="text" :label="`The SQL of ${visible(query.name)}`" :engine="query.engine" :read-only="readOnly" :runs="!personal" @chooses="hears" @to-rows="toRows" />
             <p v-if="bindsIssue" class="problem">{{ visible(bindsIssue.message) }}. {{ visible(bindsIssue.hint ?? '') }}</p>
             <ErrorBox v-if="saveFailure" :issue="saveFailure" />
           </section>
-          <RunCard v-if="!personal" :key="query.id" :level="level" :query="query.id" :ran="page?.typed?.run ?? null" :engine="query.engine" :profiles="page?.profiles ?? []" :binds="binds" :act="act" :edited="editing || !!part" :ready="ready" :problems="problems" @run="run" />
+          <RunCard v-if="!personal" :key="query.id" :level="level" :query="query.id" :ran="page?.typed?.run ?? null" :engine="query.engine" :profiles="page?.profiles ?? []" :binds="binds" :does="act" :edited="editing || !!part" :ready="ready" :problems="problems" @run="run" />
           <ErrorBox v-if="runFailure" :issue="runFailure" />
           <p v-if="!shown && !personal && page?.profiles.length" class="muted">No rows read yet. {{ give ? `Give ${give}, then run it` : 'Run it' }} to see the first rows.</p>
         </div>
@@ -434,7 +434,7 @@ async function copyEdited(): Promise<void> {
       <ResultCard v-show="gone || !inRevisions" ref="results" :level="level" :name="name" :now="rows" :whole="whole" @next="next" @end="end()" />
     </KeysWhile>
     <RenameQuery v-if="renaming" :level="level" :name="name" :live="live" @cancel="renaming = false" @done="renamed" />
-    <ConfirmBox v-if="asks" over :title="asks.said.join(' ')" keep="Don’t run it" act="Run it on production" @keep="asks = null" @act="asks.again()">
+    <ConfirmBox v-if="asks" over :title="asks.said.join(' ')" keep="Don’t run it" does="Run it on production" @keep="asks = null" @act="asks.again()">
       <span>Only what reads can run, and its load is on the database that people work with.</span>
     </ConfirmBox>
   </section>

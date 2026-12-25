@@ -15,7 +15,7 @@ async function shows(...names: string[]) {
   over.value = names
   if (!boxes) {
     boxes = createApp({ render: () => over.value.map((name) => (name === 'confirm'
-      ? h(ConfirmBox, { key: name, title: name, keep: 'Keep', act: 'Do it', over: true })
+      ? h(ConfirmBox, { key: name, title: name, keep: 'Keep', does: 'Do it', over: true })
       : h(FormBox, { key: name, title: name }, () => [h('input')]))) })
     boxes.mount(document.body.appendChild(document.createElement('div')))
   }

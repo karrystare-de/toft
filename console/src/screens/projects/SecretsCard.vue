@@ -24,7 +24,7 @@ function approve(): void {
   <section class="card" aria-label="Secrets it asks for">
     <div class="row">
       <h2 class="grow">Secrets it asks for</h2>
-      <KeyButton v-if="secrets?.length" keys="Alt+K" small :unavailable="cannot" @press="asked = secrets">Approve secrets…</KeyButton>
+      <KeyButton v-if="secrets?.length" act="approve" small :unavailable="cannot" @press="asked = secrets">Approve secrets…</KeyButton>
     </div>
     <p v-if="!secrets" class="muted">Its pyproject.toml can’t be read.</p>
     <p v-else-if="!secrets.length" class="muted">It asks for none.</p>
@@ -32,7 +32,7 @@ function approve(): void {
       <li v-for="secret in secrets" :key="secret.name"><span class="mono grow">{{ visible(secret.name) }} <span class="muted">from {{ visible(secret.profile) }}</span></span><span class="pill" :class="secret.approved ? 'is-success' : 'is-partial'">{{ secret.approved ? 'approved' : 'not approved' }}</span></li>
     </ul>
     <p class="muted small">Names of vault profiles only. A secret reaches the project only in the runs toft starts (tasks, tests, debug runs), as variables of the run; VS Code’s own terminal, Test Explorer and notebooks get none.</p>
-    <ConfirmBox v-if="asked" over :title="`Approve secrets for ${visible(scope)}?`" keep="Cancel" act="Approve" @keep="asked = null" @act="approve">
+    <ConfirmBox v-if="asked" over :title="`Approve secrets for ${visible(scope)}?`" keep="Cancel" does="Approve" @keep="asked = null" @act="approve">
       <span>The runs toft starts for this project will get the secret of each of these profiles, as variables of the run. toft never writes one into the project’s files.</span>
       <ul class="project-secrets">
         <li v-for="secret in asked" :key="secret.name"><span class="mono grow">{{ visible(secret.name) }}</span><span class="muted">from the profile <span class="mono">{{ visible(secret.profile) }}</span></span></li>

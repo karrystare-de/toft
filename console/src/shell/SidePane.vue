@@ -91,14 +91,14 @@ function swap(): void {
   void main.push(mine)
   void router.push(there)
 }
-defineExpose({ focus: (how?: FocusOptions) => box.value?.focus(how), here })
+defineExpose({ focus: (how?: FocusOptions) => box.value?.focus(how), here, name })
 </script>
 
 <template>
   <section ref="box" class="beside-page" tabindex="-1" :aria-label="`Beside: ${name}`">
     <PageKeys :here="here" bar>
       <div class="beside-bar">
-        <KeyButton keys="Alt+ArrowLeft" look="icon" small label="Back, on this side" :unavailable="steps ? null : 'Nothing to go back to'" @press="back">
+        <KeyButton act="back" look="icon" small label="Back, on this side" :unavailable="steps ? null : 'Nothing to go back to'" @press="back">
           <ShapeIcon shape="back" />
         </KeyButton>
         <b class="grow">{{ name }}</b>

@@ -49,7 +49,7 @@ async function untag(name: string): Promise<void> {
       <KeyButton v-if="!fixed" alike look="bare" :label="`Remove the tag ${visible(name)}`" @press="untag(name)">×</KeyButton>
     </span>
     <span v-if="!tags.length && !tagging" class="muted">none</span>
-    <NameForm v-if="tagging" label="A tag; it may be nested: orders/daily" act="Add tag" :suggestions="known" :maxlength="100" @save="tag" @cancel="close" />
-    <KeyButton v-else ref="tagButton" keys="Alt+G" small :unavailable="fixed" @press="start">Tag</KeyButton>
+    <NameForm v-if="tagging" label="A tag; it may be nested: orders/daily" does="Add tag" :suggestions="known" :maxlength="100" @save="tag" @cancel="close" />
+    <KeyButton v-else ref="tagButton" act="tag" small :unavailable="fixed" @press="start">Tag</KeyButton>
   </div>
 </template>

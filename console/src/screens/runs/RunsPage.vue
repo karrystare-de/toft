@@ -13,7 +13,7 @@ import StatusPill from '../../components/StatusPill.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { type Count, countOf, type Counts } from '../../counts'
 import { useFilters } from '../../filters'
-import { useKey } from '../../keys'
+import { useFilterKey, useKey } from '../../keys'
 import { labelOf, pageIn } from '../../levels'
 import { useList } from '../../list'
 import { tell, tellFailure } from '../../notices'
@@ -37,10 +37,10 @@ const started = one('started')
 const withChildren = one('children')
 const children = computed({ get: () => !!withChildren.value, set: (on) => { withChildren.value = on ? '1' : '' } })
 const childrenBox = useTemplateRef('childrenBox')
-useKey(() => 'Alt+K', () => childrenBox.value?.click())
+useKey(() => 'childRuns', () => childrenBox.value?.click(), { does: () => 'Show child runs' })
 const text = typing('text')
 const textBox = useTemplateRef('textBox')
-useKey(() => 'Alt+Q', () => textBox.value?.focus())
+useFilterKey(() => textBox.value)
 
 const { rows, more, failure, loading, loadOlder, olderLoading, olderFailure } = useList<RunRow, Filters>({
   question: () => filters.value,
@@ -87,15 +87,15 @@ const total = computed(() => (counts.value.length ? countOf(counts.value, 'total
         <h1>Runs and jobs</h1>
         <div class="muted">Every run of {{ name }}, live and past.</div>
       </div>
-      <KeyButton keys="Alt+R" :unavailable="looking ? 'Looking for it' : busy" @press="rerunLastFailed">Re-run last failed</KeyButton>
+      <KeyButton act="run" :unavailable="looking ? 'Looking for it' : busy" @press="rerunLastFailed">Re-run last failed</KeyButton>
     </div>
     <RerunRun v-if="of" :level="level" :run-id="of" @done="done" />
     <RunsTabs :level="level" :runs="filtered ? undefined : total" />
     <div class="with-aside">
       <aside aria-label="Filters">
         <ChoiceRow
-          v-for="{ filter, name: called, keys } in FACETS" :key="filter" v-model="chosen[filter]!.value"
-          :name="called" :keys="keys" :choices="choicesOf(filter, filters[filter], counts)"
+          v-for="{ filter, name: called, act } in FACETS" :key="filter" v-model="chosen[filter]!.value"
+          :name="called" :act="act" :choices="choicesOf(filter, filters[filter], counts)"
         />
       </aside>
       <div class="stack grow">
@@ -107,11 +107,11 @@ const total = computed(() => (counts.value.length ? countOf(counts.value, 'total
               placeholder="Filter by operation, artifact or run id"
               title="Or by a param that run history keeps: table=sales.orders"
             >
-            <KeyHint keys="Alt+Q" />
+            <KeyHint act="filter" />
           </label>
-          <ChoiceRow v-model="started" name="Started" keys="Alt+W" :choices="STARTED" chips />
-          <label class="check"><input ref="childrenBox" v-model="children" type="checkbox">Show child runs <KeyHint keys="Alt+K" /></label>
-          <KeyButton v-if="filtered" keys="Alt+X" @press="clear">Clear filters</KeyButton>
+          <ChoiceRow v-model="started" name="Started" act="when" :choices="STARTED" chips />
+          <label class="check"><input ref="childrenBox" v-model="children" type="checkbox">Show child runs <KeyHint act="childRuns" /></label>
+          <KeyButton v-if="filtered" act="clearFilters" @press="clear">Clear filters</KeyButton>
         </div>
         <div v-if="filters.artifact" class="row tight">
           <span class="chip">touched <RouterLink :to="pageIn(level, 'artifacts', filters.artifact)">{{ visible(filters.artifact) }}</RouterLink></span>
@@ -156,7 +156,7 @@ const total = computed(() => (counts.value.length ? countOf(counts.value, 'total
         <p v-else-if="loading && !failure" class="muted">Asking for the runs of {{ name }}…</p>
         <ErrorBox v-if="olderFailure" :issue="olderFailure" />
         <div v-if="more && rows.length">
-          <KeyButton keys="Alt+L" :unavailable="olderLoading ? 'They are on their way' : null" @press="loadOlder">Older runs</KeyButton>
+          <KeyButton act="showMore" :unavailable="olderLoading ? 'They are on their way' : null" @press="loadOlder">Older runs</KeyButton>
         </div>
         <p class="muted small">
           A run is one call through the Dispatcher; a job is a run in a runtime. Params are kept

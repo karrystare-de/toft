@@ -8,7 +8,7 @@ import { type Failure, failureOf } from '../api'
 import type { At, Chosen, Part } from '../editor/box'
 import type { Editor } from '../editor/editor'
 import { openWhenLoaded, UNTAKEN } from '../editor/load'
-import { useKey, useTakenKey } from '../keys'
+import { useKey, usePartKeys } from '../keys'
 import { visible } from '../text'
 import ErrorBox from './ErrorBox.vue'
 import KeyHint from './KeyHint.vue'
@@ -56,12 +56,21 @@ watch(() => props.readOnly, (on) => editor?.fix(on))
 watch(() => props.engine, (now) => editor?.written(now))
 
 const TAKEN = [['Ctrl+/', 'comments lines in and out'], ['Ctrl+]', 'moves lines in'], ['Ctrl+[', 'moves them out']] as const
-for (const [keys, does] of TAKEN) useTakenKey(() => (props.readOnly ? undefined : keys), does)
+usePartKeys({
+  name: 'In the SQL', at: () => box.value, later: `${props.runs ? 'F6' : 'Tab'} goes into the SQL. F1 there shows its keys.`,
+  lines: () => [
+    ...(props.readOnly ? [] : [
+      ['Comment, or not', 'Ctrl+/'], ['Line in, line out', 'Ctrl+] | Ctrl+['], ['Undo what was typed', 'Ctrl+Z'], ['Type it again', 'Ctrl+Y'],
+    ] as const),
+    ['Find in it', 'Ctrl+F'], ['Pick the next same word', 'Ctrl+D'], ['Go to a line', 'Ctrl+Alt+G'], ['Leave it', 'Tab'],
+  ],
+})
 const ROWS = 'goes to the rows and back'
-useKey(() => (props.runs ? 'F6' : undefined), () => {
-  if (box.value === document.activeElement) emit('toRows')
+const isIn = () => box.value === document.activeElement
+useKey(() => (props.runs ? 'rowsAndBack' : undefined), () => {
+  if (isIn()) emit('toRows')
   else editor?.focus()
-}, undefined, undefined, ROWS)
+}, { does: () => (isIn() ? 'To the rows' : 'Into the SQL') })
 const runsWhat = computed(() => {
   const now = chosen.value
   if (!now) return 'runs the statement at the cursor, or the words you pick'

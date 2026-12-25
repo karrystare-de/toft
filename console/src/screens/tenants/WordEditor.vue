@@ -97,8 +97,8 @@ async function saveIt(): Promise<void> {
     <div class="row apart">
       <span :id="`${id}-help`" class="small muted">{{ counted(words.length, 'word') }}. The list you save takes the place of the one there is.</span>
       <div class="row">
-        <KeyButton keys="Escape" @press="emit('cancel')">Cancel</KeyButton>
-        <KeyButton keys="Ctrl+Enter" look="main" :unavailable="cannot" @press="saveIt">Save the list</KeyButton>
+        <KeyButton act="cancel" @press="emit('cancel')">Cancel</KeyButton>
+        <KeyButton act="doIt" look="main" :unavailable="cannot" @press="saveIt">Save the list</KeyButton>
       </div>
     </div>
   </div>

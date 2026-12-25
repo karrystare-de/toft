@@ -277,7 +277,7 @@ describe('the page of one', () => {
   })
   it('is put away, and brought back', async () => {
     const page = await show(billing, { [`POST ${LEVEL}/artifacts/${billing.id}/status`]: madeBy(RUN) })
-    await page.press('E')
+    await page.press('Delete')
     expect(did(page)).toEqual([[`artifacts/${billing.id}/status`, { status: 'archived' }]])
     expect(notice(page)).toContain('its links stay')
     close()
@@ -286,7 +286,7 @@ describe('the page of one', () => {
     expect(again.text).toContain('This one is archived. It is out of the lists; what is linked to it stays as it is.')
     expect(again.button('Edit…').getAttribute('aria-disabled')).toBe('true')
     expect(again.all('[aria-label="Add a task to it"]')).toEqual([])
-    await again.press('E')
+    await again.press('Alt+W')
     expect(did(again)).toEqual([[`artifacts/${old.id}/status`, { status: 'active' }]])
   })
   it('keeps the focus on what brings it back, and then on what puts it away', async () => {
@@ -296,10 +296,10 @@ describe('the page of one', () => {
       [`POST ${LEVEL}/artifacts/${billing.id}/status`]: () => { now = { ...now, archived: !now.archived }; return { undo: RUN } },
     })
     page.button('Archive').focus()
-    await page.press('E')
+    await page.press('Delete')
     expect(focused()).toContain('Bring it back')
     await later(500)
-    await page.press('E')
+    await page.press('Alt+W')
     expect(focused()).toContain('Archive')
   })
   it('links what there is, but no initiative, and takes it out', async () => {
@@ -476,7 +476,7 @@ describe('the initiatives of a thing, on its own page', () => {
     }))
     expect([...field(page).querySelectorAll('a')].map((e) => e.textContent)).toEqual(['Move <b>billing</b>', 'Garden'])
     expect([...field(page).querySelectorAll('button[aria-label]')].map((e) => e.getAttribute('aria-label'))).toEqual(['Take it out of Move <b>billing</b>'])
-    await page.press('Alt+P')
+    await page.press('Alt+N')
     expect(page.button('In place of Move <b>billing</b>').textContent).not.toContain('Garden')
   })
   it('keep the focus where the button went with its line, however late the answer is', async () => {
@@ -498,7 +498,7 @@ describe('the initiatives of a thing, on its own page', () => {
       [`${LEVEL}/artifacts`]: { artifacts: [{ ...REAL.artifacts.artifacts[0], id: audit.id, name: 'Audit', type: 'initiative' }], more: false },
       [`POST ${AT}/${audit.id}/link`]: REAL.initiatives.linked,
     }))
-    await page.press('Alt+P')
+    await page.press('Alt+N')
     expect(page.of('/artifacts').at(-1)?.query).toMatchObject({ type: 'initiative', level: 'tenant' })
     await page.press('Enter')
     expect(page.button('In place of Move <b>billing</b>').getAttribute('aria-disabled')).toBeNull()
@@ -514,10 +514,10 @@ describe('the initiatives of a thing, on its own page', () => {
       [`${LEVEL}/artifacts`]: { artifacts: [{ ...REAL.artifacts.artifacts[0], id: audit.id, name: 'Audit', type: 'initiative' }], more: false },
       [`POST ${AT}/${audit.id}/link`]: REAL.initiatives.linked,
     }))
-    await page.press('Alt+P')
+    await page.press('Alt+N')
     for (const name of ['In place of Move <b>billing</b> and Autumn', 'Beside them']) expect(page.button(name).textContent).toContain('Pick an initiative')
     await page.press('Enter')
-    await page.press('Alt+Enter')
+    await page.press('Alt+B')
     expect(did(page)).toEqual([[`initiatives/${audit.id}/link`, { things: [task.id], instead: false }]])
   })
   it('that one is in already takes it out of the others alone', async () => {
@@ -527,13 +527,13 @@ describe('the initiatives of a thing, on its own page', () => {
       [`${AT}/of/${task.id}`]: () => ({ id: task.id, initiatives: now }), [`${LEVEL}/artifacts`]: { artifacts: [own], more: false },
       [`POST ${AT}/${own.id}/link`]: () => { now = its; return REAL.initiatives.linked },
     }))
-    await page.press('Alt+P')
+    await page.press('Alt+N')
     await page.press('Enter')
     expect(page.button('Beside it').textContent).toContain('It belongs to it already')
     await page.click(page.button('In place of Autumn'))
     expect(did(page)).toHaveLength(1)
     await later(500)
-    await page.press('Alt+P')
+    await page.press('Alt+N')
     await page.press('Enter')
     expect(page.button('Put it in').textContent).toContain('It belongs to it already')
     await page.press('Enter')
@@ -544,7 +544,7 @@ describe('the initiatives of a thing, on its own page', () => {
       [`${LEVEL}/artifacts`]: { artifacts: [{ ...REAL.artifacts.artifacts[0], id: audit.id, name: 'Audit', type: 'initiative' }], more: false },
       [`POST ${AT}/${audit.id}/link`]: refused(409, 'INITIATIVE_ARCHIVED', 'it was put away', 'Bring it back.'),
     }))
-    await page.press('Alt+P')
+    await page.press('Alt+N')
     await page.press('Enter')
     await page.press('Enter')
     expect(notice(page)).toContain('it was put away')

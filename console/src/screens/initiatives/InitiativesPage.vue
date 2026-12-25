@@ -94,12 +94,12 @@ async function opened(ended?: Started): Promise<void> {
         <h1>Initiatives</h1>
         <div class="muted">{{ found ? line : `Asking for the initiatives of ${name}…` }}</div>
       </div>
-      <KeyButton keys="Alt+N" look="main" :unavailable="stopped" @press="adding = true">New initiative…</KeyButton>
+      <KeyButton act="add" look="main" :unavailable="stopped" @press="adding = true">New initiative…</KeyButton>
     </div>
     <div v-if="stopped" class="personal-note">{{ stopped }}</div>
     <template v-if="found">
       <div v-if="found.initiatives.length || found.counts.archived" class="row">
-        <ChoiceRow v-model="status" name="Status" keys="Alt+U" :choices="choices" chips />
+        <ChoiceRow v-model="status" name="Status" act="status" :choices="choices" chips />
         <label v-if="inTenant" class="check"><input type="checkbox" :checked="withPersonal" @change="pick({ personal: withPersonal ? 'no' : '' })"><span class="level-dot personal" />Personal’s</label>
         <label v-if="found.counts.archived || withOld" class="check"><input type="checkbox" :checked="withOld" @change="pick({ archived: withOld ? '' : 'yes' })">Archived ones, {{ found.counts.archived.toLocaleString('en') }}</label>
       </div>
@@ -110,7 +110,7 @@ async function opened(ended?: Started): Promise<void> {
         </span>
       </EmptyState>
       <EmptyState v-else-if="!groups.length" :title="none">
-        <KeyButton keys="Alt+X" @press="pick({ status: '' })">Show all of them</KeyButton>
+        <KeyButton act="clearFilters" @press="pick({ status: '' })">Show all of them</KeyButton>
       </EmptyState>
       <section v-for="group in groups" :key="group.name" class="stack" :aria-label="group.name">
         <div class="row tight"><h2>{{ group.name }}</h2><span class="muted">{{ group.note }}</span></div>
@@ -125,7 +125,7 @@ async function opened(ended?: Started): Promise<void> {
       <p v-if="!empty" class="muted small">An initiative is a piece of work with a goal. It moves when something that belongs to it does: a task, a document, a run.</p>
     </template>
     <CallBox
-      v-if="adding" :level="level" operation="work.initiative_create" title="New initiative" :filled="{}" :shown="['start', 'end']" act="Make it" stays
+      v-if="adding" :level="level" operation="work.initiative_create" title="New initiative" :filled="{}" :shown="['start', 'end']" does="Make it" stays
       :said="made" :then="opened" @done="adding = false"
     >
       <p class="muted">A name and a goal are needed. Link the rest from its page.</p>

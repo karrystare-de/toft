@@ -16,7 +16,7 @@ import StatusPill from '../../components/StatusPill.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { monthDay } from '../../days'
 import { useFilters } from '../../filters'
-import { useKey } from '../../keys'
+import { useFilterKey, useKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { MOST, useSortedList } from '../../list'
 import { usePoll } from '../../poll'
@@ -38,12 +38,12 @@ const { filters, pick, one, typing } = useFilters(['stages', 'initiative', 'proj
 const filtered = computed(() => NARROWS.some((filter) => filters.value[filter]) || !!text.value.trim())
 const text = typing('title')
 const textBox = useTemplateRef('textBox')
-useKey(() => 'Alt+Q', () => textBox.value?.focus())
+useFilterKey(() => textBox.value)
 const ofLevel = one('level')
 const initiative = one('initiative')
 const byStage = computed(() => filters.value.show === 'stages')
 const show = (as: '' | 'stages') => pick({ show: as })
-useKey(() => 'Alt+B', () => void show(byStage.value ? '' : 'stages'))
+useKey(() => 'view', () => void show(byStage.value ? '' : 'stages'), { does: () => (byStage.value ? 'Show as a table' : 'Show by stage') })
 function clear(): void {
   text.value = ''
   void pick({ title: '', stages: '', initiative: '', project: '', implemented: '', level: '' })
@@ -122,7 +122,7 @@ const sinceOf = ({ since }: Line) => (since ? `${many(since, 'version')} since` 
       <div class="segments" role="group" aria-label="Show as">
         <KeyButton alike look="segment" :current="!byStage" @press="show('')">Table</KeyButton>
         <KeyButton alike look="segment" :current="byStage" @press="show('stages')">By stage</KeyButton>
-        <KeyHint keys="Alt+B" />
+        <KeyHint act="view" />
       </div>
       <RouterLink class="button main" :to="pageIn(level, 'designs', 'new')"><ShapeIcon shape="plus" />New design</RouterLink>
     </div>
@@ -135,7 +135,7 @@ const sinceOf = ({ since }: Line) => (since ? `${many(since, 'version')} since` 
       <label class="field short">
         <ShapeIcon shape="search" />
         <input ref="textBox" v-model="text" type="search" aria-label="Filter designs" maxlength="200" autocomplete="one-time-code" form="nowhere" placeholder="Filter by title">
-        <KeyHint keys="Alt+Q" />
+        <KeyHint act="filter" />
       </label>
       <label class="labelled">
         <span class="muted small">Initiative</span>
@@ -151,8 +151,8 @@ const sinceOf = ({ since }: Line) => (since ? `${many(since, 'version')} since` 
           <option v-for="each in projects" :key="each" :value="`named ${each}`">{{ visible(each) }}</option>
         </select>
       </label>
-      <ChoiceRow v-if="inTenant" v-model="ofLevel" name="Level" keys="Alt+L" :choices="LEVELS" chips named />
-      <KeyButton v-if="filtered" keys="Alt+X" @press="clear">Clear filters</KeyButton>
+      <ChoiceRow v-if="inTenant" v-model="ofLevel" name="Level" act="level" :choices="LEVELS" chips named />
+      <KeyButton v-if="filtered" act="clearFilters" @press="clear">Clear filters</KeyButton>
       <span v-if="!loading && library" class="muted small">{{ rows.length }} of {{ library.found }} shown</span>
     </div>
     <template v-if="rows.length">
@@ -218,7 +218,7 @@ const sinceOf = ({ since }: Line) => (since ? `${many(since, 'version')} since` 
     </EmptyState>
     <p v-else-if="loading && !failure" class="muted">Asking for the designs of {{ name }}…</p>
     <div v-if="more && rows.length" class="row">
-      <KeyButton v-if="!full" keys="Alt+M" :unavailable="loadingMore ? 'They are on their way' : null" @press="loadMore">More designs</KeyButton>
+      <KeyButton v-if="!full" act="showMore" :unavailable="loadingMore ? 'They are on their way' : null" @press="loadMore">More designs</KeyButton>
       <span v-else class="muted">The list stops at {{ MOST }}: a filter finds the others.</span>
     </div>
     <p v-if="rows.length" class="muted small">

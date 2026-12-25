@@ -49,7 +49,7 @@ const words = useTemplateRef('words')
       <RouterLink v-if="tenants" :to="pageIn(level ?? null, 'tenants')">See the tenants there are</RouterLink>
     </EmptyState>
     <template v-else>
-      <div class="row">
+      <div class="row" data-del>
         <div class="grow">
           <div class="row">
             <LevelDot :personal="tenant.personal" />
@@ -60,7 +60,7 @@ const words = useTemplateRef('words')
           <div class="muted">{{ said }}</div>
         </div>
         <!-- one button for both, so the focus stays on it -->
-        <KeyButton v-if="level && !tenant.personal" ref="archiveButton" keys="Alt+R" :look="active ? 'danger' : 'plain'" :unavailable="making" @press="active ? (asking = true) : bringBack(tenant)">
+        <KeyButton v-if="level && !tenant.personal" ref="archiveButton" :act="active ? 'remove' : 'restore'" :look="active ? 'danger' : 'plain'" :unavailable="making" @press="active ? (asking = true) : bringBack(tenant)">
           {{ active ? 'Archive' : 'Bring back' }}
         </KeyButton>
       </div>

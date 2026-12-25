@@ -67,7 +67,7 @@ describe('the list', () => {
     expect(page.all('[aria-label=Filters] .count')).toEqual([])
   })
   it.each([
-    ['Alt+P', 'type', 'scope'], ['Alt+S', 'stage', 'building'], ['Alt+L', 'level', 'tenant'], ['Alt+W', 'since', '1d'],
+    ['Alt+Y', 'type', 'scope'], ['Alt+S', 'stage', 'building'], ['Alt+L', 'level', 'tenant'], ['Alt+W', 'since', '1d'],
     ['Alt+U', 'status', 'superseded'],
   ])('%s goes to the filter %s, and the arrows pick', async (keys, filter, value) => {
     const page = await list()
@@ -79,7 +79,7 @@ describe('the list', () => {
   })
   it('a filter’s key goes to the value that is picked', async () => {
     const page = await list('?type=scope')
-    await page.press('Alt+P')
+    await page.press('Alt+Y')
     expect((document.activeElement as HTMLInputElement).value).toBe('scope')
   })
   it('sorts by a column, the other way the second time, and says so to a reader', async () => {
@@ -234,12 +234,12 @@ describe('saved views', () => {
   it('one that is open is pinned and deleted by its keys, each with an Undo', async () => {
     const { kept, answers } = keeping(view('q3', { filter: { text: 'q3', level: 'all' } }))
     const page = await list('', answers, 'q3')
-    await page.press('Alt+I')
+    await page.press('Alt+P')
     expect(kept.get('q3')).toMatchObject({ pinned: true })
     await page.press('Alt+Z')
     expect(kept.get('q3')).toMatchObject({ pinned: false })
     await later(500) // two in one go are one
-    await page.press('Alt+R')
+    await page.press('Delete')
     expect([kept.size, chips(page)]).toEqual([0, []])
     await page.press('Alt+Z')
     expect(kept.get('q3')).toMatchObject({ filter: { text: 'q3', level: 'all' } })
@@ -252,7 +252,7 @@ describe('saved views', () => {
     expect(chips(page)).toEqual([])
     expect(focused()).toContain('Save current view')
   })
-  it.each([['Alt+I', 'pin'], ['Alt+R', 'delete']])('changes once for two quick presses, and keeps its Undo (%s)', async (keys, what) => {
+  it.each([['Alt+P', 'pin'], ['Delete', 'delete']])('changes once for two quick presses, and keeps its Undo (%s)', async (keys, what) => {
     const { answers } = keeping(view('q3', { filter: { text: 'q3', level: 'all' } }))
     const page = await list('', answers, 'q3')
     void page.press(keys)

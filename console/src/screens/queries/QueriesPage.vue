@@ -14,7 +14,7 @@ import ShapeIcon from '../../components/ShapeIcon.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { changeSaid } from '../../diff'
 import { useFilters } from '../../filters'
-import { useKey } from '../../keys'
+import { useFilterKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { MOST, useSortedList } from '../../list'
 import { piecesOf } from '../../marks'
@@ -48,7 +48,7 @@ watch(typed, (now) => {
 })
 onBeforeUnmount(() => clearTimeout(pause))
 const textBox = useTemplateRef('textBox')
-useKey(() => 'Alt+Q', () => textBox.value?.focus())
+useFilterKey(() => textBox.value)
 function clear(): void {
   clearTimeout(pause)
   typed.value = text.value = ''
@@ -112,16 +112,16 @@ function made(query: string): void {
         <h1>Queries</h1>
         <div class="muted">{{ says }}</div>
       </div>
-      <KeyButton keys="Alt+N" look="main" :unavailable="fixed" @press="making = true">New query…</KeyButton>
+      <KeyButton act="add" look="main" :unavailable="fixed" @press="making = true">New query…</KeyButton>
     </div>
     <p v-if="newDraft">What you typed for a new query{{ newDraft.name ? `, ${visible(newDraft.name)},` : '' }} is not saved yet: New query has it.</p>
     <div class="row">
       <label class="field grow">
         <ShapeIcon shape="search" />
         <input ref="textBox" v-model="typed" type="search" aria-label="Search queries" maxlength="500" autocomplete="one-time-code" form="nowhere" placeholder="Search names, tags and the SQL itself: a table, a column, a word">
-        <KeyHint keys="Alt+Q" />
+        <KeyHint act="filter" />
       </label>
-      <KeyButton v-if="text || tag" keys="Alt+X" @press="clear">Clear</KeyButton>
+      <KeyButton v-if="text || tag" act="clearFilters" @press="clear">Clear</KeyButton>
     </div>
     <div v-if="library?.tags.length" class="row tight" role="group" aria-label="Tags">
       <KeyButton alike look="chip" small :current="!tag" @press="pick({ tag: '' })">All</KeyButton>
@@ -176,7 +176,7 @@ function made(query: string): void {
     <p v-else-if="!failure" class="muted">Asking for the queries of {{ name }}…</p>
     <div v-if="more && rows.length" class="row">
       <span class="muted small">{{ rows.length }} of {{ library?.found }} shown</span>
-      <KeyButton v-if="!full" keys="Alt+M" :unavailable="loadingMore ? 'They are on their way' : null" @press="loadMore">More queries</KeyButton>
+      <KeyButton v-if="!full" act="showMore" :unavailable="loadingMore ? 'They are on their way' : null" @press="loadMore">More queries</KeyButton>
       <span v-else class="muted">The list stops at {{ MOST }}: a search finds the others.</span>
     </div>
     <p v-if="unlisted.length" class="small">

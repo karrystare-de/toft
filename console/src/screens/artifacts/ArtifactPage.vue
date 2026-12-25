@@ -111,7 +111,7 @@ const facts = computed(() => {
         <RouterLink class="button" :to="pageIn('personal', 'artifacts', bare)">Open in Personal</RouterLink>
         <UseHere v-if="isUsed(artifact.type)" :level="level" :of="artifact" />
       </div>
-      <div class="row">
+      <div class="row" data-del>
         <div class="row grow">
           <LevelDot :personal="personal || level === 'personal'" :read-only="personal" />
           <h1>{{ visible(artifact.name) }}</h1>
@@ -120,10 +120,10 @@ const facts = computed(() => {
         </div>
         <RouterLink v-if="page && hasPage(artifact)" class="button" :to="openIn(level, artifact)">Open the {{ artifact.type.replace('_', ' ') }}</RouterLink>
         <RouterLink v-if="page && active && artifact.type === 'query'" class="button" :to="pageIn(level, 'queries', artifact.name)">Open the query</RouterLink>
-        <KeyButton v-if="!adding" ref="addButton" keys="Alt+L" look="main" :unavailable="fixed" @press="adding = true">Add link</KeyButton>
-        <KeyButton v-if="!superseding" ref="supersedeButton" keys="Alt+S" :unavailable="fixed ?? (active ? null : `It is ${artifact.status}`)" @press="superseding = true">Supersede…</KeyButton>
-        <KeyButton keys="E" :unavailable="fixed ?? making" @press="toggleArchive">{{ active ? 'Archive' : artifact.status === 'archived' ? 'Unarchive' : 'Make active' }}</KeyButton>
-        <KeyButton keys="Alt+C" @press="copyLink">Copy link</KeyButton>
+        <KeyButton v-if="!adding" ref="addButton" act="addLink" look="main" :unavailable="fixed" @press="adding = true">Add link</KeyButton>
+        <KeyButton v-if="!superseding" ref="supersedeButton" act="supersede" :unavailable="fixed ?? (active ? null : `It is ${artifact.status}`)" @press="superseding = true">Supersede…</KeyButton>
+        <KeyButton :act="active ? 'remove' : 'restore'" :unavailable="fixed ?? making" @press="toggleArchive">{{ active ? 'Archive' : artifact.status === 'archived' ? 'Unarchive' : 'Make active' }}</KeyButton>
+        <KeyButton act="copyLink" @press="copyLink">Copy link</KeyButton>
       </div>
       <MadeFrom :id="artifact.id" :level="level" />
       <SupersedeForm v-if="superseding" :level="level" :artifact="artifact" @pick="supersede" @cancel="superseding = false" />

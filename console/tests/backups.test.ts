@@ -283,7 +283,7 @@ describe('pruning', () => {
   it('lists what goes and what stays, and asks', async () => {
     const report = { ...PLANS.prune.report, deleted: 1, backups: [{ ...first, name: 'acme-old' }] }
     const page = await open(AT, { ...listed(), ...call('backup.prune', { report }, { report }, ['They can’t be brought back.']) })
-    await page.press('Alt+P')
+    await page.click(page.button('Prune…'))
     await later(500)
     expect(page.the('.plan', '').textContent).toMatch(/It deletes.*acme-old · 256\.0 KiB.*It keeps \(keep_last = 10\).*the newest 1/)
     await page.press('Ctrl+Enter')
@@ -294,7 +294,7 @@ describe('pruning', () => {
   })
   it('offers nothing to run when there is nothing to delete', async () => {
     const page = await open(AT, { ...listed(), ...call('backup.prune', PLANS.prune) })
-    await page.press('Alt+P')
+    await page.click(page.button('Prune…'))
     await later(500)
     expect(page.the('.plan', '').textContent).toMatch(/It deletesnothing/)
     expect(page.all('.form-box .run-form')).toHaveLength(0)

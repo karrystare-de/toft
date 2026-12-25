@@ -35,7 +35,7 @@ const picked = ref('')
 const template = computed(() => templates.value.find((one) => one.name === picked.value) ?? templates.value[0])
 const countsOf = (one: Template) => `${many(one.sections.length, 'section')} · ${many(one.checklist.length, 'checklist line')}`
 const cards = useTemplateRef('cards')
-useKey(() => 'Alt+K', () => cards.value?.querySelector<HTMLElement>('input:checked')?.focus())
+useKey(() => 'template', () => cards.value?.querySelector<HTMLElement>('input:checked')?.focus(), { does: () => 'To the templates' })
 
 type Start = Pick<Line, 'id' | 'title' | 'kind' | 'level'>
 /** What it can start from: the ideas and the research, those changed last first. */
@@ -70,7 +70,7 @@ const initiative = ref('')
 
 const title = ref('')
 const titleBox = useTemplateRef('titleBox')
-useKey(() => 'Alt+Q', () => titleBox.value?.focus())
+useKey(() => 'title', () => titleBox.value?.focus(), { does: () => 'To its title' })
 const making = ref(false)
 const refused = shallowRef<Failure | null>(null)
 /** The document that has the title already. */
@@ -131,7 +131,7 @@ async function findTaken(level: string, said: string): Promise<void> {
     </div>
     <div v-if="template" class="new-design">
       <div ref="cards" class="template-cards" role="radiogroup" aria-label="Template">
-        <div class="choices-name bare"><span>Template</span><KeyHint keys="Alt+K" /></div>
+        <div class="choices-name bare"><span>Template</span><KeyHint act="template" /></div>
         <label v-for="one in templates" :key="one.name" class="template-card">
           <input type="radio" name="template" :value="one.name" :checked="one === template" @change="picked = one.name">
           <span><b>{{ visible(one.name) }}</b><span>{{ visible(one.about) }}</span><span class="muted small">{{ countsOf(one) }}</span></span>
@@ -153,7 +153,7 @@ async function findTaken(level: string, said: string): Promise<void> {
       </section>
       <section class="card name-it" aria-label="Name it">
         <h2>Name it</h2>
-        <label class="design-field"><span class="row">Title <KeyHint keys="Alt+Q" /></span><input ref="titleBox" v-model="title" type="text" class="line" aria-label="Title" maxlength="200" autocomplete="one-time-code" form="nowhere"></label>
+        <label class="design-field"><span class="row">Title <KeyHint act="title" /></span><input ref="titleBox" v-model="title" type="text" class="line" aria-label="Title" maxlength="200" autocomplete="one-time-code" form="nowhere"></label>
         <ErrorBox v-if="refused" :issue="refused">
           <RouterLink v-if="taken" class="button small" :to="pageIn(level, taken.kind === 'design' ? 'design' : 'documents', taken.id)">Open “{{ visible(titleOf(taken)) }}”</RouterLink>
         </ErrorBox>
@@ -177,7 +177,7 @@ async function findTaken(level: string, said: string): Promise<void> {
           <span class="muted small">Stage</span><StagePill stage="captured" />
         </div>
         <span v-if="level !== 'personal'" class="muted small">To have it in every tenant, make it in <RouterLink :to="pageIn('personal', 'designs', 'new')">Personal</RouterLink>.</span>
-        <KeyButton keys="Ctrl+Enter" look="main" :unavailable="cannot" @press="make">Create and open</KeyButton>
+        <KeyButton act="doIt" look="main" :unavailable="cannot" @press="make">Create and open</KeyButton>
       </section>
     </div>
     <p v-else class="muted">Asking for the templates…</p>

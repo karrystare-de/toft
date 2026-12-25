@@ -109,7 +109,7 @@ it('makes a new one of a kind, and opens it with the cursor in its text', async 
   await page.fill('Title', '  Keep orders ')
   await page.fill('Kind', 'decision')
   expect(page.the('dialog', 'New document').textContent).toContain('Context · Options · Decision · Consequences')
-  await page.press('Enter')
+  await page.press('Ctrl+Enter')
   expect(page.of('/new', 'POST').map(({ body }) => body)).toEqual([{ title: 'Keep orders', kind: 'decision' }])
   expect(window.location.pathname).toBe(`/l/acme/documents/${ID}`)
   await vi.waitFor(async () => { await settled(); expect(document.activeElement?.className).toBe('editor') }, { timeout: 5000 })
@@ -121,7 +121,7 @@ it('says in the form why one was not made, and keeps what was typed', async () =
   const page = await home('', { [`POST ${AT}/new`]: refused(409, 'ARTIFACT_EXISTS', 'a document has that title', 'Take another.') })
   await page.press('Alt+N')
   await page.fill('Title', 'Twice')
-  await page.press('Enter')
+  await page.press('Ctrl+Enter')
   expect(page.the('dialog', 'New document').textContent).toContain('a document has that title')
   expect((page.all('dialog input')[0] as HTMLInputElement).value).toBe('Twice')
 })
@@ -239,7 +239,7 @@ it('shows a text the document does not take, with what to do, and keeps it in th
   expect(box.textContent).toContain('that document is in the trash')
   expect(editor(page).state.doc.toString()).toContain('More.')
   gone = false
-  await page.press('Alt+S')
+  await page.click(page.button('Send it now'))
   expect(page.all('.unkept')).toEqual([])
   expect(now.text).toBe(`${TEXT} More.`)
   gone = true
@@ -263,7 +263,7 @@ it('says what becomes of a text once the console does not answer, or would refus
   expect(page.the('.page', 'Keep').textContent?.split('the console does not answer').length).toBe(2) // once
   gone = false
   no = () => Promise.resolve(refused(400, 'TEXT_TOO_LARGE', 'the text is over 10,000,000 bytes', 'Split it.'))
-  await page.press('Alt+S')
+  await page.click(page.button('Send it now'))
   await later(500)
   expect(box.textContent).toContain('sent again once you change it')
   expect(box.textContent).not.toContain('by itself')
@@ -296,7 +296,7 @@ it('asks before it lets go of what was typed', async () => {
   const page = await show({ [`POST ${AT}/${ID}/draft`]: refused(500, 'DISK_FULL', 'the disk is full', 'Make room.') })
   await type(page, ' More.')
   await later(2500)
-  await page.press('Alt+B')
+  await page.click(page.button('Let it go'))
   await later(600)
   await page.press('Enter', page.the('dialog', 'Let go of what you typed?'))
   await vi.waitFor(async () => { await settled(); expect(editor(page).state.doc.toString()).not.toContain('More.') }, { timeout: 5000 })
@@ -308,7 +308,7 @@ it('shows both texts when another was written meanwhile, and goes on with the on
     [`POST ${AT}/${ID}/draft`]: () => { now = { ...now, text: 'theirs', edit: 9 }; return Response.json(DOCS.stale, { status: 409 }) },
     [`POST ${AT}/${ID}/aside`]: () => ({ mine: 7, theirs: 8, edit: 9 }),
   })
-  await page.press('Alt+I')
+  await page.press('Alt+S')
   await type(page, ' mine')
   const listed = page.of('/versions').length
   await later(2500)
@@ -317,7 +317,7 @@ it('shows both texts when another was written meanwhile, and goes on with the on
   expect(box.textContent).toContain('your text is version 7, and the document holds the other one, version 8')
   expect(posted(page, 'aside')).toEqual([{ text: `${TEXT} mine` }])
   expect(editor(page).state.doc.toString()).toContain('mine')
-  await page.press('Alt+S')
+  await page.press('Alt+W')
   expect(page.of('/diff').at(-1)?.query).toMatchObject({ a: '7', b: '8', context: '0' })
   await page.press('Escape')
   await page.press('Alt+N')
@@ -450,8 +450,8 @@ it('can be written in no more once it can’t be changed, and again when it can'
 
 it('asks for a document no more once its page is left, also when something is undone', async () => {
   const page = await show({ [`POST ${AT}/${ID}/archive`]: leaves({ status: 'archived' }) })
-  await page.press('Alt+M')
-  await page.press('E')
+  await page.press('Alt+U')
+  await page.click(page.button('Archive'))
   await page.click(page.link('Knowledge base'))
   const asked = page.of(ID).length
   await page.press('Alt+Z')
@@ -477,6 +477,18 @@ const focused = () => {
   return it === document.body ? 'nothing' : it?.getAttribute('aria-label') ?? it?.textContent?.replace(/\s+/g, ' ').trim()
 }
 
+it('takes the keys of its menu while that is shut', async () => {
+  const page = await show({
+    [`POST ${AT}/${ID}/delete`]: () => { now = { ...now, status: 'trashed', restore_by: '2027-01-21T14:00:00.000+00:00' }; return {} },
+  })
+  expect(page.button('More').getAttribute('aria-expanded')).toBe('false')
+  await page.press('F2')
+  expect(focused()).toBe('Its title')
+  await page.press('Escape')
+  await page.press('Delete')
+  expect(now.status).toBe('trashed')
+})
+
 it('keeps the keyboard where the work goes on', async () => {
   const page = await show({
     [`POST ${AT}/${ID}/rename`]: {},
@@ -485,25 +497,25 @@ it('keeps the keyboard where the work goes on', async () => {
     [`POST ${AT}/${ID}/draft`]: () => { now = { ...now, text: 'theirs', edit: 9 }; return Response.json(DOCS.stale, { status: 409 }) },
     [`POST ${AT}/${ID}/aside`]: () => ({ mine: 7, theirs: 8, edit: 9 }),
   })
-  await page.press('Alt+M')
-  await page.press('Alt+R')
+  await page.press('Alt+U')
+  await page.press('F2')
   expect(focused()).toBe('Its title')
   await page.press('Escape')
   expect(focused()).toMatch(/^More/)
-  await page.press('Alt+M')
+  await page.press('Alt+U')
   await page.press('Escape')
   expect(focused()).toMatch(/^More/)
-  await page.press('Alt+M')
-  await page.press('Alt+X')
+  await page.press('Alt+U')
+  await page.press('Delete')
   expect(focused()).toMatch(/^Restore(?! under)/)
   await later(500)
   await page.press('Alt+W')
   expect(focused()).toMatch(/^More/)
   await later(500)
-  await page.press('Alt+M')
-  await page.press('Alt+X')
+  await page.press('Alt+U')
+  await page.press('Delete')
   await later(500)
-  await page.press('Alt+X')
+  await page.click(page.button('Restore under another title'))
   await page.press('Enter', page.the('input', 'Another title for it'))
   expect(focused()).toMatch(/^More/)
   await type(page, ' mine')
@@ -541,8 +553,8 @@ it('changes its title, kind, fields and place, each with its Undo', async () => 
     [`POST ${AT}/${ID}/kind`]: ({ body }: Asked) => ({ ...DOCS.kinded, was: 'decision', edit: 5, ...leaves(body as object)() }),
   })
   const rest = () => later(500) // two quick presses are one
-  await page.press('Alt+M')
-  await page.press('Alt+R')
+  await page.press('Alt+U')
+  await page.press('F2')
   await page.fill('Its title', 'Kept')
   await page.press('Enter')
   await page.press('Alt+Z')
@@ -556,18 +568,18 @@ it('changes its title, kind, fields and place, each with its Undo', async () => 
   expect([posted(page, 'kind'), now.kind]).toEqual([[{ kind: 'idea' }], 'decision'])
   await rest()
   await page.fill('Status', 'rejected')
-  await page.press('Alt+F')
+  await page.press('Alt+K')
   await page.press('Alt+Z')
   expect([posted(page, 'fields'), now.fields.status]).toEqual([[{ fields: { status: 'rejected' } }], 'accepted'])
   await rest()
-  await page.press('Alt+M')
-  await page.press('E')
+  await page.press('Alt+U')
+  await page.click(page.button('Archive'))
   expect(now.status).toBe('archived')
   await page.press('Alt+Z')
   expect(now.status).toBe('active')
   await rest()
-  await page.press('Alt+M')
-  await page.press('Alt+X')
+  await page.press('Alt+U')
+  await page.press('Delete')
   expect(now.status).toBe('trashed')
   await page.press('Alt+Z')
   expect(now.status).toBe('active')
@@ -575,18 +587,18 @@ it('changes its title, kind, fields and place, each with its Undo', async () => 
 
 it('compares two versions, only the lines that changed, and brings the older one back', async () => {
   const page = await show()
-  await page.press('Alt+I')
+  await page.press('Alt+S')
   const box = (version: number) => page.the('.version input', `Version ${version}`)
   await page.click(box(5))
   await page.click(box(3))
   await page.click(box(2)) // the third takes the place of the first
-  await page.press('Alt+P')
+  await page.press('Alt+W')
   expect(page.of('/diff')[0]?.query).toEqual({ a: '2', b: '3', context: '0' })
   expect(page.all('.diff > *').map((line) => line.textContent)).toEqual([
     'Line 1', '−removed: # Keep', '+added: # KeepCR', 'Line 3', '−removed: For five years.', '+added: For seven years.no newline',
   ])
   expect(page.the('dialog', 'Version 2').textContent).toContain('differ only in how they end')
-  await page.press('Alt+R')
+  await page.press('Alt+W')
   expect(posted(page, 'save')).toEqual([{ from_version: 2 }])
   expect(editor(page).state.doc.toString()).toBe('the text of 2\n')
   expect(page.text).not.toContain('was changed elsewhere')
@@ -608,7 +620,7 @@ it('shows one in the trash, which can be read and brought back under another tit
   const page = await show({ [`${AT}/${OLD}`]: DOCS.trashed, [`${AT}/${OLD}/versions`]: DOCS.versions, [`POST ${AT}/${OLD}/restore`]: {} }, OLD)
   expect(page.text).toContain('In the trash. It can be restored until 2027-01-21')
   expect(editor(page).state.readOnly).toBe(true)
-  await page.press('Alt+X')
+  await page.click(page.button('Restore under another title'))
   await page.fill('Another title for it', 'New plan')
   await page.press('Enter')
   expect(page.of(`${OLD}/restore`, 'POST').map(({ body }) => body)).toEqual([{ as_: 'New plan' }])
@@ -641,6 +653,6 @@ it('opens the document that was changed last from the navigation, and documents 
   expect(window.location.pathname).toBe(`/l/acme/documents/${ID}`)
   await page.click(page.button('Links'))
   expect(page.the('section.card', 'From this')).toBeTruthy()
-  await page.press('Alt+P') // Alt+L is the level's, up there
+  await page.press('Alt+L') // Alt+L is the level's, up there
   expect(page.the('section[aria-label=Links]', '').textContent).toContain('Pick what it links to')
 })

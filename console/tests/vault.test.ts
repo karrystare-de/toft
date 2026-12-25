@@ -144,6 +144,7 @@ describe('the list', () => {
   it('adds one again with the classification it had, which may be higher than what its tag gives', async () => {
     const page = await show('vault?show=archived', server([like('old-dwh', { classification: 'restricted' })]))
     await page.click(inRow(page, 'old-dwh', 'Add it again'))
+    await later(500)
     await page.press('Ctrl+Enter')
     expect(sent(page)[0]?.body).toMatchObject({ name: 'old-dwh', classification: 'restricted' })
   })
@@ -313,7 +314,7 @@ describe('a copy', () => {
   it('that nobody can tell of says so, and never that nothing is there', async () => {
     const words = ['toft can’t tell whether the secret of partner is on the clipboard', 'Copy something else now, so that it is not.'] as const
     const page = await show('vault/partner', server(), { [`POST ${LEVEL}/vault/profile/partner/copy`]: refused(500, 'CLIPBOARD_UNSURE', ...words) })
-    await page.press('Alt+C')
+    await page.press('Alt+P')
     for (const said of words) expect(notice(page)).toContain(said)
     expect(page.the('.vault-clip', '').textContent).toContain('toft can’t say whether partner’s secret is on the clipboard: copy something else to be sure')
     expect(page.text).not.toContain('On the clipboard for')
@@ -321,7 +322,7 @@ describe('a copy', () => {
   })
   it('that was refused for another reason leaves the card as it was', async () => {
     const page = await show('vault/partner', server(), { [`POST ${LEVEL}/vault/profile/partner/copy`]: refused(500, 'CLIPBOARD_FAILED', 'the clipboard did not take the secret: nothing of it is there', 'Try again.') })
-    await page.press('Alt+C')
+    await page.press('Alt+P')
     expect(notice(page)).toContain('nothing of it is there')
     expect(page.all('.vault-clip')).toEqual([])
   })
@@ -330,7 +331,7 @@ describe('a copy', () => {
     const { answers, world } = server()
     const copied = answers[`POST ${LEVEL}/vault/profile/partner/copy`] as (asked?: Asked) => object
     const page = await show('vault/partner', { answers }, { [`POST ${LEVEL}/vault/profile/partner/copy`]: () => ({ ...copied(), warnings }) })
-    await page.press('Alt+C')
+    await page.press('Alt+P')
     expect(notice(page)).toContain('Keep that terminal open for the next 30 seconds.')
     await later(10_000) // the notice is gone by then
     expect(notice(page)).toBe('')
@@ -509,6 +510,7 @@ describe('the page of one', () => {
     await page.fill('host', 'files2.example')
     await page.press('Ctrl+Enter')
     page.answers[`${LEVEL}/vault/profile/partner`] = () => new Promise(() => undefined)
+    await later(500)
     await page.click(page.the('dialog[role=alertdialog] button', 'Save'))
     expect(notice(page)).toContain('Saved partner')
     expect(page.all('dialog')).toEqual([])
@@ -557,6 +559,7 @@ describe('the page of one', () => {
     expect(sent(page)).toEqual([])
     expect((page.the('dialog input[placeholder*="app.db"]', '') as HTMLInputElement).value).toBe('/data/new.db')
     await page.press('Ctrl+Enter')
+    await later(500)
     await page.click(page.button('Change production'))
     expect(sent(page)[0]?.body).toEqual({ settings: { path: '/data/new.db', mode: 'ro' } })
   })
@@ -574,6 +577,7 @@ describe('the page of one', () => {
     const page = await show('vault/partner', server())
     await page.press('Alt+E')
     expect(dialog(page)).toContain('set, and kept as it is')
+    await later(500)
     await page.press('Ctrl+Enter')
     expect(sent(page)).toEqual([])
     expect(notice(page)).toContain('Nothing was changed in partner')
@@ -648,6 +652,7 @@ describe('the page of one', () => {
     await page.press('Delete')
     expect(dialog(page)).toContain('and its secret is deleted from the OS keyring. This can’t be undone: to use it again you add it again, secret included.')
     expect(dialog(page)).toContain('Nothing saved in acme names it.')
+    await later(500)
     await page.click(page.button('Archive it'))
     expect(notice(page)).toContain('Remove it with your keyring’s tool.')
     expect(notice(page)).not.toContain('its secret is deleted')

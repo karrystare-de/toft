@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
+import KeyHint from '../components/KeyHint.vue'
 import { pageIn, start } from '../levels'
 import { GLOBAL, GROUPS, RUNS, type Screen, screenAt, STORAGE } from '../screens'
 import { askFound, foundIn } from './findings'
@@ -44,6 +45,7 @@ const found = computed(() => (props.level ? foundIn.get(props.level) : 0))
         <span v-else-if="screen === STORAGE && found" class="badge">{{ found }}<span class="hidden"> found by Doctor</span></span>
       </RouterLink>
     </details>
+    <p class="muted nav-note"><KeyHint act="keys" said /> shows the keys of this page.</p>
     <p class="muted nav-note">Screens in grey are not built yet.</p>
   </nav>
 </template>

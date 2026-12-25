@@ -78,12 +78,12 @@ const cannot = computed(() => (saving.value ? 'It is being saved' : name.value.t
     <p v-if="params[DRY_RUN] === true" class="small">It was a dry run, and each run of the preset is one until its form says otherwise.</p>
     <ErrorBox v-if="refused" :issue="refused" />
     <p v-if="mayReplace" class="row">
-      <KeyButton keys="Alt+R" look="danger" :unavailable="cannot" @press="save(true)">Replace it</KeyButton>
+      <KeyButton act="yes" look="danger" :unavailable="cannot" @press="save(true)">Replace it</KeyButton>
       <span class="small">What it calls now is replaced, and toft keeps no copy of that.</span>
     </p>
     <div class="row ends">
-      <KeyButton keys="Escape" @press="emit('cancel')">Cancel</KeyButton>
-      <KeyButton keys="Enter" look="main" :unavailable="cannot" @press="save()">Save</KeyButton>
+      <KeyButton act="cancel" @press="emit('cancel')">Cancel</KeyButton>
+      <KeyButton act="doIt" look="main" :unavailable="cannot" @press="save()">Save</KeyButton>
     </div>
   </FormBox>
 </template>

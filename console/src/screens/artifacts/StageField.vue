@@ -52,8 +52,8 @@ followLost(other, () => list.value) // the button goes once it is moved
       </select>
     </label>
     <StagePill v-if="artifact.stage" :stage="artifact.stage" />
-    <KeyButton v-if="other" keys="Alt+M" small look="main" :unavailable="making" @press="move">Move to {{ inWords(picked) }}</KeyButton>
-    <ConfirmBox v-if="asking" title="Something of it is still open." keep="Cancel" act="Move anyway" @keep="asking = null" @act="go(asking, unfinished)">
+    <KeyButton v-if="other" act="setPicked" small look="main" :unavailable="making" @press="move">Move to {{ inWords(picked) }}</KeyButton>
+    <ConfirmBox v-if="asking" title="Something of it is still open." keep="Cancel" does="Move anyway" @keep="asking = null" @act="go(asking, unfinished)">
       <ul><li v-for="one in unfinished" :key="one.code">{{ visible(one.message) }}</li></ul>
     </ConfirmBox>
   </div>

@@ -93,6 +93,7 @@ describe('a run again', () => {
     const button = page.button('Re-run')
     button.focus()
     await page.press('Alt+R')
+    await later(500)
     await page.press('Ctrl+Enter')
     expect(page.the('dialog .problem', '').textContent).toContain('Give it again')
     expect(document.activeElement).toBe(value(page, 'text'))
@@ -291,7 +292,7 @@ describe('a preset of a run', () => {
     expect(name.value).toMatch(/^storage_create_[a-z0-9_]+$/)
     expect(page.the('dialog', 'Save as preset').textContent).toContain('storage.create')
     await page.fill('Name', 'daily')
-    await page.press('Enter')
+    await page.press('Ctrl+Enter')
     expect(page.of('/presets', 'POST').map(({ body }) => body)).toEqual([{ name: 'daily', run_id: RUN.run_id }])
     expect(inBox(page)).toEqual([])
     expect(notice(page)).toContain('Saved the preset daily (runs.preset_save).')
@@ -304,11 +305,12 @@ describe('a preset of a run', () => {
     await page.press('Alt+P')
     expect(page.the('dialog', '').textContent).toContain('asked for each time it runs: settings')
     expect(page.the('dialog', '').textContent).toContain('It was a dry run, and each run of the preset is one')
-    await page.press('Enter')
+    await later(500)
+    await page.press('Ctrl+Enter')
     expect(page.the('dialog .error', '').textContent).toContain('Pick another name.')
     expect(inBox(page)).toHaveLength(1)
     await page.fill('Name', ' ')
-    expect(page.button('SaveEnter').getAttribute('aria-disabled')).toBe('true')
+    expect(page.button('SaveCtrlEnter').getAttribute('aria-disabled')).toBe('true')
   })
 })
 
@@ -381,7 +383,7 @@ describe('the presets', () => {
     const form = { ...whole, name: 'backup.restore', saved_at, dry_run: true, fields: [...whole.fields.filter(({ name }) => name !== 'dry_run'), field], values: { ...whole.values, dry_run: 'yes' } }
     const page = await open('/l/acme/presets/say-why', { ...PRESETS, [`${own}/run`]: form })
     expect(page.text).toContain('Kept as a dry run')
-    expect(page.all('.run-form button').map(({ textContent }) => textContent)).not.toContain('Dry runAlt+I')
+    expect(page.all('.run-form button').map(({ textContent }) => textContent)).not.toContain('Dry runAltW')
     page.answers[`${LEVEL}/started/S1`] = { ...STARTED, run_id: null }
     await page.press('Ctrl+Enter')
     expect(page.all('.note')).toEqual([]) // it restores nothing

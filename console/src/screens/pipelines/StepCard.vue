@@ -81,7 +81,7 @@ const detailOf = (place: number) => props.told?.verdicts.find((one) => one.step 
     <span class="pill is-quiet">{{ visible(step.op) }}</span>
     <span v-if="pill.label" class="pill" :class="pill.look">{{ pill.label }}</span>
     <span class="grow" />
-    <KeyButton keys="Alt+S" small @press="emit('all')">Every step</KeyButton>
+    <KeyButton act="everything" small @press="emit('all')">Every step</KeyButton>
   </div>
   <ErrorBox v-if="why" :issue="why" />
   <dl>

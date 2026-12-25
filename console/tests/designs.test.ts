@@ -213,7 +213,7 @@ it('makes one from a template and opens it; its Undo puts it in the trash', asyn
   const page = await fresh('', asMade)
   expect(page.button('Create and open').getAttribute('aria-disabled')).toBe('true')
   await change(template(page, 'api'))
-  await page.press('Alt+Q')
+  await page.press('Alt+N')
   expect(document.activeElement?.closest('label')?.textContent).toContain('Title')
   await page.fill('Title', '  Orders extract ')
   await page.press('Ctrl+Enter')
@@ -415,7 +415,7 @@ it('shows its stage, its baseline, its sections and its checklist around the tex
   expect(lines(page, '.topic .row:first-child')).toEqual(['Security1 of 3', 'Failure handling0 of 3', 'Operability0 of 3', 'Data0 of 3', 'This design0 of 1'])
   expect(page.all('.topic b').length).toBe(5)
   expect(page.the('.design-section', 'Decision').textContent).toContain('empty')
-  await page.press('Alt+Q')
+  await page.press('Alt+B')
   expect(page.all('.checklist-line')).toEqual([])
 })
 
@@ -494,7 +494,7 @@ it('takes lines of its own, gives back the text of one that was refused, and tak
   expect(document.activeElement?.getAttribute('aria-label')).toBe('Add a line for this design')
   page.answers[`POST ${AT}/${ID}/lines/add`] = Response.json(REALS.secret, { status: 400 })
   await page.fill('Add a line for this design', 'password=x')
-  await page.press('Alt+P')
+  await page.press('Enter')
   expect(page.text).toContain('looks like it holds a secret')
   expect(page.the('.add-line input', '')).toMatchObject({ value: 'password=x' })
   // only its own lines can go
@@ -507,7 +507,7 @@ it('takes lines of its own, gives back the text of one that was refused, and tak
 it('asks before any later stage while something is open still, names it, and leads to it', async () => {
   const page = await design()
   const stage = (name: string) => page.the('.design-stages button', name)
-  await page.press('Alt+I')
+  await page.press('Alt+S')
   stage('validated').focus()
   await page.click(stage('validated'))
   const said = page.the('dialog', '').textContent
@@ -583,7 +583,7 @@ it('says which initiatives it belongs to, and puts it in one, in place of the on
   })
   const field = () => page.the('[role=group]', 'Initiative')
   expect(field().querySelector('a')?.getAttribute('href')).toBe(`/l/acme/initiatives/${MOVED}`)
-  await page.press('Alt+C')
+  await page.press('Alt+N')
   await settled()
   const box = page.the('.picker input', '')
   await later(300)
@@ -596,7 +596,8 @@ it('says which initiatives it belongs to, and puts it in one, in place of the on
   // the key is the menu's while that is open
   const copied = vi.fn(() => Promise.resolve())
   vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: copied } })
-  await page.press('Alt+M')
+  await page.press('Alt+U')
+  expect(page.the('.menu button', 'Copy link')).toBeTruthy()
   await page.press('Alt+C')
   expect(copied).toHaveBeenCalledTimes(1)
   expect(page.all('.form-row')).toEqual([])
@@ -667,7 +668,7 @@ it('makes another change of the document after a move that is on its way, and le
   const { page, going, press, asked } = await moving()
   page.answers[`POST ${TEXTS}/${ID}/archive`] = {}
   await press('researching')
-  await page.press('Alt+M')
+  await page.press('Alt+U')
   await page.click(page.button('Archive'))
   expect(page.of(`${ID}/archive`, 'POST')).toEqual([])
   expect(page.the('.design-stages button', 'designed').textContent).toContain('A change of it is being made')
@@ -691,7 +692,7 @@ it('has one baseline: another version takes it over, it can be taken off, and wh
   expect(page.of('/diff')[0]?.query).toMatchObject({ a: '2', b: '3' })
   expect(page.the('dialog', 'The baseline, version 2 → version 3').textContent).not.toContain('Bring back')
   await page.press('Escape')
-  await page.press('Alt+I')
+  await page.press('Alt+S')
   expect(page.all('.version .pill').length).toBe(1)
   await page.click(page.button('Mark as baseline: version 3'))
   expect(posted(page, 'baseline')).toEqual([{ to_version: 3 }])
@@ -705,7 +706,7 @@ it('has one baseline: another version takes it over, it can be taken off, and wh
   expect(posted(page, 'baseline').at(-1)).toEqual({ clear: true })
   expect(page.text).toContain('No baseline yet')
   await later(1000)
-  await page.press('Alt+W')
+  await page.click(page.button('Mark version'))
   expect(posted(page, 'baseline').at(-1)).toEqual({ to_version: 3 })
 })
 
@@ -770,7 +771,7 @@ it('says what the server says of a draft that is no part of the version marked',
   const answers = ofDesign()
   const mark = answers[`POST ${AT}/${ID}/baseline`] as (asked: Asked) => object
   const page = await design({ ...answers, [`POST ${AT}/${ID}/baseline`]: (asked: Asked) => ({ ...mark(asked), note: 'its draft is no part of that version' }) })
-  await page.press('Alt+I')
+  await page.press('Alt+S')
   await type(page, ' More.')
   await page.click(page.button('Mark as baseline: version 3'))
   expect(posted(page, 'draft').length).toBe(1) // so that the server knows of it
@@ -821,8 +822,8 @@ it('shows personal’s read-only in a tenant: nothing of it can be changed', asy
   expect(page.all('.add-line, .checklist-line button')).toEqual([])
   expect(page.the('[role=group]', 'Initiative').querySelectorAll('button').length).toBe(0)
   expect(page.all('.design-stages button').every((one) => one.getAttribute('aria-disabled') === 'true')).toBe(true)
-  await page.press('Alt+W')
-  await page.press('Alt+I')
+  await page.press('Alt+W') // marks a version of one's own
+  await page.press('Alt+S')
   expect(page.all('.version-mark button')).toEqual([])
   expect(page.asked.filter(({ method, path }) => method === 'POST' && !path.endsWith('/visit'))).toEqual([])
 })
@@ -857,7 +858,7 @@ it('asks nothing about a design of a note, and leads from it to a new design', a
   expect(page.of(`/designs/${ID}`)).toEqual([])
   expect(page.text).toContain('Knowledge base')
   expect(page.all('.design-base, .design-sections, .design-stages')).toEqual([])
-  await page.press('Alt+M')
+  await page.press('Alt+U')
   expect(page.link('Make a design of it…').getAttribute('href')).toBe(`/l/acme/designs/new?from=${ID}`)
 })
 

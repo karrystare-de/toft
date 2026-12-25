@@ -52,8 +52,8 @@ const discard = () => alone(async () => {
     <SqlEditor :model-value="state.text.sql" label="What you typed for the query of before" :engine="left.engine" read-only />
     <div class="row">
       <RouterLink v-if="now" class="button" :to="pageIn(level, 'queries', now)">Go on with it in {{ visible(now) }}</RouterLink>
-      <KeyButton keys="Alt+B" look="main" :unavailable="fixed || making" @press="saving = true">Save it under a new name…</KeyButton>
-      <KeyButton keys="Alt+W" :unavailable="fixed || making" @press="discard">Discard it</KeyButton>
+      <KeyButton act="add" look="main" :unavailable="fixed || making" @press="saving = true">Save it under a new name…</KeyButton>
+      <KeyButton act="discard" :unavailable="fixed || making" @press="discard">Discard it</KeyButton>
     </div>
     <SaveAs v-if="saving" :level="level" :left="left" @cancel="saving = false" />
   </div>

@@ -15,15 +15,15 @@ const router = useRouter()
         <span class="open-tab-name">{{ tab.name }}</span>
       </KeyButton>
       <KeyButton
-        v-bind="tab === current ? { keys: 'Alt+Delete' } : { alike: true }" look="icon" small
+        v-bind="tab === current ? { act: 'closeTab' } : { alike: true }" look="icon" small
         :label="`Close ${tab.name}`" @press="closeTab(router, tab)"
       >
         <ShapeIcon shape="close" />
       </KeyButton>
     </span>
     <span class="row tight">
-      <KeyButton keys="Alt+PageUp" look="icon" small label="The tab before" @press="nextTab(router, -1)"><ShapeIcon shape="back" /></KeyButton>
-      <KeyButton keys="Alt+PageDown" look="icon" small label="The next tab" @press="nextTab(router, 1)"><ShapeIcon shape="forward" /></KeyButton>
+      <KeyButton act="tabBefore" look="icon" small label="The tab before" @press="nextTab(router, -1)"><ShapeIcon shape="back" /></KeyButton>
+      <KeyButton act="nextTab" look="icon" small label="The next tab" @press="nextTab(router, 1)"><ShapeIcon shape="forward" /></KeyButton>
     </span>
   </div>
 </template>

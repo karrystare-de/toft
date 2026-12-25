@@ -89,7 +89,7 @@ const gc = computed(() => `${start.value?.toft ?? 'toft'} --tenant ${props.level
             <p class="muted">This empties it of what is older than 7 days:</p>
             <CommandLine :command="gc" />
           </template>
-          <div><KeyButton keys="Alt+E" look="danger" :unavailable="cannotEmpty" @press="emptying = true">Empty trash…</KeyButton></div>
+          <div><KeyButton alike look="danger" :unavailable="cannotEmpty" @press="emptying = true">Empty trash…</KeyButton></div>
         </section>
       </div>
     </div>

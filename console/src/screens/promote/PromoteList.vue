@@ -12,7 +12,7 @@ import LevelDot from '../../components/LevelDot.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import { choicesFrom } from '../../counts'
 import { useFilters } from '../../filters'
-import { useKey } from '../../keys'
+import { useFilterKey } from '../../keys'
 import { pageIn, start } from '../../levels'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
@@ -33,7 +33,7 @@ const { filters, filtered, clear, one, typing } = useFilters(['type'], ['text'])
 const text = typing('text')
 const type = one('type')
 const textBox = useTemplateRef('textBox')
-useKey(() => 'Alt+Q', () => textBox.value?.focus())
+useFilterKey(() => textBox.value)
 
 const question = () => ({ text: filters.value.text, type: filters.value.type })
 const listed = shallowRef<{ of: string; answer: Listed } | null>(null)
@@ -118,9 +118,9 @@ const cannot = computed(() => {
       <label class="field grow">
         <ShapeIcon shape="search" />
         <input ref="textBox" v-model="text" type="search" aria-label="Find what you wrote" maxlength="200" autocomplete="one-time-code" form="nowhere" placeholder="Find what you wrote">
-        <KeyHint keys="Alt+Q" />
+        <KeyHint act="filter" />
       </label>
-      <ChoiceRow v-model="type" name="Type" keys="Alt+Y" :choices="choices" chips />
+      <ChoiceRow v-model="type" name="Type" act="type" :choices="choices" chips />
     </div>
     <div v-if="rows.length" class="scroll" :class="{ stale: loading }">
       <table class="written" :aria-label="`What you wrote in ${name}`">
@@ -139,7 +139,7 @@ const cannot = computed(() => {
       </table>
     </div>
     <EmptyState v-else-if="listed && !loading" :title="none">
-      <KeyButton v-if="filtered" keys="Alt+X" @press="clear">Show all</KeyButton>
+      <KeyButton v-if="filtered" act="clearFilters" @press="clear">Show all</KeyButton>
       <span v-else>Your documents, saved queries and pipelines, presets and projects show here.</span>
     </EmptyState>
     <p v-else-if="!failure" class="muted">Asking for what you wrote in {{ name }}…</p>
@@ -174,8 +174,8 @@ const cannot = computed(() => {
         <b>{{ picked.length ? `${counted(picked.length, 'thing')} picked` : 'Nothing picked yet.' }}</b>
         {{ ' ' }}<span class="muted">{{ picked.length ? pickedNames : 'Tick what you want to take with you.' }}</span>
       </span>
-      <KeyButton v-if="picked.length" keys="Alt+U" @press="promote.empty">Pick none</KeyButton>
-      <KeyButton keys="Alt+S" look="main" :unavailable="cannot" @press="emit('scan')">Scan them</KeyButton>
+      <KeyButton v-if="picked.length" act="pickNone" @press="promote.empty">Pick none</KeyButton>
+      <KeyButton act="scan" look="main" :unavailable="cannot" @press="emit('scan')">Scan them</KeyButton>
     </div>
   </section>
 </template>

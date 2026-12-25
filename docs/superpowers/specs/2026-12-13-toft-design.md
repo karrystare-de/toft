@@ -7876,7 +7876,7 @@ whatever ends it.
     else, so the console's policy names no port (see "Security").
   - **What the two pages tell each other**: a script that the server puts into JupyterLab's page says
     which notebook is in front and what is not saved, and hands over the console's keys: `Ctrl+K`,
-    `Ctrl+Shift+Space`, `Alt+1` to `Alt+9`, and `Alt+E`, which leaves the frame. Every other key is
+    `Ctrl+Shift+Space`, `Alt+1` to `Alt+9`, `F1`, and `Alt+E`, which leaves the frame. Every other key is
     JupyterLab's. It can come from a cell too, so the console takes nothing else from it.
   - **It stays while the console's page does**: a level that is left keeps its frame, hidden and out
     of reach, with its unsaved cells. Stopping it saves first and names what can't be saved. What
@@ -8118,6 +8118,60 @@ that opens a third of a second after G. Quick capture has none, as it has a key 
 
 No page takes Alt+I while a text of several lines has the cursor: Edge keeps it for itself there, and
 the page hears no key at all after it *(tried in Edge on 2026-12-25)*.
+
+The acts that several screens have and the table does not name *(call, ticket 113)*. They keep to the
+table, then to the approved boards, then to the key that most screens had, then to a first letter. An
+act that can't get a good key has none: Tab goes to its button, and Enter presses it. In Quick capture
+Alt+T makes a note a task *(owner)* and does not try again: that box is over the page, and no key of
+the page works under it.
+
+| Act | Key |
+|---|---|
+| The yes of a question, and of a form of one line; leave it | Enter; Esc |
+| The yes that Enter must not give: archive a profile, the second yes, save over what is there | Alt+Y |
+| New; use Personal's here | Alt+N |
+| Edit the text of this page or the thing itself; into a document's text; in and out of JupyterLab | Alt+E |
+| More actions (the menu of a page) | Alt+U |
+| Copy the link; copy as a command or a call; copy a text | Alt+C; Alt+G; Alt+Y |
+| Add a link; a tag; put it in an initiative; pin it | Alt+L; Alt+G; Alt+N; Alt+P |
+| Set what was picked beside the button: a kind, a stage, the fields of several tasks | Alt+K |
+| Restore, unarchive, make an older one the latest | Alt+W |
+| Compare, see what changed | Alt+W |
+| Dry run, see what would change | Alt+W |
+| Cancel what runs, close a cursor | Alt+C |
+| Open its run; open it in VS Code | Alt+O |
+| Test code; check a contract or a connection | Alt+S; Alt+K |
+| Go on with mine; with the other; discard what was typed | Alt+Y; Alt+N; Alt+L |
+| Save as a preset | Alt+P |
+| Previous; next; the newest | Alt+P; Alt+F; Alt+N |
+| Show everything, after a part of it | Alt+E |
+| Columns; the other view of a list; let go of what is picked | Alt+O; Alt+B; Alt+C |
+| Filters: kind, type, status, stage, level, when | Alt+K, Alt+Y, Alt+U, Alt+S, Alt+L, Alt+W |
+
+Two acts with one key never stand on one page at the same time: one of them has no key there.
+What one screen has alone stands with all others in `console/src/acts.ts`, the one place that names a
+key. A button says its act, not its key.
+
+- **Del** is for what takes a thing off its list for good or for 30 days. Where a page has the trash
+  and the archive, Archive has no key. It takes the thing that the page is about, and only while that
+  has the focus (its title, its buttons, its open menu) or nothing has. In every list, card, panel and
+  text, and on a link, a person who presses it means another thing: it does nothing there, and F1 says
+  that it waits. **Closing a tab is Alt+End**, not Alt+Del: a thumb that leaves Alt too soon would trash
+  what the tab shows.
+- **The yes is never on the key that asked.** A key that is held asks once.
+- **What ends, deletes, discards or replaces something asks, or leaves an Undo**, at the first press:
+  its letter is a harmless act's on another page. `HARMS` in that file names these acts, and a test
+  presses each. What does neither has no key: empty the trash, prune backups, uninstall from a runtime,
+  undo a run on its own page, format or build a project, start a form over. Alt+C ends at once only what reads:
+  a job that looks through a table, a cursor.
+- **No box takes a yes for half a second** after what it asks can be read, by its key or by a click: the
+  second of two quick presses was no answer. It counts anew when a dry run has said what it would do, and
+  when a second question comes. A form that something was typed in has been read *(call)*.
+- **The console's own keys** are no page's: Alt+0 to 9, Alt+← and →, Alt+PgUp and PgDn, Alt+End,
+  Alt+A a new tab, Alt+J beside, Alt+V the other side, Alt+T try again, Alt+D what a notice offers,
+  Alt+H hide it.
+- **The browser's own** are taken by nothing: the test lists them, with Alt+I. Alt+D, Alt+E and Alt+F
+  open its address or its menu only where a page leaves them alone.
 
 ### What the screen review settled *(owner, 2026-12-25)*
 

@@ -148,7 +148,7 @@ describe('what is searched', () => {
     await page.press('Ctrl+K')
     await page.fill('Search and commands', `${WORDS}s`)
     await later(1000)
-    await page.press('Alt+A') // all results
+    await page.press('Alt+S') // all results
     expect([location.pathname, looked(), page.all('.palette')]).toEqual(['/l/acme/search', `${WORDS}s`, []])
     await page.click(page.link('Global'))
     await page.click(page.the('nav a', 'Search and commands'))

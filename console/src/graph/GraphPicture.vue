@@ -13,6 +13,7 @@ import { besideName, calledOf, nameOf, tipOf } from './look'
 import { keepPlaces, placesOf } from './places'
 import type { GraphLink, GraphNode } from './shapes'
 import { type Arrow, isArrow, toward, WHERE } from './walk'
+import { usePartKeys } from '../keys'
 import { labelOf } from '../levels'
 import { visible } from '../text'
 
@@ -167,6 +168,13 @@ function keyed(event: KeyboardEvent): void {
   event.preventDefault()
 }
 const CLOSER = 1.25
+usePartKeys({
+  name: 'In the graph', at: () => box.value, later: 'Tab goes into the graph. F1 there shows its keys.',
+  lines: () => (at.value === null
+    ? [['Start in the middle', 'Space'], ...WALK]
+    : [['Follow a link that way', 'ArrowUp | ArrowDown | ArrowLeft | ArrowRight'], ['To the nearest that way', 'Shift+ArrowUp | Shift+ArrowDown | Shift+ArrowLeft | Shift+ArrowRight'], ['Open it', 'Enter'], ['Let it go', 'Escape'], ...WALK]),
+})
+const WALK = [['First by name, last by name', 'Home | End'], ['The one before, the next one', 'PageUp | PageDown'], ['Closer, further, all of it', '+ | - | 0']] as const
 const focus = () => box.value?.focus({ preventScroll: true })
 defineExpose({
   focus, go, scale, toFirst: () => { go(through.value[0]?.id); focus() }, closer: () => drawing.value?.zoom(CLOSER), further: () => drawing.value?.zoom(1 / CLOSER),

@@ -153,7 +153,7 @@ const newer = computed(() => artifact.value?.superseded_by ?? null)
     <ErrorBox v-else-if="failure" :issue="failure" />
     <template v-if="file && !gone">
       <AddPlace ref="place" :level="level" @begun="router.push(pageIn(level, 'library'))" />
-      <CopyingCard :queue="queue" alike />
+      <CopyingCard :queue="queue" />
       <div v-if="theirs" class="personal-note">
         <span class="grow"><b>Personal · read-only in {{ name }}.</b> Documents here can show it<template v-if="file.embed"> with <code>{{ visible(file.embed) }}</code></template>; its title, source and tags are changed in Personal.</span>
         <RouterLink class="button" :to="pageIn('personal', 'library', bareOf(file.id))">Open in Personal</RouterLink>
@@ -161,16 +161,16 @@ const newer = computed(() => artifact.value?.superseded_by ?? null)
       <div v-if="trashed" class="warnings stack trash-note">
         <div class="row">
           <span class="grow"><b>In the trash.</b> It goes for good on <span :title="wholeMoment(file.restore_by)">{{ goneOn(file.restore_by) }}</span>.</span>
-          <KeyButton v-if="!wasNaming && !theirs" ref="restoreButton" keys="Alt+W" look="main" :unavailable="notActive(level) ?? making" @press="acts.restore()">Restore</KeyButton>
+          <KeyButton v-if="!wasNaming && !theirs" ref="restoreButton" act="restore" look="main" :unavailable="notActive(level) ?? making" @press="acts.restore()">Restore</KeyButton>
         </div>
-        <RenameFile v-if="wasNaming" :begin="title" act="Restore as this" :making="making" :taken="taken" @save="acts.restore" @anyway="acts.restore($event, true)" @typed="acts.forgive" @cancel="keepAway" />
+        <RenameFile v-if="wasNaming" :begin="title" does="Restore as this" :making="making" :taken="taken" @save="acts.restore" @anyway="acts.restore($event, true)" @typed="acts.forgive" @cancel="keepAway" />
         <ErrorBox v-else-if="taken" :issue="taken.failure" />
       </div>
       <p v-else-if="file.status === 'superseded'" class="warnings">
         A newer one took its place<template v-if="newer">: <RouterLink :to="pageIn(level, 'library', newer.id)">{{ visible(bareOf(newer.name ?? newer.id)) }}</RouterLink></template>. Documents that name this one still show this one.
       </p>
       <p v-else-if="file.status === 'archived'" class="warnings"><b>Archived.</b> It is out of the list; the documents that name it still show it.</p>
-      <div class="row top">
+      <div class="row top" data-del>
         <div class="stack of-file grow">
           <div class="row">
             <TypeSign :name="file.name" :kind="file.kind" :type="file.type" />
@@ -183,16 +183,16 @@ const newer = computed(() => artifact.value?.superseded_by ?? null)
           </div>
         </div>
         <div class="row">
-          <KeyButton keys="Alt+C" :look="trashed ? 'plain' : 'main'" :unavailable="file.embed ? null : 'Another file has its title now: rename one of them first'" @press="copyEmbed">Copy ![[…]]</KeyButton>
-          <KeyButton keys="Alt+S" :unavailable="file.missing ? 'Its file is missing: give it again first' : trashed ? 'It is in the trash: restore it first' : null" @press="download">Download</KeyButton>
+          <KeyButton act="copyText" :look="trashed ? 'plain' : 'main'" :unavailable="file.embed ? null : 'Another file has its title now: rename one of them first'" @press="copyEmbed">Copy ![[…]]</KeyButton>
+          <KeyButton act="saveCopy" :unavailable="file.missing ? 'Its file is missing: give it again first' : trashed ? 'It is in the trash: restore it first' : null" @press="download">Download</KeyButton>
           <template v-if="!trashed">
-            <KeyButton ref="renameButton" keys="Alt+R" :unavailable="fixed ?? (renaming ? 'Its title is below' : null)" @press="start">Rename</KeyButton>
+            <KeyButton ref="renameButton" act="rename" :unavailable="fixed ?? (renaming ? 'Its title is below' : null)" @press="start">Rename</KeyButton>
             <FileMenu ref="more" :level="level" :file="file" :fixed="fixed" :making="making" @link="copyLink" @archive="acts.toggleArchive" @trash="acts.trash" />
           </template>
         </div>
       </div>
       <div v-if="renaming" class="card">
-        <RenameFile :begin="title" act="Rename" :making="making" :taken="taken" @save="rename" @anyway="rename($event, true)" @typed="acts.forgive" @cancel="renamed">
+        <RenameFile :begin="title" does="Rename" :making="making" :taken="taken" @save="rename" @anyway="rename($event, true)" @typed="acts.forgive" @cancel="renamed">
           <span class="muted small">Documents that name it by its title follow. The file keeps its own name, <span class="mono">{{ visible(file.name) }}</span>.</span>
           <span v-if="level === 'personal'" class="small waits">Documents of tenants keep its old title, as Personal reads no tenant. They go on showing it by that one.</span>
         </RenameFile>
@@ -209,9 +209,9 @@ const newer = computed(() => artifact.value?.superseded_by ?? null)
               <span>{{ inPlaceOf(file) }} <span class="as-link">Open it</span></span>
             </div>
           </section>
-          <UsesCard :level="level" :file="file" :links="artifact?.links ?? []" />
+          <UsesCard :level="level" :file="file" :links="artifact?.links ?? []" :keyless="file.kind === 'text' && !file.missing && !trashed" />
           <div v-if="artifact" class="stack">
-            <div v-if="!linking" class="row ends"><KeyButton ref="linkButton" keys="Alt+L" small :unavailable="fixed" @press="linking = true">Add a link</KeyButton></div>
+            <div v-if="!linking" class="row ends"><KeyButton ref="linkButton" act="addLink" small :unavailable="fixed" @press="linking = true">Add a link</KeyButton></div>
             <LinksCard v-model:adding="linking" :level="level" :artifact="artifact.artifact" :links="links" :types="words.links" :fixed="fixed" :change="acts.changeArtifact" />
           </div>
         </div>

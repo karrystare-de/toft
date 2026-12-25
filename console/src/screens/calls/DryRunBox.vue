@@ -12,7 +12,7 @@ import type { Calls, Ended } from './calls'
 
 const props = defineProps<{
   calls: Calls; operation: string; params: Record<string, unknown>
-  title: string; keep: string; act: string; danger?: boolean
+  title: string; keep: string; does: string; danger?: boolean
   /** What it is in the page's list of calls. */
   says: string
   /** Why there is nothing to do, by what the dry run said; null when there is something. */
@@ -40,8 +40,9 @@ async function begin(): Promise<void> {
   beginning.value = true
   const again = asks.value.length > 0
   let more = await props.calls.begin(props.operation, props.params, props.says, asks.value)
-  // the press was the answer to that: the reader had what it would do before them
-  if (more.length && !again) more = await props.calls.begin(props.operation, props.params, props.says, more)
+  // the press was the answer to the one sentence that an operation of danger asks itself: the box says
+  // the same in its own words. Whatever else the server asks (that it is production, say) shows first
+  if (props.danger && more.length === 1 && !again) more = await props.calls.begin(props.operation, props.params, props.says, more)
   beginning.value = false
   if (!more.length) return emit('done')
   asks.value = more
@@ -64,12 +65,12 @@ async function begin(): Promise<void> {
       </template>
     </div>
     <div class="row ends">
-      <KeyButton keys="Escape" @press="emit('done')">{{ failure || none() ? 'Close' : keep }}</KeyButton>
+      <KeyButton act="cancel" @press="emit('done')">{{ failure || none() ? 'Close' : keep }}</KeyButton>
       <KeyButton
-        v-if="would && !none()" :key="asks.length ? 'again' : 'first'" :keys="asks.length ? 'Alt+Y' : 'Enter'" :look="danger ? 'danger-main' : 'main'"
+        v-if="would && !none()" :key="asks.length ? 'again' : 'first'" :act="asks.length ? 'yes' : 'confirm'" :look="danger ? 'danger-main' : 'main'"
         :unavailable="beginning ? 'It is being started' : calls.busy(operation)" @press="begin"
       >
-        {{ asks.length ? `Yes, ${act.toLowerCase()}` : act }}
+        {{ asks.length ? `Yes, ${does.toLowerCase()}` : does }}
       </KeyButton>
     </div>
   </FormBox>

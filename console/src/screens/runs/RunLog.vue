@@ -98,12 +98,12 @@ const said = computed(() => {
     <div class="log-head">
       <h2>Log</h2>
       <span class="muted small grow">{{ said }}</span>
-      <KeyButton v-if="running" keys="F" small :on="follow" @press="follow = !follow">
+      <KeyButton v-if="running" act="follow" small :on="follow" @press="follow = !follow">
         <span class="dot" :class="{ on: follow }" />{{ follow ? 'Following' : 'Follow' }}
       </KeyButton>
-      <KeyButton v-if="startsAt(held) > first" keys="Alt+E" small @press="goBack">Earlier</KeyButton>
-      <KeyButton v-if="!atEnd && !follow" keys="Alt+N" small @press="newest">Newest</KeyButton>
-      <KeyButton keys="Alt+Y" small :unavailable="held.length ? null : 'There is nothing to copy'" @press="copy">
+      <KeyButton v-if="startsAt(held) > first" act="earlier" small @press="goBack">Earlier</KeyButton>
+      <KeyButton v-if="!atEnd && !follow" act="newest" small @press="newest">Newest</KeyButton>
+      <KeyButton act="copyText" small :unavailable="held.length ? null : 'There is nothing to copy'" @press="copy">
         {{ copied ? 'Copied' : 'Copy' }}
       </KeyButton>
     </div>

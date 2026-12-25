@@ -104,7 +104,7 @@ async function started(id: string): Promise<void> {
   <FormBox :title="`New project in ${visible(labelOf(level))}`" @cancel="emit('cancel')">
     <RunForm
       v-if="form" :level="level" :form="form" :at="['commands', 'storage.create', 'start']" :keeps="keeps" :shown="['kind', 'python', 'classification', 'purpose']" :sends="sends" :wrong-in="wrongIn"
-      :waits="going" act="Create project" in-box @started="started" @cancel="emit('cancel')"
+      :waits="going" does="Create project" in-box @started="started" @cancel="emit('cancel')"
     >
       <template #command>
         <p v-if="place?.said" class="small" :class="{ 'project-bad': place.refused }" role="status">{{ visible(place.said) }}</p>
@@ -114,6 +114,6 @@ async function started(id: string): Promise<void> {
     <p v-else-if="!errors.length" class="muted">Asking for the form…</p>
     <p v-if="going" class="muted" role="status">It is being made…</p>
     <ErrorBox v-for="(issue, at) in errors" :key="at" :issue="issue" />
-    <div v-if="!form" class="row ends"><KeyButton keys="Escape" @press="emit('cancel')">Cancel</KeyButton></div>
+    <div v-if="!form" class="row ends"><KeyButton act="cancel" @press="emit('cancel')">Cancel</KeyButton></div>
   </FormBox>
 </template>

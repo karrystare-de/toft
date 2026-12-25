@@ -3,7 +3,6 @@
 import { nextTick, ref, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
-import OwnKeys from '../../components/OwnKeys.vue'
 import { useKey } from '../../keys'
 import { pageIn } from '../../levels'
 import type { LibraryFile } from './shapes'
@@ -20,24 +19,23 @@ async function toggle(): Promise<void> {
   else button.value?.focus()
 }
 async function pick(act: () => void): Promise<void> {
-  await toggle()
+  if (open.value) await toggle()
   act()
 }
-useKey(() => (open.value ? 'Escape' : undefined), toggle)
+useKey(() => (open.value ? 'cancel' : undefined), toggle, { does: () => 'Close the menu' })
 defineExpose({ focus: () => button.value?.focus() })
 </script>
 
 <template>
   <div class="menu-place">
-    <KeyButton ref="button" keys="Alt+M" :aria-expanded="open" @press="toggle">More</KeyButton>
-    <OwnKeys v-if="open">
-      <div ref="menu" class="menu of-file" role="group" aria-label="More actions">
-        <KeyButton keys="Alt+K" @press="pick(() => emit('link'))">Copy the link to this page</KeyButton>
-        <RouterLink :to="pageIn(level, 'artifacts', file.id)">Its artifact page: what touched it, supersede</RouterLink>
-        <hr>
-        <KeyButton keys="E" :unavailable="fixed ?? making ?? (file.status === 'superseded' ? 'It is superseded: its artifact page takes that back' : null)" @press="pick(() => emit('archive'))">{{ file.status === 'archived' ? 'Unarchive' : 'Archive' }}</KeyButton>
-        <KeyButton keys="Alt+X" look="danger" :unavailable="fixed ?? making" @press="pick(() => emit('trash'))">Move to the trash</KeyButton>
-      </div>
-    </OwnKeys>
+    <KeyButton ref="button" act="menu" :aria-expanded="open" @press="toggle">More</KeyButton>
+    <!-- there while it is closed too: what is in it has its keys then -->
+    <div v-show="open" ref="menu" class="menu of-file" role="group" aria-label="More actions">
+      <KeyButton act="copyLink" @press="pick(() => emit('link'))">Copy the link to this page</KeyButton>
+      <RouterLink :to="pageIn(level, 'artifacts', file.id)">Its artifact page: what touched it, supersede</RouterLink>
+      <hr>
+      <KeyButton alike :unavailable="fixed ?? making ?? (file.status === 'superseded' ? 'It is superseded: its artifact page takes that back' : null)" @press="pick(() => emit('archive'))">{{ file.status === 'archived' ? 'Unarchive' : 'Archive' }}</KeyButton>
+      <KeyButton act="remove" look="danger" :unavailable="fixed ?? making" @press="pick(() => emit('trash'))">Move to the trash</KeyButton>
+    </div>
   </div>
 </template>

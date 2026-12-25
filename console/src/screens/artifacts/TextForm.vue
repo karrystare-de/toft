@@ -18,8 +18,8 @@ onMounted(() => box.value?.focus())
     <textarea ref="box" v-model="draft" :aria-label="label ?? 'Description'" rows="4" :maxlength="maxlength ?? 2000" autocomplete="one-time-code" form="nowhere" />
     <div class="row end">
       <span class="muted small grow"><slot /></span>
-      <KeyButton keys="Escape" @press="emit('cancel')">Cancel</KeyButton>
-      <KeyButton keys="Ctrl+Enter" look="main" @press="emit('save', draft)">Save</KeyButton>
+      <KeyButton act="cancel" @press="emit('cancel')">Cancel</KeyButton>
+      <KeyButton act="doIt" look="main" @press="emit('save', draft)">Save</KeyButton>
     </div>
   </div>
 </template>

@@ -12,7 +12,7 @@ import LevelDot from '../../components/LevelDot.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useFilters } from '../../filters'
-import { useKey } from '../../keys'
+import { useFilterKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
@@ -43,7 +43,7 @@ const { filters, filtered, pick, clear, typing } = useFilters(['show'], ['text']
 const SHOWS: [Group | '', string][] = [['', 'All'], ['look', 'Need a look'], ['kept', 'Contract kept'], ['none', 'No contract']]
 const text = typing('text')
 const textBox = useTemplateRef('textBox')
-useKey(() => 'Alt+Q', () => textBox.value?.focus())
+useFilterKey(() => textBox.value)
 
 interface Line { table: string; artifact: string | null; fact: Fact | undefined; judged: Judged | null; group: Group | null; at: string[] }
 const lines = computed(() => new Map(lakes.value.map((lake) => [lake.alias, lake.tables.map(({ table, artifact_id: artifact }): Line => {
@@ -117,12 +117,12 @@ function goesBy({ fact, judged }: Line): string {
         <label class="field grow">
           <ShapeIcon shape="search" />
           <input ref="textBox" v-model="text" type="search" aria-label="Find a table or a column" maxlength="200" autocomplete="one-time-code" form="nowhere" placeholder="Find a table or a column">
-          <KeyHint keys="Alt+Q" />
+          <KeyHint act="filter" />
         </label>
         <div class="row tight" role="group" aria-label="Trust">
           <KeyButton v-for="[group, label] in SHOWS" :key="group" alike look="chip" :current="filters.show === group" @press="pick({ show: group })">{{ label }}<span class="count">{{ number(count(group)) }}</span></KeyButton>
         </div>
-        <KeyButton v-if="filtered" keys="Alt+X" @press="clear">Clear</KeyButton>
+        <KeyButton v-if="filtered" act="clearFilters" @press="clear">Clear</KeyButton>
       </div>
       <p v-if="left" class="muted small" role="status">Asking about {{ many(left, 'more table') }}…</p>
       <section v-for="part in parts" :key="part.lake.alias" class="lake" :aria-label="visible(part.lake.alias)">

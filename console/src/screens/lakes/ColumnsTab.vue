@@ -7,7 +7,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import { followLost } from '../../focus'
-import { useKey } from '../../keys'
+import { useFilterKey } from '../../keys'
 import { visible } from '../../text'
 import { startedAt } from '../../time'
 import JobCard from './JobCard.vue'
@@ -32,7 +32,7 @@ const all = computed((): Line[] => {
 const isWide = computed(() => all.value.length > WIDE)
 const text = ref('')
 const textBox = useTemplateRef('textBox')
-useKey(() => (isWide.value ? 'Alt+Q' : undefined), () => textBox.value?.focus())
+useFilterKey(() => textBox.value, () => isWide.value)
 function clear(): void {
   text.value = ''
   textBox.value?.focus()
@@ -58,7 +58,7 @@ followLost(running, () => button.value)
       <label v-if="isWide" class="field short">
         <ShapeIcon shape="search" />
         <input ref="textBox" v-model="text" type="search" aria-label="Filter columns" maxlength="200" autocomplete="one-time-code" form="nowhere" :placeholder="`Filter ${number(all.length)} columns`">
-        <KeyHint keys="Alt+Q" />
+        <KeyHint act="filter" />
       </label>
       <span class="muted small grow">
         <template v-if="summary">
@@ -69,11 +69,11 @@ followLost(running, () => button.value)
         <template v-else-if="running">A summary of each column is on its way.</template>
         <template v-else>A summary adds nulls, distinct values, smallest and largest. A job reads the whole table for it.</template>
       </span>
-      <KeyButton ref="button" keys="Alt+S" :unavailable="running ? 'A job reads the table for it now' : cannot && visible(cannot)" @press="start">{{ summary ? 'Summarize again' : 'Summarize columns' }}</KeyButton>
+      <KeyButton ref="button" act="summarize" :unavailable="running ? 'A job reads the table for it now' : cannot && visible(cannot)" @press="start">{{ summary ? 'Summarize again' : 'Summarize columns' }}</KeyButton>
     </div>
     <JobCard :level="level" :job="job" :does="`reads version ${table.version}`" />
     <EmptyState v-if="!fit.length && text" :title="`No column has “${visible(text)}” in its name or type`">
-      <KeyButton keys="Alt+X" @press="clear">Show them all</KeyButton>
+      <KeyButton act="clearFilters" @press="clear">Show them all</KeyButton>
     </EmptyState>
     <div v-else-if="summary" class="scroll">
       <table class="summary" aria-label="Columns">

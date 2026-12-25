@@ -1,0 +1,122 @@
+// Every act that has a key, and its one key. A button names its act (`<KeyButton act="rename">`) and
+// has the key from here, so no screen can give an act a second one. What the keys must keep to is in
+// tests/acts.test.ts: read that before you add one.
+
+type OfLevel = `level${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`
+/** The acts that go to the first nine levels, in their order. */
+export const LEVELS: readonly OfLevel[] = ['level1', 'level2', 'level3', 'level4', 'level5', 'level6', 'level7', 'level8', 'level9']
+
+/** The design's table "One set of keys", which is the owner's. None of these keys does anything else. */
+export const TABLE = {
+  search: 'Ctrl+K', // find or do anything
+  capture: 'Ctrl+Shift+Space',
+  ...Object.fromEntries(LEVELS.map((act, at) => [act, `Alt+${at + 1}`])) as Record<OfLevel, string>,
+  keys: 'F1', keysToo: '?', // the sheet. `?` is by what is typed, wherever the key is
+  filter: 'Alt+Q',
+  open: 'Enter', openInTab: 'Ctrl+Enter', openBeside: 'Alt+Enter', // a row
+  doIt: 'Ctrl+Enter', // run it, save the form
+  run: 'Alt+R', // run it or run it again, from a page
+  keepVersion: 'Ctrl+S',
+  rename: 'F2',
+  remove: 'Delete', // to the trash, archive, delete: a question or an Undo comes after it
+  clearFilters: 'Alt+X',
+  showMore: 'Alt+M',
+  undo: 'Ctrl+Z', undoToo: 'Alt+Z',
+} as const
+
+/** The console's own, on every page. No page takes one of them. */
+export const SHELL = {
+  global: 'Alt+0',
+  back: 'Alt+ArrowLeft', forward: 'Alt+ArrowRight',
+  newTab: 'Alt+A', beside: 'Alt+J', otherSide: 'Alt+V',
+  tabBefore: 'Alt+PageUp', nextTab: 'Alt+PageDown',
+  closeTab: 'Alt+End', // not Alt+Del: a thumb that leaves Alt too soon would trash what the tab shows
+  tryAgain: 'Alt+T',
+  noticeAct: 'Alt+D', hideNotice: 'Alt+H',
+} as const
+
+/** What several screens have, and the design's second table names. */
+export const SHARED = {
+  confirm: 'Enter', // the yes of a question, and of a form of one line
+  yes: 'Alt+Y', // the yes to a question that Enter must not answer
+  cancel: 'Escape',
+  add: 'Alt+N', useHere: 'Alt+N', // a new one, and a copy of Personal's here
+  edit: 'Alt+E', intoText: 'Alt+E', intoLab: 'Alt+E',
+  menu: 'Alt+U',
+  copyLink: 'Alt+C', copyCall: 'Alt+G', copyText: 'Alt+Y',
+  addLink: 'Alt+L', tag: 'Alt+G', initiative: 'Alt+N', pin: 'Alt+P',
+  setPicked: 'Alt+K', // the kind, the stage or the fields that were picked beside the button
+  restore: 'Alt+W', // out of the trash or the archive, or an older one made the latest
+  compare: 'Alt+W',
+  dryRun: 'Alt+W', // what would it do?
+  stop: 'Alt+C', // what runs, once the question is answered
+  stopReading: 'Alt+C', // what only reads, at once: a job that looks through a table, a cursor
+  openRun: 'Alt+O', openInCode: 'Alt+O',
+  test: 'Alt+S', check: 'Alt+K',
+  mine: 'Alt+Y', other: 'Alt+N', discard: 'Alt+L', // what was typed here, and what was kept meanwhile
+  savePreset: 'Alt+P',
+  previous: 'Alt+P', next: 'Alt+F', newest: 'Alt+N',
+  everything: 'Alt+E',
+  columns: 'Alt+O', view: 'Alt+B', pickNone: 'Alt+C',
+  kind: 'Alt+K', type: 'Alt+Y', status: 'Alt+U', stage: 'Alt+S', level: 'Alt+L', when: 'Alt+W',
+} as const
+
+/** What one screen has alone. */
+export const ALONE = {
+  // documents and designs
+  versions: 'Alt+S', backlinks: 'Alt+B', links: 'Alt+L', graphPanel: 'Alt+O', checklist: 'Alt+F',
+  markVersion: 'Alt+W', project: 'Alt+Y', template: 'Alt+K', title: 'Alt+N',
+  questionsAsTasks: 'Alt+O', bringOwn: 'Alt+P', besideIt: 'Alt+B',
+  // the daily log
+  today: 'Alt+O', carry: 'Alt+C', leaveThem: 'Alt+L', lookAgain: 'Alt+L', // one takes the other back
+  // the graph
+  intoGraph: 'Alt+G', steps: 'Alt+S', unlinked: 'Alt+W', neighbours: 'Alt+N',
+  zoomOut: 'Alt+O', zoomIn: 'Alt+P', fit: 'Alt+F',
+  // artifacts
+  broken: 'Alt+B', saveView: 'Alt+E', supersede: 'Alt+S',
+  // runs
+  runsIn: 'Alt+P', module: 'Alt+L', environment: 'Alt+N', startedFrom: 'Alt+O', childRuns: 'Alt+K',
+  earlier: 'Alt+E', follow: 'F', options: 'Alt+O',
+  // tools, search
+  safety: 'Alt+W', subject: 'Alt+S', sort: 'Alt+N', allResults: 'Alt+S',
+  // tasks
+  due: 'Alt+U', finish: 'Alt+K',
+  // files
+  saveCopy: 'Alt+S', source: 'Alt+O', intoPreview: 'Alt+P', wide: 'Alt+W', giveFile: 'Alt+F',
+  pickFiles: 'Alt+F', path: 'Alt+P',
+  // lakes, queries, pipelines
+  rowsAndBack: 'F6', summarize: 'Alt+S', setContract: 'Alt+S', openBad: 'Alt+O',
+  // projects and runtimes
+  lint: 'Alt+L', reset: 'Alt+W', approve: 'Alt+K',
+  install: 'Alt+P', downloadAhead: 'Alt+L',
+  // JupyterLab
+  startLab: 'Alt+S', stopLab: 'Alt+P',
+  // storage
+  mark: 'Alt+K', copyIn: 'Alt+P', classification: 'Alt+C', countAgain: 'Alt+S',
+  backUp: 'Alt+B',
+  // the vault, promote
+  giveSecret: 'Alt+S', copySecret: 'Alt+P', // not Alt+C: who copies a link everywhere else pastes it next
+  scan: 'Alt+S', leaveOut: 'Alt+L',
+} as const
+
+/** In a menu that is open, and only then: a letter alone. */
+export const MENU = {
+  syncVenv: 'S', lock: 'L', outdated: 'O', addPackage: 'A', removePackage: 'R', upgradePackages: 'U',
+  pinPython: 'P', contextPackage: 'C', uvCommand: 'V',
+} as const
+
+/** Those that JupyterLab's page hands over while it has the keyboard (`public/lab.js`); every other key
+ * is its own there. */
+export const HANDED = ['search', 'capture', ...LEVELS, 'keys', 'intoLab'] as const satisfies readonly (keyof typeof ACTS)[]
+
+/** Those that end, delete, discard or replace something. A letter is another act's on another page, and
+ * a hand that is used to that one presses it here: so one press of these asks, or leaves an Undo. What
+ * does neither has no key: empty the trash, prune backups, uninstall, undo a run on its page, format or
+ * build a project (its dist/ keeps no file that a new one takes the name of). */
+export const HARMS = [
+  'remove', 'stop', 'restore', 'mine', 'other', 'discard', 'setPicked', 'carry', 'reset', 'stopLab',
+  'approve', 'removePackage',
+] as const satisfies readonly (keyof typeof ACTS)[]
+
+export const ACTS = { ...TABLE, ...SHELL, ...SHARED, ...ALONE, ...MENU }
+export type Act = keyof typeof ACTS

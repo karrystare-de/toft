@@ -138,23 +138,23 @@ const facts = computed(() => {
       <div class="row">
         <div class="row grow">
           <LevelDot :personal="personal || level === 'personal'" :read-only="personal" />
-          <NameForm v-if="renaming" label="Title" act="Rename" :begin="title" @save="rename" @cancel="close('rename')" />
+          <NameForm v-if="renaming" label="Title" does="Rename" :begin="title" @save="rename" @cancel="close('rename')" />
           <h1 v-else>{{ title }}</h1>
           <span class="pill is-quiet">{{ task.part_of ? 'subtask' : 'task' }}</span>
           <TaskPill :status="task.status" />
           <DuePill v-if="kindOf(task, today) === 'late'" :task="task" :today="today" />
         </div>
-        <KeyButton keys="Alt+M" look="main" :unavailable="fixed ?? making" @press="finish">{{ over ? 'Open it again' : 'Mark done' }}</KeyButton>
-        <KeyButton v-if="!renaming" ref="renameButton" keys="Alt+E" :unavailable="fixed" @press="renaming = true">Rename</KeyButton>
-        <KeyButton v-if="!adding" ref="addButton" keys="Alt+L" :unavailable="fixed" @press="adding = true">Add link</KeyButton>
-        <KeyButton keys="Alt+C" @press="copyLink">Copy link</KeyButton>
+        <KeyButton act="finish" look="main" :unavailable="fixed ?? making" @press="finish">{{ over ? 'Open it again' : 'Mark done' }}</KeyButton>
+        <KeyButton v-if="!renaming" ref="renameButton" act="rename" :unavailable="fixed" @press="renaming = true">Rename</KeyButton>
+        <KeyButton v-if="!adding" ref="addButton" act="addLink" :unavailable="fixed" @press="adding = true">Add link</KeyButton>
+        <KeyButton act="copyLink" @press="copyLink">Copy link</KeyButton>
       </div>
       <div class="cards">
         <div class="stack double-card">
           <section class="card" aria-label="Description">
             <div class="row">
               <h2 class="grow">Description</h2>
-              <KeyButton v-if="!writing" ref="writeButton" keys="Alt+I" small :unavailable="fixed" @press="writing = true">Edit</KeyButton>
+              <KeyButton v-if="!writing" ref="writeButton" act="edit" small :unavailable="fixed" @press="writing = true">Edit</KeyButton>
             </div>
             <p v-if="task.status === 'waiting' && task.waiting_for" class="waits-note"><b>Waiting for</b> {{ visible(task.waiting_for) }}</p>
             <TextForm v-if="writing" :text="task.description" :maxlength="100_000" @save="write" @cancel="close('write')" />

@@ -13,7 +13,7 @@ import RunForm from '../search/RunForm.vue'
 import FormCommand from '../tools/FormCommand.vue'
 
 const props = defineProps<{
-  level: string; operation: string; title: string; act: string
+  level: string; operation: string; title: string; does: string
   /** What the page fills in: it does not show, and goes with the call. */
   filled: Values
   /** The optional params that show at once. */
@@ -33,7 +33,7 @@ get<Form>(inLevel(props.level, 'commands', props.operation))
     <p v-if="form" class="muted">{{ visible(form.help) }}</p>
     <slot />
     <RunForm
-      v-if="form" :level="level" :form="form" :at="['commands', operation, 'start']" :filled="filled" fixed :shown="shown" :keeps="keeps" :act="act" in-box
+      v-if="form" :level="level" :form="form" :at="['commands', operation, 'start']" :filled="filled" fixed :shown="shown" :keeps="keeps" :does="does" in-box
       @started="emit('started', $event)" @cancel="emit('cancel')"
     >
       <template #command="{ typed, show }">
@@ -43,7 +43,7 @@ get<Form>(inLevel(props.level, 'commands', props.operation))
     <template v-else>
       <ErrorBox v-if="failure" :issue="failure" />
       <p v-else class="muted">Asking for its form…</p>
-      <div class="row ends"><KeyButton keys="Escape" @press="emit('cancel')">Cancel</KeyButton></div>
+      <div class="row ends"><KeyButton act="cancel" @press="emit('cancel')">Cancel</KeyButton></div>
     </template>
   </FormBox>
 </template>

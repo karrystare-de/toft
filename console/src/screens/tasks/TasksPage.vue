@@ -14,7 +14,7 @@ import ShapeIcon from '../../components/ShapeIcon.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { plus, wholeDay } from '../../days'
 import { useFilters } from '../../filters'
-import { useKey } from '../../keys'
+import { useFilterKey, useKey } from '../../keys'
 import { labelOf, notActive } from '../../levels'
 import { attempt } from '../../notices'
 import { usePoll } from '../../poll'
@@ -37,13 +37,13 @@ const inTenant = computed(() => props.level !== 'personal')
 const { filters, pick, one, typing } = useFilters(['priority', 'due', 'initiative', 'personal', 'show'], ['text'])
 const text = typing('text')
 const textBox = useTemplateRef('textBox')
-useKey(() => 'Alt+Q', () => textBox.value?.focus())
+useFilterKey(() => textBox.value)
 const priority = one('priority')
 const due = one('due')
 const initiative = one('initiative')
 const asList = computed(() => filters.value.show === 'list')
 const show = (as: 'board' | 'list') => pick({ show: as === 'list' ? 'list' : '' })
-useKey(() => 'Alt+B', () => void show(asList.value ? 'board' : 'list'))
+useKey(() => 'view', () => void show(asList.value ? 'board' : 'list'), { does: () => (asList.value ? 'Show the board' : 'Show the list') })
 const filtered = computed(() => !!(text.value.trim() || priority.value || due.value || initiative.value))
 function clear(): void {
   text.value = ''
@@ -150,7 +150,7 @@ const added = (report: Record<string, unknown>) => saidOfNew(report as unknown a
         <h1>Tasks</h1>
         <div class="muted">{{ found ? line : `Asking for the tasks of ${name}…` }}</div>
       </div>
-      <KeyButton keys="Alt+N" look="main" :unavailable="stopped" @press="adding = true">New task…</KeyButton>
+      <KeyButton act="add" look="main" :unavailable="stopped" @press="adding = true">New task…</KeyButton>
     </div>
     <div v-if="stopped" class="personal-note">{{ stopped }}</div>
     <template v-if="found">
@@ -163,12 +163,12 @@ const added = (report: Record<string, unknown>) => saidOfNew(report as unknown a
           <div class="segments" role="group" aria-label="Show as">
             <KeyButton alike look="segment" :current="!asList" @press="show('board')">Board</KeyButton>
             <KeyButton alike look="segment" :current="asList" @press="show('list')">List</KeyButton>
-            <KeyHint keys="Alt+B" />
+            <KeyHint act="view" />
           </div>
           <label class="field find">
             <ShapeIcon shape="search" />
             <input ref="textBox" v-model="text" type="search" autocomplete="one-time-code" form="nowhere" aria-label="Find a task" maxlength="200" placeholder="Find a task">
-            <KeyHint keys="Alt+Q" />
+            <KeyHint act="filter" />
           </label>
           <select v-model="priority" aria-label="Priority">
             <option value="">Any priority</option>
@@ -178,9 +178,9 @@ const added = (report: Record<string, unknown>) => saidOfNew(report as unknown a
             <option value="">Any initiative</option>
             <option v-for="[id, called] in initiatives" :key="id" :value="id">{{ called }}</option>
           </select>
-          <ChoiceRow v-model="due" name="Due" keys="Alt+U" :choices="dues" chips />
+          <ChoiceRow v-model="due" name="Due" act="due" :choices="dues" chips />
           <label v-if="inTenant" class="check"><input type="checkbox" :checked="withPersonal" @change="pick({ personal: withPersonal ? 'no' : '' })"><span class="level-dot personal" />Personal’s</label>
-          <KeyButton v-if="filtered" keys="Alt+X" @press="clear">Show every task</KeyButton>
+          <KeyButton v-if="filtered" act="clearFilters" @press="clear">Show every task</KeyButton>
         </div>
         <EmptyState v-if="filtered && !seen.length" :title="due === 'late' && !text.trim() && !priority && !initiative ? 'Nothing is late.' : 'No task matches these filters.'" />
         <TaskTable

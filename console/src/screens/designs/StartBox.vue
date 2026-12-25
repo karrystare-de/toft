@@ -133,11 +133,11 @@ const saidOf = ({ project, tasks, stage, stage_was }: ProjectMade) => [
       <p v-if="left">Starting the project <b>{{ visible(left.project) }}</b> from this design stopped halfway before. What is left of it is taken back first.</p>
       <p class="muted">The project is made in {{ visible(labelOf(level)) }} and linked to “{{ visible(design.title) }}” by implements. It gets a copy of the design and of its tasks, for coding agents to read.</p>
       <label class="stack">Project name<input v-model="name" class="line mono" type="text" maxlength="200" autocomplete="one-time-code" form="nowhere" spellcheck="false"></label>
-      <ChoiceRow v-model="kind" name="Kind" keys="Alt+K" chips named :choices="PROJECT_KINDS.map((one) => ({ value: one, label: one }))" />
-      <CheckRow v-if="questions.length" v-model="asTasks" name="A task for each open question" keys="Alt+Q" :choices="questions.map((text) => ({ value: text, label: text }))" />
+      <ChoiceRow v-model="kind" name="Kind" act="kind" chips named :choices="PROJECT_KINDS.map((one) => ({ value: one, label: one }))" />
+      <CheckRow v-if="questions.length" v-model="asTasks" name="A task for each open question" act="questionsAsTasks" :choices="questions.map((text) => ({ value: text, label: text }))" />
       <p v-else-if="!notRead" class="muted">It has no open question: the project starts with no task.</p>
       <label v-if="isAhead(STAGES, design.stage, BUILDING)" class="choice ticked"><input v-model="moves" type="checkbox"><span class="choice-label">Move this design from {{ inWords(design.stage || STAGES[0]) }} to building<span v-if="open" class="muted"> · {{ many(open, 'line') }} of its checklist {{ open === 1 ? 'is' : 'are' }} still open</span></span></label>
-      <CheckRow v-if="design.personal.length" v-model="brought" name="Your own, from personal" :note="`This design is linked to them. Copied into ${visible(labelOf(level))}’s project folder only if you tick it.`" keys="Alt+P" :choices="design.personal.map((one) => ({ value: one.id, label: one.type === 'task' ? `${one.title} (a task)` : one.title }))" />
+      <CheckRow v-if="design.personal.length" v-model="brought" name="Your own, from personal" :note="`This design is linked to them. Copied into ${visible(labelOf(level))}’s project folder only if you tick it.`" act="bringOwn" :choices="design.personal.map((one) => ({ value: one.id, label: one.type === 'task' ? `${one.title} (a task)` : one.title }))" />
       <p v-if="initiatives.length" class="muted small">The project and its tasks go in {{ initiatives.join(' and ') }} too, as this design is.</p>
     </template>
     <ErrorBox v-if="refused" :issue="refused">
@@ -146,9 +146,9 @@ const saidOf = ({ project, tasks, stage, stage_was }: ProjectMade) => [
     </ErrorBox>
     <div class="row ends">
       <span class="muted" :class="{ grow: busy }" role="status">{{ busy ? `${busy}. You can close this: a notice says when it is done.` : '' }}</span>
-      <KeyButton v-if="halfway" keys="Alt+B" :unavailable="cannot" @press="takeBack">Take it back</KeyButton>
-      <KeyButton keys="Escape" @press="emit('close')">{{ busy ? 'Close' : 'Cancel' }}</KeyButton>
-      <KeyButton keys="Ctrl+Enter" look="main" :unavailable="cannot" @press="make">{{ halfway ? 'Go on with it' : 'Create project' }}</KeyButton>
+      <KeyButton v-if="halfway" alike :unavailable="cannot" @press="takeBack">Take it back</KeyButton>
+      <KeyButton act="cancel" @press="emit('close')">{{ busy ? 'Close' : 'Cancel' }}</KeyButton>
+      <KeyButton act="doIt" look="main" :unavailable="cannot" @press="make">{{ halfway ? 'Go on with it' : 'Create project' }}</KeyButton>
     </div>
   </FormBox>
 </template>

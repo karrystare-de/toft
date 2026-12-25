@@ -428,6 +428,18 @@ describe('the keyboard', () => {
     expect(page.all('dialog.palette')).toEqual([])
     expect(inner.focus).toHaveBeenCalledTimes(1)
   })
+  it('F1 in there shows its own keys and the console’s that work in it, and the notebook goes on after', async () => {
+    const page = await go()
+    const { inner, says } = lab(page)
+    page.all('iframe')[0]?.focus()
+    await says({ keys: 'F1' })
+    expect(page.all('.key-sheet li').map((line) => line.textContent)).toEqual([
+      'In and out of JupyterLabAltE', 'JupyterLab’s own keysCtrlShiftH', 'Search and commandsCtrlK', 'Change the levelAlt1to3', 'These keysF1',
+    ])
+    await page.press('F1')
+    expect(page.all('dialog')).toEqual([])
+    expect(inner.focus).toHaveBeenCalledTimes(1)
+  })
   it('Alt+3 goes to the third level; a key that does nothing now leaves the notebook the focus', async () => {
     const page = await go('/l/acme/notebooks', levels({ on: ['acme', 'borealis'] }))
     const { inner, says } = lab(page)

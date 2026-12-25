@@ -363,7 +363,7 @@ describe('its files', () => {
   it('are asked for again after a call ended, as it may have written some', async () => {
     const { page, calls } = await show()
     const before = page.of('/files').length
-    await page.press('Alt+F')
+    await page.click(page.button('Format'))
     calls.end('storage.format')
     await later(1200)
     expect(page.of('/files').length).toBe(before + 1)
@@ -374,26 +374,30 @@ describe('its files', () => {
 
 describe('its buttons', () => {
   it.each([
-    ['Alt+L', 'storage.lint', {}], ['Alt+F', 'storage.format', {}], ['Alt+S', 'storage.test', {}], ['Alt+R', 'storage.run', { task: 'extract' }],
-    ['Alt+U', 'storage.build', {}], ['Alt+O', 'storage.open', {}],
-  ])('%s starts %s', async (keys, operation, more) => {
+    ['Alt+L', 'storage.lint', {}], ['Alt+S', 'storage.test', {}], ['Alt+R', 'storage.run', { task: 'extract' }],
+    ['Alt+O', 'storage.open', {}], ['Format', 'storage.format', {}], ['Build', 'storage.build', {}],
+  ])('%s starts %s', async (how, operation, more) => {
     const { page, calls } = await show()
-    void page.press(keys) // both before the page has drawn that it is being started
-    await page.press(keys)
+    // these two write files at one press, and no Undo brings those back that were there: no key does it
+    const button = () => page.all('section[aria-label="What to do with it"] button').find((one) => one.textContent?.startsWith(how)) as HTMLElement
+    const press = () => (/^Alt/.test(how) ? page.press(how) : page.click(button()))
+    if (!/^Alt/.test(how)) expect(button().querySelector('.keys:not(.focused)'), how).toBeNull()
+    void press() // both before the page has drawn that it is being started
+    await press()
     expect(calls.started.map(({ operation: name, params }) => [name, params])).toEqual([[operation, { scope: 'scn-extract', ...more }]])
     expect(linesOf(page)[0]).toMatch(/^running: /)
     // a second press while it goes on starts nothing
-    await page.press(keys)
+    await press()
     expect(calls.started).toHaveLength(1)
     calls.end(operation)
     await later(1200)
     expect(linesOf(page)[0]).toMatch(/^succeeded: /)
-    await page.press(keys)
+    await press()
     expect(calls.started).toHaveLength(2)
   })
   it.each([['S', 'storage.sync'], ['L', 'storage.lock'], ['O', 'storage.outdated'], ['C', 'storage.context']])('More, then %s starts %s', async (letter, operation) => {
     const { page, calls } = await show()
-    await page.press('Alt+M')
+    await page.press('Alt+U')
     expect(document.activeElement?.closest('.menu')).not.toBeNull()
     await page.press(letter)
     expect(calls.of(operation)?.params).toEqual({ scope: 'scn-extract' })
@@ -403,7 +407,7 @@ describe('its buttons', () => {
   it('the context package is written from More, and its line says what is in it', async () => {
     const { page, calls } = await show()
     calls.says['storage.context'] = { report: { folder: '.toft/docs', documents: 3, tasks: 1 } }
-    await page.press('Alt+M')
+    await page.press('Alt+U')
     await page.press('C')
     await later(1200)
     expect(page.text).toContain('3 documents and 1 open task are in .toft/docs, for the coding agents that work in it.')
@@ -412,7 +416,7 @@ describe('its buttons', () => {
     const { page, calls } = await show()
     await later(60_000)
     expect(page.asked.every(({ method, path }) => method === 'GET' && !path.includes('outdated'))).toBe(true)
-    await page.press('Alt+M')
+    await page.press('Alt+U')
     await page.press('O')
     calls.end('storage.outdated', { report: { packages: [{ name: 'httpx' }, { name: 'six' }] } })
     await later(1200)
@@ -430,7 +434,7 @@ describe('its buttons', () => {
     expect(page.text).toContain('A quote in the words for the test is not closed')
     expect(calls.started).toHaveLength(1)
     await page.click(page.the('label', 'report only'))
-    await page.press('Alt+F')
+    await page.click(page.button('Format'))
     expect(calls.of('storage.format')?.params).toEqual({ scope: 'scn-extract', check_: true })
   })
   it('a task is one of the project’s own', async () => {
@@ -469,7 +473,7 @@ describe('its buttons', () => {
     await page.press('Alt+S')
     await later(1200)
     await page.click(page.button('Log of Lint'))
-    await page.press('Alt+F')
+    await page.click(page.button('Format'))
     await later(1200)
     expect(page.the('[role=log]', '').textContent).toContain('formatting')
   })
@@ -606,7 +610,7 @@ describe('its buttons', () => {
     await later(600)
     await page.press('Enter')
     calls.end('storage.approve_secrets', { status: 'cancelled', report: null })
-    await page.press('Alt+U')
+    await page.click(page.button('Build'))
     calls.end('storage.build', { status: 'interrupted', report: null })
     await later(1200)
     expect(linesOf(page)).toEqual(['interrupted: Build', 'cancelled: Approve secrets'])
@@ -617,14 +621,14 @@ describe('its buttons', () => {
   })
   it('More has neither git nor any command: those are on Tools, and in a terminal', async () => {
     const { page } = await show()
-    await page.press('Alt+M')
+    await page.press('Alt+U')
     expect(page.all('.menu button').map(textOf).join()).not.toMatch(/git|any command/i)
   })
   it('a form has the project filled in, and starts its operation', async () => {
     const field = (name: string, more = {}) => ({ name, flag: `--${name}`, kind: 'text', required: false, default: null, help: '', choices: [], secret: false, confirm: false, asked: false, names: false, names_need: [], names_typed: false, ...more })
     const form = { ...said.form, name: 'storage.add', fields: [field('scope', { required: true }), field('packages', { kind: 'list', required: true }), field('dry_run', { kind: 'flag' })], dry_run: true }
     const { page, calls } = await show(ONE, { [`${AT}/commands/storage.add`]: form })
-    await page.press('Alt+M')
+    await page.press('Alt+U')
     await page.press('A')
     await settled()
     expect(page.all('.param')).toHaveLength(1) // the project is filled in and does not show
@@ -661,6 +665,7 @@ describe('what says first what it would do', () => {
     expect(textOf(page.all('dialog')[0])).toContain('when that can’t be made, without a network say, the old one stays')
     expect(calls.started.map(({ params }) => params)).toEqual([{ scope: 'scn-extract', dry_run: true }])
     expect(linesOf(page)).toEqual([]) // a dry run is no call to follow
+    await later(500)
     void page.press('Enter') // twice, before the page has drawn that it is being started
     await page.press('Enter')
     expect(calls.of('storage.project_reset')).toMatchObject({ params: { scope: 'scn-extract' }, confirmed: ['Its caches and its .venv are deleted.'] })
@@ -669,6 +674,53 @@ describe('what says first what it would do', () => {
     calls.end('storage.project_reset', { report: { removed: ['.ruff_cache', '.venv'] } })
     await later(1200)
     expect(page.text).toContain('Its venv was made again, and 1 cache removed.')
+  })
+  it('no yes counts before what it would do can be read, by its key or on the button', async () => {
+    const { page, calls } = await show()
+    const did = () => calls.started.filter(({ params }) => !params.dry_run).length
+    calls.says['storage.project_reset dry'] = said.reset
+    calls.asks['storage.project_reset'] = ['Its caches and its .venv are deleted.']
+    await page.press('Alt+W')
+    await later(2000) // however long the dry run took
+    await has('.venv')
+    await page.press('Escape')
+    await page.press('Alt+W')
+    expect(textOf(page.all('dialog')[0])).toContain('.venv')
+    for (const ms of [0, 200, 150, 149]) { // 350 ms after it a hand that is used to Enter pressed again
+      await later(ms)
+      await page.press('Enter')
+      await page.click(page.the('dialog button', 'Reset'))
+      expect(did()).toBe(0)
+    }
+    await later(1)
+    await page.press('Enter')
+    expect(did()).toBe(1)
+  })
+  it('what the server asks beyond the box’s own words is shown, and answered by a yes of its own', async () => {
+    const { page, calls } = await show()
+    const asks = ['Its caches and its .venv are deleted.', 'This uses production: `erp` is a profile of prod.']
+    calls.says['storage.project_reset dry'] = said.reset
+    calls.asks['storage.project_reset'] = asks
+    await page.press('Alt+W')
+    await has('.venv')
+    await later(500)
+    await page.press('Enter')
+    expect(calls.of('storage.project_reset')?.params).toMatchObject({ dry_run: true })
+    expect(textOf(page.all('dialog')[0])).toContain(asks[1])
+    await later(500)
+    await page.press('Alt+Y')
+    expect(calls.of('storage.project_reset')).toMatchObject({ params: { scope: 'scn-extract' }, confirmed: asks })
+  })
+  it('whatever is asked of an operation that asks nothing itself is shown before it is answered', async () => {
+    const { page, calls } = await show()
+    calls.says['storage.project_update dry'] = said.update
+    calls.asks['storage.project_update'] = ['This uses production: `erp` is a profile of prod.']
+    await page.click(page.button('Update from template'))
+    await has('CLAUDE.md')
+    await later(500)
+    await page.press('Enter')
+    expect(calls.started.filter(({ params }) => !params.dry_run)).toEqual([])
+    expect(textOf(page.all('dialog')[0])).toContain('This uses production')
   })
   it('Esc leaves everything as it is, and gives the focus back', async () => {
     const { page, calls } = await show()
@@ -682,15 +734,16 @@ describe('what says first what it would do', () => {
   it('an update lists what it would add and what is left to do by hand; without either it says so', async () => {
     const { page, calls } = await show()
     calls.says['storage.project_update dry'] = said.update
-    await page.press('Alt+I')
+    await page.click(page.button('Update from template'))
     await has('CLAUDE.md')
     expect(page.text).toContain('UPDATE_BY_HAND')
+    await later(500)
     await page.press('Enter')
     expect(calls.of('storage.project_update')?.params).toEqual({ scope: 'scn-extract' })
     close()
     const other = await show()
     other.calls.says['storage.project_update dry'] = { report: { added: [], by_hand: [] } }
-    await other.page.press('Alt+I')
+    await other.page.click(other.page.button('Update from template'))
     await has('It has every part of the template.')
     await other.page.press('Enter')
     expect(other.calls.started).toHaveLength(1)

@@ -36,7 +36,7 @@ const props = defineProps<{
   /** The box stays until the call ended: what was typed is still there when it was refused. */
   stays?: boolean
   /** What its button says, for `Run`. */
-  act?: string
+  does?: string
   /** What is filled in is what the slot is about: it does not show, and can't be changed. */
   fixed?: boolean
   /** What is filled in is what there is: only what is changed goes with the call. */
@@ -117,10 +117,10 @@ function say(now: Started, { level, operation, then, said }: Of): void {
   <FormBox v-if="form" :title="visible(title ?? form.name)" @cancel="emit('done')">
     <p>{{ visible(form.help) }}</p>
     <slot />
-    <div v-if="waits" class="row ends"><KeyButton keys="Escape" @press="emit('done')">Cancel</KeyButton></div>
+    <div v-if="waits" class="row ends"><KeyButton act="cancel" @press="emit('done')">Cancel</KeyButton></div>
     <div v-else ref="box">
       <RunForm
-        :level="level" :form="form" :at="['commands', operation, 'start']" :filled="filled" :sent="sent" :undone="undone" :shown="shown" :act="act" :fixed="fixed" :edits="edits" :keeps="keeps" in-box :waits="going"
+        :level="level" :form="form" :at="['commands', operation, 'start']" :filled="filled" :sent="sent" :undone="undone" :shown="shown" :does="does" :fixed="fixed" :edits="edits" :keeps="keeps" in-box :waits="going"
         @started="started" @cancel="emit('done')"
       />
     </div>

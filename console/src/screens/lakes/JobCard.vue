@@ -45,7 +45,7 @@ onBeforeUnmount(() => clearTimeout(timer))
       <StatusPill status="running" />
       <span class="grow" role="status">A job {{ does }} in a runtime. It goes on when you leave this page.</span>
       <RouterLink v-if="run" class="button small" :to="pageIn(level, 'runs', run)">Open its run</RouterLink>
-      <KeyButton keys="Alt+C" small :unavailable="run ? null : 'It has not begun yet'" @press="cancel">Cancel</KeyButton>
+      <KeyButton act="stopReading" small :unavailable="run ? null : 'It has not begun yet'" @press="cancel">Cancel</KeyButton>
     </div>
     <p v-if="usual" class="muted small">{{ usual }}</p>
     <p v-if="slow" class="muted small">The first job of its kind in a level also makes its runtime, which may take a minute.</p>

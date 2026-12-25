@@ -10,7 +10,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import { useFilters } from '../../filters'
-import { useKey } from '../../keys'
+import { useFilterKey } from '../../keys'
 import { pageIn, withQuery } from '../../levels'
 import { MOST, useSortedList } from '../../list'
 import { humanSize } from '../../size'
@@ -26,7 +26,7 @@ const emit = defineEmits<{ trash: [path: string] }>()
 const { filters, typing } = useFilters(['dir'], ['name'])
 const text = typing('name')
 const textBox = useTemplateRef('textBox')
-useKey(() => 'Alt+Q', () => textBox.value?.focus())
+useFilterKey(() => textBox.value)
 const total = shallowRef(0)
 useKept('total', total)
 /** An entry, with the folder it is in: what is pressed in its row is about that one. */
@@ -65,7 +65,7 @@ const crumbs = computed(() => {
     </div>
     <label class="field short">
       <ShapeIcon shape="search" />
-      <input ref="textBox" v-model="text" type="search" aria-label="Filter this folder" maxlength="200" autocomplete="one-time-code" form="nowhere" placeholder="Part of a name"><KeyHint keys="Alt+Q" />
+      <input ref="textBox" v-model="text" type="search" aria-label="Filter this folder" maxlength="200" autocomplete="one-time-code" form="nowhere" placeholder="Part of a name"><KeyHint act="filter" />
     </label>
   </div>
   <ErrorBox v-if="failure" :issue="failure" />
@@ -93,7 +93,7 @@ const crumbs = computed(() => {
   <EmptyState v-else-if="!loading" title="This folder is empty"><span v-if="!fixed">Bring files in with Copy in…, or write one with <code>storage.write_file</code>.</span></EmptyState>
   <p v-else class="muted">Reading the folder…</p>
   <div v-if="more && rows.length" class="row">
-    <KeyButton v-if="!full" keys="Alt+M" :unavailable="loadingMore ? 'They are on their way' : null" @press="loadMore">More of this folder</KeyButton>
+    <KeyButton v-if="!full" act="showMore" :unavailable="loadingMore ? 'They are on their way' : null" @press="loadMore">More of this folder</KeyButton>
     <span class="muted small">{{ rows.length }} of {{ total }} shown{{ full ? `: the list stops at ${MOST}, and a filter finds the others` : '' }}</span>
   </div>
 </template>

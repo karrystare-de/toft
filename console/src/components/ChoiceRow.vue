@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// One of several, as radio buttons: the arrows move between them, and its key goes to it.
+// One of several, as radio buttons: the arrows move between them, and the key of its act goes to it.
 import { useId, useTemplateRef } from 'vue'
+import type { Act } from '../acts'
 import { useKey } from '../keys'
 import { visible } from '../text'
 import KeyHint from './KeyHint.vue'
@@ -10,20 +11,21 @@ export interface Choice {
   label: string
   count?: number
 }
-const props = defineProps<{ name: string; keys: string; choices: Choice[]; chips?: boolean; named?: boolean }>()
+const props = defineProps<{ name: string; act: Act; choices: Choice[]; chips?: boolean; named?: boolean }>()
 const chosen = defineModel<string>({ required: true })
 
 const group = useId()
 const box = useTemplateRef('box')
 useKey(
-  () => props.keys,
+  () => props.act,
   () => (box.value?.querySelector<HTMLInputElement>('input:checked') ?? box.value?.querySelector('input'))?.focus(),
+  { does: () => `To ${props.name.toLowerCase()}` },
 )
 </script>
 
 <template>
   <div ref="box" class="choices" :class="{ chips, named }" role="radiogroup" :aria-label="name">
-    <div class="choices-name"><span v-if="!chips || named">{{ name }}</span><KeyHint :keys="keys" /></div>
+    <div class="choices-name"><span v-if="!chips || named">{{ name }}</span><KeyHint :act="act" /></div>
     <label v-for="choice in choices" :key="choice.value" class="choice">
       <input v-model="chosen" type="radio" :name="group" :value="choice.value">
       <span class="choice-label">{{ visible(choice.label) }}</span>

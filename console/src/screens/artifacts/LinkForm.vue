@@ -23,7 +23,7 @@ const add = () => {
     <select v-model="type" aria-label="Link type"><option v-for="one in props.types" :key="one">{{ one }}</option></select>
     <span aria-hidden="true">→</span>
     <ArtifactPicker v-model="target" :level="level" label="Link target" :except="artifact.id" />
-    <KeyButton keys="Enter" look="main" :unavailable="target ? null : 'Pick what it links to'" @press="add">Add link</KeyButton>
-    <KeyButton keys="Escape" @press="emit('cancel')">Cancel</KeyButton>
+    <KeyButton act="confirm" look="main" :unavailable="target ? null : 'Pick what it links to'" @press="add">Add link</KeyButton>
+    <KeyButton act="cancel" @press="emit('cancel')">Cancel</KeyButton>
   </div>
 </template>

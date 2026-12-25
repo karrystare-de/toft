@@ -191,19 +191,19 @@ const moved = computed(() => going.value.some((row) => row.move))
         </div>
         <div v-if="command" class="command">
           <span class="grow"><TypedCommand :command="command" /></span>
-          <KeyButton keys="Alt+G" small @press="copy">Copy the command</KeyButton>
+          <KeyButton act="copyCall" small @press="copy">Copy the command</KeyButton>
         </div>
       </template>
       <ErrorBox v-if="failure" :issue="failure" />
     </div>
     <div class="row ends">
       <span class="grow muted" role="status">{{ working || (looking && !rows.every((row) => row.said)) ? 'Looking at them…' : '' }}</span>
-      <KeyButton keys="Escape" @press="emit('done')">Cancel</KeyButton>
-      <KeyButton keys="Ctrl+Enter" look="main" :unavailable="cannot" @press="add">{{ act }}</KeyButton>
+      <KeyButton act="cancel" @press="emit('done')">Cancel</KeyButton>
+      <KeyButton act="doIt" look="main" :unavailable="cannot" @press="add">{{ act }}</KeyButton>
     </div>
     <ConfirmBox
       v-if="asking" :key="asking.key" over :title="`${asking.move ? 'Move' : 'Copy'} ${humanSize(asking.bytes)} into ${library}?`"
-      keep="Leave it out" :act="asking.move ? 'Move it' : 'Copy it'" @keep="answer(false)" @act="answer(true)"
+      keep="Leave it out" :does="asking.move ? 'Move it' : 'Copy it'" @keep="answer(false)" @act="answer(true)"
     >
       <span>
         “{{ visible(asking.name) }}” is more than {{ humanSize(limit ?? 0) }}, so toft asks first.

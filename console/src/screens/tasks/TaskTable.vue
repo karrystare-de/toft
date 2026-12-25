@@ -143,9 +143,9 @@ useTaskFocus(() => box.value)
         </label>
       </div>
       <div class="row">
-        <KeyButton keys="Alt+W" :unavailable="why" @press="ask">See what would change</KeyButton>
-        <KeyButton keys="Alt+M" look="main" :unavailable="stopped" @press="go">Change {{ many(count, 'task') }}</KeyButton>
-        <KeyButton keys="Alt+S" @press="none">Select none</KeyButton>
+        <KeyButton act="dryRun" :unavailable="why" @press="ask">See what would change</KeyButton>
+        <KeyButton act="setPicked" look="main" :unavailable="stopped" @press="go">Change {{ many(count, 'task') }}</KeyButton>
+        <KeyButton act="pickNone" @press="none">Select none</KeyButton>
       </div>
       <div v-if="said" class="stack" role="status">
         <div>

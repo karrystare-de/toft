@@ -15,7 +15,7 @@ import StatusPill from '../../components/StatusPill.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { choicesFrom } from '../../counts'
 import { useFilters } from '../../filters'
-import { useKey } from '../../keys'
+import { useFilterKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { MOST, useSortedList } from '../../list'
 import { usePoll } from '../../poll'
@@ -46,7 +46,7 @@ const narrowed = computed(() => FILTERS.some((filter) => filter !== 'level' && f
 const isTrash = computed(() => filters.value.status === 'trashed')
 const text = typing('title')
 const textBox = useTemplateRef('textBox')
-useKey(() => 'Alt+Q', () => textBox.value?.focus())
+useFilterKey(() => textBox.value)
 const [kind, stage, status, ofLevel] = [one('kind'), one('stage'), one('status'), one('level')]
 
 const { rows, more, failure, now, loading, loadingMore, full, loadMore } = useSortedList({
@@ -121,14 +121,14 @@ const restore = (line: Line) => change(line.id, ['restore'], () => ({ text: `“
         <h1>Knowledge base</h1>
         <div class="muted">{{ scope }}</div>
       </div>
-      <KeyButton keys="Alt+N" look="main" :unavailable="notActive(level)" @press="making = true"><ShapeIcon shape="plus" />New document</KeyButton>
+      <KeyButton act="add" look="main" :unavailable="notActive(level)" @press="making = true"><ShapeIcon shape="plus" />New document</KeyButton>
     </div>
     <NewDocument v-if="making" :level="level" :kinds="words.kinds" :kind="filters.kind" @cancel="making = false" />
     <div class="with-aside">
       <aside aria-label="Filters">
-        <ChoiceRow v-model="kind" name="Kind" keys="Alt+K" :choices="kinds" />
-        <ChoiceRow v-model="stage" name="Stage" keys="Alt+S" :choices="stages" />
-        <ChoiceRow v-if="inTenant" v-model="ofLevel" name="Level" keys="Alt+L" :choices="levels" />
+        <ChoiceRow v-model="kind" name="Kind" act="kind" :choices="kinds" />
+        <ChoiceRow v-model="stage" name="Stage" act="stage" :choices="stages" />
+        <ChoiceRow v-if="inTenant" v-model="ofLevel" name="Level" act="level" :choices="levels" />
         <TagChips :tags="tags" />
       </aside>
       <div class="stack grow">
@@ -136,12 +136,12 @@ const restore = (line: Line) => change(line.id, ['restore'], () => ({ text: `“
           <label class="field grow">
             <ShapeIcon shape="search" />
             <input ref="textBox" v-model="text" type="search" aria-label="Filter documents" maxlength="200" autocomplete="one-time-code" form="nowhere" placeholder="Filter by title">
-            <KeyHint keys="Alt+Q" />
+            <KeyHint act="filter" />
           </label>
           <span v-if="!loading" class="muted small">{{ rows.length }}{{ total === null ? '' : ` of ${total}` }} shown</span>
-          <KeyButton v-if="filtered" keys="Alt+X" @press="clear">Clear filters</KeyButton>
+          <KeyButton v-if="filtered" act="clearFilters" @press="clear">Clear filters</KeyButton>
         </div>
-        <ChoiceRow v-model="status" name="Status" keys="Alt+U" :choices="STATUSES" chips />
+        <ChoiceRow v-model="status" name="Status" act="status" :choices="STATUSES" chips />
         <div v-if="rows.length" class="scroll">
           <table class="documents">
             <thead>
@@ -191,7 +191,7 @@ const restore = (line: Line) => change(line.id, ['restore'], () => ({ text: `“
         </EmptyState>
         <p v-else-if="loading && !failure" class="muted">Asking for the documents of {{ name }}…</p>
         <div v-if="more && rows.length" class="row">
-          <KeyButton v-if="!full" keys="Alt+M" :unavailable="loadingMore ? 'They are on their way' : null" @press="loadMore">More documents</KeyButton>
+          <KeyButton v-if="!full" act="showMore" :unavailable="loadingMore ? 'They are on their way' : null" @press="loadMore">More documents</KeyButton>
           <span v-else class="muted">The list stops at {{ MOST }}: a filter finds the others.</span>
         </div>
         <p v-if="isTrash" class="muted small">A document goes for good 30 days after it was deleted, the next time the console starts or <TypedCommand :command="`--tenant ${level} docs gc`" /> runs.</p>

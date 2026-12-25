@@ -15,6 +15,6 @@ watch(adding, (open) => { if (!open) void nextTick(() => addButton.value?.focus(
 </script>
 
 <template>
-  <div v-if="!adding" class="row"><KeyButton ref="addButton" keys="Alt+P" small :unavailable="fixed" @press="adding = true">Add link</KeyButton></div>
+  <div v-if="!adding" class="row"><KeyButton ref="addButton" act="addLink" small :unavailable="fixed" @press="adding = true">Add link</KeyButton></div>
   <LinksCard v-if="page" v-model:adding="adding" :level="level" :artifact="page.artifact" :links="page.links" :types="words.links" :fixed="fixed" :change="change" />
 </template>

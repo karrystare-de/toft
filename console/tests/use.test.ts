@@ -2,7 +2,7 @@
 // takes the copy, and what the copy's page says of the original.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { artifactOf, REAL } from './answers'
-import { type Answers, type Asked, close, focused, open, refused, settled, type ShownPage, START } from './page'
+import { type Answers, type Asked, close, focused, later, open, refused, settled, type ShownPage, START } from './page'
 
 afterEach(close)
 const AT = '/api/levels/acme'
@@ -30,7 +30,7 @@ function slow(): { answer: (asked: Asked) => Promise<unknown>; come: (value: unk
 describe('the box', () => {
   it('says what a copy would be before there is one, and opens the copy once it is there', async () => {
     const page = await openPreset()
-    await page.press('Alt+U')
+    await page.press('Alt+N')
     expect(page.of('/use/look', 'POST').map(({ body }) => body)).toEqual([{ of: FETCH }])
     expect(copies(page)).toEqual([])
     expect(box(page).getAttribute('aria-label')).toBe('Use personal:fetch-rates in acme')
@@ -41,6 +41,7 @@ describe('the box', () => {
     expect(text).toContain('the profile bank: toft --tenant acme vault add bank --platform PLATFORM')
     expect(text).toContain('toft --tenant acme use personal:fetch-rates')
     expect([field(page)?.value, document.activeElement]).toEqual(['fetch-rates', field(page)])
+    await later(500)
     await page.press('Enter')
     expect(copies(page)).toEqual([{ of: FETCH, to: 'fetch-rates' }])
     expect(window.location.pathname).toBe('/l/acme/presets/fetch-rates')
@@ -48,20 +49,37 @@ describe('the box', () => {
     expect(notice(page)).toContain('Copied personal:fetch-rates into acme as fetch-rates (tenant.use_here).')
     expect(notice(page)).toContain('the copy names what acme doesn\'t have: the query rates, the profile bank')
   })
+  it('takes no Enter before what it says can be read, unless something was typed', async () => {
+    const page = await openPreset()
+    await page.press('Alt+N')
+    await page.press('Enter')
+    await later(499)
+    await page.press('Enter')
+    expect(copies(page)).toEqual([])
+    await page.press('Escape')
+    await page.press('Alt+N')
+    const name = field(page) as HTMLInputElement
+    name.value = 'mine'
+    name.dispatchEvent(new Event('input', { bubbles: true }))
+    await settled()
+    await page.press('Enter')
+    expect(copies(page)).toEqual([{ of: FETCH, to: 'mine' }])
+  })
   it('begins with a free name when its own is taken, and says which copies there are', async () => {
     const page = await openPreset({ [`POST ${AT}/use/look`]: said.again })
-    await page.press('Alt+U')
+    await page.press('Alt+N')
     expect(field(page)?.value).toBe('fetch-rates-2')
     expect(box(page).textContent).toContain('acme has a preset named fetch-rates already: fetch-rates-2 is free.')
     expect(box(page).textContent).toContain('acme has a copy of it already')
     expect(page.the('dialog a', 'fetch-rates').getAttribute('href')).toBe('/l/acme/presets/fetch-rates')
     expect(box(page).textContent).toContain('use personal:fetch-rates --to fetch-rates-2')
+    await later(500)
     await page.press('Enter')
     expect(copies(page)).toEqual([{ of: FETCH, to: 'fetch-rates-2' }])
   })
   it('says which revision the copy does not keep to, and how it keeps to one again', async () => {
     const page = await openPreset({ [`POST ${AT}/use/look`]: { ...said.pinned, from: FETCH } })
-    await page.press('Alt+U')
+    await page.press('Alt+N')
     const text = () => box(page).textContent?.replace(/\s+/g, ' ') ?? ''
     expect(text()).toContain('It keeps to a revision of Personal’s, and the copy runs the newest of acme’s own, which may differ:')
     expect(text()).toContain('rev 1 of the query days. To keep to a revision again, save the preset again with one of acme\'s own: toft --tenant acme query show days')
@@ -69,7 +87,7 @@ describe('the box', () => {
     await page.press('Escape')
     const [pin] = said.pinned.pins
     page.answers[`POST ${AT}/use/look`] = { ...said.pinned, ambiguous: false, pins: [{ ...pin, type: 'lake_table', name: 'raw.orders', revision: '7' }, { ...pin, type: 'document', name: '', revision: '2', how: 'Save it again', command: null }] }
-    await page.press('Alt+U')
+    await page.press('Alt+N')
     expect(text()).toContain('version 7 of the lake table raw.orders.')
     expect(text()).toContain('version 2 of a document that it does not name. Save it again')
     expect(text()).not.toContain('--type')
@@ -78,7 +96,7 @@ describe('the box', () => {
     const note = 'It is linked with 1 query. No link is copied, and nothing linked comes along by itself.'
     const [rates, bank] = said.look.names
     const page = await openPreset({ [`POST ${AT}/use/look`]: { ...said.again, names: [{ ...rates, here: true, get: null }, bank], notes: [{ note }], earlier: [{ ...said.again.earlier[0], status: 'archived' }] } })
-    await page.press('Alt+U')
+    await page.press('Alt+N')
     const text = box(page).textContent?.replace(/\s+/g, ' ') ?? ''
     expect(text).toContain(note)
     expect(text).toContain('It names the query rates: from now on those of acme.')
@@ -86,7 +104,7 @@ describe('the box', () => {
   })
   it('shows why there is no copy beside the name, which stays as it was typed', async () => {
     const page = await openPreset({ [`POST ${AT}/use`]: () => refused(409, said.taken.error.code, said.taken.error.message, said.taken.error.hint ?? '') })
-    await page.press('Alt+U')
+    await page.press('Alt+N')
     await page.fill('Its name here', '  mine ')
     await page.press('Enter')
     expect(copies(page)).toEqual([{ of: FETCH, to: 'mine' }])
@@ -101,7 +119,7 @@ describe('the box', () => {
   it('copies nothing before it is known what that would be, and keeps what was typed meanwhile', async () => {
     const look = slow()
     const page = await openPreset({ [`POST ${AT}/use/look`]: look.answer })
-    await page.press('Alt+U')
+    await page.press('Alt+N')
     expect(box(page).textContent).toContain('Looking at what it names…')
     await page.fill('Its name here', 'mine')
     await page.press('Enter')
@@ -114,7 +132,7 @@ describe('the box', () => {
   })
   it('copies nothing that the tenant would refuse, or that can’t be looked at', async () => {
     const page = await openPreset({ [`POST ${AT}/use/look`]: { ...said.look, problem: 'no such operation' } })
-    await page.press('Alt+U')
+    await page.press('Alt+N')
     expect(page.the('dialog .error', 'COPY_REFUSED').textContent).toContain('acme would not take it: no such operation')
     await page.press('Enter')
     await page.press('Escape')
@@ -128,7 +146,8 @@ describe('the box', () => {
   it('makes one copy of two quick presses', async () => {
     const copy = slow()
     const page = await openPreset({ [`POST ${AT}/use`]: copy.answer })
-    await page.press('Alt+U')
+    await page.press('Alt+N')
+    await later(500)
     await page.press('Enter')
     await page.press('Enter')
     await page.click(page.button('Copy it into acme'))
@@ -139,10 +158,11 @@ describe('the box', () => {
   it('that was closed meanwhile takes the reader nowhere, and a notice says what came of it', async () => {
     const copy = slow()
     const page = await openPreset({ [`POST ${AT}/use`]: copy.answer })
-    await page.press('Alt+U')
+    await page.press('Alt+N')
+    await later(500)
     await page.press('Enter')
     await page.press('Escape')
-    await page.press('Alt+U') // another one, which the answer of the first must leave alone
+    await page.press('Alt+N') // another one, which the answer of the first must leave alone
     await copy.come(said.copy)
     expect(window.location.pathname).toBe('/l/acme/presets/personal%3Afetch-rates')
     expect(page.all('dialog[open]')).toHaveLength(1)
@@ -154,7 +174,8 @@ describe('the box', () => {
   it('that was closed says in a notice why there is no copy', async () => {
     const copy = slow()
     const page = await openPreset({ [`POST ${AT}/use`]: copy.answer })
-    await page.press('Alt+U')
+    await page.press('Alt+N')
+    await later(500)
     await page.press('Enter')
     await page.press('Escape')
     await copy.come(refused(409, 'USE_NAME_TAKEN', 'the name is taken', 'Type another name.'))
@@ -162,7 +183,8 @@ describe('the box', () => {
   })
   it('is taken back with Undo, which archives the copy and goes back to the original', async () => {
     const page = await openPreset({ [`POST ${AT}${UNDO}`]: {} })
-    await page.press('Alt+U')
+    await page.press('Alt+N')
+    await later(500)
     await page.press('Enter')
     await page.press('Alt+Z')
     expect(page.of(UNDO, 'POST')).toHaveLength(1)
@@ -171,7 +193,8 @@ describe('the box', () => {
   })
   it('stays, with its page, when it was changed since', async () => {
     const page = await openPreset({ [`POST ${AT}${UNDO}`]: refused(409, 'CHANGED_SINCE', 'its call was changed since', 'Look at it.') })
-    await page.press('Alt+U')
+    await page.press('Alt+N')
+    await later(500)
     await page.press('Enter')
     await page.press('Alt+Z')
     expect(notice(page)).toContain('Not undone: Copied personal:fetch-rates into acme')
@@ -179,7 +202,8 @@ describe('the box', () => {
   })
   it('is taken back with Undo from another page, which the reader stays on', async () => {
     const page = await openPreset({ [`POST ${AT}${UNDO}`]: {}, [`${AT}/tools`]: REAL.tools.list, [`${AT}/presets`]: REAL.tools.presets })
-    await page.press('Alt+U')
+    await page.press('Alt+N')
+    await later(500)
     await page.press('Enter')
     await page.click(page.link('Tools'))
     const there = window.location.pathname
@@ -203,28 +227,31 @@ describe('the button', () => {
 
   it('is on a query’s page', async () => {
     const page = await open('/l/acme/queries/personal%3Adays', { [`${AT}/query/personal%3Adays`]: query, [`POST ${AT}/use/look`]: { ...said.look, type: 'query', name: 'days', revision: '1', names: [] }, [`POST ${AT}/use`]: { ...said.query, name: 'days' } })
-    await page.press('Alt+U')
+    await page.press('Alt+N')
     expect(page.of('/use/look', 'POST')[0]?.body).toEqual({ of: query.query.id })
     expect(query.query.id).toMatch(/^personal:/)
     expect(box(page).textContent).toContain('(rev 1)')
+    await later(500)
     await page.press('Enter')
     expect(window.location.pathname).toBe('/l/acme/queries/days')
   })
   it('is on a document’s page, beside the keys of its panels', async () => {
     const page = await openDocument()
-    await page.press('Alt+I')
-    expect(page.button('Older versions').getAttribute('aria-keyshortcuts')).toBe('Alt+N')
-    await page.press('Alt+U')
+    await page.press('Alt+S')
+    expect(page.button('Older versions').getAttribute('aria-keyshortcuts')).toBe('Alt+M')
+    await page.press('Alt+N')
     expect(box(page).textContent).toContain('(version 3)')
     expect(field(page)?.labels?.[0]?.textContent).toBe('Its title here')
     expect(box(page).textContent).toContain('toft --tenant acme use personal:P')
+    await later(500)
     await page.press('Enter')
     expect(copies(page)).toEqual([{ of: 'personal:P', to: 'House rules' }])
     expect(window.location.pathname).toBe(`/l/acme/documents/${said.document.id}`)
   })
   it('opens the copy of a design on the page of a design', async () => {
     const page = await openDocument({ [`${AT}/documents/personal%3AP`]: { ...document, kind: 'design' }, [`${AT}/designs/personal%3AP`]: REAL.designs.design })
-    await page.press('Alt+U')
+    await page.press('Alt+N')
+    await later(500)
     await page.press('Enter')
     expect(window.location.pathname).toBe(`/l/acme/design/${said.document.id}`)
   })
@@ -243,12 +270,12 @@ describe('the button', () => {
   it('can’t be pressed for what is archived, or in a tenant that is', async () => {
     let page = await artifact('preset', { status: 'archived' })
     expect(isOff(page, 'Use here')).toBe(true)
-    await page.press('Alt+U')
+    await page.press('Alt+N')
     expect(page.of('/use/look', 'POST')).toEqual([])
     close()
     page = await openPreset({ '/api/start': { ...START, levels: START.levels.map((level) => (level.name === 'acme' ? { ...level, status: 'archived' } : level)) } })
     expect(page.button('Use here').textContent).toContain('tenant unarchive acme')
-    await page.press('Alt+U')
+    await page.press('Alt+N')
     expect(page.all('dialog')).toEqual([])
   })
   it('is on nothing at the Personal level, nor on what is the tenant’s own', async () => {

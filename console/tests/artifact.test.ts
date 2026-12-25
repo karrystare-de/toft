@@ -169,19 +169,19 @@ describe('a change', () => {
     stage.dispatchEvent(new Event('change'))
     await settled()
     expect(did(page)).toEqual([]) // each arrow of the list would be a run
-    await page.press('Alt+M')
+    await page.press('Alt+K')
     expect(did(page)).toEqual([[`artifacts/${ID}/stage`, { stage: 'captured' }]])
     expect(notice(page)).toContain('sales is now captured (artifacts.set_stage).')
   })
-  it.each([['active', 'Archive'], ['archived', 'Unarchive'], ['superseded', 'Make active']])('of its status is by one key, %s: %s', async (status, name) => {
+  it.each([['active', 'Archive', 'Delete', 'Del'], ['archived', 'Unarchive', 'Alt+W', 'AltW'], ['superseded', 'Make active', 'Alt+W', 'AltW']])('of its status has a key for each way, %s: %s', async (status, name, keys, said) => {
     const page = await show({ ...changes(`artifacts/${ID}/status`), [AT]: { ...linked, artifact: { ...linked.artifact, status } } })
-    expect(page.button(name).textContent).toBe(`${name}E`)
-    await page.press('E')
+    expect(page.button(name).textContent).toBe(`${name}${said}`)
+    await page.press(keys)
     expect(did(page)).toEqual([[`artifacts/${ID}/status`, { status: status === 'active' ? 'archived' : 'active' }]])
   })
   it('archives it by its key', async () => {
     const page = await show(changes(`artifacts/${ID}/status`))
-    await page.press('E')
+    await page.press('Delete')
     expect(did(page)).toEqual([[`artifacts/${ID}/status`, { status: 'archived' }]])
     expect(notice(page)).toContain('Undo')
   })
@@ -222,7 +222,7 @@ describe('a change', () => {
     expect(document.activeElement).toBe(card(page, 'Links')) // its button went with it
   })
   const press: [string, string, (page: Page) => Promise<void>][] = [
-    ['E', 'status', async () => undefined],
+    ['Delete', 'status', async () => undefined],
     ['Enter', 'tag', async (page) => {
       await page.press('Alt+G')
       await page.fill('A tag; it may be nested: orders/daily', 'eu')
@@ -231,7 +231,7 @@ describe('a change', () => {
       await page.press('Alt+E')
       await page.fill('Description', 'New.')
     }],
-    ['Alt+M', 'stage', async (page) => page.fill('Stage', 'captured')], // of a project: only some have a stage
+    ['Alt+K', 'stage', async (page) => page.fill('Stage', 'captured')], // of a project: only some have a stage
   ]
   it.each(press)('is made once for two quick presses, and keeps its Undo (%s: %s)', async (keys, what, ready) => {
     let say: (body: object) => void = () => undefined
@@ -251,12 +251,12 @@ describe('a change', () => {
     expect(notice(page)).toContain('Undo')
     expect(notice(page)).not.toContain('Nothing changed')
     await later(1000)
-    await page.press('E', document.body) // the next one is made
+    await page.press('Delete', document.body) // the next one is made
     expect(did(page)).toHaveLength(2)
   })
   it('says that one is being made, while it takes long', async () => {
     const page = await show({ [`POST ${AT}/status`]: () => new Promise(() => undefined) })
-    await page.press('E')
+    await page.press('Delete')
     expect(page.button('Archive').getAttribute('aria-disabled')).toBe('true')
     expect(page.button('Archive').textContent).toContain('A change of it is being made')
   })
@@ -271,7 +271,7 @@ describe('a change', () => {
   })
   it('is undone in the level it was made in, wherever the reader is by then', async () => {
     const page = await show(changes(`artifacts/${ID}/status`))
-    await page.press('E')
+    await page.press('Delete')
     await page.press('Alt+3')
     await page.press('Alt+Z')
     expect(did(page).at(-1)).toEqual([`changes/${RUN}/undo`, {}])
@@ -287,6 +287,15 @@ describe('a change', () => {
   })
 })
 
+/** The keys that change one where it may be changed. */
+const CHANGES = ['Delete', 'Alt+S', 'Alt+E', 'Alt+G', 'Alt+L']
+it.each(CHANGES)('one’s own is changed, or a form for it opened, by %s', async (keys) => {
+  const page = await show({ [`POST ${AT}/archive`]: REAL.changed })
+  const came = () => did(page).length + page.all('main .form-row, main textarea, main input[type=text]').length
+  const before = came()
+  await page.press(keys)
+  expect(came()).toBeGreaterThan(before)
+})
 describe('personal’s, in a tenant', () => {
   const PERSONAL = `personal:${ID}`
   const mine = { ...project, artifact: { ...project.artifact, id: PERSONAL, name: 'personal:sales' }, links: [] }
@@ -294,7 +303,7 @@ describe('personal’s, in a tenant', () => {
   it('is read-only: nothing changes it, by a button or a key', async () => {
     const page = await show({ [there]: mine, [`${there}/runs`]: { runs: [], more: false }, [`POST ${there}/visit`]: {} }, PERSONAL)
     expect(page.the('.personal-note', '').textContent).toContain('read-only in acme')
-    for (const keys of ['E', 'Alt+S', 'Alt+E', 'Alt+G', 'Alt+L', 'Alt+M']) await page.press(keys)
+    for (const keys of CHANGES) await page.press(keys)
     expect(page.all('main .form-row, main textarea')).toEqual([])
     expect(page.all('main .tag button')).toEqual([])
     expect((page.the('main select', '') as HTMLSelectElement).disabled).toBe(true)
@@ -305,7 +314,7 @@ describe('personal’s, in a tenant', () => {
 
 it('of a level that is archived offers no change, by a button or a key', async () => {
   const page = await show({ [AT]: project, '/api/start': { ...REAL.start, levels: [{ name: 'acme', display_name: null, status: 'archived', current: true }] } })
-  for (const keys of ['E', 'Alt+S', 'Alt+E', 'Alt+G', 'Alt+L', 'Alt+M']) await page.press(keys)
+  for (const keys of CHANGES) await page.press(keys)
   expect(page.all('main .form-row, main textarea, main .tag button, main .link button')).toEqual([])
   expect((page.the('main select', '') as HTMLSelectElement).disabled).toBe(true)
   for (const name of ['Add link', 'Supersede…', 'Archive', 'Edit', 'Tag']) {
@@ -335,7 +344,7 @@ describe('its stage', () => {
     const page = await show({ [AT]: aDesign, [`POST ${AT}/stage`]: { ...madeBy(RUN), warnings } })
     await pick(page, 'building')
     window.document.querySelector<HTMLElement>('select')?.blur()
-    await page.press('Alt+M')
+    await page.press('Alt+K')
     const said = page.the('dialog', '').textContent
     expect(said).toContain('2 open questions: “Which <b>schema</b>?”, “UTC?”')
     expect(said).toContain('10 lines of its review checklist are open')
@@ -343,7 +352,7 @@ describe('its stage', () => {
     await later(600)
     await page.press('Escape')
     expect([did(page), page.all('dialog'), focused()?.includes('Move to building')]).toEqual([[], [], true])
-    await page.press('Alt+M')
+    await page.press('Alt+K')
     await later(600)
     page.answers[AT] = { ...aDesign, artifact: { ...aDesign.artifact, stage: 'building' } }
     await page.press('Enter')
@@ -355,18 +364,18 @@ describe('its stage', () => {
   it('asks nothing of a move back, nor of one that has nothing open', async () => {
     const page = await show({ [AT]: aDesign, [`POST ${AT}/stage`]: { ...madeBy(RUN) } })
     await pick(page, 'captured')
-    await page.press('Alt+M')
+    await page.press('Alt+K')
     expect(did(page)).toEqual([[`artifacts/${ID}/stage`, { stage: 'captured' }]])
     close()
     const other = await show({ [AT]: { ...aDesign, unfinished: [] }, [`POST ${AT}/stage`]: { ...madeBy(RUN) } })
     await pick(other, 'building')
-    await other.press('Alt+M')
+    await other.press('Alt+K')
     expect(did(other)).toEqual([[`artifacts/${ID}/stage`, { stage: 'building' }]])
   })
   it('asks about the stage that is picked now', async () => {
     const page = await show({ [AT]: aDesign })
     await pick(page, 'building')
-    await page.press('Alt+M')
+    await page.press('Alt+K')
     await pick(page, 'validated')
     expect(page.all('dialog')).toEqual([])
   })
