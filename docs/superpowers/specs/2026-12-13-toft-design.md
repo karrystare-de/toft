@@ -6642,6 +6642,25 @@ step's args, the functions and an example.
   would count every row without a word. The hint gives the `rename` that makes the column one an
   expression can write. *Rejected:* a way to quote a column in an expression, which every step's
   language would need.
+- **A condition that names no column, no variable and no lookup is refused too** *(2026-12-25)*, as a
+  pipeline is saved, in a run and in a direct function. It is the same for each row, and nearly
+  always a column's name in quotes: `"Trạng thái" == 'open'` made a `filter` drop every row, and
+  `!=` keep every row, without a word. The language says which conditions those are
+  (`Expression.constant_conditions`), and `expression_op`, by which every op with expressions is
+  made, refuses them, in calls over many rows as well; the `check` step does it for its `expect`
+  rules. The hint is that of a call that names no column.
+  - *Two constants that no column is called as* (`1 == 1`, `'a' == 'b'`) are refused as well. As a
+    pipeline is saved its columns are often not known (a lake's are once it is read), so toft can't
+    tell such a text from a column's name; and a heading with one wrong accent is just such a text.
+    Nothing is lost: what is always true can be left out, and a switch is a variable.
+  - *What stays:* a constant as a value; a condition with a variable or a lookup, which may differ
+    in the next run, and whose text may name the column it picks
+    (`case(:by == 'region', region, country)`); and a text beside a column, `status == "amount"`,
+    which may be a value.
+  - *A pipeline saved before* with such a condition opens with a warning, and is refused as it runs.
+  - *Rejected:* refusing it in `parse`. That knows no columns, so its hint could not name the one that
+    was meant, and `dataset.check` and contracts read their rules by it: a stored rule means what it
+    meant. They take such a rule still.
 - **No aggregate is DuckDB's own where that gives another number.** The median of a DECIMAL
   drops a digit (19.99 and 20.00 make 19.99), an average is a DOUBLE, and a sum of DOUBLEs differs
   from run to run on several threads. So `avg` and `median` of whole numbers and decimals are

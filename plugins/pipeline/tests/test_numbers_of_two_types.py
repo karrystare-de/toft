@@ -52,6 +52,8 @@ ROW = one(
     f32=pa.array([0.5], pa.float32()),
     no_f32=pa.array([None], pa.float32()),
     code=["1.239"],
+    e18=["9e18"],
+    e19=["1e19"],
     yes=[True],
     prices=pa.array([[D("1.2350")]], pa.list_(pa.decimal128(12, 4))),
     totals=pa.array([[D("1.24")]], pa.list_(pa.decimal128(38, 2))),
@@ -372,8 +374,8 @@ BESIDE = {
     "prices > totals": False,
     "cast(n, 'double') < '9007199254740993'": True,
     "cast(n, 'double') >= '9007199254740992.5'": False,
-    "cast('9e18', 'decimal(38,2)') < '9000000000000000000.001'": True,
-    "cast('1e19', 'decimal(38,2)') > '9999999999999999999.999'": True,
+    "cast(e18, 'decimal(38,2)') < '9000000000000000000.001'": True,
+    "cast(e19, 'decimal(38,2)') > '9999999999999999999.999'": True,
 }
 
 

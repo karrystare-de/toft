@@ -141,8 +141,9 @@ def _rename(args: RenameArgs, inputs: tuple[Input, ...]) -> Compiled:
 
 _EXPRESSIONS = {
     "help": 'Each column\'s name and its expression: {"total": "price * qty"}. An expression '
-    "reads the input's columns, not another one made here. No number in it is rounded to the type "
-    "of another: one that doesn't fit fails the step, and the hint has the cast to write."
+    "reads the input's columns, by their names without quotes, and not another one made here. No "
+    "number in it is rounded to the type of another: one that doesn't fit fails the step, and the "
+    "hint has the cast to write."
 }
 
 

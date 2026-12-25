@@ -13,7 +13,7 @@ from toft.core.params import Params
 from toft.core.rules import RuleType, load_rules
 from toft_pipeline._common import bad_args, expression_at
 from toft_pipeline.ops import Check, Columns, Op, OpKind, register
-from toft_pipeline.steps.shared import finds, hint_of
+from toft_pipeline.steps.shared import finds, hint_of, refuse_constant_conditions
 
 _SAMPLE_ROWS = 20  # of the rows that break a rule, as many as dataset.check shows by default
 
@@ -44,12 +44,15 @@ class CheckArgs(Params):
 
 def _checked(args: CheckArgs, inputs: tuple[Columns, ...]) -> Columns:
     """The input's columns, once each rule that names columns names some of them, in whatever
-    case, as DuckDB finds them. A `sql` rule is DuckDB's to read."""
+    case, as DuckDB finds them, and no `expect` rule is the same for each row. A `sql` rule is
+    DuckDB's to read."""
     (known,) = inputs
-    if known is None:
-        return None
     for n, rule in enumerate(args.rules, 1):
         where = f"rule {n} ({rule['type']})"
+        if rule["type"] == RuleType.EXPECT:
+            refuse_constant_conditions(where, rule["expr"], known, whole=True)
+        if known is None:
+            continue
         named = rule.get("columns", [rule["column"]] if "column" in rule else [])
         for name in named if isinstance(named, list) else ():
             if not finds(name, known):

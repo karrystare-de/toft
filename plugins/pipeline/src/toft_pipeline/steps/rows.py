@@ -47,8 +47,9 @@ class FilterArgs(Params):
 
     expr: str = field(
         metadata={
-            "help": "The condition, such as amount > 100 and status == 'new'. Numbers of two types "
-            "are compared as they are, none rounded to the other's."
+            "help": "The condition, such as amount > 100 and status == 'new'. A column's name "
+            "stands without quotes: in quotes it is a text. Numbers of two types are compared as "
+            "they are, none rounded to the other's."
         }
     )
 
@@ -217,7 +218,9 @@ def _sample(args: SampleArgs, inputs: tuple[Input, ...]) -> Compiled:
 
 # -- the ops ----------------------------------------------------------------------------------
 
-expression_op("filter", FilterArgs, same_columns, _filter, expressions=("expr",))
+expression_op(
+    "filter", FilterArgs, same_columns, _filter, expressions=("expr",), conditions=("expr",)
+)
 sql_op("sort", SortArgs, _sorted_columns, _sort)
 sql_op("limit", LimitArgs, same_columns, _limit)
 sql_op("top_n", TopNArgs, _topped, _top_n)

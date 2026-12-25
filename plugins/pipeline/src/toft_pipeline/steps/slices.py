@@ -60,7 +60,11 @@ class SliceArgs(Params):
         },
     )
     where: str | None = field(
-        default=None, metadata={"help": "Which rows, such as amount > 100; every row without it."}
+        default=None,
+        metadata={
+            "help": "Which rows, such as amount > 100; every row without it. A column's name "
+            "stands without quotes: in quotes it is a text."
+        },
     )
     columns: tuple[str, ...] | None = field(
         default=None,
@@ -178,6 +182,7 @@ expression_op(
     _slice,
     kind=OpKind.SLICE,
     expressions=("where",),
+    conditions=("where",),
     makes=lambda args: Made(args.name, args.kind),
     lake="from_",
 )
