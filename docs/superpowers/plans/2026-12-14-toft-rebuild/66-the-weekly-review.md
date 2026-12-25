@@ -5,7 +5,8 @@
 week. The owner plans or drops each open task from the review, and the review can be marked
 finished only once every open task is planned or dropped.
 
-**Blocked by:** 64 Initiatives, 65 The schedule
+**Blocked by:** 64 Initiatives, 65 The schedule, 136 Tasks: words at a line's end, and many at
+once
 
 **Status:** ready-for-agent
 
@@ -25,6 +26,12 @@ finished only once every open task is planned or dropped.
 - [ ] With none left, marking it finished is a recorded run, and the week shows as finished.
 - [ ] Finishing a review works from the CLI too, with `--json`.
 - [ ] Loading the review records no run.
+- [ ] What is typed as notes is a draft of the review's document from the first letter; until
+      the review is finished, Today says how many entries are left.
+- [ ] "Another day" gives many open tasks a day at once (ticket 136).
+- [ ] "Copy as update", in the review and on Today, and `toft today --standup`: plain lines
+      under Done, In progress, Waiting and Next, titles as they are written; lines can be
+      unticked first.
 - [ ] Matches the approved mockup (the existing mockup for screen 5).
 - [ ] The README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
 
@@ -33,3 +40,4 @@ finished only once every open task is planned or dropped.
 - 2026-12-23, from ticket 56's mockups: the design keeps a finished review as a document of kind
   `review`, which is not one of the 15 kinds the docs plugin has. This ticket adds it, and says
   whether it has a template on screen 14.
+- 2026-12-25, from the screen review: points 51 to 53 are criteria now.
