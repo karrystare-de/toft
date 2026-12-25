@@ -235,10 +235,14 @@ it('what was typed for a new query is thrown away on request, and Undo has it ba
   expect(await sqlIn(page)).toBe('SELECT 1')
   expect(drafts.typed.sql).toBe('SELECT 1')
 })
-it('two new queries that are typed at once are both there, and one is chosen', async () => {
+it.each(['by its key', 'by a press'])('two new queries that are typed at once are both there, one is chosen, and Undo has mine again %s with the form open', async (how) => {
   const drafts = drafting(NONE_NEW, 'new')
   const page = await open('/l/acme/queries', { ...LIBRARY, ...drafts.answers })
   await page.press('Alt+N')
+  await page.fill('Name', 'mine')
+  await page.fill('Engine', 'postgres')
+  await page.fill('What it answers, in a few words', 'What I ask')
+  const draftIt = page.answers[`POST ${NEWS}/draft`]
   drafts.typed = said.typed.new.typed
   const stale = refused(409, said.typed.stale.error.code, said.typed.stale.error.message, said.typed.stale.error.hint ?? '')
   page.answers[`POST ${NEWS}/draft`] = stale
@@ -248,6 +252,14 @@ it('two new queries that are typed at once are both there, and one is chosen', a
   await page.press('Alt+G')
   expect(await sqlIn(page)).toBe('SELECT 1')
   expect(field(page, 'Name').value).toBe('days')
+  page.answers[`POST ${NEWS}/draft`] = draftIt as object
+  expect(page.the('dialog', 'New query').textContent).toContain('The other text of a new query goes on, in place of yours')
+  if (how === 'by its key') await page.press('Alt+Z')
+  else await page.click(page.button('Undo'))
+  const mine = { sql: 'SELECT mine', name: 'mine', engine: 'postgres', description: 'What I ask' }
+  expect(await sqlIn(page)).toBe(mine.sql)
+  expect(['Name', 'Engine', 'What it answers, in a few words'].map((of) => field(page, of).value)).toEqual([mine.name, mine.engine, mine.description])
+  expect(drafts.typed).toMatchObject(mine)
 })
 
 // -- its text -----------------------------------------------------------------------------------

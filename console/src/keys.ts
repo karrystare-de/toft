@@ -21,8 +21,10 @@ interface View {
   above: number
   /** Whether its keys do anything now. */
   here?: () => boolean
-  /** A page's, which leaves the shell its keys. */
+  /** A page's, which leaves the shell and the notice their keys. */
   page?: boolean
+  /** Before all others, whatever is open. */
+  anywhere?: boolean
 }
 const VIEW: InjectionKey<View> = Symbol('the view whose keys these are')
 const SHELL: View = { above: 0 }
@@ -59,7 +61,8 @@ function refuseTwice(): void {
   const of = (one: Bound) => one.view ?? SHELL
   const twice = bound.find((one, at) => bound.some((other, place) => {
     if (other.keys !== one.keys) return false
-    return of(other) === of(one) ? place < at : !!of(one).page && of(other) === SHELL
+    if (of(other) === of(one)) return place < at
+    return !!of(one).anywhere || (!!of(one).page && of(other) === SHELL)
   }))
   if (!twice) return
   broken.value = new Error(`${twice.keys} is for two things in one view`)
@@ -80,6 +83,10 @@ export function useOwnKeys(modal = false, here: () => boolean = () => true): voi
   modals.push(view)
   onBeforeUnmount(() => { modals.splice(modals.indexOf(view), 1) })
 }
+
+/** What is in this component has its keys whatever is open over the page: the notice, which is on
+ * top of that. Nothing else has any of them. */
+export const useKeysAnywhere = (): void => provide(VIEW, { above: Infinity, anywhere: true })
 
 /** What is in this component has its keys while `here` says so, before the shell. A page takes
  * none of the shell's. */
