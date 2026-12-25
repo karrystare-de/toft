@@ -30,6 +30,7 @@ from toft.core.packages import needs
 from toft.core.rules import Verdict, evaluate, json_safe
 from toft.core.scoped_paths import ScopedPath
 from toft.core.sql import (
+    Look,
     RaisedError,
     Stoppable,
     ident,
@@ -40,7 +41,7 @@ from toft.core.sql import (
     sql_error,
 )
 from toft_pipeline._common import views
-from toft_pipeline.ops import Check, Look
+from toft_pipeline.ops import Check
 from toft_pipeline.types.duckdb.variables import exactly, typed
 from toft_pipeline.values import list_column
 

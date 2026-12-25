@@ -971,6 +971,8 @@ null. A list or an object comes as JSON.
   takes the first of the two, another the last. Only the keys on the path count, but with a `*` in the
   path, or a path that is no text literal, no object in the text may have one twice. `json_valid` says
   nothing of it. Where the first is the right one, say so in SQL, where `json_extract_string` takes it.
+- **To go on in a pipeline, and still hear of such rows,** take the values with the step `json_flatten`
+  (`keys=["no", "customer.id"]`): a row it can't read has nulls, and a warning says how many there are.
 - **A path** goes from the whole text, `$`, down: `$.a.b`, `$.lines[0].sku`, `$."order lines"` for a key
   with a blank or a sign in it. One with a `*`, `$.lines[*].sku`, gives a list of texts.
 - **What it costs:** some 0.2 s more for a million rows of 200 characters, for each `json_get`, and

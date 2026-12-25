@@ -36,6 +36,7 @@ from toft.core.config import Config, field_types, union_members
 from toft.core.dsl import Compiled, TypeOf, VariableKind
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.params import Params, describe
+from toft.core.sql import Look
 
 # What a step's id, an op and an op's arg are called. An id names its step's file and its
 # view in SQL; an op's name and its args are Python's in a notebook.
@@ -100,10 +101,6 @@ class Made:
     def shown(self) -> str:
         """`called`, in a message."""
         return f"`{self.called}`"
-
-
-# The rows that a SELECT gives
-type Look = Callable[[str], Sequence[tuple[Any, ...]]]
 
 
 @dataclass(frozen=True)

@@ -24,7 +24,16 @@ from toft.core.dsl import Compiled
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.redact import holds_unmistakable_credential
-from toft.core.sql import TEXTS, ident, literal
+from toft.core.sql import (
+    TEXTS,
+    ident,
+    json_has_long,
+    json_is_valid,
+    json_key_twice,
+    json_marked,
+    json_unmarked,
+    literal,
+)
 from toft_pipeline._common import bad_args
 from toft_pipeline.ops import Columns, Input, Reading, Unread
 from toft_pipeline.steps.shared import (
@@ -47,23 +56,14 @@ type _Path = tuple[str | int, ...]
 _MOST_PARTS = 100  # of a path
 _MEND = "Mend it where the JSON is made: one reader takes the first of the two, another the last."
 
-# A text in JSON, and the numbers a DOUBLE may not hold: those of 16 digits and more, and those with
-# an exponent that is past its range
-_TEXT = r'"(?:[^"\\]|\\.)*"'
-_LONG = r"-?[0-9.]{16,}(?:[eE][-+]?[0-9]+)?|-?[0-9.]+[eE][-+]?[0-9]{3,}"
-_MAY_BE_LONG = r"[0-9.]{16}|[0-9][eE][-+]?[0-9]{3}"
-# What DuckDB takes for JSON and is none, once the texts are out: NaN, Infinity, a last comma
-_LAX = r"(?i)nan|inf|,\s*[\]}]"
-
 
 class _Json:
     """The JSON in a text column of `rows`, as a SELECT reads it. `twice` says of a text of JSON
     whether an object that the step looks into has a key twice: from the text and from what a
     lambda may call its item. `source` is `rows` with more columns: `whole` is the text, or null
     when it is no JSON; `text` is null too when a key is there twice, so it has the rows that are
-    read; `exact` is that text once more, in which a function of DuckDB loses no digit; and `mark`,
-    null in a row with no long number, stands round each one there. It is the text's own MD5, and
-    nobody knows how to write a text that holds its own."""
+    read; `exact` is that text once more, in which a function of DuckDB loses no digit
+    (`json_marked`); and `mark`, null in a row with no long number, stands round each one there."""
 
     def __init__(self, rows: Input, column: str, twice: Callable[[str, str], str]) -> None:
         held = rows.columns[column]
@@ -78,38 +78,22 @@ class _Json:
             ident(free_name(name, rows)) for name in names
         )
         text = f"CAST({self.column} AS VARCHAR)"
-        # A CASE, as DuckDB works out both sides of an AND for each row: it took eight times as long
-        strict = (
-            f"CASE WHEN regexp_matches({text}, {literal(_LAX)}) THEN NOT {_lax(text)} ELSE true END"
-        )
-        long = f"regexp_matches({self.text}, {literal(_MAY_BE_LONG)})"
+        marked = json_marked(self.text, self.mark)
         self.source = (
-            f"(SELECT *, {self._marked()} AS {self.exact} FROM "
-            f"(SELECT *, CASE WHEN {long} THEN md5({self.text}) END AS {self.mark} FROM "
+            f"(SELECT *, CASE WHEN {self.mark} IS NULL THEN {self.text} ELSE {marked} END "
+            f"AS {self.exact} FROM (SELECT *, "
+            f"CASE WHEN {json_has_long(self.text)} THEN md5({self.text}) END AS {self.mark} FROM "
             "(SELECT *, CASE WHEN NOT "
             f"{twice(self.whole, self.item)} THEN {self.whole} END AS {self.text} FROM "
-            f"(SELECT *, CASE WHEN json_valid({text}) AND {strict} THEN {text} END AS {self.whole} "
+            f"(SELECT *, CASE WHEN {json_is_valid(text)} THEN {text} END AS {self.whole} "
             f"FROM {rows.view}))))"
         )
 
-    def _marked(self) -> str:
-        """The text with each long number in it in quotes, between two marks. The texts in it are
-        gone over as wholes, so a number in one is left as it is."""
-        opened, closed = f"'\"' || {self.mark}", f"{self.mark} || '\"'"
-        cut = (
-            f"regexp_replace({self.text}, {literal(f'({_TEXT})|({_LONG})')}, "
-            rf"'\1' || {opened} || '\2' || {closed}, 'g')"
-        )
-        numbers = f"replace({cut}, {opened} || {closed}, '')"  # a text has both behind it
-        return f"CASE WHEN {self.mark} IS NULL THEN {self.text} ELSE {numbers} END"
-
     def unmarked(self, values: str) -> str:
         """The list of texts `values`, which come out of `exact`, with no mark left in them."""
-        item, mark = self.item, self.mark
-        bare = f"replace(replace({item}, '\"' || {mark}, ''), {mark} || '\"', '')"
+        bare = f"lambda {self.item}: {json_unmarked(self.item, self.mark)}"
         return (
-            f"CASE WHEN {mark} IS NULL THEN {values} ELSE "
-            f"list_transform({values}, lambda {item}: replace({bare}, {mark}, '')) END"
+            f"CASE WHEN {self.mark} IS NULL THEN {values} ELSE list_transform({values}, {bare}) END"
         )
 
     def count(self, *tests: str) -> list[int]:
@@ -126,24 +110,18 @@ class _Json:
     def broken(self, rows: int, lax: int, null: str) -> Unread:
         """What is said of `rows` whose text is no JSON, `lax` of which DuckDB takes for it; `null`
         says what is null for them."""
-        test = f"NOT json_valid({self.column})" + f" OR {_lax(self.column)}" * (lax > 0)
+        valid = json_is_valid(self.column) if lax else f"json_valid({self.column})"
         return Unread(
             "valid_json",
             rows,
             f"with text that is no JSON: {null}",
-            f"A `sql` step on the same rows shows them: SELECT * FROM input WHERE {test}.",
+            f"A `sql` step on the same rows shows them: SELECT * FROM input WHERE NOT {valid}.",
         )
 
 
 def _paths(paths: Sequence[_Path]) -> str:
     """The list of `paths`, as DuckDB's JSON functions take it."""
     return f"[{', '.join(literal(_path(path)) for path in paths)}]"
-
-
-def _lax(text: str) -> str:
-    """Whether `text`, which DuckDB takes for JSON, has something that JSON has not. All of it may
-    stand in a text, so each of those is a 0 first."""
-    return f"regexp_matches(regexp_replace({text}, {literal(_TEXT)}, '0', 'g'), {literal(_LAX)})"
 
 
 def _any_twice(objects: str, item: str) -> str:
@@ -233,7 +211,7 @@ def _exploded(args: JsonExplodeArgs, inputs: tuple[Columns, ...]) -> Columns:
 def _explode(args: JsonExplodeArgs, inputs: tuple[Input, ...]) -> Reading:
     (rows,) = inputs
     path = args.parts
-    held = _Json(rows, args.column, lambda text, item: _twice_on(path, text, item))
+    held = _Json(rows, args.column, lambda text, _: _twice_on(path, text))
     kind = f"json_type({held.text}, {literal(_path(path))})"
     every = literal(f"{_path(path)}[*]")
     elements = held.unmarked(f"json_extract_string({held.exact}, {every})")
@@ -251,17 +229,10 @@ def _explode(args: JsonExplodeArgs, inputs: tuple[Input, ...]) -> Reading:
     return Reading(Compiled(query), _unlisted(held, kind))
 
 
-def _twice_on(path: _Path, text: str, item: str) -> str:
+def _twice_on(path: _Path, text: str) -> str:
     """Whether a key of `path` is twice in the object that it is looked for in."""
-    keys = [n for n, part in enumerate(path) if isinstance(part, str)]
-    if not keys:
-        return "false"
-    held = f"json_keys({text}, {_paths([path[:n] for n in keys])})"
-    tests = (
-        f"len(list_filter({held}[{at}], lambda {item}: {item} = {literal(str(path[n]))})) > 1"
-        for at, n in enumerate(keys, 1)
-    )
-    return f"coalesce({' OR '.join(tests)}, false)"
+    keys = [(_path(path[:n]), part) for n, part in enumerate(path) if isinstance(part, str)]
+    return f"({json_key_twice(text, keys)})"
 
 
 def _unlisted(held: _Json, kind: str) -> tuple[Unread, ...]:

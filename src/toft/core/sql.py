@@ -1177,20 +1177,18 @@ def keys_of_path(path: str) -> list[tuple[str, str]] | None:
     return keys
 
 
-def json_key_twice(text: str, keys: Sequence[tuple[str, str]] | None, item: str) -> str:
+def json_key_twice(text: str, keys: Sequence[tuple[str, str]] | None) -> str:
     """The SQL of whether an object in the JSON `text` has one of `keys` (`keys_of_path`) twice, or,
-    when they are not known, any key: true, or else false or null. `item` is what the names begin
-    with that the parameters of a lambda may have."""
+    when they are not known, any key: true, or else false, and null for a null."""
     if keys is None:
         objects = f"list_concat([json_keys({text})], json_keys({text}, '$..*'))"
-        two = f"len({item}) <> len(list_distinct({item}))"
-        return f"len(list_filter({objects}, lambda {item}: {two})) > 0"
+        return f"len(list_filter({objects}, lambda x: len(x) <> len(list_distinct(x)))) > 0"
     if not keys:
         return "false"
     places, names = (", ".join(map(literal, some)) for some in zip(*keys, strict=True))
-    same = f"list_filter({item}, lambda {item}_key: {item}_key = [{names}][{item}_n])"
+    same = f"list_filter(x, lambda key: key = [{names}][n])"
     objects = f"json_keys({text}, [{places}])"  # in one go: each call reads the text again
-    return f"len(list_filter({objects}, lambda {item}, {item}_n: len({same}) > 1)) > 0"
+    return f"len(list_filter({objects}, lambda x, n: len({same}) > 1)) > 0"
 
 
 def json_value(
@@ -1206,13 +1204,13 @@ def json_value(
     """The SQL of the value at `path`, SQL too, in the JSON `text`, as a text with every digit; a
     list of them when `many`, as for a path with a `*`. `broken` is the SQL of the error for a text
     that is no JSON (`json_is_valid`), and `twice` of that for a key that is there twice
-    (`json_key_twice`). `item` is as there.
+    (`json_key_twice`). `item` is what the names of a lambda's parameters may begin with.
 
     Each JSON function reads the text again, and holds what it read of some 2,000 rows. So the value
     is taken first, once, and what else there is to ask is asked only of the rows that may need it:
     for most that is nothing."""
     plain, value = f"json_extract_string({text}, {path})", f"{item}_value"
-    lax, two = _matches(text, _LAX), json_key_twice(text, keys, item)
+    lax, two = _matches(text, _LAX), json_key_twice(text, keys)
     exact = f"WHEN {_rounded(text, value, many)} THEN {_exact(text, path, item, many)}"
     looked = f"WHEN {lax} THEN {broken} WHEN {two} THEN {twice} {exact}"
     if keys is not None and all(_PLAIN_KEY.fullmatch(key) for _, key in keys):
@@ -1248,18 +1246,16 @@ def _matches(text: str, pattern: str) -> str:
     return f"regexp_matches({text}, {literal(pattern)})"
 
 
-def _rounded(text: str, value: str, many: bool) -> str:
-    """Whether DuckDB may have rounded a number in `value`, which it took out of the JSON `text`."""
-    long = _matches(text, _MAY_BE_LONG)
-    return long if many else f"{_matches(value, _MAY_BE_ROUNDED)} AND {long}"
+def json_has_long(text: str) -> str:
+    """The SQL of whether the JSON `text` may have a number that a DOUBLE rounds."""
+    return _matches(text, _MAY_BE_LONG)
 
 
-def _exact(text: str, path: str, item: str, many: bool) -> str:
-    """What is at `path` in the JSON `text`, with each long number in it in quotes as DuckDB reads
-    it, between two marks by which the quotes are taken off again. The mark is the text's own MD5,
-    and nobody knows how to write a text that holds its own. It is worked out once, not for each
-    value of `many`."""
-    mark = f"{item}_mark"
+def json_marked(text: str, mark: str) -> str:
+    """The SQL of the JSON `text` with each long number in it in quotes, so DuckDB reads it as the
+    text it is written as, between two of `mark`, by which `json_unmarked` takes the quotes off
+    again. The mark is the text's own MD5, and nobody knows how to write a text that holds its own:
+    it stands in no text of the JSON's."""
     opened, closed = f"'\"' || {mark}", f"{mark} || '\"'"
 
     def quoted(pattern: str) -> str:
@@ -1272,13 +1268,28 @@ def _exact(text: str, path: str, item: str, many: bool) -> str:
     # A text in the JSON may have such a number after a comma of its own. Then the texts are gone
     # over as wholes, each with both marks behind it, which takes some five times as long.
     whole = f"replace({quoted(_TEXT_OR_LONG)}, {opened} || {closed}, '')"
-    marked = (
-        f"CASE WHEN {_matches(text, _LONG_IN_A_TEXT)} THEN {whole} ELSE {quoted(_VALUE_LONG)} END"
-    )
-    taken = f"json_extract_string({marked}, {path})"
+    held = _matches(text, _LONG_IN_A_TEXT)
+    return f"CASE WHEN {held} THEN {whole} ELSE {quoted(_VALUE_LONG)} END"
 
-    def bare(one: str) -> str:
-        return f"replace(replace(replace({one}, {opened}, ''), {closed}, ''), {mark}, '')"
 
-    value = f"list_transform({taken}, lambda {item}: {bare(item)})" if many else bare(taken)
+def json_unmarked(value: str, mark: str) -> str:
+    """The SQL of `value`, a text that came out of `json_marked`, with no mark left in it."""
+    bare = f"replace(replace({value}, '\"' || {mark}, ''), {mark} || '\"', '')"
+    return f"replace({bare}, {mark}, '')"
+
+
+def _rounded(text: str, value: str, many: bool) -> str:
+    """Whether DuckDB may have rounded a number in `value`, which it took out of the JSON `text`."""
+    long = json_has_long(text)
+    return long if many else f"{_matches(value, _MAY_BE_ROUNDED)} AND {long}"
+
+
+def _exact(text: str, path: str, item: str, many: bool) -> str:
+    """What is at `path` in the JSON `text`, with each digit. The mark is worked out once, not for
+    each value of `many`."""
+    mark = f"{item}_mark"
+    taken = f"json_extract_string({json_marked(text, mark)}, {path})"
+    value = json_unmarked(taken, mark)
+    if many:
+        value = f"list_transform({taken}, lambda {item}: {json_unmarked(item, mark)})"
     return f"list_transform([md5({text})], lambda {mark}: {value})[1]"

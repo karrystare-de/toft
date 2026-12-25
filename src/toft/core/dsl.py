@@ -1329,7 +1329,7 @@ class _Compiler:
         if ours:
             value = json_value_of_ours(text, path, item, many=many)
         else:
-            broken, twice = map(self.error, self.not_read(given, keys, item))
+            broken, twice = map(self.error, self.not_read(given, keys))
             value = json_value(text, path, keys, item, many=many, broken=broken, twice=twice)
         return self.holding(held, value)
 
@@ -1338,13 +1338,13 @@ class _Compiler:
         return self.type_said(call, f"json_extract_string({', '.join(args)})").endswith("[]")
 
     def not_read(
-        self, given: Value, keys: Sequence[tuple[str, str]] | None, item: str
+        self, given: Value, keys: Sequence[tuple[str, str]] | None
     ) -> tuple[RaisedError, RaisedError]:
         """The errors of `json_get` for a text that is no JSON, and for one with a key twice."""
         text, of = given.sql, given.name or "x"
         where = f"in `{given.name}`" if given.name else "it was given"
         valid = json_is_valid(text)
-        two = f"CASE WHEN {valid} THEN {json_key_twice(text, keys, item)} END"
+        two = f"CASE WHEN {valid} THEN {json_key_twice(text, keys)} END"
         return (
             RaisedError(
                 "JSON_INVALID",

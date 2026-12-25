@@ -6952,8 +6952,9 @@ an example.
   counted as without `keys`, and other keys are left out. An entry is written as `path` of
   `json_explode` is, without the `$.`: one grammar, with quotes for a key that has a dot in it. None,
   one twice, and one that would be a column there is are refused as the pipeline is saved, and so is a
-  `depth` beside them. *Rejected:* `json_get` in an `add` step, which was the advice before: it fails
-  the run on one broken row, rounds a long number, and takes the first of two equal keys.
+  `depth` beside them. *Rejected:* `json_get` in an `add` step, which was the advice before: it ends
+  the run at one broken row or one key twice, where a step goes on and counts them; and then it
+  rounded a long number too, and took the first of two equal keys, without a word.
 - **At most 1,000 keys, of 1,000 characters each.** DuckDB goes through an object's keys once for
   each one asked for, so 2,000 rows of 1,000 keys take 5 s and of 4,096 over a minute; and an object
   that wide has values for keys, which belong in rows.
@@ -6966,7 +6967,8 @@ an example.
   with an exponent of three digits, is put in quotes between two marks before DuckDB reads the text,
   and they are taken off what comes out. The mark is the MD5 of the row's own text, so nothing that
   stands in the text is taken for it. *Rejected:* a fixed mark, which a text can hold and then loses.
-  Texts are gone over as wholes, so a number in one is not touched.
+  A number in a text is not touched: where there is one, the texts are gone over as wholes. The SQL
+  of this, and of what is no JSON, is `json_get`'s too (`toft.core.sql`).
 - **A row that can't be read is null, counted and told.** DuckDB's own functions fail on broken JSON
   with the row's text in the error. It takes `NaN`, `Infinity` and `[1,]` for JSON, which a cast makes
   a number of that is none; they are looked for, and count as not read. Of an object with a key twice it takes the first and other
