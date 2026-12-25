@@ -4,6 +4,7 @@ platform; a link is tried as a symlink and, on Windows, as a junction too."""
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import gc
 import itertools
@@ -641,17 +642,18 @@ def left_open(folder: Path, before: int) -> bool:
     """Whether this process still holds `folder` or a file in it. Windows says so when they are
     to be moved (a scanner may hold a new file for a moment); elsewhere more is open than
     `before`."""
-    if sys.platform != "win32":
-        return files_open() > before
     for _ in range(20):
-        try:
-            for name in os.listdir(folder):
-                os.rename(folder / name, folder / f"{name}-moved")
-            os.rename(folder, folder.with_name(f"{folder.name}-moved"))
-            return False
-        except PermissionError:
-            gc.collect()  # what the press raised can hold it in a cycle
-            time.sleep(0.05)
+        if sys.platform != "win32":
+            if files_open() <= before:
+                return False
+        else:
+            with contextlib.suppress(PermissionError):
+                for name in os.listdir(folder):
+                    os.rename(folder / name, folder / f"{name}-moved")
+                os.rename(folder, folder.with_name(f"{folder.name}-moved"))
+                return False
+        gc.collect()  # what the press raised can hold it in a cycle
+        time.sleep(0.05)
     return True
 
 
