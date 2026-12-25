@@ -128,7 +128,8 @@ def _start(asked: Action, **how: bool) -> Report:
         raise invalid("a promote needs `items` and `copies`", "Reload the page.")
     if not isinstance(once, str) or not 0 < len(once) <= ONCE_MAX:
         raise invalid("a start needs `once`", "Reload the page.")
-    return {"started": asked.start(PROMOTE, {"items": items, "copies": copies, **how}, once).id}
+    params, dry = {"items": items, "copies": copies, **how}, not how.get("confirm")
+    return {"started": asked.start(PROMOTE, params, once, dry=dry).id}
 
 
 def call(asked: Asked) -> Report:

@@ -281,7 +281,9 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   (`ExecutionResult.executor_keys` names them, and `ExecutionResult.own_report()` leaves them
   out, so a listing still shows as a table) and history keeps them too
   (`EXECUTOR_HISTORY_KEYS`, `Placement`'s fields).
-  `NullRunStore` records nothing (shell completion). A store that fails
+  `NullRunStore` records nothing (shell completion). `with runs_told(tell):` tells whoever waits
+  for a call on this thread of each run once history has it: how the console knows the run of a
+  call it started, without looking for it. A store that fails
   never fails the call: the result gets a `RUN_NOT_RECORDED` warning, after `finished` is
   tried twice. A store that has a `kept_open()` (a context manager) is held open by it for the
   planning thread while a call is planned: a plan asks many short questions, each a run.

@@ -137,6 +137,11 @@ class Asked:
         return self._place.cursors.of(self._place.level, cursor_id)
 
     @property
+    def starts(self) -> Starts:
+        """The calls that the console's pages started, in every level."""
+        return self._place.starts
+
+    @property
     def leaving(self) -> Leaving:
         """What pages left as they closed, and the console could not keep at once."""
         return self._place.leaving
@@ -226,21 +231,33 @@ class Action(Asked):
         personal: bool = False,
         alone: bool = False,
         alike: str | None = None,
+        dry: bool | None = None,
     ) -> Started:
         """Start a recorded run, in `environment` when it needs one, and wait for nothing:
         `started` says how it went. The same `once` again starts nothing more. `personal`: at
         personal, as `do` has it; the run is the level's. `alone`: it must have the level to
         itself (`OperationInfo.needs_level_alone`), so nothing of the console's stays in its way,
         and it is made in the level's own session. `alike`: a call that still runs and was
-        started with the same words is this one (`Starts.start`)."""
+        started with the same words is this one (`Starts.start`). `dry`: it only says what it would
+        do, which its `dry_run` says too."""
         starts = self._place.starts
+        dry = bool(params.get("dry_run")) if dry is None else dry
         if not alone:
             return starts.start(
-                self.level, operation, params, once, environment, personal=personal, alike=alike
+                self.level,
+                operation,
+                params,
+                once,
+                environment,
+                personal=personal,
+                alike=alike,
+                dry=dry,
             )
         own = self._place.worker()
         self._place.sizes.give_way(self.level)
-        return starts.start(self.level, operation, params, once, own=own, held=self._place.held)
+        return starts.start(
+            self.level, operation, params, once, own=own, held=self._place.held, dry=dry
+        )
 
     def open(
         self,

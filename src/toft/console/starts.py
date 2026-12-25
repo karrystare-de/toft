@@ -9,53 +9,72 @@ Each is started once: the page gives a key with it (`once`), and the same key ag
 double click or a request sent twice, is the same call.
 
 An answer that holds what the owner wrote is not kept once the page has it (`take`), nor when the
-page that would ask for it is gone (`leave`)."""
+page that would ask for it is gone (`leave`).
+
+How each ended is kept beside its answer, until a page showed it (`see`): so any page can follow
+all of them (`followed`), in whatever level its reader is by then, and after a reload."""
 
 from __future__ import annotations
 
 import dataclasses
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from concurrent.futures import Future
 from contextlib import AbstractContextManager, nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 from toft.console.levels import LevelSession, OpenSession, Worker, bug, stopping
-from toft.contracts import ExecutionResult, Issue
+from toft.contracts import ExecutionResult, Issue, Status
+from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.sizes import watched
+from toft.dispatch import RunStart, runs_told
 
 AT_ONCE = 20  # sessions open at once: each call holds one, and a thread, until it is closed
 ENDED_KEPT = 50  # calls that ended whose answer is kept for the page to ask
+RUNNING, CANCELLED = "running", "cancelled"  # as run history says it of the call's run
 
 type OpenIn = Callable[[str, str], LevelSession]  # a level, and an environment of it
 
 
 @dataclass(eq=False)
 class Started:
-    """A call a page started. `token` is its session's, once that is open: its run in history
-    has it, and `run_id` is that run, once a page looked for it. One that is `alone` is in the
-    level's own session, so its run is looked for once it ended. `result` or `failure` (its session
-    did not open, or a bug) is there once it ended. Its params are kept nowhere here, nor the
-    exception: that keeps the frames it went through, and they hold the params."""
+    """A call a page started. `token` is its session's, once that is open, and `run_id` its run, as
+    soon as history has that; of one that is `alone`, whose level answers nothing meanwhile, once
+    it ended. `result` or `failure` (its session did not open, or a bug) is there once it ended,
+    and `status` and `error` say how, also when the answer is nobody's (`gone`). Its params are kept
+    nowhere here, nor the exception: that keeps the frames it went through, and they hold the
+    params."""
 
     level: str
     operation: str
     alone: bool = False  # it has the level to itself
     alike: str | None = None  # what another page would ask for in the same words, and need not
-    id: str = dataclasses.field(default_factory=new_id)
+    id: str = field(default_factory=new_id)
     token: str | None = None
     run_id: str | None = None
     progress: tuple[int, int] | None = None  # bytes copied, and of how many, while it copies
     result: ExecutionResult | None = None
     failure: Issue | None = None
     gone: bool = False  # its answer was given, or nobody is there to ask for it
+    dry: bool = False  # it changes nothing, and only says what it would do
+    began_at: str = field(default_factory=lambda: stamp(datetime.now(UTC)))
+    ended_at: str | None = None
+    status: str = RUNNING
+    error: Issue | None = None  # why it failed: the first of its errors
+    seen: bool = False  # a page showed how it ended, or nobody wants to know
 
     @property
     def ended(self) -> bool:
         return self.result is not None or self.failure is not None
+
+    def end(self, status: str, error: Issue | None) -> None:
+        self.ended_at = stamp(datetime.now(UTC))
+        self.status = CANCELLED if error is not None and error.code == "JOB_CANCELLED" else status
+        self.error = error
 
 
 class Starts:
@@ -81,12 +100,13 @@ class Starts:
         held: Callable[[], AbstractContextManager[None]] = nullcontext,
         personal: bool = False,
         alike: str | None = None,
+        dry: bool = False,
     ) -> Started:
         """Start a call, or find the one this `once` started, or one of the level's that still
         runs and is `alike` (what another page asked for in the same words); in `environment`, or
         in the console's own. `own`: the level's worker, for a call that must have the level to
         itself, and is made in the block `held` gives. `personal`: at personal, as `level`
-        reaches it; the run is the level's."""
+        reaches it; the run is the level's. `dry`: it changes nothing."""
         with self._lock:
             if self._closed:
                 raise stopping()
@@ -107,7 +127,7 @@ class Starts:
                 )
             self._forget()
             started = self._started[level, once] = Started(
-                level, operation, alone=own is not None, alike=alike
+                level, operation, alone=own is not None, alike=alike, dry=dry
             )
             worker = own or Worker(f"{level}-started", lambda: self._session(level, environment))
             if own is None:
@@ -116,21 +136,36 @@ class Starts:
         def copied(done: int, total: int) -> None:
             started.progress = done, total
 
+        run: list[str] = []
+
+        def began(start: RunStart) -> None:
+            # its first, or the one that this was handed over to (a call made again); any other
+            # is a part of it, or how another level keeps it
+            if start.parent_run_id is None and (not run or start.handed_by is not None):
+                run[:] = [start.run_id]
+                if own is None:
+                    started.run_id = start.run_id
+
         def call(session: LevelSession) -> ExecutionResult:
             if own is None:
                 started.token = session.token
             where = session.personal if personal else session
-            with held(), watched(copied):
+            with held(), watched(copied), runs_told(began):
                 return where.dispatch(operation, from_cli=True, **params)
 
         def ended(future: Future[ExecutionResult]) -> None:
             exc = future.exception()
             with self._lock:
+                started.run_id = run[0] if run else started.run_id
                 if exc is not None:
                     said = exc if isinstance(exc, HandlerError) else bug(exc)
                     started.failure = Issue.from_error(said)
-                elif not started.gone:  # its value is data for code, which no page shows
-                    started.result = dataclasses.replace(future.result(), value=None)
+                    started.end(Status.FAILED, started.failure)
+                else:
+                    result = future.result()
+                    started.end(result.status, next(iter(result.errors), None))
+                    if not started.gone:  # its value is data for code, which no page shows
+                        started.result = dataclasses.replace(result, value=None)
             if own is None:
                 worker.stop()
 
@@ -157,10 +192,26 @@ class Starts:
         return given
 
     def leave(self, level: str, started_id: str) -> None:
-        """Nobody will ask for this one's answer: the call goes on, and its answer goes."""
+        """Nobody will ask for this one's answer: the call goes on, and its answer goes. How a dry
+        run ends is nobody's then: it only had that to say."""
         with self._lock:
             held = self._of(level, started_id)
             held.result, held.gone = None, True
+            held.seen = held.seen or held.dry
+
+    def followed(self) -> list[Started]:
+        """The calls of every level that run, and those that ended and no page has shown yet: each
+        once, as it is now, in the order they were started."""
+        with self._lock:
+            each = {id(one): one for one in self._started.values() if not one.seen}
+            return [dataclasses.replace(one) for one in each.values()]
+
+    def see(self, ids: Collection[str]) -> None:
+        """A page has shown how these ended. One that still runs is none of them."""
+        with self._lock:
+            for one in self._started.values():
+                if one.id in ids and one.status != RUNNING:
+                    one.seen = True
 
     def _of(self, level: str, started_id: str) -> Started:
         for one in self._started.values():
@@ -182,7 +233,7 @@ class Starts:
 
     def _forget(self) -> None:
         """Let go of the oldest ended calls, but for `ENDED_KEPT`."""
-        ended = [key for key, one in self._started.items() if one.ended or one.gone]
+        ended = [key for key, one in self._started.items() if one.status != RUNNING]
         for key in ended[:-ENDED_KEPT]:
             del self._started[key]
 

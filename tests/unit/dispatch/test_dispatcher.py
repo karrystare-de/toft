@@ -21,9 +21,11 @@ from toft.dispatch import (
     NullRunStore,
     Outcome,
     Request,
+    RunStart,
     Tenant,
     cancelled_run,
     refuse_changes,
+    runs_told,
 )
 
 SEEN: list[Request] = []
@@ -689,6 +691,27 @@ def test_a_child_runs_on_the_same_dispatcher_and_tenant_with_its_caller_and_pare
         ("b.child", "a", parent.run_id),
     ]
     assert [e[0] for e in store.events] == ["started", "started", "finished", "finished"]
+
+
+def test_who_waits_for_a_call_is_told_its_runs_as_history_has_them(tenant, store):
+    told: list[RunStart] = []
+
+    def tell(run: RunStart) -> None:
+        assert run.run_id in [one["run_id"] for one in store.started_runs]  # it can be looked up
+        told.append(run)
+
+    d = family(tenant, store)
+    with runs_told(tell):
+        res = d.dispatch("a.parent")
+        assert [(r.run_id == res.run_id, r.parent_run_id) for r in told] == [
+            (True, None),
+            (False, res.run_id),
+        ]
+        store.fail = True
+        d.dispatch("b.child")  # it runs, and history lost it
+        family(tenant).dispatch("a.parent")  # one that keeps no history
+    d.dispatch("a.parent")  # nobody waits for this one
+    assert len(told) == 2
 
 
 def test_a_child_gets_the_parents_tenant(tenant):
