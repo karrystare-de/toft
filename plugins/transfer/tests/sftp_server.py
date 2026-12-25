@@ -63,6 +63,8 @@ class _Logins(paramiko.ServerInterface):
     def _answer(self, right: bool) -> int:
         if self.policy.drops_login:
             self.transport.close()
+        while self.policy.drops_at_once and self.transport.is_active():
+            time.sleep(0.001)  # the thread that hangs up may come late: no login is taken till then
         if right and self.policy.partial:
             return paramiko.AUTH_PARTIALLY_SUCCESSFUL
         return paramiko.AUTH_SUCCESSFUL if right else paramiko.AUTH_FAILED
