@@ -28,7 +28,15 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.interrupts import finishes
 from toft.core.names import WINDOWS_NAME_RULE, name_problem
-from toft.core.paths import make_private_folder, refuse_other_tenant
+from toft.core.paths import (
+    is_within,
+    long_form,
+    make_private_folder,
+    plain_spelling,
+    real_path,
+    refuse_other_tenant,
+    same_path,
+)
 from toft.core.personal import PERSONAL, personal_read_only
 
 _WRITING_LETTERS = frozenset("wax+")  # a mode with one may change the file
@@ -116,6 +124,7 @@ _NEW_MODES = frozenset({"x", "xb", "xt"})  # as Python's: only where nothing is
 _WRITE_MODES = frozenset({"w", "wb", "wt"}) | _NEW_MODES
 
 
+_OPENS = 10  # how often a file that is moved right after it is opened is opened again
 _NAME_KEPT = 200  # bytes of a file's name that the one it is moved aside to starts with
 
 
@@ -191,12 +200,6 @@ def _names_in(folder: str) -> list[str]:
         return []
 
 
-def _within(path: str, folder: str) -> bool:
-    """Whether `path` is `folder` or lies under it, both real paths, in the volume's case."""
-    p, f = os.path.normcase(path), os.path.normcase(folder)
-    return p == f or p.startswith(f.rstrip(os.sep) + os.sep)
-
-
 def hard_link_refused(found: os.stat_result, home_device: int | None) -> bool:
     """Whether a file with these stats is refused as hard-linked: a regular file with other
     names, which may be in another tenant's folder (identity covers folders, not a file's
@@ -242,7 +245,7 @@ _SHARE_READ_WRITE = 0x1 | 0x2  # and never FILE_SHARE_DELETE: nobody moves or re
 _FILE_FLAG_BACKUP_SEMANTICS = 0x02000000  # what opening a folder takes
 
 
-def _final_path(handle: int) -> str:
+def final_path(handle: int) -> str:
     """The path Windows says an open handle is at now, links resolved: `\\\\?\\` forms made
     plain (`C:\\x`, `\\\\host\\share\\x`)."""
     import ctypes
@@ -258,15 +261,8 @@ def _final_path(handle: int) -> str:
         if needed == 0:
             raise ctypes.WinError(ctypes.get_last_error())
         if needed < size:
-            return _plain(buffer.value)
+            return plain_spelling(buffer.value)
         size = needed + 1
-
-
-def _plain(path: str) -> str:
-    """`path` without Windows' long or device prefix (`\\\\?\\C:\\x` is `C:\\x`)."""
-    if path.startswith("\\\\?\\UNC\\"):
-        return "\\\\" + path[8:]
-    return path.removeprefix("\\\\?\\")
 
 
 def as_named(path: Path) -> Path:
@@ -276,24 +272,10 @@ def as_named(path: Path) -> Path:
     return long_form(path) if _WINDOWS and path.name.endswith((" ", ".")) else path
 
 
-def long_form(path: Path) -> Path:
-    """Absolute `path` in Windows' long form (`\\\\?\\C:\\x`), which takes any name as it is and
-    more than 260 characters whatever the system's setting; as it is on other systems."""
-    if not _WINDOWS:
-        return path
-    plain = _plain(str(path))
-    unc = plain.startswith("\\\\")
-    return Path("\\\\?\\UNC\\" + plain[2:] if unc else "\\\\?\\" + plain)
-
-
-def same_path(a: str | Path, b: str | Path) -> bool:
-    return os.path.normcase(_plain(str(a))) == os.path.normcase(_plain(str(b)))
-
-
 def final_path_of_file(fd: int) -> str:
     import msvcrt
 
-    return _final_path(msvcrt.get_osfhandle(fd))
+    return final_path(msvcrt.get_osfhandle(fd))
 
 
 def open_shared(real: Path) -> int:
@@ -342,7 +324,7 @@ def _delete_as_it_is(path: Path) -> None:
         _FILE_FLAG_OPEN_REPARSE_POINT, 0,
     )  # fmt: skip
     try:
-        if not same_path(_final_path(handle), path):
+        if not same_path(final_path(handle), path):
             raise PermissionError(errno.EACCES, "it is no longer where it was held", str(path))
         set_info = ctypes.WinDLL("kernel32", use_last_error=True).SetFileInformationByHandle
         set_info.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)
@@ -378,7 +360,7 @@ def _walk(root: str, folder: Path, refuse: HandlerError) -> int:
     the root of the file system: a link swapped in for any folder on the way, the scope's
     own folder and the folders above it too, is `refuse`, never followed. A folder outside
     the root (the one holding an outside file) is opened by its path."""
-    if not _within(str(folder), root):
+    if not is_within(str(folder), root):
         return os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
     names = [n for n in Path(folder).parts[1:] if n != os.curdir]
     handle = os.open(Path(folder).anchor, os.O_RDONLY | os.O_DIRECTORY)
@@ -433,7 +415,7 @@ class _Held:
                 str(folder), _FILE_TRAVERSE, _SHARE_READ_WRITE, 0, _winapi.OPEN_EXISTING,
                 _FILE_FLAG_BACKUP_SEMANTICS, 0,
             )  # fmt: skip
-            if not same_path(_final_path(self._pin), folder):
+            if not same_path(final_path(self._pin), folder):
                 self.close()
                 raise refuse
 
@@ -633,12 +615,12 @@ class _Guarded:
         """The real path now, checked: inside the root, which is still where it was."""
         if self.note is not None:
             raise _invalid_name(self.note)
-        now = os.path.realpath(self._folder)
-        real = os.path.realpath(os.path.join(now, *self._parts))
+        now = real_path(self._folder)
+        real = real_path(os.path.join(now, *self._parts))
         self._refuse_place(real)
-        if os.path.normcase(now) != os.path.normcase(self._root):
+        if not same_path(now, self._root):
             raise self._left_root()
-        if not _within(real, now):
+        if not is_within(real, now):
             raise self._led_out()
         return Path(real)
 
@@ -798,6 +780,19 @@ class _Guarded:
             raise FileExistsError(errno.EEXIST, "something is there", self.name)
         return _StagedWrite(self, mode, encoding)  # type: ignore[return-value]
 
+    def _open_by_path(self, real: Path, shared: bool) -> int:
+        """`real` opened where nothing opens next to a held folder, and on Windows checked by the
+        path its handle gives. One that is elsewhere went right after it was opened (`shared`),
+        or a link was swapped in: the path is looked up and opened again, which finds the file
+        gone, or another there, or is refused as the link's."""
+        for _ in range(_OPENS):
+            fd = open_shared(real) if shared and _WINDOWS else os.open(real, _READING)
+            if not _WINDOWS or same_path(final_path_of_file(fd), real):
+                return fd
+            os.close(fd)
+            real = self._real()
+        raise self._led_out()
+
     def _open_to_read(self, real: Path, shared: bool = False) -> int:
         """`real` opened to read, and checked to be the file meant: on POSIX opened next to a
         held folder without following a link, on Windows checked by the path its handle
@@ -812,10 +807,7 @@ class _Guarded:
                         raise self._led_out() from None
                     raise
         else:
-            fd = open_shared(real) if shared and _WINDOWS else os.open(real, _READING)
-            if _WINDOWS and not same_path(final_path_of_file(fd), real):
-                os.close(fd)
-                raise self._led_out()
+            fd = self._open_by_path(real, shared)
         try:
             found = os.fstat(fd)
             if not (stat.S_ISREG(found.st_mode) or stat.S_ISDIR(found.st_mode)):
@@ -1079,7 +1071,7 @@ class _StagedWrite:
     def _unmoved(self) -> bool:
         """Whether the target is still where it was checked, and (held open) its folder too."""
         again = self._target._real()
-        if os.path.normcase(again) != os.path.normcase(self._real):
+        if not same_path(again, self._real):
             return False
         if self._held.fd is None:
             return True
@@ -1150,7 +1142,7 @@ class ScopedPath(_Guarded):
             _folder=folder,
             _parts=parts,
             # the scope's folder as it was when storage placed it: every use compares to it
-            _root=os.path.realpath(folder) if root is None else root,
+            _root=real_path(folder) if root is None else root,
             scope=scope,
             relative="/".join(parts),
             read_only=read_only,
@@ -1325,7 +1317,7 @@ class OutsidePath(_Guarded):
         A relative path is taken from the working folder, `~` as the user's."""
         made = OutsidePath(self.given)
         made._folder = Path(os.path.abspath(os.path.expanduser(self.given)))
-        made._root = os.path.realpath(made._folder)
+        made._root = real_path(made._folder)
         made._home, made._own, made._label = home, own, label
         made._use = use or Outside()
         made._refuse_hard_link(made._real())
@@ -1431,7 +1423,7 @@ class OutsidePath(_Guarded):
         raise self._beyond("reaches above what was given")
 
     def _root_entry(self) -> tuple[Path, str]:
-        return Path(os.path.realpath(self._folder.parent)), self._folder.name
+        return Path(real_path(self._folder.parent)), self._folder.name
 
     def _may_write(self, action: str) -> None:
         if not self._use.write:

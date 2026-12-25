@@ -63,8 +63,10 @@ from toft.core.locks import try_lock, unlock, wait_for
 from toft.core.paths import (
     TEMP,
     held_open,
+    is_within,
     locate,
     make_private_folder,
+    real_path,
     while_held,
     write_atomic,
 )
@@ -340,9 +342,7 @@ def open_browser(page: Path) -> None:
 def within_root(os_path: str, root: str) -> bool:
     """Whether `os_path`, a file a server serves, lies in its `root` once links and junctions
     are followed: a contents manager refuses any other (the notebook module's)."""
-    real = os.path.normcase(os.path.realpath(os_path))
-    top = os.path.normcase(os.path.realpath(root))
-    return real == top or real.startswith(top.rstrip(os.sep) + os.sep)
+    return is_within(real_path(os_path), real_path(root))
 
 
 def kernel_variables(tenant: TenantContext) -> dict[str, str]:

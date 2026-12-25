@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 
 from toft.core.errors import HandlerError
+from toft.core.scoped_paths import ScopedPath
+from toft.storage import projects
 from toft.storage.configs import ProjectConfig, ProjectKind
+from toft.testing import act_as_looked_up
 
 
 def test_defaults_make_a_library_on_python_3_12():
@@ -67,3 +72,17 @@ def test_names_toft_reserves_and_bad_values_are_invalid_config(bad):
 def test_names_a_project_may_set():
     config = ProjectConfig(env={"FX_BASE": "EUR"}, secrets={"API": "fx-api"}, tasks={"x-1": "a"})
     assert dict(config.env) == {"FX_BASE": "EUR"} and dict(config.secrets) == {"API": "fx-api"}
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="how Windows says where a file is")
+@pytest.mark.parametrize("after", [False, True], ids=["as it is asked", "right after"])
+def test_a_package_that_goes_as_toft_looks_is_still_in_the_project(tmp_path, monkeypatch, after):
+    root = tmp_path / "p"
+    (root / "libs/one").mkdir(parents=True)
+    (root / "libs/two").mkdir()
+    top = ScopedPath(scope="p", folder=root, writable=False)
+    package = projects.ProjectFolder(top, root, "libs/one")
+    two = root / "libs/two"
+    act_as_looked_up(monkeypatch, two, lambda: two.rename(tmp_path / "gone"), after=after)
+    assert package.inside("../two") and not two.exists()
+    assert not package.inside("../../../gone")

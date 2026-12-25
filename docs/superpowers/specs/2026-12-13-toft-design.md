@@ -629,6 +629,13 @@ toft code a module or plugin may import.
   path a handler takes or gives is one, and the architecture checker enforces it (see
   "Import boundary"). Resolving refuses `..`, a drive or root, a link or junction that
   leads out, and another tenant's folder (`PATH_OUTSIDE_SCOPE`). *(call:)*
+  - **A file that changes as toft looks is gone, not outside** *(2026-12-25)*: Windows opens
+    what is at a path and only then says where it is, so a file that another program moves or
+    deletes in between is said to be where it went, or in another spelling. Every place that
+    compares real paths takes them from `toft.core.paths.real_path`: one spelling, and an
+    answer elsewhere is believed only when a link, a short name or a drive on the way leads
+    there; else toft looks again. What is refused stays refused: a path is allowed only by
+    where a look found it, never because a look failed.
   - **Two OS forms for a library** *(settled in ticket 10's review)*: a library that opens a
     path itself gets `os_path_to_read()`, a `ReadOnlyPath`, or `os_path_to_write()`, which
     is refused unless the path may be written (`PATH_READ_ONLY`, `PERSONAL_READ_ONLY`) and
