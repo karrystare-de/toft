@@ -5,7 +5,7 @@ go to the wrong employer.
 
 **Blocked by:** None (can start at once)
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "What the screen review settled", "Personal, tenant and global", "The global view"
 
@@ -13,19 +13,19 @@ go to the wrong employer.
 
 ## Acceptance criteria
 
-- [ ] Each tenant gets a colour of a fixed set as it is made, no two alike until the set is used
+- [x] Each tenant gets a colour of a fixed set as it is made, no two alike until the set is used
       up; the owner can change it on the Tenants screen and with `toft tenant`.
-- [ ] It is on the tenant's dot, its name in the switcher, a line under the header and the tab's
+- [x] It is on the tenant's dot, its name in the switcher, a line under the header and the tab's
       icon, which is the tenant's letter, white on the colour; the tenant's name always stands
       beside it. Personal and Global keep theirs.
-- [ ] A colour that another tenant has, an archived one too, is swapped with it in one step, and
+- [x] A colour that another tenant has, an archived one too, is swapped with it in one step, and
       the notice has Undo.
-- [ ] Matches the approved mockup (ticket 112).
-- [ ] A tenant keeps the number it got, so Alt+2 is the same one next year; a new one takes the
+- [x] Matches the approved mockup (ticket 112).
+- [x] A tenant keeps the number it got, so Alt+2 is the same one next year; a new one takes the
       next free number.
-- [ ] Archived tenants stand under "More" and are still found with Ctrl+K.
-- [ ] The colours keep their contrast, and differ for eyes that see red and green alike.
-- [ ] The README, the help text and this ticket's status are updated (`Status: done`, criteria
+- [x] Archived tenants stand under "More" and are still found with Ctrl+K.
+- [x] The colours keep their contrast, and differ for eyes that see red and green alike.
+- [x] The README, the help text and this ticket's status are updated (`Status: done`, criteria
       ticked).
 
 ## Comments
@@ -47,3 +47,10 @@ go to the wrong employer.
 | wine | `#520716` | `#f5a9ad` | 14.99 | 12.88 | 8.56 |
 | navy | `#161b48` | `#cceafc` | 16.34 | 14.05 | 12.85 |
 | slate | `#54586a` | `#8b9c9d` | 7.04 | 6.05 | 5.63 |
+- 2026-12-26, built: both are columns of the tenant list (its schema 3), given to today's tenants in
+  the order they stood in, so no key moved. `tenant.set_colour` is an operation of its own, as the
+  settings are texts that show in their own tenant only. The lowest free number is next; no operation
+  deletes a tenant, so today none becomes free. The ninth tenant gets the colour that the fewest
+  active ones have. The list under "More" shows each one's key too, and the colours stand on a
+  tenant's own page as well as in the table. Dark tones are in `style.css` as `light-dark()`: ticket
+  132 has to set `color-scheme` there, and nothing here.
