@@ -11,7 +11,8 @@ a repeating task's `done` takes the next one away again, and nothing of the owne
 
 The last `CHANGES_KEPT` are kept, each once and for an hour: what one replaced may be a secret
 typed by mistake. The next change erases those whose hour is over. A change another module's
-operation asked for is that module's to take back."""
+operation asked for is that module's to take back. `work.undoable` says which there are, for the
+page of a run and for Ctrl+Z in the console."""
 
 from __future__ import annotations
 
@@ -21,9 +22,10 @@ from typing import Any
 
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.params import Params
 from toft.dispatch import Outcome, Request
 from toft_work import clock
-from toft_work.base import WorkChange
+from toft_work.base import WorkChange, WorkRead
 from toft_work.belonging import initiative_in
 from toft_work.catalog import (
     CHANGES_KEPT,
@@ -142,6 +144,34 @@ class Undo(WorkChange):
             raise exc
         for one in about.values():
             refuse_archived(one, its.words)
+
+
+class Undoable(WorkRead):
+    """The changes that `work.undo` can still take back, the newest first (screens only).
+
+    Each names the task or the initiative that it changed first, or made."""
+
+    name = "work.undoable"
+    params_cls = Params
+    hidden = True
+
+    def on_handle(self, request: Request[Params]) -> Outcome:
+        catalog = self.tasks.catalog()
+        if catalog is None:
+            return Outcome(report={"changes": []})
+        with catalog:
+            kept = catalog.kept_changes()
+        return Outcome(report={"changes": [_told(one) for one in kept]})
+
+
+def _told(kept: ChangeRow) -> dict[str, str | None]:
+    what = kept.journal
+    return {
+        "run_id": kept.run_id,
+        "operation": kept.operation,
+        "artifact": next(iter((*what.rows, *what.titles, *what.made)), None),
+        "made_at": kept.made_at,
+    }
 
 
 def refuse_retitled(

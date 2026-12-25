@@ -39,6 +39,8 @@ export interface Run extends RunLine {
   rerun_of: string | null
   /** Why the console never makes its call again, and what to type instead. */
   no_rerun: string | null
+  /** What it changed can be taken back now: once, for an hour. */
+  undo: boolean
   /** What history did not keep whole of its params: a re-run asks for it, and a preset each time. */
   asks_for: ToGive[]
   tenant: string | null

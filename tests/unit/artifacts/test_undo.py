@@ -179,6 +179,25 @@ def test_what_it_replaced_is_kept_for_as_long_as_it_can_be_undone(s, a, home):
     assert "hour" in e.hint
 
 
+def test_what_can_be_undone_is_told_the_newest_first_and_none_of_what_was_replaced(s, a, home):
+    def undoable() -> list[tuple[str, str, str]]:
+        said = ok(s.dispatch("artifacts.undoable"))["changes"]
+        assert MARKER not in str(said) and all(one["made_at"] for one in said)
+        return [(one["run_id"], one["operation"], one["artifact"]) for one in said]
+
+    ok(s.dispatch("artifacts.describe", id=a, text=MARKER))
+    aged(UNDO_FOR)
+    first = s.dispatch("artifacts.describe", id=a, text="what it is for")
+    second = s.dispatch("artifacts.tag", id=a, tags=["new"])
+    told = [(first.run_id, "artifacts.describe", a), (second.run_id, "artifacts.tag", a)]
+    assert undoable() == told[::-1]
+    ok(s.dispatch("artifacts.undo", run_id=second.run_id))
+    assert undoable() == told[:1]
+    # each that it tells of can be undone, and no other
+    ok(s.dispatch("artifacts.undo", run_id=first.run_id))
+    assert undoable() == []
+
+
 def test_a_password_typed_in_a_description_is_in_no_file_once_it_can_not_be_undone(s, a, home):
     """Not in the change that corrected it, in the search index, or in a free page."""
     typed = "plumorchard9931"

@@ -15,7 +15,7 @@ const shown = (answers: Answers = {}, address = '/l/acme/runs') => {
   back.length = 0
   return open(address, answers)
 }
-const made = (run_id: string, operation: string, about: string | null, at: string, undone = false) => ({ run_id, operation, about, at, undone })
+const made = (run_id: string, operation: string, about: string | null, at: string) => ({ run_id, operation, about, at })
 
 describe('Ctrl+Z and Alt+Z', () => {
   it('take back the newest change, say which, and then the one before it', async () => {
@@ -110,7 +110,6 @@ describe('Ctrl+Z and Alt+Z', () => {
     const undo = ({ path }: Asked) => { of.push(path.split('/').at(-2) ?? ''); return {} }
     const page = await shown({
       [`${ACME}/changes`]: { changes: [
-        made('R9', 'artifacts.tag', 'sales', '2026-12-22T14:59:00Z', true), // undone already
         made('R8', 'docs.set_stage', 'Orders <b>design', '2026-12-22T14:58:00Z'),
         made('R7', 'work.update', null, '2026-12-22T14:57:00Z'),
       ] },
@@ -128,6 +127,23 @@ describe('Ctrl+Z and Alt+Z', () => {
     await page.press('Ctrl+Z')
     expect(of).toEqual([])
     expect(text(page)).toContain('Nothing to undo')
+  })
+  it('go past a change that was taken back in another tab, or on the page of its run', async () => {
+    const page = await shown({ [`${ACME}/changes`]: { changes: [made('R7', 'work.update', null, '2026-12-22T14:57:00Z')] } })
+    const by = (run: string) => changed(run, { level: 'acme', run, back: async () => void back.push(run) })
+    for (const run of ['R7', 'R8']) by(run)
+    await later(7000) // the notice of R8 is gone: its button would undo that one
+    let asked: (() => void) | undefined
+    const answer = page.answers[`${ACME}/changes`]
+    page.answers[`${ACME}/changes`] = () => new Promise((done) => { asked = () => done(answer) })
+    await page.press('Ctrl+Z')
+    by('R9') // made while the console was asked, so it can't say it
+    asked?.()
+    await settled()
+    expect(back).toEqual(['R9'])
+    page.answers[`${ACME}/changes`] = answer ?? {}
+    await page.press('Ctrl+Z')
+    expect(back).toEqual(['R9', 'R7']) // R8 is over
   })
   it('name the level of a change that was made in another one, and undo it there', async () => {
     const page = await shown({}, '/l/borealis/runs')

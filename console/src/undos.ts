@@ -40,25 +40,32 @@ export function forgetChanges(): void {
   undoing = Promise.resolve()
 }
 
+/** The change of a run, for that run's page: the one there is, or one to take back once, which no
+ * press of Ctrl+Z goes to. */
+export const ofRun = (text: string, undo: Undo, at: number): Change =>
+  last.find(({ run }) => run === undo.run) ?? { ...undo, text, at, over: false }
+
 /** Why a change that something later has changed is not taken back. */
 export const changedSince = (why: string): Failure => new Failure({
   code: 'CHANGED_SINCE', message: `it can't be undone any more: ${why}`,
   hint: 'Undo takes back one change and no later one, so nothing was changed. Change it as you want it now.',
 })
 
-/** What the level says of a change that a console made, in the last hour. */
-interface Made { run_id: string; operation: string; about: string | null; at: string; undone: boolean }
+/** What the level says of a run that changed something. */
+export interface Made { run_id: string; operation: string; about: string | null; at: string }
+export const sayMade = ({ operation, about, at }: Omit<Made, 'run_id'>): string =>
+  `${operation}${about ? ` of ${about}` : ''}, at ${startedAt(at)}.`
 /** What takes a change back that a run made and that toft kept for it. */
 export const takenBack = (level: string, run: string, after: () => unknown): Undo =>
   ({ level, run, back: () => post(inLevel(level, 'changes', run, 'undo')).finally(after) })
 
-/** Keep those of `level` too that this page did not make. `after` shows what there is once one of
- * them was taken back. */
+/** Keep those of `level` too that this page did not make, and let go of those that it knows and that
+ * can't be taken back any more: another tab did, or its run's page. `after` shows what there is
+ * once one of them was taken back. */
 export async function others(level: string, after: () => void): Promise<void> {
+  const known = last.filter((one) => one.level === level && one.run) // not one made while it asks
   const { changes } = await get<{ changes: Made[] }>(inLevel(level, 'changes'))
-  for (const { run_id: run, operation, about, at, undone } of changes) {
-    const text = `${operation}${about ? ` of ${about}` : ''}, at ${startedAt(at)}.`
-    const change = keep(text, takenBack(level, run, after), Date.parse(at))
-    change.over ||= undone
-  }
+  const left = new Set(changes.map(({ run_id }) => run_id))
+  for (const one of known) one.over ||= !left.has(one.run ?? '')
+  for (const made of changes) keep(sayMade(made), takenBack(level, made.run_id, after), Date.parse(made.at))
 }

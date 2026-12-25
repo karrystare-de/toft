@@ -2,7 +2,7 @@
 import { shallowRef } from 'vue'
 import { type Failure, failureOf, type Issue, warningsIn } from './api'
 import { labelOf } from './levels'
-import { type Change, inTurn, keep, newest, others, type Undo } from './undos'
+import { type Change, inTurn, keep, type Made, newest, ofRun, others, sayMade, takenBack, type Undo } from './undos'
 
 export interface Notice {
   text: string
@@ -107,6 +107,13 @@ export function undoNow(here: string | null): Promise<void> {
   const change = notice.value?.undo
   hide()
   return change ? inTurn(() => takeBack(change, here)) : Promise.resolve()
+}
+
+/** Take back the change of a run, from that run's page. */
+export function undoRun(level: string, made: Made, after: () => unknown): Promise<void> {
+  const change = ofRun(sayMade(made), takenBack(level, made.run_id, after), Date.parse(made.at))
+  hide()
+  return inTurn(() => takeBack(change, level))
 }
 
 /** Take back the newest change that can be, wherever it was made. `here`: the level of the page, in

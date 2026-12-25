@@ -373,6 +373,7 @@
       ],
       "no_rerun": null,
       "asks_for": [],
+      "undo": false,
       "warnings": []
     },
     "failed": {
@@ -424,6 +425,7 @@
       "children": [],
       "no_rerun": null,
       "asks_for": [],
+      "undo": false,
       "warnings": []
     },
     "reached_no_runtime": {
@@ -489,6 +491,7 @@
       ],
       "no_rerun": null,
       "asks_for": [],
+      "undo": false,
       "warnings": []
     },
     "cancelled": {
@@ -527,6 +530,7 @@
       "children": [],
       "no_rerun": null,
       "asks_for": [],
+      "undo": false,
       "warnings": []
     },
     "running": {
@@ -557,6 +561,7 @@
       "children": [],
       "no_rerun": null,
       "asks_for": [],
+      "undo": false,
       "warnings": []
     },
     "artifact_gone": {
@@ -626,6 +631,7 @@
       ],
       "no_rerun": null,
       "asks_for": [],
+      "undo": false,
       "warnings": []
     },
     "child": {
@@ -691,6 +697,7 @@
       "children": [],
       "no_rerun": null,
       "asks_for": [],
+      "undo": false,
       "warnings": []
     }
   },
@@ -2326,6 +2333,7 @@
     "children": [],
     "no_rerun": null,
     "asks_for": [],
+    "undo": false,
     "warnings": []
   },
   "command": {

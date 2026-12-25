@@ -156,6 +156,25 @@ def test_a_change_can_be_undone_for_an_hour(s, clock):
     refused(s.dispatch("work.undo", run_id=run), "CHANGE_NOT_FOUND")
 
 
+def test_what_can_be_undone_is_told_the_newest_first(s, clock):
+    def undoable() -> list[tuple[str, str, str | None]]:
+        said = ok(s.dispatch("work.undoable"))["changes"]
+        assert "a secret typed by mistake" not in str(said)
+        return [(one["run_id"], one["operation"], one["artifact"]) for one in said]
+
+    assert undoable() == []
+    id_ = new(s, "x")
+    made = undoable()[0]
+    assert made[1:] == ("work.create", id_)
+    clock.set(2026, 12, 21, 9, 30)
+    run = ok(update(s, id_, description="a secret typed by mistake"))["undo"]
+    assert undoable() == [(run, "work.update", id_), made]
+    clock.set(2026, 12, 21, 10, 1)
+    assert undoable() == [(run, "work.update", id_)]
+    ok(s.dispatch("work.undo", run_id=run))
+    assert undoable() == []
+
+
 def test_the_next_change_after_the_hour_erases_what_one_replaced(s, clock):
     """Every byte of it: what was replaced may be a secret that was typed by mistake."""
     id_ = new(s, "x", description="mellon4711")

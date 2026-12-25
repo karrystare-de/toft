@@ -10,7 +10,7 @@ import StatusPill from '../../components/StatusPill.vue'
 import ValueTable from '../../components/ValueTable.vue'
 import WarningList from '../../components/WarningList.vue'
 import { notActive, pageIn } from '../../levels'
-import { attempt, changed, tellFailure } from '../../notices'
+import { attempt, changed, tellFailure, undoRun } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { wholeMoment } from '../../time'
@@ -31,7 +31,8 @@ useKept('run', run)
 const { failure, now } = usePoll<Run>({
   ask: (signal) => get(inLevel(props.level, 'runs', props.runId), {}, signal),
   got: (answer) => { run.value = answer },
-  every: () => (!run.value || run.value.status === 'running' ? 2000 : null),
+  // one whose change can be taken back asks on: that ends after the hour, or in another tab
+  every: () => (!run.value || run.value.status === 'running' ? 2000 : run.value.undo ? 60_000 : null),
 })
 useTitle(() => run.value?.operation)
 
@@ -77,6 +78,14 @@ const cannotRerun = computed(() => {
   return run.value?.parent_run_id ? 'It was a part of another run: re-run that one' : busy.value
 })
 
+const undoing = ref(false)
+async function undo({ run_id, operation, about, started_at, finished_at }: Run): Promise<void> {
+  if (undoing.value) return
+  undoing.value = true
+  await undoRun(props.level, { run_id, operation, about, at: finished_at ?? started_at }, now)
+  undoing.value = false
+}
+
 const saving = ref(false)
 function saved(preset: Saved): void {
   saving.value = false
@@ -114,6 +123,7 @@ async function copy(): Promise<void> {
           <StatusPill :status="run.status" />
         </div>
         <KeyButton v-if="running && run.job" keys="Alt+C" look="danger" @press="asking = true">Cancel job</KeyButton>
+        <KeyButton v-if="run.undo" keys="Alt+U" :unavailable="archived ?? (undoing ? 'It is being taken back' : null)" @press="undo(run)">Undo</KeyButton>
         <KeyButton keys="Alt+R" look="main" :unavailable="cannotRerun" @press="rerun(runId)">Re-run</KeyButton>
         <KeyButton keys="Alt+P" :unavailable="never ?? archived" @press="saving = true">Save as preset</KeyButton>
         <KeyButton keys="Alt+G" :unavailable="never ?? (copying ? 'It is being copied' : null)" @press="copy">Copy as command</KeyButton>

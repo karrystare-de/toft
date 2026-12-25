@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { type Answers, type Asked, close, later, open, refused, row } from './page'
+import { type Answers, type Asked, close, later, open, refused, row, settled } from './page'
 
 afterEach(close)
 const RUN = '/api/levels/acme/runs/R'
@@ -67,6 +67,36 @@ describe('a run’s page', () => {
     const result = page.the('section.card', 'Result').textContent
     expect(result).toMatch(/SCHEMA_MISMATCH.*amount is text.*How to fix:.*Cast it first\./s)
     expect(result).toContain('one row skipped')
+  })
+  it('takes its change back, whoever made it, for as long as that can be', async () => {
+    let left = true
+    const page = await show({ operation: 'artifacts.tag', about: 'raw' }, undefined, {
+      [RUN]: () => run({ operation: 'artifacts.tag', about: 'raw', undo: left }),
+      'POST /api/levels/acme/changes/R/undo': () => { left = false; return {} },
+    })
+    await page.press('Alt+U')
+    expect(page.of('/changes/R/undo', 'POST')).toHaveLength(1)
+    expect(page.the('.notice', '').textContent).toMatch(/Undone: artifacts\.tag of raw, at \d\d:00:07\./)
+    expect(page.all('main button').map((one) => one.textContent)).not.toContainEqual(expect.stringContaining('Undo'))
+  })
+  it('says why its change can’t be taken back, and lets go of the button after the hour', async () => {
+    let left = true
+    const page = await show({}, undefined, {
+      [RUN]: () => run({ undo: left }),
+      'POST /api/levels/acme/changes/R/undo': () => refused(409, 'CHANGED_SINCE', 'its tags changed since', 'Tag it as you want it.'),
+    })
+    page.button('Undo').click()
+    await settled()
+    expect(page.the('.notice', '').textContent).toMatch(/Not undone: .*Its tags changed since\. Tag it as you want it\./)
+    expect(page.button('Undo')).toBeTruthy()
+    left = false
+    await later(61_000)
+    expect(page.all('main button').map((one) => one.textContent)).not.toContainEqual(expect.stringContaining('Undo'))
+  })
+  it('has no Undo for a run that nothing takes back', async () => {
+    const page = await show({ undo: false })
+    await page.press('Alt+U')
+    expect(page.asked.filter(({ path }) => path.includes('/changes'))).toEqual([])
   })
   it('asks nothing more once the run ended', async () => {
     const page = await show({})

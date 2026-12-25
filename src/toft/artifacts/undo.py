@@ -12,7 +12,8 @@ after it held it against what is there now:
 
 A change a module makes for a call of its own (storage archives a trashed scope's artifact) is
 not kept: the module's operation is what takes it back. The last `CHANGES_KEPT` are kept, each
-until it is undone."""
+until it is undone, for an hour. `artifacts.undoable` says which there are, for the page of a run
+and for Ctrl+Z in the console."""
 
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ from toft.artifacts import fields
 from toft.artifacts.base import ArtifactsHandler, Report, change, refuse_cycle
 from toft.artifacts.catalog import CHANGES_KEPT, ArtifactCatalog, ArtifactRow, ChangeRow, LinkRow
 from toft.artifacts.levels import Levels
+from toft.artifacts.reads import Read
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.dispatch import Request
@@ -65,6 +67,28 @@ class Undo(ArtifactsHandler):
             take_back(cat, kept)
             cat.drop_change(kept.run_id)
         return {"id": kept.artifact, "undone": kept.operation, "run_id": kept.run_id}
+
+
+class Undoable(Read):
+    """The changes that `artifacts.undo` can still take back, the newest first (screens only)."""
+
+    name = "artifacts.undoable"
+    hidden = True
+    recorded = False
+
+    def run(self, levels: Levels, p: Params, r: Request) -> Report:
+        kept = levels.own.kept_changes() if levels.own is not None else ()
+        return {
+            "changes": [
+                {
+                    "run_id": one.run_id,
+                    "operation": one.operation,
+                    "artifact": one.artifact,
+                    "made_at": one.made_at,
+                }
+                for one in kept
+            ]
+        }
 
 
 def take_back(cat: ArtifactCatalog, kept: ChangeRow) -> None:
@@ -124,4 +148,4 @@ def changed_since(why: str) -> HandlerError:
     )
 
 
-HANDLERS = (Undo,)
+HANDLERS = (Undo, Undoable)

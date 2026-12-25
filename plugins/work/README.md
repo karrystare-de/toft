@@ -33,6 +33,7 @@ Plugin `toft-work` (import `toft_work`), module `work`.
 | `work.set_status` | main | S1 | Set the status of one task or of several, all of them or none. |
 | `work.show` | main | S0 | Show a task: what it says, its subtasks, its links both ways, and when it comes back. |
 | `work.undo` | main | S1 | Undo one of your last changes to tasks and initiatives. |
+| `work.undoable` | main | S0 | The changes that `work.undo` can still take back, the newest first (screens only). |
 | `work.update` | main | S1 | Change what a task says: its title, date, priority, rule, description or parent. |
 
 ## Features
@@ -110,6 +111,7 @@ Plugin `toft-work` (import `toft_work`), module `work`.
   `create` takes the task away. When a later change set the same thing it is `CHANGED_SINCE`, and
   nothing changes. So it is when anything at all was done to a task that would go, or to its
   subtasks: a title, a date, a tag, a link either way, a pin. Drop that one instead.
+  `work.undoable` (hidden) lists the runs whose change can be taken back now.
 - **There is no delete.** Drop a task that is not to be done. `toft artifacts set-status ID
   archived` takes one out of every list, its subtasks with it, and `active` brings it back. Until
   then it takes no change (`TASK_ARCHIVED`); of several tasks that refuses them all.

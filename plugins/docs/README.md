@@ -61,6 +61,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.templates` | main | S0 | List what a new document can start from: each kind's template, and the five of a design. |
 | `docs.unarchive` | main | S1 | Show an archived document in lists again. |
 | `docs.undo` | main | S1 | Undo one of your last changes: a design's tick, line or baseline, or a log's carried lines. |
+| `docs.undoable` | main | S0 | The changes that `docs.undo` can still take back, the newest first (screens only). |
 | `docs.versions` | main | S0 | List a document's versions, the newest first: when each was kept, its name, its size. |
 
 ## Features
@@ -291,7 +292,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     after an Undo or a restore of the level. A design that was made without one (before toft had them,
     by `set-kind`, or of a file) has the system template's, and gets its copy with its first change.
   - **Undo.** `docs.undo`, with the run that a report gives as `undo`, takes one of these changes back:
-    once, for an hour, and only while what it changed is still so (`CHANGED_SINCE`).
+    once, for an hour, and only while what it changed is still so (`CHANGED_SINCE`). `docs.undoable`
+    (hidden) lists the runs whose change it can take back now, those of a log's carried lines too.
   - **The list** has every design but the archived ones, which `--stages archived` shows. `projects`
     are those with a link `implements` to it. `counts` says how many there are at each stage, and
     `open` how many of the designed ones have a line that is not ticked, whatever `--stages` asks for.

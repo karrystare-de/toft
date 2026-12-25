@@ -24,7 +24,7 @@ from toft_docs.library_uses import HANDLERS as LIBRARY_USES
 from toft_docs.params import DOCUMENT, KIND, TEMPLATE
 from toft_docs.search import Search
 from toft_docs.trash import HANDLERS as TRASH
-from toft_docs.undoing import Undo
+from toft_docs.undoing import Undo, Undoable
 from toft_docs.unsaved import LIBRARY as SCOPE
 
 MODULE = ModuleSpec(
@@ -47,6 +47,7 @@ MODULE = ModuleSpec(
         *LIBRARY_TRASH,
         *LIBRARY_USES,
         Undo,
+        Undoable,
         Doctor,
     ),
     owns_scope=True,

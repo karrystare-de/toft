@@ -947,5 +947,11 @@ class ArtifactCatalog(IndexedCatalog):
     def kept_change(self, run_id: str) -> ChangeRow | None:
         return self.one("SELECT * FROM changes WHERE run_id = ?", (run_id,), row=ChangeRow)
 
+    def kept_changes(self) -> list[ChangeRow]:
+        """Those that can be undone, the newest first. An archived tenant's are never dropped
+        (`forget_changes`), so their hour is looked at too."""
+        sql = "SELECT * FROM changes WHERE made_at > ? ORDER BY run_id DESC"
+        return self.query(sql, (stamp(datetime.now(UTC) - UNDO_FOR),), row=ChangeRow)
+
     def drop_change(self, run_id: str) -> None:
         self.execute("DELETE FROM changes WHERE run_id = ?", (run_id,))

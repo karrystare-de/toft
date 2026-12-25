@@ -397,6 +397,21 @@ def test_an_undo_of_lines_that_are_gone_changes_nothing(s, logs):
     refused(s.dispatch("docs.undo", run_id=done["undo"]), "DOCUMENT_TRASHED")
 
 
+def test_what_can_be_undone_is_told_until_it_is_or_its_hour_is_over(s, on, logs):
+    def undoable() -> list[tuple[str, str, str]]:
+        said = ok(s.dispatch("docs.undoable"))["changes"]
+        return [(one["run_id"], one["operation"], one["artifact"]) for one in said]
+
+    first = carry(s, lines=[4])["undo"]
+    assert undoable() == [(first, "docs.daily_carry", logs[1])]
+    undo(s, first)
+    assert undoable() == []  # neither it nor its undo
+    again = carry(s, lines=[4])["undo"]
+    assert [run for run, *_ in undoable()] == [again]
+    on(MONDAY, time(13, 0, 1))
+    assert undoable() == []
+
+
 def test_an_undo_is_for_an_hour_and_what_it_needs_goes_after_a_day(s, on, logs):
     done = carry(s, lines=[4])
     on(MONDAY, time(13, 0, 1))

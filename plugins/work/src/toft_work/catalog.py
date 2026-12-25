@@ -439,5 +439,10 @@ class WorkCatalog(Catalog):
         sql = "SELECT * FROM changes WHERE run_id = ? AND made_at > ?"
         return self.one(sql, (run_id, _undoable_after()), row=ChangeRow)
 
+    def kept_changes(self) -> list[ChangeRow]:
+        """Those that can still be undone, the newest first."""
+        sql = "SELECT * FROM changes WHERE made_at > ? ORDER BY run_id DESC"
+        return self.query(sql, (_undoable_after(),), row=ChangeRow)
+
     def drop_change(self, run_id: str) -> None:
         self.execute("DELETE FROM changes WHERE run_id = ?", (run_id,))

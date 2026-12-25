@@ -208,6 +208,7 @@ def test_a_run_is_named_with_what_it_was_and_when(s):
     (there, gone) = ok(s.read("runs.named", ids=[run, new_id()]))["runs"]
     assert (there["operation"], there["status"]) == ("maker.write", "success")
     assert there["started_at"] and (gone["operation"], gone["status"]) == (None, "missing")
+    assert (there["opened_by"], gone["opened_by"]) == ("script", None)
 
 
 @pytest.mark.parametrize(

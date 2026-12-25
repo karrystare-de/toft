@@ -47,6 +47,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "artifacts.saved": {"counted": True},
     "artifacts.search": {"text": "raw", "part": True, "wide": True},
     "artifacts.types": {},
+    "artifacts.undoable": {},
     "backup.doctor": {},
     "backup.list": {},
     "dataset.facts": {"tables": ["sales.orders", "sales.gone"]},
@@ -72,6 +73,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "docs.settings": {},
     "docs.show": {"doc": "{document}"},
     "docs.templates": {},
+    "docs.undoable": {},
     "docs.versions": {"doc": "{document}"},
     "pipeline.diff": {"name": "daily", "a": 1, "b": 2},
     "pipeline.list": {},
@@ -129,6 +131,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "work.list": {"status": "all", "due": "2026-12-01..2027-01-31", "title": "raw"},
     "work.names": {},
     "work.show": {"task": "{task}"},
+    "work.undoable": {},
 }
 MARKED = {h.name: h for m in MODULES for h in m.handlers if h.reads_only}
 

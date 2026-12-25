@@ -356,6 +356,10 @@ it was, with its id. A description, stage or status that was changed again since
 catalog keeps what the last 100 changes of a level replaced, each until it is undone and for an
 hour at most; run history never holds it. What a module changed for a call of its own (a trashed scope's artifact is
 archived) is taken back by that module (`storage restore`), so it is not kept.
+`artifacts.undoable` (hidden) lists the runs whose change can be taken back now, the newest first,
+each with its operation, its artifact and when: the console asks it for Ctrl+Z and for Undo on a
+run's page. A module with an `undo` of its own has an `undoable` beside it (`work`, `docs`), so
+the console finds it without being told.
 
 **A password typed into a description** is refused when it looks like one (`password=...`,
 SECRET_IN_TEXT). One that does not is on disk like any text. Describe it again without it: the old

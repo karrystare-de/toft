@@ -1,0 +1,154 @@
+"""Which runs can still be undone, and by what: Undo on a run's page, Ctrl+Z for what another tab
+changed, and the undo itself (ticket 118)."""
+
+from __future__ import annotations
+
+import re
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from toft.console.screens import undoing
+from toft.core.errors import ErrorCategory
+from toft.session import Session, operations
+
+from .conftest import failed
+from .test_storage_screen import make
+
+ACME = "/api/levels/acme/"
+RUN = "01JF3ZK8Q2N4V6W8Y0A2C4E6G9"
+NO_CHANGE = {f"{module}.undoable": {"changes": []} for module in ("artifacts", "docs")}
+
+
+def ok(reply) -> dict[str, Any]:
+    assert reply.status == 200, reply.text
+    return reply.json()
+
+
+def told(browser) -> list[tuple[str, str | None]]:
+    """What the page is told that can be undone: each run's operation and what it was about."""
+    changes = ok(browser.get(ACME + "changes"))["changes"]
+    assert all(re.fullmatch(r"\d{4}-\d\d-\d\dT.*", one["at"]) for one in changes)
+    ids = [one["run_id"] for one in changes]
+    assert ids == sorted(ids, reverse=True)
+    return [(one["operation"], one["about"]) for one in changes]
+
+
+def can_be_undone(browser, run_id: str) -> bool:
+    return ok(browser.get(f"{ACME}runs/{run_id}"))["undo"]
+
+
+def undo(browser, run_id: str) -> dict[str, Any]:
+    return ok(browser.post(f"{ACME}changes/{run_id}/undo", {}))
+
+
+def trashed(scope: str) -> str:
+    """The run that moved a scope to the trash: the page starts one, and does not wait for it."""
+    with Session("acme", opened_by="console") as session:
+        return session.dispatch("storage.trash", scope=scope).raise_for_error().run_id
+
+
+def runs(level: str = "acme") -> int:
+    with Session(level, record=False) as session:
+        return session.dispatch("runs.counts").report["counts"][0]["runs"]
+
+
+def test_each_kind_of_change_is_told_and_taken_back(real):
+    """One of each module that keeps what it changed, the words of the level, and a scope in the
+    trash: each once, by the operation its module has for it."""
+    make(raw="folder", old="folder")
+    made = [
+        ok(real.post(f"{ACME}artifacts/raw/tag", {"tags": ["late"]}))["undo"],
+        ok(real.post(f"{ACME}tasks/create", {"title": "Ask for it"}))["undo"],
+        ok(real.post(f"{ACME}settings/words", {"words": ["Contoso"], "base": 0}))["undo"],
+        trashed("old"),
+    ]
+    before = runs()
+    assert [operation for operation, _ in told(real)] == [
+        "storage.trash", "tenant.set_promote_words", "work.create", "artifacts.tag",
+    ]  # fmt: skip
+    assert told(real)[0][1] == "old"
+    assert [can_be_undone(real, run) for run in made] == [True] * 4
+    assert runs() == before  # what is asked to show it is no run
+    for run in made:
+        undo(real, run)
+        assert not can_be_undone(real, run)
+    assert told(real) == []
+    with Session("acme", record=False) as session:
+        names = [s["name"] for s in session.dispatch("storage.list").report["scopes"]]
+        assert "old" in names
+        assert session.dispatch("tenant.settings", name="acme").report["promote_words"] == []
+
+
+def test_a_change_made_in_a_terminal_is_undone_on_its_page_and_by_no_key(real):
+    """Ctrl+Z takes back what the console did; the page of a run says which run it is of."""
+    make(raw="folder")
+    with Session("acme") as session:
+        run = session.dispatch("artifacts.tag", id="raw", tags=["late"]).run_id
+    assert told(real) == [] and can_be_undone(real, run)
+
+
+def test_the_run_that_took_words_back_can_be_undone_but_ctrl_z_does_not_go_round(real):
+    first = ok(real.post(f"{ACME}settings/words", {"words": ["Contoso"], "base": 0}))["undo"]
+    again = undo(real, first)["undo"]
+    assert told(real) == [] and can_be_undone(real, again)
+
+
+def test_what_went_to_the_trash_over_an_hour_ago_has_no_undo(real, monkeypatch):
+    make(old="folder")
+    run = trashed("old")
+    assert can_be_undone(real, run)
+    monkeypatch.setattr(undoing, "UNDO_FOR", timedelta(0))
+    assert told(real) == [] and not can_be_undone(real, run)
+
+
+def test_a_scope_that_went_to_the_trash_with_something_larger_does_not_come_back_alone(start):
+    at = datetime.now(UTC).isoformat()
+    row = {"run_id": RUN, "value": "T", "finished_at": at, "parent_operation": None}
+    up = start({"runs.show": {"run_id": RUN, "operation": "storage.trash", "status": "success"},
+                "runs.kept": {"asks_for": []}, "storage.trash_list": {"trash": [{"trash_id": "T"}]},
+                "runs.latest": lambda s, **_: {"latest": [row]}})  # fmt: skip
+    assert can_be_undone(up.browser, RUN)
+    row["parent_operation"] = "library.remove_all"
+    assert not can_be_undone(up.browser, RUN)
+
+
+def test_a_run_that_changed_nothing_has_no_undo(real):
+    make(old="folder")
+    with Session("acme") as session:
+        listed = session.dispatch("storage.list").run_id
+        dry = session.dispatch("storage.trash", scope="old", dry_run=True).run_id
+        refused = session.dispatch("artifacts.tag", id="nothing", tags=["x"]).run_id
+        made = session.dispatch("storage.create", scope="new", kind="folder").run_id
+    assert [can_be_undone(real, run) for run in (listed, dry, refused, made)] == [False] * 4
+
+
+def test_each_module_with_an_undo_says_what_it_can_undo():
+    names = {info.name for info in operations()}
+    with_undo = {name for name in names if name.endswith(".undo")}
+    assert {"artifacts.undo", "docs.undo", "work.undo"} <= with_undo
+    assert {f"{name}able" for name in with_undo} <= names
+
+
+def test_the_page_of_a_run_asks_only_the_module_that_made_the_change(start):
+    up = start({"runs.show": {"run_id": RUN, "operation": "work.update", "status": "success"},
+                "work.undoable": {"changes": [{"run_id": RUN}]}, "runs.kept": {"asks_for": []},
+                })  # fmt: skip
+    assert ok(up.browser.get(f"{ACME}runs/{RUN}"))["undo"] is True
+    asked = [operation for _, operation, _ in up.session("acme").calls]
+    assert [one for one in asked if one.endswith(".undoable")] == ["work.undoable"]
+
+
+def test_that_a_catalog_can_t_be_read_does_not_say_that_nothing_can_be_undone(start):
+    """The page takes what is missing in the list for a change that is over."""
+    busy = failed("work.undoable", "CATALOG_BUSY", ErrorCategory.RESOURCE)
+    up = start({"work.undoable": busy, **NO_CHANGE})
+    assert up.browser.get(ACME + "changes").error["code"] == "CATALOG_BUSY"
+
+
+def test_the_page_of_a_run_is_there_when_nobody_can_say_whether_it_can_be_undone(start):
+    busy = failed("work.undoable", "CATALOG_BUSY", ErrorCategory.RESOURCE)
+    up = start({"runs.show": {"run_id": RUN, "operation": "work.update", "status": "success"},
+                "runs.kept": {"asks_for": []}, "work.undoable": busy})  # fmt: skip
+    said = up.browser.get(f"{ACME}runs/{RUN}")
+    assert (ok(said)["run_id"], ok(said)["undo"]) == (RUN, False)
+    assert [one["code"] for one in ok(said)["warnings"]] == ["CATALOG_BUSY"]

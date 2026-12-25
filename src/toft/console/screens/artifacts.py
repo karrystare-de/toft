@@ -2,12 +2,11 @@
 one artifact's page with its links, the runs that touched it and what the owner may change.
 
 Every change is an operation of the artifacts module, whose report has an `undo` when it can
-be taken back."""
+be taken back (`toft.console.screens.undoing`)."""
 
 from __future__ import annotations
 
 from toft.console.screens.base import Action, Asked, Report, Route, limit_of, limited
-from toft.core.errors import HandlerError
 from toft.core.params import describe as params_of
 
 RUNS = 10  # runs an artifact's page shows
@@ -93,20 +92,6 @@ def unlink(asked: Action) -> Report:
     return asked.do("artifacts.unlink", link_id=asked.path["link_id"])
 
 
-def undo(asked: Action) -> Report:
-    """Take back a change of any module that can (`work.undo`): the run says whose it was."""
-    run_id = asked.path["run_id"]
-    try:
-        made_by = str(asked.read("runs.show", run_id=run_id)["operation"])
-    except HandlerError as exc:
-        if exc.code != "RUN_NOT_FOUND":
-            raise
-        made_by = "artifacts"  # no run of this level: `artifacts.undo` says so of the change
-    own = f"{made_by.partition('.')[0]}.undo"
-    known = any(info.name == own for info in asked.operations())
-    return asked.do(own if known else "artifacts.undo", run_id=run_id)
-
-
 # -- saved views, pins and recent artifacts --------------------------------------------------------
 
 
@@ -144,7 +129,6 @@ ROUTES = (
     Route("POST", "artifacts/{id}/status", status, takes=("status", "superseded_by")),
     Route("POST", "artifacts/{id}/link", link, takes=("type", "target")),
     Route("POST", "links/{link_id}/unlink", unlink),
-    Route("POST", "changes/{run_id}/undo", undo),
     Route("GET", "views", saved, takes=("counted",)),
     Route("POST", "views/save", save_view, takes=("name", "filter", "columns", "sort")),
     Route("POST", "views/delete", delete_view, takes=("name",)),

@@ -1,7 +1,8 @@
 """`docs.undo`: take back one of the owner's last changes that a page offers to undo: the lines
 carried over into a daily log (`toft_docs.carrying`), or a change of a design's baseline or review
 checklist (`toft_docs.designs`). Each can be taken back once, for an hour, and only while what it
-changed is still as it left it. A document's text needs none: every version of it is kept."""
+changed is still as it left it. A document's text needs none: every version of it is kept.
+`docs.undoable` says which there are, for the page of a run and for Ctrl+Z in the console."""
 
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.dispatch import Outcome, Request
 from toft_docs import clock
-from toft_docs.base import DocsChange
+from toft_docs.base import DocsChange, DocsRead
 from toft_docs.carrying import Carry, take_back
 from toft_docs.designs import take_back_change
 
@@ -71,6 +72,23 @@ class Undo(DocsChange):
             report["note"] = f"{many}: changed since, or beside one that says the same"
         warnings = documents.tell(row.document_id)
         return Outcome(report=report, warnings=warnings, artifacts=(row.document_id,))
+
+
+class Undoable(DocsRead):
+    """The changes that `docs.undo` can still take back, the newest first (screens only)."""
+
+    name = "docs.undoable"
+    params_cls = Params
+    hidden = True
+
+    def on_handle(self, request: Request[Params]) -> Outcome:
+        catalog = self.documents.catalog()
+        if catalog is None:
+            return Outcome(report={"changes": []})
+        with catalog:
+            kept = catalog.kept_changes(stamp(clock.now() - clock.UNDO_FOR))
+        changes = [{**one, "operation": one["operation"] or Carry.name} for one in kept]
+        return Outcome(report={"changes": changes})
 
 
 def no_change() -> HandlerError:
