@@ -84,11 +84,12 @@ const deletePair: StateCommand = ({ state, dispatch }) => {
   return true
 }
 
+// Ctrl on a Mac too, as the line under the box says, and as the page's own keys are
 const keys = Prec.high(keymap.of([
   { key: 'Enter', run: newLine, shift: newLine },
-  { key: 'Mod-/', run: toggleLineComment },
-  { key: 'Mod-]', run: indentMore },
-  { key: 'Mod-[', run: indentLess },
+  { key: 'Ctrl-/', run: toggleLineComment },
+  { key: 'Ctrl-]', run: indentMore },
+  { key: 'Ctrl-[', run: indentLess },
   { key: 'Backspace', run: deletePair },
 ]))
 
