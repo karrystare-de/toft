@@ -7577,7 +7577,9 @@ can, otherwise in their own runtime.
   backup of it would only push out the good ones. A **search index that is broken, and nothing
   else**, stops none *(with ticket 52)*: it holds nothing of its own, and the level is worked in
   without it until `toft docs doctor --repair` makes it again, before the backup or after a restore.
-  SQLite's test fails for both, so each table but the index's is tested by itself then.
+  SQLite's test fails for both, so each table but the index's is tested by itself then. One that
+  can't be opened, as another program holds it, stops the backup too, as `CATALOG_UNAVAILABLE` and
+  never as damaged: who reads that moves a sound catalog aside.
 - **A lake's table is copied at one version.** First its log (`_last_checkpoint`, then the rest),
   then the files that the copied log's last version is made of, and what else lies there. When
   one of them is gone by then (the table was overwritten and vacuumed), the log is copied again,

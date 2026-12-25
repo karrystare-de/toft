@@ -144,6 +144,27 @@ def test_a_replaced_level_without_hashes_gets_them_at_its_first_restore(filled, 
     assert "BACKUP_UNCHECKED" not in [w.code for w in restore(filled, aside).warnings]
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="POSIX locks no file for its readers")
+def test_a_replaced_level_lacks_no_catalog_that_a_program_held_as_it_was_read_through(
+    filled, name, monkeypatch
+):
+    """What it lacks is written into it for good."""
+    import _winapi
+
+    with monkeypatch.context() as cut:
+        cut.setattr(level_backup.Level, "seal", lambda *_: (_ for _ in ()).throw(OSError(5, "x")))
+        aside = restore(filled, name).report["replaced_level"]
+    path = level() / "replaced" / aside / "catalogs/lookups.sqlite"
+    handle = _winapi.CreateFile(str(path), 0x80000000, 0, 0, 3, 0, 0)  # shares nothing
+    try:
+        held = restore(filled, aside)
+    finally:
+        _winapi.CloseHandle(handle)
+    failed(held, "CATALOG_UNAVAILABLE")
+    done = restore(filled, aside)
+    assert (done.status, [w.code for w in done.warnings]) == (Status.SUCCESS, ["BACKUP_UNCHECKED"])
+
+
 # -- links ---------------------------------------------------------------------------------------
 
 

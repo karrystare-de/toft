@@ -33,6 +33,8 @@ from toft.core.level_copy import (
     put_back,
 )
 
+from .conftest import READ, SHARE_READ, held_by_another
+
 WINDOWS = sys.platform == "win32"
 NONE = Skips()
 
@@ -855,17 +857,21 @@ def test_a_catalog_is_copied_while_it_is_open_and_written(tmp_path, monkeypatch)
         assert [r["text"] for r in back.query("SELECT text FROM notes")] == ["kept"]
 
 
-def test_what_a_killed_writer_left_in_its_wal_file_is_copied(tmp_path):
-    (tmp_path / "copy").mkdir()
+def left_in_its_wal_file(path: Path) -> None:
+    """A catalog with a table `t` that holds 7, all of it in the -wal file of a killed process."""
     script = (
         "import os, sys, sqlite3; con = sqlite3.connect(sys.argv[1], autocommit=True);"
         "con.execute('PRAGMA journal_mode = WAL'); con.execute('CREATE TABLE t (x)');"
         "con.execute('INSERT INTO t VALUES (7)'); os._exit(9)"
     )
-    (tmp_path / "catalogs").mkdir()
-    path = tmp_path / "catalogs/notes.sqlite"
+    path.parent.mkdir()
     assert subprocess.run([sys.executable, "-c", script, str(path)]).returncode == 9
     assert Path(f"{path}-wal").stat().st_size > 0
+
+
+def test_what_a_killed_writer_left_in_its_wal_file_is_copied(tmp_path):
+    (tmp_path / "copy").mkdir()
+    left_in_its_wal_file(tmp_path / "catalogs/notes.sqlite")
     copy_catalog(tmp_path / "catalogs", "notes", tmp_path / "copy")
     con = sqlite3.connect(tmp_path / "copy/notes.sqlite")
     assert con.execute("SELECT x FROM t").fetchall() == [(7,)]
@@ -1030,6 +1036,123 @@ def test_no_writer_waits_for_what_a_backup_waits_for(tmp_path):
         free.set()
         other.join(), waits.join()
     assert worst < 1
+
+
+def write_meanwhile(folder: Path) -> dict[str, str]:
+    """What SQLite says to a write of each catalog in `folder`, in turn, that waits for no lock."""
+    said = {}
+    for path in sorted(folder.glob("*.sqlite")):
+        with contextlib.closing(sqlite3.connect(path, autocommit=True, timeout=0)) as con:
+            try:
+                con.execute("INSERT INTO notes (text) VALUES ('meanwhile')")
+                said[path.stem] = "written"
+            except sqlite3.Error as exc:
+                said[path.stem] = exc.sqlite_errorname
+    return said
+
+
+@pytest.mark.skipif(not WINDOWS, reason="Windows' sharing modes")
+def test_catalogs_someone_held_as_they_were_opened_are_copied_as_they_all_were(
+    tmp_path, monkeypatch
+):
+    """SQLite opens a file it may not write just then to read it only, says nothing, and then
+    "locks" it without keeping anybody out: a write of two of them came between their reads."""
+    folder, copy, names = tmp_path / "catalogs", tmp_path / "copy", ("a", "b", "c")
+    for name in names:
+        with Notes(folder / f"{name}.sqlite"):
+            pass
+    copy.mkdir()
+    said, begin = [], level_copy._begin_reading
+
+    def begin_reading(reader: sqlite3.Connection) -> None:
+        let_go_of_b(), let_go_of_c()  # by now, whatever the catalogs were opened as
+        said.append(write_meanwhile(folder))
+        begin(reader)
+
+    monkeypatch.setattr(level_copy, "_begin_reading", begin_reading)
+    with (
+        held_by_another(folder / "b.sqlite", READ, SHARE_READ) as let_go_of_b,
+        held_by_another(folder / "c.sqlite", READ, SHARE_READ) as let_go_of_c,
+    ):
+        for let_go in (let_go_of_b, let_go_of_c):
+            threading.Timer(0.1, let_go).start()
+        with one_moment(folder) as moment:
+            moment.copy(copy)
+    counts = []
+    for name in names:
+        with contextlib.closing(sqlite3.connect(copy / f"{name}.sqlite")) as con:
+            counts += con.execute("SELECT count(*) FROM notes").fetchone()
+    assert (counts, said) == ([0, 0, 0], [dict.fromkeys(names, "SQLITE_BUSY")] * 3)
+
+
+@pytest.mark.skipif(not WINDOWS, reason="Windows' sharing modes")
+def test_a_catalog_nobody_may_write_is_copied_as_it_is(tmp_path, monkeypatch):
+    """Nobody writes to it either, for as long as it is held so."""
+    monkeypatch.setattr("toft.core.paths.DENIED_S", 0.05)
+    (tmp_path / "copy").mkdir()
+    path = tmp_path / "catalogs/notes.sqlite"
+    with Notes(path) as notes:
+        notes.execute("INSERT INTO notes (text) VALUES ('kept')")
+    with held_by_another(path, READ, SHARE_READ):
+        copy_catalog(tmp_path / "catalogs", "notes", tmp_path / "copy")
+    with Notes(tmp_path / "copy/notes.sqlite") as back:
+        assert [r["text"] for r in back.query("SELECT text FROM notes")] == ["kept"]
+
+
+@pytest.mark.skipif(not WINDOWS, reason="Windows' sharing modes")
+def test_a_catalog_someone_holds_for_a_moment_is_settled_and_not_called_damaged(tmp_path):
+    path = tmp_path / "catalogs/notes.sqlite"
+    left_in_its_wal_file(path)
+    with held_by_another(path, READ, SHARE_READ) as let_go:
+        threading.Timer(0.1, let_go).start()
+        made = level_copy.settle_catalog(tmp_path / "catalogs", "notes")
+    assert made.sha256 == level_copy.sha256_of(path)
+    assert [p.name for p in path.parent.iterdir()] == ["notes.sqlite"]  # one file
+    with contextlib.closing(sqlite3.connect(path)) as con:
+        assert con.execute("SELECT x FROM t").fetchall() == [(7,)]
+
+
+@pytest.mark.skipif(not WINDOWS, reason="Windows' sharing modes")
+@pytest.mark.parametrize(
+    ("act", "part", "share"),
+    [
+        ("copied", "", 0), ("copied", "-wal", SHARE_READ), ("settled", "", 0),
+        ("settled", "", SHARE_READ), ("settled", "-wal", SHARE_READ),
+    ],
+)  # fmt: skip
+def test_a_catalog_another_program_holds_is_not_called_damaged(
+    tmp_path, monkeypatch, act, part, share
+):
+    """Who is told so moves it aside, and it was sound."""
+    monkeypatch.setattr("toft.core.paths.DENIED_S", 0.05)
+    folder, copy = tmp_path / "catalogs", tmp_path / "copy"
+    copy.mkdir()
+    left_in_its_wal_file(folder / "notes.sqlite")
+    with (
+        held_by_another(folder / f"notes.sqlite{part}", READ, share),
+        pytest.raises(HandlerError) as refused,
+    ):
+        if act == "copied":
+            copy_catalog(folder, "notes", copy)
+        else:
+            level_copy.settle_catalog(folder, "notes")
+    assert refused.value.code == "CATALOG_UNAVAILABLE" and refused.value.__context__ is None
+    assert "another program holds it open" in refused.value.message
+    assert "aside" not in refused.value.hint
+    copy_catalog(folder, "notes", copy)  # once it is let go of: nothing of it is lost
+    with contextlib.closing(sqlite3.connect(copy / "notes.sqlite")) as con:
+        assert con.execute("SELECT x FROM t").fetchall() == [(7,)]
+
+
+@pytest.mark.skipif(WINDOWS or os.geteuid() == 0, reason="the modes of a file, for no root")
+def test_a_catalog_its_owner_may_not_read_is_not_called_damaged(tmp_path):
+    path = tmp_path / "catalogs/notes.sqlite"
+    with Notes(path):
+        pass
+    path.chmod(0)
+    with pytest.raises(HandlerError) as refused, one_moment(path.parent):
+        pass
+    assert refused.value.code == "CATALOG_UNAVAILABLE" and str(path) in refused.value.hint
 
 
 # -- catalogs: back ------------------------------------------------------------------------------

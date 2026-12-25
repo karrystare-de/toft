@@ -18,7 +18,7 @@ import sys
 import threading
 import time
 import traceback
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
@@ -33,6 +33,8 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.interrupts import finishes, interruptible
 from toft.core.scoped_paths import ReadOnlyPath
 from toft.testing import ctrl_c_at, held_open, on_each_move
+
+from .conftest import DELETE, READ, SHARE_ALL, SHARE_READ, held_by_another
 
 MARKER = "s3cr3t-marker-7f9c"
 
@@ -779,27 +781,6 @@ def test_a_new_catalog_whose_move_is_refused_is_unavailable_at_once(path, monkey
     assert refused == ["probe.sqlite"] and names(path.parent) == []
 
 
-@contextmanager
-def held_by_another(path: Path, access: int, share: int) -> Iterator[Callable[[], None]]:
-    """`path` as another process holds it that opened it so (Windows), until what this gives is
-    called, or the block ends."""
-    import _winapi
-
-    handle = _winapi.CreateFile(str(path), access, share, 0, _winapi.OPEN_EXISTING, 0, 0)
-    let_go = threading.Lock()
-
-    def close() -> None:
-        if let_go.acquire(blocking=False):
-            _winapi.CloseHandle(handle)
-
-    try:
-        yield close
-    finally:
-        close()
-
-
-DELETE, READ = 0x00010000, 0x80000000  # what a file is opened for
-SHARE_READ, SHARE_ALL = 1, 1 | 2 | 4
 # who moves a file holds it so, a moment longer than it takes to be there
 MOVES = (DELETE, SHARE_ALL)
 
