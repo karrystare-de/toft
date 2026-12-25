@@ -37,6 +37,15 @@ def update(s, ref, **given):
     return s.dispatch("work.initiative_update", initiative=ref, **given)
 
 
+def test_a_goal_that_somebody_changed_meanwhile_is_not_written_over(s):
+    id_ = ok(s.dispatch("work.initiative_create", name="x", goal="one"))["id"]
+    ok(update(s, id_, goal="two", was="one"))
+    refused(update(s, id_, goal="three", name="y", was="one"), "GOAL_CHANGED")
+    shown = ok(s.dispatch("work.initiative_show", initiative=id_))
+    assert (shown["goal"], shown["name"]) == ("two", "x")
+    ok(update(s, id_, name="z", was="one"))  # it is of the goal alone
+
+
 def test_a_new_one_has_a_name_a_goal_a_status_and_its_days(s):
     id_ = start(s, "  Migrate billing ", end="31 mar")
     one = initiative(s, "MIGRATE BILLING")

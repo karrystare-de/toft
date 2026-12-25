@@ -146,7 +146,10 @@ def _untidied(level: str, why: Issue) -> None:
 def _unkept(level: str, id_: str, why: Issue) -> None:
     """Say in the terminal that what a page left as it closed is lost, and never what it said."""
     # both as an address gave them
-    which = f"document or query {id_}" if is_id(id_) else "a document or a query"
+    of = id_.rpartition(":")[2]  # of a form, `drafts` has both its operation and that
+    which = "a document, a query or a form"
+    if is_id(of):
+        which = f"document or query {of}" if of == id_ else f"the form of artifact {of}"
     where = level if level.isprintable() else "a level"
     print(
         f"warning: what was typed last in {which} of {where}, on a page that was closed, could "

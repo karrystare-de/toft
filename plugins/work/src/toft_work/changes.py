@@ -30,6 +30,7 @@ from toft_work.base import WorkChange
 from toft_work.belonging import link_of
 from toft_work.catalog import CLOSED, TaskRow
 from toft_work.halfway import Making
+from toft_work.initiative_params import refuse_changed
 from toft_work.lines import lines_after, read_line
 from toft_work.params import (
     CLEARED,
@@ -454,6 +455,7 @@ class Update(WorkChange):
         if p.priority is not None:
             new["priority"] = p.priority
         if p.description is not None:
+            refuse_changed("description", "DESCRIPTION_CHANGED", p.was, row.description)
             new["description"] = checked_description(self.tasks, p.description)
         if p.waiting_for is not None:
             if row.status != "waiting":

@@ -1,0 +1,202 @@
+"""What is typed for an artifact, or for one that is not there yet, is kept until it is saved or
+discarded (`toft.artifacts.drafts`, ticket 119): nothing typed is lost, and nothing replaced
+unnoticed."""
+
+from __future__ import annotations
+
+import shutil
+from typing import Any
+
+import pytest
+
+from toft.artifacts.catalog import ArtifactCatalog
+from toft.cli.main import main
+from toft.core.ids import new_id
+from toft.core.level_copy import carry_over
+from toft.core.tenant import TenantContext, toft_home
+from toft.session import Session
+
+from .conftest import MARKER, as_, catalog_bytes, err, ok, reg
+
+SAVE = "artifacts.describe"
+
+
+@pytest.fixture
+def a(s) -> str:
+    return reg(s, "a", description="was")
+
+
+def draft(s: Session, of: str = "", save: str = SAVE, **more: Any) -> dict[str, Any]:
+    return ok(s.dispatch("artifacts.draft", save=save, of=of, **more))
+
+
+def typed(s: Session, of: str = "", save: str = SAVE) -> dict[str, Any]:
+    return ok(s.dispatch("artifacts.typed", save=save, of=of))
+
+
+def test_what_is_typed_is_there_again_in_another_session(s, a):
+    said = draft(s, a, texts={"text": "now"}, was={"text": "was"}, writer="p", number=1)
+    assert (said["kept"], said["draft"], said["edit"], said["left_out"]) == (True, True, 1, None)
+    with Session("acme", opened_by="script") as later:
+        now = typed(later, a)
+    assert (now["texts"], now["was"], now["edit"]) == ({"text": "now"}, {"text": "was"}, 1)
+    assert now["typed_at"] == said["typed_at"]
+    assert ok(s.dispatch("artifacts.get", id=a))["description"] == "was"  # nothing is saved
+
+
+def test_each_place_has_its_own(s, a):
+    b = reg(s, "b")
+    draft(s, a, texts={"text": "of a"})
+    draft(s, b, texts={"text": "of b"})
+    draft(s, texts={"text": "of none yet"})
+    draft(s, a, "artifacts.tag", texts={"tags": ["x", "y"]})
+    assert typed(s, a)["texts"] == {"text": "of a"}
+    assert typed(s, b)["texts"] == {"text": "of b"}
+    assert typed(s)["texts"] == {"text": "of none yet"}
+    assert typed(s, a, "artifacts.tag")["texts"] == {"tags": ["x", "y"]}
+
+
+def test_a_thing_that_is_no_artifact_is_called_by_its_name(s):
+    draft(s, "raw.orders", texts={"text": "One row an order"})
+    assert typed(s, "raw.orders")["texts"] == {"text": "One row an order"}
+    assert typed(s, "raw.others")["texts"] is None
+
+
+def test_a_draft_that_is_dropped_is_gone_and_a_late_text_does_not_bring_it_back(s, a):
+    draft(s, a, texts={"text": "now"}, writer="p", number=1)
+    said = draft(s, a, writer="p", number=3)
+    assert (said["kept"], said["draft"], said["edit"]) == (True, False, 2)
+    late = s.dispatch("artifacts.draft", save=SAVE, of=a, texts={"text": "n"}, writer="p", number=2)
+    assert ok(late)["kept"] is False
+    assert [w.code for w in late.warnings] == ["TEXT_NOT_KEPT"]
+    assert typed(s, a)["texts"] is None
+
+
+def test_what_says_what_was_saved_is_no_draft(s, a):
+    draft(s, a, texts={"text": "now"}, was={"text": "was"}, writer="p", number=1)
+    said = draft(s, a, texts={"text": "was"}, was={"text": "was"}, writer="p", number=2)
+    assert (said["kept"], said["draft"]) == (True, False)
+    draft(s, a, "artifacts.link", texts={"type": "", "target": "x"}, was={"type": ""})
+    assert typed(s, a, "artifacts.link")["texts"] == {"target": "x"}
+
+
+def test_a_text_of_elsewhere_is_not_replaced_unseen(s, a):
+    draft(s, a, texts={"text": "one"}, writer="p", number=1)
+    other = {"save": SAVE, "of": a, "texts": {"text": "two"}, "writer": "q", "number": 1}
+    refused = err(s.dispatch("artifacts.draft", **other, base=0), "DRAFT_STALE")
+    assert "two" not in str(refused)
+    assert typed(s, a)["texts"] == {"text": "one"}
+    assert draft(s, a, texts={"text": "one"}, writer="q", number=2)["kept"]  # the same text
+    draft(s, a, texts={"text": "two"}, writer="q", number=3, base=1)
+    err(s.dispatch("artifacts.draft", save=SAVE, of=a, writer="p", number=2, base=1), "DRAFT_STALE")
+    assert typed(s, a)["texts"] == {"text": "two"}
+    draft(s, a, texts={"text": "three"}, writer="p", number=3, base=typed(s, a)["edit"])
+    assert typed(s, a)["texts"] == {"text": "three"}
+
+
+def test_a_line_with_a_password_is_left_out_and_said_and_is_in_no_file(s, a, home):
+    draft(s, a, texts={"text": "one\npassword=hunt"}, writer="p", number=1)  # not one yet
+    assert b"password=hunt" in catalog_bytes(home)
+    text = f"one\npassword={MARKER}\nthree"
+    result = s.dispatch(
+        "artifacts.draft", save=SAVE, of=a, texts={"text": text}, writer="p", number=2
+    )
+    said = ok(result)
+    assert said["left_out"] == {"lines": {"text": [2]}, "texts": [], "rest": {"text": "one\nthree"}}
+    (warning,) = result.warnings
+    assert (warning.code, "line 2 of `text`" in warning.message) == ("SECRET_IN_TEXT", True)
+    assert MARKER not in str(warning)
+    assert typed(s, a)["texts"] == {"text": "one\nthree"}
+    assert b"password=hunt" not in catalog_bytes(home)
+    assert MARKER.encode() not in catalog_bytes(home)
+    assert MARKER.encode() not in catalog_bytes(home, name="runs")
+
+
+def test_a_text_that_is_all_password_leaves_the_others(s, home):
+    link = {"type": f"token={MARKER}", "target": "x"}
+    said = draft(s, save="artifacts.link", texts=link, writer="p", number=1)
+    assert said["left_out"] == {"lines": {}, "texts": ["type"], "rest": {"target": "x"}}
+    said = draft(s, save="artifacts.link", texts={"type": link["type"]}, writer="p", number=2)
+    assert (said["draft"], said["left_out"]["rest"]) == (False, {})
+    said = draft(s, save="artifacts.tag", texts={"tags": ["x", link["type"]]})
+    assert said["left_out"]["texts"] == ["tags"]
+    assert MARKER.encode() not in catalog_bytes(home)
+
+
+@pytest.mark.parametrize(
+    ("more", "code"),
+    [
+        ({"save": "nothing.there"}, "INVALID_PARAMS"),
+        ({"texts": {"nothing": "x"}}, "INVALID_PARAMS"),
+        ({"texts": {"text": 3}}, "INVALID_PARAMS"),
+        ({"texts": {"text": "x"}, "was": {"other": "x"}}, "INVALID_PARAMS"),
+        ({"texts": {"text": "x" * 1_000_001}}, "INVALID_PARAMS"),
+        ({"texts": {"text": "\ud800"}}, "INVALID_PARAMS"),
+        ({"save": "vault.add", "texts": {"secret": "x"}}, "INVALID_PARAMS"),
+        ({"of": new_id()}, "ARTIFACT_NOT_FOUND"),
+        ({"of": "two\nlines"}, "INVALID_PARAMS"),
+        ({"of": f"token={MARKER}"}, "INVALID_PARAMS"),
+    ],
+)
+def test_what_can_be_no_draft_is_refused(s, more, code):
+    given = {"save": SAVE, "of": "", "texts": {"text": "x"}, **more}
+    refused = err(s.dispatch("artifacts.draft", **given), code)
+    assert MARKER not in str(refused)
+
+
+def test_an_archived_one_keeps_its_draft_and_one_that_goes_does_not(s, a):
+    draft(s, a, texts={"text": "now"})
+    ok(s.dispatch("artifacts.set_status", id=a, status="archived"))
+    assert typed(s, a)["texts"] == {"text": "now"}
+    ok(as_(s, "maker", "artifacts.remove", id=a))
+    with ArtifactCatalog.for_tenant(TenantContext.at(toft_home(), "acme")) as cat:
+        assert cat.draft(SAVE, a).texts is None
+
+
+def test_a_draft_marks_what_it_is_of_so_its_making_is_not_undone(s, a):
+    marks = lambda: ok(s.dispatch("artifacts.marks", ids=[a]))["artifacts"][0]  # noqa: E731
+    before = marks()
+    draft(s, a, texts={"text": "now"}, writer="p", number=1)
+    assert marks() != before
+    draft(s, a, writer="p", number=2)
+    assert marks() == before
+
+
+def test_personal_s_are_personal_s(s):
+    with Session("personal", opened_by="script") as p:
+        mine = reg(p, "mine")
+        draft(p, mine, texts={"text": "now"})
+    refused = {"save": SAVE, "of": f"personal:{mine}", "texts": {"text": "x"}}
+    err(s.dispatch("artifacts.draft", **refused), "PERSONAL_READ_ONLY")
+    assert typed(s, f"personal:{mine}")["texts"] is None  # it is typed on in personal alone
+
+
+def test_no_run_has_it(s, a):
+    draft(s, a, texts={"text": "now"})
+    typed(s, a)
+    runs = ok(s.dispatch("runs.list"))["runs"]
+    assert not {run["operation"] for run in runs} & {"artifacts.draft", "artifacts.typed"}
+
+
+def test_no_page_s_text_follows_a_restored_draft(s, a, home, tmp_path):
+    """The drafts are the backup's; a page of today still sends, and hears of it."""
+    draft(s, a, texts={"text": "then"}, writer="p", number=1)
+    catalogs = home / "tenants" / "acme" / "catalogs"
+    s.close()
+    staged = tmp_path / "staged"
+    shutil.copytree(catalogs, staged)
+    with Session("acme", opened_by="script") as now:
+        draft(now, a, texts={"text": "today"}, writer="p", number=2)
+        draft(now, texts={"text": "a new one of today"}, writer="p", number=3)
+    assert carry_over(staged, catalogs, {"artifacts": ArtifactCatalog}) == []
+    with ArtifactCatalog(staged / "artifacts.sqlite") as cat:
+        row = cat.draft(SAVE, a)
+        assert (row.texts, row.writer, row.edit > 2) == ({"text": "then"}, None, True)
+        assert (cat.draft(SAVE, "").texts, cat.draft(SAVE, "").edit > 1) == (None, True)
+
+
+def test_they_are_the_screens_and_in_no_help(capsys):
+    with pytest.raises(SystemExit):
+        main(["artifacts", "--help"])
+    said = capsys.readouterr().out
+    assert "describe" in said and "draft" not in said and "typed" not in said

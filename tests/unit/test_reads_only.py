@@ -51,6 +51,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "artifacts.related": {"id": "{artifact}", "depth": 2},
     "artifacts.saved": {"counted": True},
     "artifacts.search": {"text": "raw", "part": True, "wide": True},
+    "artifacts.typed": {"save": "artifacts.describe", "of": "{artifact}"},
     "artifacts.types": {},
     "artifacts.undoable": {},
     "artifacts.unfinished": {"id": "{design}"},
@@ -235,6 +236,8 @@ def _filled(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator
         s.dispatch("storage.create", scope="sales", kind="lake").raise_for_error()
         rows = pa.table({"id": [1, 2]})
         s.dispatch("dataset.write", rows, table="sales.orders").raise_for_error()
+        half = {"save": "artifacts.describe", "of": made.artifacts[0], "texts": {"text": "half"}}
+        s.dispatch("artifacts.draft", **half).raise_for_error()
         noted = {"table": "sales.orders", "note": "One row an order."}
         s.dispatch("dataset.annotate", **noted).raise_for_error()
         saved = {"name": "orders", "sql": "SELECT * FROM raw", "engine": "sqlite"}

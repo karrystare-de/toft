@@ -2309,6 +2309,21 @@
           "names": false,
           "names_need": [],
           "names_typed": false
+        },
+        {
+          "name": "was",
+          "flag": "--was",
+          "kind": "text",
+          "required": false,
+          "default": null,
+          "help": "The description you replace, as you read it (\"\" for none): when there is another by now, nothing changes (DESCRIPTION_CHANGED).",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
         }
       ],
       "values": {
@@ -2428,7 +2443,8 @@
     "id": "01K00000000000000000000038",
     "params": {
       "text": "<16 not recorded>",
-      "id": "01K00000000000000000000035"
+      "id": "01K00000000000000000000035",
+      "was": null
     },
     "asks_for": [
       {
@@ -6643,6 +6659,114 @@
       }
     }
   },
+  "drafts": {
+    "none": {
+      "typed": {
+        "save": "work.create",
+        "of": "",
+        "texts": null,
+        "was": null,
+        "edit": 0,
+        "typed_at": null
+      },
+      "warnings": []
+    },
+    "kept": {
+      "kept": true,
+      "draft": true,
+      "edit": 1,
+      "typed_at": "2026-12-22T14:00:00.000+00:00",
+      "left_out": null,
+      "warnings": []
+    },
+    "typed": {
+      "typed": {
+        "save": "work.create",
+        "of": "",
+        "texts": {
+          "title": "Call the bank",
+          "due": "fryday"
+        },
+        "was": {},
+        "edit": 1,
+        "typed_at": "2026-12-22T14:00:00.000+00:00"
+      },
+      "warnings": []
+    },
+    "late": {
+      "kept": false,
+      "draft": true,
+      "edit": 1,
+      "typed_at": "2026-12-22T14:00:00.000+00:00",
+      "left_out": null,
+      "warnings": [
+        {
+          "code": "TEXT_NOT_KEPT",
+          "message": "the text was not kept: its writer sent a later one, or a discard, before it",
+          "hint": "To write over what is there, send it with a number above 2."
+        }
+      ]
+    },
+    "stale": {
+      "error": {
+        "code": "DRAFT_STALE",
+        "message": "another text was typed meanwhile (at 2026-12-22T14:00:00.000+00:00), so it was not written over",
+        "hint": "Nothing is lost: read it (artifacts.typed), and send yours with base 1."
+      }
+    },
+    "partly": {
+      "kept": true,
+      "draft": true,
+      "edit": 2,
+      "typed_at": "2026-12-22T14:00:00.000+00:00",
+      "left_out": {
+        "lines": {
+          "description": [
+            2
+          ]
+        },
+        "texts": [],
+        "rest": {
+          "title": "Call",
+          "description": "Ask Ana"
+        }
+      },
+      "warnings": [
+        {
+          "code": "SECRET_IN_TEXT",
+          "message": "line 2 of `description` holds what looks like a password or a token: the draft is kept without it",
+          "hint": "Take it out, and keep it in the vault (toft vault)."
+        }
+      ]
+    },
+    "left": {
+      "kept": true,
+      "draft": true,
+      "edit": 3,
+      "typed_at": "2026-12-22T14:00:00.000+00:00",
+      "left_out": null,
+      "warnings": []
+    },
+    "dropped": {
+      "kept": true,
+      "draft": false,
+      "edit": 4,
+      "typed_at": null,
+      "left_out": null,
+      "warnings": []
+    },
+    "after": {
+      "typed": {
+        "save": "work.create",
+        "of": "",
+        "texts": null,
+        "was": null,
+        "edit": 4,
+        "typed_at": null
+      },
+      "warnings": []
+    }
+  },
   "initiatives": {
     "found": {
       "initiatives": [
@@ -7254,6 +7378,21 @@
             "required": false,
             "default": null,
             "help": "The day it is to end, no sooner than it starts. none takes it away.",
+            "choices": [],
+            "secret": false,
+            "confirm": false,
+            "asked": false,
+            "names": false,
+            "names_need": [],
+            "names_typed": false
+          },
+          {
+            "name": "was",
+            "flag": "--was",
+            "kind": "text",
+            "required": false,
+            "default": null,
+            "help": "The goal you replace, as you read it (\"\" for none): when there is another by now, nothing changes (GOAL_CHANGED).",
             "choices": [],
             "secret": false,
             "confirm": false,

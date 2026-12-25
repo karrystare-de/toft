@@ -962,6 +962,29 @@ def tasks_of(browser: Browser) -> dict[str, Any]:
     }  # fmt: skip
 
 
+def drafts_of(browser: Browser) -> dict[str, Any]:
+    """What is said of what is typed in a form and is not saved: kept, without a line that holds a
+    password, late, one of elsewhere, and thrown away."""
+    at = "/api/levels/acme/drafts/work.create"
+
+    def post(number: int, writer: str = "a", at: str = f"{at}/draft", **body: Any) -> Any:
+        return browser.post(at, {"writer": writer, "number": number, **body}).json()
+
+    one = {"title": "Call the bank", "due": "fryday"}
+    secret = {"title": "Call", "description": "Ask Ana\npassword=hunter2-x9Q"}
+    said = {
+        "none": browser.get(f"{at}/typed").json(),
+        "kept": post(2, texts=one, base=0),
+        "typed": browser.get(f"{at}/typed").json(),
+        "late": post(1, texts={"title": "Call"}),
+        "stale": post(1, "b", texts={"title": "Write"}, base=0),
+        "partly": post(3, texts=secret),
+        "left": post(4, at=f"{at}/left", texts=one),
+        "dropped": post(5),
+    }
+    return {**said, "after": browser.get(f"{at}/typed").json()}
+
+
 def many_of(browser: Browser) -> dict[str, Any]:
     """What is said of a line that is typed, of the task it makes, and of a change to many tasks:
     one that would be made, one that is, with a task that repeats and one that is over, and one of
@@ -1585,6 +1608,7 @@ def answers(tmp_path, start_job, gone_session, monkeypatch, notebook_machine) ->
                 "queries": queries_of(tmp_path),
                 "lakes": lakes_of(),
                 "tasks": tasks_of(browser),
+                "drafts": drafts_of(browser),
                 "initiatives": initiatives_of(browser),
                 "daily": daily_of(browser, monkeypatch),
                 "due": get("levels/acme/daily/due"),

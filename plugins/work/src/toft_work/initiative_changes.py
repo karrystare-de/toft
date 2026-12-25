@@ -32,6 +32,7 @@ from toft_work.initiative_params import (
     StatusParams,
     UnlinkParams,
     UpdateParams,
+    refuse_changed,
 )
 from toft_work.initiatives import EXAMPLE, Initiative, Initiatives, gone
 from toft_work.params import CLEARED, invalid
@@ -151,6 +152,8 @@ class Update(WorkChange):
                 row = catalog.initiative(found.id)
                 if row is None:  # undone just now
                     raise gone()
+                if goal is not None:
+                    refuse_changed("goal", "GOAL_CHANGED", p.was, row.goal)
                 start, end = (day_of(p.start, "start", row.start), day_of(p.end, "end", row.end))
                 refuse_backwards(start, end)
                 more = catalog.change(row, goal=goal or row.goal, start=start, end=end)
