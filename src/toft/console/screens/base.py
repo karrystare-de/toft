@@ -47,6 +47,7 @@ class Place:
     sizes: Sizes
     doctors: Doctors
     environment: str | None
+    began: str  # when the console did
     leaving: Leaving
     held: Callable[[], AbstractContextManager[None]]  # nothing of the console's opens it meanwhile
     backs: Backs  # what takes back the changes it made
@@ -114,6 +115,11 @@ class Asked:
     def environment(self) -> str | None:
         """The environment the console was started with."""
         return self._place.environment
+
+    @property
+    def began(self) -> str:
+        """When the console did."""
+        return self._place.began
 
     @property
     def sizes(self) -> Sizes:

@@ -47,7 +47,7 @@ def changes(asked: Asked) -> Report:
     told = [
         {"run_id": run["run_id"], "operation": run["operation"],
          "about": names.get(thing) if thing else run["about"],
-         "at": run["at"], "undoable": run["run_id"] in can or _here(asked, run["run_id"])}
+         "at": run["at"], "undoable": _kept_by(run) in can or _here(asked, run["run_id"])}
         for run, thing in zip(mine, [*named, *[None] * len(mine)], strict=False)
     ]  # fmt: skip
     return {"changes": told}
@@ -64,7 +64,7 @@ def in_effect(asked: Asked, ran: Sequence[Report]) -> list[Report]:
         if undoes is not None:
             if run_id not in gone:  # an undo that was undone took nothing back in the end
                 gone.update(undoes)
-        elif run_id in gone or (kept is not None and kept.same):
+        elif gone & {run_id, _kept_by(run)} or (kept is not None and kept.same):
             continue
         elif is_change(run["operation"], run["params"], run["report"]):
             found.append(run)
@@ -78,8 +78,14 @@ def _undone_by(run: Mapping[str, Any]) -> tuple[str, ...] | None:
     return (str(run["params"].get("run_id") or "").strip().upper(),)
 
 
+def _kept_by(run: Mapping[str, Any]) -> str:
+    """The run by which its module keeps the change: another one's, that this one went on with, when
+    its report says so (`undo`)."""
+    return str(run["report"].get("undo") or run["run_id"])
+
+
 def _thing_of(run: Mapping[str, Any], of: Mapping[str, str | None]) -> str | None:
-    return of.get(run["run_id"]) or next(iter(run["artifacts"]), None)
+    return of.get(_kept_by(run)) or next(iter(run["artifacts"]), None)
 
 
 def _here(asked: Asked, run_id: str) -> bool:
@@ -103,7 +109,8 @@ def can_be_undone(asked: Asked, shown: Mapping[str, Any]) -> bool:
         if operation in (SET_WORDS, UNDO_WORDS):
             return run_id in _of_settings(asked)
         module = operation.partition(".")[0]
-        return module in _modules(asked) and run_id in dict(_of_module(asked, module))
+        kept_by = _report(shown).get("undo") or run_id
+        return module in _modules(asked) and kept_by in dict(_of_module(asked, module))
     except HandlerError as exc:
         asked.warnings.append(Issue.from_error(exc))
         return False
@@ -163,7 +170,8 @@ def _undo_there(asked: Action, run_id: str) -> Report:
     if operation in BACKS:
         raise forgotten()
     module = operation.partition(".")[0]
-    return asked.do(f"{module if module in _modules(asked) else 'artifacts'}.undo", run_id=run_id)
+    kept_by = _report(run).get("undo") or run_id  # as `_kept_by` has it
+    return asked.do(f"{module if module in _modules(asked) else 'artifacts'}.undo", run_id=kept_by)
 
 
 def forgotten() -> HandlerError:

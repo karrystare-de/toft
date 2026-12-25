@@ -43,7 +43,8 @@ without them; it has the first template's, none ticked. `design_numbers` has the
 design ever gave a line: none is given twice, so a page or a script that names one never means
 another. `design_changes` holds what the last changes of these replaced, for Undo.
 `library_files` has the library's files (`toft_docs.library_catalog`): not their bytes, which are
-files of the module's own scope.
+files of the module's own scope. `starts` has the projects that are being started from designs, and
+those that can be taken back (`toft_docs.starts_catalog`).
 
 Each text is the last column of its table: SQLite keeps a long one apart from its row, and reads
 none of it for a statement that names only the columns before it."""
@@ -62,6 +63,8 @@ from toft.core.names import same_name_key
 from toft.core.search import INDEX_STALE, IndexedCatalog, SearchIndex
 from toft_docs.library_catalog import MIGRATION as LIBRARY_FILES
 from toft_docs.library_catalog import LibraryTable
+from toft_docs.starts_catalog import MIGRATION as STARTS
+from toft_docs.starts_catalog import StartsTable
 
 SEARCH = "documents_search"
 INDEX = SearchIndex(
@@ -212,6 +215,8 @@ MIGRATIONS = (
     """,
     # 5: the files of the library (`toft_docs.library_catalog`)
     LIBRARY_FILES,
+    # 6: the projects that are being started from designs (`toft_docs.starts_catalog`)
+    STARTS,
 )
 WORDS_IN = 2  # the migrations that read the documents made before (`DocsCatalog.migrated`)
 LIBRARY_IN = MIGRATIONS.index(LIBRARY_FILES) + 1
@@ -456,7 +461,7 @@ def unless_damaged[T](read: Callable[[], T]) -> T | None:
         return None
 
 
-class DocsCatalog(LibraryTable, IndexedCatalog):
+class DocsCatalog(LibraryTable, StartsTable, IndexedCatalog):
     NAME = "docs"
     MIGRATIONS = MIGRATIONS
     INDEX = INDEX
@@ -959,11 +964,13 @@ class DocsCatalog(LibraryTable, IndexedCatalog):
         text for that (`was_edit`). A day's log is the one it was then, and nothing that was carried
         over into one can be undone any more, nor is it put into a text (`carried`). A design has
         the baseline and the ticks it had then, and none of them can be undone either; a line that
-        was added since is gone, and its number is given to no other."""
+        was added since is gone, and its number is given to no other. Nor can the start of a
+        project; one that the backup caught halfway goes on by `docs.doctor --repair`."""
         with self.transaction():
             self.execute("UPDATE documents SET writer = NULL, number = NULL")
             self.execute("DELETE FROM carried")
             self.execute("DELETE FROM design_changes")
+            self.execute("DELETE FROM starts WHERE state = 'made'")
             self.execute("UPDATE renamings SET stopped = 1 WHERE edit IS NULL")
             for row in today.query("SELECT id, edit FROM documents") if today is not None else ():
                 self.execute(

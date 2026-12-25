@@ -2,7 +2,7 @@
 // and a change of several at once. The page's clock says Tuesday 22 December 2026.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { longDay, monday, monthDay, monthsOf, near, plus, shortDay, stripDay, wholeDay } from '../src/days'
-import { dueText, kindOf, partsOf, ruleOf, saidOfStatus, type Status, type StatusSet, type Task } from '../src/screens/tasks/tasks'
+import { dueText, type DueSet, kindOf, partsOf, type PrioritySet, ruleOf, saidOfMany, saidOfOne, saidOfStatus, type Status, type StatusSet, type Task } from '../src/screens/tasks/tasks'
 import { REAL } from './answers'
 import { type Answers, type Asked, close, focused, later, madeBy, open, refused, settled, START } from './page'
 
@@ -14,7 +14,7 @@ const TODAY = '2026-12-22'
 
 const task = (id: string, more: Partial<Task> = {}): Task => ({
   id, title: `Task ${id}`, status: 'open', due: null, late: false, priority: 'normal', repeats: null, waiting_for: null, subtasks: 0, subtasks_done: 0,
-  part_of: null, parent_id: null, initiatives: [], initiative_ids: [], tags: [], closed_at: null, level: 'tenant', read_only: false, ...more,
+  part_of: null, parent_id: null, initiatives: [], initiative_ids: [], tags: [], closed_at: null, edit: 1, level: 'tenant', read_only: false, ...more,
 })
 const mine = (id: string, more: Partial<Task> = {}) => task(`personal:${id}`, { title: `personal:Task ${id}`, level: 'personal', read_only: true, ...more })
 const over = (id: string, status: Status, closed_at: string, more: Partial<Task> = {}) => task(id, { status, closed_at: `${closed_at}T03:00:00.000+00:00`, ...more })
@@ -33,8 +33,8 @@ const found = (tasks: Task[], more = {}) => ({
   tasks, total: tasks.length, counts: { acme: countsOf(tasks.filter((one) => !one.read_only), more), personal: countsOf(tasks.filter((one) => one.read_only)) },
 })
 const setTo = (status: Status, ids: string[], more: Partial<StatusSet['tasks'][number]> = {}): StatusSet => ({
-  status, changed: ids.length, unchanged: 0, made: more.next_due ? 1 : 0, ...madeBy(RUN),
-  tasks: ids.map((id) => ({ id, title: `Task ${id}`, was: 'open' as const, status, changes: true, next_id: null, next_due: null, subtasks_open: 0, ...more })),
+  status, changed: ids.length, unchanged: 0, left: 0, made: more.next_due ? 1 : 0, ...madeBy(RUN),
+  tasks: ids.map((id) => ({ id, title: `Task ${id}`, was: 'open' as const, status, changes: true, why: null, next_id: null, next_due: null, subtasks_open: 0, ...more })),
 })
 /** A server that keeps the tasks it is told of: what is changed shows the next time it is asked. */
 function server(tasks: Task[], more: Answers = {}): Answers {
@@ -54,6 +54,10 @@ function server(tasks: Task[], more: Answers = {}): Answers {
     ...more,
   }
 }
+const dueTo = (due: string | null, ids: string[], more: Partial<DueSet> = {}): DueSet => ({
+  due, changed: ids.length, unchanged: 0, left: 0, ...madeBy(RUN),
+  tasks: ids.map((id) => ({ id, title: `Task ${id}`, was: null, due, repeats: null, changes: true, why: null })), ...more,
+})
 type Page = Awaited<ReturnType<typeof open>>
 const show = (tasks: Task[] = SOME, more: Answers = {}, query = '', typed = {}) => open(`/l/acme/tasks${query}`, server(tasks, more), typed)
 const did = (page: Page) => page.asked.filter((a) => a.method === 'POST').map((a) => [a.path.replace(`${LEVEL}/`, ''), a.body])
@@ -92,6 +96,21 @@ describe('days', () => {
     const rule = 'FREQ=WEEKLY;BYDAY=MO,TH;COUNT=6'
     expect(partsOf(rule)).toEqual({ FREQ: 'WEEKLY', BYDAY: 'MO,TH', COUNT: '6' })
     expect([ruleOf(partsOf(rule)), ruleOf({ ...partsOf(rule), COUNT: '' }), ruleOf(partsOf(null))]).toEqual([rule, 'FREQ=WEEKLY;BYDAY=MO,TH', ''])
+  })
+  it('and a day for many says which repeats, and goes elsewhere', () => {
+    expect(saidOfMany(REAL.many.day, TODAY)).toBe('1 task is due Tue 28 Jan 2031, and 1 repeating task is on the next day of its rule (work.set_due). Left as it is: “Order the disks”.')
+    expect(saidOfMany(REAL.many.changed, TODAY)).toMatch(/^Nothing changed\. Left as they are: “.*”, “.*”, “.*”\.$/)
+    const [, weekly] = REAL.many.day.tasks
+    expect(saidOfMany({ ...REAL.many.day, left: 0, tasks: [weekly as DueSet['tasks'][number]] }, TODAY)).toBe('“Look at the alerts” is due Mon 3 Feb 2031, as it repeats every Mon (work.set_due).')
+    const many = dueTo(null, ['a', 'b', 'c', 'd', 'e']).tasks.map((one) => ({ ...one, title: one.id === 'a' ? null : one.title, changes: false, why: 'gone' }))
+    expect(saidOfMany({ ...REAL.many.day, tasks: many }, TODAY)).toBe('Nothing changed. Left as they are: one that is gone, “Task b”, “Task c” and 2 more.')
+  })
+  it('and a dry run says what becomes of each', () => {
+    const [one] = dueTo(TODAY, ['a']).tasks as [DueSet['tasks'][number]]
+    const said = [one, { ...one, changes: false }, { ...one, was: TODAY, due: null }, { ...one, due: null, changes: false }, { ...one, why: 'changed meanwhile' }].map((each) => saidOfOne(each, TODAY))
+    expect(said).toEqual(['no date → today', 'stays: it is due today already', 'today → no date', 'stays: it has no date already', 'stays: changed meanwhile'])
+    const priority = { id: 'a', title: 'A', was: 'low', priority: 'high', changes: true, why: null } as const
+    expect([priority, { ...priority, was: 'high' as const, changes: false }].map((each) => saidOfOne(each, TODAY))).toEqual(['low → high', 'stays: it is high already'])
   })
   it('and a change of status says what it made and what it left', () => {
     expect(saidOfStatus(setTo('done', ['a'], { next_due: '2026-12-29' }), TODAY)).toBe('“Task a” is done. The next one is due Tue 29 Dec (work.set_status).')
@@ -170,6 +189,59 @@ describe('the start of the page', () => {
     expect(next.querySelectorAll('.next')).toHaveLength(8)
     await page.click(page.button('Show 4 more'))
     expect(next.querySelectorAll('.next')).toHaveLength(12)
+  })
+  it('moves all that is late to one day at a press, but not what waits or what can’t be changed here', async () => {
+    const page = await show([...SOME, task('sick', { due: '2026-12-02', edit: 4 })], { [`POST ${TASKS}/due`]: dueTo('2026-12-23', ['late', 'sub', 'sick']) })
+    const row = page.the('.all-late', '')
+    expect(row.textContent).toContain('All late but Personal’s to')
+    // no press takes the day from all that is late: nobody would look at them again
+    expect([row.querySelectorAll('button').length, row.textContent?.includes('No date')]).toEqual([3, false])
+    const press = [...row.querySelectorAll('button')].find((e) => e.textContent?.startsWith('Tomorrow')) as HTMLElement
+    await page.click(press)
+    expect(did(page)).toEqual([['tasks/due', { due: 'tomorrow', tasks: ['sick', 'late', 'sub'], seen: { sick: 4, late: 1, sub: 1 } }]])
+    expect(notice(page)).toContain('3 tasks are due tomorrow (work.set_due).')
+    await page.press('Alt+Z')
+    expect(did(page).at(-1)?.[0]).toBe(`changes/${RUN}/undo`)
+  })
+  it('keeps the focus in Next when nothing is late any more', async () => {
+    let now = [task('late', { due: '2026-12-18' }), task('today', { due: TODAY })]
+    const page = await show(now, { [TASKS]: () => found(now), [`POST ${TASKS}/due`]: () => { now = now.map((one) => ({ ...one, due: TODAY })); return dueTo(TODAY, ['late']) } })
+    const chip = page.the('.all-late button', 'Today')
+    chip.focus()
+    await page.click(chip)
+    await settled()
+    expect(page.all('.all-late')).toEqual([])
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Next')
+  })
+  it('takes a typed day for all that is late, and none that is empty', async () => {
+    const page = await show([task('late', { due: '2026-12-18' })], { [`POST ${TASKS}/due`]: dueTo('2027-01-08', ['late']) })
+    expect(page.the('.all-late', '').textContent).toContain('All late to')
+    const field = page.the('.all-late input', '') as HTMLInputElement
+    field.focus()
+    await page.press('Enter')
+    expect(did(page)).toEqual([])
+    await page.fill('All late to: another day', ' 8 Jan ')
+    await page.press('Enter')
+    expect(did(page)).toEqual([['tasks/due', { due: '8 Jan', tasks: ['late'], seen: { late: 1 } }]])
+  })
+  it('moves them once, however often one presses', async () => {
+    const page = await show([task('late', { due: '2026-12-18' })], { [`POST ${TASKS}/due`]: () => new Promise(() => undefined) })
+    await page.click(page.the('.all-late button', 'Today'))
+    await page.click(page.the('.all-late button', 'Tomorrow'))
+    await page.fill('All late to: another day', '8 Jan')
+    await page.press('Enter')
+    expect(did(page)).toHaveLength(1)
+    expect(page.the('.all-late button', 'Tomorrow').getAttribute('aria-disabled')).toBe('true') // and it says so
+  })
+  it('has nothing to move while nothing is late, or while none of it can be changed', async () => {
+    const page = await show([task('today', { due: TODAY }), task('waits', { status: 'waiting', due: '2026-12-01' }), mine('gift', { due: '2026-12-01' })])
+    expect(page.all('.all-late')).toEqual([])
+  })
+  it('moves five hundred late ones at once, and says that it is not all', async () => {
+    const page = await show(Array.from({ length: 501 }, (_, n) => task(`t${n}`, { due: '2026-12-01' })), { [`POST ${TASKS}/due`]: dueTo(TODAY, ['t0']) })
+    expect(page.the('.all-late', '').textContent).toContain('The first 500 late to')
+    await page.click(page.the('.all-late button', 'Today'))
+    expect((did(page)[0]?.[1] as { tasks: string[] }).tasks).toHaveLength(500)
   })
   it('of a level with no task says how to add one', async () => {
     const page = await show([])
@@ -539,14 +611,141 @@ describe('the list', () => {
     to.value = 'done'
     to.dispatchEvent(new Event('change', { bubbles: true }))
     await page.press('Alt+W')
-    expect(did(page)).toEqual([['tasks/status', { status: 'done', tasks: ['today', 'ended'], dry_run: true }]])
+    expect(did(page)).toEqual([['tasks/status', { status: 'done', tasks: ['today', 'ended'], seen: { today: 1, ended: 1 }, dry_run: true }]])
     expect(page.the('.picked', '').textContent).toContain('1 task would change, 1 would not. Nothing is changed yet.')
     expect(page.all('.would li').map((e) => e.textContent)).toEqual(['Task todayopen → done, and makes the next one, due Tue 29 Dec', 'Task endedstays: it is done already'])
     expect(page.button('Change 1 task')).toBeTruthy()
     await page.press('Alt+M')
-    expect(did(page).at(-1)).toEqual(['tasks/status', { status: 'done', tasks: ['today'] }])
+    expect(did(page).at(-1)).toEqual(['tasks/status', { status: 'done', tasks: ['today'], seen: { today: 1 } }])
     expect(page.all('.picked')).toEqual([])
     expect((document.activeElement as HTMLElement).getAttribute('aria-label')).toBe('Select every task shown')
+  })
+  const turnTo = async (page: Page, what: string) => page.click(page.the('.picked .segments button', what))
+  const press = async (page: Page, name: string) => page.click([...page.the('.picked', '').querySelectorAll('button')].find((e) => e.textContent?.startsWith(name)) as HTMLElement)
+  it('gives several a day that is pressed or typed, and says first what it would change', async () => {
+    const answer = REAL.many.dry
+    const page = await list(SOME, { [`POST ${TASKS}/due`]: ({ body }: Asked) => ((body as { dry_run?: boolean }).dry_run ? answer : dueTo('2026-12-28', ['today', 'late'])) })
+    for (const name of ['late', 'today', 'ended']) await tick(page, `Select Task ${name}`)
+    await turnTo(page, 'Day')
+    for (const keys of ['Alt+W', 'Alt+M']) await page.press(keys)
+    expect(did(page)).toEqual([])
+    expect(page.the('.picked button', 'See what would change').textContent).toContain('Say which day first')
+    await press(page, 'Next Monday')
+    expect(page.all('.picked .chip[aria-current=true]').map((e) => e.textContent?.slice(0, 11))).toEqual(['Next Monday'])
+    await page.press('Alt+W')
+    const seen = { today: 1, late: 1, ended: 1 }
+    expect(did(page)).toEqual([['tasks/due', { due: 'next week', tasks: ['late', 'today', 'ended'], seen, dry_run: true }]])
+    expect(page.the('.picked', '').textContent).toContain('2 tasks would change, 1 would not. Nothing is changed yet.')
+    expect(page.all('.would li').map((e) => e.textContent)).toEqual([
+      'Time a full loadFri 24 Jan 2031 → Tue 28 Jan 2031', 'Look at the alertsMon 6 Jan 2031 → Mon 3 Feb 2031, as it repeats every Mon', 'Order the disksstays: done',
+    ])
+    expect(page.the('.picked button', 'Change 2 tasks')).toBeTruthy() // as the dry run says
+    await page.fill('Set the day to: another day', '28 Dec')
+    expect(page.all('.would')).toEqual([]) // it was of another day
+    expect(page.all('.picked .chip[aria-current=true]')).toEqual([])
+    expect(page.button('Change 2 tasks')).toBeTruthy() // the one that is done takes none
+    await page.press('Enter')
+    expect(did(page).at(-1)).toEqual(['tasks/due', { due: '28 Dec', tasks: ['late', 'today'], seen: { today: 1, late: 1 } }])
+    expect(notice(page)).toContain('2 tasks are due Mon 28 Dec (work.set_due).')
+    expect(page.all('.picked')).toEqual([])
+  })
+  it('changes none when the dry run says that none would change', async () => {
+    const none = { ...dueTo('2026-12-18', ['late']), changed: 0, unchanged: 1, undo: null, runs_made: [] }
+    const page = await list(SOME, { [`POST ${TASKS}/due`]: none })
+    await tick(page, 'Select Task late')
+    await turnTo(page, 'Day')
+    await page.fill('Set the day to: another day', '18 Dec 2026')
+    expect(page.the('.picked button', 'Change 1 task').textContent).not.toContain('None of them')
+    await page.press('Alt+W')
+    expect(page.the('.picked button', 'Change 0 tasks').textContent).toContain('None of them would change')
+    await page.press('Alt+M')
+    ;(page.the('.picked input', '') as HTMLInputElement).focus()
+    await page.press('Enter') // no way around what the button says
+    expect(did(page)).toHaveLength(1)
+  })
+  it('says of a dry run nothing more once another thing is to be set', async () => {
+    const page = await list()
+    await tick(page, 'Select Task late')
+    await page.press('Alt+W')
+    expect(page.all('.would')).toHaveLength(1)
+    await turnTo(page, 'Priority')
+    expect(page.all('.would')).toEqual([])
+  })
+  it('still shows the day it would give after a look at another thing to set', async () => {
+    const page = await list()
+    await tick(page, 'Select Task late')
+    await turnTo(page, 'Day')
+    await page.fill('Set the day to: another day', '28 Dec')
+    await page.fill('Set the day to: another day', '') // it is taken back
+    expect(page.the('.picked button', 'Change 0 tasks').textContent).toContain('Say which day first')
+    await page.fill('Set the day to: another day', '28 Dec')
+    await press(page, 'Tomorrow') // it is one or the other
+    expect((page.the('.picked input', '') as HTMLInputElement).value).toBe('')
+    await page.fill('Set the day to: another day', '28 Dec')
+    await turnTo(page, 'Priority')
+    await turnTo(page, 'Day')
+    expect((page.the('.picked input', '') as HTMLInputElement).value).toBe('28 Dec')
+    await press(page, 'Today')
+    await turnTo(page, 'Status')
+    await turnTo(page, 'Day')
+    expect((page.the('.picked input', '') as HTMLInputElement).value).toBe('')
+    expect(page.the('.picked .chip[aria-current=true]', '').textContent).toContain('Today')
+  })
+  it('takes the day from several', async () => {
+    const page = await list(SOME, { [`POST ${TASKS}/due`]: dueTo(null, ['late', 'today']) })
+    for (const name of ['late', 'today']) await tick(page, `Select Task ${name}`)
+    await turnTo(page, 'Day')
+    await press(page, 'No date')
+    await page.press('Alt+M')
+    expect(did(page).at(-1)?.[1]).toMatchObject({ due: 'none' })
+    expect(notice(page)).toContain('2 tasks have no due date now (work.set_due).')
+  })
+  it('gives several a priority, but for those that have it', async () => {
+    const answer: PrioritySet = { priority: 'high', changed: 1, unchanged: 0, left: 0, ...madeBy(RUN), tasks: [{ id: 'today', title: 'Task today', was: 'normal', priority: 'high', changes: true, why: null }] }
+    const page = await list(SOME, { [`POST ${TASKS}/priority`]: answer })
+    await tick(page, 'Select Task late')
+    await turnTo(page, 'Priority')
+    expect(page.the('.picked button', 'Change 0 tasks').textContent).toContain('Each is high already')
+    await tick(page, 'Select Task today')
+    await page.press('Alt+M')
+    expect(did(page)).toEqual([['tasks/priority', { priority: 'high', tasks: ['today'], seen: { today: 1 } }]])
+    expect(notice(page)).toContain('The priority of “Task today” is high (work.set_priority).')
+    const both = { ...answer, changed: 2, tasks: [...answer.tasks, ...answer.tasks] }
+    expect(saidOfMany(both, TODAY)).toBe('2 tasks have the priority high (work.set_priority).')
+  })
+  it('tells which changed meanwhile, as they were ticked, and keeps them ticked as they are now', async () => {
+    let now = SOME
+    const left = { ...dueTo('2026-12-28', ['today']), left: 2, warnings: [{ code: 'TASKS_LEFT', message: '2 tasks were left as they are: changed meanwhile', hint: 'See them.' }] }
+    left.tasks = [...left.tasks, ...['late', 'soon'].map((id) => ({ id, title: `Task ${id}`, was: '2027-01-04', due: '2027-01-04', repeats: null, changes: false, why: 'changed meanwhile' }))]
+    const page = await list(SOME, { [TASKS]: () => found(now), [`POST ${TASKS}/due`]: left })
+    for (const name of ['late', 'today', 'soon']) await tick(page, `Select Task ${name}`)
+    now = SOME.map((one) => (one.id === 'late' ? { ...one, due: '2027-01-04', edit: 7 } : one.id === 'soon' ? { ...one, status: 'done', closed_at: '2026-12-22T03:00:00.000+00:00', edit: 3 } : one))
+    await later(10_500) // the list is asked again: what was ticked is what was seen then
+    await turnTo(page, 'Day')
+    await press(page, 'Today')
+    await page.press('Alt+M')
+    expect(did(page).at(-1)?.[1]).toMatchObject({ seen: { late: 1, today: 1 } })
+    expect(notice(page)).toContain('“Task today” is due Mon 28 Dec (work.set_due). Left as they are: “Task late”, “Task soon”.')
+    expect(notice(page)).toContain('changed meanwhile')
+    await later(7000)
+    expect(notice(page)).toContain('Left as they are') // it stays until it is read
+    expect(notice(page)).toContain('Undo')
+    expect(page.the('.picked', '').textContent).toContain('1 task selected')
+    await later(500)
+    await page.press('Alt+M')
+    expect(did(page).at(-1)?.[1]).toMatchObject({ tasks: ['late'], seen: { late: 7 } })
+  })
+  it('says that nothing changed when each was left, and offers no Undo', async () => {
+    const none = { ...dueTo('2026-12-28', []), left: 1, undo: null, runs_made: [] }
+    none.tasks = [{ id: 'late', title: 'Task late', was: null, due: null, repeats: null, changes: false, why: 'changed meanwhile' }]
+    const page = await list(SOME, { [`POST ${TASKS}/due`]: none })
+    await tick(page, 'Select Task late')
+    await turnTo(page, 'Day')
+    await press(page, 'Today')
+    await page.press('Alt+M')
+    expect(notice(page)).toContain('Nothing changed. Left as it is: “Task late”.')
+    expect(notice(page)).not.toContain('Undo')
+    expect(notice(page)).not.toContain('so already')
   })
   it('a dry run says nothing of others that were picked since', async () => {
     let done: (answer: StatusSet) => void = () => undefined
@@ -557,6 +756,48 @@ describe('the list', () => {
     done(setTo('waiting', ['today']))
     await settled()
     expect(page.all('.would')).toEqual([])
+  })
+  it('keeps those ticked that a filter hides, and changes them not', async () => {
+    const page = await list()
+    const isTicked = (name: string) => (page.the('input[type=checkbox]', `Select Task ${name}`) as HTMLInputElement).checked
+    for (const name of ['late', 'today']) await tick(page, `Select Task ${name}`)
+    await page.fill('Priority', 'high')
+    expect(page.the('.picked', '').textContent).toContain('1 task selected') // what shows is what a change is for
+    await page.press('Alt+M')
+    expect(did(page).at(-1)?.[1]).toMatchObject({ tasks: ['late'] })
+    expect(page.all('.picked')).toEqual([])
+    expect((document.activeElement as HTMLElement).getAttribute('aria-label')).toBe('Select every task shown')
+    for (let i = 0; i < 2; i += 1) await tick(page, 'Select every task shown') // it is of what shows, too
+    await page.press('Alt+X')
+    expect([isTicked('late'), isTicked('today')]).toEqual([false, true])
+    expect(page.the('.picked', '').textContent).toContain('1 task selected')
+    await page.fill('Priority', 'high')
+    await tick(page, 'Select Task late')
+    await page.press('Alt+S')
+    await page.press('Alt+X')
+    expect(page.all('.picked')).toEqual([]) // none is none
+  })
+  it('keeps one ticked that was left, also when it goes behind the rows that show', async () => {
+    const many = Array.from({ length: 201 }, (_, n) => task(`t${n}`))
+    let now = many
+    const left = { ...dueTo('2026-12-28', []), left: 1, undo: null, tasks: [{ id: 't0', title: 'Task t0', was: null, due: null, repeats: null, changes: false, why: 'changed meanwhile' }] }
+    const page = await list(many, { [TASKS]: () => found(now), [`POST ${TASKS}/due`]: () => { now = many.map((one) => (one.id === 't0' ? { ...one, priority: 'low', edit: 5 } : one)); return left } })
+    await tick(page, 'Select Task t0')
+    await turnTo(page, 'Day')
+    await press(page, 'Today')
+    await page.press('Alt+M')
+    await later(500)
+    expect(rows(page)).not.toContain('t0')
+    await page.click(page.button('Show more'))
+    expect((page.the('input[type=checkbox]', 'Select Task t0') as HTMLInputElement).checked).toBe(true)
+    await page.press('Alt+M')
+    expect(did(page).at(-1)?.[1]).toMatchObject({ tasks: ['t0'], seen: { t0: 5 } })
+  })
+  it('says of each how it was when all were picked', async () => {
+    const page = await list([task('late', { due: '2026-12-18', edit: 4 }), task('none', { edit: 9 })])
+    await tick(page, 'Select every task shown')
+    await page.press('Alt+M')
+    expect(did(page).at(-1)?.[1]).toMatchObject({ seen: { late: 4, none: 9 } })
   })
   it('picks all it may change, and none again', async () => {
     const page = await list()

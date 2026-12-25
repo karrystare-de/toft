@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { post } from '../src/api'
 import { openEditor } from '../src/editor/editor'
 import { attempt, changed, hide, tell } from '../src/notices'
+import { undoRun } from '../src/undoing'
 import { changedSince, inPage, type Listed, takenBack } from '../src/undos'
 import { type Answers, type Asked, callOf, callsTold, close, later, open, refused, settled, type ShownPage } from './page'
 
@@ -52,6 +53,11 @@ function slowly(name: string): () => Promise<void> {
     give = () => done(typeof answer === 'function' ? answer(asked) : answer)
   })
   return async () => { give(); await settled() }
+}
+const goTo = async (address: string) => {
+  window.history.pushState(null, '', address)
+  window.dispatchEvent(new PopStateEvent('popstate'))
+  await later(500)
 }
 /** The notice of the change goes: its button and Ctrl+Z beside it would take that one back. */
 const gone = () => later(7000)
@@ -328,6 +334,26 @@ describe('what was changed by another tab, or before the page was loaded again',
     await page.press('Ctrl+Z')
     expect(world.back).toEqual(['R1'])
   })
+  it('is told on the page of its run in the words of the page that made it, and is over there too', async () => {
+    await shown()
+    make('One.')
+    const two = make('Two.')
+    refuse(two, 'CHANGED_SINCE', 'something changed it since', true)
+    await gone()
+    await undoRun({ ...two, level: 'acme' }, 'sales', () => undefined)
+    expect(text(page)).toContain('Not undone: Two.')
+    await page.press('Ctrl+Z')
+    expect(world.back).toEqual(['R1'])
+  })
+  it('goes back without those of its runs that were taken back on their own pages', async () => {
+    await shown()
+    const [one, two] = [change(), change()]
+    changed('Added two.', takenBack({ runs_made: [one, two].map((run) => ({ ...run, level: 'acme' })) }))
+    await undoRun({ ...one, level: 'acme' }, 'sales', () => undefined)
+    await goTo('/global/runs') // where no level says what there is
+    await page.press('Ctrl+Z')
+    expect(world.back).toEqual(['R1', 'R2'])
+  })
   it('does not hide what this page made while it asked', async () => {
     await shown()
     make('One.')
@@ -422,6 +448,24 @@ describe('a press while something is on its way', () => {
     expect(world.back).toEqual(['R2'])
     expect(text(page)).toContain('Undone: Two.')
   })
+  it('is for it while it is made ready too, also when the notice offers to undo the one before', async () => {
+    await shown()
+    make('One.')
+    await settled()
+    page.answers['POST /api/levels/acme/tag'] = () => ({ runs_made: [{ ...change(), level: 'acme' }] })
+    let ready: () => void = () => undefined
+    let said: object = {}
+    void attempt(async () => {
+      await new Promise<void>((done) => { ready = done }) // what was typed is kept first, say
+      said = await post('/api/levels/acme/tag')
+    }).then(() => changed('Two.', takenBack(said)))
+    await settled()
+    await page.press('Ctrl+Z')
+    expect(world.back).toEqual([])
+    ready()
+    await settled()
+    expect(world.back).toEqual(['R2'])
+  })
   it('waits no longer than 20 s, and then changes nothing', async () => {
     await shown()
     make('One.')
@@ -466,11 +510,6 @@ describe('a press while something is on its way', () => {
 })
 
 describe('on a page of another level, and in Global', () => {
-  const goTo = async (address: string) => {
-    window.history.pushState(null, '', address)
-    window.dispatchEvent(new PopStateEvent('popstate'))
-    await later(500)
-  }
   it.each(['/l/borealis/runs', '/global/runs'])('%s: says the operation, the level and the time, and no name', async (address) => {
     await shown()
     make('Tagged Zebra with quagga.', { about: 'Zebra' })

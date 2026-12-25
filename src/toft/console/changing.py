@@ -13,14 +13,15 @@ from toft.dispatch import Handler
 FLAGS = ("changed", "new", "made", "added", "moved")
 # their `changed` counts the other documents whose text a rename changed too
 OF_OTHERS = frozenset({"docs.rename", "docs.library_rename"})
-# The refusals that no further try gets past: the thing was changed since, is gone, or something
-# else is in its place. An undo that meets one is over, and the next press goes past it. After any
-# other (a catalog that is busy, a server that is away) the change is what the next press is about.
+# The refusals that no further try gets past: the thing was changed since, was put away, is gone, or
+# something else is in its place. An undo that meets one is over, and the next press goes past it.
+# After any other (a catalog that is busy, a server that is away) the next press is about it again.
 ENDS = frozenset({
     "CHANGED_SINCE", "CHANGE_NOT_FOUND", "RUN_NOT_FOUND",
     "NOTE_CHANGED", "CONTRACT_REPLACED", "QUERY_CHANGED",
-    "TRASH_NOT_FOUND", "RESTORE_TOO_LATE", "DOCUMENT_NOT_TRASHED", "LIBRARY_FILE_NOT_TRASHED",
-    "LIBRARY_FILE_TITLE_SHOWN",
+    "TRASH_NOT_FOUND", "RESTORE_TOO_LATE", "DOCUMENT_TRASHED", "LIBRARY_FILE_TRASHED",
+    "DOCUMENT_NOT_TRASHED", "LIBRARY_FILE_NOT_TRASHED", "LIBRARY_FILE_TITLE_SHOWN",
+    "TASK_ARCHIVED", "INITIATIVE_ARCHIVED",
     "ARTIFACT_NOT_FOUND", "BACKUP_NOT_FOUND", "DOCUMENT_NOT_FOUND", "FILE_NOT_FOUND",
     "INITIATIVE_NOT_FOUND", "LIBRARY_FILE_NOT_FOUND", "PRESET_NOT_FOUND", "QUERY_NOT_FOUND",
     "SCOPE_NOT_FOUND", "TABLE_NOT_FOUND", "TENANT_NOT_FOUND", "VIEW_NOT_FOUND",

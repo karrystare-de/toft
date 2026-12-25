@@ -32,7 +32,7 @@ async function show(task: Whole = waiting, more: Answers = {}): Promise<Page> {
       now = { ...now, status }
       return { ...setOf('done'), status, tasks: setOf('done').tasks.map((one) => ({ ...one, title: now.title, status })) }
     },
-    [`POST ${LEVEL}/tasks/create`]: ({ body }: Asked) => ({ title: (body as { title: string }).title, due: null, ...madeBy(RUN) }),
+    [`POST ${LEVEL}/tasks/add`]: ({ body }: Asked) => ({ title: (body as { line: string }).line, read: [], ...madeBy(RUN) }),
     [`POST ${LEVEL}/changes/${RUN}/undo`]: {},
     ...more,
   })
@@ -344,10 +344,10 @@ describe('what is typed', () => {
     document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     await page.fill('Add a subtask', 'Two')
     await page.press('Enter')
-    expect(did(page).map(([, body]) => body)).toEqual([{ title: 'One', parent: parent.id }, { title: 'Two', parent: parent.id }])
-    expect(notice(page)).toContain('Added “Two” (work.create).')
+    expect(did(page).map(([, body]) => body)).toEqual([{ line: 'One', keep: [], parent: parent.id }, { line: 'Two', keep: [], parent: parent.id }])
+    expect(notice(page)).toContain('Added “Two” (work.add).')
     expect(field(page, 'Add a subtask').value).toBe('')
-    page.answers[`POST ${LEVEL}/tasks/create`] = refused(400, 'INVALID_PARAMS', 'no', 'Shorter.')
+    page.answers[`POST ${LEVEL}/tasks/add`] = refused(400, 'INVALID_PARAMS', 'no', 'Shorter.')
     await page.fill('Add a subtask', 'Three')
     await page.press('Enter')
     expect(field(page, 'Add a subtask').value).toBe('Three')

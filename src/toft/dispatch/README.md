@@ -145,6 +145,7 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`:
 | `owns_scope`, `scope` | Whether it owns a scope, and the scope's top-level name: its own name unless set (`notebooks` for `notebook`). |
 | `artifact_types` | The artifact types it registers. |
 | `shared_names` | Those of its artifact types whose active artifacts may share a name (`task`); every other artifact's name is its type's once. |
+| `stages` | Those of its artifact types whose artifacts have a stage, each to `Staged(kinds=(), unfinished=None)`: of which kinds (all, when it names none), and the hidden read that says what is still open of one by its `id`, which a move to a later stage warns of (`artifacts.set_stage`). It reports `unfinished`: per warning its `code`, `message`, `hint` and `names`, the owner's words in it. |
 | `connector_configs` | Platform to `ConnectorConfig` class; the plugin that holds a platform owns its feature, and no second module may name it (`PLATFORM_EXISTS`). |
 | `catalog` | The class of the module's catalog (`catalogs/<name>.sqlite`), when it has one: a restore migrates a backup's copy with it and hands over what the copy keeps of today's (`Catalog.carry_over`, [core](../core/README.md)). Name it, or a restore says the catalog is no module's. |
 | `run_store` | Set by the module that keeps run history (`runs`): its tenant and its config to its `RunStore`. |
@@ -174,7 +175,7 @@ field names it. `toft doctor` runs every one and prints each finding with its fi
   `dry_run`), refuses it itself where it may not write (an archived tenant, or
   personal from a tenant: `refuse_changes`), and says the fix command in each finding's hint:
   `Finding(code, what, fix, mend)` and `report_of(findings, repair=...)` do that, with what
-  each repair came to, and `of_personal` finds why a tenant can't read personal's catalog
+  each repair came to (`mend` may give back warnings: what it left as it was, and why), and `of_personal` finds why a tenant can't read personal's catalog
   (query and docs use them). One doctor writes without being asked: `sessions.doctor`
   finishes each expired session whose process is gone, as the design asks (`--dry-run` only
   lists them); what it finished is a note, and one it could not finish is a finding;
@@ -286,7 +287,9 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   call it started, without looking for it. A store that fails
   never fails the call: the result gets a `RUN_NOT_RECORDED` warning, after `finished` is
   tried twice. A store that has a `kept_open()` (a context manager) is held open by it for the
-  planning thread while a call is planned: a plan asks many short questions, each a run.
+  thread of a call, from its first event to the end of the call and of those it makes there: a
+  call that makes ten others opens run history once, not 22 times. The store still writes each
+  event at once and locks nothing between two.
 - **A call's log.** While a recorded call runs, what it writes to `sys.stderr` still reaches
   the terminal and is copied to its log; its children's lines go to the same log. A session
   puts the tee on `sys.stderr` when it opens and takes it off when it closes (`runlog.hold`,

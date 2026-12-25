@@ -335,7 +335,8 @@
         "classification": null,
         "purpose": null,
         "project": null,
-        "dry_run": false
+        "dry_run": false,
+        "id": null
       },
       "result": {
         "schema_version": 1,
@@ -593,7 +594,8 @@
         "classification": null,
         "purpose": null,
         "project": null,
-        "dry_run": false
+        "dry_run": false,
+        "id": null
       },
       "result": {
         "schema_version": 1,
@@ -1109,6 +1111,7 @@
           "created_at": "2026-12-22T14:00:00.000+00:00"
         }
       ],
+      "unfinished": [],
       "warnings": []
     },
     "superseded": {
@@ -1166,6 +1169,7 @@
           "created_at": "2026-12-22T14:00:00.000+00:00"
         }
       ],
+      "unfinished": [],
       "warnings": []
     }
   },
@@ -1191,7 +1195,7 @@
       },
       {
         "run_id": "01K00000000000000000000024",
-        "operation": "artifacts.set_stage",
+        "operation": "artifacts.describe",
         "level": "tenant",
         "status": "success",
         "started": "2026-12-22 14:00:00",
@@ -2962,6 +2966,7 @@
           "created_at": "2026-12-22T14:00:00.000+00:00"
         }
       ],
+      "unfinished": [],
       "warnings": []
     },
     "followed": {
@@ -3157,7 +3162,7 @@
           "name": "notebook.list",
           "help": "List this tenant's running JupyterLab servers (pid, port, URL without its token).",
           "tier": "S0",
-          "does": "keeps",
+          "does": "reads",
           "changes_with": [],
           "in": "main",
           "kit": null,
@@ -3470,10 +3475,10 @@
           "no_form": null
         },
         {
-          "name": "work.counts",
-          "help": "Count the level's tasks by status, and those late or due today.",
-          "tier": "S0",
-          "does": "reads",
+          "name": "work.add",
+          "help": "Add a task in one line, with a day, a priority and tags at its end if you like.",
+          "tier": "S1",
+          "does": "changes",
           "changes_with": [],
           "in": "main",
           "kit": null,
@@ -5700,6 +5705,7 @@
           "initiative_ids": [],
           "tags": [],
           "closed_at": null,
+          "edit": 2,
           "id": "01K00000000000000000000097",
           "level": "tenant",
           "read_only": false
@@ -5720,6 +5726,7 @@
           "initiative_ids": [],
           "tags": [],
           "closed_at": null,
+          "edit": 1,
           "id": "01K00000000000000000000105",
           "level": "tenant",
           "read_only": false
@@ -5740,6 +5747,7 @@
           "initiative_ids": [],
           "tags": [],
           "closed_at": null,
+          "edit": 1,
           "id": "01K00000000000000000000100",
           "level": "tenant",
           "read_only": false
@@ -5760,6 +5768,7 @@
           "initiative_ids": [],
           "tags": [],
           "closed_at": null,
+          "edit": 1,
           "id": "personal:01K00000000000000000000106",
           "level": "personal",
           "read_only": true
@@ -5780,6 +5789,7 @@
           "initiative_ids": [],
           "tags": [],
           "closed_at": null,
+          "edit": 1,
           "id": "01K00000000000000000000102",
           "level": "tenant",
           "read_only": false
@@ -5800,6 +5810,7 @@
           "initiative_ids": [],
           "tags": [],
           "closed_at": null,
+          "edit": 1,
           "id": "personal:01K00000000000000000000107",
           "level": "personal",
           "read_only": true
@@ -5820,6 +5831,7 @@
           "initiative_ids": [],
           "tags": [],
           "closed_at": "2026-12-22T14:00:00.000+00:00",
+          "edit": 2,
           "id": "01K00000000000000000000099",
           "level": "tenant",
           "read_only": false
@@ -5840,6 +5852,7 @@
           "initiative_ids": [],
           "tags": [],
           "closed_at": "2026-12-22T14:00:00.000+00:00",
+          "edit": 2,
           "id": "01K00000000000000000000101",
           "level": "tenant",
           "read_only": false
@@ -6099,9 +6112,10 @@
     },
     "waits": {
       "status": "waiting",
+      "made": 0,
       "changed": 1,
       "unchanged": 0,
-      "made": 0,
+      "left": 0,
       "dry_run": false,
       "tasks": [
         {
@@ -6110,6 +6124,7 @@
           "was": "open",
           "status": "waiting",
           "changes": true,
+          "why": null,
           "next_id": null,
           "next_due": null,
           "subtasks_open": 0
@@ -6129,9 +6144,10 @@
     },
     "dry": {
       "status": "done",
+      "made": 1,
       "changed": 1,
       "unchanged": 1,
-      "made": 1,
+      "left": 0,
       "dry_run": true,
       "tasks": [
         {
@@ -6140,6 +6156,7 @@
           "was": "open",
           "status": "done",
           "changes": true,
+          "why": null,
           "next_id": null,
           "next_due": "2031-01-13",
           "subtasks_open": 0
@@ -6150,6 +6167,7 @@
           "was": "done",
           "status": "done",
           "changes": false,
+          "why": null,
           "next_id": null,
           "next_due": null,
           "subtasks_open": 0
@@ -6159,9 +6177,10 @@
     },
     "done": {
       "status": "done",
+      "made": 1,
       "changed": 1,
       "unchanged": 0,
-      "made": 1,
+      "left": 0,
       "dry_run": false,
       "tasks": [
         {
@@ -6170,6 +6189,7 @@
           "was": "open",
           "status": "done",
           "changes": true,
+          "why": null,
           "next_id": "01K00000000000000000000105",
           "next_due": "2031-01-13",
           "subtasks_open": 0
@@ -7364,6 +7384,7 @@
         "initiative_ids": [],
         "tags": [],
         "closed_at": null,
+        "edit": 2,
         "id": "01K00000000000000000000097",
         "level": "tenant",
         "read_only": false
@@ -7598,6 +7619,7 @@
           "initiative_ids": [],
           "tags": [],
           "closed_at": null,
+          "edit": 1,
           "id": "01K00000000000000000000144",
           "level": "tenant",
           "read_only": true
@@ -7618,6 +7640,7 @@
           "initiative_ids": [],
           "tags": [],
           "closed_at": null,
+          "edit": 1,
           "id": "personal:01K00000000000000000000106",
           "level": "personal",
           "read_only": true
@@ -7638,6 +7661,7 @@
           "initiative_ids": [],
           "tags": [],
           "closed_at": null,
+          "edit": 1,
           "id": "01K00000000000000000000145",
           "level": "tenant",
           "read_only": true
@@ -7658,6 +7682,7 @@
           "initiative_ids": [],
           "tags": [],
           "closed_at": null,
+          "edit": 1,
           "id": "personal:01K00000000000000000000107",
           "level": "personal",
           "read_only": true
@@ -7932,6 +7957,15 @@
         }
       ],
       "copies": [],
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000153",
+          "level": "acme",
+          "operation": "tenant.promote",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": false
+        }
+      ],
       "errors": [],
       "warnings": []
     },
@@ -9100,6 +9134,7 @@
       "template": "data pipeline",
       "stage": "designed",
       "latest": 3,
+      "edit": 3,
       "draft": false,
       "baseline": 2,
       "baseline_name": "agreed <with> the DBA",
@@ -9243,6 +9278,11 @@
           "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
         }
       ],
+      "questions": [],
+      "project_name": "orders-b-extract-b",
+      "project_kind": "component",
+      "unfinished_start": null,
+      "personal": [],
       "read_only": false,
       "warnings": []
     },
@@ -9277,6 +9317,7 @@
       "template": "system",
       "stage": "captured",
       "latest": 1,
+      "edit": 1,
       "draft": false,
       "baseline": null,
       "baseline_name": null,
@@ -9405,6 +9446,11 @@
           "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
         }
       ],
+      "questions": [],
+      "project_name": "personal-watermarks",
+      "project_kind": "component",
+      "unfinished_start": null,
+      "personal": [],
       "read_only": true,
       "warnings": []
     }
@@ -9972,6 +10018,7 @@
           "created_at": "2026-12-22T14:00:00.000+00:00"
         }
       ],
+      "unfinished": [],
       "warnings": []
     },
     "text": {
@@ -10439,7 +10486,7 @@
           "problem": {
             "code": "INVALID_PIPELINE",
             "message": "revision 1 of the pipeline `spoilt`: it uses ops this toft does not have: `teleport`",
-            "hint": "Upgrade toft if a newer one saved it, or save it with the ops this one has: add, api, blank_to_null, cast, check, dedupe, drop, drop_empty_rows, file, fill_null, filter, join, lake, limit, lookup, map, rename, reorder, sample, select, slice, sort, source, sql, standardize_case, top_n, trim, union, var, write.",
+            "hint": "Upgrade toft if a newer one saved it, or save it with the ops this one has: add, api, blank_to_null, cagr, cast, check, dedupe, drop, drop_empty_rows, explode, file, fill_null, filter, group_by, join, lake, limit, lookup, map, pct_change, pivot, ratio_to_total, rename, reorder, sample, select, slice, sort, source, sql, standardize_case, top_n, trim, union, unpivot, var, window, write.",
             "category": "INVALID_INPUT"
           },
           "steps": 2,
@@ -10791,7 +10838,7 @@
         "problem": {
           "code": "INVALID_PIPELINE",
           "message": "revision 1 of the pipeline `spoilt`: step `store`: `teleport` is no op",
-          "hint": "In step `store`: The ops are add, api, blank_to_null, cast, check, dedupe, drop, drop_empty_rows, file, fill_null, filter, join, lake, limit, lookup, map, rename, reorder, sample, select, slice, sort, source, sql, standardize_case, top_n, trim, union, var, write.",
+          "hint": "In step `store`: The ops are add, api, blank_to_null, cagr, cast, check, dedupe, drop, drop_empty_rows, explode, file, fill_null, filter, group_by, join, lake, limit, lookup, map, pct_change, pivot, ratio_to_total, rename, reorder, sample, select, slice, sort, source, sql, standardize_case, top_n, trim, union, unpivot, var, window, write.",
           "category": "INVALID_INPUT"
         },
         "warnings": []
@@ -13176,178 +13223,1245 @@
       "warnings": []
     }
   },
+  "notebooks": {
+    "none": {
+      "server": null,
+      "stopped": false,
+      "warnings": []
+    },
+    "alone": {
+      "session": null,
+      "jobs": [],
+      "more": false,
+      "others": [
+        {
+          "token": "01K00000000000000000000016",
+          "tenant": "acme",
+          "environment": null,
+          "notebook": "load.ipynb",
+          "pid": 1234,
+          "opened_at": "2026-12-22T10:00:00+00:00",
+          "last_call_at": null,
+          "expires_at": "2026-12-23T02:00:00+00:00",
+          "status": "open",
+          "closed_at": null,
+          "opened_by": "notebook",
+          "expired": false,
+          "current": false,
+          "jobs": []
+        },
+        {
+          "token": "01K00000000000000000000001",
+          "tenant": "acme",
+          "environment": "prod",
+          "notebook": null,
+          "pid": 1234,
+          "opened_at": "2026-12-22T10:00:00+00:00",
+          "last_call_at": "2026-12-22T14:00:00+00:00",
+          "expires_at": "2026-12-23T02:00:00+00:00",
+          "status": "open",
+          "closed_at": null,
+          "opened_by": "script",
+          "expired": false,
+          "current": false,
+          "jobs": [
+            {
+              "run_id": "01K00000000000000000000013",
+              "operation": "echo.register",
+              "worker": "running"
+            }
+          ]
+        }
+      ],
+      "more_others": 0,
+      "warnings": []
+    },
+    "running": {
+      "server": {
+        "pid": 1234,
+        "port": 8888,
+        "url": "http://127.0.0.1:8888/lab",
+        "folder": "/home/me/toft/notebooks",
+        "since": "2026-12-22T08:12:00+00:00",
+        "answers": true
+      },
+      "stopped": false,
+      "warnings": []
+    },
+    "silent": {
+      "server": {
+        "pid": 1234,
+        "port": 8888,
+        "url": "http://127.0.0.1:8888/lab",
+        "folder": "/home/me/toft/notebooks",
+        "since": "2026-12-22T08:12:00+00:00",
+        "answers": false
+      },
+      "stopped": false,
+      "warnings": []
+    },
+    "stopped": {
+      "server": null,
+      "stopped": true,
+      "warnings": []
+    },
+    "not_installed": {
+      "error": {
+        "code": "NOT_INSTALLED",
+        "message": "JupyterLab is not installed in main",
+        "hint": "Run: uv sync --extra main --extra notebook"
+      }
+    },
+    "beside": {
+      "session": {
+        "token": "01K00000000000000000000225",
+        "tenant": "acme",
+        "environment": "dev",
+        "notebook": "/home/me/toft/notebooks/q3/orders.ipynb",
+        "pid": 1234,
+        "opened_at": "2026-12-22T10:00:00+00:00",
+        "last_call_at": "2026-12-22T14:00:00+00:00",
+        "expires_at": "2026-12-23T02:00:00+00:00",
+        "status": "open",
+        "closed_at": null,
+        "opened_by": "notebook",
+        "expired": false,
+        "current": false,
+        "jobs": [
+          {
+            "run_id": "01K00000000000000000000228",
+            "operation": "echo.register",
+            "worker": "running"
+          }
+        ]
+      },
+      "jobs": [
+        {
+          "run_id": "01K00000000000000000000228",
+          "operation": "echo.register",
+          "about": null,
+          "status": "running",
+          "started_at": "2026-12-22T14:00:00.000+00:00",
+          "finished_at": null,
+          "opened_by": null
+        },
+        {
+          "run_id": "01K00000000000000000000227",
+          "operation": "echo.register",
+          "about": null,
+          "status": "cancelled",
+          "started_at": "2026-12-22T14:00:00.000+00:00",
+          "finished_at": "2026-12-22T14:00:07.000+00:00",
+          "opened_by": null
+        }
+      ],
+      "more": false,
+      "others": [
+        {
+          "token": "01K00000000000000000000226",
+          "tenant": "acme",
+          "environment": "dev",
+          "notebook": "/home/me/toft/notebooks/load <b>2.ipynb",
+          "pid": 1234,
+          "opened_at": "2026-12-22T10:00:00+00:00",
+          "last_call_at": null,
+          "expires_at": "2026-12-23T02:00:00+00:00",
+          "status": "open",
+          "closed_at": null,
+          "opened_by": "notebook",
+          "expired": false,
+          "current": false,
+          "jobs": [
+            {
+              "run_id": "01K00000000000000000000229",
+              "operation": "echo.register",
+              "worker": "running"
+            }
+          ]
+        },
+        {
+          "token": "01K00000000000000000000016",
+          "tenant": "acme",
+          "environment": null,
+          "notebook": "load.ipynb",
+          "pid": 1234,
+          "opened_at": "2026-12-22T10:00:00+00:00",
+          "last_call_at": null,
+          "expires_at": "2026-12-23T02:00:00+00:00",
+          "status": "open",
+          "closed_at": null,
+          "opened_by": "notebook",
+          "expired": false,
+          "current": false,
+          "jobs": []
+        },
+        {
+          "token": "01K00000000000000000000001",
+          "tenant": "acme",
+          "environment": "prod",
+          "notebook": null,
+          "pid": 1234,
+          "opened_at": "2026-12-22T10:00:00+00:00",
+          "last_call_at": "2026-12-22T14:00:00+00:00",
+          "expires_at": "2026-12-23T02:00:00+00:00",
+          "status": "open",
+          "closed_at": null,
+          "opened_by": "script",
+          "expired": false,
+          "current": false,
+          "jobs": [
+            {
+              "run_id": "01K00000000000000000000013",
+              "operation": "echo.register",
+              "worker": "running"
+            }
+          ]
+        }
+      ],
+      "more_others": 0,
+      "warnings": []
+    }
+  },
+  "starts": {
+    "kinds": [
+      "library",
+      "component",
+      "prototype",
+      "experiment",
+      "benchmark",
+      "script"
+    ],
+    "design": {
+      "id": "01K00000000000000000000230",
+      "title": "Refunds feed",
+      "template": "api",
+      "stage": "captured",
+      "latest": 1,
+      "edit": 1,
+      "draft": false,
+      "baseline": null,
+      "baseline_name": null,
+      "baseline_saved_at": null,
+      "baseline_at": null,
+      "since": null,
+      "ticked": 0,
+      "lines": 10,
+      "checklist": [
+        {
+          "line": 1,
+          "topic": "Security",
+          "text": "Every operation asks for permission",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 2,
+          "topic": "Security",
+          "text": "Errors carry no secrets",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 3,
+          "topic": "Security",
+          "text": "Input is refused by typed params",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 4,
+          "topic": "Failure handling",
+          "text": "Writes are idempotent",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 5,
+          "topic": "Failure handling",
+          "text": "Timeouts are documented",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 6,
+          "topic": "Contracts",
+          "text": "Schemas are versioned",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 7,
+          "topic": "Contracts",
+          "text": "Readers ignore unknown fields",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 8,
+          "topic": "Contracts",
+          "text": "A breaking change gets a new version",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 9,
+          "topic": "Operability",
+          "text": "Rate and error metrics",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 10,
+          "topic": "Operability",
+          "text": "Runbook written and linked",
+          "ticked_at": null,
+          "own": false
+        }
+      ],
+      "sections": [
+        {
+          "title": "Context",
+          "about": "What exists today, who it is for, and what it talks to."
+        },
+        {
+          "title": "Goals and non-goals",
+          "about": "What this must do, and what it deliberately will not."
+        },
+        {
+          "title": "Options",
+          "about": "At least two real options, compared on named criteria in the trade-off table."
+        },
+        {
+          "title": "Decision",
+          "about": "The option picked, why, and what would make you change it."
+        },
+        {
+          "title": "Interfaces and contracts",
+          "about": "Inputs, outputs and schemas, each with its version."
+        },
+        {
+          "title": "Endpoints",
+          "about": "Each operation: its name, its params, what it answers."
+        },
+        {
+          "title": "Errors and versioning",
+          "about": "The codes a caller can meet, and how a breaking change is made."
+        },
+        {
+          "title": "Diagrams",
+          "about": "Mermaid text; the drawing follows as you type."
+        },
+        {
+          "title": "Risks and failure modes",
+          "about": "What can fail, how you will notice, and what happens then."
+        },
+        {
+          "title": "Open questions",
+          "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+        }
+      ],
+      "questions": [
+        {
+          "line": 3,
+          "text": "Which <b>schema</b>?"
+        },
+        {
+          "line": 5,
+          "text": "UTC?"
+        }
+      ],
+      "project_name": "refunds-feed",
+      "project_kind": "component",
+      "unfinished_start": null,
+      "personal": [
+        {
+          "id": "personal:01K00000000000000000000231",
+          "type": "document",
+          "title": "What Ana <i>said</i>",
+          "name": "What Ana <i>said</i>"
+        },
+        {
+          "id": "personal:01K00000000000000000000232",
+          "type": "task",
+          "title": "Ask for a raise",
+          "name": "Ask for a raise"
+        }
+      ],
+      "read_only": false,
+      "warnings": []
+    },
+    "document": {
+      "id": "01K00000000000000000000230",
+      "title": "Refunds feed",
+      "kind": "design",
+      "fields": {
+        "stage": "captured"
+      },
+      "tags": [],
+      "description": null,
+      "level": "tenant",
+      "read_only": false,
+      "status": "active",
+      "restore_by": null,
+      "created_at": "2026-12-22T14:00:00.000+00:00",
+      "updated_at": "2026-12-22T14:00:00.000+00:00",
+      "version": 1,
+      "latest": 1,
+      "versions": 1,
+      "draft": false,
+      "draft_at": null,
+      "edit": 1,
+      "renamed": false,
+      "text": "## Open questions\n\n- [ ] Which <b>schema</b>?\n- [x] Who owns it\n- [ ] UTC?\n",
+      "warnings": []
+    },
+    "page": {
+      "artifact": {
+        "id": "01K00000000000000000000230",
+        "type": "document",
+        "kind": "design",
+        "module": "docs",
+        "name": "Refunds feed",
+        "made_in": "main",
+        "description": null,
+        "tags": [],
+        "classification": null,
+        "status": "active",
+        "superseded_by": null,
+        "archived_because": null,
+        "stage": "captured",
+        "unsorted": false,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "links_out": 2,
+        "links_in": 0
+      },
+      "superseded_by": null,
+      "links": [
+        {
+          "link": "-> references",
+          "direction": "->",
+          "type": "references",
+          "id": "personal:01K00000000000000000000231",
+          "end_type": "document",
+          "kind": "note",
+          "name": "personal:What Ana <i>said</i>",
+          "status": "active",
+          "link_id": "01K00000000000000000000233",
+          "written_by": "owner",
+          "created_at": "2026-12-22T14:00:00.000+00:00"
+        },
+        {
+          "link": "-> references",
+          "direction": "->",
+          "type": "references",
+          "id": "personal:01K00000000000000000000232",
+          "end_type": "task",
+          "kind": null,
+          "name": "personal:Ask for a raise",
+          "status": "active",
+          "link_id": "01K00000000000000000000234",
+          "written_by": "owner",
+          "created_at": "2026-12-22T14:00:00.000+00:00"
+        }
+      ],
+      "unfinished": [
+        {
+          "code": "QUESTIONS_OPEN",
+          "message": "2 open questions: “Which <b>schema</b>?”, “UTC?”",
+          "hint": "Answer them in its text, and tick them there: toft docs edit 01K00000000000000000000230"
+        },
+        {
+          "code": "CHECKLIST_OPEN",
+          "message": "10 lines of its review checklist are open: “Every operation asks for permission”, “Errors carry no secrets”, “Input is refused by typed params”, and 7 more",
+          "hint": "See them, and tick those that are done: toft docs design-show 01K00000000000000000000230"
+        }
+      ],
+      "warnings": []
+    },
+    "name_taken": {
+      "error": {
+        "code": "SCOPE_EXISTS",
+        "message": "scope 'orders-lake' exists",
+        "hint": "See it: toft storage show orders-lake, or pick a free name: orders-lake-2, orders-lake-3, orders-lake-4. (child run 01K00000000000000000000235)",
+        "over": true
+      }
+    },
+    "name_invalid": {
+      "error": {
+        "code": "INVALID_NAME",
+        "message": "a segment of the scope name breaks the name rule",
+        "hint": "Names match ^[a-z0-9][a-z0-9_.-]{0,99}$ (lower-case letters, digits, `_`, `.` and `-`, starting with a letter or digit, at most 100 characters), don't end in a dot, and are not a Windows reserved name: con, prn, aux, nul, com0-9, com¹-³, lpt0-9, lpt¹-³, conin$, conout$ and clock$, in any case and with any extension. (child run 01K00000000000000000000236)"
+      }
+    },
+    "text_changed": {
+      "error": {
+        "code": "TEXT_CHANGED",
+        "message": "the design's text was changed since its open questions were read",
+        "hint": "See the lines they are on now: toft docs design-show 01K00000000000000000000230"
+      }
+    },
+    "started": {
+      "id": "01K00000000000000000000230",
+      "title": "Refunds feed",
+      "project": "refunds-feed",
+      "kind": "component",
+      "link": "implements",
+      "stage_was": "captured",
+      "stage": "building",
+      "tasks": [
+        {
+          "line": 5,
+          "title": "UTC?",
+          "id": "01K00000000000000000000240"
+        }
+      ],
+      "left_out": 1,
+      "initiatives": [],
+      "context": true,
+      "personal": [
+        {
+          "id": "personal:01K00000000000000000000231",
+          "type": "document",
+          "title": "What Ana <i>said</i>",
+          "name": "What Ana <i>said</i>"
+        }
+      ],
+      "personal_left_out": [
+        {
+          "id": "personal:01K00000000000000000000232",
+          "type": "task",
+          "title": "Ask for a raise",
+          "name": "Ask for a raise"
+        }
+      ],
+      "dry_run": false,
+      "project_id": "01K00000000000000000000238",
+      "undo": "01K00000000000000000000237",
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000237",
+          "level": "acme",
+          "operation": "docs.start_project",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": true
+        }
+      ],
+      "warnings": [
+        {
+          "code": "CHECKLIST_OPEN",
+          "message": "10 lines of its review checklist are open: “Every operation asks for permission”, “Errors carry no secrets”, “Input is refused by typed params”, and 7 more",
+          "hint": "See them, and tick those that are done: toft docs design-show 01K00000000000000000000230"
+        },
+        {
+          "code": "CONTEXT_PERSONAL_LEFT_OUT",
+          "message": "1 document or task of personal's linked to refunds-feed is not copied into the project's folder: “Ask for a raise”",
+          "hint": "Copy one there if you want it: toft storage context refunds-feed --bring \"Ask for a raise\""
+        }
+      ]
+    },
+    "started_page": {
+      "artifact": {
+        "id": "01K00000000000000000000230",
+        "type": "document",
+        "kind": "design",
+        "module": "docs",
+        "name": "Refunds feed",
+        "made_in": "main",
+        "description": null,
+        "tags": [],
+        "classification": null,
+        "status": "active",
+        "superseded_by": null,
+        "archived_because": null,
+        "stage": "building",
+        "unsorted": false,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "links_out": 2,
+        "links_in": 1
+      },
+      "superseded_by": null,
+      "links": [
+        {
+          "link": "-> references",
+          "direction": "->",
+          "type": "references",
+          "id": "personal:01K00000000000000000000231",
+          "end_type": "document",
+          "kind": "note",
+          "name": "personal:What Ana <i>said</i>",
+          "status": "active",
+          "link_id": "01K00000000000000000000233",
+          "written_by": "owner",
+          "created_at": "2026-12-22T14:00:00.000+00:00"
+        },
+        {
+          "link": "-> references",
+          "direction": "->",
+          "type": "references",
+          "id": "personal:01K00000000000000000000232",
+          "end_type": "task",
+          "kind": null,
+          "name": "personal:Ask for a raise",
+          "status": "active",
+          "link_id": "01K00000000000000000000234",
+          "written_by": "owner",
+          "created_at": "2026-12-22T14:00:00.000+00:00"
+        },
+        {
+          "link": "<- implements",
+          "direction": "<-",
+          "type": "implements",
+          "id": "01K00000000000000000000238",
+          "end_type": "project",
+          "kind": null,
+          "name": "refunds-feed",
+          "status": "active",
+          "link_id": "01K00000000000000000000239",
+          "written_by": "owner",
+          "created_at": "2026-12-22T14:00:00.000+00:00"
+        }
+      ],
+      "unfinished": [
+        {
+          "code": "QUESTIONS_OPEN",
+          "message": "2 open questions: “Which <b>schema</b>?”, “UTC?”",
+          "hint": "Answer them in its text, and tick them there: toft docs edit 01K00000000000000000000230"
+        },
+        {
+          "code": "CHECKLIST_OPEN",
+          "message": "10 lines of its review checklist are open: “Every operation asks for permission”, “Errors carry no secrets”, “Input is refused by typed params”, and 7 more",
+          "hint": "See them, and tick those that are done: toft docs design-show 01K00000000000000000000230"
+        }
+      ],
+      "warnings": []
+    },
+    "stopped": {
+      "id": "01K00000000000000000000230",
+      "title": "Refunds feed",
+      "template": "api",
+      "stage": "building",
+      "latest": 1,
+      "edit": 1,
+      "draft": false,
+      "baseline": null,
+      "baseline_name": null,
+      "baseline_saved_at": null,
+      "baseline_at": null,
+      "since": null,
+      "ticked": 0,
+      "lines": 10,
+      "checklist": [
+        {
+          "line": 1,
+          "topic": "Security",
+          "text": "Every operation asks for permission",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 2,
+          "topic": "Security",
+          "text": "Errors carry no secrets",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 3,
+          "topic": "Security",
+          "text": "Input is refused by typed params",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 4,
+          "topic": "Failure handling",
+          "text": "Writes are idempotent",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 5,
+          "topic": "Failure handling",
+          "text": "Timeouts are documented",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 6,
+          "topic": "Contracts",
+          "text": "Schemas are versioned",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 7,
+          "topic": "Contracts",
+          "text": "Readers ignore unknown fields",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 8,
+          "topic": "Contracts",
+          "text": "A breaking change gets a new version",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 9,
+          "topic": "Operability",
+          "text": "Rate and error metrics",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 10,
+          "topic": "Operability",
+          "text": "Runbook written and linked",
+          "ticked_at": null,
+          "own": false
+        }
+      ],
+      "sections": [
+        {
+          "title": "Context",
+          "about": "What exists today, who it is for, and what it talks to."
+        },
+        {
+          "title": "Goals and non-goals",
+          "about": "What this must do, and what it deliberately will not."
+        },
+        {
+          "title": "Options",
+          "about": "At least two real options, compared on named criteria in the trade-off table."
+        },
+        {
+          "title": "Decision",
+          "about": "The option picked, why, and what would make you change it."
+        },
+        {
+          "title": "Interfaces and contracts",
+          "about": "Inputs, outputs and schemas, each with its version."
+        },
+        {
+          "title": "Endpoints",
+          "about": "Each operation: its name, its params, what it answers."
+        },
+        {
+          "title": "Errors and versioning",
+          "about": "The codes a caller can meet, and how a breaking change is made."
+        },
+        {
+          "title": "Diagrams",
+          "about": "Mermaid text; the drawing follows as you type."
+        },
+        {
+          "title": "Risks and failure modes",
+          "about": "What can fail, how you will notice, and what happens then."
+        },
+        {
+          "title": "Open questions",
+          "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+        }
+      ],
+      "questions": [
+        {
+          "line": 3,
+          "text": "Which <b>schema</b>?"
+        },
+        {
+          "line": 5,
+          "text": "UTC?"
+        }
+      ],
+      "project_name": "refunds-feed",
+      "project_kind": "component",
+      "unfinished_start": {
+        "project": "refunds-feed",
+        "run_id": "01K00000000000000000000237",
+        "back": false,
+        "made": [
+          "the project refunds-feed",
+          "its link to the design",
+          "the design at building",
+          "1 task"
+        ]
+      },
+      "personal": [
+        {
+          "id": "personal:01K00000000000000000000231",
+          "type": "document",
+          "title": "What Ana <i>said</i>",
+          "name": "What Ana <i>said</i>"
+        },
+        {
+          "id": "personal:01K00000000000000000000232",
+          "type": "task",
+          "title": "Ask for a raise",
+          "name": "Ask for a raise"
+        }
+      ],
+      "read_only": false,
+      "warnings": []
+    }
+  },
+  "many": {
+    "read": {
+      "title": "Time a full load",
+      "due": "2031-01-24",
+      "priority": "high",
+      "tags": [
+        "oracle"
+      ],
+      "read": [
+        {
+          "what": "day",
+          "words": "2031-01-24",
+          "value": "2031-01-24"
+        },
+        {
+          "what": "priority",
+          "words": "!high",
+          "value": "high"
+        },
+        {
+          "what": "tag",
+          "words": "#oracle",
+          "value": "oracle"
+        }
+      ],
+      "left": [],
+      "read_on": "2026-12-22",
+      "warnings": []
+    },
+    "kept": {
+      "title": "Time a full load 2031-01-24",
+      "due": null,
+      "priority": "high",
+      "tags": [
+        "oracle"
+      ],
+      "read": [
+        {
+          "what": "priority",
+          "words": "!high",
+          "value": "high"
+        },
+        {
+          "what": "tag",
+          "words": "#oracle",
+          "value": "oracle"
+        }
+      ],
+      "left": [],
+      "read_on": "2026-12-22",
+      "warnings": []
+    },
+    "added": {
+      "id": "01K00000000000000000000242",
+      "title": "Time a full load",
+      "status": "open",
+      "due": "2031-01-24",
+      "priority": "high",
+      "repeats": null,
+      "part_of": null,
+      "initiative": null,
+      "undo": "01K00000000000000000000241",
+      "tags": [
+        "oracle"
+      ],
+      "read": [
+        {
+          "what": "day",
+          "words": "2031-01-24",
+          "value": "2031-01-24"
+        },
+        {
+          "what": "priority",
+          "words": "!high",
+          "value": "high"
+        },
+        {
+          "what": "tag",
+          "words": "#oracle",
+          "value": "oracle"
+        }
+      ],
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000241",
+          "level": "acme",
+          "operation": "work.add",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": true
+        }
+      ],
+      "warnings": []
+    },
+    "dry": {
+      "due": "2031-01-28",
+      "changed": 2,
+      "unchanged": 0,
+      "left": 1,
+      "dry_run": true,
+      "tasks": [
+        {
+          "id": "01K00000000000000000000242",
+          "title": "Time a full load",
+          "was": "2031-01-24",
+          "due": "2031-01-28",
+          "changes": true,
+          "why": null,
+          "repeats": null
+        },
+        {
+          "id": "01K00000000000000000000243",
+          "title": "Look at the alerts",
+          "was": "2031-01-06",
+          "due": "2031-02-03",
+          "changes": true,
+          "why": null,
+          "repeats": "every Mon"
+        },
+        {
+          "id": "01K00000000000000000000244",
+          "title": "Order the disks",
+          "was": null,
+          "due": null,
+          "repeats": null,
+          "changes": false,
+          "why": "done"
+        }
+      ],
+      "warnings": [
+        {
+          "code": "TASKS_LEFT",
+          "message": "1 task was left as it is: done",
+          "hint": "See them as they are now: toft work list --status all"
+        }
+      ]
+    },
+    "day": {
+      "due": "2031-01-28",
+      "changed": 2,
+      "unchanged": 0,
+      "left": 1,
+      "dry_run": false,
+      "tasks": [
+        {
+          "id": "01K00000000000000000000242",
+          "title": "Time a full load",
+          "was": "2031-01-24",
+          "due": "2031-01-28",
+          "changes": true,
+          "why": null,
+          "repeats": null
+        },
+        {
+          "id": "01K00000000000000000000243",
+          "title": "Look at the alerts",
+          "was": "2031-01-06",
+          "due": "2031-02-03",
+          "changes": true,
+          "why": null,
+          "repeats": "every Mon"
+        },
+        {
+          "id": "01K00000000000000000000244",
+          "title": "Order the disks",
+          "was": null,
+          "due": null,
+          "repeats": null,
+          "changes": false,
+          "why": "done"
+        }
+      ],
+      "undo": "01K00000000000000000000245",
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000245",
+          "level": "acme",
+          "operation": "work.set_due",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": true
+        }
+      ],
+      "warnings": [
+        {
+          "code": "TASKS_LEFT",
+          "message": "1 task was left as it is: done",
+          "hint": "See them as they are now: toft work list --status all"
+        }
+      ]
+    },
+    "changed": {
+      "due": "2031-01-30",
+      "changed": 0,
+      "unchanged": 0,
+      "left": 3,
+      "dry_run": false,
+      "tasks": [
+        {
+          "id": "01K00000000000000000000242",
+          "title": "Time a full load",
+          "was": "2031-01-28",
+          "due": "2031-01-28",
+          "repeats": null,
+          "changes": false,
+          "why": "changed meanwhile"
+        },
+        {
+          "id": "01K00000000000000000000243",
+          "title": "Look at the alerts",
+          "was": "2031-02-03",
+          "due": "2031-02-03",
+          "repeats": null,
+          "changes": false,
+          "why": "changed meanwhile"
+        },
+        {
+          "id": "01K00000000000000000000244",
+          "title": "Order the disks",
+          "was": null,
+          "due": null,
+          "repeats": null,
+          "changes": false,
+          "why": "done"
+        }
+      ],
+      "warnings": [
+        {
+          "code": "TASKS_LEFT",
+          "message": "3 tasks were left as they are: 2 changed meanwhile, 1 done",
+          "hint": "See them as they are now: toft work list --status all"
+        }
+      ]
+    },
+    "priority": {
+      "priority": "low",
+      "changed": 2,
+      "unchanged": 0,
+      "left": 1,
+      "dry_run": false,
+      "tasks": [
+        {
+          "id": "01K00000000000000000000242",
+          "title": "Time a full load",
+          "was": "high",
+          "priority": "low",
+          "changes": true,
+          "why": null
+        },
+        {
+          "id": "01K00000000000000000000243",
+          "title": "Look at the alerts",
+          "was": "normal",
+          "priority": "low",
+          "changes": true,
+          "why": null
+        },
+        {
+          "id": "01K00000000000000000000244",
+          "title": "Order the disks",
+          "was": "normal",
+          "priority": "normal",
+          "changes": false,
+          "why": "done"
+        }
+      ],
+      "undo": "01K00000000000000000000246",
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000246",
+          "level": "acme",
+          "operation": "work.set_priority",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": true
+        }
+      ],
+      "warnings": [
+        {
+          "code": "TASKS_LEFT",
+          "message": "1 task was left as it is: done",
+          "hint": "See them as they are now: toft work list --status all"
+        }
+      ]
+    }
+  },
   "changes": [
     {
       "run_id": "run_id-0",
-      "operation": "docs.library_rename",
-      "about": "Number types",
+      "operation": "work.set_priority",
+      "about": "Time a full load",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-1",
-      "operation": "docs.library_set_source",
-      "about": "kick-off.pptx",
+      "operation": "work.set_due",
+      "about": "Time a full load",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-2",
-      "operation": "docs.library_delete",
-      "about": "old.csv",
+      "operation": "work.set_status",
+      "about": "Order the disks",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-3",
-      "operation": "docs.new",
-      "about": "Why numbers",
+      "operation": "work.create",
+      "about": "Order the disks",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-4",
-      "operation": "docs.new",
-      "about": "Number types to the lake",
+      "operation": "work.create",
+      "about": "Look at the alerts",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-5",
-      "operation": "docs.library_put",
-      "about": "old.csv",
+      "operation": "work.add",
+      "about": "Time a full load",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-6",
-      "operation": "docs.library_put",
-      "about": "Grants request",
+      "operation": "docs.start_project",
+      "about": "refunds-feed",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-7",
-      "operation": "docs.library_put",
-      "about": "kick-off.pptx",
+      "operation": "artifacts.link",
+      "about": "Refunds feed",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-8",
-      "operation": "docs.library_put",
-      "about": "returns layout.txt",
+      "operation": "artifacts.link",
+      "about": "Refunds feed",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-9",
-      "operation": "docs.library_put",
-      "about": "whiteboard.png",
+      "operation": "docs.new",
+      "about": "Refunds feed",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-10",
-      "operation": "docs.library_put",
+      "operation": "docs.library_rename",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-11",
-      "operation": "docs.new",
+      "operation": "docs.library_set_source",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-12",
-      "operation": "docs.design_add_line",
+      "operation": "docs.library_delete",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-13",
-      "operation": "docs.design_tick",
+      "operation": "docs.new",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-14",
-      "operation": "docs.set_fields",
+      "operation": "docs.new",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-15",
-      "operation": "docs.save",
+      "operation": "docs.library_put",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": false
+      "undoable": true
     },
     {
       "run_id": "run_id-16",
-      "operation": "docs.design_baseline",
+      "operation": "docs.library_put",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-17",
-      "operation": "docs.save",
+      "operation": "docs.library_put",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": false
+      "undoable": true
     },
     {
       "run_id": "run_id-18",
-      "operation": "docs.new",
+      "operation": "docs.library_put",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-19",
-      "operation": "docs.new",
+      "operation": "docs.library_put",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-20",
-      "operation": "tenant.promote",
+      "operation": "docs.library_put",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": false
+      "undoable": true
     },
     {
       "run_id": "run_id-21",
-      "operation": "tenant.promote",
+      "operation": "docs.new",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": false
+      "undoable": true
     },
     {
       "run_id": "run_id-22",
-      "operation": "tenant.promote",
+      "operation": "docs.design_add_line",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": false
+      "undoable": true
     },
     {
       "run_id": "run_id-23",
-      "operation": "docs.daily_carry",
+      "operation": "docs.design_tick",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": false
+      "undoable": true
     },
     {
       "run_id": "run_id-24",
-      "operation": "docs.daily",
+      "operation": "docs.set_fields",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
@@ -13361,113 +14475,113 @@
     },
     {
       "run_id": "run_id-26",
-      "operation": "docs.daily",
+      "operation": "docs.design_baseline",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-27",
-      "operation": "work.initiative_unlink",
+      "operation": "docs.save",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
+      "undoable": false
     },
     {
       "run_id": "run_id-28",
-      "operation": "work.initiative_link",
+      "operation": "docs.new",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-29",
+      "operation": "docs.new",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-30",
+      "operation": "tenant.promote",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": false
+    },
+    {
+      "run_id": "run_id-31",
+      "operation": "tenant.promote",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": false
+    },
+    {
+      "run_id": "run_id-32",
+      "operation": "tenant.promote",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": false
+    },
+    {
+      "run_id": "run_id-33",
+      "operation": "docs.daily_carry",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": false
+    },
+    {
+      "run_id": "run_id-34",
+      "operation": "docs.daily",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-35",
+      "operation": "docs.save",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": false
+    },
+    {
+      "run_id": "run_id-36",
+      "operation": "docs.daily",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-37",
+      "operation": "work.initiative_unlink",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-38",
+      "operation": "work.initiative_link",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-39",
       "operation": "work.initiative_set_status",
       "about": "done",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
-      "run_id": "run_id-30",
-      "operation": "work.set_status",
-      "about": "done",
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-31",
-      "operation": "work.create",
-      "about": "normal",
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-32",
-      "operation": "work.set_status",
-      "about": "waiting",
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-33",
-      "operation": "work.create",
-      "about": "normal",
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-34",
-      "operation": "work.create",
-      "about": "2031-01-06",
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-35",
-      "operation": "work.update",
-      "about": null,
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-36",
-      "operation": "work.set_status",
-      "about": "done",
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-37",
-      "operation": "work.set_status",
-      "about": "done",
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-38",
-      "operation": "work.create",
-      "about": "normal",
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
-      "run_id": "run_id-39",
-      "operation": "work.create",
-      "about": "2031-01-20",
-      "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": true
-    },
-    {
       "run_id": "run_id-40",
-      "operation": "work.create",
-      "about": "2031-02-03",
+      "operation": "work.set_status",
+      "about": "done",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-41",
       "operation": "work.create",
-      "about": "2031-01-06",
+      "about": "normal",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
@@ -13481,96 +14595,166 @@
     {
       "run_id": "run_id-43",
       "operation": "work.create",
-      "about": "2026-12-01",
+      "about": "normal",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-44",
-      "operation": "runs.preset_save",
-      "about": "storage.list",
+      "operation": "work.create",
+      "about": "2031-01-06",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-45",
-      "operation": "docs.rename",
+      "operation": "work.update",
       "about": null,
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-46",
-      "operation": "docs.delete",
-      "about": null,
+      "operation": "work.set_status",
+      "about": "done",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-47",
-      "operation": "docs.set_kind",
-      "about": null,
+      "operation": "work.set_status",
+      "about": "done",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-48",
-      "operation": "docs.set_fields",
-      "about": null,
+      "operation": "work.create",
+      "about": "normal",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-49",
-      "operation": "docs.new",
-      "about": null,
+      "operation": "work.create",
+      "about": "2031-01-20",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-50",
-      "operation": "docs.new",
-      "about": null,
+      "operation": "work.create",
+      "about": "2031-02-03",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-51",
-      "operation": "docs.save",
-      "about": null,
+      "operation": "work.create",
+      "about": "2031-01-06",
       "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": false
+      "undoable": true
     },
     {
       "run_id": "run_id-52",
-      "operation": "docs.save",
-      "about": null,
+      "operation": "work.set_status",
+      "about": "waiting",
       "at": "2026-12-22T14:00:00.000+00:00",
-      "undoable": false
+      "undoable": true
     },
     {
       "run_id": "run_id-53",
-      "operation": "docs.new",
-      "about": null,
+      "operation": "work.create",
+      "about": "2026-12-01",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-54",
       "operation": "runs.preset_save",
-      "about": "artifacts.describe",
+      "about": "storage.list",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-55",
+      "operation": "docs.rename",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-56",
+      "operation": "docs.delete",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-57",
+      "operation": "docs.set_kind",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-58",
+      "operation": "docs.set_fields",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-59",
+      "operation": "docs.new",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-60",
+      "operation": "docs.new",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-61",
+      "operation": "docs.save",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": false
+    },
+    {
+      "run_id": "run_id-62",
+      "operation": "docs.save",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": false
+    },
+    {
+      "run_id": "run_id-63",
+      "operation": "docs.new",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-64",
+      "operation": "runs.preset_save",
+      "about": "artifacts.describe",
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "undoable": true
+    },
+    {
+      "run_id": "run_id-65",
       "operation": "artifacts.tag",
       "about": "01K00000000000000000000020",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
-      "run_id": "run_id-56",
+      "run_id": "run_id-66",
       "operation": "runs.cancel",
       "about": "01K00000000000000000000012",
       "at": "2026-12-22T14:00:00.000+00:00",

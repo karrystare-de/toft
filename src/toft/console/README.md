@@ -103,7 +103,10 @@ as open until they expire, or until **Finish now**.
   is every task, on a board with a column for each status, or in a list (`Alt`+`B`). Drag a card to
   change its status; by keyboard `Space` picks it up, the arrows move it, `Space` sets it down and
   `Esc` puts it back. A card set down on Waiting asks what it waits for. In the list, tick several
-  tasks and give them one status, and see what would change first. What is closed shows for 7 days,
+  tasks and give them one status, day or priority, and see what would change first. One that somebody
+  changed since you ticked it is left as it is: the notice names it, and it stays ticked. **All late
+  to**, under Next, moves what is late to one day, but not what waits on others. A task that repeats
+  goes to its rule's first day from then on. What is closed shows for 7 days,
   and longer when you ask. A page shows 2,000 tasks at most, what is to do first; then find one by
   its title in the terminal, as the page says.
 - **A task's page** has its status, day, priority, repeat rule, description, subtasks, tags, links
@@ -112,6 +115,11 @@ as open until they expire, or until **Finish now**.
   you leave their line; a title, a description, a tag or a subtask once you save it, so leaving the
   page first loses that. Every change is a run, and its notice has **Undo**, as
   `toft work undo RUN_ID` does it. A task is archived on its artifact's page.
+- **A line that adds a task,** on a task's page and an initiative's, reads a day (`fri`, `24 Dec`),
+  `!high` and `#tags` at its end. What it read shows as chips while you type, and one press puts one
+  back into the title. What the chips show is what is saved, also when midnight comes between; and the
+  notice says each word that was taken, as you may press Enter before a chip shows. Where a word may
+  belong to the title it stays there (see [work](../../../plugins/work/README.md)).
 - **Initiatives** (screen 8) lists a level's, and personal's beside them, read-only in a tenant, by
   status: when each moved last and what that was, in amber after 7 quiet days, and what comes next
   in it. An initiative moves when something that belongs to it does. A done one stays until you
@@ -264,14 +272,21 @@ as open until they expire, or until **Finish now**.
   other document can be the start too: **Make a design of it…** in its **More**. `Ctrl`+`Enter`
   makes it and opens it. **Initiative** puts it in one of the level that goes on.
 - **A design's page** (screen 18) is a document's page with more around the text. Its stages stand
-  above it; one that usually means the checklist is done asks first while lines are open. The
-  **baseline** is the version agreed on: mark the text as it is now (`Alt`+`W`; what is in no
-  version yet is made one first), or any version under **Versions** (`Alt`+`I`). Marking another
-  moves it, and `Alt`+`W` then shows what changed since. On the left are its template's sections,
-  and which have nothing written in them yet; press one to go there. The **Checklist** (`Alt`+`F`) is
-  ticked beside the text and is no part of it; you may add lines for this design alone. A tick, a
-  line and the baseline each have an **Undo**, for an hour. **Initiative** says what it belongs to,
-  and `Alt`+`C` puts it in one.
+  above it; moving it ahead asks first while questions or checklist lines are open, and **Move
+  anyway** moves it all the same. **Start a project** (`Alt`+`Y`) makes a project of it: change the
+  name and the kind, and untick the open questions that are not to be tasks of it. It links the
+  project to the design, moves the design to `building` and writes the project's context package
+  (`.toft/docs`). Documents and tasks of your own, from personal, that the design is linked to are
+  listed with a box each: one is copied into the tenant's project folder only if you tick it
+  (`Alt`+`P`). **Undo** takes all of it back, for an hour, while you changed none of it. When a start
+  stopped halfway, the button says **Go on with the project**, and the box what there is of it, with
+  **Take it back** (`Alt`+`B`). Once a project implements the design, the button leads there. The **baseline** is the version agreed on: mark the text as it is now
+  (`Alt`+`W`; what is in no version yet is made one first), or any version under **Versions**
+  (`Alt`+`I`). Marking another moves it, and `Alt`+`W` then shows what changed since. On the left
+  are its template's sections, and which have nothing written in them yet; press one to go there.
+  The **Checklist** (`Alt`+`F`) is ticked beside the text and is no part of it; you may add lines
+  for this design alone. A tick, a line and the baseline each have an **Undo**, for an hour.
+  **Initiative** says what it belongs to, and `Alt`+`C` puts it in one.
 - **What you type is kept as you go,** and the line beside the title says so: as a draft within 2
   seconds (up to 15 for a text of several MB), and as a version after 60 seconds without a letter,
   when you leave the page or close the browser, and with **Save version** (`Ctrl`+`S`), which can
@@ -372,6 +387,28 @@ as open until they expire, or until **Finish now**.
   page only**: they are gone when you reload or close it, and run history has none. Nor has it a value
   that you gave a variable. **Dry run to see them** (`Alt`+`M`), beside a run that a rule stopped, reads
   as many rows as that run did: a dry run reads the first 1,000 unless `rows` says more.
+- **Notebooks** (screen 25) is the level's JupyterLab, in the page. Opening it starts one when none
+  runs (`notebook.start`, a run), and shows the one that runs otherwise. Its files are the level's
+  `notebooks` scope, it has no terminal, and its kernels are locked to the level: `toft.init()` needs
+  no argument. **Browse other scopes** opens screen 33. Every key in it is JupyterLab's own, but
+  `Ctrl`+`K`, `Ctrl`+`Shift`+`Space`, `Alt`+`1`…`9`, and `Alt`+`E`, which goes out of it to its jobs
+  and in again, to the cell you were in. Its *Shut Down* is not in its File menu here: **Stop** saves
+  first. **A PDF opens blank in there**, as the browser shows none inside this frame: right-click it,
+  *Open in New Browser Tab*.
+- **Beside it are the jobs** of the notebook in front: of its session, as they run, each with
+  **Cancel** (`Alt`+`C`) and a link to its run and log, then the level's other open sessions. Start
+  the kernel again and a job goes on: it stays there, and the notebook's next `toft.init()` has it
+  with its result. Of a notebook that is open here and in VS Code it is the newest session.
+- **JupyterLab stays as you leave it** while you look at other screens and levels: a cell runs on, and
+  what you typed is there. **Stop** (`Alt`+`P`) asks, has it save your notebooks, names what it could
+  not save, and ends every kernel; none starts again until you say so (`Alt`+`S`), or until the next
+  console opens the screen. When it ended by itself, the page keeps what was not saved, and goes on
+  with the next one. **When it does not answer** (a busy computer, or one that was asleep) the page
+  says so and stays, and goes on once it does. The browser asks before a reload or a closed tab loses
+  something that is not saved. Ctrl-C at the console leaves JupyterLab and its kernels running, for the
+  next console; the page then can't save any more, so save first. It names what is not saved, which
+  stays in that tab until you close it: copy it from there. **Open in VS Code** (`Alt`+`O`) opens the
+  same folder there.
 - **Vault** (screen 30) lists the level's profiles, those of production first: where each system is
   and who logs in, how its last test went, and whether it has a secret. **A secret is a word here**
   (`set`, `not set`, `set, but gone from the keyring`), never a value: the page is not given it.
@@ -449,7 +486,8 @@ as open until they expire, or until **Finish now**.
     **Undoing…**; a press meanwhile waits its turn. It also waits for what a page is still saving, but
     not for a file that is being sent nor for a call that a form started and that still runs.
   - *After the console was started again* it still undoes what toft itself keeps: changes of artifacts,
-    tasks, initiatives and designs, a daily log's carried lines, promote words, and what went to the trash.
+    tasks, initiatives and designs, a project started from a design, a daily log's carried lines, promote
+    words, and what went to the trash.
     The others (a document's title or place, a query's name, a saved view, a note, a contract, a preset,
     a tenant that was archived, a backup) it names, and says that they can't be undone.
 - **What you started tells how it ended,** on whichever page you are by then, in any level, and after a
@@ -473,7 +511,8 @@ you start from a form, also one that only reads, as the same command would be. S
 not, nor is following a link, the Tools screen, a form that is only filled in, or its command.
 Doctor is: each doctor is a run, as `toft doctor` makes it. What the page only reads (a list, a run, a log that is
 followed, how the calls go that you started, a lake's tables) is read with recording off (`Session.read`),
-so looking around adds nothing to `toft runs list`; nor does a draft that is kept as you type, while
+so looking around adds nothing to `toft runs list`, and what shows beside JupyterLab is asked for
+every few seconds that way; nor does a draft that is kept as you type, while
 each version is a run (`docs.save`). Reading does count as use: a level's session does not expire
 while its page is open.
 
@@ -511,9 +550,9 @@ The page itself may run only the console's own files (`Content-Security-Policy`)
 may frame it. All a run stored is shown as text: HTML stays as it was typed, a terminal code shows
 as `^[[31m`, and a mark that would turn text around shows as its number, `⟨202E⟩`.
 
-Of one thing the page shows another address inside itself: a PDF of the library, in the browser's
-viewer, from `/pdf/LEVEL/ID`. That address gives PDFs only, by their first bytes, and it is the one
-answer that may be framed, by the console alone. A PDF's JavaScript, forms and files did nothing in
+Of two things the page shows another address inside itself: JupyterLab (the next section), and a PDF
+of the library, in the browser's viewer, from `/pdf/LEVEL/ID`. That address gives PDFs only, by their
+first bytes, and may be framed by the console alone. A PDF's JavaScript, forms and files did nothing in
 Edge that the owner did not click; a link in one that is clicked leaves the console, which the
 browser asks about first, and the other site is not told where you came from. Any other library file
 is never a page here: a picture is drawn, a text is read and shown as text, and the rest, HTML too, is
@@ -562,6 +601,40 @@ refused, so that none is kept.
   token. The console holds 100 connections at once and closes each that says nothing for 15 s, so
   2,000 that say nothing kept your browser out for about 11 s. Nothing is lost: it answers again
   once they are gone.
+
+## JupyterLab in the page
+
+A cell's output may be a script, and it runs as JupyterLab's page. So that page is on an address of its
+own, never on the console's: `http://127.0.0.1:PORT`, another port for each level, on which the
+console's server listens from the first time a page shows that level's JupyterLab until the console
+stops. What comes there it hands on to the level's JupyterLab, which runs beside it on a port of
+its own with a token of its own (see [notebook](../notebook/README.md)).
+
+- **Its token stays with the server.** It reads it as `toft notebook open` does (`notebook.reach`, which
+  is no run) and puts it on what it hands on. JupyterLab writes it in its page: it is taken out there, and covered in every
+  other answer. So it is in no page, address, header, result, run or log. The browser's cookie of the
+  console goes no further than the server.
+- **Who is let in**: the browser that the console let in, by the same cookie, `Host`, `Origin` and
+  `Sec-Fetch-Site` as above. A web socket must have its own address as `Origin`. The one thing another
+  address may do is show it in a frame, and then only the console's: `frame-ancestors` names it.
+- **The console's page may frame one thing more**: its own `/lab/LEVEL`, a page that holds nothing but the
+  frame of that level's address, and may show nothing else. The port is in no other policy.
+- **What a script in a notebook can do**: what the notebook's kernel can, in that level. The console's
+  page and API, and the JupyterLab of any other level, refuse it, as they do any other site. It can't
+  put another page in the console's place (the frame's `sandbox`), but it can open a window. It can
+  tell the page around it what is open, what is not saved, and that one of the six kinds of keys above
+  was pressed: the page takes nothing else from it, and shows names as text.
+- **Another program of yours** can start JupyterLab itself, and read its token in the level's `temp/`, as
+  it can read toft's catalogs. One that takes the port of a JupyterLab that was killed is taken for
+  it while it answers as one: it gets a token that opens nothing any more, and what the page sends.
+- **A cell that sets hundreds of cookies** can log you out of the console, or keep the page from loading,
+  as cookies are the same for every port: delete the cookies of `127.0.0.1` in the browser's settings, and
+  use the link that the console shows in the terminal.
+- JupyterLab asks no other computer: the extension that looks for news is off here. What a cell asks for,
+  it gets.
+
+Uploads and downloads go through it, up to 512 MiB in one request, and hold up no level's requests.
+A page that isn't the one this toft knows (another JupyterLab, say) isn't shown, and says so.
 
 ## Limits
 
@@ -763,7 +836,9 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/tasks` | `work.list`: what is to do, and what was closed in the last 7 days (`closed=all`: ever), up to 2,000; `work.counts` of the level, and of personal |
 | `GET …/tasks/counts` | `work.counts`, for Global |
 | `GET …/tasks/ID` | `work.show`. Personal's is `personal:ID` |
-| `POST …/tasks/create`, `…/tasks/status`, `…/tasks/ID/update` | `work.create`, `work.set_status` (also its dry run), `work.update` |
+| `POST …/tasks/line` | `work.read_line`: what is read off the end of a line while it is typed. No run |
+| `POST …/tasks/create`, `…/tasks/add`, `…/tasks/ID/update` | `work.create`; `work.add`, from one line; `work.update` |
+| `POST …/tasks/status`, `…/tasks/due`, `…/tasks/priority` | `work.set_status`, `work.set_due`, `work.set_priority`, each of many tasks as the page has `seen` them, and its dry run |
 | `GET …/initiatives` | `work.initiatives` (`archived=true`: those too), up to 500, beside the level's session |
 | `GET …/initiatives/counts` | `work.initiative_counts`, for Global |
 | `GET …/initiatives/names` | `work.initiative_names`: the level's, and personal's beside them, to pick one |
@@ -777,6 +852,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/documents/ID/follow` | `artifacts.mentioned`, with recording off: what a `[[link]]` names, by its `target`, as it is written |
 | `GET …/designs`, `…/designs/counts` | `docs.design_list`: the designs, with their projects, baseline and checklist, and `work.initiatives_of` those it shows (`initiative=ID`, or `none`: only its designs, by `work.initiative_things`); for Global only how many at each stage |
 | `GET …/designs/templates`, `…/designs/ID` | `docs.templates`; `docs.design_show`: what a design has beside its text |
+| `POST …/designs/ID/start` | `docs.start_project` |
 | `POST …/designs/ID/baseline`, `…/tick`, `…/lines/add`, `…/lines/remove` | `docs.design_baseline`, `docs.design_tick`, `docs.design_add_line`, `docs.design_remove_line` |
 | `POST …/documents/ID/shown` | `docs.library_shown`: what the `![[links]]` in sight show, or why not. No run |
 | `GET …/library`, `…/library/ID` | `docs.library_list` and `docs.library_uses`: every file and which documents show it; `docs.library_show`, with the sentences around it |
@@ -799,6 +875,9 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/queries`, `…/queries/count` | `query.list` and `query.search`; how many, for Global |
 | `GET …/queries/last` | `runs.latest`: when each query last ran, asked as its page opens or is shown again |
 | `GET …/queries/ready` | `runtimes.explain`: whether an archived tenant has the runtime that a run with this profile needs |
+| `GET …/notebooks` | `notebook.reach`: the JupyterLab that runs, without its token, and whether it answers; when none runs `runs.list`, for whether it was stopped since the console began |
+| `GET …/notebooks/beside` | `sessions.list`, `sessions.jobs` and `runs.named`: the session of the open `notebook`, its newest 20 jobs, and the level's other open sessions |
+| `GET /lab/LEVEL` | `notebook.reach`: the page around that JupyterLab's own address |
 | `GET …/lakes`, `…/lakes/count` | `storage.list`, `dataset.tables`: the lakes with their tables' names, and personal's; how many, for Global |
 | `POST …/lakes/facts` | `dataset.facts`: what the list says of up to 500 tables, only of those that changed since their `marks`. It reads, and is no run |
 | `GET …/lakes/last` | `runs.latest`: the last write of each table by the table's id (`writes`), or by the name it was given when it kept no id (`named`), and the last check of each contract at a version (`checks`), each with how the rules went |
@@ -847,6 +926,9 @@ It is for the console's own page, which is built with it, and changes with it.
 | `LAST_TEXT_NOT_KEPT` (a warning) | It can't be kept at all. Look what is missing in the document, and type it again: then the warning goes. |
 | `TRASH_NOT_EMPTIED` (a warning) | Do what it says, then `toft docs gc` in that level. |
 | `STARTED_NOT_FOUND` | The console was started again, or 50 later calls ended: the call's run is in Runs and jobs. |
+| `NOTEBOOK_SILENT` | JupyterLab runs and does not answer now. Wait a moment, or press **Stop** on the Notebooks screen, which ends it. |
+| `NOTEBOOK_NOT_RUNNING` | JupyterLab ended meanwhile. **Start JupyterLab** on the Notebooks screen, or `toft --tenant NAME notebook start`. |
+| `NOT_INSTALLED` (Notebooks) | JupyterLab, or VS Code's `code` command, is not there: the hint has the command that installs it. |
 | `LEVEL_NOT_FOUND` | Pick a level that `toft tenant list` shows. |
 | `PATH_OUTSIDE_SCOPE` | An address was changed by hand to lead out of its scope. Go back to the scope's page. |
 | `FORM_TOO_LARGE` | A form holds more than 1 MiB, so it was not sent. Make the call in Python, or put the data in a file. |
@@ -864,8 +946,10 @@ It is for the console's own page, which is built with it, and changes with it.
 | `command.py` | `toft console`: opening the browser, printing its links, stopping on a signal. |
 | `run_script.py` | What the run scripts ask: no home in the checkout, and hints with a command as the owner types it. |
 | `server.py` | The HTTP server (Tornado): one handler, which asks the guard first. |
-| `guard.py` | Which requests are answered, the link and the cookie. |
+| `guard.py` | Which requests are answered, the link and the cookie; and which on JupyterLab's addresses. |
 | `levels.py` | A session and a thread for each level, opened again when its tenant is archived or brought back; and the tenant commands. |
+| `labs.py` | The address of each level's JupyterLab: what it hands on, and what it takes out. |
+| `listener.py` | How the console listens, on its own address and on those. |
 | `sizes.py` | What each scope takes, counted beside the page. |
 | `doctors.py` | Doctor, run beside the page when the owner asks. |
 | `starts.py` | The calls a page starts and does not wait for, each with its own session and thread. |

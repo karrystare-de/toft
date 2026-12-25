@@ -49,7 +49,8 @@ hint, and the exit code says what went wrong. The CLI's README:
 ## Use it in the browser
 
 The console is toft's web app, over the same operations. Its first screen is Runs and jobs: live
-and past runs with their logs, Cancel on a running job, and the open sessions. It answers on
+and past runs with their logs, Cancel on a running job, and the open sessions. Notebooks shows a
+tenant's JupyterLab in the page, with the jobs of the open notebook beside it. It answers on
 `127.0.0.1` only, and only to the browser it opened:
 
 ```sh

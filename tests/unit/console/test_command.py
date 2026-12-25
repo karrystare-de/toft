@@ -127,6 +127,23 @@ def test_the_link_is_not_printed_where_it_would_be_kept(visit, capsys):
     assert "token=" not in capsys.readouterr().out
 
 
+def test_a_browser_closed_after_the_console_stopped_gets_no_link_printed(monkeypatch, capsys):
+    """One that runs in the terminal returns when it is closed. The link works no more then."""
+    closed, opens = threading.Event(), []
+
+    def browse(link: str) -> bool:
+        opens.append(threading.current_thread())
+        signal.raise_signal(signal.SIGINT)
+        assert closed.wait(START_S)
+        return False
+
+    monkeypatch.setattr(webbrowser, "open", browse)
+    assert main(["console"]) == 0
+    closed.set()
+    opens[0].join(START_S)
+    assert capsys.readouterr().out == "The console stopped, and its sessions are closed.\n"
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no SIGTERM to catch")
 def test_sigterm_closes_its_sessions_too(visit):
     visit(stop=signal.SIGTERM, code=143, ask=lambda b: b.get("/api/levels/acme/runs").status)
@@ -384,5 +401,39 @@ def test_a_trash_that_was_not_emptied_is_said_in_the_terminal(launch, tmp_path):
                 break
     assert "documents of acme" in line and "toft --tenant acme docs gc" in line, said
     assert link and Browser(_At.of(link[0])).enter().status == 303
+    said += _stop(process)
+    assert process.wait(START_S) == 0 and "Traceback" not in said, said
+
+
+HELD = """
+import io, sys, time
+from toft.cli import main
+
+class Held(io.RawIOBase):
+    "Standard output that takes its time for a fresh link, as a busy computer's does."
+    real = sys.stdout.buffer.raw
+
+    def writable(self):
+        return True
+
+    def write(self, data):
+        if b"A browser came in" in bytes(data):
+            self.real.write(b"held\\n")
+            time.sleep(1)
+        return self.real.write(data)
+
+sys.stdout = io.TextIOWrapper(io.BufferedWriter(Held()), encoding="utf-8")
+sys.exit(main())
+"""
+
+
+def test_ctrl_c_while_a_fresh_link_is_printed_waits_for_it(launch, tmp_path):
+    """Python ends the process with a fatal error when a thread is in a print as it ends."""
+    process = launch([sys.executable, "-c", HELD, "console", "--no-browser"], tmp_path)
+    link = _link(process)
+    assert Browser(_At.of(link)).enter().status == 303
+    with _in_time(process) as printed:
+        assert any(line == "held\n" for line in printed)
     rest = _stop(process)
-    assert process.wait(START_S) == 0 and "Traceback" not in said + rest
+    assert (process.wait(START_S), rest.count("token="), "Fatal" in rest) == (0, 1, False), rest
+    assert rest.endswith("The console stopped, and its sessions are closed.\n")

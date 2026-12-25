@@ -16,7 +16,8 @@ from .conftest import failed
 from .test_storage_screen import make
 
 ACME = "/api/levels/acme/"
-RUN = "01JF3ZK8Q2N4V6W8Y0A2C4E6G9"
+RUN, OTHER, UNDO = (f"01JF3ZK8Q2N4V6W8Y0A2C4E6G{n}" for n in (9, 1, "B"))
+NOW = "2026-12-22T14:00:00.000+00:00"
 NO_CHANGE = {f"{module}.undoable": {"changes": []} for module in ("artifacts", "docs")}
 
 
@@ -96,6 +97,30 @@ def test_the_run_that_took_words_back_can_be_undone_but_ctrl_z_does_not_go_round
     undo(real, again)
     assert ok(real.get(f"{ACME}settings"))["promote_words"] == ["Contoso"]
     assert told(real) == [("tenant.set_promote_words", "acme")]  # it is in effect again
+
+
+def test_a_change_that_went_on_with_another_run_s_is_taken_back_as_that_one_s(start):
+    """Its module keeps it by the run that began it, which failed; its report says so."""
+    report = {"undo": OTHER, "project": "orders"}
+    ran = {"run_id": RUN, "operation": "docs.start_project", "status": "success"}
+    kept = {"run_id": OTHER, "operation": "docs.start_project", "artifact": "A1"}
+    listed = {**ran, "about": "The design", "at": NOW, "params": {}, "report": report,
+              "artifacts": ["A1"]}  # fmt: skip
+    undone = {**listed, "run_id": UNDO, "operation": "docs.undo", "params": {"run_id": OTHER}}
+    ended = [listed]
+    up = start({"runs.show": {**ran, "result": {"report": report}}, "runs.kept": {"asks_for": []},
+                "runs.ended": lambda s, **_: {"runs": ended},
+                "artifacts.named": {"artifacts": [{"name": "orders"}]},
+                **NO_CHANGE, "work.undoable": {"changes": []}, "tenant.settings": {"changes": []},
+                "storage.trash_list": {"trash": []}, "docs.undoable": {"changes": [kept]},
+                "docs.undo": {}})  # fmt: skip
+    assert can_be_undone(up.browser, RUN)
+    (told,) = ok(up.browser.get(ACME + "changes"))["changes"]
+    assert (told["run_id"], told["about"], told["undoable"]) == (RUN, "orders", True)
+    undo(up.browser, RUN)
+    assert up.session("acme").dispatched == [("docs.undo", {"run_id": OTHER})]
+    ended.insert(0, undone)  # in a terminal, by the run that its report named
+    assert ok(up.browser.get(ACME + "changes"))["changes"] == []
 
 
 def test_what_went_to_the_trash_over_an_hour_ago_has_no_undo(start):

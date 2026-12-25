@@ -108,6 +108,8 @@ def test_the_server_listens_on_127_0_0_1_with_a_token_no_root_and_no_terminal(d,
         "--ServerApp.open_browser=False",  # in the background
         "--ServerApp.contents_manager_class="
         "toft.notebook.types.jupyterlab.contents.InsideContentsManager",
+        "--AsyncMappingKernelManager.kernel_manager_class="
+        "toft.notebook.types.jupyterlab.kernels.JobsGoOnKernelManager",
     ):
         assert word in pinned
     token = config["IdentityProvider"]["token"]
@@ -164,7 +166,7 @@ def test_stop_stops_them_and_says_so_when_none_runs(d, lab):
 
 def test_a_server_that_stopped_by_itself_is_not_listed_and_its_file_goes(d, lab, home):
     ok(d.dispatch("notebook.start"))
-    lab.stopped.append(77)  # it crashed: its runtime file stays, nothing answers there
+    lab.crashed.add(77)  # its runtime file stays, nothing answers there
     assert ok(d.dispatch("notebook.list"))["servers"] == []
     ok(d.dispatch("notebook.start"))  # a start clears what is stale
     runtime = home / "tenants/acme/temp/notebook"
@@ -243,6 +245,7 @@ def test_a_temporary_folder_a_stopping_server_still_holds_is_refused(d, lab, mon
         raise exc
 
     monkeypatch.setattr(jupyter.shutil, "rmtree", held)
+    monkeypatch.setattr(jupyter, "LET_GO", 0.0)
     e = err(d.dispatch("notebook.start"), "NOTEBOOK_FAILED")
     assert "still holds its temporary folder" in e.message
     assert "toft --tenant acme notebook list" in e.hint and lab.starts == []

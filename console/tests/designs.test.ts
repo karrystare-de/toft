@@ -504,42 +504,73 @@ it('takes lines of its own, gives back the text of one that was refused, and tak
   expect(document.activeElement?.getAttribute('aria-label')).toBe('Add a line for this design')
 })
 
-it('asks before a stage that means the checklist is done, and leads to what is open', async () => {
+it('asks before any later stage while something is open still, names it, and leads to it', async () => {
   const page = await design()
   const stage = (name: string) => page.the('.design-stages button', name)
   await page.press('Alt+I')
-  await page.click(stage('building'))
-  expect(posted(page, 'fields')).toEqual([{ fields: { stage: 'building' } }])
-  await later(1000)
   stage('validated').focus()
   await page.click(stage('validated'))
-  expect(page.the('dialog', '').textContent).toContain('12 checklist lines are still open.')
+  const said = page.the('dialog', '').textContent
+  expect(said).toContain('12 checklist lines are still open.')
+  expect(said).toContain('“validated” usually means that the checklist is done.')
+  expect(said).toContain('Checklist: “The source account is read-only”, “No connection strings or bound values in output”, “Rerunning a window gives the same table”, and 9 more')
+  expect(said).not.toContain('Open questions')
   await later(600)
   await page.press('Alt+F') // the question's, not the page's
   expect(page.all('dialog')).toEqual([])
   expect(page.button('Checklist').getAttribute('aria-current')).toBe('true')
   expect(focused()).toContain('Checklist')
-  expect(posted(page, 'fields').length).toBe(1)
+  expect(posted(page, 'fields')).toEqual([])
   await page.click(stage('validated'))
   await later(600)
   await page.press('Enter')
-  expect(posted(page, 'fields').at(-1)).toEqual({ fields: { stage: 'validated' } })
+  expect(posted(page, 'fields')).toEqual([{ fields: { stage: 'validated' } }])
 })
 
+it('names the open questions first, and of a tick that was just made nothing', async () => {
+  const questions = [{ line: 3, text: 'Which <b>schema</b>?' }]
+  const page = await design(ofDesign({ questions }))
+  await change(line(page, 'The source account'))
+  await page.click(page.the('.design-stages button', 'reusable'))
+  const said = page.the('dialog', '').textContent
+  expect(said).toContain('1 open question and 11 checklist lines are still open.')
+  expect(said).toContain('Open questions: “Which <b>schema</b>?”')
+  expect(said).not.toContain('The source account')
+})
+
+it('asks nothing of a move back, of putting it away or of taking it out again', async () => {
+  const page = await design()
+  const press = async (name: string) => { await page.click(page.the('.design-stages button', name)); await later(1000) }
+  for (const name of ['researching', 'archived', 'building']) await press(name)
+  expect(page.all('dialog')).toEqual([])
+  expect(posted(page, 'fields').map((body) => (body as { fields: { stage: string } }).fields.stage)).toEqual(['researching', 'archived', 'building'])
+})
+
+it('says once what is open: the notice of a move that was made anyway tells only of what is new', async () => {
+  const answers = ofDesign()
+  const open = { code: 'CHECKLIST_OPEN', message: '12 lines of its review checklist are open', hint: null }
+  answers[`POST ${TEXTS}/${ID}/fields`] = { ...DOCS.fielded, warnings: [open, { code: 'SEARCH_BEHIND', message: 'the search is behind', hint: null }] }
+  const page = await design(answers)
+  await page.click(page.the('.design-stages button', 'reusable'))
+  await later(600)
+  await page.press('Enter')
+  expect(page.the('.notice', '').textContent).toContain('the search is behind')
+  expect(page.the('.notice', '').textContent).not.toContain('review checklist are open')
+  // one that was asked nothing of hears all of it
+  await page.click(page.the('.design-stages button', 'captured'))
+  expect(page.the('.notice', '').textContent).toContain('review checklist are open')
+})
+
+/** One with every line of its checklist ticked. */
+const done = () => {
+  const checklist = REALS.design.checklist.map((one) => ({ ...one, ticked_at: one.ticked_at ?? '2026-12-22T14:00:00.000+00:00' }))
+  return { checklist, ticked: checklist.length }
+}
 it('asks nothing of a design whose checklist is done', async () => {
-  const done = REALS.design.checklist.map((one) => ({ ...one, ticked_at: one.ticked_at ?? '2026-12-22T14:00:00.000+00:00' }))
-  const page = await design(ofDesign({ checklist: done, ticked: done.length }))
+  const page = await design(ofDesign(done()))
   await page.click(page.the('.design-stages button', 'reusable'))
   expect(page.all('dialog')).toEqual([])
   expect(posted(page, 'fields')).toEqual([{ fields: { stage: 'reusable' } }])
-})
-
-it('asks nothing between two stages that both mean the checklist is done', async () => {
-  const page = await design(ofDesign({}, { fields: { stage: 'validated' } }))
-  await page.click(page.the('.design-stages button', 'in use'))
-  expect(page.all('dialog')).toEqual([])
-  expect(posted(page, 'fields')).toEqual([{ fields: { stage: 'in_use' } }])
-  expect(page.the('.notice', '').textContent).toContain('stage in use')
 })
 
 it('says which initiatives it belongs to, and puts it in one, in place of the one it was in', async () => {
@@ -573,8 +604,8 @@ it('says which initiatives it belongs to, and puts it in one, in place of the on
 })
 
 /** A design whose moves are answered as the test says so. */
-async function moving() {
-  const answers = ofDesign({}, { fields: { stage: 'captured' } })
+async function moving(about: Partial<Design> = done()) {
+  const answers = ofDesign(about, { fields: { stage: 'captured' } })
   const taken = answers[`POST ${TEXTS}/${ID}/fields`] as (asked: Asked) => object
   const going: ((refusal?: object) => Promise<void>)[] = []
   answers[`POST ${TEXTS}/${ID}/fields`] = (asked: Asked) => new Promise<object>((ok) => {
@@ -616,11 +647,12 @@ it('goes back to the stage it had when that is pressed at once, and moves once f
 })
 
 it('asks for the open lines by the stage that was pressed last', async () => {
-  const { page, press, asked } = await moving()
-  await press('building')
+  const { page, press, asked } = await moving({})
+  await press('researching')
   await press('validated')
-  expect(page.the('dialog', '').textContent).toContain('still open')
-  expect(asked()).toEqual(['building'])
+  expect(page.the('dialog', '').textContent).toContain('“validated” usually means')
+  await press('captured') // the one it has
+  expect([page.all('dialog'), asked()]).toEqual([[], []])
 })
 
 it('shows the stage it has when a move is refused, and why', async () => {

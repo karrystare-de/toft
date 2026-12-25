@@ -651,8 +651,9 @@ class SetFields(DocsChange):
                 assert row is not None  # it was there, and only gc deletes one
                 catalog.set_fields(found.id, {**row.fields, **kept})
         if STAGE in given:  # which says that it changed too
-            set_stage(documents, found, given[STAGE])
-        warnings = documents.tell(found.id) if STAGE not in given else ()
+            warnings = set_stage(documents, found, given[STAGE])
+        else:
+            warnings = documents.tell(found.id)
         now = documents.by_id(found.id)
         assert now is not None  # it was just changed
         report = {

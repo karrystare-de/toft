@@ -51,6 +51,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "artifacts.search": {"text": "raw", "part": True, "wide": True},
     "artifacts.types": {},
     "artifacts.undoable": {},
+    "artifacts.unfinished": {"id": "{design}"},
     "backup.doctor": {},
     "backup.list": {},
     "dataset.facts": {"tables": ["sales.orders", "sales.gone"]},
@@ -78,9 +79,12 @@ CASES: dict[str, dict[str, Any] | str] = {
     "docs.show": {"doc": "{document}"},
     "docs.templates": {},
     "docs.undoable": {},
+    "docs.unfinished": {"id": "{design}"},
     "docs.versions": {"doc": "{document}"},
     "httpapi.connector_schema": {"platform": "http"},
     "mail.connector_schema": {"platform": "owa"},
+    "notebook.list": {},
+    "notebook.reach": {},
     "pipeline.diff": {"name": "daily", "a": 1, "b": 2},
     "pipeline.list": {},
     "pipeline.load": {"name": "daily"},
@@ -113,16 +117,19 @@ CASES: dict[str, dict[str, Any] | str] = {
         "operation": "db.fetch_one",
         "params": {"profile": "app", "sql": "SELECT 1"},
     },
+    "sessions.jobs": {"token": "{session}"},
     "sessions.list": {},
     "sessions.waiting_jobs": {},
     "sessions.running_job": "a child of runs.show and runs.log",
     "storage.browse": {"scope": "raw"},
     "storage.env_status": "a child of runtimes.explain, which another test runs",
     "storage.list": {},
+    "storage.context_choices": "what completion asks: storage's own tests run it",
     "storage.copy_limits": "a child of docs.library_plan",
     "storage.names_profile": {"profile": "app"},
     "storage.read_path": "a child of query.show and query.diff",
     "storage.show": {"scope": "raw", "size": True},
+    "storage.since_made": "a child of docs.start_project and docs.undo",
     "storage.trash_list": {},
     "tenant.list": {},
     "tenant.promote_kinds": {},
@@ -147,6 +154,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "work.initiatives_of": {"things": ["{task}", "{artifact}"]},
     "work.list": {"status": "all", "due": "2026-12-01..2027-01-31", "title": "raw"},
     "work.names": {},
+    "work.read_line": {"line": "Load raw again fri !high #raw", "keep": ["fri"]},
     "work.show": {"task": "{task}"},
     "work.undoable": {},
 }
@@ -251,7 +259,7 @@ def _filled(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator
         ids["design"] = made_design
         ids["initiative"] = billing
         ids |= {"library_file": added.artifacts[0], "file": str(paper)}
-        yield ids | {"run": made.run_id, "job": job.run_id}
+        yield ids | {"run": made.run_id, "job": job.run_id, "session": str(s.token)}
 
 
 def contents() -> dict[str, Any]:

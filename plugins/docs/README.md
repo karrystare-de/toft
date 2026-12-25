@@ -25,7 +25,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.design_baseline` | main | S1 | Mark a version of a design as its baseline, the one agreed on; marking another moves it. |
 | `docs.design_list` | main | S0 | List the designs, each with its projects, its baseline and its review checklist's progress. |
 | `docs.design_remove_line` | main | S1 | Take a line away that was added to a design's checklist; its template's lines stay. |
-| `docs.design_show` | main | S0 | Show a design's template, its baseline, and its review checklist with what is ticked. |
+| `docs.design_show` | main | S0 | Show a design's template, its baseline, its review checklist and its open questions. |
 | `docs.design_tick` | main | S1 | Tick a line of a design's review checklist, or take the tick away again. |
 | `docs.diff` | main | S0 | Compare two versions of a document, or its last version with the one before it. |
 | `docs.doctor` | main | S0 | List what is out of step in the level's documents, each with its fix; --repair fixes it. |
@@ -58,10 +58,12 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.set_kind` | main | S1 | Make a document another kind; its text stays, unless it is still the old template. |
 | `docs.settings` | main | S0 | What a page that edits a document goes by: when to ask for a version, how much it holds. |
 | `docs.show` | main | S0 | Show a document: its text (the draft, when it has one), its kind, fields and tags. |
+| `docs.start_project` | main | S1 | Start a project from a design: the project, its link to the design, and its first tasks. |
 | `docs.templates` | main | S0 | List what a new document can start from: each kind's template, and the five of a design. |
 | `docs.unarchive` | main | S1 | Show an archived document in lists again. |
-| `docs.undo` | main | S1 | Undo one of your last changes: a design's tick, line or baseline, or a log's carried lines. |
+| `docs.undo` | main | S1 | Undo one of your last changes to a design or a daily log, or the start of a project. |
 | `docs.undoable` | main | S0 | The changes that `docs.undo` can still take back, the newest first (screens only). |
+| `docs.unfinished` | main | S0 | What is still open of a design; of any other document there is nothing. |
 | `docs.versions` | main | S0 | List a document's versions, the newest first: when each was kept, its name, its size. |
 
 ## Features
@@ -287,13 +289,49 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     counts the versions after it. A draft is no part of it: `docs save` it first.
   - **The checklist** is a copy of the template's, made with the design: another toft with other
     templates changes no design's. It is not in the text, so a tick makes no version, two pages that
-    tick at once lose nothing, and a `- [ ]` in a design's text is always an open question. A line
+    tick at once lose nothing, and a `- [ ]` under "Open questions" in a design's text is always an
+    open question: `design_show` lists them, and `artifacts.set_stage` warns of them. A line
     keeps its number, and no other line of that design ever gets it: not after one was taken away, nor
     after an Undo or a restore of the level. A design that was made without one (before toft had them,
     by `set-kind`, or of a file) has the system template's, and gets its copy with its first change.
+  - **A project from it.** `docs.start_project` makes a project, links it to the design by
+    `implements`, moves the design to `building` (`--keep-stage` leaves it, and a later stage stays),
+    makes a task of each open question, and writes the project's context package
+    (`toft storage context`). The design's initiatives get the project and its tasks too.
+
+    ```sh
+    toft docs start-project "Orders pipeline" --dry-run      # what it would make
+    toft docs start-project "Orders pipeline"                # the project orders-pipeline
+    toft docs start-project "Orders pipeline" --name work/orders --kind library --leave-out 3
+    toft docs start-project "Orders pipeline" --name orders-2 --bring "My notes on SCN"   # personal's
+    toft docs undo RUN_ID                                    # for an hour: all of it goes back
+    ```
+
+    - The name is the title in kebab case. The kind follows the template: `library` for a data model,
+      `component` for a system, a pipeline or an api; for a decision record you say it. `--leave-out`
+      takes the line of a question to make no task of, as `design-show` gives it.
+    - What of personal's is linked to the design is not copied into the project's folder unless you
+      `--bring` it, by its title or id, once for each. The answer names what was left out
+      (`CONTEXT_PERSONAL_LEFT_OUT`, `personal_left_out`), and never asks.
+    - All of it is made, or nothing. What is not allowed (a name that is taken, say) is refused before
+      anything is made. When a step fails, what was made is taken back, and the project is in the
+      trash. A context package that can't be written is a warning: the rest stands.
+    - After a kill, the same call goes on where it stopped, as it was asked for then
+      (`START_RESUMED`), and so does `toft docs doctor --repair` (`START_UNFINISHED`). While another
+      process is still at it, it is `START_RUNNING`. toft knows what it made by its id: a project
+      that you made under that name meanwhile is yours.
+    - What you did since the kill wins. A stage you moved stays (`STAGE_KEPT`), so does an archived
+      design, and a project you took away is not made again: what is left of the start is taken back.
+      When going on fails, what was there stays; the hint says how to go on, and `docs undo` with
+      the run it names takes a halfway one back at any time.
   - **Undo.** `docs.undo`, with the run that a report gives as `undo`, takes one of these changes back:
-    once, for an hour, and only while what it changed is still so (`CHANGED_SINCE`). `docs.undoable`
-    (hidden) lists the runs whose change it can take back now, those of a log's carried lines too.
+     once, for an hour, and only while what it changed is still so (`CHANGED_SINCE`). Of a project's
+     start that is its tasks, the design's stage and every file in the project's folder: one you
+     added or changed there keeps the project. It looks at all of it first, so a refusal has changed
+     nothing. The project goes to the trash, first, as a program that has its folder open can refuse
+     that. When a later step fails, the next Undo, start or repair does the rest. The design stays at
+     `building` while another project implements it. `docs.undoable` (hidden) lists the runs whose
+     change it can take back now: of a log's carried lines too, and of a start that stopped halfway.
   - **The list** has every design but the archived ones, which `--stages archived` shows. `projects`
     are those with a link `implements` to it. `counts` says how many there are at each stage, and
     `open` how many of the designed ones have a line that is not ticked, whatever `--stages` asks for.

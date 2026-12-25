@@ -61,6 +61,7 @@ FrameKind = Literal["ticket", "request", "batch", "result"]
 MAX_FRAME = 64 * 1024 * 1024  # a report this large belongs in a value file
 EXIT_WAIT_S = 30.0  # how long a worker may take to end its output and exit, once it should
 WORKER_MODULE = "toft.worker"  # what main runs in a runtime: `python -m toft.worker`
+ENDS_WITH_MAIN = "--ends-with-main"  # and what a worker is told that has no job to go on with
 _DRAIN_CHUNK = 64 * 1024
 _RESULT_HINT = "Return large data as the call's value (an Arrow table), not in its report."
 _TICKET_HINT = (
@@ -80,7 +81,7 @@ def worker_argv(
     the interpreter (`storage.env_spawn` puts the runtime's own first). With TOFT_DEBUG=1 in
     main it gets `--debug`: it starts with a clean set of variables, with no TOFT_* to read.
     `ends_with_main`: a one-shot call closes with main (`--ends-with-main`)."""
-    flags = [*(["--debug"] if debugging() else []), *(["--ends-with-main"] * ends_with_main)]
+    flags = [*(["--debug"] if debugging() else []), *([ENDS_WITH_MAIN] * ends_with_main)]
     return [*([] if python is None else [os.fspath(python)]), "-m", WORKER_MODULE, *flags]
 
 

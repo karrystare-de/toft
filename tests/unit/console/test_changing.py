@@ -12,8 +12,9 @@ from toft.console.levels import problem_shown
 from toft.contracts import Issue
 
 REPO = Path(__file__).parents[3]
-CODE = re.compile(r'"([A-Z][A-Z_]+)"')
-TITLED = ("DOCUMENT_", "LIBRARY_FILE_")  # `toft_docs.titled.Words` puts its code before the rest
+CODE = re.compile(r'"(?:\{[a-z.]+\}_)?([A-Z][A-Z_]+)"')
+# `toft_docs.titled.Words` and work's put their code before the rest
+TITLED = ("DOCUMENT_", "LIBRARY_FILE_", "INITIATIVE_")
 
 
 @pytest.fixture(scope="module")

@@ -233,7 +233,7 @@ describe('the page of one', () => {
   })
   it('marks a task of it done, and adds one after the other', async () => {
     const page = await show(billing, {
-      [`POST ${LEVEL}/tasks/status`]: REAL.tasks.done, [`POST ${LEVEL}/tasks/create`]: { title: 'Pay', due: null, repeats: null, ...madeBy(RUN) },
+      [`POST ${LEVEL}/tasks/status`]: REAL.tasks.done, [`POST ${LEVEL}/tasks/add`]: { title: 'Pay', read: [], ...madeBy(RUN) },
     })
     await page.click(page.the('input[type=checkbox]', 'Mark done: Copy the invoices'))
     expect(did(page)).toEqual([['tasks/status', { status: 'done', tasks: [billing.tasks[0]?.id] }]])
@@ -241,12 +241,12 @@ describe('the page of one', () => {
     await page.press('Enter')
     await page.fill('Add a task to it', 'Send')
     await page.press('Enter')
-    expect(did(page).slice(1)).toEqual(['Pay', 'Send'].map((title) => ['tasks/create', { title, initiative: billing.id }]))
-    expect(notice(page)).toContain('Added “Pay” (work.create).')
+    expect(did(page).slice(1)).toEqual(['Pay', 'Send'].map((line) => ['tasks/add', { line, keep: [], initiative: billing.id }]))
+    expect(notice(page)).toContain('Added “Pay” (work.add).')
     expect((document.activeElement as HTMLInputElement).value).toBe('')
   })
   it('gives a title that was refused back', async () => {
-    const page = await show(billing, { [`POST ${LEVEL}/tasks/create`]: refused(400, 'INVALID_PARAMS', 'a title is one line', 'Shorten it.') })
+    const page = await show(billing, { [`POST ${LEVEL}/tasks/add`]: refused(400, 'INVALID_PARAMS', 'a title is one line', 'Shorten it.') })
     await page.fill('Add a task to it', 'Too long')
     await page.press('Enter')
     expect((document.activeElement as HTMLInputElement).value).toBe('Too long')
@@ -254,7 +254,7 @@ describe('the page of one', () => {
   })
   it('names a title that is refused once its reader has left', async () => {
     const page = await show(billing, {
-      [`POST ${LEVEL}/tasks/create`]: () => new Promise((give) => { window.setTimeout(() => { give(refused(400, 'INVALID_PARAMS', 'a title is one line', 'Shorten it.')) }, 300) }),
+      [`POST ${LEVEL}/tasks/add`]: () => new Promise((give) => { window.setTimeout(() => { give(refused(400, 'INVALID_PARAMS', 'a title is one line', 'Shorten it.')) }, 300) }),
     })
     await page.fill('Add a task to it', 'Pay the last one')
     await page.press('Enter')

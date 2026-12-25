@@ -117,6 +117,11 @@ def test_a_long_name_is_read_in_time_that_grows_with_its_length(piece):
         ("token=a%40b+c", "token=<redacted>"),
         ("user=scott/password=hunter2", "user=scott/password=<redacted>"),
         ("opt=password=hunter2", "opt=password=<redacted>"),
+        ("**Password:** hunter2 x", "**Password:** <redacted> x"),  # as Markdown writes them
+        ("- **password**: hunter2", "- **password**: <redacted>"),
+        ("__Password:__ hunter2", "__Password:__ <redacted>"),
+        ("`password`: `hunter2 x` y", "`password`: `<redacted>` y"),
+        ("**`password`**: `hunter2`", "**`password`**: `<redacted>`"),
         ("Authorization: Bearer abcdefgh12345", "Authorization: Bearer <redacted>"),
         ("authorization: Basic dXNlcjpwdw==", "authorization: Basic <redacted>"),
         ("sent Bearer abcdefgh12345 to it", "sent Bearer <redacted> to it"),
@@ -124,6 +129,11 @@ def test_a_long_name_is_read_in_time_that_grows_with_its_length(piece):
 )
 def test_the_value_after_a_secrets_name_is_redacted(text, said):
     assert redact(text) == said
+
+
+def test_backticks_after_a_name_in_code_take_no_more_than_before():
+    said = "the `password=` key of `profiles.toml`"
+    assert redact(said) == "the `password=<redacted> key of `profiles.toml`"
 
 
 # -- connection strings ----------------------------------------------------------------------
@@ -157,6 +167,12 @@ def test_a_connection_string_is_replaced_whole(text):
         "https://x.org/a?b=c@d",  # an @ after the path's ? is not user info
         "rows=3 took=1.2s",
         "see https://example.com/docs",
+        "**Password**\n\nIt is in the vault.",
+        "**Password:**\n- in the vault",
+        "a `password` and a `token`: both",
+        "- `password`: what the user types, `*` for none",
+        "| password | text |\n|---|---|\n",
+        "2 ** 3: **bold** `code`",
     ],
 )
 def test_what_only_looks_like_a_secret_is_kept(text):

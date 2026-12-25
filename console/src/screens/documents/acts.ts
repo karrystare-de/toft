@@ -44,9 +44,11 @@ export function useActs({ level, document, keeper, now }: Page) {
     const said = Object.entries(fields).map(([field, value]) => `${field} ${value}`).join(', ')
     return change(id(), ['fields', { fields }], () => ({ text: `“${title()}”: ${said} (docs.set_fields).` }))
   }
-  /** Move a design to a stage, after a move that is being made: who presses two means the second. */
-  const moveTo = (stage: string) =>
-    inTurn(id(), ['fields', { fields: { stage } }], () => ({ text: `“${title()}”: stage ${inWords(stage)} (docs.set_fields).` }))
+  /** Move a design to a stage, after a move that is being made: who presses two means the second.
+   * `known`: what is still open of it was shown before. */
+  const moveTo = (stage: string, known: readonly string[] = []) => inTurn(
+    id(), ['fields', { fields: { stage } }], () => ({ text: `“${title()}”: stage ${inWords(stage)} (docs.set_fields).` }), { known },
+  )
   const toggleArchive = () => (document.value?.status === 'archived'
     ? change(id(), ['unarchive'], () => ({ text: `“${title()}” is in lists again (docs.unarchive).` }))
     : change(id(), ['archive'], () => ({ text: `Archived “${title()}”: it leaves the lists, and keeps its links (docs.archive).` })))

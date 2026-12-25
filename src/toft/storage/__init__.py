@@ -5,9 +5,11 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from toft.dispatch import ModuleSpec, NameSource
+from toft.dispatch import ModuleSpec, NameSource, Staged
 from toft.storage import (
+    begun,
     browsing,
+    context,
     copying,
     envhandlers,
     handlers,
@@ -15,6 +17,7 @@ from toft.storage import (
     packages,
     projects,
     reading,
+    since_made,
     source,
     updating,
     writing,
@@ -34,8 +37,11 @@ HANDLERS = (
     + packages.HANDLERS
     + envhandlers.HANDLERS
     + lifecycle.HANDLERS
+    + context.HANDLERS
     + updating.HANDLERS
     + source.HANDLERS
+    + since_made.HANDLERS
+    + begun.HANDLERS
 )
 
 # what the shell completes and a terminal lists for a scope field, a project's and its tasks,
@@ -51,6 +57,9 @@ NAMES = {
     "file": replace(_ENTRIES, params={"deep": True}),
     "scope_path": _ENTRIES,
     "dir_entry": replace(_ENTRIES, field="name"),
+    context.PERSONAL_CHOICE: NameSource(
+        "storage.context_choices", key="personal", given=("scope",)
+    ),
 }
 
 MODULE = ModuleSpec(
@@ -59,5 +68,6 @@ MODULE = ModuleSpec(
     HANDLERS,
     catalog=StorageCatalog,
     artifact_types=tuple(ARTIFACT_TYPES.values()),  # each scope a person makes is an artifact
+    stages={ARTIFACT_TYPES["project"]: Staged()},
     names=NAMES,
 )

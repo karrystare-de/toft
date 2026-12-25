@@ -10,6 +10,7 @@ const SHAPES = {
   close: 'M7 7l10 10M17 7L7 17',
   folder: 'M4 19V6h6l2 3h8v10z',
   file: 'M6 3h8l4 4v14H6zM14 3v4h4',
+  putBack: 'M9 5L4 10l5 5M4 10h10.5a5 5 0 0 1 0 10H9',
   link: 'M9 15l6-6M10 6h8v8M6 10v8h8',
 }
 defineProps<{ shape: keyof typeof SHAPES }>()

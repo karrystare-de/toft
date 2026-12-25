@@ -173,7 +173,10 @@ def test_personals_artifact_opens_read_only_in_a_tenant(real, made):
 
 
 def test_each_change_is_a_run_and_its_undo_takes_back_just_that(real, made):
-    here = f"{ACME}artifacts/{made['acme']}"
+    with Session("acme") as s:  # a project, which has a stage
+        (lab,) = s.dispatch("storage.create", scope="lab", kind="project").artifacts
+        s.dispatch("artifacts.tag", id=lab, tags=["by-acme"]).raise_for_error()
+    here = f"{ACME}artifacts/{lab}"
 
     def now() -> dict[str, Any]:
         return ok(real.get(here))["artifact"]

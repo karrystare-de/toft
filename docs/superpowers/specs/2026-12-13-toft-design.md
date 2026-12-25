@@ -730,6 +730,8 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`, with:
   folder only groups the runtimes and the store;
 - `artifact_types`: the artifact types it registers, and `shared_names`: those of them whose
   active artifacts may share a name *(ticket 57)*;
+- `stages`: those of them whose artifacts have a stage, each with the kinds that do and the hidden
+  read that says what is still open of one *(call, ticket 63)*;
 - `connector_configs`: platform → `ConnectorConfig` class. The plugin whose `connector_configs`
   contains a platform owns that platform's feature;
 - `run_store`: set by the module that keeps run history (`runs`); the session injects it;
@@ -1648,6 +1650,23 @@ after it.
   sanitized params, the result contract, and `artifacts` (the ids the operation touched).
 - The Dispatcher writes through the `RunStore` protocol that `runs` implements, injected when
   the session is built.
+- **A run's start is written by itself, and its history is opened once** *(call)*. The start can't
+  wait for the end: a killed call must be seen as left behind, and a restore and an archive read
+  the `running` rows of other processes. No lock may be held while the work runs. But to open and
+  close the catalog for each of the two took half of a short call. Options, with the time of a
+  short call and of one that makes ten (on a Linux runner; before: 4.2 and 35 ms):
+  - A: the call's thread keeps the connection open from its start to its end, for the calls it makes
+    there too, with no transaction between two writes. 3.1 and 12 ms.
+  - B: the session keeps one. It saves the last opening too (1.3 ms), but an idle notebook then has
+    the file open for days, and so has each thread of the console: SQLite's connections belong to
+    their threads, so a restore could not close those before it moves the folder.
+  - C: a read is written at its end only. No quicker than A, and a read that is killed, or runs for
+    an hour, is seen by nobody, a restore included.
+  - D: the start's connection closes without folding SQLite's own log into the file. About half of
+    what A saves on one call, and each call it makes still opens the file twice.
+
+  **A.** A restore closes what its thread keeps open before it renames the folders
+  (`toft.core.catalog.close_kept`), so its own run ends in the history it put there.
 - **Params are sanitized** before storing: secret fields and every bind value are dropped,
   and an `unrecorded` field (a batch's names) is kept as how many it holds. A bind that is a
   constant of a saved document is no secret: a handler says so (`mark_open`), and only the
@@ -1711,6 +1730,29 @@ after it.
   short steps, and starts a thread with `start_thread`. The other is what SQLite calls back (the
   artifacts catalog's functions, db's authorizer): SQLite drops what is raised there and says
   only that the statement failed, so Ctrl-C is answered once SQLite is done.
+- Python drops a Ctrl-C itself, with an `Exception ignored in` on the screen, when it comes in
+  code that Python runs of its own accord: a `__del__`, a weakref's callback, one of the garbage
+  collector's *(found after ticket 53: a source of a billion rows was read on, and a CI job
+  hung)*. While a call runs, `sys.unraisablehook` is therefore toft's. It prints nothing for such
+  a press, and has it raised again once the code that Python broke into goes on. Before that,
+  Python may run more of its own in the same step, such as the `__del__` of all that a list held:
+  it would drop the press again, and each of them would lose its clean-up. But that step may hang,
+  or never end. So after 0.1 s (`STEP_S`) the press is raised in it all the same; in code that
+  dropped it before it waits twice as long each time, up to 1 s. To ask at each step of Python's
+  whether that code goes on takes longer than a small `__del__` does, so toft asks for 10 ms at a
+  time. A thread ends the rest after that: it sends the signal, never after the call. So a press
+  may come some tens of ms late. What the press raised first is what is raised again, so a handler
+  of the person's own is not asked twice; and a press that the work caught is not raised again
+  when an error from its clean-up is dropped later. The hook that was there (pytest's, a
+  notebook's) is told of all else, and is put back as the call ends. So it is in a kernel, in the
+  CLI and in a worker that is told to stop; the console runs its calls in threads, which no signal
+  reaches. SIGTERM is treated the same. Accepted gaps: Python drops a press as ever outside any
+  call of toft's; in the few places in C that tell nobody (the `close()` that Python calls for a
+  file object nobody holds any more); and, once the work has put a hook of its own in place of
+  toft's, while that hook runs, or when it does not tell the one it found. The next press is then
+  the one that is answered. On Windows a `time.sleep` that comes right after such a press ends
+  first: two real signals at the same moment end the process there, so the thread uses Python's
+  `interrupt_main`.
 - A pipeline's write that was committed as Ctrl-C came is the run's all the same: dataset says on
   the exception which version it made (`say_committed`), and the run keeps it in its index and
   links the table to itself before it ends, which Ctrl-C waits for (`unbroken`) *(ticket 85)*.
@@ -4674,8 +4716,9 @@ The expression language and the rule engine in `toft.core`.
   `EXCLUDE_NOT_FOUND` warning that names it and suggests a close column; `summary` lists only
   the columns it skipped.
 - **A group only one side has** is reported whatever its sum (even an all-NULL one).
-- **A failed comparison** (a decimal too wide for `DECIMAL(38, s)` at the wider scale, an
-  overflowing sum) is `SQL_ERROR` with the error's type only and a hint that names `exclude`.
+- **A failed comparison** keeps no value, and its hint names `exclude`: a decimal too wide for
+  `DECIMAL(38, s)` at the wider scale is `SQL_ERROR` with the error's type only, and a sum that
+  overflows is `NUMBER_OVERFLOW` *(ticket 88)*.
 - **Classification** is the strictest of the two tables' lakes.
 - **Params** take lists from Python (`keys=["id"]`); the CLI repeats the flag.
 
@@ -6228,6 +6271,22 @@ then runs `git init` with one first commit. Without git installed it fails with
   linked designs, documents and decisions, and its open tasks with their descriptions (where a task's acceptance criteria go),
   into `.toft/docs/` (git-ignored), refreshed on request and never read back (ADR 0003). The
   copies come from `docs` and `work` through child dispatch.
+  - **Settled when it was built** *(calls, ticket 63)*: any link but `mentions` counts, whichever
+    way it leads. The copy is what the document's page shows, a draft too, with what looks like a
+    secret hidden. toft knows its own files by their first line and touches no other there.
+    "Read-only" is the mark on the file, taken off for the refresh: no lock. A new project has the
+    folder with a line on how to fill it, as its `AGENTS.md` sends agents there. A project whose
+    `.gitignore` does not name the folder is warned of, and toft leaves that file to the owner.
+  - **What is personal's is copied into a tenant's project only when the owner picked it**
+    *(owner, 2026-12-25, ticket 63)*: a document, a design, a decision or a task that is linked to
+    the project, or to a design it implements *(call)*. The box "Start a project" lists them with a
+    box each, not ticked, and says where the copy goes; `toft docs start-project` and
+    `toft storage context` take their names (`--bring`). What is not picked is said by name in the
+    answer, and the folder has no word of it, its title in a link included. The design a project is
+    started from always goes in. The choice is kept with the project in storage's catalog, never
+    read from the folder (ADR 0003): a refresh brings the same ones and no new one, `--take-out`
+    takes one out again, and a start that is gone on with after a kill keeps it. A copy says in its
+    first lines that it is personal's. In personal's own projects everything linked is copied.
 
 `uv run` installs the `dev` group the first time a task runs, from the index, as projects
 always do. A project's environment never installs from the package store *(owner: strict
@@ -6263,7 +6322,7 @@ project's venv and variables.
 | `storage.project_status SCOPE` | S0 | Python, packages, outdated ones, git branch and changes, and the last lint and test results |
 | `storage.command SCOPE ARGV...` | S2 | main's escape hatch: runs one command in the project's folder, recorded. uv and git stay on its PATH, so `command -- uv ...` goes around `storage.uv`'s refusals: that is what an escape hatch is for, and why it is S2 and recorded |
 | `storage.open SCOPE` | S0 | opens the project in VS Code |
-| `storage.context SCOPE` | S1 | writes the context package |
+| `storage.context SCOPE [--bring NAME] [--take-out NAME]` | S1 | writes the context package; `--bring` and `--take-out` say what of personal's goes into it |
 | `storage.project_update SCOPE [--dry-run]` | S1 | adds the template's missing parts to an existing project |
 
 - **They run with the project's clean environment** and record the exit code. The task-based
@@ -6565,7 +6624,7 @@ Every step is also a direct function, but the sources, `write` and `var`.
 | Cleaning | `trim` (all text or named columns), `blank_to_null`, `fill_null`, `standardize_case`, `dedupe(keys, keep="first"\|"last", order_by)`, `drop_empty_rows` |
 | Rows | `filter(expr)`, `sort`, `limit`, `top_n(n, by, per=keys)`, `sample` |
 | Combining | `join(left, right, on, how=inner\|left\|full\|anti\|semi)`, `union(by_name=True)`, `lookup(column, mapping, on_missing=error\|null)`, or `lookup(input, table, column=..., key=..., value=...)` with a second input to look in |
-| Shape | `group_by(keys).agg(...)` with `rollup=True` / `cube=True` / `grouping_sets=[...]` and a `level` column, `pivot`, `unpivot`, `explode(list column)` |
+| Shape | `group_by(keys, agg={out: "sum(x)"})` with `rollup=True` / `cube=True` / `grouping_sets=[...]` and a `level` column, `pivot(on, values, agg)`, `unpivot(columns, name, value)`, `explode(list column)` |
 | Analytics | `window` with `row_number`, `rank`, `dense_rank`, `lag`/`lead`, `first`/`last`, cumulative `sum`/`count`/`min`/`max`/`product`, moving average; `ratio_to_total(col, per)`; `pct_change(col, order_by, per)`; geometric mean (`geomean`), compound growth (`cagr`) |
 | JSON | `json_flatten(col, prefix)`, `json_explode(col, path)` |
 | XML | `xml_get(col, path)`, `xml_explode(col, path, fields)`: parsed in Python with `defusedxml`; paths are an XPath subset (element steps, `//`, `@attr`, `text()`) |
@@ -6609,6 +6668,67 @@ example.
   which reads the whole table, may have it.
 - **A join that makes more rows than both its inputs have** is a `ROWS_MULTIPLIED` warning: that
   comes only of a key that is in each of them more than once.
+
+**Settled when it was built *(ticket 88, calls)*: shape and analytics.** The plugin's README has each
+step's args, the functions and an example.
+- **`agg` and `outputs` hold one call each, and nothing around it.** What the call takes is an
+  expression over one row, compiled as any other; what is made of the result goes in an `add` step.
+  An op names such args in `Op.calls`, so a wrong function, column or variable in one is refused as
+  the pipeline is saved. *Rejected:* aggregates in the row language, where `price - sum(price)` would
+  have to say over which rows. `toft.core.dsl` knows their names, to say where they belong.
+- **A call that names no column is refused.** `count("Unit price")` is a text to an expression, and
+  would count every row without a word. The hint gives the `rename` that makes the column one an
+  expression can write. *Rejected:* a way to quote a column in an expression, which every step's
+  language would need.
+- **A condition that names no column, no variable and no lookup is refused too** *(2026-12-25)*, as a
+  pipeline is saved, in a run and in a direct function. It is the same for each row, and nearly
+  always a column's name in quotes: `"Trạng thái" == 'open'` made a `filter` drop every row, and
+  `!=` keep every row, without a word. The language says which conditions those are
+  (`Expression.constant_conditions`), and `expression_op`, by which every op with expressions is
+  made, refuses them, in calls over many rows as well; the `check` step does it for its `expect`
+  rules. The hint is that of a call that names no column.
+  - *Two constants that no column is called as* (`1 == 1`, `'a' == 'b'`) are refused as well. As a
+    pipeline is saved its columns are often not known (a lake's are once it is read), so toft can't
+    tell such a text from a column's name; and a heading with one wrong accent is just such a text.
+    Nothing is lost: what is always true can be left out, and a switch is a variable.
+  - *What stays:* a constant as a value; a condition with a variable or a lookup, which may differ
+    in the next run, and whose text may name the column it picks
+    (`case(:by == 'region', region, country)`); and a text beside a column, `status == "amount"`,
+    which may be a value.
+  - *A pipeline saved before* with such a condition opens with a warning, and is refused as it runs.
+  - *Rejected:* refusing it in `parse`. That knows no columns, so its hint could not name the one that
+    was meant, and `dataset.check` and contracts read their rules by it: a stored rule means what it
+    meant. They take such a rule still.
+- **No aggregate is DuckDB's own where that gives another number.** The median of a DECIMAL
+  drops a digit (19.99 and 20.00 make 19.99), an average is a DOUBLE, and a sum of DOUBLEs differs
+  from run to run on several threads. So `avg` and `median` of whole numbers and decimals are
+  decimals, worked out digit by digit and rounded once, half away from zero: `avg` with ten places
+  more than its values (fewer where less than 18 digits would be left before the point), `median` with
+  one. DOUBLEs are added in the rows' order with Kahan's sum. Of values that are equal and not the
+  same, 0.0 and -0.0 or two NaNs, `min`, `max`, `median` and the keys always give one. `geomean`,
+  `product`, `cumprod`, the ratios and the growth rates are DOUBLEs.
+- **A sum is a BIGINT, a DECIMAL of 38 digits or an error.** DuckDB's sum of whole numbers is a
+  HUGEINT, which a Parquet file keeps as a DOUBLE. An overflow is `NUMBER_OVERFLOW` in all SQL of
+  toft.
+- **`level` is the bits of `GROUPING(keys)`,** the last key's the lowest: 0 is a plain row. A
+  subtotal comes after its rows, and a null key before the subtotal. A key or an output called
+  `level` is refused beside a roll-up.
+- **A pivot's `values` are values of `on`, which the owner lists,** and not the column to add up, as
+  it is in pandas: that one is in `agg`. A column's name must be written by somebody
+  (`COLUMN_NOT_NAMED`). A row whose value is not listed fails the step (`VALUE_NOT_LISTED`): left
+  out, its amount would be missing and nobody would see it. *Rejected:* a column for the rest, which
+  no later step would know to add.
+- **No row goes missing:** `explode` keeps the row of an empty or null list, with a null, and
+  `unpivot` keeps nulls. A `filter` after it says so when they are not wanted.
+- **`window` breaks ties by the rows' order,** so `lag` and a running total have one answer; `rank`
+  and `dense_rank` go by `order_by` alone. `descending` is `sort`'s, which the ticket did not name.
+  `first`, `last` and the aggregates are those of the whole group, not of the rows so far.
+  `cumcount` counts from 1, as `row_number` does; pandas' counts from 0.
+- **What has no value is null:** a ratio to a total of 0, a change from 0 or beside a null, and a
+  growth from a start, or over periods, not above 0. A change is a part: 0.1 is 10 %.
+- **Sizes.** On 1,000,000 rows of ten columns each step took 0.5 to 5 s and held 1.2 GiB at most, and
+  four runs of one step gave the same bytes. A pivot goes through DuckDB's `PIVOT ... IN`: with a
+  `FILTER` for each value, 300 values did not finish.
 
 **Settled when it was built *(ticket 89, calls)*: slices and variables.** The plugin's README has
 the args and an example.
@@ -7424,12 +7544,40 @@ whatever ends it.
   screen embeds it, with the jobs sidebar beside it.
 - **Embedding *(owner)*.** The console starts JupyterLab with a token of its own and serves it
   through the console's address, so the console's token and Host and Origin validation
-  cover it; only the console may frame it (`frame-ancestors`).
+  cover it; only the console may frame it (`frame-ancestors`). How *(calls, ticket 48)*:
+  - **An address for each level**: the console's server listens on `127.0.0.1` at one more port for
+    each level whose JupyterLab a page shows, and hands all that comes there on, web sockets too. The
+    same cookie, Host and Origin validation cover it. JupyterLab keeps its own port and token, which
+    the server puts on what it hands on and takes out of what comes back; the browser never has it.
+  - **Not a path of the console's own address** (`/lab/LEVEL/`), which needs no port: what a cell writes
+    runs as a script in JupyterLab's page. There it read the console's page and every level's
+    answers, in Edge, and JupyterLab needs scripts of a kind that the console's policy refuses. On a
+    port of its own the console and every other level's JupyterLab refuse it.
+  - **The page around it**: `/lab/LEVEL`, of the console's own address, frames that port and nothing
+    else, so the console's policy names no port (see "Security").
+  - **What the two pages tell each other**: a script that the server puts into JupyterLab's page says
+    which notebook is in front and what is not saved, and hands over the console's keys: `Ctrl+K`,
+    `Ctrl+Shift+Space`, `Alt+1` to `Alt+9`, and `Alt+E`, which leaves the frame. Every other key is
+    JupyterLab's. It can come from a cell too, so the console takes nothing else from it.
+  - **It stays while the console's page does**: a level that is left keeps its frame, hidden and out
+    of reach, with its unsaved cells. Stopping it saves first and names what can't be saved. What
+    ended by itself is never started again without a word, and one that was stopped, here or in a
+    terminal, not by the screen alone for as long as this console runs. JupyterLab's own *Shut Down*
+    is not in its menu there: it asks less, and leaves a box over the page that nothing closes.
+  - **Silence is not an end.** A JupyterLab that gives no answer now (a busy computer, or one that
+    wakes up) may hold a cell's result. So it answers, or it runs and gives no answer, or it is gone,
+    and only its process says which: by its id and the time it began, as a runtime's is told. While
+    it gives none its frame stays, the screen says so, nothing is started beside it
+    (`NOTEBOOK_SILENT`), and Stop ends its process.
 - **VS Code.** `notebook.open --vscode` (and a console button) opens the tenant's `notebooks`
   scope in VS Code, with main's Python as the kernel and the tenant set. Both editors work on
   the same notebook files.
 - **Sessions.** A notebook starts with `toft.init()` and resumes after a kernel restart (see
-  "Sessions").
+  "Sessions"). JupyterLab interrupts a kernel before it ends it, on a restart, a shutdown and its own
+  end alike, which cancels the job its cell waits for. So a tenant's JupyterLab has a kernel
+  manager of toft's: a kernel whose job runs is ended at once, as a killed one is, and the job goes on.
+  An open cursor is no job, as it ends with its kernel: that one is ended as JupyterLab does.
+  "Interrupt Kernel" cancels it still *(call, ticket 48)*.
 - **Jobs.** A cell that calls a runtime operation starts a job. JupyterLab's sidebar in the
   console lists the session's jobs live; in VS Code the cell shows a job line that updates
   while the job runs. The Runs and jobs screen lists every job.
@@ -7482,11 +7630,10 @@ CLI stays for small lookups, record changes and triggers.
   first, the owner's other programs) is in the console's README.
 - **A strict policy for its own pages** *(ticket 46)*: scripts, styles and requests of its own origin
   alone, no page inside it, and none around it (`frame-ancestors 'none'`).
-- **Its one opening is for a PDF of the library** *(owner, ticket 53)*, shown in the browser's own
+- **Its first opening is for a PDF of the library** *(owner, ticket 53)*, shown in the browser's own
   viewer inside the page: `frame-src http://127.0.0.1:PORT/pdf/`. That path serves `/pdf/LEVEL/ID` and
   nothing else, and only a file whose first bytes are a PDF's, as `application/pdf` with `nosniff`;
-  any other is refused there. It is the one answer that may be framed, and by the console alone
-  (`frame-ancestors 'self'`). It needs the cookie as every address does. No wider than that: with
+  any other is refused there. It may be framed by the console alone (`frame-ancestors 'self'`). It needs the cookie as every address does. No wider than that: with
   `'self'` a page could frame any answer of the console, and a file that is no PDF would run as one of
   its pages.
   - A `sandbox` on the frame or on the answer switches the browser's viewer off, so there is none.
@@ -7496,6 +7643,15 @@ CLI stays for small lookups, record changes and triggers.
     and only while the focus is in the PDF, where that click puts it. The other site gets no
     referrer and no hold on the console.
   - Without a viewer, or with one that is switched off, the page offers Download and a tab of its own.
+- **Its second is for JupyterLab** *(ticket 48)*: `frame-src http://127.0.0.1:PORT/lab/`. That path serves
+  `/lab/LEVEL`, a page with one frame in it and no script, whose own policy lets it show that level's
+  JupyterLab address and nothing else. No other answer of the console may be framed. Its own address
+  keeps JupyterLab apart from the console, but for one thing: a page in a frame may put another in the
+  place of the whole tab, and a cell's saved output did so as its notebook was opened. So that frame has
+  a `sandbox` that allows everything else a page may do, windows and downloads too, and no
+  `allow-top-navigation`, not by a click either. In Edge that cost one thing: the browser shows no
+  PDF inside a sandboxed frame, so JupyterLab's own PDF tab is blank there, and *Open in New Browser
+  Tab* shows it. A window that is opened from there has no sandbox.
 - **Files in and out** *(calls, ticket 53)*. A file that a page sends is a body of its own, up to
   `max_copy_bytes`: a line that says what it is, then its bytes. It is read as it comes, at most 4 MiB
   ahead of the disk, into the level's `temp` folder, and nothing stays when it is stopped or the page
@@ -7657,7 +7813,8 @@ criteria of the tickets that were still open.
     take back can't be, that press changes nothing: one notice names what is newer (two by name, then how
     many more) and what the next press takes back, and that press does it.
   - **What takes one back.** A module that keeps what its changes replaced says so (`<module>.undoable`,
-    hidden, beside each `<module>.undo`). Of the others the console itself remembers, by the call's run,
+    hidden, beside each `<module>.undo`), by the call's run; one that went on with what another run began
+    names that run in its report (`undo`). Of the others the console itself remembers, by the call's run,
     the thing as it was and as the call left it: its id, name, status and content (of a long text its
     checksum), and one table (`console/backs.py`) says which call puts back what was. So is taken back: a
     document or library file that was made, renamed, changed in kind, field or source, archived, deleted or
@@ -7672,9 +7829,10 @@ criteria of the tickets that were still open.
     after the other.
   - **An undo is no change to go back through.** `<module>.undo` is told by its name, and any other call
     that takes one back by the console's memory.
-  - **An end, or tried again.** Some refusals are an end: `CHANGED_SINCE` and its kin, which the server
-    lists and says with the refusal (`over`). The change is let go then, and the next press is about the
-    one before it. After any other refusal (`CATALOG_BUSY`) the next press tries the same change again.
+  - **An end, or tried again.** Some refusals are an end: `CHANGED_SINCE` and its kin (the thing is in the
+    trash, archived or gone), which the server lists and says with the refusal (`over`). The change is let
+    go then, and the next press is about the one before it; the page of its run may still undo it, once
+    the thing is back. After any other refusal (`CATALOG_BUSY`) the next press tries the same change again.
     When the level's changes can't be read, the press says that it can't tell, and changes nothing.
   - **One at a time.** "Undoing …" shows at once. A press waits for what is still being sent, and for the
     undo before it, and says so. One that was made before a refusal or a question could be read does
@@ -8255,8 +8413,11 @@ starts that time again *(owner, ticket 56)*.
     stays behind, as the versions do.
   - **The baseline and the ticks** are each a recorded change with an Undo for an hour. Who ticked
     is not kept: a level has one owner.
-  - **A stage that means the checklist is done** (`validated`, `reusable`, `in_use`) asks first
-    while lines are open, and never refuses.
+  - **Moving ahead with something open** *(widened in ticket 63)*: a design that moves to any later
+    stage with open questions or open checklist lines moves, and `artifacts.set_stage` warns which
+    they are. The console shows them first, with a "Move anyway" button. An **open question** is an
+    unticked checklist line under a heading "Open questions" of the text (the draft's, when there is
+    one). Only an idea, a design and a project have a stage.
   - **An idea becomes a design** with a link `derived_from`, and with what it says first put under
     Context. The idea stays as it is. Any document can be the start, one of personal's too.
 - **Start a project from this design:** creates a project of the right kind, linked to the
@@ -8266,6 +8427,34 @@ starts that time again *(owner, ticket 56)*.
     owner can leave some out;
   - names the project from the design's title in kebab case (lowercase, hyphens), which the
     owner can change before it is created.
+- **Settled when starting a project was built** *(calls, ticket 63)*:
+  - **The steps, in this order:** everything is looked at and refused first (the name, each task);
+    then the project, its link, the design's stage, the tasks, and the context package.
+  - **What a start made is known by its id,** never by a name, a title or a time, which the owner
+    may have given to something else. The project's id is chosen before it is made, and work says the
+    tasks' by the start's run; the docs catalog keeps both.
+  - **When a step fails,** or the owner stops it, the call takes back what it made, and the project
+    goes to the trash. Only the package can fail alone: the project stays, with a warning that says
+    how to write it.
+  - **When the computer stops halfway,** the docs catalog knows what was asked for, and the Design
+    page says what of it is there. The same call goes on with it, or `toft docs doctor --repair`
+    does. What an earlier call made is not taken back as a later one fails: the refusal says what
+    there is, how to go on, and how to take it back (`toft docs undo RUN`, at any time).
+  - **What the owner did meanwhile wins.** A stage they moved stays, an archived design stays
+    archived, a project they took away is not made again (what is left of the start goes too), and an
+    archived initiative gets nothing. The answer says each.
+  - **Undo** takes back the whole start for an hour. It looks at everything first, and refuses with
+    nothing changed once a task of it, the design's stage or a file of the project is not as toft
+    left it, or while a program has the project's folder open. Undo never moves a design back that
+    another project implements.
+  - **A design that is at `building` or further** keeps its stage.
+  - **The project and its tasks join the design's initiatives.** The dialog says so.
+  - **A question becomes a task** with the question as its title; what stands under it is in the
+    description. One that looks like it holds a secret is refused, with its line.
+  - **The page starts one project per design.** Once a project implements it, its button leads there;
+    `toft docs start-project` starts another.
+  - **What is personal's goes along only when it is ticked** *(owner, 2026-12-25, ticket 63)*: see
+    "The context package" under "The project template".
 
 ## Work: tasks, initiatives, the schedule and the day *(owner)*
 
@@ -8308,7 +8497,32 @@ starts that time again *(owner, ticket 56)*.
   - **There is no delete.** A task is dropped, or its artifact is archived, which takes it and its
     subtasks out of every list and count. An archived one takes no change (`TASK_ARCHIVED`) until
     it is active again.
-  - **Several tasks** get one status at once (500 at most), all of them or none.
+  - **Several tasks** get one status, day or priority at once (500 at most): one change, one run, one
+    undo, and a dry run. All of them change or none.
+- **Settled when a line's end and many at once were built** *(calls, ticket 136)*:
+  - **One reader** has the words at a line's end: `work.read_line`, hidden and recorded nowhere.
+    `work.add`, the console's one-line adds and the capture ask it; what it says of a line is what
+    counts, so a page shows its answer and works nothing out. The day is `day_at_end` of
+    `toft.core.days`. `work.create` reads nothing off a title.
+  - **In doubt a word stays in the title,** with all before it: after a word such as `by`, `for`,
+    `last` or `-`; a weekday, `today` or `tomorrow` with a capital, which may be a name; `mon`, `sun`
+    and `thu` in a line with letters that English has not got; a day that is over (one without a
+    year is the nearest of its date here, before today or after it; a date field means the next);
+    two days, or two priorities; a tag without a letter; the first word. `keep` names words its
+    writer put back. `leave` has it say a day or a priority that stays in the title, as a note's does.
+  - **What showed is what is saved.** The reading says the day it is of (`read_on`), and the add
+    takes it back: `fri` that was read at 23:59 is the same Friday after midnight. A page sends it
+    only with the very line that its chips are of. Its notice says each word that was taken, as
+    Enter may come before a chip.
+  - **What was seen.** A list says each task's `edit`, and a change to many takes it as `seen`. One
+    that changed since, or was archived or undone, is left and told, and the rest goes through. A new
+    title or tag does not count, as those are the artifact's and say nothing against the change.
+    Without `seen`, one that takes no change refuses them all.
+  - **A repeating task that gets a day with others** goes to its rule's first day from then on, and
+    the days passed over use a `COUNT` up, as when it is done late. When its rule ends before, it is
+    left and told. Alone (`work.update`) it takes any day, and its rule stays.
+  - One that is done or dropped takes no day and no priority. **"All late to"** takes what was due
+    before today at this computer and is to do, but not what waits on others.
 - **An initiative** is a piece of work with a goal (a migration, a report series): a goal,
   status, dates and level. Its page gathers the tasks, documents, designs, projects, lake
   tables and runs linked to it. No milestones, timelines or risk registers in v1. "Project"
@@ -8580,7 +8794,11 @@ Writing the tickets raised these questions; the owner accepted each answer.
   owner sets; it is dropped by `dropped` (a task) or by deleting it (an inbox item). Each
   finished review is kept as a document of kind `review`.
 - **Starting a project from a design** is `docs.start_project`, which child-dispatches
-  `storage.create`, `artifacts.link`, `work` task adds and `storage.context` under one run.
+  `storage.create`, `artifacts.relink`, `artifacts.set_stage`, `work.create_for` (all the tasks, or
+  none) and `storage.context` under one run. Going on and Undo ask `storage.since_made` what the
+  owner did in the project since, and `work.undo_for` takes the tasks back. A project that was
+  killed as it was made has files and no scope: they are known by what storage wrote down before
+  the first of them, and going on makes them anew, or `storage.clear_begun` takes them away.
   The kind defaults from the template (system, data pipeline, API: `component`; data model:
   `library`; decision record: the owner picks), and the owner can change it.
 - **`.ics` import** parses with `icalendar`, a pure-Python library in the `schedule` plugin's

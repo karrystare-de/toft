@@ -57,12 +57,17 @@ class Making:
     stopped_making: bool = False  # Ctrl-C came while one was made: it may be there or not
 
     def begin(
-        self, titles: Iterable[str] = (), renaming: Mapping[str, list[str]] | None = None
+        self,
+        titles: Iterable[str] = (),
+        renaming: Mapping[str, list[str]] | None = None,
+        change: str = "",
     ) -> None:
         """Say what is to come: new ones with these titles, and per old one its title from now on,
-        and the one to give it back."""
+        and the one to give it back. `change`: the run another module names it by."""
         self.begun = True
-        left = Left(making=list(titles), titles=dict(renaming or {}), of=self.its.TYPE)
+        left = Left(
+            making=list(titles), titles=dict(renaming or {}), of=self.its.TYPE, change=change
+        )
         with self.its.to_write() as catalog, catalog.transaction():
             catalog.begin(self.run_id, stamp(clock.now()), left)
 
@@ -144,10 +149,26 @@ def stopped(
     have no row: of a title it was making, and made since it began."""
     for row in begun:
         if left_halfway(row.begun_at):
-            making = row.left.making
-            its = [
-                one["id"]
-                for one in without_row
-                if one["name"] in making and one["created_at"] >= row.begun_at
-            ]
-            yield Stopped(row, tuple(its))
+            yield stopped_one(row, without_row)
+
+
+def stopped_one(row: BegunRow, without_row: Collection[Mapping[str, Any]]) -> Stopped:
+    its = (
+        one["id"]
+        for one in without_row
+        if one["name"] in row.left.making and one["created_at"] >= row.begun_at
+    )
+    return Stopped(row, tuple(its))
+
+
+def end_stopped(its: Titled[Any], change: str) -> None:
+    """Take back what was made halfway for `change`, or was being taken back, by a call that its
+    module knows is over: at once, where the doctor waits to see that."""
+    with its.to_write() as catalog:
+        begun = [row for row in catalog.begun() if row.left.change == change]
+        rowed = set(catalog.ids(its.ROW)) if begun else set()
+    if not begun:
+        return
+    without = [one for one in its.find(False, status="all", wide=True) if one["id"] not in rowed]
+    for row in begun:
+        stopped_one(row, without).put_right(its)

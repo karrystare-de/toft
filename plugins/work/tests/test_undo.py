@@ -41,7 +41,6 @@ DOORS = {
     "a tag": lambda s, task: artifact(s, "tag", id=task, tags=["mine"]),
     "a tag less": lambda s, task: artifact(s, "untag", id=task, tags=["old"]),
     "an artifact's description": lambda s, task: artifact(s, "describe", id=task, text="Words"),
-    "a stage": lambda s, task: artifact(s, "set_stage", id=task, stage="captured"),
     "archived": lambda s, task: artifact(s, "set_status", id=task, status="archived"),
     "a link": lambda s, task: artifact(
         s, "link", source=task, type="used_by", target=new(s, "Another")

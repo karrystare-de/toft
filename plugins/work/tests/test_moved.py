@@ -69,6 +69,8 @@ def test_each_kind_of_work_moves_it(s, billing):
     assert moved(s, billing) == "Made"
     task = new(s, "Load erp", initiative=billing)
     assert moved(s, billing) == "“Load erp” was added"
+    ok(s.dispatch("work.add", line="Pay the last one fri", initiative=billing))
+    assert moved(s, billing) == "“Pay the last one” was added"
     ok(s.dispatch("work.update", task=task, due="fri"))
     assert moved(s, billing) == "“Load erp” changed"
     ok(s.dispatch("work.set_status", status="waiting", tasks=[task], waiting_for="the DBA"))

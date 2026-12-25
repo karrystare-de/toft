@@ -1,7 +1,7 @@
 // The changes a page makes of documents and of library files: each a run of its own, one at a time,
 // with a notice and its Undo.
 import { type Failure, inLevel, post } from '../../api'
-import { useInTurn, useOneAtATime } from '../../changes'
+import { butFor, useInTurn, useOneAtATime } from '../../changes'
 import { attempt, changed, tell } from '../../notices'
 import { takenBack, type Told, type Undo } from '../../undos'
 import { flushed } from './keeper'
@@ -26,6 +26,8 @@ interface How {
   rewrites?: boolean
   /** Shows why it was not done, in place of a notice. */
   refused?: (failure: Failure) => void
+  /** Warnings that were shown before it was asked for. */
+  known?: readonly string[]
 }
 type Within = <T>(make: () => Promise<T>) => Promise<T>
 
@@ -36,14 +38,14 @@ export function useDocumentChanges(level: () => string, then: () => Promise<unkn
   const queued = useInTurn()
   /** Do one of `id`, after the one that is being made; `said` tells what was done, from its answer.
    * True when it was done. */
-  function inTurn<T>(id: string, [what, given]: Step, said: (answer: T) => Said, { first, rewrites, refused }: How = {}): Promise<boolean> {
+  function inTurn<T>(id: string, [what, given]: Step, said: (answer: T) => Said, { first, rewrites, refused, known = [] }: How = {}): Promise<boolean> {
     const there = level() // where it was made, wherever the reader is by the time of an undo
     const within: Within = rewrites ? rewriting : (make) => make()
     return queued(() => within(async () => {
       let answer: (T & Told) | undefined
       const done = await attempt(async () => {
         await first?.()
-        return (answer = await post<T & Told>(inLevel(there, of, id, what), given))
+        return butFor(known, answer = await post<T & Told>(inLevel(there, of, id, what), given))
       }, refused)
       if (done && answer) {
         const { text, same } = said(answer)
