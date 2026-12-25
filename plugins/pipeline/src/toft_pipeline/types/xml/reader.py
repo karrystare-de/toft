@@ -294,7 +294,8 @@ def _parser() -> Callable[[pa.Buffer, _Paths | None, _Paths, Found], _Document |
             parser.close()
             if declares and any(match[1] for match in _ENTITY.finditer(text)):
                 raise _NotFilledIn
-        except ParseError:
+        except ParseError as exc:
+            exc.with_traceback(None)  # ElementTree keeps it where it raised it, with what is there
             found.broken += 1
         except (DefusedXmlException, _NotFilledIn):
             found.unsafe += 1

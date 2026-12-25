@@ -4,6 +4,7 @@ in a pipeline, which must give the same."""
 
 from __future__ import annotations
 
+import gc
 import time
 import warnings
 from collections.abc import Mapping
@@ -396,6 +397,19 @@ def test_a_text_that_many_elements_wait_for_in_vain_takes_no_minutes():
     began = time.perf_counter()
     assert documents.read(pa.py_buffer(text.encode())) == documents.none
     assert time.perf_counter() - began < 20 and documents.found.too_much == 1
+
+
+def test_a_document_is_let_go_of_as_soon_as_it_is_read():
+    """What Python's collector finds later may be gigabytes by then."""
+    documents = reader.Documents(None, [read_path("x", "//b")])
+    gc.collect()
+    gc.disable()
+    try:
+        for text in (ORDER, "<a><b>1</b></a>", "<a><b>", nested(300), LAUGHS):
+            documents.read(pa.py_buffer(text.encode()))
+        assert not [one for one in gc.get_objects() if isinstance(one, reader._Document)]
+    finally:
+        gc.enable()
 
 
 def test_many_fields_that_a_document_does_not_have_cost_it_nothing(lakes):

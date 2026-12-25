@@ -473,8 +473,10 @@ say which group a row is in; without it all rows are one.
   another would give 16 times the text it holds (`xml_size`).
 - **The encoding that a document declares is not looked at,** as the column is text already. Bytes
   in UTF-8 are made text in a `sql` step before: `SELECT * REPLACE (decode(body) AS body) FROM input`.
-- **The steps run in Python,** in the run's own process, so they take longer than one in DuckDB:
-  MEASURED
+- **The steps run in Python,** in the run's own process, so they take longer than one in DuckDB.
+  A million documents of 130 bytes took 70 s. A thousand of 1 MB took 95 s with `xml_get`, and 275 s
+  with `xml_explode`, which made 12 million rows of them with five fields each. Neither held more than
+  some 200 MB. Leave out the rows you don't need in a `filter` before.
 
 *Your own SQL.*
 

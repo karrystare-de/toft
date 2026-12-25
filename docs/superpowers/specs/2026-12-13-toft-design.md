@@ -6818,7 +6818,11 @@ paths and an example.
 - **A batch has at most 10,000 rows and some 16 MiB,** coming in and going out: 10,000 rows of 1 MB
   are 10 GB. `toft.core.arrow.parquet_reader` reads a step's file so, for these steps and for
   `dataset.write` alike; no dataset scanner is in it.
-- **Sizes.** MEASURED
+- **Sizes.** On a busy computer, in one thread: 1,000,000 documents of 130 bytes in 70 s, some half
+  of it to make a parser for each; 1,000 of 1 MB in 95 s (`xml_get`) and 275 s (`xml_explode`,
+  12,000,000 rows of five fields). The memory grew by 40 to 200 MiB. One document of 50 MB takes a
+  second when it is one text, up to 50 s when it is 12 million elements, and up to 900 MB with
+  3 million attributes in one element. 100,000 levels are refused in a second, a billion laughs at once.
 
 ### Execution
 
