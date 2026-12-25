@@ -125,7 +125,7 @@ async function opened(ended?: Started): Promise<void> {
       <p v-if="!empty" class="muted small">An initiative is a piece of work with a goal. It moves when something that belongs to it does: a task, a document, a run.</p>
     </template>
     <CallBox
-      v-if="adding" :level="level" operation="work.initiative_create" title="New initiative" :filled="{}" :shown="['start', 'end']" act="Make it" stays
+      v-if="adding" :level="level" operation="work.initiative_create" title="New initiative" :filled="{}" :shown="['start', 'end']" does="Make it" stays
       :said="made" :then="opened" @done="adding = false"
     >
       <p class="muted">A name and a goal are needed. Link the rest from its page.</p>

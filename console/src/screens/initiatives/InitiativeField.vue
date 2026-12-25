@@ -59,7 +59,7 @@ followLost(its, () => box.value) // the button goes with its line
     <span v-if="its && !its.length && !picking" class="muted">none</span>
     <PickOne
       v-if="picking" v-model="picked" :level="level" :making="making" label="Part of its name" none="Pick an initiative" type="initiative" own
-      :act="others.length ? `In place of ${listed(others.map(nameOf))}` : 'Put it in'" :not="others.length ? null : already"
+      :does="others.length ? `In place of ${listed(others.map(nameOf))}` : 'Put it in'" :not="others.length ? null : already"
       :other="others.length ? `Beside ${others.length > 1 ? 'them' : 'it'}` : undefined" :not-other="already"
       @pick="put($event, true)" @other="put($event, false)" @cancel="close"
     />

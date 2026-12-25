@@ -157,7 +157,7 @@ const facts = computed(() => {
       </div>
       <CallBox
         v-if="editing" :level="level" operation="work.initiative_update" title="Edit the initiative" :filled="filled" :sent="{ initiative: one.id }" :shown="['name', 'goal', 'start', 'end']"
-        act="Save" edits stays :said="saved" :then="now" @done="editing = false"
+        does="Save" edits stays :said="saved" :then="now" @done="editing = false"
       >
         <p class="muted">What belongs to it stays linked.</p>
       </CallBox>

@@ -6,7 +6,7 @@ import NameOptions from '../../components/NameOptions.vue'
 import { useOwnKeys } from '../../keys'
 
 const props = defineProps<{
-  label: string; act: string; suggestions?: string[]; maxlength?: number
+  label: string; does: string; suggestions?: string[]; maxlength?: number
   /** What it begins with. */
   begin?: string
   /** Whether it may stay empty. */
@@ -29,7 +29,7 @@ const save = () => {
       <input ref="box" v-model="text" type="text" :aria-label="props.label" :placeholder="props.label" :maxlength="maxlength ?? 200" autocomplete="one-time-code" form="nowhere" :list="suggestions ? list : undefined">
     </span>
     <NameOptions v-if="suggestions" :id="list" :names="suggestions" />
-    <KeyButton act="confirm" look="main" :unavailable="text.trim() || optional ? null : 'Type it first'" @press="save">{{ act }}</KeyButton>
+    <KeyButton act="confirm" look="main" :unavailable="text.trim() || optional ? null : 'Type it first'" @press="save">{{ does }}</KeyButton>
     <KeyButton act="cancel" @press="emit('cancel')">Cancel</KeyButton>
   </span>
 </template>

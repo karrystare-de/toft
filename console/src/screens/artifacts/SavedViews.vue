@@ -77,7 +77,7 @@ const deleted = (view: View) => alone(() => remove(view))
       <span class="chip-name">{{ visible(view.name) }}</span><span v-if="view.pinned" class="hidden">pinned</span>
       <span class="count">{{ view.artifacts ?? '?' }}</span>
     </KeyButton>
-    <NameForm v-if="naming" label="The view’s name" act="Save view" @save="(name) => alone(() => saveNow(name))" @cancel="done" />
+    <NameForm v-if="naming" label="The view’s name" does="Save view" @save="(name) => alone(() => saveNow(name))" @cancel="done" />
     <KeyButton v-else ref="saveButton" act="saveView" look="chip" @press="naming = true"><ShapeIcon shape="plus" />Save current view</KeyButton>
     <span v-if="open && !naming" class="row tight" data-del>
       <KeyButton act="pin" look="chip" :unavailable="making" @press="pinned(open)">{{ open.pinned ? 'Unpin' : 'Pin' }} {{ visible(open.name) }}</KeyButton>

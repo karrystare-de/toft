@@ -10,7 +10,7 @@ export const live = new Set<Registered>()
 /** Every one that was there: `file act`. */
 export const seen = new Set<string>()
 /** The parts of a page that take keys themselves, and are there now. */
-export const parts = new Set<Keys.OwnKeys & { file: string }>()
+export const parts = new Set<Keys.PartKeys & { file: string }>()
 /** While this is a list, a press does nothing: what it would do goes in here. */
 export const instead: { of: Act[] | null } = { of: null }
 

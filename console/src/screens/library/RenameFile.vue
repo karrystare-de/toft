@@ -7,7 +7,7 @@ import { useOwnKeys } from '../../keys'
 import { visible } from '../../text'
 import type { Taken } from './acts'
 
-const props = defineProps<{ begin: string; act: string; making: string | null; taken: Taken | null }>()
+const props = defineProps<{ begin: string; does: string; making: string | null; taken: Taken | null }>()
 /** `anyway`: with the title that was refused, as the documents that show another file by it are to
  * show this one. */
 const emit = defineEmits<{ save: [title: string]; anyway: [title: string]; cancel: []; typed: [] }>()
@@ -28,7 +28,7 @@ function take(free: string): void {
   <div class="stack rename">
     <div class="row">
       <input :id="id" ref="box" v-model="text" class="line grow" type="text" maxlength="200" aria-label="Title" autocomplete="one-time-code" form="nowhere" :aria-invalid="!!taken || undefined" :aria-describedby="taken ? `${id}-why` : undefined" @input="emit('typed')">
-      <KeyButton act="confirm" look="main" :unavailable="cannot" @press="emit('save', text.trim())">{{ act }}</KeyButton>
+      <KeyButton act="confirm" look="main" :unavailable="cannot" @press="emit('save', text.trim())">{{ does }}</KeyButton>
       <KeyButton act="cancel" @press="emit('cancel')">Cancel</KeyButton>
     </div>
     <div v-if="taken" :id="`${id}-why`" class="error small" role="alert">

@@ -20,7 +20,7 @@ interface Bound {
   view?: View
 }
 /** Keys that a part of the page takes itself while it has the focus: rows, a picture, a text. */
-export interface OwnKeys {
+export interface PartKeys {
   /** `In the rows`. */
   name: string
   /** What each does, and its key; several that go together with ` | ` between them. None: it has none now. */
@@ -48,7 +48,7 @@ const modals: View[] = [] // those that are open, the last one on top
 let dialogs = 1 // the last one that opened is above the others
 
 const bound: Bound[] = []
-const parts: (OwnKeys & { view: View })[] = []
+const parts: (PartKeys & { view: View })[] = []
 const keysOf = ({ act }: Bound): string => ACTS[act]
 const viewOf = ({ view }: { view?: View }): View => view ?? SHELL
 const NAMES: Record<string, string> = {
@@ -154,7 +154,7 @@ export const useFilterKey = (box: () => HTMLInputElement | null | undefined, whe
 
 /** The keys that a part of the page takes itself. Nothing else in the view has one of those with
  * Ctrl or Alt, and the sheet of keys (F1) says them all. */
-export function usePartKeys(part: OwnKeys): void {
+export function usePartKeys(part: PartKeys): void {
   const one = { ...part, view: useView() }
   parts.push(one)
   void nextTick(refuseTwice)
@@ -196,7 +196,7 @@ export function keysNow(named?: string): KeyGroup[] {
   const at = focusedNow()
   const under = modals.at(-1)?.above ?? 0
   const isHere = (view: View) => view.above >= under && (view.here?.() ?? true)
-  const isIn = ({ at: place }: OwnKeys) => !!at && (!!place()?.contains(at) || !!place()?.shadowRoot?.contains(at))
+  const isIn = ({ at: place }: PartKeys) => !!at && (!!place()?.contains(at) || !!place()?.shadowRoot?.contains(at))
   const shown = parts.filter((part) => isHere(part.view) && part.at()?.isConnected && part.lines().length)
   const inside = shown.find(isIn)
   const taken = new Set(inside?.lines().flatMap(([, keys]) => keys.split(' | ')))

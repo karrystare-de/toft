@@ -422,7 +422,7 @@ async function copyEdited(): Promise<void> {
             <p v-if="bindsIssue" class="problem">{{ visible(bindsIssue.message) }}. {{ visible(bindsIssue.hint ?? '') }}</p>
             <ErrorBox v-if="saveFailure" :issue="saveFailure" />
           </section>
-          <RunCard v-if="!personal" :key="query.id" :level="level" :query="query.id" :ran="page?.typed?.run ?? null" :engine="query.engine" :profiles="page?.profiles ?? []" :binds="binds" :act="act" :edited="editing || !!part" :ready="ready" :problems="problems" @run="run" />
+          <RunCard v-if="!personal" :key="query.id" :level="level" :query="query.id" :ran="page?.typed?.run ?? null" :engine="query.engine" :profiles="page?.profiles ?? []" :binds="binds" :does="act" :edited="editing || !!part" :ready="ready" :problems="problems" @run="run" />
           <ErrorBox v-if="runFailure" :issue="runFailure" />
           <p v-if="!shown && !personal && page?.profiles.length" class="muted">No rows read yet. {{ give ? `Give ${give}, then run it` : 'Run it' }} to see the first rows.</p>
         </div>
@@ -434,7 +434,7 @@ async function copyEdited(): Promise<void> {
       <ResultCard v-show="gone || !inRevisions" ref="results" :level="level" :name="name" :now="rows" :whole="whole" @next="next" @end="end()" />
     </KeysWhile>
     <RenameQuery v-if="renaming" :level="level" :name="name" :live="live" @cancel="renaming = false" @done="renamed" />
-    <ConfirmBox v-if="asks" over :title="asks.said.join(' ')" keep="Don’t run it" act="Run it on production" @keep="asks = null" @act="asks.again()">
+    <ConfirmBox v-if="asks" over :title="asks.said.join(' ')" keep="Don’t run it" does="Run it on production" @keep="asks = null" @act="asks.again()">
       <span>Only what reads can run, and its load is on the database that people work with.</span>
     </ConfirmBox>
   </section>

@@ -59,7 +59,7 @@ const keepAsNew = () => alone(async () => {
       <KeyButton v-if="isDocument" act="add" :unavailable="making" @press="keepAsNew">Keep it as a new document</KeyButton>
       <KeyButton alike look="danger" @press="dropping = true">Let it go…</KeyButton>
     </div>
-    <ConfirmBox v-if="dropping" title="Let go of what you typed?" keep="Keep it" act="Let it go" danger @keep="dropping = false" @act="emit('dropped')">
+    <ConfirmBox v-if="dropping" title="Let go of what you typed?" keep="Keep it" does="Let it go" danger @keep="dropping = false" @act="emit('dropped')">
       It is in no version and no draft: it would be gone.
     </ConfirmBox>
   </div>

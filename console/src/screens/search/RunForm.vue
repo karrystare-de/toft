@@ -50,7 +50,7 @@ const props = defineProps<{
   /** What is filled in is what there is: only what is changed goes with the call. */
   edits?: boolean
   /** What its button says, for `Run`. */
-  act?: string
+  does?: string
   /** For a page whose fields are not the operation's params: what is typed as the call takes it, and
    * what of it is wrong before anything is sent. */
   sends?: (typed: Record<string, unknown>) => Record<string, unknown>
@@ -288,12 +288,12 @@ const { failure: lost } = usePoll<Started | null>({
       <slot name="command" :typed="open" :show="show"><code v-if="!inBox" class="muted">{{ visible(form.usage) }}</code></slot>
       <div class="row" :class="{ ends: inBox }">
         <KeyButton v-if="inBox" act="cancel" @press="emit('cancel')">Cancel</KeyButton>
-        <KeyButton act="doIt" look="main" :unavailable="cannot" @press="run()">{{ act ?? 'Run' }}</KeyButton>
+        <KeyButton act="doIt" look="main" :unavailable="cannot" @press="run()">{{ does ?? 'Run' }}</KeyButton>
         <KeyButton v-if="form.dry_run && !inBox && !wasDry" act="dryRun" :unavailable="cannot" @press="run(true)">Dry run</KeyButton>
         <slot name="acts" :typed="open" :show="show" />
         <span v-if="form.dry_run && !inBox && !wasDry" class="muted small">A dry run says what it would do, and does nothing.</span>
       </div>
-      <ConfirmBox v-if="asks" danger :title="`Run ${visible(operation + asks.about.on)}?`" keep="Don’t run it" :act="asks.more ? 'Yes, run it' : 'Run it'" :by="asks.more ? 'yes' : 'confirm'" @keep="asks = null" @act="asks && begin(asks.params, asks.sentences)">
+      <ConfirmBox v-if="asks" danger :title="`Run ${visible(operation + asks.about.on)}?`" keep="Don’t run it" :does="asks.more ? 'Yes, run it' : 'Run it'" :by="asks.more ? 'yes' : 'confirm'" @keep="asks = null" @act="asks && begin(asks.params, asks.sentences)">
         <span v-for="sentence in asks.sentences" :key="sentence">{{ visible(sentence) }}</span>
         <ValueTable v-if="Object.keys(asks.about.all).length" :values="asks.about.all" />
       </ConfirmBox>

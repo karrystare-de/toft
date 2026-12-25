@@ -10,7 +10,7 @@ import { MOMENT, useMoment } from '../moment'
 import KeyButton from './KeyButton.vue'
 
 const props = withDefaults(
-  defineProps<{ title: string; keep: string; act: string; by?: 'confirm' | 'yes'; over?: boolean; danger?: boolean }>(),
+  defineProps<{ title: string; keep: string; does: string; by?: 'confirm' | 'yes'; over?: boolean; danger?: boolean }>(),
   { by: 'confirm' },
 )
 const emit = defineEmits<{ keep: []; act: [] }>()
@@ -18,7 +18,7 @@ const emit = defineEmits<{ keep: []; act: [] }>()
 const read = ref(false)
 const reading = window.setTimeout(() => { read.value = true }, MOMENT)
 useOwnKeys(props.over, () => read.value)
-useMoment(() => [props.title, props.act])
+useMoment(() => [props.title, props.does])
 const box = useTemplateRef('box')
 const inBox = () => !!box.value?.contains(document.activeElement)
 const before = openedBy() // it gets the focus back
@@ -42,6 +42,6 @@ onBeforeUnmount(() => {
   >
     <div class="confirm-said"><b>{{ title }}</b><slot /></div>
     <KeyButton act="cancel" @press="emit('keep')">{{ keep }}</KeyButton>
-    <KeyButton :act="by" :key-when="by === 'confirm' ? inBox : undefined" :look="danger ? 'danger-main' : 'main'" @press="emit('act')">{{ act }}</KeyButton>
+    <KeyButton :act="by" :key-when="by === 'confirm' ? inBox : undefined" :look="danger ? 'danger-main' : 'main'" @press="emit('act')">{{ does }}</KeyButton>
   </dialog>
 </template>

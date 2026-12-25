@@ -104,7 +104,7 @@ const asCommand = (typed: Record<string, unknown>) =>
     <p v-if="going && !dry" class="small" role="alert"><b>A run of it goes on now.</b> This one would write beside it.</p>
     <RunForm
       v-if="pipeline && form" :level="level" :form="form" :at="['commands', 'pipeline.run', 'start']" :keeps="kept" :filled="filled" :shown="names" :sends="sends"
-      :wrong-in="(typed) => (pipeline ? wrongIn(pipeline, typed) : [])" :act="dry ? 'Start the dry run' : 'Run'" in-box @started="emit('started', $event, rev)" @cancel="emit('cancel')"
+      :wrong-in="(typed) => (pipeline ? wrongIn(pipeline, typed) : [])" :does="dry ? 'Start the dry run' : 'Run'" in-box @started="emit('started', $event, rev)" @cancel="emit('cancel')"
     >
       <template #command="{ typed, show }">
         <p class="muted small">{{ form.fields.length ? 'A field left empty has the document’s own value. ' : '' }}Values are used and never recorded: neither run history nor a log has one.</p>

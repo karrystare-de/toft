@@ -17,7 +17,7 @@ const where = computed(() => {
 </script>
 
 <template>
-  <ConfirmBox over title="Test the production profile?" keep="Don’t test" act="Test in production" @keep="emit('keep')" @act="emit('act')">
+  <ConfirmBox over title="Test the production profile?" keep="Don’t test" does="Test in production" @keep="emit('keep')" @act="emit('act')">
     <p class="vault-bar"><b>PRODUCTION</b> <span class="mono">{{ visible(one.name) }}</span></p>
     <p v-if="!isProd(one)">{{ visible(asks.join(' ')) }}</p>
     <p>toft {{ where }} and runs one trivial call. It reads no row and changes nothing.</p>

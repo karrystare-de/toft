@@ -203,7 +203,7 @@ const moved = computed(() => going.value.some((row) => row.move))
     </div>
     <ConfirmBox
       v-if="asking" :key="asking.key" over :title="`${asking.move ? 'Move' : 'Copy'} ${humanSize(asking.bytes)} into ${library}?`"
-      keep="Leave it out" :act="asking.move ? 'Move it' : 'Copy it'" @keep="answer(false)" @act="answer(true)"
+      keep="Leave it out" :does="asking.move ? 'Move it' : 'Copy it'" @keep="answer(false)" @act="answer(true)"
     >
       <span>
         “{{ visible(asking.name) }}” is more than {{ humanSize(limit ?? 0) }}, so toft asks first.

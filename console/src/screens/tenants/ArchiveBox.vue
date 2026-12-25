@@ -37,7 +37,7 @@ const still = computed(() => {
 </script>
 
 <template>
-  <ConfirmBox over danger :title="`Archive ${visible(calledOf(tenant))}?`" keep="Keep it active" :act="`Archive ${name}`" @keep="emit('keep')" @act="emit('act')">
+  <ConfirmBox over danger :title="`Archive ${visible(calledOf(tenant))}?`" keep="Keep it active" :does="`Archive ${name}`" @keep="emit('keep')" @act="emit('act')">
     <p>
       Nothing in {{ name }} can be changed any more: no run that writes, no new document, no task. All of
       it stays and can be read, and you can bring {{ name }} back at any time.

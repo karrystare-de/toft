@@ -163,7 +163,7 @@ const newer = computed(() => artifact.value?.superseded_by ?? null)
           <span class="grow"><b>In the trash.</b> It goes for good on <span :title="wholeMoment(file.restore_by)">{{ goneOn(file.restore_by) }}</span>.</span>
           <KeyButton v-if="!wasNaming && !theirs" ref="restoreButton" act="restore" look="main" :unavailable="notActive(level) ?? making" @press="acts.restore()">Restore</KeyButton>
         </div>
-        <RenameFile v-if="wasNaming" :begin="title" act="Restore as this" :making="making" :taken="taken" @save="acts.restore" @anyway="acts.restore($event, true)" @typed="acts.forgive" @cancel="keepAway" />
+        <RenameFile v-if="wasNaming" :begin="title" does="Restore as this" :making="making" :taken="taken" @save="acts.restore" @anyway="acts.restore($event, true)" @typed="acts.forgive" @cancel="keepAway" />
         <ErrorBox v-else-if="taken" :issue="taken.failure" />
       </div>
       <p v-else-if="file.status === 'superseded'" class="warnings">
@@ -192,7 +192,7 @@ const newer = computed(() => artifact.value?.superseded_by ?? null)
         </div>
       </div>
       <div v-if="renaming" class="card">
-        <RenameFile :begin="title" act="Rename" :making="making" :taken="taken" @save="rename" @anyway="rename($event, true)" @typed="acts.forgive" @cancel="renamed">
+        <RenameFile :begin="title" does="Rename" :making="making" :taken="taken" @save="rename" @anyway="rename($event, true)" @typed="acts.forgive" @cancel="renamed">
           <span class="muted small">Documents that name it by its title follow. The file keeps its own name, <span class="mono">{{ visible(file.name) }}</span>.</span>
           <span v-if="level === 'personal'" class="small waits">Documents of tenants keep its old title, as Personal reads no tenant. They go on showing it by that one.</span>
         </RenameFile>

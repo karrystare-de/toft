@@ -25,7 +25,7 @@ const waits = computed(() => (props.used ? `${many(props.used, 'run')} in it ${p
 </script>
 
 <template>
-  <DryRunBox v-if="would.operation === 'runtimes.reset'" :calls="calls" operation="runtimes.reset" :params="params" :title="`Reset ${name}?`" keep="Keep it as it is" act="Reset" :says="`Reset ${name}`" danger @done="emit('done')">
+  <DryRunBox v-if="would.operation === 'runtimes.reset'" :calls="calls" operation="runtimes.reset" :params="params" :title="`Reset ${name}?`" keep="Keep it as it is" does="Reset" :says="`Reset ${name}`" danger @done="emit('done')">
     <p>It fetches what the package store lacks first, then deletes everything in the runtime but its runtime.toml, and builds it again from that. When the fetch fails, nothing is deleted. Its expiry starts again.</p>
     <p v-if="waits">{{ waits }}</p>
     <template #would="{ report }">
@@ -35,13 +35,13 @@ const waits = computed(() => (props.used ? `${many(props.used, 'run')} in it ${p
       </dl>
     </template>
   </DryRunBox>
-  <DryRunBox v-else-if="would.operation === 'runtimes.remove'" :calls="calls" operation="runtimes.remove" :params="params" :title="`Remove ${name}?`" keep="Keep it" act="Remove" :says="`Remove ${name}`" danger @done="emit('done')">
+  <DryRunBox v-else-if="would.operation === 'runtimes.remove'" :calls="calls" operation="runtimes.remove" :params="params" :title="`Remove ${name}?`" keep="Keep it" does="Remove" :says="`Remove ${name}`" danger @done="emit('done')">
     <p>It goes to the trash with its runtime.toml, and no call picks it any more. No button puts it back: make it again with New runtime.</p>
     <p v-if="waits">{{ waits }}</p>
     <template #would="{ report }"><p v-if="report.note">{{ visible(sentence(String(report.note))) }}</p></template>
   </DryRunBox>
   <DryRunBox
-    v-else :calls="calls" operation="runtimes.gc" :params="{}" title="What a clean-up would remove" keep="Keep them" act="Remove them" says="Clean up" danger
+    v-else :calls="calls" operation="runtimes.gc" :params="{}" title="What a clean-up would remove" keep="Keep them" does="Remove them" says="Clean up" danger
     :nothing="(report) => (itemsOf(report, 'runtime').length + itemsOf(report, 'wheel').length ? null : 'There is nothing to remove.')" @done="emit('done')"
   >
     <p>It removes runtimes that expired, runtimes toft made that no call used for a month, runtimes of pipelines that are gone, and wheels in the package store that no runtime uses. The default runtime and those of pipelines are built again instead.</p>

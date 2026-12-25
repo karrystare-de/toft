@@ -22,7 +22,7 @@ const names = computed(() => {
 </script>
 
 <template>
-  <ConfirmBox over danger :title="`Archive ${visible(one.name)}?`" keep="Keep it" :act="isProd(one) ? 'Archive the production profile' : 'Archive it'" by="yes" @keep="emit('keep')" @act="emit('act')">
+  <ConfirmBox over danger :title="`Archive ${visible(one.name)}?`" keep="Keep it" :does="isProd(one) ? 'Archive the production profile' : 'Archive it'" by="yes" @keep="emit('keep')" @act="emit('act')">
     <p v-if="isProd(one)" class="vault-bar"><b>PRODUCTION</b> <span class="mono">{{ visible(one.name) }}</span></p>
     <p>
       No call can use the profile any more{{ secret ? ', and its secret is deleted from the OS keyring' : '' }}.

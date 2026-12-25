@@ -78,8 +78,8 @@ const isLarge = computed(() => (store.value?.bytes ?? 0) > most.value)
 
 /** A form that is open: its operation, and what it says over its fields. */
 const FORMS = {
-  'runtimes.create': { title: 'New runtime', act: 'Create', says: 'New runtime', shown: ['features', 'expires_after'], keys: 'new' },
-  'runtimes.download': { title: 'Fill the package store ahead of time', act: 'Download', says: 'Download ahead', shown: ['features', 'package'], keys: 'download' },
+  'runtimes.create': { title: 'New runtime', does: 'Create', says: 'New runtime', shown: ['features', 'expires_after'], keys: 'new' },
+  'runtimes.download': { title: 'Fill the package store ahead of time', does: 'Download', says: 'Download ahead', shown: ['features', 'package'], keys: 'download' },
 } as const
 const form = ref<keyof typeof FORMS | null>(null)
 const keeps = computed(() => useLeft(props.level, ['runtimes', form.value ? FORMS[form.value].keys : '']))
@@ -177,7 +177,7 @@ const doctor = () => void calls.begin('runtimes.doctor', {}, 'Doctor')
       </aside>
     </div>
     <p v-else-if="!found && !failure" class="muted">Asking for the runtimes of {{ name }}…</p>
-    <OperationBox v-if="form" :key="form" :level="level" :operation="form" :title="FORMS[form].title" :act="FORMS[form].act" :filled="{}" :shown="[...FORMS[form].shown]" :keeps="keeps" @started="started" @cancel="form = null">
+    <OperationBox v-if="form" :key="form" :level="level" :operation="form" :title="FORMS[form].title" :does="FORMS[form].does" :filled="{}" :shown="[...FORMS[form].shown]" :keeps="keeps" @started="started" @cancel="form = null">
       <p v-if="form === 'runtimes.create'" class="small">You seldom need one: a call installs what it needs into default, or makes a runtime of its own when that can’t go with what default has.</p>
       <p v-else class="small">For example before you go offline: what these features need is fetched into the store, and no runtime changes.</p>
     </OperationBox>

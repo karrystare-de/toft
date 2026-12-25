@@ -63,7 +63,7 @@ function started(id: string): void {
 </script>
 
 <template>
-  <ConfirmBox v-if="form && asks" over danger :title="`Run ${visible(form.name)} again?`" keep="Don’t run it" :act="more ? 'Yes, run it' : 'Run it'" :by="more ? 'yes' : 'confirm'" @keep="emit('done')" @act="start(asks)">
+  <ConfirmBox v-if="form && asks" over danger :title="`Run ${visible(form.name)} again?`" keep="Don’t run it" :does="more ? 'Yes, run it' : 'Run it'" :by="more ? 'yes' : 'confirm'" @keep="emit('done')" @act="start(asks)">
     <span v-for="sentence in asks" :key="sentence">{{ visible(sentence) }}</span>
     <ValueTable v-if="Object.keys(form.values).length" :values="form.values" />
   </ConfirmBox>

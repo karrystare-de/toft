@@ -205,7 +205,7 @@ usePartKeys({
     <p v-if="here" class="muted small">In JupyterLab every key is its own, but for F1, Ctrl+K, Ctrl+Shift+Space, Alt+1 to 9, and Alt+E, which goes out of it to its jobs and in again.</p>
     <ConfirmBox
       v-if="asking" over danger :title="asking.first ? `Stop JupyterLab for ${name}?` : 'Stop it, and lose what is not saved?'"
-      :by="asking.first ? 'confirm' : 'yes'" keep="Keep it running" act="Stop" @keep="asking = null" @act="stop"
+      :by="asking.first ? 'confirm' : 'yes'" keep="Keep it running" does="Stop" @keep="asking = null" @act="stop"
     >
       <ul v-if="asking.first">
         <li>Every kernel it runs ends, and what they hold in memory is gone: variables, and a cell that runs now.</li>

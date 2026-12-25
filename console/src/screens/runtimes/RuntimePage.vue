@@ -61,9 +61,9 @@ const changing = computed(() => {
 const whyChange = (operation: string) => why(operation) ?? changing.value
 
 const FORMS = {
-  'runtimes.install': { title: 'Install into', act: 'Install', says: 'Install', shown: ['features', 'kit', 'package'], about: 'Name features of the plugins, a kit, or a plain package. They are fetched into the package store first, then installed from it.' },
-  'runtimes.uninstall': { title: 'Uninstall from', act: 'Uninstall', says: 'Uninstall', shown: ['features', 'kit', 'package'], about: 'Name what to take out: calls that need it no longer run in this runtime.' },
-  'runtimes.test': { title: 'Test a plugin in', act: 'Run its tests', says: 'Test a plugin', shown: [], about: 'Runs the plugin’s own tests in this runtime. No change of the runtime starts meanwhile.' },
+  'runtimes.install': { title: 'Install into', does: 'Install', says: 'Install', shown: ['features', 'kit', 'package'], about: 'Name features of the plugins, a kit, or a plain package. They are fetched into the package store first, then installed from it.' },
+  'runtimes.uninstall': { title: 'Uninstall from', does: 'Uninstall', says: 'Uninstall', shown: ['features', 'kit', 'package'], about: 'Name what to take out: calls that need it no longer run in this runtime.' },
+  'runtimes.test': { title: 'Test a plugin in', does: 'Run its tests', says: 'Test a plugin', shown: [], about: 'Runs the plugin’s own tests in this runtime. No change of the runtime starts meanwhile.' },
 } as const
 const form = ref<keyof typeof FORMS | null>(null)
 const keeps = computed(() => useLeft(props.level, ['runtimes', props.name, form.value ?? '']))
@@ -189,7 +189,7 @@ const NAMES: Record<string, string> = { ready: '', building: 'is-building', brok
           </section>
         </aside>
       </div>
-      <OperationBox v-if="form" :key="form" :level="level" :operation="form" :title="`${FORMS[form].title} ${page.name}`" :act="FORMS[form].act" :filled="{ name: page.name }" :shown="[...FORMS[form].shown]" :keeps="keeps" @started="started" @cancel="form = null">
+      <OperationBox v-if="form" :key="form" :level="level" :operation="form" :title="`${FORMS[form].title} ${page.name}`" :does="FORMS[form].does" :filled="{ name: page.name }" :shown="[...FORMS[form].shown]" :keeps="keeps" @started="started" @cancel="form = null">
         <p class="small">{{ FORMS[form].about }}</p>
       </OperationBox>
       <WouldBox v-if="would" :calls="calls" :would="would" :used="inUse" @done="would = null" />

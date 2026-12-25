@@ -12,7 +12,7 @@ import type { Calls, Ended } from './calls'
 
 const props = defineProps<{
   calls: Calls; operation: string; params: Record<string, unknown>
-  title: string; keep: string; act: string; danger?: boolean
+  title: string; keep: string; does: string; danger?: boolean
   /** What it is in the page's list of calls. */
   says: string
   /** Why there is nothing to do, by what the dry run said; null when there is something. */
@@ -70,7 +70,7 @@ async function begin(): Promise<void> {
         v-if="would && !none()" :key="asks.length ? 'again' : 'first'" :act="asks.length ? 'yes' : 'confirm'" :look="danger ? 'danger-main' : 'main'"
         :unavailable="beginning ? 'It is being started' : calls.busy(operation)" @press="begin"
       >
-        {{ asks.length ? `Yes, ${act.toLowerCase()}` : act }}
+        {{ asks.length ? `Yes, ${does.toLowerCase()}` : does }}
       </KeyButton>
     </div>
   </FormBox>

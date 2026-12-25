@@ -9,7 +9,7 @@ interface One { id: string; name: string; type: string; read_only: boolean }
 defineProps<{
   level: string; making: string | null
   /** What its field, its button and that button before anything is picked say; and the other one. */
-  label: string; act: string; none: string; other?: string
+  label: string; does: string; none: string; other?: string
   /** Why the one that is picked can't be taken, in the first way and in the other. */
   not?: string | null; notOther?: string | null
   /** Only of this type, only the level's own; or none of that type. */
@@ -23,7 +23,7 @@ const one = defineModel<One | null>({ default: null })
 <template>
   <div class="form-row">
     <ArtifactPicker v-model="one" :level="level" :label="label" :type="type" :own="own" :without="without" except="" />
-    <KeyButton act="confirm" look="main" class="wraps" :unavailable="one ? making ?? not : none" @press="one && emit('pick', one)">{{ act }}</KeyButton>
+    <KeyButton act="confirm" look="main" class="wraps" :unavailable="one ? making ?? not : none" @press="one && emit('pick', one)">{{ does }}</KeyButton>
     <KeyButton v-if="other" act="besideIt" :unavailable="one ? making ?? notOther : none" @press="one && emit('other', one)">{{ other }}</KeyButton>
     <KeyButton act="cancel" @press="emit('cancel')">Cancel</KeyButton>
   </div>

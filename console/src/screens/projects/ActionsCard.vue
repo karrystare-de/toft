@@ -40,7 +40,7 @@ const tasks = computed(() => (props.project.tasks ?? []).filter((task) => !task.
 const picked = ref('')
 const task = computed(() => (tasks.value.some(({ name }) => name === picked.value) ? picked.value : tasks.value[0]?.name ?? ''))
 const noTask = computed(() => (!props.project.tasks ? 'Its pyproject.toml can’t be read' : tasks.value.length ? null : 'It has no other task: add one under [tool.toft.tasks] in its pyproject.toml'))
-const DEBUG: Started = { label: 'Debug a task…', operation: 'storage.debug', says: 'Debug', form: { act: 'Start and wait', shown: ['task'] } }
+const DEBUG: Started = { label: 'Debug a task…', operation: 'storage.debug', says: 'Debug', form: { does: 'Start and wait', shown: ['task'] } }
 /** A reset takes the venv from under what runs in it. */
 const inUse = computed(() => {
   const [one] = calls.going.value

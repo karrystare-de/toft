@@ -86,7 +86,7 @@ followLost(() => design.value?.baseline, () => compare.value ?? mark.value)
   <div class="row design-stages" role="group" aria-label="Stage">
     <KeyButton v-for="one in STAGES" :key="one" alike look="chip" :current="one === stage" :unavailable="fixed ?? making" @press="move(one)"><span v-if="passed(one)" aria-hidden="true">✓</span>{{ inWords(one) }}</KeyButton>
   </div>
-  <ConfirmBox v-if="asking" :key="asking" :title="asks" keep="Cancel" act="Move anyway" @keep="asking = null" @act="go(asking, STILL_OPEN)">
+  <ConfirmBox v-if="asking" :key="asking" :title="asks" keep="Cancel" does="Move anyway" @keep="asking = null" @act="go(asking, STILL_OPEN)">
     <span v-if="isUnbuilt(asking)">Building usually has a project that implements this design. None does yet.</span>
     <span v-else-if="CHECKED.includes(asking) && lines.length">“{{ inWords(asking) }}” usually means that the checklist is done.</span>
     <ul v-if="isOpen" class="still-open">

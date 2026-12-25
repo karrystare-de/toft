@@ -144,7 +144,7 @@ const said = computed(() => {
         <KeyButton ref="checkButton" act="check" :unavailable="cannotCheck" @press="start">{{ now?.ended ? 'Check again' : 'Check now' }}</KeyButton>
       </div>
       <p v-if="typedNow" class="small">The rules you typed are kept: “Set other rules” has them.</p>
-      <ConfirmBox v-if="asking && contract.unreadable" danger :title="`Clear the contract of ${visible(table.table)}?`" keep="Keep it" act="Yes, clear it" @keep="asking = false" @act="yes">
+      <ConfirmBox v-if="asking && contract.unreadable" danger :title="`Clear the contract of ${visible(table.table)}?`" keep="Keep it" does="Yes, clear it" @keep="asking = false" @act="yes">
         <span>What is kept of its rules can’t be read, so no Undo brings them back. Every write goes through then, with no rule.</span>
       </ConfirmBox>
       <ErrorBox v-if="refused" :issue="refused" />

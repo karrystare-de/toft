@@ -157,7 +157,7 @@ const size = computed(() => {
       <div class="row" data-del>
         <div class="row grow">
           <LevelDot :personal="personal || level === 'personal'" :read-only="personal" />
-          <NameForm v-if="renaming" label="Its title" act="Rename" :begin="title" @save="rename" @cancel="renamed" />
+          <NameForm v-if="renaming" label="Its title" does="Rename" :begin="title" @save="rename" @cancel="renamed" />
           <h1 v-else>{{ visible(title) }}</h1>
           <StatusPill v-if="document.status !== 'active'" :status="document.status" />
         </div>
