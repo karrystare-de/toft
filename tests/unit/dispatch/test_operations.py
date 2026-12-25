@@ -78,6 +78,13 @@ def test_each_registered_operation_has_one_record_in_name_order():
     assert [o.name for o in d.operations()] == ["a.peek", "a.trim", "b.helper"]
 
 
+def test_an_operation_s_record_is_made_once():
+    """Each session asks for all of them, and there are hundreds."""
+    one, other = (registered(ModuleSpec("a", ModuleConfig, (Trim, Peek))) for _ in range(2))
+    assert all(a is b for a, b in zip(one.operations(), other.operations(), strict=True))
+    assert one.operation("a.trim") is other.operation("a.trim")
+
+
 def test_a_record_says_what_the_cli_completion_and_facades_need():
     (trim,) = [o for o in registered(ModuleSpec("a", ModuleConfig, (Trim,))).operations()]
 

@@ -30,3 +30,10 @@ is a list from which things are restored.
 
 - 2026-12-25: `plugins/backup/src/toft_backup/doctor.py` has `newest` in the report only.
   `UsagePage.vue` counts the entries; `console/screens/storage.py` has the list already.
+- 2026-12-25, from the approved mockup (ticket 112, board `Trash`): a fifth tab of screen 33,
+  and the Trash card of Usage leads there. "Days left" counts to the day that plain `storage gc` would
+  take the entry; the page says that toft empties nothing by itself. Emptying asks how much: what is
+  past its 7 days (picked first) or everything, and names the first six. A taken name is answered
+  under its row with a free one filled in. Where the scope is in the trash too, it offers to restore
+  that first. `storage.trash_list` gives no days left, and `RESTORE_CONFLICT` does not say what is
+  there now; a lake table comes back with `dataset.restore`.
