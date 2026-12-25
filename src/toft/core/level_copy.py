@@ -288,10 +288,15 @@ def _writable_uri(path: Path) -> str:
     return catalog.read_only_uri(path.absolute()).replace("?mode=ro", "?mode=rw")
 
 
+def _is_refused(exc: sqlite3.Error) -> bool:
+    """Whether `exc` is a file that SQLite was refused, not one it found damaged."""
+    code = getattr(exc, "sqlite_errorcode", None) or 0
+    return code in _REFUSED or code & 0xFF in _REFUSED
+
+
 def _catalog_failed(path: Path, exc: sqlite3.Error) -> HandlerError:
     """Why a catalog could not be copied, never in SQLite's words."""
-    extended = getattr(exc, "sqlite_errorcode", None) or 0
-    code = extended & 0xFF
+    code = (getattr(exc, "sqlite_errorcode", None) or 0) & 0xFF
     if code == sqlite3.SQLITE_FULL:
         return disk_full(f"a copy of {path.name}", "the copy")
     if code in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
@@ -301,7 +306,7 @@ def _catalog_failed(path: Path, exc: sqlite3.Error) -> HandlerError:
             f"{path.name} is still locked by another process after {catalog.BUSY_TIMEOUT_MS} ms",
             "Another toft process is writing to it: try again in a moment.",
         )
-    if not _REFUSED.isdisjoint({code, extended}):
+    if _is_refused(exc):
         return HandlerError(
             ErrorCategory.RESOURCE,
             "CATALOG_UNAVAILABLE",
@@ -323,21 +328,20 @@ def _catalog_failed(path: Path, exc: sqlite3.Error) -> HandlerError:
 
 def put_catalog_back(source: Path, held: CatalogCopy, target: Path) -> None:
     """Copy catalog `held` of a backup's folder `source` into folder `target`: BACKUP_DAMAGED
-    unless it is the very file that was backed up, and SQLite finds nothing wrong in it."""
+    unless it is the very file that was backed up, and SQLite finds nothing wrong in it;
+    BACKUP_IN_USE when another program holds it, or the copy."""
     file = f"{held.name}{SUFFIX}"
     failed = damaged(f"its {held.name} catalog is not the one that was backed up")
     try:
         with open_plain(long_form(source / file)) as old:
             digest, _ = _stream(old, target / file, lambda _: None)
-        good = digest == held.sha256 and verify_catalog(target / file) == held.version
-    except sqlite3.Error:
-        good = False
-    except OSError as exc:
-        if is_full(exc):
+        if digest == held.sha256 and verify_catalog(target / file) == held.version:
+            return
+    except (sqlite3.Error, OSError) as exc:
+        if isinstance(exc, OSError) and is_full(exc):
             raise
-        good = False
-    if not good:
-        raise failed
+        failed = not_read(exc, file, failed)
+    raise failed  # outside the handler, so SQLite's error is chained to nothing
 
 
 type Classes = Mapping[str, type[catalog.Catalog]]  # each module's catalog class, by its name
@@ -948,6 +952,9 @@ def _tables(found: Iterable[Found]) -> set[str]:
     return {one.path for one in found if isinstance(one, _TableAt)}
 
 
+HELD = "it can't be read (another program holds it open)"  # why a file that is there is left out
+
+
 class CantCopyError(Exception):
     """Why a file is left out of a copy, in words."""
 
@@ -960,8 +967,9 @@ def open_to_copy(path: Path) -> IO[bytes]:
     except FileNotFoundError:
         raise
     except OSError as exc:
-        why = "another program holds it open" if held_open(exc) else type(exc).__name__
-        raise CantCopyError(f"it can't be read ({why})") from None
+        raise CantCopyError(
+            HELD if held_open(exc) else f"it can't be read ({type(exc).__name__})"
+        ) from None
     if (not_ours := _not_ours(os.fstat(source.fileno()))) is not None:
         source.close()
         raise CantCopyError(not_ours)
@@ -1065,6 +1073,28 @@ def damaged(what: str) -> HandlerError:
     )
 
 
+def backup_in_use(why: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "BACKUP_IN_USE",
+        f"the backup is in use: {why}",
+        "Wait for the other toft call to end, or close what works in the backup's folder, then "
+        "try again.",
+    )
+
+
+def held_by_a_program(file: str) -> HandlerError:
+    """BACKUP_IN_USE for `file` of a backup, which nobody else can open now."""
+    return backup_in_use(f"another program holds its {file} open")
+
+
+def not_read(exc: OSError | sqlite3.Error, file: str, failed: HandlerError) -> HandlerError:
+    """Why `file` of a backup can't be read: `failed`, but for one that another program holds,
+    as nothing is wrong with the backup then."""
+    held = _is_refused(exc) if isinstance(exc, sqlite3.Error) else held_open(exc)
+    return held_by_a_program(file) if held else failed
+
+
 def read_listing(lines: Iterable[str]) -> Iterator[Listed]:
     """The lines of a listing, each checked: BACKUP_DAMAGED for one that is no listing's, or
     whose path could lead out of the folder it is put back in."""
@@ -1096,8 +1126,8 @@ def put_back(
     source: Path, listing: Iterable[Listed], target: Path, report: Report = lambda _: None
 ) -> None:
     """Copy the files of a backup's folder `source` into the new folder `target` by its
-    listing. BACKUP_DAMAGED for one that is gone, is a link, or is not what the listing says;
-    `target` is then the caller's to remove."""
+    listing. BACKUP_DAMAGED for one that is gone, is a link, or is not what the listing says, and
+    BACKUP_IN_USE for one that another program holds; `target` is then the caller's to remove."""
     source, target = long_form(source), long_form(target)
     make_private_folder(target)
     for entry in listing:
@@ -1111,9 +1141,8 @@ def put_back(
         except OSError as exc:
             if is_full(exc):
                 raise
-            raise damaged(
-                f"{entry.path} can't be read or put back ({type(exc).__name__})"
-            ) from None
+            failed = damaged(f"{entry.path} can't be read or put back ({type(exc).__name__})")
+            raise not_read(exc, entry.path, failed) from None
         if (size, digest) != (entry.bytes, entry.sha256):
             raise damaged(f"{entry.path} is not the file that was backed up")
         _dress(place, entry.modified_ns, entry.mode)

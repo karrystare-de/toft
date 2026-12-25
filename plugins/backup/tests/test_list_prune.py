@@ -12,7 +12,18 @@ import pytest
 from toft.contracts import Status
 from toft_backup.configs import BackupConfig
 
-from .conftest import PASSPHRASE, back_up, failed, level, ok, place, restore, session, tree
+from .conftest import (
+    PASSPHRASE,
+    back_up,
+    failed,
+    held_by_another,
+    level,
+    ok,
+    place,
+    restore,
+    session,
+    tree,
+)
 
 
 @pytest.fixture
@@ -86,6 +97,16 @@ def test_prune_touches_nothing_else_in_the_folder(s):
     assert [w.code for w in listed.warnings] == ["BACKUP_UNREADABLE"]
     assert [b["name"] for b in listed.report["backups"] if b["elsewhere"]] == [elsewhere]
     assert [w.code for w in s.dispatch("backup.doctor").warnings] == ["BACKUP_UNREADABLE"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="POSIX locks no file for its readers")
+@pytest.mark.parametrize("operation", ["backup.list", "backup.doctor"])
+def test_a_backup_a_program_holds_the_manifest_of_is_named_as_in_use(s, operation):
+    name = back_up(s)
+    with held_by_another(place() / name / "backup.json"):
+        (warning,) = s.dispatch(operation).warnings
+    assert warning.code == "BACKUP_IN_USE" and name in warning.message
+    assert s.dispatch(operation).warnings == ()
 
 
 def test_the_newest_whole_one_is_kept_when_the_newest_are_not(s):

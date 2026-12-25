@@ -37,6 +37,7 @@ from typing import IO, Any, Protocol, Self
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.level_copy import (
+    HELD,
     ROUNDS,
     SUFFIX,
     UNREADABLE,
@@ -47,14 +48,17 @@ from toft.core.level_copy import (
     LeftOut,
     Report,
     Skips,
+    backup_in_use,
     catalog_names,
     damaged,
     disk_full,
     flush,
+    held_by_a_program,
     is_full,
     measure_files,
     migrate_catalogs,
     needs_room,
+    not_read,
     one_moment,
     open_plain,
     put_back,
@@ -372,11 +376,11 @@ class Level:
 
     def get(self, name: str) -> Backup:
         """The backup `name`: BACKUP_NOT_FOUND, with the closest name; BACKUP_UNREADABLE or
-        BACKUP_TOO_NEW; BACKUP_OF_ANOTHER_LEVEL."""
+        BACKUP_TOO_NEW; BACKUP_IN_USE; BACKUP_OF_ANOTHER_LEVEL."""
         settle(self.root)
         folder = self._folder(name)
         if folder is None and name in self.being_made():
-            raise _in_use(BEING_MADE)
+            raise backup_in_use(BEING_MADE)
         if folder is None:
             near = did_you_mean(name, [b.name for b in self.found()[0]])
             raise HandlerError(
@@ -470,7 +474,7 @@ class Level:
             yield
             return
         if lock is None:
-            raise _in_use("a restore reads it now, or another call deletes it")
+            raise backup_in_use("a restore reads it now, or another call deletes it")
         try:
             yield
         finally:
@@ -617,7 +621,7 @@ class Level:
     def stage(self, restore: Restore, backup: Backup, classes: Classes, report: Report) -> None:
         """Copy `backup`, which has its hashes, into the stage of `restore`, each file the one that
         was backed up, and bring its catalogs to this toft's. BACKUP_DAMAGED for any that is
-        not."""
+        not, BACKUP_IN_USE for one that another program holds."""
         try:
             for held in backup.manifest.catalogs:
                 put_catalog_back(backup.folder / CATALOGS, held, restore.catalogs)
@@ -626,7 +630,8 @@ class Level:
         except OSError as exc:
             if is_full(exc):
                 raise  # `restoring` says it
-            raise damaged(f"it can't be read ({type(exc).__name__})") from None
+            failed = damaged(f"it can't be read ({type(exc).__name__})")
+            raise not_read(exc, LISTING, failed) from None
         migrate_catalogs(restore.catalogs, classes)
 
     def _put_files_back(self, backup: Backup, restore: Restore, report: Report) -> None:
@@ -663,7 +668,9 @@ class Level:
     def seal(self, aside: Backup, report: Report = lambda _: None) -> Backup:
         """Read `aside`, a level that a restore replaced, through: from now on its manifest and its
         listing say what each file of it must be, as any backup's do, and what a restore of it
-        will not bring back. Until then nothing tells whether a file of it changed."""
+        will not bring back. Until then nothing tells whether a file of it changed. What another
+        program holds is no part of that: BACKUP_IN_USE, or CATALOG_UNAVAILABLE, and nothing is
+        written."""
         folder, left_out = aside.folder, []
         catalogs = []
         for name in catalog_names(folder / CATALOGS):
@@ -676,6 +683,8 @@ class Level:
         reading = Copying(folder / FILES, None, aside.manifest.skips, report)
         reading.round()
         staged, files = folder / f".{LISTING}", reading.files()
+        if held := next((one for one in files.left_out if one.why == HELD), None):
+            raise held_by_a_program(held.path)  # it is there: never write down that it is lacking
         with open(staged, "w", encoding="ascii", newline="\n") as listing:
             reading.write(listing)
         flush(staged)
@@ -708,7 +717,7 @@ class Level:
             try:
                 rename_folder(backup.folder, going)
             except OSError as exc:
-                raise _in_use(
+                raise backup_in_use(
                     f"it can't be deleted ({type(exc).__name__}): a program has it open, or the "
                     "folder is read-only"
                 ) from None
@@ -719,7 +728,7 @@ class Level:
         if (why := self.needed(backup)) is None:
             return
         if self.unfinished() != backup.name:
-            raise _in_use(why)
+            raise backup_in_use(why)
         raise HandlerError(
             ErrorCategory.CONFLICT,
             "BACKUP_NEEDED",
@@ -788,7 +797,8 @@ def _read(backup: Backup, file: str, digest: str, most: int, what: str) -> bytes
         with open_plain(long_form(backup.folder / file)) as fh:
             data = fh.read(most + 1)
     except OSError as exc:
-        raise damaged(f"its {what} can't be read ({type(exc).__name__})") from None
+        failed = damaged(f"its {what} can't be read ({type(exc).__name__})")
+        raise not_read(exc, file, failed) from None
     if hashlib.sha256(data).hexdigest() != digest:
         raise damaged(f"its {what} are not the ones that were backed up")
     return data
@@ -816,16 +826,6 @@ def _held(path: Path) -> bool:
 def _here(made_at: str) -> str:
     """A stamp in local time, as a backup's name has it."""
     return f"{datetime.fromisoformat(made_at).astimezone():%Y-%m-%d %H:%M}"
-
-
-def _in_use(why: str) -> HandlerError:
-    return HandlerError(
-        ErrorCategory.CONFLICT,
-        "BACKUP_IN_USE",
-        f"the backup is in use: {why}",
-        "Wait for the other toft call to end, or close what works in the backup's folder, then "
-        "try again.",
-    )
 
 
 def _refuse_no_room(place: Path, size: int, what: str, where: str) -> None:
@@ -884,8 +884,8 @@ def _read_manifest(folder: Path) -> Manifest:
     try:
         with open_plain(long_form(folder / MANIFEST)) as fh:
             data = fh.read(MANIFEST_MAX + 1)
-    except OSError:
-        raise _unreadable() from None
+    except OSError as exc:
+        raise not_read(exc, MANIFEST, _unreadable()) from None
     if len(data) > MANIFEST_MAX:
         raise _unreadable()
     return Manifest.parsed(data)

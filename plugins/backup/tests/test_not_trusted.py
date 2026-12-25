@@ -13,7 +13,7 @@ import pytest
 from toft.contracts import Status
 from toft.core import level_backup
 
-from .conftest import back_up, failed, level, ok, place, restore, tree, write
+from .conftest import back_up, failed, held_by_another, level, ok, place, restore, tree, write
 
 
 def edit(folder: Path, **changes) -> None:
@@ -144,25 +144,47 @@ def test_a_replaced_level_without_hashes_gets_them_at_its_first_restore(filled, 
     assert "BACKUP_UNCHECKED" not in [w.code for w in restore(filled, aside).warnings]
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="POSIX locks no file for its readers")
-def test_a_replaced_level_lacks_no_catalog_that_a_program_held_as_it_was_read_through(
-    filled, name, monkeypatch
+# -- held by another program ---------------------------------------------------------------------
+
+SHARES = pytest.mark.skipif(sys.platform != "win32", reason="POSIX locks no file for its readers")
+
+
+@SHARES
+@pytest.mark.parametrize(
+    "file",
+    [
+        "backup.json", "secrets.tftvault", "settings.json", "files.jsonl", "files/raw/one.txt",
+        "catalogs/lookups.sqlite",
+    ],
+)  # fmt: skip
+def test_a_backup_a_program_holds_a_file_of_is_in_use_and_not_called_damaged(filled, name, file):
+    """Who is told that it is damaged gives a good backup up for an older one."""
+    with held_by_another(place() / name / file):
+        error = failed(restore(filled, name), "BACKUP_IN_USE")
+    assert "another program holds" in error.message and Path(file).name in error.message
+    unchanged()
+    ok(restore(filled, name))  # once it is let go of
+    assert tree(level() / "files") == {"raw/one.txt": b"one", "raw/deep/two.txt": b"two"}
+
+
+@SHARES
+@pytest.mark.parametrize(
+    ("file", "code"),
+    [("catalogs/lookups.sqlite", "CATALOG_UNAVAILABLE"), ("files/raw/new.txt", "BACKUP_IN_USE")],
+)
+def test_a_replaced_level_lacks_nothing_that_a_program_held_as_it_was_read_through(
+    filled, name, monkeypatch, file, code
 ):
     """What it lacks is written into it for good."""
-    import _winapi
-
     with monkeypatch.context() as cut:
         cut.setattr(level_backup.Level, "seal", lambda *_: (_ for _ in ()).throw(OSError(5, "x")))
         aside = restore(filled, name).report["replaced_level"]
-    path = level() / "replaced" / aside / "catalogs/lookups.sqlite"
-    handle = _winapi.CreateFile(str(path), 0x80000000, 0, 0, 3, 0, 0)  # shares nothing
-    try:
-        held = restore(filled, aside)
-    finally:
-        _winapi.CloseHandle(handle)
-    failed(held, "CATALOG_UNAVAILABLE")
+    with held_by_another(level() / "replaced" / aside / file):
+        error = failed(restore(filled, aside), code)
+    assert Path(file).name in error.message
     done = restore(filled, aside)
     assert (done.status, [w.code for w in done.warnings]) == (Status.SUCCESS, ["BACKUP_UNCHECKED"])
+    assert (level() / "files/raw/new.txt").read_bytes() == b"new"
 
 
 # -- links ---------------------------------------------------------------------------------------

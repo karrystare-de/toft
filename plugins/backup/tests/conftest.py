@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -71,6 +72,20 @@ def write(path: str, data: bytes, tenant: str = "t") -> Path:
     file.parent.mkdir(parents=True, exist_ok=True)
     file.write_bytes(data)
     return file
+
+
+@contextmanager
+def held_by_another(path: Path) -> Iterator[None]:
+    """`path` for the `with` block as a program holds it that lets nobody else open it (Windows)."""
+    import _winapi
+
+    share_nothing = 0
+    place = (str(path), _winapi.GENERIC_READ, share_nothing, 0, _winapi.OPEN_EXISTING, 0, 0)
+    handle = _winapi.CreateFile(*place)
+    try:
+        yield
+    finally:
+        _winapi.CloseHandle(handle)
 
 
 def ok(result: ExecutionResult) -> dict[str, Any]:
