@@ -45,6 +45,13 @@ def test_the_overview_counts_no_size_and_changes_nothing(d, storage):
     assert {op for op, _, _ in storage.calls[start:]} == {"storage.env_status"}
 
 
+def test_the_overview_is_no_run_whoever_asks_for_it(d):
+    ok(d.dispatch("runtimes.create", name="dev"))
+    ok(d.dispatch("runtimes.overview"))  # with recording on, as the command line calls it
+    ran = [run["operation"] for run in ok(d.read("runs.list"))["runs"]]
+    assert "runtimes.create" in ran and "runtimes.overview" not in ran
+
+
 def test_the_overview_says_of_a_runtime_that_it_could_not_be_looked_at(d, storage):
     ok(d.dispatch("runtimes.create", name="dev"))
     storage.fail["storage.env_status"] = failure("LOCK_UNREADABLE", ErrorCategory.EXTERNAL)
