@@ -162,7 +162,7 @@ def test_a_call_s_warnings_point_at_the_line_that_made_the_call(home, picks):
 
 def test_a_session_promotes_and_says_where_the_other_tenant_commands_run(home):
     s = toft.init()
-    assert dir(s.tenant) == ["promote"] and "tenant" in dir(toft)
+    assert dir(s.tenant) == ["promote", "use_here"] and "tenant" in dir(toft)
     for tenant in (s.tenant, toft.tenant, s.personal.tenant):
         with pytest.raises(AttributeError, match=r"a terminal \(toft tenant undo-settings --help"):
             tenant.undo_settings  # noqa: B018

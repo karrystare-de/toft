@@ -96,24 +96,32 @@ def test_a_facade_lists_its_operations_and_raises_a_failure_with_its_code_and_hi
     assert result.errors[0].code == "INVALID_PARAMS"
 
 
-def test_a_command_group_named_like_toft_or_a_session_s_own_is_refused(home, monkeypatch):
+@pytest.mark.parametrize(
+    ("group", "code"),
+    # `toft use` is a command too, which no module may be named like in the first place
+    [("current", "FACADE_NAME_CLASH"), ("use", "MODULE_NAME_RESERVED")],
+)
+def test_a_command_group_named_like_toft_or_a_session_s_own_is_refused(
+    home, monkeypatch, group, code
+):
     from toft import modules
     from toft.dispatch import Handler, ModuleSpec, Outcome
 
     class Clash(Handler):
-        """Would hide toft.use."""
+        """Would hide toft.current, or toft.use."""
 
-        name = "use.it"
-        module = "use"
+        name = f"{group}.it"
+        module = group
         safety_tier = "S0"
 
         def on_handle(self, request):
             return Outcome()
 
-    clash = ModuleSpec("use", ModuleConfig, (Clash,))
+    clash = ModuleSpec(group, ModuleConfig, (Clash,))
     monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, clash), raising=False)
-    e = refused(toft.init, "FACADE_NAME_CLASH")
-    assert "use" in e.message and "Rename the `use.*` operations" in e.hint
+    e = refused(toft.init, code)
+    assert group in e.message
+    assert code != "FACADE_NAME_CLASH" or f"Rename the `{group}.*` operations" in e.hint
     assert records(home) == []
 
 

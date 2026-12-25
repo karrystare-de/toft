@@ -332,7 +332,8 @@ def filled(s, initiatives_: int, things: int) -> list[str]:
          "VALUES (?, 'task', 'work', ?, ?, ?, ?)",
          [(id_, f"Task {id_}", f"task {id_}", made, made) for id_ in every])  # fmt: skip
     many("artifacts",
-         "INSERT INTO links VALUES (?, ?, 'part_of', ?, ?, 'owner')",
+         "INSERT INTO links (id, source_id, type, target, created_at, written_by) "
+         "VALUES (?, ?, 'part_of', ?, ?, 'owner')",
          [(new_id(), id_, ref, made) for id_, ref, _ in tasks])  # fmt: skip
     many("work", "INSERT INTO tasks (id, due) VALUES (?, '2026-12-24')", [(t[0],) for t in tasks])
     many("work", "INSERT INTO tasks (id, parent_id) VALUES (?, ?)", parts)
