@@ -73,11 +73,20 @@ class SaveParams(Writing):
             "is the latest by now. 0: only as a new query (default: save it in any case)."
         },
     )
-    draft: Literal["new"] | None = field(
+    of: str | None = field(
         default=None,
         metadata={
-            "help": "The draft the text was typed as, which the save drops: new is the new "
-            "query's (default: the query's own)."
+            "help": "The id of the query the text was typed for: the save is refused when another "
+            "one has the name by now (default: whichever has it).",
+            "unrecorded": True,  # it may be anything, as a draft's `of`
+        },
+    )
+    draft: str | None = field(
+        default=None,
+        metadata={
+            "help": "The draft the text was typed as, which the save drops: new, or another "
+            "query's id (default: the query's own).",
+            "unrecorded": True,
         },
     )
     dry_run: bool = field(

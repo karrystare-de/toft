@@ -5781,6 +5781,9 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
     says which draft its text was (`base`, `writer`, `number`), and drops that one in its own
     transaction; one that somebody else typed meanwhile stays. The row stays when its text goes, so
     `edit` only goes up, and a late text brings nothing back.
+  - A page saves by the query's name, and says which query it is of (`of`, its id). When another one has
+    the name by now, the save is `QUERY_REPLACED`: the text stays the draft of the query it was typed
+    for, and can be saved as a new one, which drops that draft (`draft`).
   - A text with a credential is refused as a save refuses it, and one that is in a string that is not
     ended yet too. The draft of before then goes as well, unless the credential came whole in what
     is new: it may hold the first letters of it. The catalog overwrites what it deletes.
@@ -7874,6 +7877,9 @@ criteria of the tickets that were still open.
 - **Two pages** *(call)*. SQL has no version `Kept aside`, as a document has: a revision is what runs. So
   the page whose text came second shows both and keeps its own, not on the server, until its writer
   picks one, with Undo. A page where nothing waits takes over the newer draft, says so and has Undo.
+- **Another query has the name now** *(call)*, as the one that was here was renamed or archived. The page
+  shows the one there is, and above it the text that was typed for the other: it is no edit of this one.
+  It goes on under the other's new name, is saved as a new query, or is thrown away, with Undo.
 - **Undo of a save** makes the revision before it the latest again and has the text as the draft; of a
   first save it archives the query, and New query has the text.
 - **A profile that is not offered any more** is said, and no other is picked in its place: it may be of

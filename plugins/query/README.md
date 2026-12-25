@@ -97,6 +97,8 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   `QUERY_CHANGED` when another one is the latest by now: nothing is kept, and `diff` shows what
   changed. `--after 0` saves only a new query (`QUERY_EXISTS`). Without it a save makes its text the
   latest whatever came before, and the one before stays a revision. The console always says it.
+  `--of ID` says which query the text is for: when that one was renamed or archived, and another has
+  its name now, the save is `QUERY_REPLACED` and goes into neither.
 
   ```sh
   toft query save orders --file orders.sql --engine postgres --after 3
@@ -113,7 +115,8 @@ Plugin `toft-query` (import `toft_query`), module `query`.
 
   - **Two who type in one query.** A text that was not made from the draft there is now is refused,
     `DRAFT_STALE`, and changes nothing. The console then shows both, and you pick one. Its save says
-    which draft it was, so that one of another page stays.
+    which draft it was, so that one of another page stays. `--draft ID` saves the draft of one query
+    as another (a query that was archived, say), and drops it there.
   - **A credential** is not kept, as in no revision (`SECRET_IN_TEXT`): a save and a draft ask the
     same of the SQL, the name and the description. The draft from before goes
     too, as it may hold the beginning of it; it stays when the credential was pasted whole.

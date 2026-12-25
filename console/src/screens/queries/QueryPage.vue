@@ -22,9 +22,10 @@ import { startedAt, wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
-import { type Edit, editOf, type Keeper, type Writing } from './keeper'
+import { type Edit, editOf, type Keeper, type Left, type Writing } from './keeper'
 import KeptBox from './KeptBox.vue'
 import KeptLine from './KeptLine.vue'
+import LeftText from './LeftText.vue'
 import RenameQuery from './RenameQuery.vue'
 import ResultCard from './ResultCard.vue'
 import RevisionsTab from './RevisionsTab.vue'
@@ -39,6 +40,7 @@ let here = true
 onBeforeUnmount(() => {
   here = false
   keeper.value?.leave()
+  left.value?.keeper.leave()
 })
 
 const { filters, pick, one } = useFilters(['tab', 'rev', 'from', 'to'] as const)
@@ -52,6 +54,7 @@ watch(inRevisions, () => {
 
 const page = shallowRef<QueryAnswer | null>(null)
 const keeper = shallowRef<Keeper<Edit>>() // none of personal's in a tenant
+const left = shallowRef<Left>()
 useKept('query', page)
 if (page.value) knows(page.value)
 const { failure, now } = usePoll<QueryAnswer>({
@@ -64,12 +67,13 @@ const { failure, now } = usePoll<QueryAnswer>({
 /** What the server says of the query, and of what was typed for it: here, before a reload or on
  * another page. */
 function knows(answer: QueryAnswer): void {
+  const before = page.value?.query
   page.value = answer
   if (!answer.typed) return
   const { id, name } = answer.query
   const its = editOf(props.level, id)
   if (keeper.value !== its) {
-    keeper.value?.leave() // another query has the name now
+    if (keeper.value && before) isAnother(before, keeper.value)
     its.shows(name)
     keeper.value = its
   }
@@ -80,6 +84,18 @@ function knows(answer: QueryAnswer): void {
     now ? `${name} was typed on elsewhere, and that text shows now` : `The edit of ${name} was saved or thrown away elsewhere`,
     () => its.back(was, now),
   )
+}
+/** Another query has the name now. What was typed for the one of before shows beside it: it is no
+ * edit of this one. */
+function isAnother({ id, name, engine }: QueryAnswer['query'], its: Keeper<Edit>): void {
+  saveFailure.value = null
+  if (!its.state.text) {
+    its.leave()
+    tell(`${name} is another query now`, { hint: 'The one that was here was renamed or archived.' })
+    return
+  }
+  left.value?.keeper.leave()
+  left.value = { id, name, engine, keeper: its }
 }
 const gone = computed(() => (failure.value?.code === 'QUERY_NOT_FOUND' ? failure.value : null))
 const query = computed(() => page.value?.query)
@@ -158,7 +174,7 @@ const saveOver = (over?: number) => alone(async () => {
   const before = over ?? was?.after ?? of?.latest
   if (!of || fixed.value || sql == null || waiting.value) return
   saveFailure.value = null
-  const send = (writing?: Writing) => post<Saved>(inLevel(level, 'query', props.name, 'save'), { sql, engine: of.engine, after: before, ...writing })
+  const send = (writing?: Writing) => post<Saved>(inLevel(level, 'query', props.name, 'save'), { sql, engine: of.engine, after: before, of: of.id, ...writing })
   const shows = (saved: Saved) => {
     if (here && page.value) page.value = { ...page.value, query: { ...of, sql, rev: saved.rev, latest: saved.latest, saved_at: saved.saved_at, binds: saved.binds } }
   }
@@ -177,7 +193,7 @@ const saveOver = (over?: number) => alone(async () => {
       changed(said, async () => {
         if (was) its?.still(null) // before anything is changed
         const { query: last } = await get<QueryAnswer>(inLevel(level, 'query', of.name), { rev: before })
-        await post(inLevel(level, 'query', of.name, 'save'), { sql: last.sql, engine: of.engine, after: saved.latest })
+        await post(inLevel(level, 'query', of.name, 'save'), { sql: last.sql, engine: of.engine, after: saved.latest, of: of.id })
         if (was) await its?.back(was, null)
         if (here) void now()
       }, undefined, saved.warnings)
@@ -188,7 +204,7 @@ const saveOver = (over?: number) => alone(async () => {
   } catch (error) {
     const why = failureOf(error)
     if (here) {
-      saveFailure.value = why
+      if (query.value?.id === of.id) saveFailure.value = why // else what was typed shows beside another query, not saved
       void now()
     } else await attempt(() => Promise.reject(why)) // its reader is elsewhere: the edit is kept, and they hear why
   }
@@ -331,6 +347,7 @@ async function copyEdited(): Promise<void> {
           <a :href="href" :aria-current="inRevisions ? 'page' : undefined" @click="navigate">Revisions <span class="count">{{ query.count }}</span></a>
         </RouterLink>
       </div>
+      <LeftText v-if="left" :level="level" :left="left" :fixed="fixed" />
       <KeptBox v-if="keeper" :keeper="keeper" what="This query" :name="query.name" :fixed="fixed" @chosen="toText" />
       <div v-if="meanwhile && !keeper?.state.other" class="row changed-since" role="alert">
         <span class="grow"><b>Rev {{ meanwhile }} is the latest now, and your edit began from rev {{ draft?.after }}.</b> Your text has none of what changed.</span>

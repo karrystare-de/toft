@@ -82,10 +82,12 @@ class Save(QueryHandler):
             sql = sql_in(p.file, most)
         binds = list(bind_names(sql, p.engine))
         if p.dry_run:
-            name, looked = self.saved.look(p.name, sql, p.engine, p.description, most, p.after)
+            name, looked = self.saved.look(
+                p.name, sql, p.engine, p.description, most, p.after, p.of
+            )
             about = {"name": name.name, "engine": p.engine, "binds": binds, "dry_run": True}
             return Outcome(report=about | dataclasses.asdict(looked))
-        typed_as = TypedAs(draft=p.draft, sent=p)
+        typed_as = TypedAs(of=p.of, draft=p.draft, sent=p)
         name, saved = self.saved.save(p.name, sql, p.engine, p.description, most, p.after, typed_as)
         report = {
             "name": name.name,

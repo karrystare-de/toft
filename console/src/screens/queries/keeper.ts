@@ -93,6 +93,9 @@ export interface Keeper<T> extends Closing {
   drop: () => void
 }
 
+/** What was typed for a query whose name another one has now. */
+export interface Left { id: string; name: string; engine: string; keeper: Keeper<Edit> }
+
 const wordsOf = (text: object) => JSON.stringify({ ...text, after: 0, rev: 0 }) // which revision it was made from is no word of it
 /** Whether the two say the same, whatever revision they were made from. */
 const isSame = (a: object | null, b: object | null) => a === b || (!!a && !!b && wordsOf(a) === wordsOf(b))

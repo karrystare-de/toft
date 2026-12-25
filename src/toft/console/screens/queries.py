@@ -282,7 +282,7 @@ ROUTES: Sequence[Route] = (
     Route("GET", "query/{name}/diff", diff, takes=("a", "b")),
     Route("POST", "query/{name}/compare", compare, takes=("rev", "sql"), body=BODY),
     Route("POST", "query/{name}/save", save,
-          takes=("sql", "engine", "description", "after", "draft", *WRITING), body=BODY),
+          takes=("sql", "engine", "description", "after", "of", "draft", *WRITING), body=BODY),
     Route("POST", "query/{name}/rename", rename, takes=("to",)),
     Route("POST", "query/{name}/rows", rows,
           takes=("profile", "binds", "size", "rev", "sql", "once", "confirmed"), body=BODY),

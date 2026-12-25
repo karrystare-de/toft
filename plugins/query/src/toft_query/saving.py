@@ -74,9 +74,10 @@ class Looked:
 
 @dataclass(frozen=True, kw_only=True)
 class TypedAs:
-    """Which text a page saves (`toft_query.drafts`): of which draft, None for the query's own, and
-    where it comes from."""
+    """Which text a page saves (`toft_query.drafts`): for which query it was typed, None for
+    whichever has the name; of which draft, None for that query's own; and where it comes from."""
 
+    of: str | None = None
     draft: str | None = None
     sent: Writing = Writing()
 
@@ -107,7 +108,7 @@ class Saving:
         self._restored = False  # a damaged file is put back, by whichever attempt
 
     def run(self) -> Saved:
-        if self.after:
+        if self.after or self.typed_as.of:
             self.named.found(self.name)  # one renamed meanwhile: its old name makes no new query
         with self.named.for_save(self.name, self.description) as artifact:
             try:
@@ -134,7 +135,10 @@ class Saving:
             # read here, also for an artifact just made: another save may have completed it
             query = self.catalog.entry(artifact.id)
             kept = self.catalog.holding(artifact.id, self.sha256)
-            why = refusal(artifact, query, kept, engine=self.engine, after=self.after)
+            why = refusal(
+                artifact, query, kept,
+                engine=self.engine, after=self.after, of=self.typed_as.of,
+            )  # fmt: skip
             if why:
                 return why
             kept_as = self._revision(artifact.id, query, indexed)
@@ -210,9 +214,12 @@ def refusal(
     *,
     engine: str,
     after: int | None,
+    of: str | None,
 ) -> HandlerError | None:
     """Why the query there is (None: it has no revision yet) takes no text for `engine` made from
-    revision `after`; `kept` is its revision with that very text."""
+    revision `after`, typed for the query `of`; `kept` is its revision with that very text."""
+    if of is not None and artifact.id != of:
+        return _replaced(artifact)
     if query is None:
         return None
     if query.engine != engine:
@@ -220,6 +227,17 @@ def refusal(
     if after in (None, query.latest) or (after and kept is not None and kept.rev == query.latest):
         return None
     return _changed(artifact, query, after or 0)
+
+
+def _replaced(held: NamedArtifact) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "QUERY_REPLACED",
+        f"the name `{held.name.shown}` is another query's by now, not of the one that this text "
+        "was typed for: nothing was saved",
+        "Save it under another name. The one it was typed for was renamed or archived, and keeps "
+        "what was typed: toft query drafts lists it, and toft query typed ID gives the text.",
+    )
 
 
 def _changed(held: NamedArtifact, query: QueryRow, after: int) -> HandlerError:

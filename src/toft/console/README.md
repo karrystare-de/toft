@@ -337,6 +337,10 @@ as open until they expire, or until **Finish now**.
     shows both, and **Go on with mine** (`Alt`+`Y`) or **Go on with the other** (`Alt`+`G`) says which
     one stays, with an **Undo**. Yours is on that page only until then. A page where you typed nothing
     new shows the newer text, says so, and has an **Undo** too.
+  - **When another query takes the name** (this one was renamed or archived, and one was saved under
+    its name), nothing you typed goes into that one. The page says so and shows your text above it:
+    go on with it under the query's new name, save it as a new query (`Alt`+`B`) or discard it
+    (`Alt`+`W`).
   - **A password or a token in the text** is not kept: the page says so, and has the text only until you
     reload it. Use a profile and a bind instead.
   - **When it can't be kept** (the console was stopped, the tenant is archived), the page says why and

@@ -31,6 +31,7 @@ from toft.dispatch import HandlerContext
 from toft.dispatch.named import NamedArtifact, NamedArtifacts, ranges
 from toft_query.catalog import QueryCatalog, QueryRow, RevisionRow, digest
 from toft_query.credentials import with_credentials
+from toft_query.drafts import NEW
 from toft_query.files import SqlFiles
 from toft_query.saving import Looked, Saved, Saving, TypedAs, refusal
 
@@ -91,17 +92,24 @@ class SavedQueries:
         and its artifact, for `engine`, which every later text of it is for too. An earlier
         revision whose file is damaged gets it back, and the latest one stays. `after`: the
         revision the text was made from (0: none, a new query): QUERY_CHANGED, or QUERY_EXISTS,
-        when another one is the latest by now. The draft it was `typed_as` goes with the save."""
+        when another one is the latest by now. The draft it was `typed_as` goes with the save;
+        QUERY_REPLACED when it was typed for another query than the one that has the name now."""
         named = self.name(name)
         refuse_change(named.personal, "query.save")
         text = kept_text(sql, engine, most, description)
         files = self.files(personal=False, write=True)
         assert files is not None  # a path to write makes the scope
+        typed_as = typed_as or TypedAs()
         with QueryCatalog.for_tenant(self.tenant) as catalog:
+            if typed_as.draft not in (None, NEW) and catalog.entry(typed_as.draft) is None:
+                raise self.named.not_found(
+                    "`draft` is no query of this level",
+                    f"Pass the `of` of toft query drafts, or the `id` of {LIST}.",
+                )
             saving = Saving(
                 self.named, catalog, files,
                 name=named, engine=engine, text=text, description=description, after=after,
-                typed_as=typed_as or TypedAs(),
+                typed_as=typed_as,
             )  # fmt: skip
             saved = saving.run()
             lost = unlisted(files, saved.id, catalog.revisions(saved.id, EVERY), most)
@@ -115,12 +123,13 @@ class SavedQueries:
         description: str | None,
         most: int,
         after: int | None = None,
+        of: str | None = None,
     ) -> tuple[LevelName, Looked]:
         """What `save` would do, or its refusal: nothing is kept, and no name is registered."""
         named = self.name(name)
         refuse_change(named.personal, "query.save")
         text = kept_text(sql, engine, most, description)
-        if after:
+        if after or of:
             self.named.found(named)
         found = self.named.look(named, description)
         query, kept, rev = None, None, 1
@@ -130,7 +139,7 @@ class SavedQueries:
                 query = catalog.entry(found.id)
                 kept = catalog.holding(found.id, digest(text))
                 rev = kept.rev if kept is not None else catalog.next_rev(found.id)
-            if why := refusal(found, query, kept, engine=engine, after=after):
+            if why := refusal(found, query, kept, engine=engine, after=after, of=of):
                 raise why
         return named, Looked(
             id=found.id if found is not None else None,

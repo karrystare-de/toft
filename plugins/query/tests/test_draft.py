@@ -13,7 +13,9 @@ import pytest
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.tenant import toft_home
+from toft.dispatch.named import NamedArtifacts
 from toft.runs.catalog import RunCatalog
+from toft.testing import act_before
 from toft_query import drafts as typing
 from toft_query import saving
 from toft_query.catalog import QueryCatalog
@@ -527,6 +529,62 @@ def test_a_rename_and_an_archived_query_keep_the_draft(s, orders):
 def test_a_name_can_be_drafted_for_the_new_query_that_is_taken(s, orders):
     keep(s, "new", "SELECT 1", name="orders", engine="sqlite")
     assert typed(s, "new")["name"] == "orders"
+
+
+@pytest.fixture
+def replaced(s, orders) -> str:
+    """The id of `orders`, with a draft, which was archived since: another query has the name."""
+    keep(s, orders, after=1, writer="a", number=1)
+    status(s, orders, "archived")
+    assert save(s, sql="SELECT 'theirs'")["id"] != orders
+    return orders
+
+
+@pytest.mark.parametrize("more", [{}, {"after": 1}, {"dry_run": True}])
+def test_a_save_goes_into_no_other_query_that_has_the_name_now(s, replaced, more):
+    told = {"sql": EDIT, "engine": "sqlite", "of": replaced, "writer": "a", "number": 2, **more}
+    e = refused(s.dispatch("query.save", name="orders", **told), "QUERY_REPLACED")
+    assert "toft query typed" in e.hint and replaced not in e.message + e.hint
+    theirs = ok(s.dispatch("query.show", name="orders"))
+    assert (theirs["sql"], theirs["latest"]) == ("SELECT 'theirs'", 1)
+    assert typed(s, replaced)["sql"] == EDIT  # it is there to be saved under another name
+
+
+def test_it_goes_into_none_that_takes_the_name_as_it_is_saved(s, orders, monkeypatch):
+    other: list[str] = []
+
+    def replace() -> None:  # after the look at the name, and before the save takes its lock
+        status(s, orders, "archived")
+        other.append(save(s, sql="SELECT 'theirs'")["id"])
+
+    act_before(monkeypatch, NamedArtifacts, "for_save", replace)
+    told = {"sql": EDIT, "engine": "sqlite", "after": 1, "of": orders}
+    refused(s.dispatch("query.save", name="orders", **told), "QUERY_REPLACED")
+    theirs = ok(s.dispatch("query.show", name="orders"))
+    assert (theirs["id"], theirs["latest"]) == (other[0], 1)
+
+
+def test_a_save_of_the_query_it_names_goes_on_and_one_that_was_renamed_is_not_found(s, orders):
+    assert save(s, sql=EDIT, of=orders)["rev"] == 2
+    ok(s.dispatch("query.rename", name="orders", to="orders.old"))
+    told = {"sql": "SELECT 3", "engine": "sqlite", "of": orders}
+    refused(s.dispatch("query.save", name="orders", **told), "QUERY_NOT_FOUND")
+    assert names(s.dispatch("query.list")) == ["orders.old"]
+
+
+def test_a_draft_is_saved_as_another_query_and_goes_with_that(s, replaced):
+    told = {"after": 0, "draft": replaced, "writer": "a", "number": 2}
+    made = save(s, "orders.mine", EDIT, **told)
+    assert made["id"] != replaced and drafts(s) == []
+    late(s.dispatch("query.draft", of=replaced, sql="half", writer="a", number=1))
+
+
+def test_a_draft_that_is_none_is_refused_before_a_name_is_taken(s, orders):
+    for draft in ("orders", "scott/tiger@db"):
+        told = {"sql": EDIT, "engine": "sqlite", "draft": draft}
+        e = refused(s.dispatch("query.save", name="next", **told), "QUERY_NOT_FOUND")
+        assert draft not in e.message
+    assert names(s.dispatch("query.list")) == ["orders"]
 
 
 # -- what its runs were last given -----------------------------------------------------------------
