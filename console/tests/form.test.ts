@@ -240,6 +240,7 @@ describe('one that deletes or can’t be undone', () => {
     expect(document.activeElement?.closest('.param')?.textContent).toContain('scope') // still typing
     await page.press('Ctrl+Enter')
     expect(question(page)?.getAttribute('aria-label')).toContain('keep2')
+    await later(500)
     await page.click(page.button('Run it'))
     expect(sent(page).map((body) => [body.params, body.confirmed])).toEqual([
       [{ scope: 'keep1' }, undefined], [{ scope: 'keep2' }, undefined], [{ scope: 'keep2' }, REAL.begun.asks.asks],

@@ -8162,6 +8162,9 @@ key. A button says its act, not its key.
   presses each. What does neither has no key: empty the trash, prune backups, uninstall from a runtime,
   undo a run on its own page, format a project, start a form over. Alt+C ends at once only what reads:
   a job that looks through a table, a cursor.
+- **No box takes a yes for half a second** after what it asks can be read, by its key or by a click: the
+  second of two quick presses was no answer. It counts anew when a dry run has said what it would do, and
+  when a second question comes. A form that something was typed in has been read *(call)*.
 - **The console's own keys** are no page's: Alt+0 to 9, Alt+← and →, Alt+PgUp and PgDn, Alt+End,
   Alt+A a new tab, Alt+J beside, Alt+V the other side, Alt+T try again, Alt+D what a notice offers,
   Alt+H hide it.

@@ -732,6 +732,7 @@ describe('a form', () => {
     const dialog = page.the('dialog', '')
     expect(dialog.textContent).toContain('asked for each time it runs: passphrase, path')
     expect(dialog.querySelectorAll('table')).toHaveLength(0) // `path` is not kept either
+    await later(500)
     await page.press('Ctrl+Enter')
     expect(JSON.stringify(page.asked)).not.toContain(SECRET)
     expect(page.the('.run-form', '').querySelectorAll<HTMLInputElement>('input[type=password]')[0]?.value).toBe(SECRET)
@@ -748,6 +749,7 @@ describe('a form', () => {
     await page.fill('Name', 'folders2')
     expect(page.all('dialog button').map((button) => button.textContent).join()).not.toContain('Replace it')
     await page.fill('Name', 'folders')
+    await later(500)
     await page.press('Alt+Y')
     expect(saves(page).map((body) => (body as { replace?: boolean }).replace)).toEqual([undefined, undefined, true])
     expect(notice(page)).toContain('Replaced the preset folders')
@@ -763,6 +765,7 @@ describe('a form', () => {
     await page.press('Ctrl+Enter')
     expect(offered()).toBe(true)
     page.answers[`POST ${LEVEL}/presets`] = refused(422, 'SECRET_IN_TEXT', 'its name holds a secret', 'Leave it out.')
+    await later(500)
     await page.press('Alt+Y')
     expect(page.the('dialog', '').textContent).toContain('its name holds a secret')
     expect(offered()).toBe(false) // it would be refused again

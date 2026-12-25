@@ -257,6 +257,7 @@ describe('Doctor', () => {
     const card = page.the('.finding', 'LAKE_TOML_DRIFT')
     await page.click(buttonIn(card, 'Run'))
     expect(page.all<HTMLInputElement>('.form-box input[type=text]').filter(({ value }) => value === 'erp')).toHaveLength(2) // the alias too
+    await later(500)
     await page.press('Ctrl+Enter')
     expect(page.of('/start', 'POST').map(({ body }) => body)).toMatchObject([{ params: { scope: 'erp', alias: 'erp' } }])
     expect(page.of('/storage/doctor', 'POST')).toHaveLength(0)
@@ -277,6 +278,7 @@ describe('Doctor', () => {
     const card = page.the('.finding', 'LAKE_TOML_DRIFT')
     buttonIn(card, 'Run').focus()
     await page.click(buttonIn(card, 'Run'))
+    await later(500)
     await page.press('Ctrl+Enter')
     expect(card.textContent).toContain('its fix is running')
     expect(focused()).toMatch(/^Run…/)
@@ -302,6 +304,7 @@ describe('Doctor', () => {
     const page = await open('/l/acme/storage/doctor', doctored({ ...started('storage.mark', () => ({ ended: false })), [`${AT}/doctor`]: () => ({ look }) }))
     const card = page.the('.finding', 'the first')
     await page.click(buttonIn(card, 'Run'))
+    await later(500)
     await page.press('Ctrl+Enter')
     look = looks({ ...mark, message: 'the first' }, { ...mark, message: 'the second' })
     await later(16_000)
@@ -324,6 +327,7 @@ describe('Doctor', () => {
       ...started('storage.mark', () => ({ ended })), [`${AT}/doctor`]: () => ({ look }), [`POST ${AT}/doctor`]: () => { look = looking; return { look } },
     }))
     await page.click(buttonIn(page.the('.finding', 'LAKE_TOML_DRIFT'), 'Run'))
+    await later(500)
     await page.press('Ctrl+Enter')
     await page.press('Alt+R') // the owner looks again by hand
     expect(page.of('/storage/doctor', 'POST')).toHaveLength(1)
@@ -345,6 +349,7 @@ describe('Doctor', () => {
     const [unlink] = [...page.the('.finding', 'ARTIFACT_LINKS_BROKEN').querySelectorAll('button')].filter((b) => /^Run….*unlink/.test(b.textContent ?? ''))
     if (!unlink) throw new Error('no Run… of the unlink')
     await page.click(unlink)
+    await later(500)
     await page.press('Ctrl+Enter')
     await later(1000)
     expect(page.the('.notice', '').textContent).toContain('artifacts.unlink ended well.')
@@ -359,6 +364,7 @@ describe('Doctor', () => {
     let ended = false
     const page = await open('/l/acme/storage/doctor', doctored(started('storage.mark', () => ({ ended }))))
     await page.click(buttonIn(page.the('.finding', 'LAKE_TOML_DRIFT'), 'Run'))
+    await later(500)
     await page.press('Ctrl+Enter')
     await page.press('Alt+0') // to Global
     ended = true
@@ -534,6 +540,7 @@ describe('one scope', () => {
       'POST /api/levels/acme/changes/R/undo': () => { there = true; return {} },
     }))
     await page.press('Delete')
+    await later(500)
     await page.press('Ctrl+Enter')
     await later(3000)
     expect(location.pathname).toBe('/l/acme/storage')
@@ -554,6 +561,7 @@ describe('one scope', () => {
     async function trashed(how: object, more: Answers = {}): Promise<ShownPage> {
       const page = await open('/l/acme/storage/scopes/sales', sales({ [`POST ${AT}/sizes`]: { left: 0 }, ...started('storage.trash', () => how, 'storage.trash'), ...more }))
       await page.click(page.the('table.files button', 'orders.csv'))
+      await later(500)
       await page.press('Ctrl+Enter')
       await later(1000)
       return page
@@ -590,6 +598,7 @@ describe('one scope', () => {
     const trash = started('storage.trash', () => ({ report: { trash_id: 'T', kind: 'file', scope: 'sales', path: 'orders.csv' } }), 'storage.trash')
     const page = await open('/l/acme/storage/scopes/sales', sales({ [`POST ${AT}/sizes`]: { left: 0 }, ...trash }))
     await page.click(page.the('table.files button', 'orders.csv'))
+    await later(500)
     await page.press('Ctrl+Enter')
     await later(3000)
     expect(location.pathname).toBe('/l/acme/storage/scopes/sales')
@@ -599,6 +608,7 @@ describe('one scope', () => {
     const whole = started('storage.trash', () => ({ ended, report: { trash_id: 'T', kind: 'scope', scope: 'sales', path: null }, ...(ended ? madeBy('R', { operation: 'storage.trash' }) : {}) }), 'storage.trash')
     const other = await open('/l/acme/storage/scopes/sales', sales(whole))
     await other.press('Delete')
+    await later(500)
     await other.press('Ctrl+Enter')
     await other.press('Alt+0')
     const at = location.pathname

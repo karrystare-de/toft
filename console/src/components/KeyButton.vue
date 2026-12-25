@@ -6,6 +6,7 @@
 import { computed, useTemplateRef } from 'vue'
 import { type Act, ACTS } from '../acts'
 import { ariaKeys, useKey } from '../keys'
+import { useRead } from '../moment'
 import KeyHint from './KeyHint.vue'
 
 type Keyed = { act: Act; alike?: never } | { alike: true; act?: never }
@@ -35,8 +36,9 @@ const emit = defineEmits<{ press: [] }>()
 const button = useTemplateRef('button')
 const keys = computed(() => props.act && ACTS[props.act])
 const keyInTip = computed(() => props.tip || !!props.label)
+const isRead = useRead(() => props.act, () => !props.unavailable)
 const press = () => {
-  if (!props.unavailable) emit('press')
+  if (!props.unavailable && isRead()) emit('press')
 }
 useKey(() => props.act, press, { enabled: () => !props.unavailable && (props.keyWhen?.() ?? true), button: () => button.value })
 defineExpose({ focus: () => button.value?.focus() })

@@ -303,8 +303,10 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   **warnings** of an answer: a level that can't be read leaves its rows out, and the list would
   look complete. Only a dialog, which covers them, shows its own (`own: 'all'`).
 - **A change that can't be undone is asked about first** (`ConfirmBox`: Esc keeps, Enter does). A second
-  question after the first has another key (`act-keys="Alt+Y"`), or two Enters would answer both. One
-  that can is not: its notice has Undo.
+  question after the first has another key (`by="yes"`), or two Enters would answer both. One
+  that can is not: its notice has Undo. No box takes a yes for half a second after what it asks can be
+  read (`moment.ts`): `ConfirmBox`, and a `FormBox` that nothing was typed in. `DryRunBox` answers by
+  itself only the one sentence that its operation asks and its own words say.
 - **Undo.** Every change gives its whole answer to `takenBack`, also one that nothing takes back:
 
   ```ts

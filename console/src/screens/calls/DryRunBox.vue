@@ -40,8 +40,9 @@ async function begin(): Promise<void> {
   beginning.value = true
   const again = asks.value.length > 0
   let more = await props.calls.begin(props.operation, props.params, props.says, asks.value)
-  // the press was the answer to that: the reader had what it would do before them
-  if (more.length && !again) more = await props.calls.begin(props.operation, props.params, props.says, more)
+  // the press was the answer to the one sentence that an operation of danger asks itself: the box says
+  // the same in its own words. Whatever else the server asks (that it is production, say) shows first
+  if (props.danger && more.length === 1 && !again) more = await props.calls.begin(props.operation, props.params, props.says, more)
   beginning.value = false
   if (!more.length) return emit('done')
   asks.value = more

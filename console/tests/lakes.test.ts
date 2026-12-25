@@ -912,6 +912,7 @@ describe('the contract', () => {
     await page.press('Alt+S')
     expect(rulesOf(page)).toBe('[]')
     expect(page.text).toContain('The contract was changed since you typed these')
+    await later(500)
     await page.press('Ctrl+Enter')
     expect((page.of('/commands/dataset.contract/start', 'POST')[0]?.body as { params: object }).params).toMatchObject({ replaces: 'NEW' })
   })

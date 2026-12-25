@@ -662,6 +662,7 @@ describe('running it', () => {
     expect(page.the('dialog', 'Run by_region').textContent).toContain('Rev 2. Writes sales.by_region.')
     expect(page.text).toContain('Values are used and never recorded')
     expect(fieldsOf(page)).toEqual(['low', 'since'])
+    await later(500)
     await page.press('Ctrl+Enter')
     expect(starts(page)).toEqual([]) // `since` has no value in the document
     expect(page.text).toContain('This is required. The document has no value for it')
@@ -682,6 +683,7 @@ describe('running it', () => {
     const { now, seen, answers } = callsTold(callOf('S1', its))
     const page = await show(NEW, running({ ...answers, [ANSWER]: { ...going, run_id: 'NEW' } }))
     await page.press('Alt+R')
+    await later(500)
     await page.press('Ctrl+Enter')
     expect(starts(page)).toHaveLength(1)
     await page.press('Alt+H')
@@ -720,6 +722,7 @@ describe('running it', () => {
     await page.press('Ctrl+Enter')
     await page.press('Alt+R') // which has no other `rows`
     expect(fieldsOf(page)).toEqual(['rows'])
+    await later(500)
     await page.press('Ctrl+Enter')
     expect(starts(page)).toEqual([expect.objectContaining({ vars: ['rows=7'], rows: '50' }), { name: 'by_region', id: REGIONS.id, rev: '2', vars: ['rows=7'] }])
   })
@@ -756,6 +759,7 @@ describe('running it', () => {
     expect(page.all('dialog')).toEqual([])
     await page.press('Alt+W')
     expect(page.all<HTMLInputElement>('dialog input').map(({ value }) => value)).toEqual(['', 'zq-marker', ''])
+    await later(500)
     await page.press('Ctrl+Enter')
     expect(starts(page)).toHaveLength(1)
     await page.press('Alt+W')
@@ -816,12 +820,14 @@ describe('running it', () => {
     const [verdict, ...others] = said.dry.failed.verdicts
     const page = await show(NIGHTLY, running({ [ANSWER]: { ...said.dry.failed, verdicts: [{ ...verdict, violations: 1200 }, ...others] } }))
     await page.press('Alt+W')
+    await later(500)
     await page.press('Ctrl+Enter')
     expect(cardOf(page)).toMatch(/Rows that break rule 1 ?the first 1 of 1,200/)
   })
   it('tells the console to keep no rows for a page that is closed while the dry run goes on', async () => {
     const page = await show(NIGHTLY, running())
     await page.press('Alt+W')
+    await later(500)
     await page.press('Ctrl+Enter')
     await page.click(page.all('.crumbs a')[0] as HTMLElement) // whichever page is open by then
     window.dispatchEvent(new Event('pagehide'))
@@ -831,6 +837,7 @@ describe('running it', () => {
   it('says so when the console tells no more of a dry run', async () => {
     const page = await show(NIGHTLY, running({ [ANSWER]: refused(500, 'LOST', 'no answer', '') }))
     await page.press('Alt+W')
+    await later(500)
     await page.press('Ctrl+Enter')
     expect(page.the('.page .error', 'LOST')).toBeTruthy()
     expect(stepsOf(page)).toHaveLength(4)
@@ -840,9 +847,11 @@ describe('running it', () => {
       let tell: (answer: object) => void = () => undefined
       const page = await show(NIGHTLY, running({ [ANSWER]: () => new Promise((ok) => { tell = ok }), [`${AT}/pipelines/answer/S2`]: { ...going, run_id: 'SECOND' } }))
       await page.press('Alt+W')
+      await later(500)
       await page.press('Ctrl+Enter')
       page.answers[START_AT] = { ...begun, started: 'S2' }
       await page.press('Alt+W')
+      await later(500)
       await page.press('Ctrl+Enter')
       expect(location.search).toBe('?run=SECOND')
       tell(late)
@@ -858,6 +867,7 @@ describe('running it', () => {
   it('of a call the console has forgotten shows what the lists have', async () => {
     const page = await show(NIGHTLY, running({ [ANSWER]: refused(404, 'STARTED_NOT_FOUND', said.forgotten.error.message, '') }))
     await page.press('Alt+W')
+    await later(500)
     await page.press('Ctrl+Enter')
     await later(1000)
     expect(toldOf(page)).toContain('Step sane failed. Started')
@@ -881,6 +891,7 @@ describe('running it', () => {
     const RUNS = pathOf('nightly', 'runs')
     const page = await show(NIGHTLY, running({ [ANSWER]: { ...going, run_id: 'NEW' }, [RUNS]: { runs: [now], more: false }, [`${AT}/runs/NEW/log`]: { log: '', start: 0, end: 0, size: 0, live: true } }))
     await page.press('Alt+R')
+    await later(500)
     await page.press('Ctrl+Enter')
     await later(100)
     expect(toldOf(page)).toMatch(/Step 3 of 4: sane\. Written so far: sales\.copy version 0/)
@@ -905,6 +916,7 @@ describe('running it', () => {
     const page = await show(NIGHTLY, running({ [ANSWER]: { ...said.refused, errors: [{ code: 'RUNTIME_CRASHED', message: 'its worker went away', hint: 'Run it again.', field: null }] } }))
     page.answers[pathOf('nightly', 'runs')] = refused(500, 'LOST', 'no answer', '')
     await page.press('Alt+R')
+    await later(500)
     await page.press('Ctrl+Enter')
     await later(800)
     expect(toldOf(page)).toContain('It failed. Started TIME')
@@ -915,6 +927,7 @@ describe('running it', () => {
     expect(page.button('Dry run rev 1')).toBeTruthy()
     await page.press('Alt+R')
     expect(page.the('dialog', '').textContent).toContain('Rev 1, not the latest (rev 2). Writes sales.big.')
+    await later(500)
     await page.press('Ctrl+Enter')
     expect(starts(page)).toEqual([expect.objectContaining({ rev: '1' })])
     close()
@@ -1095,6 +1108,7 @@ describe('running it', () => {
     await page.press('Escape')
     await page.click(page.button('Dry run to see them'))
     expect(rows()?.value).toBe('5000')
+    await later(500)
     await page.press('Ctrl+Enter')
     expect(starts(page)).toEqual([{ name: 'nightly', id: NIGHTLY.id, rev: '1', dry_run: true, rows: '5000' }])
     close()
@@ -1123,6 +1137,7 @@ describe('running it', () => {
   it('asks first when the server says that the level is production', async () => {
     const page = await show(NIGHTLY, running({ [START_AT]: ({ body }: Asked) => ((body as { confirmed?: string[] }).confirmed ? begun : { problems: [], asks: ['ENVIRONMENT_NEEDS_CONFIRM'], started: null, environment: 'prod' }) }))
     await page.press('Alt+R')
+    await later(500)
     await page.press('Ctrl+Enter')
     expect(page.all('dialog').length).toBeGreaterThan(0)
     expect(starts(page)).toHaveLength(1)

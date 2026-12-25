@@ -202,6 +202,7 @@ it('makes one for two presses, and tells of it when the box was closed meanwhile
   const really = answers[`POST ${AT}/start`] as () => object
   answers[`POST ${AT}/start`] = () => new Promise((ok) => { answer = () => ok(really()) })
   const page = await box(answers)
+  await later(500)
   await Promise.all([page.press('Ctrl+Enter'), page.press('Ctrl+Enter')]) // before the page is drawn again
   await page.press('Ctrl+Enter')
   await press(page.the('.form-box button', 'Create project'))
@@ -226,6 +227,7 @@ it('is done with the answer, however long the page takes to show what there is n
     page.answers[`POST ${AT}/start`] = answer
     let answers: () => void = () => {}
     page.answers[TEXT] = () => new Promise((ok) => { answers = () => ok(REALS.document) })
+    await later(500)
     await page.press('Ctrl+Enter')
     expect(boxes(page).length).toBe(boxesLeft)
     expect(page.text).not.toContain('It is being made.')
@@ -239,6 +241,7 @@ it('is done with the answer, however long the page takes to show what there is n
 it('says so in a notice when it is refused after the box was closed', async () => {
   let answer: (it: Response) => void = () => {}
   const page = await box(server({ [`POST ${AT}/start`]: () => new Promise((ok) => { answer = ok }) }))
+  await later(500)
   await page.press('Ctrl+Enter')
   await page.press('Escape')
   answer(Response.json(REALS.name_taken, { status: 409 }))
@@ -258,12 +261,14 @@ it('goes on with one that stopped halfway, says what there is, and shows Doctor 
   await press(page.button(`Go on with the project ${NAME}`))
   expect(page.the('.form-box', '').textContent).toContain(`stopped halfway, with the project ${NAME}, its link to the design, the design at building, 1 task.`)
   expect(page.all('.form-box input')).toEqual([])
+  await later(500)
   await page.press('Ctrl+Enter')
   expect(sent(page)).toEqual([{ name: NAME }])
   expect(page.link('Open Doctor').getAttribute('href')).toBe('/l/acme/storage/doctor')
   await later(500)
   page.answers[AT] = REALS.design
   page.answers[`POST ${AT}/start`] = () => ({ ...really(), warnings: [{ code: 'START_RESUMED', message: 'it was gone on with', hint: null }, { code: 'STAGE_KEPT', message: 'the design stays at in use', hint: null }] })
+  await later(500)
   await page.press('Ctrl+Enter')
   expect(notice(page)).toContain('Made the project refunds-feed')
   expect(notice(page)).not.toContain('was gone on with') // the box said so
@@ -292,6 +297,7 @@ it('starts a new one when the one before stopped as it was taken back', async ()
   await page.press('Alt+Y')
   expect(page.the('.form-box', '').textContent).toContain('What is left of it is taken back first.')
   expect(field(page).value).toBe('refunds-feed')
+  await later(500)
   await page.press('Ctrl+Enter')
   expect(sent(page).length).toBe(1)
   expect(sent(page)[0]).toMatchObject({ kind: 'component', bring: [] })
@@ -313,6 +319,7 @@ it('copies what is personal’s only when it is ticked, and says where to', asyn
   await page.press('Escape')
   await page.press('Alt+Y')
   expect(page.the('.form-box .choices', 'Copied into').textContent).not.toContain(task.title)
+  await later(500)
   await page.press('Ctrl+Enter')
   expect(sent(page)[0]).toMatchObject({ bring: [note.id] })
   expect(notice(page)).not.toContain('not copied') // the box said so
@@ -327,6 +334,7 @@ it('says of a name that is taken when it is this design’s own project that has
   const answers = server()
   answers[`POST ${AT}/start`] = () => { page.answers[LINKS] = REALS.started_page; return refused(409, 'SCOPE_EXISTS', 'scope refunds-feed exists', 'Pick a free name.') }
   const page = await box(answers)
+  await later(500)
   await page.press('Ctrl+Enter')
   expect(page.the('.form-box [role=alert]', '').textContent).toContain('It implements this design already')
   expect(page.link('Open refunds-feed').getAttribute('href')).toBe(`/l/acme/projects/${PROJECT.name}`)

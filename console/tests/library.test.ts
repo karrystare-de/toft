@@ -248,6 +248,7 @@ describe('adding files', () => {
     made = 0
     const page = await show(adding({ [`POST ${UNDO}/NEW1/undo`]: refused(409, 'CHANGED_SINCE', "it can't be undone any more: a document shows it now", 'Look at it.', { over: true }) }))
     await drop(page, [file('a.pdf')])
+    await later(500)
     await page.press('Ctrl+Enter')
     await page.press('Alt+Z')
     expect(said_()).toMatch(/Not undone.*a document shows it now/)
@@ -257,6 +258,7 @@ describe('adding files', () => {
     made = 0
     const page = await show(adding({ [`POST ${UNDO}/NEW2/undo`]: said.deleted }))
     await drop(page, [file('a.pdf'), file('b.pdf')])
+    await later(500)
     await page.press('Ctrl+Enter')
     await page.press('Alt+Z')
     expect(page.asked.filter(({ path }) => path.endsWith('/undo')).map(({ path, body }) => [path, body])).toEqual([[`${UNDO}/NEW2/undo`, { with: ['NEW1'] }]])
@@ -293,6 +295,7 @@ describe('adding files', () => {
     expect(disk).toContain('COPY_TOO_LARGE')
     expect(disk).toContain('over the 10.0 GiB copy limit')
     expect(page.button('Add it')).toBeTruthy() // the one whose title is to be changed
+    await later(500)
     await page.press('Ctrl+Enter')
     expect(page.of('/library/send', 'POST')).toEqual([])
     expect((document.activeElement as HTMLInputElement).getAttribute('aria-label')).toBe('Title of Whiteboard.png')
@@ -304,6 +307,7 @@ describe('adding files', () => {
     await drop(page, [file('Whiteboard.png')])
     await page.click(page.button('Call it “Whiteboard (2).png”'))
     expect(page.all('.to-add .error')).toEqual([])
+    await later(500)
     await page.press('Ctrl+Enter')
     expect(bodies(page, '/library/send')).toMatchObject([{ name: 'Whiteboard.png', title: 'Whiteboard (2).png' }])
     expect(notice.value?.text).toBe('Added “Whiteboard (2).png” to acme’s library.')
@@ -315,10 +319,12 @@ describe('adding files', () => {
     const page = await show(adding(planning(({ title }) => (title === undefined ? shown : {}))))
     await drop(page, [file('old.csv')])
     expect(page.the('[role=alert]', '1 document shows another file by that title, which is in the trash. Once this one has it, it shows this one instead.')).toBeTruthy()
+    await later(500)
     await page.press('Ctrl+Enter')
     expect(bodies(page, '/library/send')).toMatchObject([{ name: 'old.csv', take_over: true }])
     await drop(page, [file('old.csv')])
     await page.click(page.button('Call it “old (2).csv”'))
+    await later(500)
     await page.press('Ctrl+Enter')
     expect(bodies(page, '/library/send')[1]).toEqual({ name: 'old.csv', title: 'old (2).csv', confirm: false, bytes: 'old.csv' })
   })
@@ -355,6 +361,7 @@ describe('adding files', () => {
     const page = await show(adding({ ...planning(() => ({ there: back })), [`POST ${AT}/send`]: { ...said.there, id: LOST.id, title: 'Grants request' } }))
     await drop(page, [file('found again.pdf')])
     expect(textOf(rowsOf(page)[0])).toContain('It is the file that “Grants request” is missing: that one gets it back.')
+    await later(500)
     await page.press('Ctrl+Enter')
     expect(bodies(page, '/library/send')).toEqual([{ name: 'found again.pdf', confirm: false, bytes: 'found again.pdf' }])
     expect(notice.value?.text).toBe('“Grants request” has its file again.')
@@ -389,6 +396,7 @@ describe('adding files', () => {
     const large = Object.defineProperties(file('disk.img'), { size: { value: 2 ** 28 + 1 }, arrayBuffer: { value: read } })
     await drop(page, [large])
     await later(300)
+    await later(500)
     await page.press('Ctrl+Enter')
     expect(read).not.toHaveBeenCalled()
     expect(page.of('/library/send', 'POST')).toHaveLength(1)
@@ -399,6 +407,7 @@ describe('adding files', () => {
     const large = (name: string) => Object.defineProperty(file(name), 'size', { value: 1.5 * 2 ** 30 })
     await drop(page, [large('night.mp4'), file('a.pdf'), large('day.mp4')])
     expect(textOf(rowsOf(page)[0])).toContain('1.5 GiB is more than 1.0 GiB: toft asks before it copies it.')
+    await later(500)
     await page.press('Ctrl+Enter')
     expect(page.the('[role=alertdialog]', 'Copy 1.5 GiB into acme’s library?').textContent).toContain('“night.mp4” is more than 1.0 GiB, so toft asks first. The other 2 are added either way.')
     await later(600)
@@ -414,6 +423,7 @@ describe('adding files', () => {
   it('asks again about a file that was left out', async () => {
     const page = await show(adding(planning(() => ({ asks: true }))))
     await drop(page, [file('night.mp4')])
+    await later(500)
     await page.press('Ctrl+Enter')
     await later(600)
     await page.press('Escape')
@@ -464,6 +474,7 @@ describe('adding files', () => {
     const waiting: ((answer: object) => void)[] = []
     const page = await show(adding({ [`POST ${AT}/plan`]: () => new Promise((done) => { waiting.push(done) }) }))
     await drop(page, [file('a.pdf')])
+    await later(500)
     await page.press('Ctrl+Enter')
     await page.fill('Title of a.pdf', 'Another')
     await later(400)
@@ -480,6 +491,7 @@ describe('adding files', () => {
   it('keeps the form with what is in it when the server can’t say', async () => {
     const page = await show({ [`POST ${AT}/plan`]: refused(503, 'LEVEL_BUSY', 'the level is busy', 'Try again.') })
     await drop(page, [file('a.pdf')])
+    await later(500)
     await page.press('Ctrl+Enter')
     expect(page.the('dialog', 'Add files').textContent).toContain('LEVEL_BUSY')
     expect(page.of('/library/send', 'POST')).toEqual([])
@@ -489,6 +501,7 @@ describe('adding files', () => {
   it('says how far a file is, asks before the page goes, and stops it on a press', async () => {
     const page = await show(adding({ [`POST ${AT}/send`]: () => new Promise(() => undefined) }))
     await drop(page, [file('a.pdf', 'x'.repeat(1000)), file('b.pdf')])
+    await later(500)
     await page.press('Ctrl+Enter')
     expect(page.all('.copying')).toEqual([]) // it may be there in a moment
     expect(asksToStay()).toBe(true)
@@ -511,6 +524,7 @@ describe('adding files', () => {
     let done: (answer: object) => void = () => undefined
     const page = await show(adding({ [`POST ${AT}/send`]: () => new Promise((answer) => { done = answer }), [`${AT}/${SLIDES.id}`]: of('other') }))
     await drop(page, [file('a.pdf')])
+    await later(500)
     await page.press('Ctrl+Enter')
     await page.click(page.link('kick-off.pptx'))
     expect(asksToStay()).toBe(true)
@@ -527,6 +541,7 @@ describe('adding files', () => {
       [`POST ${UNDO}/NEW1/undo`]: said.deleted,
     }))
     await drop(page, [file('a.pdf'), file('b.pdf')])
+    await later(500)
     await page.press('Ctrl+Enter')
     await later(20_000)
     expect(notice.value).toMatchObject({ text: 'Added “a.pdf” to acme’s library.', failed: true, warnings: [{ code: 'DISK_FULL', message: '“b.pdf”: the disk is full' }] })
@@ -537,10 +552,12 @@ describe('adding files', () => {
   it('says that the console is gone, or that the file could not be read', async () => {
     const page = await show(adding({ [`POST ${AT}/send`]: () => { throw new Error('lost') } }))
     await drop(page, [file('a.pdf')])
+    await later(500)
     await page.press('Ctrl+Enter')
     expect(said_()).toContain('the browser could not read the file to its end, so nothing of it was kept')
     page.answers['/api/start'] = () => { throw new Error('lost') }
     await drop(page, [file('b.pdf')])
+    await later(500)
     await page.press('Ctrl+Enter')
     expect(said_()).toContain('the console does not answer')
   })

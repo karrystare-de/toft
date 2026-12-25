@@ -661,6 +661,7 @@ describe('what says first what it would do', () => {
     expect(textOf(page.all('dialog')[0])).toContain('when that can’t be made, without a network say, the old one stays')
     expect(calls.started.map(({ params }) => params)).toEqual([{ scope: 'scn-extract', dry_run: true }])
     expect(linesOf(page)).toEqual([]) // a dry run is no call to follow
+    await later(500)
     void page.press('Enter') // twice, before the page has drawn that it is being started
     await page.press('Enter')
     expect(calls.of('storage.project_reset')).toMatchObject({ params: { scope: 'scn-extract' }, confirmed: ['Its caches and its .venv are deleted.'] })
@@ -669,6 +670,42 @@ describe('what says first what it would do', () => {
     calls.end('storage.project_reset', { report: { removed: ['.ruff_cache', '.venv'] } })
     await later(1200)
     expect(page.text).toContain('Its venv was made again, and 1 cache removed.')
+  })
+  it('no yes counts before what it would do can be read, by its key or on the button', async () => {
+    const { page, calls } = await show()
+    const did = () => calls.started.filter(({ params }) => !params.dry_run).length
+    calls.says['storage.project_reset dry'] = said.reset
+    calls.asks['storage.project_reset'] = ['Its caches and its .venv are deleted.']
+    await page.press('Alt+W')
+    await later(2000) // however long the dry run took
+    await has('.venv')
+    await page.press('Escape')
+    await page.press('Alt+W')
+    expect(textOf(page.all('dialog')[0])).toContain('.venv')
+    for (const ms of [0, 200, 150, 149]) { // 350 ms after it a hand that is used to Enter pressed again
+      await later(ms)
+      await page.press('Enter')
+      await page.click(page.the('dialog button', 'Reset'))
+      expect(did()).toBe(0)
+    }
+    await later(1)
+    await page.press('Enter')
+    expect(did()).toBe(1)
+  })
+  it('what the server asks beyond the box’s own words is shown, and answered by a yes of its own', async () => {
+    const { page, calls } = await show()
+    const asks = ['Its caches and its .venv are deleted.', 'This uses production: `erp` is a profile of prod.']
+    calls.says['storage.project_reset dry'] = said.reset
+    calls.asks['storage.project_reset'] = asks
+    await page.press('Alt+W')
+    await has('.venv')
+    await later(500)
+    await page.press('Enter')
+    expect(calls.of('storage.project_reset')?.params).toMatchObject({ dry_run: true })
+    expect(textOf(page.all('dialog')[0])).toContain(asks[1])
+    await later(500)
+    await page.press('Alt+Y')
+    expect(calls.of('storage.project_reset')).toMatchObject({ params: { scope: 'scn-extract' }, confirmed: asks })
   })
   it('Esc leaves everything as it is, and gives the focus back', async () => {
     const { page, calls } = await show()
@@ -685,6 +722,7 @@ describe('what says first what it would do', () => {
     await page.click(page.button('Update from template'))
     await has('CLAUDE.md')
     expect(page.text).toContain('UPDATE_BY_HAND')
+    await later(500)
     await page.press('Enter')
     expect(calls.of('storage.project_update')?.params).toEqual({ scope: 'scn-extract' })
     close()
