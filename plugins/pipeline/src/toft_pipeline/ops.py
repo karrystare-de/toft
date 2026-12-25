@@ -36,6 +36,7 @@ from toft.core.config import Config, field_types, union_members
 from toft.core.dsl import Compiled, TypeOf, VariableKind
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.params import Params, describe
+from toft.core.sql import Look
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -103,10 +104,6 @@ class Made:
     def shown(self) -> str:
         """`called`, in a message."""
         return f"`{self.called}`"
-
-
-# The rows that a SELECT gives
-type Look = Callable[[str], Sequence[tuple[Any, ...]]]
 
 
 @dataclass(frozen=True)
