@@ -224,6 +224,15 @@ describe('the start of the page', () => {
     await page.press('Enter')
     expect(did(page)).toEqual([['tasks/due', { due: '8 Jan', tasks: ['late'], seen: { late: 1 } }]])
   })
+  it('moves them once, however often one presses', async () => {
+    const page = await show([task('late', { due: '2026-12-18' })], { [`POST ${TASKS}/due`]: () => new Promise(() => undefined) })
+    await page.click(page.the('.all-late button', 'Today'))
+    await page.click(page.the('.all-late button', 'Tomorrow'))
+    await page.fill('All late to: another day', '8 Jan')
+    await page.press('Enter')
+    expect(did(page)).toHaveLength(1)
+    expect(page.the('.all-late button', 'Tomorrow').getAttribute('aria-disabled')).toBe('true') // and it says so
+  })
   it('has nothing to move while nothing is late, or while none of it can be changed', async () => {
     const page = await show([task('today', { due: TODAY }), task('waits', { status: 'waiting', due: '2026-12-01' }), mine('gift', { due: '2026-12-01' })])
     expect(page.all('.all-late')).toEqual([])
@@ -654,10 +663,24 @@ describe('the list', () => {
     await page.press('Enter') // no way around what the button says
     expect(did(page)).toHaveLength(1)
   })
+  it('says of a dry run nothing more once another thing is to be set', async () => {
+    const page = await list()
+    await tick(page, 'Select Task late')
+    await page.press('Alt+W')
+    expect(page.all('.would')).toHaveLength(1)
+    await turnTo(page, 'Priority')
+    expect(page.all('.would')).toEqual([])
+  })
   it('still shows the day it would give after a look at another thing to set', async () => {
     const page = await list()
     await tick(page, 'Select Task late')
     await turnTo(page, 'Day')
+    await page.fill('Set the day to: another day', '28 Dec')
+    await page.fill('Set the day to: another day', '') // it is taken back
+    expect(page.the('.picked button', 'Change 0 tasks').textContent).toContain('Say which day first')
+    await page.fill('Set the day to: another day', '28 Dec')
+    await press(page, 'Tomorrow') // it is one or the other
+    expect((page.the('.picked input', '') as HTMLInputElement).value).toBe('')
     await page.fill('Set the day to: another day', '28 Dec')
     await turnTo(page, 'Priority')
     await turnTo(page, 'Day')
@@ -687,6 +710,8 @@ describe('the list', () => {
     await page.press('Alt+M')
     expect(did(page)).toEqual([['tasks/priority', { priority: 'high', tasks: ['today'], seen: { today: 1 } }]])
     expect(notice(page)).toContain('The priority of “Task today” is high (work.set_priority).')
+    const both = { ...answer, changed: 2, tasks: [...answer.tasks, ...answer.tasks] }
+    expect(saidOfMany(both, TODAY)).toBe('2 tasks have the priority high (work.set_priority).')
   })
   it('tells which changed meanwhile, as they were ticked, and keeps them ticked as they are now', async () => {
     let now = SOME

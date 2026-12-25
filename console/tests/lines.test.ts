@@ -169,6 +169,24 @@ describe('a line that adds a task', () => {
     await settled()
     expect(chips(page)).toEqual([])
   })
+  it('takes a chip away as it is pressed, and leaves its words also in another case', async () => {
+    const wait: ((answer: object) => void)[] = []
+    const page = await show({ [`POST ${LEVEL}/tasks/line`]: () => new Promise((give) => { wait.push(give) }) })
+    await typed(page, 'Watch the film #Oracle fri')
+    wait[0]?.({ title: 'Watch the film', read: [{ what: 'tag', words: '#Oracle', value: 'Oracle' }, { what: 'day', words: 'fri', value: '2026-12-25' }], read_on: ON })
+    await settled()
+    await page.click(page.the('.read-chip', '#Oracle'))
+    expect(chips(page)).toEqual(['Due Fri 25 Dec']) // before the answer
+    await typed(page, 'Watch the film #oracle fri')
+    expect(lines(page).at(-1)).toMatchObject({ keep: ['#Oracle'] })
+  })
+  it('asks nothing once its page is left', async () => {
+    const page = await show()
+    await page.fill(FIELD, LINE)
+    await page.click(page.the('.crumbs a', 'Tasks'))
+    await later(500)
+    expect(lines(page)).toEqual([])
+  })
   it('that can’t be read is still added, and says nothing of it before', async () => {
     const page = await show({ [`POST ${LEVEL}/tasks/line`]: refused(503, 'CATALOG_BUSY', 'busy', 'Again.') })
     await typed(page, LINE)
