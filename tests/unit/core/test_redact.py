@@ -295,6 +295,7 @@ def test_a_code_in_an_address_that_opens_something_is_redacted(text, said):
         "/x?code=INVALID_PARAMS_OF_THE_CALL",
         "/x?code=12345678901234567890",
         "/x?code=orders-by-region-and-by-day-2026",
+        "/x?code=Order%20not%20found%20in%20the%20table",
         "/x?code={code}&zip_code=" + CODE,
         f"code={CODE}",  # in no address
         f"/x?barcode={CODE}",
@@ -589,6 +590,13 @@ def test_ten_thousand_values_over_a_mebibyte_are_found_without_a_scan_per_value(
     assert few.finds > 0  # the count sees the scrubber's scans: each of a few values is one
 
 
+def test_of_many_values_that_begin_alike_the_longer_one_goes_whole():
+    """No end of it is left behind when another value is its beginning."""
+    values = {f"ORD-{n}" for n in range(1000, 2000)} | {"ORD-1500-north"}
+    text = "ORD-1500-north, ORD-1500 and ORD-7"
+    assert redact(text, values) == f"{REDACTED}, {REDACTED} and ORD-7"
+
+
 def test_many_values_that_begin_alike_are_found_as_fast_as_others():
     """100,000 ids such as `ORD-1000001` took 56 seconds over 60,000 characters: each was tried
     wherever one could begin. The bound is far above what a slow machine needs."""
@@ -660,6 +668,12 @@ def test_what_stands_beside_dots_and_is_no_piece_of_a_value_is_kept(text):
     assert redact(text, {LONG}) == text
 
 
+def test_a_piece_of_a_value_that_repeats_itself_goes_whole():
+    value = "7Qz9" * 3 + "kW" + "4Lp2" * 3
+    text = f"'{value[:8]}...{value[-8:]}'"
+    assert redact(text, {value}) == f"'{REDACTED}...{REDACTED}'"
+
+
 def test_a_piece_of_a_value_is_no_whole_one():
     """Who asks where a value is (promote's scan, a preset) asks for the whole one."""
     scrubber = Scrubber({LONG})
@@ -702,6 +716,28 @@ def test_a_secret_written_in_pieces_is_scrubbed_whole():
     for cut in range(1, len(named)):
         said = _streamed([named[:cut], named[cut:]], idle_after=0)
         assert marker[:6] not in said and said == redact(named)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "| password | hunter2 |",  # a row of a table
+        f"GET /back?code={LONG} 200",
+        f"assert '{LONG[:12]}...{LONG[-13:-6]}... 1 failed",
+    ],
+)
+def test_what_is_told_by_what_stands_beside_it_is_scrubbed_wherever_the_text_is_cut(text):
+    whole = redact(text, (LONG,))
+    assert whole != text
+    for cut in range(1, len(text)):
+        assert _streamed([text[:cut], text[cut:]], (LONG,)) == whole
+
+
+def test_no_row_of_a_table_is_replaced_by_more_than_one_pattern_may():
+    """What reads a text in parts keeps `MAX_SPAN` characters of it before a cut."""
+    assert redact(f"| password{' ' * 900}|{' ' * 900}hunter2 |").endswith(f"{REDACTED} |")
+    far = f"| password{' ' * MAX_SPAN}| hunter2 |"
+    assert redact(far) == far
 
 
 def test_what_is_given_back_is_final_and_the_end_is_held_until_more_comes():

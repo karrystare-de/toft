@@ -906,6 +906,10 @@ Promote copies something the owner wrote from a tenant to personal.
   between them (`**Password:** x`, a table's cell, `cfg["password"] = "x"`), and `user:x@host`. The
   scan leans to finding: a false finding costs a click, a miss a password. A type, a placeholder, a
   variable and an empty value are none.
+- **One set of shapes** *(call)*. A token, a private key, a connection string and an address's code
+  are known by the patterns of `toft.core.redact` alone, for the scan as for what hides secrets in a
+  log. A new shape is one line there. The scan adds what leans to finding, and a key in PuTTY's own
+  format, which a log is not looked through for: it can be longer than one pattern may take there.
 - **What it can't know** *(call, ticket 95)*: a person's name, a figure, a rule only that employer
   has. The README says so, and to read each copy once. What it can't read (a picture, a long text in
   base64, a letter that only looks like a Latin one) is a note on the thing that holds it.
@@ -1679,6 +1683,13 @@ after it.
   Logs older than `RunsConfig.keep_log_days` (30 *(owner)*) are pruned; the run record stays.
   A running job's log is read as it is written. `runs.log` gives a log whole or a part at a
   time, so a long one is followed and read back quickly *(ticket 46)*.
+  - **The piece of a secret *(call)*** that a text shows beside its `...` is hidden too. pytest
+    shortens a failure's line to the terminal's width, and showed up to 39 of a secret's 43
+    characters. Hiding them costs a look at each `...`, only in a call that was given a secret. At
+    most 3 characters stay, and what is known only by its shape is not known by a piece.
+  - **A call makes its scrubber once *(call)***, for its own run, those of its children, their
+    warnings and the log, and again only when a new secret is marked. Made for each text, it took
+    20 seconds in a call given 100,000 ids.
 - **Cancel *(owner)*.** `runs.cancel(run_id)` stops a running job (its worker is told to stop,
   then ended, and gone when the cancel is done) and records it as `cancelled`, as Ctrl-C does. What its worker wrote is kept as
   its log, though its kernel is gone. The console's Runs and jobs screen has the button.

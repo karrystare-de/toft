@@ -7,14 +7,18 @@ history or logs).
 - **Values the call was given** (`secrets`: its secret fields' and bind values, and what a
   handler marked secret), as typed and in their URL forms (`%40`, `+`) and decoded forms. A
   value of `REDACT_MIN` characters or more goes wherever it is; a shorter one (an id bound as
-  `7`) only as a whole token, so `7` in `777` stays.
+  `7`) only as a whole token, so `7` in `777` stays. The piece of a value goes too that a text
+  shows beside what it left out (`Qz7Kp2mV9xRb...`), as pytest's one line for a failure does.
 - **The value after a secret's name** (`is_secret_name`): `password=x`, `DB_PASSWORD: x`,
   `"client_secret": "x"`, `**Password:** x`, `?sig=x`, `Authorization: Bearer x`, and a bearer
-  or basic credential anywhere.
+  or basic credential anywhere. Also the cell beside it in a row of a table, when it is no word
+  (`| password | hunter2 |`), and a random `?code=` in an address, which opens what it leads to.
 - **Tokens known by their shape** (`TOKENS`), wherever they stand: GitHub's (`ghp_...`), Slack's
   (`xoxb-...`), an AWS access key id (`AKIA...`), a JWT (`eyJ....`), an API key in the `sk-...`
-  shape, and those of GitLab, npm, PyPI, Stripe, Google, Databricks and SendGrid.
-- **A private key**, its whole `-----BEGIN ... PRIVATE KEY-----` block.
+  shape, those of GitLab, npm, PyPI, Stripe, Google, Databricks and SendGrid, and the secret of
+  a client of Azure (`...8Q~...`).
+- **A private key**, its whole `-----BEGIN ... PRIVATE KEY-----` block, or age's one line
+  (`AGE-SECRET-KEY-...`).
 - **Connection strings, whole**, as `<connection string>`: a URL with user info (split at the
   last `@` before the host, so a password holding `@`, `/` or `:` goes too, and so does a
   token given as the user), Oracle's `user/password@host`, and a key=value connection string
@@ -22,6 +26,11 @@ history or logs).
 
 Every pattern replaces at most `MAX_SPAN` characters, so text cut anywhere loses no more than
 `Scrubber.reach` characters around the cut to a secret it could not recognise there.
+
+What it can't tell stays, unless the call was given it: a password that nothing beside it says
+is one, also under a `password` in a table's head, which may stand in a part of the text long
+gone; a secret that is a word in a table's row; and a token known by its shape once a text shows
+only a piece of it.
 
 `StreamScrubber(secrets)` scrubs text that comes in pieces (a job's log, read from its process
 as it is written): it gives text back only where no secret can still run across the cut, and
@@ -100,7 +109,7 @@ _NAME_SEP = re.compile(rf"(?<![\w.-])(?P<name>[\w.-]{{1,{_NAME_MAX}}}){SEPARATOR
 # stands under a name in the table's head is not looked for: a text is read in parts, and the head
 # may be in one long gone.
 _ROW = re.compile(
-    rf"(?P<name>[\w.-]{{1,{_NAME_MAX}}})[*`]{{0,4}}(?P<bar>[ \t]*\|[ \t]*)"
+    rf"(?P<name>[\w.-]{{1,{_NAME_MAX}}})[*`]{{0,4}}(?P<bar>[ \t]{{0,1000}}\|[ \t]{{0,1000}})"
     r"[*_`]{0,4}(?P<value>[^\s|`]{1,1024})"
 )
 _CELL_BEGINS = re.compile(r"(?:^|\|)[ \t]{0,40}[*_`]{0,4}\Z", re.MULTILINE)
