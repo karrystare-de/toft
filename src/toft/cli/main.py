@@ -212,8 +212,12 @@ def _unrecognized(
     hint = f"Run: {where} --help"
     if info is not None and passed_on(info) is not None and not near:
         return message, _pass_on_hint(info, where)
-    if not shown and all(not x.startswith("-") for x in extra) and _takes_words(info):
-        hint = f"Positional words go together, before the flags. {hint}"
+    if not shown and all(not x.startswith("-") for x in extra):
+        if _takes_words(info):
+            hint = f"Positional words go together, before the flags. {hint}"
+        elif text := _one_text(info):  # cmd.exe takes no single quotes
+            together = f'Words that belong together go in double quotes: {where} "{text}"'
+            hint = f"{together}. {hint}"
     return message, (f"Did you mean `{near[0]}`? " if near else "") + hint
 
 
@@ -257,6 +261,12 @@ def _takes_words(info: OperationInfo | None) -> bool:
     """Whether the operation has a positional field that takes several words."""
     fields = describe(info.params_cls) if info is not None else ()
     return any(f.positional and list_type(f.type) is not None for f in fields)
+
+
+def _one_text(info: OperationInfo | None) -> str | None:
+    """The operation's positional word that may be any text, as its help calls it, if it has one."""
+    fields = describe(info.params_cls) if info is not None else ()
+    return next((flag(f) for f in fields if f.positional and f.type is str and not f.choices), None)
 
 
 def _field_help(f: FieldInfo) -> str:
