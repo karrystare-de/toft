@@ -3066,7 +3066,7 @@
           "name": "notebook.list",
           "help": "List this tenant's running JupyterLab servers (pid, port, URL without its token).",
           "tier": "S0",
-          "does": "keeps",
+          "does": "reads",
           "changes_with": [],
           "in": "main",
           "kit": null,
@@ -13129,6 +13129,203 @@
       "command": "toft --tenant lantern vault add --platform http '--secret=-' b",
       "lacks": [],
       "folder": false,
+      "warnings": []
+    }
+  },
+  "notebooks": {
+    "none": {
+      "server": null,
+      "stopped": false,
+      "warnings": []
+    },
+    "alone": {
+      "session": null,
+      "jobs": [],
+      "more": false,
+      "others": [
+        {
+          "token": "01K00000000000000000000016",
+          "tenant": "acme",
+          "environment": null,
+          "notebook": "load.ipynb",
+          "pid": 1234,
+          "opened_at": "2026-12-22T10:00:00+00:00",
+          "last_call_at": null,
+          "expires_at": "2026-12-23T02:00:00+00:00",
+          "status": "open",
+          "closed_at": null,
+          "opened_by": "notebook",
+          "expired": false,
+          "current": false,
+          "jobs": []
+        },
+        {
+          "token": "01K00000000000000000000001",
+          "tenant": "acme",
+          "environment": "prod",
+          "notebook": null,
+          "pid": 1234,
+          "opened_at": "2026-12-22T10:00:00+00:00",
+          "last_call_at": "2026-12-22T14:00:00+00:00",
+          "expires_at": "2026-12-23T02:00:00+00:00",
+          "status": "open",
+          "closed_at": null,
+          "opened_by": "script",
+          "expired": false,
+          "current": false,
+          "jobs": [
+            {
+              "run_id": "01K00000000000000000000013",
+              "operation": "echo.register",
+              "worker": "running"
+            }
+          ]
+        }
+      ],
+      "more_others": 0,
+      "warnings": []
+    },
+    "running": {
+      "server": {
+        "pid": 1234,
+        "port": 8888,
+        "url": "http://127.0.0.1:8888/lab",
+        "folder": "/home/me/toft/notebooks",
+        "since": "2026-12-22T08:12:00+00:00",
+        "answers": true
+      },
+      "stopped": false,
+      "warnings": []
+    },
+    "silent": {
+      "server": {
+        "pid": 1234,
+        "port": 8888,
+        "url": "http://127.0.0.1:8888/lab",
+        "folder": "/home/me/toft/notebooks",
+        "since": "2026-12-22T08:12:00+00:00",
+        "answers": false
+      },
+      "stopped": false,
+      "warnings": []
+    },
+    "stopped": {
+      "server": null,
+      "stopped": true,
+      "warnings": []
+    },
+    "not_installed": {
+      "error": {
+        "code": "NOT_INSTALLED",
+        "message": "JupyterLab is not installed in main",
+        "hint": "Run: uv sync --extra main --extra notebook"
+      }
+    },
+    "beside": {
+      "session": {
+        "token": "01K00000000000000000000207",
+        "tenant": "acme",
+        "environment": "dev",
+        "notebook": "/home/me/toft/notebooks/q3/orders.ipynb",
+        "pid": 1234,
+        "opened_at": "2026-12-22T10:00:00+00:00",
+        "last_call_at": "2026-12-22T14:00:00+00:00",
+        "expires_at": "2026-12-23T02:00:00+00:00",
+        "status": "open",
+        "closed_at": null,
+        "opened_by": "notebook",
+        "expired": false,
+        "current": false,
+        "jobs": [
+          {
+            "run_id": "01K00000000000000000000210",
+            "operation": "echo.register",
+            "worker": "running"
+          }
+        ]
+      },
+      "jobs": [
+        {
+          "run_id": "01K00000000000000000000210",
+          "operation": "echo.register",
+          "about": null,
+          "status": "running",
+          "started_at": "2026-12-22T14:00:00.000+00:00",
+          "finished_at": null
+        },
+        {
+          "run_id": "01K00000000000000000000209",
+          "operation": "echo.register",
+          "about": null,
+          "status": "cancelled",
+          "started_at": "2026-12-22T14:00:00.000+00:00",
+          "finished_at": "2026-12-22T14:00:07.000+00:00"
+        }
+      ],
+      "more": false,
+      "others": [
+        {
+          "token": "01K00000000000000000000208",
+          "tenant": "acme",
+          "environment": "dev",
+          "notebook": "/home/me/toft/notebooks/load <b>2.ipynb",
+          "pid": 1234,
+          "opened_at": "2026-12-22T10:00:00+00:00",
+          "last_call_at": null,
+          "expires_at": "2026-12-23T02:00:00+00:00",
+          "status": "open",
+          "closed_at": null,
+          "opened_by": "notebook",
+          "expired": false,
+          "current": false,
+          "jobs": [
+            {
+              "run_id": "01K00000000000000000000211",
+              "operation": "echo.register",
+              "worker": "running"
+            }
+          ]
+        },
+        {
+          "token": "01K00000000000000000000016",
+          "tenant": "acme",
+          "environment": null,
+          "notebook": "load.ipynb",
+          "pid": 1234,
+          "opened_at": "2026-12-22T10:00:00+00:00",
+          "last_call_at": null,
+          "expires_at": "2026-12-23T02:00:00+00:00",
+          "status": "open",
+          "closed_at": null,
+          "opened_by": "notebook",
+          "expired": false,
+          "current": false,
+          "jobs": []
+        },
+        {
+          "token": "01K00000000000000000000001",
+          "tenant": "acme",
+          "environment": "prod",
+          "notebook": null,
+          "pid": 1234,
+          "opened_at": "2026-12-22T10:00:00+00:00",
+          "last_call_at": "2026-12-22T14:00:00+00:00",
+          "expires_at": "2026-12-23T02:00:00+00:00",
+          "status": "open",
+          "closed_at": null,
+          "opened_by": "script",
+          "expired": false,
+          "current": false,
+          "jobs": [
+            {
+              "run_id": "01K00000000000000000000013",
+              "operation": "echo.register",
+              "worker": "running"
+            }
+          ]
+        }
+      ],
+      "more_others": 0,
       "warnings": []
     }
   }

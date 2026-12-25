@@ -136,6 +136,7 @@ const SAMPLES: Record<string, { at: string; typed?: Record<string, string>; answ
   'library/:id': { at: `library/${LIBRARY.page.pdf.id}`, answers: ofLibrary },
   pipelines: { at: 'pipelines?show=failed', typed: { filter: 'nightly' }, answers: PIPELINES },
   'pipelines/:name': { at: 'pipelines/nightly', answers: PIPELINES },
+  notebooks: { at: 'notebooks', answers: { '/api/levels/acme/notebooks': REAL.notebooks.running, '/api/levels/acme/notebooks/beside': REAL.notebooks.beside } },
   vault: { at: 'vault?show=look', answers: ofVault },
   'vault/:profile': { at: 'vault/partner', answers: ofVault },
   promote: {

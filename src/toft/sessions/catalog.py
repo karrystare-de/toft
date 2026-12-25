@@ -360,6 +360,15 @@ class SessionsCatalog(Catalog):
             row=JobRecord,
         )
 
+    def runs_of_jobs(self, session: str, limit: int) -> list[str]:
+        """The runs of the jobs that `session` holds, or held as they ended, the newest first."""
+        rows = self.query(
+            "SELECT run_id FROM jobs WHERE session = ? GROUP BY run_id "
+            "ORDER BY max(started_at) DESC, run_id DESC LIMIT ?",
+            (session, limit),
+        )
+        return [row["run_id"] for row in rows]
+
     def job_ended(self, ticket_id: str, status: JobStatus) -> JobRecord | None:
         """Move running job `ticket_id` to `status` now: its record, or None when it was not
         running (another took it first), or can't be cancelled any more: a session began to

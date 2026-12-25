@@ -888,3 +888,107 @@ def test_an_expression_names_its_columns_and_no_call_and_no_variable():
     got = parse("trim(a) == 'c' and b in :ids and coalesce(a, :d, lookup('e')) > 1", lookups=True)
     assert got.columns == ("a", "b") and got.variables == ("ids", "d")
     assert parse("1 + 2").columns == ()
+
+
+def test_the_texts_in_an_expression_are_those_a_column_may_be_meant_by():
+    """In the order they are written. A unit, a type, a format and a lookup's name are no values:
+    `day` in quotes is a unit there, though a column may be called so."""
+    got = parse(
+        "date_diff('day', \"Ngày bán\", '2026-01-01') > cast('1', 'integer') "
+        "and lookup('vat') == strftime(\"Ngày\", '%Y')",
+        lookups=True,
+    )
+    assert got.texts == ("Ngày bán", "2026-01-01", "1", "Ngày")
+    assert parse("contains('b', 'a') or 'b' == ''").texts == ("b", "a")
+
+
+# -- a condition that is the same for each row -----------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("expr", "texts"),
+    [
+        ("\"Trạng thái\" == 'open'", [("Trạng thái", "open")]),
+        ("'a' != 'b'", [("a", "b")]),
+        ("'a' < 1", [("a",)]),
+        ("\"a b\" in ('x', 'y')", [("a b", "x", "y")]),
+        ("'a' not in ('x',)", [("a", "x")]),
+        ('"a b" == None', [("a b",)]),
+        ("lower(trim(\"a b\")) == 'x'", [("a b", "x")]),
+        ("1 == 1", [()]),
+        # a call that gives true or false
+        ('is_null("a b")', [("a b",)]),
+        ('between("a b", 1, 2)', [("a b",)]),
+        ("starts_with('a', 'b')", [("a", "b")]),
+        ("ends_with('a', 'b')", [("a", "b")]),
+        ("contains('a', 'b')", [("a", "b")]),
+        ("list_contains(split('a', ','), 'b')", [("a", ",", "b")]),
+        # one beside others, or inside one: each is told by itself, and only the outermost
+        ("AMT > 0 and \"a b\" == 'x'", [("a b", "x")]),
+        ("\"a\" == 'x' or AMT > 0 or not is_null('b')", [("a", "x"), ("b",)]),
+        ("not ('a' == 'x' or 'b' == 'y')", [("a", "x", "b", "y")]),
+        ("case(\"a b\" == 'x', AMT, 0)", [("a b", "x")]),
+        ("case(AMT > 0, 1, 'a' == 'x', 2, 3)", [("a", "x")]),
+        ("(case('a' == 'x', 1, 0) == 1) == (AMT > 0)", [("a", "x")]),
+        ("round(case('a' == 'x', AMT, 0) * 2, 1)", [("a", "x")]),
+        # what `and`, `or`, `not` and `case` take is a condition, whatever it is
+        ("AMT > 0 or 1", [()]),
+        ("AMT > 0 and 'a'", [("a",)]),
+        ("not length('a')", [("a",)]),
+        ("case('a', AMT, 0)", [("a",)]),
+        ("case(AMT > 0, 1, None, 2)", [()]),
+    ],
+)
+def test_a_condition_that_names_nothing_is_told(expr, texts):
+    assert [found.texts for found in parse(expr).constant_conditions()] == texts
+
+
+@pytest.mark.parametrize(
+    "expr",
+    [
+        "AMT > 1",
+        "'x' == CODE",
+        "'x' in (CODE, 'y')",
+        "is_null(CODE)",
+        "'x' in :ids",
+        ":mode == 'full'",
+        "lookup('mode') == 'full'",
+        "case(:mode == 'full', 'AMT', 'CODE')",
+        "case(AMT > 0, 'a', 'b') == 'a'",
+        "true",  # a name, as the language has no such literal
+        # a constant is a value wherever one goes
+        "'VND'",
+        "1",
+        "None",
+        "coalesce('a', 'b')",
+        "case(AMT > 0, 'yes', 'no')",
+        "case(AMT > 0, 1, AMT < 0, 2, 3)",
+        "nullif('a', 'b')",
+        "length('a') * 2",
+    ],
+)
+def test_what_names_something_or_is_a_value_is_no_such_condition(expr):
+    assert parse(expr, lookups=True).constant_conditions() == ()
+
+
+@pytest.mark.parametrize(
+    ("expr", "is_one"),
+    [("'x'", True), ("1", True), ("None", True), ("length('a')", True)]
+    + [("CODE", False), (":mode", False), ("lookup('mode')", False), ("length(CODE)", False)]
+    + [("case(AMT > 0, 1, 0)", False), ("AMT > 0", False)],
+)
+def test_an_expression_that_is_a_condition_itself_is_told_too(expr, is_one):
+    read = parse(expr, lookups=True)
+    assert read.constant_conditions() == ()
+    assert bool(read.constant_conditions(whole=True)) is is_one
+
+
+def test_conditions_are_told_in_time_that_grows_with_the_expression():
+    """Nested as deep as the reader takes, or many side by side: neither is looked at again for each
+    condition it is in."""
+    deep = "('a' == " * 150 + "'b'" + ")" * 150
+    wide = " or ".join(["CODE == 'x'", "'a' == 'x'"] * 5_000)
+    started = time.perf_counter()
+    assert [found.texts for found in parse(deep).constant_conditions()] == [("a", "b")]
+    assert len(parse(wide).constant_conditions()) == 5_000
+    assert time.perf_counter() - started < 5

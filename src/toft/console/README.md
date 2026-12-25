@@ -388,6 +388,28 @@ as open until they expire, or until **Finish now**.
   page only**: they are gone when you reload or close it, and run history has none. Nor has it a value
   that you gave a variable. **Dry run to see them** (`Alt`+`M`), beside a run that a rule stopped, reads
   as many rows as that run did: a dry run reads the first 1,000 unless `rows` says more.
+- **Notebooks** (screen 25) is the level's JupyterLab, in the page. Opening it starts one when none
+  runs (`notebook.start`, a run), and shows the one that runs otherwise. Its files are the level's
+  `notebooks` scope, it has no terminal, and its kernels are locked to the level: `toft.init()` needs
+  no argument. **Browse other scopes** opens screen 33. Every key in it is JupyterLab's own, but
+  `Ctrl`+`K`, `Ctrl`+`Shift`+`Space`, `Alt`+`1`…`9`, and `Alt`+`E`, which goes out of it to its jobs
+  and in again, to the cell you were in. Its *Shut Down* is not in its File menu here: **Stop** saves
+  first. **A PDF opens blank in there**, as the browser shows none inside this frame: right-click it,
+  *Open in New Browser Tab*.
+- **Beside it are the jobs** of the notebook in front: of its session, as they run, each with
+  **Cancel** (`Alt`+`C`) and a link to its run and log, then the level's other open sessions. Start
+  the kernel again and a job goes on: it stays there, and the notebook's next `toft.init()` has it
+  with its result. Of a notebook that is open here and in VS Code it is the newest session.
+- **JupyterLab stays as you leave it** while you look at other screens and levels: a cell runs on, and
+  what you typed is there. **Stop** (`Alt`+`P`) asks, has it save your notebooks, names what it could
+  not save, and ends every kernel; none starts again until you say so (`Alt`+`S`), or until the next
+  console opens the screen. When it ended by itself, the page keeps what was not saved, and goes on
+  with the next one. **When it does not answer** (a busy computer, or one that was asleep) the page
+  says so and stays, and goes on once it does. The browser asks before a reload or a closed tab loses
+  something that is not saved. Ctrl-C at the console leaves JupyterLab and its kernels running, for the
+  next console; the page then can't save any more, so save first. It names what is not saved, which
+  stays in that tab until you close it: copy it from there. **Open in VS Code** (`Alt`+`O`) opens the
+  same folder there.
 - **Vault** (screen 30) lists the level's profiles, those of production first: where each system is
   and who logs in, how its last test went, and whether it has a secret. **A secret is a word here**
   (`set`, `not set`, `set, but gone from the keyring`), never a value: the page is not given it.
@@ -461,7 +483,8 @@ you start from a form, also one that only reads, as the same command would be. S
 not, nor is following a link, the Tools screen, a form that is only filled in, or its command.
 Doctor is: each doctor is a run, as `toft doctor` makes it. What the page only reads (a list, a run, a log that is
 followed, a lake's tables) is read with recording off (`Session.read`),
-so looking around adds nothing to `toft runs list`; nor does a draft that is kept as you type, while
+so looking around adds nothing to `toft runs list`, and what shows beside JupyterLab is asked for
+every few seconds that way; nor does a draft that is kept as you type, while
 each version is a run (`docs.save`). Reading does count as use: a level's session does not expire
 while its page is open.
 
@@ -499,9 +522,9 @@ The page itself may run only the console's own files (`Content-Security-Policy`)
 may frame it. All a run stored is shown as text: HTML stays as it was typed, a terminal code shows
 as `^[[31m`, and a mark that would turn text around shows as its number, `⟨202E⟩`.
 
-Of one thing the page shows another address inside itself: a PDF of the library, in the browser's
-viewer, from `/pdf/LEVEL/ID`. That address gives PDFs only, by their first bytes, and it is the one
-answer that may be framed, by the console alone. A PDF's JavaScript, forms and files did nothing in
+Of two things the page shows another address inside itself: JupyterLab (the next section), and a PDF
+of the library, in the browser's viewer, from `/pdf/LEVEL/ID`. That address gives PDFs only, by their
+first bytes, and may be framed by the console alone. A PDF's JavaScript, forms and files did nothing in
 Edge that the owner did not click; a link in one that is clicked leaves the console, which the
 browser asks about first, and the other site is not told where you came from. Any other library file
 is never a page here: a picture is drawn, a text is read and shown as text, and the rest, HTML too, is
@@ -550,6 +573,40 @@ refused, so that none is kept.
   token. The console holds 100 connections at once and closes each that says nothing for 15 s, so
   2,000 that say nothing kept your browser out for about 11 s. Nothing is lost: it answers again
   once they are gone.
+
+## JupyterLab in the page
+
+A cell's output may be a script, and it runs as JupyterLab's page. So that page is on an address of its
+own, never on the console's: `http://127.0.0.1:PORT`, another port for each level, on which the
+console's server listens from the first time a page shows that level's JupyterLab until the console
+stops. What comes there it hands on to the level's JupyterLab, which runs beside it on a port of
+its own with a token of its own (see [notebook](../notebook/README.md)).
+
+- **Its token stays with the server.** It reads it as `toft notebook open` does (`notebook.reach`, which
+  is no run) and puts it on what it hands on. JupyterLab writes it in its page: it is taken out there, and covered in every
+  other answer. So it is in no page, address, header, result, run or log. The browser's cookie of the
+  console goes no further than the server.
+- **Who is let in**: the browser that the console let in, by the same cookie, `Host`, `Origin` and
+  `Sec-Fetch-Site` as above. A web socket must have its own address as `Origin`. The one thing another
+  address may do is show it in a frame, and then only the console's: `frame-ancestors` names it.
+- **The console's page may frame one thing more**: its own `/lab/LEVEL`, a page that holds nothing but the
+  frame of that level's address, and may show nothing else. The port is in no other policy.
+- **What a script in a notebook can do**: what the notebook's kernel can, in that level. The console's
+  page and API, and the JupyterLab of any other level, refuse it, as they do any other site. It can't
+  put another page in the console's place (the frame's `sandbox`), but it can open a window. It can
+  tell the page around it what is open, what is not saved, and that one of the six kinds of keys above
+  was pressed: the page takes nothing else from it, and shows names as text.
+- **Another program of yours** can start JupyterLab itself, and read its token in the level's `temp/`, as
+  it can read toft's catalogs. One that takes the port of a JupyterLab that was killed is taken for
+  it while it answers as one: it gets a token that opens nothing any more, and what the page sends.
+- **A cell that sets hundreds of cookies** can log you out of the console, or keep the page from loading,
+  as cookies are the same for every port: delete the cookies of `127.0.0.1` in the browser's settings, and
+  use the link that the console shows in the terminal.
+- JupyterLab asks no other computer: the extension that looks for news is off here. What a cell asks for,
+  it gets.
+
+Uploads and downloads go through it, up to 512 MiB in one request, and hold up no level's requests.
+A page that isn't the one this toft knows (another JupyterLab, say) isn't shown, and says so.
 
 ## Limits
 
@@ -757,6 +814,9 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/queries`, `…/queries/count` | `query.list` and `query.search`, with `query.drafts`; how many, for Global |
 | `GET …/queries/last` | `runs.latest`: when each query last ran, asked as its page opens or is shown again |
 | `GET …/queries/ready` | `runtimes.explain`: whether an archived tenant has the runtime that a run with this profile needs |
+| `GET …/notebooks` | `notebook.reach`: the JupyterLab that runs, without its token, and whether it answers; when none runs `runs.list`, for whether it was stopped since the console began |
+| `GET …/notebooks/beside` | `sessions.list`, `sessions.jobs` and `runs.named`: the session of the open `notebook`, its newest 20 jobs, and the level's other open sessions |
+| `GET /lab/LEVEL` | `notebook.reach`: the page around that JupyterLab's own address |
 | `GET …/lakes`, `…/lakes/count` | `storage.list`, `dataset.tables`: the lakes with their tables' names, and personal's; how many, for Global |
 | `POST …/lakes/facts` | `dataset.facts`: what the list says of up to 500 tables, only of those that changed since their `marks`. It reads, and is no run |
 | `GET …/lakes/last` | `runs.latest`: the last write of each table by the table's id (`writes`), or by the name it was given when it kept no id (`named`), and the last check of each contract at a version (`checks`), each with how the rules went |
@@ -808,6 +868,9 @@ It is for the console's own page, which is built with it, and changes with it.
 | `LAST_TEXT_NOT_KEPT` (a warning) | It can't be kept at all. Look what is missing in the document, and type it again: then the warning goes. |
 | `TRASH_NOT_EMPTIED` (a warning) | Do what it says, then `toft docs gc` in that level. |
 | `STARTED_NOT_FOUND` | The console was started again, or 50 later calls ended: the call's run is in Runs and jobs. |
+| `NOTEBOOK_SILENT` | JupyterLab runs and does not answer now. Wait a moment, or press **Stop** on the Notebooks screen, which ends it. |
+| `NOTEBOOK_NOT_RUNNING` | JupyterLab ended meanwhile. **Start JupyterLab** on the Notebooks screen, or `toft --tenant NAME notebook start`. |
+| `NOT_INSTALLED` (Notebooks) | JupyterLab, or VS Code's `code` command, is not there: the hint has the command that installs it. |
 | `LEVEL_NOT_FOUND` | Pick a level that `toft tenant list` shows. |
 | `PATH_OUTSIDE_SCOPE` | An address was changed by hand to lead out of its scope. Go back to the scope's page. |
 | `FORM_TOO_LARGE` | A form holds more than 1 MiB, so it was not sent. Make the call in Python, or put the data in a file. |
@@ -825,8 +888,10 @@ It is for the console's own page, which is built with it, and changes with it.
 | `command.py` | `toft console`: opening the browser, printing its links, stopping on a signal. |
 | `run_script.py` | What the run scripts ask: no home in the checkout, and hints with a command as the owner types it. |
 | `server.py` | The HTTP server (Tornado): one handler, which asks the guard first. |
-| `guard.py` | Which requests are answered, the link and the cookie. |
+| `guard.py` | Which requests are answered, the link and the cookie; and which on JupyterLab's addresses. |
 | `levels.py` | A session and a thread for each level, opened again when its tenant is archived or brought back; and the tenant commands. |
+| `labs.py` | The address of each level's JupyterLab: what it hands on, and what it takes out. |
+| `listener.py` | How the console listens, on its own address and on those. |
 | `sizes.py` | What each scope takes, counted beside the page. |
 | `doctors.py` | Doctor, run beside the page when the owner asks. |
 | `starts.py` | The calls a page starts and does not wait for, each with its own session and thread. |
