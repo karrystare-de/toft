@@ -17,7 +17,7 @@ from toft_db.types import oracle as oracle_engine
 from toft_db.types import postgres as postgres_engine
 from toft_db.types import sqlite as sqlite_engine
 from toft_db.types.postgres import cursor_text
-from toft_db.types.sqlite import refused as sqlite_refused
+from toft_db.types.sqlite import faults
 
 from .fakes import OracleDatabaseError, OracleFault, PgError, refused_at, sent
 from .test_no_leak import every_byte
@@ -389,7 +389,7 @@ def test_ctrl_c_while_the_wrong_word_is_looked_for_leaves_nothing_open(
     looks, profile = {
         "oracle": ((oracle_engine, "_place"), erp),
         "postgres": ((postgres_engine, "_place"), shop),
-        "sqlite": ((sqlite_refused, "_said"), local),
+        "sqlite": ((faults, "_said"), local),
     }[platform]
 
     def pressed(*args, **kwargs):

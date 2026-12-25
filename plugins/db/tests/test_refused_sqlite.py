@@ -10,7 +10,7 @@ import sqlite3
 import pytest
 
 from toft.core.sql_text import NO_COLUMN
-from toft_db.types.sqlite.refused import _read, refused_sql
+from toft_db.types.sqlite.faults import _read, refused_sql
 
 # one for each kind of mistake: the word, the texts it is right in, and those it is wrong in
 KINDS = [

@@ -41,7 +41,7 @@ from toft.core.sql_text import SQLITE, without_end
 from toft_db import rows as arrow
 from toft_db.engines import Access, DbObject, TableColumn, fetch_size
 from toft_db.errors import Refusal, refused
-from toft_db.types.sqlite.refused import refused_sql
+from toft_db.types.sqlite.faults import refused_sql
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -192,7 +192,7 @@ class SqliteRows:
         done = False
         try:
             select, columns = self._typed(first, warnings)
-            yield arrow.columns_batch(columns)
+            yield arrow.columns_batch(columns, self._sql, SQLITE)
             cur, size = self._conn.execute(select, self._binds), fetch_size(FETCH_ROWS, first)
             while fetched := cur.fetchmany(size):
                 yield arrow.batch_of(fetched, columns)
@@ -212,13 +212,11 @@ class SqliteRows:
     def _named(self) -> list[str]:
         """The query's column names as it gives them: read from a subquery, SQLite renames
         a second `id` to `id:1`, so a duplicate would pass unseen (DUPLICATE_COLUMNS)."""
-        import pyarrow as pa
-
         assert self._conn is not None
         described = self._conn.execute(self._sql, self._binds)
         names = [d[0] for d in described.description or ()]
         described.close()
-        arrow.schema_of([arrow.ResultColumn(n, pa.null()) for n in names])
+        arrow.refuse_twice(names, self._sql, SQLITE)
         return names
 
     def _typed(

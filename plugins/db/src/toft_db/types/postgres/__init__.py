@@ -251,7 +251,7 @@ class PostgresDatabase:
                 raise _refused_sql(self._profile, exc, sql, at) from None
             scale = self._config.number_scale
             columns = [_column(d, scale, warnings) for d in cur.description or ()]
-            yield arrow.columns_batch(columns)
+            yield arrow.columns_batch(columns, sql, POSTGRES)
             while fetched := cur.fetchmany(size):
                 yield arrow.batch_of(fetched, columns)
         # closing it early leaves the block too: psycopg closes the cursor and rolls back
