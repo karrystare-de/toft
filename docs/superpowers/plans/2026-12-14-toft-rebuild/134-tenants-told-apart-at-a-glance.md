@@ -16,7 +16,11 @@ go to the wrong employer.
 - [ ] Each tenant gets a colour of a fixed set as it is made, no two alike until the set is used
       up; the owner can change it on the Tenants screen and with `toft tenant`.
 - [ ] It is on the tenant's dot, its name in the switcher, a line under the header and the tab's
-      icon; the tenant's name always stands beside it. Personal and Global keep theirs.
+      icon, which is the tenant's letter, white on the colour; the tenant's name always stands
+      beside it. Personal and Global keep theirs.
+- [ ] A colour that another tenant has, an archived one too, is swapped with it in one step, and
+      the notice has Undo.
+- [ ] Matches the approved mockup (ticket 112).
 - [ ] A tenant keeps the number it got, so Alt+2 is the same one next year; a new one takes the
       next free number.
 - [ ] Archived tenants stand under "More" and are still found with Ctrl+K.
@@ -28,3 +32,18 @@ go to the wrong employer.
 
 - 2026-12-25: `LevelDot.vue` knows Personal or not; `TopBar.vue` gives a key by place, and
   `core/tenant.py` sorts by name. Ticket 96 shows the same colours on screen 34.
+- 2026-12-25, from the approved mockup (ticket 112, board `Colours`): the sign is a small square
+  with the tenant's number, as round dots stand for runs only. Personal is 1 and Global 0, for good.
+  After nine there is no key, and Ctrl+K finds the level. toft gives the colours in this order, and
+  from the ninth tenant on they repeat. No field holds a tenant's number or colour yet.
+
+| Colour | Light | Dark | White on it | As a name, light | As a name, dark |
+|---|---|---|---|---|---|
+| blue | `#175cf7` | `#5097ff` | 5.37 | 4.61 | 5.53 |
+| brown | `#7a4200` | `#ba904c` | 8.05 | 6.92 | 5.51 |
+| teal | `#0d4f47` | `#79d5e3` | 9.43 | 8.10 | 9.55 |
+| pink | `#b0108f` | `#fd71c2` | 6.33 | 5.44 | 6.38 |
+| olive | `#786900` | `#e6d83c` | 5.49 | 4.72 | 10.94 |
+| wine | `#520716` | `#f5a9ad` | 14.99 | 12.88 | 8.56 |
+| navy | `#161b48` | `#cceafc` | 16.34 | 14.05 | 12.85 |
+| slate | `#54586a` | `#8b9c9d` | 7.04 | 6.05 | 5.63 |

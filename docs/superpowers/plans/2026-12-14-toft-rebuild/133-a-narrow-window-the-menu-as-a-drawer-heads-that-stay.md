@@ -28,3 +28,8 @@ table keeps its filters and its head in sight.
 - 2026-12-25: `style.css` puts the menu above the page under 1,000 px. `.scroll { overflow-x:
   auto }` and `table { overflow: clip }` stand in the way of a head that stays; only the row
   grid has one.
+- 2026-12-25, from the approved mockup (ticket 112, board `Narrow`): the key is Ctrl+\
+  (owner), which works inside a text too. Under 1,000 px the level switcher is one button with a list,
+  and the filters stand behind one button, "Filters". Where the page itself has under 800 px, the
+  environment stands beside "Runs in", so that no column is lost. Two pages do not fit beside each
+  other under 1,000 px: the second opens in a tab.
