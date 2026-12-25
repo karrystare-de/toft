@@ -117,11 +117,13 @@ describe('a line that adds a task', () => {
     const page = await show({ [`POST ${LEVEL}/tasks/line`]: ({ body }: Asked) => (words(body).length ? answer() : answer({ what: 'tag', words: '#ti\u1ebfng', value: 'ti\u1ebfng' }, { what: 'day', words: 'thu, 24 Dec', value: '2026-12-24' })) })
     const line = 'Read it #tie\u0302\u0301ng thu, 24 Dec' // two marks of their own, as some keyboards type them
     await typed(page, line)
-    await page.click(page.the('.read-chip', '#ti\u1ebfng'))
+    for (const chip of page.all('.read-chip')) chip.click() // both at once
+    await settled()
+    const both = { keep: ['#ti\u1ebfng', 'thu, 24 Dec'] }
     await typed(page, `Now ${line}`)
-    expect(lines(page).at(-1)).toMatchObject({ keep: ['#ti\u1ebfng'] })
+    expect(lines(page).at(-1)).toMatchObject(both)
     await typed(page, 'Read it #ti\u1ebfng Thu 24 dec.')
-    expect(lines(page).at(-1)).toMatchObject({ keep: ['#ti\u1ebfng'] })
+    expect(lines(page).at(-1)).toMatchObject(both)
   })
   it('shows no chip beside a line that was changed since', async () => {
     const wait: ((answer: object) => void)[] = []
