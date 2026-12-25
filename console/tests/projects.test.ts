@@ -711,6 +711,17 @@ describe('what says first what it would do', () => {
     await page.press('Alt+Y')
     expect(calls.of('storage.project_reset')).toMatchObject({ params: { scope: 'scn-extract' }, confirmed: asks })
   })
+  it('whatever is asked of an operation that asks nothing itself is shown before it is answered', async () => {
+    const { page, calls } = await show()
+    calls.says['storage.project_update dry'] = said.update
+    calls.asks['storage.project_update'] = ['This uses production: `erp` is a profile of prod.']
+    await page.click(page.button('Update from template'))
+    await has('CLAUDE.md')
+    await later(500)
+    await page.press('Enter')
+    expect(calls.started.filter(({ params }) => !params.dry_run)).toEqual([])
+    expect(textOf(page.all('dialog')[0])).toContain('This uses production')
+  })
   it('Esc leaves everything as it is, and gives the focus back', async () => {
     const { page, calls } = await show()
     calls.says['storage.project_reset dry'] = said.reset
