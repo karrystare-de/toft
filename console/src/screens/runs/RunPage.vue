@@ -17,7 +17,7 @@ import { wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { undoRun } from '../../undoing'
 import { useKept } from '../../visits'
-import { copyCommand, nameFor, saidSaved, shortId, useRerun } from './again'
+import { cannotRerun, copyCommand, nameFor, saidSaved, shortId, useRerun } from './again'
 import { cancelRun } from './cancel'
 import CancelBox from './CancelBox.vue'
 import { ranIn } from './filters'
@@ -70,15 +70,14 @@ async function cancel(): Promise<void> {
 
 let gone = false // the reader went on: a notice's button takes them back first
 onBeforeUnmount(() => { gone = true })
-const { of, busy, start: rerun, done: rerunDone } = useRerun()
+const { of, changes, busy, start: rerun, done: rerunDone } = useRerun()
 const archived = computed(() => notActive(props.level))
 /** Why nothing makes the call again, from a preset or a command either: history has a tenant command
  * only to say that it was made. */
 const never = computed(() => (run.value?.module === 'tenant' ? run.value.no_rerun ?? null : null))
-const cannotRerun = computed(() => {
-  if (running.value) return 'It is still running: wait for it to end, or cancel it'
-  if (run.value?.no_rerun) return run.value.no_rerun
-  return run.value?.parent_run_id ? 'It was a part of another run: re-run that one' : busy.value
+const cannot = computed(() => {
+  const { status = '', no_rerun, parent_run_id: parent = null } = run.value ?? {}
+  return (running.value ? null : no_rerun) ?? cannotRerun({ status, parent }) ?? busy.value
 })
 
 const undoing = ref(false)
@@ -126,11 +125,12 @@ async function copy(): Promise<void> {
         </div>
         <KeyButton v-if="running && run.can_cancel" act="stop" look="danger" @press="asking = true">{{ cancelling }}</KeyButton>
         <KeyButton v-if="run.undo" alike :unavailable="archived ?? (undoing ? 'It is being taken back' : null)" @press="undo(run)">Undo</KeyButton>
-        <KeyButton act="run" look="main" :unavailable="cannotRerun" @press="rerun(runId)">Re-run</KeyButton>
+        <KeyButton act="run" look="main" :unavailable="cannot" @press="rerun(runId)">Re-run</KeyButton>
+        <KeyButton alike :unavailable="cannot" @press="rerun(runId, true)">Change and run again</KeyButton>
         <KeyButton act="savePreset" :unavailable="never ?? archived" @press="saving = true">Save as preset</KeyButton>
         <KeyButton act="copyCall" :unavailable="never ?? (copying ? 'It is being copied' : null)" @press="copy">Copy as command</KeyButton>
       </div>
-      <RerunRun v-if="of" :level="level" :run-id="of" @done="rerunDone" />
+      <RerunRun v-if="of" :level="level" :run-id="of" :changed="changes" @done="rerunDone" />
       <SavePreset
         v-if="saving" :level="level" title="Save as preset" :called="nameFor(run.operation, run.about)" :operation="run.operation" :params="run.params ?? {}" :asks="run.asks_for" :from="{ run_id: run.run_id }"
         @saved="saved" @cancel="saving = false"

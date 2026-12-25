@@ -1747,7 +1747,9 @@ after it.
     stop, and 200 MB take under a second when a word is rare. A line longer than 32 KB is looked
     through in stretches, so that a hit in a line of 10 MB is shown where it is. A last line that
     is still being written is looked through once it is whole. The words are in no address, no run,
-    no error and no answer.
+    no error and no answer. On a page the find bar is the one that rows have; it goes round the
+    ends and says so, pauses a log that is followed, and has Ctrl+F only while the log has the
+    focus.
   - **The piece of a secret *(call)*** that a text shows beside its `...` is hidden too. pytest
     shortens a failure's line to the terminal's width, and showed up to 42 of a secret's 43
     characters. Hiding them costs a look at each `...`, only in a call that was given a secret. At
@@ -1790,6 +1792,9 @@ after it.
   cursor, a run of another level or environment, a param the operation lost. A call that
   deletes, stops or replaces something asks first (`asks_first`), whoever makes it again, and a
   yes is for one call *(ticket 68)*.
+  The console's **Change and run again** *(ticket 127)* always opens that form, filled in, and starts
+  nothing by itself *(call)*: it stands beside Re-run and at each of an operation's last runs, with no
+  key of its own. It can't be pressed where Re-run can't.
 - **Presets *(owner)*.** `runs.preset_save(name, operation, params)` keeps a named set of
   params for any operation, sanitized the same way (a preset never holds a secret or a bound
   value). `runs.preset_run(name, **overrides)` runs it; the console's form runs it only as it showed it
@@ -8102,7 +8107,7 @@ place where every button registers its key. The keys it replaces are gone the sa
 | Walk a list | Down from the filter, then Up and Down |
 | Open a row; in a tab; beside | Enter; Ctrl+Enter; Alt+Enter |
 | Tick a row | Space (on the board it picks a card up) |
-| Find inside this page | Ctrl+F |
+| Find inside this page | Ctrl+F: the browser's own, but in rows and in a log, which find in all that they have |
 | Do it: run, save a form | Ctrl+Enter |
 | Run or run again, from a page | Alt+R |
 | Keep a version | Ctrl+S, and the cursor stays in the text |

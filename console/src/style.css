@@ -969,6 +969,10 @@ label.stack { gap: 4px; font-size: 12px; color: var(--ink-2); }
 .log { min-height: 120px; max-height: 62vh; padding: 10px 14px; overflow: auto; background: #17181b; color: #d9dadd; font: 12px/1.65 var(--mono); }
 .log:focus-visible { outline-offset: -2px; }
 .log pre { margin: 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; content-visibility: auto; }
+.log-find { padding: 8px 12px; border-bottom: 1px solid var(--line-soft); }
+.log-find + .error { padding: 10px 12px; }
+.log-hit { background: #34363c; box-shadow: 0 0 0 2px #34363c; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.log mark { background: #ffd24d; color: #17181b; }
 .log-note { color: #f0b56a; }
 .log a { color: #9db8ff; }
 /* the library */

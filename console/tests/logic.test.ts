@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { merged } from '../src/list'
 import {
-  appended, earlier, endsAt, type Held, LOG_MAX, startOf, startsAt, textOf,
+  appended, earlier, endsAt, type Held, litIn, LOG_MAX, startOf, startsAt, textOf,
 } from '../src/screens/runs/log'
+import { folded, wordsOf as findable } from '../src/gridfind'
 import { marked, wordsOf } from '../src/marks'
 import { visible } from '../src/text'
 import { startedAt } from '../src/time'
@@ -101,8 +102,27 @@ describe('what matched, marked', () => {
   ])('%s for %s', (text, typed, shown) => {
     expect(said(text, typed)).toBe(shown)
   })
-  it('of a text that is longer in small letters is not marked, rather than in the wrong place', () => {
+  it('of a text that is longer in small letters is marked in its own place', () => {
     expect('İzmir orders'.toLowerCase()).toHaveLength('İzmir orders'.length + 1)
-    expect(marked('İzmir orders', ['orders'])).toEqual([{ text: 'İzmir orders', hit: false }])
+    expect(said('İzmir orders 👍 ORDERS', 'orders')).toBe('İzmir [orders] 👍 [ORDERS]')
+  })
+  it('is marked where the finder finds it: with its accents, however they are written', () => {
+    const found = (text: string, typed: string) => marked(text, findable(typed), folded).map(({ text, hit }) => (hit ? `[${text}]` : text)).join('')
+    expect(found('Nguyễn Văn Đức', 'duc NGUYEN')).toBe('[Nguyễn] Văn [Đức]')
+    expect(found('cafe\u0301s', 'cafe')).toBe('[cafe\u0301]s')
+    expect(found('a <b>row</b>', '<b>')).toBe('a [<b>]row</b>')
+  })
+})
+
+describe('a line of a log that was found', () => {
+  const lit = (text: string, typed: string) => litIn(text, findable(typed))
+  it('is the first one of the part that begins there', () => {
+    expect(lit('row 2: bad\r\nrow 3\n', 'BAD')).toEqual({ line: [{ text: 'row 2: ', hit: false }, { text: 'bad', hit: true }], rest: '\r\nrow 3\n' })
+    expect(lit('row 2', 'row').rest).toBe('')
+  })
+  it('shows only so many marks, and all of its text', () => {
+    const { line } = lit('ab'.repeat(20_000), 'a')
+    expect(line).toHaveLength(1001)
+    expect(line.map(({ text }) => text).join('')).toBe('ab'.repeat(20_000))
   })
 })

@@ -185,7 +185,11 @@ time to close them: they show as open until they expire, or until **Finish now**
   keep the filters; back and forward keep the older runs you loaded and your place in them too.
 - **A run's page** has its params (sanitized before they were kept), its result or why it failed
   and how to fix it, its child runs, the artifacts it touched, and its log. A running job's log
-  follows it; **Earlier** goes back through a long one. **Cancel job** is `toft runs cancel`,
+  follows it; **Earlier** goes back through a long one. **Find** (`Ctrl`+`F` in the log; elsewhere on
+  the page that is the browser's own) looks through the whole log, also what does not show here: type
+  words of a line, in any order. `Enter` goes to the next one and `Shift`+`Enter` back, round the
+  ends, and it says which line it is and how many there are. A log that is followed is paused at the
+  line; a long search says how far it is, and `Esc` stops it. **Cancel job** is `toft runs cancel`,
   whichever session started the job. A call that this console started and that waits for a program,
   such as a project's tests, has its log and **Cancel run** there too. The notice says how the run
   ended, which may be before the cancel came. A run that goes on says how long it usually takes,
@@ -198,6 +202,9 @@ time to close them: they show as open until they expire, or until **Finish now**
   replaces something asks first, each time. When the answer to it is lost, pressing it again asks for
   the same call, and starts no second one. **Re-run last failed** does it for the newest run of the
   level that failed. An operation the console never runs says so, with the command to type.
+- **Change and run again**, beside it, always opens that form, with what the run was given filled in,
+  and starts nothing before you run it: change a date and run it. What run history did not keep is
+  empty there, and says why. The last runs on an operation's page, on Tools, have it too.
 - **Copy as command** (`Alt`+`G`) puts the `toft` command that makes the run's call on the clipboard,
   for bash and PowerShell alike. What history dropped stands there as `<password>`: type it in its
   place. Copied from a console that `run.sh` or `run.bat` started, it works in that folder only.

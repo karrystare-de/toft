@@ -193,6 +193,7 @@ export const FURTHER: State[] = [
   { name: 'the rows of a query', address: '/l/acme/queries/orders', answers: rows, go: ran },
   { name: 'rows that are sorted', address: '/l/acme/queries/orders', answers: rows, go: async (page) => { await ran(page); await page.click(page.the('[role=columnheader]', 'region')) } },
   { name: 'a word that is looked for in the rows', address: '/l/acme/queries/orders', answers: rows, go: async (page) => { await ran(page); page.the('[role=grid]', '').focus(); await page.press('Ctrl+F'); await page.fill('Find in the rows that came', 'EU') } },
+  { name: 'words that are looked for in a log', address: '/l/acme/runs/A', answers: { ...going, [`POST ${RUN}/log/find`]: { live: true, size: 90, found: { at: 5, end: 9, line: 2, lines: 12 }, reached: 9, done: false } }, go: async (page) => { page.the('[role=log]', '').focus(); await page.press('Ctrl+F'); await page.fill('Find in the log', 'one'); await later(300) } },
   { name: 'the whole of a value', address: '/l/acme/queries/orders', answers: rows, go: async (page) => { await ran(page); page.the('[role=grid]', '').focus(); for (const keys of ['ArrowDown', 'ArrowRight', 'ArrowRight', 'Enter']) await page.press(keys) } },
   { name: 'a runtime while nothing runs', address: '/l/acme/runtimes/dev', answers: { ...SAMPLES['runtimes/:name']?.answers, [`${AT}/runs/about`]: { runs: [], more: false } }, go: () => undefined },
   { name: 'a line to carry over', address: '/l/acme/daily', answers: { ...SAMPLES.daily?.answers, [`${AT}/daily`]: REAL.daily.offered, [`POST ${AT}/daily/carry`]: () => ({ ...REAL.daily.carried, ...undoneBy() }) }, go: () => undefined },
@@ -216,6 +217,7 @@ export const FURTHER: State[] = [
  * the focus goes in it; none where it has the focus already. */
 export const PARTS: [name: string, state: string, box: string][] = [
   ['In the rows', 'the rows of a query', '[role=grid]'], ['In the rows', 'a word that is looked for in the rows', ''], ['In the graph', 'graph', '.graph'], ['On the board', 'tasks', '.board a'], ['On the board', 'a card that is picked up with the keys', ''],
+  ['In the log', 'runs/:runId', '[role=log]'], ['In the log', 'words that are looked for in a log', ''],
   ['In the diagram', 'pipelines/:name', '.steps-box button[tabindex="0"]'], ['In the SQL', 'queries/:name', '.sql'], ['In the text', 'documents/:id', '.editor'],
   ['In the list', 'what supersedes an artifact', '[role=combobox]'], ['In the list', 'Ctrl+K', ''], ['In the list', 'the archived tenants under More', ''], ['In the list', 'the colours of a tenant', ''],
 ]

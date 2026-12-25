@@ -9,13 +9,29 @@ export const piecesOf = (snippet: string): Piece[] =>
 
 export const wordsOf = (typed: string): string[] => typed.toLowerCase().split(/\s+/).filter(Boolean)
 
-/** `text` with each place marked that holds one of `words` (`wordsOf`). */
-export function marked(text: string, words: readonly string[]): Piece[] {
-  const low = text.toLowerCase()
-  if (low.length !== text.length) return [{ text, hit: false }] // İ: its places would be off
+const lower = (text: string): string => text.toLowerCase()
+/** `text` as it is compared, and where in it each letter of that stands: `İ` in small letters is two,
+ * and an accent by itself may be none. */
+function comparedAs(text: string, as: (text: string) => string): [low: string, place: (at: number) => number] {
+  if (/^[\0-\x7f]*$/.test(text)) return [as(text), (at) => at]
+  const places: number[] = []
+  let low = ''
+  let from = 0
+  for (const letter of text) {
+    low += as(letter)
+    while (places.length < low.length) places.push(from)
+    from += letter.length
+  }
+  return [low, (at) => places[at] ?? text.length]
+}
+
+/** `text` with each place marked that holds one of `words` (`wordsOf`); `as`: how the words were made
+ * what they are, where that is another way. */
+export function marked(text: string, words: readonly string[], as = lower): Piece[] {
+  const [low, place] = comparedAs(text, as)
   const hit = new Uint8Array(text.length)
   for (const word of words) {
-    for (let at = low.indexOf(word); at >= 0; at = low.indexOf(word, at + word.length)) hit.fill(1, at, at + word.length)
+    for (let at = low.indexOf(word); at >= 0; at = low.indexOf(word, at + word.length)) hit.fill(1, place(at), place(at + word.length))
   }
   const pieces: Piece[] = []
   let from = 0

@@ -166,6 +166,28 @@ def test_nothing_starts_until_each_dropped_param_is_given_again(browser, s):
     assert MARK.encode() not in kept_under(toft_home())
 
 
+@pytest.mark.parametrize(
+    "given",
+    [
+        {"name": "<redacted>"},
+        {"note": "to <redacted>, soon"},
+        {"token": "<redacted>"},
+        {"tags": ["blue", "<redacted>"]},
+        {"binds": ["id=<redacted>"]},
+        {"login": '{"user": "me", "password": "<redacted>"}'},
+    ],
+)
+def test_no_run_is_made_again_with_the_mark_of_what_was_taken_out_as_its_value(browser, s, given):
+    """Whatever kind of field it is typed in, and also where history kept a value."""
+    run = ordered(s, **DROPPED, note="blue")
+    whole = {"token": MARK, "binds": [f"id={MARK}"], "tags": [MARK]}
+    SEEN.clear()
+    begun = begin(browser, f"runs/{run}/rerun", **{**whole, **given})
+    assert begun["started"] is None and SEEN == []
+    (problem,) = begun["problems"]
+    assert problem["field"] in given and "mark" in problem["message"]
+
+
 def test_a_field_that_was_changed_is_the_new_runs_and_a_cleared_one_has_its_default(browser, s):
     run = ordered(s, count=3, note="blue", sizes=[1])
     begun = begin(browser, f"runs/{run}/rerun", count="5", note=None)
