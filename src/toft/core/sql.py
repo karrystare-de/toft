@@ -430,7 +430,7 @@ class Stoppable[C: Running]:
         try:
             start_thread(self._thread)
         except BaseException:  # Ctrl-C, before anyone has this to close it
-            self._jobs.put(None)
+            self._end_thread()
             raise
 
     @finishes
@@ -510,10 +510,16 @@ class Stoppable[C: Running]:
             self._con.close()
             return
         ran, _ = self._ask(lambda con: con.close())
-        self._jobs.put(None)
-        self._thread.join(_STOP_S)
+        self._end_thread()
         if ran.done():
             ran.result()
+
+    @finishes
+    def _end_thread(self) -> None:
+        """It is gone when this returns, unless its query takes longer than `_STOP_S`."""
+        self._jobs.put(None)
+        if self._thread.is_alive():  # else it is over, or could not start
+            self._thread.join(_STOP_S)
 
 
 def _until(over: UnbrokenEvent) -> None:
