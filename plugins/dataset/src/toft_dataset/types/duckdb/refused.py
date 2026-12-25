@@ -1,0 +1,238 @@
+"""What a refused query of the lakes says: the line, the word and a sentence in plain words, and
+never DuckDB's message, which can repeat a value that the query quotes.
+
+The place is DuckDB's own: with `errors_as_json` an error has it as data, in bytes of UTF-8, for a
+text it cannot read and for most of what it cannot run (DuckDB 2.0). The word is taken from the
+query at that place. Of the message only the kind of mistake and the wrong name are read: a place
+where that name does not stand is none, as DuckDB writes some functions of its own with others
+(`list_max`) and then gives a place in that text. With no place, no line is said.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import replace
+from typing import Any
+
+from toft.core.errors import HandlerError, did_you_mean
+from toft.core.sql import SQL_ERROR, Stoppable, calculation_hint, data_of, ident, words_of
+from toft.core.sql_text import (
+    DUCKDB,
+    MISPLACED,
+    NO_COLUMN,
+    NO_FUNCTION,
+    NO_TABLE,
+    NOT_GROUPED,
+    NOT_READ,
+    OTHER_TYPES,
+    OTHER_WIDTHS,
+    TWO_COLUMNS,
+    Fault,
+    letters_in,
+    name_at,
+    names_of,
+    refused_sql,
+    sql_tokens,
+)
+from toft_dataset.refs import TableRef, listed
+
+# a table whose name stands before a column's: `x` of `x.id`
+_OWNER = replace(NO_TABLE, why="the query reads no table or view of this name")
+_NO_TYPE = Fault(
+    "NO_SUCH_TYPE",
+    "there is no such type",
+    "Look at how it is written: VARCHAR, INTEGER, DECIMAL(12, 2), DATE, TIMESTAMP.",
+)
+_TOO_DEEP = Fault(
+    SQL_ERROR,
+    "it is nested deeper than the 1,000 levels that DuckDB reads, where each `+` or `||` of a row "
+    "of them is one",
+    "Write it with fewer brackets, calls and terms: concat(a, b, ...) for many `||`, a sum over "
+    "rows for many `+`, or two queries.",
+)
+_OTHER = Fault(
+    SQL_ERROR,
+    "DuckDB cannot run it as it is written",
+    "Run a smaller part of it to find what is wrong. DuckDB's own words are not kept, as they can "
+    "repeat a value of the query's.",
+)
+_DEPTH = "Max expression depth limit"  # of its own, however a query is written
+# DuckDB's words for what is wrong, from the start of its message; `name` is the wrong one
+_FAULTS: tuple[tuple[re.Pattern[str], Fault], ...] = tuple(
+    (re.compile(words), fault)
+    for words, fault in (
+        (r'Referenced column "(?P<name>.+?)" (?:was )?not found', NO_COLUMN),
+        (
+            r'(?:Table|Values list) "(?P<table>.+?)" does not have a column named "(?P<name>.+?)"',
+            NO_COLUMN,
+        ),
+        (r'Column "(?P<name>.+?)" (?:in EXCLUDE list not found|does not exist on)', NO_COLUMN),
+        (r'Table with name "?(?P<name>[^"!]+?)"? does not exist', NO_TABLE),
+        (r'Referenced table "(?P<name>.+?)" not found', _OWNER),
+        (
+            r'\w+ Function with name "?(?P<name>[^"\s!]+)"? (?:does not exist|is not in)',
+            NO_FUNCTION,
+        ),
+        (r'Type with name "?(?P<name>[^"\s!]+)"? does not exist', _NO_TYPE),
+        (r'Ambiguous reference to column name "(?P<name>.+?)"', TWO_COLUMNS),
+        (r'column "(?P<name>.+?)" must appear in the GROUP BY', NOT_GROUPED),
+        (r"\w+ clause cannot contain aggregates|aggregate function calls cannot be", MISPLACED),
+        (r"No function matches the given name and argument types '(?P<name>[^(]+)\(", OTHER_TYPES),
+        (r"Could not choose a best candidate function .+? \"(?P<name>[^(]+)\(", OTHER_TYPES),
+        (r"Cannot (?:compare|mix) values of type", OTHER_TYPES),
+        (r"Set operations can only apply|Subquery returns \d+ columns", OTHER_WIDTHS),
+        (_DEPTH, _TOO_DEEP),
+    )
+)
+_SIGN = re.compile(r"\W+")
+# what DuckDB calls the functions that a query writes in words or signs of another kind
+_WRITTEN_AS = {
+    "~~": "LIKE",
+    "!~~": "LIKE",
+    "~~*": "ILIKE",
+    "!~~*": "ILIKE",
+    "date_part": "EXTRACT",
+    "regexp_full_match": "SIMILAR",
+    "regexp_matches": "~",
+    "array_extract": "[",
+}
+_MACROS = "SELECT DISTINCT function_name FROM duckdb_functions() WHERE function_type LIKE '%macro'"
+_ASKED = "EXPLAIN "
+
+
+def unread(exc: BaseException, sql: str) -> HandlerError:
+    """What is wrong with a `sql` that DuckDB cannot read (`exc`, a parser error). It is called
+    misspelled only where DuckDB says at which place."""
+    at = _letter(sql, data_of(exc).get("position"))
+    if at is not None:
+        return refused_sql(sql, DUCKDB, NOT_READ, at)
+    kind, _, words = words_of(exc).partition(": ")
+    if words.startswith(_DEPTH):
+        return refused_sql(sql, DUCKDB, _TOO_DEEP, None)
+    return refused_sql(sql, DUCKDB, _OTHER, None, kind)
+
+
+def wrong_sql(
+    con: Stoppable[Any],
+    exc: BaseException,
+    sql: str,
+    views: Sequence[TableRef],
+    columns: Iterable[str],
+) -> HandlerError:
+    """What is wrong with a `sql` that DuckDB read and cannot run over `views` (`exc`, a catalog
+    or a binder error). `columns` are those of the tables it names."""
+    asked = _asked(con, sql)
+    if type(asked) is type(exc):
+        exc = asked
+    kind, _, words = words_of(exc).partition(": ")
+    data = data_of(exc)
+    for pattern, fault in _FAULTS:
+        if found := pattern.match(words):
+            parts = found.groupdict()
+            wrong = data.get("name") or parts.get("name") or ""
+            at = _place(con, sql, data, wrong)
+            # `x.id`, where DuckDB says the table and the column apart
+            name = ".".join(filter(None, (parts.get("table"), wrong)))
+            hint = _hint(fault, name, words, views, columns)
+            return refused_sql(sql, DUCKDB, fault, at, name=wrong, hint=hint)
+    return refused_sql(sql, DUCKDB, _OTHER, _place(con, sql, data, ""), kind)
+
+
+def _asked(con: Stoppable[Any], sql: str) -> BaseException | None:
+    """DuckDB's refusal of `sql` with its place, None when it takes it. It gives none to a query
+    that is asked for as rows are (a relation). Nothing of it runs: only its plan is asked for."""
+    try:
+        con.execute(f"{_ASKED}{sql}")
+    except Exception as exc:  # the driver's boundary: any error of it is an answer
+        return exc
+    return None
+
+
+def _place(con: Stoppable[Any], sql: str, data: Mapping[str, Any], name: str) -> int | None:
+    """The letter of `sql`, from 0, that DuckDB's error is about: where `data` says, when what
+    stands there is `name`, the one that is wrong. With no name to hold it against, a place in a
+    query that calls a macro of DuckDB's may be one in the macro's own text, and is none."""
+    start, size = _location(data)
+    if start is None:
+        return None
+    at, end = _letter(sql, start - len(_ASKED)), _letter(sql, start - len(_ASKED) + size)
+    if at is None or end is None:
+        return None
+    if not name:
+        return at if not _calls_a_macro(con, sql) else None
+    written = _WRITTEN_AS.get(name.casefold(), name)
+    if _SIGN.fullmatch(written):  # its place, or that of all it stands in: `id % note`
+        return _sign(sql, written, at, end)
+    there = name_at(sql, DUCKDB, at)
+    # of `o.regin` it says `regin`, and of `x.id` that there is no `x`
+    named = there and f".{written.casefold()}." in f".{'.'.join(there.parts)}."
+    return at if named else None
+
+
+def _sign(sql: str, sign: str, start: int, end: int) -> int | None:
+    """Where `sign` (`-`, `//`) stands in `sql` from letter `start`: there, or else the one time
+    that it does before `end`."""
+    signs = [token.start for token in sql_tokens(sql, DUCKDB) if token.kind == "other"]
+    found = [at for at in signs if sql.startswith(sign, at) and (at == start or start < at < end)]
+    return found[0] if start in found or len(found) == 1 else None
+
+
+def _location(data: Mapping[str, Any]) -> tuple[int | None, int]:
+    """The first byte of what an error is about, and how many there are."""
+    try:
+        start, size = json.loads(data["location"])
+        return int(start), int(size)
+    except (KeyError, TypeError, ValueError):
+        return None, 0
+
+
+def _letter(sql: str, size: Any) -> int | None:
+    return letters_in(sql, int(size)) if str(size).isdecimal() else None
+
+
+def _calls_a_macro(con: Stoppable[Any], sql: str) -> bool:
+    macros = {str(name).casefold() for (name,) in con.execute(_MACROS).fetchall()}
+    return any(name.parts[-1] in macros for name in names_of(sql, DUCKDB))
+
+
+def _hint(
+    fault: Fault, name: str, words: str, views: Sequence[TableRef], columns: Iterable[str]
+) -> str:
+    if fault is NO_COLUMN:
+        near = did_you_mean(name.rpartition(".")[2], columns)
+        see = "See a table's columns with: toft dataset show alias.table"
+        return f"{near or fault.hint} {see}"
+    if fault is NO_FUNCTION:
+        return (
+            "The function is not available in the SQL sandbox: it loads no extension and reads "
+            "no file (delta_scan, read_csv and the like), so only DuckDB's built-in functions "
+            "run, over the lakes' views."
+        )
+    if fault in (NO_TABLE, _OWNER):
+        near = _closest(name, views)
+        where = (
+            f"The query can read: {listed([shown(v) for v in views])}."
+            if views
+            else "No lake has a readable table yet."
+        )
+        return (
+            f"{f'{near} ' if near else ''}{where} See the lakes' tables with: toft dataset tables"
+        )
+    return (fault is OTHER_TYPES and calculation_hint(words)) or fault.hint
+
+
+def _closest(name: str, views: Sequence[TableRef]) -> str:
+    """`Did you mean "a"."t"?` for the view closest to `name` (`alias.table`, or a table
+    name alone: DuckDB names an unknown table without its schema), or "" for none."""
+    by_name: dict[str, TableRef] = {}
+    for view in views:  # the first view of a table name, by alias
+        by_name.setdefault(view.name if "." in name else view.table, view)
+    near = did_you_mean(name, by_name)  # `Did you mean `<name>`?`
+    return f"Did you mean {shown(by_name[near.split('`')[1]])}?" if near else ""
+
+
+def shown(ref: TableRef) -> str:
+    """A view's name as SQL: "alias"."table"."""
+    return f"{ident(ref.alias)}.{ident(ref.table)}"

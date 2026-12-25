@@ -94,7 +94,7 @@ const toText = () => nextTick(() => { if (!document.activeElement?.closest('dial
     <label class="stack">What it answers, in a few words<input v-model="text.description" class="line" type="text" maxlength="2000" autocomplete="one-time-code" form="nowhere"></label>
     <div class="stack">
       <span>Its SQL</span>
-      <SqlEditor ref="editor" v-model="text.sql" label="The query's SQL" />
+      <SqlEditor ref="editor" v-model="text.sql" label="The query's SQL" :engine="text.engine" />
       <span class="muted small">Name what changes from run to run as a bind: {{ text.engine === 'postgres' ? '%(day)s' : ':day' }}.</span>
     </div>
     <ErrorBox v-if="failure" :issue="failure" />

@@ -18,6 +18,8 @@ const props = defineProps<{
   what: string
   /** The same in a notice, which is read elsewhere: its name. */
   name: string
+  /** Whose SQL it is, where the text does not say so itself. */
+  engine?: string
   /** Why nothing of it can be changed here. */
   fixed?: string | null
 }>()
@@ -27,6 +29,11 @@ const state = computed(() => props.keeper.state)
 const calledElsewhere = computed(() => {
   const text = state.value.other?.text
   return text && 'name' in text && typeof text.name === 'string' ? text.name : ''
+})
+
+const writtenFor = computed(() => {
+  const text = state.value.other?.text
+  return text && 'engine' in text && typeof text.engine === 'string' ? text.engine : props.engine ?? ''
 })
 
 const { alone, making } = useOneAtATime()
@@ -57,7 +64,7 @@ async function again(): Promise<void> {
       The other text<template v-if="calledElsewhere">, of <span class="mono">{{ visible(calledElsewhere) }}</span>,</template> is its draft.
       Yours is on this page only until you say which one goes on.
     </p>
-    <SqlEditor :model-value="state.other.text.sql" label="The text that was typed elsewhere" read-only />
+    <SqlEditor :model-value="state.other.text.sql" label="The text that was typed elsewhere" :engine="writtenFor" read-only />
     <div class="row">
       <KeyButton keys="Alt+Y" look="main" :unavailable="fixed || making" @press="choose('mine')">Go on with mine</KeyButton>
       <KeyButton keys="Alt+G" :unavailable="fixed || making" @press="choose('other')">Go on with the other</KeyButton>

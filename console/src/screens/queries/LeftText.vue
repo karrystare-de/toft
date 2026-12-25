@@ -48,7 +48,7 @@ const discard = () => alone(async () => {
       <template v-if="now">is called <span class="mono">{{ visible(now) }}</span></template><template v-else>was renamed or archived</template>.
       Your text is not in what shows below. <KeptLine :state="state" />
     </p>
-    <SqlEditor :model-value="state.text.sql" label="What you typed for the query of before" read-only />
+    <SqlEditor :model-value="state.text.sql" label="What you typed for the query of before" :engine="left.engine" read-only />
     <div class="row">
       <RouterLink v-if="now" class="button" :to="pageIn(level, 'queries', now)">Go on with it in {{ visible(now) }}</RouterLink>
       <KeyButton keys="Alt+B" look="main" :unavailable="fixed || making" @press="saving = true">Save it under a new name…</KeyButton>

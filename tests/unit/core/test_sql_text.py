@@ -5,20 +5,35 @@ and what makes them unreadable. Which text is a query at all is db's to say
 from __future__ import annotations
 
 import contextlib
+import json
+import os
+import random
 import time
+from pathlib import Path
 
 import pytest
 
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import ErrorCategory, HandlerError, Place
 from toft.core.sql_text import (
     DUCKDB,
+    NO_BRACKET,
+    NO_COLUMN,
+    NOT_READ,
     ORACLE,
     POSTGRES,
     SQL_UNREADABLE,
     SQLITE,
+    UnendedSql,
     bind_names,
     certain_binds,
+    is_name,
+    letters_in,
+    name_at,
+    names_of,
+    psycopg_at,
+    refused_sql,
     sql_tokens,
+    without_end,
 )
 
 MARKER = "hunter2_Marker"
@@ -114,6 +129,8 @@ def test_a_text_whose_binds_can_not_be_read_is_refused_without_its_words(platfor
     assert (error.category, error.code) == (ErrorCategory.INVALID_INPUT, SQL_UNREADABLE)
     assert said in error.message and error.hint
     assert MARKER not in error.message + error.hint
+    if "never ends" in said:  # it says where that starts
+        assert error.at and error.message.startswith("line 1: the SQL holds")
 
 
 @pytest.mark.parametrize(
@@ -184,3 +201,359 @@ def test_duckdb_s_names_are_words_or_quoted():
         ("other", "$"),
         ("word", "X"),
     ]
+
+
+# -- where in a text an error is --------------------------------------------------------------
+
+
+@pytest.mark.parametrize("platform", [ORACLE, POSTGRES, SQLITE])
+@pytest.mark.parametrize("name", ["tên_khách", "Ngày", "số1", "страна"])
+def test_a_name_in_any_letters_is_one_word(platform, name):
+    (token,) = sql_tokens(name, platform)
+    assert (token.kind, token.text) == ("word", name.upper())
+
+
+def test_a_blank_of_another_kind_parts_two_words():
+    """No name of ours: a page or a mail gives such a blank in a text that is pasted."""
+    for platform in (ORACLE, POSTGRES, SQLITE, DUCKDB):
+        kinds = [t.text for t in sql_tokens("SELECT\u00a0id", platform) if t.kind == "word"]
+        assert kinds == ["SELECT", "ID"], platform
+
+
+def at(sql: str) -> tuple[str, int]:
+    """`sql` without its one `^`, which stands before the word an error is about."""
+    before, after = sql.split("^")
+    return before + after, len(before)
+
+
+@pytest.mark.parametrize(
+    ("sql", "place", "said"),
+    [
+        ("SELECT ^regin FROM t", Place(1, 8, 5), "line 1: regin: "),
+        ("SELECT id\nFROM t\nWHERE ^regin = 1", Place(3, 7, 5), "line 3: regin: "),
+        ("SELECT id\r\nFROM t\r\nWHERE ^regin = 1", Place(3, 7, 5), "line 3: regin: "),
+        ("SELECT id\rFROM ^t", Place(2, 6, 1), "line 2: t: "),
+        ("SELECT id,\n\t\t^regin\tFROM t", Place(2, 3, 5), "line 2: regin: "),  # a tab is a letter
+        (
+            "SELECT 'Hà Nội', '\U0001f600',\n 'Đà Nẵng', ^regin FROM t",
+            Place(2, 13, 5),
+            "line 2: regin: ",
+        ),
+        ("SELECT ^o.regin FROM t o", Place(1, 8, 7), "line 1: o.regin: "),
+        ("SELECT ^o . regin FROM t o", Place(1, 8, 9), "line 1: o . regin: "),
+        ("SELECT ^tên_khách FROM t", Place(1, 8, 9), "line 1: tên_khách: "),
+        ("SELECT id^  FORM t", Place(1, 12, 4), "line 1: FORM: "),  # the blank before it
+        ("SELECT id, ^, x FROM t", Place(1, 12, 1), "line 1: `,`: "),
+        ("SELECT id FROM t ^)", Place(1, 18, 1), "line 1: `)`: "),
+        # what may be a value is marked, and not said
+        ("SELECT id FROM t WHERE x = ^'Marker'", Place(1, 28, 8), "line 1: "),
+        ("SELECT id FROM t WHERE x = ^70123 + 1", Place(1, 28, 5), "line 1: "),
+        ("SELECT id FROM t WHERE x = ^7.5e-3+1", Place(1, 28, 6), "line 1: "),
+        ("SELECT id FROM t WHERE x = ^.5x, 1", Place(1, 28, 3), "line 1: "),
+        ("SELECT id FROM t WHERE x = ^0xE+1", Place(1, 28, 3), "line 1: "),
+        ('SELECT id FROM t WHERE x = ^"Marker"', Place(1, 28, 8), "line 1: "),
+        ('SELECT ^o."Marker" FROM t o', Place(1, 8, 10), "line 1: "),
+        ("SELECT ^'Marker FROM t", Place(1, 8, 14), "line 1: "),  # it never ends
+        # nothing stands there, as the text is over: the last word is marked
+        ("SELECT id\nFROM t WHERE^", Place(2, 8, 5), "line 2, at the end: "),
+        ("SELECT id\nFROM t WHERE ^ \n\n", Place(2, 8, 5), "line 2, at the end: "),
+        ("SELECT id\nFROM t WHERE ^ -- why\n", Place(2, 8, 5), "line 2, at the end: "),
+        ("SELECT id FROM t,\n o.id ^", Place(2, 2, 4), "line 2, at the end: "),
+        ("SELECT id FROM t WHERE x = 'a\nb'^", Place(1, 28, 5), "line 2, at the end: "),
+        ("^", Place(1, 1, 0), "line 1, at the end: "),
+    ],
+)
+def test_a_refusal_says_the_line_and_the_word(sql, place, said):
+    text, place_of = at(sql)
+    e = refused_sql(text, SQLITE, NO_COLUMN, place_of)
+    assert (e.code, e.category) == ("NO_SUCH_COLUMN", ErrorCategory.INVALID_INPUT)
+    assert e.at == place and e.message == f"{said}there is no such column"
+    assert e.hint == NO_COLUMN.hint
+
+
+@pytest.mark.parametrize(
+    ("platform", "sql", "word", "length"),
+    [
+        (ORACLE, "SELECT ^:region FROM t", ":region", 7),
+        (SQLITE, "SELECT ^@region FROM t", "@region", 7),
+        (POSTGRES, "SELECT ^%(region)s FROM t", "%(region)s", 10),
+        (POSTGRES, "SELECT 7 ^% 2 FROM t", "`%`", 1),
+        (DUCKDB, "SELECT ^$region FROM t", "", 1),
+    ],
+)
+def test_a_refusal_says_the_bind_and_its_place_is_all_of_it(platform, sql, word, length):
+    text, place = at(sql)
+    e = refused_sql(text, platform, NOT_READ, place)
+    assert e.message.startswith(f"line 1: {word}: " if word else "line 1: ")
+    assert e.at == Place(1, place + 1, length)
+
+
+def test_a_refusal_that_no_place_is_known_of_says_none():
+    e = refused_sql("SELECT regin FROM t", ORACLE, NO_COLUMN, None, "ORA-00904")
+    assert e.at is None
+    assert e.message == "the SQL was refused: there is no such column (ORA-00904)"
+
+
+@pytest.mark.parametrize(
+    ("name", "said"),
+    [
+        ("regin", "Regin: there is no such column"),  # as the text writes it
+        ("Marker7", "the SQL was refused: there is no such column"),  # in quotes there
+        ("nope", "the SQL was refused: there is no such column"),  # in a string, a comment
+        ("t.id", "T.id: there is no such column"),
+        ("id", "T.id: there is no such column"),
+        ("T.regin", "the SQL was refused: there is no such column"),
+        ("", "the SQL was refused: there is no such column"),
+    ],
+)
+def test_a_name_of_no_known_place_is_said_without_a_line(name, said):
+    sql = "SELECT Regin, 'nope', T.id, \"Marker7\" /* nope */ FROM t"
+    e = refused_sql(sql, SQLITE, NO_COLUMN, None, name=name)
+    assert e.at is None and e.message == said
+
+
+def test_the_name_that_starts_at_a_letter():
+    sql = "SELECT O.\"Regin\", 'x' - 1 - (a // b) FROM t -- a - b"
+    there = name_at(sql, DUCKDB, 7)
+    assert there and there.parts == ("o", "regin") and sql[there.start : there.end] == 'O."Regin"'
+    for nowhere in (None, 6, 8, 9, 18, len(sql) - 5, len(sql) + 3):
+        assert name_at(sql, DUCKDB, nowhere) is None
+
+
+def test_a_word_that_history_would_hide_is_not_said():
+    text, place = at("SELECT ^eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9.c2lnbmF0dXJlMTIzNDU FROM t")
+    assert refused_sql(text, SQLITE, NO_COLUMN, place).message.startswith("line 1: there is")
+    text, place = at(f"SELECT ^{'x' * 128} FROM t")
+    assert refused_sql(text, SQLITE, NO_COLUMN, place).message.startswith(f"line 1: {'x' * 128}: ")
+    text, place = at(f"SELECT ^{'x' * 129} FROM t")
+    assert refused_sql(text, SQLITE, NO_COLUMN, place).message.startswith("line 1: there is")
+
+
+@pytest.mark.parametrize(
+    ("sql", "code", "why"),
+    [
+        (
+            "SELECT count(id ^FROM t",
+            "BRACKET_MISSING",
+            "a closing bracket is missing: it has 1 `(` and 0 `)`",
+        ),
+        (
+            "SELECT id FROM t^)",
+            "BRACKET_MISSING",
+            "an opening bracket is missing: it has 0 `(` and 1 `)`",
+        ),
+        ("SELECT id FROM t WHERE x = '(' AND ^AND", "SQL_NOT_READ", None),  # in a text: none
+        ("SELECT id FROM t /* ( */ WHERE ^= (1)", "SQL_NOT_READ", None),
+    ],
+)
+def test_a_text_that_can_not_be_read_says_which_bracket_is_missing(sql, code, why):
+    text, place = at(sql)
+    e = refused_sql(text, POSTGRES, NOT_READ, place, "42601")
+    assert e.code == code and (why or NOT_READ.why) in e.message
+    assert e.message.endswith(" (42601)") and e.hint == (NO_BRACKET if why else NOT_READ).hint
+
+
+def test_of_two_statements_the_place_is_the_driver_s_and_else_the_second_s():
+    text, place = at("SELECT a ^b c FROM t; SELECT 2")
+    e = refused_sql(text, SQLITE, NOT_READ, place)
+    assert e.at == Place(1, 10, 1) and "only one statement runs at a time" in e.message
+    e = refused_sql(text, SQLITE, NOT_READ, None)
+    assert e.at == Place(1, 22, 6) and "only one statement runs at a time" in e.message
+
+
+def test_the_letters_that_so_many_bytes_hold():
+    sql = "SELECT 'Hà Nội', '\U0001f600', regin"
+    assert letters_in(sql, len(sql[:20].encode())) == 20
+    assert letters_in(sql, len(sql.encode())) == len(sql)
+    assert letters_in(sql, 9) == 9 and letters_in(sql, 11) == 10 and sql[9] == "à"
+    assert letters_in("'\ud800' x", 6) == 4  # half a pair, as a file's name may have it: 3 bytes
+    for no_place in (-1, len(sql.encode()) + 1, 10):  # inside the à
+        assert letters_in(sql, no_place) is None
+
+
+def test_the_letter_that_psycopg_sent_as_another():
+    sql = "SELECT %(a)s, 1 %% 2, %(bc)s, %(a)s, regin"
+    sent = "SELECT $1, 1 % 2, $2, $1, regin"
+    for word in ("1 %", "2, $", "regin"):
+        there = {"1 %": "1 %%", "2, $": "2, %("}.get(word, word)
+        assert psycopg_at(sql, sent.index(word)) == sql.index(there)
+    assert psycopg_at(sql, sent.index("$2")) == sql.index("%(bc)s")
+    assert psycopg_at(sql, sent.rindex("$1")) == sql.rindex("%(a)s")
+    assert psycopg_at(sql, len(sent) + 9) == len(sql)
+    many, sent = "SELECT " + "%(a)s, " * 10 + "%(b)s, regin", "SELECT " + "$1, " * 10 + "$2, regin"
+    assert psycopg_at(many, sent.index("regin")) == many.index("regin")
+    names = [f"%(b{i})s" for i in range(1, 13)]  # `$10` is a letter longer than `$9`
+    many = f"SELECT {', '.join(names)}, regin"
+    sent = f"SELECT {', '.join(f'${i}' for i in range(1, 13))}, regin"
+    assert psycopg_at(many, sent.index("regin")) == many.index("regin")
+    assert psycopg_at(many, sent.index("$12")) == many.index("%(b12)s")
+
+
+@pytest.mark.parametrize("platform", [POSTGRES, DUCKDB])
+@pytest.mark.parametrize("tag", ["$$", "$a1$", "$Đ$", "$đơn_1$", "$\U0001f600$", "$\u00a0$"])
+def test_a_text_between_dollars_may_have_a_tag_of_any_letters(platform, tag):
+    kinds = [token.kind for token in sql_tokens(f"SELECT {tag};'{tag}, 1", platform)]
+    assert kinds == ["word", "string", "other", "other"]
+
+
+@pytest.mark.parametrize(
+    ("platform", "sql", "statement"),
+    [
+        (SQLITE, "select 1 ;\n; ", "select 1"),
+        (SQLITE, "select id from orders;\n-- select 2;", "select id from orders"),
+        (SQLITE, "-- why\nselect 1 /* a; */ ; -- all\n /* b */ ;", "-- why\nselect 1"),
+        (SQLITE, "select 1 -- all of them\n", "select 1 -- all of them"),  # nothing ended it
+        (SQLITE, "select ';' as a; select 2;", "select ';' as a; select 2"),  # two of them
+        (SQLITE, " ; -- none", ""),
+        (SQLITE, "-- none", "-- none"),
+        (SQLITE, "select 'a ; -- b", "select 'a ; -- b"),  # it never ends: another refuses it
+        (ORACLE, "select 1 from dual\n/\n", "select 1 from dual"),
+        (ORACLE, "select 1 from dual;\n / \n-- c", "select 1 from dual"),
+        (ORACLE, "select 1 from dual\n/ 2", "select 1 from dual\n/ 2"),  # a division
+        (ORACLE, "select 1\n/\n2 from dual", "select 1\n/\n2 from dual"),
+        (ORACLE, "select 1 from dual\n/ -- why", "select 1 from dual\n/ -- why"),  # not alone
+        (POSTGRES, "select 1\n/\n", "select 1\n/"),  # it ends nothing there
+        (DUCKDB, "select 1;-- c", "select 1"),
+    ],
+)
+def test_a_statement_without_what_ends_it(platform, sql, statement):
+    assert without_end(sql, platform) == statement
+
+
+def test_the_names_of_a_text():
+    sql = "SELECT O.\"Regin\", foo (a), 'b' AS `Tên hàng` FROM t -- c"
+    got = [(".".join(n.parts), sql[n.start : n.end], n.called) for n in names_of(sql, SQLITE)]
+    assert got == [
+        ("select", "SELECT", False),
+        ("o.regin", 'O."Regin"', False),
+        ("foo", "foo", True),
+        ("a", "a", False),
+        ("as", "AS", False),
+        ("tên hàng", "`Tên hàng`", False),
+        ("from", "FROM", False),
+        ("t", "t", False),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("said", "means"),
+    [("Regin", True), ("o.regin", True), ("s.o.regin", False), ("o", False), ("egin", False)],
+)
+def test_a_name_that_a_database_says_may_leave_out_what_stands_before_it(said, means):
+    (name,) = names_of('O."regin"', SQLITE)
+    assert is_name(name, said) is means
+
+
+# What a text of the comparison is made of: what opens and closes something, in every engine.
+PIECES = [
+    "'",
+    "''",
+    '"',
+    '""',
+    "`",
+    "[",
+    "]",
+    "--",
+    "/*",
+    "*/",
+    "/",
+    "*",
+    "-",
+    "\\",
+    "$$",
+    "$a$",
+    "$",
+]
+PIECES += [
+    "q'[",
+    "]'",
+    "q'!",
+    "!'",
+    "nq'(",
+    ")'",
+    "Q'",
+    "N'",
+    "E'",
+    "e'",
+    "\\'",
+    "{",
+    "}",
+    "<",
+    ">",
+]
+PIECES += [
+    ";",
+    ";",
+    ";",
+    "\n",
+    "\n",
+    "\r\n",
+    "\r",
+    "\t",
+    " ",
+    " ",
+    "\u00a0",
+    "\u3000",
+    "\ufeff",
+    "\u0085",
+]
+PIECES += [
+    "SELECT ",
+    "end",
+    "a",
+    "x1",
+    "1",
+    "2.5e3",
+    "_b",
+    "c#",
+    ":a",
+    "::",
+    "@",
+    "%(a)s",
+    "(",
+    ")",
+    ",",
+    ".",
+]
+PIECES += [
+    "\u00e0",
+    "ti\u1ebfng",
+    "e\u0300",
+    "\u0110\u1ed3ng ",
+    "$\u0110$",
+    "$a1\u0111$",
+    "\U0001f600",
+    "\U00020000",
+    "\u00b2",
+    "\u0664",
+    "\u20ac",
+]
+TEXTS = Path(__file__).parents[3] / "console" / "tests" / "sqltokens.json"
+KINDS = {"word": "w", "name": "n", "string": "s", "comment": "c", "other": "o"}
+
+
+def test_the_console_splits_the_same_texts_in_the_same_way():
+    """`console/tests/tokens.test.ts` reads these with the page's own reader: a text, the engine,
+    and the parts it has, each as its kind's first letter and where it starts and ends, counted as
+    JavaScript does. Write them again, once a text is split in another way, with
+    TOFT_WRITE_ANSWERS=1."""
+    chance = random.Random(121)
+    said = []
+    for n in range(1600):
+        text = "".join(chance.choice(PIECES) for _ in range(chance.randint(1, 14)))
+        engine = (ORACLE, POSTGRES, SQLITE, DUCKDB)[n % 4]
+        units = [0]  # letters of JavaScript's before each of the text
+        for letter in text:
+            units.append(units[-1] + (2 if ord(letter) > 0xFFFF else 1))
+        parts = []
+        try:
+            for token in sql_tokens(text, engine):
+                parts.append(f"{KINDS[token.kind]}{units[token.start]}-{units[token.end]}")
+        except UnendedSql as exc:  # the page goes on: that part ends with the text
+            of = {"a comment": "c", "a quoted name": "n"}.get(exc.what, "s")
+            parts.append(f"{of}{units[exc.start]}-{units[-1]}")
+        said.append([engine, text, " ".join(parts)])
+    whole = "[\n" + ",\n".join(json.dumps(row) for row in said) + "\n]\n"
+    if os.environ.get("TOFT_WRITE_ANSWERS"):
+        TEXTS.write_text(whole, encoding="utf-8", newline="\n")
+    assert json.loads(TEXTS.read_text(encoding="utf-8")) == said

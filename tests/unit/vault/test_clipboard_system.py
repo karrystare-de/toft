@@ -133,7 +133,7 @@ def test_what_somebody_copied_since_stays(machine: Machine):
     held = machine.clipboard().hold(lambda: TEXT, 30.0)
     machine.board.write_text("mine", encoding="utf-8")
     assert ended(held) is CopyState.CHANGED
-    assert machine.text() == "mine"
+    assert (machine.text(), held.left_s()) == ("mine", 0)  # not what is left of the thirty
 
 
 def test_nobody_says_cleared_of_one_that_was_killed(machine: Machine):

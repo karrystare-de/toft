@@ -21,9 +21,7 @@ from toft_pipeline.steps.shared import (
     Parts,
     calls_in,
     expression_op,
-    free_name,
     is_column_name,
-    numbered,
     refuse_clash,
     refuse_constants,
     refuse_list,
@@ -31,6 +29,7 @@ from toft_pipeline.steps.shared import (
     refuse_odd_number,
     refuse_unknown,
     same_columns,
+    several,
     sql_op,
 )
 from toft_pipeline.steps.types import ONLY_NULLS, alike, is_a, read, said, written
@@ -423,19 +422,7 @@ def _unpivot(args: UnpivotArgs, inputs: tuple[Input, ...]) -> Compiled:
     others = {name: ident(name) for name in rows.columns if name not in turned}
     names = f"unnest([{', '.join(map(literal, args.columns))}])"
     made = {args.name: names, args.value: f"unnest([{', '.join(values)}])"}
-    return parts.compiled(_several(rows, others | made, str(len(args.columns))))
-
-
-def _several(rows: Input, columns: Mapping[str, str], count: str) -> str:
-    """A SELECT that makes `count` rows of each, side by side out of each `unnest` in `columns`, in
-    the order of the input's rows."""
-    row = free_name("_row", rows)
-    inner = "".join(f"{sql} AS _c{n}, " for n, sql in enumerate(columns.values(), 1))
-    outer = ", ".join(f"_each._c{n} AS {ident(name)}" for n, name in enumerate(columns, 1))
-    return (
-        f"SELECT {outer} FROM (SELECT {inner}_in.{ident(row)} AS _row, unnest(range({count})) AS "
-        f"_place FROM {numbered(rows, row)} AS _in) AS _each ORDER BY _each._row, _each._place"
-    )
+    return parts.compiled(several(rows, others | made, str(len(args.columns))))
 
 
 # -- explode ----------------------------------------------------------------------------------
@@ -467,7 +454,7 @@ def _explode(args: ExplodeArgs, inputs: tuple[Input, ...]) -> Compiled:
         )
     items = f"CASE WHEN len({held}) > 0 THEN CAST({held} AS {item}[]) ELSE [NULL] END"
     columns = {name: ident(name) for name in rows.columns} | {args.column: f"unnest({items})"}
-    return Compiled(_several(rows, columns, f"len({items})"))
+    return Compiled(several(rows, columns, f"len({items})"))
 
 
 # -- the ops ----------------------------------------------------------------------------------

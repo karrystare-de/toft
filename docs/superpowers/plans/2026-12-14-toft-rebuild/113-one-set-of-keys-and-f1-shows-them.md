@@ -46,3 +46,7 @@ personal items in a tenant, 112 Mockups: what the screen review adds
   Alt+B and `ApartBox.vue` Alt+S on that same page, so theirs change too.
 - The boards take Alt+E and Alt+F, which open menus of the browser where a page does not. It was
   tried without a window only: the owner tries them once in the real one.
+- 2026-12-25, from ticket 121: a SQL box has its keys under it, and they are to stand in the sheet
+  too. They are registered: `useTakenKey` (`console/src/keys.ts`) for Ctrl+/, Ctrl+] and Ctrl+[, which
+  the editor takes itself, and `useKey` for F6, each with what it `does`. Enter, the brackets and Tab
+  are not: they are what a person expects of an editor.

@@ -13,6 +13,8 @@ interface Bound {
   enabled?: () => boolean
   /** What the key presses, when it is a button: Enter on it is its own. */
   button?: () => Element | null | undefined
+  /** What it does, for one that no button shows. */
+  does?: string
   /** The view it is in: the shell's when none is given. */
   view?: View
 }
@@ -103,7 +105,7 @@ export function useKeysWhile(here: () => boolean): void {
 /** `onKey` for as long as a component is on the page; it does something while `enabled` says so. */
 export function useKey(
   keys: () => string | undefined, run: Run, enabled: () => boolean = () => true,
-  button?: Bound['button'],
+  button?: Bound['button'], does?: string,
 ): void {
   const me = getCurrentInstance()
   const view = (me && own.get(me)) ?? inject(VIEW, SHELL)
@@ -112,12 +114,17 @@ export function useKey(
     keys,
     (now) => {
       off?.()
-      off = now ? onKey(now, run, { enabled, button, view }) : undefined
+      off = now ? onKey(now, run, { enabled, button, does, view }) : undefined
     },
     { immediate: true },
   )
   onBeforeUnmount(() => off?.())
 }
+
+/** A key that what has the focus takes for itself, as the SQL box does. It is one of the view's all
+ * the same: nothing else there has it, and what it `does` is known. */
+export const useTakenKey = (keys: () => string | undefined, does: string): void =>
+  useKey(keys, () => undefined, () => false, undefined, does)
 
 function pressed(event: KeyboardEvent): void {
   if (event.isComposing || event.defaultPrevented) return // what has the focus took it
@@ -128,7 +135,7 @@ function pressed(event: KeyboardEvent): void {
   const [first, ...others] = able
   if (!first) return
   const found = others.reduce((top, one) => (above(one) >= above(top) ? one : top), first)
-  const plain = !event.altKey && !event.ctrlKey && !event.metaKey
+  const plain = !event.altKey && !event.ctrlKey && !event.metaKey && !/^F\d+$/.test(event.key)
   if (plain && event.key !== 'Escape' && isTakenBy(event.composedPath()[0], event.key, found)) return
   event.preventDefault()
   if (event.repeat) return

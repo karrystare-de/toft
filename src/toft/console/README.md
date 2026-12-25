@@ -370,6 +370,8 @@ time to close them: they show as open until they expire, or until **Finish now**
   it or press **Discard it** (`Alt`+`X`). A query that is archived or superseded is among the artifacts
   only; the list names one that still has an edit.
 - **A query's page** has its SQL in an editor, with colours, kept to the letter as a document's is.
+  Its keys stand under it: `Ctrl`+`/` comments lines in and out, `Ctrl`+`]` and `Ctrl`+`[` move lines
+  in and out, `Enter` keeps the indent, brackets and quotes close themselves, and `Tab` leaves the box.
   **Save** (`Ctrl`+`S`) makes a new revision, and **Revisions** lists them with what each changed
   and shows what differs between any two, or in your edit (`Alt`+`S`). An earlier one can be made
   the latest again, with **Undo**. When another revision is the latest since your edit began, a new
@@ -394,7 +396,19 @@ time to close them: they show as open until they expire, or until **Finish now**
     console that was started again has another address, which the old page can't reach: copy the text
     first. When the browser itself is killed, what you typed in the last two seconds is lost (up to 15
     while you type on without a pause).
-- **Run a query** (`Ctrl`+`Enter`), saved or edited, with a profile and a value for each bind: a
+- **Run a query** (`Ctrl`+`Enter`), saved or edited. When a text holds several statements, the one at
+  the cursor runs: a blue bar stands beside its lines, and the button names it, **Run statement 2**.
+  Pick words, and they alone run; two statements never run at once. A `;` in a text or a comment parts
+  nothing, and a block (`BEGIN … END`, a function) is one statement. The `;` that ends a statement and
+  the comments behind it are not sent, nor on Oracle a line that holds only `/`. `F6` goes to the rows
+  and back.
+
+  A query that is refused says the line and the word: "line 14: REGIN: there is no such column
+  (ORA-00904)". The word is marked in the box, and the cursor stands behind it. The line is the box's
+  own, also when only a part of the text ran; in the run's history it is the line of what was sent.
+  What each code means is in the [db plugin's README](../../../plugins/db/README.md).
+
+  It runs with a profile and a value for each bind: a
   text, a number, a date, true or false, an empty text, or null. Only what reads runs: `db` refuses
   the rest (`READ_ONLY_SQL`). A profile of the environment `prod` asks first, each time. The rows
   come 200 at a time (or 50, or 500), the next ones with `Alt`+`N`, and the page keeps the last

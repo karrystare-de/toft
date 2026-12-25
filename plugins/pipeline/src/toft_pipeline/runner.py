@@ -45,7 +45,16 @@ from toft.dispatch.handler import HandlerContext, Outcome, Request
 from toft_pipeline import report
 from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.names import own_sql
-from toft_pipeline.ops import Call, Input, OpKind, StepFile, file_name, lake_file_name
+from toft_pipeline.ops import (
+    Call,
+    Input,
+    OpKind,
+    Reading,
+    StepFile,
+    Unread,
+    file_name,
+    lake_file_name,
+)
 from toft_pipeline.plan import Ready, Runnable, keep_rows, read_by
 from toft_pipeline.sql_names import unread
 from toft_pipeline.steps.joining import LOOKUP_MISSING
@@ -316,35 +325,55 @@ class _Run:
         as the strictest of what it reads."""
         own = self._own(ready, inputs)
         try:
-            count = self._made(ready, ready.args, own)
+            count, missed = self._made(ready, ready.args, own)
         except HandlerError as exc:
             # in a dry run the table to look in may be cut before the key that is missing
             cut = inputs[1].first_rows if len(own) > 1 else None
             if exc.code != LOOKUP_MISSING or cut is None:
                 raise
-            count = self._made(ready, dataclasses.replace(ready.args, on_missing="null"), own)
+            args = dataclasses.replace(ready.args, on_missing="null")
+            count, missed = self._made(ready, args, own)
             self.warnings.append(report.of_step(report.not_looked_up(cut), ready.name, None))
         columns = self.db.show(ready.id, file_name(ready.id))
         counts = [given.count for _, given in own]
         if ready.op.name == "join" and count > sum(counts):
             multiplied = report.rows_multiplied(count, counts)
             self.warnings.append(report.of_step(multiplied, ready.name, None))
-        return self._output(ready, inputs, columns, count)
+        return self._told(ready, self._output(ready, inputs, columns, count), missed)
 
-    def _made(self, ready: Runnable, args: Any, inputs: Sequence[tuple[str, _Output]]) -> int:
+    def _told(self, ready: Runnable, ran: _Ran, missed: Sequence[Unread]) -> _Ran:
+        """What a step that reads text gave, with what it says of the rows whose text it `missed`:
+        a warning, and a finding of the step."""
+        first_rows = None if ran.output is None else ran.output.first_rows
+        self.warnings += [
+            report.of_step(issue, ready.name, first_rows) for issue in report.not_read(missed)
+        ]
+        return dataclasses.replace(ran, verdicts=report.unread_verdicts(missed))
+
+    def _made(
+        self, ready: Runnable, args: Any, inputs: Sequence[tuple[str, _Output]]
+    ) -> tuple[int, Sequence[Unread]]:
         """Write what a step's SELECT gives over `inputs`, each after its name, to the step's file;
-        how many rows it has."""
+        how many rows it has, and what it says of the text it read."""
         assert ready.op.select is not None
         views = tuple(
-            Input(ident(name), given.columns, self.db.type_of(name, self.values))
+            Input(
+                ident(name),
+                given.columns,
+                self.db.type_of(name, self.values),
+                self.db.look(name),
+            )
             for name, given in inputs
         )
         names = [name for name, _ in inputs]
         try:
-            query = ready.op.select(args, views, self.asked.kinds)
+            made = ready.op.select(args, views, self.asked.kinds)
+            read = made if isinstance(made, Reading) else Reading(made, ())
+            query = read.query
             if ready.variable is not None:
                 query = dataclasses.replace(query, sql=as_variable(query.sql))
-            return self.db.make(query, self.values, file_name(ready.id), names, ready.tables)
+            file = file_name(ready.id)
+            return self.db.make(query, self.values, file, names, ready.tables), read.unread
         except HandlerError as exc:
             for _, text in own_sql(ready.op, ready.step.args) if exc.code == SQL_ERROR else ():
                 exc.hint = unread(text, self.asked.kinds, exc.message) or exc.hint
@@ -375,7 +404,7 @@ class _Run:
                 return fetched
             own = [(ready.id, fetched.output)]
             inputs = [fetched.output, *inputs]
-        count = self._made(ready, ready.args, own)
+        count, _ = self._made(ready, ready.args, own)
         columns = self.db.show(ready.output, file_name(ready.id))
         name = ready.variable
         if name is None:
