@@ -30,6 +30,14 @@ it.each(Object.entries(TEXTS))('%s comes back as it was', (_name, text) => {
   expect(textOf(opened(text))).toBe(text)
 })
 
+it.each(Object.entries(TEXTS))('%s: its parts, each to the letter, add up to it', (_name, text) => {
+  const state = opened(text)
+  const end = state.doc.length
+  for (let from = 0; from <= end; from++) for (let to = from; to <= end; to++) {
+    expect([0, from, to].map((at, no) => textOf(state, at, [from, to, end][no])).join('')).toBe(text)
+  }
+})
+
 it('a long text comes back as it was, and at once', () => {
   const text = 'a line of it\r\n'.repeat(300_000) + 'an odd one\n'.repeat(1000)
   const began = performance.now()
