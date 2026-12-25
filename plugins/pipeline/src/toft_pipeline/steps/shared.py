@@ -9,17 +9,24 @@ input's own columns are in its hint."""
 
 from __future__ import annotations
 
+import itertools
+import json
 import math
+import re
+import unicodedata
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import Any
 
-from toft.core.dsl import Compiled, VariableKind, to_sql
+from toft.core.dsl import Compiled, VariableKind, can_name, parse, to_sql
 from toft.core.errors import did_you_mean
+from toft.core.names import slug
 from toft.core.params import Params
-from toft.core.sql import RaisedError, ident
+from toft.core.sql import VALUE_NOT_TAKEN, RaisedError, fitted, ident
 from toft_pipeline._common import bad_args, expression_at, is_text, place_of
+from toft_pipeline.names import expressions
 from toft_pipeline.ops import Columns, Input, Op, OpKind, Select, register
-from toft_pipeline.steps.types import said
+from toft_pipeline.over_rows import RowsCall, rows_call
+from toft_pipeline.steps.types import common, said
 
 _SHOWN = 20  # the most columns a hint lists
 ITS_INPUT = "its input"
@@ -45,18 +52,30 @@ def expression_op(
     columns: Callable[[Any, tuple[Columns, ...]], Columns],
     select: Select,
     kind: OpKind = OpKind.SQL,
+    conditions: tuple[str, ...] = (),
     **more: Any,
 ) -> Op:
-    """`sql_op` for one whose args hold expressions (`expressions`): its `select` is told the kind
-    of each variable they may name. `kind` is another for one whose rows are not in the chain."""
+    """`sql_op` for one whose args hold expressions (`expressions`, `calls`): its `select` is told
+    the kind of each variable they may name, and a condition in them that is the same for each row
+    is refused. `conditions` are the args that are a condition as a whole, as a filter's is. `kind`
+    is another for one whose rows are not in the chain."""
+    whole = {f"`{arg}`" for arg in conditions}  # as `expressions` says where each stands
+
+    def known_columns(given: Any, inputs: tuple[Columns, ...]) -> Columns:
+        made = columns(given, inputs)
+        known = inputs[0] if len(inputs) == 1 else None
+        for place, text in expressions(op, vars(given)):
+            refuse_constant_conditions(place, text, known, whole=place in whole)
+        return made
 
     def refusing(
         given: Any, inputs: tuple[Input, ...], kinds: Mapping[str, VariableKind]
     ) -> Compiled:
-        columns(given, tuple(frozenset(rows.columns) for rows in inputs))
+        known_columns(given, tuple(frozenset(rows.columns) for rows in inputs))
         return select(given, inputs, kinds)
 
-    return register(Op(name, kind, args, columns=columns, select=refusing, **more))
+    op = register(Op(name, kind, args, columns=known_columns, select=refusing, **more))
+    return op
 
 
 def same_columns(args: Any, inputs: tuple[Columns, ...]) -> Columns:
@@ -127,12 +146,107 @@ def refuse_names(arg: str, names: Iterable[str], *, keys: bool = True) -> None:
             )
 
 
-def refuse_odd_number(where: str, value: object) -> None:
-    """Refuse a number that a column of numbers has no type for."""
+def calls_in(
+    arg: str, texts: Mapping[str, str], functions: Collection[str]
+) -> dict[str, tuple[str, RowsCall]]:
+    """The call over many rows that makes each new column of the mapping `arg`, after where it
+    stands; refused is one of none of `functions`."""
+    places = {name: place_of(arg, n, name) for n, name in enumerate(texts, 1)}
+    return {name: (at, rows_call(texts[name], at, functions)) for name, at in places.items()}
+
+
+def refuse_constants(calls: Iterable[tuple[str, RowsCall]], known: Columns) -> None:
+    """Refuse a call over many rows, each after where it stands, that names no column: it takes the
+    same of each row. Mostly it was to take a column, whose name stands in quotes and is a text:
+    `count("Unit price")` would count every row."""
+    for place, call in calls:
+        with expression_at(place):
+            taken = None if call.of is None else parse(call.of, lookups=True)
+        if taken is not None and not taken.columns:
+            raise bad_args(
+                f"{place}: it names no column, so it takes the same of each row",
+                _unquoted(taken.texts, known, "sum(amount). How many rows there are is count(*)."),
+            )
+
+
+def refuse_constant_conditions(
+    place: str, text: str, known: Columns, *, whole: bool = False
+) -> None:
+    """Refuse the expression at `place` when a condition in it is the same for each row, as it names
+    no column, no variable and no lookup; `whole`: all of it is a condition. Mostly a column's name
+    stands there in quotes: by `"Unit price" == 5` a `filter` would keep no row, without a word."""
+    with expression_at(place):
+        constant = parse(text, lookups=True).constant_conditions(whole=whole)
+    if constant:
+        raise bad_args(
+            f"{place}: a condition names no column, so it is the same for each row",
+            _unquoted([t for one in constant for t in one.texts], known, "status == 'open'."),
+        )
+
+
+def _unquoted(texts: Iterable[str], known: Columns, example: str) -> str:
+    """How to name each column that one of `texts` is the name of; else, how one is named, as in
+    `example`."""
+    by_name = {_folded(column): column for column in known or ()}
+    found = dict.fromkeys(by_name[_folded(t)] for t in texts if _folded(t) in by_name)
+    if not found:
+        return (
+            f"Name a column of the input, without quotes: {example} A column whose name has a "
+            "blank is given another first, in a step before this one: "
+            'rename(columns={"Unit price": "unit_price"}).'
+        )
+    renames: dict[str, str] = {}
+    for column in found:
+        if not can_name(column):
+            renames[column] = _plain(column, {*by_name, *renames.values()})
+    a_text = "it is a text" if len(found) == 1 else "each is a text"
+    write = f"write {' and '.join(renames.get(c, c) for c in found)} without quotes."
+    if not renames:
+        return f"In quotes {a_text}: {write}"
+    names = json.dumps(renames, ensure_ascii=False)
+    that = "that name. Give the column another"
+    those = "those names. Give the columns others"
+    return (
+        f"In quotes {a_text}, and an expression can't write {that if len(renames) == 1 else those} "
+        f"in a step before this one, rename(columns={names}), and {write}"
+    )
+
+
+def _folded(name: str) -> str:
+    """A name to look for in whatever case, and with its accents as letters of their own or not:
+    a file's heading may have either."""
+    return unicodedata.normalize("NFC", name).casefold()
+
+
+def _plain(column: str, taken: Collection[str]) -> str:
+    """A name like `column` that an expression can write, and none of `taken`: `don_gia` for
+    `Đơn giá`."""
+    # a đ is a letter of its own to Unicode, and no d with an accent
+    name = slug(re.sub("[đĐ]", "d", column)).replace("-", "_").replace(".", "_") or "column"
+    name = name if can_name(name) else f"c_{name}"
+    numbered_ = (f"{name}_{n}" for n in itertools.count(2))
+    return next(one for one in itertools.chain([name], numbered_) if one not in taken)
+
+
+def refuse_ways(arg: str, by: Sequence[str], descending: bool | Sequence[bool]) -> None:
+    """Refuse a `descending` that says more or fewer ways than the arg `arg` has columns, `by`."""
+    if not isinstance(descending, bool) and len(descending) != len(by):
+        raise bad_args(
+            f"`descending` says {len(descending)} and `{arg}` names {len(by)}",
+            f"Give one true or false for all, or one for each column of `{arg}`.",
+        )
+
+
+def refuse_odd_number(where: str, value: object, *, most: int = 2**63) -> None:
+    """Refuse a number that a column of numbers has no type for: one of `most` or more, or as far
+    below 0."""
     if isinstance(value, float) and not math.isfinite(value):
         raise bad_args(f"{where}: that is no finite number", "Give a number, or null for none.")
-    if isinstance(value, int) and not -(2**63) <= value < 2**63:
-        raise bad_args(f"{where}: that number is too large", "Give one a BIGINT holds, or a text.")
+    if isinstance(value, int) and not -most <= value < most:
+        hint = "Give one a BIGINT holds, or a text."
+        if most > 2**63:
+            hint = f"No column of numbers holds one of more than {len(str(most)) - 1} digits."
+        raise bad_args(f"{where}: that number is too large", hint)
 
 
 def is_column_name(name: str) -> bool:
@@ -190,6 +304,17 @@ def numbered(rows: Input, row: str) -> str:
     return f"(SELECT *, row_number() OVER () AS {ident(row)} FROM {rows.view})"
 
 
+def ways(by: Sequence[str], descending: bool | Sequence[bool]) -> list[tuple[str, bool]]:
+    """Each column of `by`, and whether its highest value comes first."""
+    down = [descending] * len(by) if isinstance(descending, bool) else descending
+    return [*zip(by, down, strict=True)]
+
+
+def ordered(column: str, descending: bool) -> str:
+    """The SQL of a column to put rows in order by: a null comes last either way."""
+    return f"{column} {'DESC' if descending else 'ASC'} NULLS LAST"
+
+
 def at_most(n: int) -> int:
     """`n` as a count DuckDB takes: it counts in a BIGINT, and no file has more rows."""
     return min(n, 2**63 - 1)
@@ -226,6 +351,12 @@ class Parts:
         self._parts: list[Compiled] = []
         self._raises: list[RaisedError] = []
 
+    def typed(self, text: str, place: str) -> tuple[str, str]:
+        """`expression`, and the DuckDB type of what it gives."""
+        sql = self.expression(text, place)
+        assert self._rows.type_of is not None  # wherever a step runs, DuckDB is asked
+        return sql, self._rows.type_of(self._parts[-1])
+
     def expression(self, text: str, place: str) -> str:
         """The SQL of the expression at `place`, which its errors begin with."""
         with expression_at(place):
@@ -245,6 +376,19 @@ class Parts:
         raised = RaisedError(code, message, hint)
         self._raises.append(raised)
         return raised.sql
+
+    def in_one_type(
+        self, values: Sequence[str], types: Sequence[str], of: str, hint: str
+    ) -> list[str]:
+        """The SQL of each of `values`, of these `types`, as the one type for all of them, which is
+        the type for `of`: each number as it is, or VALUE_NOT_TAKEN."""
+        made_type = common(types)
+        if made_type is None:
+            return [*values]
+        what = f"a number has too many digits for {made_type}, the type for {of}"
+        error = self.error(VALUE_NOT_TAKEN, what, hint)
+        pairs = zip(values, types, strict=True)
+        return [fitted(value, type_, made_type, error) for value, type_ in pairs]
 
     def select(self, columns: str, tests: Iterable[str] = ()) -> Compiled:
         """The SELECT of `columns` from the rows that each of `tests` keeps, in their order. A list

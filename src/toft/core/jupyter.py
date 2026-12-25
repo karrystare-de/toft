@@ -8,9 +8,14 @@ commands (`Names`), so another module can run its servers the same way.
   (`Names.runtime`). The temporary folder is emptied as a server starts (none runs then;
   Windows refuses to remove a folder a running server holds), so what a server leaves there
   (a blank config folder each start) never piles up. A server is
-  found through those files, and its liveness and shutdown go over its HTTP API, so they
-  work the same on every platform (no signals), never through a proxy (the token is in the
+  found through those files, and it is asked and stopped over its HTTP API, so that works
+  the same on every platform (no signals), never through a proxy (the token is in the
   request).
+- **Silence is not an end.** A busy computer, or one that wakes up, may leave a server without
+  an answer for a while, with its kernels and what they hold. So it is gone only once its
+  process is, told by its id and the time it began (`toft.core.processes`), which toft keeps
+  beside the runtime files (`RUNS`). Until then it counts as running, `answers` says that it does
+  not now, nothing is started beside it, and a stop ends its process.
 - **What keeps a server to its owner.** Its token is in the config file toft writes for each
   start, never on its command line (anyone on the machine can read a command line). The
   settings that guard it are pinned on its command line (`PINNED`), which no config file
@@ -47,13 +52,23 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import webbrowser
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.paths import TEMP, held_open, locate, make_private_folder, write_atomic
+from toft.core.locks import try_lock, unlock, wait_for
+from toft.core.paths import (
+    TEMP,
+    held_open,
+    locate,
+    make_private_folder,
+    while_held,
+    write_atomic,
+)
+from toft.core.processes import Liveness, ProcessIdentity, end, liveness, start_or_empty
 from toft.core.tenant import (
     ENVIRONMENT_VARIABLE,
     HOME_VARIABLE,
@@ -65,10 +80,13 @@ from toft.core.tenant import (
 CONFIG = "toft-server.json"
 OPEN_PAGE = "toft-open.html"  # opens a server's page in the browser, logged in
 LOG = "server.log"  # a server's output, when it runs in the background
+STARTING = "start.lock"  # held while a server is looked for and started
 INFO = "jpserver-*.json"  # what a running server writes about itself
+RUNS = "toft-running.json"  # which process the last server found here is: its id and its start
 LOOPBACK = "127.0.0.1"
 START_TIMEOUT = 120.0  # seconds: a first start builds JupyterLab's caches
-STOP_TIMEOUT = 30.0  # seconds a foreground server has to end once its shutdown is asked
+STOP_TIMEOUT = 30.0  # seconds a server has to end once its shutdown is asked
+LET_GO = 5.0  # seconds one that answers no more has to let go of its temporary folder
 POLL = 0.25
 TOKEN = re.compile(r"(token=)[^\s&]+")
 TEMP_VARIABLES = ("TEMP", "TMP", "TMPDIR")
@@ -113,22 +131,25 @@ class Process(Protocol):
 class Server:
     """One running JupyterLab, as its runtime file tells: its process, port, base URL
     (`http://127.0.0.1:8888/`), its root folder and its token, which only `full_url`
-    shows."""
+    shows; `since`: when it wrote that file, as it began to answer. `answers` is off for one
+    that runs and gives no answer now."""
 
     pid: int
     port: int
     url: str
     folder: str
     token: str = field(repr=False)
+    since: str | None = None
+    answers: bool = True
 
     @classmethod
-    def read(cls, info: Mapping[str, Any]) -> Server | None:
+    def read(cls, info: Mapping[str, Any], since: str | None = None) -> Server | None:
         """The server a runtime file describes; None for a file that is not one."""
         keys = ("pid", "port", "url", "root_dir", "token")
         types = (int, int, str, str, str)
         if not all(isinstance(info.get(k), t) for k, t in zip(keys, types, strict=True)):
             return None
-        return cls(info["pid"], info["port"], info["url"], info["root_dir"], info["token"])
+        return cls(info["pid"], info["port"], info["url"], info["root_dir"], info["token"], since)
 
     @property
     def lab_url(self) -> str:
@@ -151,7 +172,14 @@ class Server:
 
     def public(self) -> dict[str, Any]:
         """What a report may show of it: everything but the token."""
-        return {"pid": self.pid, "port": self.port, "url": self.lab_url, "folder": self.folder}
+        return {
+            "pid": self.pid,
+            "port": self.port,
+            "url": self.lab_url,
+            "folder": self.folder,
+            "since": self.since,
+            "answers": self.answers,
+        }
 
 
 @dataclass(frozen=True)
@@ -168,14 +196,15 @@ class Launched:
 class Names:
     """What the module running the servers calls things: the folder in the tenant's `temp/`
     for their runtime files, the codes of a start that fails or is slow, the command that
-    lists its servers, and its contents manager (a `jupyter_server` class, by import
-    path), if it has one."""
+    lists its servers, and its contents manager and kernel manager (classes of its own
+    in `jupyter_server`'s place, by import path), if it has them."""
 
     runtime: str
     failed: str
     slow: str
     list_command: str
     contents_manager: str | None = None
+    kernel_manager: str | None = None
 
 
 class Processes(Protocol):
@@ -188,6 +217,12 @@ class Processes(Protocol):
     def alive(self, server: Server) -> bool: ...
 
     def shutdown(self, server: Server) -> None: ...
+
+    def started(self, pid: int) -> str: ...
+
+    def liveness(self, process: ProcessIdentity) -> Liveness: ...
+
+    def end(self, process: ProcessIdentity) -> bool: ...
 
 
 # -- the seams --------------------------------------------------------------------------------
@@ -224,12 +259,12 @@ def _call(server: Server, path: str, method: str = "GET") -> None:
 
 
 def alive(server: Server) -> bool:
-    """Whether the server answers at all: an HTTP error (403, 5xx) is still a live server;
-    only a failed connection means it is gone."""
+    """Whether the server answers: an HTTP error (5xx) is an answer too. One that refuses its
+    token is another server's, on the port of one that was killed and left its runtime file."""
     try:
         _call(server, "/api/status")
-    except urllib.error.HTTPError:
-        return True
+    except urllib.error.HTTPError as exc:
+        return exc.code not in (401, 403)
     except OSError:
         return False
     return True
@@ -253,6 +288,15 @@ class _Local:
 
     def shutdown(self, server: Server) -> None:
         shutdown(server)
+
+    def started(self, pid: int) -> str:
+        return start_or_empty(pid)
+
+    def liveness(self, process: ProcessIdentity) -> Liveness:
+        return liveness(process)
+
+    def end(self, process: ProcessIdentity) -> bool:
+        return end(process)
 
 
 LOCAL: Processes = _Local()
@@ -359,7 +403,7 @@ def kernel_spec(tenant: TenantContext) -> dict[str, Any]:
 def pinned(names: Names, *, browser: bool, terminal: bool = False) -> list[str]:
     """The command-line words that pin a server's guarding settings (`PINNED`), its server
     extensions (`EXTENSIONS`, and the terminal's when `terminal` is on, refused otherwise),
-    its contents manager and whether it opens a browser."""
+    its contents and kernel managers and whether it opens a browser."""
     extensions = {**dict.fromkeys(EXTENSIONS, True), TERMINAL: terminal}
     words = {
         **PINNED,
@@ -369,6 +413,8 @@ def pinned(names: Names, *, browser: bool, terminal: bool = False) -> list[str]:
     }
     if names.contents_manager:
         words["ServerApp.contents_manager_class"] = names.contents_manager
+    if names.kernel_manager:
+        words["AsyncMappingKernelManager.kernel_manager_class"] = names.kernel_manager
     return [f"--{key}={value}" for key, value in words.items()]
 
 
@@ -404,16 +450,70 @@ class Servers:
         self._folder = Path(tenant.temp) / names.runtime
 
     def running(self, *, prune: bool = False) -> list[Server]:
-        """The servers that answer, by their runtime files' names. `prune` removes the files
-        of those that do not (a server that crashed leaves its file)."""
+        """The servers that run, by their runtime files' names, and whether each `answers` now.
+        `prune`, for a caller that may write here, removes the files of those that are gone (a
+        server that crashed leaves its file), and keeps which process one that answers is, where
+        the start that made it was stopped before it could."""
         found = []
         for file in sorted(self._folder.glob(INFO)) if self._folder.is_dir() else []:
             server = _read(file)
             if server is not None and self._processes.alive(server):
                 found.append(server)
-            elif prune:
-                file.unlink(missing_ok=True)
+                if prune:
+                    self._keep(server.pid)
+            elif self._gone(_pid_of(file)):
+                if prune:
+                    file.unlink(missing_ok=True)
+            elif server is not None:
+                found.append(replace(server, answers=False))
         return found
+
+    def knows(self, server: Server) -> bool:
+        """Whether the process of `server` can be told from another that has its id by now."""
+        return self._identity(server.pid).started != ""
+
+    def file_of(self, server: Server) -> Path:
+        """The runtime file of `server`."""
+        return self._folder / INFO.replace("*", str(server.pid))
+
+    def _identity(self, pid: int) -> ProcessIdentity:
+        """The process of the server with this id, as it was kept; its start is empty when it
+        was not."""
+        try:
+            kept = json.loads((self._folder / RUNS).read_text(encoding="utf-8"))
+            known = kept["pid"] == pid
+            return ProcessIdentity(pid, str(kept["started"]) if known else "")
+        except (OSError, ValueError, KeyError, TypeError):  # none was kept
+            return ProcessIdentity(pid, "")
+
+    def _keep(self, pid: int) -> None:
+        """Keep which process the server with this id is, while it is known to run."""
+        if self._identity(pid).started or not (started := self._processes.started(pid)):
+            return
+        text = json.dumps({"pid": pid, "started": started})
+        write_atomic(self._folder / RUNS, text.encode())
+
+    def _gone(self, pid: int) -> bool:
+        return self._processes.liveness(self._identity(pid)) is Liveness.GONE
+
+    @contextlib.contextmanager
+    def one_at_a_time(self) -> Iterator[None]:
+        """No other start of the tenant's looks for a server, or starts one, in this block: two
+        at once (two pages of the console, or one and a terminal) would each find none. It waits
+        for one that goes on; the code of a slow start when that takes too long."""
+        path = self._made() / STARTING
+        lock = wait_for(lambda: try_lock(path), wait_s=START_TIMEOUT, every_s=POLL)
+        if lock is None:
+            raise HandlerError(
+                ErrorCategory.EXTERNAL,
+                self._names.slow,
+                f"another start of JupyterLab goes on for {START_TIMEOUT:g}s already",
+                f"It may still be starting: list the running servers: {self._names.list_command}",
+            )
+        try:
+            yield
+        finally:
+            unlock(lock)
 
     def start(
         self, root: Path, *, port: int | None, foreground: bool, terminal: bool = False
@@ -458,13 +558,30 @@ class Servers:
             raise
 
     def stop(self, server: Server) -> bool:
-        """Ask `server` to stop; False when it can't be reached (it is gone already)."""
+        """Ask `server` to stop, and end its process when it gives no answer; False when that
+        is gone already, or can't be told from another's (`gone` tells which)."""
         try:
             self._processes.shutdown(server)
         except urllib.error.HTTPError:
             return True  # it answered: it is shutting down
         except OSError:
-            return False
+            return self._processes.end(self._identity(server.pid))
+        return True
+
+    def gone(self, server: Server) -> bool:
+        """Whether nothing is left of `server`: it removed its runtime file, or its process is
+        gone."""
+        return not self.file_of(server).exists() or self._gone(server.pid)
+
+    def ended(self, server: Server) -> bool:
+        """Wait until `server`, asked to stop, is gone: it shuts its kernels down first, and a
+        start that finds it meanwhile would take it for one that runs. False when it is still
+        there after `STOP_TIMEOUT` seconds."""
+        deadline = time.monotonic() + STOP_TIMEOUT
+        while self._processes.alive(server) or not self.gone(server):
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(POLL)
         return True
 
     def redirect(self, server: Server, path: str = "") -> Path:
@@ -490,10 +607,10 @@ class Servers:
     def _emptied(self, folder: Path) -> None:
         """Remove `folder`, a server's temporary folder, with what is in it, before a start:
         links in it are removed, never followed, and a link in its place is refused
-        (shutil.rmtree's rules, junctions included). A server still stopping can hold it on
-        Windows."""
+        (shutil.rmtree's rules, junctions included). On Windows a server that just stopped can
+        hold it for a moment more: it is tried again for `LET_GO` seconds."""
         try:
-            shutil.rmtree(folder)
+            while_held(lambda: shutil.rmtree(folder), for_s=LET_GO)
         except FileNotFoundError:
             return  # none yet
         except PermissionError as exc:
@@ -535,7 +652,10 @@ class Servers:
         while True:
             for file in sorted(set(self._folder.glob(INFO)) - before):
                 server = _read(file)
-                if server is not None and self._processes.alive(server):
+                if server is None:
+                    continue
+                self._keep(server.pid)
+                if self._processes.alive(server):
                     return server
             code = process.poll()
             if code is not None:
@@ -560,9 +680,17 @@ class Servers:
 def _read(file: Path) -> Server | None:
     try:
         info = json.loads(file.read_text(encoding="utf-8"))
+        written = datetime.fromtimestamp(file.stat().st_mtime, UTC)
     except (OSError, ValueError):
         return None  # still being written, or no server's
-    return Server.read(info) if isinstance(info, dict) else None
+    since = written.isoformat(timespec="seconds")
+    return Server.read(info, since) if isinstance(info, dict) else None
+
+
+def _pid_of(file: Path) -> int:
+    """The id in a runtime file's name; 0, which no process has, for another name."""
+    named = file.stem.rpartition("-")[2]
+    return int(named) if named.isdecimal() else 0
 
 
 def _log_hint(log: Path | None) -> str:

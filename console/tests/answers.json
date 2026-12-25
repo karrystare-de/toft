@@ -3071,7 +3071,7 @@
           "name": "notebook.list",
           "help": "List this tenant's running JupyterLab servers (pid, port, URL without its token).",
           "tier": "S0",
-          "does": "keeps",
+          "does": "reads",
           "changes_with": [],
           "in": "main",
           "kit": null,
@@ -10132,7 +10132,7 @@
           "problem": {
             "code": "INVALID_PIPELINE",
             "message": "revision 1 of the pipeline `spoilt`: it uses ops this toft does not have: `teleport`",
-            "hint": "Upgrade toft if a newer one saved it, or save it with the ops this one has: add, api, blank_to_null, cast, check, dedupe, drop, drop_empty_rows, file, fill_null, filter, join, lake, limit, lookup, map, rename, reorder, sample, select, slice, sort, source, sql, standardize_case, top_n, trim, union, var, write.",
+            "hint": "Upgrade toft if a newer one saved it, or save it with the ops this one has: add, api, blank_to_null, cagr, cast, check, dedupe, drop, drop_empty_rows, explode, file, fill_null, filter, group_by, join, lake, limit, lookup, map, pct_change, pivot, ratio_to_total, rename, reorder, sample, select, slice, sort, source, sql, standardize_case, top_n, trim, union, unpivot, var, window, write.",
             "category": "INVALID_INPUT"
           },
           "steps": 2,
@@ -10484,7 +10484,7 @@
         "problem": {
           "code": "INVALID_PIPELINE",
           "message": "revision 1 of the pipeline `spoilt`: step `store`: `teleport` is no op",
-          "hint": "In step `store`: The ops are add, api, blank_to_null, cast, check, dedupe, drop, drop_empty_rows, file, fill_null, filter, join, lake, limit, lookup, map, rename, reorder, sample, select, slice, sort, source, sql, standardize_case, top_n, trim, union, var, write.",
+          "hint": "In step `store`: The ops are add, api, blank_to_null, cagr, cast, check, dedupe, drop, drop_empty_rows, explode, file, fill_null, filter, group_by, join, lake, limit, lookup, map, pct_change, pivot, ratio_to_total, rename, reorder, sample, select, slice, sort, source, sql, standardize_case, top_n, trim, union, unpivot, var, window, write.",
           "category": "INVALID_INPUT"
         },
         "warnings": []
@@ -12823,6 +12823,203 @@
       "warnings": []
     }
   },
+  "notebooks": {
+    "none": {
+      "server": null,
+      "stopped": false,
+      "warnings": []
+    },
+    "alone": {
+      "session": null,
+      "jobs": [],
+      "more": false,
+      "others": [
+        {
+          "token": "01K00000000000000000000016",
+          "tenant": "acme",
+          "environment": null,
+          "notebook": "load.ipynb",
+          "pid": 1234,
+          "opened_at": "2026-12-22T10:00:00+00:00",
+          "last_call_at": null,
+          "expires_at": "2026-12-23T02:00:00+00:00",
+          "status": "open",
+          "closed_at": null,
+          "opened_by": "notebook",
+          "expired": false,
+          "current": false,
+          "jobs": []
+        },
+        {
+          "token": "01K00000000000000000000001",
+          "tenant": "acme",
+          "environment": "prod",
+          "notebook": null,
+          "pid": 1234,
+          "opened_at": "2026-12-22T10:00:00+00:00",
+          "last_call_at": "2026-12-22T14:00:00+00:00",
+          "expires_at": "2026-12-23T02:00:00+00:00",
+          "status": "open",
+          "closed_at": null,
+          "opened_by": "script",
+          "expired": false,
+          "current": false,
+          "jobs": [
+            {
+              "run_id": "01K00000000000000000000013",
+              "operation": "echo.register",
+              "worker": "running"
+            }
+          ]
+        }
+      ],
+      "more_others": 0,
+      "warnings": []
+    },
+    "running": {
+      "server": {
+        "pid": 1234,
+        "port": 8888,
+        "url": "http://127.0.0.1:8888/lab",
+        "folder": "/home/me/toft/notebooks",
+        "since": "2026-12-22T08:12:00+00:00",
+        "answers": true
+      },
+      "stopped": false,
+      "warnings": []
+    },
+    "silent": {
+      "server": {
+        "pid": 1234,
+        "port": 8888,
+        "url": "http://127.0.0.1:8888/lab",
+        "folder": "/home/me/toft/notebooks",
+        "since": "2026-12-22T08:12:00+00:00",
+        "answers": false
+      },
+      "stopped": false,
+      "warnings": []
+    },
+    "stopped": {
+      "server": null,
+      "stopped": true,
+      "warnings": []
+    },
+    "not_installed": {
+      "error": {
+        "code": "NOT_INSTALLED",
+        "message": "JupyterLab is not installed in main",
+        "hint": "Run: uv sync --extra main --extra notebook"
+      }
+    },
+    "beside": {
+      "session": {
+        "token": "01K00000000000000000000207",
+        "tenant": "acme",
+        "environment": "dev",
+        "notebook": "/home/me/toft/notebooks/q3/orders.ipynb",
+        "pid": 1234,
+        "opened_at": "2026-12-22T10:00:00+00:00",
+        "last_call_at": "2026-12-22T14:00:00+00:00",
+        "expires_at": "2026-12-23T02:00:00+00:00",
+        "status": "open",
+        "closed_at": null,
+        "opened_by": "notebook",
+        "expired": false,
+        "current": false,
+        "jobs": [
+          {
+            "run_id": "01K00000000000000000000210",
+            "operation": "echo.register",
+            "worker": "running"
+          }
+        ]
+      },
+      "jobs": [
+        {
+          "run_id": "01K00000000000000000000210",
+          "operation": "echo.register",
+          "about": null,
+          "status": "running",
+          "started_at": "2026-12-22T14:00:00.000+00:00",
+          "finished_at": null
+        },
+        {
+          "run_id": "01K00000000000000000000209",
+          "operation": "echo.register",
+          "about": null,
+          "status": "cancelled",
+          "started_at": "2026-12-22T14:00:00.000+00:00",
+          "finished_at": "2026-12-22T14:00:07.000+00:00"
+        }
+      ],
+      "more": false,
+      "others": [
+        {
+          "token": "01K00000000000000000000208",
+          "tenant": "acme",
+          "environment": "dev",
+          "notebook": "/home/me/toft/notebooks/load <b>2.ipynb",
+          "pid": 1234,
+          "opened_at": "2026-12-22T10:00:00+00:00",
+          "last_call_at": null,
+          "expires_at": "2026-12-23T02:00:00+00:00",
+          "status": "open",
+          "closed_at": null,
+          "opened_by": "notebook",
+          "expired": false,
+          "current": false,
+          "jobs": [
+            {
+              "run_id": "01K00000000000000000000211",
+              "operation": "echo.register",
+              "worker": "running"
+            }
+          ]
+        },
+        {
+          "token": "01K00000000000000000000016",
+          "tenant": "acme",
+          "environment": null,
+          "notebook": "load.ipynb",
+          "pid": 1234,
+          "opened_at": "2026-12-22T10:00:00+00:00",
+          "last_call_at": null,
+          "expires_at": "2026-12-23T02:00:00+00:00",
+          "status": "open",
+          "closed_at": null,
+          "opened_by": "notebook",
+          "expired": false,
+          "current": false,
+          "jobs": []
+        },
+        {
+          "token": "01K00000000000000000000001",
+          "tenant": "acme",
+          "environment": "prod",
+          "notebook": null,
+          "pid": 1234,
+          "opened_at": "2026-12-22T10:00:00+00:00",
+          "last_call_at": "2026-12-22T14:00:00+00:00",
+          "expires_at": "2026-12-23T02:00:00+00:00",
+          "status": "open",
+          "closed_at": null,
+          "opened_by": "script",
+          "expired": false,
+          "current": false,
+          "jobs": [
+            {
+              "run_id": "01K00000000000000000000013",
+              "operation": "echo.register",
+              "worker": "running"
+            }
+          ]
+        }
+      ],
+      "more_others": 0,
+      "warnings": []
+    }
+  },
   "starts": {
     "kinds": [
       "library",
@@ -12833,7 +13030,7 @@
       "script"
     ],
     "design": {
-      "id": "01K00000000000000000000207",
+      "id": "01K00000000000000000000212",
       "title": "Refunds feed",
       "template": "api",
       "stage": "captured",
@@ -12976,13 +13173,13 @@
       "unfinished_start": null,
       "personal": [
         {
-          "id": "personal:01K00000000000000000000208",
+          "id": "personal:01K00000000000000000000213",
           "type": "document",
           "title": "What Ana <i>said</i>",
           "name": "What Ana <i>said</i>"
         },
         {
-          "id": "personal:01K00000000000000000000209",
+          "id": "personal:01K00000000000000000000214",
           "type": "task",
           "title": "Ask for a raise",
           "name": "Ask for a raise"
@@ -12992,7 +13189,7 @@
       "warnings": []
     },
     "document": {
-      "id": "01K00000000000000000000207",
+      "id": "01K00000000000000000000212",
       "title": "Refunds feed",
       "kind": "design",
       "fields": {
@@ -13018,7 +13215,7 @@
     },
     "page": {
       "artifact": {
-        "id": "01K00000000000000000000207",
+        "id": "01K00000000000000000000212",
         "type": "document",
         "kind": "design",
         "module": "docs",
@@ -13043,12 +13240,12 @@
           "link": "-> references",
           "direction": "->",
           "type": "references",
-          "id": "personal:01K00000000000000000000208",
+          "id": "personal:01K00000000000000000000213",
           "end_type": "document",
           "kind": "note",
           "name": "personal:What Ana <i>said</i>",
           "status": "active",
-          "link_id": "01K00000000000000000000210",
+          "link_id": "01K00000000000000000000215",
           "written_by": "owner",
           "created_at": "2026-12-22T14:00:00.000+00:00"
         },
@@ -13056,12 +13253,12 @@
           "link": "-> references",
           "direction": "->",
           "type": "references",
-          "id": "personal:01K00000000000000000000209",
+          "id": "personal:01K00000000000000000000214",
           "end_type": "task",
           "kind": null,
           "name": "personal:Ask for a raise",
           "status": "active",
-          "link_id": "01K00000000000000000000211",
+          "link_id": "01K00000000000000000000216",
           "written_by": "owner",
           "created_at": "2026-12-22T14:00:00.000+00:00"
         }
@@ -13070,12 +13267,12 @@
         {
           "code": "QUESTIONS_OPEN",
           "message": "2 open questions: “Which <b>schema</b>?”, “UTC?”",
-          "hint": "Answer them in its text, and tick them there: toft docs edit 01K00000000000000000000207"
+          "hint": "Answer them in its text, and tick them there: toft docs edit 01K00000000000000000000212"
         },
         {
           "code": "CHECKLIST_OPEN",
           "message": "10 lines of its review checklist are open: “Every operation asks for permission”, “Errors carry no secrets”, “Input is refused by typed params”, and 7 more",
-          "hint": "See them, and tick those that are done: toft docs design-show 01K00000000000000000000207"
+          "hint": "See them, and tick those that are done: toft docs design-show 01K00000000000000000000212"
         }
       ],
       "warnings": []
@@ -13084,25 +13281,25 @@
       "error": {
         "code": "SCOPE_EXISTS",
         "message": "scope 'orders-lake' exists",
-        "hint": "See it: toft storage show orders-lake, or pick a free name: orders-lake-2, orders-lake-3, orders-lake-4. (child run 01K00000000000000000000212)"
+        "hint": "See it: toft storage show orders-lake, or pick a free name: orders-lake-2, orders-lake-3, orders-lake-4. (child run 01K00000000000000000000217)"
       }
     },
     "name_invalid": {
       "error": {
         "code": "INVALID_NAME",
         "message": "a segment of the scope name breaks the name rule",
-        "hint": "Names match ^[a-z0-9][a-z0-9_.-]{0,99}$ (lower-case letters, digits, `_`, `.` and `-`, starting with a letter or digit, at most 100 characters), don't end in a dot, and are not a Windows reserved name: con, prn, aux, nul, com0-9, com¹-³, lpt0-9, lpt¹-³, conin$, conout$ and clock$, in any case and with any extension. (child run 01K00000000000000000000213)"
+        "hint": "Names match ^[a-z0-9][a-z0-9_.-]{0,99}$ (lower-case letters, digits, `_`, `.` and `-`, starting with a letter or digit, at most 100 characters), don't end in a dot, and are not a Windows reserved name: con, prn, aux, nul, com0-9, com¹-³, lpt0-9, lpt¹-³, conin$, conout$ and clock$, in any case and with any extension. (child run 01K00000000000000000000218)"
       }
     },
     "text_changed": {
       "error": {
         "code": "TEXT_CHANGED",
         "message": "the design's text was changed since its open questions were read",
-        "hint": "See the lines they are on now: toft docs design-show 01K00000000000000000000207"
+        "hint": "See the lines they are on now: toft docs design-show 01K00000000000000000000212"
       }
     },
     "started": {
-      "id": "01K00000000000000000000207",
+      "id": "01K00000000000000000000212",
       "title": "Refunds feed",
       "project": "refunds-feed",
       "kind": "component",
@@ -13113,7 +13310,7 @@
         {
           "line": 5,
           "title": "UTC?",
-          "id": "01K00000000000000000000217"
+          "id": "01K00000000000000000000222"
         }
       ],
       "left_out": 1,
@@ -13121,7 +13318,7 @@
       "context": true,
       "personal": [
         {
-          "id": "personal:01K00000000000000000000208",
+          "id": "personal:01K00000000000000000000213",
           "type": "document",
           "title": "What Ana <i>said</i>",
           "name": "What Ana <i>said</i>"
@@ -13129,20 +13326,20 @@
       ],
       "personal_left_out": [
         {
-          "id": "personal:01K00000000000000000000209",
+          "id": "personal:01K00000000000000000000214",
           "type": "task",
           "title": "Ask for a raise",
           "name": "Ask for a raise"
         }
       ],
       "dry_run": false,
-      "project_id": "01K00000000000000000000215",
-      "undo": "01K00000000000000000000214",
+      "project_id": "01K00000000000000000000220",
+      "undo": "01K00000000000000000000219",
       "warnings": [
         {
           "code": "CHECKLIST_OPEN",
           "message": "10 lines of its review checklist are open: “Every operation asks for permission”, “Errors carry no secrets”, “Input is refused by typed params”, and 7 more",
-          "hint": "See them, and tick those that are done: toft docs design-show 01K00000000000000000000207"
+          "hint": "See them, and tick those that are done: toft docs design-show 01K00000000000000000000212"
         },
         {
           "code": "CONTEXT_PERSONAL_LEFT_OUT",
@@ -13153,7 +13350,7 @@
     },
     "started_page": {
       "artifact": {
-        "id": "01K00000000000000000000207",
+        "id": "01K00000000000000000000212",
         "type": "document",
         "kind": "design",
         "module": "docs",
@@ -13178,12 +13375,12 @@
           "link": "-> references",
           "direction": "->",
           "type": "references",
-          "id": "personal:01K00000000000000000000208",
+          "id": "personal:01K00000000000000000000213",
           "end_type": "document",
           "kind": "note",
           "name": "personal:What Ana <i>said</i>",
           "status": "active",
-          "link_id": "01K00000000000000000000210",
+          "link_id": "01K00000000000000000000215",
           "written_by": "owner",
           "created_at": "2026-12-22T14:00:00.000+00:00"
         },
@@ -13191,12 +13388,12 @@
           "link": "-> references",
           "direction": "->",
           "type": "references",
-          "id": "personal:01K00000000000000000000209",
+          "id": "personal:01K00000000000000000000214",
           "end_type": "task",
           "kind": null,
           "name": "personal:Ask for a raise",
           "status": "active",
-          "link_id": "01K00000000000000000000211",
+          "link_id": "01K00000000000000000000216",
           "written_by": "owner",
           "created_at": "2026-12-22T14:00:00.000+00:00"
         },
@@ -13204,12 +13401,12 @@
           "link": "<- implements",
           "direction": "<-",
           "type": "implements",
-          "id": "01K00000000000000000000215",
+          "id": "01K00000000000000000000220",
           "end_type": "project",
           "kind": null,
           "name": "refunds-feed",
           "status": "active",
-          "link_id": "01K00000000000000000000216",
+          "link_id": "01K00000000000000000000221",
           "written_by": "owner",
           "created_at": "2026-12-22T14:00:00.000+00:00"
         }
@@ -13218,18 +13415,18 @@
         {
           "code": "QUESTIONS_OPEN",
           "message": "2 open questions: “Which <b>schema</b>?”, “UTC?”",
-          "hint": "Answer them in its text, and tick them there: toft docs edit 01K00000000000000000000207"
+          "hint": "Answer them in its text, and tick them there: toft docs edit 01K00000000000000000000212"
         },
         {
           "code": "CHECKLIST_OPEN",
           "message": "10 lines of its review checklist are open: “Every operation asks for permission”, “Errors carry no secrets”, “Input is refused by typed params”, and 7 more",
-          "hint": "See them, and tick those that are done: toft docs design-show 01K00000000000000000000207"
+          "hint": "See them, and tick those that are done: toft docs design-show 01K00000000000000000000212"
         }
       ],
       "warnings": []
     },
     "stopped": {
-      "id": "01K00000000000000000000207",
+      "id": "01K00000000000000000000212",
       "title": "Refunds feed",
       "template": "api",
       "stage": "building",
@@ -13371,7 +13568,7 @@
       "project_kind": "component",
       "unfinished_start": {
         "project": "refunds-feed",
-        "run_id": "01K00000000000000000000214",
+        "run_id": "01K00000000000000000000219",
         "back": false,
         "made": [
           "the project refunds-feed",
@@ -13382,13 +13579,13 @@
       },
       "personal": [
         {
-          "id": "personal:01K00000000000000000000208",
+          "id": "personal:01K00000000000000000000213",
           "type": "document",
           "title": "What Ana <i>said</i>",
           "name": "What Ana <i>said</i>"
         },
         {
-          "id": "personal:01K00000000000000000000209",
+          "id": "personal:01K00000000000000000000214",
           "type": "task",
           "title": "Ask for a raise",
           "name": "Ask for a raise"

@@ -41,6 +41,14 @@ OF_ONE = [
     ("top_n", {"n": 1, "by": ["id"]}),
     ("sample", {"n": 1}),
     ("lookup", {"column": "note", "mapping": {"a": "b"}, "on_missing": "null"}),
+    ("group_by", {"keys": [], "agg": {"n": "count(*)"}}),
+    ("pivot", {"on": "note", "values": {"none": None}, "agg": "count(*)"}),
+    ("unpivot", {"columns": ["id"]}),
+    ("explode", {"column": "notes"}),
+    ("window", {"order_by": ["id"], "outputs": {"n": "row_number()"}}),
+    ("ratio_to_total", {"column": "id", "out": "part"}),
+    ("pct_change", {"column": "id", "order_by": ["id"], "out": "change"}),
+    ("cagr", {"start": "id", "end": "id", "periods": 1, "out": "rate"}),
     ("sql", {"query": "select 1 as one"}),
 ]
 

@@ -302,7 +302,12 @@ def test_messages_name_a_rule_by_place_kind_and_count_and_never_a_value(t):
     verdicts keep them, in the report; a message and run history never do."""
     ok(write(t, "sales.orders", orders(1, note=SENTINEL)))  # version 1: id 0 again
     rules = [
-        {"type": "accepted_values", "column": "note", "values": ["LIST-4711"], "name": "NAME-4711"},
+        {
+            "type": "accepted_values",
+            "column": "note",
+            "values": ["LIST-kilo47"],
+            "name": "NAME-kilo47",
+        },
         *UNIQUE,
         {"type": "row_count", "max": 2},
     ]
@@ -316,12 +321,12 @@ def test_messages_name_a_rule_by_place_kind_and_count_and_never_a_value(t):
     for said in ("verdicts", "Nothing was written", "toft dataset check sales.orders", HINT_SET):
         assert said in e.hint
     first, _, third = res.report["verdicts"]  # the report keeps every verdict and its rows
-    assert first["name"] == "NAME-4711" and SENTINEL in {r["note"] for r in first["sample"]}
+    assert first["name"] == "NAME-kilo47" and SENTINEL in {r["note"] for r in first["sample"]}
     assert third["detail"] == "4 rows, max 2"
     kept = history(t)
-    for value in (SENTINEL, "LIST-4711"):
+    for value in (SENTINEL, "LIST-kilo47"):
         assert value not in kept
-    assert "4711" not in json.dumps([x.to_dict() for x in (*res.errors, *res.warnings)])
+    assert "kilo47" not in json.dumps([x.to_dict() for x in (*res.errors, *res.warnings)])
 
 
 @pytest.mark.parametrize(
@@ -345,7 +350,7 @@ def test_a_contract_rule_that_cannot_run_says_which_and_repeats_none_of_it(t, ru
     """A rule of the contract that cannot run on the table is the contract's to fix. DuckDB's
     words can repeat the rule, so the refusal names its place and kind; a trial check with
     the same rules says them."""
-    ok(contract(t, rules=[*UNIQUE, {**rule, "name": "NAME-4711"}]))
+    ok(contract(t, rules=[*UNIQUE, {**rule, "name": "NAME-kilo47"}]))
     before = history(t)
     for res in (
         write(t, "sales.orders", with_ids(5)),
@@ -358,7 +363,7 @@ def test_a_contract_rule_that_cannot_run_says_which_and_repeats_none_of_it(t, ru
         )
         assert HINT_SET in e.hint and "toft dataset check sales.orders --rules-scope" in e.hint
         assert near in e.hint
-        assert SENTINEL not in as_json(res) and "4711" not in as_json(res)
+        assert SENTINEL not in as_json(res) and "kilo47" not in as_json(res)
     assert SENTINEL not in history(t).replace(before, "")
     assert shown(t)["version"] == 0 and not lock_file(t).exists() and temp_left(t) == []
     ok(contract(t, rules=[NOT_NULL]))
@@ -370,13 +375,13 @@ def test_a_contract_rule_that_cannot_run_says_which_and_repeats_none_of_it(t, ru
     [
         {"type": "not_null", "column": "note"},
         {"type": "expect", "expr": "note != 'x'"},
-        {"type": "sql", "sql": "SELECT * FROM data WHERE note = '4711'"},
+        {"type": "sql", "sql": "SELECT * FROM data WHERE note = 'kilo47'"},
     ],
 )
 def test_a_warn_rule_that_cannot_run_lets_the_write_through_with_a_warning(t, rule):
     """An overwrite that drops the rule's column: the rule is the contract's to fix, and a
     warn-level one never stops a write."""
-    ok(contract(t, rules=[*UNIQUE, {**rule, "level": "warn", "name": "NAME-4711"}]))
+    ok(contract(t, rules=[*UNIQUE, {**rule, "level": "warn", "name": "NAME-kilo47"}]))
     ids_only = pa.table({"id": pa.array([1, 2], pa.int64())})
     for dry_run in (True, False):
         res = ok(write(t, "sales.orders", ids_only, mode="overwrite", dry_run=dry_run))
@@ -384,7 +389,7 @@ def test_a_warn_rule_that_cannot_run_lets_the_write_through_with_a_warning(t, ru
         assert w.code == "CONTRACT_WARNING"
         kind = rule["type"]
         assert w.message.endswith(f"failed: rule 2 ({kind}): it cannot run on the table")
-        assert "toft dataset check sales.orders" in w.hint and "4711" not in w.message + w.hint
+        assert "toft dataset check sales.orders" in w.hint and "kilo47" not in w.message + w.hint
         assert res.metrics["rules"] == 2 and res.metrics["warned"] == 1
         passed, unable = res.report["verdicts"]
         assert passed["passed"] and not unable["passed"]
@@ -598,7 +603,7 @@ def test_check_without_rules_checks_the_contract(t):
     ok(contract(t, rules=[{"type": "row_count", "min": 1}]))
     res = ok(t.dispatch("dataset.check", table="sales.orders"))
     assert [v["type"] for v in res.report["verdicts"]] == ["row_count"]
-    ok(contract(t, rules=[{"type": "row_count", "min": 5, "name": "NAME-4711"}]))
+    ok(contract(t, rules=[{"type": "row_count", "min": 5, "name": "NAME-kilo47"}]))
     e = error(t.dispatch("dataset.check", table="sales.orders"))
     assert (e.code, e.message) == ("RULE_FAILED", "1 rule failed: rule 1 (row_count): 2 rows")
     # rules given win over the contract

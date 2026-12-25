@@ -16,6 +16,7 @@ import type { Begun, Form, Made, Problem, Started } from '../src/screens/search/
 import type { Operation } from '../src/screens/search/operations'
 import type { BegunRows, Diff as SqlDiff, LastRuns, Library, QueryAnswer, Told as RowsTold } from '../src/screens/queries/shapes'
 import type { Answer as JobAnswer, Fact, Lakes, Last, Link, Table, Versions as TableVersions } from '../src/screens/lakes/shapes'
+import type { Beside, State as NotebooksState } from '../src/screens/notebooks/shapes'
 import type { Added, Found as LibraryFound, LibraryFile, Lines, Looked, Plan, Shown } from '../src/screens/library/shapes'
 import type { Answer as PipelineAnswer, Diff as PipelineDiff, Listed as Pipelines, Pipeline, Revisions, Runs as PipelineRuns } from '../src/screens/pipelines/shapes'
 import type { Backups, Folder, Look, OneScope, Scopes, Used } from '../src/screens/storage/shapes'
@@ -229,6 +230,15 @@ interface Real {
     linked: Linked & Warned
     unlinked: Linked & Warned
     refused: { error: Issue }
+  }
+  notebooks: {
+    none: NotebooksState & Warned
+    running: NotebooksState & Warned
+    silent: NotebooksState & Warned
+    stopped: NotebooksState & Warned
+    not_installed: { error: Issue }
+    alone: Beside & Warned
+    beside: Beside & Warned
   }
   pipelines: {
     list: Pipelines & Warned

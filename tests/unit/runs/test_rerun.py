@@ -340,7 +340,7 @@ def test_a_date_that_comes_back_as_text_is_told(s):
     assert ok(done) and SEEN[-1][1].data == {"when": "2026-01-02", "n": 1}
     (told,) = done.warnings
     assert told.code == "PARAM_AS_TEXT" and "`data`" in told.message and told.hint
-    assert "2026" not in told.message
+    assert "2026" not in told.message.replace(first, "")  # an id may hold it
     done = rerun(s, first, params={"data": {"when": day}})
     assert SEEN[-1][1].data == {"when": day} and done.warnings == ()
     text = s.dispatch("shop.any", data={"when": "2026-01-02"}).run_id

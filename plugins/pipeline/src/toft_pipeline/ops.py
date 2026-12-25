@@ -173,10 +173,12 @@ class Op:
     number). `columns` gives the output's columns from the args and each input's columns,
     without reading a row; an op without it has columns known only once it runs.
     `expressions` names the args that hold toft's expression language: one text, a list of
-    them, or a mapping of a name to each. `sql` names the arg that holds SQL text, which a
-    saved pipeline is shown with by its sha256. `select` is how an SQL op's step runs, `check`
-    how a check's does, and `call` how a source's or a write's does; a pipeline with an op that
-    has none can be saved, and not run (STEP_NOT_RUNNABLE).
+    them, or a mapping of a name to each. `calls` names those that hold calls over many rows
+    in the same way (`toft_pipeline.over_rows`), each with an expression in it. `sql` names the
+    arg that holds SQL text, which a saved pipeline is shown with by its sha256. `select` is
+    how an SQL op's step runs, `check` how a check's does, and `call` how a source's or a
+    write's does; a pipeline with an op that has none can be saved, and not run
+    (STEP_NOT_RUNNABLE).
 
     Of a slice: `makes` says what it keeps under a name, and `select` the rows it cuts, when that
     is no constant. `lake` names the arg that holds a lake table a step may read in place of an
@@ -195,6 +197,7 @@ class Op:
     max_inputs: int | None = 1
     columns: Callable[[Any, tuple[Columns, ...]], Columns] | None = None
     expressions: tuple[str, ...] = ()
+    calls: tuple[str, ...] = ()
     sql: str | None = None
     select: Select | None = None
     check: Callable[[Any], Check] | None = None
@@ -321,7 +324,7 @@ def register(op: Op) -> Op:
         )
     _refuse_other_way_to_run(op)
     fields = [f.name for f in describe(op.args)]
-    held = [("expressions", name) for name in op.expressions]
+    held = [(what, name) for what in ("expressions", "calls") for name in getattr(op, what)]
     one = ("sql", "binds", "lake")
     held += [(what, name) for what in one if (name := getattr(op, what)) is not None]
     for what, name in held:
