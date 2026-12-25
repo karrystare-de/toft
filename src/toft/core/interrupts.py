@@ -60,7 +60,7 @@ from typing import Any, NamedTuple, cast
 
 CLEAN_UP_S = 10.0  # how long after a press the next one waits for what it stopped
 AGAIN_S = 0.001  # how long after Python dropped one it is pressed again, the first time
-AGAIN_AT_MOST_S = 0.1  # and however often it did
+AGAIN_AT_MOST_S = 0.1  # the longest that waits, however often Python drops it
 _SIGNALS = (signal.SIGTERM, signal.SIGINT)
 _Answer = Callable[[int, FrameType | None], Any]
 _Hook = Callable[["sys.UnraisableHookArgs"], Any]
@@ -73,7 +73,7 @@ class _Answered(NamedTuple):
     signum: int
     raised: float  # the last time: Python may have dropped it since it came
     after: float  # the `_Again.after` that it had waited for then
-    steps: Mapping[int, int]  # where that was: `_steps`
+    steps: Mapping[int, int]  # where `_answer` was then: `_steps`
 
 
 class _Again(NamedTuple):
@@ -87,7 +87,9 @@ _answers: dict[int, _Answer] = {}  # what a signal does when nothing is finishin
 _waiting: dict[int, _Again | None] = {}  # the signals that came meanwhile
 _began = 0.0  # when the outermost call that now finishes did: a press answered before is not its
 _dropped: dict[int, _Again] = {}  # the signals that a thread is to press again
-_pressing = threading.RLock()  # held as it does, and as the main thread takes one out of these
+# held by such a thread as it presses, and by the main thread as it takes one out of these; an
+# RLock, as another press may come just then
+_pressing = threading.RLock()
 
 
 def finishes[**P, R](work: Callable[P, R]) -> Callable[P, R]:
@@ -103,7 +105,8 @@ def finishes[**P, R](work: Callable[P, R]) -> Callable[P, R]:
             raise
         except BaseException as exc:  # Ctrl-C ends it already, however often it was pressed
             what = _what_waits()
-            if signal.SIGTERM in what and isinstance(exc, KeyboardInterrupt):  # it ends more
+            if signal.SIGTERM in what and isinstance(exc, KeyboardInterrupt):
+                # it ends more than this call
                 _answer(signal.SIGTERM, sys._getframe(), what.pop(signal.SIGTERM))
             raise
         _raise_what_waits()
@@ -212,18 +215,19 @@ def _whole(work: Callable[..., Any], args: Any, kwargs: Any) -> Any:
 
 
 def _pressed(signum: int, frame: FrameType | None) -> None:
-    """Answer a press at `frame`, of a person's or of the thread that makes one again."""
+    """Answer a press at `frame`: a person's, or the one that a thread makes again."""
+    _answer(signum, frame, _taken(signum))
+
+
+def _taken(signum: int) -> _Again | None:
+    """The press that was to be made again: it is here."""
     with _pressing:
-        again = _dropped.pop(signum, None)
-    try:
-        _answer(signum, frame, again)
-    finally:
-        del again  # it holds what is raised, which holds this
+        return _dropped.pop(signum, None)
 
 
 def _answer(signum: int, frame: FrameType | None, again: _Again | None) -> None:
-    """Put it off, let it wait, or raise what it raised before (`again`). Else do what the signal
-    did before `_pressed` was put in its place."""
+    """Answer the press `signum` at `frame`: put it off, let it wait, or raise what it raised
+    before (`again`). Else do what the signal did before `_pressed` was put in its place."""
     try:
         if _in_ignored(frame):
             _press_soon(signum, again or _Again(None, AGAIN_S))
@@ -235,11 +239,11 @@ def _answer(signum: int, frame: FrameType | None, again: _Again | None) -> None:
             _answers[signum](signum, frame)
     except BaseException as exc:
         after = 0.0 if again is None else again.after
-        answered = _Answered(signum, time.perf_counter(), after, _steps(frame))
+        answered = _Answered(signum, time.perf_counter(), after, _steps(sys._getframe()))
         exc.toft_answered = answered  # type: ignore[attr-defined]
         raise
     finally:
-        del again
+        del again  # it holds what is raised, which holds this
 
 
 def _waits(frame: FrameType | None) -> bool:
@@ -291,9 +295,9 @@ def _press_in(exc: BaseException | None) -> BaseException | None:
 
 
 def _ignored(before: _Hook | None, what: sys.UnraisableHookArgs) -> None:
-    """`sys.unraisablehook` while a call runs. It has a press that Python dropped made again, and
-    tells the hook that was there `before` of anything else. Python drops what a hook raises,
-    too: while this is on the stack, with no `_tell_hook` inside it, a press is put off."""
+    """`sys.unraisablehook` while a call runs. It has a thread press again for a press that Python
+    dropped, and tells the hook that was there `before` of anything else. Python drops what a hook
+    raises, too: while this is on the stack, with no `_tell_hook` inside it, a press is put off."""
     lost = _lost_with(what.exc_value)
     try:
         if lost is None or lost is not what.exc_value:  # an error, or one in its place
@@ -310,13 +314,15 @@ def _ignored(before: _Hook | None, what: sys.UnraisableHookArgs) -> None:
 
 
 def _lost_with(exc: BaseException | None) -> BaseException | None:
-    """The press that is lost as Python drops `exc`: one that came while Python ran the code that
-    `exc` has left, in the step that it broke into. The work caught any other, and it was
-    answered then: `exc` is an error from the clean-up after it, which was kept until now."""
+    """The press that is lost as Python drops `exc`, for `_ignored`: one that came while Python ran
+    the code that `exc` has left, in the step that it broke into. The work caught any other, and it
+    was answered then: `exc` is an error from the clean-up after it."""
     press = _press_in(exc)
     if exc is None or press is None or exc.__traceback__ is None:
         return None
     steps, left = press.toft_answered.steps, exc.__traceback__  # type: ignore[attr-defined]
+    if left.tb_frame in _stack(sys._getframe(1).f_back):
+        return None  # it has left none that is Python's: C raised it
     broke_into = left.tb_frame.f_back
     if broke_into is None or steps.get(id(broke_into)) != broke_into.f_lasti:
         return None
@@ -340,15 +346,16 @@ def _put_off(press: BaseException) -> None:
 def _press_soon(signum: int, again: _Again) -> None:
     _dropped[signum] = again
     # not a `threading.Thread`, whose `start` waits for an event: a press can come here too
-    _thread.start_new_thread(_press_later, (signum, again))
+    # nor does it get `again`, which holds what the work held
+    _thread.start_new_thread(_press_later, (signum, again.after))
 
 
-def _press_later(signum: int, again: _Again) -> None:
+def _press_later(signum: int, after: float) -> None:
     """Press in a thread of its own, unless the press was answered meanwhile, or the call is over:
     then it would stop what comes next."""
-    time.sleep(again.after)
+    time.sleep(after)
     with _pressing:
-        if _dropped.get(signum) is again:
+        if signum in _dropped:
             if sys.platform == "win32":
                 # a real one would end the process when a person presses at that very moment:
                 # Windows takes the handler away while it is called
@@ -392,7 +399,7 @@ def _in_ignored(frame: FrameType | None) -> bool:
 def _raise_what_waits() -> None:
     """Raise it here, as if it was pressed now: it waits on where this is in a `_finishing`."""
     what = _what_waits()
-    for signum in list(what):
+    for signum in list(what):  # taken out: this is on the traceback of what is raised
         _answer(signum, sys._getframe(), what.pop(signum))
 
 

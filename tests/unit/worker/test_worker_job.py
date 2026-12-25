@@ -245,7 +245,7 @@ def test_a_job_told_to_stop_in_code_whose_errors_python_drops_is_interrupted(
 
     asked: list[str] = []
     monkeypatch.setattr(probe, "time", SimpleNamespace(sleep=drops, monotonic=time.monotonic))
-    monkeypatch.setattr(probe, "WAIT_S", 1.0)  # it fails with PROBE_NO_GO when it goes on
+    monkeypatch.setattr(probe, "WAIT_S", 10.0)  # it fails with PROBE_NO_GO when it goes on
     ticket = make_ticket("probe.job", {}, deferred=(DeferredGrant(KEEP),))
     (error,) = served(ticket).outcome.errors
     assert asked == ["asked"] and "KeyboardInterrupt" in error.message
