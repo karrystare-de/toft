@@ -68,6 +68,34 @@ class CreateParams(Params):
     description: str | None = _words(DESCRIPTION_HELP, piped=True)
 
 
+Said = Literal["day", "priority", "tag"]  # what a line's end can say of a task
+
+
+@dataclass(frozen=True, kw_only=True)
+class LineParams(Params):
+    line: str = field(
+        metadata={
+            "help": "What was typed; of several lines the first is read.",
+            "positional": True,
+            "unrecorded": True,
+        }
+    )
+    keep: tuple[str, ...] = field(
+        default=(),
+        metadata={
+            "help": "Words at its end that belong to the title, as they are typed there: fri.",
+            "unrecorded": True,
+        },
+    )
+    leave: tuple[Said, ...] = field(
+        default=(),
+        metadata={
+            "help": "What is told but stays in the title: day and priority for a note, as only "
+            "a task has them."
+        },
+    )
+
+
 @dataclass(frozen=True, kw_only=True)
 class ListParams(Params):
     status: TaskStatus | Literal["all"] | None = field(

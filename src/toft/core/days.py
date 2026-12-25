@@ -1,6 +1,6 @@
 """A day as a person types one (`24 Dec`, `fri`, `tomorrow`, `2026-12-24`), by itself or at the
-end of a line, and how toft writes one. Which day today is belongs to whoever asks: it is the owner's own, at their computer, never
-UTC's, so nothing here reads a clock."""
+end of a line, and how toft writes one. Which day today is belongs to whoever asks: it is the
+owner's own, at their computer, never UTC's, so nothing here reads a clock."""
 
 from __future__ import annotations
 
@@ -73,10 +73,14 @@ def day_at_end(line: str, today: date) -> tuple[int, date] | None:
       it may be a name (`USA Today`, `Black Friday`);
     - in a line with letters that English has not got, `mon`, `sun` and `thu` may be words of it;
     - of a weekday beside a date that is another one's, one is a slip."""
-    words = list(re.finditer(r"\S+", line))[-_WORDS_MAX:]
+    line = line.rstrip()
+    after = max(0, len(line) - _TYPED_MAX)  # none begins before it
+    words = list(re.finditer(r"\S+", line[after:]))[-_WORDS_MAX:]
     for first in words:
-        start = first.start()
-        text = line[start:].rstrip()
+        start = after + first.start()
+        text = line[start:]
+        if start and not line[start - 1].isspace():
+            continue  # the word that `after` cut
         typed = _words(text)
         dated = _is_dated(typed)
         if not text.isascii() or not (dated or _is_day_word(typed)):

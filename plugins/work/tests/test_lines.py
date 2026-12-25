@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from .conftest import ok, refused, rows
+from .conftest import ok, refused
 
 FRI, HIGH, ORACLE = "2026-12-25", "high", ["oracle"]
 
@@ -79,6 +79,7 @@ def test_what_its_writer_put_back_stays_in_the_title_as_it_stands(s):
     assert read(s, line, keep=["#oracle", "fri"]) == ("Ask the DBA fri #oracle", None, HIGH, [])
     assert read(s, line, keep=["fri", "!high", "#oracle"]) == (line, None, None, [])
     assert read(s, line, keep=["thu", "Ask"]) == ("Ask the DBA", FRI, HIGH, ORACLE)
+    assert read(s, "Ask Ann, fri #q3", keep=["fri"]) == ("Ask Ann, fri", None, None, ["q3"])
     # of two days one is put back: the other is the only one
     assert read(s, "Meet thu fri", keep=["thu"]) == ("Meet thu", FRI, None, [])
 
@@ -96,9 +97,7 @@ def test_each_word_that_was_read_is_said_as_it_was_typed(s):
 def test_a_note_hears_of_the_day_that_stays_in_its_title(s):
     """Only a task has a day or a priority: a note that ends in one is told so, and keeps the
     words (ticket 59)."""
-    said = ok(
-        s.read("work.read_line", line="Notes fri !high #oracle", leave=["day", "priority"])
-    )
+    said = ok(s.read("work.read_line", line="Notes fri !high #oracle", leave=["day", "priority"]))
     assert (said["title"], said["tags"]) == ("Notes fri !high", ORACLE)
     assert (said["due"], said["priority"]) == (None, None)
     assert [(one["words"], one["value"]) for one in said["left"]] == [("fri", FRI), ("!high", HIGH)]
@@ -120,4 +119,4 @@ def test_a_line_of_marks_alone_is_read_in_no_time(s):
 def test_reading_a_line_is_no_run_and_keeps_no_word_of_it(s):
     ok(s.read("work.read_line", line="Call Atreyu fri", keep=["Morla"]))
     refused(s.read("work.read_line", line="Call Atreyu fri", leave=["title"]), "INVALID_PARAMS")
-    assert rows("SELECT * FROM runs WHERE operation LIKE 'work%'", module="runs") == []
+    assert ok(s.read("runs.list", all=True))["runs"] == []

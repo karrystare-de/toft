@@ -120,7 +120,7 @@ def test_a_day_that_ends_a_line_is_found_with_where_it_begins(line, words, day):
         "Reply 30 feb", "Reply 24 Dec 14:00", "Reply Dec 24", "Reply +3", "Reply 24/12",
         "Mua cá thu", "Ăn sáng mon", "Phơi áo sun",  # words of another language
         "Reply \u017fun",  # a long s, which folds to one that English has
-        "Reply (fri)", "x" * 100_000,
+        "Reply (fri)", "x" * 100_000, "x" * 38 + "fri", "Buy 1" + "0" * 34 + "24 Dec",
     ],
 )  # fmt: skip
 def test_what_may_be_no_day_is_found_at_no_line_s_end(line):
