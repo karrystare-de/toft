@@ -27,6 +27,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import IO, Any, Self
 
+from toft.core.catalog import close_kept
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.interrupts import finishes
 from toft.core.level_copy import flush, is_full
@@ -428,6 +429,7 @@ class Restore:
         copy = self.root / RESTORE / STAGE / JOURNAL
         journal.write(copy)
         self._write(journal)
+        close_kept()  # the restore's own run has the history open, and ends in the new one
         refused = _forward(self.root, moves)
         if refused is not None:
             if not _back(self.root, moves):
