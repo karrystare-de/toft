@@ -12,14 +12,28 @@ from toft_work.doctor import Doctor
 from toft_work.initiative_changes import HANDLERS as INITIATIVE_CHANGES
 from toft_work.initiative_lists import HANDLERS as INITIATIVE_READS
 from toft_work.initiative_params import INITIATIVE
+from toft_work.lines import ReadLine
 from toft_work.listing import HANDLERS as READS
+from toft_work.many import CreateFor, UndoFor
 from toft_work.params import TASK, TASK_NAMES
+from toft_work.several import HANDLERS as SEVERAL
 from toft_work.undo import Undo
 
 MODULE = ModuleSpec(
     "work",
     ModuleConfig,
-    (*READS, *CHANGES, *INITIATIVE_READS, *INITIATIVE_CHANGES, Undo, Doctor),
+    (
+        *READS,
+        ReadLine,
+        *CHANGES,
+        CreateFor,
+        UndoFor,
+        *SEVERAL,
+        *INITIATIVE_READS,
+        *INITIATIVE_CHANGES,
+        Undo,
+        Doctor,
+    ),
     artifact_types=(TASK, INITIATIVE),
     shared_names=(TASK,),  # a task that repeats has one title each time
     catalog=WorkCatalog,

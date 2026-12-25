@@ -10,6 +10,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import closing
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -18,11 +19,35 @@ import pytest
 
 import toft_work
 from toft.contracts import ExecutionResult, Issue, Status
+from toft.core.config import ModuleConfig
+from toft.core.params import Params
 from toft.core.tenant import toft_home
+from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 from toft.session import Session
 from toft.testing import TenantCli, inline_commands, inline_session, run_cli, tenant_cli
 
 OSLO = timezone(timedelta(hours=1))
+
+
+@dataclass(frozen=True, kw_only=True)
+class CallParams(Params):
+    op: str = field(metadata={"help": "Operation."})
+    args: dict[str, Any] = field(
+        default_factory=dict, metadata={"help": "Its params.", "unrecorded": True}
+    )
+
+
+class Call(Handler):
+    """Another module's operation, which calls `op`: so what only a module calls has its caller."""
+
+    name, module, params_cls, safety_tier = "maker.call", "maker", CallParams, "S1"
+
+    def on_handle(self, request: Request[CallParams]) -> Outcome:
+        done = self.context.dispatch(request.params.op, **request.params.args)
+        return Outcome(report=done.report, warnings=done.warnings)
+
+
+MAKER = ModuleSpec("maker", ModuleConfig, (Call,), artifact_types=("made",))
 
 
 class Clock:
@@ -169,6 +194,26 @@ def rows(sql: str, *args: Any, level: str = "t", module: str = "work") -> list[t
     """What a plain SQLite tool reads of a level's catalog, or changes in it."""
     with closing(sqlite3.connect(catalog_file(level, module))) as con, con:
         return con.execute(sql, args).fetchall()
+
+
+def many_more(count: int, status: str = "'open'") -> list[str]:
+    """The ids of `count` new tasks beside the one there is, each with the `status` that this SQL
+    says of number `i`. They are made in SQL, as one by one it takes minutes."""
+    ids = f"WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {count})"
+    of = "'01ARZ3NDEKTSV4RRFFQ' || printf('%07d', i)"
+    rows(
+        f"""INSERT INTO tasks (id, status, closed_at) {ids} SELECT {of}, {status},
+        iif({status} IN ('done', 'dropped'), '2026-12-20T08:00:00.000+00:00', NULL) FROM n"""
+    )
+    columns = [c for _, c, *_ in rows("PRAGMA table_info(artifacts)", module="artifacts")]
+    taken = {"id": of, "name": "'Task ' || i", "name_key": "'task ' || i"}
+    rows(
+        f"""INSERT INTO artifacts ({", ".join(columns)}) {ids}
+        SELECT {", ".join(taken.get(c, f"a.{c}") for c in columns)} FROM n, artifacts a
+        WHERE a.type = 'task'""",
+        module="artifacts",
+    )
+    return [f"01ARZ3NDEKTSV4RRFFQ{n:07}" for n in range(1, count + 1)]
 
 
 def runs(level: str = "t") -> list[tuple[Any, ...]]:

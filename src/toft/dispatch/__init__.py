@@ -76,6 +76,7 @@ from toft.dispatch.module import (
     ModuleSpec,
     NameSource,
     Shortcut,
+    Staged,
 )
 from toft.dispatch.planner import Plan, Planner, call_of, ticket_params
 from toft.dispatch.runlog import RunLog, scrubbed
@@ -138,6 +139,7 @@ __all__ = [
     "RuntimeCall",
     "SafetyTier",
     "Shortcut",
+    "Staged",
     "Tenant",
     "RunThere",
     "TenantGateway",

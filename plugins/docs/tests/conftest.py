@@ -23,6 +23,17 @@ from toft_docs import clock
 MODULES = (toft_docs.MODULE,)
 MONDAY, FRIDAY = date(2026, 12, 14), date(2026, 12, 11)
 TEXT = "## Problem\n\nThe reload takes 3 h 40 min.\n"
+QUESTIONS = """## Context
+
+The reload takes 3 h 40 min.
+
+## Open questions
+
+- [ ] Who owns the vault entry?
+  Ana, or Bo.
+- [x] Which reader?
+- [ ] @ana: how long is a watermark kept?
+"""
 
 
 @pytest.fixture
@@ -116,3 +127,16 @@ def rows(sql: str, *args: Any, level: str = "t", module: str = "docs") -> list[t
 def runs(level: str = "t") -> list[tuple[Any, ...]]:
     """Every run of the level: its operation and its caller, oldest first."""
     return rows("SELECT operation, caller FROM runs ORDER BY rowid", level=level, module="runs")
+
+
+@pytest.fixture
+def design(s) -> str:
+    """The id of a design that is agreed on, with two open questions, in one initiative."""
+    id_ = new(s, "Orders extract, by SCN", kind="design", text=QUESTIONS)
+    for one in ok(s.dispatch("docs.design_show", doc=id_))["checklist"]:
+        ok(s.dispatch("docs.design_tick", doc=id_, line=one["line"]))
+    moved = s.dispatch("artifacts.set_stage", id=id_, stage="designed")
+    assert moved.ok
+    billing = s.dispatch("work.initiative_create", name="Billing", goal="Off the old one")
+    ok(s.dispatch("work.initiative_link", initiative=ok(billing)["id"], things=[id_]))
+    return id_

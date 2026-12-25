@@ -53,6 +53,7 @@ LINE = {
     "closed_at": str,
     "level": str,
     "read_only": bool,
+    "edit": int,  # grows with each change of it: what a change to many takes as `seen`
     "id": str,
 }
 
@@ -242,6 +243,7 @@ def line(
         "initiative_ids": [its.id for its in belong[artifact["id"]]],
         "tags": artifact["tags"].split(", ") if artifact["tags"] else [],
         "closed_at": row.closed_at,
+        "edit": row.edit,
         "id": artifact["id"],
     }
 

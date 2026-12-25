@@ -33,6 +33,12 @@ A session records each call it makes, and each child call an operation makes, as
 and as it ends. A CLI command records its call the same way. A tenant command that names a tenant
 stands in that tenant's history (see the tenants README); shell completion records nothing.
 
+The start is written by itself, before the operation does anything. So other processes see that
+the call runs (`runs list`, and a restore, which refuses while one does), and a process that is
+killed leaves it behind. The call's thread then keeps the catalog open until the call ends, for the
+calls it makes too, with nothing locked in between: any other process reads and writes the history
+meanwhile. A job's run goes on after its call, and keeps nothing open.
+
 | Field | What it is |
 |---|---|
 | `run_id` | The run's id: time-ordered, so the newest sorts last. |

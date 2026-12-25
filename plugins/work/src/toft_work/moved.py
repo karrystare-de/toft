@@ -78,6 +78,7 @@ _MADE = ("was made", "were made")
 _WRITTEN = ("was written", "were written")
 _CHANGED = ("changed", "changed")
 _SAID = {
+    "work.add": _ADDED,
     "work.create": _ADDED,
     "dataset.write": _WRITTEN,
     "dataset.register": _WRITTEN,  # by a job, whose own write could not name it
@@ -86,6 +87,7 @@ _SAID = {
     "docs.daily": _MADE,
     "docs.library_add": _ADDED,
     "docs.library_put": _ADDED,
+    "docs.start_project": _MADE,  # it names the project
     "storage.create": _MADE,
     "pipeline.run": ("ran", "ran"),
 }

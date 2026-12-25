@@ -1,12 +1,17 @@
 <script setup lang="ts">
 // Several of a list, as check boxes: none ticked is all of them. Its key goes to the first.
-import { useTemplateRef } from 'vue'
+import { useId, useTemplateRef } from 'vue'
 import { useKey } from '../keys'
 import { visible } from '../text'
 import type { Choice } from './ChoiceRow.vue'
 import KeyHint from './KeyHint.vue'
 
-const props = defineProps<{ name: string; keys: string; choices: Choice[] }>()
+const props = defineProps<{
+  name: string; keys: string; choices: Choice[]
+  /** What ticking one does, when its name doesn't say it. */
+  note?: string
+}>()
+const told = useId()
 /** Those that are ticked. */
 const chosen = defineModel<string[]>({ required: true })
 defineSlots<{ default?: (one: { choice: Choice }) => unknown }>()
@@ -19,8 +24,9 @@ const toggle = (value: string) => {
 </script>
 
 <template>
-  <div ref="box" class="choices" role="group" :aria-label="name">
+  <div ref="box" class="choices" role="group" :aria-label="name" :aria-describedby="note ? told : undefined">
     <div class="choices-name"><span>{{ name }}</span><KeyHint :keys="keys" /></div>
+    <p v-if="note" :id="told" class="muted small choices-note">{{ note }}</p>
     <label v-for="choice in choices" :key="choice.value" class="choice ticked">
       <input type="checkbox" :checked="chosen.includes(choice.value)" @change="toggle(choice.value)">
       <slot :choice="choice" />

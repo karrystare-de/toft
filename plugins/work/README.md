@@ -14,8 +14,10 @@ Plugin `toft-work` (import `toft_work`), module `work`.
 
 | Operation | Runs in | Tier | Help |
 |---|---|---|---|
+| `work.add` | main | S1 | Add a task in one line, with a day, a priority and tags at its end if you like. |
 | `work.counts` | main | S0 | Count the level's tasks by status, and those late or due today. |
 | `work.create` | main | S1 | Add a task: what is to be done, and if you like by when and how it repeats. |
+| `work.create_for` | main | S1 | Make the first tasks of a new thing, all of them or none, once (modules only). |
 | `work.doctor` | main | S0 | List what is out of step in the level's tasks and initiatives, or fix it (--repair). |
 | `work.initiative_counts` | main | S0 | Count the level's initiatives by status, and those put away. |
 | `work.initiative_create` | main | S1 | Start an initiative: longer work, with a goal. Its tasks and documents are linked to it. |
@@ -30,9 +32,13 @@ Plugin `toft-work` (import `toft_work`), module `work`.
 | `work.initiatives_of` | main | S0 | Say which initiatives each of some things belongs to, by whole ids (modules and pages). |
 | `work.list` | main | S0 | List the tasks left to do, the soonest due first; filter by status, due date or priority. |
 | `work.names` | main | S0 | List the titles of the tasks left to do, for completion: each once. |
+| `work.read_line` | main | S0 | Read a day, a priority and tags off a line's end, as `toft work add` does. |
+| `work.set_due` | main | S1 | Give many tasks one day, or none, in one change. |
+| `work.set_priority` | main | S1 | Give many tasks one priority in one change. |
 | `work.set_status` | main | S1 | Set the status of one task or of several, all of them or none. |
 | `work.show` | main | S0 | Show a task: what it says, its subtasks, its links both ways, and when it comes back. |
 | `work.undo` | main | S1 | Undo one of your last changes to tasks and initiatives. |
+| `work.undo_for` | main | S1 | Take back the tasks that were made for another module's run, once (modules only). |
 | `work.update` | main | S1 | Change what a task says: its title, date, priority, rule, description or parent. |
 
 ## Features
@@ -53,6 +59,7 @@ Plugin `toft-work` (import `toft_work`), module `work`.
   its artifact's, so `toft artifacts` finds, tags and links it as anything else.
 
   ```sh
+  toft work add "Ask the DBA for 48 h fri !high #oracle"       # a day, a priority and tags at its end
   toft work create "Reply to the DBA team"                     # a title is enough
   toft work create "Read the alerts" --due mon --repeat weekly --priority high
   toft work create "Agree the columns" --parent "Build customer billing"
@@ -61,6 +68,8 @@ Plugin `toft-work` (import `toft_work`), module `work`.
   toft work list --status done --closed 7d
   toft work set-status waiting "Reply to the DBA team" --waiting-for "the DBA team, since Monday"
   toft work set-status done @last "Agree the columns" --dry-run
+  toft work set-due "next week" "Read the alerts" "Agree the columns"
+  toft work set-priority high "Read the alerts" "Agree the columns" --dry-run
   toft work show "Read the alerts"
   toft work update "Read the alerts" --due fri --title "Read the alerts of the week"
   toft artifacts link TASK_ID related_to erp                   # to a scope, a document, a run
@@ -76,15 +85,44 @@ Plugin `toft-work` (import `toft_work`), module `work`.
   left = s.work.list().tasks.to_arrow()  # the next one, a week later
   ```
 
-- **Status** is `open`, `in_progress`, `waiting`, `done` or `dropped`. `set-status` takes up to 500
-  tasks and changes all of them or none: one it can't change refuses the call and says which it is.
-  `--dry-run` lists what would change. A waiting task says who or what it waits for, on one line
+- **A task in one line.** `work add` reads a day (`fri`, `24 Dec`), `!high`, `!normal` or `!low` and
+  `#tags` off the end of the line, in any order, and nothing before it: `Ask fri about the lock #oracle`
+  has a tag and no day. The words are English ones. Double quotes work in PowerShell, cmd and
+  bash. But a bash or zsh that you type into reads `!` itself, between double quotes too (`event not
+  found`): put the line in single quotes there, which cmd does not take. What may belong to the title stays in it, and so does all before it:
+
+  | Line | Title | Why |
+  |---|---|---|
+  | `Reply by fri` | the whole line | `by`, `for`, `of`, `last`, `every`, `-` or `:` comes before |
+  | `Meet Fri`, `Read USA Today` | the whole line | a day by itself is read in small letters: this may be a name |
+  | `Fix #1234`, `Plan for May`, `Order 66` | the whole line | a number is no tag, a month or a number no day |
+  | `Mua cá thu` | the whole line | `mon`, `sun` and `thu` are also words in Vietnamese; `thursday` and `24 Dec` are read |
+  | `Read the report 1 Dec`; in January `Check the load 28 Dec` | the whole line | that day is over: one without a year is the nearest of its date, before today or after it |
+  | `Meet thu fri`, `Set it !high !low` | the whole line | of two days or two priorities neither is read |
+  | `fri` | `fri` | a task has a title |
+
+  `--keep fri` leaves a word in the title that would be read; `Watch the film fri` needs that. Of
+  several lines only the first is added, and a warning says how many were not. `work create` reads
+  nothing: its title is what you give it.
+- **Status** is `open`, `in_progress`, `waiting`, `done` or `dropped`. A waiting task says who or what it waits for, on one line
   (`--waiting-for`), and forgets it when it goes on. Setting a task done with subtasks still open
   is allowed, and says how many are left.
 - **A task by its title.** Titles are no key: any two tasks may share one. A title names the task
   that has it alone, or alone among those still to do; else it is `TASK_AMBIGUOUS`, with the id of
   each. `@last` is the task made or changed last, and the titles of what is left to do complete on
   Tab.
+- **Many tasks at once.** `set-status`, `set-due` and `set-priority` take up to 500 tasks, in one run
+  with one undo; `--dry-run` lists what would change.
+  - All of them change or none: one that can't be changed refuses the call, which says which it is.
+  - A task that is done or dropped is left without a new day or priority, and the answer says so
+    (`why`).
+  - A repeating task goes to its **rule's** first day from the one you give on: the report of each
+    Friday that you move to Monday is due that Friday. The days it passes over use up a `COUNT`, and
+    when the rule ends before, it is left. `work update` gives one task any day.
+  - A program that shows a list can say what it saw: `seen={id: edit}`, with the `edit` of each task
+    in `work list`. One that changed since, or is gone or archived, is then left as it is and told
+    (`TASKS_LEFT`), and the rest goes through. The console does so. A new title or tag is no such
+    change. A key that is the id of none of the `tasks` is refused.
 - **Days** are typed as `24 Dec`, `2026-12-24`, `fri`, `tomorrow` or `next week` (its Monday).
   A weekday beside a date must be that date's: `tue 24 dec` is refused when it is a Thursday.
   Today is the day at your computer, in its time zone. A task is late from the day after it was

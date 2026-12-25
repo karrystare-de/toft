@@ -103,7 +103,10 @@ as open until they expire, or until **Finish now**.
   is every task, on a board with a column for each status, or in a list (`Alt`+`B`). Drag a card to
   change its status; by keyboard `Space` picks it up, the arrows move it, `Space` sets it down and
   `Esc` puts it back. A card set down on Waiting asks what it waits for. In the list, tick several
-  tasks and give them one status, and see what would change first. What is closed shows for 7 days,
+  tasks and give them one status, day or priority, and see what would change first. One that somebody
+  changed since you ticked it is left as it is: the notice names it, and it stays ticked. **All late
+  to**, under Next, moves what is late to one day, but not what waits on others. A task that repeats
+  goes to its rule's first day from then on. What is closed shows for 7 days,
   and longer when you ask. A page shows 2,000 tasks at most, what is to do first; then find one by
   its title in the terminal, as the page says.
 - **A task's page** has its status, day, priority, repeat rule, description, subtasks, tags, links
@@ -112,6 +115,11 @@ as open until they expire, or until **Finish now**.
   you leave their line; a title, a description, a tag or a subtask once you save it, so leaving the
   page first loses that. Every change is a run, and its notice has **Undo**, as
   `toft work undo RUN_ID` does it. A task is archived on its artifact's page.
+- **A line that adds a task,** on a task's page and an initiative's, reads a day (`fri`, `24 Dec`),
+  `!high` and `#tags` at its end. What it read shows as chips while you type, and one press puts one
+  back into the title. What the chips show is what is saved, also when midnight comes between; and the
+  notice says each word that was taken, as you may press Enter before a chip shows. Where a word may
+  belong to the title it stays there (see [work](../../../plugins/work/README.md)).
 - **Initiatives** (screen 8) lists a level's, and personal's beside them, read-only in a tenant, by
   status: when each moved last and what that was, in amber after 7 quiet days, and what comes next
   in it. An initiative moves when something that belongs to it does. A done one stays until you
@@ -261,14 +269,21 @@ as open until they expire, or until **Finish now**.
   other document can be the start too: **Make a design of it…** in its **More**. `Ctrl`+`Enter`
   makes it and opens it. **Initiative** puts it in one of the level that goes on.
 - **A design's page** (screen 18) is a document's page with more around the text. Its stages stand
-  above it; one that usually means the checklist is done asks first while lines are open. The
-  **baseline** is the version agreed on: mark the text as it is now (`Alt`+`W`; what is in no
-  version yet is made one first), or any version under **Versions** (`Alt`+`I`). Marking another
-  moves it, and `Alt`+`W` then shows what changed since. On the left are its template's sections,
-  and which have nothing written in them yet; press one to go there. The **Checklist** (`Alt`+`F`) is
-  ticked beside the text and is no part of it; you may add lines for this design alone. A tick, a
-  line and the baseline each have an **Undo**, for an hour. **Initiative** says what it belongs to,
-  and `Alt`+`C` puts it in one.
+  above it; moving it ahead asks first while questions or checklist lines are open, and **Move
+  anyway** moves it all the same. **Start a project** (`Alt`+`Y`) makes a project of it: change the
+  name and the kind, and untick the open questions that are not to be tasks of it. It links the
+  project to the design, moves the design to `building` and writes the project's context package
+  (`.toft/docs`). Documents and tasks of your own, from personal, that the design is linked to are
+  listed with a box each: one is copied into the tenant's project folder only if you tick it
+  (`Alt`+`P`). **Undo** takes all of it back, for an hour, while you changed none of it. When a start
+  stopped halfway, the button says **Go on with the project**, and the box what there is of it, with
+  **Take it back** (`Alt`+`B`). Once a project implements the design, the button leads there. The **baseline** is the version agreed on: mark the text as it is now
+  (`Alt`+`W`; what is in no version yet is made one first), or any version under **Versions**
+  (`Alt`+`I`). Marking another moves it, and `Alt`+`W` then shows what changed since. On the left
+  are its template's sections, and which have nothing written in them yet; press one to go there.
+  The **Checklist** (`Alt`+`F`) is ticked beside the text and is no part of it; you may add lines
+  for this design alone. A tick, a line and the baseline each have an **Undo**, for an hour.
+  **Initiative** says what it belongs to, and `Alt`+`C` puts it in one.
 - **What you type is kept as you go,** and the line beside the title says so: as a draft within 2
   seconds (up to 15 for a text of several MB), and as a version after 60 seconds without a letter,
   when you leave the page or close the browser, and with **Save version** (`Ctrl`+`S`), which can
@@ -778,7 +793,9 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/tasks` | `work.list`: what is to do, and what was closed in the last 7 days (`closed=all`: ever), up to 2,000; `work.counts` of the level, and of personal |
 | `GET …/tasks/counts` | `work.counts`, for Global |
 | `GET …/tasks/ID` | `work.show`. Personal's is `personal:ID` |
-| `POST …/tasks/create`, `…/tasks/status`, `…/tasks/ID/update` | `work.create`, `work.set_status` (also its dry run), `work.update` |
+| `POST …/tasks/line` | `work.read_line`: what is read off the end of a line while it is typed. No run |
+| `POST …/tasks/create`, `…/tasks/add`, `…/tasks/ID/update` | `work.create`; `work.add`, from one line; `work.update` |
+| `POST …/tasks/status`, `…/tasks/due`, `…/tasks/priority` | `work.set_status`, `work.set_due`, `work.set_priority`, each of many tasks as the page has `seen` them, and its dry run |
 | `GET …/initiatives` | `work.initiatives` (`archived=true`: those too), up to 500, beside the level's session |
 | `GET …/initiatives/counts` | `work.initiative_counts`, for Global |
 | `GET …/initiatives/names` | `work.initiative_names`: the level's, and personal's beside them, to pick one |
@@ -792,6 +809,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/documents/ID/follow` | `artifacts.mentioned`, with recording off: what a `[[link]]` names, by its `target`, as it is written |
 | `GET …/designs`, `…/designs/counts` | `docs.design_list`: the designs, with their projects, baseline and checklist, and `work.initiatives_of` those it shows (`initiative=ID`, or `none`: only its designs, by `work.initiative_things`); for Global only how many at each stage |
 | `GET …/designs/templates`, `…/designs/ID` | `docs.templates`; `docs.design_show`: what a design has beside its text |
+| `POST …/designs/ID/start` | `docs.start_project` |
 | `POST …/designs/ID/baseline`, `…/tick`, `…/lines/add`, `…/lines/remove` | `docs.design_baseline`, `docs.design_tick`, `docs.design_add_line`, `docs.design_remove_line` |
 | `POST …/documents/ID/shown` | `docs.library_shown`: what the `![[links]]` in sight show, or why not. No run |
 | `GET …/library`, `…/library/ID` | `docs.library_list` and `docs.library_uses`: every file and which documents show it; `docs.library_show`, with the sentences around it |

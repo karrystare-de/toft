@@ -7,7 +7,7 @@ import type { GraphAnswer } from '../src/graph/shapes'
 import type { ArtifactCount, ArtifactPage, Found, Hits, Saved, Words } from '../src/screens/artifacts/shapes'
 import type { Carried, Day, Started as LogStarted } from '../src/screens/daily/shapes'
 import type { Offered } from '../src/screens/designs/initiatives'
-import type { Counts as DesignCounts, Design, Library as Designs, Templates } from '../src/screens/designs/shapes'
+import type { Counts as DesignCounts, Design, Library as Designs, ProjectMade, Templates } from '../src/screens/designs/shapes'
 import type { Aside, Diff, Document, Drafted, Found as Documents, Named, Renamed, Saved as Kept, Versions, Words as DocumentWords } from '../src/screens/documents/shapes'
 import type { Counts as InitiativeCounts, Found as Initiatives, In, Linked, StatusSet as InitiativeSet, Whole as Initiative } from '../src/screens/initiatives/initiatives'
 import type { Call, Listed, Past } from '../src/screens/promote/shapes'
@@ -20,7 +20,7 @@ import type { Beside, State as NotebooksState } from '../src/screens/notebooks/s
 import type { Added, Found as LibraryFound, LibraryFile, Lines, Looked, Plan, Shown } from '../src/screens/library/shapes'
 import type { Answer as PipelineAnswer, Diff as PipelineDiff, Listed as Pipelines, Pipeline, Revisions, Runs as PipelineRuns } from '../src/screens/pipelines/shapes'
 import type { Backups, Folder, Look, OneScope, Scopes, Used } from '../src/screens/storage/shapes'
-import type { Counts as TaskCounts, Found as Tasks, StatusSet, Task, Updated, Whole } from '../src/screens/tasks/tasks'
+import type { Added as AddedTask, Counts as TaskCounts, DueSet, Found as Tasks, LineRead, PrioritySet, StatusSet, Task, Updated, Whole } from '../src/screens/tasks/tasks'
 import type { Changed as TenantChanged, Settings, Tenant, WordsChanged } from '../src/screens/tenants/shapes'
 import type { Tool } from '../src/screens/tools/tools'
 import type { Changed as ProfileChanged, Copied, Forms, OnClipboard, OneProfile, Profile } from '../src/screens/vault/shapes'
@@ -220,6 +220,15 @@ interface Real {
     set: Started
     refused: Started
   }
+  many: {
+    read: Told<LineRead> & Warned
+    kept: Told<LineRead> & Warned
+    added: Told<AddedTask> & Warned
+    dry: DueSet & Warned
+    day: DueSet & Warned
+    changed: DueSet & Warned
+    priority: Told<PrioritySet> & Warned
+  }
   tasks: {
     found: Told<Tasks> & Warned
     counts: TaskCounts & Warned
@@ -266,6 +275,18 @@ interface Real {
     ran: PipelineAnswer
     refused: PipelineAnswer
     forgotten: { error: Issue }
+  }
+  starts: {
+    kinds: string[]
+    design: Design & Warned
+    document: Document & Warned
+    page: Omit<ArtifactPage, 'links'> & { links: object[] } & Warned
+    stopped: Design & Warned
+    name_taken: { error: Issue }
+    name_invalid: { error: Issue }
+    text_changed: { error: Issue }
+    started: ProjectMade & Warned
+    started_page: Omit<ArtifactPage, 'links'> & { links: object[] } & Warned
   }
   vault: {
     list: { profiles: SavedProfile[] } & Warned

@@ -403,8 +403,16 @@ def test_bare_words_after_a_flag_say_positional_words_go_together(acme, run):
     said = out + err
     assert code == 2 and "UNKNOWN-S3CRET-7" not in said
     assert "Positional words go together, before the flags" in said
-    code, out, err = run("demo", "rows", "UNKNOWN-S3CRET-7")  # no positional list
-    assert code == 2 and "Positional words" not in out + err
+    code, out, err = run("demo", "rows", "UNKNOWN-S3CRET-7")  # it takes no word at all
+    assert code == 2 and "Positional words" not in out + err and "quotes" not in out + err
+
+
+def test_a_text_that_came_as_several_words_is_told_the_quotes_that_every_shell_takes(acme, run):
+    """cmd.exe takes no single quotes: 'hi there' is two words there."""
+    code, out, err = run("demo", "say", "'UNKNOWN-S3CRET-7", "there'", "--color", "red")
+    said = out + err
+    assert code == 2 and "UNKNOWN-S3CRET-7" not in said
+    assert 'go in double quotes: toft demo say "' in said and "toft demo say --help" in said
 
 
 # -- @last ----------------------------------------------------------------------------------------

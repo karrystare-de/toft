@@ -112,10 +112,12 @@ def _name(exc: BaseException, code: int) -> str:
 
 
 class _Held(threading.local):
-    """The catalogs this thread has a transaction open on, the outermost first."""
+    """The catalogs this thread has a transaction open on, the outermost first, and those it
+    keeps open between its uses (`Catalog.kept`)."""
 
     def __init__(self) -> None:
         self.catalogs: list[Catalog] = []
+        self.kept: list[Catalog] = []
 
 
 _held = _Held()
@@ -126,6 +128,14 @@ def held_catalog() -> str | None:
     or None. Another thread's does not count: a connection belongs to its thread."""
     # one whose connection is closed is what an interrupt between two steps left here
     return next((c.path.name for c in _held.catalogs if c._con is not None), None)
+
+
+def close_kept() -> None:
+    """Close what this thread keeps open (`Catalog.kept`) until its next use, which opens it again.
+    For who moves a catalog's folder while its own call goes on: Windows moves none that has an
+    open file, and elsewhere the next write would go to the file that was moved."""
+    for catalog in _held.kept:
+        catalog.close()
 
 
 class Catalog:
@@ -185,6 +195,18 @@ class Catalog:
         if self._con is not None:
             self._con.close()
             self._con = None
+
+    @contextmanager
+    def kept(self) -> Iterator[Self]:
+        """Open from its first use in the block to the block's end, for uses that other work comes
+        between: to open and close it takes longer than a short statement. Between two uses it has
+        no transaction, so other processes read and write it, and see each write at once."""
+        _held.kept.append(self)
+        try:
+            yield self
+        finally:
+            _held.kept.remove(self)
+            self.close()
 
     # -- a restore --------------------------------------------------------------------------
 

@@ -945,6 +945,36 @@ def test_a_closed_catalog_holds_no_file_open(path):
     assert not path.parent.exists()
 
 
+def test_a_kept_catalog_is_opened_once_and_locks_nothing_between_its_uses(path, quick_busy):
+    with Probe(path).kept() as kept:
+        assert not path.exists()  # from its first use on
+        kept.execute("INSERT INTO a (v) VALUES ('mine')")
+        connection = kept._con
+        with Probe(path) as other:  # another connection sees each write at once, and writes
+            assert other.query("SELECT v FROM a") == [{"v": "mine"}]
+            with other.transaction():
+                other.execute("INSERT INTO a (v) VALUES ('theirs')")
+        assert [r["v"] for r in kept.query("SELECT v FROM a ORDER BY id")] == ["mine", "theirs"]
+        assert kept._con is connection
+    assert kept._con is None
+    path.rename(path.with_name("moved"))  # Windows refuses while it is open
+
+
+def test_who_moves_a_kept_catalog_closes_it_and_its_next_use_opens_it_again(path):
+    elsewhere = []
+    with Probe(path).kept() as kept, pytest.raises(RuntimeError):
+        kept.execute("INSERT INTO a (v) VALUES ('old')")
+        thread = threading.Thread(target=lambda: elsewhere.append(catalog_module.close_kept()))
+        thread.start()
+        thread.join()
+        assert elsewhere and kept._con is not None  # each thread's own
+        catalog_module.close_kept()
+        path.rename(path.with_name("old"))
+        assert kept.query("SELECT v FROM a") == []  # the one that is there now
+        raise RuntimeError
+    assert kept._con is None and not catalog_module._held.kept
+
+
 def test_the_base_catalog_holds_no_domain_tables(path):
     with Catalog(path) as cat:
         assert cat.query("SELECT name FROM sqlite_master") == []
