@@ -6785,6 +6785,22 @@ recorded run.
     form, with `json_valid` before all, took twice the memory. *Measured:* on a million rows of 200
     characters a `json_get` takes 0.25 s, and took 0.06 s; when each row has a long number, 0.6 to
     1.6 s. Rows of 40 kB need the memory they did.
+  - **`parse_json` reads the whole text in the same way** *(call, 2026-12-25)*: DuckDB's `json` rounds
+    a number too, and takes and refuses the same texts. Now a text that is no JSON is `JSON_INVALID`,
+    with the number of rows, and every digit stays. All else is as `json` gives it, blanks left out:
+    a pipeline that stored, compared or hashed the result gets another text only where digits were
+    lost. So each long number is asked about on its own: `19.9900000000000000` loses nothing and stays
+    `19.99`, as `json` writes it. *Rejected:* `CAST(x AS JSON)`, which is simpler and faster (0.06 s
+    for a million rows) and keeps the text as it is: with its blanks each stored result would change,
+    and two texts that differ only in blanks would no longer be the same. *Rejected:* every number of
+    16 signs and more as the text has it, as in `json_get`: it changes `19.9900000000000000` and
+    `1.2345678901234567e5`, which lost nothing, and saves 0.6 s of the 2.4 s below. A key twice stays
+    there twice, as nothing is taken. Whether a number loses digits is asked before the text is gone
+    over with marks: most long numbers are floats that a program wrote with no more digits than they
+    need, and the marks took four times the memory, 2 GiB for lists of 1,536 floats, which is all that
+    a step has. *Measured:* a million rows of 200 characters take 0.3 s, and took 0.1 s; when each row
+    has a number that would lose digits, 2.4 s, and one that is only long, 0.9 s. 16,384 lists of 1,536
+    floats take 22 s, and took 3 s, in the same 0.5 GiB.
   - **Toft's own SQL raises them** with DuckDB's `error('...')`, and `Compiled.raises` lists
     what it may raise, so `sql_error` keeps those words and no others: a query a person wrote can
     raise any text, a row's value too.
