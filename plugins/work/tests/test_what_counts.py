@@ -229,8 +229,8 @@ CASES: dict[str, tuple[Callable[[Session], str], Call, Call | None]] = {
 }  # fmt: skip
 # What makes a new thing, which was in no initiative before.
 MAKES = {
-    "docs.add", "docs.library_add", "docs.library_put", "docs.new", "storage.create",
-    "work.add", "work.create", "work.initiative_create",
+    "docs.add", "docs.library_add", "docs.library_put", "docs.new", "docs.start_project",
+    "storage.create", "work.add", "work.create", "work.create_for", "work.initiative_create",
 }  # fmt: skip
 # What only another module calls, once it has changed something: a pipeline's run, for a table its
 # job wrote (`tests/unit/runtimes/test_pipeline_jobs.py`).
@@ -239,7 +239,8 @@ CALLED_FOR_A_CHANGE = {"dataset.register"}
 NAMES_NOTHING = (
     "db.*", "docs.draft", "files.*", "httpapi.*", "lookups.*", "mail.*", "pipeline.prepare",
     "storage.add",
-    "storage.approve_secrets", "storage.build", "storage.command", "storage.copy_in",
+    "storage.approve_secrets", "storage.build", "storage.clear_begun", "storage.command",
+    "storage.context", "storage.copy_in",
     "storage.debug", "storage.format", "storage.git", "storage.lock", "storage.mkdir",
     "storage.project_reset", "storage.project_update", "storage.python_pin", "storage.remove",
     "storage.run", "storage.sync", "storage.upgrade", "storage.uv", "storage.write_file",

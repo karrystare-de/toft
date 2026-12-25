@@ -87,6 +87,7 @@ _SAID = {
     "docs.daily": _MADE,
     "docs.library_add": _ADDED,
     "docs.library_put": _ADDED,
+    "docs.start_project": _MADE,  # it names the project
     "storage.create": _MADE,
     "pipeline.run": ("ran", "ran"),
 }

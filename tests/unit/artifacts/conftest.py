@@ -2,7 +2,8 @@
 with two stand-ins registered beside them, and a session in acme.
 
 - `maker` declares the artifact types `report`, `note` and `entry` (whose names may be shared),
-  `other` declares `report`, and `writer` declares `document`, as docs does;
+  `other` declares `report`, and `writer` declares `document`, as docs does. A `report` has a
+  stage, and of the documents a `design` has one;
   `<module>.call` child-dispatches any operation (`op`, `args`), so its caller is real.
 - `maker.touch` reports the artifacts it is given as touched (`ids`), as an operation that
   reads or writes them does: an S0 read, so it also runs at personal from a tenant session.
@@ -25,7 +26,7 @@ from toft import modules
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
-from toft.dispatch import Handler, ModuleSpec, Outcome, Request
+from toft.dispatch import Handler, ModuleSpec, Outcome, Request, Staged
 from toft.session import Session
 
 MARKER = "hunter2-marker-secret"  # a secret: it must reach no byte of a catalog
@@ -45,7 +46,12 @@ class TouchParams(Params):
     ids: list[str] = field(default_factory=list, metadata={"help": "What it touched."})
 
 
-def stand_in(name: str, types: tuple[str, ...], shared: tuple[str, ...] = ()) -> ModuleSpec:
+def stand_in(
+    name: str,
+    types: tuple[str, ...],
+    shared: tuple[str, ...] = (),
+    stages: dict[str, Staged] | None = None,
+) -> ModuleSpec:
     """A module whose `<name>.call` child-dispatches an operation, so `caller` is real."""
 
     class Call(Handler):
@@ -67,12 +73,19 @@ def stand_in(name: str, types: tuple[str, ...], shared: tuple[str, ...] = ()) ->
             return Outcome(artifacts=tuple(request.params.ids))
 
     Call.name, Touch.name = f"{name}.call", f"{name}.touch"
-    return ModuleSpec(name, ModuleConfig, (Call, Touch), artifact_types=types, shared_names=shared)
+    return ModuleSpec(
+        name, ModuleConfig, (Call, Touch), artifact_types=types, shared_names=shared,
+        stages=stages or {},
+    )  # fmt: skip
 
 
-MAKER = stand_in("maker", ("report", "note", "entry"), shared=("entry",))
-OTHER = stand_in("other", ("report",))
-WRITER = stand_in("writer", ("document", "library_file"))
+MAKER = stand_in(
+    "maker", ("report", "note", "entry"), shared=("entry",), stages={"report": Staged()}
+)
+OTHER = stand_in("other", ("report",), stages={"report": Staged()})
+WRITER = stand_in(
+    "writer", ("document", "library_file"), stages={"document": Staged(kinds=("design",))}
+)
 
 
 @pytest.fixture(autouse=True)

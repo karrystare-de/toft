@@ -63,7 +63,7 @@ def test_each_filter_leaves_what_it_says(s, personal):
     new(personal, "Mine", "orders", kind="idea", tags=["me"])
     a = new(s, "A", "orders", kind="design", tags=["oracle/scn"])
     b = new(s, "B", "orders", kind="note", tags=["q3"])
-    ok(s.dispatch("docs.set_fields", doc=a, fields={"stage": "building"}))
+    s.dispatch("docs.set_fields", doc=a, fields={"stage": "building"}).raise_for_error()
     with closing(sqlite3.connect(catalog_file(module="artifacts"))) as con:
         con.execute("UPDATE artifacts SET updated_at = '2020-01-01T00:00:00.000+00:00' "
                     "WHERE id = ?", (b,))  # fmt: skip

@@ -7,7 +7,7 @@ import type { GraphAnswer } from '../src/graph/shapes'
 import type { ArtifactCount, ArtifactPage, Found, Hits, Saved, Words } from '../src/screens/artifacts/shapes'
 import type { Carried, Day, Started as LogStarted } from '../src/screens/daily/shapes'
 import type { Offered } from '../src/screens/designs/initiatives'
-import type { Counts as DesignCounts, Design, Library as Designs, Templates } from '../src/screens/designs/shapes'
+import type { Counts as DesignCounts, Design, Library as Designs, ProjectMade, Templates } from '../src/screens/designs/shapes'
 import type { Aside, Diff, Document, Drafted, Found as Documents, Named, Renamed, Saved as Kept, Versions, Words as DocumentWords } from '../src/screens/documents/shapes'
 import type { Counts as InitiativeCounts, Found as Initiatives, In, Linked, StatusSet as InitiativeSet, Whole as Initiative } from '../src/screens/initiatives/initiatives'
 import type { Call, Listed, Past } from '../src/screens/promote/shapes'
@@ -16,6 +16,7 @@ import type { Begun, Form, Made, Problem, Started } from '../src/screens/search/
 import type { Operation } from '../src/screens/search/operations'
 import type { BegunRows, Diff as SqlDiff, LastRuns, Library, QueryAnswer, Told as RowsTold } from '../src/screens/queries/shapes'
 import type { Answer as JobAnswer, Fact, Lakes, Last, Link, Table, Versions as TableVersions } from '../src/screens/lakes/shapes'
+import type { Beside, State as NotebooksState } from '../src/screens/notebooks/shapes'
 import type { Added, Found as LibraryFound, LibraryFile, Lines, Looked, Plan, Shown } from '../src/screens/library/shapes'
 import type { Answer as PipelineAnswer, Diff as PipelineDiff, Listed as Pipelines, Pipeline, Revisions, Runs as PipelineRuns } from '../src/screens/pipelines/shapes'
 import type { Backups, Folder, Look, OneScope, Scopes, Used } from '../src/screens/storage/shapes'
@@ -239,6 +240,15 @@ interface Real {
     unlinked: Linked & Warned
     refused: { error: Issue }
   }
+  notebooks: {
+    none: NotebooksState & Warned
+    running: NotebooksState & Warned
+    silent: NotebooksState & Warned
+    stopped: NotebooksState & Warned
+    not_installed: { error: Issue }
+    alone: Beside & Warned
+    beside: Beside & Warned
+  }
   pipelines: {
     list: Pipelines & Warned
     count: { pipelines: number; failed: number } & Warned
@@ -254,6 +264,18 @@ interface Real {
     ran: PipelineAnswer
     refused: PipelineAnswer
     forgotten: { error: Issue }
+  }
+  starts: {
+    kinds: string[]
+    design: Design & Warned
+    document: Document & Warned
+    page: Omit<ArtifactPage, 'links'> & { links: object[] } & Warned
+    stopped: Design & Warned
+    name_taken: { error: Issue }
+    name_invalid: { error: Issue }
+    text_changed: { error: Issue }
+    started: ProjectMade & Warned
+    started_page: Omit<ArtifactPage, 'links'> & { links: object[] } & Warned
   }
   vault: {
     list: { profiles: SavedProfile[] } & Warned

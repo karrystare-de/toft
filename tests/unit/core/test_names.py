@@ -215,3 +215,23 @@ def test_a_row_name_that_breaks_the_pattern_is_refused_with_it_in_the_hint(name)
     assert names.ROW_NAME_RULE in e.hint and "Windows" not in e.hint
     if isinstance(name, str) and name:
         assert name not in e.message  # what was typed may be anything
+
+
+@pytest.mark.parametrize(
+    ("text", "name"),
+    [
+        ("Orders extract", "orders-extract"),
+        ("Orders extract, by SCN (v2)", "orders-extract-by-scn-v2"),
+        ("  --Orders__/ extract.. ", "orders-extract"),
+        ("Đơn hàng: tháng 5", "don-hang-thang-5"),
+        ("Straße & Café", "strasse-cafe"),
+        ("CON", "con-1"),
+        ("注文", ""),
+        ("", ""),
+        ("a" * 300, "a" * 60),
+        ("word " * 30, "word-" * 11 + "word"),
+    ],
+)
+def test_kebab_case_of_a_title(text, name):
+    assert names.kebab(text) == name
+    assert not name or names.is_segment(name)

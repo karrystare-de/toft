@@ -26,10 +26,10 @@ def s(home) -> Iterator[Session]:
         made["later"] = reg(me, "Later", type_="note")
     with Session("acme") as session:
         made["b"] = reg(session, "b", tags=["ops"], kind="Design", classification="internal")
-        made["a"] = reg(session, "A", type_="note", tags=["ops/daily", "q3"], description="Straße")
+        about = {"tags": ["ops/daily", "q3"], "description": "Straße", "stage": "captured"}
+        made["a"] = reg(session, "A", type_="note", **about)
         made["c"] = reg(session, "c", kind="note")
         ok(session.dispatch("artifacts.set_stage", id=made["b"], stage="building"))
-        ok(session.dispatch("artifacts.set_stage", id=made["a"], stage="captured"))
         ok(session.dispatch("artifacts.set_status", id=made["c"], status="archived"))
         for level, names in (("personal", ("mine", "later")), ("acme", ("b", "a", "c"))):
             with ArtifactCatalog.for_tenant(TenantContext.at(toft_home(), level)) as catalog:

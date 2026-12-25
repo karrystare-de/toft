@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.titles import of_title
 from toft_docs.documents import RENAME, Document, Documents
@@ -78,18 +79,20 @@ def activate(documents: Documents, id_: str, title: str, otherwise: str) -> None
         raise taken(documents, title, otherwise) from None
 
 
-def set_stage(documents: Documents, found: Document, stage: str) -> None:
+def set_stage(documents: Documents, found: Document, stage: str) -> tuple[Issue, ...]:
     """Set the document's stage, which makes an archived one active: DOCUMENT_EXISTS when
-    another active one has its title."""
+    another active one has its title. What is still open of a design that is moved ahead comes
+    back as warnings."""
     documents.with_title(found.title)  # a refusal would name the one that has it
     if found.about["status"] != "active":
         give(documents, found.title)
     try:
-        documents.context.dispatch("artifacts.set_stage", id=found.id, stage=stage)
+        moved = documents.context.dispatch("artifacts.set_stage", id=found.id, stage=stage)
     except HandlerError as exc:
         if exc.code != "ARTIFACT_EXISTS":
             raise
         raise taken(documents, found.title, RENAME.format(id=found.id)) from None
+    return moved.warnings
 
 
 def first_stage(documents: Documents, found: Document) -> None:

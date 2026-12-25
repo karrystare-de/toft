@@ -237,7 +237,7 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
     which came later, with the Tools screen. Its documents have no search index and no links by
     name, and its artifacts no former names: those came with ticket 52. Nor has it daily logs,
     which came with ticket 55, nor what is kept of a design beside its text (ticket 62), nor a
-    library, which came with ticket 53."""
+    library, which came with ticket 53, nor projects started from a design (ticket 63)."""
     orders = new(filled, "Orders")
     a = new(filled, "A", "alpha, see [[Orders]]")
     query = {"name": "orders", "engine": "sqlite"}
@@ -257,6 +257,7 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
             f"ALTER TABLE revisions DROP COLUMN {c}" for c in ("added", "removed", "changed")
         ],
         "docs": [
+            "DROP TABLE starts",
             "DROP TABLE documents_search",
             "DROP VIEW last_texts",
             "DROP TABLE mentions",
@@ -271,7 +272,7 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
         ],
         "artifacts": ["DROP TABLE former_names", "DELETE FROM links WHERE type = 'mentions'"],
     }
-    migrations = {"runs": 3, "docs": 4}  # how many the steps take back, where it is not one
+    migrations = {"runs": 3, "docs": 5}  # how many the steps take back, where it is not one
     manifest = json.loads((place() / name / "backup.json").read_bytes())
     versions = {}
     for catalog in manifest["catalogs"]:

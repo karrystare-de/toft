@@ -1,15 +1,20 @@
 // The changes a page makes: each a run of its own, with a notice whose Undo takes back that change
 // alone (the `undo` of the module that made it), and one at a time.
 import { onBeforeUnmount, ref, shallowRef } from 'vue'
-import { type Failure, inLevel, post } from './api'
+import { type Failure, inLevel, post, warningsIn } from './api'
 import { attempt, changed, partly, tell, tellFailure } from './notices'
 
-/** What a change says: the run that `changes/RUN_ID/undo` takes back, when it can be. */
+/** What a change says: the run that `changes/RUN_ID/undo` takes back, when it can be; or which
+ * operation this one took back itself. */
 export interface Changed {
   undo?: string | null
+  undone?: string
   /** Of a change to many: how many it left as they are. Its warnings say why. */
   left?: number
 }
+/** `answer` without the warnings that the reader was shown before it was made. */
+export const butFor = <Answer>(known: readonly string[], answer: Answer): Answer =>
+  (known.length ? { ...answer, warnings: warningsIn(answer).filter(({ code }) => !known.includes(code)) } : answer)
 /** What was done, in words: said before the answer comes, or made of it. */
 type Said<Answer> = string | ((answer: Answer) => string)
 type Body = object | (() => Promise<object>)
@@ -66,31 +71,31 @@ export function useChanges(level: () => string, then: () => Promise<unknown>) {
 
   /** Do one: true when it was done. `what` says what was done, and by which operation; `refused`
    * shows why not in place of a notice. A `body` that has to be made first can do something before
-   * it, and when that fails nothing is changed. */
+   * it, and when that fails nothing is changed. `known`: warnings that were shown already. */
   const change = async <Answer extends Changed>(
-    path: string[], body: Body, what: Said<Answer>, refused?: (failure: Failure) => void,
-  ): Promise<boolean> => await alone(() => inTurn(path, body, what, refused)) ?? false
+    path: string[], body: Body, what: Said<Answer>, refused?: (failure: Failure) => void, known: readonly string[] = [],
+  ): Promise<boolean> => await alone(() => inTurn(path, body, what, refused, known)) ?? false
 
   /** The same after the one that is being made, and never instead of it: for what nobody does
    * twice by a slip of the hand, such as a text they typed or a card they moved. */
   function inTurn<Answer extends Changed>(
-    path: string[], body: Body, what: Said<Answer>, refused?: (failure: Failure) => void,
+    path: string[], body: Body, what: Said<Answer>, refused?: (failure: Failure) => void, known: readonly string[] = [],
   ): Promise<boolean> {
     const there = level() // where it was made, wherever the reader is by the time of an undo
-    return queued(() => make(there, path, body, what, refused))
+    return queued(() => make(there, path, body, what, refused, known))
   }
   async function make<Answer extends Changed>(
-    there: string, path: string[], body: Body, what: Said<Answer>, refused?: (failure: Failure) => void,
+    there: string, path: string[], body: Body, what: Said<Answer>, refused: ((failure: Failure) => void) | undefined, known: readonly string[],
   ): Promise<boolean> {
     let said = ''
     let run: string | null | undefined
+    let undone: string | undefined
     let left = 0
     const done = await attempt(async () => {
       const answer = await post<Answer>(inLevel(there, ...path), typeof body === 'function' ? await body() : body)
-      run = answer.undo
-      left = answer.left ?? 0
+      ;({ undo: run, undone, left = 0 } = answer)
       said = typeof what === 'string' ? what : what(answer)
-      return answer
+      return butFor(known, answer)
     }, refused)
     if (done && run) {
       const id = run
@@ -99,7 +104,7 @@ export function useChanges(level: () => string, then: () => Promise<unknown>) {
       if (left) partly(said, [], undo)
       else changed(said, undo)
     } else if (done && left) partly(said, [])
-    else if (done) tell('Nothing changed: it was so already.')
+    else if (done) tell(undone ? said : 'Nothing changed: it was so already.')
     await then()
     return done
   }

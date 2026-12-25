@@ -11,7 +11,7 @@ a repeating task's `done` takes the next one away again, and nothing of the owne
 
 The last `CHANGES_KEPT` are kept, each once and for an hour: what one replaced may be a secret
 typed by mistake. The next change erases those whose hour is over. A change another module's
-operation asked for is that module's to take back."""
+operation asked for is that module's to take back, by the run it named (`toft_work.many`)."""
 
 from __future__ import annotations
 
@@ -44,11 +44,15 @@ from toft_work.titled import Titled, refuse_archived
 
 @contextmanager
 def changing(
-    catalog: WorkCatalog, request: Request[Any], making: Making | None = None
+    catalog: WorkCatalog,
+    request: Request[Any],
+    making: Making | None = None,
+    *,
+    kept_as: str | None = None,
 ) -> Iterator[Journal]:
     """One transaction of `request`'s, with what it replaces kept for undo when the owner made
-    the call; what it was `making` is made with it. Dispatch nothing in it: it holds the catalog's
-    lock."""
+    the call, or as the change of the run `kept_as`; what it was `making` is made with it. Dispatch
+    nothing in it: it holds the catalog's lock."""
     now = clock.now()
     with catalog.transaction():
         erased = catalog.forget_changes()
@@ -59,8 +63,9 @@ def changing(
             catalog.journal = None
         if making is not None:
             making.end(catalog)
-        if journal and request.caller is None:
-            catalog.keep_change(request.run_id, request.operation, stamp(now), journal)
+        run = request.run_id if request.caller is None else kept_as
+        if journal and run is not None:
+            catalog.keep_change(run, request.operation, stamp(now), journal)
     if erased:
         catalog.empty_log()
 
@@ -179,13 +184,10 @@ def take_back(catalog: WorkCatalog, what: Journal, marks: Mapping[str, Any]) -> 
     """Put back what a change replaced; CHANGED_SINCE when a task or an initiative isn't as the
     change left it, or one that it made has other `marks` than it had then."""
     rows = catalog.either({*what.rows, *what.made})
-    for id_, mark in what.made.items():
-        row = rows.get(id_)
-        if row is None:
-            raise changed_since("what it made is gone")
-        others = [sub for sub in catalog.subtasks(id_) if sub.id not in what.made]
-        if row.edit != 1 or others or marks.get(id_) != mark:
-            raise worked_on(row, what.made)
+    if what.made.keys() - rows.keys():
+        raise changed_since("what it made is gone")
+    for row in changed_ones(catalog, what.made, rows, marks):
+        raise worked_on(row, what.made)
     for id_, columns in what.rows.items():
         if (row := rows.get(id_)) is None:
             raise changed_since("what it changed is gone")
@@ -200,6 +202,20 @@ def take_back(catalog: WorkCatalog, what: Journal, marks: Mapping[str, Any]) -> 
                                     "changed again")  # fmt: skip
         catalog.change(row, **{column: before for column, (before, _) in columns.items()})
     catalog.delete(what.made)
+
+
+def changed_ones[R: (Row, TaskRow)](
+    catalog: WorkCatalog, made: Mapping[str, Any], rows: Mapping[str, R], marks: Mapping[str, Any]
+) -> Iterator[R]:
+    """Those of what a change `made`, each with what artifacts held on it then, to which anything
+    was done since, here or by another door; `rows` are there still, with those `marks`."""
+    for id_, mark in made.items():
+        row = rows.get(id_)
+        if row is None:
+            continue
+        others = [sub for sub in catalog.subtasks(id_) if sub.id not in made]
+        if row.edit != 1 or others or marks.get(id_) != mark:
+            yield row
 
 
 def worked_on(row: Row, made: Collection[str]) -> HandlerError:

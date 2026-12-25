@@ -140,9 +140,11 @@ def artifacts_of(browser: Browser, s: Session) -> dict[str, Any]:
         )
     )
     raw = next(a["id"] for a in get("artifacts?text=raw")["artifacts"])
+    with ArtifactCatalog.for_tenant(TenantContext.at(toft_home(), "acme")) as catalog:
+        catalog.change(sales, stage="building")  # as an earlier toft let a folder have one
     for operation, params in (
         ("tag", {"id": sales, "tags": ["orders", "orders/eu"]}),
-        ("set_stage", {"id": sales, "stage": "building"}),
+        ("describe", {"id": sales, "text": "What the <b>sales</b> reports are made of."}),
         ("link", {"source": sales, "type": "derived_from", "target": raw}),
         ("link", {"source": old, "type": "references", "target": sales}),
         ("set_status", {"id": old, "status": "superseded", "superseded_by": sales}),
@@ -456,6 +458,50 @@ def designs_of(browser: Browser) -> dict[str, Any]:
         "design": browser.get(f"{at}/{doc}").json(),
         "document": browser.get(f"/api/levels/acme/documents/{doc}").json(),
         "of_personal": browser.get(f"{at}/personal%3A{theirs}").json(),
+    }
+
+
+def starts_of(browser: Browser) -> dict[str, Any]:
+    """What is said as a project is started from a design with two open questions."""
+    at, text = "/api/levels/acme/", "- [ ] Which <b>schema</b>?\n- [x] Who owns it\n- [ ] UTC?\n"
+    given = {"title": "Refunds feed", "text": f"## Open questions\n\n{text}", "template": "api"}
+    design = browser.post(f"{at}documents/new", given).json()["id"]
+    with Session("personal", opened_by="script") as mine:
+        note = mine.dispatch("docs.new", title="What Ana <i>said</i>", text="Of refunds.\n")
+        task = mine.dispatch("work.create", title="Ask for a raise")
+        its = [one.raise_for_error().report["id"] for one in (note, task)]
+    for one in its:
+        link = {"type": "references", "target": f"personal:{one}"}
+        assert browser.post(f"{at}artifacts/{design}/link", link).status == 200
+    before = browser.get(f"{at}designs/{design}").json()
+
+    def start(**given: Any) -> Any:
+        return browser.post(f"{at}designs/{design}/start", {"base": before["edit"], **given}).json()
+
+    def stopped() -> Any:
+        """The design's page when a kill came before the last step, the context package."""
+        kept = toft_home() / "tenants/acme/catalogs/docs.sqlite"
+        with closing(sqlite3.connect(kept)) as con:
+            was = "UPDATE starts SET state = ?, process = ?"
+            with con:
+                con.execute(was, ("making", "of a process that is gone"))
+            said = browser.get(f"{at}designs/{design}").json()
+            with con:
+                con.execute(was, ("made", "of a process that is gone"))
+        return said
+
+    fields = browser.get(f"{at}commands/docs.start_project").json()["fields"]
+    return {
+        "kinds": next(one["choices"] for one in fields if one["name"] == "kind"),
+        "design": before,
+        "document": browser.get(f"{at}documents/{design}").json(),
+        "page": browser.get(f"{at}artifacts/{design}").json(),
+        "name_taken": start(name="orders-lake"),
+        "name_invalid": start(name="Refunds feed"),
+        "text_changed": start(base=99),
+        "started": start(leave_out=[before["questions"][0]["line"]], bring=[f"personal:{its[0]}"]),
+        "started_page": browser.get(f"{at}artifacts/{design}").json(),
+        "stopped": stopped(),
     }
 
 
@@ -1116,8 +1162,45 @@ def daily_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any
         }
 
 
+def notebooks_of(browser: Browser, start_job, machine, monkeypatch) -> dict[str, Any]:
+    """What is said of a level's JupyterLab: none runs, one does, one gives no answer now, one was
+    stopped, and none can; and beside a notebook that is open there: no session, and one with a
+    job that runs and one cancelled, and another one in VS Code."""
+    at = "/api/levels/acme/"
+
+    def get(path: str) -> Any:
+        return browser.get(at + path).json()
+
+    folder = toft_home() / "tenants/acme/files/notebooks"
+    said = {"none": get("notebooks"), "alone": get("notebooks/beside?notebook=a.ipynb")}
+    with Session("acme", "dev") as s:
+        s.dispatch("notebook.start").raise_for_error()
+        began = datetime(2026, 12, 22, 8, 12, tzinfo=UTC).timestamp()
+        os.utime(toft_home() / "tenants/acme/temp/notebook/jpserver-77.json", (began, began))
+        said["running"] = get("notebooks")
+        machine.jupyter.silent.add(77)
+        said["silent"] = get("notebooks")
+        machine.jupyter.silent.clear()
+        s.dispatch("notebook.stop").raise_for_error()
+        said["stopped"] = get("notebooks")
+    machine.missing.add("jupyterlab")
+    said["not_installed"] = get("notebooks")
+    opened = []
+    for notebook in ("q3/orders.ipynb", "load <b>2.ipynb"):
+        monkeypatch.setenv("JPY_SESSION_NAME", str(folder / notebook))
+        opened.append(Session("acme", "dev"))
+    monkeypatch.delenv("JPY_SESSION_NAME")
+    with opened[0] as mine, opened[1] as other:
+        cancelled, _ = start_job(mine), start_job(mine)
+        mine.dispatch("runs.cancel", run_id=cancelled.run_id).raise_for_error()
+        start_job(other)
+        said["beside"] = get("notebooks/beside?notebook=q3/orders.ipynb")
+    text = json.dumps(said).replace(json.dumps(str(folder))[1:-1], "/home/me/toft/notebooks")
+    return json.loads(text.replace("notebooks\\\\", "notebooks/").replace("q3\\\\", "q3/"))
+
+
 @pytest.fixture
-def answers(tmp_path, start_job, gone_session, monkeypatch) -> dict[str, Any]:
+def answers(tmp_path, start_job, gone_session, monkeypatch, notebook_machine) -> dict[str, Any]:
     """What the console answers of a level with a run of each kind."""
     make_tenants("acme", "old")
     with TenantCommands() as commands:
@@ -1184,7 +1267,9 @@ def answers(tmp_path, start_job, gone_session, monkeypatch) -> dict[str, Any]:
                 "library": library_of(browser, tmp_path / "files"),
                 "pipelines": pipelines_of(),
                 "vault": vault_of(tmp_path / "vault"),
-                "many": many_of(browser),  # the last: the other ids stay as they were
+                "notebooks": notebooks_of(browser, start_job, notebook_machine, monkeypatch),
+                "starts": starts_of(browser),
+                "many": many_of(browser),  # the last, so the other ids stay as they were
             }
         )
 

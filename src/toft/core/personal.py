@@ -6,16 +6,22 @@ session reads personal, read-only, and never changes it (`personal_read_only`,
 A tenant reads personal's catalog read-only, so it never brings an older one up to date:
 `personal_catalog` then says so (CATALOG_OUTDATED, with the command that does), and a read
 of every level leaves personal out with that warning, while a read of one of personal's
-things stops with it."""
+things stops with it.
+
+Nothing of personal's leaves it for a tenant unless the owner says so of that very thing
+(`linked_personal`, `picked`)."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import unicodedata
+from collections import Counter
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.names import validate_row_name
+from toft.core.shell import quoted
 
 if TYPE_CHECKING:
     from toft.core.catalog import Catalog
@@ -157,3 +163,77 @@ def read_levels[C: Catalog](
             continue
         with catalog:
             yield LevelRead(personal, catalog)
+
+
+# -- what the owner picks of personal's, to copy into a tenant ---------------------------------
+
+PERSONAL_LEFT_OUT = "CONTEXT_PERSONAL_LEFT_OUT"
+SHOWN = 5  # titles that it names
+COPIED = ("document", "task")  # what a project's context package can have a copy of
+
+
+def linked_personal(links: Iterable[Mapping[str, Any]]) -> list[dict[str, str]]:
+    """Of the lines of `artifacts.linked`, as a tenant sees them: personal's documents and tasks
+    they lead to, each once. Its id, its type, its title, and the `name` a call takes for it, which
+    is its title unless two have that. What only `mentions` something is not linked to it, and what
+    is put away is not offered."""
+    found = {
+        one["id"]: (one["end_type"], own_part(one["name"]))
+        for one in links
+        if personal_part(one["id"]) is not None
+        and one["end_type"] in COPIED
+        and one["type"] != "mentions"
+        and one["status"] == "active"
+    }
+    many = Counter(_key(title) for _, title in found.values())
+    return [
+        {"id": id_, "type": type_, "title": title, "name": title if many[_key(title)] == 1 else id_}
+        for id_, (type_, title) in found.items()
+    ]
+
+
+def picked(names: Iterable[str], among: Sequence[Mapping[str, str]], what: str) -> list[str]:
+    """The ids of those `among` (`linked_personal`) that `names` name, each by its title, with or
+    without `personal:`, or its id. PERSONAL_NOT_LINKED for one that is none, or that two have;
+    `what`: what they are linked to."""
+    ids = []
+    for name in names:
+        said = _key(own_part(name))
+        its = [
+            one["id"]
+            for one in among
+            if name in (one["id"], own_part(one["id"])) or said == _key(one["title"])
+        ]
+        if len(its) != 1:
+            why = "more than one" if its else "no document or task"
+            can = [one["name"] for one in among]
+            near = did_you_mean(own_part(name), can)
+            every = f"These can be brought: {', '.join(can)}." if can else "None is linked to it."
+            raise HandlerError(
+                ErrorCategory.NOT_FOUND,
+                "PERSONAL_NOT_LINKED",
+                f"{why} of personal's that is linked to {what} has one of the names given",
+                " ".join(filter(None, [near, every, "One of two with the same title is named by "
+                                       "its id." if its else ""])),
+            )  # fmt: skip
+        ids += its
+    return list(dict.fromkeys(ids))
+
+
+def not_copied(left: Sequence[Mapping[str, str]], project: str, bring: str) -> HandlerError:
+    """What a warning says of the ones that were not picked (`left`), with the command that brings
+    one: `bring` and its name."""
+    names = ", ".join(f"“{one['title']}”" for one in left[:SHOWN])
+    more = f" and {len(left) - SHOWN} more" if len(left) > SHOWN else ""
+    its = "1 document or task" if len(left) == 1 else f"{len(left)} documents and tasks"
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        PERSONAL_LEFT_OUT,
+        f"{its} of personal's linked to {project} {'is' if len(left) == 1 else 'are'} not copied "
+        f"into the project's folder: {names}{more}",
+        f"Copy one there if you want it: {bring} --bring {quoted(left[0]['name'])}",
+    )
+
+
+def _key(title: str) -> str:
+    return unicodedata.normalize("NFC", title).strip().casefold()

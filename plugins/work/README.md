@@ -17,6 +17,7 @@ Plugin `toft-work` (import `toft_work`), module `work`.
 | `work.add` | main | S1 | Add a task in one line, with a day, a priority and tags at its end if you like. |
 | `work.counts` | main | S0 | Count the level's tasks by status, and those late or due today. |
 | `work.create` | main | S1 | Add a task: what is to be done, and if you like by when and how it repeats. |
+| `work.create_for` | main | S1 | Make the first tasks of a new thing, all of them or none, once (modules only). |
 | `work.doctor` | main | S0 | List what is out of step in the level's tasks and initiatives, or fix it (--repair). |
 | `work.initiative_counts` | main | S0 | Count the level's initiatives by status, and those put away. |
 | `work.initiative_create` | main | S1 | Start an initiative: longer work, with a goal. Its tasks and documents are linked to it. |
@@ -37,6 +38,7 @@ Plugin `toft-work` (import `toft_work`), module `work`.
 | `work.set_status` | main | S1 | Set the status of one task or of several, all of them or none. |
 | `work.show` | main | S0 | Show a task: what it says, its subtasks, its links both ways, and when it comes back. |
 | `work.undo` | main | S1 | Undo one of your last changes to tasks and initiatives. |
+| `work.undo_for` | main | S1 | Take back the tasks that were made for another module's run, once (modules only). |
 | `work.update` | main | S1 | Change what a task says: its title, date, priority, rule, description or parent. |
 
 ## Features
