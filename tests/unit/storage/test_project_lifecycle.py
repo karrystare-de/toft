@@ -28,7 +28,7 @@ from toft.core.programs import find_on_path
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
-from toft.storage import lifecycle, projects, template
+from toft.storage import lifecycle, projects, rebuilding, template
 from toft.storage.catalog import StorageCatalog
 
 from .conftest import Store, err, ok
@@ -526,11 +526,115 @@ def test_a_cache_toft_cannot_remove_stops_the_reset_saying_why(
     from toft.storage import tree
 
     synced(project)
+    put(project / ".ruff_cache/x")
     monkeypatch.setattr(tree, "remove_tree", remove)
     e = err(d.dispatch("storage.project_reset", scope="p"), "RESET_BLOCKED")
-    assert ".venv" in e.message and why in e.message and fix in e.hint
+    assert ".ruff_cache" in e.message and why in e.message and fix in e.hint
     assert str(project) not in e.message and "toft storage project_reset p" in e.hint
-    assert not fake.calls  # no sync over a venv half removed
+    assert not fake.calls and (project / ".venv/pyvenv.cfg").is_file()
+
+
+def test_a_reset_that_cannot_make_a_venv_leaves_the_old_one_as_it_was(d, project, fake):
+    """Without a network, say: the old one works, and there is no other."""
+    synced(project)
+    put(project / ".venv/kept.txt", "old")
+    put(project / ".ruff_cache/x")
+    fake.does["sync"] = lambda call: put(project / ".venv/half.txt")
+    fake.exits["sync"] = 2
+    result = d.dispatch("storage.project_reset", scope="p")
+    e = err(result, "SYNC_FAILED")
+    assert "The venv is the one it had before the reset." in e.hint
+    assert result.report["removed"] == [".ruff_cache"] and result.report["exit_code"] == 2
+    assert (project / ".venv/kept.txt").is_file() and not (project / ".venv/half.txt").exists()
+    fake.does.clear()
+    fake.exits.clear()
+    assert ".venv" in ok(d.dispatch("storage.project_reset", scope="p"))["removed"]
+    assert not (project / ".venv/kept.txt").exists()
+
+
+def test_a_reset_that_is_ended_part_way_brings_the_old_venv_back(d, project, fake, capsys):
+    synced(project)
+    put(project / ".venv/kept.txt", "old")
+
+    def ends(call) -> None:
+        put(project / ".venv/half.txt")
+        raise KeyboardInterrupt
+
+    fake.does["sync"] = ends
+    with pytest.raises(KeyboardInterrupt):
+        d.dispatch("storage.project_reset", scope="p")
+    assert (project / ".venv/kept.txt").is_file() and not (project / ".venv/half.txt").exists()
+    assert "the venv of p is as it was before the reset" in capsys.readouterr().err
+
+
+def test_a_reset_that_died_is_made_good_by_the_next_call(d, project, fake, monkeypatch):
+    synced(project)
+    put(project / ".venv/kept.txt", "old")
+
+    class Died(BaseException):
+        pass
+
+    def dies(call) -> None:
+        put(project / ".venv/half.txt")
+        raise Died
+
+    fake.does["sync"] = dies
+    with monkeypatch.context() as patched:
+        patched.setattr(rebuilding, "_put_back", lambda *args: None)  # it is dead: nothing does
+        with pytest.raises(Died):
+            d.dispatch("storage.project_reset", scope="p")
+    assert not (project / ".venv/kept.txt").exists()
+    fake.does.clear()
+    ok(d.dispatch("storage.lint", scope="p"))
+    assert (project / ".venv/kept.txt").is_file() and not (project / ".venv/half.txt").exists()
+
+
+def test_a_call_on_a_project_that_is_being_reset_waits_for_nothing_and_says_so(d, project, fake):
+    synced(project)
+    said = []
+    fake.does["sync"] = lambda call: said.append(d.dispatch("storage.lint", scope="p"))
+    ok(d.dispatch("storage.project_reset", scope="p"))
+    e = err(said[0], "RESET_RUNNING")
+    assert "being reset" in e.message and "run this again" in e.hint
+
+
+def test_a_venv_in_use_stops_the_reset_with_the_venv_whole(d, project, fake, monkeypatch):
+    synced(project)
+
+    def held(one, to) -> None:
+        error = PermissionError(13, "Access is denied", str(one))
+        error.winerror = 5  # what Windows says when a file in the folder is open
+        raise error
+
+    monkeypatch.setattr(rebuilding, "_rename", held)
+    e = err(d.dispatch("storage.project_reset", scope="p"), "RESET_BLOCKED")
+    assert ".venv of p could not be moved" in e.message and str(project) not in e.message
+    assert "toft storage project_reset p" in e.hint and not fake.calls
+    assert (project / ".venv/pyvenv.cfg").is_file()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="elsewhere an open file stops nothing")
+def test_windows_refuses_a_reset_while_a_file_in_the_venv_is_open(d, project, fake):
+    synced(project)
+    with (project / ".venv/pyvenv.cfg").open("rb"):
+        e = err(d.dispatch("storage.project_reset", scope="p"), "RESET_BLOCKED")
+        assert "a file in it is still open" in e.message and "close it" in e.hint
+    assert (project / ".venv/pyvenv.cfg").is_file() and not fake.calls
+
+
+def test_an_old_venv_that_cannot_be_deleted_is_said_and_goes_with_the_next_reset(
+    d, project, fake, home, monkeypatch
+):
+    synced(project)
+    left = lambda: list((home / "tenants/acme/temp/projects").glob("*/reset/old"))  # noqa: E731
+    with monkeypatch.context() as patched:
+        patched.setattr(rebuilding.tree, "remove_tree", held_open)
+        result = d.dispatch("storage.project_reset", scope="p")
+    ok(result)
+    (warned,) = [w for w in result.warnings if w.code == "OLD_VENV_LEFT"]
+    assert "still open" in warned.message and left()
+    ok(d.dispatch("storage.project_reset", scope="p"))
+    assert not left()
 
 
 def test_a_failed_sync_after_a_reset_is_reported_with_its_exit_code(d, project, fake):
@@ -581,6 +685,9 @@ def test_build_puts_the_distributions_in_dist_offline_without_the_index_variable
     assert fake.argvs == [first, backends, words, offline]  # with its backends, not after
     (call,) = [c for c in fake.calls if c.argv[1] == "build"]
     assert "UV_INDEX_URL" not in call.env  # the project's own code runs in a build
+    # half a wheel in dist/ would look like one, so a build is not cancelled; what comes before is
+    keeps = {c.argv[1]: c.keeps for c in fake.calls}
+    assert keeps["build"] and keeps["sync"] is None
 
 
 def test_building_again_lists_what_it_wrote_over(d, project, fake, syncs):

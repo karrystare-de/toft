@@ -708,6 +708,21 @@ def test_a_handler_using_a_path_it_did_not_get_as_a_scoped_path_is_a_violation(t
     assert all(v.rule is Rule.RAW_PATH and "storage.path" in v.fix for v in found)
 
 
+@pytest.mark.parametrize("call", ["real_path", "resolved"])
+def test_a_real_path_a_handler_asks_for_itself_is_one_it_built(tmp_path, call):
+    """As `os.path.realpath` is, which these stand for."""
+    _main(
+        tmp_path,
+        "a/handlers.py",
+        f"from toft.core.paths import {call}\ndef handle(p):\n    open({call}(p.file))\n",
+    )
+    assert _where(_find(tmp_path)) == [
+        f"src/toft/a/handlers.py:3: builds a path with toft.core.paths.{call}(...)",
+        "src/toft/a/handlers.py:3: opens a file or folder from a value it did not get as a "
+        "ScopedPath (open)",
+    ]
+
+
 SCOPED = (
     "import os\n"
     "from dataclasses import dataclass\n"

@@ -64,8 +64,9 @@ A result shows as a table in a notebook and gives `to_arrow()`.
 | `reset NAME [--dry-run]` | S1 | Rebuild the runtime from its `runtime.toml` (`storage.env_reset`): everything else in its folder is deleted and made again, with newer releases of packages that have no exact version. Its expiry starts again. The dry run lists what would be deleted. |
 | `download [FEATURES...] [--kit K ...] [--package P ...]` | S1 | Fill the package store ahead of time (`storage.env_download`), e.g. before going offline: the wheels the features, kits and packages need, and toft's own. Makes the store if it is missing. When some of them no runtime uses yet, the `note` counts them, says `gc` deletes them `keep_unused_days` after the download, and names the install that keeps them (`toft runtimes install NAME "db[oracle]" ...`). |
 | `list` | S0 | Every runtime from the catalog: status, features and packages (lists in `--json` and `to_arrow()`), how and for whom it was made, when built, when it expires, when last used, the last error's code, and its size on disk (`size`, readable, in the table; `bytes` too in `--json`), from `storage.show --size`. One storage can't measure is a `SIZE_UNKNOWN` warning, whose hint fits why: a half-removed runtime says to finish the remove, a folder that is gone says to remove the runtime. |
-| `show NAME` | S0 | The catalog row, then what storage reads from the runtime: its `runtime.toml`, the installed versions, each package `pinned` or `not pinned` by the workspace lock, and what no longer matches the checkout (`RUNTIME_STALE`); then its last 10 runs (`recent_runs`, from `runs.list --where runtime=NAME`). |
+| `show NAME` | S0 | The catalog row, whose it is (`owner`), whether it is the default one (`is_default`), then what storage reads from the runtime: its `runtime.toml` (its text in `definition`), the installed versions, each package `pinned` or `not pinned` by the workspace lock, and what no longer matches the checkout (`RUNTIME_STALE`); then its last 10 runs (`recent_runs`, from `runs.list --where runtime=NAME`). |
 | `doctor [NAME]` | S0 | Without a name: each runtime's first problem and the package store's size, each with the command that fixes it (see "Maintenance"). With a name: the worker's own doctor in that runtime (`storage.env_doctor`), under a use lock. |
+| `overview` | S0, hidden | Every runtime with whose it is, whether it is the default one and what `doctor` finds wrong with it, but for the sizes, which are slow to count: the console's list. `name` gives one alone. It records no run and makes no catalog. |
 | `test NAME PLUGIN` | S1 | Run a plugin's tests in the runtime (`storage.env_test`), under a use lock; the log goes to the tenant's temp folder. A plugin the checkout lacks is `FEATURE_UNKNOWN`, with the close names. |
 | `remove NAME [--dry-run]` | S2 | Trash the runtime: its scope, its store users, its test logs, its artifact and its row. Refuses `default` (`DEFAULT_RESET_ONLY`). |
 | `gc [--dry-run]` | S1 | Remove expired, unused and orphaned runtimes, finish a remove that stopped, and delete the store's wheels no runtime uses (see "Maintenance"). |
@@ -259,8 +260,10 @@ toft runs cancel RUN_ID       # stop a running job, from any session or a termin
 
 `toft runs cancel RUN_ID` tells the job's worker to stop (the call is interrupted, as Ctrl-C
 would), gives it 5 s, then ends it and what it started, and records the run `cancelled`;
-nothing it would have written is applied. A run that is not a running job is
-`NOT_A_RUNNING_JOB`.
+toft applies nothing that it made, and what it changed itself, in a database say, stays changed.
+A run that is not a running job is `NOT_A_RUNNING_JOB`. A change of a runtime (`create`,
+`install`, `uninstall`, `reset`) is not cancelled (`NOT_CANCELLABLE`): a runtime that is changed only
+in part is broken. It ends by itself.
 
 The trade-off: a crash of main no longer stops its jobs. A job that runs away is stopped
 with `toft runs cancel`, not by closing the notebook.

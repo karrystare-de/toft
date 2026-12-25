@@ -6,7 +6,7 @@ const RUN = '/api/levels/acme/runs/R'
 const run = (more = {}) => ({
   run_id: 'R', operation: 'dataset.load', about: 'sales.orders', status: 'success', module: 'dataset', caller: null,
   parent_run_id: null, tenant: 'acme', level: 'tenant', environment: 'prod', runs_in: 'spark',
-  session_id: 'S', opened_by: 'notebook', notebook: 'D:\\work\\orders.ipynb', job: false,
+  session_id: 'S', opened_by: 'notebook', notebook: 'D:\\work\\orders.ipynb', job: false, can_cancel: false,
   started_at: '2026-12-22T14:00:00.000+00:00', finished_at: '2026-12-22T14:00:07.000+00:00',
   duration: '7s', params: { table: 'sales.orders', columns: ['id', 'amount'] },
   result: { report: { rows: 1200, runtime: 'spark' }, warnings: [], errors: [], metrics: {} },
@@ -101,7 +101,7 @@ describe('a run’s page', () => {
 })
 
 describe('a running job', () => {
-  const RUNNING = { status: 'running', job: true, result: null, finished_at: null }
+  const RUNNING = { status: 'running', job: true, can_cancel: true, result: null, finished_at: null }
 
   it('has its log followed as it writes, then shown as it was kept', async () => {
     let state: object = run(RUNNING)
@@ -155,11 +155,11 @@ describe('a running job', () => {
       [`${RUN}/log`]: log('one\n', { live: true }),
       [`POST ${RUN}/cancel`]: () => {
         state = run({ status: 'cancelled', result: null })
-        return { run_id: 'R', status: 'cancelled' }
+        return { run_id: 'R', operation: 'dataset.load', status: 'cancelled' }
       },
     })
     await page.press('Alt+C')
-    expect(page.the('[role=alertdialog]', '').textContent).toContain('Cancel dataset.load?')
+    expect(page.the('[role=alertdialog]', '').textContent).toMatch(/Cancel dataset\.load\?Its worker is told to stop, and is ended after 5 s.*applies nothing that it made.*Cancel job/s)
     await later(500) // the question takes no key before
     await page.press('Escape')
     expect(page.all('[role=alertdialog]')).toEqual([])
@@ -189,9 +189,27 @@ describe('a running job', () => {
     expect((await show(RUNNING, log('', { live: true }))).the('section.card', 'Result').textContent).not.toContain('So far')
   })
   it('that is no job has nothing to cancel here', async () => {
-    const page = await show({ ...RUNNING, job: false, runs_in: 'main' }, log(null, { note: 'none yet' }))
+    const page = await show({ ...RUNNING, job: false, can_cancel: false, runs_in: 'main' }, log(null, { note: 'none yet' }))
     expect(page.all('button').some((b) => b.textContent?.includes('Cancel job'))).toBe(false)
     expect(page.text).toContain('It runs in main: stop it where it was started')
+  })
+  it('that is a call of the console’s own is cancelled too, while it waits for a program', async () => {
+    const page = await show({ ...RUNNING, job: false, runs_in: 'main' }, log('one\n', { live: true }), {
+      [`POST ${RUN}/cancel`]: { run_id: 'R', operation: 'storage.test', status: 'success' },
+    })
+    expect(page.the('section.card', 'Result').textContent).toContain('It waits for a program')
+    await page.press('Alt+C')
+    expect(page.the('[role=alertdialog]', '').textContent).toMatch(/The program it waits for is ended, with all that it started\. What it wrote stays, but toft puts .*pyproject\.toml.* back.*Cancel run/s)
+    await later(500)
+    await page.press('Enter')
+    expect(page.of('/cancel', 'POST')).toHaveLength(1)
+    // it had come to its end by then, and nobody is told that it was cancelled
+    expect(page.the('[role=status]', '').textContent).toContain('storage.test ended before it could be cancelled: it succeeded.')
+  })
+  it('whose log let its start go offers nothing before what it holds', async () => {
+    const page = await show(RUNNING, log('line 9\n', { live: true, start: 900, end: 907, size: 907, first: 900 }))
+    expect(page.all('button').some((b) => b.textContent?.includes('Earlier'))).toBe(false)
+    expect(shownLog(page)).toContain('no longer held')
   })
 })
 

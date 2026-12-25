@@ -735,13 +735,18 @@ def test_it_is_shown_by_the_name_its_pipeline_has_now(plugin):
             ok(plugin.dispatch("runtimes.show", name=line["name"]))["made_for"],
         }
 
-    assert shown() == {"pipeline:sales"}
+    def owner() -> dict[str, str]:
+        (line,) = ok(plugin.read("runtimes.overview"))["runtimes"]
+        return line["owner"]
+
+    assert shown() == {"pipeline:sales"} and owner() == {"name": "sales", "state": "open"}
     ok(as_(plugin, "pipeline", "artifacts.rename", id=made, name="orders"))
     assert shown() == {"pipeline:orders"}
     # another may have its name once it is archived
     ok(as_(plugin, "pipeline", "artifacts.set_status", id=made, status="archived"))
     assert shown() == {"pipeline:orders (archived)"}
+    assert owner() == {"name": "orders", "state": "archived"}
     ok(as_(plugin, "pipeline", "artifacts.remove", id=made))
-    assert shown() == {f"pipeline:{made}"}
+    assert shown() == {f"pipeline:{made}"} and owner() == {"name": made, "state": "gone"}
     set_row("pipeline-sales", made_for="draft:sales")
     assert shown() == {"draft:sales"}

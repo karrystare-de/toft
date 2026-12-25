@@ -319,6 +319,43 @@ def test_what_the_tenant_does_not_have_is_said_before_and_after(s, personal):
         assert "crm" not in warning.message and "toft lookups copy personal:rate" in warning.hint
 
 
+def test_a_table_that_the_pipeline_makes_is_not_missing_but_its_lake_may_be(s, personal):
+    """The first run makes it, so nobody makes it first; a run makes no lake."""
+    made_table(s, "raw.orders")
+    write = {"op": "write", "inputs": ["s1"], "args": {"table": "out.daily"}}
+    twice = {"op": "write", "inputs": ["s1"], "args": {"table": "out.daily_too"}}
+    pipeline(personal, "daily", write, twice)
+    raw = ("lake_table", "raw.orders", True, None)
+    create = "toft storage create out --kind lake"
+    done = ok(use(s, "personal:daily", dry_run=True))
+    assert lacks(done) == [raw, ("lake", "out", False, create)]
+    said = warned(done, "COPY_NAMES_MISSING")
+    assert "the lake out" in said and create in said and "out.daily" not in said
+
+    ok(s.dispatch("storage.create", scope="out", kind="lake"))
+    done = ok(use(s, "personal:daily"))
+    assert lacks(done) == [raw, ("lake", "out", True, None)] and done.warnings == ()
+    ok(s.dispatch("pipeline.run", name="daily"))
+    done = ok(use(s, "personal:daily", to="again"))
+    assert ("lake_table", "out.daily", True, None) in lacks(done)
+
+
+@pytest.mark.parametrize("mode", [{}, {"mode": "merge", "keys": ["id"]}])
+def test_a_table_that_the_pipeline_reads_too_is_missing(s, personal, mode):
+    """A run is planned before any step writes, so it fails for want of the table."""
+    ok(s.dispatch("storage.create", scope="raw", kind="lake"))
+    write = {"op": "write", "inputs": ["s1"], "args": {"table": "raw.orders", **mode}}
+    pipeline(personal, "daily", write)
+    done = ok(use(s, "personal:daily"))
+    assert lacks(done) == [("lake_table", "raw.orders", False, None)]
+    assert "the lake table raw.orders" in warned(done, "COPY_NAMES_MISSING")
+    failed(s.dispatch("pipeline.run", name="daily"), "TABLE_NOT_FOUND")
+
+
+def lacks(done: ExecutionResult) -> list[tuple[str, str, bool | None, str | None]]:
+    return [(one["type"], one["name"], one["here"], one["get"]) for one in done.report["names"]]
+
+
 # -- a revision that the original keeps to -----------------------------------------------------
 
 

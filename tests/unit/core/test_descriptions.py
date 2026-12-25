@@ -29,8 +29,18 @@ def test_one_that_is_too_long_is_refused_by_its_length_without_the_spaces_around
         "from postgres://app:hunter2-Marker@db/shop",
         "from postgres%3A%2F%2Fapp%3Ahunter2-Marker%40db%2Fshop",
         "api_key: hunter2-Marker",
+        "| password | hunter2-Marker |",
+        "| **Password:** | hunter2-Marker |",
+        "/back?code=4f0AbC7Qz9XkW2vB1nM5tR",
     ],
-    ids=["a connection string", "encoded in a URL", "a value after a secret's name"],
+    ids=[
+        "a connection string",
+        "encoded in a URL",
+        "a value after a secret's name",
+        "a table's row",
+        "a table's row with a colon",
+        "an address's code",
+    ],
 )
 def test_one_that_looks_like_it_holds_a_secret_is_refused_without_it(text):
     with pytest.raises(HandlerError) as caught:
@@ -39,7 +49,19 @@ def test_one_that_looks_like_it_holds_a_secret_is_refused_without_it(text):
     assert "hunter2" not in caught.value.message + (caught.value.hint or "")
 
 
-@pytest.mark.parametrize("text", ["token=bucket rate limiter", "password: see vault", "key: id"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "token=bucket rate limiter",
+        "password: see vault",
+        "key: id",
+        "| pass | test_v2 |",  # tables, as in the same words with a colon
+        "| token | ab1def |",
+        "| auth | service-v2 |",
+        "| password | step_2 |",
+        "| Password: | see vault |",
+    ],
+)
 def test_words_about_a_secret_are_kept(text):
     assert description(text) == text
 

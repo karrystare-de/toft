@@ -21,6 +21,7 @@ from toft.core.checkout import feature_text, split_feature
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import package_name, plain_packages, toft_version
 from toft.core.params import Params
+from toft.core.scoped_paths import ScopedPath
 from toft.core.shell import word
 from toft.core.sizes import human_size
 from toft.core.tenant import TenantContext
@@ -205,11 +206,11 @@ class Held:
         return out + [s for s in packages if package_name(s) not in names]
 
 
-def runtime_row(cat: RuntimeCatalog, name: str) -> RuntimeRow:
+def runtime_row(cat: RuntimeCatalog | None, name: str) -> RuntimeRow:
     """Runtime `name`'s row; RUNTIME_NOT_FOUND with the closest name when it has none."""
-    row = cat.get(name)
+    row = None if cat is None else cat.get(name)
     if row is None:
-        raise not_found(cat.names(), name)
+        raise not_found([] if cat is None else cat.names(), name)
     return row
 
 
@@ -528,14 +529,44 @@ class CatalogHandler(Configured, Handler):
         """The pipeline whose own runtime `row` is, by the name it has now: `pipeline:sales`, and
         `pipeline:sales (archived)` when it is archived, as another may have the name then; by its
         id once it is gone, and None for a runtime that is no pipeline's."""
-        if row.made_for is None or is_draft(row.made_for):
+        owner = self.owner(row)
+        if owner is None or owner["state"] in ("draft", "gone"):
             return row.made_for
-        kind, _, pipeline = row.made_for.partition(":")
-        got = self.context.dispatch("artifacts.get", check=False, id=pipeline)
+        archived = " (archived)" if owner["state"] == "archived" else ""
+        return f"pipeline:{owner['name']}{archived}"
+
+    def owner(self, row: RuntimeRow) -> dict[str, str] | None:
+        """The same in parts, for a page that links to it: its `name`, and its `state`: `open`,
+        `archived`, `draft` (never saved, only dry run) or `gone` (its name is its id then)."""
+        if row.made_for is None:
+            return None
+        name = row.made_for.partition(":")[2]
+        if is_draft(row.made_for):
+            return {"name": name, "state": "draft"}
+        got = self.context.dispatch("artifacts.get", check=False, id=name)
         if not got.ok:
-            return row.made_for
-        archived = " (archived)" if got.report["status"] == "archived" else ""
-        return f"{kind}:{got.report['name']}{archived}"
+            return {"name": name, "state": "gone"}
+        archived = got.report["status"] == "archived"
+        return {"name": str(got.report["name"]), "state": "archived" if archived else "open"}
+
+
+class CatalogLook(CatalogHandler):
+    """One that only reads: it makes no catalog where there is none. `cat` is None then."""
+
+    safety_tier = "S0"
+    reads_only = True
+
+    def on_handle(self, request: Request) -> Outcome:
+        there = RuntimeCatalog.existing(self.tenant)
+        if there is None:
+            got = self.run(None, request.params)
+        else:
+            with there as cat:
+                got = self.run(cat, request.params)
+        return got if isinstance(got, Outcome) else Outcome(report=got)
+
+    def run(self, cat: RuntimeCatalog | None, p: Any) -> dict[str, Any] | Outcome:
+        raise NotImplementedError
 
 
 class RuntimeChange(RuntimeChanges, CatalogHandler):
@@ -795,14 +826,13 @@ class ListRuntimes(CatalogHandler):
 RECENT_RUNS = 10  # the runs `runtimes show` lists
 
 
-class Show(CatalogHandler):
+class Show(CatalogLook):
     """Show a runtime: its definition, installed versions, unpinned packages and last runs.
 
     The last runs are the 10 newest that ran in it."""
 
     name = "runtimes.show"
     params_cls = NameParams
-    safety_tier = "S0"
     history_keys = ("name", "status")
     tables = {
         "packages": {"package": str, "lock": str},
@@ -810,9 +840,11 @@ class Show(CatalogHandler):
         "recent_runs": {"run_id": str, "operation": str, "status": str, "started": str},
     }
 
-    def run(self, cat: RuntimeCatalog, p: NameParams) -> Outcome:
+    def run(self, cat: RuntimeCatalog | None, p: NameParams) -> Outcome:
         row = runtime_row(cat, p.name)
-        report = {**row.to_dict(), "made_for": self.whose(row)}
+        report = {**row.to_dict(), "made_for": self.whose(row), "owner": self.owner(row)}
+        report["is_default"] = row.name == self.config.default
+        report["definition"] = self.definition(row)
         report["packages"] = [{"package": s, "lock": "unknown"} for s in row.packages]
         report["installed"] = []
         report["recent_runs"], unread = self.recent_runs(row.name)
@@ -847,6 +879,19 @@ class Show(CatalogHandler):
                 ),
             )
         return Outcome(report=report, warnings=warnings)
+
+    def definition(self, row: RuntimeRow) -> str | None:
+        """The text of its runtime.toml; None when it can't be read, which env_status says too."""
+        got = self.context.dispatch(
+            "storage.read_path", check=False, scope=row.scope, relative="runtime.toml"
+        )
+        if not got.ok:
+            return None
+        path: ScopedPath = got.value
+        try:
+            return path.read_text()
+        except (OSError, UnicodeDecodeError):
+            return None
 
     def recent_runs(self, name: str) -> tuple[list[dict[str, Any]], tuple[Issue, ...]]:
         """The last RECENT_RUNS runs that ran in runtime `name` (their history records

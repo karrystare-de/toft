@@ -170,6 +170,9 @@ type Report = dict[str, Any]
 type Done = tuple[Report, subprocess.Popen[bytes] | None]  # the report, and the value
 
 
+RUNTIME_GOES_ON = "a runtime that is changed only in part is broken."
+
+
 class EnvHandler[P: Params](StorageHandler):
     """A runtime operation: hidden, and for the runtimes module only. Each starts uv (and
     any process) through `spawn_in`, which hides the call's network secrets."""
@@ -177,10 +180,14 @@ class EnvHandler[P: Params](StorageHandler):
     hidden = True
     params_cls = EnvScopeParams
     callers: ClassVar[tuple[str, ...]] = (scopes.RUNTIMES,)
+    # why its programs can't be cancelled; None for an operation that leaves the runtime as it is
+    goes_on: ClassVar[str | None] = RUNTIME_GOES_ON
 
     def on_handle(self, request: Request) -> Outcome:
         if request.caller not in self.callers:
             raise envs.not_for(self.name, request.caller)
+        # a fetch that storage asks for is the first step of a change
+        self._goes_on = RUNTIME_GOES_ON if request.caller == "storage" else self.goes_on
         ops = envs.EnvOps(
             self.tenant,
             self,
@@ -203,8 +210,12 @@ class EnvHandler[P: Params](StorageHandler):
         *,
         tail: deque[str] | None = None,
         stdout: IO[bytes] | None = None,
+        keeps: str | None = None,
     ) -> int:
-        return projects.spawn_hiding(self.context, root, argv, env, tail=tail, stdout=stdout)
+        keeps = keeps or self._goes_on
+        return projects.spawn_hiding(
+            self.context, root, argv, env, tail=tail, stdout=stdout, keeps=keeps
+        )
 
 
 class EnvDownload(EnvHandler[EnvDownloadParams]):
@@ -216,6 +227,7 @@ class EnvDownload(EnvHandler[EnvDownloadParams]):
     # storage itself, too: its env_add, env_remove, env_sync, env_reset and env_test fetch
     # what they need as a child run
     callers = (scopes.RUNTIMES, "storage")
+    goes_on = None  # what a fetch brings is moved into the store once it is whole
     history_keys = ("store", "runtime", "refresh", "wheels", "present", "fetched")
 
     def env(self, ops: envs.EnvOps, p: EnvDownloadParams, request: Request) -> Done:
@@ -284,6 +296,7 @@ class EnvDoctor(EnvHandler[EnvScopeParams]):
     name = "storage.env_doctor"
     safety_tier = "S0"
     history_keys = ("scope", "ok", "python", "toft")
+    goes_on = None
 
     def env(self, ops: envs.EnvOps, p: EnvScopeParams, request: Request) -> Done:
         return ops.doctor(p.scope), None
@@ -295,6 +308,7 @@ class EnvTest(EnvHandler[EnvTestParams]):
     name = "storage.env_test"
     params_cls = EnvTestParams
     history_keys = ("scope", "plugin", "exit_code", "passed")
+    goes_on = None
 
     def env(self, ops: envs.EnvOps, p: EnvTestParams, request: Request) -> Done:
         return ops.test(p.scope, p.plugin), None

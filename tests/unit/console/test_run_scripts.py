@@ -12,7 +12,10 @@ from pathlib import Path
 
 import pytest
 
+from toft.console import run_script
 from toft.console.run_script import as_typed
+from toft.core.errors import HandlerError
+from toft.testing import act_as_looked_up
 
 from .conftest import START_S
 
@@ -152,3 +155,19 @@ def test_a_path_is_typed_plain_when_it_can_be():
     else:
         assert as_typed("/opt/toft/run.sh") == "/opt/toft/run.sh"
         assert as_typed("/opt/my $toft/run.sh") == "'/opt/my $toft/run.sh'"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="how Windows says where a file is")
+@pytest.mark.parametrize("after", [False, True], ids=["as it is asked", "right after"])
+def test_a_home_in_the_checkout_is_refused_though_it_changes_meanwhile(
+    tmp_path, monkeypatch, after
+):
+    root = tmp_path / "toft"
+    home = root / "work"
+    home.mkdir(parents=True)
+    monkeypatch.setattr(run_script, "checkout", lambda: root)
+    act_as_looked_up(monkeypatch, home, lambda: home.rename(tmp_path / "gone"), after=after)
+    with pytest.raises(HandlerError) as e:
+        run_script.refuse_checkout(home)
+    assert e.value.code == "HOME_IN_CHECKOUT" and not home.exists()
+    run_script.refuse_checkout(tmp_path / "gone")  # beside it, not in it

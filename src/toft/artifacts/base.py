@@ -60,7 +60,7 @@ class ArtifactsHandler(Handler):
         own = ArtifactCatalog.for_tenant(tenant) if writes else ArtifactCatalog.existing(tenant)
         if own is not None:
             own.open()
-            if not (own.read_only or tenant.archived):
+            if writes:
                 own.forget_changes()
         levels = Levels(tenant, own)
         try:

@@ -6,6 +6,7 @@ from __future__ import annotations
 import pickle
 import re
 import time
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,7 @@ from toft.core.dsl import (
     VariableKind,
     can_name,
     lookup_parameter,
+    meant_columns,
     outer_call,
     parse,
     rename_lookups,
@@ -1027,3 +1029,25 @@ def test_conditions_are_told_in_time_that_grows_with_the_expression():
     assert [found.texts for found in parse(deep).constant_conditions()] == [("a", "b")]
     assert len(parse(wide).constant_conditions()) == 5_000
     assert time.perf_counter() - started < 5
+
+
+# -- a column's name in quotes ---------------------------------------------------------------------
+
+
+def test_the_columns_that_texts_are_the_names_of_are_found_in_whatever_case():
+    columns = ["Trạng thái", "status", "AMT"]
+    assert meant_columns(["open", "STATUS", "Trạng thái", "status"], columns) == (
+        "status",
+        "Trạng thái",
+    )
+    assert meant_columns(["open", "Trang thai"], columns) == ()  # an accent makes another name
+    assert meant_columns([], columns) == () == meant_columns(["status"], [])
+
+
+def test_a_heading_is_found_however_its_letters_are_put_together():
+    """`ạ` is one character or two, as the keyboard or the program that wrote the file has it."""
+    apart, whole = (unicodedata.normalize(form, "Trạng thái") for form in ("NFD", "NFC"))
+    assert apart != whole
+    assert meant_columns([whole], [apart]) == (apart,) and meant_columns([apart], [whole]) == (
+        whole,
+    )

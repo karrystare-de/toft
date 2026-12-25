@@ -155,3 +155,24 @@ def test_end_ends_a_process_with_no_job_object_or_group_of_its_own(sleeper):
 def test_kernel32_is_declared_once():
     assert processes.kernel32() is processes.kernel32()
     assert processes.kernel32().OpenProcess.argtypes is not None
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a job object holds them on Windows")
+def test_what_a_process_started_is_told_with_what_that_started():
+    sleeps = "import time; print('up', flush=True); time.sleep(60)"
+    starts = "import subprocess, sys; subprocess.call([sys.executable, '-c', sys.argv[1]])"
+    argv = [sys.executable, "-c", starts.replace("sys.argv[1]", "*sys.argv[1:]"), starts, sleeps]
+    proc = subprocess.Popen(argv, stdout=subprocess.PIPE)
+    try:
+        assert proc.stdout is not None and proc.stdout.readline() == b"up\n"
+        child, grandchild = processes.started_by(proc.pid)
+        assert [processes.liveness(one) for one in (child, grandchild)] == [Liveness.RUNNING] * 2
+        assert processes.started_by(child.pid) == [grandchild]
+        assert processes.started_by(grandchild.pid) == []
+        assert processes.end(grandchild)  # then each that waits for it ends too
+        assert proc.wait(30) == 0
+        assert processes.started_by(proc.pid) == []
+    finally:
+        proc.kill()
+        proc.wait()
+        proc.stdout.close()

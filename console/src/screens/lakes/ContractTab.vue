@@ -17,6 +17,7 @@ import { startedAt } from '../../time'
 import CallBox from '../search/CallBox.vue'
 import type { Started } from '../search/form'
 import type { Left } from '../search/left'
+import { failureIn } from '../search/started'
 import { keepTyped, setContract, typedOf } from './contract'
 import JobCard from './JobCard.vue'
 import type { OneJob } from './jobs'
@@ -61,7 +62,7 @@ function set(): void {
     since: !!typed && typed.was !== was.id,
     keeps: kept,
     then: (ended) => {
-      if (ended && !ended.errors?.length) kept.drop()
+      if (ended && !failureIn(ended)) kept.drop()
       if (!left) emit('changed')
     },
     said: ({ rules: count, cleared }) => (cleared ? saysCleared(table) : `Set the contract of ${visible(table)}: ${many(Number(count), 'rule')} (dataset.contract).`),

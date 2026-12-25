@@ -14,9 +14,11 @@ import pytest
 from toft.core import level_swap
 from toft.core.catalog import Catalog
 from toft.core.errors import HandlerError
+from toft.core.level_backup import Level
 from toft.core.level_swap import Restore
 from toft.core.locks import try_lock, unlock
 from toft.core.tenant import TenantContext
+from toft.testing import act_as_looked_up
 
 WINDOWS = sys.platform == "win32"
 OLD = {"catalogs/vault.sqlite": "old", "files/raw/a.txt": "old", "files/raw/since.txt": "old"}
@@ -477,3 +479,17 @@ def test_the_journal_is_read_as_it_was_written(level):
         written = json.loads((level / "restore/journal.json").read_bytes())
         assert written["state"] == "closed"
         assert level_swap.Journal.read(level / "restore/journal.json") == restore._journal
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="how Windows says where a file is")
+@pytest.mark.parametrize("after", [False, True], ids=["as it is asked", "right after"])
+def test_a_level_that_goes_as_toft_looks_keeps_its_key_and_its_origin(tmp_path, monkeypatch, after):
+    """The key tells a restore its own level; the origin tells a backup whose it is."""
+    root, gone = tmp_path / "acme", tmp_path / "gone"
+    root.mkdir()
+    for of in (level_swap._key, lambda root: Level("acme", root, tmp_path).origin):
+        was = of(root)
+        with monkeypatch.context() as m:
+            act_as_looked_up(m, root, lambda: root.rename(gone), after=after)
+            assert of(root) == was and gone.exists()
+        gone.rename(root)
