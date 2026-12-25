@@ -287,7 +287,9 @@ it('takes back one that stopped halfway, and says what stays of it', async () =>
 })
 
 it('starts a new one when the one before stopped as it was taken back', async () => {
-  const page = await box(server({ [AT]: { ...REALS.stopped, unfinished_start: { ...STOPPED, back: true } }, [LINKS]: REALS.started_page }))
+  const page = await design(server({ [AT]: { ...REALS.stopped, unfinished_start: { ...STOPPED, back: true } }, [LINKS]: REALS.started_page }))
+  expect(start(page).textContent).toContain('Start a project from this design')
+  await page.press('Alt+Y')
   expect(page.the('.form-box', '').textContent).toContain('What is left of it is taken back first.')
   expect(field(page).value).toBe('refunds-feed')
   await page.press('Ctrl+Enter')
@@ -306,6 +308,11 @@ it('copies what is personal’s only when it is ticked, and says where to', asyn
   await page.press('Escape')
   await page.press('Alt+Y') // what was picked stays while the tab is open
   expect([tick(page, note.title).checked, tick(page, task.title).checked]).toEqual([true, false])
+  await press(tick(page, task.title))
+  page.answers[AT] = { ...REALS.design, personal: [note] } // the task's link was taken off since
+  await page.press('Escape')
+  await page.press('Alt+Y')
+  expect(page.the('.form-box .choices', 'Copied into').textContent).not.toContain(task.title)
   await page.press('Ctrl+Enter')
   expect(sent(page)[0]).toMatchObject({ bring: [note.id] })
   expect(notice(page)).not.toContain('not copied') // the box said so
