@@ -464,6 +464,8 @@ def test_one_client_gets_as_much_of_it_as_of_the_console(start, lab):
     up = start(reached(lab), limits=Limits(connections=2, wait_s=1.0))
     acme = inside(up.browser)
     until(lambda: acme.get("/api/status").status == 200)
+    listener = up.console.labs._labs["acme"].listener
+    until(lambda: listener._now == 0)  # that one is still counted a moment after its answer
     held = [socket.create_connection(("127.0.0.1", acme.port), START_S) for _ in range(3)]
     began = time.monotonic()
     assert held[2].recv(1) == b"" and time.monotonic() - began < 0.9  # one too many
