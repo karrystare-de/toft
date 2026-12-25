@@ -28,7 +28,7 @@ from toft.core.tenant import toft_home
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 from toft.runs.catalog import RunCatalog
 from toft.session import Session
-from toft.testing import MemorySecrets, add_profile, inline_session
+from toft.testing import MemoryClipboard, MemorySecrets, add_profile, inline_session
 from toft.vault.configs import VaultConfig
 
 SECRET = "S3CRET-VAULT-MARKER-91c4"
@@ -69,15 +69,19 @@ def session(
     *,
     environment: str | None = None,
     secrets: Any = None,
+    clipboard: Any = None,
     modules: tuple[ModuleSpec, ...] = (),
 ) -> Session:
     """An inline session with echo and the asker, its secrets in `secrets` (default a new
-    MemorySecrets)."""
+    MemorySecrets), what it copies on `clipboard` (default a new MemoryClipboard)."""
     return inline_session(
         tenant,
         modules=(toft_echo.MODULE, ASKER, *modules),
         environment=environment,
-        vault=VaultConfig(secret_store=secrets if secrets is not None else MemorySecrets()),
+        vault=VaultConfig(
+            secret_store=secrets if secrets is not None else MemorySecrets(),
+            clipboard=clipboard if clipboard is not None else MemoryClipboard(),
+        ),
     )
 
 

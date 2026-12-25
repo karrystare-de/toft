@@ -65,13 +65,18 @@ from typing import IO, Any
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
-from toft.core.processes import ProcessIdentity, kernel32, kill_group, start_or_empty
+from toft.core.paths import WIN_ACCESS_DENIED
+from toft.core.processes import (
+    CREATE_BREAKAWAY_FROM_JOB,
+    ProcessIdentity,
+    kernel32,
+    kill_group,
+    start_or_empty,
+)
 
 if sys.platform == "win32":
     from toft.storage import job_objects
 
-CREATE_BREAKAWAY_FROM_JOB = 0x01000000  # Windows: not in the job main runs in
-_ACCESS_DENIED = 5  # what CreateProcess says when main's job allows no breakaway
 JOB_PREFIX = "toft-job-"  # a job's worker's job object is named this and an id
 _ENDING_S = 1.0  # how long a process that takes no handle any more may take to be gone
 # how CPython 3.12's `Popen` calls the method that creates the process on Windows, as far as
@@ -158,7 +163,7 @@ class RuntimeProcess(subprocess.Popen[bytes]):
             self._popen(argv, cwd, env, stderr, options)
         except PermissionError as exc:  # main's job allows no breakaway: start it in it
             flags = options.get("creationflags", 0)
-            if getattr(exc, "winerror", None) != _ACCESS_DENIED or not flags & (
+            if getattr(exc, "winerror", None) != WIN_ACCESS_DENIED or not flags & (
                 CREATE_BREAKAWAY_FROM_JOB
             ):
                 raise

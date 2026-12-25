@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import builtins
 import getpass
+import io
 import json
 import sys
 from collections.abc import Callable
@@ -135,7 +136,10 @@ def test_platform_and_profile_names_complete_with_last(secrets, monkeypatch, run
     for op in ("show", "test", "archive"):
         assert complete("vault", op, "") == ["erp", "warehouse", "@last"], op
     ops = complete("vault", "")
-    every = ["add", "archive", "doctor", "edit", "export", "import", "list", "show", "test"]
+    every = [
+        *("add", "archive", "copy", "doctor", "edit"),
+        *("export", "import", "list", "show", "test"),
+    ]
     assert ops == every  # the answers and vault.platforms are hidden
     code, out, err = run("vault", "show", "@last", "--json")
     assert code == 0, out + err
@@ -144,12 +148,14 @@ def test_platform_and_profile_names_complete_with_last(secrets, monkeypatch, run
 
 def test_every_vault_command_takes_json(secrets, monkeypatch, run, tmp_path, fast_kdf):
     tty(monkeypatch, on=False)
-    assert run("vault", "add", "erp", "--platform", "echo", "--json")[0] == 0
+    monkeypatch.setattr(sys, "stdin", io.StringIO(SECRET))
+    assert run("vault", "add", "erp", "--platform", "echo", "--secret", "-", "--json")[0] == 0
     out_file = tmp_path / "v.tftvault"
     for argv in (
         ("vault", "show", "erp"),
         ("vault", "list"),
         ("vault", "test", "erp"),
+        ("vault", "copy", "erp"),
         ("vault", "doctor"),
         ("vault", "edit", "erp", "--tag", "dev"),
         ("vault", "export", "--path", str(out_file), "--passphrase", "pass-word-9"),

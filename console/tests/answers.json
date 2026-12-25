@@ -11719,6 +11719,1092 @@
       }
     }
   },
+  "vault": {
+    "list": {
+      "profiles": [
+        {
+          "id": "01K00000000000000000000194",
+          "name": "api",
+          "platform": "http",
+          "environment": null,
+          "classification": "internal",
+          "settings": {
+            "base_url": "https://api.example/v2"
+          },
+          "connector": {},
+          "secret": "not_set",
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "archived_at": null,
+          "last_test": null,
+          "changed": false
+        },
+        {
+          "id": "01K00000000000000000000184",
+          "name": "dwh",
+          "platform": "oracle",
+          "environment": "prod",
+          "classification": "confidential",
+          "settings": {
+            "dsn": "dwh-scan.lantern.example:1521/DWH",
+            "user": "toft_reader"
+          },
+          "connector": {
+            "call_timeout_ms": 600000
+          },
+          "secret": "gone",
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "archived_at": null,
+          "last_test": {
+            "run_id": "01K00000000000000000000198",
+            "status": "failed",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "finished_at": "2026-12-22T14:00:07.000+00:00",
+            "code": "SECRET_UNAVAILABLE"
+          },
+          "changed": false
+        },
+        {
+          "id": "01K00000000000000000000190",
+          "name": "lost-file",
+          "platform": "sqlite",
+          "environment": "dev",
+          "classification": "internal",
+          "settings": {
+            "path": "/data/lost.db"
+          },
+          "connector": {},
+          "secret": "needs_none",
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "archived_at": null,
+          "last_test": {
+            "run_id": "01K00000000000000000000201",
+            "status": "failed",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "finished_at": "2026-12-22T14:00:07.000+00:00",
+            "code": "FILE_NOT_FOUND"
+          },
+          "changed": false
+        },
+        {
+          "id": "01K00000000000000000000181",
+          "name": "old-dwh",
+          "platform": "oracle",
+          "environment": "prod",
+          "classification": "confidential",
+          "settings": {
+            "dsn": "dwh-scan.lantern.example:1521/DWH",
+            "user": "toft_reader"
+          },
+          "connector": {},
+          "secret": "deleted",
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "archived_at": "2026-12-22T14:00:00.000+00:00",
+          "last_test": null,
+          "changed": false
+        },
+        {
+          "id": "01K00000000000000000000192",
+          "name": "partner",
+          "platform": "sftp",
+          "environment": null,
+          "classification": "internal",
+          "settings": {
+            "host": "files.partner.example",
+            "port": 2222,
+            "user": "orders"
+          },
+          "connector": {},
+          "secret": "set",
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "archived_at": null,
+          "last_test": null,
+          "changed": false
+        },
+        {
+          "id": "01K00000000000000000000186",
+          "name": "shop",
+          "platform": "sqlite",
+          "environment": "prod",
+          "classification": "confidential",
+          "settings": {
+            "path": "/data/shop.db"
+          },
+          "connector": {},
+          "secret": "needs_none",
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "archived_at": null,
+          "last_test": {
+            "run_id": "01K00000000000000000000196",
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "finished_at": "2026-12-22T14:00:07.000+00:00",
+            "code": null
+          },
+          "changed": false
+        },
+        {
+          "id": "01K00000000000000000000188",
+          "name": "tills",
+          "platform": "sqlite",
+          "environment": "dev",
+          "classification": "confidential",
+          "settings": {
+            "path": "/data/tills.db"
+          },
+          "connector": {},
+          "secret": "needs_none",
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "archived_at": null,
+          "last_test": {
+            "run_id": "01K00000000000000000000197",
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "finished_at": "2026-12-22T14:00:07.000+00:00",
+            "code": null
+          },
+          "changed": true
+        }
+      ],
+      "warnings": []
+    },
+    "one": {
+      "shop": {
+        "profile": {
+          "id": "01K00000000000000000000186",
+          "name": "shop",
+          "platform": "sqlite",
+          "environment": "prod",
+          "classification": "confidential",
+          "settings": {
+            "path": "/data/shop.db"
+          },
+          "connector": {},
+          "secret": "needs_none",
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "archived_at": null,
+          "last_test": {
+            "run_id": "01K00000000000000000000196",
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "finished_at": "2026-12-22T14:00:07.000+00:00",
+            "code": null
+          },
+          "changed": false
+        },
+        "error": null,
+        "named": [
+          {
+            "type": "preset",
+            "name": "one"
+          },
+          {
+            "type": "preset",
+            "name": "two"
+          }
+        ],
+        "total": 2,
+        "runs": [
+          {
+            "run_id": "01K00000000000000000000196",
+            "operation": "vault.test",
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "opened_by": "script"
+          },
+          {
+            "run_id": "01K00000000000000000000185",
+            "operation": "vault.add",
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "opened_by": "script"
+          }
+        ],
+        "warnings": []
+      },
+      "tills": {
+        "profile": {
+          "id": "01K00000000000000000000188",
+          "name": "tills",
+          "platform": "sqlite",
+          "environment": "dev",
+          "classification": "confidential",
+          "settings": {
+            "path": "/data/tills.db"
+          },
+          "connector": {},
+          "secret": "needs_none",
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "archived_at": null,
+          "last_test": {
+            "run_id": "01K00000000000000000000197",
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "finished_at": "2026-12-22T14:00:07.000+00:00",
+            "code": null
+          },
+          "changed": true
+        },
+        "error": null,
+        "named": [],
+        "total": 0,
+        "runs": [
+          {
+            "run_id": "01K00000000000000000000204",
+            "operation": "vault.edit",
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "opened_by": "script"
+          },
+          {
+            "run_id": "01K00000000000000000000197",
+            "operation": "vault.test",
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "opened_by": "script"
+          },
+          {
+            "run_id": "01K00000000000000000000187",
+            "operation": "vault.add",
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "opened_by": "script"
+          }
+        ],
+        "warnings": []
+      },
+      "dwh": {
+        "profile": {
+          "id": "01K00000000000000000000184",
+          "name": "dwh",
+          "platform": "oracle",
+          "environment": "prod",
+          "classification": "confidential",
+          "settings": {
+            "dsn": "dwh-scan.lantern.example:1521/DWH",
+            "user": "toft_reader"
+          },
+          "connector": {
+            "call_timeout_ms": 600000
+          },
+          "secret": "gone",
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "archived_at": null,
+          "last_test": {
+            "run_id": "01K00000000000000000000198",
+            "status": "failed",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "finished_at": "2026-12-22T14:00:07.000+00:00",
+            "code": "SECRET_UNAVAILABLE"
+          },
+          "changed": false
+        },
+        "error": {
+          "code": "SECRET_UNAVAILABLE",
+          "message": "profile 'dwh' has a secret, but the OS keyring has no entry for it",
+          "hint": "Set it again: toft vault edit dwh --secret - (child run 01K00000000000000000000199; failed 2 levels down, in run 01K00000000000000000000200)",
+          "category": "NOT_FOUND"
+        },
+        "named": [],
+        "total": 0,
+        "runs": [
+          {
+            "run_id": "01K00000000000000000000198",
+            "operation": "vault.test",
+            "status": "failed",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "opened_by": "script"
+          },
+          {
+            "run_id": "01K00000000000000000000195",
+            "operation": "vault.edit",
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "opened_by": "script"
+          },
+          {
+            "run_id": "01K00000000000000000000183",
+            "operation": "vault.add",
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "opened_by": "script"
+          }
+        ],
+        "warnings": []
+      },
+      "lost-file": {
+        "profile": {
+          "id": "01K00000000000000000000190",
+          "name": "lost-file",
+          "platform": "sqlite",
+          "environment": "dev",
+          "classification": "internal",
+          "settings": {
+            "path": "/data/lost.db"
+          },
+          "connector": {},
+          "secret": "needs_none",
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "archived_at": null,
+          "last_test": {
+            "run_id": "01K00000000000000000000201",
+            "status": "failed",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "finished_at": "2026-12-22T14:00:07.000+00:00",
+            "code": "FILE_NOT_FOUND"
+          },
+          "changed": false
+        },
+        "error": {
+          "code": "FILE_NOT_FOUND",
+          "message": "the database file of profile 'lost-file' is not there",
+          "hint": "Point the profile at its file: toft vault edit lost-file --settings path=FILE (child run 01K00000000000000000000202; failed 2 levels down, in run 01K00000000000000000000203)",
+          "category": "NOT_FOUND"
+        },
+        "named": [],
+        "total": 0,
+        "runs": [
+          {
+            "run_id": "01K00000000000000000000201",
+            "operation": "vault.test",
+            "status": "failed",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "opened_by": "script"
+          },
+          {
+            "run_id": "01K00000000000000000000189",
+            "operation": "vault.add",
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "opened_by": "script"
+          }
+        ],
+        "warnings": []
+      },
+      "partner": {
+        "profile": {
+          "id": "01K00000000000000000000192",
+          "name": "partner",
+          "platform": "sftp",
+          "environment": null,
+          "classification": "internal",
+          "settings": {
+            "host": "files.partner.example",
+            "port": 2222,
+            "user": "orders"
+          },
+          "connector": {},
+          "secret": "set",
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "archived_at": null,
+          "last_test": null,
+          "changed": false
+        },
+        "error": null,
+        "named": [],
+        "total": 0,
+        "runs": [
+          {
+            "run_id": "01K00000000000000000000205",
+            "operation": "vault.copy",
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "opened_by": "script"
+          },
+          {
+            "run_id": "01K00000000000000000000191",
+            "operation": "vault.add",
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "opened_by": "script"
+          }
+        ],
+        "warnings": []
+      },
+      "api": {
+        "profile": {
+          "id": "01K00000000000000000000194",
+          "name": "api",
+          "platform": "http",
+          "environment": null,
+          "classification": "internal",
+          "settings": {
+            "base_url": "https://api.example/v2"
+          },
+          "connector": {},
+          "secret": "not_set",
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "archived_at": null,
+          "last_test": null,
+          "changed": false
+        },
+        "error": null,
+        "named": [],
+        "total": 0,
+        "runs": [
+          {
+            "run_id": "01K00000000000000000000193",
+            "operation": "vault.add",
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "opened_by": "script"
+          }
+        ],
+        "warnings": []
+      }
+    },
+    "archived": {
+      "profile": {
+        "id": "01K00000000000000000000181",
+        "name": "old-dwh",
+        "platform": "oracle",
+        "environment": "prod",
+        "classification": "confidential",
+        "settings": {
+          "dsn": "dwh-scan.lantern.example:1521/DWH",
+          "user": "toft_reader"
+        },
+        "connector": {},
+        "secret": "deleted",
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "archived_at": "2026-12-22T14:00:00.000+00:00",
+        "last_test": null,
+        "changed": false
+      },
+      "error": null,
+      "named": [],
+      "total": 0,
+      "runs": [
+        {
+          "run_id": "01K00000000000000000000182",
+          "operation": "vault.archive",
+          "status": "success",
+          "started_at": "2026-12-22T14:00:00.000+00:00",
+          "opened_by": "script"
+        },
+        {
+          "run_id": "01K00000000000000000000180",
+          "operation": "vault.add",
+          "status": "success",
+          "started_at": "2026-12-22T14:00:00.000+00:00",
+          "opened_by": "script"
+        }
+      ],
+      "warnings": []
+    },
+    "gone": {
+      "error": {
+        "code": "PROFILE_NOT_FOUND",
+        "message": "the level has no profile of that name",
+        "hint": "Did you mean `dwh`? Profiles: api, dwh, lost-file, partner, shop, tills."
+      }
+    },
+    "forms": {
+      "platforms": [
+        {
+          "name": "csvdoctor",
+          "module": "toolkit",
+          "form": {
+            "settings": [
+              {
+                "name": "fallback",
+                "help": "",
+                "example": "",
+                "required": false
+              },
+              {
+                "name": "show",
+                "help": "",
+                "example": "",
+                "required": false
+              }
+            ],
+            "more": [],
+            "secret": "a password, a key or a token"
+          },
+          "fields": []
+        },
+        {
+          "name": "ews",
+          "module": "mail",
+          "form": {
+            "settings": [
+              {
+                "name": "mailbox",
+                "help": "The mailbox's address.",
+                "example": "reports@shop.example",
+                "required": true
+              },
+              {
+                "name": "server",
+                "help": "Your own Exchange server.",
+                "example": "mail.example",
+                "required": true
+              },
+              {
+                "name": "user",
+                "help": "Who logs in, DOMAIN\\USER.",
+                "example": "SHOP\\reports",
+                "required": true
+              }
+            ],
+            "more": [],
+            "secret": "the password"
+          },
+          "fields": [
+            {
+              "name": "timeout_s",
+              "type": "float",
+              "default": 60,
+              "help": "Seconds to wait for a connection, and for each part of an answer."
+            }
+          ]
+        },
+        {
+          "name": "filecrypt",
+          "module": "toolkit",
+          "form": {
+            "settings": [],
+            "more": [],
+            "secret": "a password, a key or a token"
+          },
+          "fields": []
+        },
+        {
+          "name": "http",
+          "module": "httpapi",
+          "form": {
+            "settings": [
+              {
+                "name": "base_url",
+                "help": "What every call's path is added to.",
+                "example": "https://api.example/v2",
+                "required": true
+              },
+              {
+                "name": "login",
+                "help": "How the secret is sent: none, bearer, basic, api_key_header or oauth_client.",
+                "example": "bearer",
+                "required": false
+              }
+            ],
+            "more": [
+              {
+                "name": "user",
+                "help": "Who logs in, for login basic.",
+                "example": "",
+                "required": false
+              },
+              {
+                "name": "login_header",
+                "help": "The key's header, for login api_key_header.",
+                "example": "",
+                "required": false
+              },
+              {
+                "name": "client_id",
+                "help": "The app, for login oauth_client.",
+                "example": "",
+                "required": false
+              },
+              {
+                "name": "login_url",
+                "help": "Where it asks for a token, for login oauth_client.",
+                "example": "",
+                "required": false
+              },
+              {
+                "name": "scope",
+                "help": "What it asks for, for login oauth_client.",
+                "example": "",
+                "required": false
+              },
+              {
+                "name": "header_NAME",
+                "help": "One more header for each request, NAME its name.",
+                "example": "",
+                "required": false
+              }
+            ],
+            "secret": "the key, token or password"
+          },
+          "fields": [
+            {
+              "name": "timeout_s",
+              "type": "float",
+              "default": 30,
+              "help": "Seconds to wait for a connection, and for each read of an answer."
+            },
+            {
+              "name": "retries",
+              "type": "int",
+              "default": 2,
+              "help": "Times a request that is safe to repeat is sent again after a 429, a 5xx or a dropped connection (0: never)."
+            },
+            {
+              "name": "page_size",
+              "type": "int | None",
+              "default": null,
+              "help": "Records to ask for in each page, for a paginate with a limit_param and no limit of its own (null: 100 for offset, else the API's own)."
+            }
+          ]
+        },
+        {
+          "name": "netpath",
+          "module": "toolkit",
+          "form": {
+            "settings": [
+              {
+                "name": "timeout",
+                "help": "",
+                "example": "",
+                "required": false
+              }
+            ],
+            "more": [],
+            "secret": "a password, a key or a token"
+          },
+          "fields": []
+        },
+        {
+          "name": "oracle",
+          "module": "db",
+          "form": {
+            "settings": [
+              {
+                "name": "dsn",
+                "help": "host:port/service, or a TNS alias. It never holds a login.",
+                "example": "db1.example:1521/ORCL",
+                "required": true
+              },
+              {
+                "name": "user",
+                "help": "Best a login that may only read.",
+                "example": "toft_reader",
+                "required": true
+              }
+            ],
+            "more": [
+              {
+                "name": "host",
+                "help": "The server, with `service`, instead of dsn.",
+                "example": "",
+                "required": false
+              },
+              {
+                "name": "port",
+                "help": "1521 when left out.",
+                "example": "",
+                "required": false
+              },
+              {
+                "name": "service",
+                "help": "The database's service name, with `host`.",
+                "example": "",
+                "required": false
+              }
+            ],
+            "secret": "the password"
+          },
+          "fields": [
+            {
+              "name": "arraysize",
+              "type": "int",
+              "default": 10000,
+              "help": "Rows the driver fetches in each round trip (cursor.arraysize)."
+            },
+            {
+              "name": "prefetchrows",
+              "type": "int",
+              "default": 10001,
+              "help": "Rows the driver fetches with a query's first round trip (cursor.prefetchrows); one more than arraysize saves a round trip."
+            },
+            {
+              "name": "fetch_lobs",
+              "type": "bool",
+              "default": false,
+              "help": "Fetch CLOB and BLOB values as LOB objects (true) or as text and bytes (false, faster for values that fit in memory)."
+            },
+            {
+              "name": "call_timeout_ms",
+              "type": "int | None",
+              "default": null,
+              "help": "The most milliseconds one round trip to the database may take (connection.call_timeout); null: no limit."
+            },
+            {
+              "name": "number_scale",
+              "type": "int",
+              "default": 10,
+              "help": "The scale a NUMBER column with no declared scale gets as a decimal (0 to 38)."
+            }
+          ]
+        },
+        {
+          "name": "owa",
+          "module": "mail",
+          "form": {
+            "settings": [
+              {
+                "name": "mailbox",
+                "help": "The mailbox's address.",
+                "example": "reports@shop.example",
+                "required": true
+              },
+              {
+                "name": "tenant_id",
+                "help": "The organisation's directory: its id, or its domain.",
+                "example": "shop.example",
+                "required": true
+              },
+              {
+                "name": "client_id",
+                "help": "The app registered in it.",
+                "example": "",
+                "required": true
+              },
+              {
+                "name": "login",
+                "help": "oauth_client when left out, or oauth_device.",
+                "example": "",
+                "required": false
+              }
+            ],
+            "more": [
+              {
+                "name": "login_url",
+                "help": "Where one signs in, in another Microsoft cloud.",
+                "example": "",
+                "required": false
+              },
+              {
+                "name": "graph_url",
+                "help": "Where Graph is, in another Microsoft cloud.",
+                "example": "",
+                "required": false
+              }
+            ],
+            "secret": "the app's client secret"
+          },
+          "fields": [
+            {
+              "name": "timeout_s",
+              "type": "float",
+              "default": 30,
+              "help": "Seconds to wait for a connection, and for each part of an answer."
+            },
+            {
+              "name": "retries",
+              "type": "int",
+              "default": 2,
+              "help": "Times a request is sent again after a 429, a 5xx or a lost connection."
+            }
+          ]
+        },
+        {
+          "name": "pdftools",
+          "module": "toolkit",
+          "form": {
+            "settings": [],
+            "more": [],
+            "secret": "a password, a key or a token"
+          },
+          "fields": []
+        },
+        {
+          "name": "postgres",
+          "module": "db",
+          "form": {
+            "settings": [
+              {
+                "name": "host",
+                "help": "The server.",
+                "example": "db2.example",
+                "required": true
+              },
+              {
+                "name": "database",
+                "help": "The database on it.",
+                "example": "shop",
+                "required": true
+              },
+              {
+                "name": "user",
+                "help": "Best a login that may only read.",
+                "example": "toft_reader",
+                "required": true
+              },
+              {
+                "name": "port",
+                "help": "5432 when left out.",
+                "example": "5432",
+                "required": false
+              }
+            ],
+            "more": [
+              {
+                "name": "dsn",
+                "help": "host:port/database, instead of the three.",
+                "example": "",
+                "required": false
+              }
+            ],
+            "secret": "the password"
+          },
+          "fields": [
+            {
+              "name": "itersize",
+              "type": "int",
+              "default": 10000,
+              "help": "Rows a server-side cursor fetches in each round trip."
+            },
+            {
+              "name": "statement_timeout_ms",
+              "type": "int | None",
+              "default": null,
+              "help": "The most milliseconds one statement may run (statement_timeout); null: the server's own."
+            },
+            {
+              "name": "number_scale",
+              "type": "int",
+              "default": 10,
+              "help": "The scale a numeric column with no declared scale gets as a decimal (0 to 38)."
+            }
+          ]
+        },
+        {
+          "name": "sftp",
+          "module": "transfer",
+          "form": {
+            "settings": [
+              {
+                "name": "host",
+                "help": "The server.",
+                "example": "sftp.example",
+                "required": true
+              },
+              {
+                "name": "user",
+                "help": "Who logs in.",
+                "example": "reports",
+                "required": true
+              },
+              {
+                "name": "fingerprint",
+                "help": "The server's key. Leave it out: the first test shows it, to compare and set.",
+                "example": "SHA256:…",
+                "required": false
+              },
+              {
+                "name": "port",
+                "help": "22 when left out.",
+                "example": "22",
+                "required": false
+              }
+            ],
+            "more": [
+              {
+                "name": "base_dir",
+                "help": "The folder paths start from, if not the login's own.",
+                "example": "",
+                "required": false
+              }
+            ],
+            "secret": "the password or a private key"
+          },
+          "fields": [
+            {
+              "name": "timeout_s",
+              "type": "float",
+              "default": 30,
+              "help": "Seconds to wait for the connection, for the login, and for each answer (a file's next 64 KiB)."
+            }
+          ]
+        },
+        {
+          "name": "sqlite",
+          "module": "db",
+          "form": {
+            "settings": [
+              {
+                "name": "path",
+                "help": "The full path of the file. It has no user and no password.",
+                "example": "C:/data/app.db",
+                "required": true
+              }
+            ],
+            "more": [],
+            "secret": null
+          },
+          "fields": []
+        }
+      ],
+      "classification_by_environment": {
+        "prod": "confidential",
+        "uat": "internal",
+        "dev": "internal"
+      },
+      "warnings": []
+    },
+    "count": {
+      "profiles": 6,
+      "warnings": []
+    },
+    "added": {
+      "name": "old-dwh",
+      "id": "01K00000000000000000000181",
+      "has_secret": true,
+      "run_id": "01K00000000000000000000180",
+      "warnings": []
+    },
+    "edited": {
+      "name": "tills",
+      "id": "01K00000000000000000000188",
+      "changed": [
+        "classification"
+      ],
+      "has_secret": false,
+      "run_id": "01K00000000000000000000204",
+      "warnings": []
+    },
+    "was_archived": {
+      "name": "old-dwh",
+      "id": "01K00000000000000000000181",
+      "run_id": "01K00000000000000000000182",
+      "warnings": []
+    },
+    "copied": {
+      "profile": "partner",
+      "copy": "01K00000000000000000000206",
+      "clears_in_s": 30,
+      "run_id": "01K00000000000000000000205",
+      "warnings": []
+    },
+    "on": {
+      "copy": "01K00000000000000000000206",
+      "profile": "partner",
+      "field": "secret",
+      "state": "on",
+      "left_s": 30,
+      "warnings": []
+    },
+    "tested": {
+      "shop": {
+        "operation": "vault.test",
+        "ended": true,
+        "run_id": "01K00000000000000000000196",
+        "progress": null,
+        "status": "success",
+        "report": {
+          "name": "shop",
+          "platform": "sqlite",
+          "ok": true,
+          "server": "SQLite 3.53.1",
+          "user": null,
+          "schema": "main",
+          "may": [
+            "read"
+          ],
+          "roles": [],
+          "privileges": []
+        },
+        "cut": {},
+        "errors": [],
+        "warnings": []
+      },
+      "tills": {
+        "operation": "vault.test",
+        "ended": true,
+        "run_id": "01K00000000000000000000197",
+        "progress": null,
+        "status": "success",
+        "report": {
+          "name": "tills",
+          "platform": "sqlite",
+          "ok": true,
+          "server": "SQLite 3.53.1",
+          "user": null,
+          "schema": "main",
+          "may": [
+            "read"
+          ],
+          "roles": [],
+          "privileges": []
+        },
+        "cut": {},
+        "errors": [],
+        "warnings": []
+      },
+      "dwh": {
+        "operation": "vault.test",
+        "ended": true,
+        "run_id": "01K00000000000000000000198",
+        "progress": null,
+        "status": "failed",
+        "report": {},
+        "cut": {},
+        "errors": [
+          {
+            "code": "SECRET_UNAVAILABLE",
+            "message": "profile 'dwh' has a secret, but the OS keyring has no entry for it",
+            "hint": "Set it again: toft vault edit dwh --secret - (child run 01K00000000000000000000199; failed 2 levels down, in run 01K00000000000000000000200)",
+            "field": null
+          }
+        ],
+        "warnings": []
+      },
+      "lost-file": {
+        "operation": "vault.test",
+        "ended": true,
+        "run_id": "01K00000000000000000000201",
+        "progress": null,
+        "status": "failed",
+        "report": {},
+        "cut": {},
+        "errors": [
+          {
+            "code": "FILE_NOT_FOUND",
+            "message": "the database file of profile 'lost-file' is not there",
+            "hint": "Point the profile at its file: toft vault edit lost-file --settings path=FILE (child run 01K00000000000000000000202; failed 2 levels down, in run 01K00000000000000000000203)",
+            "field": null
+          }
+        ],
+        "warnings": []
+      }
+    },
+    "taken": {
+      "error": {
+        "code": "PROFILE_EXISTS",
+        "message": "profile `SHOP` is taken by `shop`: profile names are compared without case",
+        "hint": "Choose another name, or change the one here: toft vault edit shop --settings KEY=VALUE (see toft vault edit --help)"
+      }
+    },
+    "in_settings": {
+      "error": {
+        "code": "SECRET_IN_SETTINGS",
+        "message": "settings never hold a secret, and `token` names one",
+        "hint": "Give the credential with --secret - (typed hidden; in Python: secret=...), which the vault keeps in the OS keyring, and keep only its plain parts in the settings: --settings host=db1 --settings user=app."
+      }
+    },
+    "command": {
+      "command": "toft --tenant lantern vault add --platform http '--secret=-' b",
+      "lacks": [],
+      "folder": false,
+      "warnings": []
+    }
+  },
   "notebooks": {
     "none": {
       "server": null,
@@ -11810,7 +12896,7 @@
     },
     "beside": {
       "session": {
-        "token": "01K00000000000000000000180",
+        "token": "01K00000000000000000000207",
         "tenant": "acme",
         "environment": "dev",
         "notebook": "/home/me/toft/notebooks/q3/orders.ipynb",
@@ -11825,7 +12911,7 @@
         "current": false,
         "jobs": [
           {
-            "run_id": "01K00000000000000000000183",
+            "run_id": "01K00000000000000000000210",
             "operation": "echo.register",
             "worker": "running"
           }
@@ -11833,7 +12919,7 @@
       },
       "jobs": [
         {
-          "run_id": "01K00000000000000000000183",
+          "run_id": "01K00000000000000000000210",
           "operation": "echo.register",
           "about": null,
           "status": "running",
@@ -11841,7 +12927,7 @@
           "finished_at": null
         },
         {
-          "run_id": "01K00000000000000000000182",
+          "run_id": "01K00000000000000000000209",
           "operation": "echo.register",
           "about": null,
           "status": "cancelled",
@@ -11852,7 +12938,7 @@
       "more": false,
       "others": [
         {
-          "token": "01K00000000000000000000181",
+          "token": "01K00000000000000000000208",
           "tenant": "acme",
           "environment": "dev",
           "notebook": "/home/me/toft/notebooks/load <b>2.ipynb",
@@ -11867,7 +12953,7 @@
           "current": false,
           "jobs": [
             {
-              "run_id": "01K00000000000000000000184",
+              "run_id": "01K00000000000000000000211",
               "operation": "echo.register",
               "worker": "running"
             }

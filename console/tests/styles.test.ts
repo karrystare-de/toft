@@ -4,7 +4,7 @@ import { expect, it } from 'vitest'
 import css from '../src/style.css?raw'
 
 /** The part of the styles (its comment), and the folder of the screen that it is for. */
-const OWN = { 'the design space': 'designs', 'the pipelines': 'pipelines', initiatives: 'initiatives', 'the library': 'library', 'the notebooks': 'notebooks' }
+const OWN = { 'the design space': 'designs', 'the pipelines': 'pipelines', initiatives: 'initiatives', 'the library': 'library', 'the notebooks': 'notebooks', 'the vault': 'vault' }
 const pages = Object.entries(import.meta.glob<string>('../src/**/*.vue', { query: '?raw', import: 'default', eager: true }))
 
 /** Every name in a `class` of the pages that are not in `folder`, also the ones it is made of. */
@@ -24,6 +24,15 @@ it.each(Object.entries(OWN))('the styles of %s reach no other page', (name, fold
   expect(selectors.length).toBeGreaterThan(5)
   const isOwn = (selector: string) => (selector.match(/\.[a-z][\w-]*/gi) ?? []).some((one) => !one.startsWith('.is-') && !others.has(one.slice(1)))
   expect(selectors.filter((selector) => !isOwn(selector))).toEqual([])
+})
+
+it('a hidden field shows nothing, not even how long its text is, nor a button that shows it', () => {
+  const of = (selector: string) => css.split(`\n${selector} {`)[1]?.split('}')[0] ?? ''
+  const field = '.param input.no-ink'
+  for (const one of ['color', 'caret-color', '-webkit-text-fill-color']) expect(of(field)).toMatch(new RegExp(`(^|;| )${one}: transparent;`))
+  expect(of(field)).toContain('forced-color-adjust: none;') // high contrast gives it no colour either
+  expect(of(`${field}::selection`)).toMatch(/background: transparent; color: transparent;/)
+  expect(of(`${field}::-ms-reveal`)).toContain('display: none;')
 })
 
 it('what shows with the focus takes no place: a press takes the focus away, and what lies beside it must not move under the mouse', () => {

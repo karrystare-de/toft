@@ -13,8 +13,10 @@ import '../src/screens/initiatives/pages'
 import '../src/screens/library/pages'
 import '../src/screens/notebooks/pages'
 import '../src/screens/pipelines/pages'
+import '../src/screens/vault/pages'
 import { forgetPromotes } from '../src/screens/promote/store'
 import { awaited } from '../src/screens/search/started'
+import { forgetHeld } from '../src/screens/vault/clipboard'
 import { foundIn } from '../src/shell/findings'
 
 export interface Asked {
@@ -78,6 +80,10 @@ const NOTHING: Record<string, object> = {
   '/pipelines/count': { pipelines: 0, failed: 0 },
   '/notebooks': { server: null },
   '/notebooks/beside': { session: null, jobs: [], more: false, others: [], more_others: 0 },
+  '/vault': { profiles: [] },
+  '/vault/count': { profiles: 0 },
+  '/vault/forms': { platforms: [], classification_by_environment: {} },
+  '/vault/copied': { copy: null, profile: null, field: null, state: null, left_s: 0 },
   '/search/matches': { artifacts: 0, more: false },
   '/graph': { nodes: [], links: [], counts: [{ filter: 'total', value: null, count: 0 }], more_links: false },
   '/settings': { promote_words: [], word_count: 0, changed_at: null, edit: 0, undo: null },
@@ -341,6 +347,7 @@ export function close(): void {
   start.value = null
   foundIn.clear()
   forgetPromotes()
+  forgetHeld()
   awaited.clear()
   hide()
   document.body.replaceChildren()
