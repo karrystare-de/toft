@@ -139,13 +139,14 @@ def test_a_backup_that_can_t_be_read_is_named_beside_it(s):
 # -- an archived tenant ----------------------------------------------------------------------------
 
 
-def archive(before: timedelta = timedelta()) -> None:
-    """Archive tenant t, as if that was so long ago."""
+def archive(before: timedelta = timedelta()) -> datetime:
+    """Archive tenant t, as if that was so long ago; when that was."""
     with TenantCommands() as tenants:
         ok(tenants.dispatch("tenant.archive", name="t"))
     moment = (datetime.now(UTC) - before).isoformat(timespec="seconds")
     with TenantCatalog.at(toft_home()) as catalog, catalog.changing():
         catalog.execute("UPDATE tenants SET archived_at = ? WHERE name = 't'", (moment,))
+    return datetime.fromisoformat(moment)
 
 
 def test_an_archived_tenant_is_asked_for_one_backup_and_never_again(secrets):
@@ -163,6 +164,17 @@ def test_an_archived_tenant_is_asked_for_one_backup_and_never_again(secrets):
     made(name, timedelta(days=366))  # as those three commands leave it, a year later
     with session(secrets=secrets) as s:
         assert found(s) == []
+
+
+def test_a_backup_of_seven_days_is_not_old_and_one_of_a_second_more_is(secrets):
+    with session(secrets=secrets) as s:
+        name = back_up(s)
+    week = archive(timedelta(days=30)) - timedelta(days=7)
+    made(name, timedelta(), made_at=stamp(week))
+    with session(secrets=secrets) as s:
+        assert codes(s) == []
+        made(name, timedelta(), made_at=stamp(week - timedelta(seconds=1)))
+        assert codes(s) == ["BACKUP_OLD"]
 
 
 def test_an_archived_tenant_without_a_backup_is_named(secrets):

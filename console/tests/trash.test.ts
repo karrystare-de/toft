@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { notice } from '../src/notices'
 import type { Emptying, TrashEntry, TrashFound } from '../src/screens/storage/shapes'
+import type { Run } from '../src/undos'
 import { REAL } from './answers'
 import { type Answers, type Asked, close, focused, later, madeBy, open, refused, type ShownPage, START, undoneBy } from './page'
 
@@ -42,7 +43,7 @@ interface Call { operation: string; params: Record<string, unknown> }
 function consoleWith(all: TrashEntry[], more: Answers = {}, refuse: (call: Call) => object | undefined = () => undefined) {
   const now = { trash: [...all] }
   const calls: Call[] = []
-  const ended: object[] = []
+  const ended: (Record<string, unknown> & { runs_made?: Run[] })[] = []
   const start = (operation: string, does: (params: Record<string, unknown>) => { report: object; more?: object }) => ({
     [`POST ${LEVEL}/commands/${operation}/start`]: ({ body }: Asked) => {
       const { params } = body as Call
@@ -72,6 +73,7 @@ function consoleWith(all: TrashEntry[], more: Answers = {}, refuse: (call: Call)
     [TRASH]: (asked: Asked) => trashOf(now.trash, asked),
     [`${TRASH}/emptying`]: () => emptyingOf(now.trash),
     [`${LEVEL}/storage/scopes`]: () => ({ scopes: [], personal: [], trash: { entries: now.trash.length, bytes: 0, oldest: null }, left: 0, warnings: [] }),
+    [`${LEVEL}/changes`]: () => ({ changes: ended.flatMap((one) => one.runs_made ?? []).map((run) => ({ ...run, about: null })) }),
     ...back('storage.restore'), ...back('dataset.restore'),
     ...start('storage.gc', ({ only }) => {
       const gone = (only as string[]).flatMap((id) => take(id) ?? [])
@@ -135,6 +137,21 @@ describe('what is in the trash', () => {
     await page.press('Alt+M')
     expect(names(page)).toHaveLength(120)
     expect(page.text).not.toContain('More entries')
+  })
+  it('is there at once for who comes back to it', async () => {
+    let quiet = false
+    const { answers } = consoleWith(FOUR)
+    const page = await open(AT, { ...answers, [TRASH]: async (asked: Asked) => {
+      while (quiet) await new Promise((done) => setTimeout(done, 100))
+      return trashOf(FOUR, asked)
+    } })
+    await page.click(page.link('Usage'))
+    quiet = true
+    await page.press('Alt+ArrowLeft')
+    expect(names(page)).toHaveLength(4)
+    expect(page.text).toContain('4 entries, 9.0 KiB.')
+    quiet = false
+    await later(200)
   })
   it('says what waits there when it is empty, and how long', async () => {
     const page = await open(AT)
@@ -376,6 +393,19 @@ describe('emptying the trash', () => {
     expect(names(page)).toEqual(['raw/new.csv'])
     expect(notice.value).toMatchObject({ text: 'Emptied the trash of 4 entries, 9.0 KiB (storage.gc).', hint: "This can't be undone." })
     expect(notice.value?.undo).toBeUndefined()
+  })
+  it('is not passed over by Ctrl+Z, which says that nothing takes it back', async () => {
+    const { now, answers } = consoleWith(FOUR)
+    const page = await open(AT, answers)
+    await page.click(restoreOf(page, SCOPE.name))
+    await later(500)
+    await page.click(page.button('Empty the trash'))
+    await later(500)
+    await page.press('Alt+Y')
+    await later(500)
+    await page.press('Ctrl+Z')
+    expect(notice.value?.text).toContain('Emptied the trash of 1 entry')
+    expect(now.trash.map(({ trash_id }) => trash_id)).toEqual(['T3', 'T4']) // the scope did not go there again
   })
   it('asks storage for those past their days, which looks at that again', async () => {
     const { calls, answers } = consoleWith(FOUR)

@@ -15,9 +15,10 @@ from toft.cli.main import main
 from toft.core.tenant import TenantContext, toft_home
 from toft.session import Session
 from toft.storage.catalog import StorageCatalog
+from toft.storage.configs import StorageConfig
 from toft.testing import ok
 
-from .conftest import Browser
+from .conftest import Browser, over_own_sessions
 from .test_backs import change, hand, page, undo  # noqa: F401
 from .test_commands import begin, ended
 from .test_storage_screen import folder, got, make, write
@@ -71,6 +72,18 @@ def test_the_trash_lists_each_entry_by_name_kind_size_and_age_the_oldest_first(f
     assert all(row["deleted_at"].startswith("20") for row in said["trash"])
     assert said["counts"] == {"all": 4, "past": 2, "kept": 2}
     assert (said["entries"], said["past"], said["bytes"], said["trash_days"]) == (4, 2, 1060, 7)
+
+
+def test_a_trash_that_keeps_its_entries_longer_says_so(full):
+    longer = {"storage": StorageConfig(trash_days=60)}
+
+    def look(level: str) -> Session:
+        return Session(level, configs=longer, opened_by="console")
+
+    with over_own_sessions(look) as browser:
+        said, all_of_it = got(browser, "storage/trash"), got(browser, "storage/trash/emptying")
+    assert (said["trash_days"], said["past"], said["entries"]) == (60, 0, 4)
+    assert (all_of_it["trash_days"], all_of_it["past"]["ids"]) == (60, [])
 
 
 def test_an_empty_trash_says_so(real):
