@@ -9,7 +9,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.personal import PERSONAL, PREFIX, from_tenant, personal_part
 from toft.dispatch import Handler, Outcome, Request
-from toft.tenants.using import EARLIER, NEEDED, USED, Using, original_of
+from toft.tenants.using import EARLIER, NEEDED, PIN, USED, Using, original_of
 
 PERSONAL_THING = "personal_thing"  # the `complete` type of what Use here takes
 _MOST = 1000  # names a Tab lists
@@ -62,7 +62,7 @@ class UseHere(Handler):
     params_cls = UseHereParams
     safety_tier = "S1"
     history_keys = ("type", "id", "from", "revision", "dry_run", "taken")
-    tables = {"names": NEEDED, "notes": {"note": str}, "earlier": EARLIER}
+    tables = {"names": NEEDED, "pins": PIN, "notes": {"note": str}, "earlier": EARLIER}
 
     def on_handle(self, request: Request) -> Outcome:
         p, here = request.params, self.context.tenant

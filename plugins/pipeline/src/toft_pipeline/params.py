@@ -182,7 +182,8 @@ class RunParams(Params):
         default=None,
         metadata={
             "help": "The pipeline's id, as save and load give it: the run is refused when `name` "
-            "is another pipeline's by now."
+            "is another pipeline's by now.",
+            "revision_of": "name",
         },
     )
 

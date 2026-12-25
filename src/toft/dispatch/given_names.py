@@ -51,11 +51,7 @@ def lookup_in(hole: str) -> str | None:
 
 def named_by(cls: type[Params], given: Mapping[str, Any]) -> list[GivenName]:
     """What `given`, params of `cls`, name, each once and in the order of the fields."""
-    fields = describe(cls)
-    revisions: dict[str, list[str | None]] = {}
-    for one in fields:
-        if one.revision_of is not None and type(rev := given.get(one.name)) is int:
-            revisions.setdefault(one.revision_of, []).append(str(rev))
+    fields, revisions = describe(cls), _revisions(cls, given)
     found: dict[GivenName, None] = {}
     for one in fields:
         value = given.get(one.name)
@@ -69,23 +65,43 @@ def named_by(cls: type[Params], given: Mapping[str, Any]) -> list[GivenName]:
     return list(found)
 
 
+def kept_to(cls: type[Params], given: Mapping[str, Any]) -> list[GivenName]:
+    """The revisions that `given`, params of `cls`, keep to, and what each is of: one with no name
+    is of what the call does not say, as a preset has none that is not recorded."""
+    types = {one.name: one.complete for one in describe(cls)}
+    nameless = [
+        GivenName(types[of] or "", "", rev)
+        for of, revisions in _revisions(cls, given).items()
+        if not _names(given.get(of))
+        for rev in revisions
+    ]
+    return [*(one for one in named_by(cls, given) if one.revision is not None), *nameless]
+
+
 def own_names(cls: type[Params], given: Mapping[str, Any]) -> dict[str, Any]:
     """`given`, params of `cls`, as a level names its own things: with no `personal:` before a
-    name, and with no revision of what they name, as that is a number of the level it was written
-    at. One of what is not named here stays: it is of whatever the call is given."""
+    name, and with no revision, as that is a number of the level it was written at (`kept_to`
+    tells which there were)."""
     out = dict(given)
-    named = {one.name for one in describe(cls) if _names(given.get(one.name))}
     for one in describe(cls):
         if one.name not in out:
             continue
         if one.revision_of is not None:
-            if one.revision_of in named:
-                del out[one.name]
+            del out[one.name]
         elif one.complete is not None:
             out[one.name] = _own(one.complete, out[one.name])
         elif one.lookups:
             out[one.name] = _own_lookups(out[one.name])
     return out
+
+
+def _revisions(cls: type[Params], given: Mapping[str, Any]) -> dict[str, list[str]]:
+    """The numbers of revisions that are given, by the field with what they are of."""
+    found: dict[str, list[str]] = {}
+    for one in describe(cls):
+        if one.revision_of is not None and type(rev := given.get(one.name)) is int:
+            found.setdefault(one.revision_of, []).append(str(rev))
+    return found
 
 
 def _names(value: Any) -> list[str]:

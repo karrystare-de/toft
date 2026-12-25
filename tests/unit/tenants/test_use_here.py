@@ -264,7 +264,7 @@ def names_of(done: ExecutionResult) -> list[dict[str, Any]]:
         (
             "docs.show",  # history keeps no title, and so no preset: a run is given one
             {"doc": "personal:Order rules", "from_version": 2},
-            {"doc": "<20 not recorded>", "from_version": 2},
+            {"doc": "<20 not recorded>", "from_version": None},
             set(),
         ),
     ],
@@ -307,6 +307,157 @@ def test_what_the_tenant_does_not_have_is_said_before_and_after(s, personal):
         assert warning.code == "COPY_NAMES_MISSING"
         assert "the lake table raw.old, the lookup rate" in warning.message
         assert "crm" not in warning.message and "toft lookups copy personal:rate" in warning.hint
+
+
+# -- a revision that the original keeps to -----------------------------------------------------
+
+
+def pins(done: ExecutionResult) -> list[tuple[str, str, str]]:
+    return [(one["type"], one["name"], one["revision"]) for one in done.report["pins"]]
+
+
+def warned(done: ExecutionResult, code: str) -> str:
+    """The one warning of this code, all of it."""
+    (one,) = (w for w in done.warnings if w.code == code)
+    return f"{one.message}. {one.hint}"
+
+
+def rates(personal: Session) -> None:
+    """A query of personal's at revision 3, and a pipeline at 2."""
+    for n in (1, 2, 3):
+        query(personal, "rates", f"SELECT {n}")
+    for n in (1, 2):
+        pipeline(personal, "daily", {"op": "limit", "inputs": ["s1"], "args": {"n": n}})
+
+
+@pytest.mark.parametrize(
+    ("operation", "params", "gone", "pin", "says"),
+    [
+        ("query.fetch_all", {"name": "rates", "rev": 1, "profile": "shop"}, {"rev"},
+         [("query", "rates", "1")],
+         ("rev 1 of the query rates", "toft query show rates")),
+        ("query.fetch_all", {"name": "personal:rates", "rev": 2, "profile": "shop"}, {"rev"},
+         [("query", "rates", "2")],
+         ("rev 2 of the query rates", "toft query show rates")),
+        ("query.diff", {"name": "rates", "a": 2, "b": 3}, {"a", "b"},
+         [("query", "rates", "2")],
+         ("rev 2 of the query rates", "toft query show rates")),
+        ("pipeline.run", {"name": "daily", "rev": 1}, {"rev"},
+         [("pipeline", "daily", "1")],
+         ("rev 1 of the pipeline daily", "toft pipeline show daily")),
+        ("docs.show", {"doc": "Order rules", "from_version": 1}, {"from_version"},
+         [("document", "", "1")],
+         ("version 1 of a document that it does not name", "one of kestrelco's own")),
+        ("dataset.fetch_all", {"table": "raw.orders@2"}, set(),
+         [("lake_table", "raw.orders", "2")],
+         ("version 2 of the lake table raw.orders", "raw.orders@N",
+          "toft dataset history raw.orders")),
+    ],
+)  # fmt: skip
+def test_a_revision_a_preset_keeps_to_stays_behind_and_is_said(
+    s, personal, operation, params, gone, pin, says
+):
+    """A number of personal's revisions means another text here, so the copy has none, and who
+    copies it hears which one it had, and how to keep to one of the tenant's own."""
+    rates(personal)
+    note(personal, "Order rules")
+    preset(personal, "call", operation, **params)
+    for dry_run in (True, False):
+        done = ok(use(s, "personal:call", dry_run=dry_run))
+        assert pins(done) == pin
+        said = warned(done, "COPY_NOT_PINNED")
+        assert f"the newest of {TENANT}" in said and all(one in said for one in says)
+    shown = ok(s.dispatch("runs.preset_show", name="call")).report
+    kept, asked = shown["params"], {one["field"] for one in shown["asks_for"]}
+    assert {one for one in gone if kept[one] is not None and one not in asked} == set()
+    assert "@" not in str(kept) and "personal:" not in str(kept)
+    assert ("a" in asked, "b" in asked) == (operation == "query.diff",) * 2  # it takes no newest
+
+
+def test_a_preset_that_kept_to_a_revision_runs_the_tenant_s_newest(s, personal, tmp_path):
+    """The whole way: personal's gives 1, and the copy the tenant's own text."""
+    file = tmp_path / "shop.db"
+    sqlite3.connect(file).close()
+    for each in (s, personal):
+        add_profile(each, "shop", "sqlite", settings={"path": str(file)})
+    rates(personal)
+    preset(personal, "call", "query.fetch_all", name="rates", rev=1, profile="shop")
+    used(s, "personal:rates")
+    used(s, "personal:call")
+    query(s, "rates", "SELECT 4")
+    first, second = (
+        ok(each.dispatch("runs.preset_run", name="call")).value.to_pylist()
+        for each in (personal, s)
+    )
+    assert ([*first[0].values()], [*second[0].values()]) == ([1], [4])
+
+
+def test_the_newest_revision_or_the_very_one_the_tenant_has_is_no_word(s, personal):
+    """What the copy runs is then the same text as the original's."""
+    rates(personal)
+    preset(personal, "newest", "query.fetch_all", name="rates", rev=3, profile="shop")
+    preset(personal, "older", "query.fetch_all", name="rates", rev=2, profile="shop")
+    done = ok(use(s, "personal:newest"))
+    assert pins(done) == [] and "COPY_NOT_PINNED" not in {w.code for w in done.warnings}
+
+    early = ok(personal.dispatch("query.save", name="fx", sql="SELECT 1", engine="sqlite"))
+    preset(personal, "fixed", "query.fetch_all", name="fx", rev=1, profile="shop")
+    used(s, "personal:fx")  # rev 1, and personal's goes on
+    query(personal, "fx", "SELECT 2")
+    assert early.report["rev"] == 1
+    done = ok(use(s, "personal:fixed"))
+    assert pins(done) == [] and "COPY_NOT_PINNED" not in {w.code for w in done.warnings}
+
+    used(s, "personal:rates")  # made of rev 3: not the one that is kept to
+    assert pins(ok(use(s, "personal:older"))) == [("query", "rates", "2")]
+
+
+def test_a_query_of_the_same_name_that_is_no_copy_of_it_is_another_text(s, personal):
+    rates(personal)
+    query(s, "rates", "SELECT 9")
+    preset(personal, "call", "query.fetch_all", name="rates", rev=1, profile="shop")
+    assert pins(ok(use(s, "personal:call"))) == [("query", "rates", "1")]
+
+
+def test_a_pipeline_kept_to_a_query_s_older_text_says_so(s, personal):
+    """Saving a pipeline pins its queries as they are: personal's still runs the first text."""
+    query(personal, "rates", "SELECT 1")
+    source = {"op": "source", "args": {"profile": "shop", "saved_query": "rates"}}
+    pipeline(personal, "daily", source=source)
+    assert pins(ok(use(s, "personal:daily", dry_run=True))) == []
+    query(personal, "rates", "SELECT 2")
+    used(s, "personal:rates")
+    for dry_run in (True, False):
+        done = ok(use(s, "personal:daily", dry_run=dry_run))
+        assert pins(done) == [("query", "rates", "1")]
+        said = warned(done, "COPY_NOT_PINNED")
+        assert "rev 1 of the query rates" in said and "then the pipeline again" in said
+        assert "toft query show personal:rates --rev 1" in said
+    step = ok(s.dispatch("pipeline.load", name="daily")).report["document"]["steps"][0]["args"]
+    assert step["saved_query"] == "rates" and step["rev"] == 1  # the tenant's own first
+    assert ok(s.dispatch("query.show", name="rates", rev=1)).report["sql"] == "SELECT 2"
+
+
+def test_a_table_s_version_in_a_pipeline_stays_behind_too(s, personal):
+    """The tenant has the table: a version of it is a number of its own."""
+    made_table(s, "raw.orders")
+    pipeline(personal, "daily", source={"op": "lake", "args": {"table": "raw.orders@2"}})
+    done = ok(use(s, "personal:daily"))
+    assert [(one["name"], one["here"]) for one in names_of(done)] == [("raw.orders", True)]
+    assert pins(done) == [("lake_table", "raw.orders", "2")]
+    assert "COPY_NAMES_MISSING" not in {w.code for w in done.warnings}
+    step = ok(s.dispatch("pipeline.load", name="daily")).report["document"]["steps"][0]["args"]
+    assert step["table"] == "raw.orders"
+
+
+def test_a_pipeline_s_own_id_in_a_preset_stays_behind(s, personal):
+    """The id is of personal's, and a run that has it is refused for another pipeline."""
+    theirs = pipeline(personal, "daily")
+    preset(personal, "call", "pipeline.run", name="daily", id=theirs)
+    done = ok(use(s, "personal:call"))
+    assert pins(done) == []
+    kept = ok(s.dispatch("runs.preset_show", name="call")).report["params"]
+    assert (kept["name"], kept["id"], kept["rev"]) == ("daily", None, None)
 
 
 def test_a_query_that_a_pipeline_runs_is_taken_first(s, personal):

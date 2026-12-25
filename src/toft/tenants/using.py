@@ -12,6 +12,10 @@ at which revision (`original_of`). Nothing keeps the two in step.
 **What the copy names** (a profile, a table, another query) is the tenant's own from then on, and is
 not copied: a dry run and the call both say what of it the tenant doesn't have.
 
+**A revision that the original keeps to** (`rev=2`, `raw.orders@7`) is a number of personal's and
+means nothing in the tenant: no copy has one, and it runs the tenant's newest. Both say so when that
+may be another text than the original's.
+
 **A name that is taken** gives no copy: the call says so, with a free one. A thing may be used here
 twice, under two names, and the call says which copies there are."""
 
@@ -31,6 +35,7 @@ from toft.core.shell import quoted, word
 from toft.core.titles import TITLE_MAX
 from toft.dispatch import HandlerContext, NameSource
 from toft.dispatch.asking import operation_named
+from toft.dispatch.fetch import LAKE_TABLE
 from toft.dispatch.given_names import GivenName
 from toft.tenants.making import made, refusal
 from toft.tenants.picked import Line, bare_word_for
@@ -45,6 +50,7 @@ FROM = "derived_from"  # the link of a copy to its original
 _NAME_MAX = 100  # characters in the name of what is no document
 _SHOWN = 10  # names in a warning
 NEEDED = {"type": str, "name": str, "here": bool, "get": str}
+PIN = {"type": str, "name": str, "revision": str, "how": str, "command": str}
 EARLIER = {"id": str, "name": str, "status": str, "revision": str}
 
 
@@ -60,6 +66,29 @@ class Needed:
 
     def report(self) -> dict[str, Any]:
         return {"type": self.type, "name": self.name, "here": self.here, "get": self.get}
+
+
+@dataclass(frozen=True, kw_only=True)
+class Pin:
+    """A revision of personal's that the original keeps to and the copy does not (`of`, with no name
+    when the original has none), how to keep to one of the tenant's own, and the command that shows
+    what there is to keep to."""
+
+    of: GivenName
+    how: str
+    command: str | None
+
+    @property
+    def said(self) -> str:
+        word = "rev" if self.of.type in ("query", "pipeline") else "version"
+        what = f"the {bare_word_for(self.of.type)} {self.of.name}"
+        if not self.of.name:
+            what = f"a {bare_word_for(self.of.type)} that it does not name"
+        return f"{word} {self.of.revision} of {what}"
+
+    def report(self) -> dict[str, Any]:
+        of = {"type": self.of.type, "name": self.of.name, "revision": self.of.revision}
+        return {**of, "how": self.how, "command": self.command}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -102,6 +131,7 @@ class Using:
         if clash is not None and not dry_run:
             raise clash
         needed = [self._needed(one) for one in kind.names(self.context, thing, texts_of(thing))]
+        pins = [self._pin(kind, one) for one in thing.pins if not self._same_text(one)]
         report = {
             "type": kind.type,
             "name": name,
@@ -110,6 +140,7 @@ class Using:
             "from": thing.id,
             "revision": thing.revision,
             "names": [one.report() for one in needed],
+            "pins": [one.report() for one in pins],
             "notes": [{"note": note} for note in self._notes(thing)],
             "earlier": [one.report() for one in earlier],
         }
@@ -125,7 +156,7 @@ class Using:
                 )
         else:
             report["id"] = self._make(kind, thing, name, needed, earlier)
-        self._say(needed, earlier, dry_run=dry_run)
+        self._say(needed, pins, earlier, dry_run=dry_run)
         return report
 
     # -- the original --------------------------------------------------------------------------
@@ -317,6 +348,43 @@ class Using:
         ]
         return frozenset(same_name_key(str(row[source.field])) for row in rows)
 
+    # -- a revision that the original keeps to -------------------------------------------------
+
+    def _same_text(self, pin: GivenName) -> bool:
+        """Whether what the copy runs is what the original keeps to: personal's newest, or the one
+        that the tenant's of this name was copied from. No tenant can read a lake table's versions
+        in personal, so one that is kept to is always said."""
+        if pin.type not in USED or not pin.name:
+            return False
+        theirs = self._artifacts(
+            type=pin.type, name=f"{PREFIX}{pin.name}", exact=True, status="active"
+        )
+        if not theirs:
+            return False
+        with contextlib.suppress(HandlerError):  # one that can't be read is not said to be the same
+            if KINDS[pin.type].newest(self.context, theirs[0]) == pin.revision:
+                return True
+        ours = self._called(pin.type, pin.name)
+        made_of = original_of(self.context, ours["id"]) if ours is not None else None
+        return made_of is not None and (made_of["id"], made_of["revision"]) == (
+            theirs[0]["id"],
+            pin.revision,
+        )
+
+    def _pin(self, kind: Kind, of: GivenName) -> Pin:
+        """How the copy, one of `kind`, keeps to a revision again."""
+        name, own = word(of.name), f"of {self.tenant}'s own"
+        if of.type == LAKE_TABLE:
+            how = f"To keep to a version again, write {of.name}@N in the copy, one {own}"
+            return Pin(of=of, how=how, command=f"toft dataset history {name}")
+        if kind.type == "pipeline":  # which keeps to the revision a query has as it is saved
+            how = f"To run that text here, save it as {of.name}, then the pipeline again"
+            see = f"toft {of.type} show {PREFIX}{name} --rev {of.revision}"
+            return Pin(of=of, how=how, command=see)
+        what = "version" if of.type == "document" else "revision"
+        how = f"To keep to a {what} again, save the preset again with one {own}"
+        return Pin(of=of, how=how, command=f"toft {of.type} show {name}" if of.name else None)
+
     # -- the copy ------------------------------------------------------------------------------
 
     def _problem(self, call: Call) -> str | None:
@@ -365,7 +433,9 @@ class Using:
 
     # -- what is said of it --------------------------------------------------------------------
 
-    def _say(self, needed: list[Needed], earlier: list[Earlier], *, dry_run: bool) -> None:
+    def _say(
+        self, needed: list[Needed], pins: list[Pin], earlier: list[Earlier], *, dry_run: bool
+    ) -> None:
         if missing := [one for one in needed if one.here is False]:
             said = ", ".join(f"the {bare_word_for(m.type)} {m.name}" for m in missing[:_SHOWN])
             more = f" and {len(missing) - _SHOWN} more" if len(missing) > _SHOWN else ""
@@ -378,6 +448,21 @@ class Using:
                     if gets
                     else "Nothing of it comes along: make it here, or name one of your own in the "
                     "copy, before it runs.",
+                )
+            )
+        if pins:
+            said = ", ".join(one.said for one in pins[:_SHOWN])
+            more = f" and {len(pins) - _SHOWN} more" if len(pins) > _SHOWN else ""
+            ways = dict.fromkeys(
+                one.how if one.command is None else f"{one.how}: {one.command}"
+                for one in pins[:_SHOWN]
+            )
+            self.warnings.append(
+                Issue(
+                    "COPY_NOT_PINNED",
+                    f"in personal the original keeps to {said}{more}: the copy runs the "
+                    f"newest of {self.tenant}'s own, which may differ",
+                    f"{'. '.join(ways)}.",
                 )
             )
         if earlier:

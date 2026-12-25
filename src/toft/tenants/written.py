@@ -32,13 +32,13 @@ from typing import Any, ClassVar
 
 from toft.core.descriptions import checked_tags, description
 from toft.core.errors import HandlerError
-from toft.core.kept import marks
+from toft.core.kept import GIVE_EACH_TIME, marks
 from toft.core.names import name_problem, same_name_key
-from toft.core.params import Params
+from toft.core.params import Params, describe
 from toft.core.personal import own_part, personal_part
 from toft.dispatch import HandlerContext
 from toft.dispatch.asking import operation_named
-from toft.dispatch.given_names import GivenName, named_by, own_names
+from toft.dispatch.given_names import GivenName, kept_to, named_by, own_names
 from toft.tenants.links import linked_back, links_of, unlinked
 from toft.tenants.notebooks import without_outputs
 from toft.tenants.rewritten import Place
@@ -83,7 +83,7 @@ class Thing:
     revision: str = ""
     parts: Mapping[str, Part]
     held: Mapping[str, Any] = field(default_factory=dict)  # what toft wrote of it, for the copy
-    kept_to: tuple[GivenName, ...] = ()  # what it names a revision of, which no copy here keeps to
+    pins: tuple[GivenName, ...] = ()  # what it keeps to a revision of, on the way down
     notes: tuple[str, ...] = ()  # what the copy leaves behind
 
 
@@ -254,14 +254,12 @@ class Pipeline(Kind):
         self, context: HandlerContext, line: Mapping[str, Any], *, down: bool = False
     ) -> Thing:
         loaded = context.dispatch("pipeline.load", name=line["name"]).report
-        document, kept_to = dict(loaded["document"]), ()
+        document, pins = dict(loaded["document"]), ()
         del document["name"]  # the copy's own
         if down:
             said = context.read("pipeline.named", document=document).report
-            document, kept_to = (
-                said["document"],
-                _kept_to(GivenName(**one) for one in said["names"]),
-            )
+            document = said["document"]
+            pins = _own_pins(one for each in said["names"] if (one := GivenName(**each)).revision)
         for args in _step_args(document):
             if SAVED_QUERY in args:  # which revision it runs is the copy's level to say, of its own
                 for pin in _PINS:
@@ -276,7 +274,7 @@ class Pipeline(Kind):
                 "steps": Part(as_json(document), own=_pipeline_words),
                 **_about_part(line),
             },
-            kept_to=kept_to,
+            pins=pins,
         )
 
     def checked(self, thing: Thing, texts: Texts) -> None:
@@ -319,11 +317,18 @@ class Preset(Kind):
         params, operation = shown.report["params"], shown.report["operation"]
         if params is None:  # its save stopped halfway: the warning says so
             raise NotACopy(shown.warnings[0].message)
-        kept_to: tuple[GivenName, ...] = ()
+        pins: tuple[GivenName, ...] = ()
         if down and (takes := _params_of(context, operation)) is not None:
             given = _known(takes, params)
-            kept_to, own = _kept_to(named_by(takes, given)), own_names(takes, given)
-            params = {n: own.get(n, v) for n, v in params.items() if n in own or n not in given}
+            pins, own = _own_pins(kept_to(takes, given)), own_names(takes, given)
+            # a revision that the operation can't do without is asked for each time, as a secret is
+            asked = {
+                one.name: GIVE_EACH_TIME
+                for one in describe(takes)
+                if one.required and one.name in given.keys() - own.keys()
+            }
+            kept = own | asked
+            params = {n: kept.get(n, v) for n, v in params.items() if n in kept or n not in given}
         return Thing(
             id=line["id"],
             type=self.type,
@@ -335,7 +340,7 @@ class Preset(Kind):
                 **_about_part(line),
             },
             held={"operation": operation},
-            kept_to=kept_to,
+            pins=pins,
         )
 
     def checked(self, thing: Thing, texts: Texts) -> None:
@@ -630,9 +635,9 @@ def _known(takes: type[Params], params: Mapping[str, Any]) -> dict[str, Any]:
     return {name: value for name, value in params.items() if name not in marked}
 
 
-def _kept_to(named: Iterable[GivenName]) -> tuple[GivenName, ...]:
-    """Those of a call's names that say a revision, as the level calls its own things."""
-    return tuple(replace(one, name=own_part(one.name)) for one in named if one.revision is not None)
+def _own_pins(pins: Iterable[GivenName]) -> tuple[GivenName, ...]:
+    """The revisions an original keeps to, of things as its level calls its own."""
+    return tuple(dict.fromkeys(replace(one, name=own_part(one.name)) for one in pins))
 
 
 # -- a project's files --------------------------------------------------------------------------

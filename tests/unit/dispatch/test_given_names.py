@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from toft.core.params import Params, describe
-from toft.dispatch.given_names import GivenName, lookup_in, named_by, own_names
+from toft.dispatch.given_names import GivenName, kept_to, lookup_in, named_by, own_names
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -64,7 +64,23 @@ def test_what_is_no_name_names_nothing(value):
     """The params of a preset, or a document's as somebody wrote it, may hold anything."""
     given = {"query": value, "table": value, "rev": value, "body": value, "gone": "orders"}
     assert named_by(Call, given) == []
-    assert own_names(Call, given) == given  # a revision of whatever the call is given stays
+    assert own_names(Call, given).keys() == given.keys() - {"rev"}
+
+
+def test_what_a_call_keeps_to_is_told_even_with_no_name():
+    """A preset has none that it asks for, or that is not recorded: a number is of it all the
+    same."""
+    given = {"query": "personal:orders", "rev": 2, "sha256": "ab", "table": "raw.orders@7"}
+    assert kept_to(Call, given) == [
+        GivenName("query", "personal:orders", "2"),
+        GivenName("lake_table", "raw.orders", "7"),
+    ]
+    assert kept_to(Call, {"rev": 2, "table": "raw.orders"}) == [GivenName("query", "", "2")]
+    assert kept_to(Compare, {"name": 7, "a": 1, "b": 3}) == [
+        GivenName("query", "", "1"),
+        GivenName("query", "", "3"),
+    ]
+    assert kept_to(Call, {"query": "orders", "rev": None, "sha256": "ab"}) == []
 
 
 def test_as_a_level_s_own_no_name_is_personal_s_and_no_revision_is_there():
