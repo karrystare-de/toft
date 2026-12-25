@@ -83,8 +83,10 @@ def test_a_trash_that_keeps_its_entries_longer_says_so(full):
 
     with over_own_sessions(look) as browser:
         said, all_of_it = got(browser, "storage/trash"), got(browser, "storage/trash/emptying")
+        usage = got(browser, "storage/scopes")["trash"]
     assert (said["trash_days"], said["past"], said["entries"]) == (60, 0, 4)
     assert (all_of_it["trash_days"], all_of_it["past"]["ids"]) == (60, [])
+    assert usage["trash_days"] == 60
 
 
 def test_an_empty_trash_says_so(real):

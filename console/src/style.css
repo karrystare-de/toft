@@ -321,6 +321,7 @@ mark { padding: 0 1px; border-radius: 2px; background: #ffe9a8; color: inherit; 
 /* the trash */
 .trash-list .trash-entry td { white-space: nowrap; }
 .trash-list .trash-entry td:first-child { min-width: 200px; white-space: normal; overflow-wrap: anywhere; }
+.trash-list tr:last-child .tip { top: auto; bottom: calc(100% + 6px); } /* below it the card ends */
 .trash-refused > td { background: #fff6f5; }
 .trash-asked .row { align-self: stretch; }
 .trash-asked .labelled { flex: 1 1 260px; white-space: nowrap; }

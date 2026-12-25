@@ -585,7 +585,8 @@ time to close them: they show as open until they expire, or until **Finish now**
   files and folders toft can't tell, and says at once that the restore can't be undone.) When its name is
   taken meanwhile, the row says by what, with a free name to bring it back under; when its scope is in
   the trash too, it offers to restore that first, and when its scope has another name by now, it says
-  which. A lake table comes back with its note and contract, under its own name only.
+  which. A lake table comes back with its note and contract, under its own name only. A lake whose alias
+  is taken comes back under another, which the message says.
   **Empty the trash…** asks first how much goes, and names it: what is past its 7 days, or
   everything. Nothing takes that back, so its yes is `Alt`+`Y`. It deletes what the question counted,
   and nothing that came to the trash since.
