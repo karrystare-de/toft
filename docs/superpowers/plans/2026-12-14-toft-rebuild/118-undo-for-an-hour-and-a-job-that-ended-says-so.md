@@ -5,7 +5,7 @@ ended or failed says so on any page.
 
 **Blocked by:** None (can start at once)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Console QoL", "What the screen review settled", "Runs (module `runs`)"
 
