@@ -727,10 +727,15 @@ Before anything reads a request further, a file's too, it is refused unless:
 **A page knows its console again.** While the console is stopped, any program of this computer can listen on
 its port, and a tab that is still open would send it what you typed. So a page is given a number and a
 key by its first answer, and asks for a proof with every request (`Toft-Page`), which the answer has to
-hold (`Toft-Here`). Only a console of the same home at the same address can give it. When the last proof is
-over a second old, or a request failed, the page asks for one first, without the cookie and with nothing
-that was typed. It believes no answer without a proof, and says `NOT_THE_CONSOLE`. A proof lets nobody in.
-The design says what this stops and what not ("The console's address").
+hold (`Toft-Here`). Only a console of the same home at the same address can give it. The page asks for one
+first, without the cookie, before every request with something typed in it, and before any other one when
+the last proof is over a tenth of a second old or a request failed. That takes about 5 ms. A picture, a
+frame, the worker that draws diagrams and a part of the page are asked for in the same way. It believes no
+answer without a proof, and says `NOT_THE_CONSOLE`. A proof lets nobody in.
+
+Not stopped: a tab that is **closed** within a second of the console's end sends what was typed in it and
+not kept, once for each text, as it has no time to ask; and JupyterLab saves its notebooks at a port of its
+own, without a proof. The design has the whole list ("The console's address").
 
 The page itself may run only the console's own files (`Content-Security-Policy`), and no other page
 may frame it. All a run stored is shown as text: HTML stays as it was typed, a terminal code shows

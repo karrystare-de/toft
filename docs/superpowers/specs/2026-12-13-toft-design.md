@@ -8022,7 +8022,8 @@ rows are no worse than before, and better; the fifth and the sixth are what a la
 |---|---|
 | The cookie of the console that stopped | It opens nothing: each start makes another token. |
 | The cookie of a console that runs on another port meanwhile, as this one was taken | A browser sends each cookie of `127.0.0.1` to every port. So an open tab first asks who is there, *without* cookies, and sends no request to a stranger. |
-| The texts that open tabs still hold | The same: nothing that was typed goes out before the console was recognised. |
+| The texts that open tabs still hold | The same: the console is asked anew before each request that holds something typed. |
+| What the browser asks the address for by itself: a worker's file, a frame, a picture, a download, a part of the page. Its cookie goes along, and what a worker or a frame gets runs at the console's own address, now and once the console is back *(tried in Edge)* | None has its address before the console has proved itself. A worker and a frame need a second proof once they are there: before it a worker is given no text, and without it either goes as soon as the console is lost. |
 | Belief: a tab that shows its answers, or says "kept" for it | No answer counts that doesn't prove whose it is. |
 | The owner's visit, by a bookmark or a reload while it answers there | Its own page shows, and the browser sends it the cookies, as it does for any page on `127.0.0.1`. *Not stopped.* The console says when another program has its address, and not to go there. |
 | What its page leaves in the browser for later: a kept page or a service worker, which would show in the console's place, let in by the console's own link *(tried in Edge)* | The answer to the link has the browser drop all it holds for the address (`Clear-Site-Data`). A link that a page or a service worker opens, which the browser says (`Sec-Fetch-Site`, `Sec-Fetch-Dest`), is refused and used up, and the terminal shows another. |
@@ -8034,11 +8035,30 @@ page. With every request the page sends the number and a word used once; the ans
 of the console's own address and that word, under the page's key. A console started again can say that,
 and one of another home can't, also at the same address and with a level of the same name: no text goes
 into another home. A program that passes the question on to a console on another port gets an answer
-for *that* address. When the last proof is older than a second, or a request failed, the page asks first,
-without cookies; the console refuses that as it refuses anyone who was not let in, and proves itself in
-the refusal. So the proof opens nothing, and the token, the link, `Host` and `Origin` are asked for as
-before. What is left is a second: a program that takes the port and is asked within one second of the
-console's last answer gets that one request.
+for *that* address. The page asks first, without cookies, before every request that holds something
+typed, and before any other one when the last proof is over a tenth of a second old or a request failed;
+the console refuses that as it refuses anyone who was not let in, and proves itself in the refusal. So
+the proof opens nothing, and the token, the link, `Host` and `Origin` are asked for as before. A question
+takes about 5 ms in Edge, and what is asked at the same moment shares one.
+
+**What is left**, for a program that takes the port the moment the console lets go of it. Each open tab
+counts by itself:
+
+- *A request that was just let go*: the program must be there within the few milliseconds between the
+  proof and the request it was asked for. Then it gets that one, with what is in it.
+- *What asks for something without a word typed in it*, up to a tenth of a second after the last proof:
+  the cookie, which opens nothing any more.
+- *A tab that is closed.* It has no time to ask, so a proof of the last second does: what it holds that is
+  typed and not kept goes out, once for each text. A tab with nothing of that kind sends nothing.
+- *A PDF that is open.* The browser's viewer may ask for more of the file by itself: with the cookie, and
+  without anything typed.
+- *JupyterLab's page.* It runs at an address of its own (below), and saves a notebook there by itself. It
+  asks for no proof, so a program that takes *that* port gets the notebook as it is saved. That port is
+  another one at each start.
+- *What the owner opens*: the console's address in a tab, or a PDF in one.
+
+`console/tests/ways.test.ts` has every way in which the page asks for something, in its sources and as it
+is built, each with what stands before it. A new one fails there first.
 
 **When the address is taken**, the console takes one the system picks, keeps the first, and tries it
 again at the next start. The terminal and the page say so, and by whom: another console of this home,

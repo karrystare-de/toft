@@ -39,7 +39,7 @@ export function sendFile(level: string, file: Blob, said: Said, told: (gone: num
     request.upload.onprogress = ({ loaded }) => told(Math.min(file.size, Math.max(0, loaded - head.size)))
     request.onerror = () => { void whyNot().then(failed) }
     request.onabort = () => failed(new Stopped())
-    const first = sure()
+    const first = sure(true)
     if (first) first.then(go, (error: unknown) => failed(unknownTo(error)))
     else go()
   })

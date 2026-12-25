@@ -1,7 +1,7 @@
 // What the page asks of the console's server. The cookie the browser holds is sent by itself;
 // the page never reads the token. No answer is believed that is not of this page's own console, and
 // nothing is sent to anybody else (`recognise.ts`).
-import { isPassing, isSure, lost, PROOF, question, sure, Unknown } from './recognise'
+import { isPassing, isSure, isThere, lost, PROOF, question, sure, Unknown } from './recognise'
 
 export interface Issue {
   code: string
@@ -92,7 +92,7 @@ export function get<T>(path: string, query: Query = {}, signal?: AbortSignal): P
 }
 
 /** Change something, or start a job: a recorded run of the level. `how` it is sent: until a
- * signal, or so that it outlives the page. */
+ * signal, or so that it outlives the page (`keepalive`): that goes at once, or not at all. */
 export function post<T>(path: string, body: object = {}, how: Pick<RequestInit, 'signal' | 'keepalive'> = {}): Promise<T> {
   const answer = ask<T>(path, {
     ...how,
@@ -132,32 +132,42 @@ export async function allSent(most: number): Promise<boolean> {
 
 /** Say something as the page goes, and wait for no answer: the request outlives the page. */
 export function sayLast(path: string, body: object): void {
-  if (!isSure()) return // there is no time to ask who is there
-  void fetch(path, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', ...question().headers }, body: JSON.stringify(body),
-    credentials: 'same-origin', redirect: 'error', cache: 'no-store', keepalive: true,
-  }).catch(() => undefined) // nobody is there to be told: the server lets go by itself, in time
+  post(path, body, { keepalive: true }).catch(() => undefined) // nobody is there to be told: the server lets go by itself, in time
 }
 
 /** Why the console did not prove itself, as the reader is told it. */
 export const unknownTo = (error: unknown): unknown =>
   (error instanceof Unknown ? new Failure(error.stranger ? STRANGER() : STOPPED()) : error)
-/** What the server said to `request`, once it was asked who it is; and it is believed only when its
- * answer proves that as well. */
-export async function recognised<Said>(request: (headers: Record<string, string>) => Promise<Said>, proof: (said: Said) => string | null, signal?: AbortSignal | null): Promise<Said> {
+/** Have the console prove itself now: before the browser is given an address of its own to ask. */
+export async function beSure(): Promise<void> {
   try {
-    const first = sure()
-    if (first) await Promise.race([first, ...(signal ? [aborted(signal)] : [])])
-    signal?.throwIfAborted()
-    const { headers, check } = question()
-    const said = await request(headers)
-    if (check) await check(proof(said))
-    return said
+    await sure(true)
   } catch (error) {
     throw unknownTo(error)
   }
 }
-
+/** What the server answers. It is asked who it is first, and its answer is believed only when it
+ * proves that as well. */
+async function answerOf(path: string, init: RequestInit): Promise<Response> {
+  const { body, keepalive, signal } = init
+  try {
+    // a page that closes has no time to ask: a proof of the last second does, and without one nothing goes
+    if (keepalive && !isSure()) throw new Unknown(false)
+    const first = keepalive ? undefined : sure(!!body) // a body may hold what was typed
+    if (first) await Promise.race([first, ...(signal ? [aborted(signal)] : [])])
+    signal?.throwIfAborted()
+    const { headers, check } = question()
+    const answer = await fetch(path, { credentials: 'same-origin', redirect: 'error', cache: 'no-store', ...init, headers: { ...init.headers, ...headers } }).catch(() => {
+      signal?.throwIfAborted()
+      lost()
+      throw new Unknown(false)
+    })
+    await check?.(answer.headers.get(PROOF))
+    return answer
+  } catch (error) {
+    throw unknownTo(error)
+  }
+}
 const aborted = (signal: AbortSignal) => new Promise<never>((_, failed) => {
   const now = () => failed(signal.reason as Error)
   if (signal.aborted) now()
@@ -166,15 +176,7 @@ const aborted = (signal: AbortSignal) => new Promise<never>((_, failed) => {
 
 async function ask<T>(path: string, init: RequestInit): Promise<T> {
   let said: unknown
-  const answer = await recognised(async (headers) => {
-    try {
-      return await fetch(path, { credentials: 'same-origin', redirect: 'error', cache: 'no-store', ...init, headers: { ...init.headers, ...headers } })
-    } catch {
-      init.signal?.throwIfAborted()
-      lost()
-      throw new Unknown(false)
-    }
-  }, (given) => given.headers.get(PROOF), init.signal)
+  const answer = await answerOf(path, init)
   try {
     said = await answer.json()
   } catch {
@@ -191,10 +193,11 @@ export const onAnswer = (told: typeof hear): void => { hear = told }
 
 /** What the server said, or why it did not do it. */
 export function heard<T>(ok: boolean, said: unknown): T {
+  const error = ok ? undefined : (said as { error?: Issue } | null)?.error
+  isThere.value = error?.code !== NOT_LET_IN.code
   if (ok) {
     hear(said)
     return said as T
   }
-  const error = (said as { error?: Issue } | null)?.error
   throw new Failure(error?.code === NOT_LET_IN.code ? NOT_LET_IN : error?.code ? error : UNREADABLE)
 }
