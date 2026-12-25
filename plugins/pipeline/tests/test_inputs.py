@@ -286,6 +286,8 @@ def test_a_slice_that_was_given_its_values_read_nothing(lakes):
     assert words(lakes) == "Not known: what the last run read of sales.ids"
     put(lakes)
     assert newer(lakes) == ["sales.orders"]
+    kept_no_version()  # and an older toft's run doesn't say it either
+    assert not_known(lakes) == [("not_kept", "sales.ids")]
 
 
 # -- a run that kept no version -------------------------------------------------------------------

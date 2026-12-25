@@ -17,7 +17,7 @@ const emit = defineEmits<{ cancel: []; done: [name: string, answer: Told] }>()
 const to = ref(props.name)
 const failure = shallowRef<Issue | null>(null)
 const { alone, making } = useOneAtATime()
-const { uses, failure: noUses } = useUses(() => props.level, () => ({ query: props.name }), 'all')
+const { uses, failure: noUses } = useUses(props.level, { query: props.name })
 /** Nobody renames it before they could see which pipelines use it, or that this is not known. */
 const wait = computed(() => (uses.value || noUses.value ? null : 'Looking for the pipelines that use it'))
 

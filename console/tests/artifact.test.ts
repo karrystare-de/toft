@@ -202,11 +202,16 @@ describe('a change', () => {
     await later(500)
     await page.press('Enter')
     expect(did(page)).toEqual([[`artifacts/${ID}/status`, { status: 'archived' }]])
-    page.answers[`${LEVEL}/pipelines/uses`] = refused(500, 'CATALOG_CORRUPT', 'the pipelines are damaged', 'Restore them.')
+    let answer: (said: object) => void = () => undefined
+    page.answers[`${LEVEL}/pipelines/uses`] = () => new Promise((done) => { answer = done })
     await later(500)
     await page.press('Alt+S')
     await page.press('Enter')
     await page.press('Enter')
+    await page.press('Enter') // once more, before it is known
+    expect(page.of('/pipelines/uses')).toHaveLength(3) // two for the archiving above
+    answer(refused(500, 'CATALOG_CORRUPT', 'the pipelines are damaged', 'Restore them.'))
+    await settled()
     expect(page.the('dialog', 'Supersede it').textContent).toContain('Whether a pipeline uses it is not known: the pipelines are damaged.')
     await later(500)
     await page.press('Enter')
@@ -222,6 +227,12 @@ describe('a change', () => {
     found({ pipelines: [], may: [], said: [] })
     await settled()
     expect(did(page)).toEqual([[`artifacts/${ID}/status`, { status: 'archived' }]])
+    await later(500)
+    await page.press('Delete')
+    await page.click(page.the('.crumbs a', 'Artifacts')) // before the answer: nobody would see what is asked, or done
+    found({ pipelines: [], may: [], said: [] })
+    await settled()
+    expect(did(page)).toHaveLength(1)
   })
   it('supersedes it with another of its type and level', async () => {
     const page = await show(changes(`artifacts/${ID}/status`))

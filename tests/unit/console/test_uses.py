@@ -115,6 +115,11 @@ def test_a_dry_run_and_other_calls_ask_nothing_of_the_pipelines(start):
     assert USES not in [operation for _, operation, _ in up.calls]
 
 
+def test_a_form_s_no_for_the_dry_run_is_none(start):
+    up = start(found(by("daily", ("orders",))))
+    assert any("`daily`" in said for said in asks(up, table="sales.orders", dry_run="false"))
+
+
 def test_a_question_names_five_and_says_how_many_more(start):
     many = [by(f"p{n}", ("s1",)) for n in range(7)]
     sentence = asks(start(found(*many)))[1]

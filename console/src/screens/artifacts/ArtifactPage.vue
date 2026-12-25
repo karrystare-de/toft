@@ -84,7 +84,6 @@ const asking = shallowRef<{ of: string; said: string; does: string; go: () => un
 const looking = ref<string | null>(null)
 let here = true
 onBeforeUnmount(() => { here = false })
-watch(() => artifact.value?.id, () => { asking.value = null })
 async function unlessUsed(does: string, go: () => unknown): Promise<void> {
   const of = artifact.value
   if (!of || of.type !== 'query') return void await go()
@@ -98,7 +97,7 @@ async function unlessUsed(does: string, go: () => unknown): Promise<void> {
   } finally {
     looking.value = null
   }
-  if (!here || artifact.value?.id !== of.id || !active.value) return
+  if (!here) return
   if (said) asking.value = { of: of.name, said, does, go }
   else await go()
 }

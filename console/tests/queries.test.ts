@@ -869,6 +869,7 @@ it('a query whose pipelines can’t be looked up says so, and is renamed all the
   expect(page.text).not.toContain('No pipeline runs it')
   await page.press('F2')
   expect(page.the('dialog [role=alert]', '').textContent).toContain('Whether a pipeline uses it is not known: the pipelines are damaged.')
+  expect(page.text.split('the pipelines are damaged')).toHaveLength(3) // the page behind it says so, and the question, each once
   await page.fill('The new name', 'sales')
   await page.press('Enter')
   expect(page.of('/orders/rename', 'POST')).toHaveLength(1)

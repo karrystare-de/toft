@@ -110,7 +110,7 @@ function isAnother({ id, name, engine }: QueryAnswer['query'], its: Keeper<Edit>
 const gone = computed(() => (failure.value?.code === 'QUERY_NOT_FOUND' ? failure.value : null))
 const query = computed(() => page.value?.query)
 useTitle(() => query.value?.name)
-const { uses, failure: noUses } = useUses(() => props.level, () => ({ query: props.name }))
+const { uses, failure: noUses } = useUses(props.level, { query: props.name })
 
 const personal = computed(() => props.level !== 'personal' && props.name.startsWith('personal:'))
 const bare = computed(() => props.name.replace(/^personal:/, ''))

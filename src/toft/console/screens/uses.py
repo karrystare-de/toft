@@ -9,6 +9,7 @@ from typing import Any
 
 from toft.console.screens.base import Asked, Report
 from toft.core.errors import HandlerError
+from toft.core.params import Params
 
 NAMED = 5  # pipelines that a sentence names
 # the calls that ask first which pipelines use what they are about: the field that names it, whether
@@ -26,14 +27,14 @@ def uses(asked: Asked) -> Report:
     return {**found, "said": in_sentences(found, "query" if "query" in asked.given else "table")}
 
 
-def before(asked: Asked, operation: str, params: Mapping[str, Any]) -> list[str]:
+def before(asked: Asked, operation: str, params: Params) -> list[str]:
     """What a call says of the pipelines that use what it changes, for its question; nothing for a
     call that changes nothing of the kind, or when none uses it."""
-    if operation not in _BEFORE or params.get("dry_run"):
+    if operation not in _BEFORE or getattr(params, "dry_run", False):
         return []
     given, kind, then = _BEFORE[operation]
     try:
-        found = asked.read("pipeline.uses", **{kind: params.get(given)})
+        found = asked.read("pipeline.uses", **{kind: getattr(params, given)})
     except HandlerError as exc:
         return [f"Whether a pipeline uses it is not known: toft could not look ({exc.code})."]
     said = in_sentences(found, kind)

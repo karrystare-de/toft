@@ -24,7 +24,7 @@ usePoll<Link[]>({
   whenShown: true,
   key: () => [props.table.artifact_id, props.table.version].join(' '),
 })
-const { uses, failure } = useUses(() => props.level, () => ({ table: props.table.table }))
+const { uses, failure } = useUses(props.level, { table: props.table.table })
 const parts = computed(() => [
   { title: 'Where it comes from', none: 'It is linked to nothing. Its history has the runs that wrote it.', links: links.value?.filter(({ out }) => out) },
   { title: 'What uses it', none: uses.value?.pipelines.length || uses.value?.may.length ? '' : 'Nothing is linked to it yet.', links: links.value?.filter(({ out }) => !out), pipelines: true },

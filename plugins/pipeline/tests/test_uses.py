@@ -80,6 +80,14 @@ def test_one_that_can_t_be_read_may_use_anything(lakes):
     assert may(lakes, table="sales.orders") == may(lakes, query="daily") == ["p"]
 
 
+def test_a_damaged_one_of_personal_can_t_use_a_tenant_s_table(lakes, personals):  # noqa: F811
+    ok(personals.dispatch("storage.create", scope="work/sales", kind="lake"))
+    save(personals, LAKE, write())
+    edit("UPDATE revisions SET document = 'x' WHERE rev = 2", tenant="personal")
+    assert may(lakes, table="sales.orders") == may(lakes, query="daily") == []
+    assert may(lakes, table="personal:sales.orders") == ["personal:p"]
+
+
 def test_one_whose_catalog_is_gone_may_use_anything(lakes):
     save(lakes, LAKE, write())
     lakes.close()

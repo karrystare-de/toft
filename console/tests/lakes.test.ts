@@ -327,7 +327,7 @@ describe('a table', () => {
   it('names the pipelines that read or write it, with their steps, and never says none before that is known', async () => {
     let found: (answer: object) => void = () => undefined
     const [uses, USES] = [REAL.pipelines.uses, `${AT}/pipelines/uses`]
-    const page = await show(ORDERS, { [USES]: () => new Promise((done) => { found = done }) })
+    const page = await show(ORDERS, { [USES]: () => new Promise((done) => { found = done }), [`${pathOf(ORDERS.table)}/links`]: { links: [] } })
     const side = page.the('section', 'Links and place')
     expect(textOf(side)).toContain('Looking for the pipelines that use it…')
     expect(textOf(side)).not.toContain('No pipeline')
@@ -336,8 +336,13 @@ describe('a table', () => {
     found({ ...uses, pipelines: [{ ...first, writes: ['store', 'again'] }], may: [{ id: 'S', name: 'spoilt' }] })
     await settled()
     const list = page.the('ul', 'Pipelines that use this table')
+    expect(textOf(side)).not.toContain('Nothing is linked')
     expect([...list.children].map((line) => textOf(line))).toEqual(['by_region reads it in step orders, writes it in steps store, again', 'spoilt may use it: toft can’t read all of it'])
     expect(page.link('by_region').getAttribute('href')).toBe('/l/acme/pipelines/by_region')
+    page.answers[USES] = { pipelines: [], may: [], said: [] } // one was changed in a terminal meanwhile
+    document.dispatchEvent(new Event('visibilitychange'))
+    await settled()
+    expect(textOf(side)).toContain('No pipeline reads or writes it.Nothing is linked to it yet.')
     close()
     expect(textOf((await show(ORDERS)).the('section', 'Links and place'))).toContain('No pipeline reads or writes it.')
     close()

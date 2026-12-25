@@ -56,7 +56,9 @@ def test_global_counts_the_levels_own_and_those_that_failed_and_names_none(start
     listed = {"pipelines": [{"name": name, "last_status": last} for name, last in ran.items()]}
     told = result("pipeline.list", listed, status=Status.SUCCESS,
                   warnings=(Issue("CATALOG_OUTDATED", "secret-name", "Look."),))  # fmt: skip
-    reply = start({"pipeline.list": told}).browser.get(ACME + "pipelines/count")
+    up = start({"pipeline.list": told})
+    reply = up.browser.get(ACME + "pipelines/count")
+    assert [params for _, _, params in up.calls] == [{"inputs": False}]  # it looks at no table
     assert reply.json() == {"pipelines": 3, "failed": 1, "warnings": []}
 
 

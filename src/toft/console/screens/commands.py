@@ -219,8 +219,8 @@ def start(asked: Action) -> Report:
         found = [problem_said(p, fields[p.field], params.get(p.field)) for p in problems]
         return begun(problems=found)
     call = weighed(asked, info, params)
-    own = asked_first(info, parse(info.params_cls, call.params, from_cli=True))
-    asks = call.asks([*own, *before(asked, info.name, call.params)])
+    typed = parse(info.params_cls, call.params, from_cli=True)
+    asks = call.asks([*asked_first(info, typed), *before(asked, info.name, typed)])
     if asks := still_asked(info, asks, asked.given.get("confirmed")):
         return begun(asks=asks)
     alone = info.needs_level_alone
