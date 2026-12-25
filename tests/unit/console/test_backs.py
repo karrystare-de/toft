@@ -738,6 +738,88 @@ def test_a_tenant_goes_back_by_the_one_it_was_and_as_it_was(page, act):
     assert error is not None and error["code"] == "CHANGE_NOT_FOUND"
 
 
+def test_a_swap_of_two_colours_goes_back_until_another_tenant_takes_part(page):
+    """One change, whichever of the two it was asked of, with one undo. Another tenant that got
+    either colour since keeps it: an undo changes no more than its change did."""
+    names = ("beta", "cobalt", "dune")
+    with TenantCommands() as commands:
+        for name in names:
+            ok(commands.dispatch("tenant.create", name=name))
+
+    def colours() -> dict[str, str]:
+        with TenantCommands() as commands:
+            listed = commands.read("tenant.list").report["tenants"]
+        return {t["name"]: t["colour"] for t in listed if not t["personal"]}
+
+    def pick(name: str, colour: str) -> str:
+        said = page.post(f"{TENANTS}{name}/colour", {"colour": colour}).json()
+        (made,) = said["runs_made"]
+        assert made["undoable"] and made["level"] is None, made
+        return made["run_id"]
+
+    def refused(run: str, why: str) -> None:
+        now = colours()
+        error = undo(page, run, of=TENANTS)
+        assert error is not None and error["code"] == "CHANGED_SINCE" and colours() == now, error
+        assert why in error["message"] and "who has" not in error["message"], error
+
+    was = colours()
+    assert was == {"acme": "blue", "beta": "brown", "cobalt": "teal", "dune": "pink"}
+    first = pick("acme", "brown")
+    assert colours() == was | {"acme": "brown", "beta": "blue"}
+    assert undo(page, first, of=TENANTS) is None and colours() == was
+    first, second = pick("acme", "brown"), pick("beta", "teal")  # it was blue by then
+    assert colours() == {"acme": "brown", "beta": "teal", "cobalt": "blue", "dune": "pink"}
+    refused(first, "another tenant got blue since")  # cobalt took part
+    assert undo(page, second, of=TENANTS) is None  # and once that is undone, it can be again
+    assert undo(page, first, of=TENANTS) is None and colours() == was
+
+    left = pick("acme", "brown")
+    with TenantCommands() as commands:  # it moved on itself, and brown is nobody's now
+        ok(commands.dispatch("tenant.set_colour", name="acme", colour="slate"))
+    refused(left, "its colour was changed since")
+    with TenantCommands() as commands:
+        ok(commands.dispatch("tenant.set_colour", name="acme", colour="brown"))
+        ok(commands.dispatch("tenant.set_colour", name="beta", colour="wine"))
+    refused(left, "a tenant that had blue got another colour since")
+    with TenantCommands() as commands:
+        ok(commands.dispatch("tenant.set_colour", name="beta", colour="blue"))
+    assert undo(page, left, of=TENANTS) is None and colours() == was
+
+    free = pick("acme", "olive")  # which nobody had, so blue is free
+    with TenantCommands() as commands:
+        made = commands.dispatch("tenant.create", name="ember")
+        assert made.report["colour"] == "blue"
+    refused(free, "another tenant got blue since")
+    same = page.post(f"{TENANTS}acme/colour", {"colour": "olive"}).json()
+    assert same["changed"] is False and "runs_made" not in same
+
+
+def test_a_swap_goes_back_with_the_same_tenant_when_several_have_the_colour(page):
+    """There are more tenants than colours. Without the name of the other one, the undo would
+    swap with the first that has it. That name stands in no history but the other one's own."""
+    more = [f"maker-{at}" for at in range(8)]  # maker-7 is blue, as acme is
+    with TenantCommands() as commands:
+        for name in more:
+            ok(commands.dispatch("tenant.create", name=name))
+
+    def colours() -> list[tuple[str, str]]:
+        with TenantCommands() as commands:
+            listed = commands.read("tenant.list").report["tenants"]
+        return [(t["name"], t["colour"]) for t in listed]
+
+    was = colours()
+    assert [name for name, colour in was if colour == "blue"] == ["acme", "maker-7"]
+    said = page.post(f"{TENANTS}maker-7/colour", {"colour": "wine"}).json()
+    # acme is the first that is blue now
+    assert said["swapped_with"] == "maker-4" and colours() != was
+    assert undo(page, said["runs_made"][0]["run_id"], of=TENANTS) is None and colours() == was
+    held = [p for p in (toft_home() / "tenants/maker-7").rglob("*") if p.is_file()]
+    assert [p for p in held if b"tenant.set_colour" in p.read_bytes()]
+    others = [name.encode() for name, _ in was if name.startswith("maker-") and name != "maker-7"]
+    assert not [p.name for p in held if any(name in p.read_bytes() for name in others)]
+
+
 def test_a_change_is_not_taken_back_in_another_level_than_its_own(page, hand):
     with TenantCommands() as commands:
         ok(commands.dispatch("tenant.create", name="beta"))

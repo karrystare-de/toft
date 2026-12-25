@@ -14,7 +14,7 @@ import { inPage } from '../src/undos'
 import { SAMPLES } from './addresses'
 import { artifactOf, initiativeOf, REAL } from './answers'
 import { Calls } from './calling'
-import { type Answers, type Asked, close, later, refused, settled, type ShownPage, START, undoneBy } from './page'
+import { type Answers, type Asked, close, later, level, refused, settled, type ShownPage, START, undoneBy } from './page'
 
 export interface State {
   /** What is there. */
@@ -165,7 +165,7 @@ export const FURTHER: State[] = [
     await later(16_000)
   } },
   { name: 'a run of a revision that is another pipeline’s by now', address: '/l/acme/pipelines/nightly', answers: { ...SAMPLES['pipelines/:name']?.answers, [PIPE]: ({ query: { rev } }: Asked) => ({ ...NIGHTLY, latest: NIGHTLY.latest + 1, ...(rev ? { id: 'ANOTHER' } : {}) }) }, go: (page) => page.press('Alt+R') },
-  { name: 'nine levels, and what a notice offers', address: '/l/acme/runs', answers: { '/api/start': { ...START, levels: [...START.levels, ...[4, 5, 6, 7, 8, 9].map((at) => ({ ...START.levels[1], name: `t${at}` }))] } }, go: async () => { changed('Moved it', inPage('acme', async () => undefined), { act: { label: 'Open it', run: () => undefined } }); await settled() } },
+  { name: 'nine levels, and what a notice offers', address: '/l/acme/runs', answers: { '/api/start': { ...START, levels: [...START.levels, ...[4, 5, 6, 7, 8, 9].map((at) => level(`t${at}`, at, 'teal'))] } }, go: async () => { changed('Moved it', inPage('acme', async () => undefined), { act: { label: 'Open it', run: () => undefined } }); await settled() } },
   { name: 'a dry run of promote', address: '/l/acme/promote', answers: promoted(PROMOTE.found), go: async (page) => { await scan(page); await page.press('Alt+E') } },
   { name: 'things picked to promote', address: '/l/acme/promote', answers: promoted(PROMOTE.found), go: (page) => page.click(page.all<HTMLInputElement>('.written input[type=checkbox]')[0] as HTMLElement) },
   { name: 'what was promoted, but for one', address: '/l/acme/promote', answers: { ...promoted(bothClean), [`${AT}/promote/calls/D`]: { ...PROMOTE.copied, errors: [{ code: 'LEVEL_BUSY', message: 'another process writes', hint: 'Try again.' }] } }, go: async (page) => { await scan(page, 'refunds'); await page.press('Ctrl+Enter'); await later(300) } },
@@ -201,7 +201,10 @@ export const FURTHER: State[] = [
   { name: 'a card that is picked up with the keys', address: '/l/acme/tasks', answers: SAMPLES.tasks?.answers ?? {}, go: async (page) => { page.all('.board a')[0]?.focus(); await page.press(' ') } },
   { name: 'tasks that are picked', address: '/l/acme/tasks?show=list', answers: { ...SAMPLES.tasks?.answers, [`POST ${AT}/tasks/priority`]: () => ({ ...REAL.many.priority, ...undoneBy() }), [`POST ${AT}/tasks/status`]: () => ({ ...REAL.tasks.done, ...undoneBy() }) }, go: async (page) => { for (const box of page.all<HTMLInputElement>('tbody input[type=checkbox]').slice(0, 2)) await page.click(box); await page.fill('Set the priority to', 'high').catch(() => undefined) } },
   { name: 'a task of what comes next', address: '/l/acme/tasks', answers: SAMPLES.tasks?.answers ?? {}, go: (page) => page.press('Alt+F') },
-  { name: 'a tenant that is archived', address: '/l/acme/tenants/dunmore', answers: { '/api/tenants': { tenants: REAL.tenants.tenants.map((one, at) => (at ? one : { ...one, name: 'dunmore', status: 'archived', personal: false })) }, '/api/start': { ...REAL.start, levels: [...REAL.start.levels, { name: 'dunmore', display_name: null, status: 'archived', current: false }] } }, go: () => undefined },
+  { name: 'a tenant that is archived', address: '/l/acme/tenants/dunmore', answers: { '/api/tenants': { tenants: REAL.tenants.tenants.map((one, at) => (at ? one : { ...one, name: 'dunmore', status: 'archived', personal: false, colour: 'teal' })), next: REAL.tenants.next }, '/api/start': { ...REAL.start, levels: [...REAL.start.levels, level('dunmore', 4, 'teal', { status: 'archived' })] } }, go: () => undefined },
+  { name: 'the archived tenants under More', address: '/l/acme/runs', answers: { '/api/start': REAL.start }, go: (page) => page.click(page.the('header button', 'More')) },
+  { name: 'every tenant archived', address: '/l/personal/runs', answers: { '/api/start': { ...START, levels: [...START.levels.slice(0, 1), ...[2, 3, 4, 5, 6, 7, 8, 9].map((at) => level(`t${at}`, at, 'teal', { status: 'archived' }))] } }, go: () => undefined },
+  { name: 'the colours of a tenant', address: '/l/acme/tenants', answers: { '/api/tenants': REAL.tenants }, go: (page) => page.click(page.the('button', 'Colour of acme')) },
   { name: 'a tool that has no form', address: '/l/acme/commands/toolkit.x', answers: { [`${AT}/tools`]: { operations: [{ ...REAL.tools.list.operations.find(({ kit, no_form }) => kit && no_form), name: 'toolkit.x' }] }, [`${AT}/commands/toolkit.x`]: () => refused(403, 'OPERATION_NOT_OFFERED', 'no', 'Elsewhere.') }, go: () => undefined },
   { name: 'a copy of Personal’s to take', address: '/l/acme/presets/personal%3Afetch-rates', answers: { [`${AT}/presets/personal%3Afetch-rates`]: { ...REAL.preset, id: REAL.use.look.from, name: 'personal:fetch-rates' }, [`POST ${AT}/use/look`]: REAL.use.look }, go: (page) => page.press('Alt+N') },
   { name: 'a search that found some of a kind', address: '/l/acme/search?type=document', typed: { text: 'sales' }, answers: { [`${AT}/commands`]: { operations: REAL.operations }, [`${AT}/search`]: { ...REAL.search, artifacts: REAL.search.artifacts.map((hit, at) => ({ ...hit, kind: at ? 'runbook' : 'design' })) } }, go: () => undefined },
@@ -216,7 +219,7 @@ export const PARTS: [name: string, state: string, box: string][] = [
   ['On a row', 'runs', '[data-row] a'], ['On a row', 'a task of what comes next', ''], ['In the rows', 'the rows of a query', '[role=grid]'], ['In the rows', 'a word that is looked for in the rows', ''],
   ['In the graph', 'graph', '.graph'], ['On the board', 'tasks', '.board a'], ['On the board', 'a card that is picked up with the keys', ''],
   ['In the diagram', 'pipelines/:name', '.steps-box button[tabindex="0"]'], ['In the SQL', 'queries/:name', '.sql'], ['In the text', 'documents/:id', '.editor'],
-  ['In the list', 'what supersedes an artifact', '[role=combobox]'], ['In the list', 'Ctrl+K', ''],
+  ['In the list', 'what supersedes an artifact', '[role=combobox]'], ['In the list', 'Ctrl+K', ''], ['In the list', 'the archived tenants under More', ''], ['In the list', 'the colours of a tenant', ''],
 ]
 /** The focus goes into `box`: what has it then. */
 export function into(page: ShownPage, box: string): Element | null {

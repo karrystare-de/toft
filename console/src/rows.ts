@@ -25,8 +25,9 @@ import { tell } from './notices'
 
 const ROW = '[data-row]'
 const LIST = '[data-rows]'
-/** What in a row takes the arrows and Space itself. */
-const FIELD = 'input:not([type=checkbox]), select, textarea, [contenteditable]'
+/** What in a row takes its keys itself: a field, and a list that a button in it opened. */
+const OPENED = '.pop-list *'
+const FIELD = `input:not([type=checkbox]), select, textarea, [contenteditable], ${OPENED}`
 const SOME = 10 // rows a screen has, where nothing says how high one is
 
 /** Open a page in a tab of its own, or beside this one (`App.vue`). */
@@ -418,7 +419,9 @@ export function useRowKeys(pane: () => HTMLElement | null | undefined): RowKeys 
   })
 
   const now = () => {
-    const row = rowOf(focusedNow())
+    const at = focusedNow()
+    if (at?.matches(OPENED)) return undefined
+    const row = rowOf(at)
     return row && pane()?.contains(row) && !row.closest('[data-walks]') ? row : first()
   }
   usePartKeys({

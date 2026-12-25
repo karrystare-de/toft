@@ -135,7 +135,7 @@ describe('a task’s page', () => {
   })
   it('of an archived tenant is its own, changes nothing, and says how to', async () => {
     const { page: task } = REAL.archived_tasks
-    const levels = [...START.levels, { ...START.levels[1], name: 'gamma', status: 'archived' }]
+    const levels = [...START.levels, { ...START.levels[1], name: 'gamma', number: 4, status: 'archived' }]
     const page = await open(`/l/gamma/tasks/${task.id}`, { '/api/start': { ...START, levels }, [`/api/levels/gamma/tasks/${task.id}`]: task })
     expect(page.text).toContain('gamma is archived: nothing in it can be changed until you run toft tenant unarchive gamma')
     expect(page.the('main', '').textContent).not.toContain('Personal')

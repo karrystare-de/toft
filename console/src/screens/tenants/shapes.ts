@@ -4,6 +4,10 @@
 export interface Tenant {
   name: string
   display_name: string | null
+  /** For good, archived too: its key is Alt and the number, to nine. Personal is 1. */
+  number: number
+  /** Personal has its own, which none of these is. */
+  colour: string | null
   status: string
   created_at: string
   archived_at: string | null
@@ -11,6 +15,8 @@ export interface Tenant {
   /** How many promote words it has. Which they are, only its own level says. */
   word_count: number
 }
+/** What the next new tenant gets. */
+export type Coming = Pick<Tenant, 'number'> & { colour: string }
 /** What archiving a tenant leaves to go on in it. */
 export interface GoesOn {
   running: number
@@ -23,6 +29,14 @@ export type NewNames = Record<'name' | 'display_name', string | null>
 export interface Changed extends Omit<Tenant, 'word_count'> {
   already: boolean
   run_id: string
+}
+/** A tenant after its colour was changed, or was so already. */
+export interface Coloured extends Changed {
+  /** The colour it had. */
+  was: string
+  /** The tenant that had the one it has now, and has the one it `was`. */
+  swapped_with: string | null
+  changed: boolean
 }
 /** A level's own settings: never asked of, nor shown in, another level. */
 export interface Settings {

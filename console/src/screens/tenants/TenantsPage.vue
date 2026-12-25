@@ -11,14 +11,14 @@ import { takenBack, type Told } from '../../undos'
 import ArchiveBox from './ArchiveBox.vue'
 import NewTenant from './NewTenant.vue'
 import type { Changed, NewNames, Tenant } from './shapes'
-import { ofTenants, openRun, useArchiving, useGroups, useTenants } from './tenants'
+import { ofTenants, openRun, opensIt, useGroups, useTenantChanges, useTenants } from './tenants'
 import TenantTable from './TenantTable.vue'
 
 const props = defineProps<{ level?: string }>()
 const router = useRouter()
-const { tenants, now, failure } = useTenants()
+const { tenants, next, now, failure } = useTenants()
 const { active, archived, mine, line } = useGroups(() => tenants.value)
-const { archive, bringBack, making } = useArchiving(now)
+const { archive, bringBack, paint, making } = useTenantChanges(now)
 
 const asking = shallowRef<Tenant | null>(null)
 function archiveIt(tenant: Tenant): void {
@@ -43,7 +43,7 @@ async function make(given: NewNames): Promise<Failure | null> {
   }
   const waited = adding.value === form
   if (waited) adding.value = 0
-  changed(`Made ${made.name}. It has a place in the level switcher now`, takenBack(made), { act: openRun(router, made.name, made.run_id) })
+  changed(`Made ${made.name}: ${made.colour}, number ${made.number}`, takenBack(made), { hint: opensIt(made.number), act: openRun(router, made.name, made.run_id) })
   await now()
   if (waited && !adding.value && !left) await router.push(withQuery(pageIn(props.level ?? null, 'tenants', made.name), { new: 'yes' }))
   return null
@@ -63,22 +63,22 @@ async function make(given: NewNames): Promise<Failure | null> {
       <span class="grow"><b>Global is read-only.</b> Make, archive or bring back a tenant from Personal.</span>
       <RouterLink class="button" :to="pageIn('personal', 'tenants')">Open in Personal</RouterLink>
     </div>
-    <NewTenant v-if="adding" :key="adding" :tenants="tenants ?? []" :make="make" @cancel="adding = 0" />
+    <NewTenant v-if="adding" :key="adding" :tenants="tenants ?? []" :next="next" :make="make" @cancel="adding = 0" />
     <ArchiveBox v-if="asking" :tenant="asking" @keep="asking = null" @act="archiveIt(asking)" />
     <template v-if="tenants">
       <section class="group" aria-label="Active">
         <div class="row tight"><h2>Active</h2><span class="muted small">Open for work</span></div>
-        <TenantTable v-if="active.length" :level="level" of="Tenant" :tenants="active" :making="making" @archive="asking = $event" />
+        <TenantTable v-if="active.length" :level="level" of="Tenant" :tenants="active" :all="tenants" :making="making" @archive="asking = $event" @paint="paint" />
         <p v-else class="none">No active tenant. Make one, or bring back one that is archived.</p>
       </section>
       <section class="group" aria-label="Archived">
         <div class="row tight"><h2>Archived</h2><span class="muted small">Finished: everything can be read, nothing can be changed</span></div>
-        <TenantTable v-if="archived.length" :level="level" of="Tenant" :tenants="archived" :making="making" @back="bringBack" />
+        <TenantTable v-if="archived.length" :level="level" of="Tenant" :tenants="archived" :all="tenants" :making="making" @back="bringBack" @paint="paint" />
         <p v-else class="none">Nothing archived. When the work for a tenant is done, archive it: it stays readable, and can be brought back.</p>
       </section>
       <section v-if="mine.length" class="group" aria-label="Your own level">
         <div class="row tight"><h2>Your own level</h2><span class="muted small">Never archived</span></div>
-        <TenantTable :level="level" of="Level" :tenants="mine" :making="making" />
+        <TenantTable :level="level" of="Level" :tenants="mine" :all="tenants" :making="making" />
       </section>
       <section class="card" aria-label="The global schedule">
         <div class="row">
@@ -90,7 +90,7 @@ async function make(given: NewNames): Promise<Failure | null> {
           <RouterLink class="button small" :to="pageIn(null)">See the global schedule</RouterLink>
         </div>
       </section>
-      <p class="muted small">Reading this page records no run.</p>
+      <p class="muted small">A tenant keeps its number for good, archived too. Reading this page records no run.</p>
     </template>
   </section>
 </template>

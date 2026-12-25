@@ -3,11 +3,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Settings, Tenant } from '../src/screens/tenants/shapes'
 import { between, merged, wordsIn } from '../src/screens/tenants/words'
 import { REAL } from './answers'
-import { type Answers, type Asked, close, focused, later, open, refused, settled, START, undoneBy } from './page'
+import { type Answers, type Asked, close, focused, later, level, open, refused, settled, START, undoneBy } from './page'
 
 afterEach(close)
+const NUMBERS: Record<string, number> = { personal: 1, acme: 2, borealis: 3, dunmore: 4 }
+const COLOURED: Record<string, string> = { acme: 'blue', borealis: 'brown', dunmore: 'teal' }
 const tenant = (name: string, more: Partial<Tenant> = {}): Tenant => ({
-  name, display_name: null, status: 'active', created_at: '2026-03-02T08:00:00Z', archived_at: null,
+  name, display_name: null, number: NUMBERS[name] ?? 5, colour: name === 'personal' ? null : COLOURED[name] ?? 'pink', status: 'active', created_at: '2026-03-02T08:00:00Z', archived_at: null,
   personal: name === 'personal', word_count: 0, ...more,
 })
 const settings = (words: string[], edit = 1, more: Partial<Settings> = {}): Settings =>
@@ -23,6 +25,7 @@ function server(words: string[] = [SECRET, 'ORA7']) {
       tenant('personal'), tenant('acme', { display_name: 'Acme Retail', word_count: words.length }), tenant('borealis'),
       tenant('dunmore', { status: 'archived', archived_at: '2026-11-30T08:00:00Z', word_count: 2 }),
     ],
+    next: { number: 5, colour: 'pink' },
     settings: settings(words),
     /** Another page or a terminal changes the list. */
     set(now: string[]) {
@@ -41,9 +44,20 @@ function server(words: string[] = [SECRET, 'ORA7']) {
     const undone = already ? {} : undoneBy(() => { world.tenants = was; return {} }, { level: null, operation: `tenant.${status}` })
     return { ...world.tenants.find((one) => one.name === name), already, run_id: `RUN-${status}`, ...undone }
   }
+  /** Give one a colour, as the server does: who has it gets the one that this one had. */
+  const paint = (name: string) => ({ body }: Asked) => {
+    const { colour } = body as { colour: string }
+    const was = world.tenants
+    const mine = was.find((one) => one.name === name)
+    const other = was.find((one) => one.colour === colour && one.name !== name)
+    const changed = mine?.colour !== colour
+    if (changed) world.tenants = was.map((one) => (one.name === name ? { ...one, colour } : one === other ? { ...one, colour: mine?.colour ?? null } : one))
+    const undone = changed ? undoneBy(() => { world.tenants = was; return {} }, { level: null, operation: 'tenant.set_colour' }) : {}
+    return { ...world.tenants.find((one) => one.name === name), was: mine?.colour, swapped_with: changed ? other?.name ?? null : null, changed, already: false, run_id: 'RUN-PAINT', ...undone }
+  }
   const answers: Answers = {
-    '/api/start': () => ({ ...START, levels: world.tenants.map(({ name, display_name, status }) => ({ name, display_name, status, current: false })) }),
-    '/api/tenants': () => ({ tenants: world.tenants }),
+    '/api/start': () => ({ ...START, levels: world.tenants.map(({ name, number, colour, ...more }) => level(name, number, colour, { display_name: more.display_name, status: more.status, archived_at: more.archived_at })) }),
+    '/api/tenants': () => ({ tenants: world.tenants, next: world.next }),
     [WORDS]: () => world.settings,
     [`POST ${WORDS}/words`]: ({ body }: Asked) => {
       const { words: given, base } = body as { words: string[]; base: number }
@@ -53,6 +67,7 @@ function server(words: string[] = [SECRET, 'ORA7']) {
     },
     ...Object.fromEntries(['acme', 'borealis', 'dunmore'].flatMap((name): [string, Answers[string]][] => [
       [`/api/levels/${name}/goes-on`, { running: 0, waiting: 0 }],
+      [`POST /api/tenants/${name}/colour`, paint(name)],
       [`POST /api/tenants/${name}/archive`, move(name, 'archived')], [`POST /api/tenants/${name}/unarchive`, move(name, 'active')],
     ])),
   }
@@ -85,10 +100,11 @@ describe('the tenants', () => {
     const names = (group: string) => groupOf(page, group).querySelectorAll('[data-row]')
     expect([...names('Active')].map((one) => (one as HTMLElement).dataset.row)).toEqual(['acme', 'borealis'])
     expect([...names('Archived')].map((one) => (one as HTMLElement).dataset.row)).toEqual(['dunmore'])
-    expect(rowOf(page, 'acme').textContent).toMatch(/Acme Retail.*acme.*2 Mar.*no.*2 words/)
+    expect(rowOf(page, 'acme').textContent).toMatch(/2Acme Retail.*acme.*Alt2.*blue.*2 Mar.*2 words/)
     expect(rowOf(page, 'borealis').textContent).toContain('no words yet')
+    expect(rowOf(page, 'dunmore').textContent).toContain('archived 30 Nov')
     const personal = rowOf(page, 'personal')
-    expect(personal.textContent).toContain('none: nothing leaves it')
+    expect(personal.textContent).toMatch(/1Personal.*Alt1always this one.*none: nothing leaves it/)
     expect(personal.querySelector('button')).toBeNull()
     expect(page.the('a', 'Settings of Personal').getAttribute('href')).toBe('/l/personal/tenants/personal')
   })
@@ -108,13 +124,13 @@ describe('the tenants', () => {
     const page = await open('/l/personal/tenants', answers)
     const cut = `${'\u{1F33F}'.repeat(200)}…`
     expect(page.the('[data-row=acme] a.strong', '').textContent).toBe(cut)
-    await page.click(page.the('[data-row=acme] button', ''))
+    await page.click(page.the('[data-row=acme] button', 'Archive'))
     expect(page.the('dialog.confirm b', '').textContent).toBe(`Archive ${cut}?`)
   })
   it('leave the focus to the next one when the one a question is about went meanwhile', async () => {
     const { world, answers } = server()
     const page = await open('/l/personal/tenants', answers)
-    const button = page.the('[data-row=acme] button', '')
+    const button = page.the('[data-row=acme] button', 'Archive')
     button.focus()
     await page.click(button)
     world.tenants = world.tenants.filter(({ name }) => name !== 'acme')
@@ -136,7 +152,7 @@ describe('the tenants', () => {
     expect(page.of('/settings')).toEqual([])
   })
   it('say what to do when there is none', async () => {
-    const page = await open('/l/personal/tenants', { '/api/tenants': { tenants: [tenant('personal')] } })
+    const page = await open('/l/personal/tenants', { '/api/tenants': { tenants: [tenant('personal')], next: { number: 2, colour: 'blue' } } })
     expect(page.text).toContain('No active tenant, and your own level.')
     expect(page.text).toContain('Make one, or bring back one that is archived.')
     expect(page.text).toContain('Nothing archived.')
@@ -164,6 +180,7 @@ describe('archiving', () => {
     expect(question.textContent).toContain('waits, with what it made, until you bring acme back')
     expect(question.textContent).not.toContain('wait to be collected')
     expect(question.textContent).toMatch(/secrets stay in the OS keyring/)
+    expect(question.textContent).toMatch(/keeps its number and its\s+colour, and stands under “More”/)
     await moment()
     await page.press('Escape')
     expect(world.tenants[1]?.status).toBe('active')
@@ -176,9 +193,10 @@ describe('archiving', () => {
     expect(page.text).toContain('Archived Acme Retail')
     expect(page.of('/goes-on').length).toBe(2) // once for each question: not after it
     expect(groupOf(page, 'Archived').textContent).toContain('Acme Retail')
-    // its row is in another table: the focus is on it there, and the level switcher says so
+    // its row is in another table: the focus is on it there, and the level switcher has it under More
     expect(document.activeElement).toBe(rowOf(page, 'acme').querySelector('a'))
-    expect(page.the('header button', 'acme').textContent).toContain('archived')
+    expect(page.all('header button').filter((one) => one.textContent?.includes('acme'))).toEqual([])
+    expect(page.the('header button', 'More').textContent).toContain('2')
 
     await moment()
     await page.press('Alt+Z')
@@ -243,7 +261,7 @@ describe('archiving', () => {
     expect(focused()).toContain('Bring back')
     expect(page.text).toContain('Finished: everything in it can be read, nothing in it can be changed.')
     expect(page.text).toContain(SECRET) // still readable, and nothing to change it with
-    expect(page.all('main button').map((one) => one.textContent)).toEqual([expect.stringContaining('Bring back')])
+    expect(page.all('main button').map((one) => one.textContent)).toEqual([expect.stringContaining('Bring back'), expect.stringContaining('Colour of')])
     await moment()
     await page.press('Alt+W')
     expect(page.text).toContain('Acme Retail is active again')
@@ -261,6 +279,109 @@ describe('archiving', () => {
     const asked = page.of('/api/tenants').length
     await later(60_000)
     expect(page.of('/api/tenants')).toHaveLength(asked)
+  })
+})
+
+describe('a colour', () => {
+  const button = (page: Awaited<ReturnType<typeof open>>, name: string) => page.the(`[data-row=${name}] button`, 'Colour of')
+  const picks = (page: Awaited<ReturnType<typeof open>>) => page.all('[role=radiogroup] [role=radio]')
+  const saidOf = (one?: Element) => one?.textContent?.replace('Enter', '').replace(/\s+/g, ' ').trim()
+  const colourOf = (page: Awaited<ReturnType<typeof open>>, name: string) => button(page, name).textContent
+  const shown = async (address = '/l/personal/tenants') => {
+    const { answers, world } = server()
+    const page = await open(address, answers)
+    await pressOn(page, '[data-row=acme] button', 'Colour of')
+    return { page, world }
+  }
+  it('is picked from those there are, each with the letter, its name and who has it', async () => {
+    const { page } = await shown()
+    expect(page.the('[role=radiogroup]', '').getAttribute('aria-label')).toBe('Colour of Acme Retail')
+    expect(picks(page).map(saidOf)).toEqual(['Ablue', 'Abrown borealis', 'Ateal dunmore', 'Apink', 'Aolive', 'Awine', 'Anavy', 'Aslate'])
+    expect(picks(page).map((one) => one.className.match(/tone-\w+/)?.[0])).toEqual(['blue', 'brown', 'teal', 'pink', 'olive', 'wine', 'navy', 'slate'].map((name) => `tone-${name}`))
+    expect(picks(page).map((one) => one.getAttribute('aria-checked'))).toEqual(['true', ...Array(7).fill('false')])
+    expect(page.text).toContain('A colour that another tenant has: the two swap.')
+  })
+  it('that nobody has is taken, from the keyboard alone', async () => {
+    const { page } = await shown()
+    expect(document.activeElement).toBe(picks(page)[0])
+    const walked = []
+    for (const keys of ['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowDown']) {
+      await page.press(keys)
+      walked.push(saidOf(document.activeElement ?? undefined)?.split(' ')[0])
+    }
+    expect(walked).toEqual(['Ablue', 'Abrown', 'Awine', 'Awine', 'Anavy', 'Ateal', 'Anavy'])
+    await page.click(document.activeElement as HTMLElement) // Enter on it, in a browser
+    expect(page.of('/api/tenants/acme/colour', 'POST').map(({ body }) => body)).toEqual([{ colour: 'navy' }])
+    expect(page.the('.notice', '').textContent).toContain('Coloured Acme Retail navy')
+    expect(page.the('.notice', '').textContent).not.toContain(', and')
+    expect([picks(page), document.activeElement === button(page, 'acme')]).toEqual([[], true])
+    expect(page.all('header .level-pick.tone-navy').map((one) => one.textContent)).toEqual([expect.stringContaining('acme')])
+  })
+  it('that another tenant has is swapped with it in one step, an archived one’s too, and Undo gives both back', async () => {
+    const { page } = await shown()
+    await page.click(picks(page)[2] as HTMLElement)
+    expect(page.of('/colour', 'POST')).toHaveLength(1)
+    expect(page.the('.notice', '').textContent).toContain('Coloured Acme Retail teal, and dunmore blue')
+    expect(page.the('.notice', '').textContent).toContain('Open tabs change at once.')
+    expect([colourOf(page, 'acme'), colourOf(page, 'dunmore')]).toEqual([expect.stringContaining('teal'), expect.stringContaining('blue')])
+    await moment()
+    await page.press('Alt+Z')
+    expect(page.of('/api/tenants/changes/RUN1/undo', 'POST')).toHaveLength(1)
+    expect(page.the('.notice', '').textContent).toContain('Undone: Coloured Acme Retail teal, and dunmore blue')
+    expect([colourOf(page, 'acme'), colourOf(page, 'dunmore')]).toEqual([expect.stringContaining('blue'), expect.stringContaining('teal')])
+    expect(page.all('header .level-pick.tone-blue').map((one) => one.textContent)).toEqual([expect.stringContaining('acme')])
+  })
+  it('of an archived tenant can be changed too, and the one it has is no change', async () => {
+    const { page, world } = await shown()
+    await page.click(picks(page)[0] as HTMLElement)
+    expect(page.of('/colour', 'POST')).toEqual([])
+    expect([picks(page), document.activeElement === button(page, 'acme')]).toEqual([[], true])
+    await pressOn(page, '[data-row=dunmore] button', 'Colour of')
+    await page.click(picks(page)[7] as HTMLElement)
+    expect(world.tenants.at(-1)?.colour).toBe('slate')
+  })
+  it('that somebody gave it meanwhile is told, with nothing to undo', async () => {
+    const { page, world } = await shown()
+    world.change('acme', { colour: 'wine' })
+    await page.click(picks(page)[5] as HTMLElement)
+    expect(page.the('.notice', '').textContent).toContain('Acme Retail is wine already')
+    expect(page.all('.notice button').map((one) => one.textContent)).not.toContainEqual(expect.stringContaining('Undo'))
+  })
+  it('that is refused changes nothing, and says why', async () => {
+    const { page } = await shown()
+    page.answers['POST /api/tenants/acme/colour'] = BUSY()
+    await page.click(picks(page)[3] as HTMLElement)
+    expect(page.the('.notice', '').textContent).toContain('another call of this level still runs')
+    expect(colourOf(page, 'acme')).toContain('blue')
+  })
+  it('leaves things as they are with Esc, and one box is open at a time', async () => {
+    const { page } = await shown()
+    await page.press('Escape')
+    expect([picks(page), document.activeElement === button(page, 'acme')]).toEqual([[], true])
+    await pressOn(page, '[data-row=acme] button', 'Colour of')
+    for (const key of ['End', 'PageDown', 'Alt+Enter']) await page.press(key) // no key of the row it is in
+    expect(document.activeElement?.closest('.colour-pop')).toBeTruthy()
+    await pressOn(page, '[data-row=borealis] button', 'Colour of')
+    expect(page.all('[role=radiogroup]').map((one) => one.getAttribute('aria-label'))).toEqual(['Colour of borealis'])
+    await pressOn(page, '[data-row=borealis] button', 'Colour of') // its button closes it again
+    expect(page.all('[role=radiogroup]')).toEqual([])
+    expect(page.of('/colour', 'POST')).toEqual([])
+  })
+  it('is changed on the tenant’s own page too; personal keeps its own, and Global only says it', async () => {
+    const { answers } = server()
+    const page = await open('/l/acme/tenants/acme', answers)
+    const facts = () => page.the('section[aria-label=Facts]', '').textContent
+    expect(facts()).toMatch(/Number2, for good: Alt2 opens it/)
+    await pressOn(page, 'button', 'Colour of')
+    await page.click(picks(page)[4] as HTMLElement)
+    expect(facts()).toContain('olive')
+    close()
+    const mine = await open('/l/personal/tenants/personal', answers)
+    expect(mine.the('section[aria-label=Facts]', '').textContent).toContain('always this one')
+    close()
+    const all = await open('/global/tenants/borealis', answers)
+    expect(all.the('section[aria-label=Facts]', '').textContent).toContain('brown')
+    expect(all.all('main button')).toEqual([])
   })
 })
 
@@ -287,12 +408,27 @@ describe('a new tenant', () => {
     await page.press('Ctrl+Enter')
     expect(page.of('/api/tenants', 'POST')[0]?.body).toEqual({ name: 'gamma', display_name: 'none' })
     expect(window.location.pathname).toBe('/l/personal/tenants/gamma')
-    expect(page.text).toContain('Made gamma. It has a place in the level switcher now')
+    expect(page.text).toContain('Made gamma: pink, number 5')
+    expect(page.the('.notice', '').textContent).toContain('Alt+5 opens it.')
     expect(page.the('header button', 'gamma')).toBeTruthy()
     expect(page.the('section', 'What to do first').textContent).toContain('Three things to do first')
     expect(page.link('Add the words in gamma').getAttribute('href')).toBe('/l/gamma/tenants/gamma')
     await page.press('Alt+D')
     expect(window.location.pathname).toBe('/l/gamma/runs/RUN-MADE')
+  })
+  it('says which number and colour it gets, and that there is no key after nine', async () => {
+    const { page, world } = await form()
+    const said = () => page.the('dialog .coming', '').textContent?.replace(/\s+/g, ' ')
+    expect(said()).toContain('It gets 5 pink and the key Alt5')
+    expect(said()).toContain('The number is for good')
+    world.next = { number: 10, colour: 'blue' }
+    await later(16_000)
+    expect(said()).toContain('It gets 10 blue and no key: they end at 9, and Ctrl+K finds it')
+    page.answers['POST /api/tenants'] = { ...tenant('juno', { number: 10, colour: 'blue' }), already: false, run_id: 'RUN-MADE' }
+    await page.fill('name', 'juno')
+    await page.press('Ctrl+Enter')
+    expect(page.the('.notice', '').textContent).toContain('Made juno: blue, number 10')
+    expect(page.the('.notice', '').textContent).toContain('Ctrl+K opens it: the keys end at 9.')
   })
   it('with a name that is refused says so at the field, with one that would do', async () => {
     const { error } = REAL.tenant_refused
@@ -327,7 +463,7 @@ describe('a new tenant', () => {
       const at = window.location.pathname
       world.tenants = [...world.tenants, tenant('gamma')]
       await post.give({ ...tenant('gamma'), already: false, run_id: 'RUN-MADE' })
-      expect(page.the('.notice', '').textContent).toContain('Made gamma.')
+      expect(page.the('.notice', '').textContent).toContain('Made gamma: pink, number 5')
       expect(page.the('.notice button', 'Open the run')).toBeTruthy()
       expect(window.location.pathname).toBe(at)
       expect(page.all('dialog')).toEqual([])
@@ -352,7 +488,7 @@ describe('a new tenant', () => {
     await pressOn(page, 'main button', 'New tenant')
     await page.fill('name', 'epsilon')
     await second.give({ ...tenant('delta'), already: false, run_id: 'RUN-DELTA' })
-    expect(page.the('.notice', '').textContent).toContain('Made delta.')
+    expect(page.the('.notice', '').textContent).toContain('Made delta: pink')
     expect((page.all('dialog input')[0] as HTMLInputElement).value).toBe('epsilon')
     expect(window.location.pathname).toBe('/l/personal/tenants')
   })
@@ -365,7 +501,7 @@ describe('a new tenant', () => {
     await page.click(page.the('nav a', 'Artifacts'))
     await start_.give(START)
     expect(window.location.pathname).toBe('/l/personal/artifacts')
-    expect(page.the('.notice', '').textContent).toContain('Made gamma.')
+    expect(page.the('.notice', '').textContent).toContain('Made gamma: pink, number 5')
   })
   it('is copied as a command, and Esc leaves things as they are', async () => {
     const wrote = vi.fn(async () => undefined)
