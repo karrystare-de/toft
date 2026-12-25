@@ -24,11 +24,11 @@ from typing import IO, Any, Protocol
 from urllib.parse import SplitResult, unquote, urlsplit
 
 from toft.contracts import Issue
-from toft.core import locks
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.interrupts import unbroken
 from toft.core.redact import REDACT_MIN, Scrubber, forms, redact
 from toft.core.scoped_paths import ScopedPath
-from toft.storage import template
+from toft.storage import halfway, template
 from toft.storage.catalog import ScopeRow
 from toft.storage.configs import PROXY_VARIABLES, UV_INDEX_VARIABLES
 
@@ -895,6 +895,7 @@ class Runner(Protocol):
         *,
         tail: deque[str] | None = None,
         stdout: IO[bytes] | None = None,
+        keeps: str | None = None,
     ) -> int: ...
 
 
@@ -945,20 +946,31 @@ def run_uv(
     stdout: IO[bytes] | None = None,
     index: bool = True,
     cwd: Path | None = None,
+    keeps: str | None = None,
 ) -> int:
     """uv with `words` in the project (or in folder `cwd`, a runtime's call that reads the
     checkout or works in the package store): toft's own uv call, so it alone gets main's
     index variables (none with `index=False`). Its exit code, or `failed(code, reason)`
     raised, with uv's reason (`reason`, redacted). With `cwd` too, the credential take-back
     still watches the project's own files (`project.files`): what uv writes in `cwd` is
-    not watched."""
+    not watched. `keeps`: why it can't be cancelled. One that was ended part way leaves no
+    package half installed."""
     given = index_variables() if index else {}
     refuse_index_tokens(given)
     env = {**project.env, **given}
     tail: deque[str] = deque(maxlen=TAIL_LINES)
     kept = {name: _read(project.files / name) for name in WATCHED}
     where = project.root if cwd is None else cwd
-    code = runner.spawn_in(where, [project.uv, *words], env, tail=tail, stdout=stdout)
+    try:
+        code = runner.spawn_in(
+            where, [project.uv, *words], env, tail=tail, stdout=stdout, keeps=keeps
+        )
+    except Exception:
+        raise
+    except BaseException:
+        if cwd is None:
+            unbroken(halfway.drop_half_installed)(project.files / VENV)
+        raise
     _take_back_credentials(project, kept, index_credentials(env), code)
     if code != 0:
         raise failed(code, redact(reason("".join(tail)), network_secrets(env)))
@@ -979,82 +991,6 @@ def _put_back(project: Project, kept: Mapping[str, bytes | None]) -> None:
             (project.files / name).unlink(missing_ok=True)
         else:
             (project.files / name).write_bytes(data)
-
-
-KEPT = "kept"  # the marker: which of WATCHED a dry run found, written after their copies
-HOLDER = "lock"  # held by the process whose dry run keeps the files
-
-
-def dry_run(
-    runner: Runner, project: Project, words: Sequence[str], failed: Failed, kept: ScopedPath
-) -> list[dict[str, str | None]]:
-    """What uv `words` would change in uv.lock, by package: uv runs on the project's files,
-    which are then put back as they were, whatever uv did (`uv add` and `uv remove` have no
-    dry run of their own, uv 0.13.1). Their copies, then a marker, go in `kept` (the
-    project's temp folder) before uv starts, so a dry run that dies on the way is put back
-    by the next operation on the project (`put_back_left`)."""
-    held = _hold(project.scope, kept)
-    try:
-        before = _keep(project, kept)
-        try:
-            run_uv(runner, project, words, failed)
-            after = _read(project.files / "uv.lock")
-        finally:
-            put_back(project.files, kept)
-    finally:
-        locks.unlock(held)
-    return lock_changes(before, after)
-
-
-def put_back_left(scope: str, files: ScopedPath, kept: ScopedPath) -> None:
-    """The project's files (`files`) put back from `kept` when a dry run left its marker
-    there and died; DRY_RUN_RUNNING when it still runs, as the files are not yet back."""
-    if not (kept / KEPT).is_file():
-        return
-    held = _hold(scope, kept)
-    try:
-        put_back(files, kept)
-    finally:
-        locks.unlock(held)
-
-
-def _hold(scope: str, kept: ScopedPath) -> IO[bytes]:
-    """The lock a dry run holds while it keeps the project's files: an OS lock, which the
-    OS drops when the process dies. DRY_RUN_RUNNING when another holds it."""
-    held = locks.try_lock((kept / HOLDER).os_path_to_write())
-    if held is None:
-        raise HandlerError(
-            ErrorCategory.CONFLICT,
-            "DRY_RUN_RUNNING",
-            f"a dry run is running in {scope}, and its pyproject.toml and uv.lock are not yet "
-            "put back",
-            "Wait for it to end, then run this again: it puts both back as they were.",
-        )
-    return held
-
-
-def _keep(project: Project, kept: ScopedPath) -> bytes | None:
-    """Copies of the project's WATCHED files in `kept`, then the marker naming those that
-    were there: each written beside, then moved in place (os.replace). The uv.lock kept."""
-    found = {name: _read(project.files / name) for name in WATCHED}
-    there = [name for name, data in found.items() if data is not None]
-    for name in there:
-        (kept / name).write_bytes(found[name] or b"")
-    (kept / KEPT).write_bytes("\n".join(there).encode("utf-8"))
-    return found["uv.lock"]
-
-
-def put_back(files: ScopedPath, kept: ScopedPath) -> None:
-    """The project's WATCHED files as the copies in `kept` hold them (one the marker does
-    not name is removed), each written beside, then moved over its file (os.replace); then
-    the marker goes. Until it goes, the next operation puts them back again."""
-    there = (kept / KEPT).read_bytes().decode("utf-8").split("\n")
-    for name in WATCHED:
-        if name in there:
-            (files / name).write_bytes((kept / name).read_bytes())
-        else:
-            (files / name).unlink(missing_ok=True)
-    (kept / KEPT).unlink()
 
 
 def lock_changes(before: bytes | None, after: bytes | None) -> list[dict[str, str | None]]:

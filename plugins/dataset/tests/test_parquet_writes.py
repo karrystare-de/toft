@@ -234,12 +234,18 @@ def test_two_writes_at_once_each_hold_a_few_pieces(m, monkeypatch):
     makes(monkeypatch, wide)
     names = ("sales.wide", "sales.wider")
     ok(m.dispatch("maker.main", table="sales.first", dry_run=True))  # everything it imports
-    began = time.monotonic()
+    kept: list[int] = []
+
+    class HandedOn(delta_tables._HandedOn):
+        def _wait(self, most: int) -> Iterator[pa.RecordBatch]:
+            yield from super()._wait(most)
+            kept.append(self._kept)  # 0 as long as it gave up waiting for no piece
+
+    monkeypatch.setattr(delta_tables, "_HandedOn", HandedOn)
     with ArrowHeld() as held, ThreadPoolExecutor(2) as pool:
         writes = [pool.submit(m.dispatch, "maker.main", table=name) for name in names]
         assert [ok(write.result()).report["rows"] for write in writes] == [WIDE, WIDE]
-    assert held.most < 2 * A_FEW_PIECES
-    assert time.monotonic() - began < 2 * delta_tables.DRAIN_S  # neither gave up waiting
+    assert held.most < 2 * A_FEW_PIECES and kept and not any(kept)
 
 
 @pytest.mark.parametrize("batch_rows", [500, 100_000])
@@ -263,10 +269,11 @@ def test_a_reader_s_wide_rows_are_held_a_few_pieces_at_a_time(batch_rows):
 
 
 ON_ONE_THREAD = """
-import json, time
+import json
 import pyarrow as pa
 import toft_dataset
 from toft.testing import ArrowHeld, inline_session
+from toft_dataset.types.delta import tables
 
 schema = pa.schema({"id": pa.int64(), "note": pa.string()})
 
@@ -275,13 +282,18 @@ def batches():
         numbers = range(start, start + 5000)
         yield pa.record_batch([list(numbers), [f"{i:08d}" * 500 for i in numbers]], schema)
 
+class HandedOn(tables._HandedOn):
+    def _wait(self, most):
+        yield from super()._wait(most)
+        kept.append(self._kept)  # 0 as long as it gave up waiting for no piece
+
+kept, tables._HandedOn = [], HandedOn
 with inline_session(modules=(toft_dataset.MODULE,)) as s:
     s.dispatch("storage.create", scope="work/sales", kind="lake").raise_for_error()
     rows = pa.RecordBatchReader.from_batches(schema, batches())
-    began = time.monotonic()
     with ArrowHeld() as held:
         done = s.dispatch("dataset.write", rows, table="sales.wide").raise_for_error()
-    print(json.dumps([done.report["rows"], time.monotonic() - began, held.most]))
+    print(json.dumps([done.report["rows"], held.most, kept]))
 """
 
 
@@ -298,9 +310,9 @@ def test_a_write_that_waits_for_its_pieces_leaves_deltalake_the_thread(tmp_path)
         cwd=tmp_path,
     )
     assert done.returncode == 0, done.stderr
-    rows, took, most = json.loads(done.stdout)
+    rows, most, kept = json.loads(done.stdout)
     assert rows == WIDE and most < A_FEW_PIECES
-    assert took < delta_tables.DRAIN_S  # it gave up waiting for no piece
+    assert kept and not any(kept)  # it waited, and gave up waiting for no piece
 
 
 def test_row_groups_are_sized_by_many_rows_not_by_the_first(m):

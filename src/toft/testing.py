@@ -20,13 +20,15 @@ tenant and commands that run in inline sessions. `ok` and `failed` assert a call
 the smallest example of one. `refused_imports` makes packages missing for a block, as a runtime
 without a plugin's driver has them. `on_each_move` acts just before each file is moved into
 place, to fail a move or to make what came meanwhile, and `act_before` just before a method is
-called, as another process may. `killed_mid_job` and `finish_left_jobs` are the two halves of a
-job that outlives its kernel, for a call whose job writes files, and `finish_dead_sessions` ends
-the sessions of the processes a test killed. `ArrowHeld` says how much Arrow
-held while a block ran, for a test that rows are never all in memory; `ctrl_c` presses Ctrl-C
+called, as another process may; `act_as_looked_up` acts as Windows is asked where a path
+really is. `killed_mid_job` and `finish_left_jobs` are the two halves of a job that outlives its
+kernel, for a call whose job writes files, and `finish_dead_sessions` ends the sessions of the
+processes a test killed. `ArrowHeld` says how much Arrow held while a block ran, for a test that
+rows are never all in memory; `ctrl_c` presses Ctrl-C
 while one runs, and `ctrl_c_at` at each step of one that a test asks for. `SlowDisk` makes each
 flush of a catalog take long, and counts those one lock is held for; `wait_for_all` lets a test's
-processes start at once. `FakeServer` answers a plugin's HTTP requests (`toft.dispatch.http`) with
+processes start at once. `read_all` reads every file of a folder that others work in.
+`FakeServer` answers a plugin's HTTP requests (`toft.dispatch.http`) with
 `http_answer`s, and keeps what was sent; a server a test really runs on 127.0.0.1 takes its
 certificate from `server_certificate`. `Made` makes a home once for a test worker and gives each
 test a copy, for one that takes long to make.
@@ -70,7 +72,8 @@ from toft.core.ids import new_id
 from toft.core.interrupts import UnbrokenEvent, unbroken
 from toft.core.names import validate_tenant_name
 from toft.core.params import Params
-from toft.core.scoped_paths import ScopedPath
+from toft.core.paths import long_form, same_path
+from toft.core.scoped_paths import ScopedPath, final_path
 from toft.core.tenant import read_tenants, toft_home
 from toft.dispatch import (
     Delivery,
@@ -397,6 +400,43 @@ def act_before(monkeypatch: Any, cls: type, method: str, act: Callable[[], Any])
     monkeypatch.setattr(cls, method, acting)
 
 
+def act_as_looked_up(
+    monkeypatch: Any, path: Path, act: Callable[[], Any], *, after: bool = False
+) -> None:
+    """Run `act` once as Windows is asked where `path` really is, which takes it two steps: it
+    opens what is there, then says where that is by now. `act` runs between the two, or with
+    `after` once it has answered: what another program that renames or deletes the file does
+    by chance. The answer is Windows' own. Windows only."""
+    import _winapi
+    import ntpath
+
+    real, waiting = ntpath._getfinalpathname, [act]  # type: ignore[attr-defined]
+
+    def change() -> None:
+        try:
+            waiting.pop()()
+        except OSError as exc:  # it would pass for Windows' answer
+            raise AssertionError(f"the change itself failed: {exc}") from exc
+
+    share_all, folders_too = 0x1 | 0x2 | 0x4, 0x02000000
+
+    def looked(asked: str) -> str:
+        if not waiting or not same_path(asked, path):
+            return real(asked)
+        if after:
+            found = real(asked)
+            change()
+            return found
+        handle = _winapi.CreateFile(asked, 0, share_all, 0, _winapi.OPEN_EXISTING, folders_too, 0)
+        try:
+            change()
+            return str(long_form(Path(final_path(handle))))
+        finally:
+            _winapi.CloseHandle(handle)
+
+    monkeypatch.setattr(ntpath, "_getfinalpathname", looked)
+
+
 def wait_for_all(folder: Path, me: str, count: int) -> None:
     """Wait in process `me` until each of `count` processes of a test is here: a file of each
     one's name is in `folder`."""
@@ -558,6 +598,25 @@ def ctrl_c_at(at: Callable[[], bool], *also: ModuleType) -> Iterator[Steps]:
         on.set_events(tool, 0)
         on.free_tool_id(tool)
         on.restart_events()
+
+
+def read_all(folder: Path, wait_s: float = 10.0) -> dict[Path, bytes]:
+    """What each file under `folder` holds, for a test that looks for what no file may hold while
+    a job or a session still works there. But for a lock and SQLite's `-shm`: they hold no text,
+    and Windows lets nobody read one that is in use.
+
+    SQLite takes a catalog's `-wal` away once its rows are in the catalog itself, and Windows
+    refuses it meanwhile. Who had read the catalog before that would miss those rows. So when a
+    file can't be read, all are read again: until each could be, for `wait_s` at most."""
+    until = time.monotonic() + wait_s
+    while True:
+        try:
+            files = [path for path in folder.rglob("*") if path.is_file()]
+            return {p: p.read_bytes() for p in files if not p.name.endswith((".lock", "-shm"))}
+        except (FileNotFoundError, PermissionError):
+            if time.monotonic() > until:
+                raise
+        time.sleep(0.01)
 
 
 class ArrowHeld:
@@ -813,7 +872,15 @@ def inline_session(
     def executor(context: HandlerContext) -> InlineExecutor:
         return InlineExecutor(context, specs)
 
-    runtimes = ModuleSpec(EXECUTOR_MODULE, ModuleConfig, _INLINE_HANDLERS, executor=executor)
+    real = next(spec for spec in known_modules.MODULES if spec.name == EXECUTOR_MODULE)
+    runtimes = ModuleSpec(
+        EXECUTOR_MODULE,
+        ModuleConfig,
+        _INLINE_HANDLERS,
+        artifact_types=real.artifact_types,
+        executor=executor,
+        names={"runtime": real.names["runtime"]},  # asked of the artifacts, as with the real one
+    )
     return Session(tenant, environment, configs=configs, specs=(*specs, runtimes))
 
 

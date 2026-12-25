@@ -629,6 +629,13 @@ toft code a module or plugin may import.
   path a handler takes or gives is one, and the architecture checker enforces it (see
   "Import boundary"). Resolving refuses `..`, a drive or root, a link or junction that
   leads out, and another tenant's folder (`PATH_OUTSIDE_SCOPE`). *(call:)*
+  - **A file that changes as toft looks is gone, not outside** *(2026-12-25)*: Windows opens
+    what is at a path and only then says where it is, so a file that another program moves or
+    deletes in between is said to be where it went, or in another spelling. Every place that
+    compares real paths takes them from `toft.core.paths.real_path`: one spelling, and an
+    answer elsewhere is believed only when a link, a short name or a drive on the way leads
+    there; else toft looks again. What is refused stays refused: a path is allowed only by
+    where a look found it, never because a look failed.
   - **Two OS forms for a library** *(settled in ticket 10's review)*: a library that opens a
     path itself gets `os_path_to_read()`, a `ReadOnlyPath`, or `os_path_to_write()`, which
     is refused unless the path may be written (`PATH_READ_ONLY`, `PERSONAL_READ_ONLY`) and
@@ -866,9 +873,39 @@ A plugin's light part (everything outside `types/`) imports with only `toft` ins
     personal items read-only inside a tenant, and a tenant's graph includes them.
   - **Copy to use *(owner)*.** To run or change a personal item in a tenant (a query, a
     pipeline, a preset, a template, a kit, a lookup *(owner, 2026-12-22)*), the tenant first
-    takes a copy ("Use here"), linked `derived_from` the original. A tenant's runs and jobs then depend only on its own
-    items, so editing personal never changes a tenant's results, and no ticket carries
-    personal's paths.
+    takes a copy ("Use here"), linked `derived_from` the original. A tenant's runs and jobs then
+    depend only on its own items, so editing personal never changes a tenant's results, and no
+    ticket carries personal's paths. How, settled in ticket 98:
+    - **`tenant.use_here`**, typed `toft use personal:NAME`, is promote the other way: the tenants
+      module reads the thing and calls the operation that makes one of its type in the tenant
+      (`query.save`, `pipeline.save`, `runs.preset_save`, `docs.new`), and then links it. One table
+      of types (`Kind`) serves both, and a type that promote takes gets Use here by a line there.
+      There is no scan: personal holds nothing that a tenant may not see.
+    - **The newest saved revision** is copied, with its description and tags, and the link keeps
+      which one it was. The copy's page says when the original has a newer one, and shows the
+      difference; nothing keeps the two in step.
+    - **What the copy names is the tenant's.** `personal:` goes from the names in a pipeline or a
+      preset, and what the tenant doesn't have of them is told by the dry run and by the call,
+      never copied along. A table that a pipeline writes and never reads is not among it, as the
+      first run makes it: its lake is, when there is none *(call, 2026-12-25)*. Nobody keeps a list
+      of where a name may stand: a param's field says what it names (`complete`, `revision_of`,
+      `lookups`), an op's args the same way, and the pipeline plugin says it of a whole document,
+      its expressions included, by the hidden read `pipeline.named`. Tests go over every op and
+      every operation, so a new one says it too. A document's `[[links]]` stay links to personal's.
+    - **A revision is a number of its level** *(call, 2026-12-25)*. One of personal's means another
+      text in the tenant, so a copy has none: not a preset's `rev`, not `raw.orders@2`, not the
+      revision a pipeline's step had. Where the original kept to one that is not personal's newest,
+      the dry run, the call and the box name it, say that the copy runs the tenant's newest, and how
+      to keep to one of the tenant's own; not when the tenant's thing was copied from that very
+      revision (the link has it). A version of a lake table is always named, as no tenant can ask
+      which is personal's newest.
+    - **A name that is taken** is refused with a free one, and a terminal asks. No option replaces
+      what is there: an update of a copy is another copy, or the owner's own edit.
+    - **A lake table's rows** are copied in a notebook, by the tenant's own `dataset.write` of what
+      `s.personal.dataset.fetch_all` gives, as they are data, and nothing the owner wrote.
+    - **Of these types,** a lookup has its own copy (`lookups.copy`), a toolkit's kit is the same in
+      every tenant, so what is copied is a preset of it, and a design is what personal has as a
+      template until templates are stored (ticket 61). A project is not copied down.
   - **Names *(owner)*.** A plain name always means the tenant's own item; a personal one
     takes the `personal:` prefix (`[[personal:orders]]`, and the same in completion, `@last`
     and `artifacts.find`). How a session reaches personal is left to the builder (a
@@ -906,6 +943,10 @@ Promote copies something the owner wrote from a tenant to personal.
   between them (`**Password:** x`, a table's cell, `cfg["password"] = "x"`), and `user:x@host`. The
   scan leans to finding: a false finding costs a click, a miss a password. A type, a placeholder, a
   variable and an empty value are none.
+- **One set of shapes** *(call)*. A token, a private key, a connection string and an address's code
+  are known by the patterns of `toft.core.redact` alone, for the scan as for what hides secrets in a
+  log. A new shape is one line there. The scan adds what leans to finding, and a key in PuTTY's own
+  format, which a log is not looked through for: it can be longer than one pattern may take there.
 - **What it can't know** *(call, ticket 95)*: a person's name, a figure, a rule only that employer
   has. The README says so, and to read each copy once. What it can't read (a picture, a long text in
   base64, a letter that only looks like a Latin one) is a note on the thing that holds it.
@@ -1542,7 +1583,9 @@ after it.
   starts (a project task, a test, or a debug run), and nothing else from toft does.
 - **Approving secrets asks for confirmation** when run from an interactive terminal
   (`approve_secrets` prompts with the profile names). Non-interactive callers must pass
-  `confirm=True`. The README states that anything able to run toft in main can approve.
+  `confirm=True`. The README states that anything able to run toft in main can approve. A caller
+  that showed the owner the table first gives what it showed (`seen`), and nothing is approved when
+  the file asks for something else by then (`SECRETS_CHANGED`) *(call, ticket 50)*.
 - **Upgrade path:** an OS sandbox or a separate user per project, if toft ever leaves personal
   use.
 
@@ -1583,6 +1626,8 @@ after it.
   needs a change to this design, so the graph's filters stay meaningful.
   - A target is an artifact id, `run:<run_id>`, or, from a tenant, `personal:<id>` for a
     personal artifact.
+  - A link may keep the `revision` of its target that it means *(ticket 98)*: the module that made
+    a copy says which one it copied. The owner's own link has none.
   - **`mentions`** is written by `docs` from the `[[name]]` links in a document's text, and
     kept in step with it on every save, of each version and not of a draft *(ticket 52)*. A save
     adds what the text names and drops only what `docs` wrote; the owner's own link to the same
@@ -1623,9 +1668,10 @@ after it.
     *(ticket 64)*.
   - **Undo *(call, ticket 47)*.** Each of those changes keeps what it replaced, in the catalog
     and under its run's id, the last 100 of a level and for an hour: what was replaced may be
-    a secret typed by mistake, so the catalog overwrites what it drops. `artifacts.undo` puts
-    it back in one transaction, and is `CHANGED_SINCE` once a later change set the same thing:
-    it takes back one change, never two.
+    a secret typed by mistake, so the catalog overwrites what it drops. The first change to the
+    level's artifacts after the hour drops it, never a read, as a read writes nothing *(call,
+    2026-12-25)*. `artifacts.undo` puts it back in one transaction, and is `CHANGED_SINCE` once
+    a later change set the same thing: it takes back one change, never two.
 - **Types registered by modules:**
   - `scope`, `project`, `lake` (storage);
   - `lake_table` (dataset);
@@ -1679,9 +1725,37 @@ after it.
   Logs older than `RunsConfig.keep_log_days` (30 *(owner)*) are pruned; the run record stays.
   A running job's log is read as it is written. `runs.log` gives a log whole or a part at a
   time, so a long one is followed and read back quickly *(ticket 46)*.
+  - **The piece of a secret *(call)*** that a text shows beside its `...` is hidden too. pytest
+    shortens a failure's line to the terminal's width, and showed up to 42 of a secret's 43
+    characters. Hiding them costs a look at each `...`, only in a call that was given a secret. At
+    most 3 characters stay beside a `...`. A piece between two of them is looked for among 512
+    values at most, and what is known only by its shape is not known by a piece.
+  - **A cell beside a secret's name *(call)*** is hidden only when it looks made up: a table of
+    params, of tokens or of tests that passed has words there, and a log full of `<redacted>` tells
+    nothing. Promote's scan takes any cell there that may be one.
+  - **A call makes its scrubber once *(call)***, for its own run, those of its children, their
+    warnings and the log, and again only when a new secret is marked. Made for each text, it took
+    20 seconds in a call given 100,000 ids.
 - **Cancel *(owner)*.** `runs.cancel(run_id)` stops a running job (its worker is told to stop,
   then ended, and gone when the cancel is done) and records it as `cancelled`, as Ctrl-C does. What its worker wrote is kept as
   its log, though its kernel is gone. The console's Runs and jobs screen has the button.
+  A call that runs in main and waits for a program, a project's tests say, can be cancelled too, from
+  another session of its own process, as the console's are: the program ends, with what it started,
+  and the call fails with `CALL_CANCELLED` *(call, ticket 50)*. A cancel holds for the whole call, so
+  one that comes between two of its programs lets no second one start. It is main's own process that
+  runs such a call, so no other process can stop it: there `runs.cancel` says where it can be stopped.
+  As the console stops, it ends the programs its pages still wait for, as nobody would follow them and
+  they hold a project's secrets.
+- **What Cancel ends leaves a project as it was, or there is no Cancel** *(call, ticket 50)*. A call
+  that uv was changing a project's files for puts `pyproject.toml`, `uv.lock` and `.python-version`
+  back, but for what the owner changed meanwhile, and a git that was ended leaves no lock of its own.
+  Where that can't be held, `runs.cancel` answers `NOT_CANCELLABLE` with the reason: a change of a
+  runtime, `uv version`, a build, a format, and a git command that changes files or history (a
+  checkout, a commit, a merge). What a project's own task wrote stays: toft can't know it. Rejected:
+  a copy of the project's whole folder before each call, which takes minutes for a large one.
+- **The log of a call in main** is read as it is written too, by the sessions of its own process
+  *(call, ticket 50)*: scrubbed as the kept one is, and in whole lines, so a page of the console
+  follows a project's tests.
 - **Re-run *(owner)*.** `runs.rerun(run_id)` dispatches the same operation with the saved
   params, as a new run of that operation: `runs.rerun` leaves none itself, and the new run's
   `rerun_of` names the first. The new call is that of whoever asked for it, so the owner's is
@@ -2492,7 +2566,7 @@ Everything goes through storage's environment operations, like an automatic inst
 | Operation | Tier | What it does |
 |---|---|---|
 | `runtimes.list` | S0 | name, features, status, size (`storage.show --size`: human in the table, and bytes too in `--json`), last used |
-| `runtimes.show NAME` | S0 | `runtime.toml`, installed packages and versions, recent runs (the last 10 whose history records `runtime=NAME`, through `runs.list --where`) |
+| `runtimes.show NAME` | S0 | `runtime.toml`, installed packages and versions, recent runs (the last 10 whose history records `runtime=NAME`, through `runs.list --where`), whose it is, and whether it is the default one |
 | `runtimes.plugins` | S0 | the processor catalog: plugins and kits, their features, one-line help |
 | `runtimes.explain OPERATION [--param value ...]` | S0 | plans a call without running it. Shows the features, the runtime it would use, what it would install, and the profile, scope and operation names it would be allowed. Never values. |
 | `runtimes.create NAME [--features ...] [--expires-after DAYS] [--dry-run]` | S1 | a new runtime, made by hand |
@@ -4115,6 +4189,33 @@ its own sandboxed DuckDB for `check` and contracts, and the pipeline's `check` s
 same `evaluate` with its own, so a rule means the same thing in both and no rule code is
 copied. Each rule gives one `Verdict`.
 
+**An `expect` rule with a condition that names no column is refused when it is new**
+*(2026-12-25)*: given to `dataset.check`, inline or in a rules file, and as a contract is set. It is
+the same for each row, and nearly always a column's name in quotes, which is a text:
+`"Trạng thái" != 'cancelled'` passed whatever the table held, and `==` failed for every row. Which
+conditions those are is the same as for a pipeline's steps (see "Settled when it was built", ticket
+88), two constants such as `1 == 1` among them, and the refusal comes while the call is planned,
+before a runtime starts. `core.rules.constant_rules` tells them.
+- **The hint names the column that was meant,** or one that is close to it (`Did you mean`). A name
+  that an expression can write goes without quotes. Any other can't be renamed, as a pipeline's step
+  would: the rule is on a lake table's own column. So the hint shows an `accepted_values` rule and a
+  `sql` rule with that name in it; every type but `expect` takes a name as it is. *Rejected:* a way
+  to quote a column in an expression, as in the pipeline's steps.
+- **Its columns are read for that hint alone,** from the table's Delta log. A contract with good
+  rules opens no table still, and for a table that can't be opened the rule is refused with a hint
+  that names no column.
+- **`load_rules` takes such a rule.** It knows no columns, and the pipeline's `check` step calls it
+  before its own refusal, whose hint has the `rename`; a refusal there would hide the better one.
+- **A contract that has one since before keeps it,** and it means what it meant: no write starts to
+  fail. `dataset.show` says which rules they are and what to write (`CONTRACT_RULE_CONSTANT`), so
+  the console's page of the table does too. `dataset.doctor` finds them in every table, without its
+  columns, as it opens none: a rule that always passes fails nowhere, so nobody would look at that
+  table for it. Neither changes one: which rule was meant is the owner's to say. A write and a check
+  of the contract say nothing of it, as they tell how the rules went, on each run anew.
+- **Putting a contract back is not setting a new one.** The console clears one without a question,
+  as its Undo brings it back, so `contract` takes `put_back` for rules that the table had: they are
+  read as stored ones are. Without it, Undo would be refused and the other rules lost.
+
 ### Contracts
 
 - **Every write to a table checks its contract before committing:** `dataset.write`, a
@@ -4871,7 +4972,9 @@ The dataset doctor and `inspect_tables` (ruling A8b: `toft doctor` stays cheap a
   that `core.rules.load_rules` refuses: by code or
   type only, never repaired, and the other checks still run; `set_rules` replaces damaged
   rules, so setting the contract again or clearing it puts it right, while `entry()` raises
-  `CONTRACT_UNREADABLE` with the same hint, so a write stays fail-closed). The artifacts
+  `CONTRACT_UNREADABLE` with the same hint, so a write stays fail-closed), and
+  `CONTRACT_RULE_CONSTANT` (an `expect` rule that is the same for each row, from before a new one
+  was refused: never repaired) *(2026-12-25)*. The artifacts
   (`artifacts.find` per status, `manage.FIND_LIMIT`, newest change first; `DOCTOR_LIST_CUT`
   at the limit): `ARTIFACT_TRASH_GONE` (archived,
   tagged `trash-<id>`, none of its trash items left), `ALIAS_ORPHAN` and
@@ -5777,7 +5880,7 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
 - **Levels.** From a tenant, personal's queries are read as `personal:NAME`; changing one is
   `PERSONAL_READ_ONLY`, and running one, by its prefix, through `s.personal`, or by asking for
   its text from another operation or a plan, is `PERSONAL_NOT_COPIED` (Copy to use), whose hint
-  is how to take a copy.
+  is `toft use personal:NAME`.
 
 ### lookups (`toft-lookups`)
 
@@ -6284,6 +6387,8 @@ then runs `git init` with one first commit. Without git installed it fails with
     read from the folder (ADR 0003): a refresh brings the same ones and no new one, `--take-out`
     takes one out again, and a start that is gone on with after a kill keeps it. A copy says in its
     first lines that it is personal's. In personal's own projects everything linked is copied.
+    The original of a copy that Use here made is offered nowhere *(call, ticket 98)*, as the tenant
+    has its text: the link with a `revision` tells it, and any other link to it still counts.
 
 `uv run` installs the `dev` group the first time a task runs, from the index, as projects
 always do. A project's environment never installs from the package store *(owner: strict
@@ -6314,7 +6419,7 @@ project's venv and variables.
 | `storage.upgrade SCOPE [PKG...]` | S1 | upgrades the lock (all, or the named packages), then syncs |
 | `storage.outdated SCOPE` | S0 | the packages with newer releases |
 | `storage.python_pin SCOPE VERSION` | S1 | pins the project's Python, then syncs |
-| `storage.project_reset SCOPE [--dry-run]` | S1 | clears caches and rebuilds `.venv` from the lock |
+| `storage.project_reset SCOPE [--dry-run]` | S1 | clears caches and makes `.venv` again from the lock; the old one stays until the new one is whole |
 | `storage.build SCOPE` | S1 | `uv build` into `dist/` |
 | `storage.project_status SCOPE` | S0 | Python, packages, outdated ones, git branch and changes, and the last lint and test results |
 | `storage.command SCOPE ARGV...` | S2 | main's escape hatch: runs one command in the project's folder, recorded. uv and git stay on its PATH, so `command -- uv ...` goes around `storage.uv`'s refusals: that is what an escape hatch is for, and why it is S2 and recorded |
@@ -6639,7 +6744,7 @@ Every step is also a direct function, but the sources, `write` and `var`.
 | Combining | `join(left, right, on, how=inner\|left\|full\|anti\|semi)`, `union(by_name=True)`, `lookup(column, mapping, on_missing=error\|null)`, or `lookup(input, table, column=..., key=..., value=...)` with a second input to look in |
 | Shape | `group_by(keys, agg={out: "sum(x)"})` with `rollup=True` / `cube=True` / `grouping_sets=[...]` and a `level` column, `pivot(on, values, agg)`, `unpivot(columns, name, value)`, `explode(list column)` |
 | Analytics | `window` with `row_number`, `rank`, `dense_rank`, `lag`/`lead`, `first`/`last`, cumulative `sum`/`count`/`min`/`max`/`product`, moving average; `ratio_to_total(col, per)`; `pct_change(col, order_by, per)`; geometric mean (`geomean`), compound growth (`cagr`) |
-| JSON | `json_flatten(col, prefix)`, `json_explode(col, path)` |
+| JSON | `json_flatten(column, prefix=None, depth=1, keys=None)`, `json_explode(column, path)` *(ticket 90)* |
 | XML | `xml_get(col, path)`, `xml_explode(col, path, fields)`: parsed in Python with `defusedxml`; paths are an XPath subset (element steps, `//`, `@attr`, `text()`) |
 | Escape hatch | `sql("select ... from input")`; inputs are visible as views by step id, and as `input`, or `input_1`, `input_2` when there are several; only one `SELECT` statement is allowed, using the old statement-type check (`toft.core.sql`) |
 | Checks | the rules of "Quality rules" but `relationship`, which reads another table, each `level="error"\|"warn"` (an error stops the run); they are compiled by `toft.core.rules` and run on the step's Parquet with the run's DuckDB, in the run's process (main or the pipeline's runtime), with no dataset call |
@@ -6711,7 +6816,7 @@ step's args, the functions and an example.
   - *A pipeline saved before* with such a condition opens with a warning, and is refused as it runs.
   - *Rejected:* refusing it in `parse`. That knows no columns, so its hint could not name the one that
     was meant, and `dataset.check` and contracts read their rules by it: a stored rule means what it
-    meant. They take such a rule still.
+    meant. They refuse a new one themselves (see "Quality rules").
 - **No aggregate is DuckDB's own where that gives another number.** The median of a DECIMAL
   drops a digit (19.99 and 20.00 make 19.99), an average is a DOUBLE, and a sum of DOUBLEs differs
   from run to run on several threads. So `avg` and `median` of whole numbers and decimals are
@@ -6833,6 +6938,58 @@ the args and an example.
   temporary table among its `inputs`, that "its input `big` is no step here", which does not name the op.
 - **`toft.pipeline.slice(table, ...)`** gives the rows it cuts, with their own column names. Its
   `where` has no variables, as no direct function's has.
+
+**Settled when it was built *(ticket 90, calls)*: JSON steps.** The plugin's README has the args and
+an example.
+- **The keys are looked for as the step runs** (`Input.look`): a few rows of DuckDB's that Python
+  holds, one question for each level of objects, before the step's own SELECT. The columns come in
+  the order of their names, whichever thread found a key first. They are the one case where a
+  column's name is not written by somebody: the ticket asks for it, and the README says that keys
+  which are people's names go to run history as such.
+- **`keys` is the way to the same columns every day.** `keys=["no", "customer.id"]` makes these
+  columns, in this order, whatever the rows hold, so nothing is looked for first and a later step is
+  tested against them as the pipeline is saved. A missing key is null, a broken row is null and
+  counted as without `keys`, and other keys are left out. An entry is written as `path` of
+  `json_explode` is, without the `$.`: one grammar, with quotes for a key that has a dot in it. None,
+  one twice, and one that would be a column there is are refused as the pipeline is saved, and so is a
+  `depth` beside them. *Rejected:* `json_get` in an `add` step, which was the advice before: it fails
+  the run on one broken row, rounds a long number, and takes the first of two equal keys.
+- **At most 1,000 keys, of 1,000 characters each.** DuckDB goes through an object's keys once for
+  each one asked for, so 2,000 rows of 1,000 keys take 5 s and of 4,096 over a minute; and an object
+  that wide has values for keys, which belong in rows.
+- **Another day may have other columns.** A later step that names a missing one is refused, and an
+  append is `SCHEMA_MISMATCH`: nothing is written beside what was there.
+- **Every new value is a text.** *Rejected:* a type found in the rows, which
+  is another one the day a number is `"n/a"`, and rounds an id of 20 digits.
+- **No digit is lost.** DuckDB reads a number with a point or an exponent as a DOUBLE:
+  `19.990000000000000000001` became 19.99 without a word. So a number of 16 signs or more, or
+  with an exponent of three digits, is put in quotes between two marks before DuckDB reads the text,
+  and they are taken off what comes out. The mark is the MD5 of the row's own text, so nothing that
+  stands in the text is taken for it. *Rejected:* a fixed mark, which a text can hold and then loses.
+  Texts are gone over as wholes, so a number in one is not touched.
+- **A row that can't be read is null, counted and told.** DuckDB's own functions fail on broken JSON
+  with the row's text in the error. It takes `NaN`, `Infinity` and `[1,]` for JSON, which a cast makes
+  a number of that is none; they are looked for, and count as not read. Of an object with a key twice it takes the first and other
+  readers the last, so neither is taken where the step looks into it. Which rows those are is asked
+  of the text alone, level by level (`$.*`), before any key is looked for: a row that is not read
+  gives no column, and its keys refuse nothing. `select` of an op may give a
+  `Reading`: its query with what it could not read (`Unread`). The run tells it as `TEXT_NOT_READ`
+  and as findings of level `warn`, which is what a check has, so run history and the console show
+  them with no new field; a direct function gives a Python warning. *Rejected:* a column that marks
+  the broken rows, which every later step and the lake would carry, and an error, which would stop
+  a day's load for one row.
+- **`json_flatten` keeps the text, `json_explode` puts the element in its place.** The first makes
+  one row of one, and the text tells a null of the JSON from a key that is not there and from a
+  broken row. The second repeats the row, and with it a text as long as all its elements.
+- **A key that is an object in one row and something else in another** has, below `depth`, the
+  columns of the object's keys and one of its own, for what is no object. An empty object is `{}`
+  there. A key that is empty is a column with a `prefix`, and an object under one stays JSON:
+  DuckDB has no path through it.
+- **`path` is one place:** keys and places in a list from `$` down. DuckDB would take `$..a`, `$.*` and
+  `[-1]` too, and give a list of what it finds, or null; those are refused as the pipeline is saved.
+- **Sizes.** On 1,000,000 rows of 226 MB each step took 4 to 7 s of DuckDB's and gave the same rows
+  each time. 200,000 levels of nesting, a text of 50 MB and a list of 1.2 million elements went
+  through.
 
 ### Execution
 
@@ -7078,7 +7235,7 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
   - **Each lake table's `produced_by` link is made as the table is written,** so it stands when a
     later step fails.
   - **A tenant runs only its own pipelines:** one of personal's is `PERSONAL_NOT_COPIED`, and the
-    hint says how to take a copy. So is every `personal:` name in a plan *(owner, 2026-12-24)*: a
+    hint is `toft use personal:NAME`. So is every `personal:` name in a plan *(owner, 2026-12-24)*: a
     profile's, a lake's, a scope's, a query's and a lookup's. The form of the name alone refuses it,
     so the refusal says nothing of what personal has.
 
@@ -8109,6 +8266,54 @@ once the owner has turned to something else.
 - **Not on this screen:** writing, renaming and archiving a pipeline. A notebook writes one, `toft
   pipeline rename` renames it, and its artifact page archives it.
 
+### The Projects and Runtimes screens *(ticket 50)*
+
+- **A look at a project** is no run, writes nothing and asks nothing of the network *(call)*. So it is
+  not `storage.project_status`, which asks for newer releases: `storage.project_look` says the same
+  but for that, and `storage.outdated` keeps what it found, with its time (`project_outdated` in the
+  storage catalog). The page shows that, and asks again only when the owner does. Measured on Windows:
+  a list of 12 projects 0.5 to 0.8 s, where git stands in them 0.5 s and asked for after the list, a
+  page of a project of 5,000 files 0.2 s, one folder of 10,000 files 0.3 s. A
+  list of 100 projects takes 2.3 to 3 s on a computer that is busy with other work, and git in them 5
+  to 8 s: after an answer that took over 2 s, the page asks four times less often.
+- **What can't be read is said, and the rest shows** *(call)*: git that is missing, a folder without a
+  repository, one without a commit, a merge that goes on, a file that is broken or not UTF-8 (what `>`
+  writes in Windows PowerShell 5). One project's trouble stands on its own row and page, with the
+  file's name and what to do. A changed file in a submodule counts; where git would run a command that
+  a submodule's config names, it is not looked for, and that is said in place of "clean".
+- **The files are read-only, a folder at a time** *(call)*. What git ignores, `.git`, `.venv` and caches
+  are left out and counted. A link that leads out of the project says so, and leads nowhere. A file
+  is opened in VS Code, not here. The README is cleaned as any document is: no script, no HTML, no
+  picture of another site.
+- **What a page starts stays in sight.** Each button is a call of its own, in a session of its own, with
+  its log below as it is written. It is found again by who leaves and comes back, reloads, or has the
+  page in two tabs, and so is what a terminal started: the last runs about that project or runtime
+  are asked for. A button waits while its own operation runs. Reset waits for every call about the
+  project *(call)*.
+- **What it would do comes first** for `project_update`, both resets, a runtime's remove and the clean-up.
+  The dry run is a run, but no line among the calls.
+- **A new project over a folder that is there** takes it over: toft adds what the template has and the
+  folder lacks. The form says so while the name is typed, by a read (`storage.project_place`) *(call)*.
+- **Success is said of a success only.** A call that was cancelled or stopped, from a terminal too, says
+  that, and none of what it would have done.
+- **Cancel is there where it ends something, and leaves nothing half changed** *(call)*: a call that
+  waits for a program. No change of a runtime has it, a reset nor an install: ended halfway, it would
+  leave a broken runtime. The server refuses it, not the page alone. On Windows a project's program
+  runs in a job object from its first moment, so that what it started ends with it.
+- **A reset of a project** moves the old venv aside and deletes it once the new one is whole. When the
+  new one can't be made, without a network say, the old one is put back *(call)*.
+- **Approve secrets** shows a variable's name and its profile's name, and approves the table that it showed
+  (`seen`). The page's data holds no value.
+- **A runtime says whose it is:** made by hand, by a call, or a pipeline's own, which leads there. The sizes
+  are counted beside the page and come after the rest. What Doctor finds of a level's runtimes is read
+  from their files, so it stands on the list and on each runtime's page without being asked for;
+  **Doctor** on a runtime starts it and looks inside.
+- **A level shows its own** *(call)*. A project and a runtime are used in their own level only, so
+  personal's are not beside a tenant's: a link to one opens in Personal.
+- **Not on these screens:** promoting a project (Promote), git beyond its state (VS Code, `toft storage
+  git`, Tools), `storage.command` (Tools, a terminal), and bringing back a runtime that was removed: storage restores none, as one
+  is made again from its definition.
+
 ## Knowledge base *(owner)*
 
 The `docs` plugin owns documents, their templates and versions, the library, and the context
@@ -8710,8 +8915,9 @@ was built (Task 21b)").
 - **`scripts/architecture.py`** also walks `plugins/<name>/src/toft_<name>/` and finds the
   plugin rules' violations (see "Import boundary").
 - **CI runs the full suite on every PR**, the end-to-end job included; a change to the
-  toolkit alone skips the main CI's steps (the toolkit's workflow tests it). Locally, run only
-  the affected tests (`-m "not integration and not e2e"`); `pytest -m e2e` runs on its own.
+  toolkit alone skips the main CI's steps (the toolkit's workflow tests it). What CI runs
+  is not run again locally *(owner, 2026-12-25)*: there, the tests of the code being changed, and
+  what CI can't do (a real browser, races, large data). `pytest -m e2e` runs on its own.
 
 ## Settled while writing the tickets *(owner, 2026-12-17)*
 
@@ -8766,8 +8972,8 @@ Writing the tickets raised these questions; the owner accepted each answer.
   dependencies (not a driver).
 - **Runs** keep debox's `runs.gc` and `runs.doctor`; `gc` also prunes run logs older than
   `keep_log_days`.
-- **Use here** is its own ticket: copying a personal query, pipeline, preset, template or kit
-  into a tenant, linked `derived_from` the original.
+- **Use here** is its own ticket (98): copying a personal query, pipeline, preset, template or kit
+  into a tenant, linked `derived_from` the original. It is settled under "Copy to use".
 
 ## Build order *(owner)*
 

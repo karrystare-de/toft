@@ -5,3 +5,5 @@ const LABELS: Record<string, string> = {
 }
 export const STATUSES = Object.keys(LABELS)
 export const statusLabel = (status: string): string => LABELS[status] ?? status
+/** Whether it came to its end and did what it was asked for. One that was stopped may name no error. */
+export const wentWell = (status: string | undefined): boolean => status === 'success' || status === 'partial'

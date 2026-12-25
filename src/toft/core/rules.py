@@ -229,6 +229,21 @@ def load_rules(rules: object, *, stored: bool = False) -> list[dict[str, Any]]:
     return valid
 
 
+def constant_rules(rules: Sequence[Mapping[str, Any]]) -> list[tuple[int, tuple[str, ...]]]:
+    """The `expect` rules, of those `load_rules` let through, that hold a condition which names no
+    column, and so is the same for each row: each one's place (from 1), and the texts in such
+    conditions. Mostly one is a column's name in quotes. `load_rules` takes them: it knows no
+    columns to name in a hint, and a stored contract keeps its own."""
+    found = []
+    for n, rule in enumerate(rules, 1):
+        if rule["type"] == RuleType.EXPECT:
+            expression = dsl.parse(rule["expr"], stored=True)
+            constant = expression.constant_conditions(whole=True)
+            if constant:
+                found.append((n, tuple(dict.fromkeys(t for one in constant for t in one.texts))))
+    return found
+
+
 def _validate_rule(n: int, rule: Mapping[str, Any], stored: bool) -> None:
     kind = rule.get("type")
     if not isinstance(kind, str) or kind not in RULES:

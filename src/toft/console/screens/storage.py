@@ -23,7 +23,7 @@ from toft.console.screens.commands import ONCE_MAX, redacted, why_not
 from toft.console.screens.fields import invalid
 from toft.console.screens.fixes import Fix, fixes_in
 from toft.console.sizes import Known, shown
-from toft.contracts import ExecutionResult
+from toft.contracts import ExecutionResult, Issue
 from toft.core.personal import PERSONAL
 from toft.core.redact import redact
 from toft.dispatch import OperationInfo
@@ -163,25 +163,30 @@ def _told(
     said: list[Report] = []
     wrong: Exception | None = None
     for kind, issue in every[:SHOWN]:
-        fixes: list[Fix] = []
         try:
-            fixes = fixes_in(issue.hint or "", ops, level, environment)
+            said.append(finding_said(kind, issue, ops, level, environment))
         except Exception as exc:  # a boundary: no finding is lost to its fix
             wrong = exc
-        said.append(
-            {
-                "kind": kind,
-                "code": issue.code,
-                "message": redact(issue.message),
-                "hint": redact(issue.hint or ""),
-                "fixes": [_fix(fix, ops) for fix in fixes if redact(fix.command) == fix.command],
-            }
-        )
+            said.append(_finding(kind, issue, []))
     if wrong is not None:
         broken = bug(wrong)
         said.append({"kind": "note", "code": broken.code, "message": broken.message,
                      "hint": broken.hint, "fixes": []})  # fmt: skip
     return {"state": state(result), "issues": said, "more": max(0, len(every) - SHOWN)}
+
+
+def finding_said(
+    kind: str, issue: Issue, ops: Sequence[OperationInfo], level: str, environment: str | None
+) -> Report:
+    """A finding as the pages show it, with each command its hint names."""
+    fixes = fixes_in(issue.hint or "", ops, level, environment)
+    kept = [_fix(fix, ops) for fix in fixes if redact(fix.command) == fix.command]
+    return _finding(kind, issue, kept)
+
+
+def _finding(kind: str, issue: Issue, fixes: list[Mapping[str, Any]]) -> Report:
+    said = {"message": redact(issue.message), "hint": redact(issue.hint or "")}
+    return {"kind": kind, "code": issue.code, **said, "fixes": fixes}
 
 
 def _fix(fix: Fix, ops: Sequence[OperationInfo]) -> Mapping[str, Any]:

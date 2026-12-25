@@ -41,7 +41,7 @@ import operator
 import re
 import tokenize
 import unicodedata
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from enum import StrEnum
@@ -504,6 +504,23 @@ def _lookup_name(node: ast.Call) -> str:
     return name
 
 
+def rename_lookups(expr: str, renamed: Callable[[str], str]) -> str:
+    """`expr` with each lookup it reads called what `renamed` gives for its name, and all the rest
+    as it was written. One that `parse` refuses is refused."""
+    tree = parse(expr, lookups=True, stored=True).tree
+    named = [(_lookup_name(node), node.args[0]) for node in ast.walk(tree) if _is_lookup(node)]
+    text = _source(expr).encode("utf-8")  # `ast` counts a line, and in it a UTF-8 column
+    lines = [0, *(n for n, byte in enumerate(text, 1) if byte == ord("\n"))]
+    changed = [
+        (lines[at.lineno - 1] + at.col_offset, lines[at.end_lineno - 1] + at.end_col_offset, new)
+        for name, at in named
+        if (new := renamed(name)) != name and at.end_lineno and at.end_col_offset
+    ]
+    for start, end, new in sorted(changed, reverse=True):
+        text = text[:start] + repr(new).encode("utf-8") + text[end:]
+    return text.decode("utf-8") if changed else expr
+
+
 # -- reading ----------------------------------------------------------------------------------
 
 _OPS = {
@@ -573,6 +590,18 @@ def can_name(column: str) -> bool:
     except ExpressionError:
         return False
     return isinstance(tree, ast.Name) and tree.id == column
+
+
+def meant_columns(texts: Iterable[str], columns: Iterable[str]) -> tuple[str, ...]:
+    """The `columns` that `texts`, those of an expression, are the names of, each once: in quotes a
+    name is a text. They are found in whatever case, and with an accent as a letter of its own or
+    not, as a file's heading may have either."""
+
+    def folded(name: str) -> str:
+        return unicodedata.normalize("NFC", name).casefold()
+
+    by_name = {folded(column): column for column in columns}
+    return tuple(dict.fromkeys(by_name[folded(t)] for t in texts if folded(t) in by_name))
 
 
 @_not_too_deep

@@ -98,6 +98,10 @@ class Params:
     something, each with what is lost, in a sentence (`{"overwrite": "The file ..."}`): the
     console asks before it runs a call that gives one (`Handler.asks_first`). piped: a text the
     CLI reads from stdin, all of it and exactly, when it is given as `-` (a document's).
+    revision_of names the field whose thing this one gives a revision of (`rev` of `name`), or
+    another mark that only one level's has (its id), and
+    lookups says that a text in the field may read a lookup, as `{{lookup:NAME}}`: with `complete`,
+    they say what a call names (`toft.dispatch.given_names`).
 
     A params object's repr is what run history keeps of it (`sanitize`): a secret is never
     shown, in a log, a traceback or a notebook."""
@@ -154,6 +158,8 @@ class FieldInfo:
     piped: bool = False  # a text the CLI reads from stdin, whole, when it is given as `-`
     # its flag's name in the CLI, when that is not its own: `--var K=V` gives one of `vars`
     flag: str | None = None
+    revision_of: str | None = None  # the field whose thing it gives a revision or the id of
+    lookups: bool = False  # a text in it may read a lookup, as `{{lookup:NAME}}`
 
     @property
     def cli_name(self) -> str:
@@ -194,6 +200,8 @@ def describe(cls: type[Params]) -> list[FieldInfo]:
                 for_later=bool(f.metadata.get("for_later")),
                 piped=bool(f.metadata.get("piped")),
                 flag=f.metadata.get("flag"),
+                revision_of=f.metadata.get("revision_of"),
+                lookups=bool(f.metadata.get("lookups")),
             )
         )
     return out
@@ -273,11 +281,12 @@ def _global_flag_clashes(cls: type[Params]) -> tuple[str, ...]:
     )
 
 
-def _coerce(value: str, annotation: Any) -> Any:
+def _coerce(value: Any, annotation: Any) -> Any:
     """CLI text as the annotated type where one fits (`5` for an int, `yes` for a bool, `none`
     for None, a Literal's value, JSON for a list or a mapping); else the text, for
-    `matches_type` to refuse."""
-    if matches_type(value, annotation):  # so `str | None` keeps the word "none" as a string
+    `matches_type` to refuse. What is no text stays as it is, for it to look at too."""
+    if not isinstance(value, str) or matches_type(value, annotation):
+        # a match first, so `str | None` keeps the word "none" as a string
         return value
     for a in union_members(annotation):
         if a is type(None) and value.lower() in ("none", "null"):
@@ -437,6 +446,8 @@ def _pairs(words: Sequence[str]) -> dict[str, Any] | None:
     is not KEY=VALUE with a key."""
     out: dict[str, Any] = {}
     for word in words:
+        if not isinstance(word, str):
+            return None
         key, eq, text = word.partition("=")
         if not eq or not key.strip():
             return None
@@ -463,18 +474,19 @@ def item_type(many: Any) -> Any | None:
     return args[0]
 
 
-def cli_value(value: str | Sequence[str], annotation: Any) -> Any:
+def cli_value(value: str | Sequence[Any], annotation: Any) -> Any:
     """CLI words as the annotated type. A list field gets one word per value (a repeated
     flag, several positional words), each read as its item type; one word is first read
     whole (a JSON list, `none`), else taken as the one item. A mapping field with text keys
-    (`pairs_type`) takes KEY=VALUE words, or one JSON object. Anything else is one word."""
+    (`pairs_type`) takes KEY=VALUE words, or one JSON object. Anything else is one word. What is
+    no text among the words (a number in the JSON of the console's page) stays as it is."""
     words = [value] if isinstance(value, str) else list(value)
     many = list_type(annotation)
     if many is None:
         if pairs_type(annotation) is not None:
             return _mapping(words, annotation)
         return _coerce(value, annotation) if isinstance(value, str) else value
-    if len(words) == 1:
+    if len(words) == 1 and isinstance(words[0], str):
         one = as_declared(_coerce(words[0], annotation), annotation)  # a JSON list for a tuple
         if matches_type(one, annotation):
             return one
@@ -760,7 +772,7 @@ def _walk(value: Any, hide: bool, hidden: set[str], scrub: Callable[[str], str])
         met: Counter[Any] = Counter()  # two keys the scrub makes one are still two entries
         for k, v in value.items():
             secret = isinstance(k, str) and is_secret_name(k)
-            key = scrub(k) if isinstance(k, str) else k
+            key = scrub(k) if isinstance(k, str) and not hide else k
             met[key] += 1
             name = key if met[key] == 1 else f"{key} ({met[key]})"
             walked[name] = _walk(v, hide or secret, hidden, scrub)
@@ -773,7 +785,8 @@ def _walk(value: Any, hide: bool, hidden: set[str], scrub: Callable[[str], str])
     elif isinstance(value, str | int | float):
         if hide:
             hidden.add(str(value))
-        walked = scrub(value) if isinstance(value, str) else value
+        # what is hidden is not kept, so there is nothing to scrub: a call may bind 100,000 texts
+        walked = scrub(value) if isinstance(value, str) and not hide else value
     else:
         walked = value
     # that nothing was given is no secret, and a re-run then has nothing to ask for

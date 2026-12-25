@@ -382,6 +382,26 @@ is no JSON (`JSON_INVALID`), unless a `case` asks `json_valid` first. An `expect
 has no variables (one with `:since` is refused when the rules load). A bad expression is
 `EXPRESSION_INVALID`, naming the functions or the close column names.
 
+**In quotes a name is a text.** `"status" != 'cancelled'` compares two texts, so it is the same for
+each row and says nothing of the table. A new `expect` rule with a condition that names no column is
+`INVALID_RULES`, in a check and in a contract, before anything runs; `1 == 1` is one too. The hint
+says what to write: `status` without quotes. An expression can't write a name with a blank in it,
+such as `Trạng thái`. Give that column a rule of another type, which takes the name as it is, or a
+`sql` rule:
+
+```toml
+[[rules]]
+type = "accepted_values"
+column = "Trạng thái"
+values = ["open", "paid"]
+
+[[rules]]
+type = "sql"      # it selects the rows that break the rule
+sql = '''SELECT * FROM data WHERE "Trạng thái" = 'cancelled' AND "Giá bán" > 0'''
+```
+
+A null passes both of these, and breaks an `expect` rule: add a `not_null` rule where it must.
+
 **Numbers of two types are compared as they are,** in `accepted_values`, `range`, `relationship` and
 `expect`: 1.2350 in a `DECIMAL(12,4)` is not in a `DECIMAL(38,2)` column that has 1.24, and a long
 whole number is not the `DOUBLE` next to it. An `expect` rule that would have to round one, as
@@ -454,6 +474,11 @@ except toft.OperationError as e:  # CONTRACT_FAILED: nothing was written
 - **Every write is checked**, wherever it runs (main or a job): `write`, and any module's
   `fetch-all --to`. The rows' level is refused first (`CLASSIFICATION_BLOCKED`), then their
   columns (`SCHEMA_MISMATCH`), then the contract.
+- **A rule from before.** An older toft took an `expect` rule that names no column (see "Quality
+  rules"). A contract that has one keeps it, and it means what it meant, so its writes go on as
+  they did. `toft dataset show` says which rule it is and what to write in its place
+  (`CONTRACT_RULE_CONSTANT`), and `toft dataset doctor` finds it in every table. `--put-back` sets
+  a contract that the table had, with such a rule: the console's Undo does.
 - **Setting one** replaces the whole contract. It opens no table: rows that break it already
   are not found, nor is a column that is not there, until the next write or check. Try
   the rules first: `toft dataset check sales.orders --rules ...`. A `relationship` rule's
@@ -513,6 +538,7 @@ toft dataset doctor --repair
 | `ENTRY_TRASH_GONE` | a dropped table's note or contract, and its trash item is gone | removes it |
 | `CONTRACT_TARGET_GONE` | a `relationship` rule names a table that is not there, or is another one now: every write is refused (for a `warn` rule, warned of) | none: bring the table back, or set the contract again |
 | `CONTRACT_UNREADABLE` | the stored contract is damaged: every write is refused | none: set it again, or `--clear` it |
+| `CONTRACT_RULE_CONSTANT` | an `expect` rule of the contract names no column, so it lets every write through, or none | none: `toft dataset show TABLE` says what to write, then set the contract again |
 | `ARTIFACT_TRASH_GONE` | a dropped table's archived artifact, and its trash item is gone | removes it |
 | `ALIAS_ORPHAN` | an artifact named after an alias its lake no longer has | renames it to its table; archives it when there is none |
 | `ALIAS_ORPHAN_AMBIGUOUS` | the same, and two lakes could be its own | none |

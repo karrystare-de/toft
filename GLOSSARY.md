@@ -104,6 +104,12 @@ personal, after a scan for the employer's details and the owner's confirmation. 
 promoted, and the personal copy keeps no trace of the tenant.
 _Avoid_: export, share, publish
 
+**Use here**:
+Taking a tenant's own copy of something the owner keeps in personal (a query, a pipeline, a preset,
+a document), to run or to change it there. The copy says what it was made of, and neither changes the
+other after that.
+_Avoid_: import, clone, sync, install
+
 **Promote word list**:
 The words that give one tenant away: the employer's companies, systems, hosts and codes, which
 promote looks for. It is a setting of the tenant, and can be read only there; anywhere else toft

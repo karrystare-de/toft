@@ -196,3 +196,19 @@ class Store:
 
     def cancelled(self, run_id: str, reason: str, *, log: RunLog | None = None) -> None:
         raise AssertionError("nothing is cancelled here")
+
+
+@pytest.fixture
+def locked(monkeypatch):
+    """`locked(folder)`: the system lets nobody list that folder, or fails with `error`."""
+    real = os.scandir
+
+    def lock(folder: Path, error: type[OSError] = PermissionError, code: int = 13) -> None:
+        def scandir(path):
+            if os.path.normcase(os.fspath(path)) == os.path.normcase(folder):
+                raise error(code, "Access is denied: C:/elsewhere/private", str(path))
+            return real(path)
+
+        monkeypatch.setattr(os, "scandir", scandir)
+
+    return lock

@@ -55,6 +55,7 @@ from toft.storage.scopes import (
     taken,
     tree_size,
     undo_folders,
+    unreadable,
     validate_scope_name,
     write_lake_toml,
 )
@@ -113,7 +114,10 @@ def trash(
         report = {"scope": scope, "kind": kind, "path": "/".join(parts)}
     # only the dataset module trashes inside a lake, and what it trashes there is a table
     lake_table = int(relative is not None and row.is_lake)
-    report["bytes"] = tree_size(src)
+    try:
+        report["bytes"] = tree_size(src)
+    except OSError:  # no right to a folder in it, or the disk fails: gc could not empty it either
+        raise unreadable(scope) from None
     if dry_run:
         return {**report, "dry_run": True}
     trash_id = new_id()

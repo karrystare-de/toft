@@ -369,7 +369,7 @@ def test_a_name_that_is_taken_and_a_run_that_is_no_whole_call_are_refused(browse
     assert browser.post(f"{ACME}presets", {"name": "mine", "run_id": run}).status == 200
     taken = refused(browser.post(f"{ACME}presets", {"name": "mine", "run_id": run}))
     assert taken["code"] == "PRESET_EXISTS"
-    for body in ({"name": "x"}, {"name": "x", "run_id": run, "of": "mine"}):
+    for body in ({"name": "x"}, {"name": "x", "run_id": run, "operation": "shop.look"}):
         assert refused(browser.post(f"{ACME}presets", body))["code"] == "INVALID_REQUEST"
 
 
@@ -386,8 +386,9 @@ def test_personals_presets_are_listed_and_run_only_as_a_copy(browser, s):
         browser.post(f"{ACME}presets/personal:daily/run", {"params": {}, "once": "k"}),
     ):
         assert refused(reply)["code"] == "PERSONAL_NOT_COPIED"
-    copied = browser.post(f"{ACME}presets", {"name": "daily", "of": "personal:daily"})
-    assert copied.json()["asks_for"] == ["token"], copied.json()
+    copied = browser.post(f"{ACME}use", {"of": "personal:daily"})
+    assert copied.json()["name"] == "daily", copied.json()
+    assert got(browser, "presets/daily")["asks_for"][0]["field"] == "token"
     done = ended(browser, begin(browser, "presets/daily/run", token=MARK)["started"])
     assert done["status"] == "success" and SEEN[-1][1].name == "ink"
 

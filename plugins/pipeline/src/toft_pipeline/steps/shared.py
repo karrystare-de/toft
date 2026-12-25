@@ -13,18 +13,17 @@ import itertools
 import json
 import math
 import re
-import unicodedata
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import Any
 
-from toft.core.dsl import Compiled, VariableKind, can_name, parse, to_sql
+from toft.core.dsl import Compiled, VariableKind, can_name, meant_columns, parse, to_sql
 from toft.core.errors import did_you_mean
 from toft.core.names import slug
 from toft.core.params import Params
 from toft.core.sql import VALUE_NOT_TAKEN, RaisedError, fitted, ident
 from toft_pipeline._common import bad_args, expression_at, is_text, place_of
 from toft_pipeline.names import expressions
-from toft_pipeline.ops import Columns, Input, Op, OpKind, Select, register
+from toft_pipeline.ops import Columns, Input, Op, OpKind, Reading, Select, register
 from toft_pipeline.over_rows import RowsCall, rows_call
 from toft_pipeline.steps.types import common, said
 
@@ -36,7 +35,7 @@ def sql_op(
     name: str,
     args: type[Params],
     columns: Callable[[Any, tuple[Columns, ...]], Columns],
-    select: Callable[[Any, tuple[Input, ...]], Compiled],
+    select: Callable[[Any, tuple[Input, ...]], Compiled | Reading],
     **more: Any,
 ) -> Op:
     """Register an SQL op. `columns` refuses what is wrong with the args for its inputs' columns;
@@ -70,7 +69,7 @@ def expression_op(
 
     def refusing(
         given: Any, inputs: tuple[Input, ...], kinds: Mapping[str, VariableKind]
-    ) -> Compiled:
+    ) -> Compiled | Reading:
         known_columns(given, tuple(frozenset(rows.columns) for rows in inputs))
         return select(given, inputs, kinds)
 
@@ -187,18 +186,18 @@ def refuse_constant_conditions(
 def _unquoted(texts: Iterable[str], known: Columns, example: str) -> str:
     """How to name each column that one of `texts` is the name of; else, how one is named, as in
     `example`."""
-    by_name = {_folded(column): column for column in known or ()}
-    found = dict.fromkeys(by_name[_folded(t)] for t in texts if _folded(t) in by_name)
+    found = meant_columns(texts, known or ())
     if not found:
         return (
             f"Name a column of the input, without quotes: {example} A column whose name has a "
             "blank is given another first, in a step before this one: "
             'rename(columns={"Unit price": "unit_price"}).'
         )
+    taken = {column.casefold() for column in known or ()}
     renames: dict[str, str] = {}
     for column in found:
         if not can_name(column):
-            renames[column] = _plain(column, {*by_name, *renames.values()})
+            renames[column] = _plain(column, {*taken, *renames.values()})
     a_text = "it is a text" if len(found) == 1 else "each is a text"
     write = f"write {' and '.join(renames.get(c, c) for c in found)} without quotes."
     if not renames:
@@ -210,12 +209,6 @@ def _unquoted(texts: Iterable[str], known: Columns, example: str) -> str:
         f"In quotes {a_text}, and an expression can't write {that if len(renames) == 1 else those} "
         f"in a step before this one, rename(columns={names}), and {write}"
     )
-
-
-def _folded(name: str) -> str:
-    """A name to look for in whatever case, and with its accents as letters of their own or not:
-    a file's heading may have either."""
-    return unicodedata.normalize("NFC", name).casefold()
 
 
 def _plain(column: str, taken: Collection[str]) -> str:
@@ -302,6 +295,18 @@ def numbered(rows: Input, row: str) -> str:
     file's order through a scan, a projection and this window, and through no join, group or sort
     of rows that tie: a step that does one of those puts its rows in order by `row` again."""
     return f"(SELECT *, row_number() OVER () AS {ident(row)} FROM {rows.view})"
+
+
+def several(rows: Input, columns: Mapping[str, str], count: str) -> str:
+    """A SELECT that makes `count` rows of each, side by side out of each `unnest` in `columns`, in
+    the order of the input's rows."""
+    row = free_name("_row", rows)
+    inner = "".join(f"{sql} AS _c{n}, " for n, sql in enumerate(columns.values(), 1))
+    outer = ", ".join(f"_each._c{n} AS {ident(name)}" for n, name in enumerate(columns, 1))
+    return (
+        f"SELECT {outer} FROM (SELECT {inner}_in.{ident(row)} AS _row, unnest(range({count})) AS "
+        f"_place FROM {numbered(rows, row)} AS _in) AS _each ORDER BY _each._row, _each._place"
+    )
 
 
 def ways(by: Sequence[str], descending: bool | Sequence[bool]) -> list[tuple[str, bool]]:

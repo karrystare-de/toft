@@ -36,6 +36,7 @@ from toft.runs.catalog import RunHistory, RunsConfig
 from toft.runs.handlers import JobUnbegun
 from toft.runtimes.jobs import MAX_TRIES
 from toft.sessions.catalog import JobRecord, JobStatus, SessionsCatalog
+from toft.testing import read_all
 
 from ..conftest import job_grants_text, job_record
 from ..storage.test_temp import dispatcher as storage_session
@@ -116,15 +117,8 @@ def test_a_job_writes_its_grant_record_as_it_starts_and_its_end_once(make_d, d, 
     called = grants["deferred"][0]["call"]["params"]
     assert (called["type"], called["name"]) == ("echo", "w1")
     assert not job.ends_with_main and Path(job.temp_folder).is_dir()  # it outlives main
-    for path in Path(toft_home()).rglob("*"):  # no file holds the ticket, mid-job either
-        # a lock file, and SQLite's shared-memory index (no rows; Windows locks it while
-        # another connection is open), hold nothing written
-        if path.is_file() and path.suffix != ".lock" and not path.name.endswith("-shm"):
-            try:
-                held = path.read_bytes()
-            except FileNotFoundError:  # gone since it was listed (a checkpointed -wal)
-                continue
-            assert b'"plugin_versions"' not in held, path
+    for path, held in read_all(toft_home()).items():  # no file holds the ticket, mid-job either
+        assert b'"plugin_versions"' not in held, path
     # its session lists it, running; another session sees it too
     listed = ok(make_d().dispatch("sessions.list"))["sessions"]
     (mine,) = [s for s in listed if s["token"] == d.session_id]

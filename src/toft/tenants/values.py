@@ -16,7 +16,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from enum import Enum, StrEnum, auto
 
-from toft.core.redact import is_secret_name
+from toft.core.redact import CLOSING, describes, is_no_word, is_placeholder, is_secret_name
 
 
 class Kind(StrEnum):
@@ -55,12 +55,6 @@ def words(text: str) -> frozenset[str]:
 MOST = 1024  # characters of one value
 LEAST = 3  # nobody's credential is shorter
 
-# what stands where a secret would, and is none: nothing, `:name`, `${NAME}`, `{name}`, `$NAME`,
-# `%s`, `%(name)s`, `<your password>`, `***`, `...`, `?`, what covers one already
-_PLACEHOLDER = re.compile(
-    r"(?::[A-Za-z]\w*|\$?\{[^{}]*\}\}?|\$?\{\{[^{}]*\}\}|\$[A-Za-z_]\w*|\$\([^()]*\)|%s|%\(\w+\)s"
-    r"|%\w+%|<[^<>]*>|&lt;[^<>\n]*&gt;|\*+|\.{2,}|…|\?|&\w+|-+|‹[^‹›]*›)?",
-)
 _TEMPLATED = re.compile(r"\$?\{\{[^{}\n]{0,200}\}\}")  # a placeholder with spaces in it
 _SCHEME = re.compile(r"(?:bearer|basic|token|digest|negotiate|ntlm|apikey)\b[ \t]*", re.IGNORECASE)
 # a name in code, or what is made of one: `cfg.password`, `os.environ[`, `getpass.getpass(`. A
@@ -69,7 +63,6 @@ _REFERENCE = re.compile(r"[A-Za-z_]+(?:\.[A-Za-z_]+)*(?:[(\[].*)?", re.DOTALL)
 _RUNS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")  # `get`, `HTTP`, `Token`
 _JUMBLE = ((32, 4.0), (20, 3.4))  # from so many letters on, runs shorter than this are no words
 _NOTHING = re.compile(r"!?[\d.]{1,4}|[+|]?|[(\[{].*", re.DOTALL)  # a short number, an expression
-_CLOSING = ")]},:+|`.;*_"
 # words, and nothing else: `the unit of a text`, `vault.secret`, `basic`
 _WORDS = re.compile(
     r"[A-Za-z][a-z]{0,15}(?:(?:[ ,;:'’()]{1,3}|\.)[A-Za-z][a-z]{0,15}){0,40}[ .!?)`]{0,3}"
@@ -81,28 +74,6 @@ _TYPE = re.compile(
     r"(?:[ \t]*\|[ \t]*\w+)*(?=[ \t]*(?:[=,)}`]|\r?\n|\Z))",
     re.IGNORECASE,
 )
-# what says of a value what it is, or that there is one: a column's type, `required`
-_DESCRIBED = words(
-    "string str text bytes varchar varchar2 nvarchar nvarchar2 char nchar clob number int integer "
-    "bool boolean uuid blob any object secretstr null none nil undefined unset empty true false "
-    "yes no ja nein required optional mandatory hidden masked encrypted hashed redacted covered "
-    "env vault keyring tbd todo n/a na"
-)
-_SIZE = re.compile(r"\([\d, ]*(?:char|byte)?\)\Z", re.IGNORECASE)
-# a word with a digit in it that everybody knows
-_KNOWN = re.compile(
-    r"(?:sha|md|utf|base|hs|rs|es|ps|aes|rsa|argon|x?oauth|saml|http|ipv|pbkdf|pkcs|x|v|kb|part"
-    r"|step|python|py|oracle|version|phase|chapter|q|fy)[-_]?\d[\d.v/-]*(?:[-_][a-z]{2,8})?"
-    r"|\d[\d.,:/-]*[a-z]{0,8}",  # a date, a time, a size
-    re.IGNORECASE,
-)
-_ODD = frozenset("!@#$%^&*+?~")  # marks that words don't have
-# of a word that nothing but its look tells of, what makes it none: another setting (`Pass
-# format='sql'`), a variable's name (`DB2_USER`, `AES-256`), an expression or a pattern
-_OTHER = re.compile(
-    r"[\w.-]{2,}=(?!=|\Z).*|[A-Z][A-Z0-9]*(?:[_-][A-Z0-9]+)+|.*(?:[|\\()\[\]{}]|://).*", re.DOTALL
-)
-
 _CONSTANT = re.compile(  # a variable's name that tells of a secret
     r"(?=.*(?:PASS|PWD|SECRET|TOKEN|AUTH|KEY))[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+"
 )
@@ -143,7 +114,7 @@ def value_at(
         said = text[start:end]
         if told is Told.QUOTED and (" " in said or kind is not Kind.PASSWORD or text[at] == "`"):
             told = Told.LITTLE
-        if told is Told.LITTLE and not looks_secret(said):
+        if told is Told.LITTLE and not is_no_word(said):
             return None
         return None if says_nothing(said, kind) else Credential(start, end, kind)
     if told is Told.QUOTED or _TYPE.match(text, at) or _TEMPLATED.match(text, at):
@@ -158,7 +129,7 @@ def value_at(
     if stands_for_one(text[start:end], code=variables):
         return None
     said = text[start:end]
-    if placeholder(said) or (told is Told.LITTLE and not looks_secret(said)):
+    if is_placeholder(said) or (told is Told.LITTLE and not is_no_word(said)):
         return None
     if told is Told.ALL and kind is Kind.PASSWORD and text[at - 1 : at] in (" ", "\t"):
         end = _phrase_end(text, end)
@@ -174,7 +145,7 @@ def cell_value(text: str, start: int, end: int, kind: Kind) -> Credential | None
     said = text[start:end]
     each = said.split()
     sentence = not _TELLS.isdisjoint(said.lower().split())
-    if not placeholder(said) and any(map(looks_secret, each[:1] if sentence else each)):
+    if not is_placeholder(said) and any(map(is_no_word, each[:1] if sentence else each)):
         return Credential(start, end, kind)
     if kind is not Kind.PASSWORD or says_nothing(said, kind) or said.isdecimal():
         return None
@@ -215,30 +186,13 @@ def _past_blanks(text: str, at: int) -> int:
     return at
 
 
-def looks_secret(value: str) -> bool:
-    """Whether `value`, wherever it stands, is no word: letters with a digit or an odd mark."""
-    said = value.strip("`\"'(").rstrip(f"{_CLOSING}!?")
-    if len(said) < 6 or " " in said or placeholder(said):
-        return False
-    if _KNOWN.fullmatch(said) or _OTHER.fullmatch(said):
-        return False
-    if _SIZE.sub("", value.strip()).lower() in _DESCRIBED:  # `varchar(30)`
-        return False
-    return any(map(str.isalpha, said)) and any(c.isdigit() or c in _ODD for c in said)
-
-
-def placeholder(value: str) -> bool:
-    """Whether `value` stands for any."""
-    return _PLACEHOLDER.fullmatch(value) is not None
-
-
 def stands_for_one(value: str, *, code: bool) -> bool:
     """Whether `value` is a placeholder, or in code no value itself: a name, a call, a type."""
-    if placeholder(value):
+    if is_placeholder(value):
         return True
     if not code:
         return False
-    said = value.rstrip(_CLOSING)
+    said = value.rstrip(CLOSING)
     if _NOTHING.fullmatch(said) or (_REFERENCE.fullmatch(said) and not _jumbled(said)):
         return True
     return is_secret_name(said.rstrip("0123456789"))
@@ -247,17 +201,17 @@ def stands_for_one(value: str, *, code: bool) -> bool:
 def says_nothing(value: str, kind: Kind) -> bool:
     """Whether what stands after a secret's name is too short, or stands for a value; or, but
     for a password, is words or a name in code."""
-    said = value.strip("`").rstrip(_CLOSING)
-    if len(said) < LEAST or placeholder(said) or placeholder(value.strip("`")):
+    said = value.strip("`").rstrip(CLOSING)
+    if len(said) < LEAST or is_placeholder(said) or is_placeholder(value.strip("`")):
         return True
     if "(?:" in value or _CONSTANT.fullmatch(said):
         return True  # a pattern of one, or the variable that has it: `password = "DB_PASSWORD"`
-    if _SIZE.sub("", value).lower() in _DESCRIBED or said.lower() in _DESCRIBED:
+    if describes(value) or describes(said):
         return True
     if kind is Kind.PASSWORD:
         return False
     if " " in said:  # a sentence
-        return not any(map(looks_secret, said.split()))
+        return not any(map(is_no_word, said.split()))
     if _jumbled(said):
         return False
     return bool(_WORDS.fullmatch(_QUOTED_NAME.sub("a", value)) or _REFERENCE.fullmatch(said))

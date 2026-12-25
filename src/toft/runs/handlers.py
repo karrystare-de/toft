@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import functools
 import json
+import os
+import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cache
@@ -24,6 +26,7 @@ from toft.dispatch import (
     Handler,
     Outcome,
     Request,
+    programs,
     refuse_unless_caller,
     refuse_unless_sessions_module,
 )
@@ -33,6 +36,7 @@ from toft.dispatch.progress import read_progress
 from toft.runs import presets
 from toft.runs.again import Rerun
 from toft.runs.catalog import (
+    CANCELLED,
     RUNNING,
     LeftRun,
     RunCatalog,
@@ -69,6 +73,9 @@ from toft.runs.touching import NamedRuns, Touching
 class RecentParams(Params):
     limit: int = limit_field(10)
     top_level: bool = field(default=False, metadata={"help": "Leave child runs out."})
+
+
+RECORDED_S = 10.0  # for the call whose program was ended to make good what that left, and be told
 
 
 class Show(Read):
@@ -125,6 +132,8 @@ class Show(Read):
             "opened_by": row.opened_by,
             "notebook": row.notebook,
             "job": job is not None,  # a running job: runs.cancel stops it, runs.log follows it
+            # so is a call of this process that waits for a program
+            "can_cancel": job is not None or programs.waiting(row.id),
             "started_at": row.started_at,
             "finished_at": row.finished_at,
             "duration": duration(row, status),
@@ -257,15 +266,19 @@ class _TellsEnds(Handler):
 class Cancel(_TellsEnds):
     """Cancel a running job: runtime calls outlive their kernel, so closing it stops none.
 
-    From any session or a terminal. Its worker is told to stop, so the call is interrupted;
-    after 5 s it is ended with what it started, and the run is recorded cancelled. Nothing it
-    would have written is applied. A run that is no running job (it ended, or is a cursor)
-    is NOT_A_RUNNING_JOB."""
+    From any session or a terminal. Its worker is told to stop, and ended with what it started
+    after 5 s. toft applies nothing that it made; what it changed itself, in a database say,
+    stays changed. A call of the console that waits for a program (a project's tests, a debug run)
+    is cancelled from any of its pages: the program is ended, on Windows at once, and what it
+    wrote stays, but toft puts a project's pyproject.toml, uv.lock and .python-version back. A
+    program whose end would leave something half changed (a runtime's reset, a git checkout) is
+    NOT_CANCELLABLE. A run that is neither (it ended, is a cursor, or another process runs it) is
+    NOT_A_RUNNING_JOB, which says where to stop it."""
 
     name = "runs.cancel"
     asks_first = (
-        "The job stops, and nothing it would have written is applied. It can't go on "
-        "afterwards, only be run again."
+        "It is ended part way, and can't go on afterwards, only be run again. toft applies nothing "
+        "that a job made; what the job, or the program that a call waits for, wrote itself stays."
     )
     module = "runs"
     safety_tier = "S1"  # it stops a call's work part way
@@ -281,6 +294,14 @@ class Cancel(_TellsEnds):
             raise find(None, p.run_id)  # RUN_NOT_FOUND
         with cat:
             row = find(cat, p.run_id)
+        # a call may have waited for programs, to make its runtime, before it started its job
+        if running_job(self.context, row) is None:
+            try:
+                over = programs.cancel(row.id)
+            except programs.CantCancel as exc:
+                raise _goes_on(row, exc.why) from None
+            if over is not None:
+                return self._ended(row, over)
         stopped = self.context.dispatch("sessions.cancel_job", check=False, run_id=row.id)
         if not stopped.ok:
             raise _not_cancelled(row, stopped.errors[0])
@@ -297,6 +318,21 @@ class Cancel(_TellsEnds):
             "stopped": stopped.report["stopped"],  # it stopped when told to, before its end
         }
         return Outcome(report=report, warnings=tuple(told.warnings))
+
+    def _ended(self, row: RunRow, over: threading.Event) -> Outcome:
+        """How the call of this process ended whose program was: its own thread records that, once
+        what the program left half done is made good."""
+        over.wait(RECORDED_S)
+        with RunCatalog.for_tenant(self.context.tenant) as cat:
+            status = status_of(find(cat, row.id))
+        report = {
+            "run_id": row.id,
+            "operation": row.operation,
+            "status": status,
+            "ticket_id": None,
+            "stopped": status == CANCELLED,  # else it had come to its end first
+        }
+        return Outcome(report=report)
 
 
 class SessionFinished(_TellsEnds):
@@ -448,10 +484,45 @@ class JobCancelled(_TellsEnds):
         return Outcome(report=report, warnings=tuple(told.warnings))
 
 
+def _goes_on(row: RunRow, why: str) -> HandlerError:
+    """The refusal of a call whose program would leave something half changed."""
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "NOT_CANCELLABLE",
+        f"run {row.id} ({row.operation}) can't be cancelled: {why}",
+        f"It ends by itself. Follow it: toft runs log {row.id}",
+    )
+
+
+# where a call that main runs in another process can be stopped, by what opened its session
+STOPPED_THERE = {
+    "console": "It runs in the console: cancel it on its page there, under Runs and jobs.",
+    "notebook": "It runs in a notebook: interrupt that notebook's kernel.",
+    "script": "A script runs it: press Ctrl-C in the terminal that the script runs in.",
+    "cli": "It runs in another terminal: press Ctrl-C there.",
+}
+
+
+def _runs_elsewhere(row: RunRow) -> tuple[str, str]:
+    """Why a run that main itself runs is not cancelled from here, and what stops it."""
+    if row.parent_run_id is not None:
+        parent = row.parent_run_id
+        return f"is part of run {parent}", f"Cancel that one: toft runs cancel {parent}"
+    if row.pid == os.getpid():
+        return "waits for no program that toft could end", "It ends by itself, once it is done."
+    where = STOPPED_THERE.get(row.opened_by or "", "Stop it in the program that runs it.")
+    return "runs in another process, which alone can stop it", where
+
+
 def _not_cancelled(row: RunRow, refused: Issue) -> HandlerError:
     """The cancel's refusal: the sessions module's NOT_A_RUNNING_JOB (its hint), saying what
     the run is; with no sessions module no job runs at all, and it is that refusal too."""
     if refused.code in ("NOT_A_RUNNING_JOB", "UNKNOWN_OPERATION"):
+        in_main = row.runtime is None and not row.operation.endswith(".fetch_many")
+        if in_main and status_of(row) == RUNNING:
+            why, hint = _runs_elsewhere(row)
+            message = f"run {row.id} ({row.operation}) {why}"
+            return HandlerError(ErrorCategory.CONFLICT, "NOT_A_RUNNING_JOB", message, hint)
         what = "a cursor" if row.operation.endswith(".fetch_many") else status_of(row)
         hint = refused.hint if refused.code == "NOT_A_RUNNING_JOB" else None
         return HandlerError(

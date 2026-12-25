@@ -1,9 +1,13 @@
-"""The `[[links]]` of a document's text (`toft.core.mentions`), for a copy of it in personal.
+"""The `[[links]]` of a document's text (`toft.core.mentions`), for a copy of it at another level.
 
+**Up, in personal** (`unlinked`).
 A link names something of the tenant, which the copy does not have, so its text stays and its
 brackets go: of `[[name|words]]` the words. One of personal's (`[[personal:name]]`) is the copy's
 own level's, and stays a link without the prefix. What another reader may take for code is left as
-it is written, and is a link of the copy all the same."""
+it is written, and is a link of the copy all the same.
+
+**Down, in a tenant** (`linked_back`). A tenant reads personal's things, so a link to one stays a
+link: `[[name]]` becomes `[[personal:name]]`, or it would name a thing of the tenant's own."""
 
 from __future__ import annotations
 
@@ -50,6 +54,20 @@ def unlinked(text: str) -> Unlinked:
         said = plain(one.target[words.end() if words is not None else 0 :])
         places.append((start, one.end + len("]]"), said))
     return Unlinked(Rewritten.of(text, places).text, links, shown)
+
+
+def linked_back(text: str) -> tuple[str, int]:
+    """Personal's `text` for a tenant, each link to a thing of personal's saying so, and how many
+    there are. A link to a heading of the text itself (`[[#Flow]]`) is the copy's."""
+    links = [
+        one for one in mentions_in(text) if one.sure and not one.target.lstrip().startswith("#")
+    ]
+    places = [
+        (one.start, one.start, PREFIX)
+        for one in links
+        if personal_part(one.target.lstrip()) is None
+    ]
+    return Rewritten.of(text, places).text, len(links)
 
 
 def links_of(text: str) -> list[str]:

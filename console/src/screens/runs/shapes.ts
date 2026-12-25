@@ -47,7 +47,8 @@ export interface Run extends RunLine {
   session_id: string | null
   opened_by: string | null
   notebook: string | null
-  job: boolean // running in a runtime, so it can be cancelled from here
+  job: boolean // running in a runtime
+  can_cancel: boolean // such a job, or a call of the console's that waits for a program
   started_at: string
   finished_at: string | null
   params: Record<string, unknown> | null
@@ -100,6 +101,8 @@ export interface Log {
   live: boolean
   note?: string
   kept_in?: string
+  /** Where what is still held of a live log begins, when its start is let go. */
+  first?: number
 }
 export interface Session {
   token: string

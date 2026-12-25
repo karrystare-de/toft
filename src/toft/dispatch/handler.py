@@ -50,6 +50,11 @@ _CHILD_RUN = re.compile(
 )
 
 
+def without_child_run(hint: str) -> str:
+    """A hint without that note, for one that is told as a sentence and is nobody's failed run."""
+    return _CHILD_RUN.sub("", hint)
+
+
 class Tenant(Protocol):
     """What the Dispatcher reads of the tenant it runs for: its name, its environment, whether
     it is archived, and whether it is personal read from a tenant session (`read_only`).
@@ -233,6 +238,15 @@ class HandlerContext:
         secret param is: for a secret it resolved that no param held (the vault's, one the
         planner fetched). A caller that prints or raises it then leaves no trace of it."""
         self.dispatcher.mark_secret(self, value)
+
+    def waits_for(
+        self, stop: Callable[[], None], keeps: str | None = None
+    ) -> AbstractContextManager[None]:
+        """Say that the block starts a program and waits for it, and that `stop` ends it (nothing,
+        before it has started): `runs.cancel` of the call calls it, on another thread, and the
+        block then ends as Ctrl-C ends one (`toft.dispatch.programs`). `keeps`, a sentence, says
+        why the program can't be cancelled, where its end would leave something half changed."""
+        return self.dispatcher.waits_for(self, stop, keeps)
 
     def mark_open(self, *values: Any) -> None:
         """Say that `values`, which this handler gives calls it makes as binds, are no secrets: the

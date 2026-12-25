@@ -1,9 +1,10 @@
 """The storage catalog (`catalogs/storage.sqlite`): every scope, what is in the trash, and a
-project's approved secrets and last task results. Every statement on its tables is a method
-here."""
+project's approved secrets, last task results and the packages last known to be outdated. Every
+statement on its tables is a method here."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
@@ -132,6 +133,19 @@ class TaskResult:
         return {**asdict(self), "passed": self.passed}
 
 
+@dataclass(frozen=True)
+class OutdatedThen:
+    """The packages of a project with a newer release (name, installed, newest), as its last
+    `storage.outdated` found them, that run, and when it was."""
+
+    run_id: str
+    asked_at: str
+    packages: list[dict[str, Any]]
+
+    def report(self) -> dict[str, Any]:
+        return asdict(self)
+
+
 class StorageCatalog(Catalog):
     """Every statement on the scopes, trash and project tables."""
 
@@ -208,6 +222,14 @@ class StorageCatalog(Catalog):
             scope_id TEXT NOT NULL,
             artifact_id TEXT NOT NULL,
             PRIMARY KEY (scope_id, artifact_id)
+        )""",
+        # the packages of a project that the index had newer when it was last asked (JSON), as
+        # asking takes the network and a page only looks
+        """CREATE TABLE project_outdated (
+            scope_id TEXT PRIMARY KEY,
+            run_id TEXT NOT NULL,
+            asked_at TEXT NOT NULL,
+            packages_json TEXT NOT NULL
         )""",
     )
 
@@ -404,6 +426,47 @@ class StorageCatalog(Catalog):
             row=TaskResult,
         )
         return {r.task: r for r in found}
+
+    def every_task_result(self) -> dict[str, dict[str, TaskResult]]:
+        """`task_results` of every project, by its scope's id."""
+        columns = ", ".join(TaskResult.__dataclass_fields__)
+        found: dict[str, dict[str, TaskResult]] = {}
+        for row in self.query(f"SELECT scope_id, {columns} FROM project_results ORDER BY task"):
+            kept = {name: row[name] for name in TaskResult.__dataclass_fields__}
+            found.setdefault(row["scope_id"], {})[row["task"]] = TaskResult(**kept)
+        return found
+
+    def every_outdated(self) -> dict[str, OutdatedThen]:
+        """`outdated` of every project that was asked for, by its scope's id."""
+        sql = "SELECT scope_id, run_id, asked_at, packages_json FROM project_outdated"
+        return {
+            row["scope_id"]: OutdatedThen(
+                row["run_id"], row["asked_at"], json.loads(row["packages_json"])
+            )
+            for row in self.query(sql)
+        }
+
+    def every_debug_port(self) -> dict[str, int]:
+        """`debug_port` of every project that has one, by its scope's id."""
+        found = self.query("SELECT scope_id, port FROM project_ports")
+        return {row["scope_id"]: int(row["port"]) for row in found}
+
+    def keep_outdated(self, scope_id: str, found: OutdatedThen) -> None:
+        self.execute(
+            "INSERT OR REPLACE INTO project_outdated (scope_id, run_id, asked_at, packages_json) "
+            "VALUES (?, ?, ?, ?)",
+            (scope_id, found.run_id, found.asked_at, json.dumps(found.packages)),
+        )
+
+    def outdated(self, scope_id: str) -> OutdatedThen | None:
+        """What the last `storage.outdated` of project `scope_id` found; None before one."""
+        found = self.one(
+            "SELECT run_id, asked_at, packages_json FROM project_outdated WHERE scope_id = ?",
+            (scope_id,),
+        )
+        if found is None:
+            return None
+        return OutdatedThen(found["run_id"], found["asked_at"], json.loads(found["packages_json"]))
 
     def debug_port(self, scope_id: str) -> int | None:
         """Project `scope_id`'s debug port; None for a project made before toft kept one."""

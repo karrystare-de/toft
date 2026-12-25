@@ -13,6 +13,8 @@ Light: DuckDB is imported when a function runs."""
 
 from __future__ import annotations
 
+import sys
+import warnings
 from collections.abc import Callable, Mapping
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -38,8 +40,8 @@ from toft_pipeline.calls import (
 from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.document import Step
 from toft_pipeline.names import read_args, variables_named
-from toft_pipeline.ops import Op, OpKind
-from toft_pipeline.report import not_one_value
+from toft_pipeline.ops import Op, OpKind, Reading
+from toft_pipeline.report import not_one_value, not_read
 from toft_pipeline.validation import has_both
 
 if TYPE_CHECKING:
@@ -51,6 +53,7 @@ _TABLE_NOTE = (
     "Runs on {rows} you hold, in this process, and returns {gives}. Without a table it is a step "
     "for a pipeline: put it in `Pipeline(name, [...])`."
 )
+_ABOVE = 4  # the frames from `_warn` up to the caller's line: `_warn`, `_run`, `call`, `made`
 _FINDINGS = "its findings: Rows, one verdict per rule, as `toft.dataset.check` gives them"
 
 
@@ -132,13 +135,34 @@ def _run(op: Op, asked: OpCall, config: PipelineConfig, operations: Operations) 
         if op.columns is not None:  # what it refuses, as a pipeline is refused before it runs
             op.columns(args, tuple(frozenset(given.columns) for given in db.inputs))
         if op.check is None:
-            made = db.select(op.select(args, db.inputs, {}))
+            query = op.select(args, db.inputs, {})
+            if isinstance(query, Reading):
+                _warn(op, query)
+                query = query.query
+            made = db.select(query)
             kept = None if op.makes is None else op.makes(args)
             if kept is not None and kept.kind is VariableKind.SCALAR and made.num_rows != 1:
                 raise not_one_value(kept.name, made.num_rows, in_a_run=False)
             return made
         found = [verdict.to_dict() for verdict in db.verdicts(op.check(args))]
     return operations.as_rows(found, VERDICT_COLUMNS)
+
+
+def _warn(op: Op, reading: Reading) -> None:
+    """Tell the caller, as Python warns, of the rows whose text the function could not read.
+
+    Each call tells its own: Python keeps what a line has shown and shows it once, so a loop over
+    two tables would say nothing of the second one's nulls. The caller's filters hold."""
+    line = sys._getframe(_ABOVE)
+    for issue in not_read(reading.unread):
+        warnings.warn_explicit(
+            f"{issue.code}: pipeline.{op.name}: {issue.message} (hint: {issue.hint})",
+            UserWarning,
+            line.f_code.co_filename,
+            line.f_lineno,
+            module=line.f_globals.get("__name__"),
+            registry={},  # what this line has shown before, which is nothing
+        )
 
 
 def _table(op: Op, place: int, given: Any) -> pa.Table:

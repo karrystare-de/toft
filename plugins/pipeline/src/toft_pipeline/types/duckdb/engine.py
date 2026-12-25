@@ -40,7 +40,7 @@ from toft.core.sql import (
     sql_error,
 )
 from toft_pipeline._common import views
-from toft_pipeline.ops import Check
+from toft_pipeline.ops import Check, Look
 from toft_pipeline.types.duckdb.variables import exactly, typed
 from toft_pipeline.values import list_column
 
@@ -170,6 +170,11 @@ class StepFiles:
             return type_of(self._con, self._typed(part), _read(self._source(step)), bound)
 
         return asked
+
+    def look(self, step: str) -> Look:
+        """What gives the rows of a SELECT of toft's own over the view of `step`: a few, which are
+        held in memory."""
+        return lambda sql: self._over([step], lambda con: ran(con, sql)[1])
 
     def _over[T](
         self,

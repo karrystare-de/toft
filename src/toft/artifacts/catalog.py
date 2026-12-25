@@ -214,6 +214,8 @@ MIGRATIONS = (
         PRIMARY KEY (name_key, artifact_id)
     ) WITHOUT ROWID
     """,
+    # 6: which revision of its target a link means, for a copy that was made of it
+    "ALTER TABLE links ADD COLUMN revision TEXT NOT NULL DEFAULT ''",
 )
 
 
@@ -292,7 +294,8 @@ class NodeRow(NamedTuple):
 @dataclass(frozen=True)
 class LinkRow:
     """A link: `source_id` relates to `target` as `type` says. A target is an artifact id,
-    `run:<run_id>`, or `personal:<id>` (written from a tenant)."""
+    `run:<run_id>`, or `personal:<id>` (written from a tenant). `revision`: the one of the target
+    that is meant, as its module names it; empty when the link says none."""
 
     id: str
     source_id: str
@@ -300,6 +303,7 @@ class LinkRow:
     target: str
     created_at: str
     written_by: str
+    revision: str = ""
 
 
 @dataclass(frozen=True)
@@ -860,9 +864,9 @@ class ArtifactCatalog(IndexedCatalog):
         if self.journal is not None:
             self.journal.added.append(asdict(row))
         self.execute(
-            "INSERT INTO links (id, source_id, type, target, created_at, written_by) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (row.id, row.source_id, row.type, row.target, row.created_at, row.written_by),
+            "INSERT INTO links (id, source_id, type, target, created_at, written_by, revision) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            tuple(asdict(row).values()),
         )
 
     def drop_link(self, link_id: str) -> None:
@@ -938,11 +942,11 @@ class ArtifactCatalog(IndexedCatalog):
         )
 
     def forget_changes(self) -> None:
-        """Drop the changes that can't be undone any more: what they replaced is kept for nothing
-        else. It waits for no writer when there are none, as a read does this too."""
-        old = (stamp(datetime.now(UTC) - UNDO_FOR),)
-        if self.one("SELECT 1 FROM changes WHERE made_at <= ? LIMIT 1", old):
-            self.execute("DELETE FROM changes WHERE made_at <= ?", old)
+        """Erase the changes that can't be undone any more, as what they replaced is kept for
+        nothing else. Each call that may write does it: a read writes nothing, and so waits for
+        no writer."""
+        old = stamp(datetime.now(UTC) - UNDO_FOR)
+        self.execute("DELETE FROM changes WHERE made_at <= ?", (old,))
 
     def kept_change(self, run_id: str) -> ChangeRow | None:
         return self.one("SELECT * FROM changes WHERE run_id = ?", (run_id,), row=ChangeRow)

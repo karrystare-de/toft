@@ -86,7 +86,10 @@ class Tables:
         _, described = engine.ran(self._con, f"DESCRIBE {ident(view)}")
         columns = {name: kind for name, kind, *_ in described}
         return Input(
-            ident(view), columns, lambda part: engine.type_of(self._con, part, ident(view))
+            ident(view),
+            columns,
+            lambda part: engine.type_of(self._con, part, ident(view)),
+            lambda sql: engine.ran(self._con, sql)[1],
         )
 
     def _takes(self, view: str, table: pa.Table) -> bool:

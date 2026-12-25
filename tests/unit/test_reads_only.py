@@ -8,12 +8,14 @@ import os
 import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
 import pytest
 
+from toft.core.ages import stamp
 from toft.core.config import ModuleConfig
 from toft.core.ids import new_id
 from toft.core.tenant import TenantContext, toft_home
@@ -86,6 +88,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "pipeline.diff": {"name": "daily", "a": 1, "b": 2},
     "pipeline.list": {},
     "pipeline.load": {"name": "daily"},
+    "pipeline.named": {"document": {"steps": [{"op": "lake", "args": {"table": "raw.a"}}]}},
     "pipeline.names_profile": {"profile": "app"},
     "pipeline.overview": {},
     "pipeline.runs": {"name": "daily"},
@@ -114,6 +117,8 @@ CASES: dict[str, dict[str, Any] | str] = {
         "operation": "db.fetch_one",
         "params": {"profile": "app", "sql": "SELECT 1"},
     },
+    "runtimes.overview": {},
+    "runtimes.show": "one there is, and none, in tests/unit/runtimes/test_overview.py",
     "sessions.jobs": {"token": "{session}"},
     "sessions.list": {},
     "sessions.waiting_jobs": {},
@@ -121,6 +126,11 @@ CASES: dict[str, dict[str, Any] | str] = {
     "storage.browse": {"scope": "raw"},
     "storage.env_status": "a child of runtimes.explain, which another test runs",
     "storage.list": {},
+    "storage.project_files": {"scope": "work/fx"},
+    "storage.project_look": {"scope": "work/fx"},
+    "storage.project_place": {"scope": "work/fy"},
+    "storage.projects": {},
+    "storage.projects_git": {},
     "storage.context_choices": "what completion asks: storage's own tests run it",
     "storage.copy_limits": "a child of docs.library_plan",
     "storage.names_profile": {"profile": "app"},
@@ -129,6 +139,8 @@ CASES: dict[str, dict[str, Any] | str] = {
     "storage.since_made": "a child of docs.start_project and docs.undo",
     "storage.trash_list": {},
     "tenant.list": {},
+    "tenant.made_from": {"id": "{artifact}"},
+    "tenant.personal_things": {"typed": "personal:"},
     "tenant.promote_kinds": {},
     "tenant.settings": {"name": "acme"},
     "tenant.show": {"name": "acme"},
@@ -154,6 +166,8 @@ CASES: dict[str, dict[str, Any] | str] = {
     "work.read_line": {"line": "Load raw again fri !high #raw", "keep": ["fri"]},
     "work.show": {"task": "{task}"},
 }
+# where a module keeps what its changes replaced, for the hour that each can be undone in
+KEPT_FOR_UNDO = {"artifacts": "changes", "docs": "design_changes", "work": "changes"}
 MARKED = {h.name: h for m in MODULES for h in m.handlers if h.reads_only}
 
 
@@ -162,7 +176,8 @@ def filled_level(folder: Path) -> Iterator[dict[str, str]]:
     """Tenant acme with artifacts, runs, a saved query, a preset, a document with two versions
     and a draft, today's daily log, a design with a baseline and a ticked line, a library file, a
     task that repeats and has a subtask, an initiative, a backup, a job that runs and an open
-    session; the ids that CASES name. All of it is in `folder`, TOFT_HOME too (`use_level_in`)."""
+    session; the ids that CASES name. No change of it can be undone any more, and what each replaced
+    is still there. All of it is in `folder`, TOFT_HOME too (`use_level_in`)."""
     with pytest.MonkeyPatch.context() as mp, watched() as watch:
         use_level_in(folder, mp)
         mp.setattr(portable, "LOG2_N", min(portable.LOG2_N_ACCEPTED))  # a quick export
@@ -218,6 +233,7 @@ def _filled(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator
         s.dispatch("dataset.annotate", **noted).raise_for_error()
         saved = {"name": "orders", "sql": "SELECT * FROM raw", "engine": "sqlite"}
         s.dispatch("query.save", **saved).raise_for_error()
+        s.dispatch("storage.create", scope="work/fx", kind="project").raise_for_error()
         add_profile(s, "app", "sqlite", settings={"path": str(folder / "app.db")})
         for table in ("raw.a", "raw.b"):
             read = {"op": "lake", "args": {"table": table}}
@@ -250,12 +266,22 @@ def _filled(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator
         }
         s.dispatch("work.initiative_link", **inside).raise_for_error()
         s.dispatch("backup.create", passphrase="a passphrase").raise_for_error()
+        hours_later()
         job = start_job(s)
         ids = {"artifact": made.artifacts[0], "document": doc, "task": made_task}
         ids["design"] = made_design
         ids["initiative"] = billing
         ids |= {"library_file": added.artifacts[0], "file": str(paper)}
         yield ids | {"run": made.run_id, "job": job.run_id, "session": str(s.token)}
+
+
+def hours_later() -> None:
+    """The changes so far as if they were made before the hour that each can be undone in."""
+    acme = TenantContext.at(toft_home(), "acme")
+    then = stamp(datetime.now(UTC) - timedelta(hours=3))
+    for module, table in KEPT_FOR_UNDO.items():
+        with closing(sqlite3.connect(acme.catalog_path(module))) as db, db:
+            assert db.execute(f"UPDATE {table} SET made_at = ?", (then,)).rowcount
 
 
 def contents() -> dict[str, Any]:

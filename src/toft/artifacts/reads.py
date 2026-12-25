@@ -471,6 +471,7 @@ class Related(Read):
                         "link_id": seen.ref,
                         "written_by": link.written_by,
                         "created_at": link.created_at,
+                        "revision": link.revision or None,
                     }
                 )
                 if depth < p.depth and other not in visited and end_type not in ("run", "-"):

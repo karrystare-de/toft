@@ -1,11 +1,11 @@
 // A change of a table's contract that no form asks for: Clear, and the Undo of either; and the
 // rules that were typed in the form and not set, in the page's memory.
 import { shallowReactive } from 'vue'
-import { Failure, inLevel, post } from '../../api'
+import { inLevel, post } from '../../api'
 import { askBeforeLosing } from '../../unsaved'
 import type { Begun, Started, Values } from '../search/form'
 import type { Left } from '../search/left'
-import { follow } from '../search/started'
+import { follow, failureIn } from '../search/started'
 
 /** `replaces`: the id of the contract that was seen, or '' for none: another one is never lost. */
 type Change = { replaces: string } & ({ clear: true } | { rules: string })
@@ -14,8 +14,8 @@ export async function setContract(level: string, table: string, change: Change):
   const body = { ...change, once: crypto.randomUUID() }
   const { started } = await post<Begun>(inLevel(level, 'lakes', 'table', table, 'contract'), body)
   const now = await follow(level, started ?? '', ({ ended }) => ended)
-  const [error] = now.errors ?? []
-  if (error) throw new Failure(error)
+  const failure = failureIn(now)
+  if (failure) throw failure
   return now
 }
 

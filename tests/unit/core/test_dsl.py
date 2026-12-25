@@ -6,6 +6,7 @@ from __future__ import annotations
 import pickle
 import re
 import time
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -21,8 +22,10 @@ from toft.core.dsl import (
     VariableKind,
     can_name,
     lookup_parameter,
+    meant_columns,
     outer_call,
     parse,
+    rename_lookups,
     to_sql,
     variable_sql,
 )
@@ -767,6 +770,40 @@ def test_a_lookup_is_named_by_a_text_literal(expr):
     assert "lookup('vat_rate')" in (exc.value.hint or "")
 
 
+def shorter(name: str) -> str:
+    return name.removeprefix("personal:")
+
+
+@pytest.mark.parametrize(
+    ("expr", "made"),
+    [
+        ("AMT > lookup('personal:rate')", "AMT > lookup('rate')"),
+        ('lookup( "personal:it\'s" )  *  AMT', 'lookup( "it\'s" )  *  AMT'),
+        ("AMT > (lookup(('personal:' 'rate'))) and :since < DAY", None),
+        ("trim('é') == lookup('personal:été') or :a == lookup('personal:b')", None),
+        ("AMT > lookup('\\x70ersonal:rate')", "AMT > lookup('rate')"),
+        ("case(AMT > 1,\r\n  lookup('personal:a'),\n  lookup('personal:b'))", None),
+        ("  AMT > lookup('rate')  ", "  AMT > lookup('rate')  "),
+        ("trim('lookup(personal:rate)')", "trim('lookup(personal:rate)')"),
+    ],
+)
+def test_a_lookup_is_called_something_else_where_an_expression_names_it(expr, made):
+    """The rest of the text stays as it was written, a text that only looks like one too."""
+    given = rename_lookups(expr, shorter)
+    if made is None:
+        made = expr.replace("\r\n", "\n").replace("('personal:' 'rate')", "('rate')")
+        made = made.replace("personal:", "")
+    assert given == made
+    before, after = (parse(text, lookups=True) for text in (expr, given))
+    assert after.lookups == tuple(map(shorter, before.lookups))
+    assert after.variables == before.variables
+
+
+def test_an_expression_that_can_not_be_read_keeps_its_lookups_names():
+    with pytest.raises(ExpressionError):
+        rename_lookups("AMT > lookup('personal:rate'", shorter)
+
+
 def test_a_lookup_is_refused_where_none_can_be_read():
     """A quality rule and a direct function ask nobody for a value."""
     for read in (lambda e: parse(e), lambda e: to_sql(e, COLUMNS)):
@@ -992,3 +1029,25 @@ def test_conditions_are_told_in_time_that_grows_with_the_expression():
     assert [found.texts for found in parse(deep).constant_conditions()] == [("a", "b")]
     assert len(parse(wide).constant_conditions()) == 5_000
     assert time.perf_counter() - started < 5
+
+
+# -- a column's name in quotes ---------------------------------------------------------------------
+
+
+def test_the_columns_that_texts_are_the_names_of_are_found_in_whatever_case():
+    columns = ["Trạng thái", "status", "AMT"]
+    assert meant_columns(["open", "STATUS", "Trạng thái", "status"], columns) == (
+        "status",
+        "Trạng thái",
+    )
+    assert meant_columns(["open", "Trang thai"], columns) == ()  # an accent makes another name
+    assert meant_columns([], columns) == () == meant_columns(["status"], [])
+
+
+def test_a_heading_is_found_however_its_letters_are_put_together():
+    """`ạ` is one character or two, as the keyboard or the program that wrote the file has it."""
+    apart, whole = (unicodedata.normalize(form, "Trạng thái") for form in ("NFD", "NFC"))
+    assert apart != whole
+    assert meant_columns([whole], [apart]) == (apart,) and meant_columns([apart], [whole]) == (
+        whole,
+    )

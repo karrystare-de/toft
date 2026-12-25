@@ -33,7 +33,7 @@ from typing import Any, Literal, Protocol
 from toft.contracts import Answer, Call, DeferredGrant, Effect, Issue, Ticket
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
-from toft.core.paths import same_name_key
+from toft.core.paths import is_within, resolved, same_name_key, same_path
 from toft.core.scoped_paths import OutsidePlacement, relative_parts
 from toft.dispatch.handler import Handler, Planned
 from toft.dispatch.planner import FOLDER_WRITE, Plan, call_of
@@ -408,10 +408,10 @@ class Grants:
         if not isinstance(source, str) or not self.temp or not Path(source).is_absolute():
             return False
         try:
-            root, staged = Path(self.temp).resolve(), Path(source).resolve()
+            root, staged = resolved(self.temp), resolved(source)
         except (OSError, ValueError):  # a name no file can have (a NUL byte, a loop)
             return False
-        return staged != root and staged.is_relative_to(root)
+        return is_within(staged, root) and not same_path(staged, root)
 
 
 def _fixed(planned: Call) -> dict[str, Any]:

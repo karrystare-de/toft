@@ -244,7 +244,8 @@ two types have an artifact of the source's name (a saved query and a lake table 
 
 Any other type is `INVALID_PARAMS`, with the closest one. `related ID` shows an artifact's links
 both ways (`--direction out|in`, `--depth 1-5`), each with its link id, the type and kind of its
-other end, who wrote it (`owner`, or the module that did) and when; `unlink LINK_ID` (or its first
+other end, who wrote it (`owner`, or the module that did) and when, and the `revision` of the target
+it means, when a module that made a copy of it said so (`toft use`); `unlink LINK_ID` (or its first
 characters) removes one (`LINK_NOT_FOUND`). From a tenant, a link personal's catalog keeps is shown
 as `personal:LINK_ID`, and is read-only there like personal's artifacts (`unlink` is
 `PERSONAL_READ_ONLY`). `set_status ID superseded --superseded-by NEW` and the `supersedes` link are
@@ -265,7 +266,8 @@ personal's text never a tenant's.
 **Many links at once.** Two more hidden operations are for a module that gathers things by their
 links, as the work plugin's initiatives do. `artifacts.linked` gives the links of up to a whole
 list of artifacts in one read, each with what its other end is (`trashed` for one in the trash,
-`missing` for one that is gone, `run` for a run, which `runs.named` names). `artifacts.relink` makes
+`missing` for one that is gone, `run` for a run, which `runs.named` names), and with the `revision`
+that a copy was made of, on the link that Use here wrote. `artifacts.relink` makes
 some links and takes others away, and takes things out of the inbox or puts them back, all of it or
 none. Those links are the owner's (`written_by`), and `artifacts.undo` has nothing to do with them:
 the report holds what they replaced, and the module's own undo gives it back (`restore`, `unsort`).
@@ -367,15 +369,17 @@ toft --tenant acme artifacts undo 01K...
 It takes back that change and no other. Tags added since stay, and a dropped link comes back as
 it was, with its id. A description, stage or status that was changed again since is
 `CHANGED_SINCE`, and nothing happens: undoing it would take the later change back too. The
-catalog keeps what the last 100 changes of a level replaced, each until it is undone and for an
-hour at most; run history never holds it. What a module changed for a call of its own (a trashed scope's artifact is
-archived) is taken back by that module (`storage restore`), so it is not kept.
+catalog keeps what the last 100 changes of a level replaced, each until it is undone; the first
+change to the level's artifacts after its hour erases it. Run history never holds it. What a module
+changed for a call of its own (a trashed scope's artifact is archived) is taken back by that module
+(`storage restore`), so it is not kept.
 
 **A password typed into a description** is refused when it looks like one (`password=...`,
 SECRET_IN_TEXT). One that does not is on disk like any text. Describe it again without it: the old
 text goes from the row and the search index at once (`secure_delete`), and from what Undo keeps
-after the hour, at the next use of the level's artifacts, also one that only reads. An archived
-tenant is not written, so its last hour's changes wait until it is active again. The catalog's
+with the first change to the level's artifacts after the hour, a module's too. To look at them
+erases nothing, as a read writes nothing: `artifacts doctor --repair` does it if no change comes.
+An archived tenant is not written, so its last changes wait until it is active again. The catalog's
 `-wal` file may hold old pages until the last session of the level closes. Copies elsewhere (a
 backup, the text in your shell's history) are not toft's to clean: change the password.
 

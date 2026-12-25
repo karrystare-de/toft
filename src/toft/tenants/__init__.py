@@ -6,12 +6,14 @@ from __future__ import annotations
 from toft.dispatch import ModuleSpec, NameSource
 from toft.tenants.configs import TenantConfig
 from toft.tenants.handlers import HANDLERS
+from toft.tenants.use_here import PERSONAL_THING
 
 # what the shell completes and a terminal lists for a tenant field, and for --tenant (which
 # takes an active tenant only)
 NAMES = {
     "tenant": NameSource("tenant.list", key="tenants"),
     "active-tenant": NameSource("tenant.list", key="tenants", where={"status": "active"}),
+    PERSONAL_THING: NameSource("tenant.personal_things", key="things", typed="typed"),
 }
 
 MODULE = ModuleSpec("tenant", TenantConfig, HANDLERS, names=NAMES)

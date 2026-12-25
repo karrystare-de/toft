@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Callable
 
 from toft.core.errors import ErrorCategory, HandlerError
 
@@ -218,3 +219,24 @@ def kebab(text: str) -> str:
 def tenant_slug(name: str) -> str:
     """The closest tenant name to `name` that follows its rule, or "": a segment's, with no dot."""
     return slug(name.replace(".", " ").strip())
+
+
+def free_names(
+    base: str,
+    taken: Callable[[str], bool],
+    n: int = 3,
+    *,
+    between: str = "-",
+    longest: int | None = None,
+) -> list[str]:
+    """Up to `n` free names `base-2`, `base-3`, ..., none of more than `longest` characters: the
+    base is cut for it."""
+    found: list[str] = []
+    for i in range(2, 1000):
+        if len(found) == n:
+            break
+        end = f"{between}{i}"
+        cut = base if longest is None else base[: longest - len(end)]
+        if not taken(candidate := cut + end):
+            found.append(candidate)
+    return found

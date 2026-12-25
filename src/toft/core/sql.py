@@ -421,18 +421,22 @@ class _NotOpen:
 def sandbox_statements(
     allowed: Sequence[Path], temp: Path | None, files: Sequence[Path] = ()
 ) -> list[str]:
-    """The SETs that lock a new DuckDB connection in: UTC timestamps, no extension installed
-    or loaded on its own, spill files, secrets and `~` under `temp` (never the user's own
+    """The SETs that lock a new DuckDB connection in: UTC timestamps, no progress bar, no extension
+    installed or loaded on its own, spill files, secrets and `~` under `temp` (never the user's own
     folders), the files in the folders `allowed` and `files` themselves, and no other file,
-    extension or database. With no `temp` it spills nowhere, so a query that needs more memory
-    than its limit fails. Run them in order, before anything else. Turning external access off
-    locks only the folders and itself; the last SET, `lock_configuration`, makes DuckDB refuse
-    to change any setting after it, so a later statement cannot undo these."""
+    extension or database. With no `temp` it spills nowhere, so a query that needs more memory than
+    its limit fails. Run them in order, before anything else. Turning external access off locks only
+    the folders and itself; the last SET, `lock_configuration`, makes DuckDB refuse to change any
+    setting after it, so a later statement cannot undo these."""
     folders = ", ".join(_quoted(p) for p in allowed)
     own = None if temp is None else temp / SPILL_FOLDER
     spill, secrets = ("''", "''") if own is None else (_quoted(own), _quoted(own / "secrets"))
     return [
         "SET TimeZone = 'UTC'",  # else timestamps come back in the machine's local time
+        # else a query of more than 2 s draws one, where the process has no script (a prompt, a
+        # notebook). On Windows it goes to the handle that was stdout as DuckDB was loaded: once
+        # that is closed, another file may have its number, and the bar is written into that
+        "SET enable_progress_bar = false",
         "SET autoinstall_known_extensions = false",
         "SET autoload_known_extensions = false",
         f"SET temp_directory = {spill}",  # else <cwd>/.tmp, allowed too

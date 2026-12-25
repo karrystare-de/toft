@@ -325,6 +325,7 @@
       "opened_by": "script",
       "notebook": null,
       "job": false,
+      "can_cancel": false,
       "started_at": "2026-12-22T14:00:00.000+00:00",
       "finished_at": "2026-12-22T14:00:07.000+00:00",
       "duration": "12ms",
@@ -395,6 +396,7 @@
       "opened_by": "script",
       "notebook": null,
       "job": false,
+      "can_cancel": false,
       "started_at": "2026-12-22T14:00:00.000+00:00",
       "finished_at": "2026-12-22T14:00:07.000+00:00",
       "duration": "12ms",
@@ -446,6 +448,7 @@
       "opened_by": "script",
       "notebook": null,
       "job": false,
+      "can_cancel": false,
       "started_at": "2026-12-22T14:00:00.000+00:00",
       "finished_at": "2026-12-22T14:00:07.000+00:00",
       "duration": "12ms",
@@ -511,6 +514,7 @@
       "opened_by": null,
       "notebook": null,
       "job": false,
+      "can_cancel": false,
       "started_at": "2026-12-22T14:00:00.000+00:00",
       "finished_at": "2026-12-22T14:00:07.000+00:00",
       "duration": "12ms",
@@ -549,6 +553,7 @@
       "opened_by": null,
       "notebook": null,
       "job": true,
+      "can_cancel": true,
       "started_at": "2026-12-22T14:00:00.000+00:00",
       "finished_at": null,
       "duration": "12ms",
@@ -579,6 +584,7 @@
       "opened_by": "script",
       "notebook": null,
       "job": false,
+      "can_cancel": false,
       "started_at": "2026-12-22T14:00:00.000+00:00",
       "finished_at": "2026-12-22T14:00:07.000+00:00",
       "duration": "12ms",
@@ -649,6 +655,7 @@
       "opened_by": "script",
       "notebook": null,
       "job": false,
+      "can_cancel": false,
       "started_at": "2026-12-22T14:00:00.000+00:00",
       "finished_at": "2026-12-22T14:00:07.000+00:00",
       "duration": "12ms",
@@ -1061,7 +1068,8 @@
           "status": "active",
           "link_id": "01K00000000000000000000026",
           "written_by": "owner",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         },
         {
           "link": "-> supersedes",
@@ -1074,7 +1082,8 @@
           "status": "superseded",
           "link_id": "01K00000000000000000000028",
           "written_by": "owner",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         },
         {
           "link": "-> supports",
@@ -1087,7 +1096,8 @@
           "status": "missing",
           "link_id": "01K00000000000000000000029",
           "written_by": "owner",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         },
         {
           "link": "<- references",
@@ -1100,7 +1110,8 @@
           "status": "superseded",
           "link_id": "01K00000000000000000000027",
           "written_by": "owner",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         }
       ],
       "unfinished": [],
@@ -1145,7 +1156,8 @@
           "status": "active",
           "link_id": "01K00000000000000000000027",
           "written_by": "owner",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         },
         {
           "link": "<- supersedes",
@@ -1158,7 +1170,8 @@
           "status": "active",
           "link_id": "01K00000000000000000000028",
           "written_by": "owner",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         }
       ],
       "unfinished": [],
@@ -2073,6 +2086,7 @@
       "ended": true,
       "run_id": "01K00000000000000000000032",
       "progress": null,
+      "can_cancel": false,
       "status": "success",
       "report": {
         "scopes": [
@@ -2135,6 +2149,7 @@
       "ended": true,
       "run_id": "01K00000000000000000000033",
       "progress": null,
+      "can_cancel": false,
       "status": "failed",
       "report": {},
       "cut": {},
@@ -2306,6 +2321,7 @@
     "opened_by": "console",
     "notebook": null,
     "job": false,
+    "can_cancel": false,
     "started_at": "2026-12-22T14:00:00.000+00:00",
     "finished_at": "2026-12-22T14:00:07.000+00:00",
     "duration": "12ms",
@@ -2881,7 +2897,8 @@
           "status": "active",
           "link_id": "01K00000000000000000000044",
           "written_by": "docs",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         }
       ],
       "unfinished": [],
@@ -3910,6 +3927,7 @@
         "ended": true,
         "run_id": "01K00000000000000000000050",
         "progress": null,
+        "can_cancel": false,
         "status": "success",
         "report": {
           "name": null,
@@ -3952,6 +3970,7 @@
         "ended": true,
         "run_id": "01K00000000000000000000052",
         "progress": null,
+        "can_cancel": false,
         "status": "success",
         "report": {
           "dry_run": true,
@@ -3994,6 +4013,7 @@
         "ended": true,
         "run_id": "01K00000000000000000000053",
         "progress": null,
+        "can_cancel": false,
         "status": "success",
         "report": {
           "dry_run": true,
@@ -4017,6 +4037,7 @@
         "ended": true,
         "run_id": "01K00000000000000000000051",
         "progress": null,
+        "can_cancel": false,
         "status": "success",
         "report": {
           "name": "personal-2026-12-22T1400",
@@ -5311,6 +5332,7 @@
       "ended": true,
       "run_id": "01K00000000000000000000082",
       "progress": null,
+      "can_cancel": false,
       "status": "success",
       "errors": [],
       "version": 1,
@@ -5344,6 +5366,7 @@
       "ended": true,
       "run_id": "01K00000000000000000000081",
       "progress": null,
+      "can_cancel": false,
       "status": "success",
       "errors": [],
       "version": 0,
@@ -5409,7 +5432,7 @@
       "name": "dataset.contract",
       "usage": "toft dataset contract TABLE",
       "help": "Set a lake table's contract: quality rules every write to the table must keep.",
-      "about": "The rules (inline, or a TOML file of [[rules]] tables in a scope, as dataset check takes\nthem) replace the whole contract; `clear=True` removes it. Every write then checks the\ntable as it would be after the write, and writes nothing when an error-level rule fails\n(CONTRACT_FAILED); a failed warn-level rule is a CONTRACT_WARNING. A write under way keeps\nthe contract it began with, so a change waits for it, then is refused (TABLE_BUSY, naming\nthe write's run). The rules are validated now, and a relationship rule's other table must\nbe there. A column the table does not have is not looked for: try the rules first, with\n`toft dataset check TABLE --rules ...`.",
+      "about": "The rules (inline, or a TOML file of [[rules]] tables in a scope, as dataset check takes\nthem) replace the whole contract; `clear=True` removes it. Every write then checks the\ntable as it would be after the write, and writes nothing when an error-level rule fails\n(CONTRACT_FAILED); a failed warn-level rule is a CONTRACT_WARNING. A write under way keeps\nthe contract it began with, so a change waits for it, then is refused (TABLE_BUSY, naming\nthe write's run). The rules are validated now, and a relationship rule's other table must\nbe there. An `expect` rule with a condition that names no column (in quotes a name is a text)\nis refused, as it is the same for each row; `put_back=True` sets the rules of a contract that\nthe table had, with such a one. A column the table does not have is not looked for: try the\nrules first, with `toft dataset check TABLE --rules ...`.",
       "tier": "S1",
       "does": "loses",
       "changes_with": [],
@@ -5505,6 +5528,21 @@
           "names": false,
           "names_need": [],
           "names_typed": false
+        },
+        {
+          "name": "put_back",
+          "flag": "--put-back",
+          "kind": "flag",
+          "required": false,
+          "default": "no",
+          "help": "The rules are those of a contract that the table had, as dataset show gave them: they mean what they meant, also one that a new contract may not have.",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
         }
       ],
       "warnings": []
@@ -5514,6 +5552,7 @@
       "ended": true,
       "run_id": "01K00000000000000000000083",
       "progress": null,
+      "can_cancel": false,
       "status": "success",
       "report": {
         "table": "sales.loose",
@@ -5532,6 +5571,7 @@
       "ended": true,
       "run_id": "01K00000000000000000000085",
       "progress": null,
+      "can_cancel": false,
       "status": "failed",
       "report": {},
       "cut": {},
@@ -5859,7 +5899,8 @@
             "status": "active",
             "link_id": "01K00000000000000000000092",
             "written_by": "owner",
-            "created_at": "2026-12-22T14:00:00.000+00:00"
+            "created_at": "2026-12-22T14:00:00.000+00:00",
+            "revision": null
           }
         ],
         "initiatives": [],
@@ -9687,7 +9728,8 @@
           "status": "active",
           "link_id": "01K00000000000000000000164",
           "written_by": "docs",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         },
         {
           "link": "<- mentions",
@@ -9700,7 +9742,8 @@
           "status": "active",
           "link_id": "01K00000000000000000000166",
           "written_by": "docs",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         }
       ],
       "unfinished": [],
@@ -10152,7 +10195,7 @@
           "problem": {
             "code": "INVALID_PIPELINE",
             "message": "revision 1 of the pipeline `spoilt`: it uses ops this toft does not have: `teleport`",
-            "hint": "Upgrade toft if a newer one saved it, or save it with the ops this one has: add, api, blank_to_null, cagr, cast, check, dedupe, drop, drop_empty_rows, explode, file, fill_null, filter, group_by, join, lake, limit, lookup, map, pct_change, pivot, ratio_to_total, rename, reorder, sample, select, slice, sort, source, sql, standardize_case, top_n, trim, union, unpivot, var, window, write.",
+            "hint": "Upgrade toft if a newer one saved it, or save it with the ops this one has: add, api, blank_to_null, cagr, cast, check, dedupe, drop, drop_empty_rows, explode, file, fill_null, filter, group_by, join, json_explode, json_flatten, lake, limit, lookup, map, pct_change, pivot, ratio_to_total, rename, reorder, sample, select, slice, sort, source, sql, standardize_case, top_n, trim, union, unpivot, var, window, write.",
             "category": "INVALID_INPUT"
           },
           "steps": 2,
@@ -10504,7 +10547,7 @@
         "problem": {
           "code": "INVALID_PIPELINE",
           "message": "revision 1 of the pipeline `spoilt`: step `store`: `teleport` is no op",
-          "hint": "In step `store`: The ops are add, api, blank_to_null, cagr, cast, check, dedupe, drop, drop_empty_rows, explode, file, fill_null, filter, group_by, join, lake, limit, lookup, map, pct_change, pivot, ratio_to_total, rename, reorder, sample, select, slice, sort, source, sql, standardize_case, top_n, trim, union, unpivot, var, window, write.",
+          "hint": "In step `store`: The ops are add, api, blank_to_null, cagr, cast, check, dedupe, drop, drop_empty_rows, explode, file, fill_null, filter, group_by, join, json_explode, json_flatten, lake, limit, lookup, map, pct_change, pivot, ratio_to_total, rename, reorder, sample, select, slice, sort, source, sql, standardize_case, top_n, trim, union, unpivot, var, window, write.",
           "category": "INVALID_INPUT"
         },
         "warnings": []
@@ -11016,6 +11059,7 @@
         "ended": true,
         "run_id": "01K00000000000000000000176",
         "progress": null,
+        "can_cancel": false,
         "status": "success",
         "errors": [],
         "id": "01K00000000000000000000169",
@@ -11282,6 +11326,7 @@
         "ended": true,
         "run_id": "01K00000000000000000000177",
         "progress": null,
+        "can_cancel": false,
         "status": "failed",
         "errors": [
           {
@@ -11558,6 +11603,7 @@
       "ended": true,
       "run_id": "01K00000000000000000000178",
       "progress": null,
+      "can_cancel": false,
       "status": "success",
       "errors": [],
       "id": "01K00000000000000000000169",
@@ -11729,6 +11775,7 @@
       "ended": true,
       "run_id": "01K00000000000000000000179",
       "progress": null,
+      "can_cancel": false,
       "status": "failed",
       "errors": [
         {
@@ -12744,6 +12791,7 @@
         "ended": true,
         "run_id": "01K00000000000000000000196",
         "progress": null,
+        "can_cancel": false,
         "status": "success",
         "report": {
           "name": "shop",
@@ -12767,6 +12815,7 @@
         "ended": true,
         "run_id": "01K00000000000000000000197",
         "progress": null,
+        "can_cancel": false,
         "status": "success",
         "report": {
           "name": "tills",
@@ -12790,6 +12839,7 @@
         "ended": true,
         "run_id": "01K00000000000000000000198",
         "progress": null,
+        "can_cancel": false,
         "status": "failed",
         "report": {},
         "cut": {},
@@ -12808,6 +12858,7 @@
         "ended": true,
         "run_id": "01K00000000000000000000201",
         "progress": null,
+        "can_cancel": false,
         "status": "failed",
         "report": {},
         "cut": {},
@@ -13267,7 +13318,8 @@
           "status": "active",
           "link_id": "01K00000000000000000000215",
           "written_by": "owner",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         },
         {
           "link": "-> references",
@@ -13280,7 +13332,8 @@
           "status": "active",
           "link_id": "01K00000000000000000000216",
           "written_by": "owner",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         }
       ],
       "unfinished": [
@@ -13402,7 +13455,8 @@
           "status": "active",
           "link_id": "01K00000000000000000000215",
           "written_by": "owner",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         },
         {
           "link": "-> references",
@@ -13415,7 +13469,8 @@
           "status": "active",
           "link_id": "01K00000000000000000000216",
           "written_by": "owner",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         },
         {
           "link": "<- implements",
@@ -13428,7 +13483,8 @@
           "status": "active",
           "link_id": "01K00000000000000000000221",
           "written_by": "owner",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         }
       ],
       "unfinished": [
@@ -13869,6 +13925,1455 @@
           "hint": "See them as they are now: toft work list --status all"
         }
       ]
+    }
+  },
+  "use": {
+    "look": {
+      "type": "preset",
+      "name": "fetch-rates",
+      "id": null,
+      "original": "personal:fetch-rates",
+      "from": "personal:01K00000000000000000000230",
+      "revision": "2026-12-22T14:00:00.000+00:00",
+      "names": [
+        {
+          "type": "query",
+          "name": "rates",
+          "here": false,
+          "get": "toft use personal:rates"
+        },
+        {
+          "type": "profile",
+          "name": "bank",
+          "here": false,
+          "get": "toft vault add bank --platform PLATFORM"
+        }
+      ],
+      "pins": [],
+      "notes": [],
+      "earlier": [],
+      "dry_run": true,
+      "taken": false,
+      "free": null,
+      "problem": null,
+      "ambiguous": false,
+      "warnings": []
+    },
+    "refused": {
+      "error": {
+        "code": "USE_NOT_PERSONAL",
+        "message": "that names nothing of personal's: its names start with personal:",
+        "hint": "Write toft use personal:NAME. Use here copies a query, a pipeline, a preset or a document of personal's. See them: toft artifacts find --level personal"
+      }
+    },
+    "copy": {
+      "type": "preset",
+      "name": "fetch-rates",
+      "id": "01K00000000000000000000233",
+      "original": "personal:fetch-rates",
+      "from": "personal:01K00000000000000000000230",
+      "revision": "2026-12-22T14:00:00.000+00:00",
+      "names": [
+        {
+          "type": "query",
+          "name": "rates",
+          "here": false,
+          "get": "toft use personal:rates"
+        },
+        {
+          "type": "profile",
+          "name": "bank",
+          "here": false,
+          "get": "toft vault add bank --platform PLATFORM"
+        }
+      ],
+      "pins": [],
+      "notes": [],
+      "earlier": [],
+      "warnings": [
+        {
+          "code": "PRESET_ASKS",
+          "message": "the copy 01K00000000000000000000233 in acme: `binds`: not saved, as run history would not keep it whole; it is asked for each time the preset runs",
+          "hint": "Give it with the run, by its flag or by name; a terminal and the console ask."
+        },
+        {
+          "code": "COPY_NAMES_MISSING",
+          "message": "the copy names what acme doesn't have: the query rates, the profile bank",
+          "hint": null
+        }
+      ]
+    },
+    "again": {
+      "type": "preset",
+      "name": "fetch-rates",
+      "id": null,
+      "original": "personal:fetch-rates",
+      "from": "personal:01K00000000000000000000230",
+      "revision": "2026-12-22T14:00:00.000+00:00",
+      "names": [
+        {
+          "type": "query",
+          "name": "rates",
+          "here": false,
+          "get": "toft use personal:rates"
+        },
+        {
+          "type": "profile",
+          "name": "bank",
+          "here": false,
+          "get": "toft vault add bank --platform PLATFORM"
+        }
+      ],
+      "pins": [],
+      "notes": [],
+      "earlier": [
+        {
+          "id": "01K00000000000000000000233",
+          "name": "fetch-rates",
+          "status": "active",
+          "revision": "2026-12-22T14:00:00.000+00:00"
+        }
+      ],
+      "dry_run": true,
+      "taken": true,
+      "free": "fetch-rates-2",
+      "problem": null,
+      "ambiguous": false,
+      "warnings": []
+    },
+    "pinned": {
+      "type": "preset",
+      "name": "days",
+      "id": null,
+      "original": "personal:days",
+      "from": "personal:01K00000000000000000000231",
+      "revision": "2026-12-22T14:00:00.000+00:00",
+      "names": [
+        {
+          "type": "query",
+          "name": "days",
+          "here": false,
+          "get": "toft use personal:days --type query"
+        },
+        {
+          "type": "profile",
+          "name": "bank",
+          "here": false,
+          "get": "toft vault add bank --platform PLATFORM"
+        }
+      ],
+      "pins": [
+        {
+          "type": "query",
+          "name": "days",
+          "revision": "1",
+          "how": "To keep to a revision again, save the preset again with one of acme's own",
+          "command": "toft query show days"
+        }
+      ],
+      "notes": [],
+      "earlier": [],
+      "dry_run": true,
+      "taken": false,
+      "free": null,
+      "problem": null,
+      "ambiguous": true,
+      "warnings": []
+    },
+    "taken": {
+      "error": {
+        "code": "USE_NAME_TAKEN",
+        "message": "acme has a preset of that name already, the copy of this one that was made before",
+        "hint": "Type another name: fetch-rates-2 is free."
+      }
+    },
+    "query": {
+      "type": "query",
+      "name": "rates",
+      "id": "01K00000000000000000000234",
+      "original": "personal:rates",
+      "from": "personal:01K00000000000000000000229",
+      "revision": "1",
+      "names": [],
+      "pins": [],
+      "notes": [],
+      "earlier": [],
+      "warnings": []
+    },
+    "document": {
+      "type": "document",
+      "name": "House rules",
+      "id": "01K00000000000000000000235",
+      "original": "personal:House rules",
+      "from": "personal:01K00000000000000000000232",
+      "revision": "1",
+      "names": [],
+      "pins": [],
+      "notes": [],
+      "earlier": [],
+      "warnings": []
+    },
+    "of_unchanged": {
+      "original": {
+        "id": "personal:01K00000000000000000000229",
+        "type": "query",
+        "name": "personal:rates",
+        "status": "active",
+        "revision": "1",
+        "newest": "1",
+        "changed": false,
+        "why": null
+      },
+      "warnings": []
+    },
+    "of_query": {
+      "original": {
+        "id": "personal:01K00000000000000000000229",
+        "type": "query",
+        "name": "personal:rates",
+        "status": "active",
+        "revision": "1",
+        "newest": "2",
+        "changed": true,
+        "why": null
+      },
+      "warnings": []
+    },
+    "of_document": {
+      "original": {
+        "id": "personal:01K00000000000000000000232",
+        "type": "document",
+        "name": "personal:House rules",
+        "status": "active",
+        "revision": "1",
+        "newest": "2",
+        "changed": true,
+        "why": null
+      },
+      "warnings": []
+    },
+    "of_preset": {
+      "original": {
+        "id": "personal:01K00000000000000000000230",
+        "type": "preset",
+        "name": "personal:fetch-rates",
+        "status": "active",
+        "revision": "2026-12-22T14:00:00.000+00:00",
+        "newest": "2026-12-22T14:00:00.000+00:00",
+        "changed": false,
+        "why": null
+      },
+      "warnings": []
+    }
+  },
+  "projects": {
+    "list": {
+      "projects": [
+        {
+          "id": "01K00000000000000000000237",
+          "scope": "scn-extract",
+          "status": "open",
+          "purpose": "Tables by SCN, <b>only new</b> rows",
+          "classification": "internal",
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "last": {
+            "lint": {
+              "task": "lint",
+              "run_id": "01K00000000000000000000241",
+              "operation": "storage.lint",
+              "exit_code": 0,
+              "finished_at": "2026-12-22T14:00:07.000+00:00",
+              "passed": true
+            },
+            "test": {
+              "task": "test",
+              "run_id": "01K00000000000000000000244",
+              "operation": "storage.test",
+              "exit_code": 1,
+              "finished_at": "2026-12-22T14:00:07.000+00:00",
+              "passed": false
+            }
+          },
+          "outdated": {
+            "run_id": "01K00000000000000000000242",
+            "asked_at": "2026-12-22T14:00:00+00:00",
+            "packages": [
+              {
+                "name": "httpx",
+                "installed": "0.27.0",
+                "newest": "0.28.1"
+              }
+            ]
+          },
+          "kind": "library",
+          "python": "3.12",
+          "missing": [
+            "agent files",
+            "VS Code"
+          ],
+          "problem": null,
+          "stage": null
+        },
+        {
+          "id": "01K00000000000000000000239",
+          "scope": "torn",
+          "status": "open",
+          "purpose": null,
+          "classification": null,
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "last": {
+            "lint": null,
+            "test": null
+          },
+          "outdated": null,
+          "kind": null,
+          "python": "3.12",
+          "missing": null,
+          "problem": {
+            "code": "BAD_PROJECT",
+            "message": "the project's pyproject.toml: is not valid TOML",
+            "hint": "Fix its pyproject.toml, then retry.",
+            "category": "INVALID_INPUT"
+          },
+          "stage": null
+        },
+        {
+          "id": "01K00000000000000000000238",
+          "scope": "work/rates",
+          "status": "open",
+          "purpose": null,
+          "classification": null,
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "last": {
+            "lint": null,
+            "test": null
+          },
+          "outdated": null,
+          "kind": "experiment",
+          "python": "3.12",
+          "missing": [],
+          "problem": null,
+          "stage": null
+        }
+      ],
+      "more": 0,
+      "warnings": []
+    },
+    "git": {
+      "projects": [
+        {
+          "scope": "scn-extract",
+          "branch": "main",
+          "doing": null,
+          "changed": 5,
+          "unseen": null,
+          "problem": null
+        },
+        {
+          "scope": "torn",
+          "branch": "main",
+          "doing": null,
+          "changed": 1,
+          "unseen": null,
+          "problem": null
+        },
+        {
+          "scope": "work/rates",
+          "branch": "main",
+          "doing": null,
+          "changed": 0,
+          "unseen": null,
+          "problem": null
+        }
+      ],
+      "warnings": []
+    },
+    "count": {
+      "projects": 3,
+      "failing": 1,
+      "warnings": []
+    },
+    "form": {
+      "name": "storage.create",
+      "usage": "toft storage create SCOPE",
+      "help": "Create a scope: a folder (the default), a project or a lake, under the tenant's files.",
+      "about": "A project gets the connected project template and a first git commit.",
+      "tier": "S1",
+      "does": "changes",
+      "changes_with": [],
+      "in": "main",
+      "dry_run": false,
+      "fields": [
+        {
+          "name": "scope",
+          "flag": "SCOPE",
+          "kind": "text",
+          "required": true,
+          "default": null,
+          "help": "The new scope's name: up to 8 '/'-separated segments of lower-case letters, digits, `_`, `.` and `-`, e.g. work/2026-q3.",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": true,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
+          "name": "kind",
+          "flag": "--kind",
+          "kind": "choice",
+          "required": false,
+          "default": "library",
+          "help": "library (the default), component, prototype, experiment, benchmark or script.",
+          "choices": [
+            "library",
+            "component",
+            "prototype",
+            "experiment",
+            "benchmark",
+            "script"
+          ],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
+          "name": "python",
+          "flag": "--python",
+          "kind": "text",
+          "required": false,
+          "default": "3.12",
+          "help": "The project's Python, e.g. 3.12 (.python-version).",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
+          "name": "classification",
+          "flag": "--classification",
+          "kind": "choice",
+          "required": false,
+          "default": null,
+          "help": "How sensitive its data is.",
+          "choices": [
+            "public",
+            "internal",
+            "confidential",
+            "restricted"
+          ],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
+          "name": "purpose",
+          "flag": "--purpose",
+          "kind": "text",
+          "required": false,
+          "default": null,
+          "help": "What the project is for.",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
+          "name": "dependencies",
+          "flag": "--dependencies",
+          "kind": "list",
+          "required": false,
+          "default": null,
+          "help": "What the package needs, e.g. [\"polars>=1\"].",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
+          "name": "tasks",
+          "flag": "--tasks",
+          "kind": "pairs",
+          "required": false,
+          "default": null,
+          "help": "Project tasks beside lint, format and test, e.g. {\"load\": \"python -m fx_rates\"}; a name of those three replaces it.",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
+          "name": "env",
+          "flag": "--env",
+          "kind": "pairs",
+          "required": false,
+          "default": null,
+          "help": "Variables the project's tasks get: run, lint, format, test and debug; not command, git or uv. No secrets.",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
+          "name": "secrets",
+          "flag": "--secrets",
+          "kind": "pairs",
+          "required": false,
+          "default": null,
+          "help": "Secrets the project asks for: a variable prefix -> a vault profile. A run gets them only once you approve them.",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        }
+      ],
+      "warnings": []
+    },
+    "place": {
+      "fx": {
+        "scope": "fx",
+        "there": false,
+        "holds": 0,
+        "git": false,
+        "warnings": []
+      },
+      "mine": {
+        "scope": "mine",
+        "there": true,
+        "holds": 1,
+        "git": false,
+        "warnings": []
+      },
+      "torn": {
+        "error": {
+          "code": "SCOPE_EXISTS",
+          "message": "scope 'torn' exists",
+          "hint": "See it: toft storage show torn, or pick a free name: torn-2, torn-3, torn-4."
+        }
+      }
+    },
+    "one": {
+      "id": "01K00000000000000000000237",
+      "scope": "scn-extract",
+      "status": "open",
+      "purpose": "Tables by SCN, <b>only new</b> rows",
+      "classification": "internal",
+      "updated_at": "2026-12-22T14:00:00.000+00:00",
+      "kind": "library",
+      "python": {
+        "pinned": "3.12",
+        "venv": "3.12.4"
+      },
+      "packages": [
+        {
+          "name": "httpx",
+          "version": "1.2.3"
+        },
+        {
+          "name": "six",
+          "version": "1.2.3"
+        }
+      ],
+      "outdated": {
+        "run_id": "01K00000000000000000000242",
+        "asked_at": "2026-12-22T14:00:00+00:00",
+        "packages": [
+          {
+            "name": "httpx",
+            "installed": "0.27.0",
+            "newest": "0.28.1"
+          }
+        ]
+      },
+      "git": {
+        "branch": "main",
+        "doing": null,
+        "changed": 5,
+        "unseen": null,
+        "changes": [
+          {
+            "path": "CLAUDE.md",
+            "what": "deleted"
+          },
+          {
+            "path": "README.md",
+            "what": "changed"
+          },
+          {
+            "path": "pyproject.toml",
+            "what": "changed"
+          },
+          {
+            "path": "src/scn_extract/mốc_nước.py",
+            "what": "new"
+          },
+          {
+            "path": "uv.lock",
+            "what": "new"
+          }
+        ],
+        "last": {
+          "id": "a41c9e2",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "subject": "New project from toft's template"
+        }
+      },
+      "last": {
+        "lint": {
+          "task": "lint",
+          "run_id": "01K00000000000000000000241",
+          "operation": "storage.lint",
+          "exit_code": 0,
+          "finished_at": "2026-12-22T14:00:07.000+00:00",
+          "passed": true
+        },
+        "test": {
+          "task": "test",
+          "run_id": "01K00000000000000000000244",
+          "operation": "storage.test",
+          "exit_code": 1,
+          "finished_at": "2026-12-22T14:00:07.000+00:00",
+          "passed": false
+        }
+      },
+      "tasks": [
+        {
+          "name": "extract",
+          "command": "python -m scn_extract",
+          "default": false
+        },
+        {
+          "name": "format",
+          "command": "ruff format .",
+          "default": true
+        },
+        {
+          "name": "lint",
+          "command": "ruff check .",
+          "default": true
+        },
+        {
+          "name": "test",
+          "command": "pytest",
+          "default": true
+        }
+      ],
+      "secrets": [
+        {
+          "name": "DWH",
+          "profile": "erp",
+          "approved": true
+        },
+        {
+          "name": "SFTP",
+          "profile": "partner",
+          "approved": false
+        }
+      ],
+      "port": 24817,
+      "missing": [
+        "agent files",
+        "VS Code"
+      ],
+      "readme": {
+        "name": "README.md",
+        "text": "# scn-extract\n\nReads <script>alert(1)</script> *tables*.\n",
+        "more": false
+      },
+      "warnings": []
+    },
+    "bare": {
+      "id": "01K00000000000000000000238",
+      "scope": "work/rates",
+      "status": "open",
+      "purpose": null,
+      "classification": null,
+      "updated_at": "2026-12-22T14:00:00.000+00:00",
+      "kind": "experiment",
+      "python": {
+        "pinned": "3.12",
+        "venv": null
+      },
+      "packages": null,
+      "outdated": null,
+      "git": null,
+      "last": {
+        "lint": null,
+        "test": null
+      },
+      "tasks": [
+        {
+          "name": "format",
+          "command": "ruff format .",
+          "default": true
+        },
+        {
+          "name": "lint",
+          "command": "ruff check .",
+          "default": true
+        },
+        {
+          "name": "test",
+          "command": "pytest",
+          "default": true
+        }
+      ],
+      "secrets": [],
+      "port": 24818,
+      "missing": [],
+      "readme": {
+        "name": "README.md",
+        "text": "# work/rates\n\nWhat this project is for.\n\nA toft project of kind experiment. Work on it in VS Code; toft itself runs its tasks\nfrom main, each with a clean set of variables, and records the run:\n\n```sh\ntoft storage lint work/rates\ntoft storage format work/rates --check\ntoft storage test work/rates -- -k name\ntoft storage run work/rates TASK\ntoft storage add work/rates polars\ntoft storage sync work/rates\n```\n\n| Folder | What it holds |\n|---|---|\n| `src/rates/` | The package, installed in editable mode in `.venv`. |\n| `tests/` | The tests, run by pytest. |\n| `notebooks/` | Notebooks, run on the project's venv. |\n| `inputs/`, `outputs/` | Data exchanged with toft; their files stay out of git. |\n\nThe tasks are in `pyproject.toml`, under `[tool.toft.tasks]`.\n",
+        "more": false
+      },
+      "warnings": [
+        {
+          "code": "NOT_LOCKED",
+          "message": "work/rates has no uv.lock yet",
+          "hint": "Lock its packages: toft storage lock work/rates"
+        }
+      ]
+    },
+    "torn": {
+      "id": "01K00000000000000000000239",
+      "scope": "torn",
+      "status": "open",
+      "purpose": null,
+      "classification": null,
+      "updated_at": "2026-12-22T14:00:00.000+00:00",
+      "kind": null,
+      "python": {
+        "pinned": "3.12",
+        "venv": null
+      },
+      "packages": null,
+      "outdated": null,
+      "git": null,
+      "last": {
+        "lint": null,
+        "test": null
+      },
+      "tasks": null,
+      "secrets": null,
+      "port": null,
+      "missing": null,
+      "readme": {
+        "name": "README.md",
+        "text": "# torn\n\nWhat this project is for.\n\nA toft project of kind library. Work on it in VS Code; toft itself runs its tasks\nfrom main, each with a clean set of variables, and records the run:\n\n```sh\ntoft storage lint torn\ntoft storage format torn --check\ntoft storage test torn -- -k name\ntoft storage run torn TASK\ntoft storage add torn polars\ntoft storage sync torn\n```\n\n| Folder | What it holds |\n|---|---|\n| `src/torn/` | The package, installed in editable mode in `.venv`. |\n| `tests/` | The tests, run by pytest. |\n| `notebooks/` | Notebooks, run on the project's venv. |\n| `inputs/`, `outputs/` | Data exchanged with toft; their files stay out of git. |\n\nThe tasks are in `pyproject.toml`, under `[tool.toft.tasks]`.\n",
+        "more": false
+      },
+      "warnings": [
+        {
+          "code": "NOT_LOCKED",
+          "message": "torn has no uv.lock yet",
+          "hint": "Lock its packages: toft storage lock torn"
+        },
+        {
+          "code": "BAD_PROJECT",
+          "message": "the project's pyproject.toml: is not valid TOML",
+          "hint": "Fix [tool.toft] in the project's pyproject.toml, then retry."
+        }
+      ]
+    },
+    "gone": {
+      "error": {
+        "code": "SCOPE_NOT_FOUND",
+        "message": "no scope 'scn'",
+        "hint": "See them all: toft storage list"
+      }
+    },
+    "files": {
+      "scope": "scn-extract",
+      "dir": "/home/me/.toft-backups",
+      "entries": [
+        {
+          "name": ".vscode",
+          "kind": "folder",
+          "bytes": null,
+          "entries": 4,
+          "modified": "2026-12-22T14:00:00.000+00:00",
+          "why": null
+        },
+        {
+          "name": "inputs",
+          "kind": "folder",
+          "bytes": null,
+          "entries": 1,
+          "modified": "2026-12-22T14:00:00.000+00:00",
+          "why": null
+        },
+        {
+          "name": "notebooks",
+          "kind": "folder",
+          "bytes": null,
+          "entries": 1,
+          "modified": "2026-12-22T14:00:00.000+00:00",
+          "why": null
+        },
+        {
+          "name": "outputs",
+          "kind": "folder",
+          "bytes": null,
+          "entries": 1,
+          "modified": "2026-12-22T14:00:00.000+00:00",
+          "why": null
+        },
+        {
+          "name": "src",
+          "kind": "folder",
+          "bytes": null,
+          "entries": 1,
+          "modified": "2026-12-22T14:00:00.000+00:00",
+          "why": null
+        },
+        {
+          "name": "tests",
+          "kind": "folder",
+          "bytes": null,
+          "entries": 2,
+          "modified": "2026-12-22T14:00:00.000+00:00",
+          "why": null
+        },
+        {
+          "name": ".editorconfig",
+          "kind": "file",
+          "bytes": 184,
+          "entries": null,
+          "modified": "2026-12-22T14:00:00.000+00:00",
+          "why": null
+        },
+        {
+          "name": ".gitignore",
+          "kind": "file",
+          "bytes": 451,
+          "entries": null,
+          "modified": "2026-12-22T14:00:00.000+00:00",
+          "why": null
+        },
+        {
+          "name": ".python-version",
+          "kind": "file",
+          "bytes": 5,
+          "entries": null,
+          "modified": "2026-12-22T14:00:00.000+00:00",
+          "why": null
+        },
+        {
+          "name": "AGENTS.md",
+          "kind": "file",
+          "bytes": 1217,
+          "entries": null,
+          "modified": "2026-12-22T14:00:00.000+00:00",
+          "why": null
+        },
+        {
+          "name": "CHANGELOG.md",
+          "kind": "file",
+          "bytes": 412,
+          "entries": null,
+          "modified": "2026-12-22T14:00:00.000+00:00",
+          "why": null
+        },
+        {
+          "name": "pyproject.toml",
+          "kind": "file",
+          "bytes": 889,
+          "entries": null,
+          "modified": "2026-12-22T14:00:00.000+00:00",
+          "why": null
+        },
+        {
+          "name": "README.md",
+          "kind": "file",
+          "bytes": 57,
+          "entries": null,
+          "modified": "2026-12-22T14:00:00.000+00:00",
+          "why": null
+        },
+        {
+          "name": "uv.lock",
+          "kind": "file",
+          "bytes": 184,
+          "entries": null,
+          "modified": "2026-12-22T14:00:00.000+00:00",
+          "why": null
+        }
+      ],
+      "total": 14,
+      "more": false,
+      "left_out": 3,
+      "warnings": []
+    },
+    "inner": {
+      "scope": "scn-extract",
+      "dir": "/home/me/.toft-backups",
+      "entries": [
+        {
+          "name": "__init__.py",
+          "kind": "file",
+          "bytes": 31,
+          "entries": null,
+          "modified": "2026-12-22T14:00:00.000+00:00",
+          "why": null
+        }
+      ],
+      "total": 3,
+      "more": true,
+      "left_out": 0,
+      "warnings": []
+    },
+    "runs": {
+      "runs": [
+        {
+          "run_id": "01K00000000000000000000244",
+          "operation": "storage.test",
+          "level": "tenant",
+          "status": "failed",
+          "started": "2026-12-22 14:00:00",
+          "duration": "12ms",
+          "children": 1,
+          "parent": null,
+          "about": "scn-extract",
+          "module": "storage",
+          "runs_in": "main",
+          "environment": null,
+          "opened_by": "script",
+          "notebook": null,
+          "started_at": "2026-12-22T14:00:00.000+00:00",
+          "parent_operation": null
+        },
+        {
+          "run_id": "01K00000000000000000000243",
+          "operation": "storage.test",
+          "level": "tenant",
+          "status": "failed",
+          "started": "2026-12-22 14:00:00",
+          "duration": "12ms",
+          "children": 1,
+          "parent": null,
+          "about": "scn-extract",
+          "module": "storage",
+          "runs_in": "main",
+          "environment": null,
+          "opened_by": "script",
+          "notebook": null,
+          "started_at": "2026-12-22T14:00:00.000+00:00",
+          "parent_operation": null
+        },
+        {
+          "run_id": "01K00000000000000000000242",
+          "operation": "storage.outdated",
+          "level": "tenant",
+          "status": "success",
+          "started": "2026-12-22 14:00:00",
+          "duration": "12ms",
+          "children": 0,
+          "parent": null,
+          "about": "scn-extract",
+          "module": "storage",
+          "runs_in": "main",
+          "environment": null,
+          "opened_by": "script",
+          "notebook": null,
+          "started_at": "2026-12-22T14:00:00.000+00:00",
+          "parent_operation": null
+        },
+        {
+          "run_id": "01K00000000000000000000241",
+          "operation": "storage.lint",
+          "level": "tenant",
+          "status": "success",
+          "started": "2026-12-22 14:00:00",
+          "duration": "12ms",
+          "children": 1,
+          "parent": null,
+          "about": "scn-extract",
+          "module": "storage",
+          "runs_in": "main",
+          "environment": null,
+          "opened_by": "script",
+          "notebook": null,
+          "started_at": "2026-12-22T14:00:00.000+00:00",
+          "parent_operation": null
+        },
+        {
+          "run_id": "01K00000000000000000000240",
+          "operation": "storage.approve_secrets",
+          "level": "tenant",
+          "status": "success",
+          "started": "2026-12-22 14:00:00",
+          "duration": "12ms",
+          "children": 1,
+          "parent": null,
+          "about": "scn-extract",
+          "module": "storage",
+          "runs_in": "main",
+          "environment": null,
+          "opened_by": "script",
+          "notebook": null,
+          "started_at": "2026-12-22T14:00:00.000+00:00",
+          "parent_operation": null
+        },
+        {
+          "run_id": "01K00000000000000000000236",
+          "operation": "storage.create",
+          "level": "tenant",
+          "status": "success",
+          "started": "2026-12-22 14:00:00",
+          "duration": "12ms",
+          "children": 1,
+          "parent": null,
+          "about": "scn-extract",
+          "module": "storage",
+          "runs_in": "main",
+          "environment": null,
+          "opened_by": "script",
+          "notebook": null,
+          "started_at": "2026-12-22T14:00:00.000+00:00",
+          "parent_operation": null
+        }
+      ],
+      "more": false,
+      "warnings": []
+    },
+    "reset": {
+      "operation": "storage.project_reset",
+      "ended": true,
+      "run_id": "01K00000000000000000000245",
+      "progress": null,
+      "can_cancel": false,
+      "status": "success",
+      "report": {
+        "scope": "scn-extract",
+        "dry_run": true,
+        "removed": [
+          ".venv"
+        ]
+      },
+      "cut": {},
+      "errors": [],
+      "warnings": []
+    },
+    "update": {
+      "operation": "storage.project_update",
+      "ended": true,
+      "run_id": "01K00000000000000000000246",
+      "progress": null,
+      "can_cancel": false,
+      "status": "success",
+      "report": {
+        "scope": "scn-extract",
+        "dry_run": true,
+        "added": [
+          {
+            "part": "agent files",
+            "file": "CLAUDE.md"
+          }
+        ],
+        "by_hand": [
+          {
+            "part": "VS Code",
+            "file": ".vscode/tasks.json"
+          }
+        ]
+      },
+      "cut": {},
+      "errors": [],
+      "warnings": [
+        {
+          "code": "UPDATE_BY_HAND",
+          "message": "the VS Code of the template can't be added to scn-extract's .vscode/tasks.json without changing a line of it",
+          "hint": "Add it by hand, as a new project has it (toft storage create NAME --kind project makes one to copy from); its table is written inline or with dotted keys."
+        }
+      ]
+    },
+    "failed": {
+      "operation": "storage.test",
+      "ended": true,
+      "run_id": "01K00000000000000000000244",
+      "progress": null,
+      "can_cancel": false,
+      "status": "failed",
+      "report": {},
+      "cut": {},
+      "errors": [
+        {
+          "code": "TASK_FAILED",
+          "message": "task test of scn-extract exited with code 1",
+          "hint": "Its output is above; fix it, then run it again: toft storage run scn-extract test",
+          "field": null
+        }
+      ],
+      "warnings": []
+    },
+    "refused": {
+      "operation": "storage.test",
+      "ended": true,
+      "run_id": "01K00000000000000000000247",
+      "progress": null,
+      "can_cancel": false,
+      "status": "failed",
+      "report": {},
+      "cut": {},
+      "errors": [
+        {
+          "code": "SECRET_NOT_APPROVED",
+          "message": "scn-extract asks for secrets not approved as they are now: SFTP",
+          "hint": "Check its [tool.toft.secrets], then approve them: toft storage approve_secrets scn-extract. To run it without them, remove [tool.toft.secrets] from its pyproject.toml.",
+          "field": null
+        }
+      ],
+      "warnings": []
+    }
+  },
+  "runtimes": {
+    "list": {
+      "store_large_at": 2147483648,
+      "runtimes": [
+        {
+          "name": "default",
+          "scope": "runtimes/default",
+          "status": "ready",
+          "made_by": "manual",
+          "made_for": null,
+          "features": [
+            "db"
+          ],
+          "packages": [],
+          "toft_version": "0.1.0",
+          "built_at": "2026-12-07T10:00:00+00:00",
+          "expires_at": null,
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "last_used_at": null,
+          "last_error_code": null,
+          "owner": null,
+          "is_default": true,
+          "findings": []
+        },
+        {
+          "name": "dev",
+          "scope": "runtimes/dev",
+          "status": "ready",
+          "made_by": "manual",
+          "made_for": null,
+          "features": [
+            "db"
+          ],
+          "packages": [
+            "polars==1.9.0"
+          ],
+          "toft_version": "0.1.0",
+          "built_at": "2026-12-07T10:00:00+00:00",
+          "expires_at": null,
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "last_used_at": null,
+          "last_error_code": null,
+          "owner": null,
+          "is_default": false,
+          "findings": [
+            {
+              "kind": "warning",
+              "code": "RUNTIME_STALE",
+              "message": "plugins/db changed",
+              "hint": "Rebuild it: toft runtimes reset dev (its next use syncs it first anyway)",
+              "fixes": [
+                {
+                  "command": "toft --tenant yard runtimes reset dev",
+                  "operation": "runtimes.reset",
+                  "level": "yard",
+                  "values": {
+                    "name": "dev"
+                  },
+                  "fill": [],
+                  "only_answers": false,
+                  "changes": true,
+                  "folder": false,
+                  "checkout": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "old",
+          "scope": "runtimes/old",
+          "status": "expired",
+          "made_by": "manual",
+          "made_for": null,
+          "features": [
+            "db"
+          ],
+          "packages": [],
+          "toft_version": "0.1.0",
+          "built_at": "2026-12-07T10:00:00+00:00",
+          "expires_at": "2026-12-23T02:00:00+00:00",
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "last_used_at": null,
+          "last_error_code": null,
+          "owner": null,
+          "is_default": false,
+          "findings": [
+            {
+              "kind": "warning",
+              "code": "RUNTIME_EXPIRED",
+              "message": "it expired on 2026-12-20, so no call picks it",
+              "hint": "See what it removes: toft runtimes gc --dry-run; then: toft runtimes gc. To keep it, rebuild it: toft runtimes reset old",
+              "fixes": [
+                {
+                  "command": "toft --tenant yard runtimes gc --dry-run",
+                  "operation": null,
+                  "level": "yard",
+                  "values": null,
+                  "fill": [],
+                  "only_answers": true,
+                  "changes": true,
+                  "folder": false,
+                  "checkout": false
+                },
+                {
+                  "command": "toft --tenant yard runtimes gc",
+                  "operation": "runtimes.gc",
+                  "level": "yard",
+                  "values": {},
+                  "fill": [],
+                  "only_answers": false,
+                  "changes": true,
+                  "folder": false,
+                  "checkout": false
+                },
+                {
+                  "command": "toft --tenant yard runtimes reset old",
+                  "operation": "runtimes.reset",
+                  "level": "yard",
+                  "values": {
+                    "name": "old"
+                  },
+                  "fill": [],
+                  "only_answers": false,
+                  "changes": true,
+                  "folder": false,
+                  "checkout": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "pipeline-sales",
+          "scope": "runtimes/pipeline-sales",
+          "status": "ready",
+          "made_by": "pipeline",
+          "made_for": "draft:sales",
+          "features": [
+            "db"
+          ],
+          "packages": [],
+          "toft_version": "0.1.0",
+          "built_at": "2026-12-07T10:00:00+00:00",
+          "expires_at": null,
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "last_used_at": null,
+          "last_error_code": null,
+          "owner": {
+            "name": "sales",
+            "state": "draft"
+          },
+          "is_default": false,
+          "findings": []
+        }
+      ],
+      "warnings": []
+    },
+    "count": {
+      "runtimes": 4,
+      "found": 2,
+      "bytes": 0,
+      "left": 5,
+      "warnings": []
+    },
+    "one": {
+      "default": {
+        "name": "default",
+        "scope": "runtimes/default",
+        "status": "ready",
+        "made_by": "manual",
+        "made_for": null,
+        "features": [
+          "db"
+        ],
+        "packages": [],
+        "toft_version": "0.1.0",
+        "built_at": "2026-12-07T10:00:00+00:00",
+        "expires_at": null,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "last_used_at": null,
+        "last_error_code": null,
+        "owner": null,
+        "is_default": true,
+        "definition": "toft_version = \"0.1.0\"  # runtimes/default/runtime.toml\n",
+        "installed": [
+          {
+            "name": "toft",
+            "version": "1.2.3"
+          }
+        ],
+        "recent_runs": [],
+        "built": true,
+        "expires_after_days": null,
+        "python": "3.12",
+        "source": "~/src/toft",
+        "stale": [],
+        "findings": [],
+        "warnings": []
+      },
+      "dev": {
+        "name": "dev",
+        "scope": "runtimes/dev",
+        "status": "ready",
+        "made_by": "manual",
+        "made_for": null,
+        "features": [
+          "db"
+        ],
+        "packages": [
+          {
+            "package": "polars==1.9.0",
+            "lock": "pinned"
+          }
+        ],
+        "toft_version": "0.1.0",
+        "built_at": "2026-12-07T10:00:00+00:00",
+        "expires_at": null,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "last_used_at": null,
+        "last_error_code": null,
+        "owner": null,
+        "is_default": false,
+        "definition": "toft_version = \"0.1.0\"  # runtimes/dev/runtime.toml\n",
+        "installed": [
+          {
+            "name": "toft",
+            "version": "1.2.3"
+          },
+          {
+            "name": "polars",
+            "version": "1.2.3"
+          }
+        ],
+        "recent_runs": [],
+        "built": true,
+        "expires_after_days": null,
+        "python": "3.12",
+        "source": "~/src/toft",
+        "stale": [
+          "plugins/db"
+        ],
+        "findings": [
+          {
+            "kind": "warning",
+            "code": "RUNTIME_STALE",
+            "message": "plugins/db changed",
+            "hint": "Rebuild it: toft runtimes reset dev (its next use syncs it first anyway)",
+            "fixes": [
+              {
+                "command": "toft --tenant yard runtimes reset dev",
+                "operation": "runtimes.reset",
+                "level": "yard",
+                "values": {
+                  "name": "dev"
+                },
+                "fill": [],
+                "only_answers": false,
+                "changes": true,
+                "folder": false,
+                "checkout": false
+              }
+            ]
+          }
+        ],
+        "warnings": []
+      }
+    },
+    "gone": {
+      "error": {
+        "code": "RUNTIME_NOT_FOUND",
+        "message": "no runtime is named 'devv'",
+        "hint": "Did you mean dev? Make it: toft runtimes create devv; see them all: toft runtimes list"
+      }
+    },
+    "sizes": {
+      "runtimes": {
+        "runtimes/default": {
+          "bytes": 1048576,
+          "sized_at": "2026-12-22T14:00:00.000+00:00",
+          "size_problem": null
+        },
+        "runtimes/dev": {
+          "bytes": 209715200,
+          "sized_at": "2026-12-22T14:00:00.000+00:00",
+          "size_problem": null
+        },
+        "runtimes/old": {
+          "bytes": 0,
+          "sized_at": "2026-12-22T14:00:00.000+00:00",
+          "size_problem": null
+        },
+        "runtimes/pipeline-sales": {
+          "bytes": 0,
+          "sized_at": "2026-12-22T14:00:00.000+00:00",
+          "size_problem": null
+        }
+      },
+      "store": {
+        "scope": "runtimes/store",
+        "bytes": 3221225472,
+        "sized_at": "2026-12-22T14:00:00.000+00:00",
+        "size_problem": null
+      },
+      "left": 0,
+      "warnings": []
+    },
+    "resetting": {
+      "now": {
+        "operation": "runtimes.reset",
+        "ended": false,
+        "run_id": "01K00000000000000000000248",
+        "progress": null,
+        "can_cancel": false,
+        "warnings": []
+      },
+      "cancel": {
+        "error": {
+          "code": "NOT_CANCELLABLE",
+          "message": "run 01K00000000000000000000248 (runtimes.reset) can't be cancelled: a runtime that is changed only in part is broken.",
+          "hint": "It ends by itself. Follow it: toft runs log 01K00000000000000000000248"
+        }
+      }
     }
   }
 }

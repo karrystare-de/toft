@@ -233,7 +233,7 @@ def test_no_module_may_take_the_name_of_a_command_of_toft_s_own(name):
     groups: a module of that name would make every command fail to parse."""
     e = refused(ModuleSpec(name, ModuleConfig, ()), "MODULE_NAME_RESERVED")
     assert f"toft {name}" in e.message and "another name" in e.hint
-    assert set(CLI_COMMANDS) == {"completion", "doctor", "console"}
+    assert set(CLI_COMMANDS) == {"completion", "doctor", "console", "use"}
 
 
 @pytest.mark.parametrize(

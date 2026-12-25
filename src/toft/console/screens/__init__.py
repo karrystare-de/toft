@@ -17,20 +17,24 @@ from toft.console.screens import (
     library,
     notebooks,
     pipelines,
+    projects,
     promote,
     queries,
     runs,
+    runtimes,
     search,
     storage,
     tasks,
     tenants,
     tools,
+    use,
     vault,
 )
 from toft.console.screens.base import Action, Asked, Place, Route
 
 ROUTES: tuple[Route, ...] = (
     *runs.ROUTES,
+    *runtimes.ROUTES,
     *again.ROUTES,
     *artifacts.ROUTES,
     *documents.ROUTES,
@@ -44,6 +48,7 @@ ROUTES: tuple[Route, ...] = (
     *library.ROUTES,
     *notebooks.ROUTES,
     *pipelines.ROUTES,
+    *projects.ROUTES,
     *queries.ROUTES,
     *storage.ROUTES,
     *tasks.ROUTES,
@@ -51,6 +56,7 @@ ROUTES: tuple[Route, ...] = (
     *tenants.ROUTES,
     *promote.ROUTES,
     *tools.ROUTES,
+    *use.ROUTES,
     *vault.ROUTES,
 )
 
