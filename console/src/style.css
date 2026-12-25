@@ -318,6 +318,18 @@ mark { padding: 0 1px; border-radius: 2px; background: #ffe9a8; color: inherit; 
 .note { padding: 8px 12px; border-radius: 8px; background: #e5f4ea; color: #14522d; overflow-wrap: anywhere; }
 .folders a { overflow-wrap: anywhere; }
 
+/* the trash */
+.trash-list .trash-entry td { white-space: nowrap; }
+.trash-list .trash-entry td:first-child { min-width: 200px; white-space: normal; overflow-wrap: anywhere; }
+.trash-refused > td { background: #fff6f5; }
+.trash-asked .row { align-self: stretch; }
+.trash-asked .labelled { flex: 1 1 260px; white-space: nowrap; }
+.trash-asked input { min-width: 0; }
+.confirm .trash-going { display: flex; flex-direction: column; gap: 3px; max-height: 210px; margin: 0; padding: 8px 10px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); font-size: 12.5px; list-style: none; }
+.trash-going li { display: flex; justify-content: space-between; gap: 10px; }
+.trash-going li span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.trash-going li span + span { white-space: nowrap; }
+
 /* an artifact */
 .stack.double-card { flex: 2 1 460px; gap: 14px; min-width: 0; }
 .stack.double-card > .card { flex: none; }

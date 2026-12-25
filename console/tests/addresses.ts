@@ -175,6 +175,10 @@ export const SAMPLES: Record<string, { at: string; typed?: Record<string, string
   'storage/usage': { at: 'storage/usage', answers: { [`${STORAGE}/scopes`]: REAL.storage.scopes } },
   'storage/doctor': { at: 'storage/doctor', answers: { [`${STORAGE}/doctor`]: { look: { ...LOOK, doctors: LOOK.doctors.map((each) => ({ ...each, issues: Array.from({ length: 30 }, () => each.issues).flat() })) } } } },
   'storage/backups': { at: 'storage/backups', answers: { [`${STORAGE}/backups`]: { ...REAL.storage.backups, backups: Array.from({ length: 60 }, (_, at) => ({ ...REAL.storage.backups.backups[0], name: `b${at}` })) } } },
+  'storage/trash': {
+    at: 'storage/trash', typed: { text: 'o' },
+    answers: { [`${STORAGE}/trash`]: { ...REAL.trash.list, trash: Array.from({ length: 60 }, (_, at) => ({ ...REAL.trash.list.trash[at % 3], trash_id: `T${at}` })), more: true }, [`${STORAGE}/trash/emptying`]: REAL.trash.emptying },
+  },
   'storage/scopes/:scope': {
     at: 'storage/scopes/sales', typed: { name: 'o' },
     answers: { [`${STORAGE}/scopes/sales`]: REAL.storage.scope.sales, [`${STORAGE}/scopes/sales/files`]: { ...REAL.storage.files.top, more: true } },
