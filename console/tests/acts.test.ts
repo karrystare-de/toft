@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import lab from '../public/lab.js?raw'
 import { type Act, ACTS, ALONE, HANDED, HARMS, LEVELS, MENU, SHARED, SHELL, TABLE } from '../src/acts'
 import { shownKeys } from '../src/keys'
-import { KEY_OF_WORDS, literalsOf, wordsKey, written } from './buttons'
+import { BROWSERS, KEY_OF_WORDS, literalsOf, wordsKey, written } from './buttons'
 
 // not `?raw`: once this file is in vitest's cache, a change of the design alone has Vite refuse it, outside console/
 const design = readFileSync(join(__dirname, '../../docs/superpowers/specs/2026-12-13-toft-design.md'), 'utf-8')
@@ -38,14 +38,6 @@ const OTHERS: [row: string, ...acts: (keyof typeof SHARED)[]][] = [
   ['Restore,', 'restore'], ['Compare,', 'compare'], ['Dry run,', 'dryRun'], ['Cancel what runs,', 'stop', 'stopReading'], ['Open its run;', 'openRun', 'openInCode'],
   ['Test code;', 'test', 'check'], ['Go on with mine;', 'mine', 'other', 'discard'], ['Save as a preset', 'savePreset'], ['Previous;', 'previous', 'next', 'newest'],
   ['Show everything', 'everything'], ['Columns;', 'columns', 'view', 'pickNone'], ['Filters:', 'kind', 'type', 'status', 'stage', 'level', 'when'],
-]
-/** What the browser does with a key wherever its reader is, or in a text. Alt+D goes to its address and
- * Alt+E and Alt+F open its menu only where a page leaves them; Alt+I it keeps in a text of several
- * lines, where the page hears no key after it (tried in Edge, 2026-12-25). */
-const BROWSERS = [
-  'Ctrl+N', 'Ctrl+T', 'Ctrl+W', 'Ctrl+Shift+N', 'Ctrl+Shift+T', 'Ctrl+Shift+W', 'Ctrl+Tab', 'Ctrl+Shift+Tab', 'Ctrl+PageUp', 'Ctrl+PageDown', 'Tab', 'Shift+Tab',
-  'F3', 'F5', 'F7', 'F11', 'F12', 'Ctrl+R', 'Ctrl+Shift+R', 'Ctrl+Shift+I', 'Ctrl+Shift+J', 'Ctrl+Shift+C', 'Ctrl+C', 'Ctrl+V', 'Ctrl+X', 'Ctrl+A', 'Ctrl+P', 'Ctrl+J', 'Ctrl+H',
-  'Ctrl+L', 'Ctrl+D', 'Ctrl+O', 'Ctrl+U', 'Ctrl+G', 'Ctrl+0', 'Alt+F4', 'Alt+Tab', 'Alt+Space', 'Alt+Home', 'Alt+I',
 ]
 
 describe('the keys', () => {

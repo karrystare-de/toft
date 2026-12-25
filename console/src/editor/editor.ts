@@ -11,7 +11,7 @@ import {
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
 import { Compartment, EditorState, type Extension, StateEffect, StateField, type Text } from '@codemirror/state'
 import {
-  EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers,
+  EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, type KeyBinding, keymap, lineNumbers,
 } from '@codemirror/view'
 import { type At, box as sqlBox, type Chosen, chosenNow, markWrong, type Part, partOf, send } from './box'
 import { diagrams } from './diagrams'
@@ -109,6 +109,10 @@ const colours = (doc: Text): Extension => [leftOut, marks.of(marksFor(tooLong(do
   return without === startState.field(leftOut) ? null : { effects: [says.of(without), marks.reconfigure(marksFor(without))] }
 })]
 
+/** Those of CodeMirror's own that the page or the browser has an act for: Alt+U and Ctrl+U take a selection
+ * back and forth, and Ctrl+K on a Mac cuts a line's end. */
+const NOT_OURS = ['Alt-u', 'Mod-u', 'Ctrl-k']
+const ours = (all: readonly KeyBinding[]) => all.filter(({ key, mac }) => !NOT_OURS.includes(key ?? mac ?? ''))
 // Tab leaves the editor, as it does any other field. Alt with an arrow to the side is the
 // browser's way back, so the editor doesn't take it.
 const keys = keymap.of([
@@ -119,9 +123,7 @@ const keys = keymap.of([
   { key: 'Alt-ArrowDown', run: moveLineDown, shift: copyLineDown },
   { key: 'Shift-Mod-k', run: deleteLine },
   { key: 'Escape', run: simplifySelection },
-  ...searchKeymap,
-  ...historyKeymap,
-  ...standardKeymap,
+  ...ours([...searchKeymap, ...historyKeymap, ...standardKeymap]),
 ])
 
 /** What is looked for in a text is no more for the browser to keep than the text is: see

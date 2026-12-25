@@ -62,3 +62,12 @@ export const KEY_OF_WORDS: [keys: string, words: RegExp][] = [
 ]
 /** The key that a button with these words has, when the table has one for them. */
 export const wordsKey = (said: string): string | undefined => KEY_OF_WORDS.find(([, words]) => words.test(said))?.[0]
+
+/** What the browser does with a key wherever its reader is, or in a text. Alt+D goes to its address and
+ * Alt+E and Alt+F open its menu only where a page leaves them; Alt+I it keeps in a text of several
+ * lines, where the page hears no key after it (tried in Edge, 2026-12-25). */
+export const BROWSERS = [
+  'Ctrl+N', 'Ctrl+T', 'Ctrl+W', 'Ctrl+Shift+N', 'Ctrl+Shift+T', 'Ctrl+Shift+W', 'Ctrl+Tab', 'Ctrl+Shift+Tab', 'Ctrl+PageUp', 'Ctrl+PageDown', 'Tab', 'Shift+Tab',
+  'F3', 'F5', 'F7', 'F11', 'F12', 'Ctrl+R', 'Ctrl+Shift+R', 'Ctrl+Shift+I', 'Ctrl+Shift+J', 'Ctrl+Shift+C', 'Ctrl+C', 'Ctrl+V', 'Ctrl+X', 'Ctrl+A', 'Ctrl+P', 'Ctrl+J', 'Ctrl+H',
+  'Ctrl+L', 'Ctrl+D', 'Ctrl+O', 'Ctrl+U', 'Ctrl+G', 'Ctrl+0', 'Alt+F4', 'Alt+Tab', 'Alt+Space', 'Alt+Home', 'Alt+I',
+]

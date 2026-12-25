@@ -1,12 +1,12 @@
 // The sheet of keys (F1, and ? where nothing is typed): what it says is what works where the focus
 // is, in the buttons' own words, and it goes away and gives the focus back.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { focusedNow, keysNow, shownKeys } from '../src/keys'
+import { keysNow, shownKeys } from '../src/keys'
 import { onTop } from '../src/modal'
 import { addresses } from './addresses'
 import { saysOf } from './buttons'
 import { later, open, settled, type ShownPage } from './page'
-import { FURTHER, leave, type State } from './states'
+import { FURTHER, into, leave, PARTS, type State } from './states'
 
 afterEach(leave)
 const SHEET = '.key-sheet'
@@ -143,17 +143,9 @@ describe('it says', () => {
     await page.press('F1')
     expect(JSON.stringify(said(page))).not.toMatch(/uv command|Close the menu/)
   })
-  const IN: [name: string, state: string, box: string][] = [
-    ['In the rows', 'the rows of a query', '[role=grid]'], ['In the graph', 'graph', '.graph'], ['On the board', 'tasks', '.board a'], ['On the board', 'a card that is picked up with the keys', ''],
-    ['In the diagram', 'pipelines/:name', '.steps-box button[tabindex="0"]'], ['In the SQL', 'queries/:name', '.sql'], ['In the text', 'documents/:id', '.editor'],
-    ['In the list', 'what supersedes an artifact', '[role=combobox]'], ['In the list', 'Ctrl+K', ''],
-  ]
-  it.each(IN)('%s the keys that it takes itself, before any other (%s)', async (name, state, box) => {
+  it.each(PARTS)('%s the keys that it takes itself, before any other (%s)', async (name, state, box) => {
     const page = await shown(state)
-    const [found] = page.all(box || 'nothing')
-    const place = found?.shadowRoot?.querySelector<HTMLElement>('.cm-content') ?? found
-    if (box) place?.focus()
-    const at = focusedNow()
+    const at = into(page, box)
     if (at?.matches('.cm-content')) await page.press('Ctrl+End', at) // no line goes above the first
     expect(at, 'the focus').not.toBe(document.body)
     const group = keysNow().find((one) => one.name === name)

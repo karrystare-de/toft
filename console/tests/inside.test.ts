@@ -1,13 +1,15 @@
 // What a key does by where the focus is, on every page of the console: Del takes the page's own thing
-// from the page's head alone.
+// from the page's head alone, and what takes keys itself leaves the page those that the sheet says.
+import { EditorView, type KeyBinding, keymap } from '@codemirror/view'
 import { afterEach, expect, it, vi } from 'vitest'
+import { type Act, ACTS } from '../src/acts'
 import type * as Keys from '../src/keys'
 import { focusedNow, keysNow } from '../src/keys'
 import { onTop } from '../src/modal'
 import { addresses } from './addresses'
-import { saysOf } from './buttons'
+import { BROWSERS, saysOf } from './buttons'
 import { later, open, settled, type ShownPage } from './page'
-import { FURTHER, leave, type State } from './states'
+import { FURTHER, into, leave, PARTS, type State } from './states'
 import { instead, live, parts } from './watched'
 
 vi.mock('../src/keys', async (original) => (await import('./watched')).watching(await original<typeof Keys>()))
@@ -83,4 +85,58 @@ it.each(STATES)('$name: Del is the page’s only where the page’s own thing ha
 })
 it('and works from all of that', () => {
   expect(Object.fromEntries([...took].map(([file, names]) => [file, [...names].sort()]))).toEqual(HEADS)
+})
+
+// -- the parts that take keys themselves -----------------------------------------------------------
+
+/** `Alt+U` as a keyboard sends it. */
+function sent(keys: string): KeyboardEventInit {
+  const held = keys.split(/(?<=.)\+/)
+  const key = held.pop() ?? ''
+  const letter = /^[A-Z]$/.test(key)
+  return {
+    key: letter && !held.includes('Shift') ? key.toLowerCase() : key === 'Space' ? ' ' : key, code: letter ? `Key${key}` : /^\d$/.test(key) ? `Digit${key}` : key, keyCode: key.length === 1 ? key.charCodeAt(0) : 0,
+    altKey: held.includes('Alt'), ctrlKey: held.includes('Ctrl'), shiftKey: held.includes('Shift'),
+  } as KeyboardEventInit
+}
+const HOT = /^(Shift\+)?(Ctrl|Alt)\+|^F\d+$/
+const KEYS = [...new Set<string>(Object.values(ACTS))].filter((keys) => HOT.test(keys))
+it.each(PARTS)('%s the page’s keys that the sheet says do their act, and it takes no other of them (%s)', async (name, state, box) => {
+  const found = STATES.find((one) => one.name === state || 'path' in one && one.path === state) as State
+  const page = await there(found)
+  expect(into(page, box), 'the focus').not.toBe(document.body)
+  const groups = keysNow()
+  const inside = groups.find((one) => one.name === name)?.lines.flatMap(({ keys }) => keys.split(' | ')) ?? []
+  const said = groups.filter((one) => one.name !== name).flatMap(({ lines }) => lines.flatMap(({ keys, joined }) => (joined ? ['Alt+1'] : keys.split(' | ')))).filter((keys) => HOT.test(keys))
+  expect(inside.length * said.length, 'keys of it, and of the page').toBeGreaterThan(0)
+  const wrong: string[] = []
+  for (const keys of KEYS.filter((one) => !inside.includes(one))) {
+    const { acts, taken } = pressing(sent(keys))
+    if (said.includes(keys) && !(acts.length === 1 && ACTS[acts[0] as Act] === keys)) wrong.push(`${keys} does ${acts.join() || 'nothing'}`)
+    else if (taken && !acts.length) wrong.push(`${keys} is taken, and does nothing of the page`)
+  }
+  expect(wrong).toEqual([])
+})
+
+/** The keys of one binding of CodeMirror's, by the console's names: on a Mac, or elsewhere. */
+function keysOfOne({ key, mac, linux, win, shift }: KeyBinding, onMac: boolean): string[] {
+  const names = onMac ? [mac ?? key] : [key, linux, win].map((one) => one?.replace('Mod', 'Ctrl'))
+  return names.filter((one): one is string => !!one && !/Mod|Meta|Cmd/.test(one)).flatMap((one) => {
+    const held = one.split(/-(?!$)/)
+    const last = held.pop() ?? ''
+    const plain = (more: string[]) => [...['Ctrl', 'Alt', 'Shift'].filter((mod) => [...held, ...more].includes(mod)), last.length === 1 ? last.toUpperCase() : last].join('+')
+    return [plain(/^[A-Z]$/.test(last) ? ['Shift'] : []), ...(shift ? [plain(['Shift'])] : [])]
+  })
+}
+it.each(PARTS.filter(([, , box]) => /^\.(sql|editor)$/.test(box)))('%s CodeMirror has no key of the page or the browser, unless its lines name it (%s)', async (name, state, box) => {
+  const page = await there(STATES.find((one) => 'path' in one && one.path === state) as State)
+  const view = EditorView.findFromDOM(into(page, box) as HTMLElement)
+  const lines = keysNow().find((one) => one.name === name)?.lines.flatMap(({ keys }) => keys.split(' | ')) ?? []
+  const all = view?.state.facet(keymap).flat() ?? []
+  const itsOn = (mac: boolean) => [...new Set(all.flatMap((one) => keysOfOne(one, mac)))].filter((keys) => HOT.test(keys) && !lines.includes(keys))
+  expect(all.length).toBeGreaterThan(20)
+  // all of it, as in any field; and what the browser's own search does with them, in the text
+  expect(itsOn(false).filter((keys) => [...KEYS, ...BROWSERS].includes(keys)).sort()).toEqual(['Ctrl+A', 'Ctrl+G', 'F3'])
+  // a word back or on, as in every text on a Mac
+  expect(itsOn(true).filter((keys) => KEYS.includes(keys)).sort()).toEqual(['Alt+ArrowLeft', 'Alt+ArrowRight'])
 })

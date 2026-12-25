@@ -2,6 +2,7 @@
 // what is picked. The buttons of `addresses.ts` open the rest.
 import { EditorView } from '@codemirror/view'
 import { vi } from 'vitest'
+import { focusedNow } from '../src/keys'
 import { pageIn } from '../src/levels'
 import { changed } from '../src/notices'
 import { forget } from '../src/screens/designs/starting'
@@ -204,3 +205,17 @@ export const FURTHER: State[] = [
   { name: 'the sheet of keys', address: '/l/acme/runs', answers: {}, go: (page) => page.press('F1') },
   { name: 'a page beside another', address: '/l/acme/runs', answers: {}, go: async () => { beside.value = { level: 'acme', place: pageIn('acme', 'sessions') }; await settled() } },
 ]
+
+/** Each part of a page that takes keys itself (`usePartKeys`): its name, a state that has it, and where
+ * the focus goes in it; none where it has the focus already. */
+export const PARTS: [name: string, state: string, box: string][] = [
+  ['In the rows', 'the rows of a query', '[role=grid]'], ['In the graph', 'graph', '.graph'], ['On the board', 'tasks', '.board a'], ['On the board', 'a card that is picked up with the keys', ''],
+  ['In the diagram', 'pipelines/:name', '.steps-box button[tabindex="0"]'], ['In the SQL', 'queries/:name', '.sql'], ['In the text', 'documents/:id', '.editor'],
+  ['In the list', 'what supersedes an artifact', '[role=combobox]'], ['In the list', 'Ctrl+K', ''],
+]
+/** The focus goes into `box`: what has it then. */
+export function into(page: ShownPage, box: string): Element | null {
+  const [found] = page.all(box || 'nothing')
+  if (box) (found?.shadowRoot?.querySelector<HTMLElement>('.cm-content') ?? found)?.focus()
+  return focusedNow()
+}
