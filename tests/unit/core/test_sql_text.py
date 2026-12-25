@@ -24,7 +24,6 @@ from toft.core.sql_text import (
     SQLITE,
     UnendedSql,
     bind_names,
-    called_at,
     certain_binds,
     is_name,
     letters_in,
@@ -32,7 +31,6 @@ from toft.core.sql_text import (
     names_of,
     psycopg_at,
     refused_sql,
-    sign_at,
     sql_tokens,
     without_end,
 )
@@ -313,18 +311,12 @@ def test_a_name_of_no_known_place_is_said_without_a_line(name, said):
     assert e.at is None and e.message == said
 
 
-def test_the_name_or_the_sign_that_stands_at_a_letter():
+def test_the_name_that_starts_at_a_letter():
     sql = "SELECT O.\"Regin\", 'x' - 1 - (a // b) FROM t -- a - b"
     there = name_at(sql, DUCKDB, 7)
     assert there and there.parts == ("o", "regin") and sql[there.start : there.end] == 'O."Regin"'
     for nowhere in (None, 6, 8, 9, 18, len(sql) - 5, len(sql) + 3):
         assert name_at(sql, DUCKDB, nowhere) is None
-    first, second = sql.index("- 1"), sql.index("- (")
-    assert sign_at(sql, DUCKDB, "-", first, first) == first
-    assert sign_at(sql, DUCKDB, "-", second, len(sql)) == second
-    assert sign_at(sql, DUCKDB, "//", second, len(sql)) == sql.index("//")
-    assert sign_at(sql, DUCKDB, "-", 7, len(sql)) is None  # two of them: which one is not known
-    assert sign_at(sql, DUCKDB, "-", sql.index("//"), len(sql)) is None  # in a comment
 
 
 def test_a_word_that_history_would_hide_is_not_said():
@@ -423,8 +415,6 @@ def test_the_names_of_a_text():
         ("from", "FROM", False),
         ("t", "t", False),
     ]
-    assert called_at(sql, SQLITE, sql.index("foo")) and not called_at(sql, SQLITE, 7)
-    assert not called_at(sql, SQLITE, None)
 
 
 @pytest.mark.parametrize(

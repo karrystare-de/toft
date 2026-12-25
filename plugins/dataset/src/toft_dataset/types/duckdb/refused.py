@@ -34,7 +34,7 @@ from toft.core.sql_text import (
     name_at,
     names_of,
     refused_sql,
-    sign_at,
+    sql_tokens,
 )
 from toft_dataset.refs import TableRef, listed
 
@@ -164,11 +164,19 @@ def _place(con: Stoppable[Any], sql: str, data: Mapping[str, Any], name: str) ->
         return at if not _calls_a_macro(con, sql) else None
     written = _WRITTEN_AS.get(name.casefold(), name)
     if _SIGN.fullmatch(written):  # its place, or that of all it stands in: `id % note`
-        return sign_at(sql, DUCKDB, written, at, end)
+        return _sign(sql, written, at, end)
     there = name_at(sql, DUCKDB, at)
     # of `o.regin` it says `regin`, and of `x.id` that there is no `x`
     named = there and f".{written.casefold()}." in f".{'.'.join(there.parts)}."
     return at if named else None
+
+
+def _sign(sql: str, sign: str, start: int, end: int) -> int | None:
+    """Where `sign` (`-`, `//`) stands in `sql` from letter `start`: there, or else the one time
+    that it does before `end`."""
+    signs = [token.start for token in sql_tokens(sql, DUCKDB) if token.kind == "other"]
+    found = [at for at in signs if sql.startswith(sign, at) and (at == start or start < at < end)]
+    return found[0] if start in found or len(found) == 1 else None
 
 
 def _location(data: Mapping[str, Any]) -> tuple[int | None, int]:

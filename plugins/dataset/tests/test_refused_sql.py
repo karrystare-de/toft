@@ -12,6 +12,7 @@ import pytest
 from toft.core import sql_text
 from toft.core.errors import ErrorCategory, Place
 from toft_dataset.types.duckdb import engine
+from toft_dataset.types.duckdb import refused as refused_words
 
 from .conftest import as_json, error, ok, orders, write
 from .test_sql import with_lakes
@@ -282,3 +283,13 @@ def test_what_toft_has_no_sentence_for_names_its_kind_alone(lakes):
 def test_a_name_that_is_wrong_at_several_places_is_marked_at_the_first(lakes):
     e = refused(lakes, f"SELECT id, id AS x {SALES} WHERE nope = 1 AND nope = 2", "NO_SUCH_COLUMN")
     assert e.at == Place(1, 44, 4)
+
+
+def test_a_sign_is_found_in_what_it_joins_when_there_is_one_of_it():
+    sql = "SELECT O.\"Regin\", 'x' - 1 - (a // b) FROM t -- a - b"
+    first, second = sql.index("- 1"), sql.index("- (")
+    assert refused_words._sign(sql, "-", first, first) == first
+    assert refused_words._sign(sql, "-", second, len(sql)) == second
+    assert refused_words._sign(sql, "//", second, len(sql)) == sql.index("//")
+    assert refused_words._sign(sql, "-", 7, len(sql)) is None  # two of them: which one is not known
+    assert refused_words._sign(sql, "-", sql.index("//"), len(sql)) is None  # in a comment

@@ -23,8 +23,10 @@ a saved query's platform against its profile's: before a server is asked anythin
 
 `refused_sql` is what a database's refusal of a text is told as: the line and the word it is
 about, and a sentence in plain words (`Fault`), never the driver's message. A driver gives the
-place in letters, in bytes (`letters_in`), or only the name that is wrong (`wheres_of`,
-`column_at`).
+place in letters, in bytes (`letters_in`), or only the name that is wrong (`names_of`, `is_name`).
+
+So the module has two jobs, reading a text and saying where one is wrong. They stay together as a
+refusal needs the splitter: a place is said by the word that stands there.
 
 Light: no driver. A message never holds the text's own words, but for a name that is no more than
 a word of it: a string, a number and a quoted name may be a value.
@@ -578,24 +580,10 @@ def name_at(sql: str, platform: str, at: int | None) -> SqlName | None:
     return next((name for name in names_of(sql, platform) if name.start == at), None)
 
 
-def called_at(sql: str, platform: str, at: int | None) -> bool:
-    """Whether a function's name starts at letter `at` of `sql`."""
-    name = name_at(sql, platform, at)
-    return name is not None and name.called
-
-
 def is_name(name: SqlName, said: str) -> bool:
     """Whether a database that says `said` (`o.regin`, `regin`) may mean `name`: it can leave out
     what stands before a name."""
     return f".{'.'.join(name.parts)}".endswith(f".{said.casefold()}")
-
-
-def sign_at(sql: str, platform: str, sign: str, start: int, end: int) -> int | None:
-    """Where `sign` (`-`, `//`) stands in `sql` from letter `start`: there, or else the one time
-    that it does before `end`, outside strings, names and comments."""
-    signs = [t.start for t in _tokens(sql, platform) if t.kind == "other"]
-    found = [at for at in signs if sql.startswith(sign, at) and (at == start or start < at < end)]
-    return found[0] if start in found or len(found) == 1 else None
 
 
 def sql_name(sql: str, token: SqlToken) -> str:

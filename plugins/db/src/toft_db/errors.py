@@ -19,7 +19,7 @@ from toft.core.sql_text import (
     NO_TABLE,
     NOT_GROUPED,
     Fault,
-    called_at,
+    name_at,
     placed,
     refused_sql,
 )
@@ -153,7 +153,8 @@ def wrong_sql(
     table of codes, at letter `at` of `sql` (None: it gave no place, and `name` is the one it says
     is wrong). A code that a database has for two faults is told by what stands there: a function,
     or no function."""
-    if called_at(sql, platform, at):
+    there = name_at(sql, platform, at)
+    if there and there.called:
         fault = {NO_COLUMN: NO_FUNCTION, NOT_GROUPED: MISPLACED}.get(fault, fault)
     of = f"--profile {word(profile)}"
     more = {

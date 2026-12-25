@@ -52,7 +52,7 @@ from toft.core.sql_text import (
     POSTGRES,
     TWO_COLUMNS,
     Fault,
-    called_at,
+    name_at,
     psycopg_at,
 )
 from toft_db import rows as arrow
@@ -471,8 +471,9 @@ def _refused_sql(profile: str, exc: BaseException, sql: str, at: int | None) -> 
     fault = _FAULTS.get(code)
     if fault is None:
         return placed_sql(_refused(profile, exc), sql, POSTGRES, at)
-    if fault is NO_FUNCTION and at is not None and not called_at(sql, POSTGRES, at):
-        fault = OTHER_TYPES
+    if fault is NO_FUNCTION and at is not None:
+        there = name_at(sql, POSTGRES, at)
+        fault = fault if there and there.called else OTHER_TYPES
     return wrong_sql(sql, POSTGRES, profile, fault, at, f"SQLSTATE {code}")
 
 
