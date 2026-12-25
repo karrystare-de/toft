@@ -74,6 +74,8 @@ def test_an_expression_arg_is_one_the_op_has():
     assert error.code == "INVALID_OP" and "`exrp`" in error.message
     assert "Did you mean `expr`?" in error.hint
     assert refused(replace(KEEP, expressions="expr")).code == "INVALID_OP"
+    calls = refused(replace(KEEP, calls=("exrp",)))
+    assert calls.code == "INVALID_OP" and "which its `calls` names" in calls.message
 
 
 def test_the_arg_that_holds_sql_is_one_the_op_has():

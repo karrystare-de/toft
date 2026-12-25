@@ -11,12 +11,17 @@ from pathlib import Path
 import pytest
 
 from toft.core.dsl import (
+    AGGREGATES,
     FUNCTIONS,
     LOOKUP,
+    WINDOW_FUNCTIONS,
     Compiled,
     ExpressionError,
+    OuterCall,
     VariableKind,
+    can_name,
     lookup_parameter,
+    outer_call,
     parse,
     to_sql,
     variable_sql,
@@ -769,3 +774,117 @@ def test_a_lookup_is_refused_where_none_can_be_read():
             read("AMT > lookup('MARKER')")
         assert "lookup" in exc.value.message and "Write the value" in (exc.value.hint or "")
         assert "MARKER" not in f"{exc.value.message}{exc.value.hint}"
+
+
+# -- calls of rows ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", [*AGGREGATES, *WINDOW_FUNCTIONS])
+def test_a_call_that_takes_many_rows_is_refused_in_an_expression_that_reads_one(name):
+    """`filter("sum(x) > 1")` and a rule's `expect`: the hint says which step has the call."""
+    for expr in (f"{name}(x)", f"1 + {name}(x)", f"trim({name}(x)) == 'a'"):
+        with pytest.raises(ExpressionError) as e:
+            to_sql(expr, {"x"})
+        assert e.value.code == "EXPRESSION_INVALID" and f"{name} takes" in e.value.message
+        step = "`window`" if name in WINDOW_FUNCTIONS else "`group_by`"
+        assert step in e.value.hint
+
+
+def test_a_call_of_rows_is_no_function_of_the_language():
+    assert not {*AGGREGATES, *WINDOW_FUNCTIONS} & {*FUNCTIONS}
+    assert not {*AGGREGATES} & {*WINDOW_FUNCTIONS}
+
+
+@pytest.mark.parametrize(
+    ("text", "name", "args"),
+    [
+        ("sum(amount)", "sum", ("amount",)),
+        (" sum ( price * qty ) ", "sum", ("price * qty",)),
+        ("count(*)", "count", ("*",)),
+        ("rank()", "rank", ()),
+        ("lag(x, 1)", "lag", ("x", "1")),
+        ("sum(case(a in (1, 2), b, 0))", "sum", ("case(a in (1, 2), b, 0)",)),
+        ("max(concat(a, '),('))", "max", ("concat(a, '),(')",)),
+        ("sum(a) # ),", "sum", ("a",)),
+        ("sum(:rate * a)", "sum", (":rate * a",)),
+        ("max(concat('Đơn giá', b), 2)", "max", ("concat('Đơn giá', b)", "2")),
+        ("sum(a,)", "sum", ("a", "")),
+        ("max(concat(a, '\u2028'),\nb)", "max", ("concat(a, '\u2028')", "b")),
+    ],
+)
+def test_an_outer_call_is_a_name_and_its_arguments_as_they_are_written(text, name, args):
+    assert outer_call(text) == OuterCall(name, args)
+
+
+def test_an_argument_on_several_lines_is_one_expression_still():
+    call = outer_call("sum(price\n  * qty  # Đơn giá, và\n)")
+    assert call.name == "sum" and len(call.args) == 1
+    assert to_sql(call.args[0], {"price", "qty"}).sql == to_sql("price * qty", {"price", "qty"}).sql
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["", "amount", "1", "sum(a) + 1", "-sum(a)", "sum(a)(b)", "(sum(a))", "a.sum(b)", "sum(a) b"]
+    + ["sum", "sum()()", "sum[a]", "'sum(a)'", "sum(a", "sum a)", "sum(a))", "sum('a)", "sum((a)"],
+)
+def test_what_is_no_one_call_is_refused_as_such(text):
+    with pytest.raises(ExpressionError) as e:
+        outer_call(text)
+    assert e.value.hint
+
+
+@pytest.mark.parametrize(
+    "text", ["sum(a]", "sum(a}", "sum(f(a], 1)", "sum([a), b)", "sum(a in (1, 2])", "sum({a]})"]
+)
+def test_a_bracket_is_closed_by_one_of_its_kind(text):
+    """`sum(paid]` was taken for `sum(paid)`."""
+    with pytest.raises(ExpressionError) as e:
+        outer_call(text)
+    assert "another kind" in e.value.message and "(" in str(e.value.hint)
+
+
+@pytest.mark.parametrize("text", ["sum(sum(a))", "lag(1 + sum (a), 2)", "sum(f(rank()))"])
+def test_a_call_over_many_rows_takes_no_other_one(text):
+    """To write the inner one in the `agg` of a `group_by` is no help to who does just that."""
+    with pytest.raises(ExpressionError) as e:
+        outer_call(text)
+    assert "inside another" in e.value.message
+    assert "step before this one" in str(e.value.hint) and "`agg`" not in str(e.value.hint)
+    assert outer_call("sum(sum + rank)").args == ("sum + rank",)  # columns may be called so
+
+
+@pytest.mark.parametrize("text", ["Đơn giá", "Đơn giá * 2", "case(a b, 1)", "unit price > 1"])
+def test_two_words_are_told_to_be_a_name_with_a_blank(text):
+    """Every bracket is closed there: a column may be called so, and no expression can say it."""
+    with pytest.raises(ExpressionError) as e:
+        parse(text)
+    hint = str(e.value.hint)
+    assert "bracket" not in hint and 'rename(columns={"Unit price": "unit_price"})' in hint
+
+
+def test_a_text_that_is_calculated_with_may_be_a_column_in_quotes():
+    with pytest.raises(ExpressionError) as e:
+        parse('"Đơn giá" * qty')
+    assert 'rename(columns={"Unit price": "unit_price"})' in str(e.value.hint)
+
+
+@pytest.mark.parametrize(
+    ("name", "can"),
+    [("qty", True), ("Đơn", True), ("sum", True), ("a b", False), (" a", False), ("in", False)]
+    + [
+        ("None", False),
+        ("2026", False),
+        ("ｔ", False),
+        ("__x__", False),
+        ("", False),
+        ("a#", False),
+    ],
+)
+def test_which_names_an_expression_can_write(name, can):
+    assert can_name(name) is can
+
+
+def test_an_expression_names_its_columns_and_no_call_and_no_variable():
+    got = parse("trim(a) == 'c' and b in :ids and coalesce(a, :d, lookup('e')) > 1", lookups=True)
+    assert got.columns == ("a", "b") and got.variables == ("ids", "d")
+    assert parse("1 + 2").columns == ()

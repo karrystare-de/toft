@@ -413,7 +413,8 @@ is an `EXCLUDE_NOT_FOUND` warning. The report holds `matched`, `summary` (exact 
 `group` are JSON text). Any difference, duplicate keys included, is `TABLES_DIFFER` (exit 1),
 whose message holds numbers only. A comparison DuckDB cannot make is `SQL_ERROR`, naming the
 error's type: a value that does not fit (say, a decimal too wide for the common scale; exclude
-that column). A table whose files can't be read is `TABLE_UNREADABLE`, and named.
+that column). A sum with no room in 38 digits is `NUMBER_OVERFLOW`: leave that measure out. A
+table whose files can't be read is `TABLE_UNREADABLE`, and named.
 
 ### Notes and contracts
 
