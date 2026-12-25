@@ -194,6 +194,8 @@ describe('the start of the page', () => {
     const page = await show([...SOME, task('sick', { due: '2026-12-02', edit: 4 })], { [`POST ${TASKS}/due`]: dueTo('2026-12-23', ['late', 'sub', 'sick']) })
     const row = page.the('.all-late', '')
     expect(row.textContent).toContain('All late but Personal’s to')
+    // no press takes the day from all that is late: nobody would look at them again
+    expect([row.querySelectorAll('button').length, row.textContent?.includes('No date')]).toEqual([3, false])
     const press = [...row.querySelectorAll('button')].find((e) => e.textContent?.startsWith('Tomorrow')) as HTMLElement
     await page.click(press)
     expect(did(page)).toEqual([['tasks/due', { due: 'tomorrow', tasks: ['sick', 'late', 'sub'], seen: { sick: 4, late: 1, sub: 1 } }]])
@@ -648,6 +650,8 @@ describe('the list', () => {
     await page.press('Alt+W')
     expect(page.the('.picked button', 'Change 0 tasks').textContent).toContain('None of them would change')
     await page.press('Alt+M')
+    ;(page.the('.picked input', '') as HTMLInputElement).focus()
+    await page.press('Enter') // no way around what the button says
     expect(did(page)).toHaveLength(1)
   })
   it('still shows the day it would give after a look at another thing to set', async () => {
@@ -726,6 +730,12 @@ describe('the list', () => {
     done(setTo('waiting', ['today']))
     await settled()
     expect(page.all('.would')).toEqual([])
+  })
+  it('says of each how it was when all were picked', async () => {
+    const page = await list([task('late', { due: '2026-12-18', edit: 4 }), task('none', { edit: 9 })])
+    await tick(page, 'Select every task shown')
+    await page.press('Alt+M')
+    expect(did(page).at(-1)?.[1]).toMatchObject({ seen: { late: 4, none: 9 } })
   })
   it('picks all it may change, and none again', async () => {
     const page = await list()

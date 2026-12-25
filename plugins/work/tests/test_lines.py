@@ -24,6 +24,9 @@ def read(s, line, **given):
         ("Ask the DBA", "Ask the DBA", None, None, []),
         ("Ask the DBA fri", "Ask the DBA", FRI, None, []),
         ("Ask the DBA, fri", "Ask the DBA", FRI, None, []),
+        ("Ask the DBA; fri", "Ask the DBA", FRI, None, []),
+        # letters that were typed as two characters are kept as one, as in any title
+        ("Ho\u0309i DBA fri #vie\u0323\u0302c", "H\u1ecfi DBA", FRI, None, ["vi\u1ec7c"]),
         ("Ask the DBA mon", "Ask the DBA", "2026-12-28", None, []),  # today is one: a week on
         ("Ask the DBA next week !low", "Ask the DBA", "2026-12-28", "low", []),
         ("Ask the DBA thu 24 Dec !normal", "Ask the DBA", "2026-12-24", "normal", []),
@@ -54,7 +57,8 @@ def test_a_day_a_priority_and_tags_are_read_in_any_order(s, line, title, due, pr
         "Read https://example.com/a#part", "Read #", "Read #oracle/", "Read #/a", "Read #a//b",
         "Read #a.b", "Look at it !!", "Look at it !hi", "Look at it high!",
         "fri", "24 Dec", "thu 24 Dec", "next week", "!high", "#oracle", "today",
-        "Mua cá thu", "Ask fri about the lock", "Ask #oracle about the lock", "Set !high up",
+        "Mua cá thu", "Mua cá ngon thu", "Ask fri about the lock", "Set !high up",
+        "Ask #oracle about the lock",
         "Reply by fri", "Reply By fri", "Report for 24 Dec", "Notes of the meeting on fri",
         "Clean up next fri", "Read the alerts every mon", "Read what came last fri",
         "Put it in the sun", "Meeting notes - 24 Dec", "Deadline: fri", "News of today",
@@ -65,6 +69,21 @@ def test_a_day_a_priority_and_tags_are_read_in_any_order(s, line, title, due, pr
 )  # fmt: skip
 def test_what_is_in_doubt_stays_in_the_title(s, line):
     assert read(s, line) == (line, None, None, [])
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "a an the this that these those my our your his her its their every each next last past",
+        "by for on of in at to into from until till since before after about with without within",
+        "through between during against and or nor but than as is are was be vs via per not no",
+        "- \u2013 \u2014 & + / = > < | \u2192",
+    ],
+)
+def test_a_day_belongs_to_a_word_that_leads_to_it(s, words):
+    for word in words.split():
+        for line in (f"Close it {word} tomorrow", f"Close it {word.upper()} tomorrow"):
+            assert read(s, line)[:2] == (line, None)
 
 
 def test_of_two_days_neither_is_read_and_the_rest_is(s):
@@ -109,6 +128,8 @@ def test_each_word_that_was_read_is_said_as_it_was_typed(s):
         {"what": "tag", "words": "#oracle", "value": "oracle"},
     ]
     assert ok(s.read("work.read_line", line="Ask the DBA"))["read"] == []
+    commas = ok(s.read("work.read_line", line="Ask the DBA fri, !high, #Oracle,"))
+    assert [one["words"] for one in commas["read"]] == ["fri", "!high", "#Oracle"]
 
 
 def test_a_note_hears_of_the_day_that_stays_in_its_title(s):
@@ -119,6 +140,13 @@ def test_a_note_hears_of_the_day_that_stays_in_its_title(s):
     assert (said["due"], said["priority"]) == (None, None)
     assert [(one["words"], one["value"]) for one in said["left"]] == [("fri", FRI), ("!high", HIGH)]
     assert [one["words"] for one in said["read"]] == ["#oracle"]
+
+
+@pytest.mark.parametrize(("line", "words"), [("Notes fri", ["fri"]), ("Notes", [])])
+def test_a_note_hears_of_its_day_also_when_nothing_else_is_read(s, line, words):
+    said = ok(s.read("work.read_line", line=line, leave=["day", "priority"]))
+    assert (said["title"], said["due"], said["read"]) == (line, None, [])
+    assert [one["words"] for one in said["left"]] == words
 
 
 def test_a_tag_that_can_t_be_kept_stays_in_the_title(s):

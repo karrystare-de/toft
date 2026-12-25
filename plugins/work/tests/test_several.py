@@ -96,7 +96,9 @@ def test_a_dry_run_says_what_would_change_and_changes_nothing(s, operation):
         ("2026-12-30", "FREQ=WEEKLY;BYDAY=FR", "2026-12-28", "2027-01-01", None),  # by hand on Wed
         ("2027-01-04", "weekly", "2026-12-28", "2026-12-28", None),  # sooner
         ("2027-01-04", "weekly", "2026-12-29", "2027-01-04", None),  # the first from then on
+        ("2026-12-30", "FREQ=WEEKLY;BYDAY=FR", "2026-12-30", "2026-12-30", None),  # it is there
         (None, "FREQ=WEEKLY;BYDAY=FR", "today", "2026-12-25", None),
+        (None, "FREQ=DAILY;COUNT=3", "fri", "2026-12-25", None),  # it passes none over
         # the days it passes over use its number up, as when it is done late
         ("2026-12-18", "FREQ=DAILY;COUNT=5", "today", "2026-12-21", "FREQ=DAILY;COUNT=2"),
         ("2026-12-18", "FREQ=WEEKLY;UNTIL=20261225", "today", "2026-12-25",
@@ -164,6 +166,8 @@ def test_one_that_changed_since_it_was_seen_is_told_and_the_rest_goes_through(s,
             None, "changed meanwhile", "changed meanwhile", "archived meanwhile",
             "gone",
         ]  # fmt: skip
+        title = {one["id"]: one["title"] for one in said["tasks"]}
+        assert [title[id_] for id_ in ids] == ["Same", "Moved", "Done", "Away", None]
         now = {one["id"]: one["was"] for one in said["tasks"]}
         if operation == "set_due":  # one that is left is said as it is now
             assert [now[id_] for id_ in ids[1:]] == ["2027-01-04", None, None, None]
@@ -218,6 +222,50 @@ def test_one_that_changes_as_the_change_is_written_is_told_too(s, monkeypatch):
     said = ok(give(s, "set_due", first, second, due="fri", seen=seen))
     assert (said["changed"], said["left"]) == (1, 1)
     assert dues(s, first, second) == ["2027-01-04", FRI]
+
+
+@pytest.mark.parametrize("picked", [True, False])
+def test_one_that_is_undone_as_the_change_is_written_is_told_or_refuses_them_all(
+    s, monkeypatch, picked
+):
+    made, other = s.dispatch("work.create", title="a"), new(s, "b")
+    seen = edits(s) if picked else {}
+
+    def meanwhile():
+        with inline_session(modules=(toft_work.MODULE,)) as window:
+            ok(window.dispatch("work.undo", run_id=made.run_id))
+
+    act_before(monkeypatch, WorkCatalog, "transaction", meanwhile)
+    result = give(s, "set_due", ok(made)["id"], other, due="fri", seen=seen)
+    if picked:
+        assert (ok(result)["changed"], lines(result.report)["a"]["why"]) == (1, "gone")
+    else:
+        refused(result, "TASK_NOT_FOUND")
+    assert dues(s, other) == [FRI if picked else None]
+
+
+def test_a_rule_that_nobody_can_read_keeps_no_task_from_its_day(s):
+    """`work doctor --repair` takes it away."""
+    id_ = new(s, "a", due="today", repeat="weekly")
+    rows("UPDATE tasks SET repeat = 'FREQ=SOMETIMES' WHERE id = ?", id_)
+    said = ok(give(s, "set_due", id_, due="fri"))
+    assert (said["changed"], lines(said)["a"]["repeats"]) == (1, None)
+    assert rows("SELECT due, repeat FROM tasks") == [(FRI, "FREQ=SOMETIMES")]
+
+
+def test_when_each_has_it_already_they_are_still_the_ones_that_were_named(s):
+    id_ = new(s, "a", due="fri")
+    result = give(s, "set_due", id_, due="fri")
+    assert (ok(result)["changed"], result.artifacts) == (0, (id_,))
+    assert show(s, "@last")["id"] == id_
+
+
+def test_several_reasons_are_each_said_with_how_many(s):
+    ids = [new(s, "a"), new(s, "b"), new(s, "c"), new(s, "d")]
+    done(s, *ids[:2])
+    ok(give(s, "set_status", ids[2], status="dropped"))
+    (warning,) = give(s, "set_due", *ids, due="fri").warnings
+    assert warning.message == "3 tasks were left as they are: 2 done, 1 dropped"
 
 
 def test_one_named_by_hand_that_takes_no_change_refuses_them_all(s):
@@ -288,6 +336,12 @@ def test_run_history_keeps_no_title_and_which_tasks_it_was(s):
     ids = [new(s, "Call Atreyu"), new(s, "Call Bastian")]
     result = give(s, "set_due", ids[0], "Call Bastian", due="fri")
     ok(result)
+    done(s, ids[0])
+    ok(give(s, "set_due", *ids, due="24 Dec"))
+    ok(give(s, "set_priority", *ids, priority="low"))
+    of = "SELECT result_json FROM runs WHERE operation LIKE 'work.set%' ORDER BY rowid"
+    said = [json.loads(one)["report"] for (one,) in rows(of, module="runs")]
+    assert [(one["changed"], one["left"]) for one in said] == [(2, 0), (1, 0), (1, 1), (1, 1)]
     kept = str(rows("SELECT * FROM runs", module="runs"))
     assert "work.set_due" in kept and "Atreyu" not in kept and "Bastian" not in kept
     assert result.artifacts == tuple(ids)

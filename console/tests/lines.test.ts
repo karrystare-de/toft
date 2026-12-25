@@ -137,6 +137,20 @@ describe('a line that adds a task', () => {
     await page.press('Enter')
     expect(added(page).at(-1)).toEqual({ line: LINE, keep: ['2031-01-24'], parent: task.id })
   })
+  it('that is refused comes back before what was typed since', async () => {
+    let answer: (one: unknown) => void = () => undefined
+    const page = await show({ [`POST ${LEVEL}/tasks/add`]: () => new Promise((give) => { answer = give }) })
+    await typed(page, 'Order the disks')
+    await page.press('Enter')
+    expect(field(page).value).toBe('')
+    await typed(page, 'Call the shop')
+    answer(refused(409, 'TASK_BUSY', 'busy', 'Again.'))
+    await settled()
+    expect(field(page).value).toBe('Order the disks Call the shop')
+  })
+  it('takes a title of the full length with its words behind it', async () => {
+    expect(field(await show()).maxLength).toBe(400)
+  })
   it('is the same on an initiative’s page, and by keyboard alone', async () => {
     const billing = initiativeOf('moving')
     const page = await open(`/l/acme/initiatives/${billing.id}`, {
