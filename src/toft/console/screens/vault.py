@@ -104,7 +104,7 @@ def _runs(asked: Asked, one: Report, every: Sequence[Report]) -> list[Report]:
         for run in listed["runs"]
         if (run["about"] or "").lower() == name
         and since < run["started_at"]
-        and (until is None or run["started_at"] < until)
+        and (until is None or run["started_at"] <= until)  # its archive may take no millisecond
     ][:RUNS]
 
 

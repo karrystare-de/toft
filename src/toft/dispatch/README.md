@@ -285,7 +285,9 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   `NullRunStore` records nothing (shell completion). A store that fails
   never fails the call: the result gets a `RUN_NOT_RECORDED` warning, after `finished` is
   tried twice. A store that has a `kept_open()` (a context manager) is held open by it for the
-  planning thread while a call is planned: a plan asks many short questions, each a run.
+  thread of a call, from its first event to the end of the call and of those it makes there: a
+  call that makes ten others opens run history once, not 22 times. The store still writes each
+  event at once and locks nothing between two.
 - **A call's log.** While a recorded call runs, what it writes to `sys.stderr` still reaches
   the terminal and is copied to its log; its children's lines go to the same log. A session
   puts the tee on `sys.stderr` when it opens and takes it off when it closes (`runlog.hold`,
