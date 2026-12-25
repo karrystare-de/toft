@@ -113,6 +113,7 @@ interface Real {
   documents: {
     made: { id: string; title: string }
     saved: Kept
+    named: { version: number; name: string }
     drafted: Drafted
     aside: Aside
     fielded: { fields: Record<string, string> }

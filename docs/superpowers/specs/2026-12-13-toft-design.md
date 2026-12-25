@@ -3323,7 +3323,7 @@ to select which package to install")*.
 | backup | none | none | create, list, restore, take_secret, prune, delete, doctor | none | none |
 | lookups | `lookups` (none): a job whose plan asks `lookups.get` gets it | none | set, get, list, remove, search, copy, doctor (grows into Dictionaries, later phase) | LookupCatalog | none |
 | pipeline | `pipeline` (pyarrow, duckdb, defusedxml) | run, as one job in its own runtime `pipeline-<name>` | run when every step can, save, load, list, show, runs, diff, rename, prepare, record_run, and the direct functions *(owner)* | PipelineCatalog | pipeline |
-| docs | `docs` (none) | none | new, add, list, search, show, edit, draft, save, versions, diff, kinds, set_kind, set_fields, rename, archive, unarchive, delete, restore, gc, doctor; the library's add, list, show, rename, set_source, delete, restore and put_back *(ticket 53)*; later context | DocsCatalog; `library` | document, library_file |
+| docs | `docs` (none) | none | new, add, list, search, show, edit, draft, save, name_version, versions, diff, kinds, set_kind, set_fields, rename, archive, unarchive, delete, restore, gc, doctor; the library's add, list, show, rename, set_source, delete, restore and put_back *(ticket 53)*; later context | DocsCatalog; `library` | document, library_file |
 | work | `work` (none) | none | list, show, counts, create, update, set_status, undo, doctor; initiatives, initiative_show, _create, _update, _set_status, _link, _unlink, _counts | WorkCatalog | task, initiative |
 | schedule | none | none | entries, `.ics` import | ScheduleCatalog | schedule_entry |
 
@@ -8093,7 +8093,8 @@ criteria come from this text and its mockup.
 - **What is typed in a run form and not run** is there for who comes back to the form, by level and
   form, in the page's memory only *(call, ticket 101)*. A run that ended well drops it. What is typed
   hidden is never kept. On a query's page the values stay after a run too, and all but the values comes
-  back with the query after a reload *(ticket 120)*.
+  back with the query after a reload *(ticket 120)*. The forms of a task and of an initiative are drafts
+  on the server *(ticket 119)*.
 - **What is typed into a field of a page is kept** when the field is left, or the page *(call, ticket
   57)*: a due date, what a task waits for. A value that is refused stays in its field, with why.
 - **Quick capture** is Ctrl+Shift+Space anywhere in the console *(owner)*.
@@ -8232,8 +8233,9 @@ A review of all screens gave 67 points, and the owner took them all. They are ti
 criteria of the tickets that were still open.
 
 - **Nothing typed is lost.** What documents do holds everywhere: a task's text and edited SQL are
-  drafts on the server two seconds after the last letter, until they are saved or thrown away. The
-  lines of a SQL text that hold a credential are not kept, and the page says which.
+  drafts on the server two seconds after a letter, until they are saved or thrown away (see "What is
+  typed for a task or an initiative" and "SQL that is being typed"). The lines that hold a credential
+  are not kept, and the page says which.
 - **Undo reaches back** over the last ten changes of this console, for the hour that toft can undo them.
   *(call, ticket 118)* One rule holds for it all: **a press is about the newest change, and it takes back
   that very thing as it was left, or nothing, and says so.** Never an older change without a word, and
@@ -8342,8 +8344,7 @@ criteria of the tickets that were still open.
 
 ### SQL that is being typed *(ticket 120)*
 
-- **One keeper for each draft** in a page (`console/src/screens/queries/keeper.ts`) outlives the query's
-  page. It sends two seconds after the last letter, every 15 seconds while the typing goes on, and at
+- **One keeper for each draft** in a page (`console/src/typed.ts`) outlives the query's page. It sends two seconds after the last letter, every 15 seconds while the typing goes on, and at
   once when the page is left. A page that closes sends its text too, up to about 60 KB for all of them.
   "Kept" is said once the server has the text, and never before; the browser asks before it closes a
   page only while something is not kept.
@@ -8360,6 +8361,41 @@ criteria of the tickets that were still open.
   (another tab, a reload): the console takes the save back by its run and touches no draft.
 - **A profile that is not offered any more** is said, and no other is picked in its place: it may be of
   another database. Today and yesterday are the reader's own calendar's.
+
+### What is typed for a task or an initiative *(calls, ticket 119)*
+
+- **What it holds for:** a task's description, a new task's whole form, a new initiative's, an
+  initiative's goal, name and days; and, as they are the same form, an artifact's description and a
+  table's note. A title that is renamed in its line, a tag and a subtask are one line each, and stay as
+  they were: kept when they are saved.
+- **Whose it is.** A draft is of the operation that would save it and of the thing that changes
+  (`work.update` of a task), or of what the operation would make (`work.create`): one each in a level,
+  whatever page or tab it is typed in. `artifacts.draft` keeps it, beside the thing it is of, so no module
+  needs a table for one more text. A document and a query keep their own, which a save there takes along
+  in one change.
+- **When it goes there:** two seconds after the *first* letter that the server doesn't have, not after
+  the last. Such a text is short and is sent whole, so whoever types without a pause has at most two
+  seconds on the page alone. SQL waits for a pause, 15 seconds at most, as it may be long.
+- **When it goes:** saved, thrown away, or typed back to what is saved; each of the first two has Undo,
+  by the list of ticket 118. `Esc`, closing the form and leaving the page keep it. It goes with its
+  thing, and stays while that is archived: the page shows it, to go on with once the thing is active
+  again. The undo
+  that would take away a thing that was just made is refused while something is typed for it.
+- **Two tabs** are as with SQL: the one that comes second shows both, and its reader picks. A tab in
+  which nothing waits takes over the newer text, says so and has Undo.
+- **Somebody changed the text meanwhile** (another tab saved, a terminal): the form shows what it says
+  now above what is typed, and saves over it on a press of its own. The save says which text it was made
+  from (`was`), and the server refuses it when that is no longer there, so it holds between two looks of
+  the page too.
+- **A refusal is about a field** when the operation says so: `HandlerError.param`, and `about(param)`
+  around what reads one. The console's form shows it there, and never guesses it from the words. The form
+  stays as it was typed, with the focus in that field.
+- **Ctrl+Z after a discard** *(with ticket 118)*. Something new that is typed in that place holds the
+  undo of the discard back, as it would replace it. A press then names that, and the next one goes on to
+  the change before it. Once the new text is saved or thrown away, the discard has its turn again.
+- **One keeper, two homes.** `keepTyped` serves queries and these. The keeper of documents stays by
+  itself: it cuts versions, keeps a second text aside and takes toft's own changes into a text that is
+  being typed, and the common part would be the sending alone.
 
 ### The Queries screen's cursor *(ticket 100)*
 
@@ -8681,6 +8717,7 @@ package's contents.
   place by `docs.draft`, which is not recorded *(call)*; cutting a version (`docs.save`) is. A
   version is kept when the owner pauses for a while (`DocsConfig.version_after_s`, 60 seconds) or
   closes the document, and the owner can save a named version. Any two versions can be diffed.
+  `docs.name_version` names any of them, whatever was typed since *(ticket 119)*.
 - **Two writers** *(ticket 51)*. Each text that is written says which `edit` of the document it was
   made from, and a page also which of its own texts it is (`writer`, `number`). A text that comes
   after a later one of its writer's is dropped, with a warning, and one made from an older edit than the document's
@@ -8806,6 +8843,13 @@ version diffs show only real changes. Every one of these is in v1 *(owner)*:
   "add missing sections" brings an older document up to its template; a checklist line can be
   turned into a real task, linked both ways (never automatically); print (and so save as PDF)
   and copy a link to any document.
+
+**Ctrl+S keeps a version at once** *(ticket 119)*, in a document, a daily log and a design. The focus and
+the cursor stay, and the notice says which version it is and offers "Name it" (Alt+D): that names the
+version it tells of, not what was typed since, and gives the focus back to the text. With nothing new it
+says so. The button asks for a name first, as before. *(Call:)* it works in the middle of a word that an
+input method makes, as Vietnamese typing does for whole words: the browser would open its own "Save as"
+there otherwise. The keys that the method takes itself stay its own.
 
 ### Daily log
 

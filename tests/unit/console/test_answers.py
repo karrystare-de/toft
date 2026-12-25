@@ -475,6 +475,7 @@ def documents(browser: Browser) -> dict[str, Any]:
         "linked": browser.get(f"/api/levels/acme/artifacts/{doc}").json(),
         "followed": post(f"{naming['id']}/follow", target=link[2:-2]),
         "named_nothing": post(f"{naming['id']}/follow", target="Nobody"),
+        "named": post(f"{doc}/name_version", of_version=1, name="as sent"),
     }
     renamed = post(f"{doc}/rename", to="Keep orders")
     writing = {"base": naming["edit"], "writer": "w", "number": 1}

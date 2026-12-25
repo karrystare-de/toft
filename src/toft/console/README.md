@@ -122,9 +122,22 @@ address for good, stop the console and delete `console.json`.
 - **A task's page** has its status, day, priority, repeat rule, description, subtasks, tags, links
   and runs. Search, Ctrl+K and links open it for a task. Each is changed where it stands: a day is
   typed as on the command line (`fri`, `24 Dec`). A day, a rule and what it waits for are kept when
-  you leave their line; a title, a description, a tag or a subtask once you save it, so leaving the
-  page first loses that. Every change is a run, and its notice has **Undo**, as
-  `toft work undo RUN_ID` does it. A task is archived on its artifact's page.
+  you leave their line. A description is a draft until you save it (see **What you type in a form**
+  below); a title, a tag or a subtask that you have not saved goes when you leave the page. Every
+  change is a run, and its notice has **Undo**, as `toft work undo RUN_ID` does it. A task is archived
+  on its artifact's page.
+- **What you type in a form is kept too,** where it is a task's description, a new task or initiative,
+  an initiative's goal and days, an artifact's description or a table's note: as a draft, two seconds
+  after a letter. `Esc`, another page, a reload and a stopped console keep it, and nothing of it is
+  saved. The page says what is typed there and which button has it. **Discard** throws it away, with
+  **Undo**; a save drops it, and the save's **Undo** brings it back.
+  - *A day that toft can't read* is said at its field, and the rest of the form stays as it was typed.
+  - *Somebody else changed the text meanwhile:* the form says what it is now, and saves over it only
+    when you press **Save mine over it** (`Alt`+`Y`), or **Go on with mine** for a goal.
+  - *Typed in two tabs at once:* the one that comes second shows both, as for a query.
+  - *A line with a password or a token* is not kept: the form says which one.
+  - *The browser is killed:* what you typed in the last two seconds is lost. A tab that is closed
+    sends them as it goes.
 - **A line that adds a task,** on a task's page and an initiative's, reads a day (`fri`, `24 Dec`),
   `!high` and `#tags` at its end. What it read shows as chips while you type, and one press puts one
   back into the title. What the chips show is what is saved, also when midnight comes between; and the
@@ -345,8 +358,10 @@ address for good, stop the console and delete `console.json`.
   **Initiative** says what it belongs to, and `Alt`+`N` puts it in one.
 - **What you type is kept as you go,** and the line beside the title says so: as a draft within 2
   seconds (up to 15 for a text of several MB), and as a version after 60 seconds without a letter,
-  when you leave the page or close the browser, and with **Save version** (`Ctrl`+`S`), which can
-  give it a name. When the document was changed elsewhere meanwhile (another tab, `toft docs edit`,
+  when you leave the page or close the browser, and at once with `Ctrl`+`S`. The cursor stays where it
+  is then, also in the middle of a word that an input method makes; the notice says which version it
+  is, or that nothing is new, and **Name it** (`Alt`+`D`) gives that version a name, whatever you typed
+  since. The button **Save version** (`Ctrl`+`S`) asks for the name first. When the document was changed elsewhere meanwhile (another tab, `toft docs edit`,
   a notebook), neither text is lost or replaced: yours is a version named `Kept aside`, and the page
   asks which one goes on. When the document can't take your text, it stays in the editor, with the
   reason, and is sent again: so it is when its tenant is archived meanwhile, until the tenant is
@@ -360,9 +375,10 @@ address for good, stop the console and delete `console.json`.
   - what you typed in the last 2 seconds (up to 15 in a text of several MB, or while two texts wait
     for your choice), when the browser or the machine is killed, or when you close the page just
     after the browser's cookies were deleted: the console takes nothing from a page it does not know;
-  - what the console never got, when you leave the page although the browser asks. A console that
-    was stopped and started again has another address, which the old page can't reach: **Copy the
-    text** first, and paste it in the new page;
+  - what the console never got, when you close the page although the browser asks. While the console is
+    stopped, leave the page open: once you opened the link of the next start in the same browser, it
+    goes on and sends what it has. When that one says it is at another address, **Copy the text** first,
+    and paste it in the new page;
   - a change of more than about 60 KB made in the last seconds, when you leave although the browser
     asks: it lets a closing page send no more. Of a longer text only what changed is sent then. If
     someone else changed the document in those same seconds, that alone is what is kept, as the
@@ -408,9 +424,8 @@ address for good, stop the console and delete `console.json`.
   - **A line with a password or a token** is not kept: the page says which one, and has it only until
     you reload. The rest of the text is kept. Use a profile and a bind instead.
   - **When it can't be kept** (the console was stopped, the tenant is archived), the page says why and
-    tries again by itself, or at once with **Send it now**. The browser asks before it closes such a page. A
-    console that was started again has another address, which the old page can't reach: copy the text
-    first. When the browser itself is killed, what you typed in the last two seconds is lost (up to 15
+    tries again by itself, or at once with **Send it now**. The browser asks before it closes such a page. Once
+    a console was started again and its link opened, the page goes on. When the browser itself is killed, what you typed in the last two seconds is lost (up to 15
     while you type on without a pause).
 - **Run a query,** saved or edited, with `Ctrl`+`Enter`. When a text holds several statements, the one at
   the cursor runs: a blue bar stands beside its lines, and the button names it, **Run statement 2**.
@@ -626,8 +641,8 @@ not, nor is following a link, the Tools screen, a form that is only filled in, o
 Doctor is: each doctor is a run, as `toft doctor` makes it. What the page only reads (a list, a run, a log that is
 followed, how the calls go that you started, a lake's tables) is read with recording off (`Session.read`),
 so looking around adds nothing to `toft runs list`, and what shows beside JupyterLab is asked for
-every few seconds that way; nor does a draft that is kept as you type, while
-each version is a run (`docs.save`). Reading does count as use: a level's session does not expire
+every few seconds that way; nor does a draft that is kept as you type, of a document, a query or a
+form, while each version is a run (`docs.save`). Reading does count as use: a level's session does not expire
 while its page is open.
 
 A level's session opens when you first open a page of that level. As `toft.init()` does, that
@@ -951,6 +966,8 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/artifacts/ID`, `…/artifacts/ID/runs` | `artifacts.get` and `artifacts.related`; `runs.list`, the last 10 |
 | `POST …/artifacts/ID/WHAT` | `visit`, `tag`, `untag`, `describe`, `stage`, `status`, `link`: the operation of `artifacts` |
 | `POST …/links/LINK_ID/unlink` | `artifacts.unlink` |
+| `GET …/drafts/SAVE:OF/typed` | `artifacts.typed`: what is typed and not saved for the operation SAVE (`work.update`) on the artifact or table OF; without `:OF`, for what SAVE would make |
+| `POST …/drafts/SAVE:OF/draft`, `…/drafts/SAVE:OF/left` | `artifacts.draft`: the `texts` by param, and what they said before (`was`), or without them a discard; what a closing page had. No run |
 | `GET …/changes` | `runs.ended`: what the console changed in the last hour, the newest first. Whether each can still be undone (`undoable`): `undoable` of each module that has an `undo`, `tenant.settings`, `storage.trash_list` with `runs.latest`, and what the console remembers; `runs.named` and `artifacts.named` for what each was |
 | `POST …/changes/RUN_ID/undo` | the `undo` of the module that made the change (`artifacts.undo`, `work.undo`, `docs.undo`), `tenant.undo_settings` for promote words, `storage.restore` for what went to the trash, and else the calls that its row in `BACKS` names. `with`: other runs that go back with it, or none of them does |
 | `POST /api/tenants/changes/RUN_ID/undo` | the same for a tenant that was archived or brought back |
@@ -983,7 +1000,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/documents`, `…/documents/words` | `docs.list`; `docs.kinds` and `docs.settings` |
 | `GET …/documents/ID` | `docs.show`; with `unless_edit=N`, no text while it is still that one |
 | `GET …/documents/ID/versions`, `…/diff` | `docs.versions`, `docs.diff` |
-| `POST …/documents/new`, `…/documents/ID/WHAT` | `docs.new`; `draft`, `save`, `rename`, `kind`, `fields`, `delete`, `restore`, `archive`, `unarchive`: the operation of `docs` |
+| `POST …/documents/new`, `…/documents/ID/WHAT` | `docs.new`; `draft`, `save`, `name_version`, `rename`, `kind`, `fields`, `delete`, `restore`, `archive`, `unarchive`: the operation of `docs` |
 | `POST …/documents/ID/aside` | `docs.save` with `aside`: a text that another one came before, as a version before the document's own |
 | `POST …/documents/ID/follow` | `artifacts.mentioned`, with recording off: what a `[[link]]` names, by its `target`, as it is written |
 | `GET …/designs`, `…/designs/counts` | `docs.design_list`: the designs, with their projects, baseline and checklist, and `work.initiatives_of` those it shows (`initiative=ID`, or `none`: only its designs, by `work.initiative_things`); for Global only how many at each stage |
@@ -1084,6 +1101,8 @@ It is for the console's own page, which is built with it, and changes with it.
 | `FORM_TOO_LARGE` | A form holds more than 1 MiB, so it was not sent. Make the call in Python, or put the data in a file. |
 | `FILE_NOT_SENT` | The page was left or its connection dropped while it sent a file: nothing of it was kept. Send it again. |
 | `NO_PREVIEW` | The browser shows no file of this type here, whatever its name says. Download it. |
+| `DESCRIPTION_CHANGED`, `GOAL_CHANGED`, `NOTE_CHANGED` | The text is another one than when you began: the form shows it. Save yours over it, or discard yours. |
+| `DRAFT_STALE` | Another page typed there meanwhile: the page shows both, and you pick one. |
 | `INVALID_REQUEST`, `METHOD_NOT_ALLOWED`, `BODY_TOO_LARGE` | The page is older than the console: reload it. |
 | `CONSOLE_NOT_BUILT` | `git checkout -- src/toft/console/web`, or build it: `console/README.md`. |
 | `CONSOLE_NOT_INSTALLED` | `uv sync --all-packages --extra all` in the checkout. |

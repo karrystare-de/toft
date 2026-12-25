@@ -26,6 +26,9 @@ const props = withDefaults(defineProps<
     tip?: boolean
     /** When its key presses it: always, when it is left out. A click does at any time. */
     keyWhen?: () => boolean
+    /** What its key does at once, where a click asks for more first: in the middle of a word that
+     * an input method makes, too. */
+    byKey?: () => void
   }
 >(), {
   // Vue makes a boolean that is left out false, and every button would say it is a switch
@@ -40,7 +43,7 @@ const isRead = useRead(() => props.act, () => !props.unavailable)
 const press = () => {
   if (!props.unavailable && isRead()) emit('press')
 }
-useKey(() => props.act, press, { enabled: () => !props.unavailable && (props.keyWhen?.() ?? true), button: () => button.value })
+useKey(() => props.act, () => (props.byKey ?? press)(), { inWord: !!props.byKey, enabled: () => !props.unavailable && (props.keyWhen?.() ?? true), button: () => button.value })
 defineExpose({ focus: () => button.value?.focus() })
 </script>
 

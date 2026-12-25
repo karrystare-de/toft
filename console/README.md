@@ -39,8 +39,11 @@ CI builds the page again and fails when it is not what is committed.
 | `src/drops.ts` | Whether what is dragged or pasted has files. |
 | `src/components/` | The parts screens are made from. A `toft` command is a `TypedCommand`, so it works as it is typed. `SqlEditor`: SQL to read and to edit, with its keys under it; `engine` says whose SQL it is, and what it exposes is in its one `defineExpose`: `focus()`, `part()` (what a run would send now), `sends(part)` (say that it goes out) and `wrong(at)` (mark the letters of it that the server says are wrong). A page that runs it asks `useToRun`, not these last three. `DataGrid`: rows of data by the thousand, with the arrows, of which only what is in sight is drawn (`src/grid.ts`). `DiffTable`: what changed between two texts, by line. `KeysWhile`: the keys of a part of a page, only while it shows. `OwnKeys`: a menu's, before the page's until it goes. |
 | `src/diff.ts` | `diffLines`: the server's diff as lines to show; `changeSaid`: `3 lines added, 1 removed`. |
-| `src/screens/queries/keeper.ts` | `editOf`, `newOf`: what keeps the SQL of a query, or of the new one, as it is typed, also once its page was left; one for each at a level. The one place that sends one. `KeptLine.vue` says how it is with it, `KeptBox.vue` why it is not kept and which of two texts goes on, `LeftText.vue` what was typed for a query whose name another one has now. |
+| `src/screens/queries/keeper.ts` | `editOf`, `newOf`: what keeps the SQL of a query, or of the new one, as it is typed, also once its page was left; one for each at a level. The one place that sends one. `components/KeptLine.vue` says how it is with it, `components/KeptBox.vue` why it is not kept and which of two texts goes on, `LeftText.vue` what was typed for a query whose name another one has now. |
 | `src/screens/queries/given.ts` | What a query's runs are given. The profile, the rows at a time and the kind of each value are kept with the query; the values are in the page's memory, by level and query. |
+| `src/typed.ts` | `keepTyped`: what keeps a text that is typed and not saved as its draft on the server, also once its page was left, and has both of two that were typed at once. The keepers of queries and of forms are made of it. |
+| `src/drafts.ts` | `useDraft`: the draft of what is typed for an operation's params, by what it changes (`work.update` of a task), or for what it would make. `savedUndo` is the Undo of a save that has the text as the draft again. |
+| `src/components/TextForm.vue`, `DraftLine.vue` | One text that is typed for something, with its draft: `Esc` closes and keeps. The line says that something is typed there while its form is closed. |
 | `src/sending.ts` | What the keepers share: how long they wait, how much a closing page may send (`Closing`), and that nothing waits when it closes (`leaveAll`). |
 | `src/screens/queries/rows.ts` | `useRows`: the rows of a cursor that the console holds, and that it is closed when their reader goes. |
 | `src/screens/queries/torun.ts` | `useToRun`: what a run of a `SqlEditor` sends (give that `runs`): the words that are picked, the statement at the cursor, or the whole text without the `;` that ends it. `take()` at each run gives what goes out, and how a refusal of *that* is told: with the box's own line and its word marked, or without the mark once another run went out. |
@@ -54,7 +57,7 @@ CI builds the page again and fails when it is not what is committed.
 | `src/screens/runs/cancel.ts`, `CancelBox.vue` | `cancelRun`: cancels a run and says how it ended. `CancelBox` asks first, and says what becomes of what the run did. No other words for either. |
 | `src/screens/search/started.ts` | `follow`: how a started call goes, until its end. `failureIn`: why a call that ended did not do what it was asked for, null when it did; ask it before you say that something was done, as a call that was stopped may name no error. `make`: a call that needs no form. |
 | `src/screens/projects/`, `src/screens/runtimes/` | `acts.ts`: what a project's **More** has, with the letter of each. `would.ts`: which of a runtime's calls show what they would do. `words.ts` in each: what a call that ended well did, in a sentence. |
-| `src/screens/search/CallBox.vue` | An operation's own form over a page. `sent`: what goes with the call and has no field; `stays`: it stays until the call ended, so a refusal shows beside what was typed; `edits`: what is filled in is what there is, and only what is changed is sent; `undone`: the page's own Undo brings back what is lost, so nothing is asked first. |
+| `src/screens/search/CallBox.vue` | An operation's own form over a page. `sent`: what goes with the call and has no field; `stays`: it stays until the call ended, so a refusal shows beside what was typed; `edits`: what is filled in is what there is, and only what is changed is sent; `undone`: the page's own Undo brings back what is lost, so nothing is asked first; `draft`: what is typed is the page's `useDraft`, so `Esc` keeps it. |
 | `src/unsaved.ts` | `askBeforeLosing`: the browser asks before a reload throws away what is typed and kept only in the page: for as long as the page lives, or the component that it is called in. |
 | `src/api.ts` | `get`, `post` and `inLevel`: asking the server. `isSending`, `allSent`: whether something is on its way that `Ctrl+Z` has to wait for. `sayLast`: what a page says as it goes. `Failure`: why not, with its hint. |
 | `src/following.ts`, `src/ends.ts` | The calls that were started here, followed to their end by one question for all of them, at most once a second. `useClaim`, `useClaims` and `saw`: this page shows how a call goes, or several, so no notice does. `turn`, `atOnce`: wait for the turn to ask. `goingOn`: what the tab's title says. `ends.ts` has the words of the notice. |
@@ -190,7 +193,10 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   button in every row is `alike` and has none, as has one that ends or replaces something and
   neither asks nor leaves an Undo. ESLint refuses a plain `<button>`. One that switches something on
   and off says so with `on`, and the one of several places that shows with `current`. One that
-  can't be pressed yet stays, and says why: `unavailable="Not built yet: …"`.
+  can't be pressed yet stays, and says why: `unavailable="Not built yet: …"`. Where a click asks for
+  more first and the key should not, `byKey` is what the key does, as `Ctrl+S` keeps a version and its
+  button asks for a name: that works in the middle of an input method's word too, so give it only what
+  takes nothing from the text.
 - **An act that is new gets its line in `src/acts.ts`**, and `tests/acts.test.ts` holds it to the
   design's tables ("One set of keys"): a key of the owner's table does nothing else, the browser's
   own are taken by nothing, two buttons with the same words have the same key, and one that says Rename,
@@ -267,7 +273,7 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   lines that are carried over into a daily log (`State.carries`). SQL has a keeper of its own
   (`screens/queries/keeper.ts`): a save goes through it (`saving`), a text that came from elsewhere is
   shown by it (`seen`, which gives the one it took the place of, for the notice's Undo), and no page
-  says "Kept" but by its `state`.
+  says "Kept" but by its `state`. A form's texts go the same way with `useDraft`.
 - **The operations are one list** (`screens/tools/tools.ts`), by module (`groups.ts`): a new module needs
   its few words there, with the path of the screen that shows what it works on. A test says when one
   has none.
@@ -290,7 +296,11 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   (`screens/tools/SaveForm.vue`).
 - **What was typed in a run form and not run is there for who comes back to it** by any way
   (`screens/search/left.ts`): by level and form, in the page's memory only, and never what is typed
-  hidden. A run that ended well drops it. A form over the page keeps nothing.
+  hidden. A run that ended well drops it. A form over the page keeps nothing, unless it has a `draft`:
+  the server keeps that.
+- **A refusal is shown at its field** when the error names the param (`HandlerError.param`, set by
+  `about(param)` in the operation): the answer's error has it as `field`. A page never looks for one in
+  the words of an error.
 - **What is typed in a field is not for the browser to remember**: each has
   `autocomplete="one-time-code" form="nowhere"`, and `tests/fields.test.ts` finds one that has not.
   It says why: with `autocomplete="off"`, or without the form (`App.vue`), Edge writes the text to

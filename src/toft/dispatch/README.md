@@ -1321,8 +1321,10 @@ is the global flag; any other param named like a global flag (`json`, `tenant`,
 
 ## Text that is kept as it is typed
 
-A document's draft and a query's go by one rule, `toft.dispatch.writing`. A third kind of text, as a
-task's *(ticket 119)*, needs no copy of it:
+A document's draft, a query's, and what is typed for an artifact (`artifacts.draft`) go by one rule,
+`toft.dispatch.writing`. **A text of an artifact needs nothing more:** `artifacts.draft` keeps what is
+typed for the params of any operation, by its name and by what it changes, and `useDraft`
+(`console/src/drafts.ts`) sends it. A text that is no param of an operation needs a row of its own:
 
 - Its params inherit `Writing` (`base`, `writer`, `number`), and its row has an `edit`, a `writer` and a
   `number`. In one transaction it reads the row, drops the text when `is_late`, refuses it with
@@ -1330,13 +1332,11 @@ task's *(ticket 119)*, needs no copy of it:
   text, one `edit` higher, with who sent it.
 - What is saved or thrown away empties the row and does not delete it, so `edit` only goes up and a
   late text is known. A save from a terminal names no writer, and the row keeps its last one.
-- In the page, `keepTyped` in `console/src/screens/queries/keeper.ts` sends the text, waits, tries again
-  and shows both of two. It is private to the queries. Only three things in it are theirs: the address
-  (`queries/ID/…`), `read`, which makes the text of the server's answer, and `without`, which leaves out
-  the lines of SQL that hold a credential. The next one to need it moves it to `console/src/`, beside
-  `sending.ts`, with these three as arguments. `KeptLine.vue` and `KeptBox.vue` go with it; the box shows
-  the other text in the SQL editor, which becomes a slot. The keeper of documents
-  (`screens/documents/keeper.ts`) stays by itself: it also keeps versions and a second text aside.
+- In the page, `keepTyped` (`console/src/typed.ts`) sends the text, waits, tries again and has both of
+  two. Its place says what is the text's own: the address, `read`, which makes the text of the server's
+  answer, `without`, which leaves out what holds a credential, and the longest it waits. `KeptLine.vue`
+  and `KeptBox.vue` show how it goes. The keeper of documents (`screens/documents/keeper.ts`) stays by
+  itself: it also keeps versions and a second text aside.
 
 ## Tests
 

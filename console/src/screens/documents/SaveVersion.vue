@@ -1,33 +1,88 @@
 <script setup lang="ts">
-// Keep the text as a version, under a name or without one.
-import { nextTick, ref, useTemplateRef } from 'vue'
+// Keep the text as a version. Its key does so at once, and the cursor stays where it is: the notice
+// offers a name for that version then. The button asks for a name first.
+import { nextTick, onBeforeUnmount, shallowRef, useTemplateRef, watch } from 'vue'
+import { inLevel, post } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
-import { attempt, tell } from '../../notices'
+import { focusedNow, useKey } from '../../keys'
+import { attempt, type Notice, tell, withdraw } from '../../notices'
 import NameForm from '../artifacts/NameForm.vue'
 import type { Keeper } from './keeper'
 import type { Saved } from './shapes'
 
 const props = defineProps<{ keeper: Keeper | null; fixed: string | null }>()
 const emit = defineEmits<{ saved: [] }>()
-const naming = ref(false)
+const LONGEST = 100 // characters of a name, as docs.save takes
+/** What a name is typed for: a version that is kept already, or the text as it is. */
+interface Naming { version?: number; from: HTMLElement | null }
+const naming = shallowRef<Naming | null>(null)
 const button = useTemplateRef('button')
+/** A name can be typed; the focus is back where it was after that, and in a text its cursor. */
+function ask(one: Naming): void { naming.value = one }
 function close(): void {
-  naming.value = false
-  void nextTick(() => button.value?.focus())
+  const from = naming.value?.from
+  naming.value = null
+  void nextTick(() => (from?.isConnected ? from : button.value)?.focus())
 }
+
+let going = false // one at a time, also for a key that is pressed again at once
+async function cut(name?: string): Promise<Saved | undefined> {
+  if (going) return undefined
+  going = true
+  let saved: Saved | undefined
+  await attempt(async () => (saved = await props.keeper?.keepVersion(name)))
+  going = false
+  return saved
+}
+const nothingNew = (version: number) => `Nothing changed since version ${version}.`
+
+/** What the notice offers of the version that the key kept. */
+let offer: Notice['act']
+const letGo = () => { withdraw(offer); offer = undefined }
+async function keepNow(): Promise<void> {
+  const at = focusedNow()
+  const [from, id] = [at instanceof HTMLElement && at !== document.body ? at : null, props.keeper?.id]
+  const saved = await cut()
+  if (!saved) return
+  const { version, name } = saved
+  const isHere = !!button.value && props.keeper?.id === id // a name is not typed yet, nor the page left
+  offer = isHere && !name ? { label: 'Name it', run: () => ask({ version, from }) } : undefined
+  tell(saved.new ? `Kept version ${version} (docs.save).` : nothingNew(version), { act: offer })
+  emit('saved')
+}
+watch(() => props.keeper?.id, () => { letGo(); naming.value = null })
+onBeforeUnmount(letGo)
+useKey(() => (naming.value ? 'keepVersion' : undefined), keepNow, { does: () => 'Save version', inWord: true })
+
 async function save(called: string): Promise<void> {
   if (!naming.value) return // the second of a double click
+  const { version } = naming.value
+  if (version !== undefined) return name(version, called)
   close()
-  let saved: Saved | undefined
-  if (!await attempt(async () => (saved = await props.keeper?.keepVersion(called || undefined))) || !saved) return
-  const { version, name } = saved
-  if (saved.new) tell(`Kept version ${version}${name ? ` “${name}”` : ''} (docs.save).`, { hint: 'Every version stays: Versions compares them, and brings one back.' })
-  else tell(called ? `Version ${version} is called “${name}” now (docs.save).` : `Nothing changed since version ${version}.`)
+  const saved = await cut(called || undefined)
+  if (!saved) return
+  if (saved.new) tell(`Kept version ${saved.version}${saved.name ? ` “${saved.name}”` : ''} (docs.save).`, { hint: 'Every version stays: Versions compares them, and brings one back.' })
+  else tell(called ? `Version ${saved.version} is called “${called}” now (docs.save).` : nothingNew(saved.version))
+  emit('saved')
+}
+/** Name a version that is kept: what was typed since is no part of it. */
+async function name(version: number, called: string): Promise<void> {
+  const { keeper } = props
+  if (!keeper || going) return
+  going = true
+  const isDone = await attempt(() => post(inLevel(keeper.level, 'documents', keeper.id, 'name_version'), { of_version: version, name: called }))
+  going = false
+  if (!isDone) return // the form has it still
+  close()
+  tell(`Version ${version} is called “${called}” now (docs.name_version).`)
   emit('saved')
 }
 </script>
 
 <template>
-  <NameForm v-if="naming" label="Name this version, or leave it empty" does="Save" optional @save="save" @cancel="close" />
-  <KeyButton v-else ref="button" act="keepVersion" :unavailable="fixed" @press="naming = true">Save version</KeyButton>
+  <NameForm
+    v-if="naming" :label="naming.version ? `Name version ${naming.version}` : 'Name this version, or leave it empty'" does="Save"
+    :optional="!naming.version" :maxlength="LONGEST" @save="save" @cancel="close"
+  />
+  <KeyButton v-else ref="button" act="keepVersion" :unavailable="fixed" :by-key="keepNow" @press="ask({ from: null })">Save version</KeyButton>
 </template>

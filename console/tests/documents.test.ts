@@ -34,8 +34,9 @@ function served(more: Answers = {}): Answers {
       const { from_version, name = null, ...text } = body as { from_version?: number; name?: string }
       const back = from_version ? undoneBy(() => { now = { ...now, text: `the text of ${from_version + 3}\n`, edit: now.edit + 1 }; return {} }) : {}
       take(from_version ? { text: `the text of ${from_version}\n` } : text)
-      now = { ...now, latest: now.latest + (now.draft ? 1 : 0), draft: false }
-      return { ...DOCS.saved, ...about(), version: now.latest, name, ...back }
+      const isNew = now.draft
+      now = { ...now, latest: now.latest + (isNew ? 1 : 0), draft: false }
+      return { ...DOCS.saved, ...about(), version: now.latest, name, new: isNew, ...back }
     },
     [`POST /api/levels/acme/artifacts/${ID}/visit`]: {},
     [`/api/levels/acme/artifacts/${ID}`]: { ...artifactOf('linked'), artifact: { ...artifactOf('linked').artifact, id: ID, type: 'document' } },
@@ -181,24 +182,133 @@ it('keeps what is typed as a draft, and as a version after a pause', async () =>
   expect(page.text).toContain('it is version 6')
 })
 
-it('keeps a version under a name with Ctrl+S, or without one', async () => {
+it('keeps a version under a name with its button, or without one', async () => {
   const page = await show()
   await type(page, '!')
-  await page.press('Ctrl+S', page.all('.editor')[0])
+  await page.click(page.button('Save version'))
+  expect(posted(page, 'save')).toEqual([])
   await page.fill('Name this version, or leave it empty', 'first')
   await page.press('Enter')
   expect(posted(page, 'save')).toMatchObject([{ text: `${TEXT}!`, name: 'first' }])
   expect(page.text).toContain('Kept version 6 “first” (docs.save).')
-  await page.press('Ctrl+S')
+  expect(focused()).toContain('Save version')
+  await page.click(page.button('Save version'))
   await page.press('Enter')
   expect(posted(page, 'save').at(-1)).not.toHaveProperty('name')
   const saves = posted(page, 'save').length
-  await page.press('Ctrl+S')
+  await page.click(page.button('Save version'))
   const twice = page.the('.document-acts button', 'Save')
   twice.click()
   twice.click()
   await settled()
   expect(posted(page, 'save').length).toBe(saves + 1)
+})
+
+/** Ctrl+S in the text, whose cursor is at `at`. */
+async function save(page: ShownPage, at = 4): Promise<void> {
+  const view = editor(page)
+  view.dispatch({ selection: { anchor: at } })
+  view.focus()
+  await page.press('Ctrl+S', page.all('.editor')[0])
+}
+/** Whether the text has the focus, and where its cursor is. */
+const cursor = (page: ShownPage) => (document.activeElement === page.all('.editor')[0] && editor(page).hasFocus ? editor(page).state.selection.main.head : null)
+const NAME_IT = 'Name it'
+
+it('keeps a version at once with Ctrl+S, and the cursor stays where it was', async () => {
+  const page = await show()
+  await type(page, '!')
+  await save(page)
+  expect(posted(page, 'save')).toMatchObject([{ text: `${TEXT}!` }])
+  expect(posted(page, 'save')[0]).not.toHaveProperty('name')
+  expect(page.all('.document-acts input')).toEqual([])
+  expect(page.the('.notice', '').textContent).toContain('Kept version 6 (docs.save).')
+  expect(cursor(page)).toBe(4)
+})
+
+it('names what Ctrl+S kept, whatever was typed since, and goes back to where the cursor was', async () => {
+  const page = await show({ [`POST ${AT}/${ID}/name_version`]: DOCS.named })
+  await type(page, '!')
+  await save(page)
+  await type(page, ' And on.')
+  expect(page.button(NAME_IT).textContent).toContain('D') // the notice does not have the focus: its key does it
+  await page.press('Alt+D')
+  await page.fill('Name version 6', 'as sent')
+  await page.press('Enter')
+  expect(posted(page, 'name_version')).toEqual([{ of_version: 6, name: 'as sent' }])
+  expect(posted(page, 'save')).toHaveLength(1) // what was typed since is no part of it
+  expect(page.text).toContain('Version 6 is called “as sent” now (docs.name_version).')
+  expect(cursor(page)).toBe(4)
+  await save(page)
+  await page.press('Alt+D')
+  await page.press('Escape') // or not
+  expect(posted(page, 'name_version')).toHaveLength(1)
+  expect(cursor(page)).toBe(4)
+})
+
+it('says why a name was not taken, and has it still', async () => {
+  const page = await show({ [`POST ${AT}/${ID}/name_version`]: refused(400, 'INVALID_PARAMS', 'a version’s name is one line', 'Pass a short one.') })
+  await type(page, '!')
+  await save(page)
+  await page.press('Alt+D')
+  await page.fill('Name version 6', 'mine')
+  await page.press('Enter')
+  expect(page.text).toContain('a version’s name is one line')
+  expect((page.all('.document-acts input')[0] as HTMLInputElement).value).toBe('mine')
+})
+
+it('says so when Ctrl+S finds nothing new', async () => {
+  const page = await show()
+  await save(page)
+  expect(page.the('.notice', '').textContent).toContain('Nothing changed since version 5.')
+  expect(cursor(page)).toBe(4)
+})
+
+it('keeps one version for one press, however long its key is held', async () => {
+  const page = await show()
+  await type(page, '!')
+  const [text] = page.all('.editor')
+  for (let i = 0; i < 3; i += 1) text?.dispatchEvent(new KeyboardEvent('keydown', { key: 's', code: 'KeyS', ctrlKey: true, bubbles: true, cancelable: true }))
+  await settled()
+  expect(posted(page, 'save')).toHaveLength(1)
+})
+
+it('keeps a version in the middle of a word that an input method makes, but for its own keys', async () => {
+  const page = await show()
+  await type(page, '!')
+  const pressed = (keyCode: number) => {
+    const event = new KeyboardEvent('keydown', { key: 's', code: 'KeyS', keyCode, ctrlKey: true, isComposing: true, bubbles: true, cancelable: true })
+    page.all('.editor')[0]?.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+  expect(pressed(229)).toBe(false)
+  await settled()
+  expect(posted(page, 'save')).toEqual([])
+  expect(pressed(83)).toBe(true) // else the browser would save the page
+  await settled()
+  expect(posted(page, 'save')).toHaveLength(1)
+})
+
+it('keeps a version with Ctrl+S while its name is typed too, and that one gets the name', async () => {
+  const page = await show()
+  await type(page, '!')
+  await page.click(page.button('Save version'))
+  await page.fill('Name this version, or leave it empty', 'first')
+  await page.press('Ctrl+S')
+  expect(posted(page, 'save')).toHaveLength(1)
+  expect(page.all('.notice button').map((one) => one.textContent)).toEqual([expect.stringContaining('Hide')]) // its name is typed already
+  await page.press('Enter')
+  expect(posted(page, 'save').at(-1)).toMatchObject({ name: 'first' })
+})
+
+it('offers no name for a version of a page that is gone', async () => {
+  const page = await show()
+  await type(page, '!')
+  await save(page)
+  expect(page.button(NAME_IT)).toBeTruthy()
+  await page.click(page.link('Knowledge base'))
+  expect(page.the('.notice', '').textContent).toContain('Kept version 6')
+  expect(page.the('.notice', '').textContent).not.toContain(NAME_IT)
 })
 
 it('says what a version could not do besides: be found by a search, say', async () => {
@@ -208,7 +318,6 @@ it('says what a version could not do besides: be found by a search, say', async 
   }
   const page = await show({ [`POST ${AT}/${ID}/save`]: { ...DOCS.saved, warnings: [stale] } })
   await page.press('Ctrl+S', page.all('.editor')[0])
-  await page.press('Enter')
   expect(page.text).toContain('Kept version')
   expect(page.text).toContain(stale.message)
   expect(page.text).toContain('toft docs doctor --repair')

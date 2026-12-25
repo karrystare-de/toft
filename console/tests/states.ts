@@ -63,6 +63,14 @@ function apart(): Answers {
     [`POST ${DOC}/draft`]: () => { now = { ...now, text: 'theirs', edit: 9 }; return Response.json(DOCS.stale, { status: 409 }) },
   })
 }
+/** A document that takes what is typed, and keeps a version of it. */
+function takes(): Answers {
+  let now: object = DOCS.document
+  return oneDocument({
+    [DOC]: () => now, [`POST ${DOC}/draft`]: { ...DOCS.drafted, edit: 98 }, [`POST ${DOC}/name_version`]: DOCS.named,
+    [`POST ${DOC}/save`]: ({ body }: Asked) => { now = { ...DOCS.document, ...body as object, edit: 99, draft: false }; return { ...DOCS.saved, name: null, edit: 99 } },
+  })
+}
 const DESIGN = DESIGNS.design.id
 const aDesign = (more: object = {}): Answers => ({ ...SAMPLES['design/:id']?.answers, [`${AT}/designs/${DESIGN}`]: { ...DESIGNS.design, ticked: 1, ...more } })
 const STARTS = REAL.starts.design.id
@@ -136,6 +144,7 @@ export const FURTHER: State[] = [
   { name: 'a stage that a design is not ready for', address: `/l/acme/design/${DESIGN}`, answers: aDesign({ stage: 'captured' }), go: (page) => click(page, 'building') },
   { name: 'a design without a baseline', address: `/l/acme/design/${DESIGN}`, answers: aDesign({ baseline: null, baseline_name: null, since: null }), go: () => undefined },
   { name: 'a project that starts from a design', address: `/l/acme/design/${STARTS}`, answers: starting, go: (page) => page.press('Alt+Y') },
+  { name: 'a version that Ctrl+S kept', address: DOC_AT, answers: takes, go: async (page) => { await write(page, ' mine'); await page.press('Ctrl+S', page.all('.editor')[0]) } },
   { name: 'two texts of a document', address: DOC_AT, answers: apart, go: async (page) => { await write(page, ' mine'); await later(2500) } },
   { name: 'a text that a document does not take', address: DOC_AT, answers: oneDocument({ [`POST ${DOC}/draft`]: () => refused(409, 'DOCUMENT_TRASHED', 'that document is in the trash', 'Restore it first.') }), go: async (page) => { await write(page, ' mine'); await later(2500) } },
   { name: 'many documents that link to one', address: DOC_AT, answers: oneDocument({ [`${AT}/artifacts/${DOCS.document.id}`]: { ...ARTIFACT, links: Array.from({ length: 120 }, (_, at) => ({ ...ARTIFACT.links[0], id: `D${at}`, direction: '<-' })) } }), go: (page) => page.press('Alt+B') },

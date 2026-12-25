@@ -120,6 +120,10 @@ export async function attempt(change: () => Promise<unknown>, refused?: (failure
   }
 }
 
+/** Offer `act` no more, as what it would act on is gone from the page; what was said stays. */
+export function withdraw(act: Notice['act']): void {
+  if (act && notice.value?.act === act) notice.value = { ...notice.value, act: undefined, quiet: true }
+}
 export function actNow(): void {
   const act = notice.value?.act
   hide()
