@@ -3,24 +3,31 @@ started from a design: `docs.start_project`), all of them or none.
 
 Each task is `part_of` the new thing, and is put with it into the initiatives that what it comes
 from belongs to. They are made as one is (`toft_work.halfway`), so a call that is killed leaves
-none once `work.doctor --repair` ran. The module takes them back with `work.undo` and the run it
-names as `change`, which is its own: that is the one it has after a kill, too."""
+none once `work.doctor --repair` ran.
+
+The module names what is made by a run of its own, `change`, and that is all it needs to know after
+a kill: asked again by the same `change`, `work.create_for` makes none twice and says the ids of
+those it made, whatever their titles are by now, and `work.undo_for` takes them back. What is kept
+for that is the ids, with what artifacts held on each: no word of the owner's, so it lasts. It is
+the module's alone: `work.undo` of that run finds nothing."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any
 
+from toft.core.ages import stamp
 from toft.core.errors import HandlerError
 from toft.core.params import Params
 from toft.dispatch import Outcome, Request
+from toft_work import clock
 from toft_work.base import WorkChange
 from toft_work.belonging import link_of
-from toft_work.catalog import TaskRow
+from toft_work.catalog import CREATE_FOR, Left, TaskRow
 from toft_work.changes import checked_description
-from toft_work.halfway import Making
+from toft_work.halfway import Making, end_stopped, settle
 from toft_work.params import AT_ONCE, invalid
-from toft_work.undo import changing
+from toft_work.undo import changed_ones, changing, worked_on
 
 GIVEN = {"title", "description"}
 
@@ -28,7 +35,7 @@ GIVEN = {"title", "description"}
 @dataclass(frozen=True, kw_only=True)
 class CreateForParams(Params):
     thing: str = field(metadata={"help": "The id of the new thing the tasks are part of."})
-    change: str = field(metadata={"help": "The run that takes them back: work.undo RUN."})
+    change: str = field(metadata={"help": "The run they are made for: work.undo_for takes it."})
     tasks: list[dict[str, str]] = field(
         metadata={"help": "Each task's title and its description.", "unrecorded": True}
     )
@@ -40,9 +47,9 @@ class CreateForParams(Params):
 
 
 class CreateFor(WorkChange):
-    """Make the first tasks of a new thing, all of them or none (modules only)."""
+    """Make the first tasks of a new thing, all of them or none, once (modules only)."""
 
-    name = "work.create_for"
+    name = CREATE_FOR
     params_cls = CreateForParams
     hidden = True
     child_only = True
@@ -50,6 +57,8 @@ class CreateFor(WorkChange):
 
     def on_handle(self, request: Request[CreateForParams]) -> Outcome:
         p, tasks = request.params, self.tasks
+        if not p.dry_run and (made := self.made_before(p)) is not None:
+            return made
         if len(p.tasks) > AT_ONCE:
             raise invalid(
                 f"`tasks` holds more than {AT_ONCE}", "Leave some out, and add them after."
@@ -63,7 +72,7 @@ class CreateFor(WorkChange):
             return Outcome(report=report)
         making = Making(tasks, request.run_id)
         try:
-            making.begin(title for title, _ in rows)
+            making.begin((title for title, _ in rows), change=p.change)
             new = [TaskRow(id=making.one(title), description=text) for title, text in rows]
             ids = [row.id for row in new]
             add = [{"source": id_, "type": "part_of", "target": p.thing} for id_ in ids]
@@ -77,15 +86,22 @@ class CreateFor(WorkChange):
             ):
                 for row in new:
                     catalog.add(row)
-                journal.made = marks
+                journal.made = {id_: marks.get(id_) for id_ in ids}  # in their order
         except BaseException:
             making.take_back()
             raise
-        titles = [title for title, _ in rows]
-        report["tasks"] = [
-            {"id": id_, "title": title} for id_, title in zip(ids, titles, strict=True)
-        ]
+        report["tasks"] = [{"id": id_} for id_ in ids]
         return Outcome(report=report, artifacts=tuple(ids))
+
+    def made_before(self, p: CreateForParams) -> Outcome | None:
+        """What an earlier call made for this `change`. What one began and did not end goes."""
+        end_stopped(self.tasks, p.change)
+        with self.tasks.to_write() as catalog:
+            made = catalog.made_for(p.change)
+        if made is None:
+            return None
+        report = {"thing": p.thing, "made": 0, "tasks": [{"id": id_} for id_ in made]}
+        return Outcome(report=report | {"dry_run": False}, artifacts=tuple(made))
 
     def checked(self, at: int, one: dict[str, str], many: int) -> tuple[str, str]:
         """A task's title and description, refused as those of one task are, with which it is."""
@@ -101,3 +117,48 @@ class CreateFor(WorkChange):
             if many > 1:
                 exc.message = f"task {at} of {many}: {exc.message}"
             raise
+
+
+@dataclass(frozen=True, kw_only=True)
+class UndoForParams(Params):
+    change: str = field(metadata={"help": "The run they were made for."})
+    leave_changed: bool = field(
+        default=False,
+        metadata={"help": "Leave those that were changed since; else one of them refuses all."},
+    )
+    dry_run: bool = field(default=False, metadata={"help": "Only say what would go."})
+
+
+class UndoFor(WorkChange):
+    """Take back the tasks that were made for another module's run, once (modules only).
+
+    CHANGED_SINCE, with nothing changed, when anything was done to one of them since."""
+
+    name = "work.undo_for"
+    params_cls = UndoForParams
+    hidden = True
+    child_only = True
+    history_keys = ("change", "removed", "stay", "dry_run")
+
+    def on_handle(self, request: Request[UndoForParams]) -> Outcome:
+        p, tasks = request.params, self.tasks
+        if not p.dry_run:
+            end_stopped(tasks, p.change)
+        with tasks.to_write() as catalog:
+            made = catalog.made_for(p.change) or {}
+        marks = tasks.marks(made)  # another catalog's: read before this one is locked
+        with tasks.to_write() as catalog, catalog.transaction():
+            there = catalog.tasks(made)
+            stay = [row.id for row in changed_ones(catalog, made, there, marks)]
+            if stay and not p.leave_changed:
+                raise worked_on(there[stay[0]], made)
+            left = Left(gone=[id_ for id_ in there if id_ not in stay])
+            if made and not p.dry_run:
+                catalog.delete(left.gone)
+                catalog.drop_change(p.change)
+                catalog.begin(request.run_id, stamp(clock.now()), left, back=True)
+        gone = [id_ for id_ in made if id_ in left.gone]
+        report = {"change": p.change, "removed": gone, "stay": stay, "dry_run": p.dry_run}
+        if not made or p.dry_run:
+            return Outcome(report=report)
+        return Outcome(report=report, warnings=settle(tasks, request.run_id, left))

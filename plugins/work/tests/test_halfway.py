@@ -177,8 +177,9 @@ def change(s, request) -> tuple[str, dict[str, Any]]:
     operation, params = CHANGES[name](s)
     if undone:
         report = ok(s.dispatch(operation, **params))
-        run_id = params["args"]["change"] if operation == "maker.call" else report["undo"]
-        return "work.undo", {"run_id": run_id}
+        if operation == "maker.call":
+            return operation, {"op": "work.undo_for", "args": {"change": params["args"]["change"]}}
+        return "work.undo", {"run_id": report["undo"]}
     return operation, params
 
 
@@ -231,7 +232,7 @@ def test_ctrl_c_at_any_step_leaves_the_change_made_or_not(
                 with at_each_step(monkeypatch, press):
                     ok(pressed.dispatch(operation, **params))
             except KeyboardInterrupt:
-                if operation != "work.undo":
+                if operation != "work.undo" and params.get("op") != "work.undo_for":
                     whole.append(sorted(titles(pressed, status="all", subtasks=True)))
                 ends.append(repaired(pressed, clock))
                 continue
@@ -244,6 +245,43 @@ def test_ctrl_c_at_any_step_leaves_the_change_made_or_not(
     assert ends[0] == before and ends[-1] == after
     named = [sorted(one[0] for one in each[0]) for each in (before, after)]
     assert all(each in named for each in whole)
+
+
+@pytest.mark.parametrize("then", ["again", "back"])
+def test_after_a_kill_at_any_step_the_module_goes_on_or_takes_it_back_itself(
+    s, monkeypatch, tmp_path, then
+):
+    """At once, and with no repair: the module that calls knows that the first call is over."""
+    operation, params = of_a_project(s)
+    back = {"op": "work.undo_for", "args": {"change": params["args"]["change"]}}
+    homes, before = Homes(tmp_path / "kills"), state(s)
+    homes.keep()
+    with at_each_step(monkeypatch, homes.keep):
+        ok(s.dispatch(operation, **params))
+    after = state(s)
+    s.close()
+    assert len(homes.kept) >= 5
+    for home in homes.kept:
+        with session_in(monkeypatch, home) as killed:
+            ok(killed.dispatch(operation, **(params if then == "again" else back)))
+            assert state(killed) == (after if then == "again" else before)
+            assert ok(killed.dispatch("work.doctor"))["findings"] == []
+
+
+def test_the_call_that_was_slow_makes_none_beside_the_one_that_took_its_place(
+    s, monkeypatch, clock
+):
+    operation, params = of_a_project(s)
+    made = []
+
+    def meanwhile() -> None:
+        with inline_session(modules=(toft_work.MODULE, MAKER)) as other:
+            made.append(ok(other.dispatch(operation, **params))["tasks"])
+
+    act_before(monkeypatch, Tasks, "marks", meanwhile)
+    refused(s.dispatch(operation, **params), "TASK_BUSY")
+    assert [one["id"] for one in listed(s)] == [one["id"] for one in made[0]]
+    assert ok(s.dispatch("work.doctor"))["findings"] == []
 
 
 @pytest.mark.parametrize("whole", [True, False], ids=["at its end", "still at it"])

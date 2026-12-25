@@ -4,16 +4,20 @@ them or none."""
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import timedelta
 from typing import Any
 
 import pytest
 
 import toft_work
 from toft.contracts import ExecutionResult
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.dispatch import HandlerContext
 from toft.session import Session
 from toft.testing import inline_session
+from toft_work.catalog import CHANGES_KEPT, WorkCatalog
 
-from .conftest import MAKER, listed, new, ok, refused, start, titles
+from .conftest import MAKER, catalog_file, listed, new, ok, refused, start, titles
 
 RUN = "01K0000000000000000000RVN1"
 TWO = [{"title": "Who owns the entry?", "description": "Ask Ana"}, {"title": "Which reader?"}]
@@ -47,7 +51,8 @@ def links(s: Session, id_: str) -> set[tuple[str, str, str]]:
 def test_each_is_part_of_the_thing_and_belongs_to_the_initiatives_with_it(s, project):
     billing = start(s, "Billing")
     made = ok(create(s, project, initiatives=[billing]))
-    assert [one["title"] for one in made["tasks"]] == [one["title"] for one in TWO]
+    each = [ok(s.dispatch("work.show", task=one["id"]))["title"] for one in made["tasks"]]
+    assert each == [one["title"] for one in TWO]  # the ids are in their order
     first = made["tasks"][0]["id"]
     assert ok(s.dispatch("work.show", task=first))["description"] == "Ask Ana"
     assert links(s, first) == {("part_of", "->", "orders"), ("part_of", "->", "Billing")}
@@ -91,19 +96,98 @@ def test_an_initiative_that_takes_no_change_refuses_all(s, project):
     assert titles(s) == []
 
 
+def undo(s: Session, **params: Any) -> ExecutionResult:
+    return s.dispatch("maker.call", op="work.undo_for", args={"change": RUN, **params})
+
+
 def test_its_change_is_taken_back_by_the_run_it_names(s, project):
     mine = new(s, "Mine")
-    ok(create(s, project))
-    assert len(ok(s.dispatch("work.undo", run_id=RUN))["removed"]) == 2
+    made = [one["id"] for one in ok(create(s, project))["tasks"]]
+    asked = ok(undo(s, dry_run=True))
+    assert (asked["removed"], asked["stay"]) == (made, []) and len(titles(s)) == 3
+    assert ok(undo(s))["removed"] == made
     assert [one["id"] for one in listed(s)] == [mine] and links(s, project) == set()
-    refused(s.dispatch("work.undo", run_id=RUN), "CHANGE_NOT_FOUND")
+    assert ok(undo(s))["removed"] == []  # there is nothing of it any more
 
 
 def test_not_when_one_was_changed_since(s, project):
-    first = ok(create(s, project))["tasks"][0]["id"]
+    first, second = (one["id"] for one in ok(create(s, project))["tasks"])
     ok(s.dispatch("work.set_status", status="done", tasks=[first]))
-    refused(s.dispatch("work.undo", run_id=RUN), "CHANGED_SINCE")
+    for asked in ({"dry_run": True}, {}):
+        refused(undo(s, **asked), "CHANGED_SINCE")
     assert len(titles(s, status="all")) == 2
+    left = ok(undo(s, leave_changed=True))
+    assert (left["removed"], left["stay"]) == ([second], [first])
+    assert [one["id"] for one in listed(s, status="all")] == [first]
+
+
+def test_a_task_with_a_subtask_of_the_owners_stays(s, project):
+    first, second = (one["id"] for one in ok(create(s, project))["tasks"])
+    new(s, "Mine", parent=first)
+    refused(undo(s), "CHANGED_SINCE")
+    assert ok(undo(s, leave_changed=True))["removed"] == [second]
+
+
+def test_one_that_is_gone_is_no_change_of_the_others(s, project):
+    first, second = (one["id"] for one in ok(create(s, project))["tasks"])
+    with WorkCatalog(catalog_file()) as catalog, catalog.transaction():
+        catalog.delete([first])
+    assert ok(undo(s))["removed"] == [second]
+
+
+def test_asked_again_it_says_what_it_made_and_makes_none(s, project, clock):
+    """A caller that was killed before it could keep the ids asks again, by the same run."""
+    billing = start(s, "Billing")
+    made = ok(create(s, project, initiatives=[billing]))
+    ids = [one["id"] for one in made["tasks"]]
+    ok(s.dispatch("work.update", task=ids[0], title="Renamed since"))
+    ok(s.dispatch("artifacts.set_status", id=billing, status="archived"))
+    clock.at += timedelta(days=9)
+    for n in range(CHANGES_KEPT + 1):  # neither the hour nor the owner's changes since erase it
+        ok(s.dispatch("work.update", task=ids[1], priority=("low", "high")[n % 2]))
+    again = ok(create(s, project, initiatives=[billing]))
+    assert (again["made"], [one["id"] for one in again["tasks"]]) == (0, ids)
+    assert len(titles(s)) == 2
+
+
+def test_what_is_kept_to_take_it_back_holds_no_words(s, project):
+    ok(create(s, project))
+    with WorkCatalog(catalog_file()) as catalog:
+        kept = catalog.query("SELECT * FROM changes")
+        assert [one["run_id"] for one in kept] == [RUN]
+        assert "Ana" not in str(kept) and "owns" not in str(kept)
+
+
+def test_the_owner_takes_it_back_with_the_whole_only(s, project):
+    """`toft work undo RUN` of the run that made more than the tasks."""
+    ok(create(s, project))
+    refused(s.dispatch("work.undo", run_id=RUN), "CHANGE_NOT_FOUND")
+    assert len(titles(s)) == 2
+
+
+def test_a_restored_level_still_knows_what_it_made(s, project):
+    made = ok(create(s, project))["tasks"]
+    with WorkCatalog(catalog_file()) as catalog, catalog.transaction():
+        catalog.carry_over(None)
+    assert ok(create(s, project))["tasks"] == made
+
+
+def test_one_that_fails_midway_makes_none(s, project, monkeypatch):
+    real, seen = HandlerContext.dispatch, []
+
+    def failing(context: HandlerContext, op: str, *args: Any, **params: Any) -> Any:
+        if op == "artifacts.register":
+            seen.append(op)
+            if len(seen) == 2:
+                raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "it is locked")
+        return real(context, op, *args, **params)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(HandlerContext, "dispatch", failing)
+        refused(create(s, project), "CATALOG_BUSY")
+    assert titles(s) == [] and links(s, project) == set()
+    assert ok(s.dispatch("work.doctor"))["findings"] == []
+    assert len(ok(create(s, project))["tasks"]) == 2
 
 
 def test_only_a_module_calls_it(s, project):

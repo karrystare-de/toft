@@ -35,6 +35,9 @@ PRIORITIES: tuple[str, ...] = get_args(Priority)
 CLOSED = ("done", "dropped")  # nothing is left to do: of a task, and of an initiative
 CHANGES_KEPT = 100  # the last changes a level keeps, to undo
 UNDO_FOR = timedelta(hours=1)  # and for how long: what one replaced may be a secret by mistake
+# what another module had made, and takes back itself: neither the hour nor the owner's changes
+# end it, as it keeps ids alone (`toft_work.many`)
+CREATE_FOR = "work.create_for"
 
 MIGRATIONS = (
     f"""
@@ -224,12 +227,14 @@ class Left:
     """What there is to do with artifacts for a change whose rows are not written, or are taken
     back (`toft_work.halfway`): the titles of what it was making, the artifacts that go, and per
     task or initiative the title it may have now and the one it is to have; and the type of all
-    these, as one change is of tasks or of initiatives."""
+    these, as one change is of tasks or of initiatives. `change`: the run another module named it
+    by (`work.create_for`)."""
 
     making: list[str] = field(default_factory=list)
     gone: list[str] = field(default_factory=list)
     titles: dict[str, list[str]] = field(default_factory=dict)
     of: str = "task"
+    change: str = ""
 
     def __bool__(self) -> bool:
         return bool(self.making or self.gone or self.titles)
@@ -272,11 +277,12 @@ class WorkCatalog(Catalog):
 
     def carry_over(self, today: Self | None) -> None:
         """No change made before a restore can be undone after it: what one replaced may be a
-        secret by mistake, which is kept for an hour and not for as long as a backup. A change
+        secret by mistake, which is kept for an hour and not for as long as a backup. Those that
+        another module takes back stay: they hold ids alone (`CREATE_FOR`). A change
         that the backup caught halfway (`begun`) stays for the doctor to end: its other half is in
         the artifacts catalog of the same moment. Nothing is taken from `today`, whose half-done
         changes are in the level as it was."""
-        self.execute("DELETE FROM changes")
+        self.execute("DELETE FROM changes WHERE operation != ?", (CREATE_FOR,))
 
     # -- reads -------------------------------------------------------------------------------
 
@@ -415,29 +421,39 @@ class WorkCatalog(Catalog):
     # -- the last changes, for undo --------------------------------------------------------------
 
     def keep_change(self, run_id: str, operation: str, at: str, what: Journal) -> None:
-        """Keep what a change replaced, and drop the oldest past `CHANGES_KEPT`."""
+        """Keep what a change replaced, and drop the oldest past `CHANGES_KEPT`, of the owner's
+        and of the modules' each."""
         self.execute(
             "INSERT INTO changes (run_id, operation, made_at, what) VALUES (?, ?, ?, ?)",
             (run_id, operation, at, json.dumps(asdict(what))),
         )
+        theirs = int(operation == CREATE_FOR)
         self.execute(
-            "DELETE FROM changes WHERE run_id NOT IN "
-            "(SELECT run_id FROM changes ORDER BY run_id DESC LIMIT ?)",  # ids are in time's order
-            (CHANGES_KEPT,),
+            "DELETE FROM changes WHERE (operation = ?1) = ?2 AND run_id NOT IN "
+            "(SELECT run_id FROM changes WHERE (operation = ?1) = ?2 "
+            "ORDER BY run_id DESC LIMIT ?3)",  # ids are in time's order
+            (CREATE_FOR, theirs, CHANGES_KEPT),
         )
 
     def forget_changes(self) -> bool:
-        """Erase the changes that can't be undone any more, as what they replaced is kept for
-        nothing else; whether there were any. A change does it: a read writes nothing, and so
+        """Erase the owner's changes that can't be undone any more, as what they replaced is kept
+        for nothing else; whether there were any. A change does it: a read writes nothing, and so
         waits for no writer."""
-        sql = "DELETE FROM changes WHERE made_at <= ? RETURNING run_id"
-        return bool(self.execute(sql, (_undoable_after(),)))
+        sql = "DELETE FROM changes WHERE made_at <= ? AND operation != ? RETURNING run_id"
+        return bool(self.execute(sql, (_undoable_after(), CREATE_FOR)))
 
     def kept_change(self, run_id: str) -> ChangeRow | None:
-        """What run `run_id` replaced; None when it can't be undone any more, erased by now or
-        not."""
-        sql = "SELECT * FROM changes WHERE run_id = ? AND made_at > ?"
-        return self.one(sql, (run_id, _undoable_after()), row=ChangeRow)
+        """What the owner's run `run_id` replaced; None when it can't be undone any more, erased
+        by now or not."""
+        sql = "SELECT * FROM changes WHERE run_id = ? AND made_at > ? AND operation != ?"
+        return self.one(sql, (run_id, _undoable_after(), CREATE_FOR), row=ChangeRow)
+
+    def made_for(self, change: str) -> dict[str, Any] | None:
+        """The tasks that `work.create_for` made for another module's run `change`, in their
+        order, each with what artifacts held on it then; None when it made none."""
+        sql = "SELECT * FROM changes WHERE run_id = ? AND operation = ?"
+        found = self.one(sql, (change, CREATE_FOR), row=ChangeRow)
+        return None if found is None else found.journal.made
 
     def drop_change(self, run_id: str) -> None:
         self.execute("DELETE FROM changes WHERE run_id = ?", (run_id,))
