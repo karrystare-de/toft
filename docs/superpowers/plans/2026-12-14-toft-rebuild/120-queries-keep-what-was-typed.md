@@ -5,7 +5,7 @@ remembers its profile and its values.
 
 **Blocked by:** None (can start at once)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "What the screen review settled", "query (`toft-query`)", "The Queries screen's
 cursor"
