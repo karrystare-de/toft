@@ -24,6 +24,7 @@ from toft.core.personal import from_tenant, personal_part, refuse_change
 from toft.core.search import check_limit
 from toft.core.titles import checked_title
 from toft.dispatch import Outcome, Request
+from toft.dispatch.writing import Writing
 from toft_docs import outside
 from toft_docs.base import DocsChange, DocsRead
 from toft_docs.catalog import DocsCatalog
@@ -45,7 +46,6 @@ from toft_docs.params import (
     SaveParams,
     ShowParams,
     VersionsParams,
-    Writing,
     invalid,
 )
 from toft_docs.renaming import (

@@ -47,7 +47,11 @@ onMounted(async () => {
   }
 })
 onBeforeUnmount(() => editor?.close())
-watch(text, (now) => { if (editor && editor.text() !== now) editor.show(now) }, { flush: 'post' })
+watch(text, (now) => {
+  if (!editor || editor.text() === now) return
+  editor.show(now)
+  if (props.runs && !chosen.value) emit('chooses', null) // it is another text, though of one so long nothing is said
+}, { flush: 'post' })
 watch(() => props.readOnly, (on) => editor?.fix(on))
 watch(() => props.engine, (now) => editor?.written(now))
 
@@ -73,6 +77,7 @@ const said = computed(() => {
 })
 
 defineExpose({
+  focus: () => editor?.focus(),
   /** What a run would send now; null when there is no editor. */
   part: (): Part | null => editor?.part() ?? null,
   sends: (part: Part) => editor?.sends(part),

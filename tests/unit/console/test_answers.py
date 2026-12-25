@@ -89,6 +89,7 @@ SAME = {
     "changed_at": "2026-12-22T14:00:00.000+00:00",
     "draft_at": "2026-12-22T14:00:00.000+00:00",
     "added_at": "2026-12-22T14:00:00.000+00:00",
+    "typed_at": "2026-12-22T14:00:00.000+00:00",
     "mark": "1.2.3",
     "restore_by": "2027-01-21T14:00:00.000+00:00",
     "asked_at": "2026-12-22T14:00:00+00:00",
@@ -108,6 +109,7 @@ CHECKOUT = Path(__file__).parents[3].as_posix()
 OF_A_KIT = re.compile(rf'(?:\\")?{re.escape(CHECKOUT)}(/[\w/.-]+)(?:\\")?')
 BACKUP = re.compile(r"personal-\d{4}-\d\d-\d\dT\d{4}")  # its name has when it was made
 VERSION_ID = re.compile(r'"version_id": "([0-9a-f]{16})"')  # of a lake table's version
+TYPED_AT = re.compile(r"(?<=typed meanwhile \(at )[^)]+")  # in the refusal of a draft
 STATE = re.compile(r'(?<="state": ")[0-9a-f]{64}')  # of a graph; a word anywhere else
 SQLITE = re.compile(r"(?<=\bSQLite )\d+(?:\.\d+)+")  # what a test of an sqlite profile says it met
 PLANTED = "typed-in-the-vault-8Kq"  # the vault's secret, and a credential typed as a setting
@@ -132,6 +134,7 @@ def settled(value: Any) -> Any:
     for at, found in enumerate(dict.fromkeys(VERSION_ID.findall(text)), 1):
         text = text.replace(found, f"{at:016x}")  # in what a check was of too
     text = STATE.sub("0" * 64, text)
+    text = TYPED_AT.sub("2026-12-22T14:00:00.000+00:00", text)
     text = SQLITE.sub("3.53.1", text)
     ids = {found: f"01K{at:023d}" for at, found in enumerate(sorted(set(ID.findall(text))), 1)}
     return json.loads(ID.sub(lambda m: ids[m[0]], text))
@@ -755,14 +758,17 @@ def queries_of(folder: Path) -> dict[str, Any]:
             s.dispatch("artifacts.tag", id=saved["id"], tags=["orders", "sales"]).raise_for_error()
             s.dispatch("query.save", name="other", sql="SELECT 1 AS one", engine="postgres")
         again = save("orders", second, 1)
+        # before anything is typed: `typed_in` leaves drafts behind it
+        plain = {name: get(f"query/{name}") for name in ("orders", "other", "personal:days")}
+        library = get("queries")
         begun = rows(once="1")
         opened = read(begun["started"], "open")
         browser.post(f"{at}/cursors/{begun['started']}/next", {"after": 1})
         return {
-            "library": get("queries"),
+            "library": library,
             "searched": get("queries?text=amount"),
             "last": get("queries/last"),
-            "query": {name: get(f"query/{name}") for name in ("orders", "other", "personal:days")},
+            "query": plain,
             "earlier": get("query/orders?rev=1"),
             "diff": get("query/orders/diff?a=1&b=2"),
             "compared": browser.post(
@@ -779,7 +785,41 @@ def queries_of(folder: Path) -> dict[str, Any]:
                 "failed": read(rows(once="4", sql="DELETE FROM orders")["started"], "ended"),
             },
             "cell": get(f"cursors/{begun['started']}/cell?batch=1&row=1&column=2"),
+            "typed": typed_in(browser, at, saved["id"], second),
         }
+
+
+def typed_in(browser: Browser, at: str, query: str, saved: str) -> dict[str, Any]:
+    """What is said of what was typed and not saved: for `query`, whose saved text is `saved`, and
+    for a new one."""
+
+    def draft(of: str, **given: Any) -> Any:
+        return browser.post(f"{at}/queries/{of}/draft", {"writer": "a", **given}).json()
+
+    def typed(of: str) -> Any:
+        return browser.get(f"{at}/queries/{of}/typed").json()
+
+    none = typed(query)
+    more = {"after": 2, "rev": 2}
+    drafted = draft(query, sql=saved + "LIMIT 5\n", base=0, number=1, **more)
+    login = f"postgres://scott:{PLANTED}@db7/sales"
+    kinds = {"profile": "app-prod", "size": 50, "kinds": {"region": "text", "day": "date"}}
+    said = {
+        "none": none,
+        "drafted": drafted,
+        "late": draft(query, sql="SELECT 0", base=0, number=1, **more),
+        "stale": draft(query, sql="SELECT 5 AS five", base=0, number=1, writer="b", **more),
+        "remembered": browser.post(f"{at}/queries/{query}/remember", kinds).json(),
+        "some": typed(query),
+        "drafted_new": draft("new", sql="SELECT 1", name="days", engine="oracle", number=1),
+        "new": typed("new"),
+        "query": browser.get(f"{at}/query/orders").json(),
+        "library": browser.get(f"{at}/queries").json(),
+        "secret": draft(query, sql=f"SELECT 'password={PLANTED}'", number=2, **more),
+        "partly": draft(query, sql=saved + f"LIMIT 5\n-- {login}\n", number=3, **more),
+        "same": draft(query, sql=saved, number=4, **more),
+    }
+    return said
 
 
 def lakes_of() -> dict[str, Any]:

@@ -178,7 +178,7 @@ describe('archiving', () => {
     let now = { running: 0, waiting: 2 }
     const page = await open('/l/personal/tenants', { ...server().answers, [GOES_ON]: () => now })
     await pressOn(page, '[data-tenant=acme] button', 'Archive')
-    const said = () => page.the('dialog [aria-live]', '').textContent
+    const said = () => page.the('dialog p[aria-live]', '').textContent
     expect(said()).toBe('2 jobs have ended and wait to be collected: they stay as they are until you bring acme back.')
     now = { running: 1, waiting: 1 }
     await later(6_000)
@@ -331,7 +331,7 @@ describe('a new tenant', () => {
     await page.fill('name', 'delta')
     await post.give(refused(503, 'CATALOG_BUSY', 'the tenant list is in use', 'Try again.'))
     expect(page.the('.notice', '').textContent).toContain('gamma was not made: the tenant list is in use')
-    expect(page.all('dialog [role=alert]')).toEqual([])
+    expect(page.all('dialog [role=alert]:not(.notice)')).toEqual([]) // the form itself says nothing of it
     const second = waiting()
     page.answers['POST /api/tenants'] = second.answer
     await Promise.all([page.press('Ctrl+Enter'), page.press('Ctrl+Enter')])

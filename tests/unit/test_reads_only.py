@@ -31,7 +31,7 @@ from .conftest import job_starter, watched
 
 # each operation that sets `reads_only`, with params that make it read what the level has:
 # {artifact} is one of its artifacts, {document} a document, {design} one that is a design, {task}
-# a task, {run} a run that ended, {job} one that runs
+# a task, {query} a query, {run} a run that ended, {job} one that runs
 CASES: dict[str, dict[str, Any] | str] = {
     "artifacts.counts": {"level": "all", "tags": ["star"]},
     "artifacts.find": {"text": "raw", "status": "all", "level": "all", "wide": True},
@@ -98,9 +98,11 @@ CASES: dict[str, dict[str, Any] | str] = {
     "query.binds": {"sql": "SELECT :x", "engine": "sqlite"},
     "query.compare": {"name": "orders", "sql": "SELECT 1"},
     "query.diff": {"name": "orders", "a": 1, "b": 1},
+    "query.drafts": {},
     "query.list": {"wide": True},
     "query.search": {"text": "raw", "wide": True},
     "query.show": {"name": "orders"},
+    "query.typed": {"of": "{query}"},
     "runs.counts": {"all": True},
     "runs.kept": {"run_id": "{run}"},
     "runs.latest": {"operations": ["query.save"], "key": "id"},
@@ -236,7 +238,9 @@ def _filled(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator
         noted = {"table": "sales.orders", "note": "One row an order."}
         s.dispatch("dataset.annotate", **noted).raise_for_error()
         saved = {"name": "orders", "sql": "SELECT * FROM raw", "engine": "sqlite"}
-        s.dispatch("query.save", **saved).raise_for_error()
+        query = s.dispatch("query.save", **saved).raise_for_error().artifacts[0]
+        s.dispatch("query.draft", of=query, sql="SELECT 'half").raise_for_error()
+        s.dispatch("query.remember", of=query, profile="app", size=50).raise_for_error()
         s.dispatch("storage.create", scope="work/fx", kind="project").raise_for_error()
         add_profile(s, "app", "sqlite", settings={"path": str(folder / "app.db")})
         for table in ("raw.a", "raw.b"):
@@ -273,7 +277,7 @@ def _filled(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator
         hours_later()
         job = start_job(s)
         ids = {"artifact": made.artifacts[0], "document": doc, "task": made_task}
-        ids["design"] = made_design
+        ids |= {"query": query, "design": made_design}
         ids["initiative"] = billing
         ids |= {"library_file": added.artifacts[0], "file": str(paper)}
         yield ids | {"run": made.run_id, "job": job.run_id, "session": str(s.token)}

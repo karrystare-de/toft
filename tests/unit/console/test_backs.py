@@ -290,6 +290,19 @@ KINDS: dict[str, Kind] = {
         another=renamed_away("query.rename", "name", "q2", lambda s: query(s, "x", name="q2")),
         first=("query.rename", {"name": "o", "to": "q"}),
     ),
+    "a new query": Kind(
+        ("query.save", {**SAVED, "sql": "select 1", "after": 0}), queries,
+        before=lambda s: query(s, "select 9", name="other"),
+        since=lambda s: do(s, "query.save", **SAVED, sql="select 2", after=1),
+        another=renamed_away("query.rename", "name", "q", lambda s: query(s, "select 1")),
+    ),
+    "a new text of a query": Kind(
+        ("query.save", {**SAVED, "sql": "select 2"}), queries,
+        before=lambda s: query(s, "select 1"),
+        since=lambda s: do(s, "query.save", **SAVED, sql="select 3", after=2),
+        another=renamed_away("query.rename", "name", "q", lambda s: query(s, "select 2")),
+        first=("query.save", {**SAVED, "sql": "select 0"}),
+    ),
     "an earlier text of a query": Kind(
         ("query.save", {**SAVED, "sql": "select 1", "after": 2}), queries,
         before=lambda s: query(s, "select 1", "select 2"),
@@ -598,6 +611,66 @@ def test_several_runs_of_one_act_go_back_together_or_none_does(page, hand):
     assert undo(page, texts[2], texts[1]) is None
     assert [row[1] for row in there(hand)] == ["A"]
     assert listed(page) == [("docs.new", True)]  # nothing says yet that it can't
+
+
+def typed(s: Hand, of: str) -> tuple[Any, ...]:
+    """The edit of a query that waits to be saved, and the revision it began from."""
+    now = s.read("query.typed", of=of).report
+    return now["sql"], now["after"]
+
+
+def own_queries(s: Hand) -> list[Any]:
+    return [row for row in queries(s) if not row[0].startswith("personal:")]
+
+
+def its_id(s: Hand, name: str = "q") -> str:
+    return s.read("query.show", name=name).report["id"]
+
+
+@pytest.mark.parametrize("new", ["select 2", "select 1"], ids=["a new text", "an earlier text"])
+@pytest.mark.parametrize("typed_by", ["the page that saved", "another tab"])
+def test_an_edit_of_a_query_that_waits_stays_when_a_save_is_taken_back(page, hand, new, typed_by):
+    """The save took the draft it was typed as. What was typed since is another one, which no undo
+    takes, saves or throws away."""
+    query(hand, "select 1", *(["select 3"] if new == "select 1" else []))
+    [[of, _, before, _]] = queries(hand)
+    page_of = {"writer": "page one", "number": 1}
+    do(hand, "query.draft", of=of, sql=new, after=before, **page_of)
+    run = change(page, "query.save", **SAVED, sql=new, after=before, of=of,
+                 **page_of | {"number": 2})  # fmt: skip
+    [[_, _, after, _]] = queries(hand)
+    assert after != before
+    assert typed(hand, of)[0] is None
+    who = {"writer": "page one", "number": 3} if typed_by == "the page that saved" else {
+        "writer": "page two", "number": 1}  # fmt: skip
+    do(hand, "query.draft", of=of, sql="select 'typed", after=after, **who)
+    assert undo(page, run) is None
+    assert [row[2] for row in queries(hand)] == [before]
+    assert typed(hand, of) == ("select 'typed", after)
+    # and it goes on: the next text of its page is kept, and can be saved over the latest there is
+    do(hand, "query.draft", of=of, sql="select 4", after=after, **who | {"number": 9})
+    assert typed(hand, of)[0] == "select 4"
+    do(hand, "query.save", **SAVED, sql="select 4", after=before, of=of, **who | {"number": 10})
+    assert typed(hand, of)[0] is None
+
+
+@pytest.mark.parametrize("made", ["saved", "copied from personal"])
+def test_a_new_query_with_an_edit_that_waits_is_not_archived(page, hand, made):
+    """Its page would go from under who types in it, in whichever tab that is."""
+    if made == "saved":
+        run = change(page, "query.save", **SAVED, sql="select 1", after=0)
+    else:
+        personals(lambda s: query(s, "select 1"))(hand)
+        run = change(page, "tenant.use_here", name="personal:q")
+    of = its_id(hand)
+    do(hand, "query.draft", of=of, sql="select 2")
+    error = undo(page, run)
+    assert error is not None and error["code"] == "CHANGED_SINCE", error
+    assert "an edit of it was typed since" in error["message"]
+    assert [len(own_queries(hand)), typed(hand, of)[0]] == [1, "select 2"]
+    do(hand, "query.draft", of=of, discard=True, base=1)
+    assert undo(page, run) is None
+    assert own_queries(hand) == []
 
 
 def test_a_title_that_was_taken_over_and_a_file_that_was_moved_have_no_undo(page, hand):

@@ -3,6 +3,7 @@
 // what opened it gets the focus back. Its buttons are its content's own.
 import { onBeforeUnmount, onMounted, useTemplateRef } from 'vue'
 import { openedBy, useOwnKeys } from '../keys'
+import { closeBox, openOver } from '../modal'
 
 defineProps<{ title: string }>()
 const emit = defineEmits<{ cancel: [] }>()
@@ -10,12 +11,12 @@ useOwnKeys(true)
 const box = useTemplateRef('box')
 const before = openedBy()
 onMounted(() => {
-  box.value?.showModal()
+  openOver(box.value)
   const find = (what: string) => box.value?.querySelector<HTMLElement>(what)
   ;(find('.dropped :is(input, textarea, select)') ?? find('input, textarea, select') ?? box.value)?.focus()
 })
 onBeforeUnmount(() => {
-  box.value?.close()
+  closeBox(box.value)
   if (before?.isConnected) before.focus()
 })
 </script>

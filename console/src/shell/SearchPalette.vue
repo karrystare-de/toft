@@ -16,6 +16,7 @@ import { useKey, useOwnKeys } from '../keys'
 import { labelOf, pageIn, start } from '../levels'
 import { lookingFor, type Place } from '../looking'
 import { marked, type Piece, piecesOf, wordsOf } from '../marks'
+import { closeBox, openOver } from '../modal'
 import { usePicker } from '../picker'
 import { usePoll } from '../poll'
 import { visible } from '../text'
@@ -39,11 +40,11 @@ const field = useTemplateRef('field')
 const before = document.activeElement // it has the focus again when nothing is picked
 let picked = false
 onMounted(() => {
-  box.value?.showModal()
+  openOver(box.value)
   field.value?.focus()
 })
 onBeforeUnmount(() => {
-  box.value?.close()
+  closeBox(box.value)
   if (!picked && before instanceof HTMLElement && before.isConnected) before.focus()
 })
 

@@ -106,7 +106,7 @@ function say(now: Started, { level, operation, then, said }: Of): void {
   if (error) return tellFailure({ code: error.code, hint: error.hint, message: error.code === 'CALL_STOPPED' ? error.message : `${operation} failed: ${error.message}` }, act)
   const undo = takenBack(now, () => { void then?.() })
   const well = report && said ? said(report) : `${operation} ended well.`
-  if (undo.undoable) return changed(operation === 'storage.trash' ? `Moved it to the trash (${operation}).` : well, undo, act, now.warnings)
+  if (undo.undoable) return changed(operation === 'storage.trash' ? `Moved it to the trash (${operation}).` : well, undo, { act, warnings: now.warnings })
   const [warning, ...more] = now.warnings
   if (warning) return tellFailure({ ...warning, message: `${operation} ended, and says: ${warning.message}${more.length ? ` (and ${more.length} more: its run has them all)` : ''}` }, act)
   tell(well, { act })

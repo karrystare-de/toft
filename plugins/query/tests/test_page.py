@@ -124,15 +124,19 @@ def test_a_wide_list_and_search_say_the_last_change(s):
     assert listed == hit == {**plain, "added": 2, "removed": 2, "changed": "SELECT id, amount"}
 
 
-def test_a_catalog_from_before_has_its_queries_and_says_nothing_of_their_changes(s):
-    save(s, sql=FIRST)
+@pytest.mark.parametrize("version", [1, 2])
+def test_a_catalog_from_before_has_its_queries_and_says_nothing_of_their_changes(s, version):
+    made = save(s, sql=FIRST)
     path = toft_home() / "tenants" / "t" / "catalogs" / "query.sqlite"
     with closing(sqlite3.connect(path)) as db, db:
-        for column in ("added", "removed", "changed"):
+        db.execute("DROP TABLE drafts")
+        db.execute("DROP TABLE remembered")
+        for column in ("added", "removed", "changed") if version == 1 else ():
             db.execute(f"ALTER TABLE revisions DROP COLUMN {column}")
-        db.execute("PRAGMA user_version = 1")
-    assert len(MIGRATIONS) == 2
+        db.execute(f"PRAGMA user_version = {version}")
+    assert len(MIGRATIONS) == 3
     (line,) = ok(s.dispatch("query.list", wide=True))["queries"]
+    assert ok(s.dispatch("query.typed", of=made["id"]))["sql"] is None
     assert (line["rev"], line["changed"]) == (1, None)
     save(s, sql=SECOND)
     assert shown(s)["revisions"][0]["added"] == 2

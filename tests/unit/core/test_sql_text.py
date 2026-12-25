@@ -382,6 +382,11 @@ def test_the_letter_that_psycopg_sent_as_another():
     assert psycopg_at(sql, len(sent) + 9) == len(sql)
     many, sent = "SELECT " + "%(a)s, " * 10 + "%(b)s, regin", "SELECT " + "$1, " * 10 + "$2, regin"
     assert psycopg_at(many, sent.index("regin")) == many.index("regin")
+    names = [f"%(b{i})s" for i in range(1, 13)]  # `$10` is a letter longer than `$9`
+    many = f"SELECT {', '.join(names)}, regin"
+    sent = f"SELECT {', '.join(f'${i}' for i in range(1, 13))}, regin"
+    assert psycopg_at(many, sent.index("regin")) == many.index("regin")
+    assert psycopg_at(many, sent.index("$12")) == many.index("%(b12)s")
 
 
 @pytest.mark.parametrize("platform", [POSTGRES, DUCKDB])

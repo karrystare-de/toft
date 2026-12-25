@@ -9,10 +9,11 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import PERSONAL
 from toft.core.search import INDEX_STALE
 from toft.dispatch import Outcome, Request, refuse_changes
-from toft.dispatch.doctor import Finding, of_personal, report_of
+from toft.dispatch.doctor import DoctorNote, Finding, of_personal, report_of
 from toft.dispatch.named import NamedArtifact, ranges
 from toft_query.catalog import INDEX, QueryCatalog, RevisionRow, digest
 from toft_query.configs import QueriesConfig
+from toft_query.drafts import NEW
 from toft_query.files import SqlFiles
 from toft_query.handlers import QueryHandler
 from toft_query.params import DoctorParams
@@ -42,7 +43,8 @@ class Doctor(QueryHandler):
     catalog has no revision for (a save died, or the catalog was lost); repair reads them in as
     revisions, and the latest stays. QUERY_CORRUPT: a revision's file is gone or changed; only
     its text saved again puts it back. CATALOG_OUTDATED: from a tenant, personal's catalog is
-    older than this toft, so list and search leave personal out."""
+    older than this toft, so list and search leave personal out. It notes DRAFT_LEFT too: what
+    was typed for a query that is not active any more is kept."""
 
     name = "query.doctor"
     params_cls = DoctorParams
@@ -52,7 +54,7 @@ class Doctor(QueryHandler):
     def on_handle(self, request: Request[DoctorParams]) -> Outcome:
         if request.params.repair:
             refuse_changes(self.saved.tenant, self.name)
-        return report_of(self.findings(), repair=request.params.repair)
+        return report_of(self.findings(), repair=request.params.repair, notes=self.notes())
 
     def findings(self) -> Iterator[Finding]:
         """Each query's files, then the search index, then personal's catalog."""
@@ -99,6 +101,32 @@ class Doctor(QueryHandler):
             )  # fmt: skip
         if query.latest not in {*numbers, *lost}:
             yield gone(latest_gone(one, query, numbers))
+
+    def notes(self) -> Iterator[DoctorNote]:
+        """The drafts of queries that are archived, or gone: nothing is wrong, and only the owner
+        can let one go."""
+        saved = self.saved
+        catalog = saved.catalog(personal=False)
+        if catalog is None:
+            return
+        with catalog:
+            drafts = [row for row in catalog.drafts() if row.of != NEW]
+        every = saved.named.every(personal=False, status="all")[0] if drafts else ()
+        artifacts = {one.id: one for one in every}
+        for row in drafts:
+            one = artifacts.get(row.of)
+            if one is not None and one.status == "active":
+                continue
+            what, back = "a query that is gone", ""
+            if one is not None:
+                what = f"the query `{one.name.shown}`, which is {one.status},"
+                back = f"Go on with it: {one.artifacts} set_status {one.id} active. "
+            yield DoctorNote(
+                code="DRAFT_LEFT",
+                message=f"what was typed for {what} is kept, and its page is not there to show it",
+                hint=f"See it: toft query typed {row.of}. {back}Throw it away: toft query draft "
+                f"{row.of} --discard --base {row.edit}",
+            )
 
     def of_index(self, saved: SavedQueries, catalog: QueryCatalog) -> Iterator[Finding]:
         with catalog:

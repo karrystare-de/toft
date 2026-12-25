@@ -2,7 +2,7 @@
 // level it shows those of another tab too, or of this one before it was loaded again. The console
 // knows them by their runs (`GET changes`), and takes one back by them alone; what the page keeps of
 // them is in its memory only, as what a change says names things.
-import { Failure, get, inLevel, onAnswer } from './api'
+import { Failure, failureOf, get, inLevel, onAnswer } from './api'
 import { labelOf } from './levels'
 import { startedAt } from './time'
 
@@ -65,6 +65,12 @@ export function keep(text: string, undo: Undo): Change {
   known = [change, ...known.filter((one) => !idsOf(one).some((run) => has(change, run)))]
   return change
 }
+/** What came of another page, and was not done here: Undo takes it back while its notice shows, and no
+ * later press comes to it. So one that is refused is not tried again. */
+export const once = (text: string, { back, ...undo }: Undo): Change => ({
+  ...unsaid, ...undo, text, own: false, at: Date.now(),
+  back: (step) => back(step).catch((error: unknown) => Promise.reject(Object.assign(failureOf(error), { over: true }))),
+})
 const begun = new Set<string>() // the calls that this page started
 /** Keep what an answer says was changed, before the page finds the words for it. */
 function hear(said: unknown): void {

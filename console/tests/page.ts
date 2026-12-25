@@ -77,7 +77,7 @@ const NOTHING: Record<string, object> = {
   '/initiatives/names': { initiatives: [] },
   '/initiatives/counts': { active: 0, paused: 0, done: 0, dropped: 0, archived: 0 },
   '/search': { artifacts: [], more: false },
-  '/queries': { queries: [], found: 0, own: 0, personal: 0, tags: [] },
+  '/queries': { queries: [], found: 0, own: 0, personal: 0, tags: [], drafts: [] },
   '/designs': { designs: [], found: 0, open: 0, counts: [], projects: [] },
   '/designs/counts': { found: 0, open: 0, counts: [] },
   '/designs/templates': { templates: [] },
@@ -336,6 +336,19 @@ export class ShownPage {
 // happy-dom loads no page into a frame, and would say so at each one.
 const { error: say } = nodes
 nodes.error = (...what: unknown[]) => { if (!String(what[0]).includes('Iframe page loading is disabled')) say.apply(nodes, what) }
+
+// A shadow root has no active element while the focus is in another one's; happy-dom throws.
+const active = Object.getOwnPropertyDescriptor(ShadowRoot.prototype, 'activeElement')
+Object.defineProperty(ShadowRoot.prototype, 'activeElement', {
+  configurable: true,
+  get(this: ShadowRoot): unknown {
+    try {
+      return active?.get?.call(this) ?? null
+    } catch {
+      return null
+    }
+  },
+})
 
 // A browser gives nothing the focus that is not shown; happy-dom would.
 const focus = HTMLElement.prototype.focus

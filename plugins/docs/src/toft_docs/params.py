@@ -13,6 +13,7 @@ from typing import Any, Literal
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.scoped_paths import Outside, OutsidePath
+from toft.dispatch.writing import Writing
 from toft_docs.kinds import NOTE, StageName
 
 DOCUMENT = "document"  # the `complete` type of a document: `artifacts.names` lists the titles
@@ -34,7 +35,6 @@ BASE_HELP = (
     "The `edit` the text was made from, as show, draft and save give it: a document edited since "
     "then is not changed (DRAFT_STALE)."
 )
-NUMBER_MAX = 2**63 - 1  # where SQLite's numbers end
 
 
 def invalid(message: str, hint: str) -> HandlerError:
@@ -337,39 +337,6 @@ class DiffParams(DocParams):
 
 
 @dataclass(frozen=True, kw_only=True)
-class Writing(Params):
-    """What a text that is written says of where it comes from, so an older one never takes a
-    newer one's place (`toft_docs.writing`)."""
-
-    base: int | None = field(default=None, metadata={"help": BASE_HELP})
-    writer: str | None = field(
-        default=None,
-        metadata={"help": "A name the page or program that writes gives itself, new each time."},
-    )
-    number: int | None = field(
-        default=None,
-        metadata={
-            "help": "Which of its writer's texts this is, each one higher than the last: one "
-            "that comes late changes nothing."
-        },
-    )
-
-    def __post_init__(self) -> None:
-        if (self.writer is None) != (self.number is None):
-            raise invalid(
-                "`writer` and `number` go together",
-                "Pass both, or neither: number counts the writer's own texts.",
-            )
-        if self.writer is not None and not 0 < len(self.writer) <= 100:
-            raise invalid("`writer` must be 1-100 characters", "Pass a random id, a UUID say.")
-        if self.number is not None and not 0 <= self.number <= NUMBER_MAX:
-            raise invalid(
-                f"`number` must be 0 to {NUMBER_MAX}",
-                "Count the writer's own texts: 1, 2, 3.",
-            )
-
-
-@dataclass(frozen=True, kw_only=True)
 class DraftParams(Writing):
     id: str = field(
         metadata={"help": "The document's id, as list and show give it.", "positional": True}
@@ -380,6 +347,7 @@ class DraftParams(Writing):
 
 @dataclass(frozen=True, kw_only=True)
 class SaveParams(DocParams, Writing):
+    base: int | None = field(default=None, metadata={"help": BASE_HELP})
     name: str | None = field(
         default=None,
         metadata={"help": "A name for the version, to find it by.", "unrecorded": True},

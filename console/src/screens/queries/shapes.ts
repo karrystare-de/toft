@@ -40,7 +40,53 @@ export interface Library {
   own: number
   personal: number
   tags: { tag: string; queries: number }[]
+  /** What was typed and is not saved: of the queries of this level, archived ones too, and of the
+   * new one. */
+  drafts: DraftLine[]
 }
+/** Which text was typed and is not saved. `of`: the id of its query, or `new`. */
+export interface DraftLine {
+  of: string
+  /** The query's; of the new one what was typed for it. None of a query that is gone for good. */
+  name: string | null
+  /** None of the new one. */
+  status: string | null
+  engine: string | null
+  /** The query's latest revision when the text was begun. */
+  after: number | null
+  bytes: number | null
+  typed_at: string | null
+}
+/** The draft of a query, or of the new one; with no text (`sql`) when there is none. */
+export interface Typed extends DraftLine {
+  /** The revision whose text it began as. */
+  rev: number | null
+  description: string | null
+  sql: string | null
+  /** Goes up with each change of it: what the next text is said to be made from. */
+  edit: number
+  run: Remembered | null
+}
+/** What the query's runs were given, but for the values. */
+export interface Remembered {
+  profile: string | null
+  size: number | null
+  /** How the value of each bind was typed, by the bind's name. */
+  kinds: Record<string, string>
+}
+/** What became of a text that was sent: `kept` is false for one that came after a later one.
+ * `draft`: whether there is one now; a text that is saved already is none. */
+export interface Drafted {
+  of: string
+  kept: boolean
+  draft: boolean
+  edit: number
+  typed_at: string | null
+  /** What of it is not kept, as it holds a password or a token (a warning says so): lines of the SQL,
+   * from 1, and the names of texts beside it. The rest is kept. */
+  left_out: LeftOut | null
+}
+export interface LeftOut { lines: number[]; texts: string[] }
 export interface Revision extends Change {
   rev: number
   saved_at: string
@@ -72,6 +118,8 @@ export interface QueryAnswer {
   query: Query
   links: { id: string; type: string; end_type: string; name: string; status: string }[]
   profiles: Profile[]
+  /** None of personal's in a tenant. */
+  typed: Typed | null
 }
 export interface Diff {
   a: number

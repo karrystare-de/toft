@@ -370,8 +370,9 @@ time to close them: they show as open until they expire, or until **Finish now**
   tenant: what each answers, its engine, tags, what its last save changed, and when it last ran,
   from where, and how that went if it did not succeed ("no run since 4 March" when only the newest
   part of a long history was looked at). The search (`Alt`+`Q`) finds words in names, tags and the SQL itself.
-  **New query** (`Alt`+`N`) keeps a first text. A query that is archived or superseded is among the
-  artifacts only.
+  **New query** (`Alt`+`N`) keeps a first text: its form has what you typed there last, until you save
+  it or press **Discard it** (`Alt`+`X`). A query that is archived or superseded is among the artifacts
+  only; the list names one that still has an edit.
 - **A query's page** has its SQL in an editor, with colours, kept to the letter as a document's is.
   Its keys stand under it: `Ctrl`+`/` comments lines in and out, `Ctrl`+`]` and `Ctrl`+`[` move lines
   in and out, `Enter` keeps the indent, brackets and quotes close themselves, and `Tab` leaves the box.
@@ -379,9 +380,29 @@ time to close them: they show as open until they expire, or until **Finish now**
   and shows what differs between any two, or in your edit (`Alt`+`S`). An earlier one can be made
   the latest again, with **Undo**. When another revision is the latest since your edit began, a new
   one or an earlier one again, the page says so, shows what changed, and saves over it only when you
-  say so. What you edited and did not save is in the page's memory only: it is there when you
-  come back from another screen, and the browser asks before a reload or a closed tab throws it
-  away.
+  say so.
+- **SQL you type is kept as you go,** two seconds after the last letter, as the query's draft: the line
+  above the text says when, and `edited, not saved` stands beside the name, in the list too. It is
+  there after a reload, a crash of the browser and a restart of the console. A save or **Discard the
+  edit** (`Alt`+`X`) drops it, each with an **Undo** that brings it back.
+  - **Undo of a save** makes the revision before it the latest again; of a first save it archives the
+    query, and **New query** has your text. What you typed after the save, here or in another tab, stays
+    as it is: the text that was saved is still in its revision.
+  - **Typed in two places at once** (two tabs, say), neither text is lost: the page that comes second
+    shows both, and **Go on with mine** (`Alt`+`Y`) or **Go on with the other** (`Alt`+`G`) says which
+    one stays, with an **Undo**. Yours is on that page only until then. A page where you typed nothing
+    new shows the newer text, says so, and has an **Undo** too.
+  - **When another query takes the name** (this one was renamed or archived, and one was saved under
+    its name), nothing you typed goes into that one. The page says so and shows your text above it:
+    go on with it under the query's new name, save it as a new query (`Alt`+`B`) or discard it
+    (`Alt`+`W`).
+  - **A line with a password or a token** is not kept: the page says which one, and has it only until
+    you reload. The rest of the text is kept. Use a profile and a bind instead.
+  - **When it can't be kept** (the console was stopped, the tenant is archived), the page says why and
+    tries again by itself, or at once with `Alt`+`K`. The browser asks before it closes such a page. A
+    console that was started again has another address, which the old page can't reach: copy the text
+    first. When the browser itself is killed, what you typed in the last two seconds is lost (up to 15
+    while you type on without a pause).
 - **Run a query** (`Ctrl`+`Enter`), saved or edited. When a text holds several statements, the one at
   the cursor runs: a blue bar stands beside its lines, and the button names it, **Run statement 2**.
   Pick words, and they alone run; two statements never run at once. A `;` in a text or a comment parts
@@ -400,6 +421,11 @@ time to close them: they show as open until they expire, or until **Finish now**
   come 200 at a time (or 50, or 500), the next ones with `Alt`+`N`, and the page keeps the last
   5,000. A value shows as it is, a number to its last digit, and a null apart from an empty text.
   The arrows go through the cells, and `Enter` shows a long one whole.
+
+  The profile, the rows at a time and how each value is typed (a date, say) come back with the query,
+  the next day too. When that profile was archived or renamed the page says so, and picks no other.
+  The values are in the page's memory only: there when you come back from another screen, and gone
+  with a reload. A date offers **Today** and **Yesterday**.
 
   The rows come from a cursor, which stays open at the database while there may be more. It closes
   when they run out, when you press **Close the cursor** (`Alt`+`C`) or leave the page, and after 8
@@ -538,18 +564,19 @@ time to close them: they show as open until they expire, or until **Finish now**
     a reload too, and what this tab changed anywhere. In another level, and in Global, only what this tab
     changed; the notice then says which operation, in which level and when, and no name. What a terminal
     or a notebook changed is not among them: its run's page has **Undo**.
-  - *One that can't be undone* (a secret, a finished load, a new version that you typed) is said first: the
+  - *One that can't be undone* (a secret, a finished load, a new version of a document) is said first: the
     press changes nothing, names it, and says what the next press takes back.
   - *It takes back that very thing as it was left.* When a terminal has renamed or changed it since, the
     press says so and changes nothing, and the next one goes on to the change before. A document that was
-    written in since it was made or restored is never moved to the trash.
+    written in since it was made or restored is never moved to the trash, nor is a new query archived
+    while an edit of it is not saved.
   - *When toft is busy* the change stays the next one: press again. While one is being undone the notice says
     **Undoing…**; a press meanwhile waits its turn. It also waits for what a page is still saving, but
     not for a file that is being sent nor for a call that a form started and that still runs.
   - *After the console was started again* it still undoes what toft itself keeps: changes of artifacts,
     tasks, initiatives and designs, a project started from a design, a daily log's carried lines, promote
     words, and what went to the trash.
-    The others (a document's title or place, a query's name, a saved view, a note, a contract, a preset,
+    The others (a document's title or place, a query's name or text, a saved view, a note, a contract, a preset,
     a tenant that was archived, a backup) it names, and says that they can't be undone.
 - **What you started tells how it ended,** on whichever page you are by then, in any level, and after a
   reload. A notice says so, with the way to its run. One that failed stays until you hide it (`Alt`+`H`);
@@ -935,7 +962,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/storage/sizes` | `storage.show --size` of each scope, or of one (`scope`), beside the page |
 | `GET …/storage/backups` | `backup.list` |
 | `GET …/storage/doctor`, `POST` the same | none: what the last look found; every `<module>.doctor`, once |
-| `GET …/queries`, `…/queries/count` | `query.list` and `query.search`; how many, for Global |
+| `GET …/queries`, `…/queries/count` | `query.list` and `query.search`, with `query.drafts`; how many, for Global |
 | `GET …/queries/last` | `runs.latest`: when each query last ran, asked as its page opens or is shown again |
 | `GET …/queries/ready` | `runtimes.explain`: whether an archived tenant has the runtime that a run with this profile needs |
 | `GET …/notebooks` | `notebook.reach`: the JupyterLab that runs, without its token, and whether it answers; when none runs `runs.list`, for whether it was stopped since the console began |
@@ -969,7 +996,10 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/vault/copied` | `vault.copied`: what became of the last secret that was copied, never the secret |
 | `POST …/vault`, `…/vault/profile/NAME/edit`, `…/archive`, `…/copy` | `vault.add`, `vault.edit`, `vault.archive`, `vault.copy`. A secret is in the body of the first two and in no answer |
 | `POST …/vault/command` | the command that does what a form holds. It says that there is a secret (`--secret=-`), and is not given it |
-| `GET …/query/NAME`, `…/query/NAME/diff` | `query.show`, `artifacts.related` and `vault.list`; `query.diff` |
+| `GET …/query/NAME`, `…/query/NAME/diff` | `query.show`, `query.typed`, `artifacts.related` and `vault.list`; `query.diff` |
+| `GET …/queries/ID/typed` | `query.typed`: the draft of the query with this id, or of the new one (`new`), and what its runs were given |
+| `POST …/queries/ID/draft`, `…/queries/ID/left` | `query.draft`: what was typed, or `discard`; what a closing page had. No run |
+| `POST …/queries/ID/remember` | `query.remember`: the profile, the rows at a time and the kind of each value, never a value. No run |
 | `POST …/queries/binds`, `…/query/NAME/compare` | `query.binds`, `query.compare`: of an edited text, which only a body can hold. They read, and are no runs |
 | `POST …/query/NAME/save`, `…/query/NAME/rename` | `query.save`, `query.rename` |
 | `POST …/query/NAME/rows` | `query.fetch_many`, or `db.fetch_many` for an edited text, in a session and a thread of its own |

@@ -57,7 +57,7 @@ async function take(to: string): Promise<Failure | null> {
   })
   changed(
     `Copied ${visible(of.name)} into ${visible(labelOf(level))} as ${visible(copy.name)} (tenant.use_here).`, back,
-    goes ? undefined : { label: 'Open', run: () => router.push(address) }, copy.warnings,
+    { act: goes ? undefined : { label: 'Open', run: () => router.push(address) }, warnings: copy.warnings },
   )
   emit('made')
   if (isHere()) using.value = false

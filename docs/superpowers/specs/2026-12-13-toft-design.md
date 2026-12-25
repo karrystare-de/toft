@@ -3314,7 +3314,7 @@ to select which package to install")*.
 | db | `db` (pyarrow), `db[oracle]` (oracledb), `db[postgres]` (psycopg), `db[sqlite]` (none) | probe, list, show, fetch_*, download | connector_schema | none | none |
 | dataset | `dataset` (pyarrow, deltalake, duckdb) | stats, check, reconcile, inspect_tables; fetch_* and write as a job's step | fetch_* and write (ADR 0004), show, history, tables, facts, annotate, contract, contract_rules, drop, restore, doctor | DatasetCatalog; lakes | lake_table |
 | files | `files` (pyarrow), `files[excel]` (openpyxl), `files[xml]` (defusedxml) | fetch_* | show, write (Parquet, CSV, JSON, XML, Excel), pack, unpack | none | none |
-| query | `query` (none): a job whose plan asks `query.text` gets it | none | save, show, list, search, diff, rename, text, compare and binds (hidden: of a text that is not saved), fetch_* (its child `db.fetch_*` runs in a runtime) | QueryCatalog; `query` | query |
+| query | `query` (none): a job whose plan asks `query.text` gets it | none | save, show, list, search, diff, rename, text, compare and binds (hidden: of a text that is not saved), draft, drafts, typed, remember (hidden), fetch_* (its child `db.fetch_*` runs in a runtime) | QueryCatalog; `query` | query |
 | httpapi | `httpapi` (pyarrow) | probe, fetch_*, download | connector_schema | none | none |
 | transfer | `transfer[sftp]` (paramiko) | probe, list, download, fetch_* (shortcut) | connector_schema | none | none |
 | mail | `mail` (pyarrow), `mail[owa]` (none), `mail[ews]` (exchangelib) | probe, list, download, fetch_* (shortcut) | connector_schema | none | none |
@@ -5915,6 +5915,33 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
     unopened, which needs a way for a handler to hold a cursor it can't step; and no
     `query.fetch_many`, which would leave each caller to join `text` and `db.fetch_many`
     itself, past the bind and platform refusals.
+- **Drafts** *(ticket 120)*. What is typed and not saved is one row for each query, by its id, and one
+  for the new query of the level (`new`): `query.draft`, which is not recorded, changes that row in
+  place. `query.drafts` lists them and `query.typed` gives one's text.
+  - It is no revision. `show`, `text`, `search`, a fetch and so a pipeline, promote and "Use here"
+    never see one. It holds half a statement as well: nothing reads its binds before a run or a save.
+  - The rule of the two writers is docs' ("Knowledge base"), in `toft.dispatch.writing` for both. A save
+    says which draft its text was (`base`, `writer`, `number`), and drops that one in its own
+    transaction; one that somebody else typed meanwhile stays. The row stays when its text goes, so
+    `edit` only goes up, and a late text brings nothing back. A page that closes as it saves sends its
+    text once more, as a later one: what a query of the typed name holds by now is no draft of `new`.
+  - A page saves by the query's name, and says which query it is of (`of`, its id). When another one has
+    the name by now, the save is `QUERY_REPLACED`: the text stays the draft of the query it was typed
+    for, and can be saved as a new one, which drops that draft (`draft`).
+  - No credential is kept, by the same test as a save's, and one in a string that is not ended yet is
+    one too. The draft is the text without the lines that the credential stands on (`left_out`, and a
+    warning that names them), so one that is typed slowly costs its line and no more, and what was kept
+    of it before goes with the line. When the rest does not pass, or nothing is left, the text is
+    refused. The draft of before then goes as well, unless the credential came whole in what is new: it
+    may hold the first letters of it. The catalog overwrites what it deletes.
+  - *(Call.)* The place is the catalog and no file beside the revisions: one row changes in place, in one
+    transaction with the save, a backup has it, and an archived tenant refuses it as any change. After
+    a restore the drafts are the backup's, and no text of a page from before follows them.
+  - A draft whose query was archived or is gone stays, and `doctor` notes it (`DRAFT_LEFT`). It is no
+    finding: only its writer knows whether to throw it away.
+- **What a query was run with last** *(ticket 120)*: `query.remember` keeps the profile's name, the rows
+  at a time and the kind of each value with the query, for its page. No revision, no run, and never
+  a value; "null" and "an empty text" are values.
 - **`@last`** is the query saved or renamed last: a read and a fetch name no artifact, as
   toft's other reads.
 - **Levels.** From a tenant, personal's queries are read as `personal:NAME`; changing one is
@@ -7990,7 +8017,8 @@ criteria come from this text and its mockup.
   Space sets it down, Esc puts it back. Nothing changes until it is set down.
 - **What is typed in a run form and not run** is there for who comes back to the form, by level and
   form, in the page's memory only *(call, ticket 101)*. A run that ended well drops it. What is typed
-  hidden is never kept.
+  hidden is never kept. On a query's page the values stay after a run too, and all but the values comes
+  back with the query after a reload *(ticket 120)*.
 - **What is typed into a field of a page is kept** when the field is left, or the page *(call, ticket
   57)*: a due date, what a task waits for. A value that is refused stays in its field, with why.
 - **Quick capture** is Ctrl+Shift+Space anywhere in the console *(owner)*.
@@ -8075,8 +8103,8 @@ A review of all screens gave 67 points, and the owner took them all. They are ti
 criteria of the tickets that were still open.
 
 - **Nothing typed is lost.** What documents do holds everywhere: a task's text and edited SQL are
-  drafts on the server two seconds after the last letter, until they are saved or thrown away. A SQL
-  text that holds a credential is not kept, and the page says so.
+  drafts on the server two seconds after the last letter, until they are saved or thrown away. The
+  lines of a SQL text that hold a credential are not kept, and the page says which.
 - **Undo reaches back** over the last ten changes of this console, for the hour that toft can undo them.
   *(call, ticket 118)* One rule holds for it all: **a press is about the newest change, and it takes back
   that very thing as it was left, or nothing, and says so.** Never an older change without a word, and
@@ -8086,7 +8114,8 @@ criteria of the tickets that were still open.
     are dry runs, calls that say they changed nothing, what the console did by itself (it empties the
     trash), and undos. Run history has them, so another tab, a reload and a console that was started again
     know the same ones. What is done on a page alone, and is no call, is a change of that page too: an
-    edit that was thrown away, a copy changed in Promote.
+    edit that was thrown away, a copy changed in Promote. What another tab typed is none of this one: the
+    notice that says so has an Undo, and no later press comes to it.
   - **Which count.** In a level: all of that level's, whichever tab made them, and what this tab made
     anywhere. Elsewhere only this tab's own. What was made in a terminal is undone on its run's page, by
     no key. They go by when they ended, the newest first.
@@ -8099,13 +8128,15 @@ criteria of the tickets that were still open.
     the thing as it was and as the call left it: its id, name, status and content (of a long text its
     checksum), and one table (`console/backs.py`) says which call puts back what was. So is taken back: a
     document or library file that was made, renamed, changed in kind, field or source, archived, deleted or
-    restored; an earlier version of it, and an earlier revision of a query, that was made the latest again;
-    a query's name; a saved view; a table's note and contract; a preset, where the one it replaced comes
+    restored; an earlier version of it that was made the latest again; a save of a query, new text or
+    earlier revision, where the one that was the latest before is it again, and a first save archives the
+    query; a query's name; a saved view; a table's note and contract; a preset, where the one it replaced comes
     back; a tenant that was archived or brought back; a backup that was just made; a copy that Use here
     took of something of personal's, which is archived.
   - **What is asked before it.** The console reads the thing again right before, by its id, and refuses
     with `CHANGED_SINCE` when what the change changed is no longer as it left it. When taking it back puts
-    the whole thing away, all of it must be so: a document that was written in since stays. Where the
+    the whole thing away, all of it must be so: a document that was written in since stays, and so does a
+    new query with an edit that is not saved, as its page would go from under who types in it. Where the
     operation itself takes what it replaces (a note, a contract), it is given that too. After an undo, what
     it brought back counts as what the change before it left, so two changes of one thing go back one
     after the other.
@@ -8179,6 +8210,27 @@ criteria of the tickets that were still open.
   disk as `TOFT_HOME`.
 - **The shared pieces come first** (keys, walking a list, one rule for words, Undo, drafts), so that the
   editor's comforts, the Inbox and Today are built on them once.
+
+### SQL that is being typed *(ticket 120)*
+
+- **One keeper for each draft** in a page (`console/src/screens/queries/keeper.ts`) outlives the query's
+  page. It sends two seconds after the last letter, every 15 seconds while the typing goes on, and at
+  once when the page is left. A page that closes sends its text too, up to about 60 KB for all of them.
+  "Kept" is said once the server has the text, and never before; the browser asks before it closes a
+  page only while something is not kept.
+- **Two pages** *(call)*. SQL has no version `Kept aside`, as a document has: a revision is what runs. So
+  the page whose text came second shows both and keeps its own, not on the server, until its writer
+  picks one, with Undo. A page where nothing waits takes over the newer draft, says so and has Undo.
+- **Another query has the name now** *(call)*, as the one that was here was renamed or archived. The page
+  shows the one there is, and above it the text that was typed for the other: it is no edit of this one.
+  It goes on under the other's new name, is saved as a new query, or is thrown away, with Undo.
+- **Undo of a save** makes the revision before it the latest again and has the text as the draft; of a
+  first save it archives the query, and New query has the text. *(Call, with ticket 118.)* It takes back
+  the save, and never what was typed since, here or in another tab: that stays the draft, the notice
+  says so, and the text that was saved is in its revision. So it is where the page that saved is gone
+  (another tab, a reload): the console takes the save back by its run and touches no draft.
+- **A profile that is not offered any more** is said, and no other is picked in its place: it may be of
+  another database. Today and yesterday are the reader's own calendar's.
 
 ### The Queries screen's cursor *(ticket 100)*
 
@@ -8503,7 +8555,8 @@ package's contents.
 - **Two writers** *(ticket 51)*. Each text that is written says which `edit` of the document it was
   made from, and a page also which of its own texts it is (`writer`, `number`). A text that comes
   after a later one of its writer's is dropped, with a warning, and one made from an older edit than the document's
-  is refused (`DRAFT_STALE`), so nothing is replaced in silence.
+  is refused (`DRAFT_STALE`), so nothing is replaced in silence. The rule is `toft.dispatch.writing`, for
+  every module that keeps what is typed *(ticket 120)*.
 - **Your own editor** *(ticket 51)*. `docs.edit` gives the editor a copy in a temp scope and keeps
   each save as the draft. What it saved and no document can take (another encoding, too many bytes,
   a document deleted meanwhile) stays as a file in `library/unsaved/`, which toft never empties and

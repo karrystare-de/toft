@@ -170,7 +170,7 @@ export async function addFiles(level: string, files: readonly Coming[], details:
   const undo = queue.unadd(made.length ? made : back, `${made.length === 1 ? 'It is' : 'They are'} in the library’s trash for 30 days. What you gave is where it was.`)
   if (why.length && !all.length && why.length === 1 && outcomes.length === 1) tellFailure(why[0] as Issue)
   else if (why.length) partly(text, why, undo)
-  else if (made.length || back.length) changed(text, undo, act)
+  else if (made.length || back.length) changed(text, undo, { act })
   else tell(text, { act })
 }
 

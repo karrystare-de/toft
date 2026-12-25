@@ -102,7 +102,7 @@ async function make(): Promise<void> {
     const act = left ? { label: 'Open it', run: open } : undefined // nobody is taken away from where they went
     if (!act) await open()
     const where = into && !notIn ? `, in “${into.name}” (docs.new, work.initiative_link).` : ' (docs.new).'
-    changed(`Made “${made.title}”, ${aOf(asked.template)} design${where}`, undo, act, [...warningsIn(made), ...besides])
+    changed(`Made “${made.title}”, ${aOf(asked.template)} design${where}`, undo, { act, warnings: [...warningsIn(made), ...besides] })
   } catch (error) {
     const failure = failureOf(error)
     if (left) {

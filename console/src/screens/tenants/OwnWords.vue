@@ -62,7 +62,7 @@ async function save(words: string[], base: number): Promise<Failure | null> {
     const run = answer.undo
     // the page said which words are short before they were saved
     const warnings = warningsIn(answer).filter(({ code }) => code !== 'WORD_SHORT')
-    changed(`Saved ${name}'s word list: ${counted(answer.word_count, 'word')}`, takenBack(answer, again), run ? openRun(router, name, run) : undefined, warnings)
+    changed(`Saved ${name}'s word list: ${counted(answer.word_count, 'word')}`, takenBack(answer, again), { act: run ? openRun(router, name, run) : undefined, warnings })
   } else tell(`Nothing was changed in ${name}'s word list`)
   void again()
   return null

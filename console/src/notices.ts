@@ -3,7 +3,7 @@ import { shallowRef } from 'vue'
 import { type Failure, failureOf, type Issue, sending, warningsIn } from './api'
 import type { Call } from './following'
 import { labelOf } from './levels'
-import { type Change, isAway, keep, sayOf, type Undo } from './undos'
+import { type Change, isAway, keep, once, sayOf, type Undo } from './undos'
 
 export interface Words {
   text: string
@@ -68,8 +68,9 @@ export function hide(): void {
 
 const failedWith = ({ message, hint }: Issue): Notice => ({ text: message, hint, failed: true })
 
+type More = Pick<Notice, 'hint' | 'act' | 'warnings'>
 /** Say something that changed nothing (`Copied`). */
-export const tell = (text: string, more: Pick<Notice, 'hint' | 'act' | 'warnings'> = {}): void => show({ text, ...more, warnings: withBesides(more.warnings) })
+export const tell = (text: string, more: More = {}): void => show({ text, ...more, warnings: withBesides(more.warnings) })
 /** Say what went wrong with something nobody waits for any more; it stays until it is read. */
 export const tellFailure = (failure: Issue, act?: Notice['act']): void => show({ ...failedWith(failure), act, warnings: withBesides() })
 
@@ -82,13 +83,17 @@ const wordsOf = (change: Change, words: Words, away: string | null) => (here: st
 
 /** After every change: what was done, with Undo when it can be undone, which Ctrl+Z does for an hour
  * after the notice went. `undo`: what `takenBack` makes of the change's answer; without it nothing is
- * known of the change. `warnings`: what it said besides, for one that `attempt` did not make. */
-export function changed(text: string, undo: Undo | undefined, act?: Notice['act'], warnings?: Issue[]): void {
+ * known of the change. `hint`: what else the reader may want to know now. `warnings`: what it said
+ * besides, for one that `attempt` did not make. */
+export function changed(text: string, undo: Undo | undefined, { hint, act, warnings }: More = {}): void {
   const change = undo && keep(text, undo)
   const never = change?.undoable ? null : "This can't be undone."
-  const words = { text, hint: never, warnings: withBesides(warnings) }
+  const words = { text, hint: [hint, never].filter(Boolean).join(' ') || null, warnings: withBesides(warnings) }
   show({ ...words, on: change && wordsOf(change, words, never), undo: change?.undoable ? change : undefined, act })
 }
+
+/** Say what another page changed in what shows here, with an `undo` for as long as the notice is there. */
+export const heard = (text: string, undo: Undo): void => show({ text, undo: once(text, undo) })
 
 /** What came of several changes when some were not made (`warnings` say why): it stays until it is
  * read. Its Undo takes back those that were. */

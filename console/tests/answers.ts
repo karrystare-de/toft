@@ -13,7 +13,7 @@ import type { Call, Listed, Past } from '../src/screens/promote/shapes'
 import type { Command, Log, Preset, PresetLine, Run, RunPage, Saved as Saved_, Session } from '../src/screens/runs/shapes'
 import type { Begun, Form, Made, Problem, Started } from '../src/screens/search/form'
 import type { Operation } from '../src/screens/search/operations'
-import type { BegunRows, Diff as SqlDiff, LastRuns, Library, QueryAnswer, Told as RowsTold } from '../src/screens/queries/shapes'
+import type { BegunRows, Diff as SqlDiff, Drafted as Drafted_, LastRuns, Library, QueryAnswer, Remembered, Told as RowsTold, Typed } from '../src/screens/queries/shapes'
 import type { Answer as JobAnswer, Fact, Lakes, Last, Link, Table, Versions as TableVersions } from '../src/screens/lakes/shapes'
 import type { Beside, State as NotebooksState } from '../src/screens/notebooks/shapes'
 import type { Added, Found as LibraryFound, LibraryFile, Lines, Looked, Plan, Shown } from '../src/screens/library/shapes'
@@ -199,6 +199,17 @@ interface Real {
     wrong: BegunRows & Warned
     rows: Record<keyof typeof answers.queries.rows, RowsTold & Warned>
     cell: { text: string } & Warned
+    typed: {
+      [asked in 'none' | 'some' | 'new']: { typed: Typed } & Warned
+    } & {
+      [sent in 'drafted' | 'drafted_new' | 'late' | 'same' | 'partly']: Drafted_ & Warned
+    } & {
+      [refused in 'stale' | 'secret']: { error: Issue }
+    } & {
+      remembered: { run: Remembered } & Warned
+      query: QueryAnswer & Warned
+      library: Library & Warned
+    }
   }
   lakes: {
     list: Lakes & Warned

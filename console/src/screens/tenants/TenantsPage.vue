@@ -51,7 +51,7 @@ async function make(given: NewNames): Promise<Failure | null> {
   }
   const waited = adding.value === form
   if (waited) adding.value = 0
-  changed(`Made ${made.name}. It has a place in the level switcher now`, takenBack(made), openRun(router, made.name, made.run_id))
+  changed(`Made ${made.name}. It has a place in the level switcher now`, takenBack(made), { act: openRun(router, made.name, made.run_id) })
   await now()
   if (waited && !adding.value && !left) await router.push(withQuery(pageIn(props.level ?? null, 'tenants', made.name), { new: 'yes' }))
   return null

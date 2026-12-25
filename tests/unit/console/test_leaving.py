@@ -74,6 +74,24 @@ def test_what_fails_for_now_is_kept_later(start, fails):
     assert all(s.closed for s in up.opened[1:] if s.level == "acme")  # each try has its own
 
 
+def test_what_was_typed_for_a_query_is_kept_later_too(start):
+    may, kept, lost = threading.Event(), [], Lost()
+
+    def draft(session, **typed: Any):
+        if not may.is_set():
+            return failed("query.draft", "CATALOG_BUSY", ErrorCategory.RESOURCE, "locked")
+        kept.append(typed)
+        return {"of": D, **KEPT, "draft": True, "typed_at": None}
+
+    up = start({"query.draft": draft}, tells=lost)
+    left = {"sql": f"SELECT 1 -- {TYPED}", "after": 1, "rev": 1, "base": 1, "writer": "w"}
+    at = f"/api/levels/acme/queries/{D}/left"
+    assert up.browser.post(at, {**left, "number": 4}).json()["kept"] == "later"
+    may.set()
+    until(lambda: kept)
+    assert kept == [{"of": D, **left, "number": 4}] and lost == []
+
+
 def test_a_level_that_answers_another_call_holds_up_nothing_that_is_left(start):
     goes_on, lost = threading.Event(), Lost()
 
@@ -291,3 +309,43 @@ def test_the_terminal_says_which_document_it_was_and_not_what_it_said(capsys):
     _unkept("acme", "\x1b[2J", Issue("DOCUMENT_NOT_FOUND", "no document has that id", ""))
     _unkept("\x1b[2J", D, Issue("LEVEL_NOT_FOUND", "no level has that name", ""))
     assert "\x1b" not in capsys.readouterr().err
+
+
+# -- a query's draft goes the same way -------------------------------------------------------------
+
+
+def test_what_a_closing_page_typed_for_a_query_is_kept_later_or_told(start):
+    at, may, kept, lost = f"/api/levels/acme/queries/{D}", threading.Event(), [], Lost()
+    left = {"sql": TYPED, "base": 1, "writer": "w", "number": 4}
+
+    def draft(session, **typed: Any):
+        if not may.is_set():
+            return failed("query.draft", "CATALOG_BUSY", ErrorCategory.RESOURCE, "locked", "")
+        kept.append(typed)
+        return {"kept": True, "edit": 2}
+
+    query = {"query.show": {"id": D, "name": "orders", "engine": "sqlite"},
+             "query.typed": {"sql": None}, "artifacts.related": {"links": []},
+             "vault.list": {"profiles": []}}  # fmt: skip
+    up = start({"query.draft": draft, **query}, tells=lost)
+    assert up.browser.post(f"{at}/left", left).json()["kept"] == "later"
+    assert warnings(up.browser, "/api/levels/acme/query/orders") == ["LAST_TEXT_WAITS"]
+    may.set()
+    until(lambda: kept or None)
+    assert kept == [{"of": D, **left}] and lost == []
+    until(lambda: not warnings(up.browser, "/api/levels/acme/query/orders") or None)
+
+
+def test_one_that_another_text_came_before_is_told_until_it_is_typed_in_again(start):
+    at, lost = f"/api/levels/acme/queries/{D}", Lost()
+    stale = failed("query.draft", "DRAFT_STALE", ErrorCategory.CONFLICT, "another was typed", "")
+    answers: dict[str, Any] = {"query.draft": stale, "query.typed": {"sql": None}}
+    up = start(answers, tells=lost)
+    up.browser.post(f"{at}/left", {"sql": TYPED, "base": 1, "writer": "w", "number": 4})
+    assert lost == [("acme", D, "DRAFT_STALE")]
+    assert warnings(up.browser, f"{at}/typed") == ["LAST_TEXT_NOT_KEPT"]
+    up.browser.post(f"{at}/draft", {"sql": TYPED, "writer": "w", "number": 5})
+    assert warnings(up.browser, f"{at}/typed") == ["LAST_TEXT_NOT_KEPT"]  # that one failed too
+    answers["query.draft"] = {"kept": True, "draft": True, "edit": 2, "typed_at": None}
+    assert up.browser.post(f"{at}/draft", {"sql": TYPED, "writer": "w", "number": 6}).status == 200
+    assert warnings(up.browser, f"{at}/typed") == []

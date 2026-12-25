@@ -114,7 +114,7 @@ export function useActs(level: () => string, then: () => Promise<unknown>) {
     if (done && said) {
       const left = warningsIn(said).some(({ code }) => code === 'SECRET_NOT_DELETED')
       const secret = one.secret === 'set' && !left ? '; its secret is deleted from the OS keyring' : ''
-      changed(`Archived ${visible(said.name)}${secret}`, takenBack(said), openRun(router, there, said.run_id))
+      changed(`Archived ${visible(said.name)}${secret}`, takenBack(said), { act: openRun(router, there, said.run_id) })
     } else await then()
     return done
   })

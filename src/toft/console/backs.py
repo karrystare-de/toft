@@ -155,7 +155,7 @@ def _file(read: Read, at: str) -> Thing:
 def _query(read: Read, at: str) -> Thing:
     now = read("query.show", name=at)
     facts = {key: now[key] for key in ("id", "name", "engine", "latest")}
-    return Thing(now["name"], facts)
+    return Thing(now["name"], facts, {"draft": now["id"]})
 
 
 PIN = "pin of "  # before the id of an artifact that `artifacts.views` pins, in place of a view
@@ -219,7 +219,7 @@ def _copy(read: Read, at: str) -> Thing:
     its = read("artifacts.get", id=at)
     find = COPIED.get(its["type"])
     now = _document(read, at) if find is None else find(read, its["name"])
-    return Thing(at, now.facts)
+    return Thing(at, now.facts, now.more)
 
 
 def _gone(what: str) -> HandlerError:
@@ -295,14 +295,15 @@ def _source_back(did: Did) -> list[Call]:
     return [("docs.library_set_source", {"file": did.after().at, "source": source})]
 
 
-def _query_back(did: Did) -> list[Call] | None:
-    """The revision that was the latest, when an earlier one took its place. A new text is one
-    more revision, and the one before it is kept."""
-    if did.was is None or did.report.get("new") or did.was.at != did.after().at:
-        return None
-    was, left = did.was.facts, did.after().facts
-    given = {"name": did.was.at, "engine": was["engine"]}
-    return [(REVISION, {**given, "rev": was["latest"], "after": left["latest"]})]
+def _query_back(did: Did) -> list[Call]:
+    """The revision that was the latest is it again, and one that the save made stays beside it. A
+    new query is archived."""
+    left = did.after()
+    if did.was is None:
+        return _put_away(did)
+    was = did.was.facts
+    given = {"name": left.at, "engine": was["engine"], "of": was["id"]}
+    return [(REVISION, {**given, "rev": was["latest"], "after": left.facts["latest"]})]
 
 
 REVISION = "query.save"  # its `rev` stands for the text of that revision (`Backs.calls`)
@@ -343,8 +344,11 @@ def _contract_back(did: Did) -> list[Call] | None:
     return [("dataset.contract", {**given, "rules": json.dumps(rules), "put_back": True})]
 
 
+PUT_AWAY = "artifacts.set_status"
+
+
 def _put_away(did: Did) -> list[Call]:
-    return [("artifacts.set_status", {"id": did.after().facts["id"], "status": "archived"})]
+    return [(PUT_AWAY, {"id": did.after().facts["id"], "status": "archived"})]
 
 
 def _preset_back(did: Did) -> list[Call]:
@@ -525,7 +529,10 @@ class Backs:
         refuse_changed(did, now, whole=back.whole)
         if back.whole and _is_shown_since(did, now, read):
             raise changed_since("a document shows it now")
-        return [_with_text(call, read) for call in self._calls(kept)]
+        calls = self._calls(kept)
+        if any(call == PUT_AWAY for call, _ in calls) and _is_typed_in(now, read):
+            raise changed_since("an edit of it was typed since, and is not saved")
+        return [_with_text(call, read) for call in calls]
 
     def taken_back(self, run_id: str, read: Read) -> None:
         """The run was taken back. The thing is now as the change before it had left it, so that
@@ -577,6 +584,13 @@ def _shows(read: Read, doc: str, file: str) -> bool:
         if any(one is not None and one["id"] == file for one in shown.values()):
             return True
     return False
+
+
+def _is_typed_in(now: Thing | None, read: Read) -> bool:
+    """Whether a query has an edit that is not saved: put away, it would go from under it."""
+    if now is None or "draft" not in now.more:
+        return False
+    return read("query.typed", of=now.more["draft"])["sql"] is not None
 
 
 SAID = {"restore_by": "place in the trash", "latest": "latest revision", "saved_at": "call",

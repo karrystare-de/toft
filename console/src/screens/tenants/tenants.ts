@@ -60,7 +60,7 @@ export function useArchiving(then: () => Promise<unknown>) {
     const done = await attempt(async () => (answer = await ask(name, act)))
     if (done && answer?.already) tell(act === 'archive' ? `${called} was archived already` : `${called} was active already`)
     else if (done && answer) {
-      changed(act === 'archive' ? `Archived ${called}` : `${called} is active again`, takenBack(answer, then), openRun(router, name, answer.run_id))
+      changed(act === 'archive' ? `Archived ${called}` : `${called} is active again`, takenBack(answer, then), { act: openRun(router, name, answer.run_id) })
     }
     await then()
   }

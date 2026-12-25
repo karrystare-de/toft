@@ -1,9 +1,12 @@
 <script setup lang="ts">
 // The notice of the last change, with Undo when it can be undone (`changed` in notices.ts), and
-// with what may come next. Ctrl+Z and Alt+Z take back the last changes when it is gone, too.
+// with what may come next. Ctrl+Z and Alt+Z take back the last changes when it is gone, too. It is in
+// the dialog that is open over the page, while there is one: the page behind that takes no press and
+// no key.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { focusIfLost } from '../focus'
-import { isTyping, useKey } from '../keys'
+import { isTyping, useKey, useKeysAnywhere } from '../keys'
+import { onTop } from '../modal'
 import { actNow, hide, hold, notice } from '../notices'
 import { askAgain } from '../poll'
 import { visible } from '../text'
@@ -16,10 +19,13 @@ const props = defineProps<{ level: string | null }>()
 const undo = () => void undoNow(props.level, askAgain)
 /** What it says on this page: a level's own names are said in that level alone. */
 const words = computed(() => notice.value?.on?.(props.level) ?? notice.value)
+useKeysAnywhere()
 // the notice's own button has Ctrl+Z while it is there. Alt+Z switches a Vietnamese keyboard, also in
-// the middle of a word: in a field it takes back no more than what the reader sees
-useKey(() => (notice.value?.undo ? undefined : 'Ctrl+Z'), undo, () => !isTyping())
-useKey(() => 'Alt+Z', undo, () => !!notice.value?.undo || !isTyping())
+// the middle of a word: in a field it takes back no more than what the reader sees. Nor does either in
+// a dialog, which hides what else was changed
+const isFree = () => !onTop.value && !isTyping()
+useKey(() => (notice.value?.undo ? undefined : 'Ctrl+Z'), undo, isFree)
+useKey(() => 'Alt+Z', undo, () => !!notice.value?.undo || isFree())
 
 // a notice goes with the button that was pressed in it: the focus is then where it was before
 const box = useTemplateRef('box')
@@ -85,19 +91,21 @@ onBeforeUnmount(() => { for (const what of WHEN) document.removeEventListener(wh
 </script>
 
 <template>
-  <div v-for="failed in [false, true]" :key="String(failed)" class="hidden" :aria-live="failed ? 'assertive' : 'polite'" aria-atomic="true">
-    <span v-if="said && !!said.failed === failed" :key="times">{{ said.text }}</span>
-  </div>
-  <div ref="box" class="notice-place" :class="{ up }" @focusin="entered" @focusout="gone">
-    <div v-if="notice" class="notice" :class="{ failed: notice.failed }" role="group" aria-label="Notice" @mouseenter="hold('mouse', true)" @mouseleave="hold('mouse', false)">
-      <span class="notice-said">
-        {{ visible(words?.text ?? '') }}
-        <span v-if="words?.hint" class="notice-hint">{{ visible(words.hint) }}</span>
-        <WarningList :warnings="words?.warnings ?? []" />
-      </span>
-      <KeyButton v-if="notice.act" keys="Alt+D" look="link" @press="actNow">{{ notice.act.label }}</KeyButton>
-      <KeyButton v-if="notice.undo" keys="Ctrl+Z" look="link" :key-when="() => !isTyping()" @press="undo">Undo</KeyButton>
-      <KeyButton keys="Alt+H" look="link" @press="hide">Hide</KeyButton>
+  <Teleport :to="onTop ?? 'body'" :disabled="!onTop">
+    <div v-for="failed in [false, true]" :key="String(failed)" class="hidden" :aria-live="failed ? 'assertive' : 'polite'" aria-atomic="true">
+      <span v-if="said && !!said.failed === failed" :key="times">{{ said.text }}</span>
     </div>
-  </div>
+    <div ref="box" class="notice-place" :class="{ up }" @focusin="entered" @focusout="gone">
+      <div v-if="notice" class="notice" :class="{ failed: notice.failed }" role="group" aria-label="Notice" @mouseenter="hold('mouse', true)" @mouseleave="hold('mouse', false)">
+        <span class="notice-said">
+          {{ visible(words?.text ?? '') }}
+          <span v-if="words?.hint" class="notice-hint">{{ visible(words.hint) }}</span>
+          <WarningList :warnings="words?.warnings ?? []" />
+        </span>
+        <KeyButton v-if="notice.act" keys="Alt+D" look="link" @press="actNow">{{ notice.act.label }}</KeyButton>
+        <KeyButton v-if="notice.undo" keys="Ctrl+Z" look="link" :key-when="() => !isTyping()" @press="undo">Undo</KeyButton>
+        <KeyButton keys="Alt+H" look="link" @press="hide">Hide</KeyButton>
+      </div>
+    </div>
+  </Teleport>
 </template>

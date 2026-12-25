@@ -15,27 +15,16 @@ import { shallowReactive } from 'vue'
 import { Failure, failureOf, get, inLevel, type Issue, post } from '../../api'
 import { tellFailure } from '../../notices'
 import { failing } from '../../poll'
+import { atClose, bytesOf, type Closing, inTime, isNotRun, pauseAfter } from '../../sending'
 import { type Piece, pieceOf } from './piece'
 import type { Aside, Document, Drafted, Made, Saved } from './shapes'
 
 const DRAFT_AFTER = 2000 // ms after the first letter that is not sent yet
 const PACE = 10 // a draft that takes a second is sent every ten: at most a tenth of the time
 const SLOWEST = 15_000
-const RESTS = [1000, 2000, 4000, 8000, 15_000] // between the tries of one that fails
-const LONG = 10_000 // without an answer: the page says so
-const GIVEN_UP = 60_000 // more than the console waits for a busy level
-const AT_CLOSE = 60_000 // bytes: a browser lets 64 KiB outlive its page
 
 /** What the next try would be told again, with the same text. */
 const SAME_AGAIN = new Set(['TEXT_TOO_LARGE', 'INVALID_PARAMS', 'INVALID_REQUEST', 'HOLDS_LINK'])
-/** What says that nothing was run, or maybe not: it is asked for again. */
-const NOT_RUN = new Set(['CONSOLE_STOPPED', 'CONSOLE_STOPPING', 'CONSOLE_BUSY', 'LEVEL_BUSY', 'CATALOG_BUSY', 'LEVEL_BEING_RESTORED', 'NOT_ANSWERED', 'UNREADABLE_ANSWER'])
-
-const NOT_ANSWERED: Issue = {
-  code: 'NOT_ANSWERED',
-  message: 'the console takes long to answer',
-  hint: 'Your text stays here and is sent again. If this stays, look at the terminal toft console runs in.',
-}
 const NOT_KEPT: Issue = {
   code: 'TEXT_NOT_KEPT',
   message: 'the document did not take this text',
@@ -76,7 +65,7 @@ export interface State {
   latest: number
   draft: boolean
 }
-export interface Keeper {
+export interface Keeper extends Closing {
   /** New for each: what tells its texts from another page's. */
   readonly writer: string
   readonly state: State
@@ -101,8 +90,6 @@ export interface Keeper {
   /** Have all there is kept, in a version; it throws a `Failure` when that can't be. */
   flush: () => Promise<void>
   keepVersion: (name?: string) => Promise<Saved>
-  /** Try again now. */
-  again: () => Promise<void>
   /** Of two texts that were written at once, go on with this one, or the other. */
   takeMine: () => Promise<void>
   takeTheirs: () => Promise<void>
@@ -115,14 +102,6 @@ export interface Keeper {
   drop: () => void
   /** Whether all it had is kept, or let go, after its page was left. */
   ended: () => boolean
-  hurry: () => void
-  /** What to send as the browser's page closes: null when nothing is to be kept; and whether all
-   * of it would come through. */
-  closing: (room: number) => { body: object | null; safe: boolean }
-  /** `body` was sent, and nobody will say how that went. */
-  closed: () => void
-  /** Whether that was the last that was typed or sent here. */
-  told: () => boolean
 }
 
 /** All there are: of a page that is open, or whose text is not kept yet. */
@@ -133,35 +112,6 @@ export const findKeeper = (level: string, id: string): Keeper | undefined =>
 /** Have a document take what is typed of it here, before a change by one who has no keeper of it. */
 export async function flushed(level: string, id: string): Promise<void> {
   await Promise.all([...keepers].filter((one) => one.level === level && one.id === id).map((one) => one.flush()))
-}
-
-const bytesOf = (body: object) => new TextEncoder().encode(JSON.stringify(body)).length
-
-/** The browser's page closes. All is sent at `beforeunload`, when it can still ask to stay: Edge
- * ends a page that goes to another site without a `pagehide` now and then. At `pagehide` goes what
- * was typed since, or all when nothing came before it. */
-export function leaveAll(event: Event): void {
-  const goes = event.type === 'pagehide'
-  let room = AT_CLOSE
-  for (const keeper of keepers) {
-    const { body, safe } = keeper.closing(room)
-    if (body && !(goes && keeper.told())) {
-      room -= bytesOf(body)
-      post(inLevel(keeper.level, 'documents', keeper.id, 'left'), body, { keepalive: true }).catch(() => {})
-      keeper.closed()
-    }
-    if (goes || safe) continue
-    event.preventDefault()
-    keeper.again().catch(() => {}) // while the browser asks
-  }
-}
-const hidden = () => { if (document.hidden) for (const keeper of keepers) keeper.hurry() }
-
-function listen(on: boolean) {
-  const change = on ? 'addEventListener' : 'removeEventListener'
-  window[change]('beforeunload', leaveAll) // only while there is one: it keeps a page out of the browser's memory
-  window[change]('pagehide', leaveAll)
-  document[change]('visibilitychange', hidden)
 }
 
 interface Keeping {
@@ -213,21 +163,10 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
   const at = (...path: string[]) => inLevel(level, 'documents', id, ...path)
 
   /** Ask the server: to do `what`, or with no `body` to say what the document is. */
-  async function asked<T>(what: string, body?: object, path = at(what)): Promise<T> {
-    const stop = new AbortController()
-    const long = window.setTimeout(() => {
-      Object.assign(state, { phase: 'failing', failure: new Failure(NOT_ANSWERED) })
-    }, LONG)
-    const end = window.setTimeout(() => stop.abort(), GIVEN_UP)
-    try {
-      return await (body ? post<T>(path, body, { signal: stop.signal }) : get<T>(at(), {}, stop.signal))
-    } catch (error) {
-      throw stop.signal.aborted ? new Failure(NOT_ANSWERED) : failureOf(error)
-    } finally {
-      clearTimeout(long)
-      clearTimeout(end)
-    }
-  }
+  const asked = <T>(what: string, body?: object, path = at(what)): Promise<T> => inTime(
+    (signal) => (body ? post<T>(path, body, { signal }) : get<T>(at(), {}, signal)),
+    (failure) => { Object.assign(state, { phase: 'failing', failure }) },
+  )
   /** The edit a text was made from: `docs` puts in it what toft changed since, and refuses it
    * when someone else wrote since. Whatever is sent says this one, and no other. */
   const baseOf = (its: string) => (its === known.text ? known.edit : from)
@@ -333,7 +272,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
           keptNo = no
           Object.assign(state, { failure: null, stuck: false })
           tries = 0
-        } else if (keptNo !== no || NOT_RUN.has(failure.code)) {
+        } else if (keptNo !== no || isNotRun(failure)) {
           Object.assign(state, { phase: 'failing', failure, stuck: SAME_AGAIN.has(failure.code) })
           tries += 1
         } else {
@@ -371,7 +310,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     } catch (error) {
       const failure = failureOf(error)
       // any other failure is a run, and the next try would be one more
-      Object.assign(state, { failure, stuck: !NOT_RUN.has(failure.code) })
+      Object.assign(state, { failure, stuck: !isNotRun(failure) })
       tries += 1
       throw failure
     }
@@ -395,9 +334,9 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
       if (!isUnkept) {
         state.failure = null
         if (left) leaveApart(state.apart)
-      } else if (!state.stuck) after(state.failure ? pause() : left ? 0 : changedAt + SLOWEST - Date.now(), 'none')
+      } else if (!state.stuck) after(state.failure ? pauseAfter(tries) : left ? 0 : changedAt + SLOWEST - Date.now(), 'none')
     } else if (state.phase === 'failing') {
-      if (!state.stuck) after(pause(), left || !isChanged() ? 'owed' : 'none')
+      if (!state.stuck) after(pauseAfter(tries), left || !isChanged() ? 'owed' : 'none')
     } else if (isChanged()) {
       state.phase = 'typing'
       after(left ? 0 : changedAt + pace - Date.now(), left ? 'owed' : 'none')
@@ -407,7 +346,6 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
       else if (left) me.drop()
     }
   }
-  const pause = () => RESTS[Math.min(Math.max(tries, 1), RESTS.length) - 1] as number
   /** Nobody is there to choose: the document keeps the other text, and this one its version. */
   function leaveApart({ mine, theirs }: Aside) {
     tellFailure({
@@ -434,6 +372,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     left: () => left,
     ended: () => dropped,
     edit: () => known.edit,
+    leftAt: () => at('left'),
     attach(given) {
       editor = given
       left = false
@@ -518,7 +457,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
       clearTimeout(timer)
       failing.delete(me)
       keepers.delete(me)
-      if (!keepers.size) listen(false)
+      atClose(me, false)
     },
     hurry() {
       if (isChanged() && !turns && state.phase === 'typing') void send('none').catch(() => {})
@@ -545,7 +484,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     },
     told: () => toldNo === typedNo,
   }
-  if (!keepers.size) listen(true)
   keepers.add(me)
+  atClose(me, true)
   return me
 }

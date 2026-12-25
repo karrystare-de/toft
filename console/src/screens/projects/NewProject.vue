@@ -95,7 +95,7 @@ async function started(id: string): Promise<void> {
   emit('made')
   const name = String(now.report?.name ?? '')
   const open = () => router.push(pageIn(level, 'projects', name))
-  changed(`Made the project ${name} (storage.create).`, takenBack(now), gone ? { label: 'Open it', run: open } : undefined, now.warnings)
+  changed(`Made the project ${name} (storage.create).`, takenBack(now), { act: gone ? { label: 'Open it', run: open } : undefined, warnings: now.warnings })
   if (!gone) await open()
 }
 </script>
