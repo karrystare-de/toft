@@ -11,6 +11,7 @@ import pytest
 
 from toft.core import sql_text
 from toft.core.errors import ErrorCategory, Place
+from toft_dataset.types.duckdb import engine
 
 from .conftest import as_json, error, ok, orders, write
 from .test_sql import with_lakes
@@ -226,6 +227,29 @@ def test_a_refused_query_is_split_as_often_however_many_tables_the_lakes_have(la
     split.clear()
     refused(lakes, f"SELECT regin {SALES}", "NO_SUCH_COLUMN")
     assert len(split) == few
+
+
+@pytest.mark.parametrize("looks", ["_asked", "_place"])
+def test_ctrl_c_while_the_wrong_word_is_looked_for_leaves_nothing_open(lakes, monkeypatch, looks):
+    made, sandboxed = [], engine.sandboxed
+
+    def kept(*args, **kwargs):
+        made.append(sandboxed(*args, **kwargs))
+        return made[-1]
+
+    def pressed(*args):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as during:
+        during.setattr(engine, "sandboxed", kept)
+        refused(lakes, f"SELECT regin {SALES}", "NO_SUCH_COLUMN")
+        during.setattr(engine.refused, looks, pressed)
+        with pytest.raises(KeyboardInterrupt):
+            lakes.dispatch("dataset.fetch_all", sql=f"SELECT regin {SALES}")
+    assert len(made) == 2
+    for con in made:
+        with pytest.raises(duckdb.ConnectionException):
+            con.execute("SELECT 1")
 
 
 def test_the_place_is_kept_with_the_run(lakes):

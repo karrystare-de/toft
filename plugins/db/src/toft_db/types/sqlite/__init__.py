@@ -141,9 +141,11 @@ def _connect(
     try:
         conn.execute("PRAGMA query_only = ON")
         conn.set_authorizer(_refuse_changes)  # a plain PRAGMA turns query_only off
-    except sqlite3.Error as exc:
-        conn.close()
-        raise _refused(profile, exc) from None
+    except BaseException as exc:
+        conn.close()  # after a Ctrl-C too: an open file can't be moved on Windows
+        if isinstance(exc, sqlite3.Error):
+            raise _refused(profile, exc) from None
+        raise
     return conn
 
 
@@ -165,8 +167,10 @@ class SqliteRows:
         try:
             self._names = self._named()
         except sqlite3.Error as exc:
-            wrong = refused_sql(self._conn, profile, exc, self._sql)
-            self.close()
+            try:
+                wrong = refused_sql(self._conn, profile, exc, self._sql)
+            finally:  # it asks SQLite more, and a Ctrl-C may end that
+                self.close()
             raise self._watch.failed(wrong or exc) from None
         except BaseException:
             self.close()

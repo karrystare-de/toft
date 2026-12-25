@@ -13,7 +13,11 @@ import pytest
 from toft.core.errors import Place
 from toft.core.sql_text import psycopg_at
 from toft.testing import failed, ok
+from toft_db.types import oracle as oracle_engine
+from toft_db.types import postgres as postgres_engine
+from toft_db.types import sqlite as sqlite_engine
 from toft_db.types.postgres import cursor_text
+from toft_db.types.sqlite import refused as sqlite_refused
 
 from .fakes import OracleDatabaseError, OracleFault, PgError, refused_at, sent
 from .test_no_leak import every_byte
@@ -332,3 +336,83 @@ def test_the_real_psycopg_sends_what_the_place_is_counted_in(sql, binds):
         text = _queries._query2pg_nocache(text, "utf-8")[0]
     assert text.decode() == sent("toft_1", sql, binds)
     assert text.decode().startswith(cursor_text("toft_1"))
+
+
+@pytest.fixture
+def opened_files(monkeypatch):
+    """Every connection to an SQLite file that a test opens through toft."""
+    made, connect = [], sqlite_engine._connect
+
+    def kept(*args, **kwargs):
+        made.append(connect(*args, **kwargs))
+        return made[-1]
+
+    monkeypatch.setattr(sqlite_engine, "_connect", kept)
+    return made
+
+
+def is_open(conn: sqlite3.Connection) -> bool:
+    try:
+        conn.execute("SELECT 1").close()
+    except sqlite3.ProgrammingError:
+        return False
+    return True
+
+
+def test_a_refused_query_leaves_nothing_open(s, erp, shop, local, oracle, postgres, opened_files):
+    sql = "SELECT regin FROM orders"
+    oracle.fail[sql] = refused_at(f"ORA-00904: {SAID}", sql, "regin")
+    postgres.fail[sql] = PgError(SAID, "42703", word="regin")
+    for profile in (erp, shop, local):
+        failed(s.dispatch("db.fetch_all", profile=profile, sql=sql), "NO_SUCH_COLUMN")
+    for server in (oracle, postgres):
+        assert server.connections and all(c.closed for c in server.connections)
+        cursors = [cursor for c in server.connections for cursor in c.cursors]
+        assert cursors and all(cursor.closed for cursor in cursors)
+    assert opened_files and not any(is_open(conn) for conn in opened_files)
+
+
+@pytest.mark.parametrize("platform", ["oracle", "postgres", "sqlite"])
+def test_ctrl_c_while_the_wrong_word_is_looked_for_leaves_nothing_open(
+    s, erp, shop, local, oracle, postgres, opened_files, app_db, monkeypatch, platform
+):
+    sql = "SELECT regin FROM orders"
+    oracle.fail[sql] = refused_at(f"ORA-00904: {SAID}", sql, "regin")
+    postgres.fail[sql] = PgError(SAID, "42703", word="regin")
+    looks, profile = {
+        "oracle": ((oracle_engine, "_place"), erp),
+        "postgres": ((postgres_engine, "_place"), shop),
+        "sqlite": ((sqlite_refused, "_said"), local),
+    }[platform]
+
+    def pressed(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as during:
+        during.setattr(*looks, pressed)
+        with pytest.raises(KeyboardInterrupt):
+            s.dispatch("db.fetch_all", profile=profile, sql=sql)
+    servers = {"oracle": oracle.connections, "postgres": postgres.connections}
+    assert all(c.closed for c in servers.get(platform, []))
+    assert not any(is_open(conn) for conn in opened_files)
+    app_db.rename(app_db.with_name("moved.db"))  # Windows moves no file that is open
+
+
+def test_a_file_whose_connection_is_not_made_ready_is_closed(s, local, app_db, monkeypatch):
+    """Ctrl-C between the file's opening and the setting that makes it read-only."""
+
+    def pressed(conn, *args):
+        raise KeyboardInterrupt
+
+    made, connect = [], sqlite3.connect
+
+    def kept(*args, **kwargs):
+        made.append(connect(*args, **kwargs))
+        return made[-1]
+
+    with monkeypatch.context() as during:
+        during.setattr(sqlite_engine._Whole, "execute", pressed)
+        during.setattr(sqlite_engine.sqlite3, "connect", kept)
+        with pytest.raises(KeyboardInterrupt):
+            s.dispatch("db.fetch_all", profile=local, sql="SELECT id FROM orders")
+    assert made and not any(is_open(c) for c in made if isinstance(c, sqlite_engine._Whole))
