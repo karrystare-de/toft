@@ -62,6 +62,8 @@ with `sql=` is skipped with a warning that names it.
   To see it on Windows, with a table in the lake `work/sales` that is partitioned by `p`: `icacls
   <the lake's folder>\t\p=1 /deny "*S-1-1-0:(RD)"`, then `toft dataset drop sales.t --dry-run`,
   then `icacls <the same folder> /remove:d "*S-1-1-0"`.
+  2026-12-25: mended. `storage.trash` refuses such a folder with `FOLDER_UNREADABLE`, and
+  `dataset.drop` passes that on.
 - 2026-12-23, for a later ticket, seen once by a reviewer: `fetch_one` of a table that was being
   dropped answered `PATH_OUTSIDE_SCOPE` ("leads out of it through a link"). It is from
   `toft.core.scoped_paths`, which takes a folder that goes between two looks for a link. It should
