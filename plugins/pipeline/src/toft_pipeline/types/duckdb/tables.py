@@ -55,10 +55,7 @@ def opened(tables: Sequence[pa.Table], *, memory_bytes: int, threads: int) -> It
     closed when the block ends."""
     with needs("duckdb", "a direct function cannot run", engine.IN_MAIN_OR_A_RUNTIME):
         import duckdb
-    limits = {
-        **engine.limited(memory_bytes, threads),
-        "arrow_lossless_conversion": "true",  # else a UUID and JSON come out as plain text
-    }
+    limits = engine.limited(memory_bytes, threads)
     names = views(len(tables))
     with closing(sandboxed(lambda: duckdb.connect(config=limits), None)) as con:
         yield Tables(con, dict(zip(names, map(read_back, tables), strict=True)))
@@ -127,8 +124,7 @@ class Tables:
             if "Out of Memory Error" in str(exc) or isinstance(exc, duckdb.OutOfMemoryException):
                 error.hint = _MORE_MEMORY
             raise error from None
-        # booleans come with the lossless conversion as numbers that are called booleans
-        return _cast(rows, lambda type_: pa.bool_() if type_ == pa.bool8() else type_)
+        return _cast(rows, engine.plain_bool)
 
     def verdicts(self, check: Check) -> list[Verdict]:
         """Whether the one table keeps each of the check's rules."""
@@ -148,8 +144,7 @@ def read_back(table: pa.Table) -> pa.Table:
             "the table has no columns",
             "Give it a table with at least one column.",
         )
-    table = table.rename_columns(engine.read_names(table.schema, "the table has"))
-    table = _cast(table, _read)
+    table = as_read(table.rename_columns(engine.read_names(table.schema, "the table has")))
     odd = no_file_holds(table.schema)
     if odd is not None:
         raise HandlerError(
@@ -159,6 +154,11 @@ def read_back(table: pa.Table) -> pa.Table:
             _ANOTHER_TYPE,
         )
     return table
+
+
+def as_read(table: pa.Table) -> pa.Table:
+    """`table` with each column that DuckDB would read from a file as another type as that type."""
+    return _cast(table, _read)
 
 
 def _digits(type_: pa.DataType) -> pa.DataType:
@@ -203,15 +203,20 @@ def _cast(table: pa.Table, leaf: Callable[[pa.DataType], pa.DataType]) -> pa.Tab
                 raise pa.ArrowNotImplementedError
             column = table.column(place).cast(retyped(field.type, _digits)).cast(made)
         except pa.ArrowException:  # its words hold the value
-            raise HandlerError(
-                ErrorCategory.UNSUPPORTED,
-                "COLUMN_NOT_READ",
-                f"the column `{field.name}` ({field.type}) can't be read as {made}, which it "
-                "would be in a pipeline",
-                "Cast the column to that type first, or leave it out.",
-            ) from None
+            raise _not_read_as(field, made) from None
         table = table.set_column(place, field.with_type(made), column)
     return table
+
+
+def _not_read_as(field: pa.Field, made: pa.DataType) -> HandlerError:
+    """COLUMN_NOT_READ for the column `field`, which pyarrow can't cast to `made`."""
+    return HandlerError(
+        ErrorCategory.UNSUPPORTED,
+        "COLUMN_NOT_READ",
+        f"the column `{field.name}` ({field.type}) can't be read as {made}, which it would be in "
+        "a pipeline",
+        "Cast the column to that type first, or leave it out.",
+    )
 
 
 def _read_all(db: Any, sql: str) -> pa.Table:

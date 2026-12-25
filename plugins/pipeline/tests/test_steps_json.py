@@ -15,7 +15,8 @@ import pytest
 from .running import Numbers, run
 from .stepping import SECRET, all_refuse, both_refuse, same
 
-pytestmark = pytest.mark.filterwarnings("ignore:TEXT_NOT_READ")  # `told` reads them
+# `told` reads them
+pytestmark = pytest.mark.filterwarnings("ignore:TEXT_NOT_READ", "ignore:TEXT_READ_IN_PART")
 
 
 def bodies(*texts: str | None) -> pa.Table:
@@ -44,7 +45,10 @@ def told(s: Any, table: pa.Table, op: str, **args: Any) -> list[tuple[str, int]]
     ]
     assert SECRET not in json.dumps(res.to_dict(), default=str) + "".join(direct)
     found = res.report["steps"][1]["findings"]
-    assert all(w.code == "TEXT_NOT_READ" and w.message.startswith(name) for w in res.warnings)
+    for w in res.warnings:  # a text with nothing at the path was read all the same
+        read = "none has anything at `path`" in w.message
+        assert w.code == ("TEXT_READ_IN_PART" if read else "TEXT_NOT_READ")
+        assert w.message.startswith(name)
     assert len(found) == len(res.warnings) and {one["level"] for one in found} <= {"warn"}
     return [(one["type"], one["violations"]) for one in found]
 

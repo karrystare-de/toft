@@ -475,9 +475,9 @@ say which group a row is in; without it all rows are one.
   standard has it, without `NaN`, `Infinity`, a comma after the last or a byte order mark;
   `json_object` or `json_list`, that it is an object, or that there is a list at `path`; and
   `json_unique_keys`, that no object it looks into has a key twice, as nothing says which of the two
-  counts. When no row has anything at `path`, it says so of all of them. The keys of a row that is
-  not read make no columns, and refuse nothing. To fail the run instead, put a `check` step after
-  it, on a column that has to have a value.
+  counts. When no row has anything at `path`, it says so of all of them, as `TEXT_READ_IN_PART`:
+  they were read. The keys of a row that is not read make no columns, and refuse nothing. To fail
+  the run instead, put a `check` step after it, on a column that has to have a value.
 - **No text, broken text, a null and nothing at the path are all null afterwards.** `json_flatten`
   leaves `column` as it is, so its text still tells them apart. `json_explode` puts the elements
   there, so copy the text first: `add(columns={"sent": "body"})`. The example below the list names
@@ -502,6 +502,77 @@ say which group a row is in; without it all rows are one.
 >>> pl.sql(day, why)["why"].to_pylist()
 ['no text', 'broken', 'missing', 'NULL', 'ARRAY']
 ```
+
+*XML in a text column.*
+
+| Step | Args | What it does |
+|---|---|---|
+| `xml_get` | `column`, `path`, `out` | Adds the column `out` with the text of the first element at `path`, or with an attribute's. The XML stays. |
+| `xml_explode` | `column`, `path`, `fields` | Makes a row of each element at `path`, in the document's order. The columns of `fields`, `{name: path in the element}`, take the place of the XML: they come last, in the order of their names. The other columns are repeated. A row with no such element stays, with nulls. |
+
+```pycon
+>>> sent = pa.table(
+...     {
+...         "id": [1, 2],
+...         "body": [
+...             '<order no="A-1"><total cur="VND">43.85</total>'
+...             '<line n="1"><sku>tea</sku></line><line n="2"><sku>cup</sku><gift/></line></order>',
+...             '<order no="A-2"><total cur="USD">0</total></order>',
+...         ],
+...     }
+... )
+>>> pl.xml_get(sent, "body", "/order/@no", "no")["no"].to_pylist()
+['A-1', 'A-2']
+>>> pl.xml_get(sent, "body", "//total", "total")["total"].to_pylist()
+['43.85', '0']
+>>> pl.xml_explode(sent, "body", "/order/line", {"line": "@n", "sku": "sku"}).to_pydict()
+{'id': [1, 1, 2], 'line': ['1', '2', None], 'sku': ['tea', 'cup', None]}
+```
+
+| Path | What it finds |
+|---|---|
+| `/order/total` | The element `total` in `order`, the root. A path names each element from the root down. |
+| `//line`, `/order//line` | An element at any depth: anywhere, or anywhere in the root. |
+| `/order/@no`, `//total/@cur` | An attribute of the element before it. |
+| `/order/total/text()` | The element's own text, without that of the elements in it. |
+| `//total[1]` | The first there is, when you know that there may be more. |
+| `sku`, `price/@cur`, `@n`, `text()`, `.//sku` | In `fields`: the same, from the element the row is made of. `.//sku` is at any depth in it. |
+
+- **Nothing else is a path.** `line[2]`, `..`, `*`, an axis or a function of XPath is refused as the
+  pipeline is saved, and the hint says which step does it instead: `filter` for a condition, and an
+  `xml_get` before the `xml_explode` for a value from further up, as the order's number above.
+- **A name is written without its namespace,** `total` for `<s:total>` and for `<total xmlns="...">`,
+  as `file` finds an XML file's elements. A prefix in a path is left out, so it does not choose: of
+  `type` and `x:type` in one element `@x:type` takes the one without a prefix, and says that there
+  were several. Capitals count: `Total` is another name.
+- **Every value is a text, as it is written,** with its white space; CDATA and characters like
+  `&amp;` are read. `cast` the columns that are numbers or days, and `trim` the others. An element
+  or an attribute with nothing in it is null, as a missing one is.
+- **Of several the first is taken** by `xml_get`, and for each of `fields`. The step says in how many
+  rows there were more. End the path with `[1]` when the first is the one you mean, and it says
+  nothing. It is the first in the document, or in the element of the row, as `(//total)[1]` is in
+  XPath; `//total[1]` there is the first in each element that has one.
+- **A new column takes the place of no other.** The XML's own name may be used again, as in
+  `xml_get(day, "body", "//total", "body")`; any other that the table has, in any case, is refused.
+- **A row that can't be read goes on, with null,** and the step says how many there are: a
+  `TEXT_NOT_READ` warning, and a finding of level `warn` in the run's `steps`. A direct function
+  gives a Python warning. The rules are the step's own: `valid_xml`, that the text is XML; and
+  `safe_xml` and `xml_size`, that it is not made to do harm (below). Of what was read it says, as
+  `TEXT_READ_IN_PART`: `xml_one_value`, that there is one value to take; `xml_path`, that some row
+  has anything at `path`; and `xml_fields`, that some element has anything for each field. To fail
+  the run instead, put a `check` step after it, on a column that has to have a value.
+- **A document can't harm the run.** What it declares for itself, an `<!ENTITY>` or an attribute's
+  default, is never filled in, and nothing outside it is fetched: a row that needs that is null
+  (`safe_xml`). So is one that takes too much (`xml_size`): over 256 elements in one another, a tag
+  or a comment over 16 MiB, or values that take over 512 MiB of memory, or over 64 times the
+  document's size, as when elements in one another each give all the text in them.
+- **The encoding that a document declares is not looked at,** as the column is text already. Bytes
+  in UTF-8 are made text in a `sql` step before: `SELECT * REPLACE (decode(body) AS body) FROM input`.
+- **The steps run in Python,** in the run's own process, so they take longer than one in DuckDB.
+  A million documents of 130 bytes took 70 s. A thousand of 1 MB took 95 s with `xml_get`, and 275 s
+  with `xml_explode`, which made 12 million rows of them with five fields each. Neither held more than
+  some 200 MB. One very large document, of 50 MB, takes up to 50 s and 600 MB. Leave out the rows
+  you don't need in a `filter` before. A `TIMETZ` column is the `TIME` in UTC after such a step.
 
 *Your own SQL.*
 
@@ -1086,12 +1157,12 @@ of which three are kept, its run gives this report:
   | Key | What it holds |
   |---|---|
   | `id`, `rev`, `sha256` | The pipeline and the revision that ran; null for a document that was never saved. |
-  | `steps` | Each step that ran: how many rows it made (a write: how many it wrote), their columns with their DuckDB types, its seconds, its error, and as `findings` the rules its rows break, a check's own, those of a write's contract, or those of a step that reads JSON: each rule's place there, type, level and number of violations. |
+  | `steps` | Each step that ran: how many rows it made (a write: how many it wrote), their columns with their DuckDB types, its seconds, its error, and as `findings` the rules its rows break, a check's own, those of a write's contract, or those of a step that reads JSON or XML: each rule's place there, type, level and number of violations. |
   | `failed` | The id of the first step that failed. |
   | `writes` | Each committed write: its step, table, version and rows. In a dry run, those it would have made. |
   | `variable_values` | In a dry run, each variable's name and kind with its `value`; a list's first 20, and its `count`. One cut by a step the run did not get to is not there. |
   | `samples` | In a dry run, the first five rows of each step, by its id, with long values cut. A slice that makes a variable has none: its values are above. |
-  | `verdicts` | All that each check, each write's contract and each step that reads JSON said, passed or not, with the rule's name and up to `sample_rows` rows that broke it. |
+  | `verdicts` | All that each check, each write's contract and each step that reads JSON or XML said, passed or not, with the rule's name and up to `sample_rows` rows that broke it. |
 
   Only the last three hold what is in rows, and none of them is kept: run history has the revision and
   what failed, and `toft pipeline runs` has `writes` and `steps`: without their columns, and with
@@ -1203,11 +1274,12 @@ go by it, and a test asks it of every op's every arg.
 An op's name can be none a pipeline has for itself (`save`, `run`, `document`, ...), and no arg is
 called `id`.
 
-How it runs is one of three functions: an SQL op's `select` gives a SELECT over its inputs' views,
-a check's `check` gives the rules to test its input against, and a source's or a write's `call`
-gives the operation to dispatch and its params. Another kind's function is `INVALID_OP`. An op
-with none can be saved, and not run yet, and so can one of a kind the runner does not know
-(`python`).
+How it runs is one of four functions: an SQL op's `select` gives a SELECT over its inputs' views,
+a check's `check` gives the rules to test its input against, a source's or a write's `call`
+gives the operation to dispatch and its params, and a Python op's `batches` gives the rows it makes
+of its input's (`Reshaped`), a batch of at most 10,000 at a time as it reads them, in the run's own
+process, with how many rows it could not read (`Unread`), which toft tells. Another kind's function is
+`INVALID_OP`. An op with none can be saved, and not run yet.
 
 An op of kind `slice` keeps something beside the chain. Its `makes` says what, from the args alone:
 `Made(name, kind)`, the kind of variable or `None` for a temporary table, and with `constant=True`
@@ -1222,8 +1294,8 @@ SELECT takes a view's name from what it is given, never a fixed one. Each column
 name that stands in its SQL or in an input (`COLUMN_NOT_NAMED`).
 
 The ops of this package are in `toft_pipeline.steps`, a module for each group. `steps/shared.py`
-has what a new one needs: `sql_op`, which refuses a wrong column with the same words when a
-pipeline is saved, in a run and in a direct function; `Parts`, for expressions and for errors of
+has what a new one needs: `sql_op` and `python_op`, which refuse a wrong column with the same words
+when a pipeline is saved, in a run and in a direct function; `Parts`, for expressions and for errors of
 its own, whose `select` keeps the rows in order when an expression reads a list; and `numbered`,
 which keeps them in order through a join, a group or a sort. An op whose SQL comes from the rows
 themselves looks at a few first (`Input.look`), and one that reads text gives a `Reading`: its SQL

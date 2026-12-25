@@ -45,6 +45,7 @@ from toft.dispatch.files import (
     split_dir_name,
     staging_file,
     target_name,
+    xml_name,
 )
 from toft.dispatch.row_files import row_format
 from toft.dispatch.wire import fields_from_json, fields_to_json
@@ -476,6 +477,25 @@ def test_xml_records_refuses_what_is_not_a_path_of_names(records, why):
     assert why in e.message and "orders/order" in e.hint
     e = refused(FileSource(scope="s", name="a.xml", xml={"records": records}).check)
     assert e.code == "XML_RECORDS_UNSUPPORTED"  # refused while the call is checked
+
+
+@pytest.mark.parametrize(
+    ("text", "name"),
+    [
+        ("order", "order"),
+        ("s:order", "order"),
+        ("đơn_hàng-1.a", "đơn_hàng-1.a"),
+        ("", None),
+        ("1a", None),
+        ("a b", None),
+        ("a:b:c", None),
+        (":a", None),
+        ("a\n", None),
+        ("@a", None),
+    ],
+)
+def test_an_xml_name_is_the_one_without_its_prefix(text, name):
+    assert xml_name(text) == name
 
 
 def test_xml_types_name_arrow_types():
