@@ -11,8 +11,13 @@
 // focus: for two lists on one page, where the same thing may stand in both. `data-walks` beside it: it
 // walks its rows itself, and leaves by the arrow up. `data-rest` is for the words that say how many
 // more there are than show.
-import { inject, type InjectionKey, nextTick, onBeforeUnmount, onMounted } from 'vue'
+//
+// No key does something to a row that its reader did not mean. Rows that are not yet what the filter
+// says are not gone into (`behind.ts`); a key that is held does one thing; and where the focus went to
+// another row by itself, that one takes no key of an act until it could be seen.
+import { inject, type InjectionKey, nextTick, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { type Act, ACTS } from './acts'
+import { type Asked, provideAsked } from './behind'
 import { give } from './focus'
 import { filterIn, focusedNow, matches, type PartKeys, usePartKeys } from './keys'
 import { MOMENT } from './moment'
@@ -39,7 +44,7 @@ const mainOf = (row: HTMLElement): HTMLElement => linkOf(row) ?? row.querySelect
 
 /** Give the focus to `to`, in a row, and bring that into sight: who asked for it looks at it. */
 function go(to: HTMLElement): void {
-  movedAt = -Infinity
+  moved = null
   if (to.matches(ROW) && !to.matches('a[href], [tabindex]')) to.tabIndex = -1
   to.focus({ preventScroll: true })
   inSight(to)
@@ -72,32 +77,58 @@ export function placeIn(pane: Element, at: Element | null): Place | null {
   const list = nameOf(row)
   return { list, id: idOf(row), order: order(pane, list).map(idOf), tick: at.matches('[type=checkbox]'), link: [...row.querySelectorAll('a[href]')].indexOf(at) }
 }
+interface Found {
+  to: HTMLElement
+  /** The arrow that leads there from the row that is gone; none: it is the row itself. */
+  by: 'ArrowDown' | 'ArrowUp' | null
+  /** Whether all that stood after the row are gone with it, as they are when others push them down. */
+  isPushed: boolean
+}
 /** What is at `place` now: the row, else the one after it that is still there, else the one before; its
- * link or its box, and never a button, which may do another thing by now. Null while the list has none. */
-export function foundAt(pane: Element, { list, id, order: was, tick, link }: Place): { to: HTMLElement; same: boolean } | null {
-  const rows = order(pane, list)
+ * link or its box, and never a button, which may do another thing by now. Null when none of them is
+ * there: a row that never stood beside it is not what its reader was at. */
+export function foundAt(pane: Element, { list, id, order: was, tick, link }: Place): Found | null {
+  const there = new Map(order(pane, list).reverse().map((row) => [idOf(row), row])) // the first of two with one id
   const here = was.indexOf(id)
-  const row = [id, ...was.slice(here + 1), ...was.slice(0, Math.max(here, 0)).reverse()]
-    .reduce<HTMLElement | undefined>((found, one) => found ?? rows.find((row) => idOf(row) === one), undefined) ?? rows[0]
+  const firstOf = (ids: string[]) => ids.map((one) => there.get(one)).find((row) => !!row)
+  const [itself, after] = [there.get(id), was.slice(here + 1)]
+  const next = firstOf(after)
+  const row = itself ?? next ?? firstOf(was.slice(0, Math.max(here, 0)).reverse())
   if (!row) return null
-  const same = idOf(row) === id
-  const like = tick ? row.querySelector<HTMLElement>('input[type=checkbox]:not(:disabled)') : same ? row.querySelectorAll<HTMLElement>('a[href]')[link] : null
-  return { to: like ?? mainOf(row), same }
+  const like = tick ? row.querySelector<HTMLElement>('input[type=checkbox]:not(:disabled)') : itself ? row.querySelectorAll<HTMLElement>('a[href]')[link] : null
+  return { to: like ?? mainOf(row), by: itself ? null : next ? 'ArrowDown' : 'ArrowUp', isPushed: !itself && !next && !!after.length }
 }
 
 let rests = 0 // two pages side by side may have the same list
-let movedAt = -Infinity // when the focus went to another row by itself
+/** When the focus went to another row by itself, and by which arrow its reader would have gone there. */
+let moved: { at: number; by: Found['by'] } | null = null
+const wentTo = ({ by }: Found) => { if (by) moved = { at: performance.now(), by } }
 /** Whether nobody has seen yet where the focus is: a second press was meant for the row before it. */
-const isUnseen = () => performance.now() - movedAt < MOMENT
+const isUnseen = () => !!moved && performance.now() - moved.at < MOMENT
 
+/** How many rows show at most while one that others pushed down is looked for. */
+const REACH = 500
+
+/** Where the focus was in a page, and what tells how far that has come since. */
+interface Had {
+  at: Element; page: Element; place: Place | null; list: HTMLElement | null
+  /** How far down in the page its row is, however far that is scrolled. */
+  deep: number
+  /** What the rows were to show. */
+  question: string
+  /** It was looked for, and is further down than anybody walks. */
+  isFar?: boolean
+}
 /** Know where the focus is in the rows of `pane`, and give it back when the list changes under it: a
  * row that is moved loses it, one that is gone leaves it to its neighbour. It scrolls nothing, but to
- * keep the row where it was on the screen. */
-function useKeptFocus(pane: () => HTMLElement | null | undefined): void {
-  /** `deep`: how far down in the page its row is, however far that is scrolled. */
-  interface Had { at: Element; page: Element | null; place: Place | null; list: HTMLElement | null; deep: number }
+ * keep the row where it was on the screen. `into`: the row was gone into, as a folder is, and `at` has
+ * the focus until what is in there can be walked. What this gives puts the focus back on the row that
+ * the page was left at, and says whether it did: for who comes back from the page beside. */
+function useKeptFocus(pane: () => HTMLElement | null | undefined, asked: ReadonlySet<Asked>, into: (at: Element) => void): () => boolean {
   let had: Had | null = null
-  let gone: { place: Place; at: Element } | null = null // the list is empty: for now, it may be
+  let last: Had | null = null // the row that the focus left this page from
+  let gone: { had: Had; at: Element } | null = null // the list has neither it nor its neighbours: for now, it may be
+  const question = () => [...asked].map((one) => one.question?.() ?? '').join('\n')
   const pageOf = (at: Element) => [...pane()?.children ?? []].find((one) => one.contains(at)) ?? null
   function deepOf(at: Element): number {
     const [box, row] = [pane(), rowOf(at)]
@@ -113,17 +144,20 @@ function useKeptFocus(pane: () => HTMLElement | null | undefined): void {
     if (scroller.scrollTop) scroller.scrollTop += by
     else row.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }
-  // its page is as high or wide as it was not, and no row came or went
+  // A window of another width, or words that open, move the row too. Nothing is to be scrolled for that,
+  // then or with the next change of the list: from now on the row is where it is.
   const sized = new ResizeObserver(() => { if (had) had.deep = deepOf(had.at) })
   function note(): void {
     if (gone?.at !== document.activeElement) gone = null
     const [box, at] = [pane(), document.activeElement]
-    const list = at && box?.contains(at) ? listOf(at) : null
+    const isHere = !!at && !!box?.contains(at)
+    const list = isHere ? listOf(at) : null
     const place = box ? placeIn(box, at) : null
     const page = at && (place || list) ? pageOf(at) : null
     if (page !== had?.page) sized.disconnect()
     if (page) sized.observe(page)
-    had = at && (place || list) ? { at, page, place, list, deep: deepOf(at) } : null
+    had = at && page ? { at, page, place, list, deep: deepOf(at), question: question() } : null
+    if (isHere) last = place ? had : null
   }
   /** It went from there: by a press elsewhere, or as the list was drawn again, which is known by then. */
   function left(): void {
@@ -131,29 +165,44 @@ function useKeptFocus(pane: () => HTMLElement | null | undefined): void {
     setTimeout(() => { if (was && had === was && document.activeElement !== was.at) had = null })
   }
   function drawn(): void {
+    if (!last?.page.isConnected) last = null
+    if (!had?.page.isConnected) had = null // it is another page
     const [box, was, at] = [pane(), had, document.activeElement]
     if (!box) return
-    if (gone && at === gone.at) return void comeBack(box, gone.place)
-    if (!was) return
-    if (at && at !== document.body && at !== was.at) return
-    if (!was.page?.isConnected) return // it is another page
+    if (gone && at === gone.at) return void comeBack(box, gone.had)
+    if (!was || at && at !== document.body && at !== was.at) return
     if (box.contains(was.at)) {
       if (at !== was.at) give(was.at as HTMLElement) // it was moved
       hold(box, was)
       return note()
     }
-    if (was.place && comeBack(box, was.place)) return
+    const { place } = was
+    const isIn = !!place && [...asked].some((one) => one.entered?.(place.id))
+    if (!isIn && comeBack(box, was)) return
     const to = was.list?.isConnected && was.list.matches('[tabindex]') ? was.list : filterIn(box) ?? box
     give(to)
-    if (was.place) gone = { place: was.place, at: to }
+    if (isIn) into(to)
+    else if (place) gone = { had: was, at: to }
   }
-  function comeBack(box: HTMLElement, place: Place): boolean {
-    const found = foundAt(box, place)
-    if (!found) return false
-    if (!found.same) movedAt = performance.now()
+  function comeBack(box: HTMLElement, was: Had): boolean {
+    const found = was.place && foundAt(box, was.place)
+    if ((!found || found.isPushed) && isSought(box, was) || !found) return false
+    wentTo(found)
     if (found.to.matches(ROW)) found.to.tabIndex = -1
+    const wasAway = !!gone
     give(found.to)
+    if (wasAway) inSight(found.to)
     return true
+  }
+  /** Whether the row may be after those that show, as many others were put before it: they are asked for,
+   * and this is called again once they are there. */
+  function isSought(box: HTMLElement, was: Had): boolean {
+    const { length } = was.place && !was.place.list ? order(box, null) : []
+    if (!length || was.isFar || was.question !== question()) return false
+    if (length < REACH) return [...asked].some((one) => one.further?.())
+    was.isFar = true
+    tell(`The row you were at is not among the first ${length}. The filter finds it.`)
+    return false
   }
   const acted = () => { gone = null } // who types in the filter by then has found another place
   const seen = new MutationObserver(drawn)
@@ -171,6 +220,14 @@ function useKeptFocus(pane: () => HTMLElement | null | undefined): void {
     document.removeEventListener('focusout', left)
     for (const kind of ['keydown', 'pointerdown']) document.removeEventListener(kind, acted)
   })
+  return () => {
+    const [box, place] = [pane(), last?.page.isConnected ? last.place : null]
+    const found = box && place ? foundAt(box, place) : null
+    if (!found) return false
+    go(found.to)
+    wentTo(found)
+    return true
+  }
 }
 
 /** Go to the row of `box` known by `id`, or to its first, once the page is as it will be. */
@@ -183,9 +240,16 @@ export async function toRow(box: Element | null | undefined, id?: string): Promi
 
 // -- the keys
 
-/** The rows of the page in `pane` have their keys, for as long as this component is there. Gives how to
- * go to the first one, and whether that is the way in: there is one, and no filter. */
-export function useRows(pane: () => HTMLElement | null | undefined): { toFirst: () => void; isWayIn: () => boolean } {
+export interface RowKeys {
+  /** Go to the first row. */
+  toFirst: () => void
+  /** Whether that is the way in: there is one, and no filter. */
+  isWayIn: () => boolean
+  /** Go back to the row that the page was left at. False: it was left at none, or shows another page. */
+  toLast: () => boolean
+}
+/** The rows of the page in `pane` have their keys, for as long as this component is there. */
+export function useRowKeys(pane: () => HTMLElement | null | undefined): RowKeys {
   const open = inject(ELSEWHERE, null)
   /** Those that are walked from here. */
   const walked = (box: Element) => rowsOf(box).filter((row) => !row.closest('[data-walks]'))
@@ -193,7 +257,51 @@ export function useRows(pane: () => HTMLElement | null | undefined): { toFirst: 
     const box = pane()
     return box ? walked(box)[0] : undefined
   }
-  useKeptFocus(pane)
+  const asked = provideAsked()
+  const isBehind = () => [...asked].some((one) => one.behind?.())
+  const failures = () => [...asked].flatMap((one) => one.failure?.() ?? [])
+  /** `at` has the focus until the rows are what the filter says; then the one `down` from it. */
+  interface Wait { at: Element; down: number; isIn: boolean; failed: unknown[] }
+  const waits = shallowRef<Wait | null>(null)
+  const wait = (at: Element, isIn = false) => { waits.value = { at, down: 1, isIn, failed: failures() } }
+  const toLast = useKeptFocus(pane, asked, (at) => wait(at, true))
+  watch([waits, isBehind, failures], () => {
+    const [box, now] = [pane(), waits.value]
+    if (!box || !now) return
+    const hasFailed = failures().some((one) => !now.failed.includes(one))
+    if (!hasFailed && document.activeElement === now.at && isBehind()) return
+    waits.value = null
+    if (hasFailed || document.activeElement !== now.at) return // the reader is elsewhere by now
+    const all = stops(box)
+    const to = all[Math.min(all.indexOf(now.at as HTMLElement) + now.down, all.length - 1)]
+    if (!to || to === now.at) return
+    goTo(box, to)
+    if (now.isIn) moved = { at: performance.now(), by: null }
+  }, { flush: 'post' })
+  /** A key in the filter: down to the rows. */
+  function fromFilter(event: KeyboardEvent, box: HTMLElement, at: HTMLElement): void {
+    const { value: now } = waits
+    const suggests = at.getAttribute('aria-expanded') === 'true' || at.hasAttribute('list')
+    const isStep = isPlain(event) && !suggests && /^Arrow(Up|Down)$/.test(event.key)
+    if (now && isPlain(event) && event.key === 'Enter') return event.preventDefault() // of a row that is not there yet
+    if (now && isStep) {
+      event.preventDefault()
+      const down = now.down + (event.key === 'ArrowDown' ? 1 : -1)
+      waits.value = down ? { ...now, down } : null
+      return
+    }
+    if (now && !/^(Alt|Control|Meta|Shift)$/.test(event.key)) waits.value = null // it goes on in the filter
+    if (!isStep) return
+    if (event.key === 'ArrowDown') for (const one of asked) if (one.behind?.()) one.now?.()
+    if (event.key === 'ArrowDown' && isBehind()) {
+      event.preventDefault()
+      return wait(at)
+    }
+    const to = step(box, at, event.key)
+    if (!to) return
+    event.preventDefault()
+    goTo(box, to)
+  }
 
   /** The rows and the filter, as they stand on the page. */
   function stops(box: HTMLElement): HTMLElement[] {
@@ -255,22 +363,14 @@ export function useRows(pane: () => HTMLElement | null | undefined): { toFirst: 
     const [box, at] = [pane(), event.target]
     if (!box || !(at instanceof HTMLElement) || !box.contains(at)) return
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return // a letter that is being composed
-    if (at === filterIn(box)) {
-      const suggests = at.getAttribute('aria-expanded') === 'true' || at.hasAttribute('list')
-      const to = isPlain(event) && !suggests && /^Arrow(Up|Down)$/.test(event.key) ? step(box, at, event.key) : undefined
-      if (!to) return
-      event.preventDefault()
-      return goTo(box, to)
-    }
+    if (at === filterIn(box)) return fromFilter(event, box, at)
     const row = rowOf(at)
     if (!row || at.matches(FIELD)) return
-    if (['Enter', ' '].includes(event.key) && isUnseen()) return event.preventDefault()
     const link = at.closest<HTMLElement>('a[href]') ?? linkOf(row)
     const where = matches(event, ACTS.openInTab) ? 'tab' : matches(event, ACTS.openBeside) ? 'beside' : null
     if (where && link && open) {
       event.preventDefault()
-      if (!event.repeat) open(link.getAttribute('href') ?? '', where)
-      return
+      return open(link.getAttribute('href') ?? '', where)
     }
     if (!isPlain(event)) return
     if (event.key === ' ') return tick(event, at, row)
@@ -286,12 +386,35 @@ export function useRows(pane: () => HTMLElement | null | undefined): { toFirst: 
     const box = tickOf(row)
     if (!box || at.matches('button, summary, input')) return // Space is its own there
     event.preventDefault()
-    if (event.repeat) return
     if (box.disabled) tell(`${box.title || 'It can’t be ticked here'}.`)
     else box.click()
   }
-  onMounted(() => { document.addEventListener('keydown', pressed) })
-  onBeforeUnmount(() => { document.removeEventListener('keydown', pressed) })
+  /** A press that was not meant for the row that has the focus, before anything in the row hears it: of an
+   * act, while nobody could see yet that the focus went on by itself, or by a key that is held, maybe
+   * since another row had it. The arrow to the row that the focus went to by then has been obeyed. */
+  function tooEarly(event: KeyboardEvent): void {
+    const { target: at, key, repeat } = event
+    const row = at instanceof HTMLElement && !at.matches(FIELD) && pane()?.contains(at) ? rowOf(at) : null
+    if (!row) return
+    const isHeld = repeat && (key === 'Enter' || !!tickOf(row) || (at as HTMLElement).matches('button, summary')) // else Space scrolls
+    const isMissed = (key === 'Enter' || key === ' ') && (isHeld || isUnseen())
+    const isThere = isUnseen() && isPlain(event) && key === moved?.by
+    if (!isMissed && !isThere) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (isThere) moved = null // and its reader has seen it
+  }
+  const typed = ({ target }: Event) => { if (target === waits.value?.at) waits.value = null }
+  onMounted(() => {
+    document.addEventListener('input', typed)
+    document.addEventListener('keydown', pressed)
+    document.addEventListener('keydown', tooEarly, true)
+  })
+  onBeforeUnmount(() => {
+    document.removeEventListener('input', typed)
+    document.removeEventListener('keydown', pressed)
+    document.removeEventListener('keydown', tooEarly, true)
+  })
 
   const now = () => {
     const row = rowOf(focusedNow())
@@ -301,7 +424,7 @@ export function useRows(pane: () => HTMLElement | null | undefined): { toFirst: 
     name: 'On a row', at: now, later: '↓ in the filter goes to the first one, or Tab to any. F1 there shows their keys.',
     lines: () => linesOf(now()),
   })
-  return { toFirst: () => { const row = first(); if (row) go(mainOf(row)) }, isWayIn: () => !filterIn(pane()) && !!first() }
+  return { toFirst: () => { const row = first(); if (row) go(mainOf(row)) }, isWayIn: () => !filterIn(pane()) && !!first(), toLast }
 }
 
 function linesOf(row: HTMLElement | undefined): ReturnType<PartKeys['lines']> {
@@ -325,15 +448,16 @@ export function inRow(act: Act): { press: () => void; button: () => HTMLElement 
   return { button, enabled: () => !!button(), press: () => { if (!isUnseen()) button()?.click() } }
 }
 
-/** Remember the row that `at` is in. What this gives puts the focus back on it, or on its neighbour, and
- * says whether there is one: for what takes the focus from a page and gives it back. */
-export function rowKept(at: Element | null): () => boolean {
-  const pane = at?.closest('main, .beside-page')
+/** Remember the row that `at` is in. What this gives puts the focus back on it, or on its neighbour, else
+ * at the way to the others: for a box that takes the focus from a page. */
+export function rowKept(at: Element | null): () => void {
+  const pane = at?.closest<HTMLElement>('main, .beside-page')
   const place = pane ? placeIn(pane, at) : null
   return () => {
-    const found = pane?.isConnected && place ? foundAt(pane, place) : null
-    if (found) go(found.to)
-    if (found && !found.same) movedAt = performance.now()
-    return !!found
+    if (!pane?.isConnected || !place) return
+    const found = foundAt(pane, place)
+    if (!found) return void (filterIn(pane) ?? pane).focus({ preventScroll: true })
+    go(found.to)
+    wentTo(found)
   }
 }

@@ -10,7 +10,7 @@ import { goingOn, useFollowing } from './following'
 import { firstLevel, labelOf, loadStart, pageIn, start } from './levels'
 import { type Place, placeOf } from './looking'
 import { usePoll } from './poll'
-import { ELSEWHERE, rowKept } from './rows'
+import { ELSEWHERE } from './rows'
 import { FIRST } from './screens'
 import { labs } from './screens/notebooks/frames'
 import { LabFrames } from './screens/notebooks/load'
@@ -32,6 +32,7 @@ import { present } from './visits'
 const route = useRoute()
 const router = useRouter()
 const main = useTemplateRef('main')
+const mainRows = useTemplateRef('mainRows')
 const side = useTemplateRef('side')
 const help = useTemplateRef('help')
 provide(LEFT, new Map())
@@ -78,19 +79,15 @@ onUnmounted(followFocus(router, () => main.value, () => present.value))
 // two pages side by side
 const inSide = () => !!side.value?.here()
 async function openBeside(place: Place): Promise<void> {
-  if (!inSide()) leftAt.main = rowKept(document.activeElement)
-  leftAt.side = null // another page
+  const isThere = inSide() // its page is left by the link that has the focus, and gives it on by itself
   beside.value = { level: level.value, place }
   await nextTick()
-  side.value?.focus({ preventScroll: true })
+  if (!isThere) side.value?.focus({ preventScroll: true })
 }
-/** The row of a list that each side was left at. */
-const leftAt: Record<'main' | 'side', (() => boolean) | null> = { main: null, side: null }
-/** Go to the page, or to the one beside it: to the row it was left at, else to its start, which scrolls
- * neither. */
+/** Go to the page, or to the one beside it: to the row it was left at, which it scrolls to when that is
+ * out of sight, else to its start, where it scrolls nothing. */
 function toOther(aside: boolean): void {
-  if (aside !== inSide()) leftAt[aside ? 'main' : 'side'] = rowKept(document.activeElement)
-  if (!leftAt[aside ? 'side' : 'main']?.()) (aside ? side.value : main.value)?.focus({ preventScroll: true })
+  if (!(aside ? side : mainRows).value?.toLast()) (aside ? side : main).value?.focus({ preventScroll: true })
 }
 followLost(beside, () => ({ focus: () => toOther(false) })) // the side was closed by its own button
 function toggleBeside(): void {
@@ -140,7 +137,7 @@ provide(ELSEWHERE, (place, where) => void openPicked(place, where))
       <LeftOut />
       <template v-if="start">
         <!-- made anew for each tab, level and page, so nothing of one stays for another -->
-        <PageKeys v-if="known" :here="() => !inSide()" :pane="() => main"><RouterView :key="`${current?.id} ${route.path}`" /></PageKeys>
+        <PageKeys v-if="known" ref="mainRows" :here="() => !inSide()" :pane="() => main"><RouterView :key="`${current?.id} ${route.path}`" /></PageKeys>
         <section v-else class="page">
           <EmptyState :title="`There is no level ${visible(level ?? '')}`">
             <span>It may have been removed. Make a tenant with <TypedCommand command="tenant create NAME" />, or open one of these:</span>

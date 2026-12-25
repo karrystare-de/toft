@@ -5,6 +5,7 @@
 // ever was.
 import { computed, ref, shallowRef, useTemplateRef } from 'vue'
 import { type Failure, get, inLevel, post } from '../../api'
+import { useAsked } from '../../behind'
 import { useChanges } from '../../changes'
 import ChoiceRow from '../../components/ChoiceRow.vue'
 import EmptyState from '../../components/EmptyState.vue'
@@ -57,11 +58,13 @@ const everClosed = computed(() => !!(whole.value.some((status) => isClosed({ sta
 const found = shallowRef<Found | null>(null)
 useKept('tasks', found)
 const today = ref(midnight())
-const { now } = usePoll<Found>({
+const hasClosed = ref(false) // whether they were asked for with what is there
+const { now, failure } = usePoll<Found>({
   ask: (signal) => get(inLevel(props.level, 'tasks'), { closed: everClosed.value ? 'all' : null }, signal),
   got: (answer) => {
     today.value = midnight()
     found.value = answer
+    hasClosed.value = everClosed.value
   },
   every: () => 10_000,
   key: () => everClosed.value,
@@ -79,6 +82,7 @@ const some = computed(() => {
 /** A subtask that belongs to the initiative itself shows with it. */
 const takes = (task: Task, by: string) => (!by && !!initiative.value) || isDue(task, by, today.value)
 const seen = computed(() => some.value.filter((task) => takes(task, due.value)))
+useAsked({ behind: () => !seen.value.length && everClosed.value && !hasClosed.value, failure: () => failure.value }) // one that was closed may match
 /** The initiatives that the tasks belong to; the one that is picked stays while none does. */
 const initiatives = computed(() => {
   const all = new Map(tasks.value.flatMap(initiativesOf))

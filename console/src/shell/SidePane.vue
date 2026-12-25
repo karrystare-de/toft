@@ -81,7 +81,8 @@ function swap(): void {
   void main.push(mine)
   void router.push(there)
 }
-defineExpose({ focus: (how?: FocusOptions) => box.value?.focus(how), here, name })
+const page = useTemplateRef('page')
+defineExpose({ focus: (how?: FocusOptions) => box.value?.focus(how), toLast: () => !!page.value?.toLast(), here, name })
 </script>
 
 <template>
@@ -96,6 +97,6 @@ defineExpose({ focus: (how?: FocusOptions) => box.value?.focus(how), here, name 
         <KeyButton alike look="icon" small label="Close this side" @press="beside = null"><ShapeIcon shape="close" /></KeyButton>
       </div>
     </PageKeys>
-    <PageKeys :here="here" :pane="() => box"><RouterView v-if="ready" :key="route.path" /></PageKeys>
+    <PageKeys ref="page" :here="here" :pane="() => box"><RouterView v-if="ready" :key="route.path" /></PageKeys>
   </section>
 </template>

@@ -4,6 +4,7 @@
 import { computed, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
+import { useAsked } from '../../behind'
 import ChoiceRow from '../../components/ChoiceRow.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
@@ -48,6 +49,7 @@ const { failure } = usePoll({
   key: () => JSON.stringify(question()),
 })
 const loading = computed(() => listed.value?.of !== JSON.stringify(question()))
+useAsked({ behind: () => loading.value, failure: () => failure.value })
 const rows = computed(() => listed.value?.answer.things ?? [])
 const counts = computed(() => listed.value?.answer.counts ?? [])
 const matching = computed(() => counts.value

@@ -4,6 +4,7 @@
 import { computed, onMounted, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
+import { useAsked } from '../../behind'
 import ChoiceRow, { type Choice } from '../../components/ChoiceRow.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
@@ -84,6 +85,7 @@ usePoll<Shown>({ // only for a page that opens with a filter: else it was asked 
   key: () => [wanted.value],
 })
 const waiting = computed(() => found.value.of !== wanted.value)
+useAsked({ behind: () => waiting.value, failure: () => failure.value })
 const results = computed(() => {
   const hits = [...found.value.artifacts]
   return filters.value.sort === 'newest' ? hits.sort((a, b) => b.updated_at.localeCompare(a.updated_at)) : hits

@@ -41,8 +41,6 @@ interface View {
   /** Before all others, whatever is open. */
   anywhere?: boolean
 }
-/** For a key of the page that something else on it may have, and then has. */
-const spareOf = (view: View): View => ({ ...view, above: view.above - 0.5, page: undefined })
 const VIEW: InjectionKey<View> = Symbol('the view whose keys these are')
 const SHELL: View = { above: 0 }
 const own = new WeakMap<ComponentInternalInstance, View>() // `inject` gives a component its parent's
@@ -140,9 +138,11 @@ function useView(): View {
   return (me && own.get(me)) ?? inject(VIEW, SHELL)
 }
 
-/** `onKey` for as long as a component is on the page; it does something while `enabled` says so. */
+/** `onKey` for as long as a component is on the page; it does something while `enabled` says so. `spare`:
+ * another part of the page may have the key too, while this one leaves it. */
 export function useKey(act: () => Act | undefined, run: Run, { enabled = () => true, button, does, spare }: Told & { enabled?: () => boolean; spare?: boolean }): void {
-  const view = spare ? spareOf(useView()) : useView()
+  const its = useView()
+  const view = spare ? { ...its } : its // a view of its own: in one, a key is for one thing
   let off: (() => void) | undefined
   watch(
     act,

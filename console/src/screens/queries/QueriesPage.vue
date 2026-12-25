@@ -5,6 +5,7 @@
 import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { get, inLevel } from '../../api'
+import { useAsked } from '../../behind'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
@@ -42,10 +43,15 @@ const text = shallowRef('')
 useKept('text', text)
 const typed = ref(text.value)
 let pause: number | undefined
-watch(typed, (now) => {
+function askNow(): void {
   clearTimeout(pause)
-  pause = window.setTimeout(() => { text.value = now.trim() }, 300)
+  text.value = typed.value.trim()
+}
+watch(typed, () => {
+  clearTimeout(pause)
+  pause = window.setTimeout(askNow, 300)
 })
+useAsked({ behind: () => typed.value.trim() !== text.value, now: askNow })
 onBeforeUnmount(() => clearTimeout(pause))
 const textBox = useTemplateRef('textBox')
 useFilterKey(() => textBox.value)

@@ -2,18 +2,19 @@
 // stand for them here; that each page has it is in tests/lists.test.ts.
 import { afterEach, describe, expect, it } from 'vitest'
 import { beside, shownTabs } from '../src/tabs'
-import { type Answers, type Asked, close, counts, later, open, row, settled, type ShownPage } from './page'
+import { type Answers, type Asked, close, counts, later, open, refused, row, settled, type ShownPage } from './page'
 
 afterEach(() => { beside.value = null; close() })
 const RUNS = '/api/levels/acme/runs'
 
-/** A level with the runs `has.runs`, `size` to a page. */
+/** A level with the runs `has.runs`, `size` to a page, each answer after `has.after` ms, or none. */
 function level(first: string, size = 50) {
-  const has = { runs: [...first] }
+  const has = { runs: [...first], after: 0, fails: false }
   const answers: Answers = {
-    [RUNS]: ({ query }: Asked) => {
-      const of = has.runs.filter((id) => (!query.before || id < query.before) && (!query.find || query.find.toUpperCase().includes(id)))
-      return { runs: of.slice(0, size).map((id) => row(id)), more: of.length > size }
+    [RUNS]: async ({ query }: Asked) => {
+      const of = has.runs.filter((id) => (!query.before || id < query.before) && (!query.find || query.find.toUpperCase().includes(id)) && (!query.all || id < 'C'))
+      if (has.after) await new Promise((ok) => setTimeout(ok, has.after))
+      return has.fails ? refused(500, 'BROKEN', 'it broke', 'Try again.') : { runs: of.slice(0, size).map((id) => row(id)), more: of.length > size }
     },
     [`${RUNS}/counts`]: () => counts(has.runs.length),
   }
@@ -28,6 +29,19 @@ const field = (page: ShownPage) => page.the('input[type=search]', 'Filter runs')
 function at(): string {
   const now = document.activeElement as HTMLElement
   return now.closest<HTMLElement>('[data-row]')?.dataset.row ?? now.getAttribute('aria-label') ?? now.tagName
+}
+/** Type `text` in the filter, and let no time pass. */
+async function typed(page: ShownPage, text: string) {
+  field(page).focus()
+  field(page).value = text
+  field(page).dispatchEvent(new Event('input', { bubbles: true }))
+  await settled()
+}
+/** Press a key where the focus is, and say whether something took it. */
+function took(init: KeyboardEventInit): boolean {
+  const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })
+  document.activeElement?.dispatchEvent(event)
+  return event.defaultPrevented
 }
 const ids = (page: ShownPage) => page.all('[data-row]').map((one) => one.dataset.row).join('')
 /** What the focus was on after each of `keys`. */
@@ -129,6 +143,71 @@ describe('walking', () => {
   })
 })
 
+describe('a list that is behind its filter', () => {
+  it('is gone into once it is what was typed, which is asked for at once', async () => {
+    const { page, has } = await inRows()
+    has.after = 200
+    await typed(page, 'cab')
+    const asked = page.of('/runs').length
+    await page.press('ArrowDown')
+    expect([at(), page.of('/runs').length, page.of('/runs').at(-1)?.query.find]).toEqual(['Filter runs', asked + 1, 'cab'])
+    expect([took({ key: 'Enter' }), location.pathname, field(page).value]).toEqual([true, '/l/acme/runs', 'cab']) // of a row that is not there yet
+    await later(199)
+    expect([ids(page), at()]).toEqual(['EDCBA', 'Filter runs'])
+    await later(1)
+    expect([ids(page), at()]).toEqual(['CBA', 'C'])
+    await page.click(document.activeElement as HTMLElement)
+    expect(location.pathname).toBe('/l/acme/runs/C')
+  })
+  it('is gone into as far as the arrow was pressed, and not when that was taken back', async () => {
+    const { page, has } = await inRows()
+    has.after = 200
+    await typed(page, 'cab')
+    expect(await went(page, 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp')).toBe('Filter runs Filter runs Filter runs Filter runs')
+    await later(200)
+    expect(at()).toBe('B')
+    await typed(page, 'ca')
+    await went(page, 'ArrowDown', 'ArrowUp')
+    await later(600)
+    expect([ids(page), at()]).toEqual(['CA', 'Filter runs'])
+  })
+  it.each<[string, (page: ShownPage) => Promise<unknown>]>([
+    ['types on', (page) => typed(page, 'cabd')], ['moves the caret', (page) => page.press('ArrowLeft')],
+        ['goes elsewhere', async (page) => { page.the('main', '').focus() }],
+  ])('leaves the focus to a reader who %s', async (_, does) => {
+    const { page, has } = await inRows()
+    has.after = 200
+    await typed(page, 'cab')
+    await page.press('ArrowDown')
+    await does(page)
+    const there = document.activeElement
+    await later(1000)
+    expect(ids(page)).toMatch(/^D?CBA$/)
+    expect(document.activeElement).toBe(there)
+  })
+  it('is not gone into when it gets no answer, also after the next one', async () => {
+    const { page, has } = await inRows()
+    Object.assign(has, { after: 200, fails: true })
+    await typed(page, 'cab')
+    await page.press('ArrowDown')
+    await later(300)
+    expect([ids(page), at()]).toEqual(['EDCBA', 'Filter runs'])
+    has.fails = false
+    await later(20_000)
+    expect([ids(page), at()]).toEqual(['CBA', 'Filter runs'])
+  })
+  it('is waited for after a press of another filter too', async () => {
+    const { page, has } = await inRows()
+    has.after = 200
+    await page.click(page.the('label.check', 'Show child runs').querySelector('input') as HTMLElement)
+    field(page).focus()
+    await page.press('ArrowDown')
+    expect([ids(page), at()]).toEqual(['EDCBA', 'Filter runs'])
+    await later(200)
+    expect([ids(page), at()]).toEqual(['BA', 'B'])
+  })
+})
+
 describe('of a list that shows only some of its rows', () => {
   const said = () => document.getElementById(document.activeElement?.getAttribute('aria-describedby') ?? '')?.textContent?.trim()
   it('the last one says how many are not there, and no other', async () => {
@@ -174,11 +253,19 @@ describe('opening', () => {
   })
   it('opens one, however long the key is held', async () => {
     const { page } = await inRows('CBA')
-    const event = new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, repeat: true, bubbles: true, cancelable: true })
-    document.activeElement?.dispatchEvent(event)
+    expect([took({ key: 'Enter', ctrlKey: true, repeat: true }), took({ key: 'Enter', repeat: true })]).toEqual([true, true])
     await settled()
-    expect([event.defaultPrevented, shownTabs.value.length, location.pathname]).toEqual([true, 1, '/l/acme/runs'])
+    expect([shownTabs.value.length, location.pathname]).toEqual([1, '/l/acme/runs'])
     expect(page.all('.beside-page')).toEqual([])
+  })
+  it('is of the link that has the focus, when a row has several', async () => {
+    const { page } = await inRows('CBA')
+    const other = document.createElement('a')
+    other.href = '/l/acme/runtimes'
+    page.all('[data-row=C] td')[0]?.append(other)
+    other.focus()
+    await page.press('Alt+Enter')
+    expect(beside.value).toEqual({ level: 'acme', place: '/l/acme/runtimes' })
   })
 })
 
@@ -192,7 +279,7 @@ describe('a list that changes under its reader', () => {
     expect([ids(page), at(), window.scrollY]).toEqual(['EDCBA', 'B', 340])
     expect(document.activeElement?.isConnected).toBe(true)
   })
-  it.each([['the next one', 'C', 'EDBA', 'B'], ['the one before, of the last', 'A', 'EDC', 'C'], ['the next that is still there', 'D', 'EA', 'A'], ['the first of others', 'D', 'ZY', 'Z']])('goes to %s when the row is gone', async (_, from, now, to) => {
+  it.each([['the next one', 'C', 'EDBA', 'B'], ['the one before, of the last', 'A', 'EDC', 'C'], ['the next that is still there', 'D', 'EA', 'A']])('goes to %s when the row is gone', async (_, from, now, to) => {
     const { page, has } = await inRows('EDCBA')
     while (at() !== from) await page.press('ArrowDown')
     has.runs = [...now]
@@ -229,27 +316,41 @@ describe('a list that changes under its reader', () => {
     await next(...'QPONGFEDCBA')
     expect([at(), scroller.scrollTop]).toEqual(['G', 0])
   })
-  it('goes to the filter when no row is left', async () => {
+  it.each([['no row is left', ''], ['none is left that stood beside it', 'ZY']])('goes to the filter when %s', async (_, now) => {
     const { page, has } = await inRows('CBA')
-    has.runs = []
+    has.runs = [...now]
     await later(6000)
-    expect([ids(page), at()]).toEqual(['', 'Filter runs'])
+    expect([ids(page), at()]).toEqual([now, 'Filter runs'])
   })
   it('takes no Enter and no Space for a moment after the focus went to another row by itself', async () => {
     const { page, has } = await inRows('CBA')
     has.runs = [...'BA']
     await later(5000)
     expect(at()).toBe('B')
-    const press = (init: KeyboardEventInit) => {
-      const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })
-      document.activeElement?.dispatchEvent(event)
-      return event.defaultPrevented
-    }
-    expect([press({ key: 'Enter' }), press({ key: ' ' }), press({ key: 'Enter', ctrlKey: true })]).toEqual([true, true, true])
+    expect([took({ key: 'Enter' }), took({ key: ' ' }), took({ key: 'Enter', ctrlKey: true })]).toEqual([true, true, true])
     await settled()
     expect(shownTabs.value).toHaveLength(1)
-    expect(await went(page, 'ArrowDown')).toBe('A') // who walks on looks at it
-    expect(press({ key: 'Enter' })).toBe(false)
+    expect(await went(page, 'End')).toBe('A') // who walks has seen it
+    expect(took({ key: 'Enter' })).toBe(false)
+  })
+  it.each([['ArrowDown', 'the next one', 'C', 'DBA', 'B', 'A'], ['ArrowUp', 'the one before', 'A', 'DCB', 'B', 'C']])('takes %s at once for the step to %s that it took by itself', async (key, _, from, now, to, then) => {
+    const { page, has } = await inRows('DCBA')
+    while (at() !== from) await page.press('ArrowDown')
+    has.runs = [...now]
+    await later(5000)
+    expect(at()).toBe(to)
+    expect([await went(page, key), took({ key: 'Enter' })]).toEqual([to, false]) // it is there, and was looked at
+    expect(await went(page, key)).toBe(then)
+  })
+  it('takes the other arrow for a step, and either once the moment is over', async () => {
+    const { page, has } = await inRows('EDCBA')
+    await went(page, 'ArrowDown', 'ArrowDown')
+    has.runs = [...'EDBA']
+    await later(5000)
+    expect([at(), await went(page, 'ArrowUp')]).toEqual(['B', 'D'])
+    has.runs = [...'EBA']
+    await later(5600)
+    expect([at(), await went(page, 'ArrowDown')]).toEqual(['B', 'A'])
   })
   it('has the row again when the list was away for a while, unless its reader went on', async () => {
     const { page, has } = await inRows('CBA')
@@ -287,7 +388,7 @@ describe('back', () => {
   }
   it.each([
     ['has the row that was opened', 'EDCBA', 'C'], ['has it under new ones', 'JIHGFEDCBA', 'C'], ['has the next one, when it is gone', 'EDBA', 'B'],
-    ['has the one before, when no later one is there', 'ED', 'D'], ['has the first one, when all of them are gone', 'ZYX', 'Z'],
+    ['has the one before, when no later one is there', 'ED', 'D'],
   ])('%s', async (_, now, to) => {
     const { page, has } = await inRows('EDCBA')
     await openRow(page, 'C')
@@ -296,6 +397,49 @@ describe('back', () => {
     await later(6000)
     expect([location.pathname, ids(page), at()]).toEqual(['/l/acme/runs', now, to])
     expect(document.activeElement?.matches('a.strong')).toBe(true)
+  })
+  const NEW = Array.from({ length: 55 }, (_, n) => `Z${String(99 - n)}`)
+  it('has it when so many came that the first page has none of them, and asks for no more than it takes', async () => {
+    const { page, has } = await inRows('EDCBA')
+    await openRow(page, 'C')
+    has.runs = [...NEW, ...'EDCBA']
+    const seen: Element[] = []
+    HTMLElement.prototype.scrollIntoView = function scrollIntoView() { seen.push(this) }
+    await page.press('Alt+ArrowLeft')
+    expect([page.all('[data-row]').length, at()]).toEqual([60, 'C'])
+    expect(page.of('/runs').map(({ query }) => query.before).filter(Boolean)).toEqual(['Z50'])
+    expect(seen.at(-1)).toBe(document.activeElement) // it is where the reader looks
+    Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+  })
+  it('is in the filter when the row is further down than anybody walks, and says so', async () => {
+    const { page, has } = await inRows('EDCBA', 250)
+    await openRow(page, 'C')
+    has.runs = [...Array.from({ length: 501 }, (_, n) => `Z${String(999 - n)}`), ...'EDCBA']
+    await page.press('Alt+ArrowLeft')
+    expect([page.all('[data-row]').length, at()]).toEqual([500, 'Filter runs'])
+    expect(page.the('.notice', '').textContent).toContain('The row you were at is not among the first 500. The filter finds it.')
+    await page.press('ArrowDown')
+    expect(at()).toBe('Z999')
+  }, 20_000) // many rows
+  it('looks for it no longer once the reader does something else, nor for one that a filter leaves out', async () => {
+    const { page, has } = await inRows('EDCBA')
+    await openRow(page, 'C')
+    has.runs = [...NEW, ...'EDCBA']
+    has.after = 50
+    await page.press('Alt+ArrowLeft')
+    await later(50)
+    expect([page.all('[data-row]').length, at()]).toEqual([50, 'Filter runs'])
+    await page.press('ArrowRight')
+    await later(1000)
+    expect([page.all('[data-row]').length, at()]).toEqual([60, 'Filter runs'])
+    close()
+
+    const { page: again, has: more } = await inRows('ZYXWVUTSRQPONMLKJIHGFEDCBA', 3)
+    more.after = 50
+    await again.press('Alt+K') // the other filter's key: the focus stays in the row
+    await later(1000)
+    expect([ids(again), at()]).toEqual(['BA', 'Filter runs'])
+    expect(again.of('/runs').filter(({ query }) => query.before)).toEqual([])
   })
   it('has it after the rows that were asked for', async () => {
     const { page } = await inRows('FEDCBA', 2)
@@ -326,6 +470,60 @@ describe('back', () => {
     expect([side.contains(document.activeElement), at()]).toEqual([false, 'E'])
     await page.press('Alt+V')
     expect([side.contains(document.activeElement), at()]).toEqual([true, 'C'])
+  })
+  it('has the row of a list beside that a page was opened from there', async () => {
+    const { page } = await inRows('EDCBA')
+    await page.press('Alt+J')
+    await settled()
+    const side = page.the('.beside-page', '')
+    side.querySelector<HTMLElement>('input[type=search]')?.focus()
+    expect(await went(page, 'ArrowDown', 'ArrowDown', 'ArrowDown')).toBe('E D C')
+    await page.press('Alt+Enter')
+    await settled()
+    expect([side.querySelector('h1')?.textContent, document.activeElement]).toEqual(['db.query', side])
+    await page.press('Alt+ArrowLeft', side)
+    expect([side.contains(document.activeElement), at()]).toEqual([true, 'C'])
+  })
+  it('has the row that each side was left at last, and none of a page that is there no more', async () => {
+    const { page, has } = await inRows('EDCBA')
+    await page.press('Alt+Enter') // E
+    const side = page.the('.beside-page', '')
+    await page.press('Alt+V')
+    expect(await went(page, 'ArrowDown', 'ArrowDown')).toBe('D C')
+    side.focus() // by the mouse
+    await page.press('Alt+V')
+    expect(at()).toBe('C')
+    side.focus()
+    has.runs = [...'EDBA']
+    await later(6000)
+    await page.press('Alt+V')
+    expect(at()).toBe('B') // the one next to it, which takes no Enter yet
+    expect(took({ key: 'Enter' })).toBe(true)
+    field(page).focus() // it was left at no row
+    side.focus()
+    await page.press('Alt+V')
+    expect(document.activeElement?.id).toBe('main')
+
+    await went(page, 'Tab')
+    page.all('main [data-row=B] a')[0]?.focus()
+    side.focus()
+    await page.click(page.the('nav a', 'Artifacts'))
+    const shut = page.button('Close this side')
+    shut.focus()
+    await page.click(shut)
+    expect([location.pathname, document.activeElement?.id]).toEqual(['/l/acme/artifacts', 'main'])
+  })
+  it('has it on no link that the page was left by some other time', async () => {
+    const { page } = await inRows('EDCBA')
+    await openRow(page, 'C')
+    await page.press('Alt+ArrowLeft')
+    expect(at()).toBe('C')
+    const link = page.the('nav a', 'Artifacts')
+    link.focus()
+    await page.click(link)
+    page.the('main', '').focus()
+    await page.press('Alt+ArrowLeft')
+    expect([location.pathname, document.activeElement?.id]).toEqual(['/l/acme/runs', 'main'])
   })
   it('has the row that a page beside was opened from, when that closes', async () => {
     const { page } = await inRows('EDCBA')

@@ -4,12 +4,13 @@
 // The page in `pane` has the keys of its rows too (`rows.ts`), and one without a filter goes to them on
 // the filter's key.
 import { useKey, usePageKeys } from '../keys'
-import { useRows } from '../rows'
+import { type RowKeys, useRowKeys } from '../rows'
 
 const props = defineProps<{ here: () => boolean; bar?: boolean; pane?: () => HTMLElement | null }>()
 usePageKeys(() => props.here(), !props.bar)
-const { toFirst, isWayIn } = props.pane ? useRows(props.pane) : {}
+const { toFirst, isWayIn, toLast }: Partial<RowKeys> = props.pane ? useRowKeys(props.pane) : {}
 useKey(() => (toFirst ? 'filter' : undefined), () => toFirst?.(), { does: () => 'To the first row', enabled: isWayIn, spare: true })
+defineExpose({ toLast: () => !!toLast?.() })
 </script>
 
 <template><slot /></template>

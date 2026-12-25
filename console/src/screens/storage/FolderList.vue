@@ -4,6 +4,7 @@
 import { computed, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
+import { useAsked } from '../../behind'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
@@ -48,6 +49,7 @@ function sizeOf({ bytes, entries }: Row): string {
   return `${entries.toLocaleString('en')} ${entries === 1 ? 'entry' : 'entries'}${entries >= COUNTED ? ' or more' : ''}`
 }
 const pathOf = ({ dir, name }: Row) => (dir ? `${dir}/${name}` : name)
+useAsked({ entered: (path) => path === filters.value.dir })
 /** None of the folder that was left, while the one that shows is still read. */
 const rows = computed(() => found.value.filter(({ dir }) => dir === filters.value.dir))
 /** Each folder from the scope down to the one that shows. */

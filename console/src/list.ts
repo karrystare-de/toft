@@ -2,6 +2,7 @@
 // reader wants more. Every row belongs to the question the list answers.
 import { computed, ref, shallowRef, watch } from 'vue'
 import { failureOf, type Issue } from './api'
+import { useAsked } from './behind'
 import { usePoll } from './poll'
 import { useKept } from './visits'
 
@@ -84,11 +85,22 @@ export function useList<Row, Question>({ question, ask, id, every }: List<Row, Q
     }
   }
 
+  const loading = computed(() => !answering(question()))
+  useAsked({
+    behind: () => loading.value,
+    failure: () => failure.value,
+    question: () => JSON.stringify(question()),
+    further: () => {
+      if (loading.value || older.failure.value || !shown.value?.more) return false
+      void loadOlder()
+      return true
+    },
+  })
   return {
     rows,
     more: computed(() => !!shown.value?.more),
     failure,
-    loading: computed(() => !answering(question())), // nothing has come yet for the question
+    loading, // nothing has come yet for the question
     loadOlder,
     olderLoading: older.loading,
     olderFailure: older.failure,
@@ -125,15 +137,27 @@ export function useSortedList<Row, Question>({ question, ask, every, own }: {
     key: () => [said(), limit.value].join(' '),
   })
   const loading = computed(() => shown.value?.of !== said())
+  const loadingMore = computed(() => !loading.value && shown.value?.limit !== limit.value)
+  const loadMore = () => { limit.value = Math.min(2 * limit.value, MOST) }
+  useAsked({
+    behind: () => loading.value,
+    failure: () => failure.value,
+    question: said,
+    further: () => {
+      if (loading.value || failure.value || !shown.value?.page.more || limit.value >= MOST) return false
+      if (!loadingMore.value) loadMore()
+      return true
+    },
+  })
   return {
     rows: computed(() => shown.value?.page.rows ?? []),
     more: computed(() => !!shown.value?.page.more),
     failure,
     loading, // nothing has come yet for the question
-    loadingMore: computed(() => !loading.value && shown.value?.limit !== limit.value),
+    loadingMore,
     /** Whether it shows as many as one list does. */
     full: computed(() => limit.value >= MOST),
-    loadMore: () => { limit.value = Math.min(2 * limit.value, MOST) },
+    loadMore,
     now,
   }
 }

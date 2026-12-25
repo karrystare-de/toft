@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { shownTabs } from '../src/tabs'
 import { addresses, SAMPLES } from './addresses'
 import { REAL, TASKS } from './answers'
-import { type Answers, close, later, open, row, settled, type ShownPage } from './page'
+import { type Answers, type Asked, close, later, open, row, settled, type ShownPage } from './page'
 
 afterEach(close)
 
@@ -85,6 +85,27 @@ describe.each(Object.entries(LISTS))('%s', (_, list) => {
     await page.press('ArrowUp')
     if (list.filter) expect(now().getAttribute('aria-label') ?? now().title).toContain(list.filter)
     else if (list.named !== 'waiting') expect(inRow() === rows[0]).toBe(true) // that one stands under Next
+  })
+  if (list.filter) it('is gone into once it shows what was just typed', async () => {
+    const page = await shown(list)
+    const rows = page.all(list.rows)
+    for (const [name, answer] of Object.entries(list.answers)) {
+      if (!name.startsWith('POST')) page.answers[name] = async (asked: Asked) => {
+        await new Promise((ok) => setTimeout(ok, 200))
+        return typeof answer === 'function' ? answer(asked) : answer
+      }
+    }
+    const field = page.the('main input[type=search]', list.filter as string) as HTMLInputElement
+    field.focus()
+    field.value = 'zzz'
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    await settled()
+    const isBehind = page.all(list.rows)[0] === rows[0] // others look at once, in what they hold
+    await page.press('ArrowDown')
+    if (isBehind) expect(now()).toBe(field)
+    await later(500)
+    const under = page.all('main [data-row]').filter((one) => field.compareDocumentPosition(one) & Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(inRow()?.dataset.row).toBe(under[0]?.dataset.row)
   })
   if (list.on) return
   it('has the row again after its page, and after the tab it was opened in', async () => {
