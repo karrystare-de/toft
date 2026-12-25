@@ -122,7 +122,7 @@ function edit(sql: string): void {
   keeper.value?.typed({ ...was, sql }, same)
 }
 // what an archived tenant did not take goes once it is back
-watch(fixed, (is) => { if (!is && draft.value && keeper.value?.state.stuck) keeper.value.again().catch(() => {}) })
+watch(fixed, (is) => { if (!is && draft.value && keeper.value?.state.phase === 'failing') keeper.value.again().catch(() => {}) })
 const editor = useTemplateRef('editor')
 const toText = () => { if (document.activeElement === document.body) editor.value?.focus() }
 const edited = computed(() => draft.value?.sql)

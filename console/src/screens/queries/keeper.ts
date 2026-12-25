@@ -20,6 +20,9 @@ const LONGEST = 15_000 // while the typing goes on
 
 const AHEAD = 'a save or a discard goes first' // why a draft on its way is waited for no more
 
+/** What the same text would be told again. All else may end without it: a tenant is unarchived in a
+ * terminal, say. A draft makes no run, so a try costs nothing. */
+const SAME_AGAIN = new Set(['SECRET_IN_TEXT', 'QUERY_TOO_LARGE', 'BODY_TOO_LARGE', 'INVALID_PARAMS', 'INVALID_REQUEST'])
 const NOT_KEPT: Issue = {
   code: 'TEXT_NOT_KEPT',
   message: 'the draft did not take this text',
@@ -212,7 +215,7 @@ function keepTyped<T extends { sql: string }>(level: string, of: string, read: (
       if (state.other) Object.assign(state, { phase: 'apart', failure: null, stuck: false })
       else if (mine.signal.reason === AHEAD) state.phase = 'typing'
       else {
-        Object.assign(state, { phase: 'failing', failure, stuck: !isNotRun(failure) })
+        Object.assign(state, { phase: 'failing', failure, stuck: SAME_AGAIN.has(failure.code) })
         tries += 1
       }
       throw failure

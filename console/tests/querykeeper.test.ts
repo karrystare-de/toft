@@ -173,6 +173,16 @@ describe('one that fails', () => {
     await later(2000)
     expect([keeper.state.phase, keeper.state.failure, server.text?.sql]).toEqual(['kept', null, 'a'])
   })
+  it('is sent again after a refusal that has nothing to do with the text', async () => {
+    const keeper = begin()
+    server.fail = 'TENANT_ARCHIVED'
+    type(keeper, 'a')
+    await later(2000)
+    expect([keeper.state.phase, keeper.state.failure?.code, keeper.state.stuck]).toEqual(['failing', 'TENANT_ARCHIVED', false])
+    server.fail = null // it was unarchived in a terminal, and nobody told the page
+    await later(1000)
+    expect([keeper.state.phase, server.text?.sql]).toEqual(['kept', 'a'])
+  })
   it('says so when no answer comes, and is tried again', async () => {
     const keeper = begin()
     server.before = () => new Promise(() => {})
