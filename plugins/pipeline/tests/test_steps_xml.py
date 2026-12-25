@@ -97,6 +97,10 @@ def told(s: Any, op: str, table: pa.Table, **args: Any) -> list[str]:
         ("/order/total/@no", None),
         ("/order/lines/line/note", None),  # there, and empty
         ("//missing", None),
+        ("//sku[1]", "tea"),
+        ("//missing[1]", None),
+        ("/order/@no[1]", "A-1"),
+        ("//total/text()[1]", "43.85"),
     ],
 )
 def test_xml_get_finds_what_the_path_says(lakes, path, found):
@@ -124,7 +128,10 @@ def test_xml_get_finds_what_the_path_says(lakes, path, found):
         ("/order/ total", "its part 2 is no name", "/order"),
         ("/order/a:b:c", "its part 2 is no name", "/order"),
         ("/order/&amp;", "its part 2 is no name", "/order"),
-        ("/order/line[1]", "it has a condition in brackets", "leave [1] out"),
+        ("/order/line[1]/sku", "it has a condition in brackets", "Only a [1] at the end"),
+        ("/order/line[2]", "it has a condition in brackets", "Only a [1] at the end"),
+        ("/order/line[1][1]", "it has a condition in brackets", "`xml_explode`"),
+        ("[1]", "it is empty", "/order"),
         ("//line[@n='2']/sku", "it has a condition in brackets", "`xml_explode`"),
         ("/order/customer/..", "it has a step up, `..`", "`xml_get` in a step before"),
         ("/order/./total", "it has the element itself, `.`", "Leave it out"),
@@ -203,6 +210,18 @@ def test_an_attribute_without_a_namespace_comes_before_one_in_one(lakes):
         "1",
         None,
     ]
+
+
+def test_two_attributes_of_one_name_are_several(lakes):
+    """As two elements are: the prefix in the path does not choose, so it is said."""
+    plain_too = "<a xmlns:p='u' p:type='typed' type='plain'/>"
+    in_two = "<a xmlns:p='u' xmlns:q='v' p:x='1' q:x='2' type='one'/>"
+    assert got(lakes, "/a/@p:type", plain_too, in_two) == ["plain", "one"]
+    assert got(lakes, "/a/@q:x", in_two) == ["1"]
+    several = ["1 row with more than one at `path`: the first is taken"]
+    args = {"column": "body", "out": "x"}
+    assert told(lakes, "xml_get", docs(plain_too, in_two), path="/a/@p:type", **args) == several
+    assert told(lakes, "xml_get", docs(in_two), path="/a/@q:x[1]", **args) == []
 
 
 def test_a_prefix_nobody_declared_is_no_xml(lakes):
@@ -379,8 +398,80 @@ def test_a_document_is_read_down_to_256_elements(lakes):
     assert got(lakes, "//a", nested(256), nested(257), nested(100_000)) == ["x", None, None]
     assert got(lakes, "/a" * 256, nested(256)) == ["x"]
     assert told(lakes, "xml_get", docs(nested(257)), column="body", path="/a", out="x") == [
-        "1 row with XML nested deeper than 256 elements, or whose elements in one another give "
-        "many times what it holds: null for each"
+        "1 row with XML that takes too much, over 256 elements in one another, a tag over 16 MiB, "
+        "or values over 512 MiB or 64 times its size: null for each"
+    ]
+
+
+def in_one_another(levels: int, inside: str) -> pa.Buffer:
+    return pa.py_buffer(f"{'<a>' * levels}{inside}{'</a>' * levels}".encode())
+
+
+@pytest.mark.parametrize(
+    ("inside", "field"),
+    [
+        (f"<b>{'x' * 1_000_000}</b>", ".//b"),
+        (f"<b>{'đ' * 500_000}</b>", ".//b"),
+        (f"<b>{'x' * 500_000}<c/>{'x' * 500_000}</b>", ".//b"),  # each has a copy of its own
+        (f"<b c='{'x' * 1_000_000}'/>", ".//@c"),
+    ],
+)
+def test_a_document_gives_64_times_its_size_and_no_more(inside, field):
+    """Each of the elements in one another has a row, and the whole text in it."""
+    documents = reader.Documents(read_path("x", "//a"), [read_path("x", field, in_element=True)])
+    rows, (values,) = documents.read(in_one_another(60, inside))
+    assert rows == len(values) == 60 and documents.found.too_much == 0
+    assert documents.read(in_one_another(70, inside)) == documents.none
+    assert documents.found.too_much == 1
+
+
+def test_the_rows_of_a_document_are_counted_too(monkeypatch):
+    """Empty elements are as many rows: a document of 50 MB has 12 million."""
+    monkeypatch.setattr(reader, "_MOST", 2**20)
+    documents = reader.Documents(read_path("x", "//b"), [read_path("x", "c", in_element=True)])
+    lines = [pa.py_buffer(f"<a>{'<b/>' * n}</a>".encode()) for n in (10_000, 30_000)]
+    assert documents.read(lines[0])[0] == 10_000 and documents.found.too_much == 0
+    assert documents.read(lines[1]) == documents.none and documents.found.too_much == 1
+
+
+def test_elements_that_many_others_wait_for_are_not_all_gone_through():
+    documents = reader.Documents(read_path("x", "//a"), [read_path("x", ".//c", in_element=True)])
+    assert documents.read(in_one_another(10, "<b/>" * 10_000)) == (10, [{}])
+    assert documents.read(in_one_another(200, "<b/>" * 10_000)) == documents.none
+    assert documents.found.too_much == 1
+
+
+def test_a_document_gives_no_more_than_a_number_of_its_own(monkeypatch):
+    """However large it is."""
+    assert reader._MOST == 512 * 2**20
+    monkeypatch.setattr(reader, "_MOST", 8 * 2**20)
+    documents = reader.Documents(read_path("x", "//a"), [read_path("x", "text()", in_element=True)])
+    lines = [pa.py_buffer(f"<r>{'<a>one</a>' * n}</r>".encode()) for n in (50_000, 80_000)]
+    assert documents.read(lines[0])[0] == 50_000 and documents.found.too_much == 0
+    assert documents.read(lines[1]) == documents.none and documents.found.too_much == 1
+
+
+@pytest.mark.parametrize(
+    ("opened", "closed"),
+    [("<a b='", "'>1</a>"), ("<a>1<!--", "--></a>"), ("<!DOCTYPE a SYSTEM '", "'><a>1</a>")],
+)
+def test_a_tag_or_a_comment_has_16_mib_at_most(opened, closed):
+    """The parser holds each as a whole, and what is in a tag as texts of Python's too."""
+    documents = reader.Documents(None, [read_path("x", "/a")])
+    for size, found in ((15 * 2**20, {0: "1"}), (18 * 2**20, {})):
+        text = pa.py_buffer(f"{opened}{'x' * size}{closed}".encode())
+        assert documents.read(text) == (1, [found])
+    assert (documents.found.read, documents.found.too_much) == (1, 1)
+
+
+def test_an_attribute_may_be_declared_without_a_default(lakes):
+    texts = [
+        f'<!DOCTYPE a [<!ATTLIST a b CDATA {n}>]><a b="1"/>' for n in ("#IMPLIED", "#REQUIRED")
+    ]
+    assert got(lakes, "/a/@b", *texts, texts[0].replace("#IMPLIED", "#FIXED '1'")) == [
+        "1",
+        "1",
+        None,
     ]
 
 
@@ -399,7 +490,9 @@ def test_a_document_whose_rows_would_hold_far_more_than_it_does_is_refused(lakes
         (3, "2", "1"),
         (3, None, "2"),
     ]
-    assert told(lakes, "xml_explode", table, **args)[0].startswith("2 rows with XML nested deeper")
+    assert told(lakes, "xml_explode", table, **args)[0].startswith(
+        "2 rows with XML that takes too much"
+    )
 
 
 def test_a_text_that_many_elements_wait_for_in_vain_takes_no_minutes():
@@ -473,6 +566,23 @@ def test_several_values_for_one_are_said(lakes):
     assert (
         told(lakes, "xml_explode", table, column="body", path="//a", fields={"a": "text()"}) == []
     )
+
+
+def test_a_last_1_in_brackets_says_that_the_first_is_meant(lakes):
+    """A header that stands twice in each document is told of in no run then."""
+    table = docs("<r><a>1</a><a>2</a></r>", "<r><b><a>3</a></b><a>4</a></r>", "<r/>")
+    for path in ("//a[1]", "//a/text()[1]"):
+        assert told(lakes, "xml_get", table, column="body", path=path, out="x") == []
+        assert got(lakes, path, *table["body"].to_pylist()) == ["1", "3", None]
+    args = {"column": "body", "path": "/r"}
+    assert told(lakes, "xml_explode", table, **args, fields={"a": ".//a[1]"}) == []
+    assert told(lakes, "xml_explode", table, **args, fields={"a": ".//a[1]", "b": ".//a"}) == [
+        "2 rows with more than one for a field in one element: the first is taken"
+    ]
+    message = all_refuse(
+        lakes, table, "xml_explode", **args | {"path": "//a[1]"}, fields={"b": "b"}
+    )
+    assert "it has a condition in brackets" in message  # it makes a row of each
 
 
 def test_a_field_that_finds_nothing_in_any_row_is_said(lakes):
@@ -574,12 +684,23 @@ def test_the_elements_come_in_the_document_s_order_and_each_once(lakes):
     assert rows_of(lakes, "/r/b", same_twice, "<r><b n='1'>x</b></r>") == [(1, "1", "1", "x", "x")]
 
 
-def test_a_new_column_may_take_the_place_of_another(lakes):
+def test_a_new_column_takes_the_place_of_the_xml_and_of_no_other(lakes):
     table = docs("<a><b>1</b></a>")
-    made = same(lakes, table, "xml_explode", column="body", path="/a", fields={"body": "b"})
-    assert made.to_pylist() == [{"day": 1, "body": "1"}]
-    made = same(lakes, table, "xml_explode", column="body", path="/a", fields={"day": "b"})
-    assert made.to_pylist() == [{"day": "1"}]
+    for name in ("body", "BODY"):
+        made = same(lakes, table, "xml_explode", column="body", path="/a", fields={name: "b"})
+        assert made.to_pylist() == [{"day": 1, name: "1"}]
+    for name, said in (("day", "`day`"), ("Day", "entry 1")):  # as `place_of` says a key
+        for op, args, where in (
+            ("xml_explode", {"path": "/a", "fields": {name: "b"}}, f"`fields`, {said}"),
+            ("xml_get", {"path": "/a/b", "out": name}, "`out`"),
+        ):
+            message = all_refuse(lakes, table, op, column="body", **args)
+            assert message == f"{where}: another column has that name already"
+            hint = both_refuse(lakes, table, op, column="body", **args)[0].hint
+            assert "`day`, which stays" in hint and ('"xml_day"' in hint) == (name == "day")
+    assert "`body`, which stays" in (
+        both_refuse(lakes, table, "xml_get", column="body", path="/a", out="Body")[0].hint
+    )
     made = same(lakes, table, "xml_get", column="body", path="/a/b", out="body")
     assert made.to_pylist() == [{"day": 1, "body": "1"}]
     only = pa.table({"body": ["<a><b>1</b><b>2</b></a>", None]})

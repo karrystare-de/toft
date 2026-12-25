@@ -18,15 +18,14 @@ from typing import TYPE_CHECKING
 
 from toft.core.params import Params
 from toft.core.sql import TEXTS
-from toft.dispatch.readers import MAX_DEPTH
-from toft_pipeline._common import bad_args, place_of
+from toft_pipeline._common import bad_args, is_name, place_of
 from toft_pipeline.ops import Columns, Input, Reshaped, Unread
 from toft_pipeline.steps.shared import (
     python_op,
+    refuse_clash,
     refuse_names,
     refuse_out,
     refuse_unknown,
-    with_new,
 )
 from toft_pipeline.steps.types import ONLY_NULLS, said
 from toft_pipeline.xml_paths import XmlPath, read_path
@@ -52,8 +51,26 @@ def _refuse_no_text(column: str, rows: Input) -> None:
         )
 
 
-def _unreadable(found: Found, null: str) -> tuple[Unread, ...]:
-    """What is said of the rows whose document could not be read; `null` says what they have."""
+def _beside(known: frozenset[str], new: Mapping[str, str]) -> frozenset[str]:
+    """The columns `known`, which stay, and the `new` ones, each after where it is said. None takes
+    the place of another."""
+    for name, where in new.items():
+        held = next((one for one in known if one.casefold() == name.casefold()), None)
+        which = f"`{held}`" if held is not None and is_name(held) else "one of that name"
+        other = f' such as "xml_{name}",' if is_name(name) else ""
+        refuse_clash(
+            where,
+            name,
+            known,
+            f"Its input has {which}, which stays. Give the new one another name,{other} or leave "
+            "that column out with a `drop` step before this one.",
+        )
+    return known.union(new)
+
+
+def _unreadable(found: Found, limits: str, null: str) -> tuple[Unread, ...]:
+    """What is said of the rows whose document could not be read; `null` says what they have, and
+    `limits` what is too much."""
     return (
         Unread(
             "valid_xml",
@@ -73,9 +90,10 @@ def _unreadable(found: Found, null: str) -> tuple[Unread, ...]:
         Unread(
             "xml_size",
             found.too_much,
-            f"with XML nested deeper than {MAX_DEPTH} elements, or whose elements in one another "
-            f"give many times what it holds: {null}",
-            "Name each element from the root down in `path`, and none with //.",
+            f"with XML that takes too much, {limits}: {null}",
+            "Elements in one another that // finds each give the whole text in them: name them "
+            "from the root down. A document that is large in itself is better read from a file, by "
+            "a `file` step.",
         ),
     )
 
@@ -120,7 +138,11 @@ class XmlGetArgs(Params):
 
 def _got(args: XmlGetArgs, inputs: tuple[Columns, ...]) -> Columns:
     refuse_unknown("column", args.column, inputs[0])
-    return with_new(inputs[0], {args.out: "`out`"})
+    if inputs[0] is None:
+        return None
+    # the value may take the place of the XML it is out of, and of no other column
+    others = inputs[0] - {args.column} if args.out == args.column else inputs[0]
+    return _beside(others, {args.out: "`out`"}) | {args.column}
 
 
 def _get(args: XmlGetArgs, rows: Input, held: pa.RecordBatchReader) -> Reshaped:
@@ -139,7 +161,7 @@ def _get(args: XmlGetArgs, rows: Input, held: pa.RecordBatchReader) -> Reshaped:
             "with more than one at `path`: the first is taken",
             "A longer path may name the one you mean. `xml_explode` makes a row of each.",
         )
-        return (*_unreadable(found, null), _nothing(found, null), several)
+        return (*_unreadable(found, reader.LIMITS, null), _nothing(found, null), several)
 
     return Reshaped(schema, made, unread)
 
@@ -180,7 +202,7 @@ class XmlExplodeArgs(Params):
     @property
     def each(self) -> XmlPath:
         """The path to the elements that become rows."""
-        return read_path("`path`", self.path)
+        return read_path("`path`", self.path, one_value=False)
 
     @property
     def places(self) -> dict[str, str]:
@@ -199,7 +221,7 @@ class XmlExplodeArgs(Params):
 
 def _exploded(args: XmlExplodeArgs, inputs: tuple[Columns, ...]) -> Columns:
     refuse_unknown("column", args.column, inputs[0])
-    return None if inputs[0] is None else with_new(inputs[0] - {args.column}, args.places)
+    return None if inputs[0] is None else _beside(inputs[0] - {args.column}, args.places)
 
 
 def _explode(args: XmlExplodeArgs, rows: Input, held: pa.RecordBatchReader) -> Reshaped:
@@ -223,7 +245,7 @@ def _explode(args: XmlExplodeArgs, rows: Input, held: pa.RecordBatchReader) -> R
         )
         never = [args.places[name] for n, name in enumerate(values) if n in found.never]
         return (
-            *_unreadable(found, null),
+            *_unreadable(found, reader.LIMITS, null),
             _nothing(found, null),
             several,
             _never(never, found.matched),

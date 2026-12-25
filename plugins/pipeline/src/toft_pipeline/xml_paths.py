@@ -4,6 +4,7 @@
     //total            one at any depth, inside a path too: /order//total
     /order/@no         an attribute, at the end of a path
     /order/text()      the element's own text, without that of the elements in it
+    //total[1]         the first there is, where one value is taken, and there may be more
 
 A name is found without its namespace, as `file` finds the elements of an XML file: `/s:order` and
 `/order` are the same path, for `<order>`, `<s:order>` and `<order xmlns="...">` alike. It is
@@ -17,7 +18,7 @@ Light: no driver."""
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import batched
 
 from toft.core.errors import HandlerError
@@ -26,6 +27,7 @@ from toft.dispatch.readers import MAX_DEPTH
 from toft_pipeline._common import bad_args
 
 _OWN_TEXT = "text()"
+_FIRST = "[1]"
 _NAMES = (
     "Name each element from the root down, /order/lines/line, or one at any depth, //line; end "
     "with @name for an attribute, or with text()."
@@ -38,8 +40,9 @@ _NOT_READ = (
     (
         "[",
         "a condition in brackets",
-        "`xml_get` takes the first it finds, so leave [1] out. For another one make a row of each "
-        "with `xml_explode`, and keep those you want with `filter`.",
+        "Only a [1] at the end of a path that takes one value is read: the first is meant, and "
+        "there may be more. For others make a row of each with `xml_explode`, and keep those you "
+        "want with `filter`.",
     ),
     ("::", "an axis", "Write child::a as a, attribute::a as @a and descendant::a as //a."),
     ("|", "two paths", "Take each of them with a step, or a field, of its own."),
@@ -59,21 +62,28 @@ _STEPS = {
 class XmlPath:
     """A path, read. `steps` are its elements from where it starts, each with whether any others may
     be between it and the one before. What it takes is the last one's `attribute`, its `own_text`,
-    or all the text in it; `below`: also those of the elements in the last one (`//@no`)."""
+    or all the text in it; `below`: also those of the elements in the last one (`//@no`). `first`:
+    that there are more is known."""
 
     steps: tuple[tuple[bool, str], ...]
     attribute: str | None = None
     own_text: bool = False
     below: bool = False
+    first: bool = False
 
     @property
     def is_element(self) -> bool:
         return self.attribute is None and not self.own_text
 
 
-def read_path(where: str, text: str, *, in_element: bool = False) -> XmlPath:
+def read_path(
+    where: str, text: str, *, in_element: bool = False, one_value: bool = True
+) -> XmlPath:
     """The path `text`, which stands at `where`, from the document; `in_element`: from an element,
-    as a field of `xml_explode` is. INVALID_PARAMS for what is none."""
+    as a field of `xml_explode` is. Only one that takes `one_value` may end with [1]. INVALID_PARAMS
+    for what is none."""
+    first = one_value and text.endswith(_FIRST)
+    text = text.removesuffix(_FIRST) if first else text
     _refuse_more_of_xpath(where, text)
     if in_element:
         if text.startswith("/"):
@@ -106,7 +116,7 @@ def read_path(where: str, text: str, *, in_element: bool = False) -> XmlPath:
     path = path or XmlPath(tuple(steps))
     if not in_element and not steps and not path.below:
         raise _no_path(where, "it names no element", _NAMES)
-    return path
+    return replace(path, first=first)
 
 
 def _refuse_more_of_xpath(where: str, text: str) -> None:

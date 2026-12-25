@@ -12,8 +12,9 @@ row holds nulls, and is counted. Refused is
   from outside. An entity that is used, and may be declared in a DTD outside, is refused too:
   expat would leave it out of the text without a word;
 - **depth**: more than `MAX_DEPTH` elements in one another;
-- **more than it holds**: an element in others that all match gives its text to each. What is made
-  of a document is `_TIMES` its own size at most, and `_ALWAYS`.
+- **a tag** of over `_LONGEST`, or a comment: the parser holds it as a whole, with each attribute;
+- **what it gives**, counted as the memory it takes: `_MOST` at most, and `_TIMES` the document's
+  own size, as an element in others that all match gives its text to each.
 
 What is counted says nothing of what the documents hold."""
 
@@ -22,6 +23,8 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from sys import getsizeof
+from typing import Any
 
 import pyarrow as pa
 
@@ -32,8 +35,16 @@ from toft_pipeline.types.duckdb.engine import IN_MAIN_OR_A_RUNTIME
 from toft_pipeline.xml_paths import XmlPath
 
 ROWS = 10_000  # the most in a batch that comes out
-_TIMES, _ALWAYS = 16, 2**20  # bytes
-_VALUE = 8  # the bytes a list of Python's has for each thing in it
+_PART = 2**20  # what the parser is given at a time, in bytes, as all of these
+_LONGEST = 16 * 2**20
+_MOST = 512 * 2**20
+_TIMES, _ALWAYS = 64, 2**20  # a small document gives more than its size: a letter is 50 in Python
+LIMITS = (
+    f"over {MAX_DEPTH} elements in one another, a tag over {_LONGEST // 2**20} MiB, or values over "
+    f"{_MOST // 2**20} MiB or {_TIMES} times its size"
+)
+_ENTRY = 8  # of a list
+_FOUND = 48  # a row, or a value beside its text: its place among those found, and its number
 
 
 # What a document gives for each value looked for: the rows it makes that have one, by their
@@ -61,6 +72,7 @@ class _Paths:
         self.stays = 0  # what an element hands on to those in it as it is
         self.next: dict[str, int] = {}  # by an element's name, what it goes on from
         self.at_end: dict[int, tuple[int, XmlPath]] = {}  # a path and its place, by its last bit
+        self.firsts = {place for place, path in enumerate(paths) if path.first}
         bit = 1
         for place, path in enumerate(paths):
             self.start |= bit
@@ -97,7 +109,8 @@ class _Document:
         self.several = False  # a value was not the only one there
         self._parser, self._each, self._fields = parser, each, fields
         self._listening: list[_Text] = []
-        self._left = _TIMES * size + _ALWAYS
+        self._left = min(_TIMES * size + _ALWAYS, _MOST)
+        self._parts = 0  # the bytes of the texts that wait for the end of an element
         # for each element that is open: how far `each` is, and for the rows it is in how far
         # `fields` are
         self._open: list[tuple[int, list[tuple[int, int]]]] = [(0, [])]
@@ -108,6 +121,7 @@ class _Document:
 
     def _new_row(self) -> int:
         self.rows += 1
+        self._left -= _FOUND
         return self.rows - 1
 
     def start(self, tag: str, attributes: list[str]) -> None:
@@ -130,7 +144,7 @@ class _Document:
                 inside.append((row, fields.start))
                 self._take(row, fields.start & fields.ends, attributes)
         self._open.append((far, inside))
-        self._left -= _VALUE * len(inside)
+        self._left -= _ENTRY * len(inside)
         if self._left < 0:
             raise _TooMuch
 
@@ -144,18 +158,24 @@ class _Document:
                 if path.own_text or self._is_first(row, place):
                     self._listen(_Text(len(self._open), row, place, path.own_text))
                 continue
-            value = _attribute(attributes, path.attribute)
-            if value is not None and self._is_first(row, place):
-                self.values[place][row] = value
-                self._left -= len(value)
+            found = _attributes(attributes, path.attribute)
+            if found and self._is_first(row, place):
+                self.values[place][row] = found[0]
+                self._left -= getsizeof(found[0])
+                self._is_one(place, len(found) == 1)
 
     def _is_first(self, row: int, place: int) -> bool:
         """Whether nothing was found before for this value of the row, which now is empty."""
         if row in self.values[place]:
-            self.several = True
+            self._is_one(place, False)
             return False
         self.values[place][row] = ""
+        self._left -= _FOUND
         return True
+
+    def _is_one(self, place: int, one: bool) -> None:
+        """Say so when a value is not the only `one` there, unless its path does: `//total[1]`."""
+        self.several |= not one and place not in self._fields.firsts
 
     def _listen(self, text: _Text) -> None:
         if not self._listening:
@@ -163,7 +183,7 @@ class _Document:
         self._listening.append(text)
 
     def _text(self, part: str) -> None:
-        here = len(self._open) - 1
+        here, waits = len(self._open) - 1, False
         for text in self._listening:
             if text.parts is None or (text.own and text.depth != here):
                 continue
@@ -171,8 +191,10 @@ class _Document:
                 text.parts = None
                 continue
             text.parts.append(part)
-            self._left -= len(part)
-        self._left -= _VALUE * len(self._listening)
+            waits = True
+        size = getsizeof(part) if waits else 0
+        self._parts += size
+        self._left -= size + _ENTRY * len(self._listening)
         if self._left < 0:
             raise _TooMuch
 
@@ -183,23 +205,28 @@ class _Document:
             while listening and listening[-1].depth == here:
                 text = listening.pop()
                 if text.parts:
-                    self.values[text.place][text.row] = "".join(text.parts)
+                    whole = self.values[text.place][text.row] = "".join(text.parts)
+                    self._left -= getsizeof(whole)
+                    if self._left < 0:  # here too, as hundreds may end one after the other
+                        raise _TooMuch
             if not listening:
                 self._parser.CharacterDataHandler = None  # type: ignore[attr-defined]
+                self._left += self._parts  # none waits any more
+                self._parts = 0
         self._open.pop()
 
 
-def _attribute(attributes: list[str], name: str) -> str | None:
-    """The value of the attribute `name`, of `attributes`, each name before its value: without a
-    namespace, and else the first in one."""
-    in_one = None
+def _attributes(attributes: list[str], name: str) -> list[str]:
+    """The values of the attributes `name`, of `attributes`, each name before its value: the one
+    without a namespace, and then those in one, as they come."""
+    found = []
     for n in range(0, len(attributes), 2):
-        found = attributes[n]
-        if found == name:
-            return attributes[n + 1]
-        if in_one is None and found.endswith(name) and found[: -len(name)].endswith("}"):
-            in_one = attributes[n + 1]
-    return in_one
+        full = attributes[n]
+        if full == name:
+            found.insert(0, attributes[n + 1])
+        elif full.endswith(name) and full[: -len(name)].endswith("}"):
+            found.append(attributes[n + 1])
+    return found
 
 
 def _refuse_default(
@@ -265,6 +292,18 @@ class Documents:
         return document.rows, document.values
 
 
+def _feed(parser: Any, text: pa.Buffer) -> None:
+    """Give `parser` the document `text`, a part at a time. The parser says how far it is, or -1
+    while it waits for the end of a tag."""
+    far = 0
+    whole = memoryview(text)
+    for end in range(_PART, text.size + _PART, _PART):
+        parser.feed(whole[end - _PART : end])
+        far = max(far, parser.parser.CurrentByteIndex)
+        if min(end, text.size) - far > _LONGEST:
+            raise _TooMuch
+
+
 def _parser() -> Callable[[pa.Buffer, _Paths | None, _Paths, Found], _Document | None]:
     """What parses a document, or counts why it can't be."""
     try:
@@ -292,7 +331,7 @@ def _parser() -> Callable[[pa.Buffer, _Paths | None, _Paths, Found], _Document |
         expat.AttlistDeclHandler = _refuse_default
         expat.EndDoctypeDeclHandler = lambda: content.append(expat.CurrentByteIndex)
         try:
-            parser.feed(text)
+            _feed(parser, text)
             parser.close()
             if content and any(match[1] for match in _ENTITY.finditer(text, content[0])):
                 raise _NotFilledIn
@@ -382,14 +421,16 @@ class _Made:
         done = 0
         while done < count:
             most = min(ROWS - len(self._taken), count - done)
-            if width:
-                most = min(most, max((PIECE_BYTES - self._weight) // width, 1))
-            for held, found in zip(self._values, values, strict=True):
-                part = [found.get(row) or None for row in range(done, done + most)]
+            parts = [[found.get(n) or None for n in range(done, done + most)] for found in values]
+            while (weight := _weight(parts) + width * most) > PIECE_BYTES - self._weight:
+                if most == 1:
+                    break
+                most = (most + 1) // 2
+                parts = [part[:most] for part in parts]
+            for held, part in zip(self._values, parts, strict=True):
                 held += part
-                self._weight += sum(map(len, filter(None, part)))
             self._taken += [place] * most
-            self._weight += width * most
+            self._weight += weight
             done += most
             full = len(self._taken) >= ROWS or self._weight >= PIECE_BYTES
             if full or (last and done == count):
@@ -401,3 +442,8 @@ class _Made:
         if self._taken[-1] - first + 1 == count:  # each row once, as every row makes one at least
             return self._own.slice(first, count)
         return self._own.take(pa.array(self._taken, pa.int64()))
+
+
+def _weight(columns: Sequence[Sequence[str | None]]) -> int:
+    """The bytes that the texts in `columns` take."""
+    return sum(sum(map(getsizeof, filter(None, column))) for column in columns)

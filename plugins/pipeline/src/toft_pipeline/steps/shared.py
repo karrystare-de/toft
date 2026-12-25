@@ -302,15 +302,6 @@ def refuse_clash(where: str, name: str, others: Iterable[str], hint: str) -> Non
         raise bad_args(f"{where}: another column has that name already", hint)
 
 
-def with_new(known: Columns, new: Mapping[str, str]) -> Columns:
-    """The input's columns and the new ones, each after where it is said."""
-    if known is None:
-        return None
-    for name, where in new.items():
-        refuse_clash(where, name, known - {name}, SAME_CASE)
-    return known.union(new)
-
-
 # -- types ------------------------------------------------------------------------------------
 
 
