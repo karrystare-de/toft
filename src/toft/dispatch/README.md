@@ -16,6 +16,7 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `handoff.py` | `HandOff`: what a `fetch_many` that runs in main gives instead of a cursor, for the Dispatcher to open one with a call of its own ("Cursors" below). |
 | `asking.py` | What a call made for a person by another name (a run's id, a preset's, a form) needs of its operation first: `operation_named`, what it declares, and `asked_first`, what the call deletes, stops or replaces, a sentence each. |
 | `named.py` | `NamedArtifacts`: what a plugin that keeps things by name (saved queries, saved pipelines) needs of their artifacts. It finds one, or every active one, at the call's level or at personal's, refuses a name that is none with the closest name or what became of an archived one. That refusal names `listing`, the plugin's command that lists them; give `personal_listing` too when `listing` lists the call's own level alone. With `quiet` its reads leave no run, for an operation that is not recorded itself. `for_save` gives the one a save keeps a revision under, registered when there is none, and `describe` says what it is for once the save is kept. `rename` gives one another name: of two renames of it at once, the second finds no such name. `next_rev` gives the number a new revision takes: one more than any the plugin's catalog tells of, in the columns it is given (`RevNumbers`). `ranges` says revision numbers in a few words. |
+| `given_names.py` | What a call's params name (`named_by`: a type, a name and the revision it keeps to), as their fields say it with `complete`, `revision_of` and `lookups`, which revisions those are, of a thing with no name too (`kept_to`), and the same params as a level calls its own things (`own_names`); `HOLE` and `lookup_in`, how a text reads a lookup: `{{lookup:NAME}}`. |
 | `fetch.py` | The fetch verbs: `FetchConfig`, `FetchHandler` and the `fetch_one`, `fetch_many`, `fetch_all` it gives a module. |
 | `files.py` | How a file is named: `FileSource` and `FileTarget`, the format option blocks (`CsvOptions`, `ExcelOptions`, `JsonOptions`, `XmlOptions`, `ParquetOptions`; `options_for_writing` gives the one a written file follows), `safe_name`, the name templates (`check_name_template`), the one folder rule (`check_folder`), `planned_dir` / `planned_name` / `planned_path`, `staged_name` / `staged_file` (an outside file main staged), and `download_report` (a call's `files` rows). |
 | `row_files.py` | Record batches as files, for `files.write` and `db.download`: `row_format` gives a `RowFormat`, one format (Parquet, CSV, JSON, JSON Lines, XML) with its options: `refuse_columns` before a row is read, `write` as they come. files' Excel writer is a `RowFormat` of its own. |
@@ -145,6 +146,7 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`:
 | `owns_scope`, `scope` | Whether it owns a scope, and the scope's top-level name: its own name unless set (`notebooks` for `notebook`). |
 | `artifact_types` | The artifact types it registers. |
 | `shared_names` | Those of its artifact types whose active artifacts may share a name (`task`); every other artifact's name is its type's once. |
+| `stages` | Those of its artifact types whose artifacts have a stage, each to `Staged(kinds=(), unfinished=None)`: of which kinds (all, when it names none), and the hidden read that says what is still open of one by its `id`, which a move to a later stage warns of (`artifacts.set_stage`). It reports `unfinished`: per warning its `code`, `message`, `hint` and `names`, the owner's words in it. |
 | `connector_configs` | Platform to `ConnectorConfig` class; the plugin that holds a platform owns its feature, and no second module may name it (`PLATFORM_EXISTS`). |
 | `catalog` | The class of the module's catalog (`catalogs/<name>.sqlite`), when it has one: a restore migrates a backup's copy with it and hands over what the copy keeps of today's (`Catalog.carry_over`, [core](../core/README.md)). Name it, or a restore says the catalog is no module's. |
 | `run_store` | Set by the module that keeps run history (`runs`): its tenant and its config to its `RunStore`. |
@@ -174,7 +176,7 @@ field names it. `toft doctor` runs every one and prints each finding with its fi
   `dry_run`), refuses it itself where it may not write (an archived tenant, or
   personal from a tenant: `refuse_changes`), and says the fix command in each finding's hint:
   `Finding(code, what, fix, mend)` and `report_of(findings, repair=...)` do that, with what
-  each repair came to, and `of_personal` finds why a tenant can't read personal's catalog
+  each repair came to (`mend` may give back warnings: what it left as it was, and why), and `of_personal` finds why a tenant can't read personal's catalog
   (query and docs use them). One doctor writes without being asked: `sessions.doctor`
   finishes each expired session whose process is gone, as the design asks (`--dry-run` only
   lists them); what it finished is a note, and one it could not finish is a finding;
@@ -228,7 +230,7 @@ says how to fix it:
 | `HANDLER_MODULE_MISMATCH` | A handler's `module` is not its spec's `name`. |
 | `HANDLER_NAME_INVALID` | A handler has no `name`, or it is not `<module>.<operation>` with the operation in lower-case letters, digits and `_`, starting with a letter. |
 | `MODULE_EXISTS`, `OPERATION_EXISTS` | A module or an operation of that name is registered already. |
-| `MODULE_NAME_RESERVED` | The module is named `session` (the caller of what a session runs for itself), or like a command of toft's own beside the command groups (`CLI_COMMANDS`: `completion`, `doctor`, `console`), which its command group would hide. |
+| `MODULE_NAME_RESERVED` | The module is named `session` (the caller of what a session runs for itself), or like a command of toft's own beside the command groups (`CLI_COMMANDS`: `completion`, `doctor`, `console`, and the short word `use`), which its command group would hide. |
 | `MODULE_SCOPE_RESERVED` | The module owns a scope (`owns_scope`) at `runtimes` or in it (`RUNTIMES_FOLDER`): that folder holds the runtimes and the package store, and is no scope. |
 | `DOCTOR_INVALID` | Its `<module>.doctor` could not run as `toft doctor` runs it: not S0, not in main, hidden or child-only, or a param with no default (the message says which). |
 | `PARAM_NAME_RESERVED` | A param is named `value`, `check` or `from_cli`, which `dispatch` and `context.dispatch` take themselves; or like a global CLI flag (`json`, `tenant`, `environment`, `help`, `version`) without being an option block (a `Config` field). |
@@ -284,7 +286,9 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   `NullRunStore` records nothing (shell completion). A store that fails
   never fails the call: the result gets a `RUN_NOT_RECORDED` warning, after `finished` is
   tried twice. A store that has a `kept_open()` (a context manager) is held open by it for the
-  planning thread while a call is planned: a plan asks many short questions, each a run.
+  thread of a call, from its first event to the end of the call and of those it makes there: a
+  call that makes ten others opens run history once, not 22 times. The store still writes each
+  event at once and locks nothing between two.
 - **A call's log.** While a recorded call runs, what it writes to `sys.stderr` still reaches
   the terminal and is copied to its log; its children's lines go to the same log. A session
   puts the tee on `sys.stderr` when it opens and takes it off when it closes (`runlog.hold`,

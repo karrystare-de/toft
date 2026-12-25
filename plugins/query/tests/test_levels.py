@@ -61,13 +61,12 @@ def test_a_tenant_runs_none_of_personal_s_queries_until_it_has_a_copy(s, persona
     e = refused(
         s.dispatch(f"query.{verb}", name="personal:orders", profile=local), "PERSONAL_NOT_COPIED"
     )
-    assert "toft query show personal:orders" in e.hint and "toft query save orders" in e.hint
+    assert "Use here" in e.hint and "toft use personal:orders" in e.hint
     # through `s.personal` too, which would read personal's own profiles
     res = s.personal.dispatch(f"query.{verb}", name="orders", profile=local)
     assert "personal:orders" in refused(res, "PERSONAL_NOT_COPIED").message
     # the hint, followed: the query is the tenant's own then, and runs
-    theirs = ok(s.dispatch("query.show", name="personal:orders"))
-    save(s, name="orders", sql=theirs["sql"], engine=theirs["engine"])
+    assert ok(s.dispatch("tenant.use_here", name="personal:orders"))["name"] == "orders"
     got = s.dispatch(f"query.{verb}", name="orders", profile=local)
     assert got.ok and got.value.to_pylist() == [{"n": 1}]
 

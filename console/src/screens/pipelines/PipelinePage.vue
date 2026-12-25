@@ -8,16 +8,17 @@ import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
-import { copyText } from '../../copy'
 import { useFilters } from '../../filters'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
-import { attempt, tell } from '../../notices'
+import { tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import { number } from '../lakes/words'
 import type { Run as InHistory } from '../runs/shapes'
+import MadeFrom from '../use/MadeFrom.vue'
+import UseHere from '../use/UseHere.vue'
 import { runOf, useMine } from './mine'
 import RevisionsTab from './RevisionsTab.vue'
 import RunBox from './RunBox.vue'
@@ -198,10 +199,6 @@ watch(() => mine.value?.answer?.run_id, (id) => {
   if (id && !filters.value.run && !filters.value.rev && isMine.value) void pick({ run: id }, 'replace')
 })
 const openRun = () => run.value && router.push(pageIn(runsIn.value, 'runs', run.value.run_id))
-const COPY = computed(() => `p = toft.pipeline.load("${props.name}")\np.name = "${bare.value}"\np.save()`)
-async function copyLines(): Promise<void> {
-  if (await attempt(() => copyText(COPY.value, 'the lines'))) tell('Copied the lines: they work in a notebook of this level.')
-}
 </script>
 
 <template>
@@ -222,10 +219,9 @@ async function copyLines(): Promise<void> {
     </div>
     <template v-if="page && !gone">
       <div v-if="personal" class="personal-note">
-        <span class="grow"><b>Personal · read-only in {{ levelName }}.</b> It runs and is changed at the Personal level. To have one of your own here, save it under a name of this level, in a notebook: its steps then read and write the tables that {{ levelName }} has by those names.</span>
+        <span class="grow"><b>Personal · read-only in {{ levelName }}.</b> It is changed and run at the Personal level. To run it here, take a copy: its steps then read and write the tables that {{ levelName }} has by those names.</span>
         <RouterLink class="button" :to="pageIn('personal', 'pipelines', bare)">Open in Personal</RouterLink>
-        <KeyButton keys="Alt+C" @press="copyLines">Copy the lines that do</KeyButton>
-        <KeyButton keys="Alt+U" unavailable="Not built yet: take a copy of it into this level">Use here</KeyButton>
+        <UseHere :level="level" :of="{ ...page, type: 'pipeline' }" />
       </div>
       <div class="row">
         <div class="stack grow query-head">
@@ -237,6 +233,7 @@ async function copyLines(): Promise<void> {
           </div>
           <p v-if="page.description" class="muted">{{ visible(page.description) }}</p>
           <p class="small"><RouterLink :to="pageIn(level, 'artifacts', page.id)">Its artifact page</RouterLink> <span class="muted">has its tags and links{{ personal ? '' : ', and archives it' }}.</span></p>
+          <MadeFrom :id="page.id" :level="level" />
         </div>
         <KeyButton keys="Alt+I" :unavailable="cannot" @press="openForm('dry')">Dry run{{ filters.rev ? ` rev ${target}` : '' }}</KeyButton>
         <KeyButton keys="Alt+R" look="main" :unavailable="cannot" @press="openForm('run')">Run{{ filters.rev ? ` rev ${target}` : '' }}</KeyButton>

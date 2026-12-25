@@ -244,7 +244,8 @@ two types have an artifact of the source's name (a saved query and a lake table 
 
 Any other type is `INVALID_PARAMS`, with the closest one. `related ID` shows an artifact's links
 both ways (`--direction out|in`, `--depth 1-5`), each with its link id, the type and kind of its
-other end, who wrote it (`owner`, or the module that did) and when; `unlink LINK_ID` (or its first
+other end, who wrote it (`owner`, or the module that did) and when, and the `revision` of the target
+it means, when a module that made a copy of it said so (`toft use`); `unlink LINK_ID` (or its first
 characters) removes one (`LINK_NOT_FOUND`). From a tenant, a link personal's catalog keeps is shown
 as `personal:LINK_ID`, and is read-only there like personal's artifacts (`unlink` is
 `PERSONAL_READ_ONLY`). `set_status ID superseded --superseded-by NEW` and the `supersedes` link are
@@ -265,7 +266,8 @@ personal's text never a tenant's.
 **Many links at once.** Two more hidden operations are for a module that gathers things by their
 links, as the work plugin's initiatives do. `artifacts.linked` gives the links of up to a whole
 list of artifacts in one read, each with what its other end is (`trashed` for one in the trash,
-`missing` for one that is gone, `run` for a run, which `runs.named` names). `artifacts.relink` makes
+`missing` for one that is gone, `run` for a run, which `runs.named` names), and with the `revision`
+that a copy was made of, on the link that Use here wrote. `artifacts.relink` makes
 some links and takes others away, and takes things out of the inbox or puts them back, all of it or
 none. Those links are the owner's (`written_by`), and `artifacts.undo` has nothing to do with them:
 the report holds what they replaced, and the module's own undo gives it back (`restore`, `unsort`).
@@ -334,11 +336,25 @@ many (`GRAPH_RUNS_CUT`).
 
 ## Stages
 
-`set_stage ID STAGE` moves an artifact to any stage, in any order: work is revisited.
+An idea, a design and a project have a stage, as their modules say (`ModuleSpec.stages`); anything
+else is `NO_STAGE`, and is put away with `set_status ID archived`.
+
+`set_stage ID STAGE` moves one to any stage, in any order: work is revisited.
 Status and stage move together, so they never disagree: stage `archived` is status
 `archived`, and moving it from `archived` to another stage makes it active again.
 `set_status ID archived` moves a stage to `archived` too, and `set_status ID active` returns
 the stage it had before (an artifact with no stage keeps none).
+
+**A move is never refused for what is still open.** A design that is moved ahead with open
+questions, or with lines of its review checklist open, moves, and the warnings name them:
+
+```text
+$ toft --tenant acme artifacts set-stage 01MAN building
+warning QUESTIONS_OPEN: 2 open questions: “Who owns the vault entry?”, “Which slot?”
+```
+
+What is named is your own text, so run history keeps the warning without it. The console asks
+first, with `Move anyway`; it reads the same from `artifacts.unfinished ID`, which moves nothing.
 
 ## Undo
 

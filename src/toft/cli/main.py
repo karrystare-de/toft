@@ -25,7 +25,7 @@ import toft
 from toft import modules
 from toft.api import command_groups
 from toft.cli.bash_line import read_line
-from toft.cli.commands import TOP_COMMANDS, top_command
+from toft.cli.commands import SHORT, TOP_COMMANDS, short_for, top_command
 from toft.cli.complete import LazyRunner, NameFinder, complete
 from toft.cli.escaped import ESCAPED, unescaped
 from toft.cli.flags import (
@@ -212,8 +212,12 @@ def _unrecognized(
     hint = f"Run: {where} --help"
     if info is not None and passed_on(info) is not None and not near:
         return message, _pass_on_hint(info, where)
-    if not shown and all(not x.startswith("-") for x in extra) and _takes_words(info):
-        hint = f"Positional words go together, before the flags. {hint}"
+    if not shown and all(not x.startswith("-") for x in extra):
+        if _takes_words(info):
+            hint = f"Positional words go together, before the flags. {hint}"
+        elif text := _one_text(info):  # cmd.exe takes no single quotes
+            together = f'Words that belong together go in double quotes: {where} "{text}"'
+            hint = f"{together}. {hint}"
     return message, (f"Did you mean `{near[0]}`? " if near else "") + hint
 
 
@@ -257,6 +261,12 @@ def _takes_words(info: OperationInfo | None) -> bool:
     """Whether the operation has a positional field that takes several words."""
     fields = describe(info.params_cls) if info is not None else ()
     return any(f.positional and list_type(f.type) is not None for f in fields)
+
+
+def _one_text(info: OperationInfo | None) -> str | None:
+    """The operation's positional word that may be any text, as its help calls it, if it has one."""
+    fields = describe(info.params_cls) if info is not None else ()
+    return next((flag(f) for f in fields if f.positional and f.type is str and not f.choices), None)
 
 
 def _field_help(f: FieldInfo) -> str:
@@ -378,19 +388,27 @@ def build_parser(ops: list[OperationInfo]) -> Parser:
         opsub = gp.add_subparsers(dest="op", metavar="OPERATION")
         for name, info in sorted(members.items()):
             dashed = [name.replace("_", "-")] if "_" in name else []  # `fetch-many` works too
-            # argparse fills %(...)s in a listed help, not in a description without %(prog)
-            listed = info.help.replace("%", "%%")
-            opsub.add_parser(
-                name,
-                aliases=dashed,
-                help=listed,
-                description=f"{info.help} {info.more_help}".rstrip(),
-                fill=partial(_fill, info=info),
-            )
+            _add_operation(opsub, name, info, dashed)
     for command in TOP_COMMANDS:
         added = sub.add_parser(command.name, help=command.help, description=command.help)
         command.add_arguments(added)  # it may say more in its description
+    for word in SHORT:
+        if (info := short_for(word, ops)) is not None:
+            _add_operation(sub, word, info)
     return parser
+
+
+def _add_operation(
+    to: argparse._SubParsersAction[Any], word: str, info: OperationInfo, aliases: Sequence[str] = ()
+) -> None:
+    to.add_parser(
+        word,
+        aliases=list(aliases),
+        # argparse fills %(...)s in a listed help, not in a description without %(prog)
+        help=info.help.replace("%", "%%"),
+        description=f"{info.help} {info.more_help}".rstrip(),
+        fill=partial(_fill, info=info),
+    )
 
 
 # -- running a command -----------------------------------------------------------------------

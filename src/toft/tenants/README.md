@@ -4,7 +4,8 @@ A **tenant** is one employer's sealed level: its work, data, credentials, docume
 tasks. Nothing of one tenant reaches another. Every operation runs in a tenant, except the
 tenant commands here, which make and look after them. What you wrote yourself can go along to
 personal, once nothing in it gives the tenant away: that is
-[promote](#promote-take-what-you-wrote-to-personal).
+[promote](#promote-take-what-you-wrote-to-personal). And what personal has, a tenant takes a copy of
+to run or to change it: that is [Use here](#use-here-take-a-copy-of-what-personal-has).
 
 **Personal** is your own level, above every tenant: what you keep from job to job. toft
 keeps it like a tenant, under the reserved name `personal`. It is made with your first
@@ -76,6 +77,7 @@ the only employer tenant.
 | `tenant.set_promote_words(name, words, add=False, base=None, dry_run=False)` | S1 | Replaces the promote word list, or adds to it. Says which words it took away. |
 | `tenant.undo_settings(name, run_id)` | S1 | Takes back the last change of a setting, within an hour of it: the one that run made. |
 | `tenant.promote(items, rename={}, replace={}, copies={}, texts=False, confirm=False)` | S1 | Copies what you wrote in this tenant to personal; without `confirm` it only says what it would copy and what it found. It runs in the tenant it copies from. |
+| `tenant.use_here(name, to=None, type=None, dry_run=False)` | S1 | Takes a copy of something of personal's into this tenant: `toft use personal:NAME`. |
 
 Archiving or unarchiving a tenant that already is changes nothing; the report says
 `already: True`. An archived tenant still runs its `S0` operations (reads); the Dispatcher
@@ -86,7 +88,7 @@ The current tenant in the list is the tenant toft takes when none is named (belo
 The module lists the tenants' names for the CLI (`MODULE.names`): `toft tenant show` lists
 them when asked in a terminal, and Tab completes them; `--tenant` completes the active ones.
 
-The tenant commands (all of these but `promote`) are the only operations without a tenant context:
+The tenant commands (all of these but `promote` and `use_here`) are the only operations without a tenant context:
 they run on a Dispatcher with no tenant, as the CLI's `toft tenant ...` does. A session in a tenant cannot
 run them (`TENANT_COMMAND_IN_TENANT`), so it cannot see, archive or make another tenant. It
 reaches its own settings alone: the last three commands, with its own name.
@@ -106,8 +108,8 @@ Archiving leaves the tenant's secrets in the OS keyring, and says so (the warnin
 Archive its profiles first (`toft --tenant NAME vault archive PROFILE`) when you are done with them
 for good.
 
-In the console all of this is **Tenants and settings** (screen 32), and promote is **Promote**
-(screen 31).
+In the console all of this is **Tenants and settings** (screen 32), promote is **Promote** (screen
+31), and Use here is a button (`Alt`+`U`) on the page of what personal has.
 
 ## Settings: the promote word list
 
@@ -274,6 +276,62 @@ it back with what you changed: `{"query:orders": {"name": ..., "parts": {"SQL": 
 `seen` is a short sum of the original: when that changed since you looked, a confirmed call is
 refused (`PROMOTE_CHANGED`).
 
+## Use here: take a copy of what personal has
+
+Every tenant can read personal's queries, pipelines, presets and documents, and runs none of them: a
+run, a job or a cursor uses only what its tenant has, so nothing you change in personal changes a
+result here. To run one, or to change it here, take a copy:
+
+```sh
+toft --tenant acme use personal:orders                 # acme has its own query `orders` now
+toft --tenant acme use personal:orders --dry-run       # what would be copied, and what acme lacks for it
+toft --tenant acme use personal:orders --to orders-eu  # under another name
+toft --tenant acme use "personal:Order rules"          # a document or a design, by its title
+```
+
+`toft use` is a short word for `toft tenant use-here`. Tab completes the names from `personal:` on,
+and `--json` prints the result contract. In a notebook it is `s.tenant.use_here("personal:orders")`.
+
+- **The copy is the tenant's own,** a new artifact with a new id, of the newest saved revision. It
+  begins at revision 1, with the original's description and tags; a document has its kind, its fields
+  and, for a design, its template and its ticks too. A draft that was never saved stays.
+- **Its link says what it was made of:** `derived_from personal:ID`, with the revision (`toft
+  artifacts related ID`). The two are apart from then on. Change, rename, archive or delete the
+  original, and the copy and its results stay as they are; the copy's page in the console says that
+  the original changed, and shows the change, or why it can't tell. Nothing takes that over: take another copy, or
+  write it in yours.
+- **What it names is the tenant's from then on.** `personal:` goes from the names that a pipeline or
+  a preset has, wherever one stands (a lookup in an expression too), so a step that read
+  `personal:rates` reads the tenant's `rates`. Nothing of that is copied along. A dry run and the call both say what the tenant doesn't have (`COPY_NAMES_MISSING`),
+  with the command that gets each: a query first, say, or a profile. A `[[link]]` in a document
+  still means personal's, and so does a file it shows: `[[Columns]]` is `[[personal:Columns]]` in the
+  copy. The links that personal has of the original stay there, and the report's `notes` say so.
+- **A revision of personal's means nothing in the tenant,** so no copy keeps to one: a preset's
+  `rev=1`, a table's `raw.orders@2` and the revision a pipeline's query had all stay behind, and the
+  copy runs the tenant's newest. The dry run and the call name each one (`COPY_NOT_PINNED`, `pins` in
+  the report) with how to keep to one of the tenant's own. They say nothing where the copy runs the
+  same text: the original kept to personal's newest, or the tenant's own was copied from that very
+  revision. What an operation can't do without (`a` and `b` of `query.diff`) the copy asks for.
+- **A name the tenant has** gives no copy (`USE_NAME_TAKEN`): a terminal asks for another, and the
+  hint has a free one (`orders-2`). Only the same type counts: a query and a pipeline may share a
+  name, as everywhere. When personal has two things of one name, say which with `--type`. When the
+  one that is there has no link that says what it was made of, the hint adds what to do if it is a
+  copy that was cut short.
+- **A second copy** is a thing of its own; the report's `earlier` and the warning `USED_BEFORE` say
+  which there are, also one that was renamed or archived.
+- **What is not copied this way:** a lookup has its own copy (`toft lookups copy personal:NAME`), a
+  kit of the toolkit is the same in every tenant, so its presets are what you copy, and a project
+  goes the other way alone (promote). A lake table's rows are copied in a notebook, with `s =
+  toft.init()`: `s.dataset.write("raw.orders", value=s.personal.dataset.fetch_all(table="raw.orders"))`.
+- **An archived tenant takes nothing** (`TENANT_ARCHIVED`); its dry run is refused too. From
+  personal there is nothing to take (`USE_IN_TENANT`), as personal reads no tenant.
+- Only you take a copy, in a terminal, a notebook or the console: a job or another module is
+  `USE_IS_YOURS`.
+
+It reads and makes a copy with the same code as promote (`written.py`, `making.py`), the other way
+around and without the scan, as personal holds nothing that a tenant may not see. A new type of thing
+is a new `Kind` there, and both know it.
+
 ## In run history
 
 A tenant command stands in the run history of the tenant it names, as if that tenant's own session
@@ -288,7 +346,8 @@ no run, as there is no history they belong to:
 
 A run of `tenant.set_promote_words` keeps how many words were given, never one of them. A run of
 `tenant.promote` keeps what was picked and how many findings of each kind there were (`toft runs list
---where open=0`), never what matched, a thing's name or a changed text.
+--where open=0`), never what matched, a thing's name or a changed text. A run of `tenant.use_here`
+keeps the type, the two ids and the revision, and no name: a document's title may say anything.
 
 ## Which tenant a call runs in
 
@@ -339,7 +398,15 @@ to a tenant: every tenant may read it. A personal session reaches no tenant's fo
 | `PROMOTE_TOO_MUCH` | More than 30,000,000 characters in one call. | Promote fewer at a time. |
 | `PROMOTE_FROM_TENANT` | A promote in personal. | Run it in the tenant that has the thing. |
 | `PROMOTE_IS_YOURS` | A job, a runtime or another module promotes. | Do it yourself, in a terminal, a notebook or the console. |
-| `TENANT_ARCHIVED` | The settings of an archived tenant changed or undone. | `toft tenant unarchive NAME`. |
+| `USE_NAME_TAKEN` | The tenant has a thing of that type and name already. | A free name, in the command that takes it: `toft use personal:orders --to orders-2`. |
+| `USE_NOT_FOUND`, `USE_AMBIGUOUS` | Personal has nothing of that name, or things of two types. | The closest name; `--type`. |
+| `USE_NOT_PERSONAL` | The name has no `personal:` before it. | How to write it. |
+| `USE_NOT_ACTIVE` | The original is archived, superseded or in the trash. | The command that makes it active again. |
+| `USE_NOT_COPIED` | It is of a type that is not copied this way. | What to do instead, by its type. |
+| `USE_UNREADABLE` | The original can't be read whole: its file was changed by hand, say. | Save it again in personal. |
+| `USE_IN_TENANT` | Use here in personal. | Run it in the tenant that needs the copy. |
+| `USE_IS_YOURS` | A job, a runtime or another module takes a copy. | Do it yourself, in a terminal, a notebook or the console. |
+| `TENANT_ARCHIVED` | The settings of an archived tenant changed or undone, or a copy taken into one. | `toft tenant unarchive NAME`. |
 | `TENANT_REQUIRED` | No tenant named, and not exactly one active employer tenant. | The tenants, `toft tenant unarchive NAME` when all are archived, or `toft tenant create NAME`. |
 | `TENANT_COMMAND_IN_TENANT` | A tenant command on a tenant's Dispatcher (a session in a tenant), or another tenant's settings there. | Run it on its own, with no tenant: `toft tenant list`. |
 | `TENANT_LOCKED` | A tenant other than a set `TOFT_TENANT` (and, for the tenant commands, personal). | Leave it out, or start a new process; for the tenant commands, unset `TOFT_TENANT`. |

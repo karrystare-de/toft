@@ -355,11 +355,20 @@ class MadeAgain:
 MAKING: ContextVar[MadeAgain | None] = ContextVar("toft-runs-making", default=None)
 
 
+class _Kept(threading.local):
+    """What a thread is in while it keeps the history open: the block's end (`until`), and the
+    `catalog` once an event needed it."""
+
+    until: contextlib.ExitStack | None = None
+    catalog: RunCatalog | None = None
+
+
 class RunHistory:
     """The RunStore a tenant session injects (`ModuleSpec.run_store`, through
-    `for_session`). Each event opens the catalog briefly, but for a thread that has it
-    `kept_open`, so the store works from any thread and holds no lock between runs. `clock`
-    gives the time each event is stamped with (tests pass their own)."""
+    `for_session`). Each event opens the catalog briefly, or uses the one its thread has
+    `kept_open`, and is written at once, so the store works from any thread and holds no lock
+    between two events. `clock` gives the time each event is stamped with (tests pass their
+    own)."""
 
     def __init__(
         self,
@@ -372,7 +381,7 @@ class RunHistory:
         self.max_log_bytes = config.max_log_bytes
         self.keep_log_days = config.keep_log_days
         self._clock = clock
-        self._kept = threading.local()  # `catalog`: the one its thread has open
+        self._kept = _Kept()
 
     @classmethod
     def for_session(cls, tenant: CatalogPaths, config: ModuleConfig) -> RunHistory:
@@ -391,29 +400,34 @@ class RunHistory:
 
     @contextlib.contextmanager
     def kept_open(self) -> Iterator[None]:
-        """Hold the catalog open for this thread's events: to open, commit and close it takes
-        most of a short run's time. A catalog that can't be opened now is no reason to fail."""
-        if getattr(self._kept, "catalog", None) is not None:
+        """Keep the catalog open for this thread's events in the block, from the first one on: to
+        open and close it takes most of a short run's time. Each event is written at once, and
+        nothing is locked between two."""
+        if self._kept.until is not None:
             yield
             return
-        catalog = RunCatalog.for_tenant(self.tenant)
-        with contextlib.suppress(HandlerError):  # each event then tries, and says what is wrong
-            catalog.open()
-            self._kept.catalog = catalog
-        try:
-            yield
-        finally:
-            self._kept.catalog = None
-            catalog.close()
+        with contextlib.ExitStack() as until:
+            self._kept.until = until
+            try:
+                yield
+            finally:
+                self._kept.until = self._kept.catalog = None
 
     @contextlib.contextmanager
     def _catalog(self) -> Iterator[RunCatalog]:
-        held = getattr(self._kept, "catalog", None)
-        if held is not None:
-            yield held
+        if self._kept.until is None:
+            with RunCatalog.for_tenant(self.tenant) as cat:
+                yield cat
             return
-        with RunCatalog.for_tenant(self.tenant) as cat:
+        if self._kept.catalog is None:
+            catalog = RunCatalog.for_tenant(self.tenant)
+            self._kept.catalog = self._kept.until.enter_context(catalog.kept())
+        cat = self._kept.catalog
+        try:
             yield cat
+        except BaseException:
+            cat.close()  # it may be the connection that failed: the next event has a new one
+            raise
 
     def started(self, run: RunStart) -> None:
         opener = run.opener

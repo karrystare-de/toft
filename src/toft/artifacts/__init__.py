@@ -14,6 +14,7 @@ from toft.artifacts.mentions import HANDLERS as _MENTIONS
 from toft.artifacts.owners import HANDLERS as _OWNERS
 from toft.artifacts.reads import HANDLERS as _READS
 from toft.artifacts.search import HANDLERS as _SEARCH
+from toft.artifacts.stages import HANDLERS as _STAGES
 from toft.artifacts.undo import HANDLERS as _UNDO
 from toft.artifacts.views import HANDLERS as _VIEWS
 from toft.contracts import ExecutionResult
@@ -23,7 +24,8 @@ from toft.dispatch import ModuleSpec, NameSource, Shortcut
 from toft.dispatch.fetch import LAKE_TABLE
 
 HANDLERS = (
-    *_OWNERS, *_READS, *_SEARCH, *_GRAPH, *_CHANGES, *_LINKED, *_MENTIONS, *_UNDO, *_VIEWS, Doctor,
+    *_OWNERS, *_READS, *_SEARCH, *_GRAPH, *_CHANGES, *_STAGES, *_LINKED, *_MENTIONS, *_UNDO,
+    *_VIEWS, Doctor,
 )  # fmt: skip
 
 # the field types @last fills: `artifact` (any artifact, by id), `scope` (a scope, project or
@@ -51,7 +53,7 @@ def last_artifact(dispatch: Callable[..., ExecutionResult], complete: str) -> st
         raise HandlerError(
             ErrorCategory.NOT_FOUND,
             "NO_ARTIFACTS",
-            f"@last names no {complete}: no run here touched one yet",
+            f"@last names no {complete.replace('_', ' ')}: no run here touched one yet",
             "Pass its name, or find it first: toft artifacts find",
         )
     return str(rows[0]["id" if complete in BY_ID else "name"])

@@ -22,11 +22,13 @@ import { wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import NameForm from '../artifacts/NameForm.vue'
-import type { ArtifactPage } from '../artifacts/shapes'
+import { type ArtifactPage, implementing } from '../artifacts/shapes'
 import TagsRow from '../artifacts/TagsRow.vue'
 import { useDesign } from '../designs/design'
-import { ChecklistPanel, DesignBar, DesignSections } from '../designs/load'
+import { ChecklistPanel, DesignBar, DesignSections, ProjectButton } from '../designs/load'
 import { InitiativeField } from '../initiatives/load'
+import MadeFrom from '../use/MadeFrom.vue'
+import UseHere from '../use/UseHere.vue'
 import { useActs } from './acts'
 import ApartBox from './ApartBox.vue'
 import { backlinksOf } from './backlinks'
@@ -64,6 +66,8 @@ const { failure: notLinked, now: nowLinked } = usePoll<ArtifactPage>({
 })
 const design = useDesign(() => props.level, document, keeper)
 const { isDesign, design: about } = design
+/** The projects that implement a design; null until that is known. */
+const projects = computed(() => (artifact.value ? implementing(artifact.value.links) : notLinked.value ? [] : null))
 /** The screen it is on in any level. */
 const screen = computed(() => (isDesign.value ? 'design' : 'documents'))
 const { change: changeArtifact, making: linking } = useChanges(() => props.level, async () => { await Promise.all([nowLinked(), now()]) })
@@ -99,6 +103,9 @@ const follow = useFollow({
 type Panel = 'checklist' | 'backlinks' | 'versions' | 'links' | 'graph'
 const picked = shallowRef<Panel | null>(null)
 useKept('panel', picked)
+/** What shows more of a panel: Alt+U takes a copy of personal's (`UseHere`), where nothing is typed
+ * and so nothing has Alt+N. */
+const moreKeys = computed(() => (personal.value ? 'Alt+N' : 'Alt+U'))
 /** A design opens at its checklist, which nothing else has. */
 const panel = computed<Panel>(() => (picked.value && (isDesign.value || picked.value !== 'checklist') ? picked.value : isDesign.value ? 'checklist' : 'backlinks'))
 const panels = computed<{ name: Panel; label: string; keys: string; count?: number | string }[]>(() => [
@@ -111,8 +118,8 @@ const panels = computed<{ name: Panel; label: string; keys: string; count?: numb
 const segment = () => page.value?.querySelector<HTMLElement>('.document-panel .segment[aria-current]')
 // what had the focus in one goes with it
 followLost(panel, segment)
-async function showChecklist(): Promise<void> {
-  picked.value = 'checklist'
+async function showPanel(name: Panel): Promise<void> {
+  picked.value = name
   await nextTick()
   segment()?.focus()
 }
@@ -142,8 +149,9 @@ const size = computed(() => {
     <ErrorBox v-else-if="failure && keeper?.state.phase !== 'failing'" :issue="failure" />
     <template v-if="document && !gone">
       <div v-if="personal" class="personal-note">
-        <span class="grow"><b>Personal · read-only in {{ name }}.</b> Change it at the Personal level: every tenant then sees it as it is there.</span>
+        <span class="grow"><b>Personal · read-only in {{ name }}.</b> Change it at the Personal level: every tenant then sees it as it is there. To go on from it here, take a copy: that one is {{ name }}’s own.</span>
         <RouterLink class="button" :to="pageIn('personal', screen, document.id.replace(/^personal:/, ''))">Open in Personal</RouterLink>
+        <UseHere :level="level" :of="{ ...document, type: 'document', name: document.title }" />
       </div>
       <TrashNote v-else-if="trashed" ref="trashNote" :title="title" :until="document.restore_by" :unavailable="notActive(level) ?? making" @restore="acts.restore" />
       <div class="row">
@@ -156,16 +164,18 @@ const size = computed(() => {
         <div class="row document-acts">
           <SaveLine v-if="keeper" :keeper="keeper" :document="document" :read-only="!!fixed" :elsewhere="elsewhere" />
           <SaveVersion :keeper="keeper" :fixed="fixed" @saved="now" />
+          <ProjectButton v-if="isDesign && !trashed" :level="level" :acts="design" :projects="projects" :fixed="fixed" :change="changeArtifact" :making="linking" :keyless="!keeper || ['failing', 'apart'].includes(keeper.state.phase)" @links="showPanel('links')" />
           <MoreMenu v-if="!trashed" ref="more" :level="level" :document="document" :fixed="fixed" :making="making" @rename="renaming = true" @copy="copyLink" @archive="acts.toggleArchive" @trash="acts.trash" />
         </div>
       </div>
+      <MadeFrom :id="document.id" :level="level" />
       <div class="row about-document">
         <KindRow :document="document" :kinds="words.kinds" :without="isDesign ? 'stage' : undefined" :fixed="fixed" :making="making" @kind="acts.setKind" @fields="acts.setFields" />
         <TagsRow :id="document.id" :level="level" :tags="document.tags" :fixed="fixed" :change="changeArtifact" />
         <InitiativeField v-if="isDesign" :id="document.id" :level="level" :page="artifact" :fixed="fixed" :making="linking" keys="Alt+C" :change="changeArtifact" />
         <span class="muted">Created {{ wholeMoment(document.created_at).slice(0, 10) }} · {{ size }}</span>
       </div>
-      <DesignBar v-if="isDesign" :level="level" :document="document" :acts="design" :fixed="fixed" :making="making" :move-to="acts.moveTo" @checklist="showChecklist" />
+      <DesignBar v-if="isDesign" :level="level" :document="document" :acts="design" :fixed="fixed" :making="making" :projects="projects" :move-to="acts.moveTo" @checklist="showPanel('checklist')" />
     </template>
     <template v-if="keeper">
       <ApartBox v-if="keeper.state.apart" :keeper="keeper" :apart="keeper.state.apart" :to-text="() => editorBox?.focus()" />
@@ -179,8 +189,8 @@ const size = computed(() => {
           </div>
           <ErrorBox v-if="panel !== 'versions' && panel !== 'checklist' && notLinked" :issue="notLinked" />
           <ChecklistPanel v-if="panel === 'checklist'" :acts="design" :fixed="fixed" />
-          <BacklinksPanel v-else-if="panel === 'backlinks' && (artifact || !notLinked)" :level="level" :links="artifact?.links ?? null" />
-          <VersionsPanel v-else-if="panel === 'versions'" :id="document.id" :level="level" :latest="Math.max(document.latest, keeper.state.latest)" :fixed="fixed" :bring-back="acts.restoreVersion" :baseline="isDesign ? design : undefined" />
+          <BacklinksPanel v-else-if="panel === 'backlinks' && (artifact || !notLinked)" :level="level" :more-keys="moreKeys" :links="artifact?.links ?? null" />
+          <VersionsPanel v-else-if="panel === 'versions'" :id="document.id" :level="level" :more-keys="moreKeys" :latest="Math.max(document.latest, keeper.state.latest)" :fixed="fixed" :bring-back="acts.restoreVersion" :baseline="isDesign ? design : undefined" />
           <LinksPanel v-else-if="panel === 'links'" :level="level" :page="artifact" :fixed="fixed" :change="changeArtifact" />
           <NeighboursGraph v-else-if="panel === 'graph'" :id="document.id" :level="level" :name="title" :links="artifact?.links ?? null" />
         </aside>

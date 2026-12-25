@@ -72,5 +72,13 @@ export function useDesign(level: () => string, document: ShallowRef<Document | n
     given: { template: design.value.template, checklist: asTasks(design.value.checklist, isTicked) },
     said: `Its template, its ticks and its own lines came along${design.value.baseline ? '; its baseline did not, as its versions stay with the old one' : ''}.`,
   }
-  return { isDesign, design, making, isTicked, asNew, tick, add, remove, unversioned, latest, since, markNow, mark, unmark }
+  /** Whether a project is being started from it: over the page, from its button or from a stage. */
+  const starting = ref(false)
+  const startHere = (on = true) => { starting.value = on }
+  /** Ask what it says now, with what was typed last. */
+  async function fresh(): Promise<void> {
+    await keeper.value?.flush()
+    await now()
+  }
+  return { isDesign, design, making, isTicked, asNew, tick, add, remove, unversioned, latest, since, markNow, mark, unmark, starting, startHere, fresh }
 }

@@ -1,6 +1,6 @@
 """A design's baseline and its review checklist (the design, "Design space"). Both are kept beside
 the text, never in it: to tick a line makes no version, two pages that tick at once lose nothing,
-and what is unticked in the text is an open question, and only that.
+and what is unticked in the text's "Open questions" is one, and only that (`questions.py`).
 
 **The baseline** is a mark on one version. Marking another moves it, and it can be taken off. No
 version of a document is ever dropped, so it is always there to compare with.
@@ -22,6 +22,7 @@ from typing import Any
 from toft.core.ages import stamp
 from toft.core.descriptions import one_line
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.names import kebab
 from toft.dispatch import Outcome, Request
 from toft_docs import clock
 from toft_docs.base import DocsChange, DocsRead
@@ -31,6 +32,8 @@ from toft_docs.design_templates import DESIGN, SYSTEM, Template
 from toft_docs.documents import Document, trashed_error
 from toft_docs.handlers import reading, text_of
 from toft_docs.params import DocParams, invalid
+from toft_docs.questions import questions_in
+from toft_docs.starts import BUILT_AS, personal_of, unfinished_start
 from toft_docs.templates import design_template, lines_of
 
 LINE = {"line": int, "topic": str, "text": str, "ticked_at": str, "own": bool}
@@ -67,14 +70,13 @@ def design_of(catalog: DocsCatalog, id_: str) -> Design:
     return Design(kept, catalog.design_lines(id_))
 
 
-def refuse_other(found: Document) -> None:
+def refuse_other(found: Document, only: str = "has a baseline and a review checklist") -> None:
     """NOT_A_DESIGN for a document of another kind, DOCUMENT_UNFINISHED for one with no text."""
     if found.kind.name != DESIGN:
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "NOT_A_DESIGN",
-            f"that document is of kind `{found.kind.name}`, and only a design has a baseline and "
-            "a review checklist",
+            f"that document is of kind `{found.kind.name}`, and only a design {only}",
             f"Make it one first: toft docs set-kind {found.ref} design. Or list the designs: "
             "toft docs design-list",
         )
@@ -85,11 +87,16 @@ def refuse_other(found: Document) -> None:
 
 
 class Show(DocsRead):
-    """Show a design's template, its baseline, and its review checklist with what is ticked."""
+    """Show a design's template, its baseline, its review checklist and its open questions."""
 
     name = "docs.design_show"
     params_cls = DocParams
-    tables = {"checklist": LINE, "sections": {"title": str, "about": str}}
+    tables = {
+        "checklist": LINE,
+        "sections": {"title": str, "about": str},
+        "questions": {"line": int, "text": str},
+        "personal": {"id": str, "type": str, "title": str, "name": str},
+    }
 
     def on_handle(self, request: Request[DocParams]) -> Outcome:
         documents = self.documents
@@ -97,6 +104,7 @@ class Show(DocsRead):
         refuse_other(found)
         with reading(documents, found) as catalog:
             design = design_of(catalog, found.id)
+            now, stopped = catalog.current(found.id), catalog.open_start(found.id)
         kept, marked = design.kept, design.kept.baseline is not None
         report = {
             "id": found.ref,
@@ -104,6 +112,7 @@ class Show(DocsRead):
             "template": design.template.name,
             "stage": found.about["stage"],
             "latest": found.whole.latest,
+            "edit": found.whole.edit if now is None else now.row.edit,
             "draft": found.whole.draft_at is not None,
             "baseline": kept.baseline,
             "baseline_name": kept.baseline_name,
@@ -118,6 +127,14 @@ class Show(DocsRead):
             "sections": [
                 {"title": one.title, "about": one.about} for one in design.template.sections
             ],
+            "questions": [
+                {"line": one.line, "text": one.text}
+                for one in (questions_in(now.text) if now is not None else ())
+            ],
+            "project_name": kebab(found.title) or None,
+            "project_kind": BUILT_AS.get(design.template.name),
+            "unfinished_start": unfinished_start(documents, stopped),
+            "personal": [] if found.personal else personal_of(documents, found.id),
             "read_only": found.personal
             or documents.tenant.read_only
             or documents.tenant.archived,
@@ -132,7 +149,11 @@ class Show(DocsRead):
 class BaselineParams(DocParams):
     to_version: int | None = field(
         default=None,
-        metadata={"help": "The version agreed on (default: the last one).", "positional": True},
+        metadata={
+            "help": "The version agreed on (default: the last one).",
+            "positional": True,
+            "revision_of": "doc",
+        },
     )
     clear: bool = field(default=False, metadata={"help": "Take the mark off: no baseline."})
 

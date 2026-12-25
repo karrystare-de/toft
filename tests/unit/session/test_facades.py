@@ -31,7 +31,7 @@ from toft.dispatch import (
     RunStart,
     Shortcut,
 )
-from toft.session import Session
+from toft.session import Session, not_available
 
 from .conftest import MANAGING, PROBE
 
@@ -162,7 +162,7 @@ def test_a_call_s_warnings_point_at_the_line_that_made_the_call(home, picks):
 
 def test_a_session_promotes_and_says_where_the_other_tenant_commands_run(home):
     s = toft.init()
-    assert dir(s.tenant) == ["promote"] and "tenant" in dir(toft)
+    assert dir(s.tenant) == ["promote", "use_here"] and "tenant" in dir(toft)
     for tenant in (s.tenant, toft.tenant, s.personal.tenant):
         with pytest.raises(AttributeError, match=r"a terminal \(toft tenant undo-settings --help"):
             tenant.undo_settings  # noqa: B018
@@ -249,6 +249,9 @@ def test_at_last_in_a_field_whose_type_it_does_not_name_is_not_available(home, p
     error = toft.init().dispatch("picks.pick", table="@last").errors[0]
     assert (error.code, error.message) == ("NOT_AVAILABLE", "@last names no table")
     assert error.hint == "Pass the table's name itself."
+    error = not_available("@last", "personal_thing", filled=True)
+    assert error.message == "@last names no personal thing"  # in words
+    assert error.hint == "Pass the personal thing's name itself."
 
 
 # -- a session that records nothing of itself ---------------------------------------------------

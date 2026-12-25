@@ -69,6 +69,8 @@ def test_each_kind_of_work_moves_it(s, billing):
     assert moved(s, billing) == "Made"
     task = new(s, "Load erp", initiative=billing)
     assert moved(s, billing) == "“Load erp” was added"
+    ok(s.dispatch("work.add", line="Pay the last one fri", initiative=billing))
+    assert moved(s, billing) == "“Pay the last one” was added"
     ok(s.dispatch("work.update", task=task, due="fri"))
     assert moved(s, billing) == "“Load erp” changed"
     ok(s.dispatch("work.set_status", status="waiting", tasks=[task], waiting_for="the DBA"))
@@ -332,7 +334,8 @@ def filled(s, initiatives_: int, things: int) -> list[str]:
          "VALUES (?, 'task', 'work', ?, ?, ?, ?)",
          [(id_, f"Task {id_}", f"task {id_}", made, made) for id_ in every])  # fmt: skip
     many("artifacts",
-         "INSERT INTO links VALUES (?, ?, 'part_of', ?, ?, 'owner')",
+         "INSERT INTO links (id, source_id, type, target, created_at, written_by) "
+         "VALUES (?, ?, 'part_of', ?, ?, 'owner')",
          [(new_id(), id_, ref, made) for id_, ref, _ in tasks])  # fmt: skip
     many("work", "INSERT INTO tasks (id, due) VALUES (?, '2026-12-24')", [(t[0],) for t in tasks])
     many("work", "INSERT INTO tasks (id, parent_id) VALUES (?, ?)", parts)

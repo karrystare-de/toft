@@ -403,8 +403,16 @@ def test_bare_words_after_a_flag_say_positional_words_go_together(acme, run):
     said = out + err
     assert code == 2 and "UNKNOWN-S3CRET-7" not in said
     assert "Positional words go together, before the flags" in said
-    code, out, err = run("demo", "rows", "UNKNOWN-S3CRET-7")  # no positional list
-    assert code == 2 and "Positional words" not in out + err
+    code, out, err = run("demo", "rows", "UNKNOWN-S3CRET-7")  # it takes no word at all
+    assert code == 2 and "Positional words" not in out + err and "quotes" not in out + err
+
+
+def test_a_text_that_came_as_several_words_is_told_the_quotes_that_every_shell_takes(acme, run):
+    """cmd.exe takes no single quotes: 'hi there' is two words there."""
+    code, out, err = run("demo", "say", "'UNKNOWN-S3CRET-7", "there'", "--color", "red")
+    said = out + err
+    assert code == 2 and "UNKNOWN-S3CRET-7" not in said
+    assert 'go in double quotes: toft demo say "' in said and "toft demo say --help" in said
 
 
 # -- @last ----------------------------------------------------------------------------------------
@@ -560,7 +568,7 @@ def test_a_broken_module_is_an_error_with_its_fix_not_a_traceback(run, monkeypat
 # -- toft's own commands beside the command groups ---------------------------------------------
 
 
-@pytest.mark.parametrize("name", ["doctor", "completion", "console"])
+@pytest.mark.parametrize("name", ["doctor", "completion", "console", "use"])
 def test_a_plugin_named_like_a_command_of_toft_s_own_is_refused_not_a_crash(run, monkeypatch, name):
     clash = ModuleSpec(name, ModuleConfig, ())
     monkeypatch.setattr(modules, "MODULES", (*modules.MODULES, clash), raising=False)
@@ -571,7 +579,7 @@ def test_a_plugin_named_like_a_command_of_toft_s_own_is_refused_not_a_crash(run,
 
 
 def test_one_table_names_toft_s_own_commands():
-    from toft.cli.commands import TOP_COMMANDS
+    from toft.cli.commands import SHORT, TOP_COMMANDS
     from toft.dispatch import CLI_COMMANDS
 
-    assert tuple(c.name for c in TOP_COMMANDS) == CLI_COMMANDS
+    assert (*(c.name for c in TOP_COMMANDS), *SHORT) == CLI_COMMANDS

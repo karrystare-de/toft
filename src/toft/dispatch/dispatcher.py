@@ -87,7 +87,7 @@ from contextlib import AbstractContextManager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, Literal, Protocol, get_args
+from typing import Any, Concatenate, Literal, Protocol, get_args
 
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.contracts.result import failed_without_error
@@ -168,9 +168,10 @@ _TOLD = frozenset(("run", "status"))  # what the operation a call ends with is t
 SESSION_CALLER = "session"  # the caller of what a session runs for itself (its temp sweep)
 SESSIONS_MODULE = "sessions"  # the module that records sessions, and finishes the gone ones
 RUNS_MODULE = "runs"  # the module that makes a call again, as whoever asked for it
-# toft's own commands beside the modules' command groups (`toft completion`, `toft doctor`):
-# a module of one of these names would make every command fail to parse
-CLI_COMMANDS = ("completion", "doctor", "console")
+# toft's own commands beside the modules' command groups (`toft completion`, `toft doctor`), and
+# its short words for an operation (`toft use`): a module of one of these names would make every
+# command fail to parse
+CLI_COMMANDS = ("completion", "doctor", "console", "use")
 # the plain folder in a tenant's files that holds the runtimes and the package store, which
 # the runtimes module makes through storage: no scope, and no module's own scope either
 RUNTIMES_FOLDER = "runtimes"
@@ -403,6 +404,19 @@ def _internal(code: str, message: str, hint: str) -> HandlerError:
     """An INTERNAL error: a bug in toft or a plugin (a module that breaks a rule, a call
     cycle), never in what the caller gave."""
     return HandlerError(ErrorCategory.INTERNAL, code, message, hint)
+
+
+def _with_history_open[**P, R](
+    call: Callable[Concatenate[Dispatcher, P], R],
+) -> Callable[Concatenate[Dispatcher, P], R]:
+    """`call`, a method of the Dispatcher's, with run history held open (`history_kept_open`)."""
+
+    @functools.wraps(call)
+    def held(self: Dispatcher, /, *args: P.args, **kwargs: P.kwargs) -> R:
+        with self.history_kept_open():
+            return call(self, *args, **kwargs)
+
+    return held
 
 
 class Dispatcher:
@@ -694,6 +708,7 @@ class Dispatcher:
         return result
 
     @finishes  # Ctrl-C waits, so that a run that starts ends in history; `_run` it stops
+    @_with_history_open  # from its run's start to its end, and for the calls it makes
     def _dispatch(
         self,
         operation: str,
@@ -987,8 +1002,9 @@ class Dispatcher:
         )
 
     def history_kept_open(self) -> AbstractContextManager[None]:
-        """Run history held open for this thread's calls, for a plan: it asks many short
-        questions, and each is a run of its own."""
+        """Run history held open for this thread's calls, from the first event it is told on: for
+        a call and those it makes, and for a plan, which asks many short questions. To open and
+        close it for each start and each end takes longer than a short call does."""
         kept_open: Callable[[], AbstractContextManager[None]] = getattr(
             self._store, "kept_open", contextlib.nullcontext
         )

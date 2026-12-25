@@ -21,7 +21,7 @@ from toft.contracts import Issue
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
-from toft.core.names import validate_scope_name
+from toft.core.names import free_names, validate_scope_name
 from toft.core.paths import (
     LAKE_TOML,
     LONG_PATHS_HINT,
@@ -141,17 +141,6 @@ def validate_text(value: str | None, field: str) -> None:
             f"`{field}` is not valid Unicode (it has a lone surrogate)",
             f"Fix the text of `{field}`.",
         )
-
-
-def free_names(base: str, taken: Callable[[str], bool], n: int = 3) -> list[str]:
-    """Up to `n` free names `base-2`, `base-3`, ..."""
-    found: list[str] = []
-    for i in range(2, 1000):
-        if len(found) == n:
-            break
-        if not taken(candidate := f"{base}-{i}"):
-            found.append(candidate)
-    return found
 
 
 # -- rows ----------------------------------------------------------------------------------
@@ -784,9 +773,10 @@ def planned(
     classification: Classification | None,
     purpose: str | None,
     who: Requester,
+    id_: str | None = None,
 ) -> tuple[ScopeRow, Path]:
-    """The row of a new scope `name` of `kind`, and its folder, once everything about them that
-    `create` refuses is refused. It makes neither."""
+    """The row of a new scope `name` of `kind` (under `id_`, or a new id), and its folder, once
+    everything about them that `create` refuses is refused. It makes neither."""
     validate_scope_name(name)
     refuse_reserved_kind(kind, name, who)
     if alias is not None and kind != "lake":
@@ -819,7 +809,7 @@ def planned(
             )
     moment = now()
     row = ScopeRow(
-        id=new_id(), name=name, kind=kind, status="open", alias=alias,
+        id=id_ or new_id(), name=name, kind=kind, status="open", alias=alias,
         classification=classification, purpose=purpose,
         owner=_OWNERS.get(kind), created_at=moment, updated_at=moment,
     )  # fmt: skip
@@ -838,6 +828,7 @@ def create(
     who: Requester,
     setup: Setup | None = None,
     made: Made | None = None,
+    id_: str | None = None,
 ) -> dict[str, Any]:
     """Make scope `name` of `kind`: its row, then its folder (and lake.toml), or neither.
     `setup` fills the new folder (a project's template) while the row is not committed yet;
@@ -849,7 +840,7 @@ def create(
         with cat.transaction():
             row, folder = planned(
                 cat, tenant, name, kind, alias=alias, classification=classification,
-                purpose=purpose, who=who,
+                purpose=purpose, who=who, id_=id_,
             )  # fmt: skip
             cat.add(row)
             adopted = folder.is_dir()
