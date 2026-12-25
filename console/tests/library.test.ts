@@ -848,6 +848,11 @@ describe('the page of a file', () => {
     expect(focused()).toContain('Restore')
     await page.press('Alt+Z')
     expect(page.all('iframe')).toHaveLength(1)
+    await later(500) // two quick presses are one
+    await page.press('Delete') // with the menu shut
+    expect(page.all('iframe')).toEqual([])
+    await page.press('Alt+Z')
+    expect(page.all('iframe')).toHaveLength(1)
   })
 
   it('comes back from the trash under another title when its own is taken', async () => {

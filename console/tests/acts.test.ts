@@ -1,11 +1,15 @@
 // One act has one key on every screen: what `src/acts.ts` must keep to, and every button of the
 // console, as its template names its act. What registers on each page is tested in tests/pressed.test.ts.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import design from '../../docs/superpowers/specs/2026-12-13-toft-design.md?raw'
 import lab from '../public/lab.js?raw'
 import { type Act, ACTS, ALONE, HANDED, HARMS, LEVELS, MENU, SHARED, SHELL, TABLE } from '../src/acts'
 import { shownKeys } from '../src/keys'
 import { KEY_OF_WORDS, literalsOf, wordsKey, written } from './buttons'
+
+// not `?raw`: once this file is in vitest's cache, a change of the design alone has Vite refuse it, outside console/
+const design = readFileSync(join(__dirname, '../../docs/superpowers/specs/2026-12-13-toft-design.md'), 'utf-8')
 
 /** The rows of the design's table that comes after `heading`. */
 function rowsAfter(heading: string): Map<string, string> {

@@ -477,6 +477,18 @@ const focused = () => {
   return it === document.body ? 'nothing' : it?.getAttribute('aria-label') ?? it?.textContent?.replace(/\s+/g, ' ').trim()
 }
 
+it('takes the keys of its menu while that is shut', async () => {
+  const page = await show({
+    [`POST ${AT}/${ID}/delete`]: () => { now = { ...now, status: 'trashed', restore_by: '2027-01-21T14:00:00.000+00:00' }; return {} },
+  })
+  expect(page.button('More').getAttribute('aria-expanded')).toBe('false')
+  await page.press('F2')
+  expect(focused()).toBe('Its title')
+  await page.press('Escape')
+  await page.press('Delete')
+  expect(now.status).toBe('trashed')
+})
+
 it('keeps the keyboard where the work goes on', async () => {
   const page = await show({
     [`POST ${AT}/${ID}/rename`]: {},

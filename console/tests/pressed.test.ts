@@ -1,6 +1,8 @@
 // What each key does at one press, on every page of the console and in what opens there. The keys are
 // the pages' own registrations, so none is missed: a button that a page has only after something was
 // done gets a line in `FURTHER` (states.ts), or the last test here says that nobody saw it.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { getCurrentInstance } from 'vue'
 import { type Act, ACTS, HARMS } from '../src/acts'
@@ -161,12 +163,12 @@ it('each button and each key of the sources was there, and each that ends someth
   expect([...wants].filter((one) => isHarm(one.split(' ')[1] as Act) && !did(one))).toEqual([])
 })
 
-/** The page's README, and the one for who builds a screen. */
-const READMES = import.meta.glob<string>(['../README.md', '../../src/toft/console/README.md'], { query: '?raw', import: 'default', eager: true })
+/** The page's README, and the one for who builds a screen. Not `?raw`: see acts.test.ts. */
+const READMES = ['../../src/toft/console/README.md', '../README.md'].map((name) => readFileSync(join(__dirname, name), 'utf-8'))
 it('a button that a README names with its key has that key', () => {
   expect(been.size, 'the tests above').toBe(STATES.length)
   const all = new Set(Object.values(ACTS).map((keys) => shownKeys(keys).join('+')))
-  const named = Object.values(READMES).flatMap((text) => [...text.replace(/\s+/g, ' ').matchAll(/\*\*([^*]+)\*\* \(((?:`[^`]+`\+?)+)[);,]/g)]
+  const named = READMES.flatMap((text) => [...text.replace(/\s+/g, ' ').matchAll(/\*\*([^*]+)\*\* \(((?:`[^`]+`\+?)+)[);,]/g)]
     .map(([, says = '', keys = '']) => ({ says: says.replace(/…$/, ''), keys: keys.replaceAll('`', '') })).filter(({ keys }) => all.has(keys)))
   expect(named.length).toBeGreaterThan(50)
   const plain = (said: string) => said.replace(/’/g, '\'')

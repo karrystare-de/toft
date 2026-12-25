@@ -216,6 +216,18 @@ describe('a running job', () => {
     expect(page.the('.notice', '').textContent).toContain('This can\'t be undone')
     expect(page.all('button').some((b) => b.textContent?.includes('Cancel job'))).toBe(false)
   })
+  it('is not cancelled by an Enter that comes before the question can be read', async () => {
+    const page = await show(RUNNING, log('one\n', { live: true }), { [`POST ${RUN}/cancel`]: { run_id: 'R', operation: 'dataset.load', status: 'cancelled' } })
+    await page.press('Alt+C')
+    for (const ms of [0, 450]) {
+      await later(ms)
+      await page.press('Enter')
+      expect(page.of('/cancel', 'POST'), `${ms} ms after it`).toEqual([])
+    }
+    await later(50)
+    await page.press('Enter')
+    expect(page.of('/cancel', 'POST')).toHaveLength(1)
+  })
   it('says why when it can’t be cancelled', async () => {
     const page = await show(RUNNING, log('one\n', { live: true }), {
       [`POST ${RUN}/cancel`]: refused(409, 'JOB_ENDED', 'it ended just now', 'Look at its result.'),
