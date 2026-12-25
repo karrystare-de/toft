@@ -5,7 +5,7 @@ version without taking the cursor away; and the console has the same address aft
 
 **Blocked by:** 48 Notebooks in the console
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "What the screen review settled", "Security", "The editor"
 
