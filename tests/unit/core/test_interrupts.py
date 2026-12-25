@@ -659,8 +659,8 @@ def told(monkeypatch) -> list[str]:
 def no_rest(monkeypatch) -> None:
     """A press that Python dropped is asked for at each step until that one is over, however slow
     the machine is. A test of what comes after such a time sets its own."""
-    monkeypatch.setattr("toft.core.interrupts.BURST_S", 60.0)
-    monkeypatch.setattr("toft.core.interrupts.STEP_S", 60.0)
+    for how_long in ("BURST_S", "STEP_S", "LONGEST_S"):
+        monkeypatch.setattr(f"toft.core.interrupts.{how_long}", 60.0)
 
 
 @pytest.fixture
