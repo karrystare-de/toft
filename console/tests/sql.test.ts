@@ -4,7 +4,7 @@ import { afterEach, expect, it } from 'vitest'
 import { type Editor, openEditor } from '../src/editor/editor'
 import { COLOURED_MAX, piecesOf } from '../src/editor/sql'
 
-const kinds = (sql: string) => piecesOf(sql).map(({ from, to, kind }) => [sql.slice(from, to), kind])
+const kinds = (sql: string, engine = 'oracle') => piecesOf(sql, engine).map(({ from, to, kind }) => [sql.slice(from, to), kind])
 
 let editor: Editor | undefined
 let typed = 0
@@ -24,6 +24,12 @@ it('SQL is coloured by what each piece is', () => {
   ])
   expect(kinds("SELECT 'open\nFROM x")).toEqual([['SELECT', 'word'], ["'open\nFROM x", 'text']])
   expect(kinds('/* open')).toEqual([['/* open', 'comment']])
+  expect(kinds('1and 20.5 x2')).toEqual([['1', 'number'], ['and', 'word'], ['20.5', 'number']])
+})
+it('and by its engine: what is a text on one is none on another', () => {
+  expect(kinds("SELECT q'[it's]' FROM t")).toEqual([['SELECT', 'word'], ["q'[it's]'", 'text'], ['FROM', 'word']])
+  expect(kinds('SELECT $$ FROM $$ /* a /* b */ */', 'postgres')).toEqual([['SELECT', 'word'], ['$$ FROM $$', 'text'], ['/* a /* b */ */', 'comment']])
+  expect(kinds('SELECT [from], `from`', 'sqlite')).toEqual([['SELECT', 'word']])
 })
 it('the editor shows the colours, also of what is typed', () => {
   const view = opened('SELECT 1')

@@ -40,6 +40,9 @@ async function editorOf(page: ShownPage): Promise<EditorView> {
 const sqlIn = async (page: ShownPage) => (await editorOf(page)).state.doc.toString()
 const nameOf = async (page: ShownPage) => (await editorOf(page)).contentDOM.getAttribute('aria-label')
 const isFixed = async (page: ShownPage) => (await editorOf(page)).state.readOnly
+// happy-dom tells of a selection while it is being set; a browser does it afterwards, and the editor
+// rightly refuses the first
+window.addEventListener('selectionchange', (event) => event.stopImmediatePropagation(), true)
 /** Type `text` in place of all there is. */
 async function write(page: ShownPage, text: string): Promise<void> {
   const editor = await editorOf(page)
@@ -853,6 +856,16 @@ it('production is asked about before each run, and says what was asked', async (
   await later(200)
   expect(cells(page)).toHaveLength(3)
 })
+it('what was asked about is what runs, though the text is another when the question is answered', async () => {
+  const { page, editor } = await several({ [`POST ${ONE}/rows`]: ({ body }: Asked) => ((body as { confirmed?: string[] }).confirmed ? { ...said.begun, started: 'C' } : said.asks) }, 0)
+  await page.fill('Profile', 'app-prod')
+  await page.press('Ctrl+Enter')
+  expect(page.all('dialog')).toHaveLength(1)
+  editor.dispatch({ changes: { from: 7, to: 8, insert: '9' } })
+  await later(1000)
+  await page.press('Enter')
+  expect(page.of('/rows', 'POST').map(({ body }) => (body as { sql: string }).sql)).toEqual(['SELECT 1', 'SELECT 1'])
+})
 it('what was asked about is what runs, though another revision is saved while the question waits', async () => {
   let now = said.query.orders
   const page = await edit({
@@ -891,6 +904,23 @@ it('a run right after a key waits for the binds of what was typed', async () => 
   expect(page.of('/rows', 'POST')).toEqual([])
   expect(document.activeElement).toBe(field(page, ':day'))
 })
+it('a text that is typed in at the moment of the press does not run: its binds are asked for first', async () => {
+  let answer: (said: object) => void = () => undefined
+  const page = await edit(served(said.rows.opened).answers)
+  await write(page, 'SELECT 1')
+  await later(400)
+  page.answers[`POST ${AT}/queries/binds`] = () => new Promise((done) => { answer = done })
+  await write(page, 'SELECT 2')
+  await page.press('Ctrl+Enter')
+  await write(page, 'SELECT 3')
+  answer({ binds: [] })
+  await settled()
+  expect(page.of('/rows', 'POST')).toEqual([])
+  page.answers[`POST ${AT}/queries/binds`] = { binds: [] }
+  await page.press('Ctrl+Enter')
+  await settled()
+  expect(page.of('/rows', 'POST').map(({ body }) => (body as { sql: string }).sql)).toEqual(['SELECT 3'])
+})
 it('a text whose binds can’t be read says so, and does not run', async () => {
   const page = await edit({ ...served(said.rows.opened).answers, [`POST ${AT}/queries/binds`]: refused(400, 'SQL_UNREADABLE', 'a quote is never closed', 'Close it.') })
   await write(page, "SELECT 'x")
@@ -898,6 +928,216 @@ it('a text whose binds can’t be read says so, and does not run', async () => {
   expect(page.text).toContain('a quote is never closed. Close it.')
   await page.press('Ctrl+Enter')
   expect(page.of('/rows', 'POST')).toEqual([])
+})
+const SEVERAL = 'SELECT 1;\n\nSELECT id, regin\nFROM orders WHERE region = :region;\nSELECT :day'
+/** Write `SEVERAL`, and pick what stands between two places; or put the cursor at one. */
+async function several(more: Answers = {}, from = 20, to = from) {
+  const page = await edit({ ...served(said.rows.opened).answers, ...more })
+  await write(page, SEVERAL)
+  const editor = await editorOf(page)
+  editor.dispatch({ selection: { anchor: from, head: to } })
+  await later(400)
+  return { page, editor }
+}
+it('of several statements the one at the cursor runs, with its own binds', async () => {
+  const { page, editor } = await several()
+  expect(page.the('.sql-keys', '').textContent).toContain('runs statement 2 of 3, lines 3 to 4')
+  expect(page.all('.run-field').map((one) => one.querySelector('.mono')?.textContent).filter(Boolean)).toEqual([':region'])
+  await page.fill(':region', 'EU')
+  await page.click(page.button('Run statement 2'))
+  expect(page.of('/rows', 'POST').at(-1)?.body).toMatchObject({ sql: 'SELECT id, regin\nFROM orders WHERE region = :region', binds: [{ name: 'region' }] })
+  await later(200)
+  expect(page.text).toContain('from app, statement 2')
+  editor.dispatch({ selection: { anchor: 0 } })
+  await later(400)
+  await page.press('Ctrl+Enter')
+  expect(page.of('/rows', 'POST').at(-1)?.body).toMatchObject({ sql: 'SELECT 1', binds: [] })
+})
+it('the words that are picked run alone, and two statements of them do not', async () => {
+  const { page, editor } = await several({}, 11, 27)
+  expect(page.the('.sql-keys', '').textContent).toContain('runs the picked text only, line 3')
+  await page.click(page.button('Run the picked text'))
+  expect(page.of('/rows', 'POST').map(({ body }) => (body as { sql: string }).sql)).toEqual(['SELECT id, regin'])
+  editor.dispatch({ selection: { anchor: 0, head: 27 } })
+  await later(400)
+  await page.press('Ctrl+Enter')
+  expect(page.of('/rows', 'POST')).toHaveLength(1)
+  const error = page.the('.error', 'ONE_STATEMENT').textContent
+  expect(error).toContain('the picked text holds 2 statements, and one runs at a time')
+  expect(error).toContain('pick nothing: then the statement at the cursor runs')
+  expect(page.the('.sql-keys', '').textContent).toContain('runs one statement at a time, and 2 are picked')
+})
+it('a statement of a saved text runs as a text, and not as its revision', async () => {
+  const { query } = said.query.orders
+  const page = await edit({ ...served(said.rows.opened).answers, [ONE]: { ...said.query.orders, query: { ...query, sql: 'SELECT 1;\nSELECT 2', binds: [] } }, [`POST ${AT}/queries/binds`]: { binds: [] } })
+  await editorOf(page)
+  await later(400)
+  expect(page.button('Run statement 1')).toBeTruthy()
+  expect(page.text).toContain('Runs and jobs keeps it with the run')
+  await page.press('Ctrl+Enter')
+  await later(200)
+  expect(page.of('/rows', 'POST').map(({ body }) => (body as { sql: string }).sql)).toEqual(['SELECT 1'])
+  expect(page.text).toContain('from app, statement 1')
+})
+it('of a query of Personal’s, which does not run here, nothing is asked', async () => {
+  const days = said.query['personal:days']
+  const page = await open('/l/acme/queries/personal%3Adays', { [`${AT}/query/personal%3Adays`]: { ...days, query: { ...days.query, sql: 'SELECT 1;\nSELECT 2' } } })
+  await editorOf(page)
+  await later(400)
+  expect(page.of('/binds', 'POST')).toEqual([])
+  expect((await editorOf(page)).contentDOM.querySelector('.is-run')).toBeNull()
+})
+it('words that are picked to be copied raise no error, until they are run', async () => {
+  const { page } = await several({ [`POST ${AT}/queries/binds`]: () => refused(400, 'SQL_UNREADABLE', 'line 1: the SQL holds a quote that never ends', 'Close it.', { line: 1, column: 1, length: 2 }) }, 11, 27)
+  expect(page.text).not.toContain('never ends')
+  await page.press('Ctrl+Enter')
+  expect(page.text).toContain('line 3: the SQL holds a quote that never ends')
+  expect(page.of('/rows', 'POST')).toEqual([])
+})
+it('a refused statement says its line in the box, marks the word, and leaves the cursor behind it', async () => {
+  const error = { code: 'NO_SUCH_COLUMN', message: 'line 1: regin: there is no such column (ORA-00904)', hint: 'See its columns.', at: { line: 1, column: 12, length: 5 } }
+  let now = told('ended', { how: 'failed', error })
+  const { page, editor } = await several({ [CURSOR]: () => now }, 40)
+  await page.fill(':region', 'EU')
+  await page.press('Ctrl+Enter')
+  await later(200)
+  expect(page.the('.error', 'NO_SUCH_COLUMN').textContent).toContain('line 3: regin: there is no such column (ORA-00904)')
+  expect(editor.contentDOM.querySelector('.sql-wrong')?.textContent).toBe('regin')
+  const { main } = editor.state.selection
+  expect([main.empty, editor.state.sliceDoc(0, main.head).endsWith('regin')]).toEqual([true, true])
+  now = said.rows.opened
+  await page.press('Ctrl+Enter')
+  await later(200)
+  expect(editor.contentDOM.querySelector('.sql-wrong')).toBeNull()
+  expect(page.all('.error')).toEqual([])
+})
+it.each([
+  ['lines over it move it', 0, '-- one\n', 'line 4: regin: ', 'regin'],
+  ['a change of it leaves the line it had, and no mark', 13, 'x', 'line 3: regin: ', undefined],
+])('a text that is typed in while its statement runs: %s', async (_name, from, insert, said, word) => {
+  let now = told('opening')
+  const { page, editor } = await several({ [CURSOR]: () => now }, 11, 27)
+  await page.press('Ctrl+Enter')
+  await settled()
+  editor.dispatch({ changes: { from, insert } })
+  now = told('ended', { how: 'failed', error: { code: 'NO_SUCH_COLUMN', message: 'line 1: regin: there is no such column', hint: '', at: { line: 1, column: 12, length: 5 } } })
+  await later(3000)
+  expect(page.the('.error', 'NO_SUCH_COLUMN').textContent).toContain(said)
+  expect(editor.contentDOM.querySelector('.sql-wrong')?.textContent).toBe(word)
+})
+// "the last" is what the box has marked: an answer for a statement before it is told, and marks nothing
+const LATE = { how: 'failed', error: { code: 'NO_SUCH_COLUMN', message: 'line 2: region: there is no such column', hint: '', at: { line: 2, column: 19, length: 6 } } } as const
+it('a refusal that comes while another statement is on its way marks nothing in that one', async () => {
+  let now = told('opening')
+  const { page, editor } = await several({ [CURSOR]: () => now })
+  await page.fill(':region', 'EU')
+  await page.press('Ctrl+Enter')
+  await settled()
+  let answer: (said: object) => void = () => undefined
+  page.answers[`POST ${ONE}/rows`] = () => new Promise((done) => { answer = done })
+  page.answers[`${AT}/cursors/D`] = said.rows.opened
+  editor.dispatch({ selection: { anchor: 0 } })
+  await later(400)
+  await page.press('Ctrl+Enter')
+  now = told('ended', LATE)
+  await later(3000)
+  expect(page.the('.error', 'NO_SUCH_COLUMN').textContent).toContain('line 4: region: ') // where it was asked
+  expect(editor.contentDOM.querySelector('.sql-wrong')).toBeNull()
+  answer({ ...said.begun, started: 'D' })
+  await later(200)
+  expect([editor.contentDOM.querySelector('.sql-wrong'), page.all('.error')]).toEqual([null, []])
+  expect(page.text).toContain('from app, statement 1')
+})
+it('a key pressed while a statement is on its way sends nothing, and its refusal is marked', async () => {
+  let answer: (said: object) => void = () => undefined
+  const { page, editor } = await several({ [`POST ${ONE}/rows`]: () => new Promise((done) => { answer = done }), [CURSOR]: told('ended', LATE) })
+  await page.fill(':region', 'EU')
+  await page.press('Ctrl+Enter')
+  editor.dispatch({ selection: { anchor: 0 } })
+  await later(400)
+  await page.press('Ctrl+Enter')
+  expect(page.of('/rows', 'POST')).toHaveLength(1)
+  answer({ ...said.begun, started: 'C' })
+  await later(200)
+  expect(editor.contentDOM.querySelector('.sql-wrong')?.textContent).toBe('region')
+})
+it('nor while the question about production stands open for that one', async () => {
+  let now = told('opening')
+  const { page, editor } = await several({ [CURSOR]: () => now })
+  await page.fill(':region', 'EU')
+  await page.press('Ctrl+Enter')
+  await settled()
+  page.answers[`POST ${ONE}/rows`] = said.asks
+  await page.fill('Profile', 'app-prod')
+  editor.dispatch({ selection: { anchor: 0 } })
+  await later(400)
+  await page.press('Ctrl+Enter')
+  expect(page.all('dialog')).toHaveLength(1)
+  now = told('ended', LATE)
+  await later(3000)
+  expect(page.the('.error', 'NO_SUCH_COLUMN').textContent).toContain('line 4: region: ')
+  expect(editor.contentDOM.querySelector('.sql-wrong')).toBeNull()
+  // what was asked about is the last still: its own refusal is marked
+  page.answers[`POST ${ONE}/rows`] = refused(400, 'READ_ONLY_SQL', 'line 1: 1: no', '', { line: 1, column: 8, length: 1 })
+  await page.press('Enter')
+  await settled()
+  expect(editor.contentDOM.querySelector('.sql-wrong')?.textContent).toBe('1')
+})
+it('a refusal before a cursor opens is placed too, and one of all the text keeps its line', async () => {
+  const page = await edit({ ...served(said.rows.opened).answers, [`POST ${ONE}/rows`]: refused(400, 'READ_ONLY_SQL', 'line 2: the SQL reads a sequence', 'Leave it out.', { line: 2, column: 2, length: 9 }) })
+  await write(page, 'SELECT\n s.nextval')
+  await page.press('Ctrl+Enter')
+  await settled()
+  expect(page.the('.error', 'READ_ONLY_SQL').textContent).toContain('line 2: the SQL reads a sequence')
+  expect((await editorOf(page)).contentDOM.querySelector('.sql-wrong')?.textContent).toBe('s.nextval')
+})
+it('F6 goes to the rows and back to the box', async () => {
+  const { page } = await runs()
+  const editor = await editorOf(page)
+  editor.focus()
+  await page.press('F6')
+  expect(document.activeElement).toBe(page.the('[role=grid]', ''))
+  await page.press('F6')
+  expect(editor.hasFocus).toBe(true)
+})
+it('and says so when there are none yet', async () => {
+  const page = await edit(served(said.rows.opened).answers)
+  ;(await editorOf(page)).focus()
+  await page.press('F6')
+  expect(page.text).toContain('No rows to go to yet')
+})
+it('or when the last run gave none', async () => {
+  const { page } = await runs(told('ended', LATE))
+  ;(await editorOf(page)).focus()
+  await page.press('F6')
+  expect(page.text).toContain('No rows to go to yet')
+})
+it('the keys of the box stand under it: those that do something there', async () => {
+  const keys = (page: ShownPage) => page.all('.sql-keys').map((line) => [...line.querySelectorAll('.keys')].map((one) => [...one.children].map((key) => key.textContent).join('+')))
+  let page = await edit(served(said.rows.opened).answers)
+  await editorOf(page)
+  expect(keys(page)).toEqual([['Ctrl+Enter', 'Ctrl+/', 'Ctrl+]', 'Ctrl+[', 'F6', 'Tab']])
+  expect(page.all('.sql-keys .keys[aria-hidden]')).toEqual([]) // no button beside them says them
+  close()
+  page = await open('/l/acme/queries/personal%3Adays', { [`${AT}/query/personal%3Adays`]: said.query['personal:days'] })
+  await editorOf(page)
+  expect(keys(page)).toEqual([]) // it is only read
+  close()
+  page = await open('/l/acme/queries', LIBRARY)
+  await page.press('Alt+N')
+  await editorOf(page)
+  expect(keys(page)).toEqual([['Ctrl+/', 'Ctrl+]', 'Ctrl+[', 'Tab']])
+})
+it('a text is read as the engine that is picked for it has it', async () => {
+  const page = await open('/l/acme/queries', LIBRARY)
+  await page.press('Alt+N')
+  await page.fill('Engine', 'sqlite')
+  await write(page, 'SELECT [order by]')
+  const words = async () => [...(await editorOf(page)).contentDOM.querySelectorAll('.sql-word')].map((one) => one.textContent)
+  expect(await words()).toEqual(['SELECT']) // the rest is a name there
+  await page.fill('Engine', 'oracle')
+  await settled()
+  expect(await words()).toEqual(['SELECT', 'order', 'by'])
 })
 it('no profile on the engine says how to add one', async () => {
   const page = await open('/l/acme/queries/other', { [`${AT}/query/other`]: said.query.other })

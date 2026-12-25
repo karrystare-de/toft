@@ -1,7 +1,9 @@
-// SQL in the editor: its words, texts, numbers, binds and comments in colours. It only colours: what
-// a piece is decides nothing, and the server reads the text itself.
-import { type EditorState, StateField, type Text } from '@codemirror/state'
+// SQL in the editor: its words, texts, numbers, binds and comments in colours, and its statements.
+// What a piece is decides nothing but its colour: the server reads the text itself.
+import { StateEffect, StateField, type Text } from '@codemirror/state'
 import { Decoration, type DecorationSet, EditorView } from '@codemirror/view'
+import { type Statement, statementsOf } from './statements'
+import { type Token, tokensOf } from './tokens'
 
 type Kind = 'word' | 'text' | 'number' | 'bind' | 'comment'
 interface Piece { from: number; to: number; kind: Kind }
@@ -14,25 +16,28 @@ const WORDS = `
   then timestamp to trunc true unbounded union using values when where window with
 `.trim().split(/\s+/)
 const IS_WORD = new Set(WORDS)
-const PIECE = new RegExp([
-  String.raw`(?<comment>--[^\n]*|/\*[\s\S]*?(?:\*/|$))`,
-  String.raw`(?<text>'(?:[^']|'')*(?:'|$))`,
-  String.raw`(?<named>"[^"\n]*(?:"|$))`, // a name in quotes: no word, and no bind in it
-  String.raw`(?<bind>%\([A-Za-z_]\w*\)s|(?<!:):[A-Za-z_][\w$#]*)`,
-  String.raw`(?<number>\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b)`,
-  String.raw`(?<word>[A-Za-z_][\w$#]*)`,
-].join('|'), 'g')
-/** A longer text is not coloured: all of it is read again at each letter. */
+const BIND = /%\([A-Za-z_]\w*\)s|(?<!:):[A-Za-z_][\w$#]*/y
+const NUMBER = /\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/y
+/** A longer text is not coloured, and no statement of it is marked: all of it is read again at each
+ * letter. */
 export const COLOURED_MAX = 100_000
 
 /** The pieces of `sql` that have a colour, in order. */
-export function piecesOf(sql: string): Piece[] {
+export function piecesOf(sql: string, engine: string, tokens: readonly Token[] = tokensOf(sql, engine)): Piece[] {
   const found: Piece[] = []
-  for (const { 0: its, index: from, groups } of sql.matchAll(PIECE)) {
-    const { comment, text, bind, number, word } = groups ?? {}
-    const kind = comment ? 'comment' : text ? 'text' : bind ? 'bind' : number ? 'number'
-      : word && IS_WORD.has(word.toLowerCase()) ? 'word' : null
-    if (kind) found.push({ from, to: from + its.length, kind })
+  let past = 0 // a bind and a number are several parts, which are one piece
+  const add = (from: number, to: number, kind: Kind): void => { found.push({ from, to: past = to, kind }) }
+  const end = (what: RegExp, from: number): number => {
+    what.lastIndex = from
+    return what.test(sql) ? what.lastIndex : 0
+  }
+  for (const { kind, from, to } of tokens) {
+    if (from < past || kind === 'name') continue
+    if (kind === 'other') {
+      const [bind, number] = [end(BIND, from), end(NUMBER, from)]
+      if (bind || number) add(from, bind || number, bind ? 'bind' : 'number')
+    } else if (kind !== 'word') add(from, to, kind === 'string' ? 'text' : kind)
+    else if (IS_WORD.has(sql.slice(from, to).toLowerCase())) add(from, to, kind)
   }
   return found
 }
@@ -41,13 +46,31 @@ const mark = (kind: Kind) => Decoration.mark({ class: `sql-${kind}` })
 const MARKS: Record<Kind, Decoration> = {
   word: mark('word'), text: mark('text'), number: mark('number'), bind: mark('bind'), comment: mark('comment'),
 }
-const marksOf = (doc: Text): DecorationSet =>
-  (doc.length > COLOURED_MAX ? Decoration.none
-    : Decoration.set(piecesOf(doc.toString()).map(({ from, to, kind }) => MARKS[kind].range(from, to))))
-const colours = StateField.define<DecorationSet>({
-  create: ({ doc }: EditorState) => marksOf(doc),
-  update: (was, { docChanged, newDoc }) => (docChanged ? marksOf(newDoc) : was),
-  provide: (field) => EditorView.decorations.from(field),
+
+/** The engine whose SQL the text is. */
+export const writtenFor = StateEffect.define<string>()
+interface Read {
+  engine: string
+  colours: DecorationSet
+  /** Null when the text is too long to be cut at each letter. */
+  statements: readonly Statement[] | null
+}
+function readingOf(doc: Text, engine: string): Read {
+  if (doc.length > COLOURED_MAX) return { engine, colours: Decoration.none, statements: null }
+  const sql = doc.toString()
+  const tokens = tokensOf(sql, engine)
+  return {
+    engine, statements: statementsOf(sql, engine, tokens),
+    colours: Decoration.set(piecesOf(sql, engine, tokens).map(({ from, to, kind }) => MARKS[kind].range(from, to))),
+  }
+}
+export const read = StateField.define<Read>({
+  create: ({ doc }) => readingOf(doc, ''),
+  update(was, { docChanged, effects, newDoc }) {
+    const engine = effects.reduce((now, effect) => (effect.is(writtenFor) ? effect.value : now), was.engine)
+    return docChanged || engine !== was.engine ? readingOf(newDoc, engine) : was
+  },
+  provide: (field) => EditorView.decorations.from(field, ({ colours }) => colours),
 })
 
 // It is as high as its text, between two bounds; the page says the higher one (`--sql-most`).
@@ -63,6 +86,11 @@ const look = EditorView.theme({
   '.sql-number': { color: '#8a4b00' },
   '.sql-bind': { color: '#5338b0', fontWeight: '600' },
   '.sql-comment': { color: '#6a6c72' },
+  '.cm-line.is-run': { backgroundColor: '#f6f8fd' },
+  '.cm-gutterElement.is-run': { boxShadow: 'inset -3px 0 var(--accent)', color: 'var(--ink)', fontWeight: '600' },
+  '.cm-gutterElement.is-wrong': { backgroundColor: '#fdecec', color: 'var(--bad)', fontWeight: '600' },
+  '.sql-wrong': { backgroundColor: '#fbd9d5', borderRadius: '2px', textDecoration: 'underline wavy var(--bad)', textDecorationSkipInk: 'none', textUnderlineOffset: '3px' },
+  '.sql-wrong, .sql-wrong *': { color: '#8e1b10' },
 })
 
-export const sql = [look, colours]
+export const sql = (engine: string) => [look, read.init(({ doc }) => readingOf(doc, engine))]

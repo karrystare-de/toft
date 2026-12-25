@@ -13,7 +13,11 @@ new. A file has one schema, `main`; DDL is the SQL SQLite keeps for each object.
 A query's rows (`SqliteRows`) are typed by what the rows hold, as SQLite keeps any value in
 any column: the query is read once first for each column's storage classes, so it runs
 twice. Integers are int64, integers and reals float64, text text, blobs bytes; a column of
-mixed classes is read as text (SQLITE_MIXED_TYPES). Ported from debox (dc3289409f21,
+mixed classes is read as text (SQLITE_MIXED_TYPES).
+
+A text SQLite cannot read is told by its line and its word (`refused.py`).
+
+Ported from debox (dc3289409f21,
 src/debox/modules/database/types/sqlite/: adapter.py, catalog.py, extract.py).
 """
 
@@ -33,9 +37,11 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.interrupts import unbroken
 from toft.core.scoped_paths import OutsidePath
 from toft.core.shell import word
+from toft.core.sql_text import SQLITE, without_end
 from toft_db import rows as arrow
 from toft_db.engines import Access, DbObject, TableColumn, fetch_size
 from toft_db.errors import Refusal, refused
+from toft_db.types.sqlite.faults import refused_sql
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -136,9 +142,11 @@ def _connect(
     try:
         conn.execute("PRAGMA query_only = ON")
         conn.set_authorizer(_refuse_changes)  # a plain PRAGMA turns query_only off
-    except sqlite3.Error as exc:
-        conn.close()
-        raise _refused(profile, exc) from None
+    except BaseException as exc:
+        conn.close()  # after a Ctrl-C too: an open file can't be moved on Windows
+        if isinstance(exc, sqlite3.Error):
+            raise _refused(profile, exc) from None
+        raise
     return conn
 
 
@@ -155,13 +163,16 @@ class SqliteRows:
     ) -> None:
         self._watch = _Watch(database, profile)
         self._binds = dict(binds)
-        self._sql = sql.rstrip().rstrip(";")
+        self._sql = without_end(sql, SQLITE)
         self._conn: sqlite3.Connection | None = _connect(database, profile, any_thread=True)
         try:
             self._names = self._named()
         except sqlite3.Error as exc:
-            self.close()
-            raise self._watch.failed(exc) from None
+            try:
+                wrong = refused_sql(self._conn, profile, exc, self._sql)
+            finally:  # it asks SQLite more, and a Ctrl-C may end that
+                self.close()
+            raise self._watch.failed(wrong or exc) from None
         except BaseException:
             self.close()
             raise
@@ -181,7 +192,7 @@ class SqliteRows:
         done = False
         try:
             select, columns = self._typed(first, warnings)
-            yield arrow.columns_batch(columns)
+            yield arrow.columns_batch(columns, self._sql, SQLITE)
             cur, size = self._conn.execute(select, self._binds), fetch_size(FETCH_ROWS, first)
             while fetched := cur.fetchmany(size):
                 yield arrow.batch_of(fetched, columns)
@@ -201,13 +212,11 @@ class SqliteRows:
     def _named(self) -> list[str]:
         """The query's column names as it gives them: read from a subquery, SQLite renames
         a second `id` to `id:1`, so a duplicate would pass unseen (DUPLICATE_COLUMNS)."""
-        import pyarrow as pa
-
         assert self._conn is not None
         described = self._conn.execute(self._sql, self._binds)
         names = [d[0] for d in described.description or ()]
         described.close()
-        arrow.schema_of([arrow.ResultColumn(n, pa.null()) for n in names])
+        arrow.refuse_twice(names, self._sql, SQLITE)
         return names
 
     def _typed(

@@ -49,6 +49,7 @@ _NO_CALCULATION = re.compile(r"""(?:argument types '|function call ")[-+*/]\("""
 _TOO_FINE = "Needed scale "
 _TOO_LARGE = "Out of Range Error: Overflow in "  # of a calculation or a sum: the numbers follow
 NUMBER_OVERFLOW = "NUMBER_OVERFLOW"
+_AS_DATA = " Error: {"  # between an error's kind and its data
 
 _JSON_PATH = re.compile(r"(JSON path error)\b.*", re.DOTALL)
 # How SQL writes a text or a long number, and what is passed over to find one: a comment, a
@@ -124,9 +125,6 @@ _CHANGES_NOTHING = (
 )
 
 
-_END = re.compile(r"[;\s]+$")
-
-
 def single_select(con: Statements, sql: str, *, code: str = READ_ONLY_SQL) -> None:
     """Refuse anything but exactly one SELECT, with `code` (the caller's: READ_ONLY_SQL for
     a fetch, INVALID_RULES for a rule). Blank SQL is refused before it is parsed; a parse
@@ -154,12 +152,6 @@ def single_select(con: Statements, sql: str, *, code: str = READ_ONLY_SQL) -> No
         why = f"the SQL holds {len(types)} statements ({', '.join(types)}): only one SELECT may run"
     hint = (_LIST_THE_VALUES if "MULTI" in types else "") + _ONE_SELECT
     raise HandlerError(ErrorCategory.INVALID_INPUT, code, why, hint)
-
-
-def without_end(sql: str) -> str:
-    """`sql` without the `;` and the white space a person ends it with: toft puts brackets round
-    a query, and none holds a `;`."""
-    return _END.sub("", sql)
 
 
 def names_written(con: Statements, sql: str) -> frozenset[str]:
@@ -277,7 +269,7 @@ def sql_error(
     failure while a result streams comes as Arrow's OSError: it names DuckDB's kind instead,
     when that is on the allowlist."""
     kind = type(exc).__name__
-    words = str(exc)
+    words = words_of(exc)
     for raised in raises:
         if words == f"Invalid Input Error: {raised.message}":
             return HandlerError(
@@ -327,6 +319,26 @@ def sql_error(
     )
 
 
+def data_of(exc: BaseException) -> dict[str, Any]:
+    """A DuckDB error as data, from a connection that gives it so (`sandboxed`'s `errors_as_data`):
+    `exception_message`, `position` (bytes of UTF-8, from 0) and `location` when it knows a place,
+    `name` for some of the names it doesn't know, each a text. {} for an error in words."""
+    _, _, data = str(exc).partition(_AS_DATA)
+    try:
+        read = json.loads(f"{{{data}") if data else None
+    except (ValueError, RecursionError):
+        return {}
+    return read if isinstance(read, dict) else {}
+
+
+def words_of(exc: BaseException) -> str:
+    """DuckDB's message of an error (`Binder Error: ...`), the same from a connection that gives
+    its errors as data."""
+    words = data_of(exc).get("exception_message")
+    kind = str(exc).partition(_AS_DATA)[0]
+    return str(exc) if words is None else f"{kind} Error: {words}"
+
+
 def calculation_hint(words: str) -> str | None:
     """What to do when DuckDB's `words` are that `+ - * /` don't take the types they were given;
     None when they say something else."""
@@ -363,11 +375,14 @@ def sandboxed[C: Running](
     temp: Path | None,
     allowed: Sequence[Path] = (),
     files: Sequence[Path] = (),
+    *,
+    errors_as_data: bool = False,
 ) -> Stoppable[C]:
     """A new connection from `connect` (the driver's, for a database in memory), locked in by
     `sandbox_statements` before anything else runs on it; closed again if a SET fails or Ctrl-C
     comes. The caller closes it. Every DuckDB of toft's is opened here, so all have the same
-    lock.
+    lock. `errors_as_data`: its errors come as `data_of` reads them, for a caller who says where
+    in a person's SQL one is.
 
     It is opened on its `Stoppable`'s own thread too. DuckDB looks for Python modules as it
     begins: it drops a Ctrl-C raised in one, and makes one raised in a SET its own error."""
@@ -375,6 +390,8 @@ def sandboxed[C: Running](
 
     def lock_in(_: Any) -> None:
         held._con = con = connect()
+        if errors_as_data:  # before the lock, which refuses every SET
+            con.execute("SET errors_as_json = true")
         for statement in sandbox_statements(allowed, temp, files):
             con.execute(statement)
 

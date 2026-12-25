@@ -37,6 +37,7 @@ from toft.core.sql_text import (
     UnendedSql,
     bind_label,
     has_stray_percent,
+    placed,
     sql_tokens,
     sql_words,
 )
@@ -67,15 +68,17 @@ def screen_sql(sql: str, platform: str) -> None:
     try:
         tokens = list(sql_tokens(sql, platform))
     except UnendedSql as exc:
-        raise read_only_sql(f"the SQL holds {exc.what} that never ends") from None
+        error = read_only_sql(f"the SQL holds {exc.what} that never ends")
+        raise placed(error, sql, platform, exc.start) from None
     code = [t for t in tokens if t.kind != "comment"]
-    _refuse_first(code, platform)
+    _refuse_first(code, sql, platform)
     if platform == ORACLE:
         _refuse_plsql([t.text if t.kind == "word" else None for t in code], "the SQL")
         for comment in (t for t in tokens if t.kind == "comment"):
             _refuse_plsql(sql_words(comment.text, platform), "a comment in the SQL")
-    if any(_advances(t, platform) for t in code):
-        raise read_only_sql("the SQL reads a sequence's NEXTVAL, which advances the sequence")
+    if advances := next((t for t in code if _advances(t, platform)), None):
+        error = read_only_sql("the SQL reads a sequence's NEXTVAL, which advances the sequence")
+        raise placed(error, sql, platform, advances.start, with_word=False)
 
 
 def validate_binds(binds: Mapping[str, Any], *, sql: str | None, platform: str) -> None:
@@ -101,7 +104,7 @@ def validate_binds(binds: Mapping[str, Any], *, sql: str | None, platform: str) 
         raise _invalid(*STRAY_PERCENT)
 
 
-def _refuse_first(code: list[SqlToken], platform: str) -> None:
+def _refuse_first(code: list[SqlToken], sql: str, platform: str) -> None:
     first = next((t for t in code if t.text != "("), None)
     starts = _STARTS.get(platform, _DEFAULT_STARTS)
     if first is None:
@@ -109,7 +112,8 @@ def _refuse_first(code: list[SqlToken], platform: str) -> None:
     if first.kind != "word" or first.text not in starts:
         named = first.kind == "word" and first.text in _STATEMENTS
         said = f"starts with {first.text}" if named else "is not a query"
-        raise read_only_sql(f"the SQL {said}: only a query ({' or '.join(starts)} ...) may run")
+        error = read_only_sql(f"the SQL {said}: only a query ({' or '.join(starts)} ...) may run")
+        raise placed(error, sql, platform, first.start, with_word=False)
 
 
 def _refuse_plsql(words: Sequence[str | None], where: str) -> None:

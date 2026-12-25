@@ -17,6 +17,7 @@ whether its cursor was closed before its rows ran out."""
 from __future__ import annotations
 
 import contextlib
+import re
 import types
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
@@ -78,6 +79,23 @@ class OracleError(Exception):
 
 class OracleDatabaseError(OracleError):
     pass
+
+
+@dataclass(frozen=True)
+class OracleFault:
+    """oracledb's `_Error`, the one argument of an error of its own: the message, and `offset`,
+    the place in the SQL it is about (thin mode gives the rows read there when it has none)."""
+
+    message: str
+    offset: int = 0
+
+    def __str__(self) -> str:
+        return self.message
+
+
+def refused_at(message: str, sql: str, word: str) -> OracleDatabaseError:
+    """The error of a server that could not read `sql` at `word`: Oracle counts bytes, from 0."""
+    return OracleDatabaseError(OracleFault(message, len(sql[: sql.rindex(word)].encode())))
 
 
 @dataclass
@@ -275,11 +293,31 @@ class OracleCursor:
 
 
 class PgError(Exception):
-    """psycopg.Error, with the server's `sqlstate` (None for a failure to connect)."""
+    """psycopg.Error, with the server's `sqlstate` (None for a failure to connect). An error
+    about a query's `word` says where that stands in what was sent (`diag`)."""
 
-    def __init__(self, message: str, sqlstate: str | None = None) -> None:
+    def __init__(self, message: str, sqlstate: str | None = None, word: str | None = None) -> None:
         super().__init__(message)
         self.sqlstate = sqlstate
+        self.word = word
+        self.diag = types.SimpleNamespace(statement_position=None)
+
+
+def sent(name: str, sql: str, params: Mapping[str, Any] | None) -> str:
+    """What psycopg sends to declare the cursor `name` for `sql`: with binds, each one is `$1`,
+    `$2`, ... by its first use, and `%%` is one `%`."""
+    if params is not None:
+        order: list[str] = []
+
+        def number(found: re.Match[str]) -> str:
+            if found[0] == "%%":
+                return "%"
+            if found[1] not in order:
+                order.append(found[1])
+            return f"${order.index(found[1]) + 1}"
+
+        sql = re.sub(r"%%|%\((\w+)\)[sbt]", number, sql)
+    return f'DECLARE "{name}" CURSOR FOR {sql}'
 
 
 class PgOperationalError(PgError):
@@ -485,6 +523,9 @@ class PgServerCursor:
         conn.queries.append((f"DECLARE {self.name} CURSOR FOR {sql}", params))
         for words, error in server.fail.items():
             if words in sql:
+                if isinstance(error, PgError) and error.word is not None:
+                    at = sent(self.name, sql, params).rindex(error.word)
+                    error.diag.statement_position = str(at + 1)
                 raise error
         result = server.queries[sql]
         self._ran = Ran(sql, dict(params or {}), options={

@@ -11,7 +11,7 @@ from typing import Any, Self
 
 from toft.contracts.issue import Issue
 from toft.contracts.schema import enum_of, field_of, located_items, refuse_other_version
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import ErrorCategory
 
 RESULT_SCHEMA_VERSION = 1
 
@@ -74,7 +74,7 @@ class ExecutionResult:
         if self.status is not Status.FAILED:
             return self
         e = self.errors[0] if self.errors else failed_without_error(self.operation, self.run_id)
-        raise HandlerError(e.category or ErrorCategory.INTERNAL, e.code, e.message, e.hint)
+        raise e.to_error()
 
     def to_dict(self) -> dict[str, Any]:
         return {
