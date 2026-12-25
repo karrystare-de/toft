@@ -8,8 +8,9 @@ answered by the `Route` that takes it, in that level's session. Tornado reads an
 A file comes and goes in parts (`toft.console.transfers`): the call that stores one begins as soon
 as the request says what it is, and reads it as it comes.
 
-The handler takes GET and POST, and no web socket. A handler for anything else, as ticket 48's
-JupyterLab will need, has to ask the guard first too: `_Handler.prepare` is where."""
+The handler takes GET and POST, and no web socket. A level's JupyterLab needs both more methods and
+web sockets, and has an address of its own for them, with a guard of its own (`toft.console.labs`):
+here is only the page that shows that address in a frame."""
 
 from __future__ import annotations
 
@@ -27,24 +28,27 @@ from collections import deque
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any, Literal
 
-from tornado.httpserver import HTTPServer
 from tornado.web import Application, RequestHandler, stream_request_body
 
 from toft import __version__
 from toft.console.cursors import Cursors, OpenIn
 from toft.console.doctors import Doctors
-from toft.console.guard import HERE, Guard, Refusal
+from toft.console.guard import Guard, Refusal
+from toft.console.labs import LAB, Labs
 from toft.console.leaving import Leaving
 from toft.console.levels import (
     Levels,
+    LevelSession,
     OpenCommands,
     OpenSession,
     bug,
     problem_shown,
     stopping,
 )
+from toft.console.listener import Listener, listen
 from toft.console.pages import Pages
 from toft.console.screens import ROUTES, Action, Asked, Place, Route
 from toft.console.sizes import Sizes
@@ -52,7 +56,9 @@ from toft.console.starts import Starts
 from toft.console.tidy import Tidy
 from toft.console.transfers import PART, SAID_MAX, SENT, Coming, Going, page_left, part_of
 from toft.contracts import Issue
+from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.jupyter import Server as JupyterLab
 from toft.core.personal import PERSONAL
 
 API = "/api/"
@@ -64,11 +70,13 @@ SAFE_INT = 2**53 - 1  # the largest whole number a browser reads exactly
 QUERY_FIELDS = 50
 
 # nothing but the console's own files: no inline script or style, no other site's page around it,
-# and nowhere to send anything. A page shows one thing inside itself, a PDF of the library in the
-# browser's own viewer, so it may frame the addresses that serve nothing else (`FRAMED`).
+# and nowhere to send anything. A page shows two things inside itself, a PDF of the library in the
+# browser's own viewer and a level's JupyterLab, so it may frame the addresses that serve nothing
+# else: `FRAMED`, and `LAB`, whose page has a policy of its own (`toft.console.labs`).
 POLICY = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
-    "font-src 'self'; connect-src 'self'; frame-src {origin}" + FRAMED + "; base-uri 'none'; "
+    "font-src 'self'; connect-src 'self'; frame-src {origin}" + FRAMED + " {origin}" + LAB + "; "
+    "base-uri 'none'; "
     "form-action 'none'; frame-ancestors 'none'"
 )
 HEADERS = {
@@ -182,7 +190,7 @@ class Console:
         unkept: Callable[[str, str, Issue], None] = _nothing,
     ) -> None:
         self.pages, self.selected, self.limits, self.routes = pages, selected, limits, routes
-        self._socket = _listen()
+        self._socket = listen()
         self.address: tuple[str, int] = self._socket.getsockname()
         self.guard = Guard(self.address[1])
         self.toft = toft  # what a command line starts with, as the owner types it
@@ -192,11 +200,13 @@ class Console:
         self.cursors = Cursors(open_in)
         self.sizes = Sizes(open_reader)
         self.doctors = Doctors(open_passing, open_commands)
+        self.began = stamp(datetime.now(UTC))
         self.environment = environment  # what every session of it was given, else None
         self.large = Room(limits.large)
         self.tidy = tidy  # what it does by itself once it answers
         # each try is a session, and there may be many: they leave no record of themselves
         self.leaving = Leaving(open_passing, unkept)
+        self.labs = Labs(self.guard, pages, limits.connections, limits.wait_s, self._reach)
         self._open_reader = open_reader
         self.link_used: Callable[[], None] = _nothing
         self.answering: set[asyncio.Task[Any]] = set()  # the requests that have no answer yet
@@ -234,7 +244,7 @@ class Console:
             log_function=lambda handler: None,  # an address may hold a token
             policy=POLICY.format(origin=self.origin),
         )
-        server = _Server(
+        server = Listener(
             application,
             most=self.limits.connections,
             max_body_size=self.limits.body,
@@ -251,12 +261,14 @@ class Console:
                 await self._stopped.wait()
             finally:
                 server.stop()
+                self.labs.stop()
                 by = time.monotonic() + self.limits.close_s
                 self.close()  # an interrupt awaits nothing more, so this waits here
                 if self.answering:
                     await asyncio.wait(self.answering, timeout=LAST_ANSWERS_S)
                 # a page that left just now has its text here only since then
                 self.leaving.closed(max(by, time.monotonic() + LAST_ANSWERS_S))
+                await self.labs.closed()
                 await server.close_all_connections()
 
     def stop(self) -> None:
@@ -280,6 +292,17 @@ class Console:
         for one in beside:
             one.closed(by)
 
+    async def _reach(self, level: str) -> JupyterLab | None:
+        """The level's running JupyterLab, with the token that lets the console in; None when none
+        runs."""
+
+        def work(session: LevelSession) -> JupyterLab | None:
+            found: JupyterLab | None = session.read("notebook.reach").raise_for_error().value
+            return found
+
+        nobody_leaves: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        return await self.levels.apart(level, work, nobody_leaves)
+
     @contextmanager
     def _held(self, level: str) -> Iterator[None]:
         """The level is one call's alone: what the console does by itself opens no session there,
@@ -301,21 +324,11 @@ class Console:
             self.sizes,
             self.doctors,
             self.environment,
+            self.began,
             self.leaving,
             lambda: self._held(level),
             untidied=self.tidy.failed.get(level) if self.tidy is not None else None,
         )
-
-
-def _listen() -> socket.socket:
-    """A socket on this machine's own address only, on a port the system picks."""
-    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    if sys.platform == "win32":  # else another program could listen on the same port
-        listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-    listener.setblocking(False)
-    listener.bind((HERE, 0))
-    listener.listen(128)
-    return listener
 
 
 @contextmanager
@@ -353,25 +366,6 @@ def _woken_by_signals(loop: asyncio.AbstractEventLoop) -> Iterator[None]:
         finally:
             signal.set_wakeup_fd(before)
             loop.remove_reader(woken)
-
-
-class _Server(HTTPServer):
-    """Tornado's server, with only `most` connections at once."""
-
-    def initialize(self, *args: Any, most: int, **kwargs: Any) -> None:
-        super().initialize(*args, **kwargs)
-        self._most, self._now = most, 0
-
-    def handle_stream(self, stream: Any, address: Any) -> None:
-        if self._now >= self._most:
-            stream.close()
-            return
-        self._now += 1
-        super().handle_stream(stream, address)
-
-    def on_close(self, server_conn: object) -> None:
-        self._now -= 1
-        super().on_close(server_conn)
 
 
 def _error(status: ErrorCategory, code: str, message: str, hint: str) -> HandlerError:
@@ -579,12 +573,28 @@ class _Handler(RequestHandler):
             await self._give()
         elif path.startswith(API):
             await self._answer(self._asked)
+        elif path.startswith(LAB):
+            await self._lab(path.removeprefix(LAB))
         elif path == "/" or path.startswith(APP_PATHS):
             await self._send(*self.console.pages.index)
         elif path in self.console.pages.files:
             await self._send(*self.console.pages.files[path])
         else:
             await self._fail(NOT_THERE)
+
+    async def _lab(self, named: str) -> None:
+        """The page around a level's JupyterLab, which may show that one address alone."""
+        parts = _parts(named)
+        if len(parts) != 1 or not parts[0]:
+            await self._fail(NOT_THERE)
+            return
+        try:
+            page, policy = await self.console.labs.page(parts[0])
+        except HandlerError as exc:
+            await self._fail(exc)
+            return
+        self.set_header("Content-Security-Policy", policy)
+        await self._send(page, "text/html")
 
     async def post(self) -> None:
         if self._sends:

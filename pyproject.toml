@@ -42,6 +42,7 @@ main = [
 notebook = [
     "ipykernel>=6.29,<8",
     "jupyterlab>=4.4,<5",
+    "psutil>=5.9,<8",  # which processes a kernel started: whether a job of its cell runs
 ]
 # Everything the checks and the tests need: `uv sync --all-packages --extra all`, never
 # --all-extras, which would install what every kit of the toolkit needs too (the toolkit

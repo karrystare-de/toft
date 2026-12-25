@@ -128,6 +128,19 @@ def test_the_cases_call_every_allowed_function():
     assert sorted(set(FUNCTIONS) - called) == []
 
 
+def test_a_function_is_a_condition_when_duckdb_says_it_gives_a_boolean(con):
+    """One that is not marked so would be let through where it names no column: always false."""
+    marked = {name for name, function in FUNCTIONS.items() if function.condition}
+    calls = [n for expr, _ in CASES for n in ast.walk(ast.parse(expr, mode="eval"))]
+    boolean = set()
+    for call in (n for n in calls if isinstance(n, ast.Call)):
+        made = to_sql(ast.unparse(call), COLUMNS)
+        (type_,) = con.execute(f"SELECT typeof({made.sql}) FROM t").fetchall()[0]
+        if type_ == "BOOLEAN":
+            boolean.add(call.func.id)
+    assert boolean == marked
+
+
 def test_a_scalar_variable_is_bound_never_written(con):
     since = date(2026, 3, 1)
     compiled = to_sql("d >= :since and code == :code", COLUMNS, variables=_kinds("since", "code"))

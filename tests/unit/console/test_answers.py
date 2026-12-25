@@ -1138,8 +1138,45 @@ def daily_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any
         }
 
 
+def notebooks_of(browser: Browser, start_job, machine, monkeypatch) -> dict[str, Any]:
+    """What is said of a level's JupyterLab: none runs, one does, one gives no answer now, one was
+    stopped, and none can; and beside a notebook that is open there: no session, and one with a
+    job that runs and one cancelled, and another one in VS Code."""
+    at = "/api/levels/acme/"
+
+    def get(path: str) -> Any:
+        return browser.get(at + path).json()
+
+    folder = toft_home() / "tenants/acme/files/notebooks"
+    said = {"none": get("notebooks"), "alone": get("notebooks/beside?notebook=a.ipynb")}
+    with Session("acme", "dev") as s:
+        s.dispatch("notebook.start").raise_for_error()
+        began = datetime(2026, 12, 22, 8, 12, tzinfo=UTC).timestamp()
+        os.utime(toft_home() / "tenants/acme/temp/notebook/jpserver-77.json", (began, began))
+        said["running"] = get("notebooks")
+        machine.jupyter.silent.add(77)
+        said["silent"] = get("notebooks")
+        machine.jupyter.silent.clear()
+        s.dispatch("notebook.stop").raise_for_error()
+        said["stopped"] = get("notebooks")
+    machine.missing.add("jupyterlab")
+    said["not_installed"] = get("notebooks")
+    opened = []
+    for notebook in ("q3/orders.ipynb", "load <b>2.ipynb"):
+        monkeypatch.setenv("JPY_SESSION_NAME", str(folder / notebook))
+        opened.append(Session("acme", "dev"))
+    monkeypatch.delenv("JPY_SESSION_NAME")
+    with opened[0] as mine, opened[1] as other:
+        cancelled, _ = start_job(mine), start_job(mine)
+        mine.dispatch("runs.cancel", run_id=cancelled.run_id).raise_for_error()
+        start_job(other)
+        said["beside"] = get("notebooks/beside?notebook=q3/orders.ipynb")
+    text = json.dumps(said).replace(json.dumps(str(folder))[1:-1], "/home/me/toft/notebooks")
+    return json.loads(text.replace("notebooks\\\\", "notebooks/").replace("q3\\\\", "q3/"))
+
+
 @pytest.fixture
-def answers(tmp_path, start_job, gone_session, monkeypatch) -> dict[str, Any]:
+def answers(tmp_path, start_job, gone_session, monkeypatch, notebook_machine) -> dict[str, Any]:
     """What the console answers of a level with a run of each kind."""
     make_tenants("acme", "old")
     with TenantCommands() as commands:
@@ -1206,7 +1243,9 @@ def answers(tmp_path, start_job, gone_session, monkeypatch) -> dict[str, Any]:
                 "library": library_of(browser, tmp_path / "files"),
                 "pipelines": pipelines_of(),
                 "vault": vault_of(tmp_path / "vault"),
-                "use": used_here(browser),  # the last, so the other ids stay as they were
+                # the last, so the other ids stay as they were
+                "notebooks": notebooks_of(browser, start_job, notebook_machine, monkeypatch),
+                "use": used_here(browser),
             }
         )
 

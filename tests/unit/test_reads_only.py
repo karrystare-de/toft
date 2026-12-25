@@ -79,6 +79,8 @@ CASES: dict[str, dict[str, Any] | str] = {
     "docs.versions": {"doc": "{document}"},
     "httpapi.connector_schema": {"platform": "http"},
     "mail.connector_schema": {"platform": "owa"},
+    "notebook.list": {},
+    "notebook.reach": {},
     "pipeline.diff": {"name": "daily", "a": 1, "b": 2},
     "pipeline.list": {},
     "pipeline.load": {"name": "daily"},
@@ -111,6 +113,7 @@ CASES: dict[str, dict[str, Any] | str] = {
         "operation": "db.fetch_one",
         "params": {"profile": "app", "sql": "SELECT 1"},
     },
+    "sessions.jobs": {"token": "{session}"},
     "sessions.list": {},
     "sessions.waiting_jobs": {},
     "sessions.running_job": "a child of runs.show and runs.log",
@@ -250,7 +253,7 @@ def _filled(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator
         ids["design"] = made_design
         ids["initiative"] = billing
         ids |= {"library_file": added.artifacts[0], "file": str(paper)}
-        yield ids | {"run": made.run_id, "job": job.run_id}
+        yield ids | {"run": made.run_id, "job": job.run_id, "session": str(s.token)}
 
 
 def contents() -> dict[str, Any]:

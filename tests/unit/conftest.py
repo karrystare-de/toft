@@ -181,10 +181,14 @@ class FakeJupyter:
     line, folder, variables and config file), every stop, and what the next start does:
     answer (the default), exit at once writing `log` first, or never answer (`hang`). A
     start reading no config (`JUPYTER_NO_CONFIG`) makes the blank config folder jupyter_core
-    makes, in its process's temporary folder."""
+    makes, in its process's temporary folder. A server in `silent` gives no answer, and its
+    process goes on; one in `crashed` gives none as its process is gone."""
 
     starts: list[dict[str, Any]] = field(default_factory=list)
     stopped: list[int] = field(default_factory=list)
+    silent: set[int] = field(default_factory=set)
+    crashed: set[int] = field(default_factory=set)
+    ended: list[int] = field(default_factory=list)  # those whose process was ended
     exit_code: int | None = None  # the next start exits with it instead of answering
     log: str = ""  # what the next start writes to its log
     interrupt: bool = False  # the next start's wait() is stopped by Ctrl-C
@@ -220,10 +224,30 @@ class FakeJupyter:
         return Process(pid, interrupt=self.interrupt)
 
     def alive(self, server: jupyter.Server) -> bool:
-        return server.pid not in self.stopped
+        return self.started(server.pid) != "" and server.pid not in self.silent
 
     def shutdown(self, server: jupyter.Server) -> None:
+        if server.pid in self.silent:
+            raise TimeoutError("timed out")
+        if self.started(server.pid) == "":
+            raise ConnectionRefusedError("nobody listens there")
         self.stopped.append(server.pid)
+
+    def started(self, pid: int) -> str:
+        gone = {*self.stopped, *self.crashed, *self.ended}
+        return "" if pid in gone or pid >= self.next_pid else f"process {pid} began"
+
+    def liveness(self, process: ProcessIdentity) -> Liveness:
+        now = self.started(process.pid)
+        if not now or process.started not in ("", now):
+            return Liveness.GONE
+        return Liveness.RUNNING if process.started else Liveness.UNKNOWN
+
+    def end(self, process: ProcessIdentity) -> bool:
+        if self.liveness(process) is not Liveness.RUNNING:
+            return False
+        self.ended.append(process.pid)
+        return True
 
 
 @dataclass

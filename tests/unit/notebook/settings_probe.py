@@ -18,6 +18,7 @@ paths.ENV_CONFIG_PATH.insert(0, sys.argv[1])
 
 from jupyter_core.application import JupyterApp  # noqa: E402
 from jupyter_server.serverapp import ServerApp  # noqa: E402
+from jupyter_server.services.kernels.kernelmanager import AsyncMappingKernelManager  # noqa: E402
 from jupyterlab.labapp import LabApp  # noqa: E402
 
 GUARDS = (
@@ -49,6 +50,8 @@ settings = {name: getattr(server, name) for name in GUARDS}
 for name in CLASSES:
     cls = getattr(server, name)
     settings[name] = f"{cls.__module__}.{cls.__qualname__}"
+kernels = AsyncMappingKernelManager(config=server.config)  # what a server without a gateway has
+settings["kernel_manager_class"] = kernels.kernel_manager_class
 identity = server.identity_provider_class(config=server.config)  # the config, parsed
 token = identity.token
 settings |= {

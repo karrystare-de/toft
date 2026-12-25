@@ -195,13 +195,14 @@ Writer = Callable[[list[str], str], str]
 @dataclass(frozen=True)
 class Function:
     """One function of the language: how many arguments it takes (`most` None: any number),
-    the argument that must be a literal (its index and kind), and its SQL: the DuckDB name it
-    is renamed to, a `Writer`, or None for its own name."""
+    the argument that must be a literal (its index and kind), its SQL: the DuckDB name it
+    is renamed to, a `Writer`, or None for its own name; and whether it gives true or false."""
 
     least: int
     most: int | None
     sql: str | Writer | None = None
     literal: tuple[int, _Literal] | None = None
+    condition: bool = False
 
 
 def _case(args: list[str], _: str) -> str:
@@ -228,9 +229,9 @@ FUNCTIONS: dict[str, Function] = {
     "concat": Function(1, None),
     "length": Function(1, 1),
     "substr": Function(2, 3),
-    "starts_with": Function(2, 2),
-    "ends_with": Function(2, 2),
-    "contains": Function(2, 2),
+    "starts_with": Function(2, 2, condition=True),
+    "ends_with": Function(2, 2, condition=True),
+    "contains": Function(2, 2, condition=True),
     "slice": Function(3, 3, "array_slice"),
     # numbers
     "round": Function(1, 2),
@@ -270,8 +271,8 @@ FUNCTIONS: dict[str, Function] = {
     "case": Function(2, None, _case),
     "coalesce": Function(1, None),
     "nullif": Function(2, 2),
-    "between": Function(3, 3, lambda a, _: f"({a[0]} BETWEEN {a[1]} AND {a[2]})"),
-    "is_null": Function(1, 1, lambda a, _: f"({a[0]} IS NULL)"),
+    "between": Function(3, 3, lambda a, _: f"({a[0]} BETWEEN {a[1]} AND {a[2]})", condition=True),
+    "is_null": Function(1, 1, lambda a, _: f"({a[0]} IS NULL)", condition=True),
     # hashing
     "md5": Function(1, 1),
     "sha256": Function(1, 1),
@@ -280,7 +281,7 @@ FUNCTIONS: dict[str, Function] = {
     "to_json": Function(1, 1),
     "parse_json": Function(1, 1, "json"),
     # lists (and `slice`)
-    "list_contains": Function(2, 2),
+    "list_contains": Function(2, 2, condition=True),
     "list_distinct": Function(1, 1),
     "len": Function(1, 1),
 }
@@ -368,8 +369,17 @@ class Expression:
 
     @property
     def texts(self) -> tuple[str, ...]:
-        """The text literals in it, each once. One may hold a value: no message repeats it."""
-        return tuple(dict.fromkeys(filter(None, map(_text, ast.walk(self.tree)))))
+        """The text literals in it that stand where a value may, each once, in the order they are
+        written: no unit, no type and no lookup's name. One may hold a value: no message
+        repeats it."""
+        words = {id(word) for node in ast.walk(self.tree) for word in _words_of(node)}
+        texts = [
+            node
+            for node in ast.walk(self.tree)
+            if isinstance(node, ast.Constant) and _text(node) and id(node) not in words
+        ]
+        texts.sort(key=lambda node: (node.lineno, node.col_offset))
+        return tuple(dict.fromkeys(node.value for node in texts))
 
     @property
     def columns(self) -> tuple[str, ...]:
@@ -388,6 +398,69 @@ class Expression:
         if isinstance(node, ast.Name):
             return self.marks.get((node.lineno, node.col_offset))
         return None
+
+    def constant_conditions(self, *, whole: bool = False) -> tuple[Expression, ...]:
+        """The conditions in it that are the same for each row, as they name no column, no variable
+        and no lookup: `'Unit price' > 5`, which compares a text. A condition is a comparison, a
+        call that gives true or false, and all that `and`, `or`, `not` and `case` take as one;
+        with `whole` it is one itself. Of one inside another only the outer is told."""
+        nodes = [self.tree]  # each before what it holds
+        for node in nodes:
+            nodes.extend(_parts(node))
+        naming: set[int] = set()
+        for node in reversed(nodes):
+            own = isinstance(node, ast.Name) or _is_lookup(node)
+            if own or any(id(part) in naming for part in _parts(node)):
+                naming.add(id(node))
+        found: list[Expression] = []
+        tested: set[int] = {id(self.tree)} if whole else set()
+        told: set[int] = set()
+        for node in nodes:
+            tested.update(map(id, _tested_by(node)))
+            inner = id(node) in told
+            constant = id(node) not in naming and (id(node) in tested or _is_condition(node))
+            if constant and not inner:
+                found.append(Expression(node, {}))
+            if constant or inner:
+                told.update(map(id, _parts(node)))
+        return tuple(found)
+
+
+def _parts(node: ast.expr) -> list[ast.expr]:
+    """The expressions that `node`, one the language has, is made of: all but a call's name."""
+    if isinstance(node, ast.Call):
+        return node.args
+    return [part for part in ast.iter_child_nodes(node) if isinstance(part, ast.expr)]
+
+
+def _words_of(node: ast.AST) -> list[ast.expr]:
+    """The arguments of a call that are words of the language or a name: a unit, a type, a format
+    or a lookup's name."""
+    if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
+        return []
+    if _is_lookup(node):
+        return node.args
+    word = FUNCTIONS[node.func.id].literal
+    return [] if word is None else node.args[word[0] : word[0] + 1]
+
+
+def _tested_by(node: ast.expr) -> list[ast.expr]:
+    """What `node` takes as true or false."""
+    if isinstance(node, ast.BoolOp):
+        return node.values
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        return [node.operand]
+    if isinstance(node, ast.Call) and not _is_lookup(node) and _called(node) == "case":
+        return node.args[: len(node.args) // 2 * 2 : 2]
+    return []
+
+
+def _is_condition(node: ast.expr) -> bool:
+    """Whether `node` gives true or false by itself: `and`, `or` and `not` do by what they take
+    (`_tested_by`)."""
+    if isinstance(node, ast.Call):
+        return not _is_lookup(node) and FUNCTIONS[_called(node)].condition
+    return isinstance(node, ast.Compare)
 
 
 # -- lookups ----------------------------------------------------------------------------------

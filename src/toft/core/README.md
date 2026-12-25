@@ -46,7 +46,7 @@ tenant a call runs in:
 | `sql.py` | What every DuckDB caller shares: `single_select` (one SELECT only, `READ_ONLY_SQL` else), `sql_error` (a DuckDB failure as `SQL_ERROR`: its words only when they are about the SQL, with `...` for the query's own texts and values, else its type), and `sandboxed`, which opens a connection through the driver's `connect` and locks it in with `sandbox_statements` (no file but its spill files, those in the folders allowed and the files named, no extension, no attached database; given no temp folder it spills nowhere). The connection it gives is a `Stoppable`: Ctrl-C stops its queries within a second, as nothing of DuckDB's runs on the main thread; closed, its thread has ended too. |
 | `sql_text.py` | A caller's own SQL as text: `sql_tokens` splits it as Oracle, PostgreSQL, SQLite or DuckDB does (`ORACLE`, `POSTGRES`, `SQLITE`, `DUCKDB`: words, quoted names, strings, comments), and `bind_names` gives the binds it declares outside strings, comments and quoted names (`:region`, or `%(region)s` on PostgreSQL). `SQL_UNREADABLE` for a quote or a comment that never ends, a bind with no plain name (`?`, `:1`, `%s`), and on PostgreSQL a `%` that is no bind in a text with binds (`has_stray_percent`, which db's own binds are held to too). `match_binds` holds a call's binds against the ones its SQL declares (`BIND_MISMATCH`), and `refuse_other_platform` a saved query's platform against its profile's (`ENGINE_MISMATCH`). |
 | `arrow.py` | An Arrow type rewritten part by part: `retyped` (each plain type in a list, map, struct or dictionary), `holds`, `inner_types`, `structs`, `is_list` and `is_list_view`. What a lake makes of a type, and what a pipeline step's file does, is said with it. `no_file_holds` names the first column of a type that no Parquet file has. |
-| `dsl.py` | The expression language of a pipeline step and of an `expect` rule (`amount >= 0 and status in ('open', 'paid')`), compiled to DuckDB SQL: `parse` (the syntax only: an `Expression`, with the `variables` and the `lookups` it names) and `to_sql`, of a text or of what `parse` gave (`Compiled`: the SQL and the variables it binds, by `VariableKind`), columns and variables matched to the caller's, calls to `FUNCTIONS` (a `Function` each: its arguments, its literal one, its SQL); a bad one is `ExpressionError` (`EXPRESSION_INVALID`). `AGGREGATES` and `WINDOW_FUNCTIONS` name what takes many rows, which no expression may call; `outer_call` reads one, `sum(price * qty)`, as its name and its arguments, for the pipeline's steps that have them. `variable_sql` is the SQL of one variable, for a text that is SQL already. See "Expressions". |
+| `dsl.py` | The expression language of a pipeline step and of an `expect` rule (`amount >= 0 and status in ('open', 'paid')`), compiled to DuckDB SQL: `parse` (the syntax only: an `Expression`, with the `variables` and the `lookups` it names, and the conditions in it that name nothing: `constant_conditions`) and `to_sql`, of a text or of what `parse` gave (`Compiled`: the SQL and the variables it binds, by `VariableKind`), columns and variables matched to the caller's, calls to `FUNCTIONS` (a `Function` each: its arguments, its literal one, its SQL); a bad one is `ExpressionError` (`EXPRESSION_INVALID`). `AGGREGATES` and `WINDOW_FUNCTIONS` name what takes many rows, which no expression may call; `outer_call` reads one, `sum(price * qty)`, as its name and its arguments, for the pipeline's steps that have them. `variable_sql` is the SQL of one variable, for a text that is SQL already. See "Expressions". |
 | `rules.py` | Quality rules (`RuleType`, `RuleLevel`): `parse_rules_toml` reads a file of `[[rules]]` tables (a TOML error names the file and the line), `load_rules` validates them (`INVALID_RULES`, naming the rule), `compile_rule` turns one into SQL over a view (a lake table's or a pipeline step's alike), `evaluate` runs them on a DuckDB connection into `Verdict`s (a rule that cannot run is a `RuleNotRun`, which names it by its place), `failed_rules`, `warned_rules` and `rule_places` pick the ones that failed and name them in a message with none of their own text, and `json_safe` makes sample rows JSON. It imports no driver. |
 
 ## Errors
@@ -861,7 +861,8 @@ print(paid.sql)  # ((upper(trim("status")) IN ('OPEN', 'PAID')) AND ("amount" >=
 
 - a column, by its name (`amount`), in plain letters: a look-alike letter, such as a
   fullwidth one, is refused, as Python would read it as another name;
-- text (`'paid'`), a number (`12`, `-2.5`, `1e6`) or `None`, which is SQL's NULL. There is no
+- text (`'paid'`, or `"paid"`: in quotes of either kind it is never a column's name), a number
+  (`12`, `-2.5`, `1e6`) or `None`, which is SQL's NULL. There is no
   `True` or `False`: a boolean column alone, or a comparison, is a condition. A number with
   more digits than it would keep is refused: `cast('0.12345678901234567890', 'decimal(38,20)')`
   keeps them all. In a contract that is stored already it is read as it always was, as Python's
@@ -884,6 +885,12 @@ attribute or index (`name.upper()`, `name[0]`), no lambda, no subquery and no ke
 argument. A function's name is written as the list has it: `TRIM(x)` is refused, with
 `trim` in its hint. An expression reads one row: what takes many, such as `sum` or `rank`, is for
 the pipeline's steps `group_by`, `pivot` and `window`, and refused here with the step in the hint.
+
+**A condition that names nothing** is the same for each row: `"Unit price" > 5` compares a text, and
+`1 == 1` two numbers. `parse` and `to_sql` take it, and `Expression.constant_conditions` gives each
+one: a comparison, a call that gives true or false (`Function.condition`), and what `and`, `or`,
+`not` and `case` take, that names no column, no variable and no lookup. A pipeline's steps refuse
+them, with the column's name in the hint. `dataset.check` and a contract take one as it is.
 
 | Group | Functions |
 |---|---|
