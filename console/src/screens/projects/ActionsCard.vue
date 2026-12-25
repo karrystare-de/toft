@@ -74,7 +74,7 @@ function pick(entry: More): void {
     </div>
     <p v-if="wrong" class="small project-bad" role="alert">A quote in the words for the test is not closed: close it, or take it out.</p>
     <div class="row">
-      <KeyButton act="build" :unavailable="why('storage.build')" @press="start('storage.build', 'Build')">Build</KeyButton>
+      <KeyButton alike :unavailable="why('storage.build')" @press="start('storage.build', 'Build')">Build</KeyButton>
       <KeyButton alike :unavailable="why('storage.project_update')" @press="emit('would', 'update')">Update from template…</KeyButton>
       <KeyButton act="reset" :unavailable="why('storage.project_reset') ?? inUse" @press="emit('would', 'reset')">Reset…</KeyButton>
       <MoreMenu :entries="MORE" :why="(entry) => why(entry.operation)" @pick="pick" />

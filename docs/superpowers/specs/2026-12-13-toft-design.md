@@ -8160,7 +8160,7 @@ key. A button says its act, not its key.
 - **What ends, deletes, discards or replaces something asks, or leaves an Undo**, at the first press:
   its letter is a harmless act's on another page. `HARMS` in that file names these acts, and a test
   presses each. What does neither has no key: empty the trash, prune backups, uninstall from a runtime,
-  undo a run on its own page, format a project, start a form over. Alt+C ends at once only what reads:
+  undo a run on its own page, format or build a project, start a form over. Alt+C ends at once only what reads:
   a job that looks through a table, a cursor.
 - **No box takes a yes for half a second** after what it asks can be read, by its key or by a click: the
   second of two quick presses was no answer. It counts anew when a dry run has said what it would do, and

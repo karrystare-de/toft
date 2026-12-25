@@ -375,20 +375,24 @@ describe('its files', () => {
 describe('its buttons', () => {
   it.each([
     ['Alt+L', 'storage.lint', {}], ['Alt+S', 'storage.test', {}], ['Alt+R', 'storage.run', { task: 'extract' }],
-    ['Alt+B', 'storage.build', {}], ['Alt+O', 'storage.open', {}],
-  ])('%s starts %s', async (keys, operation, more) => {
+    ['Alt+O', 'storage.open', {}], ['Format', 'storage.format', {}], ['Build', 'storage.build', {}],
+  ])('%s starts %s', async (how, operation, more) => {
     const { page, calls } = await show()
-    void page.press(keys) // both before the page has drawn that it is being started
-    await page.press(keys)
+    // these two write files at one press, and no Undo brings those back that were there: no key does it
+    const button = () => page.all('section[aria-label="What to do with it"] button').find((one) => one.textContent?.startsWith(how)) as HTMLElement
+    const press = () => (/^Alt/.test(how) ? page.press(how) : page.click(button()))
+    if (!/^Alt/.test(how)) expect(button().querySelector('.keys:not(.focused)'), how).toBeNull()
+    void press() // both before the page has drawn that it is being started
+    await press()
     expect(calls.started.map(({ operation: name, params }) => [name, params])).toEqual([[operation, { scope: 'scn-extract', ...more }]])
     expect(linesOf(page)[0]).toMatch(/^running: /)
     // a second press while it goes on starts nothing
-    await page.press(keys)
+    await press()
     expect(calls.started).toHaveLength(1)
     calls.end(operation)
     await later(1200)
     expect(linesOf(page)[0]).toMatch(/^succeeded: /)
-    await page.press(keys)
+    await press()
     expect(calls.started).toHaveLength(2)
   })
   it.each([['S', 'storage.sync'], ['L', 'storage.lock'], ['O', 'storage.outdated'], ['C', 'storage.context']])('More, then %s starts %s', async (letter, operation) => {
@@ -606,7 +610,7 @@ describe('its buttons', () => {
     await later(600)
     await page.press('Enter')
     calls.end('storage.approve_secrets', { status: 'cancelled', report: null })
-    await page.press('Alt+B')
+    await page.click(page.button('Build'))
     calls.end('storage.build', { status: 'interrupted', report: null })
     await later(1200)
     expect(linesOf(page)).toEqual(['interrupted: Build', 'cancelled: Approve secrets'])

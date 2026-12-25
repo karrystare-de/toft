@@ -87,7 +87,7 @@ export const ALONE = {
   // lakes, queries, pipelines
   rowsAndBack: 'F6', summarize: 'Alt+S', setContract: 'Alt+S', openBad: 'Alt+O',
   // projects and runtimes
-  lint: 'Alt+L', build: 'Alt+B', reset: 'Alt+W', approve: 'Alt+K',
+  lint: 'Alt+L', reset: 'Alt+W', approve: 'Alt+K',
   install: 'Alt+P', downloadAhead: 'Alt+L',
   // JupyterLab
   startLab: 'Alt+S', stopLab: 'Alt+P',
@@ -111,7 +111,8 @@ export const HANDED = ['search', 'capture', ...LEVELS, 'keys', 'intoLab'] as con
 
 /** Those that end, delete, discard or replace something. A letter is another act's on another page, and
  * a hand that is used to that one presses it here: so one press of these asks, or leaves an Undo. What
- * does neither has no key: empty the trash, prune backups, uninstall, undo a run on its page. */
+ * does neither has no key: empty the trash, prune backups, uninstall, undo a run on its page, format or
+ * build a project (its dist/ keeps no file that a new one takes the name of). */
 export const HARMS = [
   'remove', 'stop', 'restore', 'mine', 'other', 'discard', 'setPicked', 'carry', 'reset', 'stopLab',
   'approve', 'removePackage',
