@@ -406,6 +406,11 @@ def test_a_number_that_grew_too_large_is_said_to_be_so_without_it(words):
         assert SENTINEL not in e.message + str(e.hint) and "decimal" in str(e.hint)
 
 
+def test_a_value_that_says_so_is_no_number_that_grew_too_large():
+    words = "Conversion Error: Could not convert string 'Out of Range Error: Overflow in ' to INT32"
+    assert sql_error(ConversionException(words), "SELECT 1").code == "SQL_ERROR"
+
+
 @pytest.mark.parametrize(
     ("exc", "fixes"),
     [

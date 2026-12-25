@@ -11,7 +11,7 @@ import pytest
 
 from toft.core.dsl import AGGREGATES, WINDOW_FUNCTIONS
 
-from .stepping import both_refuse, same
+from .stepping import SECRET, all_refuse, both_refuse, same
 
 D = Decimal
 # as they come in: the days of both shops mixed, one day twice, and one with no amount
@@ -119,6 +119,48 @@ def test_a_running_product_and_mean_leave_out_what_has_no_logarithm(lakes):
     assert windowed(lakes, "cumprod(x)", late, order_by=["id"], per=None)[2] is None
 
 
+# -- refused ----------------------------------------------------------------------------------
+
+BY_DAY = {"order_by": ["day"], "outputs": {"n": "rank()"}}
+SHARE = {"column": "amount", "out": "part"}
+RATE = {"start": "id", "end": "day", "periods": 1, "out": "rate"}
+
+
+@pytest.mark.parametrize(
+    ("op", "args", "said"),
+    [
+        ("window", BY_DAY | {"order_by": []}, "`order_by` names no column"),
+        ("window", BY_DAY | {"order_by": [SECRET]}, "column 1 of `order_by` is none of its input"),
+        ("window", BY_DAY | {"per": [SECRET]}, "column 1 of `per` is none of its input's"),
+        ("window", BY_DAY | {"per": []}, "`per` names no column"),
+        ("window", BY_DAY | {"per": ["shop", "shop"]}, "columns 1 and 2 of `per` are the same"),
+        ("window", BY_DAY | {"descending": [True, False]}, "says 2 and `order_by` names 1"),
+        ("window", BY_DAY | {"outputs": {}}, "`outputs` names no column"),
+        (
+            "window",
+            BY_DAY | {"outputs": {"Day": "rank()"}},
+            "`outputs`, entry 1: another column has",
+        ),
+        ("window", BY_DAY | {"outputs": {"n": "rank()", "N": "rank()"}}, "of the same name"),
+        ("ratio_to_total", SHARE | {"column": SECRET}, "`column` is none of its input's"),
+        ("ratio_to_total", SHARE | {"per": [SECRET]}, "column 1 of `per` is none of its input's"),
+        ("ratio_to_total", SHARE | {"out": " "}, "`out`: no column can be called so"),
+        ("ratio_to_total", SHARE | {"out": "AMOUNT"}, "`out`: another column has that name"),
+        ("pct_change", SHARE | {"order_by": []}, "`order_by` names no column"),
+        ("pct_change", SHARE | {"order_by": [SECRET]}, "column 1 of `order_by` is none of its"),
+        ("pct_change", SHARE | {"order_by": ["day"], "column": SECRET}, "`column` is none of its"),
+        ("pct_change", SHARE | {"order_by": ["day"], "per": [SECRET]}, "column 1 of `per` is none"),
+        ("pct_change", SHARE | {"order_by": ["day"], "out": ""}, "`out`: no column can be"),
+        ("cagr", RATE | {"start": SECRET}, "`start` is none of its input's"),
+        ("cagr", RATE | {"end": SECRET}, "`end` is none of its input's"),
+        ("cagr", RATE | {"periods": SECRET}, "`periods` is none of its input's"),
+        ("cagr", RATE | {"out": ""}, "`out`: no column can be called so"),
+    ],
+)
+def test_wrong_args_are_refused_when_the_pipeline_is_saved_too(lakes, op, args, said):
+    assert said in all_refuse(lakes, DAYS, op, **args)
+
+
 # -- ratio_to_total ---------------------------------------------------------------------------
 
 
@@ -148,6 +190,9 @@ def test_a_ratio_needs_no_room_for_its_total(lakes):
     table = pa.table({"x": [2**63 - 1, 2**63 - 1]})
     got = same(lakes, table, "ratio_to_total", column="x", out="part")
     assert got["part"].to_pylist() == [0.5, 0.5]
+    floats = pa.table({"x": [1e300, -1e300, 1e-300]})  # the total is the last
+    for error in both_refuse(lakes, floats, "ratio_to_total", column="x", out="part"):
+        assert error.code == "NUMBER_OVERFLOW"
 
 
 # -- pct_change -------------------------------------------------------------------------------
@@ -160,6 +205,9 @@ def test_pct_change_first_row_null(lakes):
     assert got == {3: None, 5: None, 6: None, 1: 1 / 3, 2: None, 4: -1.25, 7: None}
     whole = by_id(same(lakes, DAYS, "pct_change", **args), "change")
     assert whole[2] is None and whole[3] == -0.85
+    debt = pa.table({"n": [1, 2, 3], "x": [-100, -50, 50]})  # the formula's, as the README says
+    got = lakes.pipeline.pct_change(debt, column="x", order_by=["n"], out="c")
+    assert got["c"].to_pylist() == [None, -0.5, -2.0]
 
 
 def test_a_change_from_nothing_is_null(lakes):
@@ -199,6 +247,7 @@ def test_cagr_of_no_period_is_null_and_a_written_one_is_refused(lakes):
             lakes, table, "cagr", start="a", end="b", periods=periods, out="rate"
         ):
             assert "`periods`" in error.message
-    tiny = pa.table({"a": [1e-300], "b": [1e300]})
-    for error in both_refuse(lakes, tiny, "cagr", start="a", end="b", periods=2, out="rate"):
-        assert error.code == "NUMBER_OVERFLOW"
+    for a, b in ((1e-300, 1e300), (1e300, 1e-300)):  # the last is no growth of -1, all of it lost
+        far = pa.table({"a": [a], "b": [b]})
+        for error in both_refuse(lakes, far, "cagr", start="a", end="b", periods=2, out="rate"):
+            assert error.code == "NUMBER_OVERFLOW"
