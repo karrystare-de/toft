@@ -17,7 +17,7 @@ from collections.abc import Sequence
 from urllib.parse import unquote, unquote_plus
 
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.redact import Scrubber, is_secret_name
+from toft.core.redact import SEPARATOR, Scrubber, is_secret_name
 
 DESCRIPTION_MAX = 2000
 TAG_MAX = 100
@@ -31,7 +31,7 @@ SECRET_MIN = 8  # a value after a secret's name shorter than this is no secret
 SECRET_PLAIN = 20  # one this long is a secret whatever its characters
 
 _PATTERNS = Scrubber()  # no values: only what looks like a secret by its shape
-_NAMED = re.compile(r"""(?P<name>[\w.-]{1,64})["']?[ \t]*[:=][ \t]*(?P<value>.*)""", re.S)
+_NAMED = re.compile(rf"(?P<name>[\w.-]{{1,64}}){SEPARATOR}(?P<value>.*)", re.S)
 _SCHEME = re.compile(r"(?:bearer|basic|token|digest)[ \t]+", re.IGNORECASE)
 
 
@@ -112,7 +112,7 @@ def looks_secret(text: str) -> bool:
 def secret_shaped(value: str) -> bool:
     """Whether a value after a secret's name looks like a secret: `SECRET_MIN` characters
     of two classes (lower, upper, digit, symbol), or `SECRET_PLAIN` in one word."""
-    text = _SCHEME.sub("", value.strip().strip("'\""), count=1).strip()
+    text = _SCHEME.sub("", value.strip().strip("'\"`"), count=1).strip()
     if " " in text or len(text) < SECRET_MIN:
         return False
     classes = sum(

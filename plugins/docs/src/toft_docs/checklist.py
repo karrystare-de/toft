@@ -25,7 +25,7 @@ from __future__ import annotations
 import re
 from bisect import bisect_left
 from collections import Counter
-from collections.abc import Callable, Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
 from hashlib import blake2b
@@ -196,16 +196,21 @@ class _Text:
             at += 1
         return "\n".join(lines).rstrip("\n \t")
 
+    def sections(self, title: str) -> Iterator[tuple[Heading, int]]:
+        """Each heading that says `title`, and the line that what stands under it ends before."""
+        for n, heading in enumerate(self.headings):
+            if _title(heading) == title:
+                after = (h.line for h in self.headings[n + 1 :] if h.level <= heading.level)
+                yield heading, next(after, len(self.lines))
+
     def plan(self) -> list[int]:
         """The lines that something may be put after, the best first: the last one of the plan, and
         its heading; the text's title, when it has no plan; the top (-1), and the end."""
-        for n, plan in enumerate(self.headings):
-            if _title(plan) == PLAN:
-                after = (h.line for h in self.headings[n + 1 :] if h.level <= plan.level)
-                last = next(after, len(self.lines)) - 1
-                while last >= plan.end and self.blank(last):
-                    last -= 1
-                return [last, plan.end - 1, -1, len(self.lines) - 1]
+        for plan, end in self.sections(PLAN):
+            last = end - 1
+            while last >= plan.end and self.blank(last):
+                last -= 1
+            return [last, plan.end - 1, -1, len(self.lines) - 1]
         for title in self.headings[:1]:  # the text's own, when nothing is before it
             if title.level == 1 and all(map(self.blank, range(title.line))):
                 return [title.end - 1, -1, len(self.lines) - 1]
@@ -427,6 +432,25 @@ _CLOSE = (
 
 def _holds(all_: Counter[str], some: Counter[str]) -> bool:
     return all(all_[one] >= many for one, many in some.items())
+
+
+def unticked_under(text: str, section: str) -> list[tuple[Unticked, str]]:
+    """The lines that are not ticked under each heading that says `section`, in any case, with
+    what else each says: its other paragraphs and the plain points under it."""
+    read = _Text(text)
+    places = [(heading.line, end) for heading, end in read.sections(_words(section))]
+    if not places:
+        return []
+    within = [False] * len(read.lines)
+    for start, end in places:
+        within[start:end] = [True] * (end - start)
+    found = []
+    for one in unticked(text):
+        if within[one.line - 1]:
+            _, _, more = read.chunk(read.boxed[one.line - 1], ()).partition("\n")
+            says = "\n".join(_outdent(line, _INSIDE) for line in more.split("\n")).strip("\n")
+            found.append((one, says))
+    return found
 
 
 def picked(text: str, lines: Iterable[int]) -> list[str]:

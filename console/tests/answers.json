@@ -335,7 +335,8 @@
         "classification": null,
         "purpose": null,
         "project": null,
-        "dry_run": false
+        "dry_run": false,
+        "id": null
       },
       "result": {
         "schema_version": 1,
@@ -588,7 +589,8 @@
         "classification": null,
         "purpose": null,
         "project": null,
-        "dry_run": false
+        "dry_run": false,
+        "id": null
       },
       "result": {
         "schema_version": 1,
@@ -1101,6 +1103,7 @@
           "created_at": "2026-12-22T14:00:00.000+00:00"
         }
       ],
+      "unfinished": [],
       "warnings": []
     },
     "superseded": {
@@ -1158,6 +1161,7 @@
           "created_at": "2026-12-22T14:00:00.000+00:00"
         }
       ],
+      "unfinished": [],
       "warnings": []
     }
   },
@@ -1183,7 +1187,7 @@
       },
       {
         "run_id": "01K00000000000000000000024",
-        "operation": "artifacts.set_stage",
+        "operation": "artifacts.describe",
         "level": "tenant",
         "status": "success",
         "started": "2026-12-22 14:00:00",
@@ -2880,6 +2884,7 @@
           "created_at": "2026-12-22T14:00:00.000+00:00"
         }
       ],
+      "unfinished": [],
       "warnings": []
     },
     "followed": {
@@ -8814,6 +8819,7 @@
       "template": "data pipeline",
       "stage": "designed",
       "latest": 3,
+      "edit": 3,
       "draft": false,
       "baseline": 2,
       "baseline_name": "agreed <with> the DBA",
@@ -8957,6 +8963,11 @@
           "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
         }
       ],
+      "questions": [],
+      "project_name": "orders-b-extract-b",
+      "project_kind": "component",
+      "unfinished_start": null,
+      "personal": [],
       "read_only": false,
       "warnings": []
     },
@@ -8991,6 +9002,7 @@
       "template": "system",
       "stage": "captured",
       "latest": 1,
+      "edit": 1,
       "draft": false,
       "baseline": null,
       "baseline_name": null,
@@ -9119,6 +9131,11 @@
           "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
         }
       ],
+      "questions": [],
+      "project_name": "personal-watermarks",
+      "project_kind": "component",
+      "unfinished_start": null,
+      "personal": [],
       "read_only": true,
       "warnings": []
     }
@@ -9666,6 +9683,7 @@
           "created_at": "2026-12-22T14:00:00.000+00:00"
         }
       ],
+      "unfinished": [],
       "warnings": []
     },
     "text": {
@@ -12999,6 +13017,581 @@
         }
       ],
       "more_others": 0,
+      "warnings": []
+    }
+  },
+  "starts": {
+    "kinds": [
+      "library",
+      "component",
+      "prototype",
+      "experiment",
+      "benchmark",
+      "script"
+    ],
+    "design": {
+      "id": "01K00000000000000000000212",
+      "title": "Refunds feed",
+      "template": "api",
+      "stage": "captured",
+      "latest": 1,
+      "edit": 1,
+      "draft": false,
+      "baseline": null,
+      "baseline_name": null,
+      "baseline_saved_at": null,
+      "baseline_at": null,
+      "since": null,
+      "ticked": 0,
+      "lines": 10,
+      "checklist": [
+        {
+          "line": 1,
+          "topic": "Security",
+          "text": "Every operation asks for permission",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 2,
+          "topic": "Security",
+          "text": "Errors carry no secrets",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 3,
+          "topic": "Security",
+          "text": "Input is refused by typed params",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 4,
+          "topic": "Failure handling",
+          "text": "Writes are idempotent",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 5,
+          "topic": "Failure handling",
+          "text": "Timeouts are documented",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 6,
+          "topic": "Contracts",
+          "text": "Schemas are versioned",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 7,
+          "topic": "Contracts",
+          "text": "Readers ignore unknown fields",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 8,
+          "topic": "Contracts",
+          "text": "A breaking change gets a new version",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 9,
+          "topic": "Operability",
+          "text": "Rate and error metrics",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 10,
+          "topic": "Operability",
+          "text": "Runbook written and linked",
+          "ticked_at": null,
+          "own": false
+        }
+      ],
+      "sections": [
+        {
+          "title": "Context",
+          "about": "What exists today, who it is for, and what it talks to."
+        },
+        {
+          "title": "Goals and non-goals",
+          "about": "What this must do, and what it deliberately will not."
+        },
+        {
+          "title": "Options",
+          "about": "At least two real options, compared on named criteria in the trade-off table."
+        },
+        {
+          "title": "Decision",
+          "about": "The option picked, why, and what would make you change it."
+        },
+        {
+          "title": "Interfaces and contracts",
+          "about": "Inputs, outputs and schemas, each with its version."
+        },
+        {
+          "title": "Endpoints",
+          "about": "Each operation: its name, its params, what it answers."
+        },
+        {
+          "title": "Errors and versioning",
+          "about": "The codes a caller can meet, and how a breaking change is made."
+        },
+        {
+          "title": "Diagrams",
+          "about": "Mermaid text; the drawing follows as you type."
+        },
+        {
+          "title": "Risks and failure modes",
+          "about": "What can fail, how you will notice, and what happens then."
+        },
+        {
+          "title": "Open questions",
+          "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+        }
+      ],
+      "questions": [
+        {
+          "line": 3,
+          "text": "Which <b>schema</b>?"
+        },
+        {
+          "line": 5,
+          "text": "UTC?"
+        }
+      ],
+      "project_name": "refunds-feed",
+      "project_kind": "component",
+      "unfinished_start": null,
+      "personal": [
+        {
+          "id": "personal:01K00000000000000000000213",
+          "type": "document",
+          "title": "What Ana <i>said</i>",
+          "name": "What Ana <i>said</i>"
+        },
+        {
+          "id": "personal:01K00000000000000000000214",
+          "type": "task",
+          "title": "Ask for a raise",
+          "name": "Ask for a raise"
+        }
+      ],
+      "read_only": false,
+      "warnings": []
+    },
+    "document": {
+      "id": "01K00000000000000000000212",
+      "title": "Refunds feed",
+      "kind": "design",
+      "fields": {
+        "stage": "captured"
+      },
+      "tags": [],
+      "description": null,
+      "level": "tenant",
+      "read_only": false,
+      "status": "active",
+      "restore_by": null,
+      "created_at": "2026-12-22T14:00:00.000+00:00",
+      "updated_at": "2026-12-22T14:00:00.000+00:00",
+      "version": 1,
+      "latest": 1,
+      "versions": 1,
+      "draft": false,
+      "draft_at": null,
+      "edit": 1,
+      "renamed": false,
+      "text": "## Open questions\n\n- [ ] Which <b>schema</b>?\n- [x] Who owns it\n- [ ] UTC?\n",
+      "warnings": []
+    },
+    "page": {
+      "artifact": {
+        "id": "01K00000000000000000000212",
+        "type": "document",
+        "kind": "design",
+        "module": "docs",
+        "name": "Refunds feed",
+        "made_in": "main",
+        "description": null,
+        "tags": [],
+        "classification": null,
+        "status": "active",
+        "superseded_by": null,
+        "archived_because": null,
+        "stage": "captured",
+        "unsorted": false,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "links_out": 2,
+        "links_in": 0
+      },
+      "superseded_by": null,
+      "links": [
+        {
+          "link": "-> references",
+          "direction": "->",
+          "type": "references",
+          "id": "personal:01K00000000000000000000213",
+          "end_type": "document",
+          "kind": "note",
+          "name": "personal:What Ana <i>said</i>",
+          "status": "active",
+          "link_id": "01K00000000000000000000215",
+          "written_by": "owner",
+          "created_at": "2026-12-22T14:00:00.000+00:00"
+        },
+        {
+          "link": "-> references",
+          "direction": "->",
+          "type": "references",
+          "id": "personal:01K00000000000000000000214",
+          "end_type": "task",
+          "kind": null,
+          "name": "personal:Ask for a raise",
+          "status": "active",
+          "link_id": "01K00000000000000000000216",
+          "written_by": "owner",
+          "created_at": "2026-12-22T14:00:00.000+00:00"
+        }
+      ],
+      "unfinished": [
+        {
+          "code": "QUESTIONS_OPEN",
+          "message": "2 open questions: “Which <b>schema</b>?”, “UTC?”",
+          "hint": "Answer them in its text, and tick them there: toft docs edit 01K00000000000000000000212"
+        },
+        {
+          "code": "CHECKLIST_OPEN",
+          "message": "10 lines of its review checklist are open: “Every operation asks for permission”, “Errors carry no secrets”, “Input is refused by typed params”, and 7 more",
+          "hint": "See them, and tick those that are done: toft docs design-show 01K00000000000000000000212"
+        }
+      ],
+      "warnings": []
+    },
+    "name_taken": {
+      "error": {
+        "code": "SCOPE_EXISTS",
+        "message": "scope 'orders-lake' exists",
+        "hint": "See it: toft storage show orders-lake, or pick a free name: orders-lake-2, orders-lake-3, orders-lake-4. (child run 01K00000000000000000000217)"
+      }
+    },
+    "name_invalid": {
+      "error": {
+        "code": "INVALID_NAME",
+        "message": "a segment of the scope name breaks the name rule",
+        "hint": "Names match ^[a-z0-9][a-z0-9_.-]{0,99}$ (lower-case letters, digits, `_`, `.` and `-`, starting with a letter or digit, at most 100 characters), don't end in a dot, and are not a Windows reserved name: con, prn, aux, nul, com0-9, com¹-³, lpt0-9, lpt¹-³, conin$, conout$ and clock$, in any case and with any extension. (child run 01K00000000000000000000218)"
+      }
+    },
+    "text_changed": {
+      "error": {
+        "code": "TEXT_CHANGED",
+        "message": "the design's text was changed since its open questions were read",
+        "hint": "See the lines they are on now: toft docs design-show 01K00000000000000000000212"
+      }
+    },
+    "started": {
+      "id": "01K00000000000000000000212",
+      "title": "Refunds feed",
+      "project": "refunds-feed",
+      "kind": "component",
+      "link": "implements",
+      "stage_was": "captured",
+      "stage": "building",
+      "tasks": [
+        {
+          "line": 5,
+          "title": "UTC?",
+          "id": "01K00000000000000000000222"
+        }
+      ],
+      "left_out": 1,
+      "initiatives": [],
+      "context": true,
+      "personal": [
+        {
+          "id": "personal:01K00000000000000000000213",
+          "type": "document",
+          "title": "What Ana <i>said</i>",
+          "name": "What Ana <i>said</i>"
+        }
+      ],
+      "personal_left_out": [
+        {
+          "id": "personal:01K00000000000000000000214",
+          "type": "task",
+          "title": "Ask for a raise",
+          "name": "Ask for a raise"
+        }
+      ],
+      "dry_run": false,
+      "project_id": "01K00000000000000000000220",
+      "undo": "01K00000000000000000000219",
+      "warnings": [
+        {
+          "code": "CHECKLIST_OPEN",
+          "message": "10 lines of its review checklist are open: “Every operation asks for permission”, “Errors carry no secrets”, “Input is refused by typed params”, and 7 more",
+          "hint": "See them, and tick those that are done: toft docs design-show 01K00000000000000000000212"
+        },
+        {
+          "code": "CONTEXT_PERSONAL_LEFT_OUT",
+          "message": "1 document or task of personal's linked to refunds-feed is not copied into the project's folder: “Ask for a raise”",
+          "hint": "Copy one there if you want it: toft storage context refunds-feed --bring \"Ask for a raise\""
+        }
+      ]
+    },
+    "started_page": {
+      "artifact": {
+        "id": "01K00000000000000000000212",
+        "type": "document",
+        "kind": "design",
+        "module": "docs",
+        "name": "Refunds feed",
+        "made_in": "main",
+        "description": null,
+        "tags": [],
+        "classification": null,
+        "status": "active",
+        "superseded_by": null,
+        "archived_because": null,
+        "stage": "building",
+        "unsorted": false,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "links_out": 2,
+        "links_in": 1
+      },
+      "superseded_by": null,
+      "links": [
+        {
+          "link": "-> references",
+          "direction": "->",
+          "type": "references",
+          "id": "personal:01K00000000000000000000213",
+          "end_type": "document",
+          "kind": "note",
+          "name": "personal:What Ana <i>said</i>",
+          "status": "active",
+          "link_id": "01K00000000000000000000215",
+          "written_by": "owner",
+          "created_at": "2026-12-22T14:00:00.000+00:00"
+        },
+        {
+          "link": "-> references",
+          "direction": "->",
+          "type": "references",
+          "id": "personal:01K00000000000000000000214",
+          "end_type": "task",
+          "kind": null,
+          "name": "personal:Ask for a raise",
+          "status": "active",
+          "link_id": "01K00000000000000000000216",
+          "written_by": "owner",
+          "created_at": "2026-12-22T14:00:00.000+00:00"
+        },
+        {
+          "link": "<- implements",
+          "direction": "<-",
+          "type": "implements",
+          "id": "01K00000000000000000000220",
+          "end_type": "project",
+          "kind": null,
+          "name": "refunds-feed",
+          "status": "active",
+          "link_id": "01K00000000000000000000221",
+          "written_by": "owner",
+          "created_at": "2026-12-22T14:00:00.000+00:00"
+        }
+      ],
+      "unfinished": [
+        {
+          "code": "QUESTIONS_OPEN",
+          "message": "2 open questions: “Which <b>schema</b>?”, “UTC?”",
+          "hint": "Answer them in its text, and tick them there: toft docs edit 01K00000000000000000000212"
+        },
+        {
+          "code": "CHECKLIST_OPEN",
+          "message": "10 lines of its review checklist are open: “Every operation asks for permission”, “Errors carry no secrets”, “Input is refused by typed params”, and 7 more",
+          "hint": "See them, and tick those that are done: toft docs design-show 01K00000000000000000000212"
+        }
+      ],
+      "warnings": []
+    },
+    "stopped": {
+      "id": "01K00000000000000000000212",
+      "title": "Refunds feed",
+      "template": "api",
+      "stage": "building",
+      "latest": 1,
+      "edit": 1,
+      "draft": false,
+      "baseline": null,
+      "baseline_name": null,
+      "baseline_saved_at": null,
+      "baseline_at": null,
+      "since": null,
+      "ticked": 0,
+      "lines": 10,
+      "checklist": [
+        {
+          "line": 1,
+          "topic": "Security",
+          "text": "Every operation asks for permission",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 2,
+          "topic": "Security",
+          "text": "Errors carry no secrets",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 3,
+          "topic": "Security",
+          "text": "Input is refused by typed params",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 4,
+          "topic": "Failure handling",
+          "text": "Writes are idempotent",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 5,
+          "topic": "Failure handling",
+          "text": "Timeouts are documented",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 6,
+          "topic": "Contracts",
+          "text": "Schemas are versioned",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 7,
+          "topic": "Contracts",
+          "text": "Readers ignore unknown fields",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 8,
+          "topic": "Contracts",
+          "text": "A breaking change gets a new version",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 9,
+          "topic": "Operability",
+          "text": "Rate and error metrics",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 10,
+          "topic": "Operability",
+          "text": "Runbook written and linked",
+          "ticked_at": null,
+          "own": false
+        }
+      ],
+      "sections": [
+        {
+          "title": "Context",
+          "about": "What exists today, who it is for, and what it talks to."
+        },
+        {
+          "title": "Goals and non-goals",
+          "about": "What this must do, and what it deliberately will not."
+        },
+        {
+          "title": "Options",
+          "about": "At least two real options, compared on named criteria in the trade-off table."
+        },
+        {
+          "title": "Decision",
+          "about": "The option picked, why, and what would make you change it."
+        },
+        {
+          "title": "Interfaces and contracts",
+          "about": "Inputs, outputs and schemas, each with its version."
+        },
+        {
+          "title": "Endpoints",
+          "about": "Each operation: its name, its params, what it answers."
+        },
+        {
+          "title": "Errors and versioning",
+          "about": "The codes a caller can meet, and how a breaking change is made."
+        },
+        {
+          "title": "Diagrams",
+          "about": "Mermaid text; the drawing follows as you type."
+        },
+        {
+          "title": "Risks and failure modes",
+          "about": "What can fail, how you will notice, and what happens then."
+        },
+        {
+          "title": "Open questions",
+          "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+        }
+      ],
+      "questions": [
+        {
+          "line": 3,
+          "text": "Which <b>schema</b>?"
+        },
+        {
+          "line": 5,
+          "text": "UTC?"
+        }
+      ],
+      "project_name": "refunds-feed",
+      "project_kind": "component",
+      "unfinished_start": {
+        "project": "refunds-feed",
+        "run_id": "01K00000000000000000000219",
+        "back": false,
+        "made": [
+          "the project refunds-feed",
+          "its link to the design",
+          "the design at building",
+          "1 task"
+        ]
+      },
+      "personal": [
+        {
+          "id": "personal:01K00000000000000000000213",
+          "type": "document",
+          "title": "What Ana <i>said</i>",
+          "name": "What Ana <i>said</i>"
+        },
+        {
+          "id": "personal:01K00000000000000000000214",
+          "type": "task",
+          "title": "Ask for a raise",
+          "name": "Ask for a raise"
+        }
+      ],
+      "read_only": false,
       "warnings": []
     }
   }
