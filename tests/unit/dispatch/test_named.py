@@ -9,7 +9,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Callable
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +20,7 @@ from toft.artifacts.owners import Register, Rename
 from toft.contracts import ExecutionResult
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.ids import new_id
 from toft.core.params import Params
 from toft.core.personal import level_name
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request
@@ -37,6 +38,7 @@ class BoxParams(Params):
     to: str = ""
     text: str | None = None
     theirs: str | None = None
+    quiet: bool = False
 
 
 class Box(Handler):
@@ -48,8 +50,9 @@ class Box(Handler):
     def on_handle(self, request: Request[BoxParams]) -> Outcome:
         p = request.params
         notes = NamedArtifacts(
-            self.context, "note", "NOTE_NOT_FOUND", "toft box list", personal_listing=p.theirs
-        )
+            self.context, "note", "NOTE_NOT_FOUND", "toft box list",
+            quiet=p.quiet, personal_listing=p.theirs,
+        )  # fmt: skip
         if p.act == "register":
             made = self.context.dispatch(
                 "artifacts.register", type="note", name=p.name, description=p.text
@@ -300,6 +303,58 @@ def test_one_archived_or_superseded_says_what_became_of_it(s):
     assert "is superseded" in message and f"toft artifacts get {old} shows" in hint
 
 
+def more_like(s, id_: str, count: int, *, named: bool, **changes: Any) -> list[str]:
+    """`count` more notes in the level's catalog, straight there: as `id_` is but for `changes`,
+    and each with a name of its own when `named`; their ids."""
+    with ArtifactCatalog.for_tenant(s.context) as catalog, catalog.transaction():
+        row = catalog.artifact(id_)
+        assert row is not None
+        ids = [new_id() for _ in range(count)]
+        for n, new in enumerate(ids):
+            name = f"{row.name}_{n}" if named else row.name
+            catalog.add(replace(row, id=new, name=name, name_key=name, **changes))
+    return ids
+
+
+ARCHIVED = {"status": "archived", "archived_because": "chosen", "stage": None}
+
+
+def test_of_the_archived_ones_of_a_name_the_one_changed_last_is_named(s):
+    """Whichever was made last: it is the one its owner put away last."""
+    id_ = do(s, "register", "orders")["id"]
+    later, sooner = "2099-01-02T00:00:00.000+00:00", "2099-01-01T00:00:00.000+00:00"
+    (last,) = more_like(s, id_, 1, named=False, **ARCHIVED, updated_at=later)
+    more_like(s, id_, 1, named=False, **ARCHIVED, updated_at=sooner)
+    ok(s.dispatch("artifacts.set_status", id=id_, status="archived"))
+    hint = refusal(s.dispatch("box.do", act="found", name="orders"))[1]
+    assert hint == f"Make it active again: toft artifacts set_status {last} active"
+
+
+def test_every_one_is_found_however_many_there_are(s):
+    """More than a listing for a person shows: the active one of a name that 150 archived ones,
+    changed after it, had, and each of 151 names."""
+    id_ = do(s, "register", "orders")["id"]
+    more_like(s, id_, 150, named=False, **ARCHIVED, updated_at="2099-01-01T00:00:00.000+00:00")
+    assert do(s, "found", "orders")["id"] == do(s, "active", "orders")["id"] == id_
+    more_like(s, id_, 150, named=True)
+    names = {"orders", *(f"orders_{n}" for n in range(150))}
+    assert set(do(s, "every")["names"]) == names
+
+
+@pytest.mark.parametrize(("quiet", "left"), [(False, 1), (True, 0)])
+def test_finding_leaves_its_run_unless_it_is_quiet(s, quiet, left):
+    do(s, "register", "orders")
+
+    def finds() -> int:
+        kept = ok(s.dispatch("runs.list", all=True, limit=1000)).report["runs"]
+        return sum(run["operation"] == "artifacts.find" for run in kept)
+
+    for act in ("found", "active", "every"):
+        before = finds()
+        ok(s.dispatch("box.do", act=act, name="orders", quiet=quiet))
+        assert finds() - before == left
+
+
 @pytest.mark.parametrize(
     "numbers, said", [([], ""), ([1], "1"), ([1, 2, 3, 5, 7, 8], "1-3, 5, 7-8")]
 )
@@ -394,6 +449,7 @@ def saved_queries(path: Path, id_: str, revs: int) -> None:
             catalog.keep(row, sha256=digest(sql), sql=sql)
 
 
+KEPT = {"pipeline": (PipelineCatalog, saved_pipelines), "query": (QueryCatalog, saved_queries)}
 # what makes each place a plugin's catalog tells a number in tell of `a`'s revision 1 alone
 FORGET = {
     "pipeline": {
@@ -419,10 +475,7 @@ FORGET = {
 def test_a_lost_revision_s_number_never_comes_to_mean_another_text(tmp_path, kind, left, number):
     """Whatever alone still tells of `a`'s revision 3 (`left`), the next one is no revision 3.
     `b` has had more, and that says nothing of `a`."""
-    catalog, keep = {
-        "pipeline": (PipelineCatalog, saved_pipelines),
-        "query": (QueryCatalog, saved_queries),
-    }[kind]
+    catalog, keep = KEPT[kind]
     path = tmp_path / "catalog.sqlite"
     keep(path, "a", 3), keep(path, "b", 5)
     with closing(sqlite3.connect(path)) as con, con:  # by hand, as something outside toft would
@@ -432,3 +485,17 @@ def test_a_lost_revision_s_number_never_comes_to_mean_another_text(tmp_path, kin
     with catalog(path) as found:
         numbers = [found.next_rev(id_) for id_ in ("a", "b", "never saved")]
     assert numbers == [number, 6, 1]
+
+
+@pytest.mark.parametrize("kind", FORGET)
+def test_a_number_below_1_says_nothing_of_the_next(tmp_path, kind):
+    """One a hand wrote, with SQLite's own CHECKs off."""
+    catalog, keep = KEPT[kind]
+    path = tmp_path / "catalog.sqlite"
+    keep(path, "a", 1)
+    with closing(sqlite3.connect(path)) as con, con:
+        con.execute("PRAGMA ignore_check_constraints = ON")
+        for forget in FORGET[kind].values():
+            con.execute(forget.replace("= 1 ", "= -4 ").replace("rev > 1", "rev > 0"))
+    with catalog(path) as found:
+        assert found.next_rev("a") == 1

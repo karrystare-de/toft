@@ -72,7 +72,6 @@ from toft_pipeline.touches import touched
 from toft_pipeline.validation import source_binds
 
 SHOWN_REVISIONS = 20  # of a pipeline, unless `show` is asked for more
-NOT_FOUND = "PIPELINE_NOT_FOUND"
 LIST = "toft artifacts find --type pipeline"  # the level's own
 LIST_PERSONAL = f"{LIST} --name {PREFIX}"
 # opens personal's catalog where it can be written, which brings it up to date
@@ -233,7 +232,7 @@ class SavedPipelines:
         self.context = context
         self.tenant = cast(TenantContext, context.tenant)  # every pipeline operation needs one
         self.named = NamedArtifacts(
-            context, ARTIFACT_TYPE, NOT_FOUND, LIST, personal_listing=LIST_PERSONAL
+            context, ARTIFACT_TYPE, "PIPELINE_NOT_FOUND", LIST, personal_listing=LIST_PERSONAL
         )
 
     # -- changes -----------------------------------------------------------------------------
@@ -414,10 +413,33 @@ class SavedPipelines:
             rows = catalog.every_latest() if catalog is not None else {}
             runs = catalog.every_recent_run(1) if catalog is not None else {}
             for pipeline in sorted(pipelines, key=lambda p: p.name.name):
-                line = _line(catalog, pipeline, *rows.get(pipeline.id, (None, None)))
+                line = self._line(catalog, pipeline, *rows.get(pipeline.id, (None, None)))
                 last = next(iter(runs.get(pipeline.id, ())), None)
                 lines.append(self._with_last_run(line, last, level.personal))
         return Listing(pipelines=tuple(lines), warnings=tuple(warnings))
+
+    def _line(
+        self,
+        catalog: PipelineCatalog | None,
+        pipeline: NamedArtifact,
+        latest: int | None,
+        row: RevisionRow | None,
+    ) -> PipelineLine:
+        problem = None
+        try:
+            if row is None:
+                raise self._no_latest(catalog, pipeline)
+            _refuse_by_columns(row, pipeline)
+        except HandlerError as exc:
+            problem = Issue.from_error(exc)
+        return PipelineLine(
+            id=pipeline.shown_id,
+            name=pipeline.name.shown,
+            rev=latest,
+            description=row.description if row is not None else None,
+            saved_at=row.saved_at if row is not None else None,
+            problem=problem,
+        )
 
     def _with_last_run(
         self, line: PipelineLine, run: LastRun | None, personal: bool
@@ -470,7 +492,7 @@ class SavedPipelines:
         with self._catalog(pipeline) as catalog:
             numbers = catalog.numbers(pipeline.id)
             if not numbers:
-                raise _no_latest(catalog, pipeline)
+                raise self._no_latest(catalog, pipeline)
             rows = catalog.revisions(pipeline.id, min(limit, len(numbers)))
             latest = catalog.latest(pipeline.id)
             loaded = None if latest is None else catalog.revision(pipeline.id, latest)
@@ -491,7 +513,7 @@ class SavedPipelines:
                 steps=() if document is None else tuple(map(_shown_step, document.shown_order())),
                 variables=() if document is None else _variables(document),
                 revisions=tuple(_revision_line(catalog, row, pipeline) for row in rows),
-                problem=None if loaded else Issue.from_error(_no_latest(catalog, pipeline)),
+                problem=None if loaded else Issue.from_error(self._no_latest(catalog, pipeline)),
             )
 
     def diff(self, name: str, a: int, b: int) -> PipelineDiff:
@@ -518,7 +540,7 @@ class SavedPipelines:
         personal = pipeline.name.personal
         catalog = level_catalog(PipelineCatalog, self.tenant, UPGRADE, personal=personal)
         if catalog is None:
-            raise _no_latest(None, pipeline)
+            raise self._no_latest(None, pipeline)
         return catalog
 
     def _revision(
@@ -531,10 +553,35 @@ class SavedPipelines:
             return row
         numbers = catalog.numbers(pipeline.id)
         if rev is None or not numbers:
-            raise _no_latest(catalog, pipeline)
+            raise self._no_latest(catalog, pipeline)
         raise self.named.not_found(
             f"the pipeline `{pipeline.name.shown}` has no revision {rev}",
             f"Its revisions: {ranges(numbers)}.",
+        )
+
+    def _no_latest(self, catalog: PipelineCatalog | None, pipeline: NamedArtifact) -> HandlerError:
+        """Why there is no revision to load by the pipeline's name: its first save has not
+        finished (nothing in `catalog` ever had a number for it), or something outside toft took
+        its latest revision, all of them, or the row that says which is the latest."""
+        if catalog is None or catalog.next_rev(pipeline.id) == 1:
+            return self.named.not_found(
+                f"the pipeline `{pipeline.name.shown}` has no revision: its first save has not "
+                "finished",
+                f"Save it again as {pipeline.where}, which completes it, or archive it: "
+                f"{pipeline.artifacts} set_status {pipeline.id} archived",
+            )
+        latest, numbers = catalog.latest(pipeline.id), catalog.numbers(pipeline.id)
+        if not numbers:
+            what = "all its revisions are gone"
+        elif latest is None:
+            what = "the record of its latest revision is lost"
+        else:
+            what = f"its latest revision, {latest}, is gone"
+        load = f"Load one by its number ({ranges(numbers)}). " if numbers else ""
+        return _corrupt(
+            f"the pipeline `{pipeline.name.shown}`: {what}",
+            f"Something outside toft changed its catalog. {load}Save its document again as "
+            f"{pipeline.where}, and that name loads it; or {_RESTORE}.",
         )
 
 
@@ -630,29 +677,6 @@ def ignored(name: str, rev: int, fields: Sequence[str]) -> tuple[Issue, ...]:
 # -- what a listing and a show say of one ------------------------------------------------------
 
 
-def _line(
-    catalog: PipelineCatalog | None,
-    pipeline: NamedArtifact,
-    latest: int | None,
-    row: RevisionRow | None,
-) -> PipelineLine:
-    problem = None
-    try:
-        if row is None:
-            raise _no_latest(catalog, pipeline)
-        _refuse_by_columns(row, pipeline)
-    except HandlerError as exc:
-        problem = Issue.from_error(exc)
-    return PipelineLine(
-        id=pipeline.shown_id,
-        name=pipeline.name.shown,
-        rev=latest,
-        description=row.description if row is not None else None,
-        saved_at=row.saved_at if row is not None else None,
-        problem=problem,
-    )
-
-
 def _refuse_by_columns(row: RevisionRow, pipeline: NamedArtifact) -> None:
     """Refuse a revision this toft can't load, as far as its columns tell: one of another
     schema version, or with an op this toft does not have."""
@@ -739,31 +763,3 @@ def _readable(
 
 def _corrupt(message: str, hint: str) -> HandlerError:
     return HandlerError(ErrorCategory.RESOURCE, "PIPELINE_CORRUPT", message, hint)
-
-
-def _no_latest(catalog: PipelineCatalog | None, pipeline: NamedArtifact) -> HandlerError:
-    """Why there is no revision to load by the pipeline's name: its first save has not
-    finished (nothing in `catalog` ever had a number for it), or something outside toft took
-    its latest revision, all of them, or the row that says which is the latest."""
-    if catalog is None or catalog.next_rev(pipeline.id) == 1:
-        return HandlerError(
-            ErrorCategory.NOT_FOUND,
-            NOT_FOUND,
-            f"the pipeline `{pipeline.name.shown}` has no revision: its first save has not "
-            "finished",
-            f"Save it again as {pipeline.where}, which completes it, or archive it: "
-            f"{pipeline.artifacts} set_status {pipeline.id} archived",
-        )
-    latest, numbers = catalog.latest(pipeline.id), catalog.numbers(pipeline.id)
-    if not numbers:
-        what = "all its revisions are gone"
-    elif latest is None:
-        what = "the record of its latest revision is lost"
-    else:
-        what = f"its latest revision, {latest}, is gone"
-    load = f"Load one by its number ({ranges(numbers)}). " if numbers else ""
-    return _corrupt(
-        f"the pipeline `{pipeline.name.shown}`: {what}",
-        f"Something outside toft changed its catalog. {load}Save its document again as "
-        f"{pipeline.where}, and that name loads it; or {_RESTORE}.",
-    )

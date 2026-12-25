@@ -277,12 +277,12 @@ class RevNumbers(NamedTuple):
 
 def next_rev(catalog: Catalog, id_: str, told: Iterable[RevNumbers]) -> int:
     """The number a new revision of `id_` takes: one more than any that its `catalog` tells of
-    (`told`: the latest's, each revision's, each run's), and 1 when it tells of none. So a number
-    whose row was lost never comes to mean another text. Asked in the transaction that keeps the
-    revision, two saves at once take two numbers."""
+    (`told`: the latest's, each revision's, each run's), and 1 when it tells of none, or of one
+    below 1, which only a hand writes. So a number whose row was lost never comes to mean another
+    text. Asked in the transaction that keeps the revision, two saves at once take two numbers."""
     each = [f"SELECT max({at.number}) AS rev FROM {at.table} WHERE {at.id} = ?" for at in told]
     found = catalog.one(
-        f"SELECT coalesce(max(rev), 0) AS last FROM ({' UNION ALL '.join(each)})",
+        f"SELECT max(0, coalesce(max(rev), 0)) AS last FROM ({' UNION ALL '.join(each)})",
         [id_] * len(each),
     )
     assert found is not None  # an aggregate gives one row

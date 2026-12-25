@@ -208,6 +208,8 @@ def test_a_first_save_that_fails_says_that_it_left_the_name_and_the_next_one_com
     line = listed(s)["orders"]
     assert line["rev"] is None
     assert "its first save has not finished" in problem(line, "PIPELINE_NOT_FOUND")
+    # which a command's exit code and the console's answer go by
+    assert load(s).errors[0].category is ErrorCategory.NOT_FOUND
     later = s.dispatch("pipeline.save", document=document("customers", "a > 2"))
     assert "again completes it" not in refused(later, "CATALOG_CONSTRAINT").hint
     assert ok(load(s, "customers"))["rev"] == 1  # what was there stays as it was
@@ -554,6 +556,18 @@ def test_a_lost_revision_s_number_is_not_used_again(s, known):
     if known != "revisions":
         edit("DELETE FROM revisions WHERE rev = 3")
     assert save(s, expr="amount > 9")["rev"] == 4
+
+
+def test_a_save_mends_a_pipeline_whose_latest_a_hand_put_below_1(s):
+    save(s)
+    with closing(sqlite3.connect(catalog_file())) as con, con:
+        con.execute("PRAGMA ignore_check_constraints = ON")
+        con.execute("DELETE FROM revisions")
+        con.execute("UPDATE pipelines SET latest = -4")
+    given = document(expr="amount > 2")
+    assert ok(s.dispatch("pipeline.save", document=given, dry_run=True))["rev"] == 1
+    assert ok(s.dispatch("pipeline.save", document=given))["rev"] == 1
+    assert ok(load(s))["rev"] == 1
 
 
 @pytest.mark.parametrize("column", ["description", "sha256", "saved_at", "ops", "document"])
