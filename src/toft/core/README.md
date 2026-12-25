@@ -991,6 +991,7 @@ between its parts, and `1.50` as `1.5`.
   that loses no digit is as DuckDB writes it, however long it is: `19.9900000000000000` is `19.99`,
   and `1.2345678901234567e5` is `123456.78901234567`. So where a pipeline stored, compared or hashed
   what `parse_json` gave before toft did this, it gets another text only where digits were lost.
+  (`json_get` gives these two as the text has them: the same number, written in another way.)
 - **A text that is no JSON** ends the step or the rule with `JSON_INVALID`, as for `json_get`, and is
   guarded in the same way: `case(json_valid(body), parse_json(body))`.
 - **A key that an object has twice** stays there twice: nothing is taken, so nothing is lost.
