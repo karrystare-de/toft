@@ -240,14 +240,37 @@ def test_json_flatten_goes_on_after_a_row_it_cannot_read(lakes):
     texts = ['{"a": 1', "", None, "null", '[{"b": 1}]', '"' + SECRET + '"', '{"a": 2}']
     table = bodies(*texts, '{"a": 3, "a": 4, "c": 5}', '{"a": {"d": 1, "d": 2}}')
     got = same(lakes, table, "json_flatten", column="body")
-    assert got.column_names == ["id", "body", "a", "c"]
+    assert got.column_names == ["id", "body", "a"]
     assert got["a"].to_pylist() == [None] * 6 + ["2", None, '{"d":1,"d":2}']
-    assert got["c"].to_pylist() == [None] * 9
     assert told(lakes, table, "json_flatten", column="body") == [
         ("valid_json", 2), ("json_object", 2), ("json_unique_keys", 1),
     ]  # fmt: skip
     deeper = told(lakes, table, "json_flatten", column="body", depth=2)
     assert deeper[2] == ("json_unique_keys", 2)
+
+
+@pytest.mark.parametrize(
+    ("unread", "depth"),
+    [
+        ('{"b": 1, "b": 2, "A": 3}', 1),
+        ('{"b": 1, "b": 2, "id": 3, "": 4, "a\\u0000": 5}', 1),
+        (json.dumps(dict.fromkeys(map(str, range(1001)))).replace('"7"', '"8"'), 1),
+        ('{"new": 1, "n": {"b": 1, "b": 2}, "A": {"q": 1}}', 2),
+        ('{"n": {"o": {"b": 1, "b": 2}}, "id": 3}', 3),
+        (json.dumps({"n": {"b": 1, "B": 2}} | {f"k{n}": {"x": n} for n in range(1001)}), 2),
+    ],
+)
+def test_a_row_that_is_not_read_gives_no_column(lakes, unread, depth):
+    """Nor does it refuse the others: its keys are nobody's."""
+    unread = unread.replace('"B"', '"b"')
+    table = bodies('{"a": {"q": 1}}', unread, '{"a": {"q": 2}}')
+    args = {"column": "body", "depth": depth}
+    got = same(lakes, table, "json_flatten", **args)
+    name = "a" if depth == 1 else "a.q"
+    assert got.column_names == ["id", "body", name] and got[name].to_pylist()[1] is None
+    assert told(lakes, table, "json_flatten", **args) == [("json_unique_keys", 1)]
+    alone = same(lakes, table.slice(1, 1), "json_flatten", **args)
+    assert alone.column_names == ["id", "body"]
 
 
 def test_json_flatten_of_no_key_adds_no_column(lakes):

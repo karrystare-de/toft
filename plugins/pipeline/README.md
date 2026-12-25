@@ -472,8 +472,8 @@ say which group a row is in; without it all rows are one.
   gives a Python warning. The rules are the step's own: `valid_json`, that the text is JSON;
   `json_object` or `json_list`, that it is an object, or that there is a list at `path`; and
   `json_unique_keys`, that no object it looks into has a key twice, as nothing says which of the
-  two counts. When no row has anything at `path`, it says so of all of them. To fail the run
-  instead, put a `check` step after it, on a column that has to have a value.
+  two counts. When no row has anything at `path`, it says so of all of them. The keys of a row that
+  is not read make no columns, and refuse nothing. To fail the run instead, put a `check` step after it, on a column that has to have a value.
 - **`path` goes from the whole text, `$`, down to one list:** `$.data.items`, `$.pages[0].items`, or
   `$` alone. A key with another character than letters, digits, `_` and `-` is in quotes:
   `$."order lines"`. For the lists in each element of a list, use the step twice.

@@ -7,7 +7,7 @@ DuckDB reads the JSON, and what it takes without a word is looked for here:
 - **A number with a fraction or an exponent** is a DOUBLE to it, which drops the digits past some
   15. A long one is put in quotes first, so it is read as the text it is written as (`_Json`).
 - **A key that an object has twice:** DuckDB takes the first, other readers the last. Neither is
-  taken here, and it is counted.
+  taken here: the row is not read, and it is counted.
 
 Values are texts.
 
@@ -16,7 +16,7 @@ Light: no driver."""
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 
 from toft.core.dsl import Compiled
@@ -57,11 +57,13 @@ _MARK = "toft:"  # after that character, what a long number in quotes begins wit
 
 
 class _Json:
-    """The JSON in a text column of `rows`, as a SELECT reads it. `source` is `rows` with two
-    more columns, which are null when the text is no JSON: `text`, and `exact`, in which a function
-    of DuckDB loses no digit."""
+    """The JSON in a text column of `rows`, as a SELECT reads it. `twice` says of a text of JSON
+    whether an object that the step looks into has a key twice: from the text and from what a
+    lambda may call its item. `source` is `rows` with three more columns: `whole` is the text, or
+    null when it is no JSON; `text` is null too when a key is there twice, so it has the rows that
+    are read; and `exact` is that text once more, in which a function of DuckDB loses no digit."""
 
-    def __init__(self, rows: Input, column: str) -> None:
+    def __init__(self, rows: Input, column: str, twice: Callable[[str, str], str]) -> None:
         held = rows.columns[column]
         if held not in TEXTS and held != ONLY_NULLS:
             raise bad_args(
@@ -69,14 +71,14 @@ class _Json:
                 "Write a list or a struct as JSON in an `add` step before this one: to_json(tags).",
             )
         self.rows, self.column = rows, ident(column)
-        self.text = ident(free_name("_text", rows))
-        self.item = ident(free_name("_item", rows))  # what a lambda calls one
-        self.exact = ident(free_name("_exact", rows))
+        names = ("_whole", "_text", "_exact", "_item")
+        self.whole, self.text, self.exact, self.item = (ident(free_name(n, rows)) for n in names)
         text = f"ltrim(CAST({self.column} AS VARCHAR), chr({_BOM}))"
         self.source = (
-            f"(SELECT *, {self._marked()} AS {self.exact} FROM "
-            f"(SELECT *, CASE WHEN json_valid({text}) THEN {text} END AS {self.text} "
-            f"FROM {rows.view}))"
+            f"(SELECT *, {self._marked()} AS {self.exact} FROM (SELECT *, CASE WHEN NOT "
+            f"{twice(self.whole, self.item)} THEN {self.whole} END AS {self.text} FROM "
+            f"(SELECT *, CASE WHEN json_valid({text}) THEN {text} END AS {self.whole} "
+            f"FROM {rows.view})))"
         )
 
     def _marked(self) -> str:
@@ -107,25 +109,13 @@ class _Json:
             rf"THEN regexp_replace({item}, {inside}, '\1', 'g') ELSE {item} END)"
         )
 
-    def twice(self, path: _Path) -> str:
-        """Whether a key of `path` is there twice, where it is looked for."""
-        keys = [n for n, part in enumerate(path) if isinstance(part, str)]
-        if not keys:
-            return "false"
-        held = f"json_keys({self.text}, {_paths([path[:n] for n in keys])})"
-        tests = (
-            f"len(list_filter({held}[{at}], lambda {self.item}: "
-            f"{self.item} = {literal(str(path[n]))})) > 1"
-            for at, n in enumerate(keys, 1)
-        )
-        return f"coalesce({' OR '.join(tests)}, false)"
-
     def count(self, *tests: str) -> list[int]:
-        """How many rows are true for each of `tests`, the first of all those whose text is no
-        JSON."""
+        """How many rows have a text that is no JSON, how many a key twice, and how many are true
+        for each of `tests`."""
         assert self.rows.look is not None  # wherever a step runs, DuckDB is asked
-        broken = f"{self.column} IS NOT NULL AND {self.text} IS NULL"
-        counts = ", ".join(f"count(*) FILTER ({test})" for test in (broken, *tests))
+        broken = f"{self.column} IS NOT NULL AND {self.whole} IS NULL"
+        twice = f"{self.whole} IS NOT NULL AND {self.text} IS NULL"
+        counts = ", ".join(f"count(*) FILTER ({test})" for test in (broken, twice, *tests))
         ((*found,),) = self.rows.look(f"SELECT {counts} FROM {self.source}")
         return found
 
@@ -143,6 +133,14 @@ class _Json:
 def _paths(paths: Sequence[_Path]) -> str:
     """The list of `paths`, as DuckDB's JSON functions take it."""
     return f"[{', '.join(literal(_path(path)) for path in paths)}]"
+
+
+def _any_twice(objects: str, item: str) -> str:
+    """Whether one of `objects`, each the list of its keys, has a key twice."""
+    return (
+        f"coalesce(len(list_filter({objects}, lambda {item}: "
+        f"len({item}) <> len(list_distinct({item})))) > 0, false)"
+    )
 
 
 def _path(path: _Path) -> str:
@@ -223,13 +221,14 @@ def _exploded(args: JsonExplodeArgs, inputs: tuple[Columns, ...]) -> Columns:
 
 def _explode(args: JsonExplodeArgs, inputs: tuple[Input, ...]) -> Reading:
     (rows,) = inputs
-    held, path = _Json(rows, args.column), args.parts
-    twice, kind = held.twice(path), f"json_type({held.text}, {literal(_path(path))})"
+    path = args.parts
+    held = _Json(rows, args.column, lambda text, item: _twice_on(path, text, item))
+    kind = f"json_type({held.text}, {literal(_path(path))})"
     every = literal(f"{_path(path)}[*]")
     elements = held.unmarked(f"json_extract_string({held.exact}, {every})")
     listed = (
         f"(SELECT * REPLACE (CASE WHEN len({held.column}) > 0 THEN {held.column} ELSE [NULL] END "
-        f"AS {held.column}) FROM (SELECT * REPLACE (CASE WHEN NOT {twice} THEN {elements} END "
+        f"AS {held.column}) FROM (SELECT * REPLACE ({elements} "
         f"AS {held.column}) FROM {held.source}))"
     )
     columns = {name: ident(name) for name in rows.columns}
@@ -238,14 +237,26 @@ def _explode(args: JsonExplodeArgs, inputs: tuple[Input, ...]) -> Reading:
         columns | {args.column: f"unnest({held.column})"},
         f"len({held.column})",
     )
-    return Reading(Compiled(query), _unlisted(held, path, twice, kind))
+    return Reading(Compiled(query), _unlisted(held, kind))
 
 
-def _unlisted(held: _Json, path: _Path, twice: str, kind: str) -> tuple[Unread, ...]:
-    """What is said of the rows with no list at `path`; `kind` is the type of what is there."""
-    broken, other, two, nothing, something = held.count(
-        f"NOT {twice} AND {kind} NOT IN ('ARRAY', 'NULL')",
-        twice,
+def _twice_on(path: _Path, text: str, item: str) -> str:
+    """Whether a key of `path` is twice in the object that it is looked for in."""
+    keys = [n for n, part in enumerate(path) if isinstance(part, str)]
+    if not keys:
+        return "false"
+    held = f"json_keys({text}, {_paths([path[:n] for n in keys])})"
+    tests = (
+        f"len(list_filter({held}[{at}], lambda {item}: {item} = {literal(str(path[n]))})) > 1"
+        for at, n in enumerate(keys, 1)
+    )
+    return f"coalesce({' OR '.join(tests)}, false)"
+
+
+def _unlisted(held: _Json, kind: str) -> tuple[Unread, ...]:
+    """What is said of the rows with no list at the path; `kind` is the type of what is there."""
+    broken, two, other, nothing, something = held.count(
+        f"{kind} NOT IN ('ARRAY', 'NULL')",
         f"{held.text} IS NOT NULL AND {kind} IS NULL",
         f"{kind} IS NOT NULL",
     )
@@ -376,22 +387,18 @@ def _flattened(args: JsonFlattenArgs, inputs: tuple[Columns, ...]) -> Columns:
 
 def _flatten(args: JsonFlattenArgs, inputs: tuple[Input, ...]) -> Reading:
     (rows,) = inputs
-    held = _Json(rows, args.column)
     if args.keys is None:
+        held = _Json(rows, args.column, lambda text, item: _twice_within(args.depth, text, item))
         keys = _find(held, args.depth)
         names = _names(rows, keys.own, args)
     else:
-        over = {path[:n] for path in args.paths for n in range(len(path))}
-        keys = _Keys(sorted(over), args.paths)
+        over = _paths(sorted({path[:n] for path in args.paths for n in range(len(path))}))
+        held = _Json(
+            rows, args.column, lambda text, item: _any_twice(f"json_keys({text}, {over})", item)
+        )
+        keys = _Keys(set(), args.paths)
         names = {args.name(path): path for path in args.paths}
-    twice = (
-        f"coalesce(len(list_filter(json_keys({held.text}, {_paths(keys.opened)}), "
-        f"lambda {held.item}: len({held.item}) <> len(list_distinct({held.item})))) > 0, false)"
-    )
-    broken, other, two = held.count(
-        f"json_type({held.text}) NOT IN ('OBJECT', 'NULL')",
-        twice,
-    )
+    broken, two, other = held.count(f"json_type({held.text}) NOT IN ('OBJECT', 'NULL')")
     null = "null in the new columns"
     unread = (
         held.broken(broken, null),
@@ -408,19 +415,25 @@ def _flatten(args: JsonFlattenArgs, inputs: tuple[Input, ...]) -> Reading:
             _MEND,
         ),
     )
-    query = _with_columns(held, keys, names, twice, split=args.keys is None)
-    return Reading(Compiled(query), unread)
+    return Reading(Compiled(_with_columns(held, keys, names)), unread)
 
 
-def _with_columns(
-    held: _Json, keys: _Keys, columns: dict[str, _Path], twice: str, *, split: bool
-) -> str:
-    """The SELECT of the input's columns and of `columns`, each a key's path by its name. `split`
-    says that an object whose keys have columns is in no column itself."""
+def _twice_within(depth: int, text: str, item: str) -> str:
+    """Whether an object in the first `depth` levels has a key twice. A row in which one has is
+    known by that alone, before its keys are looked at: they are no columns."""
+    tests = [f"WHEN {_any_twice(f'[json_keys({text})]', item)} THEN true"]
+    for level in range(1, depth):
+        objects = f"json_keys({text}, '${'.*' * level}')"
+        tests.append(f"WHEN len(flatten({objects})) = 0 THEN false")  # most texts end soon
+        tests.append(f"WHEN {_any_twice(objects, item)} THEN true")
+    return f"CASE {' '.join(tests)} ELSE false END"
+
+
+def _with_columns(held: _Json, keys: _Keys, columns: dict[str, _Path]) -> str:
+    """The SELECT of the input's columns and of `columns`, each a key's path by its name."""
     if not columns:
         return f"SELECT * FROM {held.rows.view}"
-    opened_too = set(keys.opened) if split else set()
-    both = {path: n for n, path in enumerate((p for p in keys.own if p in opened_too), 1)}
+    both = {path: n for n, path in enumerate((p for p in keys.own if p in keys.opened), 1)}
     values, opened = (ident(free_name(name, held.rows)) for name in ("_values", "_opened"))
     ends = [path for path in keys.own if path[-1] == ""]  # DuckDB has a path of its own to these
     at = {path: n for n, path in enumerate([p for p in keys.own if p[-1] != ""] + ends, 1)}
@@ -430,7 +443,7 @@ def _with_columns(
         found = (
             f"list_concat({found}, [{', '.join(f"json_extract_string({x}, '/')" for x in last)}])"
         )
-    inner = f"CASE WHEN NOT {twice} THEN {held.unmarked(found)} END AS {values}"
+    inner = f"{held.unmarked(found)} AS {values}"
     if both:
         inner += f", json_keys({held.text}, {_paths(list(both))}) AS {opened}"
 
@@ -450,16 +463,16 @@ def _with_columns(
 @dataclass(frozen=True)
 class _Keys:
     """The keys that the rows hold, by their paths: `opened` are the objects whose keys became
-    columns, from the whole text down, and `own` are the columns. One that is in both holds
-    something else in some rows, or an empty object, which the column has."""
+    columns, and `own` are the columns. One that is in both holds something else in some rows, or an
+    empty object, which the column has."""
 
-    opened: list[_Path]
+    opened: set[_Path]
     own: list[_Path]
 
 
 def _find(held: _Json, depth: int) -> _Keys:
     """Look for the keys in the rows, one level of objects after the other."""
-    keys = _Keys([], [])
+    keys = _Keys(set(), [])
     places: list[_Path] = [()]
     for _ in range(depth):
         if not places:
@@ -468,8 +481,8 @@ def _find(held: _Json, depth: int) -> _Keys:
         inner = []
         for place, of_place in zip(places, found, strict=True):
             names = [name for name in of_place if name is not None]
-            if names or not place:
-                keys.opened.append(place)
+            if names:
+                keys.opened.add(place)
             if place and (None in of_place or not names):  # with no name it is null in every row
                 keys.own.append(place)
             inner += [(*place, name) for name in names]
