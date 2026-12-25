@@ -1714,7 +1714,7 @@ after it.
   A running job's log is read as it is written. `runs.log` gives a log whole or a part at a
   time, so a long one is followed and read back quickly *(ticket 46)*.
   - **The piece of a secret *(call)*** that a text shows beside its `...` is hidden too. pytest
-    shortens a failure's line to the terminal's width, and showed up to 39 of a secret's 43
+    shortens a failure's line to the terminal's width, and showed up to 42 of a secret's 43
     characters. Hiding them costs a look at each `...`, only in a call that was given a secret. At
     most 3 characters stay beside a `...`. A piece between two of them is looked for among 512
     values at most, and what is known only by its shape is not known by a piece.
