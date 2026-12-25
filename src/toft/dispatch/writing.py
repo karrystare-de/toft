@@ -18,6 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from toft.core.descriptions import looks_secret
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 
@@ -82,8 +83,13 @@ class Writing(Params):
                 "`writer` and `number` go together",
                 "Pass both, or neither: number counts the writer's own texts.",
             )
-        if self.writer is not None and not 0 < len(self.writer) <= 100:
-            raise _invalid("`writer` must be 1-100 characters", "Pass a random id, a UUID say.")
+        if self.writer is not None and (
+            not 0 < len(self.writer) <= 100 or looks_secret(self.writer)  # it is kept in the clear
+        ):
+            raise _invalid(
+                "`writer` must be 1-100 characters that hold no password or token",
+                "Pass a random id, a UUID say.",
+            )
         if self.number is not None and not 0 <= self.number <= NUMBER_MAX:
             raise _invalid(
                 f"`number` must be 0 to {NUMBER_MAX}",

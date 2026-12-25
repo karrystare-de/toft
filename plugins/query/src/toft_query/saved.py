@@ -30,7 +30,7 @@ from toft.core.tenant import TenantContext
 from toft.dispatch import HandlerContext
 from toft.dispatch.named import NamedArtifact, NamedArtifacts, ranges
 from toft_query.catalog import QueryCatalog, QueryRow, RevisionRow, digest
-from toft_query.credentials import holds_credential
+from toft_query.credentials import with_credentials
 from toft_query.files import SqlFiles
 from toft_query.saving import Looked, Saved, Saving, TypedAs, refusal
 
@@ -94,7 +94,7 @@ class SavedQueries:
         when another one is the latest by now. The draft it was `typed_as` goes with the save."""
         named = self.name(name)
         refuse_change(named.personal, "query.save")
-        text = kept_text(sql, engine, most)
+        text = kept_text(sql, engine, most, description)
         files = self.files(personal=False, write=True)
         assert files is not None  # a path to write makes the scope
         with QueryCatalog.for_tenant(self.tenant) as catalog:
@@ -119,7 +119,7 @@ class SavedQueries:
         """What `save` would do, or its refusal: nothing is kept, and no name is registered."""
         named = self.name(name)
         refuse_change(named.personal, "query.save")
-        text = kept_text(sql, engine, most)
+        text = kept_text(sql, engine, most, description)
         if after:
             self.named.found(named)
         found = self.named.look(named, description)
@@ -280,11 +280,12 @@ def latest_gone(found: NamedArtifact, query: QueryRow, others: list[int]) -> Han
     )
 
 
-def kept_text(sql: str, engine: str, most: int) -> bytes:
+def kept_text(sql: str, engine: str, most: int, description: str | None = None) -> bytes:
     """`sql` as a revision keeps it, in UTF-8, once nothing refuses it: its size, a blank text
-    or one that is no Unicode, a credential in it, binds that can't be read."""
+    or one that is no Unicode, a credential in it or in what is said of it, binds that can't be
+    read."""
     text = _utf8(sql, most)
-    _refuse_credential(sql, engine)
+    _refuse_credential(sql, engine, description)
     bind_names(sql, engine)
     return text
 
@@ -365,13 +366,14 @@ def _no_text(what: str, hint: str, name: str = "sql") -> HandlerError:
     return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", f"`{name}` {what}", hint)
 
 
-def _refuse_credential(sql: str, engine: str) -> None:
+def _refuse_credential(sql: str, engine: str, description: str | None) -> None:
     """SECRET_IN_TEXT: a saved query is kept in the clear, listed and shown."""
-    if holds_credential(sql, engine):
+    if found := with_credentials(sql, engine, [("description", description)]):
+        what = "SQL" if found[0] == "sql" else found[0]
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "SECRET_IN_TEXT",
-            "the query's SQL holds what looks like a password or a token; it was not saved",
+            f"the query's {what} holds what looks like a password or a token; it was not saved",
             "Take it out: a query runs with a profile, whose secret stays in the vault, and a "
             "value it needs is a bind.",
         )

@@ -24,10 +24,9 @@ from os.path import commonprefix
 from toft.contracts import Issue
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.redact import holds_unmistakable_credential
 from toft.dispatch.writing import Writing, follows, is_late
 from toft_query.catalog import DraftRow, QueryCatalog, Typed, digest
-from toft_query.credentials import holds_credential
+from toft_query.credentials import holds_credential, with_credentials
 
 NEW = "new"  # what a query that is not there yet is called: no id is a word
 SAID_MAX = 10_000  # bytes of a new query's name, and of its description
@@ -118,10 +117,8 @@ def _is_nothing_new(catalog: QueryCatalog, of: str, typed: Typed) -> bool:
 
 
 def _holds_credential(typed: Typed, engine: str | None) -> bool:
-    beside = (typed.name or "", typed.description or "")
-    return any(map(holds_unmistakable_credential, beside)) or holds_credential(
-        typed.sql, engine or ""
-    )
+    beside = (("name", typed.name), ("description", typed.description))
+    return bool(with_credentials(typed.sql, engine, beside))
 
 
 def _came_whole(was: Typed, now: Typed | None, engine: str | None) -> bool:

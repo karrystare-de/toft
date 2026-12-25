@@ -13,6 +13,7 @@ from toft.core.params import Params
 from toft.core.scoped_paths import Outside, OutsidePath
 from toft.dispatch.fetch import FetchAll, FetchMany, FetchOne
 from toft.dispatch.writing import NUMBER_MAX, Writing
+from toft_query.credentials import with_credentials
 
 QUERY = "query"  # the `complete` type of a query's name: `query.list` lists them
 SHOWN_REVISIONS = 20
@@ -178,6 +179,14 @@ class RememberParams(Params):
             validate_row_name(self.profile, "the profile's name")
         if self.size is not None and not 0 < self.size <= NUMBER_MAX:
             raise _invalid("`size` is no number of rows", "Pass 1 or more.")
+        if with_credentials(None, None, [("profile", self.profile), *((n, n) for n in self.kinds)]):
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "SECRET_IN_TEXT",
+                "a bind's name in `kinds`, or `profile`, holds what looks like a password or a "
+                "token: nothing was kept",
+                "Pass the binds' names as the query's SQL has them, and never a value.",
+            )
         if len(self.kinds) > KINDS_MAX or any(len(name) > BIND_MAX for name in self.kinds):
             raise _invalid(
                 f"`kinds` has over {KINDS_MAX:,} binds, or a name over {BIND_MAX} characters",

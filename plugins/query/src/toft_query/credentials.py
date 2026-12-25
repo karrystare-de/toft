@@ -1,16 +1,21 @@
-"""Whether a query's SQL holds a password or a token: a saved query is kept in the clear, listed
-and shown, so its save refuses one.
+"""Whether a query's texts hold a password or a token: they are kept in the clear, listed and
+shown, so a save refuses one, and so does what keeps a text that is still typed. Both ask
+`with_credentials`, so neither keeps what the other refuses.
 
-Only what is a credential beyond doubt counts, since a person can't say that it is none: what
-`holds_unmistakable_credential` finds in any text (a URL with a login, a whole connection
-string, a token known by its shape, a private key), and where SQL holds a password: after
-`IDENTIFIED BY` or PostgreSQL's `PASSWORD`, and in a string or a comment as `user/password@host`
-or `password=...`. A placeholder (`:pw`, `&pw`, `***`) or a pattern (`password=%`) is none."""
+What stands beside the SQL (a name, a description) is asked what every artifact's description is
+(`toft.core.descriptions`). In the SQL only what is a credential beyond doubt counts, since a
+person can't say that it is none: what `holds_unmistakable_credential` finds in any text (a URL
+with a login, a whole connection string, a token known by its shape, a private key), and where
+SQL holds a password: after `IDENTIFIED BY` or PostgreSQL's `PASSWORD`, and in a string or a
+comment as `user/password@host` or `password=...`. A placeholder (`:pw`, `&pw`, `***`) or a
+pattern (`password=%`) is none."""
 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 
+from toft.core.descriptions import looks_secret
 from toft.core.redact import holds_unmistakable_credential
 from toft.core.sql_text import UnendedSql, sql_tokens
 
@@ -33,6 +38,19 @@ _IN_COMMENT = re.compile(
     f"|{_DDL}",
     re.IGNORECASE,
 )
+
+
+def with_credentials(
+    sql: str | None, engine: str | None, beside: Iterable[tuple[str, str | None]] = ()
+) -> list[str]:
+    """Which of a query's texts hold a password or a token: `sql`, as `engine` reads it, and those
+    `beside` it, each with its name."""
+    found = ["sql"] if sql is not None and holds_credential(sql, engine or "") else []
+    return found + [
+        name
+        for name, text in beside
+        if text is not None and (looks_secret(text) or holds_unmistakable_credential(text))
+    ]
 
 
 def holds_credential(sql: str, engine: str) -> bool:

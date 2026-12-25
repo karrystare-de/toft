@@ -5,13 +5,15 @@ and a save or a discard drops it."""
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, get_args, get_type_hints
 
 import pytest
 
+from toft.core.params import Params
 from toft.core.tenant import toft_home
 from toft.runs.catalog import RunCatalog
 from toft_query.catalog import QueryCatalog
+from toft_query.params import DraftParams
 
 from .conftest import ORDERS, names, ok, refused, save
 
@@ -303,11 +305,47 @@ def test_a_text_with_a_credential_is_not_kept_nor_told(s, caplog, capfd, sql, en
     assert SECRET not in out + err + caplog.text
 
 
-@pytest.mark.parametrize("field", ["name", "description"])
-def test_nor_one_in_what_is_typed_beside_the_sql(s, field):
-    told = {field: f"postgres://scott:{SECRET}@db7/sales"}
-    refused(s.dispatch("query.draft", of="new", sql="SELECT 1", **told), "SECRET_IN_TEXT")
+PROSE = [
+    f"login of the db: password={SECRET}",
+    f"pwd: {SECRET}",
+    f"token={SECRET}",
+    f"postgres://scott:{SECRET}@db7/sales",
+    f"host=db7 user=scott password={SECRET[:5]}",
+]
+
+
+def free_texts(params: type[Params]) -> list[str]:
+    """The params a caller can put any text in: a new one is asked too."""
+    hints = get_type_hints(params)
+    return [name for name, hint in hints.items() if hint is str or str in get_args(hint)]
+
+
+@pytest.mark.parametrize("text", PROSE)
+@pytest.mark.parametrize("field", free_texts(DraftParams))
+def test_no_text_of_a_draft_holds_a_credential(s, orders, field, text):
+    given = {"of": "new", "sql": "SELECT 1", "writer": "a", "number": 1}
+    given[field] = f"SELECT 'password={SECRET}'" if field == "sql" else text
+    result = s.dispatch("query.draft", **given)
+    assert not result.ok and SECRET not in str(result.errors)
+    if field in ("sql", "name", "description"):
+        refused(result, "SECRET_IN_TEXT")
     assert drafts(s) == [] and held() == []
+
+
+@pytest.mark.parametrize("text", PROSE)
+def test_a_save_and_a_draft_refuse_the_same_description(s, text):
+    more = {"sql": "SELECT 1", "engine": "sqlite", "description": text}
+    refused(s.dispatch("query.save", name="orders", **more), "SECRET_IN_TEXT")
+    refused(s.dispatch("query.draft", of="new", **more), "SECRET_IN_TEXT")
+    ok(s.dispatch("query.draft", of="new", sql="", description="password: see the vault"))
+
+
+@pytest.mark.parametrize("text", PROSE)
+def test_no_name_that_is_remembered_holds_a_credential(s, orders, text):
+    for given in ({"kinds": {"day": "date", text: "text"}}, {"profile": text}):
+        result = s.dispatch("query.remember", of=orders, **given)
+        assert not result.ok and SECRET not in str(result.errors)
+    assert typed(s, orders)["run"] is None and held() == []
 
 
 def test_a_draft_with_the_beginning_of_the_credential_goes_with_it(s, orders):
