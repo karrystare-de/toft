@@ -31,3 +31,5 @@ step.
 
 - 2026-12-25: `db.list` and `db.show` give names and columns. Sources, the later phase, will
   keep more; what is kept here says in the design how Sources takes over.
+- 2026-12-25, from the approved mockup (ticket 112): loading the names of a production
+  profile asks too, and on the Scratch page it shares the 30 minutes.

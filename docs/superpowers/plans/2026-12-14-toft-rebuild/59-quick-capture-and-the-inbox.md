@@ -65,3 +65,8 @@ Tasks: words at a line's end, and many at once
   what is inside it; `write=True` only if the operation writes or removes it).
 - 2026-12-25, from the screen review: points 14 and 45 to 48 are criteria now; the window for
   other programs is 140. The approved pictures of what is new are ticket 112's.
+- 2026-12-25, from the approved mockup (ticket 112, board `Capture`): the kinds have letters
+  with Alt (N, T, I, L, F, and G for today's log), as the numbers belong to the levels. The box
+  saves to the level one is in. A note that ends in a day or `!high` stays a note, with the words in
+  its title; Alt+T makes it a task (owner). Of several lines the first is the title, and the only
+  one read. In a list of weekdays today's own name means next week.

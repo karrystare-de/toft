@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,13 @@ _spec.loader.exec_module(root_conftest)
 deal, part_of, part_of_test = root_conftest.deal, root_conftest.part_of, root_conftest.part_of_test
 with_new = root_conftest.with_new
 SPREAD = root_conftest.SPREAD
+
+_script = importlib.util.spec_from_file_location(
+    "refresh_durations", ROOT / "scripts" / "refresh_durations.py"
+)
+refresh_durations = importlib.util.module_from_spec(_script)
+sys.modules["refresh_durations"] = refresh_durations  # its dataclasses look their module up there
+_script.loader.exec_module(refresh_durations)
 
 
 def _repo_test_files() -> list[str]:
@@ -55,7 +63,7 @@ def test_the_stored_times_name_test_files_by_their_path_from_the_root():
     assert all("\\" not in f and s >= 0.0 for f, s in stored.items())
 
 
-@pytest.mark.parametrize("count", range(1, 11))
+@pytest.mark.parametrize("count", range(1, 13))
 def test_every_test_file_of_the_repo_gets_one_part_and_every_part_gets_files(count):
     dealt = deal(with_new(_stored(), _sizes()), count)
     assert sorted(dealt) == _repo_test_files()
@@ -120,6 +128,15 @@ def test_longest_files_go_first_to_the_lightest_part():
 
 def test_files_of_the_same_time_are_dealt_by_name():
     assert deal({"b": 1.0, "a": 1.0, "c": 1.0}, 2) == {"a": 1, "b": 2, "c": 1}
+
+
+def test_part_1_is_dealt_less_for_the_checks_that_it_runs_too():
+    """`checks` is their share of all the tests' time."""
+    seconds = {name: 5.0 for name in "abcd"}
+    assert deal(seconds, 2) == {"a": 1, "b": 2, "c": 1, "d": 2}
+    assert deal(seconds, 2, checks=0.1) == {"a": 2, "b": 1, "c": 2, "d": 1}
+    assert deal(seconds, 2, checks=0.3) == {"a": 2, "b": 2, "c": 1, "d": 2}
+    assert deal(seconds, 1, checks=0.3) == dict.fromkeys("abcd", 1)
 
 
 def test_a_file_longer_than_a_parts_share_is_spread_over_every_part():
@@ -210,7 +227,7 @@ def test_new_files_are_dealt_by_their_size_in_a_run(pytester):
     durations.write_text(json.dumps({"test_old.py": 30.0}), encoding="utf-8")
     parts = [_collected(pytester, "--part", f"{i}/2") for i in (1, 2)]
     files = [sorted({test.split("::")[0] for test in part}) for part in parts]
-    assert files == [["test_old.py"], [f"{f}.py" for f in new]]
+    assert files == [[f"{f}.py" for f in new], ["test_old.py"]]
 
 
 def test_a_long_files_tests_are_shared_by_the_parts_exactly_once(pytester):
@@ -230,6 +247,12 @@ def test_a_long_files_tests_are_shared_by_the_parts_exactly_once(pytester):
         }
 
 
+def test_the_longest_file_and_the_checks_are_in_two_parts(pytester):
+    """Part 1 has the checks, and was the longest part again and again."""
+    _suite(pytester)
+    assert "test_f0.py::test_a" in _collected(pytester, "--part", "2/2")
+
+
 def test_a_part_keeps_whole_files(pytester):
     _suite(pytester)
     part = _collected(pytester, "--part", "2/3")
@@ -242,7 +265,7 @@ def test_a_part_does_not_import_another_parts_files(pytester):
     pytester.makepyfile(test_boom="raise RuntimeError('imported')\n")
     sizes = {f.name: f.stat().st_size for f in pytester.path.glob("test_*.py")}
     stored = root_conftest.read_durations(pytester.path)
-    boom = deal(with_new(stored, sizes), 3)["test_boom.py"]
+    boom = deal(with_new(stored, sizes), 3, root_conftest.CHECKS)["test_boom.py"]
     for index in {1, 2, 3} - {boom}:
         assert len(_collected(pytester, "--part", f"{index}/3")) > 0  # no collection error
     result = _run(pytester, "--collect-only", "-q", "--part", f"{boom}/3")
@@ -295,3 +318,31 @@ def test_store_durations_under_xdist_records_every_workers_files(pytester):
     assert result.ret == pytest.ExitCode.OK, result.stdout.str()
     stored = json.loads((pytester.path / "tests" / "durations.json").read_text(encoding="utf-8"))
     assert sorted(stored) == FILES
+
+
+@pytest.mark.parametrize("xdist", [["-p", "no:xdist"], ["-n", "2"]], ids=["alone", "xdist"])
+def test_a_part_in_ci_prints_how_long_each_file_took(pytester, monkeypatch, xdist):
+    """The slowest first, in a group that GitHub shows folded: scripts/refresh_durations.py reads
+    them there."""
+    _suite(pytester)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    mine = {line.split("::")[0] for line in _collected(pytester, "--part", "1/2")}
+    result = pytester.runpytest_inprocess(*xdist, "--part", "1/2")
+    assert result.ret == pytest.ExitCode.OK
+    lines = result.outlines
+    began, ended = lines.index("::group::Time of each test file"), lines.index("::endgroup::")
+    times = refresh_durations.file_times("\n".join(lines[began + 1 : ended]))
+    assert set(times) == mine and len(times) == ended - began - 1
+    assert list(times.values()) == sorted(times.values(), reverse=True)
+    assert json.loads((pytester.path / "tests" / "durations.json").read_text("utf-8")).keys() == {
+        *FILES[:4]
+    }  # it stores nothing
+
+
+@pytest.mark.parametrize("args", [["--part", "1/2"], []], ids=["on your computer", "no part"])
+def test_only_a_part_in_ci_prints_the_times(pytester, monkeypatch, args):
+    _suite(pytester)
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    if not args:
+        monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert "file time" not in _run(pytester, *args).stdout.str()

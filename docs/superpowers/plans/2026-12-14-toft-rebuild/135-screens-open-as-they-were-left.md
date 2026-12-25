@@ -30,3 +30,5 @@ the next day too, and changing the level goes to where the owner was in it.
 
 - 2026-12-25: Filters are in the address (`filters.ts`), and the level's tabs are kept in the
   page's memory (`tabs.ts`). Only Artifacts saves views.
+- 2026-12-25, from the approved mockup (ticket 112): whether the menu is folded is kept
+  too, for all levels.

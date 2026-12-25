@@ -1995,6 +1995,9 @@ class Dispatcher:
             logger.warning("%s: %s", issue.code, issue.message)
 
 
+# What a class declares never changes, and a session registers every handler of toft more than
+# once: what is made of a class, and that it passed, is kept. A refusal is not: it is raised again.
+@functools.cache
 def _operation_info(handler: type[Handler]) -> OperationInfo:
     """The record of one handler class, as `Dispatcher.operations()` gives it."""
     first, _, rest = (handler.__doc__ or "").strip().partition("\n")
@@ -2469,6 +2472,7 @@ def _not_a_handler_context(module: str) -> HandlerError:
     )
 
 
+@functools.cache  # as `_operation_info`
 def _check_handler(h: type[Handler], module: str) -> None:
     """Refuse a handler that does not declare what every handler must."""
     if getattr(h, "module", None) != module:

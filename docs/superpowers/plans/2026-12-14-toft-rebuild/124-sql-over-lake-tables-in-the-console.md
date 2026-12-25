@@ -29,3 +29,6 @@ older version can be read.
 
 - 2026-12-25: `dataset.fetch_many(sql=)` runs in main already; `RowsTab.vue` reads 50 rows
   without a filter; `HistoryTab.vue` sends an older version to a notebook.
+- 2026-12-25, from the approved mockup (ticket 112): "Save as query" is grey on the
+  lakes and says why. A saved query runs on a profile; one that runs on lake tables would be a new
+  kind of query (owner: not now).
