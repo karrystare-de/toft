@@ -37,7 +37,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.paths import is_within, resolved, same_name_key, same_path
 from toft.core.scoped_paths import OutsidePlacement, relative_parts
-from toft.dispatch.downloads import is_staged
+from toft.dispatch.downloads import is_part_name
 from toft.dispatch.files import path_in_folder
 from toft.dispatch.handler import Handler, Planned
 from toft.dispatch.planner import FOLDER_WRITE, Plan, call_of
@@ -360,16 +360,18 @@ class Grants:
         own = {}
         if isinstance(path := params.get("path"), str):
             folder = path_in_folder(grant.path_under, "")
-            own["path"] = path if path in self._files[place] else _begins(path, folder)
+            own["path"] = path if path in self._files else _begins(path, folder)
         if isinstance(staged := params.get("staged"), str):
             top = next((top for top in self._temps if staged.startswith(top)), "")
-            own["staged"] = staged if top and is_staged(staged[len(top) :]) else top
+            toft_s = bool(top) and is_part_name(staged[len(top) :], self.run_id)
+            own["staged"] = staged if toft_s else top
         return own
 
     @cached_property
-    def _files(self) -> tuple[frozenset[str], ...]:
-        """The files each deferred grant names: a call may write thousands."""
-        return tuple(frozenset(grant.files) for grant in self.deferred)
+    def _files(self) -> frozenset[str]:
+        """The files main named, a call's thousands at once. Of every grant: two of one folder
+        allow the same write, which takes the first that is free."""
+        return frozenset(file for grant in self.deferred for file in grant.files)
 
     @cached_property
     def _temps(self) -> tuple[str, ...]:

@@ -1065,16 +1065,11 @@ def staged_file(request: Request, path: OutsidePath) -> ScopedPath:
     return temp_scope(_temp_of(request), writable=False) / staged_name(path)
 
 
-def staging_file(request: Request, name: str, *, folder: str = "") -> ScopedPath:
+def staging_file(request: Request, name: str) -> ScopedPath:
     """Where the call stages a file it writes, before `storage.write_file` moves it into
-    place: `name` made safe (`safe_name`), writable, in the call's temp scope, or in `folder`
-    there, which is made. Give each file of a call a name of its own. NOT_PLANNED outside a
-    planned call."""
-    place = temp_scope(_temp_of(request), writable=True)
-    if folder:
-        place = place / folder
-        place.mkdir(exist_ok=True)
-    return place / safe_name(name)
+    place: `name` made safe (`safe_name`), writable, in the call's temp scope. Give each
+    file of a call a name of its own. NOT_PLANNED outside a planned call."""
+    return temp_scope(_temp_of(request), writable=True) / safe_name(name)
 
 
 @contextmanager

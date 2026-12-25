@@ -15,6 +15,8 @@ import pytest
 
 from toft.contracts import Answer, Call, DeferredGrant, Effect
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.ids import new_id
+from toft.dispatch.downloads import part_name
 from toft.dispatch.grants import Grants
 from toft.dispatch.handler import Handler
 from toft.testing import act_as_looked_up
@@ -312,21 +314,35 @@ def test_main_s_own_words_in_a_file_s_path_are_those_its_plan_wrote(make_ticket,
 
 def test_main_s_own_words_in_where_a_file_is_staged(make_ticket, tmp_path):
     temp = tmp_path / "temp"
-    (temp / "downloads").mkdir(parents=True)
-    grants = Grants.from_ticket(make_ticket("dl.get", temp=temp, deferred=(KNOWN,)))
-    top, own = f"{temp.resolve()}{os.sep}", os.path.join("downloads", "download-12.part")
+    temp.mkdir()
+    ticket = make_ticket("dl.get", temp=temp, deferred=(KNOWN,))
+    grants, run = Grants.from_ticket(ticket), new_id()  # the download's: a child of the job's
+    top, own = f"{temp.resolve()}{os.sep}", part_name(ticket.run_id, run, 12)
     for staged, words in {
         f"{top}{own}": f"{top}{own}",
         f"{top}b.csv": top,
         f"{top}download-1.part": top,
         f"{top}{own}.csv": top,
-        f"{top}{os.path.join('downloads', 'download-01.part')}": top,
+        f"{top}{own.replace('.part', '-part')}": top,
+        f"{top}{part_name(new_id(), run, 12)}": top,  # another job's
+        f"{top}{part_name(ticket.run_id, 'pw123', 12)}": top,
+        f"{top}{own.replace('-12.', '-pw123.')}": top,
         f"{top}{os.path.join('x', own)}": top,
         f"{tmp_path.resolve()}{os.sep}temp-2{os.sep}{own}": "",  # another folder
         own: "",
     }.items():
         effect = Effect(Call("dl", WRITE, write("out/x", staged=staged)), grant=0)
         assert grants.own_words(effect)["staged"] == words, staged
+
+
+def test_main_knows_its_own_name_of_a_file_under_whichever_grant_of_the_folder(make_ticket):
+    """Two downloads into one folder: either grant allows a file of the other's, and a write takes
+    the first that is free."""
+    other = dataclasses.replace(folder_grant(), files=("out/b-1.csv",))
+    grants = Grants.from_ticket(make_ticket("dl.get", deferred=(KNOWN, other)))
+    call = Call("dl", WRITE, write("out/b-1.csv"))
+    place, _ = grants.take(call)
+    assert (place, grants.own_words(Effect(call, grant=place))) == (0, {"path": "out/b-1.csv"})
 
 
 def test_an_effect_under_no_folder_grant_has_no_words_of_main_s(make_ticket):

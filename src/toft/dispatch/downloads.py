@@ -51,11 +51,6 @@ WRITE_FILE = "storage.write_file"
 # the call's temp scope in a plan that has none (explain): never a scope's name
 NO_CALL_SCOPE = "(the call's temp scope)"
 _FROM_SOURCE = re.compile(r"\{(?:name|stem|ext)\}")
-# Where `Delivery` stages a call's files in its temp scope: `downloads/download-1.part`. Main takes
-# such a name for toft's own (`Grants.own_words`), and none a source gives is: a file staged under
-# one (`files.staging_file`) stands in the temp scope itself.
-STAGING = "downloads"
-_STAGED = re.compile(rf"{STAGING}[\\/]download-[1-9]\d{{0,8}}\.part")
 SHOWN_FILES = 20  # how many names a refusal lists before "N more", and a call's failures
 SHOWN_ROWS = 1_000  # how many of the files `skip` kept a report shows: they count to no limit
 
@@ -80,9 +75,18 @@ def fixed_name(params: files.DownloadTarget) -> bool:
     return params.to_name is not None and _FROM_SOURCE.search(params.to_name) is None
 
 
-def is_staged(place: str) -> bool:
-    """Whether `place`, a path in a call's temp scope, is one `Delivery.staging` gives a file."""
-    return _STAGED.fullmatch(place) is not None
+def part_name(job: str, run: str, number: int) -> str:
+    """What `Delivery` calls the file `number` of the download `run` until it is moved into place,
+    in the temp scope of the ticket whose run is `job`. A job may run two downloads, and each file
+    waits there until the job ends, so the download is in it. No source knows `job`, so no name of
+    a source's is ever one of these."""
+    return f"download-{job}-{run}-{number}.part"
+
+
+def is_part_name(name: str, job: str) -> bool:
+    """Whether `name` is one `part_name` gives in the ticket whose run is `job`."""
+    own = rf"download-{re.escape(job)}-[0-9A-Za-z]{{26}}-[1-9]\d{{0,8}}\.part"
+    return re.fullmatch(own, name) is not None
 
 
 def shown(name: str) -> str:
@@ -342,8 +346,9 @@ class Delivery:
         name that owes nothing to the source's."""
         self._staged += 1
         if not self._shortcut:
-            name = f"download-{self._staged}.part"
-            return files.staging_file(self.request, name, folder=STAGING)
+            planned, run = self.request.planned, self.request.run_id
+            job = run if planned is None else planned.run_id  # with none, refused just below
+            return files.staging_file(self.request, part_name(job, run, self._staged))
         if self._staged > 1:
             raise self._many(())
         return files.staging_file(self.request, str(self.request.params.to_name))

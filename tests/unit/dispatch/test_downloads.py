@@ -16,13 +16,26 @@ from toft.contracts import Status
 from toft.core.classification import Classification
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.ids import new_id
+from toft.core.params import Params
 from toft.core.tenant import toft_home
-from toft.dispatch import Handler, ModuleSpec, Outcome, Planner, Request, downloads, files
+from toft.dispatch import (
+    Handler,
+    HandlerContext,
+    ModuleSpec,
+    Outcome,
+    Planner,
+    Request,
+    downloads,
+    files,
+)
+from toft.dispatch.dispatcher import Dispatcher, NullRunStore
 from toft.dispatch.downloads import (
     Delivery,
     Downloading,
     DownloadInto,
     fixed_name,
+    part_name,
     shown,
     would_download,
     would_write,
@@ -173,6 +186,38 @@ class GetNamed(Handler):
         return Outcome()
 
 
+@dataclass(frozen=True, kw_only=True)
+class GetTwiceParams(Params):
+    first: tuple[str, ...] = field(metadata={"help": "The files of the first download."})
+    second: tuple[str, ...] = field(metadata={"help": "The files of the second."})
+    to_dir: str = field(default="", metadata={"help": "The folder both write into."})
+
+
+class GetTwice(Handler):
+    """One job that runs two downloads, each given the values 1 and 2."""
+
+    name = "box.download_twice"
+    module = "box"
+    params_cls = GetTwiceParams
+    safety_tier = "S1"
+    runs_in = "runtime"
+
+    @staticmethod
+    def calls(p: GetTwiceParams) -> list[dict[str, Any]]:
+        rest = {"to_scope": "pub", "to_dir": p.to_dir, "binds": {"x": 1, "y": 2}}
+        return [{"named": named, **rest} for named in (p.first, p.second)]
+
+    @classmethod
+    def plan(cls, params: GetTwiceParams, planner: Planner) -> None:
+        for call in cls.calls(params):
+            planner.child("box.download_named", **call)
+
+    def on_handle(self, request: Request) -> Outcome:
+        for call in self.calls(request.params):
+            self.context.dispatch("box.download_named", **call)
+        return Outcome()
+
+
 @pytest.fixture
 def s(monkeypatch) -> Iterator[Session]:
     monkeypatch.setattr(modules, "MODULES", modules.MANAGING, raising=False)
@@ -180,7 +225,7 @@ def s(monkeypatch) -> Iterator[Session]:
     monkeypatch.setattr(GetAll, "got", [])
     monkeypatch.setattr(GetAll, "rooms", [])
     with inline_session(
-        modules=(ModuleSpec("box", ModuleConfig, (Get, GetAll, GetNamed)),)
+        modules=(ModuleSpec("box", ModuleConfig, (Get, GetAll, GetNamed, GetTwice)),)
     ) as session:
         session.dispatch("storage.create", scope="pub", classification="internal").raise_for_error()
         yield session
@@ -490,10 +535,32 @@ def test_a_value_in_the_name_a_job_staged_a_file_under_keeps_it_out(s):
     assert in_scope() == {}
 
 
-def test_a_name_in_a_folder_of_the_job_s_own_like_toft_s_is_not_toft_s(s):
-    """Only `Delivery` puts a file in `downloads`: `download-7.part` beside it is a source's."""
+def test_a_name_of_the_job_s_own_like_toft_s_is_not_toft_s(s):
+    """The call's run id is in the name `Delivery` gives, which no source knows."""
     (error,) = get_named(s, "a.csv", staged_as="download-7.part", binds={"x": 7}).errors
     assert error.code == "VALUE_IN_FILE_NAME" and in_scope() == {}
+
+
+def test_a_call_main_did_not_plan_stages_nothing():
+    """As every helper of a planned call says it (`files.staging_file`)."""
+    request = Request(new_id(), "box.download_named", GetNamedParams(to_scope="pub"))
+    none = Dispatcher(None, {}, NullRunStore())
+    context = HandlerContext(None, ModuleConfig(), "box", none)
+    delivery = Delivery(context, request, classification=LEVEL)
+    with pytest.raises(HandlerError) as caught:
+        delivery.staging()
+    assert caught.value.code == "NOT_PLANNED"
+
+
+@pytest.mark.parametrize("folder", ["", "in"])
+def test_two_downloads_of_one_job_each_keep_their_own_files(s, folder):
+    """Both number their files from 1, and all of them wait in the job's one temp folder until it
+    ends: the second's rows were written to the first's name. Here with names that are one text
+    without a value of the call's, too."""
+    first, second = ("a-1.csv", "b.csv"), ("a-2.csv", "c.csv")
+    ok(s.dispatch("box.download_twice", first=first, second=second, to_dir=folder))
+    top = f"{folder}/" if folder else ""
+    assert in_scope() == {f"{top}{name}": name for name in (*first, *second)}
 
 
 def writes_of(s, run_id: str) -> list[dict]:
@@ -523,4 +590,4 @@ def test_history_shows_a_file_s_name_no_value_stands_in(s):
     res = ok(get_named(s, "orders.csv", binds={"x": "elsewhere"}))
     (write,) = writes_of(s, res.run_id)
     assert write["params"]["path"] == "orders.csv"
-    assert Path(write["params"]["staged"]).parts[-2:] == ("downloads", "download-1.part")
+    assert Path(write["params"]["staged"]).name == part_name(res.run_id, res.run_id, 1)
