@@ -5,7 +5,7 @@ ended or failed says so on any page.
 
 **Blocked by:** None (can start at once)
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "Console QoL", "What the screen review settled", "Runs (module `runs`)"
 
@@ -13,19 +13,19 @@ ended or failed says so on any page.
 
 ## Acceptance criteria
 
-- [ ] Ctrl+Z outside a field, and Alt+Z, take back the newest change of this console that can
+- [x] Ctrl+Z outside a field, and Alt+Z, take back the newest change of this console that can
       still be undone, and say which; again takes the one before, ten at most.
-- [ ] A change that something later has changed is refused with why, and the next press goes on
+- [x] A change that something later has changed is refused with why, and the next press goes on
       to the one before it.
-- [ ] A run that can be undone has Undo on its page for the hour.
-- [ ] A notice stays while the mouse or the focus is on it.
-- [ ] A call that was started here is followed to its end from any page, across a reload: a
+- [x] A run that can be undone has Undo on its page for the hour.
+- [x] A notice stays while the mouse or the focus is on it.
+- [x] A call that was started here is followed to its end from any page, across a reload: a
       notice when it ended, one that stays when it failed, with a way to its run.
-- [ ] The tab's title says how many run ("2 running") and that one failed, until it was seen. A
+- [x] The tab's title says how many run ("2 running") and that one failed, until it was seen. A
       running job says how long it usually takes once it ran three times.
-- [ ] Following jobs records no run and asks no more than one question a second, also with ten
+- [x] Following jobs records no run and asks no more than one question a second, also with ten
       jobs.
-- [ ] The README, the help text and this ticket's status are updated (`Status: done`, criteria
+- [x] The README, the help text and this ticket's status are updated (`Status: done`, criteria
       ticked).
 
 ## Comments
@@ -34,3 +34,7 @@ ended or failed says so on any page.
   `screens/runs/again.ts` says "started as run" and stops; only backups are followed to their
   end; `poll.ts` rests while the tab is hidden.
 - The key itself moves into the table of ticket 113 when that one lands.
+- 2026-12-25, as built: every call that a page started is followed, not only jobs. A change is
+  taken back by the module that made it; archiving a vault profile has no Undo, as its secret is
+  deleted. The documents and the library take a change back from the page's memory only: a
+  `docs.undo` for them is a ticket of its own, if it is wanted.

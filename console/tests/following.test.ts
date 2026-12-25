@@ -120,6 +120,11 @@ describe('a call that ended', () => {
     await later(3000)
     expect(seen).toHaveLength(10)
   })
+  it('with more failed ones than a notice has room for names three', async () => {
+    const page = await open('/l/acme/tools', console_(['a', 'b', 'c', 'd', 'e'].map((id) => failed(id, { operation: `${id}.write` }))).answers)
+    await later(4000)
+    expect(said(page)).toContain('5 runs ended: 5 failed. a.write failed: the disk is full. b.write failed: the disk is full. c.write failed: the disk is full. And 2 more.See them')
+  })
   it('joins the one that is still shown, and that of several levels leads to the first that failed', async () => {
     const { now, answers } = console_([failed('1')])
     const page = await open('/l/acme/tools', answers)
@@ -147,8 +152,11 @@ describe('a call that ended', () => {
     const page = await open('/l/acme/runs', answers)
     now.calls = [call('1', { status: 'success' })]
     await later(2000)
+    expect(said(page)).toBe('') // that tab has its time to say it
     now.calls = []
-    await later(5000)
+    await later(1500)
+    expect(said(page)).toBe('')
+    await later(3500)
     expect(said(page)).toBe('')
   })
   it('that failed goes from this tab once it was read in another', async () => {
@@ -181,6 +189,23 @@ describe('a call that ended', () => {
     expect(said(page)).toBe('')
     expect(seen).toEqual(['1'])
     expect(document.title).not.toContain('failed')
+  })
+})
+
+describe('a call whose page is there, but not seen', () => {
+  it('counts as seen once its reader is back, while another still runs', async () => {
+    const { now, seen, answers } = console_([call('1'), call('2')])
+    await open('/l/acme/runs/R1', answers)
+    await later(1000)
+    await look(true)
+    now.calls = [failed('1'), call('2')]
+    await later(20_000)
+    expect(seen).toEqual([])
+    expect(document.title).toMatch(/^1 running, 1 failed · /)
+    await look(false)
+    await later(1000)
+    expect(seen).toEqual(['1'])
+    expect(document.title).toMatch(/^1 running · /)
   })
 })
 
@@ -231,11 +256,22 @@ describe('a call that this page started', () => {
     await later(3000)
     expect(page.the('[aria-label=Result]', '').textContent).not.toContain('usually')
   })
+  it.each([['at once', 0], ['after a while', 20_000]])('is still in the title while nobody sees its form, which asks for nothing then: it fails %s', async (_, ms) => {
+    const { now, seen, page } = await begun()
+    await look(true)
+    await later(ms)
+    expect(document.title).toMatch(/^1 running · /)
+    now.calls = [failed('1', { operation: 'storage.create', run_id: run })]
+    await later(6000)
+    expect(document.title).toMatch(/^1 failed · /)
+    expect(seen).toEqual([])
+    expect(said(page)).toBe('')
+  })
   it('is not said again by the page that comes when its form is loaded anew at once', async () => {
     const { now, seen, page } = await begun()
     now.calls = [its({ status: 'success' })]
     page.answers[`${LEVEL}/started/1`] = WELL
-    while (!page.the('[aria-label=Result]', '').textContent?.includes('succeeded')) await later(50)
+    for (let nth = 0; nth < 60 && !page.the('[aria-label=Result]', '').textContent?.includes('succeeded'); nth += 1) await later(50)
     expect(seen).toEqual([]) // its turn to tell the console comes within a second
     window.dispatchEvent(new Event('pagehide'))
     expect(page.of('/api/calls/seen', 'POST').map(({ body }) => body)).toEqual([{ ids: ['1'] }])

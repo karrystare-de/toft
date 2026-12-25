@@ -174,7 +174,7 @@ export function saw(...ids: string[]): void {
 }
 function shown(): void {
   settle()
-  if (!document.hidden) plan(0)
+  plan(document.hidden ? AWAY : 0) // a page that nobody sees asks for its own call no more
 }
 function settle(): void {
   if (document.hidden || !toSee.size) return

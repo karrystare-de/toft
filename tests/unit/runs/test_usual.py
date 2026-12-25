@@ -62,7 +62,7 @@ def test_only_runs_on_the_same_thing_that_did_the_work_count(s, ran):
 
 
 def test_the_last_ones_count_as_a_thing_may_have_grown(s, ran):
-    for seconds in (10, 10, 10, 10, *[100] * usual.LAST):
+    for seconds in (*[10] * 8, *[100] * 10):  # all of them together would vary too much
         ran(seconds)
     assert usually(s, ran()) == "1m40s"
 

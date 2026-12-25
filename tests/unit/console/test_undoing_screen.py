@@ -7,7 +7,6 @@ import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from toft.console.screens import undoing
 from toft.core.errors import ErrorCategory
 from toft.session import Session, operations
 
@@ -94,12 +93,14 @@ def test_the_run_that_took_words_back_can_be_undone_but_ctrl_z_does_not_go_round
     assert told(real) == [] and can_be_undone(real, again)
 
 
-def test_what_went_to_the_trash_over_an_hour_ago_has_no_undo(real, monkeypatch):
-    make(old="folder")
-    run = trashed("old")
-    assert can_be_undone(real, run)
-    monkeypatch.setattr(undoing, "UNDO_FOR", timedelta(0))
-    assert told(real) == [] and not can_be_undone(real, run)
+def test_what_went_to_the_trash_over_an_hour_ago_has_no_undo(start):
+    row = {"run_id": RUN, "value": "T", "parent_operation": None}
+    up = start({"runs.show": {"run_id": RUN, "operation": "storage.trash", "status": "success"},
+                "runs.kept": {"asks_for": []}, "storage.trash_list": {"trash": [{"trash_id": "T"}]},
+                "runs.latest": lambda s, **_: {"latest": [row]}})  # fmt: skip
+    for minutes, still in ((58, True), (62, False)):
+        row["finished_at"] = (datetime.now(UTC) - timedelta(minutes=minutes)).isoformat()
+        assert can_be_undone(up.browser, RUN) is still
 
 
 def test_a_scope_that_went_to_the_trash_with_something_larger_does_not_come_back_alone(start):
