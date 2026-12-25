@@ -52,12 +52,13 @@ class SystemClipboard:
                 process.kill()  # it holds nothing: one that says nothing must not stay
                 raise _unavailable(None)
             text = read().encode()
-            word: str | None = holder.FAILED
+            given = False
             with contextlib.suppress(OSError):  # it ended before it had the whole text
                 process.stdin.write(b"%d\n%b" % (len(text), text))
                 process.stdin.flush()
-                word = _word(process.stdout, self.answer_s)
+                given = True
             del text
+            word = _word(process.stdout, self.answer_s) if given else holder.FAILED
             _refuse_when_not_copied(word)
         finally:
             with contextlib.suppress(OSError):  # closed without a whole text: it touches nothing

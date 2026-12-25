@@ -12,7 +12,7 @@ import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import type { Begun, Started } from '../search/form'
 import { follow } from '../search/started'
-import { resume, took } from './clipboard'
+import { resume, took, unsure } from './clipboard'
 import type { Changed, Copied, Forms, OnClipboard, Profile } from './shapes'
 import { isProd } from './words'
 
@@ -96,16 +96,19 @@ export function useActs(level: () => string, then: () => Promise<unknown>) {
   const copy = (one: Profile) => alone(async () => {
     const there = level()
     let said: Copied | undefined
-    const done = await attempt(async () => (said = await post<Copied>(inVault(there, 'profile', one.name, 'copy'))))
+    const done = await attempt(async () => (said = await post<Copied>(inVault(there, 'profile', one.name, 'copy'))), (failure) => {
+      tellFailure(failure)
+      if (failure.code === 'CLIPBOARD_UNSURE') unsure(there, one.name)
+    })
     if (done && said) took(there, said, openRun(router, there, said.run_id), isProd(one))
   })
 
   /** Whether it was archived: its name has no profile then. Its secret goes with it, so nothing brings
-   * it back. */
+   * it back. Its id says which one is meant: this page may be older than what has the name now. */
   const archive = (one: Profile) => alone(async () => {
     const there = level()
     let said: Changed | undefined
-    const done = await attempt(async () => (said = await post<Changed>(inVault(there, 'profile', one.name, 'archive'))))
+    const done = await attempt(async () => (said = await post<Changed>(inVault(there, 'profile', one.name, 'archive'), { id: one.id })))
     if (done && said) {
       const left = warningsIn(said).some(({ code }) => code === 'SECRET_NOT_DELETED')
       const secret = one.secret === 'set' && !left ? '; its secret is deleted from the OS keyring' : ''

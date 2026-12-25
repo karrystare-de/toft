@@ -174,7 +174,10 @@ def _text(asked: Asked, name: str) -> str:
 
 
 def archive(asked: Action) -> Report:
-    return _done(asked, asked.do("vault.archive", from_cli=False, name=_name(asked)))
+    """Archive the profile that the page shows, by its id too: one that is out of date may show a
+    profile whose name is another one's by now."""
+    which = {"name": _name(asked), "id": _text(asked, "id")}
+    return _done(asked, asked.do("vault.archive", from_cli=False, **which))
 
 
 def _name(asked: Asked) -> str:
@@ -215,6 +218,6 @@ ROUTES: Sequence[Route] = (
     ),
     Route("GET", PROFILE, profile, apart=True),
     Route("POST", f"{PROFILE}/edit", edit, takes=_FORM),
-    Route("POST", f"{PROFILE}/archive", archive),
+    Route("POST", f"{PROFILE}/archive", archive, takes=("id",)),
     Route("POST", f"{PROFILE}/copy", copy),
 )

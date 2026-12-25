@@ -26,6 +26,15 @@ it.each(Object.entries(OWN))('the styles of %s reach no other page', (name, fold
   expect(selectors.filter((selector) => !isOwn(selector))).toEqual([])
 })
 
+it('a hidden field shows nothing, not even how long its text is, nor a button that shows it', () => {
+  const of = (selector: string) => css.split(`\n${selector} {`)[1]?.split('}')[0] ?? ''
+  const field = '.param input.no-ink'
+  for (const one of ['color', 'caret-color', '-webkit-text-fill-color']) expect(of(field)).toMatch(new RegExp(`(^|;| )${one}: transparent;`))
+  expect(of(field)).toContain('forced-color-adjust: none;') // high contrast gives it no colour either
+  expect(of(`${field}::selection`)).toMatch(/background: transparent; color: transparent;/)
+  expect(of(`${field}::-ms-reveal`)).toContain('display: none;')
+})
+
 it('what shows with the focus takes no place: a press takes the focus away, and what lies beside it must not move under the mouse', () => {
   const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector = '', body = '']) => ({ selectors: selector.split(',').map((one) => one.trim()), body }))
   const shown = rules.filter(({ body }) => /display: (?!none)/.test(body)).flatMap(({ selectors }) => selectors.flatMap((one) => /:focus-(?:visible|within)\)? (\.[\w-]+)$/.exec(one)?.[1] ?? []))

@@ -23,7 +23,7 @@ import ProfileForm from './ProfileForm.vue'
 import SecretCard from './SecretCard.vue'
 import type { Changed, Naming, OneProfile, Profile } from './shapes'
 import TestBox from './TestBox.vue'
-import { inVault, isTesting, pageOf, useActs, useClipboard, useForms } from './vault'
+import { inVault, isTesting, useActs, useClipboard, useForms } from './vault'
 import { isBeingTested, isProd, verdictOf } from './words'
 
 const props = defineProps<{ level: string; profile: string }>()
@@ -87,12 +87,13 @@ const connector = computed(() => Object.entries(one.value?.connector ?? {}).map(
   const usual = platform.value?.fields.find((field) => field.name === name)?.default
   return { name, value: String(value), usual: usual === undefined ? null : String(usual ?? 'none') }
 }))
-const untold = computed(() => warnings.value.some(({ code }) => code === 'NAMES_NOT_TOLD'))
+/** What could not be read, and so may name it too. */
+const untold = computed(() => warnings.value.filter(({ code }) => code === 'NAMES_NOT_TOLD'))
 const TO: Record<string, string> = { pipeline: 'pipelines', preset: 'presets' } // a project's page is not built yet
 const placeOf = ({ type, name }: Naming) => (TO[type] ? pageIn(props.level, TO[type], name) : null)
 const namedLine = computed(() => {
-  if (page.value?.total) return 'Each fails when this profile stops working'
-  return untold.value ? 'Not everything here could be asked' : `Nothing saved in ${levelName.value} names it yet`
+  const known = page.value?.total ? 'Each fails when this profile stops working' : untold.value.length ? '' : `Nothing saved in ${levelName.value} names it yet`
+  return [known, untold.value.length ? 'Not everything here could be read: see the top of the page' : ''].filter(Boolean).join('. ')
 })
 
 // -- changing it ------------------------------------------------------------------------------
@@ -110,8 +111,8 @@ async function kept({ name }: Changed): Promise<void> {
 async function putAway(): Promise<void> {
   const was = one.value
   archiving.value = false
-  // its name is free now: the page of the archived one is at its id
-  if (was && await archive(was)) await router.replace(pageOf(props.level, { ...was, archived_at: '-' }))
+  // nothing is at this address any more; the archived one is in the list, among those
+  if (was && await archive(was)) await router.replace(pageIn(props.level, 'vault'))
 }
 followLost(() => [one.value, form.value], start) // the button that had it may be there no more, as after an archive
 </script>
@@ -211,7 +212,7 @@ followLost(() => [one.value, form.value], start) // the button that had it may b
     </template>
     <p v-else-if="!failure" class="muted">Asking for the profile…</p>
     <ProfileForm
-      v-if="form && forms" :level="level()" :forms="forms" :was="form.was" :like="form.like" :secret="form.secret" :named="untold ? undefined : page?.total"
+      v-if="form && forms" :level="level()" :forms="forms" :was="form.was" :like="form.like" :secret="form.secret" :named="untold.length ? undefined : page?.total"
       :keep="keep" @cancel="form = null" @kept="kept"
     />
     <TestBox v-if="asking" :one="asking.one" :asks="asking.asks" @keep="unask" @act="asking && test(asking.one, asking.asks)" />

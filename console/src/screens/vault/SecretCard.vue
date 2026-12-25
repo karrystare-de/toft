@@ -3,6 +3,7 @@
 // secret itself is nowhere here: the page never gets it.
 import { computed } from 'vue'
 import KeyButton from '../../components/KeyButton.vue'
+import WarningList from '../../components/WarningList.vue'
 import { ENDED, held } from './clipboard'
 import { KEYS } from './keys'
 import type { Profile } from './shapes'
@@ -32,6 +33,7 @@ const mine = computed(() => (held.value?.level === props.level && held.value.pro
         <!-- not a status: a screen reader would say each second of it; the notice said that it is there -->
         <span><b>On the clipboard for {{ mine.left }} s more.</b> Paste it where you need it. It stays out of clipboard history and cloud sync.</span>
         <progress :max="mine.of" :value="mine.left" aria-label="How long it stays on the clipboard" />
+        <WarningList :warnings="mine.warnings ?? []" />
       </template>
       <span v-else>{{ ENDED[mine.state](visible(one.name)) }}.</span>
     </div>

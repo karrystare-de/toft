@@ -64,6 +64,17 @@ class NameParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class ArchiveParams(NameParams):
+    id: str | None = field(
+        default=None,
+        metadata={
+            "help": "Archive it only while it is the profile with this id (`id` of toft vault "
+            "show): refused when another one has the name by now."
+        },
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
 class AddParams(Params):
     name: str = field(
         metadata={
@@ -633,13 +644,23 @@ class Archive(ProfileHandler):
     the OS keyring."""
 
     name = "vault.archive"
+    params_cls = ArchiveParams
     asks_first = (
         "No call can use the profile any more, and its secret is deleted from the OS keyring."
     )
     safety_tier = "S1"
 
-    def run(self, cat: VaultCatalog, p: NameParams) -> Outcome:
+    def run(self, cat: VaultCatalog, p: ArchiveParams) -> Outcome:
         row = profiles.find(cat, p.name)
+        if p.id is not None and p.id != row.id:
+            raise HandlerError(
+                ErrorCategory.CONFLICT,
+                "PROFILE_CHANGED",
+                f"the profile {row.name!r} is another one than you saw: that one was archived, and "
+                "this one was added under its name since",
+                f"See what it is, then archive that: toft vault show {row.name} (in the "
+                "console, reload the page).",
+            )
         when = profiles.timestamp()
         cat.update(row.id, archived_at=when, updated_at=when)
         warnings = (*self.archive_artifact(row), *self.delete_secret(row))

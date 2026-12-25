@@ -2,15 +2,15 @@
 // Screen 30: a level's profiles, those of production first, each with how its last test went and
 // whether it has a secret. Never a value: a secret goes from the OS keyring to the clipboard, and
 // is in nothing that the page is given.
-import { computed, nextTick, shallowRef, useTemplateRef } from 'vue'
-import { RouterLink } from 'vue-router'
+import { computed, shallowRef, useTemplateRef } from 'vue'
+import { RouterLink, useRouter } from 'vue-router'
 import { get } from '../../api'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import { useFilters } from '../../filters'
-import { focusIfLost, followLost } from '../../focus'
+import { followLost } from '../../focus'
 import { useKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { usePoll } from '../../poll'
@@ -26,6 +26,7 @@ import { inVault, useActs, useClipboard, useForms } from './vault'
 import { groupsOf, holds, isArchived, isBeingTested, isLive, lineOf, needsALook } from './words'
 
 const props = defineProps<{ level: string }>()
+const router = useRouter()
 const level = () => props.level
 const name = computed(() => visible(labelOf(props.level)))
 const found = shallowRef<Listed | null>(null)
@@ -63,11 +64,10 @@ const form = shallowRef<{ was?: Profile; like?: Profile; secret?: boolean } | nu
 const cannotAdd = computed(() => (forms.value ? null : 'Asking what each platform takes'))
 const box = useTemplateRef('box')
 const rowOf = (id: string) => box.value?.querySelector<HTMLElement>(`[data-profile="${CSS.escape(id)}"] a`)
-async function kept({ id }: Changed): Promise<void> {
+async function kept({ name: called }: Changed): Promise<void> {
+  const added = !form.value?.was
   form.value = null
-  await now()
-  await nextTick()
-  focusIfLost(rowOf(id)) // the first of a level takes away the button it was added with
+  await (added ? router.push(pageIn(props.level, 'vault', called)) : now()) // a new one is tested next: from its page
 }
 const has = (id: string) => all.value.some((one) => one.id === id)
 // a row that goes, by a filter or a change made elsewhere, leaves the focus in the list

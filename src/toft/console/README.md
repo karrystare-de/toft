@@ -379,13 +379,15 @@ as open until they expire, or until **Finish now**.
   fail without it, and its latest runs. **Test it** (`Alt`+`K`) logs in and runs one trivial call: one
   of a production profile asks first, and runs in a session of its own that is opened in production,
   while the console stays where it is. **Copy without showing** (`Alt`+`C`) puts the secret on the
-  clipboard of this computer for 30 seconds and says when it is off again
-  (see [toft.vault](../vault/README.md), "Copy without showing").
+  clipboard of this computer for 30 seconds and says when it is off again, or that nobody can tell
+  (see [toft.vault](../vault/README.md), "Copy without showing"). What could not be read, and so may
+  name the profile too, is counted and named, also before it is archived.
 - **Add a profile** (`Alt`+`N`), **Edit** (`Alt`+`E`) and **Give a new one** (`Alt`+`S`, for the secret) ask
   for what its platform takes. The secret goes in and never comes back. A change says what it
   replaces before it is made: toft keeps no copy of that, so there is no Undo. Nor is there one of
   **Archive** (`Del`, then `Alt`+`Y`), which deletes the secret from the OS keyring: **Add it again**
-  opens the form with the settings it had.
+  opens the form with the settings it had. An added profile's page opens, to test it from; after an
+  archive the list does.
 - **Storage, Doctor and backups** (screen 33) lists the level's scopes, each with its kind, status,
   classification, owner and size; filter by those, or by part of a name or a purpose. A module's
   scope, a lake and a temp scope are read-only here, and in a tenant so are personal's, which show

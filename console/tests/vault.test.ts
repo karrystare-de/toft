@@ -51,13 +51,15 @@ function server(profiles: Profile[] = VAULT.profiles) {
       return { problems: [], asks, started: asks.length ? null : 'S1' }
     },
     [`${LEVEL}/started/S1`]: () => world.ends,
+    ...Object.fromEntries(['first', 'erp-prod'].map((added) => [`${LEVEL}/vault/profile/${added}`, pageOf(added)])),
     ...Object.fromEntries(profiles.flatMap((one): [string, Answers[string]][] => [
       [`${LEVEL}/vault/profile/${one.name}`, pageOf(one.name)], [`${LEVEL}/vault/profile/${one.id}`, pageOf(one.id)],
       [`POST ${LEVEL}/vault/profile/${one.name}/copy`, () => {
         world.clip = { copy: `C-${one.name}`, profile: one.name, field: 'secret', state: 'on', left_s: 30 }
         return { profile: one.name, copy: `C-${one.name}`, clears_in_s: 30, run_id: 'RUN-COPY' }
       }],
-      [`POST ${LEVEL}/vault/profile/${one.name}/archive`, () => {
+      [`POST ${LEVEL}/vault/profile/${one.name}/archive`, ({ body }: Asked) => {
+        if ((body as { id?: string }).id !== live(one.name)?.id) return refused(409, 'PROFILE_CHANGED', 'the profile is another one than you saw', 'Reload the page.')
         world.change(one.name, { archived_at: '2026-12-22T15:00:00Z', secret: 'deleted' })
         return { name: one.name, id: one.id, run_id: 'RUN-ARCHIVE' }
       }],
@@ -144,7 +146,7 @@ describe('the list', () => {
     await page.press('Ctrl+Enter')
     expect(sent(page)[0]?.body).toMatchObject({ name: 'old-dwh', classification: 'restricted' })
   })
-  it('of a level with none says what to do first, and one that is added has the focus', async () => {
+  it('of a level with none says what to do first, and one that is added is opened', async () => {
     const page = await show('vault', server([]))
     expect(page.text).toContain('acme has no profiles')
     expect(page.text).toContain('Add the first, then test it.')
@@ -154,7 +156,10 @@ describe('the list', () => {
     await page.fill('platform', 'http')
     await page.fill('base_url', 'https://api.example')
     await page.press('Ctrl+Enter')
-    expect(document.activeElement?.textContent).toBe('first')
+    expect(location.pathname).toBe('/l/acme/vault/first')
+    expect(notice(page)).toContain('Added first')
+    expect(page.the('h1', '').textContent).toBe('first')
+    expect(document.activeElement).toBe(page.the('main', ''))
   })
   it('of an archived tenant can be looked at only', async () => {
     const page = await show('vault', server(), { '/api/start': { ...START, levels: START.levels.map((one) => ({ ...one, status: one.name === 'acme' ? 'archived' : 'active' })) } })
@@ -287,7 +292,7 @@ describe('a copy', () => {
     expect(page.the('.card', 'Secret').textContent).toContain('On the clipboard for 12 s more. Paste it where you need it. It stays out of clipboard history and cloud sync.')
     page.answers[`${LEVEL}/vault/copied`] = refused(503, 'CONSOLE_STOPPED', 'the console does not answer', 'Start it.')
     await later(20_000)
-    expect(page.the('.vault-clip', '').textContent).toContain('toft can’t say whether partner’s secret is still on the clipboard')
+    expect(page.the('.vault-clip', '').textContent).toContain('toft can’t say whether partner’s secret is on the clipboard')
   })
   it('on a machine without a clipboard says what to do, and that nothing was copied', async () => {
     const page = await show('vault', server(), { [`POST ${LEVEL}/vault/profile/partner/copy`]: refused(503, 'CLIPBOARD_UNAVAILABLE', 'there is no clipboard that this process may use', 'Run it in a terminal of your own desktop.') })
@@ -295,6 +300,55 @@ describe('a copy', () => {
     expect(notice(page)).toContain('Run it in a terminal of your own desktop.')
     expect(notice(page)).not.toContain('is on the clipboard')
     expect(page.text).not.toContain('Copied:')
+  })
+  it('that nobody can tell of says so, and never that nothing is there', async () => {
+    const words = ['toft can’t tell whether the secret of partner is on the clipboard', 'Copy something else now, so that it is not.'] as const
+    const page = await show('vault/partner', server(), { [`POST ${LEVEL}/vault/profile/partner/copy`]: refused(500, 'CLIPBOARD_UNSURE', ...words) })
+    await page.press('Alt+C')
+    for (const said of words) expect(notice(page)).toContain(said)
+    expect(page.the('.vault-clip', '').textContent).toContain('toft can’t say whether partner’s secret is on the clipboard: copy something else to be sure')
+    expect(page.text).not.toContain('On the clipboard for')
+    expect(page.of('/vault/copied')).toHaveLength(1) // nothing more is to be known of it
+  })
+  it('that was refused for another reason leaves the card as it was', async () => {
+    const page = await show('vault/partner', server(), { [`POST ${LEVEL}/vault/profile/partner/copy`]: refused(500, 'CLIPBOARD_FAILED', 'the clipboard did not take the secret: nothing of it is there', 'Try again.') })
+    await page.press('Alt+C')
+    expect(notice(page)).toContain('nothing of it is there')
+    expect(page.all('.vault-clip')).toEqual([])
+  })
+  it('that ends with the terminal says so as long as it is there', async () => {
+    const warnings = [{ code: 'COPY_ENDS_WITH_MAIN', message: 'what takes the secret off ends if the terminal does', hint: 'Keep that terminal open for the next 30 seconds.' }]
+    const { answers, world } = server()
+    const copied = answers[`POST ${LEVEL}/vault/profile/partner/copy`] as (asked?: Asked) => object
+    const page = await show('vault/partner', { answers }, { [`POST ${LEVEL}/vault/profile/partner/copy`]: () => ({ ...copied(), warnings }) })
+    await page.press('Alt+C')
+    expect(notice(page)).toContain('Keep that terminal open for the next 30 seconds.')
+    await later(10_000) // the notice is gone by then
+    expect(notice(page)).toBe('')
+    expect(page.the('.vault-clip', '').textContent).toContain('Keep that terminal open')
+    world.clip = { ...world.clip, state: 'cleared', left_s: 0 }
+    await later(3000)
+    expect(page.the('.vault-clip', '').textContent).not.toContain('Keep that terminal open')
+  })
+  it.each([
+    ['of another secret', { copy: 'C-other', profile: 'dwh', field: 'secret', state: 'on' as const, left_s: 30 }, 'You copied something else since'],
+    ['of none, as after a start anew', { copy: null, profile: null, field: null, state: null, left_s: 0 }, 'toft can’t say whether partner’s secret is on the clipboard'],
+  ])('ends when the server tells %s', async (_, clip, words) => {
+    const { world, answers } = server()
+    const page = await show('vault', { answers })
+    await page.click(inRow(page, 'partner', 'Copy secret'))
+    world.clip = clip
+    await later(2500)
+    expect(notice(page)).toContain(words)
+    expect(inRow(page, 'partner', 'Copy secret').textContent).not.toContain('Copied')
+  })
+  it('can’t be asked for on its page while one is made', async () => {
+    const page = await show('vault/partner', server(), { [`POST ${LEVEL}/vault/profile/partner/copy`]: () => new Promise(() => undefined) })
+    const button = page.the('.card button', 'Copy without showing')
+    expect(button.getAttribute('aria-disabled')).toBeNull()
+    await page.click(button)
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+    expect(button.textContent).toContain('A change of it is being made')
   })
   it('is made once by two quick presses', async () => {
     const page = await show('vault', server())
@@ -333,7 +387,8 @@ describe('the form of a new one', () => {
     expect(page.all('dialog')).toEqual([])
     expect(notice(page)).toContain('Added erp-prod. Test it to see that it answers')
     expect(everywhere(page)).not.toContain(SECRET)
-    expect(page.the('[data-profile] a', 'erp-prod')).toBeTruthy()
+    expect(location.pathname).toBe('/l/acme/vault/erp-prod')
+    expect(page.the('h1', '').textContent).toBe('erp-prod')
   })
   it('has a field for the secret that shows nothing, not even how long it is', async () => {
     const page = await show('vault', server())
@@ -420,6 +475,11 @@ describe('the form of a new one', () => {
     expect(copied).toEqual([REAL.vault.command.command])
     expect(notice(page)).toContain('It asks for the secret, typed hidden.')
     expect(dialog(page)).toContain('vault add --platform http')
+    // of the secret it holds that there is one, and no more: another one makes the same command
+    await page.fill('secret', `${SECRET}-2`)
+    expect(dialog(page)).toContain('vault add --platform http')
+    await page.fill('secret', '')
+    expect(dialog(page)).not.toContain('vault add --platform http')
   })
   it('asks before a reload would lose what is typed, and no more once it is closed', async () => {
     const page = await show('vault', server())
@@ -519,14 +579,53 @@ describe('the page of one', () => {
     await page.press('Enter')
     expect(sent(page)).toEqual([]) // Enter is no yes to this
     await page.press('Alt+Y')
-    expect(sent(page).map(({ path }) => path)).toEqual([`${LEVEL}/vault/profile/shop/archive`])
-    expect(location.pathname).toBe(`/l/acme/vault/${of('shop').id}`)
+    expect(sent(page).map(({ path, body }) => [path, body])).toEqual([[`${LEVEL}/vault/profile/shop/archive`, { id: of('shop').id }]])
+    expect(location.pathname).toBe('/l/acme/vault')
+    expect(page.all('[data-profile]').map((one) => one.dataset.profile)).not.toContain(of('shop').id)
     expect(notice(page)).toContain('Archived shop')
     expect(notice(page)).toContain("This can't be undone.")
     expect(notice(page)).not.toContain('Undo Alt')
-    expect(page.text).toContain('An archived profile can’t be brought back; its name is free')
     expect(document.activeElement).toBe(page.the('main', '')) // the start of the page that is there now
+  })
+  it('of an archived one says so, and does nothing with it', async () => {
+    const page = await show(`vault/${of('old-dwh').id}`, server())
+    expect(page.text).toContain('An archived profile can’t be brought back; its name is free')
     expect(page.all('button').map((one) => one.textContent).join()).not.toMatch(/Test|Edit|Copy without/)
+  })
+  it('that is out of date archives no other profile of its name, and shows what there is', async () => {
+    const { world, answers } = server()
+    const page = await show('vault/shop', { answers })
+    world.change('shop', { id: 'ID-new' }) // archived and added again, in a terminal
+    await page.press('Delete')
+    await later(600)
+    await page.press('Alt+Y')
+    expect(notice(page)).toContain('the profile is another one than you saw')
+    expect(location.pathname).toBe('/l/acme/vault/shop')
+    expect(world.profiles.find(({ id }) => id === 'ID-new')?.archived_at).toBeNull()
+  })
+  it('says what could not be read of what may name it, on its page and before it is archived', async () => {
+    const message = 'pipeline has 3 that can’t be read, and that may name the profile: pipeline one, pipeline two, pipeline three'
+    const warnings = [{ code: 'NAMES_NOT_TOLD', message, hint: 'Look at each before you archive the profile: toft pipeline show NAME' }]
+    const { answers } = server()
+    const with_ = (name: string) => ({ ...(answers[`${LEVEL}/vault/profile/${name}`] as () => object)(), warnings })
+    const page = await show('vault/partner', { answers }, { [`${LEVEL}/vault/profile/partner`]: () => with_('partner'), [`${LEVEL}/vault/profile/shop`]: () => with_('shop') })
+    const card = () => page.the('.card', 'What names it').textContent
+    expect(card()).toContain('Not everything here could be read: see the top of the page')
+    expect(page.the('.not-answered', '').textContent).toContain(message)
+    expect(page.text).not.toContain('Nothing saved in acme names it')
+    await page.press('Delete')
+    expect(dialog(page)).toContain('Not everything saved in acme could be read, so something may name it that is not told here')
+    expect(dialog(page)).toContain(message)
+    expect(dialog(page)).not.toContain('Nothing saved in acme names it')
+    await later(600)
+    await page.press('Escape')
+    // also of one that something is known to name
+    await page.click(page.the('nav a', 'Vault'))
+    await page.click(page.link('shop'))
+    expect(card()).toContain('Each fails when this profile stops working. Not everything here could be read')
+    await page.press('Delete')
+    expect(dialog(page)).toContain('2 things in acme name it and will fail: one, two.')
+    expect(dialog(page)).toContain(message)
   })
   it('says that its secret goes with it only when it has one, and warns when it is still there', async () => {
     const warnings = [{ code: 'SECRET_NOT_DELETED', message: 'its secret is still in the OS keyring', hint: 'Remove it with your keyring’s tool.' }]

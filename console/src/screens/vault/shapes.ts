@@ -1,5 +1,6 @@
 // What the server says of a level's vault, as `screens/vault.py` answers it. No answer holds a
 // secret: `secret` is a word for whether there is one.
+import type { Issue } from '../../api'
 
 export type SecretState = 'set' | 'not_set' | 'needs_none' | 'gone' | 'deleted'
 export type Settings = Record<string, string | number | boolean>
@@ -61,7 +62,7 @@ export interface Forms {
 
 export interface Changed { name: string; id: string; run_id: string; has_secret?: boolean; changed?: string[] }
 /** A secret was put on the clipboard: which copy it is, and how long it stays. */
-export interface Copied { profile: string; copy: string; clears_in_s: number; run_id: string }
+export interface Copied { profile: string; copy: string; clears_in_s: number; run_id: string; warnings?: Issue[] }
 export type ClipState = 'on' | 'cleared' | 'changed' | 'unknown'
 /** What became of the last secret this level copied; nothing was, when `copy` is null. */
 export interface OnClipboard { copy: string | null; profile: string | null; state: ClipState | null; left_s: number }

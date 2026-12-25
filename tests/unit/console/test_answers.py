@@ -997,7 +997,7 @@ def vault_of(folder: Path) -> dict[str, Any]:
         added = post(
             "", name="old-dwh", platform="oracle", settings=dwh, tag="prod", secret=PLANTED
         )
-        archived = post("/profile/old-dwh/archive")
+        archived = post("/profile/old-dwh/archive", id=added["id"])
         post("", name="dwh", platform="oracle", settings=dwh, tag="prod", secret=PLANTED)
         secrets.entries.clear()
         post("", name="shop", platform="sqlite", settings=path("shop"), tag="prod")

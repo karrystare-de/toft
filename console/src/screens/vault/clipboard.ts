@@ -3,7 +3,7 @@
 // reads the clipboard: the server says what it knows of its own copy. It goes on being asked when
 // the reader opens another page, until the copy has ended.
 import { shallowRef } from 'vue'
-import { get, inLevel } from '../../api'
+import { get, inLevel, type Issue } from '../../api'
 import { type Notice, notice, tell } from '../../notices'
 import { visible } from '../../text'
 import type { ClipState, Copied, OnClipboard } from './shapes'
@@ -16,6 +16,8 @@ export interface Held {
   /** Seconds that are left, and of how many. */
   left: number
   of: number
+  /** What its reader has to know while it is there. */
+  warnings?: Issue[]
 }
 export const held = shallowRef<Held | null>(null)
 
@@ -33,7 +35,7 @@ let mine: Notice | null = null // the notice of the copy, which the one of its e
 export const ENDED: Record<Exclude<ClipState, 'on'>, (name: string) => string> = {
   cleared: (name) => `The clipboard was cleared: ${name}’s secret is no longer on it`,
   changed: () => 'You copied something else since, so toft left the clipboard as it is',
-  unknown: (name) => `toft can’t say whether ${name}’s secret is still on the clipboard: copy something else to be sure`,
+  unknown: (name) => `toft can’t say whether ${name}’s secret is on the clipboard: copy something else to be sure`,
 }
 
 function show(now: Held): void {
@@ -48,11 +50,13 @@ function begin(now: Held): void {
 }
 
 /** A secret was copied just now: say so, and how it ends. */
-export function took(level: string, { profile, copy, clears_in_s: left }: Copied, act: Notice['act'], production: boolean): void {
-  begin({ level, profile, copy, state: 'on', left, of: left })
-  tell(`The ${production ? 'PRODUCTION ' : ''}secret of ${visible(profile)} is on the clipboard for ${left} s, and shown nowhere`, { act })
+export function took(level: string, { profile, copy, clears_in_s: left, warnings }: Copied, act: Notice['act'], production: boolean): void {
+  begin({ level, profile, copy, state: 'on', left, of: left, warnings })
+  tell(`The ${production ? 'PRODUCTION ' : ''}secret of ${visible(profile)} is on the clipboard for ${left} s, and shown nowhere`, { act, warnings })
   mine = notice.value
 }
+/** Nobody can tell whether a secret is there that was to be copied: its profile's page says so. */
+export const unsure = (level: string, profile: string): void => show({ level, profile, copy: '', state: 'unknown', left: 0, of: 0 })
 /** What the server says of the last copy of `level`, as a page opens: one that is on the clipboard
  * still shows, also in another tab than the one it was copied in. */
 export function resume(level: string, { copy, profile, state, left_s: left }: OnClipboard): void {

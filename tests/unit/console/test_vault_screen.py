@@ -81,6 +81,12 @@ def runs(browser: Browser) -> list[str]:
     return [run["operation"] for run in found]
 
 
+def archive(browser: Browser, name: str = "erp", id_: str | None = None):
+    """As the page asks it: of the profile that it shows."""
+    shown = id_ or said(browser.get(f"{VAULT}/profile/{name}"))["profile"]["id"]
+    return browser.post(f"{VAULT}/profile/{name}/archive", {"id": shown})
+
+
 def start_test(browser: Browser, name: str, once: str | None = None, confirmed: Any = None):
     body = {"params": {"name": name}, "once": once or new_id(), "confirmed": confirmed}
     return said(browser.post(f"{ACME}/commands/vault.test/start", body))
@@ -152,7 +158,7 @@ def test_why_the_last_test_failed_is_told_as_its_run_keeps_it(page, secrets):
 
 def test_an_archived_profile_is_reached_by_its_id_and_has_its_own_runs(page):
     old = add(page)["id"]
-    assert said(page.post(f"{VAULT}/profile/erp/archive"))["id"] == old
+    assert said(archive(page))["id"] == old
     refused(page.get(f"{VAULT}/profile/erp"), 404, "PROFILE_NOT_FOUND")
     add(page)
     was, now = (said(page.get(f"{VAULT}/profile/{one}")) for one in (old, "erp"))
@@ -242,11 +248,25 @@ def test_what_no_page_sends_is_refused_and_not_said(page, given):
 
 def test_archiving_deletes_the_secret_and_the_profile_is_still_listed(page, secrets):
     add(page, secret=SECRET)
-    said(page.post(f"{VAULT}/profile/erp/archive"))
+    said(archive(page))
     assert secrets.entries == {}
     (one,) = said(page.get(VAULT))["profiles"]
     assert one["archived_at"] and one["secret"] == "deleted"
     assert runs(page)[0] == "vault.archive"
+
+
+def test_a_page_that_is_out_of_date_archives_no_other_profile_of_that_name(page, secrets):
+    """It was archived elsewhere, and another one was added under its name since."""
+    old = add(page, secret=SECRET)["id"]
+    said(archive(page))
+    new = add(page, secret=SECRET, settings={"host": "db2"})["id"]
+    told = refused(archive(page, id_=old), 409, "PROFILE_CHANGED")
+    assert "another" in told["message"] and "reload the page" in told["hint"]
+    refused(page.post(f"{VAULT}/profile/erp/archive", {}), 409, "PROFILE_CHANGED")
+    refused(page.post(f"{VAULT}/profile/erp/archive", {"id": 5}), 400, "INVALID_REQUEST")
+    assert said(page.get(f"{VAULT}/profile/erp"))["profile"]["id"] == new
+    assert len(secrets.entries) == 1
+    assert said(archive(page))["id"] == new
 
 
 def test_an_archived_tenant_shows_its_profiles_and_changes_none(page, clipboard):
@@ -295,6 +315,22 @@ def test_a_copy_is_on_the_clipboard_and_the_page_is_told_how_long(page, clipboar
     assert runs(page)[0] == "vault.copy"
 
 
+def test_a_copy_that_nobody_can_tell_of_is_never_said_to_be_nowhere(page, clipboard):
+    add(page, secret=SECRET)
+    clipboard.sure = False
+    told = refused(page.post(f"{VAULT}/profile/erp/copy"), 500, "CLIPBOARD_UNSURE")
+    assert "can't tell" in told["message"] and "Copy something else" in told["hint"]
+    now = said(page.get(f"{VAULT}/copied"))
+    assert (now["profile"], now["state"], now["left_s"]) == ("erp", "unknown", 0)
+
+
+def test_a_copy_that_ends_with_the_terminal_says_so(page, clipboard):
+    add(page, secret=SECRET)
+    clipboard.ends_with_main = True
+    (warning,) = said(page.post(f"{VAULT}/profile/erp/copy"))["warnings"]
+    assert warning["code"] == "COPY_ENDS_WITH_MAIN"
+
+
 def test_no_other_level_is_told_of_the_copy(page):
     make_tenants("beta")
     add(page, secret=SECRET)
@@ -325,7 +361,7 @@ class BreaksHalfWay:
         raise OSError(f"cannot take {read()}")
 
 
-@pytest.mark.parametrize("breaks", [False, True])
+@pytest.mark.parametrize("breaks", ["", "half way", "unsure"])
 def test_the_secret_is_in_no_answer_of_the_server_and_in_no_file(
     opened, secrets, clipboard, breaks, monkeypatch, caplog, capfd, tmp_path
 ):
@@ -333,7 +369,8 @@ def test_the_secret_is_in_no_answer_of_the_server_and_in_no_file(
     and with a test that says what it was given."""
     caplog.set_level(logging.DEBUG)
     make_tenants("acme")
-    if breaks:
+    clipboard.sure = breaks != "unsure"
+    if breaks == "half way":
         monkeypatch.setattr(clipboard, "hold", BreaksHalfWay().hold)
     asked = set()
     with over_own_sessions(opened, open_reader=opened, open_in=opened) as browser:
@@ -346,8 +383,10 @@ def test_the_secret_is_in_no_answer_of_the_server_and_in_no_file(
         for route in sorted(order, key=lambda r: r.path == "vault" and r.method == "GET"):
             path = f"{ACME}/{route.path.replace('{profile}', 'erp')}"
             given = ask.get((route.method, route.path), {})
+            if route.path.endswith("/archive"):
+                given = {"id": listed(page)["erp"]["id"]}
             reply = page.get(path) if route.method == "GET" else page.post(path, given)
-            failing = breaks and route.path.endswith("/copy")
+            failing = bool(breaks) and route.path.endswith("/copy")
             assert (reply.status == 200) is not failing, (route.path, reply.text)
             asked.add((route.method, route.path))
             if route.path == "vault" and route.method == "POST":

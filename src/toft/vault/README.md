@@ -39,7 +39,7 @@ Python keyword). Every command takes `--json`.
 | `edit NAME` | S1 | Change settings, connector values (merged; `KEY=null` removes one), the secret, the environment (`--tag`; `''`: none) or the classification. Its report's `changed` names only what changed. |
 | `show NAME` | S0 | The profile, with `has_secret` and never the secret. A read: it leaves `@last` alone. |
 | `list [--tag T]` | S0 | The active profiles. |
-| `archive NAME` | S1 | Archive it, and its artifact, and delete its secret from the keyring. |
+| `archive NAME` | S1 | Archive it, and its artifact, and delete its secret from the keyring. With `--id`, only while it is the profile with that id (`PROFILE_CHANGED` when another one has the name by now). |
 | `test NAME` | S0 | Run the platform plugin's `probe` on it, in a runtime (see below). |
 | `copy PROFILE` | S1 | Put its secret on the clipboard for 30 seconds, and show it nowhere (see "Copy without showing"). |
 | `export --path FILE` | S1 | Write the active profiles, with their secrets, to a new file encrypted with a passphrase. |
@@ -189,17 +189,31 @@ the text is still its own by a random number beside it (Windows), the pasteboard
 nobody takes the secret off on Windows and macOS: copy something else. On Linux it goes with the
 program.
 
+**It goes on when you close the terminal**, but for one case: a launcher or an IDE on Windows may run
+its terminal in a job object that ends every program in it when it closes, and lets none out. The copy
+then warns with `COPY_ENDS_WITH_MAIN`. Keep that terminal open for the 30 seconds; if it closes
+sooner, copy something else, as nothing takes the secret off then.
+
+**It is there, it is not there, or nobody can tell**, and toft says which. When the clipboard says no,
+nothing of the secret is there (`CLIPBOARD_BUSY`, `CLIPBOARD_FAILED`). When the program ends or
+gives no answer after it got the secret, it may be there: that is `CLIPBOARD_UNSURE`, never "nothing
+is there". macOS gives up on `osascript` after ten seconds: the program then takes the text off again
+where it finds this copy's own mark (a pasteboard type with a random name), and says `CLIPBOARD_UNSURE`
+where it can't tell.
+
 | Code | When | What to do |
 |---|---|---|
 | `NO_SECRET` | The profile has none. | `toft vault edit NAME --secret -` |
 | `SECRET_UNAVAILABLE` | It has one, and the keyring has no entry for it. | `toft vault edit NAME --secret -` |
 | `CLIPBOARD_UNAVAILABLE` | Nobody could paste from here: ssh, a service, a container, no X11. | Run it in a terminal of your own desktop. |
 | `CLIPBOARD_BUSY` | Another program keeps the clipboard open. | Try again, or close that program. |
-| `CLIPBOARD_FAILED` | The clipboard did not take the secret, and nothing of it is there; or it did not answer, and toft can't tell. | Try again; in the second case copy something else first. |
+| `CLIPBOARD_FAILED` | The clipboard did not take the secret, and nothing of it is there. | Try again. |
+| `CLIPBOARD_UNSURE` | What puts it there gave no answer, so nobody can tell whether it is. | Copy something else now, then try again. |
+| `COPY_ENDS_WITH_MAIN` (a warning) | What takes it off ends when the terminal closes. | Keep it open for 30 seconds; if it closes sooner, copy something else. |
 
 A production profile is copied without a question: that connects to nothing, so the environment rule
 does not hold for it either. Tests never touch the real clipboard: the root `conftest.py` refuses
-to start the holder, and `toft.testing.inline_session` gives the vault a `MemoryClipboard`
+to start the holder and to make one of its boards in a test's own process without a stand-in, and `toft.testing.inline_session` gives the vault a `MemoryClipboard`
 (`VaultConfig.clipboard`).
 
 ## Testing a profile

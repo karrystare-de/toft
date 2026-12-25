@@ -3920,7 +3920,15 @@ profile name and the field.
   history of its own. Linux: `x-kde-passwordManagerHint` = `secret`, over X11 or XWayland.
 - **A page asks no keyring.** What the vault's screen shows of a secret is a word: `set`, or that
   the profile's last test found it gone. What names a profile is told by each module that keeps
-  such names (`<module>.names_profile`).
+  such names (`<module>.names_profile`), and what a module can't read is told as such
+  (`NAMES_NOT_TOLD`), never as nothing.
+- **Three answers, not two.** The secret is on the clipboard, or nothing of it is, or nobody can tell
+  (`CLIPBOARD_UNSURE`): what puts it there ended, or gave no answer. On macOS the text has a mark of
+  its copy (a pasteboard type with a random name), so what a late `osascript` left is taken off again.
+- **A holder that ends with the terminal**, in a Windows job object that lets no process out, is a
+  warning (`COPY_ENDS_WITH_MAIN`), as it is of a job (`JOB_ENDS_WITH_MAIN`).
+- **An archive can name the profile by its id** (`id`), as the console does: a page that is out of
+  date archives no other one that was added under the name since (`PROFILE_CHANGED`).
 - **A secret's field shows nothing**, not even how long the secret is, in the vault's forms and in the
   run form: beside it stands `typed, hidden`. Archiving a profile deletes its secret, so its yes has a
   key of its own (`Alt+Y`) and its notice has no Undo.
