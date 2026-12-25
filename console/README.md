@@ -46,7 +46,8 @@ CI builds the page again and fails when it is not what is committed.
 | `src/screens/search/CallBox.vue` | An operation's own form over a page. `sent`: what goes with the call and has no field; `stays`: it stays until the call ended, so a refusal shows beside what was typed; `edits`: what is filled in is what there is, and only what is changed is sent; `undone`: the page's own Undo brings back what is lost, so nothing is asked first. |
 | `src/unsaved.ts` | `askBeforeLosing`: the browser asks before a reload throws away what is typed and kept only in the page. |
 | `src/api.ts` | `get`, `post` and `inLevel`: asking the server. `sayLast`: what a page says as it goes. `Failure`: why not, with its hint. |
-| `src/poll.ts` | `usePoll`: ask now and again while the page is open and seen. The shell shows what it could not ask, with **Try again** (`shell/NotAnswered.vue`), and the warnings of the answers (`shell/LeftOut.vue`): a page has nothing to do for either. |
+| `src/following.ts`, `src/ends.ts` | The calls that were started here, followed to their end by one question for all of them, at most once a second. `useClaim` and `saw`: this page shows how a call goes, so no notice does. `turn`, `atOnce`: wait for the turn to ask. `goingOn`: what the tab's title says. `ends.ts` has the words of the notice. |
+| `src/poll.ts` | `usePoll`: ask now and again while the page is open and seen. `turn` is what each question waits for, as one about a started call does. The shell shows what it could not ask, with **Try again** (`shell/NotAnswered.vue`), and the warnings of the answers (`shell/LeftOut.vue`): a page has nothing to do for either. |
 | `src/across.ts` | `useAcross`: what each level says in Global. |
 | `src/size.ts` | `humanSize`: bytes as the command line writes them. |
 | `src/filters.ts` | `useFilters(picked, typed)`: a list screen's filters. Those picked from a list are in the address; those typed are in none (`looking.ts`), and `typing` waits for a pause. |
@@ -60,7 +61,8 @@ CI builds the page again and fails when it is not what is committed.
 | `src/days.ts` | A day (`2026-12-24`) without a time: how near it is in words, its week, and the days after it. |
 | `src/changes.ts` | `useChanges`: a page's changes, one at a time, each with an Undo by its run's id. `change` does nothing while one is made, so that a second press is none; `inTurn` waits for it, for what was typed or set down. What the notice says may come from the answer, and `refused` shows a refusal where it belongs, such as on its field. An operation whose report has no `undo` takes `attempt` and `changed` (`src/notices.ts`), and `useOneAtATime` or `useInTurn`: a second press that means something else, such as another stage, is taken after the first, and shows at once. |
 | `src/copy.ts` | `copyText`: put a text on the clipboard, or say why the browser did not. |
-| `src/notices.ts` | `attempt` a change, then say it was `changed`, with its undo, and with what the reader may want next (`act`, `Alt+D`): the run that a re-run became. Its notice shows the answer's warnings too. |
+| `src/notices.ts` | `attempt` a change, then say it was `changed`, with its undo (`{ level, back }`, and `run` when the server can say whether it still can be), and with what the reader may want next (`act`, `Alt+D`): the run that a re-run became. Its notice shows the answer's warnings too. |
+| `src/undos.ts` | The last ten changes that can be undone, of this page and of the level's others (`GET …/changes`), for `Ctrl+Z`. They are in the page's memory, as their words may be a level's alone. |
 | `src/keys.ts`, `src/text.ts` | The keyboard; text of other programs. |
 | `tests/` | The whole page, with a server made up for the test (`tests/page.ts`). `tests/answers.json` is what the real server answers, and `tests/mentions.json` which `[[links]]` it sees in random texts, which the editor must see too. `tests/outline.json` has the list points and the headings that the server finds in random texts, which the editor must find too. |
 
@@ -229,7 +231,9 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   box's slot, `waits` until it is there, and is `fixed`: what the slot is about can't be changed below
   it (`screens/storage/BackupPlan.vue`). `act` is its button's word, and `undo` its notice's; `see` is
   told how the call goes, also once the page is gone. `make` (`search/started.ts`) makes a call that
-  needs no form, such as an undo.
+  needs no form, such as an undo. A page that starts a call by itself follows it with `follow`, or with a
+  `usePoll` whose `turn` is `turn()` and a `useClaim`: a poll of its own beside those would ask more than
+  once a second.
   What else a page does with what is typed goes in the form's slots `command` and `acts`: `typed()`
   gives the values, never a hidden one, and `show()` says on the fields what is wrong with them
   (`screens/tools/SaveForm.vue`).

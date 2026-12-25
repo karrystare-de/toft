@@ -1,26 +1,30 @@
-// What a notice says of calls that ended while no page waited for them.
+// What a notice says of calls that ended while no page waited for them. What went wrong is told in
+// the level it went wrong in: its words may name what that level alone may show, so that another
+// level's page, and Global, have the way to the run in place of them.
 import type { Call } from './following'
 import { labelOf } from './levels'
 import type { Notice } from './notices'
 
 const NAMED = 3 // of those that failed
 const HOW: [string, string][] = [['success', 'well'], ['partial', 'in part'], ['cancelled', 'cancelled'], ['failed', 'failed']]
+type Said = Pick<Notice, 'text' | 'hint' | 'failed'>
 
 const nameOf = ({ operation, dry_run: dry }: Call) => (dry ? `The dry run of ${operation}` : operation)
-const whereOf = ({ level }: Call, here: string | null) => (level === here ? '' : ` in ${labelOf(level)}`)
-const why = ({ error }: Call, or = '') => (error ? `: ${error.message}` : or)
 
-function one(call: Call, here: string | null): Pick<Notice, 'text' | 'hint' | 'failed'> {
-  const what = `${nameOf(call)}${whereOf(call, here)}`
+function one(call: Call, here: string | null): Said {
+  const mine = call.level === here
+  const what = `${nameOf(call)}${mine ? '' : ` in ${labelOf(call.level)}`}`
+  const why = mine && call.error ? `: ${call.error.message}` : '.'
+  const instead = mine ? call.error?.hint : call.run_id && 'Its run says why.'
   switch (call.status) {
-    case 'failed': return { text: `${what} failed${why(call, '.')}`, hint: call.error?.hint, failed: true }
+    case 'failed': return { text: `${what} failed${why}`, hint: instead, failed: true }
     case 'cancelled': return { text: `${what} was cancelled.` }
-    case 'partial': return { text: `${what} ended, but not all of it was done${why(call, '.')}`, hint: call.error?.hint ?? 'Its run says what was not.', failed: true }
+    case 'partial': return { text: `${what} ended, but not all of it was done${why}`, hint: instead ?? 'Its run says what was not.', failed: true }
     default: return { text: `${what} ended${call.dry_run ? '' : ' well'}.` }
   }
 }
 
-/** Several at once are one notice, which counts them and says why the first of them failed. */
+/** Several at once are one notice, which counts them and names the first of those that failed. */
 export function endOf(calls: readonly Call[], here: string | null, open: (level: string | null, ...path: string[]) => unknown): Notice {
   const [first] = calls
   if (!first) return { text: '' }
@@ -32,12 +36,10 @@ export function endOf(calls: readonly Call[], here: string | null, open: (level:
     const n = calls.filter((call) => call.status === status).length
     return n ? [`${n} ${how}`] : []
   })
-  const levels = [...new Set(calls.map(({ level }) => level))]
-  const [only] = levels
-  const alone = levels.length === 1 && only !== undefined ? only : null
+  const alone = calls.every(({ level }) => level === first.level) ? first.level : null
   const bad = calls.filter(({ status }) => status === 'failed' || status === 'partial')
-  const named = bad.slice(0, NAMED).map((call) => `${nameOf(call)}${alone === null ? whereOf(call, null) : ''}${why(call, ' ended in part')}`.replace(/[.!?]?$/, '.'))
-  const next = bad.find(({ run_id: run }) => run) ?? null
+  const named = bad.slice(0, NAMED).map((call) => one(call, here).text.replace(/[.!?]?$/, '.'))
+  const next = bad.find(({ run_id: run }) => run)
   return {
     text: `${calls.length} runs ended${alone !== null && alone !== here ? ` in ${labelOf(alone)}` : ''}: ${counted.join(', ')}.`,
     hint: [...named, bad.length > NAMED ? `And ${bad.length - NAMED} more.` : ''].filter(Boolean).join(' ') || null,

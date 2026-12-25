@@ -95,8 +95,8 @@ as open until they expire, or until **Finish now**.
   saved view means the same tomorrow. A list stops at 1,000.
 - **An artifact's page** has what it is, its links both ways, and the runs that touched it. Tag it,
   describe it, move its stage, archive or supersede it, link or unlink it: each is a run, and
-  **Undo** takes back that one change, or says that it was changed again since. It is on the notice
-  for 6 seconds, and `toft artifacts undo RUN_ID` does it for an hour. Until then what the change
+  **Undo** takes back that one change, or says that it was changed again since. `Ctrl`+`Z` and the run's
+  page have it for an hour (see **Undo** below), as `toft artifacts undo RUN_ID` does. Until then what the change
   replaced, such as a description, is in the level's catalog; after it, in no file of toft's (see
   "Undo" in [artifacts](../artifacts/README.md)).
 - **Tasks** (screen 6) starts with what is late or due today, beside what waits on others. Under it
@@ -133,7 +133,9 @@ as open until they expire, or until **Finish now**.
 - **A run's page** has its params (sanitized before they were kept), its result or why it failed
   and how to fix it, its child runs, the artifacts it touched, and its log. A running job's log
   follows it; **Earlier** goes back through a long one. **Cancel job** is `toft runs cancel`,
-  whichever session started the job.
+  whichever session started the job. A run that goes on says how long it usually takes, once its
+  operation ran three times on the same thing and those took about as long. **Undo** (`Alt`+`U`) is
+  there for as long as what it changed can be taken back, also when a terminal or a notebook made it.
 - **Re-run** (`Alt`+`R`) is `toft runs rerun`: the same call, as a new run, which the notice opens.
   It starts at once when run history kept all of it, and otherwise shows the operation's form with
   what was kept filled in and what was dropped to give again: a secret, bind values. What deletes or
@@ -411,6 +413,24 @@ as open until they expire, or until **Finish now**.
   there, as that only reads, if a runtime with the database's driver was made before the tenant was
   archived. Where none was, **Run** says so and does nothing. Rows that a page shows as its tenant
   is archived stay, and the next ones come.
+- **Undo** (`Ctrl`+`Z`) takes back the last change, also when its notice has gone, and says which.
+  Again takes back the one before, up to ten and for an hour. In a field `Ctrl`+`Z` is the field's own, as
+  in any program. `Alt`+`Z` does the same outside a field, and in one only while a notice offers it.
+  A change that something later has changed is refused with why, and the next press goes on to the
+  one before it. It goes back through what this tab changed, in every level, and names a level that is
+  not the page's. After those come the changes of the page's level that another tab made, or this one
+  before a reload: those that toft itself keeps, of artifacts, tasks, initiatives, designs, a daily
+  log's carried lines, promote words, and what went to the trash. What a terminal or a notebook changed
+  is not among them: its run's page has **Undo**.
+- **What you started tells how it ended,** on whichever page you are by then, in any level, and after a
+  reload. A notice says so, with the way to its run. One that failed stays until you hide it (`Alt`+`H`);
+  several that end at once are one notice with how many. In another level it says that it failed, and
+  the run's page says why. The tab's title counts them: `2 running`, `1 failed` until you saw it. The
+  page that shows how a call goes says it itself, and no notice does. What a terminal or a notebook
+  started is in Runs and jobs, and is not told here. When the console stops it forgets what it
+  has not told yet: run history has it.
+- **Notices** go after 6 seconds, but not while the mouse or the focus is on one, nor while the page is
+  not in sight. They keep out of the way of the line you type in.
 - **Keys.** Every button shows its key, in it or in its tip. `Alt`+`1`…`9` picks a level,
   `Alt`+`0` Global, `Alt`+`←` and `Alt`+`→` go back and forward, `Esc` and `Enter` answer a
   question.
@@ -422,7 +442,7 @@ What changes something is a recorded run, with **the console** as what started i
 you start from a form, also one that only reads, as the same command would be. Search as you type is
 not, nor is following a link, the Tools screen, a form that is only filled in, or its command.
 Doctor is: each doctor is a run, as `toft doctor` makes it. What the page only reads (a list, a run, a log that is
-followed, a lake's tables) is read with recording off (`Session.read`),
+followed, how the calls go that you started, a lake's tables) is read with recording off (`Session.read`),
 so looking around adds nothing to `toft runs list`; nor does a draft that is kept as you type, while
 each version is a run (`docs.save`). Reading does count as use: a level's session does not expire
 while its page is open.
@@ -575,7 +595,9 @@ ROUTES = (
 The first route that fits an address answers it: `notebooks/counts` goes before `notebooks/{id}`, or
 it is the notebook named `counts`. A change of an artifact needs no route that takes it back: its report's
 `undo` is its run's id, which the page gives to `POST …/changes/RUN_ID/undo`
-(`screens/artifacts.py`), as `useChanges` does.
+(`screens/undoing.py`), as `useChanges` does. The changes of a module of your own are found there too once
+it has an operation `<module>.undo` that takes a `run_id`, and beside it the hidden read
+`<module>.undoable`, which lists the runs that one can still take back.
 
 A route with `of="tenants"` is of no level: it is asked at `/api/<path>`, and the tenant commands
 answer it (`screens/tenants.py`). What it `do`es is in the history of the tenant that it names.
@@ -653,7 +675,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/promote/calls/ID`, `POST …/promote/calls/ID/left` | How that call goes, and what it found or made: its answer once; the page goes before it came |
 | `GET /api/levels/LEVEL/runs` | `runs.list`, 50 runs; `before=RUN_ID` for older ones |
 | `GET …/runs/counts` | `runs.counts` |
-| `GET …/runs/RUN_ID` | `runs.show`, `artifacts.named` |
+| `GET …/runs/RUN_ID` | `runs.show`, `artifacts.named`; whether it can be undone (`undo`), by what `…/changes` asks |
 | `GET …/runs/RUN_ID/log` | `runs.log`, its end; `after=` or `before=` a byte |
 | `POST …/runs/RUN_ID/cancel` | `runs.cancel` |
 | `GET …/sessions` | `sessions.list` |
@@ -664,7 +686,9 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/artifacts/ID`, `…/artifacts/ID/runs` | `artifacts.get` and `artifacts.related`; `runs.list`, the last 10 |
 | `POST …/artifacts/ID/WHAT` | `visit`, `tag`, `untag`, `describe`, `stage`, `status`, `link`: the operation of `artifacts` |
 | `POST …/links/LINK_ID/unlink` | `artifacts.unlink` |
-| `POST …/changes/RUN_ID/undo` | the `undo` of the module that made the change (`artifacts.undo`, `work.undo`, `docs.undo`) |
+| `GET …/changes` | what the console changed and can still be undone: `undoable` of each module that has an `undo`, `tenant.settings`, `storage.trash_list` with `runs.latest`; `runs.named` and `artifacts.named` for what each was |
+| `POST …/changes/RUN_ID/undo` | the `undo` of the module that made the change (`artifacts.undo`, `work.undo`, `docs.undo`), `tenant.undo_settings` for promote words, `storage.restore` for what went to the trash |
+| `GET /api/calls`, `POST /api/calls/seen` | none: the calls that the pages started, in every level, that run or that ended and no page has shown (`ids`: those that one has shown now) |
 | `GET …/graph` | `artifacts.graph` with its counts: at most 500 artifacts and the newest 4,000 links between them (`more_links` says that they have more); with `id`, its neighbours to a `depth` |
 | `GET …/views`, `POST …/views/WHAT` | `artifacts.saved`; `artifacts.views` to `save`, `delete`, `pin`, `unpin` |
 | `GET …/runs/RUN_ID/rerun`, `POST` the same | `runs.kept` for the form; `runs.rerun`, once it is valid and, where it asks, confirmed |

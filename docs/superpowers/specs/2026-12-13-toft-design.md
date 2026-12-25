@@ -1691,9 +1691,11 @@ after it.
   leave), `runs.show`, `runs.recent`, `runs.log`, `runs.cancel`, `runs.rerun`,
   `runs.preset_save`, `runs.preset_run`, `runs.presets` and `runs.preset_show`; and for modules,
   hidden, `runs.touching` (the last runs that changed one of each group of artifacts) and
-  `runs.named` (what some runs were) *(ticket 64)*. `runs.list --where KEY=VALUE` filters on a key
-  run history keeps, compared as text; `true` or `false` (any case) match a yes/no value, which
-  SQLite would otherwise read as 1 or 0.
+  `runs.named` (what some runs were) *(ticket 64)*. `runs.show` says of a run that goes on how long it
+  usually takes: the middle of the last ten of its operation about the same thing, from the third on,
+  and nothing when more than a third of them took under half or over twice that *(call, ticket 118)*.
+  `runs.list --where KEY=VALUE` filters on a key run history keeps, compared as text; `true` or
+  `false` (any case) match a yes/no value, which SQLite would otherwise read as 1 or 0.
 - A call stopped with Ctrl-C is recorded as `cancelled`, however often it is pressed. Ctrl-C
   stops a handler's work at once and waits for the run's record: its start, its end, and what
   the Dispatcher does between the two (`toft.core.interrupts`: `finishes`, `interruptible`). So
@@ -7591,6 +7593,12 @@ criteria of the tickets that were still open.
   drafts on the server two seconds after the last letter, until they are saved or thrown away. A SQL
   text that holds a credential is not kept, and the page says so.
 - **Undo reaches back** over the last ten changes of this console, for the hour that toft can undo them.
+  *(call, ticket 118)* The list is the page's own, in its memory: what it changed in any level, with how
+  each is taken back. To it come the changes that the modules themselves keep, of the level the page is
+  in and made by a console (`<module>.undoable`, hidden, beside each `<module>.undo`), so another tab, a
+  reload and a restarted console go on where the last one was. What was made in a terminal is undone on
+  its run's page, by no key. A notice names the level of a change when it is not the page's. In a text field
+  Alt+Z takes back only what a notice offers, as UniKey users press it while they type.
 - **One rule for finding words,** in every index, filter and highlight: no marks, `đ` as `d`, any
   case, words in any order. What has the marks as they were typed comes first.
 - **A Scratch page for each level** (screen 21) holds SQL that has no name: several statements in one
@@ -7611,7 +7619,12 @@ criteria of the tickets that were still open.
 - **Run beside a task or in a runbook** opens the form, filled in, and never starts by itself. When the
   run succeeded, its notice offers to tick the task.
 - **A job that ended says so** on any page of the console, and in the tab's title; a failure stays until
-  it is seen. No desktop notification: reminders stay out of v1.
+  it is seen. No desktop notification: reminders stay out of v1. *(call, ticket 118)* It is every call that
+  a page of the console started and did not wait for, not only a job, and none of a terminal's. The
+  console's process holds them, of all levels, until a page showed how each ended, and one question asks
+  for all of them, once a second at most, from the console's memory and recorded nowhere. A page that
+  waits for a call asks for its answer itself, as it began and as it ended. In another level, and in
+  Global, the notice does not say why a call failed: that may name what its level alone shows.
 - **A screen opens as it was left,** the next day too: picked filters, sort, list or board, open menu
   groups, by level. Words typed to find something are not kept, and open tabs are not brought back.
 - **The dark look follows the computer,** with a switch (light, dark, as the computer). JupyterLab

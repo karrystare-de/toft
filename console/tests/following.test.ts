@@ -99,10 +99,11 @@ describe('a call that ended', () => {
     await later(4000)
     expect(said(page)).toContain(words)
   })
-  it('is said in Global too, and leads to its level', async () => {
+  it('is said in Global too, and leads to its level, which alone tells why', async () => {
     const page = await open('/global/runs', console_([failed('1')]).answers)
     await later(4000)
-    expect(said(page)).toContain('dataset.write in acme failed')
+    expect(said(page)).toContain('dataset.write in acme failed. Its run says why.Open its run')
+    expect(page.shown).not.toContain('the disk is full')
     await page.press('Alt+D')
     expect(at()).toBe('/l/acme/runs/R1')
   })
@@ -113,7 +114,7 @@ describe('a call that ended', () => {
     await later(3000)
     now.calls = all
     await later(4000)
-    expect(said(page)).toContain('10 runs ended: 6 well, 1 in part, 1 cancelled, 2 failed. dataset.write: the disk is full. pipeline.run: the disk is full. dataset.write ended in part.See them')
+    expect(said(page)).toContain('10 runs ended: 6 well, 1 in part, 1 cancelled, 2 failed. dataset.write failed: the disk is full. pipeline.run failed: the disk is full. dataset.write ended, but not all of it was done.See them')
     await page.press('Alt+D')
     expect(at()).toBe('/l/acme/runs')
     await later(3000)
@@ -123,9 +124,9 @@ describe('a call that ended', () => {
     const { now, answers } = console_([failed('1')])
     const page = await open('/l/acme/tools', answers)
     await later(4000)
-    now.calls = [failed('1'), failed('2', { level: 'borealis' })]
+    now.calls = [failed('1'), failed('2', { level: 'borealis', error: { code: 'X', message: 'a word of borealis', hint: null } })]
     await later(14_000)
-    expect(said(page)).toContain('2 runs ended: 2 failed. dataset.write in acme: the disk is full. dataset.write in borealis: the disk is full.Open the run that failed')
+    expect(said(page)).toContain('2 runs ended: 2 failed. dataset.write failed: the disk is full. dataset.write in borealis failed.Open the run that failed')
   })
   it('waits for the notice that is there, and one that failed comes back after it without a word', async () => {
     const { answers } = console_([failed('1')])
@@ -235,7 +236,7 @@ describe('a call that this page started', () => {
     expect(at()).not.toContain('commands')
     now.calls = [failed('1', { operation: 'storage.create', run_id: run })]
     await later(5000)
-    expect(said(page)).toContain('storage.create in acme failed: the disk is full')
+    expect(said(page)).toContain('storage.create in acme failed. Its run says why.')
     await page.press('Alt+D')
     expect(at()).toBe(`/l/acme/runs/${run}`)
   })
