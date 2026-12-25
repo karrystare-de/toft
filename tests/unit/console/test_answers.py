@@ -6,8 +6,8 @@ After a change to an answer, write the file again and commit it with the page's 
 
     TOFT_WRITE_ANSWERS=1 uv run pytest tests/unit/console/test_answers.py
 
-What differs each time (ids, moments, how long, pids) is replaced, each id by one that sorts as
-it did."""
+What differs each time (ids, moments, how long, pids), and from one machine to the next (the SQLite
+of its Python), is replaced, each id by one that sorts as it did."""
 
 from __future__ import annotations
 
@@ -94,6 +94,8 @@ OF_A_KIT = re.compile(rf'(?:\\")?{re.escape(CHECKOUT)}(/[\w/.-]+)(?:\\")?')
 BACKUP = re.compile(r"personal-\d{4}-\d\d-\d\dT\d{4}")  # its name has when it was made
 VERSION_ID = re.compile(r'"version_id": "([0-9a-f]{16})"')  # of a lake table's version
 STATE = re.compile(r'(?<="state": ")[0-9a-f]{64}')  # of a graph; a word anywhere else
+SQLITE = re.compile(r"(?<=\bSQLite )\d+(?:\.\d+)+")  # what a test of an sqlite profile says it met
+PLANTED = "typed-in-the-vault-8Kq"  # the vault's secret, and a credential typed as a setting
 FORMS = ("storage.create", "storage.trash", "vault.export", "runtimes.explain")
 OF_BACKUPS = ("backup.create", "backup.restore", "backup.prune")
 
@@ -115,6 +117,7 @@ def settled(value: Any) -> Any:
     for at, found in enumerate(dict.fromkeys(VERSION_ID.findall(text)), 1):
         text = text.replace(found, f"{at:016x}")  # in what a check was of too
     text = STATE.sub("0" * 64, text)
+    text = SQLITE.sub("3.53.1", text)
     ids = {found: f"01K{at:023d}" for at, found in enumerate(sorted(set(ID.findall(text))), 1)}
     return json.loads(ID.sub(lambda m: ids[m[0]], text))
 
@@ -956,7 +959,7 @@ def vault_of(folder: Path) -> dict[str, Any]:
     """What is said of a vault: a profile that answered its last test, one whose secret is gone from
     the keyring, one that could not be opened, one that was changed since it was tested, one that
     was never tested, and an archived one; in a tenant of its own, whose secrets and clipboard are
-    the test's."""
+    the test's. The secret that is typed for each of them is in no answer."""
     at = "/api/levels/lantern/vault"
     secrets = MemorySecrets()
     vault = VaultConfig(secret_store=secrets, clipboard=MemoryClipboard())
@@ -991,14 +994,16 @@ def vault_of(folder: Path) -> dict[str, Any]:
 
         dwh = {"dsn": "dwh-scan.lantern.example:1521/DWH", "user": "toft_reader"}
         files = {"host": "files.partner.example", "user": "orders", "port": "2222"}
-        added = post("", name="old-dwh", platform="oracle", settings=dwh, tag="prod", secret="x")
+        added = post(
+            "", name="old-dwh", platform="oracle", settings=dwh, tag="prod", secret=PLANTED
+        )
         archived = post("/profile/old-dwh/archive")
-        post("", name="dwh", platform="oracle", settings=dwh, tag="prod", secret="x")
+        post("", name="dwh", platform="oracle", settings=dwh, tag="prod", secret=PLANTED)
         secrets.entries.clear()
         post("", name="shop", platform="sqlite", settings=path("shop"), tag="prod")
         post("", name="tills", platform="sqlite", settings=path("tills"), tag="dev")
         post("", name="lost-file", platform="sqlite", settings=path("lost"), tag="dev")
-        post("", name="partner", platform="sftp", settings=files, secret="x")
+        post("", name="partner", platform="sftp", settings=files, secret=PLANTED)
         post("", name="api", platform="http", settings={"base_url": "https://api.example/v2"})
         with session("lantern") as s:
             for name in ("one", "two"):
@@ -1026,10 +1031,12 @@ def vault_of(folder: Path) -> dict[str, Any]:
             "on": get("/copied"),
             "tested": tests,
             "taken": post("", name="SHOP", platform="sqlite", settings=path("shop")),
-            "in_settings": post("", name="b", platform="http", settings={"token": "x"}),
+            "in_settings": post("", name="b", platform="http", settings={"token": PLANTED}),
             "command": post("/command", name="b", platform="http", has_secret=True),
         }  # fmt: skip
-    return json.loads(json.dumps(found).replace(folder.as_posix(), "/data"))
+    text = json.dumps(found)
+    assert PLANTED not in text
+    return json.loads(text.replace(folder.as_posix(), "/data"))
 
 
 def daily_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
