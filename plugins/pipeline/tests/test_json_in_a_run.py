@@ -235,6 +235,7 @@ def test_the_query_a_warning_tells_of_shows_the_broken_rows(lakes, column, texts
         res = run(lakes, ("numbers", {"n": 1}), step).raise_for_error()
         query = hinted(next(w.hint for w in res.warnings if "no JSON" in w.message))
         assert lakes.pipeline.sql(table, query)["id"].to_pylist() == broken
+        assert ("regexp" in query) == (3 in broken)  # no longer than these rows need
 
 
 def test_the_query_a_refusal_tells_of_makes_rows_of_the_keys(lakes):
