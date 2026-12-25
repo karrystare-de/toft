@@ -49,11 +49,14 @@ async function ask(): Promise<void> {
     if (mine === question) forget()
   }
 }
+/** `text` as it is compared: the server writes a letter and its marks as one, and which space or
+ * comma is between two words says nothing. A space at both ends, so that no part of a word counts. */
+const asWords = (text: string) => ` ${text.normalize('NFC').toLowerCase().replace(/[\s,;.]+/g, ' ').trim()} `
 function changed(): void {
   const line = typed.value.trim()
   if (line === asked) return // a space more at its end
   forget()
-  keep.value = keep.value.filter((words) => line.toLowerCase().includes(words.toLowerCase())) // typed again, it is read again
+  keep.value = keep.value.filter((words) => asWords(line).includes(asWords(words))) // typed again, it is read again
   if (/\s/.test(line)) timer = window.setTimeout(() => void ask(), PAUSE) // one word is a title
 }
 function putBack({ words }: Read): void {

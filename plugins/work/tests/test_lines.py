@@ -120,6 +120,16 @@ def test_a_day_that_went_before_new_year_is_over(s, clock, line, title, due):
     assert read(s, line)[:2] == (title, due)
 
 
+@pytest.mark.parametrize(
+    ("line", "keep"),
+    [("Read it #vi\u1ec7c", "#vie\u0323\u0302c"), ("Meet Thu, 24  Dec.", "thu 24 dec"),
+     ("Meet thu 24 Dec", "Thu, 24 Dec")],
+)  # fmt: skip
+def test_words_stay_however_they_are_typed(s, line, keep):
+    """A keyboard may type a letter and its marks each by itself."""
+    assert read(s, line, keep=[keep]) == (line, None, None, [])
+
+
 def test_each_word_that_was_read_is_said_as_it_was_typed(s):
     said = ok(s.read("work.read_line", line="Ask the DBA Thu, 24 Dec !High #oracle"))
     assert said["read"] == [

@@ -100,6 +100,29 @@ describe('a line that adds a task', () => {
     await typed(page, LINE)
     expect(chips(page)).toHaveLength(3)
   })
+  it('reads a word again that is left only inside another one', async () => {
+    const page = await show({ [`POST ${LEVEL}/tasks/line`]: ({ body }: Asked) => {
+      const { line, keep } = body as { line: string; keep: string[] }
+      return { title: line, read_on: ON, read: line.endsWith(' fri') && !keep.length ? [{ what: 'day', words: 'fri', value: '2026-12-25' }] : [] }
+    } })
+    await typed(page, 'Clean the fridge fri')
+    await page.click(page.the('.read-chip', ''))
+    await typed(page, 'Clean the fridge')
+    await typed(page, 'Clean the fridge fri')
+    expect(chips(page)).toEqual(['Due Fri 25 Dec'])
+  })
+  it('leaves words in the title however their letters and the space between them are typed', async () => {
+    const answer = (...read: object[]) => ({ title: '', read, read_on: ON })
+    const words = (body: unknown) => (body as { keep: string[] }).keep
+    const page = await show({ [`POST ${LEVEL}/tasks/line`]: ({ body }: Asked) => (words(body).length ? answer() : answer({ what: 'tag', words: '#ti\u1ebfng', value: 'ti\u1ebfng' }, { what: 'day', words: 'thu, 24 Dec', value: '2026-12-24' })) })
+    const line = 'Read it #tie\u0302\u0301ng thu, 24 Dec' // two marks of their own, as some keyboards type them
+    await typed(page, line)
+    await page.click(page.the('.read-chip', '#ti\u1ebfng'))
+    await typed(page, `Now ${line}`)
+    expect(lines(page).at(-1)).toMatchObject({ keep: ['#ti\u1ebfng'] })
+    await typed(page, 'Read it #ti\u1ebfng Thu 24 dec.')
+    expect(lines(page).at(-1)).toMatchObject({ keep: ['#ti\u1ebfng'] })
+  })
   it('shows no chip beside a line that was changed since', async () => {
     const wait: ((answer: object) => void)[] = []
     const page = await show({ [`POST ${LEVEL}/tasks/line`]: () => new Promise((give) => { wait.push(give) }) })

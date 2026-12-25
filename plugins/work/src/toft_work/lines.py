@@ -77,7 +77,7 @@ def read_line(
     """What the first line of `line` says at its end. `keep`: words (as `Read.words` has them)
     that its writer wants in the title. `leave`: what is only understood, and stays in the title."""
     first = _first(line)
-    kept = {word.casefold() for word in keep}
+    kept = {_as_words(word) for word in keep}
     words = [word.span() for word in re.finditer(r"\S+", first)]
     end = len(first)
     found: list[tuple[int, int, Read]] = []  # from the last to the first, with where it stands
@@ -90,7 +90,7 @@ def read_line(
         end = start
         while words[-1][0] >= start:
             words.pop()
-        if one.words.casefold() in kept:
+        if _as_words(one.words) in kept:
             in_title.add(here)
         elif one.what != "tag" and one.what in said:  # two of them
             in_title |= {here, said.pop(one.what)}
@@ -107,6 +107,12 @@ def read_line(
         _once(found, set(range(len(found))) - in_title),
         _once(found, left),
     )
+
+
+def _as_words(text: str) -> str:
+    """`text` as it is compared: which space, comma or full stop stands between two words, or how
+    a letter with a mark was typed, says nothing. The console's AddLine.vue does the same."""
+    return re.sub(r"[\s,;.]+", " ", unicodedata.normalize("NFC", text)).strip().casefold()
 
 
 def _first(line: str) -> str:
