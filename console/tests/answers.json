@@ -5505,6 +5505,21 @@
           "names": false,
           "names_need": [],
           "names_typed": false
+        },
+        {
+          "name": "put_back",
+          "flag": "--put-back",
+          "kind": "flag",
+          "required": false,
+          "default": "no",
+          "help": "The rules are those of a contract that the table had, as dataset show gave them: they mean what they meant, also one that a new contract may not have.",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
         }
       ],
       "warnings": []

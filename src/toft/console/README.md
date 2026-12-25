@@ -821,7 +821,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/lakes/last` | `runs.latest`: the last write of each table by the table's id (`writes`), or by the name it was given when it kept no id (`named`), and the last check of each contract at a version (`checks`), each with how the rules went |
 | `GET …/lakes/table/TABLE` | `dataset.show`; with its `mark`, nothing while the table is as it was. Personal's is `personal:TABLE` |
 | `GET …/lakes/table/TABLE/history`, `…/links` | `dataset.history`, with who made each version (`runs.makers`); `artifacts.graph` |
-| `POST …/lakes/table/TABLE/note`, `…/contract` | `dataset.annotate`, in the place of the note that was read (`was`); `dataset.contract`, of the contract that was (`replaces`) |
+| `POST …/lakes/table/TABLE/note`, `…/contract` | `dataset.annotate`, in the place of the note that was read (`was`); `dataset.contract`, of the contract that was (`replaces`): to clear it, or for an Undo to put its rules back as they were (`put_back`) |
 | `POST …/lakes/table/TABLE/job/summary`, `…/job/check` | `dataset.stats`, `dataset.check`, each a started job; `of` is what the page shows, and one that runs for a page that shows the same is that one; a `GET` says why an archived tenant can't start it (`runtimes.explain`) |
 | `GET …/lakes/answer/ID` | how that job goes, and what it found |
 | `POST …/lakes/table/TABLE/rows` | `dataset.fetch_many`, in a session and a thread of its own |

@@ -4115,6 +4115,33 @@ its own sandboxed DuckDB for `check` and contracts, and the pipeline's `check` s
 same `evaluate` with its own, so a rule means the same thing in both and no rule code is
 copied. Each rule gives one `Verdict`.
 
+**An `expect` rule with a condition that names no column is refused when it is new**
+*(2026-12-25)*: given to `dataset.check`, inline or in a rules file, and as a contract is set. It is
+the same for each row, and nearly always a column's name in quotes, which is a text:
+`"Trạng thái" != 'cancelled'` passed whatever the table held, and `==` failed for every row. Which
+conditions those are is the same as for a pipeline's steps (see "Settled when it was built", ticket
+88), two constants such as `1 == 1` among them, and the refusal comes while the call is planned, before a
+runtime starts. `core.rules.constant_rules` tells them.
+- **The hint names the column that was meant,** or one that is close to it (`Did you mean`). A name
+  that an expression can write goes without quotes. Any other can't be renamed, as a pipeline's step
+  would: the rule is on a lake table's own column. So the hint shows an `accepted_values` rule and a
+  `sql` rule with that name in it; every type but `expect` takes a name as it is. *Rejected:* a way to quote
+  a column in an expression, as in the pipeline's steps.
+- **Its columns are read for that hint alone,** from the table's Delta log. A contract with good
+  rules opens no table still, and for a table that can't be opened the rule is refused with a hint
+  that names no column.
+- **`load_rules` takes such a rule.** It knows no columns, and the pipeline's `check` step calls it
+  before its own refusal, whose hint has the `rename`; a refusal there would hide the better one.
+- **A contract that has one since before keeps it,** and it means what it meant: no write starts to
+  fail. `dataset.show` says which rules they are and what to write (`CONTRACT_RULE_CONSTANT`), so
+  the console's page of the table does too. `dataset.doctor` finds them in every table, without its columns,
+  as it opens none: a rule that always passes fails nowhere, so nobody would look at that table for
+  it. Neither changes one: which rule was meant is the owner's to say. A write and a check of the
+  contract say nothing of it, as they tell how the rules went, on each run anew.
+- **Putting a contract back is not setting a new one.** The console clears one without a question, as
+  its Undo brings it back, so `contract` takes `put_back` for rules that the table had: they are
+  read as stored ones are. Without it, Undo would be refused and the other rules lost.
+
 ### Contracts
 
 - **Every write to a table checks its contract before committing:** `dataset.write`, a
@@ -4871,7 +4898,9 @@ The dataset doctor and `inspect_tables` (ruling A8b: `toft doctor` stays cheap a
   that `core.rules.load_rules` refuses: by code or
   type only, never repaired, and the other checks still run; `set_rules` replaces damaged
   rules, so setting the contract again or clearing it puts it right, while `entry()` raises
-  `CONTRACT_UNREADABLE` with the same hint, so a write stays fail-closed). The artifacts
+  `CONTRACT_UNREADABLE` with the same hint, so a write stays fail-closed), and
+  `CONTRACT_RULE_CONSTANT` (an `expect` rule that is the same for each row, from before a new one
+  was refused: never repaired) *(2026-12-25)*. The artifacts
   (`artifacts.find` per status, `manage.FIND_LIMIT`, newest change first; `DOCTOR_LIST_CUT`
   at the limit): `ARTIFACT_TRASH_GONE` (archived,
   tagged `trash-<id>`, none of its trash items left), `ALIAS_ORPHAN` and
@@ -6695,7 +6724,7 @@ step's args, the functions and an example.
   - *A pipeline saved before* with such a condition opens with a warning, and is refused as it runs.
   - *Rejected:* refusing it in `parse`. That knows no columns, so its hint could not name the one that
     was meant, and `dataset.check` and contracts read their rules by it: a stored rule means what it
-    meant. They take such a rule still.
+    meant. They refuse a new one themselves (see "Quality rules").
 - **No aggregate is DuckDB's own where that gives another number.** The median of a DECIMAL
   drops a digit (19.99 and 20.00 make 19.99), an average is a DOUBLE, and a sum of DOUBLEs differs
   from run to run on several threads. So `avg` and `median` of whole numbers and decimals are
