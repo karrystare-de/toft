@@ -17,7 +17,7 @@ pytest.importorskip("jupyter_server", reason="the notebook extra is not installe
 
 import contextlib
 
-from toft.dispatch.channel import WORKER_MODULE
+from toft.dispatch.channel import worker_argv
 from toft.notebook.types.jupyterlab import kernels
 from toft.notebook.types.jupyterlab.kernels import JobsGoOnKernelManager
 
@@ -93,7 +93,15 @@ def child(*words: str) -> subprocess.Popen[bytes]:
     return subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE)
 
 
-@pytest.mark.parametrize(("words", "runs"), [(("-m", WORKER_MODULE), True), (("other",), False)])
+@pytest.mark.parametrize(
+    ("words", "runs"),
+    [
+        (worker_argv(None), True),
+        (worker_argv(None, ends_with_main=True), False),
+        (["other"], False),
+    ],
+    ids=["a job", "a cursor", "no worker"],
+)
 def test_a_job_runs_when_the_kernel_started_a_worker_however_deep(words, runs):
     psutil = pytest.importorskip("psutil")
     kernel = child(*words)
@@ -108,3 +116,20 @@ def test_a_job_runs_when_the_kernel_started_a_worker_however_deep(words, runs):
                 process.kill()
         kernel.communicate()
     assert kernels.job_runs(kernel.pid) is False  # it is gone: nothing runs, nothing fails
+
+
+def test_a_process_that_ends_while_it_is_looked_at_hides_no_job(monkeypatch):
+    class Process:
+        def __init__(self, *words: str) -> None:
+            self.words = words
+
+        def children(self, recursive: bool) -> list[Process]:
+            return [Process(), Process(*worker_argv(None))]
+
+        def cmdline(self) -> list[str]:
+            if not self.words:
+                raise kernels.psutil.NoSuchProcess(1)
+            return [*self.words]
+
+    monkeypatch.setattr(kernels.psutil, "Process", lambda pid: Process("kernel"))
+    assert kernels.job_runs(4242) is True

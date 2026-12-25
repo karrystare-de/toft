@@ -13,19 +13,22 @@ from __future__ import annotations
 import psutil
 from jupyter_server.services.kernels.kernelmanager import ServerKernelManager
 
-from toft.dispatch.channel import WORKER_MODULE
+from toft.dispatch.channel import ENDS_WITH_MAIN, WORKER_MODULE
 
 
 def job_runs(pid: int) -> bool:
-    """Whether the kernel with this pid has a worker running, its own or one of what it
-    started (on Windows a virtual environment's Python starts the real one)."""
+    """Whether the kernel with this pid has a job running: a worker, its own or one of what it
+    started (on Windows a virtual environment's Python starts the real one). A worker that ends
+    with its main, as an open cursor's does, has nothing that could go on: that kernel is ended
+    as any other, so what its cell opened is closed."""
     try:
         started = psutil.Process(pid).children(recursive=True)
     except psutil.Error:
         return False  # the kernel is gone, and nobody waits for a job in it
     for process in started:
         try:
-            if WORKER_MODULE in process.cmdline():
+            words = process.cmdline()
+            if WORKER_MODULE in words and ENDS_WITH_MAIN not in words:
                 return True
         except psutil.Error:
             continue  # it ended meanwhile, or is not ours to read
