@@ -101,9 +101,9 @@ Said = Literal["day", "priority", "tag"]  # what a line's end can say of a task
 class AddParams(Params):
     line: str = field(
         metadata={
-            "help": "What is to be done, in single quotes (a shell may read ! and # else): "
-            "'Ask the DBA fri !high #oracle'. A day, !high, !normal or !low and #tags are read "
-            "at its end; of several lines the first counts.",
+            "help": 'What is to be done, in double quotes: "Ask the DBA fri !high #oracle". A day, '
+            "!high, !normal or !low and #tags are read at its end; of several lines the first "
+            "counts. A bash or zsh you type into reads a ! itself: put it in single quotes there.",
             "positional": True,
             "unrecorded": True,
         }

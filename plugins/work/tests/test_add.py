@@ -96,6 +96,17 @@ def test_run_history_keeps_no_word_of_the_line(s):
         assert word not in kept, word
 
 
+def test_the_help_shows_a_line_that_each_shell_takes(cli, capsys):
+    """cmd.exe takes no single quotes, and a bash that one types into reads a ! itself."""
+    with pytest.raises(SystemExit):
+        cli("work", "add", "--help")
+    said = " ".join(capsys.readouterr().out.split())
+    assert '"Ask the DBA fri !high #oracle"' in said
+    assert "double quotes" in said and "in single quotes there" in said
+    code, _, err = cli("work", "add", "'Ask", "the", "DBA", "fri", "!high", "#oracle'")
+    assert code == 2 and 'double quotes: toft work add "LINE"' in " ".join(err.split())
+
+
 def test_a_person_adds_one_from_the_command_line(cli):
     code, out, err = cli("work", "add", LINE)
     assert code == 0, err

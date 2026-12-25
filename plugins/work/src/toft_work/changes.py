@@ -194,8 +194,8 @@ class Create(MakesTask):
 class Add(MakesTask):
     """Add a task in one line, with a day, a priority and tags at its end if you like.
 
-    toft work add 'Ask the DBA fri !high #oracle' is "Ask the DBA", due on Friday. Those words are
-    read at the end only, in any order; one that may belong to the title stays there."""
+    toft work add "Ask the DBA fri !high #oracle" makes the task `Ask the DBA`, due on Friday. Those
+    words are read at the end only, in any order; one that may belong to the title stays there."""
 
     name = "work.add"
     params_cls = AddParams

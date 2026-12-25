@@ -57,7 +57,7 @@ Plugin `toft-work` (import `toft_work`), module `work`.
   its artifact's, so `toft artifacts` finds, tags and links it as anything else.
 
   ```sh
-  toft work add 'Ask the DBA for 48 h fri !high #oracle'       # a day, a priority and tags at its end
+  toft work add "Ask the DBA for 48 h fri !high #oracle"       # a day, a priority and tags at its end
   toft work create "Reply to the DBA team"                     # a title is enough
   toft work create "Read the alerts" --due mon --repeat weekly --priority high
   toft work create "Agree the columns" --parent "Build customer billing"
@@ -85,8 +85,9 @@ Plugin `toft-work` (import `toft_work`), module `work`.
 
 - **A task in one line.** `work add` reads a day (`fri`, `24 Dec`), `!high`, `!normal` or `!low` and
   `#tags` off the end of the line, in any order, and nothing before it: `Ask fri about the lock #oracle`
-  has a tag and no day. The words are English ones. Use single quotes, as many shells read `!` and
-  `#` themselves. What may belong to the title stays in it, and so does all before it:
+  has a tag and no day. The words are English ones. Double quotes work in PowerShell, cmd and
+  bash. But a bash or zsh that you type into reads `!` itself, between double quotes too (`event not
+  found`): put the line in single quotes there, which cmd does not take. What may belong to the title stays in it, and so does all before it:
 
   | Line | Title | Why |
   |---|---|---|
