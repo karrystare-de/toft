@@ -1,9 +1,12 @@
-"""What the core tests share: tenants seeded straight into the tenant list, and stand-ins for
-the DuckDB pieces `toft.core.sql` and `toft.core.rules` meet (core imports no driver)."""
+"""What the core tests share: tenants seeded straight into the tenant list, a file that another
+program holds open, and stand-ins for the DuckDB pieces `toft.core.sql` and `toft.core.rules` meet
+(core imports no driver)."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+import contextlib
+import threading
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -31,6 +34,29 @@ def seed() -> Callable[..., Path]:
     with their folders, as `tenant.create` leaves them, without the tenants module. Gives
     TOFT_HOME."""
     return _seed
+
+
+@contextlib.contextmanager
+def held_by_another(path: Path, access: int, share: int) -> Iterator[Callable[[], None]]:
+    """`path` as another process holds it that opened it so (Windows), until what this gives is
+    called, or the block ends."""
+    import _winapi
+
+    handle = _winapi.CreateFile(str(path), access, share, 0, _winapi.OPEN_EXISTING, 0, 0)
+    let_go = threading.Lock()
+
+    def close() -> None:
+        if let_go.acquire(blocking=False):
+            _winapi.CloseHandle(handle)
+
+    try:
+        yield close
+    finally:
+        close()
+
+
+DELETE, READ = 0x00010000, 0x80000000  # what a file is opened for
+SHARE_READ, SHARE_ALL = 1, 1 | 2 | 4
 
 
 # -- DuckDB stand-ins ------------------------------------------------------------------------

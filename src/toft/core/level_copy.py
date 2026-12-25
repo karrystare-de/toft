@@ -163,8 +163,9 @@ def one_moment(folder: Path) -> Iterator[Moment]:
     open.
 
     Every catalog is locked for writers only while a read of each is begun, some milliseconds; a
-    writer waits that long, and goes on. One that another program does not let go of is read as
-    it was before that write. CATALOG_CORRUPT for one that is damaged."""
+    writer waits that long, and goes on. One that another program does not let go of is not
+    locked: it is read as it was before that write, or, where nobody may write it (Windows), as
+    it is. CATALOG_CORRUPT for one that is damaged."""
     with contextlib.ExitStack() as opened:
 
         def connect(path: Path, wait_ms: int) -> sqlite3.Connection:
@@ -174,8 +175,9 @@ def one_moment(folder: Path) -> Iterator[Moment]:
 
         writers, readers = {}, {}
         for path in [folder / f"{name}{SUFFIX}" for name in catalog_names(folder)]:
-            writers[path] = _attempt(path, partial(connect, path, LOCK_MS))
-            readers[path] = _attempt(path, partial(connect, path, catalog.BUSY_TIMEOUT_MS))
+            with catalog.held_to_write(path):  # what is opened to read only locks nobody out
+                writers[path] = _attempt(path, partial(connect, path, LOCK_MS))
+                readers[path] = _attempt(path, partial(connect, path, catalog.BUSY_TIMEOUT_MS))
         locked = _lock_all(writers)
         for path, reader in readers.items():
             _attempt(path, partial(_begin_reading, reader))
@@ -268,7 +270,9 @@ def settle_catalog(folder: Path, name: str) -> CatalogCopy:
 
 
 def _one_file(path: Path) -> int:
-    with contextlib.closing(sqlite3.connect(_writable_uri(path), uri=True)) as con:
+    with catalog.held_to_write(path):
+        opened = sqlite3.connect(_writable_uri(path), uri=True)
+    with contextlib.closing(opened) as con:
         con.execute(f"PRAGMA busy_timeout = {catalog.BUSY_TIMEOUT_MS}")
         con.execute("PRAGMA journal_mode = DELETE")
     return verify_catalog(path)
