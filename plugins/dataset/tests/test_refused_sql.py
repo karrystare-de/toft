@@ -139,6 +139,29 @@ def test_a_place_in_what_duckdb_writes_itself_is_never_said(lakes):
     assert e.at is None, e
 
 
+@pytest.mark.parametrize(
+    "query",
+    [
+        "SELECT\n" + " + ".join(["1"] * 3000),
+        "SELECT\n" + "(" * 1200 + "1" + ")" * 1200,
+        "WITH c0 AS (SELECT 1 AS a), "
+        + ", ".join(f"c{i} AS (SELECT * FROM c{i - 1})" for i in range(1, 1200))
+        + " SELECT * FROM c1199",
+    ],
+    ids=["terms", "brackets", "names"],
+)
+def test_a_query_that_is_too_deep_for_duckdb_is_not_called_misspelled(lakes, query):
+    e = refused(lakes, query, "SQL_ERROR")
+    assert e.at is None and "spelled" not in e.hint
+    assert e.message.startswith("the SQL was refused: it is nested deeper than the 1,000 levels")
+    assert "fewer" in e.hint
+
+
+def test_what_duckdb_cannot_read_and_gives_no_place_of_is_not_called_misspelled(lakes):
+    e = refused(lakes, f"SELECT sum(id) OVER\nw {SALES}", "SQL_ERROR")
+    assert e.at is None and "DuckDB cannot run it" in e.message and "spelled" not in e.hint
+
+
 def test_the_other_readers_of_duckdbs_words_read_what_they_read_before(lakes):
     """An error of this connection comes as data; what is kept of it is the same."""
     e = refused(lakes, f"SELECT CAST(note AS INT) {SALES}", "SQL_ERROR")

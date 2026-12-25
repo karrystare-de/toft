@@ -45,12 +45,20 @@ _NO_TYPE = Fault(
     "there is no such type",
     "Look at how it is written: VARCHAR, INTEGER, DECIMAL(12, 2), DATE, TIMESTAMP.",
 )
+_TOO_DEEP = Fault(
+    SQL_ERROR,
+    "it is nested deeper than the 1,000 levels that DuckDB reads, where each `+` or `||` of a row "
+    "of them is one",
+    "Write it with fewer brackets, calls and terms: concat(a, b, ...) for many `||`, a sum over "
+    "rows for many `+`, or two queries.",
+)
 _OTHER = Fault(
     SQL_ERROR,
     "DuckDB cannot run it as it is written",
     "Run a smaller part of it to find what is wrong. DuckDB's own words are not kept, as they can "
     "repeat a value of the query's.",
 )
+_DEPTH = "Max expression depth limit"  # of its own, however a query is written
 # DuckDB's words for what is wrong, from the start of its message; `name` is the wrong one
 _FAULTS: tuple[tuple[re.Pattern[str], Fault], ...] = tuple(
     (re.compile(words), fault)
@@ -75,6 +83,7 @@ _FAULTS: tuple[tuple[re.Pattern[str], Fault], ...] = tuple(
         (r"Could not choose a best candidate function .+? \"(?P<name>[^(]+)\(", OTHER_TYPES),
         (r"Cannot (?:compare|mix) values of type", OTHER_TYPES),
         (r"Set operations can only apply|Subquery returns \d+ columns", OTHER_WIDTHS),
+        (_DEPTH, _TOO_DEEP),
     )
 )
 _SIGN = re.compile(r"\W+")
@@ -94,8 +103,15 @@ _ASKED = "EXPLAIN "
 
 
 def unread(exc: BaseException, sql: str) -> HandlerError:
-    """What is wrong with a `sql` that DuckDB cannot read (`exc`, a parser error)."""
-    return refused_sql(sql, DUCKDB, NOT_READ, _letter(sql, data_of(exc).get("position")))
+    """What is wrong with a `sql` that DuckDB cannot read (`exc`, a parser error). It is called
+    misspelled only where DuckDB says at which place."""
+    at = _letter(sql, data_of(exc).get("position"))
+    if at is not None:
+        return refused_sql(sql, DUCKDB, NOT_READ, at)
+    kind, _, words = words_of(exc).partition(": ")
+    if words.startswith(_DEPTH):
+        return refused_sql(sql, DUCKDB, _TOO_DEEP, None)
+    return refused_sql(sql, DUCKDB, _OTHER, None, kind)
 
 
 def wrong_sql(
