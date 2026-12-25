@@ -7,6 +7,7 @@ named like DuckDB's: `sql_error` judges an exception by its class name.
 from __future__ import annotations
 
 import contextlib
+import gc
 import itertools
 import json
 import subprocess
@@ -706,6 +707,24 @@ def test_a_connection_whose_thread_can_t_start_says_so(monkeypatch):
     monkeypatch.setattr(threading.Thread, "start", fails)
     with pytest.raises(RuntimeError, match="can't start new thread"):
         Stoppable(Answers())
+
+
+@pytest.mark.parametrize("presses", [1, 2])
+def test_ctrl_c_at_any_step_of_opening_a_connection_leaves_no_thread_for_good(presses, tmp_path):
+    """Also before whoever opens it could keep it: nobody can close it then, so its thread ends
+    when it is dropped."""
+    for step in itertools.count():
+        steps = itertools.count()
+        with ctrl_c_at(lambda steps=steps, step=step: 0 <= next(steps) - step < presses) as got:
+            sandboxed(Opened, tmp_path).close()
+        if query_threads():
+            gc.collect()  # what the press raised can hold it in a cycle
+        for thread in query_threads():
+            thread.join(10)
+        assert not query_threads(), got.pressed
+        if not got.pressed:
+            break
+    assert step > 20
 
 
 def test_ctrl_c_while_it_closes_leaves_no_thread_and_no_open_connection():

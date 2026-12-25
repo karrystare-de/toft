@@ -15,6 +15,7 @@ import re
 import sys
 import threading
 import time
+import weakref
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future
 from dataclasses import dataclass
@@ -423,6 +424,8 @@ class Stoppable[C: Running]:
         self._con = con
         self._closed = False
         self._jobs: SimpleQueue[Callable[[], None] | None] = SimpleQueue()
+        # nobody can close this when a Ctrl-C comes before its maker has it: dropped, it ends too
+        weakref.finalize(self, self._jobs.put, None).atexit = False
         # a daemon: a query that would not stop must not keep the process alive
         self._thread = threading.Thread(
             target=_do_each, args=(self._jobs,), name="toft-duckdb", daemon=True
