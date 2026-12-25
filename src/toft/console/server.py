@@ -28,6 +28,7 @@ from collections import deque
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from tornado.web import Application, RequestHandler, stream_request_body
@@ -55,6 +56,7 @@ from toft.console.starts import Starts
 from toft.console.tidy import Tidy
 from toft.console.transfers import PART, SAID_MAX, SENT, Coming, Going, page_left, part_of
 from toft.contracts import Issue
+from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.jupyter import Server as JupyterLab
 from toft.core.personal import PERSONAL
@@ -198,6 +200,7 @@ class Console:
         self.cursors = Cursors(open_in)
         self.sizes = Sizes(open_reader)
         self.doctors = Doctors(open_passing, open_commands)
+        self.began = stamp(datetime.now(UTC))
         self.environment = environment  # what every session of it was given, else None
         self.large = Room(limits.large)
         self.tidy = tidy  # what it does by itself once it answers
@@ -321,6 +324,7 @@ class Console:
             self.sizes,
             self.doctors,
             self.environment,
+            self.began,
             self.leaving,
             lambda: self._held(level),
             untidied=self.tidy.failed.get(level) if self.tidy is not None else None,

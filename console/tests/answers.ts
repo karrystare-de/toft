@@ -230,6 +230,8 @@ interface Real {
   notebooks: {
     none: NotebooksState & Warned
     running: NotebooksState & Warned
+    silent: NotebooksState & Warned
+    stopped: NotebooksState & Warned
     not_installed: { error: Issue }
     alone: Beside & Warned
     beside: Beside & Warned

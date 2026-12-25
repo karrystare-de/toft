@@ -13,10 +13,9 @@ const had = (level: string, frame: unknown) => {
   else frames.delete(level)
 }
 
-let next = 0
+const LOOK = 250 // ms
 const px = (length: number) => `${Math.max(0, length)}px`
-/** Lay each where its place is now, and look again before the browser draws the next time: a place
- * moves with all that is above it. */
+/** Lay each where its place is now. */
 function lay(): void {
   const from = box.value?.getBoundingClientRect()
   if (!from) return
@@ -35,20 +34,31 @@ function lay(): void {
     const above = side?.querySelector('.beside-bar')?.getBoundingClientRect().bottom ?? 0
     frame.style.clipPath = side ? `inset(${px(above - at.top)} 0 ${px(at.bottom - side.getBoundingClientRect().bottom)} 0)` : ''
   }
-  cancelAnimationFrame(next)
-  if (places.size) next = requestAnimationFrame(lay)
 }
+// A place moves with all that is above it, and nothing says so for every way it does: a page that
+// scrolls or gets another size does, and for the rest it is looked for now and again.
+const sized = new ResizeObserver(lay)
+let looking: number | undefined
 watchEffect(() => {
   void [...labs.values()].map(({ frame }) => frame)
-  void [...places.values()]
+  sized.disconnect()
+  for (const { box: place } of places.values()) for (const one of [place, place.closest('.page')]) if (one) sized.observe(one)
+  clearInterval(looking)
+  if (places.size) looking = window.setInterval(lay, LOOK)
   lay()
 }, { flush: 'post' })
+const scrolled = () => { if (places.size) lay() }
 
 askBeforeLosing(notSaved)
-onMounted(() => { window.addEventListener('message', heard) })
+onMounted(() => {
+  window.addEventListener('message', heard)
+  window.addEventListener('scroll', scrolled, { capture: true, passive: true }) // of any part of the page
+})
 onBeforeUnmount(() => {
   window.removeEventListener('message', heard)
-  cancelAnimationFrame(next)
+  window.removeEventListener('scroll', scrolled, { capture: true })
+  sized.disconnect()
+  clearInterval(looking)
   forget()
 })
 </script>

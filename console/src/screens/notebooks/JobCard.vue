@@ -1,11 +1,12 @@
 <script setup lang="ts">
 // A job of the open notebook's session: how it goes, its run, and Cancel while it runs.
-import { computed, ref } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { inLevel, post } from '../../api'
 import ConfirmBox from '../../components/ConfirmBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import StatusDot from '../../components/StatusDot.vue'
+import { followLost } from '../../focus'
 import { pageIn } from '../../levels'
 import { attempt, changed } from '../../notices'
 import { statusLabel } from '../../status'
@@ -25,7 +26,14 @@ const emit = defineEmits<{ changed: [] }>()
 const operation = computed(() => visible(props.job.operation))
 const running = computed(() => props.job.status === 'running')
 const asking = ref(false)
+// The question takes the buttons' place, and gives the focus back to one of them: Cancel, or the run
+// when it is cancelled, as Cancel then goes.
+const button = useTemplateRef('button')
+const run = useTemplateRef<{ $el: HTMLElement }>('run')
+let cancelled = false
+followLost(asking, () => (cancelled ? run.value?.$el : button.value))
 async function cancel(): Promise<void> {
+  cancelled = true
   asking.value = false
   const said = operation.value
   if (await attempt(() => post(inLevel(props.level, 'runs', props.job.run_id, 'cancel')))) changed(`Cancelled ${said}.`)
@@ -45,8 +53,8 @@ async function cancel(): Promise<void> {
       <span>Its worker is told to stop, then ended, and the run is recorded as cancelled. What it wrote before stays.</span>
     </ConfirmBox>
     <div v-else class="row tight">
-      <RouterLink class="button small" :to="pageIn(level, 'runs', job.run_id)">Open the run and its log</RouterLink>
-      <KeyButton v-if="running" v-bind="keyed ? { keys: 'Alt+C' } : { alike: true }" small @press="asking = true">Cancel</KeyButton>
+      <RouterLink ref="run" class="button small" :to="pageIn(level, 'runs', job.run_id)">Open the run and its log</RouterLink>
+      <KeyButton v-if="running" v-bind="keyed ? { keys: 'Alt+C' } : { alike: true }" ref="button" small @press="cancelled = false; asking = true">Cancel</KeyButton>
     </div>
   </div>
 </template>

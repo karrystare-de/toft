@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// Screen 25: a level's JupyterLab in the page. Opening it starts one when none runs. JupyterLab is
-// drawn over the place that is kept for it here (`frames.ts`), so that leaving this screen leaves
+// Screen 25: a level's JupyterLab in the page. Opening it starts one when none runs, but for one
+// that was stopped. JupyterLab is drawn over the place that is kept for it here (`frames.ts`), so that leaving this screen leaves
 // its notebooks as they are.
 import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
@@ -35,14 +35,14 @@ const server = shallowRef<Server | null>()
 const missing = shallowRef<Failure | null>(null) // JupyterLab is not installed
 const refused = shallowRef<Failure | null>(null) // why the last thing that was asked for was not done
 const starting = computed(() => opening.has(props.level))
-const { now: ask } = usePoll<State & { missing: Failure | null }>({
+const { now: ask, failure } = usePoll<State & { missing: Failure | null }>({
   ask: async (signal) => {
     try {
       return { ...await get<State>(inLevel(props.level, 'notebooks'), {}, signal), missing: null }
     } catch (error) {
       const failure = failureOf(error)
       if (failure.code !== 'NOT_INSTALLED') throw error
-      return { server: null, missing: failure }
+      return { server: null, stopped: false, missing: failure }
     }
   },
   got: (answer) => {
@@ -50,10 +50,13 @@ const { now: ask } = usePoll<State & { missing: Failure | null }>({
     server.value = answer.server
     missing.value = answer.missing
     follow(props.level, answer.server)
-    if (first && !answer.server && !answer.missing && !archived.value) void begin()
+    if (first && !answer.server && !answer.stopped && !answer.missing && !archived.value) void begin()
   },
   every: () => 5000,
 })
+
+/** What is not saved, and can't be: the console is gone, and JupyterLab's page has no other way. */
+const kept = computed(() => (failure.value?.code === 'CONSOLE_STOPPED' ? (lab.value?.unsaved ?? []) : []))
 
 async function begin(): Promise<void> {
   refused.value = null
@@ -154,11 +157,19 @@ onBeforeUnmount(() => { if (here.value) places.delete(props.level) })
       <KeyButton keys="Alt+O" look="main" :unavailable="noCode" @press="openInCode">Open in VS Code</KeyButton>
     </div>
     <ErrorBox v-if="refused" :issue="refused" />
+    <div v-if="kept.length" class="card lab-ended" role="status">
+      <b>The console has stopped, so this can’t be saved now: {{ names(kept) }}</b>
+      <span>It stays in this tab for as long as the tab is open. Copy it from the page below before you close the tab: a console that is started again opens another one.</span>
+    </div>
+    <div v-else-if="server && !server.answers" class="card lab-ended" role="status">
+      <b>JupyterLab for {{ name }} does not answer now</b>
+      <span>It still runs (process {{ server.pid }}): a busy computer can do that, or one that was asleep. The page below goes on once it answers. Stop ends it, with every kernel it runs.</span>
+    </div>
     <ErrorBox v-if="missing" :issue="missing"><span>Then open this page again. VS Code opens the same notebooks without it.</span></ErrorBox>
     <template v-else-if="server === null">
       <div v-if="lab" class="card lab-ended" role="status">
         <b>JupyterLab has ended for {{ name }}, and this is not saved: {{ names(lab.unsaved) }}</b>
-        <span>Start it again and the page below goes on with it: save them there. What their kernels held in memory is gone.</span>
+        <span>Start it again and the page below goes on with it: save it there. What its kernels held in memory is gone.</span>
         <div class="row"><KeyButton keys="Alt+S" look="main" :unavailable="archived ?? (starting ? 'It is starting' : null)" @press="begin">Start JupyterLab</KeyButton></div>
       </div>
       <div v-else-if="starting" class="empty" role="status"><b>Starting JupyterLab for {{ name }}…</b><span>It takes some seconds, and opens here.</span></div>

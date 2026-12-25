@@ -9,8 +9,14 @@ export interface Server {
   url: string
   folder: string
   since: string
+  /** Off for one that runs and gives no answer now: a busy computer, or one that wakes up. */
+  answers: boolean
 }
-export interface State { server: Server | null }
+export interface State {
+  server: Server | null
+  /** Somebody stopped it since the console began: it is started when the reader says so. */
+  stopped: boolean
+}
 export interface Job {
   run_id: string
   operation: string

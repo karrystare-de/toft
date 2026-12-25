@@ -71,6 +71,7 @@ class FakeLab:
             handler.add_header("Vary", name)
         if path.startswith("/lab"):
             config = {"token": self.token, "baseUrl": "/", "disabledExtensions": ["a:b"]}
+            config["quitButton"] = True
             said = f"<html><head>{CONFIG}{json.dumps(config)}</script></head></html>"
             handler.set_header("Content-Type", "text/html; charset=UTF-8")
             handler.finish(said if self.page is None else self.page)
@@ -479,6 +480,8 @@ def test_its_page_has_no_token_and_what_the_console_needs_of_it(start, lab):
     config = json.loads(reply.text.partition(CONFIG)[2].partition("</script>")[0])
     assert config["token"] == "" and config["baseUrl"] == "/"
     assert config["exposeAppInBrowser"] is True  # the script asks it what is open
+    # it ends by the console's Stop, which saves first: its own leaves a box over the page for good
+    assert config["quitButton"] is False
     # no news box: it would ask the internet, and the frame is toft's
     assert config["disabledExtensions"] == ["a:b", "@jupyterlab/apputils-extension:announcements"]
     script = f'<head><script src="/toft/lab.js" data-console="{up.console.origin}"></script>'

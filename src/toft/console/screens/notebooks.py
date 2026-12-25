@@ -7,8 +7,9 @@ session finished, as on screen 28."""
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Sequence
-from pathlib import Path
+from pathlib import Path, PurePath
 
 from toft.console.screens.base import Asked, Report, Route
 from toft.core.paths import locate, same_name_key
@@ -16,13 +17,30 @@ from toft.core.tenant import toft_home
 from toft.notebook import MODULE as NOTEBOOK
 
 JOBS = 20  # of a session, that show beside its notebook
+START, STOP = "notebook.start", "notebook.stop"
 OTHERS = 20  # open sessions that are named below them
 FOLDER = f"files/{NOTEBOOK.scope}/"  # a tenant's notebooks, in its own folder
 
 
 def state(asked: Asked) -> Report:
-    """The level's running JupyterLab, or None; NOT_INSTALLED when none could run."""
-    return asked.read("notebook.reach")
+    """The level's running JupyterLab, or None, and whether that is because it was `stopped`;
+    NOT_INSTALLED when none could run."""
+    found = asked.read("notebook.reach")
+    return {**found, "stopped": found["server"] is None and _stopped(asked)}
+
+
+def _stopped(asked: Asked) -> bool:
+    """Whether somebody stopped it since the console began, here or in a terminal, and started none
+    since then: the page starts none by itself then."""
+    newest = [
+        run
+        for operation in (START, STOP)
+        for run in asked.read(
+            "runs.list", operation=operation, exact=True, status="success", since=asked.began,
+            limit=1,
+        )["runs"]
+    ]  # fmt: skip
+    return bool(newest) and max(newest, key=lambda run: run["run_id"])["operation"] == STOP
 
 
 def beside(asked: Asked) -> Report:
@@ -52,7 +70,10 @@ def _session_of(level: str, notebook: str, sessions: Sequence[Report]) -> Report
     if not notebook:
         return None
     wanted = same_name_key(FOLDER + notebook)
-    found = [s for s in sessions if s["notebook"] and _in_folder(level, s["notebook"]) == wanted]
+    name = PurePath(wanted).name
+    named = [s for s in sessions if same_name_key(PurePath(s["notebook"] or "").name) == name]
+    place = functools.cache(lambda path: _in_folder(level, path))  # it is asked of the system
+    found = [s for s in named if place(s["notebook"]) == wanted]
     return next((s for s in found if s["status"] == "open"), found[0] if found else None)
 
 

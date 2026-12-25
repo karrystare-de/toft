@@ -774,7 +774,7 @@ label.stack { gap: 4px; font-size: 12px; color: var(--ink-2); }
 .run-told.is-dry_run { border-color: #dcd3f2; background: #fbfafe; }
 .steps-side { display: grid; grid-template-columns: fit-content(620px) minmax(280px, 1fr); align-items: start; gap: 14px; }
 .steps-side > .card { min-width: 0; }
-.steps-box { position: relative; max-height: max(420px, calc(100vh - 230px)); margin: -3px; padding: 3px; overflow: auto; scrollbar-gutter: stable; }
+.steps-box { position: relative; max-height: max(420px, calc(100vh - 200px)); margin: -3px; padding: 3px; overflow: auto; scrollbar-gutter: stable; }
 .step-diagram { position: relative; }
 .step-diagram ol { margin: 0; padding: 0; list-style: none; }
 .step-diagram li { position: absolute; }

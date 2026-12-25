@@ -11722,6 +11722,7 @@
   "notebooks": {
     "none": {
       "server": null,
+      "stopped": false,
       "warnings": []
     },
     "alone": {
@@ -11777,8 +11778,27 @@
         "port": 8888,
         "url": "http://127.0.0.1:8888/lab",
         "folder": "/home/me/toft/notebooks",
-        "since": "2026-12-22T08:12:00+00:00"
+        "since": "2026-12-22T08:12:00+00:00",
+        "answers": true
       },
+      "stopped": false,
+      "warnings": []
+    },
+    "silent": {
+      "server": {
+        "pid": 1234,
+        "port": 8888,
+        "url": "http://127.0.0.1:8888/lab",
+        "folder": "/home/me/toft/notebooks",
+        "since": "2026-12-22T08:12:00+00:00",
+        "answers": false
+      },
+      "stopped": false,
+      "warnings": []
+    },
+    "stopped": {
+      "server": null,
+      "stopped": true,
       "warnings": []
     },
     "not_installed": {

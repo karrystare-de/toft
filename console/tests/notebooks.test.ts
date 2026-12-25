@@ -7,7 +7,8 @@ import { type Answers, close, later, open, refused, settled, type ShownPage, STA
 
 afterEach(close)
 const at = (level = 'acme') => `/api/levels/${level}`
-const { running: RUNNING, none: NONE, beside: BESIDE, not_installed: NOT_INSTALLED } = REAL.notebooks
+const { running: RUNNING, none: NONE, silent: SILENT, stopped: STOPPED, beside: BESIDE, not_installed: NOT_INSTALLED } = REAL.notebooks
+const TURNS = '\u202e' // it would turn round what is written after it
 const PORT = { acme: 8701, borealis: 8702 } as Record<string, number>
 const begun = (started: string) => ({ problems: [], asks: [], started })
 const ended = (operation: string, more = {}) => ({ operation, ended: true, run_id: 'R', status: 'success', report: {}, errors: [], warnings: [], ...more })
@@ -108,6 +109,18 @@ describe('opening it', () => {
     expect(frames(page)).toHaveLength(1)
     expect(page.text).toMatch(/JupyterLab for acme · running since \d\d:12/)
   })
+  it('starts none that was stopped, however often it is opened, until the reader says so', async () => {
+    const { answers } = levels({ more: { [`${at()}/notebooks`]: STOPPED } })
+    const page = await go('/l/acme/notebooks', { run: new Set(), answers })
+    expect(page.text).toContain('JupyterLab is not running for acme')
+    await later(6000)
+    expect(starts(page, 'notebook.start')).toEqual([])
+    page.answers[`${at()}/notebooks`] = RUNNING
+    await page.press('Alt+S')
+    await settled()
+    expect(starts(page, 'notebook.start')).toHaveLength(1)
+    expect(frames(page)).toHaveLength(1)
+  })
   it('of a tenant that is archived starts nothing, and says why', async () => {
     const { answers } = levels()
     const archived = { ...START, levels: START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived' } : one)) }
@@ -201,6 +214,20 @@ describe('stopping it', () => {
     await settled()
     expect(starts(page, 'notebook.stop')).toEqual([{}])
   })
+  it('says why it could not, and what it left', async () => {
+    const refusal = { code: 'NOTEBOOK_SILENT', message: 'JupyterLab runs for acme (process 77) and does not answer now', hint: 'Wait a moment.', field: null }
+    const page = await go('/l/acme/notebooks', levels({ on: ['acme'], more: { [`${at()}/notebooks`]: RUNNING, [`${at()}/started/E`]: ended('notebook.stop', { status: 'failed', errors: [refusal] }) } }))
+    await page.press('Alt+P')
+    await confirm(page)
+    await settled()
+    expect(page.the('[role=alert]', '').textContent).toMatch(/NOTEBOOK_SILENT.*process 77.*Wait a moment\./s)
+    page.answers[`${at()}/started/E`] = ended('notebook.stop', { report: { note: 'its temp folder is in use' } })
+    await page.press('Alt+P')
+    await confirm(page)
+    await settled()
+    expect(page.all('[role=alert]')).toEqual([])
+    expect(page.the('[role=status]', 'Stopped JupyterLab').textContent).toContain('its temp folder is in use')
+  })
   it('gives the focus back when it is not done', async () => {
     const page = await go()
     ;(document.activeElement as HTMLElement | null)?.blur()
@@ -208,6 +235,54 @@ describe('stopping it', () => {
     await later(500)
     await page.press('Escape', page.the('[role=alertdialog]', ''))
     expect(document.activeElement).toBe(page.button('Stop'))
+  })
+})
+
+describe('one that gives no answer now', () => {
+  it('keeps its page, says so, and is not started again: it goes on once it answers', async () => {
+    const page = await go()
+    const { frame } = lab(page)
+    page.answers[`${at()}/notebooks`] = { ...SILENT, server: { ...SILENT.server, pid: PORT.acme } }
+    await later(6000)
+    expect(page.the('[role=status]', 'does not answer').textContent).toMatch(/JupyterLab for acme does not answer now.*process 8701/)
+    expect(frames(page)).toEqual([frame])
+    expect(shows(frame)).toBe(true)
+    page.answers[`${at()}/notebooks`] = { ...RUNNING, server: { ...RUNNING.server, pid: PORT.acme } }
+    await later(6000)
+    expect(page.text).not.toContain('does not answer now')
+    expect(frames(page)).toEqual([frame])
+    expect(starts(page, 'notebook.start')).toEqual([])
+  })
+  it('is found so when the screen is opened, and can be stopped', async () => {
+    const page = await go('/l/acme/notebooks', levels({ on: ['acme'], more: { [`${at()}/notebooks`]: SILENT } }))
+    expect(page.text).toContain('does not answer now')
+    expect(starts(page, 'notebook.start')).toEqual([])
+    await page.press('Alt+P')
+    await confirm(page)
+    await settled()
+    expect(starts(page, 'notebook.stop')).toEqual([{}])
+  })
+})
+describe('without the console', () => {
+  const gone = () => { throw new TypeError('Failed to fetch') }
+  it('it says that what is not saved can’t be saved now, and stays in this tab', async () => {
+    const page = await go()
+    const { frame, says } = lab(page)
+    await says({ notebook: 'a.ipynb', unsaved: ['a.ipynb'] })
+    page.answers[`${at()}/notebooks`] = gone
+    await later(6000)
+    const said = page.the('.lab-ended', '').textContent
+    expect(said).toMatch(/can’t be saved now.*a\.ipynb.*stays in this tab/s)
+    expect(frames(page)).toEqual([frame])
+    page.answers[`${at()}/notebooks`] = { ...RUNNING, server: { ...RUNNING.server, pid: PORT.acme } }
+    await later(16_000)
+    expect(page.all('.lab-ended')).toEqual([])
+  })
+  it('it says nothing of that when all is saved', async () => {
+    const page = await go()
+    page.answers[`${at()}/notebooks`] = gone
+    await later(6000)
+    expect(page.all('.lab-ended')).toEqual([])
   })
 })
 
@@ -229,6 +304,7 @@ it('one that ended with something not saved keeps its page, which goes on with t
   await later(6000)
   expect(frames(page)).toEqual([frame])
   expect(page.text).toMatch(/JupyterLab has ended.*a\.ipynb/)
+  expect(page.text).toMatch(/Start it again.*save it there/)
   page.answers[`${at()}/notebooks`] = { ...RUNNING, server: { ...RUNNING.server, pid: 999 } }
   await page.press('Alt+S')
   await settled()
@@ -265,6 +341,40 @@ it('each level shows its own, and one that is left stays as it is, out of sight 
   await settled()
   expect([shows(acme), shows(borealis)]).toEqual([true, false])
   expect(frames(page)).toEqual([acme, borealis]) // neither was loaded anew
+})
+it('lies where its place is, also once that moves, and is not looked for in every picture', async () => {
+  const page = await go()
+  const { frame } = lab(page)
+  expect(frame.getAttribute('referrerpolicy')).toBe('no-referrer')
+  expect(frame.getAttribute('tabindex')).toBe('-1') // its place is in the order of Tab
+  const place = page.the('.lab-place', '')
+  let [top, asked] = [100, 0]
+  place.getBoundingClientRect = () => { asked += 1; return new DOMRect(20, top, 640, 480) }
+  await later(1000)
+  expect([frame.style.left, frame.style.top, frame.style.width, frame.style.height]).toEqual(['20px', '100px', '640px', '480px'])
+  expect(asked).toBeLessThanOrEqual(5)
+  top = 160 // something came above it
+  await later(300)
+  expect(frame.style.top).toBe('160px')
+  top = 130
+  place.dispatchEvent(new Event('scroll')) // at once: the reader sees it move
+  expect(frame.style.top).toBe('130px')
+  await page.click(page.the('nav a', 'Runs and jobs'))
+  asked = 0
+  await later(1000)
+  window.dispatchEvent(new Event('scroll'))
+  expect(asked).toBe(0)
+})
+it('names what is not saved as they are written, and no more than a page can say', async () => {
+  const page = await go()
+  await lab(page).says({ notebook: null, unsaved: [`${TURNS}a.ipynb`, 'x'.repeat(5000), ...Array.from({ length: 500 }, (_, n) => `n${n}.ipynb`)] })
+  await page.press('Alt+P')
+  const said = page.the('[role=alertdialog]', '').textContent ?? ''
+  expect(said).not.toContain(TURNS)
+  expect(said).toContain('n197.ipynb')
+  expect(said).not.toContain('n198.ipynb')
+  expect(said).toContain('x'.repeat(1000))
+  expect(said).not.toContain('x'.repeat(1001))
 })
 it('beside itself it shows on one side, and on the other when that is asked', async () => {
   const page = await go()
@@ -346,7 +456,7 @@ describe('the keyboard', () => {
 
 describe('beside it', () => {
   const [RUN, CANCELLED] = BESIDE.jobs as [typeof BESIDE.jobs[0], typeof BESIDE.jobs[0]]
-  const jobs = { ...BESIDE, jobs: [{ ...RUN, about: 'sales.<b>orders</b>', started_at: '2026-12-22T14:58:55+00:00' }, CANCELLED] }
+  const jobs = { ...BESIDE, jobs: [{ ...RUN, about: `${TURNS}sales.<b>orders</b>`, started_at: '2026-12-22T14:58:55+00:00' }, CANCELLED] }
 
   it('are the jobs of the notebook in front, as they run, and the level’s other open sessions', async () => {
     const page = await go('/l/acme/notebooks', levels({ on: ['acme'], jobs: { ...jobs, more_others: 3 } }))
@@ -354,6 +464,7 @@ describe('beside it', () => {
     expect(page.of('/notebooks/beside').at(-1)?.query).toEqual({ notebook: 'q3/orders.ipynb' })
     const [first, second] = page.all('.job')
     expect(first?.textContent).toMatch(/echo\.register.*running.*1m05s.*sales\.<b>orders<\/b>/s)
+    expect(first?.textContent).not.toContain(TURNS)
     expect(second?.textContent).toMatch(/cancelled.*7s/s)
     await later(3000)
     expect(page.all('.job')[0]?.textContent).toContain('1m08s')
@@ -373,6 +484,41 @@ describe('beside it', () => {
     await confirm(page)
     expect(page.of('/cancel', 'POST')).toHaveLength(1)
     expect(page.the('[role=status]', '').textContent).toContain('Cancelled echo.register')
+    expect(document.activeElement?.textContent).toBe('Open the run and its log') // the button may be gone
+  })
+  it('one that is not cancelled after all has the focus where it was', async () => {
+    const page = await go('/l/acme/notebooks', levels({ on: ['acme'], jobs }))
+    await lab(page).says({ notebook: 'q3/orders.ipynb', unsaved: [] })
+    const cancel = page.the('.job button', 'Cancel')
+    cancel.focus()
+    await page.click(cancel)
+    await later(500)
+    await page.press('Escape', page.the('[role=alertdialog]', ''))
+    expect(document.activeElement).toBe(page.the('.job button', 'Cancel'))
+  })
+  it('of two that run the first has the key, and the question goes when its job has ended', async () => {
+    const second = { ...RUN, run_id: 'SECOND' }
+    const { answers } = levels({ on: ['acme'], jobs: { ...jobs, jobs: [RUN, second] } })
+    const page = await go('/l/acme/notebooks', { run: new Set(), answers })
+    await lab(page).says({ notebook: 'q3/orders.ipynb', unsaved: [] })
+    expect(page.all('.job [aria-keyshortcuts="Alt+C"]')).toHaveLength(1)
+    await page.press('Alt+C')
+    const asked = page.of('/notebooks/beside').length
+    page.answers[`${at()}/notebooks/beside`] = { ...jobs, jobs: [{ ...RUN, status: 'success', finished_at: RUN.started_at }, second] }
+    await later(4200) // while one runs it is asked every two seconds
+    expect(page.of('/notebooks/beside').length - asked).toBe(2)
+    expect(page.all('[role=alertdialog]')).toEqual([])
+    expect(document.activeElement?.textContent).toContain('Jobs') // not nowhere
+  })
+  it('its clock stops when the screen is left', async () => {
+    const page = await go('/l/acme/runs')
+    const [made, cleared] = [vi.spyOn(window, 'setInterval'), vi.spyOn(window, 'clearInterval')]
+    await page.click(page.the('nav a', 'Notebooks'))
+    await settled()
+    const clocks = made.mock.results.flatMap(({ value }, n) => (made.mock.calls[n]?.[1] === 1000 ? [value as unknown] : []))
+    expect(clocks).toHaveLength(1)
+    await page.click(page.the('nav a', 'Runs and jobs'))
+    expect(cleared.mock.calls.map(([one]) => one as unknown)).toEqual(expect.arrayContaining(clocks))
   })
   it('says what opens a session, or that no notebook is open, and nothing of either before the answer', async () => {
     let answer: (value: object) => void = () => undefined
@@ -394,7 +540,9 @@ describe('beside it', () => {
     await lab(page).says({ notebook: 'q3/orders.ipynb', unsaved: [] })
     expect(card(page, 'Jobs of this notebook').textContent).toMatch(/dev.*No jobs yet\./s)
     await page.click(page.button('Finish session now'))
-    expect(page.the('[role=alertdialog]', '').textContent).toContain('Only a session whose process is gone is finished')
+    const { textContent: asks } = page.the('[role=alertdialog]', '')
+    expect(asks).toContain('Only a session whose process is gone is finished')
+    expect(asks).toContain(BESIDE.session?.jobs.length ? 'Its running jobs go on' : 'It has no running job')
     await confirm(page)
     expect(page.of(`/sessions/${token}/finish`, 'POST')).toHaveLength(1)
     expect(page.the('[role=alert]', '').textContent).toContain('Close it where it runs.')
@@ -422,11 +570,12 @@ it('opens the folder in VS Code, and says NOT_INSTALLED with its fix without the
   await settled()
   expect(starts(page, 'notebook.open')).toEqual([{ vscode: true }])
   expect(page.the('[role=alert]', '').textContent).toMatch(/NOT_INSTALLED.*Install VS Code/s)
-  page.answers[`${at()}/started/V`] = ended('notebook.open')
+  page.answers[`${at()}/started/V`] = ended('notebook.open', { warnings: [{ code: 'NO_KERNEL', message: 'VS Code asks for a kernel', hint: null, field: null }] })
   await page.press('Alt+O')
   await settled()
   expect(page.all('[role=alert]')).toEqual([])
-  expect(page.the('[role=status]', '').textContent).toContain('VS Code')
+  expect(page.text).toContain('notebooks scope opens in VS Code')
+  expect(page.text).toContain('VS Code asks for a kernel')
 })
 it('Global has none: it says what each level’s does, and leads there', async () => {
   const page = await go('/global/notebooks', levels({ on: ['acme'] }))

@@ -5,7 +5,7 @@ import script from '../public/lab.js?raw'
 
 const CONSOLE = 'http://127.0.0.1:8700'
 type Heard = (event: Record<string, unknown>) => void
-interface Document { path: string; model: { dirty: boolean; readOnly?: boolean }; save: () => Promise<void> }
+interface Document { path: string; model: { dirty: boolean; readOnly?: boolean }; contentsModel?: { writable: boolean }; save: () => Promise<void> }
 const file = (path: string, dirty = false, more: Partial<Document> = {}): Document => {
   const one: Document = { path, model: { dirty }, save: () => { one.model.dirty = false; return Promise.resolve() }, ...more }
   return one
@@ -13,8 +13,8 @@ const file = (path: string, dirty = false, more: Partial<Document> = {}): Docume
 
 /** Something in JupyterLab's page; `took` tells how often it got the keyboard. */
 let now: { activeElement: unknown } // the page's document
-let Thing: new () => { isConnected: boolean; took: number; focus: () => void }
-beforeEach(() => { Thing = class { isConnected = true; took = 0; focus() { this.took += 1; now.activeElement = this } } })
+let Thing: new () => { isConnected: boolean; took: number; how: unknown; focus: (how?: unknown) => void }
+beforeEach(() => { Thing = class { isConnected = true; took = 0; how: unknown; focus(how?: unknown) { this.took += 1; this.how = how; now.activeElement = this } } })
 
 /** JupyterLab's page with `open` documents, the first in front; `alone` in a tab of its own. */
 function labPage(open: Document[] = [], { alone = false } = {}) {
@@ -120,11 +120,13 @@ it('it waits for JupyterLab, which is there later than this script', () => {
 it('it saves what is not saved when the console asks, and says what still is not', async () => {
   const kept = file('b.ipynb', true, { save: () => Promise.reject(new Error('it was changed on the disk')) })
   const fixed = file('c.ipynb', true, { model: { dirty: true, readOnly: true }, save: vi.fn() })
-  const lab = labPage([file('a.ipynb', true), kept, fixed])
+  const others = file('d.ipynb', true, { contentsModel: { writable: false }, save: vi.fn() }) // as the disk has it
+  const lab = labPage([file('a.ipynb', true), kept, fixed, others])
   lab.say({ toft: 'console', save: 7 })
   await vi.advanceTimersByTimeAsync(0)
-  expect(said(lab).at(-1)).toEqual({ toft: 'lab', saved: 7, left: ['b.ipynb', 'c.ipynb'] })
+  expect(said(lab).at(-1)).toEqual({ toft: 'lab', saved: 7, left: ['b.ipynb', 'c.ipynb', 'd.ipynb'] })
   expect(fixed.save).not.toHaveBeenCalled()
+  expect(others.save).not.toHaveBeenCalled()
 })
 
 it('it goes to the notebook in front when the console gives it the keyboard, unless something has it', () => {
@@ -173,6 +175,7 @@ it('it takes the keyboard from nobody: what asks for it meanwhile has it once th
   lab.document.focused = true
   lab.heard.focus?.({}) // by a click, or as the window comes back: the browser gives it to the first
   expect([cell.took, next.took]).toEqual([0, 1])
+  expect(next.how).toEqual({ preventScroll: true }) // a click finds what it was on
   lab.heard.focus?.({})
   expect(next.took).toBe(1)
   cell.focus() // and here everything has it that asks
@@ -209,6 +212,16 @@ it('a tab opened without an address, which a frame of the console can’t have, 
   expect(lab.opened).not.toHaveBeenCalled()
   tab.location.href = '/files/a.html'
   expect(lab.opened).toHaveBeenCalledWith('http://127.0.0.1:8701/files/a.html', '_blank', 'noopener')
+  const ways: ((tab: Window) => void)[] = [
+    (one) => { one.location.assign('/files/b.html') },
+    (one) => { one.location.replace('/files/b.html') },
+    (one) => { Object.assign(one, { location: '/files/b.html' }) },
+  ]
+  for (const way of ways) {
+    lab.opened.mockClear()
+    way(lab.page.open() as Window)
+    expect(lab.opened).toHaveBeenCalledWith('http://127.0.0.1:8701/files/b.html', '_blank', 'noopener')
+  }
   lab.page.open('/lab/tree/b.ipynb', '_blank')
   expect(lab.opened).toHaveBeenLastCalledWith('/lab/tree/b.ipynb', '_blank')
 })

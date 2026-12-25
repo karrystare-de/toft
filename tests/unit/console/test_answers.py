@@ -994,9 +994,9 @@ def daily_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any
 
 
 def notebooks_of(browser: Browser, start_job, machine, monkeypatch) -> dict[str, Any]:
-    """What is said of a level's JupyterLab: none runs, one does, and none can; and beside a
-    notebook that is open there: no session, and one with a job that runs and one cancelled, and
-    another one in VS Code."""
+    """What is said of a level's JupyterLab: none runs, one does, one gives no answer now, one was
+    stopped, and none can; and beside a notebook that is open there: no session, and one with a
+    job that runs and one cancelled, and another one in VS Code."""
     at = "/api/levels/acme/"
 
     def get(path: str) -> Any:
@@ -1009,7 +1009,11 @@ def notebooks_of(browser: Browser, start_job, machine, monkeypatch) -> dict[str,
         began = datetime(2026, 12, 22, 8, 12, tzinfo=UTC).timestamp()
         os.utime(toft_home() / "tenants/acme/temp/notebook/jpserver-77.json", (began, began))
         said["running"] = get("notebooks")
+        machine.jupyter.silent.add(77)
+        said["silent"] = get("notebooks")
+        machine.jupyter.silent.clear()
         s.dispatch("notebook.stop").raise_for_error()
+        said["stopped"] = get("notebooks")
     machine.missing.add("jupyterlab")
     said["not_installed"] = get("notebooks")
     opened = []

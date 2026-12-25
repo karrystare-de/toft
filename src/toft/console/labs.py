@@ -271,6 +271,7 @@ def _page_of(data: bytes, token: str, console: str) -> bytes | None:
     config |= {
         "token": "",
         "exposeAppInBrowser": True,  # `window.jupyterapp`, which `lab.js` asks what is open
+        "quitButton": False,  # File > Shut Down: the console's Stop asks and saves first
         "disabledExtensions": [*(off if isinstance(off, list) else []), ANNOUNCES],
     }
     said = json.dumps(config).replace("<", "\\u003c")  # no text of it ends the script
