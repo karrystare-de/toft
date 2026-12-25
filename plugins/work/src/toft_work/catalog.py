@@ -228,7 +228,7 @@ class Left:
     back (`toft_work.halfway`): the titles of what it was making, the artifacts that go, and per
     task or initiative the title it may have now and the one it is to have; and the type of all
     these, as one change is of tasks or of initiatives. `change`: the run another module named it
-    by (`work.create_for`)."""
+    by (`work.create_for`, `work.undo_for`)."""
 
     making: list[str] = field(default_factory=list)
     gone: list[str] = field(default_factory=list)

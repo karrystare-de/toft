@@ -162,8 +162,8 @@ def stopped_one(row: BegunRow, without_row: Collection[Mapping[str, Any]]) -> St
 
 
 def end_stopped(its: Titled[Any], change: str) -> None:
-    """Take back what was made halfway for `change`, by a call that its module knows is over: at
-    once, where the doctor waits to see that."""
+    """Take back what was made halfway for `change`, or was being taken back, by a call that its
+    module knows is over: at once, where the doctor waits to see that."""
     with its.to_write() as catalog:
         begun = [row for row in catalog.begun() if row.left.change == change]
         rowed = set(catalog.ids(its.ROW)) if begun else set()

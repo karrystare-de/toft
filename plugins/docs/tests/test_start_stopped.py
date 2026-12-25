@@ -133,7 +133,17 @@ def test_the_same_call_goes_on_as_it_was_asked_for_then(s, design, monkeypatch, 
         assert ok(after.dispatch("docs.doctor"))["findings"] == []
 
 
-@pytest.mark.parametrize("step", ["storage.create", "work.create_for"])
+def test_a_move_whose_kill_came_before_its_note_is_toft_s(at, monkeypatch):
+    design = at.design
+    with session_in(monkeypatch, at("artifacts.set_stage")) as after:
+        assert stage(after, design) == "building"
+        done = begin(after, design)
+        assert done.ok and [w.code for w in done.warnings] == ["START_RESUMED"]
+        ok(after.dispatch("docs.undo", run_id=done.report["undo"]))
+        assert (stage(after, design), projects(after)) == ("designed", [])
+
+
+@pytest.mark.parametrize("step", ["storage.create", "artifacts.set_stage", "work.create_for"])
 def test_undo_takes_a_halfway_one_back_too(at, monkeypatch, step):
     design = at.design
     with session_in(monkeypatch, at(step)) as after:
@@ -270,11 +280,11 @@ def test_what_an_earlier_call_made_stays_when_going_on_fails(at, monkeypatch, st
     design = at.design
     with session_in(monkeypatch, at("artifacts.relink")) as after:
         top = Path(ok(after.dispatch("storage.show", scope=NAME))["path"])
-        (top / "mine.py").write_text("print(1)\n", encoding="utf-8")
         with broken(monkeypatch, step, after=False, by=LOST):
             e = refused(begin(after, design), "DISK_FULL")
-        assert f"What was made stays: the project {NAME}" in e.hint
+        assert f"What was made stays: the project {NAME}" in e.hint and projects(after) == [NAME]
         assert "Go on with it: toft docs start-project" in e.hint and "toft docs undo" in e.hint
+        (top / "mine.py").write_text("print(1)\n", encoding="utf-8")
         with broken(monkeypatch, step, after=False, by=LOST):
             assert repair(after).report["repaired"][0]["outcome"] == "failed"
         assert projects(after) == [NAME] and (top / "mine.py").is_file()
@@ -303,6 +313,13 @@ def test_what_can_not_be_taken_back_is_said_and_ended_by_any_of_them(s, design, 
 
 
 # -- two at once ---------------------------------------------------------------------------------
+
+
+def test_one_whose_process_ended_is_gone_on_with_at_once(at, monkeypatch):
+    with session_in(monkeypatch, at("storage.create")) as after:
+        elsewhere(runs=False)
+        assert found_by_doctor(after) == ["START_UNFINISHED"]
+        assert begin(after, at.design).ok
 
 
 def test_one_that_runs_in_another_process_is_not_taken_over(at, monkeypatch):

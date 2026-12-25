@@ -7,6 +7,8 @@ import itertools
 import os
 import shutil
 import sqlite3
+import subprocess
+import sys
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
 from datetime import UTC, datetime, timedelta
@@ -113,11 +115,17 @@ def starts_kept() -> list[tuple[Any, ...]]:
         return con.execute("SELECT state FROM starts WHERE state != 'made'").fetchall()
 
 
-def elsewhere() -> None:
-    """The start is held by another process than this one, which runs still."""
-    pid = os.getppid()
+def elsewhere(*, runs: bool = True) -> None:
+    """The start is held by another process than this one, which runs still, or was ended."""
+    pid, ended = os.getppid(), None
+    if not runs:
+        ended = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)
+        pid = ended.pid
+    its = (pid, start_or_empty(pid))
+    if ended is not None:
+        ended.communicate(b"\n")
     with closing(sqlite3.connect(catalog_file())) as con, con:
-        con.execute("UPDATE starts SET pid = ?, process = ?", (pid, start_or_empty(pid)))
+        con.execute("UPDATE starts SET pid = ?, process = ?", its)
 
 
 class Kills:

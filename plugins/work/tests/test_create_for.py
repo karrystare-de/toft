@@ -100,6 +100,12 @@ def undo(s: Session, **params: Any) -> ExecutionResult:
     return s.dispatch("maker.call", op="work.undo_for", args={"change": RUN, **params})
 
 
+def begun() -> list[Any]:
+    """The changes that stopped halfway, as work's catalog has them."""
+    with WorkCatalog(catalog_file()) as catalog:
+        return catalog.begun()
+
+
 def test_its_change_is_taken_back_by_the_run_it_names(s, project):
     mine = new(s, "Mine")
     made = [one["id"] for one in ok(create(s, project))["tasks"]]
@@ -156,6 +162,25 @@ def test_what_is_kept_to_take_it_back_holds_no_words(s, project):
         kept = catalog.query("SELECT * FROM changes")
         assert [one["run_id"] for one in kept] == [RUN]
         assert "Ana" not in str(kept) and "owns" not in str(kept)
+
+
+def test_one_that_was_killed_as_it_took_them_back_is_ended_by_the_next(s, project, monkeypatch):
+    ok(create(s, project))
+    real, seen = HandlerContext.dispatch, []
+
+    def dying(context: HandlerContext, op: str, *args: Any, **params: Any) -> Any:
+        if op == "artifacts.remove":
+            seen.append(op)
+            if len(seen) == 2:
+                raise KeyboardInterrupt
+        return real(context, op, *args, **params)
+
+    with monkeypatch.context() as patch, pytest.raises(KeyboardInterrupt):
+        patch.setattr(HandlerContext, "dispatch", dying)
+        undo(s)
+    ok(undo(s))
+    assert titles(s) == [] and links(s, project) == set()
+    assert begun() == []  # nothing is left for the doctor, whenever that runs
 
 
 def test_the_owner_takes_it_back_with_the_whole_only(s, project):

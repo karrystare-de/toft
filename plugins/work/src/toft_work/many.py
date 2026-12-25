@@ -152,7 +152,8 @@ class UndoFor(WorkChange):
             stay = [row.id for row in changed_ones(catalog, made, there, marks)]
             if stay and not p.leave_changed:
                 raise worked_on(there[stay[0]], made)
-            left = Left(gone=[id_ for id_ in there if id_ not in stay])
+            # `change`: a call after this one ends it, if this one is killed
+            left = Left(gone=[id_ for id_ in there if id_ not in stay], change=p.change)
             if made and not p.dry_run:
                 catalog.delete(left.gone)
                 catalog.drop_change(p.change)
