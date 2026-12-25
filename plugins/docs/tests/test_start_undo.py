@@ -4,6 +4,7 @@ start made and nobody changed since, and ends what it began."""
 from __future__ import annotations
 
 import os
+import sqlite3
 from contextlib import closing
 from pathlib import Path
 from typing import Any
@@ -51,6 +52,22 @@ def test_undo_takes_all_of_it_back_once(s, design):
     assert state(s, design) == was
     refused(undo(s, run), "CHANGE_NOT_FOUND")
     assert ok(begin(s, design))["project"] == NAME  # its name is free again
+
+
+def test_no_file_holds_what_was_kept_of_it_once_it_is_over(s, design):
+    """The questions' words are in what a start keeps, whatever becomes of the design."""
+    with closing(sqlite3.connect(catalog_file())) as other:  # a console: the log stays while it is
+        other.execute("SELECT count(*) FROM documents").fetchone()
+        run = ok(begin(s, design))["undo"]
+        assert holding(b'"project_id"') and b"docs.sqlite-wal" in b" ".join(holding(b""))
+        ok(undo(s, run))
+        assert holding(b"") and not holding(b'"project_id"')
+
+
+def holding(words: bytes) -> list[bytes]:
+    """The files of docs' catalog that have these words."""
+    files = catalog_file().parent.glob("docs.sqlite*")
+    return [one.name.encode() for one in files if words in one.read_bytes()]
 
 
 def test_a_project_that_was_renamed_is_the_one_that_goes(s, design):
@@ -241,6 +258,8 @@ def test_a_task_was_ticked_after_the_kill(s, design, monkeypatch, tmp_path, wait
             was = state(after, design)
             said = after.dispatch("docs.doctor", repair=True)
             assert said.ok and [w.code for w in said.warnings] == ["START_LEFT"]
+            told = said.warnings[0].message
+            assert "changed since" in told and told.count("starting the project") == 1
             assert starts_kept() == [] and found_by_doctor(after) == []
             seen.append(bool(was[-1]))
             if was[-1]:

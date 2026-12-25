@@ -134,6 +134,7 @@ class Starting:
     by: str
     resumed: bool = False  # another call began it
     stays: list[str] = field(default_factory=list)  # what is not taken back, and why
+    why: str = ""  # what its owner changed since, so that none of it is taken back
     over: bool = False  # nothing of it is kept any more: it was taken back
 
     @property
@@ -357,6 +358,7 @@ class Starting:
         dispatch("storage.trash", scope=found["name"], dry_run=True)
 
     def changed(self, why: str) -> HandlerError:
+        self.why = why
         name = self.there()["name"] or self.plan.name
         return HandlerError(
             ErrorCategory.CONFLICT,
@@ -424,7 +426,7 @@ class Starting:
         except HandlerError as exc:
             if exc.code not in (CHANGED_SINCE, "DOCUMENT_TRASHED"):
                 raise
-            return (self.ended(exc.message),)
+            return (self.ended(self.why or exc.message),)
         return tuple(left(self.plan.name, why) for why in self.stays)
 
     def ended(self, why: str) -> Issue:

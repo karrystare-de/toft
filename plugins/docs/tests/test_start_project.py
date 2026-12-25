@@ -187,6 +187,17 @@ def test_no_run_and_no_log_holds_the_owners_words(s, design):
         assert word.encode() not in kept
 
 
+def test_nor_the_name_of_a_copy_that_a_warning_names(s):
+    id_ = new(s, "Refunds of Ana", kind="design", text=f"## Context\n\nUse {SECRET} there.\n")
+    done = begin(s, id_, name="extract")
+    (hidden,) = [w.message for w in done.warnings if w.code == "CONTEXT_SECRETS_HIDDEN"]
+    assert "designs/refunds-of-ana.md" in hidden
+    runs = (toft_home() / "tenants/t/catalogs").glob("runs.sqlite*")
+    kept = b"".join(p.read_bytes() for p in runs)
+    assert b"CONTEXT_SECRETS_HIDDEN" in kept
+    assert b"refunds-of-ana" not in kept and b"Hunter2" not in kept
+
+
 # -- a step that fails ----------------------------------------------------------------------
 
 STEPS = ("storage.create", "artifacts.relink", "artifacts.set_stage", "work.create_for")
@@ -251,6 +262,7 @@ def test_more_open_questions_than_tasks_at_once_are_refused_before_anything(s):
     id_ = new(s, "Orders", kind="design", text=f"## Open questions\n\n{many}")
     refused(begin(s, id_), "INVALID_PARAMS")
     assert projects(s) == [] and starts_kept() == []
+    assert ok(s.dispatch("storage.trash_list"))["trash"] == []  # none was made and taken back
 
 
 def test_the_text_under_a_question_is_looked_at_for_a_secret_too(s):

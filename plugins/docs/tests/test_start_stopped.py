@@ -236,6 +236,14 @@ def test_a_project_that_the_owner_took_away_is_not_made_again(at, monkeypatch, f
         assert projects(after) == [] and starts_kept() == []
 
 
+def test_nor_does_the_design_go_back_when_it_was_moved_meanwhile(at, monkeypatch):
+    with session_in(monkeypatch, at("work.create_for")) as after:
+        ok(after.dispatch("storage.trash", scope=NAME))
+        assert after.dispatch("artifacts.set_stage", id=at.design, stage="in_use").ok
+        ok(repair(after))
+        assert (stage(after, at.design), tasks(after), starts_kept()) == ("in_use", [], [])
+
+
 # -- what is not the start's ---------------------------------------------------------------------
 
 
