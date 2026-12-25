@@ -22,7 +22,7 @@ from typing import Any
 from urllib.parse import unquote
 
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.paths import held_open
+from toft.core.paths import held_open, is_within, resolved
 from toft.core.scoped_paths import ReadOnlyPath, ScopedPath
 from toft_dataset.refs import DELTA_LOG, MAKE_READABLE, Located, is_there, log_denied
 from toft_dataset.types.delta import commits
@@ -355,7 +355,7 @@ class _Folder:
         """Whether `path`, whose own `lstat` this is, is a link to a place outside the table."""
         if not stat.S_ISLNK(itself.st_mode) and not getattr(itself, "st_reparse_tag", 0) & _LINK:
             return False
-        return not path.resolve().is_relative_to(self._root.resolve())
+        return not is_within(resolved(path), resolved(self._root))
 
 
 def _holds_a_link(folder: ScopedPath) -> bool:

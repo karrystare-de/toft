@@ -13,8 +13,10 @@ import pyarrow as pa
 import pytest
 
 from toft.core.errors import ErrorCategory
+from toft.core.scoped_paths import ScopedPath
 from toft.session import Session
-from toft.testing import folder_link
+from toft.testing import act_as_looked_up, folder_link
+from toft_dataset.types.delta.damage import _LINKED, _Folder
 
 from .conftest import contract, error, lake_folder, ok, rows, write
 from .damage import READS, READS_ALL, files, in_the_lake, merge
@@ -144,6 +146,27 @@ def test_a_link_that_stays_in_the_table_s_folder_is_followed(s):
     (folder / "p=a").rename(folder / "moved")
     folder_link(folder / "p=a", folder / "moved", "junction" if WINDOWS else "symlink")
     reads_whole(s, rows)
+
+
+@pytest.mark.skipif(not WINDOWS, reason="how Windows says where a file is")
+@pytest.mark.parametrize("after", [False, True], ids=["as it is asked", "right after"])
+def test_a_link_in_the_table_s_folder_stays_one_though_its_folder_goes(
+    tmp_path, monkeypatch, after
+):
+    """What it leads to is dropped as toft looks: the file is missing, not somewhere else."""
+    folder = tmp_path / "t"
+    (folder / "moved").mkdir(parents=True)
+    (folder / "moved/1.parquet").write_bytes(b"")
+    folder_link(folder / "p=a", folder / "moved", "junction")
+    table = _Folder(ScopedPath(scope="lake", folder=folder, writable=False))
+    act_as_looked_up(
+        monkeypatch,
+        folder / "p=a",
+        lambda: (folder / "moved").rename(tmp_path / "gone"),
+        after=after,
+    )
+    assert table.seen("p=a/1.parquet", 0) is not _LINKED
+    assert not (folder / "moved").exists()
 
 
 # -- a log that names one ----------------------------------------------------------------------

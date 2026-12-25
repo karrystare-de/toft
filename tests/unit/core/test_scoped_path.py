@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from toft.core import scoped_paths
 from toft.core.errors import HandlerError
 from toft.core.scoped_paths import (
     Outside,
@@ -23,6 +24,7 @@ from toft.core.scoped_paths import (
     hard_link_refused,
     relative_parts,
 )
+from toft.testing import act_as_looked_up
 
 
 @pytest.fixture
@@ -847,3 +849,116 @@ def test_the_review_s_served_spellings_are_one_composed_name(work, given, name):
     scoped(work, given).write_bytes(b"kept")
     assert scoped(work, name).read_bytes() == b"kept"
     assert name in os.listdir(work)  # one name, in the scope's own folder
+
+
+# -- a file that changes as toft looks where it is -----------------------------------------------
+
+on_windows = pytest.mark.skipif(sys.platform != "win32", reason="how Windows says where a file is")
+AFTER = pytest.mark.parametrize("after", [False, True], ids=["as it is asked", "right after"])
+
+
+def goes(file: Path, how: str):
+    """What another program does with `file`: deletes it, or moves it out of the scope."""
+    away = file.parents[4] / "gone.csv"
+    return file.unlink if how == "deleted" else lambda: file.rename(away)
+
+
+@on_windows
+@AFTER
+@pytest.mark.parametrize("how", ["deleted", "moved out"])
+def test_a_file_that_goes_as_toft_looks_is_gone_not_outside(work, monkeypatch, how, after):
+    path, file = scoped(work, "raw/a.csv"), work / "raw/a.csv"
+    act_as_looked_up(monkeypatch, file, goes(file, how), after=after)
+    with pytest.raises(FileNotFoundError):
+        path.read_bytes()
+    assert not path.exists() and not file.exists()
+
+
+@on_windows
+@AFTER
+def test_a_scope_that_goes_as_toft_looks_is_gone_not_outside(work, monkeypatch, after):
+    path = scoped(work, "raw")
+    act_as_looked_up(monkeypatch, work, lambda: work.rename(work.parent / "old"), after=after)
+    assert not path.exists() and not work.exists()
+
+
+@on_windows
+@AFTER
+def test_a_write_over_a_file_that_goes_as_toft_looks_is_made(work, monkeypatch, after):
+    file = work / "raw/a.csv"
+    with scoped(work, "raw/a.csv").open("wb") as fh:
+        fh.write(b"new")
+        # the last look, before the staged file is moved into place
+        act_as_looked_up(monkeypatch, file, lambda: file.rename(work / "raw/b.csv"), after=after)
+    assert file.read_bytes() == b"new" and (work / "raw/b.csv").read_bytes() == b"id\n1\n"
+
+
+@on_windows
+@AFTER
+def test_a_file_of_another_tenant_that_goes_as_toft_looks_is_refused_as_theirs(
+    home, monkeypatch, after
+):
+    theirs = home / "tenants/beta/files/x.csv"
+    theirs.write_bytes(b"x")
+    act_as_looked_up(monkeypatch, theirs, theirs.unlink, after=after)
+    refused("OTHER_TENANT_PATH", bound, theirs)
+
+
+def as_opened(monkeypatch, act) -> None:
+    """Run `act` once a file was opened to read, before toft checks which one it opened."""
+    real, waiting = scoped_paths.final_path_of_file, [act]
+
+    def looked(fd: int) -> str:
+        if waiting:
+            waiting.pop()()
+        return real(fd)
+
+    monkeypatch.setattr(scoped_paths, "final_path_of_file", looked)
+
+
+@on_windows
+@pytest.mark.parametrize("how", ["deleted", "moved out"])
+def test_a_shared_file_that_goes_right_after_it_is_opened_is_gone(work, monkeypatch, how):
+    as_opened(monkeypatch, goes(work / "raw/a.csv", how))
+    with pytest.raises(FileNotFoundError):
+        scoped(work, "raw/a.csv").open("rb", shared=True)
+
+
+@on_windows
+def test_a_shared_file_replaced_right_after_it_is_opened_is_read_as_the_new_one(work, monkeypatch):
+    file, new = work / "raw/a.csv", work / "raw/new.csv"
+    new.write_bytes(b"new")
+
+    def replaced() -> None:
+        file.rename(work / "raw/old.csv")
+        new.rename(file)
+
+    as_opened(monkeypatch, replaced)
+    with scoped(work, "raw/a.csv").open("rb", shared=True) as fh:
+        assert fh.read() == b"new"
+
+
+@on_windows
+def test_a_link_swapped_in_right_after_a_shared_file_is_opened_is_refused(
+    work, outside, link, link_kind, monkeypatch
+):
+    (outside / "a.csv").write_bytes(b"theirs")
+
+    def swapped() -> None:
+        (work / "raw").rename(work / "parked")
+        link(work / "raw", outside, link_kind)
+
+    path = scoped(work, "raw/a.csv")
+    # a folder with an open file in it can't be renamed: the file goes first
+    as_opened(monkeypatch, lambda: ((work / "raw/a.csv").rename(work / "old.csv"), swapped()))
+    refused("PATH_OUTSIDE_SCOPE", path.open, "rb", shared=True)
+
+
+@on_windows
+def test_a_shared_file_that_never_rests_is_refused_and_no_endless_wait(work, monkeypatch):
+    opened = []
+    monkeypatch.setattr(
+        scoped_paths, "final_path_of_file", lambda fd: opened.append(fd) or "D:\\elsewhere"
+    )
+    refused("PATH_OUTSIDE_SCOPE", scoped(work, "raw/a.csv").open, "rb", shared=True)
+    assert len(opened) < 10

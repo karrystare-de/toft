@@ -39,6 +39,7 @@ from toft.core.paths import (
     held_open,
     long_form,
     make_private_folder,
+    real_path,
     while_held,
     write_atomic,
 )
@@ -481,7 +482,7 @@ def _emptied(folder: Path) -> bool:
 
 
 def _key(root: str | os.PathLike[str]) -> str:
-    return os.path.normcase(os.path.realpath(root))  # one level, by whatever way it is named
+    return os.path.normcase(real_path(root))  # one level, by whatever way it is named
 
 
 # -- what restores left ----------------------------------------------------------------------------

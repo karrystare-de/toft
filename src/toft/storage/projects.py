@@ -34,6 +34,7 @@ from typing import IO, Any
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
+from toft.core.paths import is_within, real_path
 from toft.core.redact import Scrubber
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import (
@@ -556,7 +557,7 @@ def _submodules(
     seen: set[str] = set()
 
     def first(path: Path) -> bool:
-        key = os.path.normcase(os.path.realpath(path))
+        key = os.path.normcase(real_path(path))
         return key not in seen and not seen.add(key)
 
     def kept(folder: Path, name: str) -> Iterator[tuple[str, Path]]:
@@ -582,7 +583,7 @@ def _submodules(
 
     given: set[str] = set()
     for name, at in (*kept(top / "modules", ""), *shown(root, "")):
-        key = os.path.normcase(os.path.realpath(at))
+        key = os.path.normcase(real_path(at))
         if key not in given:
             given.add(key)
             yield "".join(char if char.isprintable() else "?" for char in name), at
@@ -612,11 +613,7 @@ def _outside(path: str, root: Path, git_folder: Path) -> bool:
     """Whether config file `path` (relative to the git folder, `~` for the user's) is outside
     `root`."""
     full = os.path.join(git_folder, os.path.expanduser(path))
-    real, top = (os.path.normcase(os.path.realpath(p)) for p in (full, root))
-    try:
-        return os.path.commonpath([real, top]) != top
-    except ValueError:  # another drive
-        return True
+    return not is_within(real_path(full), real_path(root))
 
 
 def git_output(git: str, root: Path, env: Mapping[str, str], *args: str) -> str | None:
@@ -1050,11 +1047,9 @@ class ProjectFolder:
         """Whether `path` stays in the project as the system follows it: a link the
         package's folder is reached through, then `..`, can lead elsewhere than the name."""
         try:
-            real = os.path.realpath(self.root / path)
-            rest = os.path.relpath(real, os.path.realpath(self.root))
-        except (ValueError, OSError):  # another drive; a name the system refuses
+            return is_within(real_path(self.root / path), real_path(self.root))
+        except (ValueError, OSError):  # a NUL, a name the system refuses
             return False
-        return rest != os.pardir and not rest.startswith(os.pardir + os.sep)
 
     def holds(self, name: str) -> bool:
         try:

@@ -77,7 +77,7 @@ from toft.core.locks import drop, try_lock, unlock
 from toft.core.names import is_scope_name, is_segment
 from toft.core.packages import toft_version
 from toft.core.params import bind_outside_paths
-from toft.core.paths import CATALOGS, FILES, long_form, make_private_folder, write_atomic
+from toft.core.paths import CATALOGS, FILES, long_form, make_private_folder, real_path, write_atomic
 from toft.core.scoped_paths import OutsidePath
 from toft.core.tenant import TenantContext, toft_home
 
@@ -321,7 +321,7 @@ class Level:
         self.name = name
         # where it really is, as `place` is: each file that is opened is held to its own path, so
         # that no link in the level is followed, and TOFT_HOME may itself lie behind one
-        self.root = Path(os.path.realpath(root))
+        self.root = Path(real_path(root))
         self.place = place
         self.origin = _origin(self.root)
 

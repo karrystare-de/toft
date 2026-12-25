@@ -7,6 +7,7 @@ real here; each case sets a command that would leave a marker file."""
 from __future__ import annotations
 
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,7 @@ from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
 from toft.storage import projects
+from toft.testing import act_as_looked_up
 
 from .conftest import err, ok, remove_git
 
@@ -237,3 +239,35 @@ def test_git_never_climbs_out_of_the_project_to_a_repo_above(monkeypatch, tmp_pa
         remove_git(inner_home / "tenants/acme/files/p")
         e = err(d.dispatch("storage.git", scope="p", args=("log",)), "GIT_FAILED")
     assert "log" in e.message  # not a repository: the outer one is never reached
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="how Windows says where a file is")
+@pytest.mark.parametrize("after", [False, True], ids=["as it is asked", "right after"])
+def test_an_include_that_goes_as_toft_looks_is_still_one_of_the_project(
+    tmp_path, monkeypatch, after
+):
+    """git writes its config by a rename; an include from outside is still refused."""
+    git_folder = tmp_path / "p/.git"
+    git_folder.mkdir(parents=True)
+    more = git_folder / "more.cfg"
+    more.write_text("[user]\n\tname = me\n", encoding="utf-8")
+    act_as_looked_up(monkeypatch, more, lambda: more.rename(tmp_path / "gone.cfg"), after=after)
+    assert not projects.runs_command("include.path", "more.cfg", tmp_path / "p", git_folder)
+    assert not more.exists()
+    assert projects.runs_command("include.path", "../../gone.cfg", tmp_path / "p", git_folder)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="how Windows says where a file is")
+@pytest.mark.parametrize("after", [False, True], ids=["as it is asked", "right after"])
+def test_a_submodule_that_goes_as_toft_looks_is_listed_once(tmp_path, monkeypatch, after):
+    top = tmp_path / "p/.git"
+    kept = top / "modules/lib"
+    kept.mkdir(parents=True)
+    (kept / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (tmp_path / "p/lib").mkdir()
+    (tmp_path / "p/lib/.git").write_text("gitdir: ../.git/modules/lib\n", encoding="utf-8")
+    index = {tmp_path / "p": "160000 " + "0" * 40 + " 0\tlib\0"}
+    monkeypatch.setattr(projects, "git_output", lambda _git, at, *_: index.get(at))
+    act_as_looked_up(monkeypatch, kept, lambda: kept.rename(tmp_path / "gone"), after=after)
+    listed = list(projects._submodules("git", {}, tmp_path / "p", top))
+    assert [name for name, _ in listed] == ["lib"] and not kept.exists()

@@ -15,6 +15,7 @@ from toft.contracts import Answer, Call, DeferredGrant
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch.grants import Grants
 from toft.dispatch.handler import Handler
+from toft.testing import act_as_looked_up
 
 WRITE = "storage.write_file"
 
@@ -279,6 +280,24 @@ def test_a_folder_grant_takes_only_a_file_staged_in_the_calls_temp(make_ticket, 
         with pytest.raises(HandlerError) as e:
             grants.match(Call("dl", WRITE, write("out/a.csv", staged=source)))
         assert e.value.code == "NOT_GRANTED", source
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="how Windows says where a file is")
+@pytest.mark.parametrize("after", [False, True], ids=["as it is asked", "right after"])
+def test_a_file_staged_in_the_calls_temp_is_granted_though_it_changes_meanwhile(
+    make_ticket, tmp_path, monkeypatch, after
+):
+    """A virus scanner, or the runtime itself, may move it as main looks where it is. Storage
+    says what is wrong with it then."""
+    staged = tmp_path / "temp" / "a.csv"
+    staged.parent.mkdir()
+    staged.write_bytes(b"x")
+    grants = Grants.from_ticket(
+        make_ticket("dl.get", temp=staged.parent, deferred=(folder_grant(),))
+    )
+    act_as_looked_up(monkeypatch, staged, lambda: staged.rename(tmp_path / "gone.csv"), after=after)
+    assert grants.match(Call("dl", WRITE, write("out/a.csv", staged=str(staged)))) == "deferred"
+    assert not staged.exists()
 
 
 def test_the_tickets_own_call_runs_once_and_only_as_what_a_runtime_runs(make_ticket):

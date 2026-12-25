@@ -377,7 +377,7 @@ def locate(home: Path, own: str, path: Path, cache: Listing | None = None) -> Pl
     """The area `path` (links followed) lies in, for the tenant `own`. Pass one `cache` for
     many paths (a folder's files) so each folder is listed once."""
     cache = {} if cache is None else cache
-    real = Path(path).resolve()
+    real = resolved(path)
     tail: list[str] = []  # the parts that do not exist, outermost first, as given
     cur = real
     while not cur.exists() and cur != cur.parent:

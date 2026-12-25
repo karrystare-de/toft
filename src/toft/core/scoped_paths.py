@@ -124,6 +124,7 @@ _NEW_MODES = frozenset({"x", "xb", "xt"})  # as Python's: only where nothing is
 _WRITE_MODES = frozenset({"w", "wb", "wt"}) | _NEW_MODES
 
 
+_OPENS = 3  # how often a file that is moved right after it is opened is opened again
 _NAME_KEPT = 200  # bytes of a file's name that the one it is moved aside to starts with
 
 
@@ -779,6 +780,19 @@ class _Guarded:
             raise FileExistsError(errno.EEXIST, "something is there", self.name)
         return _StagedWrite(self, mode, encoding)  # type: ignore[return-value]
 
+    def _open_by_path(self, real: Path, shared: bool) -> int:
+        """`real` opened where nothing opens next to a held folder, and on Windows checked by the
+        path its handle gives. One that is elsewhere went right after it was opened (`shared`),
+        or a link was swapped in: the path is looked up and opened again, which finds the file
+        gone, or another there, or is refused as the link's."""
+        for _ in range(_OPENS):
+            fd = open_shared(real) if shared and _WINDOWS else os.open(real, _READING)
+            if not _WINDOWS or same_path(final_path_of_file(fd), real):
+                return fd
+            os.close(fd)
+            real = self._real()
+        raise self._led_out()
+
     def _open_to_read(self, real: Path, shared: bool = False) -> int:
         """`real` opened to read, and checked to be the file meant: on POSIX opened next to a
         held folder without following a link, on Windows checked by the path its handle
@@ -793,10 +807,7 @@ class _Guarded:
                         raise self._led_out() from None
                     raise
         else:
-            fd = open_shared(real) if shared and _WINDOWS else os.open(real, _READING)
-            if _WINDOWS and not same_path(final_path_of_file(fd), real):
-                os.close(fd)
-                raise self._led_out()
+            fd = self._open_by_path(real, shared)
         try:
             found = os.fstat(fd)
             if not (stat.S_ISREG(found.st_mode) or stat.S_ISDIR(found.st_mode)):
