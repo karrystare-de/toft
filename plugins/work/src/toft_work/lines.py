@@ -163,7 +163,8 @@ class ReadLine(WorkRead):
 
     def on_handle(self, request: Request[LineParams]) -> Outcome:
         p = request.params
-        line = read_line(p.line, clock.today(), p.keep, p.leave)
+        today = clock.today()
+        line = read_line(p.line, today, p.keep, p.leave)
         day, priority = line.of("day"), line.of("priority")
         report = {
             "title": line.title,
@@ -172,5 +173,6 @@ class ReadLine(WorkRead):
             "tags": line.of("tag"),
             "read": [asdict(one) for one in line.read],
             "left": [asdict(one) for one in line.left],
+            "read_on": str(today),
         }
         return Outcome(report=report)

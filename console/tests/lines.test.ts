@@ -2,7 +2,7 @@
 // shows as chips while one types, and one press puts each back into the title. The clock says
 // Tuesday 22 December 2026.
 import { afterEach, describe, expect, it } from 'vitest'
-import { dueText, saidOfAdded, saidOfRead } from '../src/screens/tasks/tasks'
+import { dueText, type Read, saidOfAdded, saidOfRead } from '../src/screens/tasks/tasks'
 import { initiativeOf, REAL, taskOf } from './answers'
 import { type Answers, type Asked, close, focused, later, open, refused, settled } from './page'
 
@@ -17,6 +17,7 @@ const FIELD = 'Add a subtask'
 type Page = Awaited<ReturnType<typeof open>>
 /** What the server reads: `kept` when the day was put back. */
 const read = ({ body }: Asked) => ((body as { keep: string[] }).keep.length ? REAL.many.kept : REAL.many.read)
+const ON = REAL.many.read.read_on // the day the server read it on
 const show = (more: Answers = {}) => open(`/l/acme/tasks/${task.id}`, {
   [`${LEVEL}/tasks/${task.id}`]: task, [`${LEVEL}/artifacts/words`]: REAL.words,
   [`POST ${LEVEL}/tasks/line`]: read, [`POST ${LEVEL}/tasks/add`]: { ...REAL.many.added, undo: RUN }, ...more,
@@ -35,10 +36,15 @@ async function typed(page: Page, text: string, label = FIELD): Promise<void> {
 describe('the words', () => {
   it('say what was read, and what it came to', () => {
     expect(REAL.many.read.read.map((one) => saidOfRead(one as Parameters<typeof saidOfRead>[0], TODAY))).toEqual(['Due Fri 24 Jan 2031', 'High priority', '#oracle'])
-    expect(saidOfAdded({ title: 'Ask', due: '2026-12-25', priority: 'low', tags: ['a', 'b/c'] }, TODAY)).toBe('Added “Ask”, due Fri 25 Dec, low priority, #a, #b/c (work.add).')
     const next = '2027-12-21' // a year is said when it is another one than today's
-    expect([saidOfAdded({ title: 'Ask', due: next, priority: 'normal', tags: [] }, TODAY), dueText({ status: 'open', due: next }, TODAY)]).toEqual(['Added “Ask”, due Tue 21 Dec 2027 (work.add).', 'Tue 21 Dec 2027'])
-    expect(saidOfAdded({ title: 'Ask', due: null, priority: 'normal', tags: [] }, TODAY)).toBe('Added “Ask” (work.add).')
+    expect([saidOfRead({ what: 'day', words: 'x', value: next }, TODAY), dueText({ status: 'open', due: next }, TODAY)]).toEqual(['Due Tue 21 Dec 2027', 'Tue 21 Dec 2027'])
+  })
+  it('say each word that was taken out of the title, and what it came to', () => {
+    const one = (what: Read['what'], words: string, value: string): Read => ({ what, words, value })
+    const said = (...read: Read[]) => saidOfAdded({ title: 'Ask', read }, TODAY)
+    expect(said(one('day', 'fri', '2026-12-25'), one('priority', '!low', 'low'), one('tag', '#a', 'a'), one('tag', '#B/c', 'b/c'))).toBe('Added “Ask”, due Fri 25 Dec (“fri”), low priority (“!low”), #a, #b/c (“#B/c”) (work.add).')
+    expect(said(one('priority', '!normal', 'normal'))).toBe('Added “Ask”, normal priority (“!normal”) (work.add).')
+    expect(said()).toBe('Added “Ask” (work.add).')
   })
 })
 
@@ -47,6 +53,7 @@ describe('a line that adds a task', () => {
     const page = await show()
     const place = page.the('.read-off', '')
     expect(place.textContent).toContain('A day, !high and #tags at the end of the line are read.')
+    expect(page.the('.read-off [role=status]', '').textContent).toBe('') // it says what is read alone
     await page.fill(FIELD, LINE)
     expect(lines(page)).toEqual([]) // not at each letter
     await later(200)
@@ -70,14 +77,14 @@ describe('a line that adds a task', () => {
     expect(document.activeElement).toBe(field(page))
     expect([field(page).value, field(page).selectionStart, field(page).selectionEnd]).toEqual([LINE, 4, 7])
     await page.press('Enter')
-    expect(added(page)).toEqual([{ line: LINE, keep: ['2031-01-24'], parent: task.id }])
+    expect(added(page)).toEqual([{ line: LINE, keep: ['2031-01-24'], read_on: ON, parent: task.id }])
   })
   it('adds what it says, tells it, and is free for the next', async () => {
     const page = await show()
     await typed(page, LINE)
     await page.press('Enter')
-    expect(added(page)).toEqual([{ line: LINE, keep: [], parent: task.id }])
-    expect(notice(page)).toContain('Added “Time a full load”, due Fri 24 Jan 2031, high priority, #oracle (work.add).')
+    expect(added(page)).toEqual([{ line: LINE, keep: [], read_on: ON, parent: task.id }])
+    expect(notice(page)).toContain('Added “Time a full load”, due Fri 24 Jan 2031 (“2031-01-24”), high priority (“!high”), #oracle (work.add).')
     expect(notice(page)).toContain('Undo')
     expect([field(page).value, chips(page)]).toEqual(['', []])
     expect(document.activeElement).toBe(field(page))
@@ -92,6 +99,24 @@ describe('a line that adds a task', () => {
     expect(lines(page).at(-1)).toEqual({ line: 'Time a full load !high', keep: [] })
     await typed(page, LINE)
     expect(chips(page)).toHaveLength(3)
+  })
+  it('shows no chip beside a line that was changed since', async () => {
+    const wait: ((answer: object) => void)[] = []
+    const page = await show({ [`POST ${LEVEL}/tasks/line`]: () => new Promise((give) => { wait.push(give) }) })
+    await typed(page, LINE)
+    wait[0]?.(REAL.many.read)
+    await settled()
+    await page.fill(FIELD, `${LINE} `) // the same words
+    expect(chips(page)).toHaveLength(3)
+    await page.fill(FIELD, `${LINE} for Bastian`)
+    expect(chips(page)).toEqual([])
+    expect(page.the('.read-off [role=status]', '').textContent).toBe('')
+    await page.press('Enter')
+    expect(added(page)).toEqual([{ line: `${LINE} for Bastian`, keep: [], parent: task.id }]) // read as it is added
+    await typed(page, 'Clean up fri')
+    expect(wait).toHaveLength(2)
+    await typed(page, 'Clean up fri ') // it is asked already
+    expect(wait).toHaveLength(2)
   })
   it('asks nothing of one word, as that is a title', async () => {
     const page = await show()
@@ -135,7 +160,7 @@ describe('a line that adds a task', () => {
     expect(chips(page)).toEqual(['High priority', '#oracle'])
     expect(notice(page)).toContain('Shorten it.')
     await page.press('Enter')
-    expect(added(page).at(-1)).toEqual({ line: LINE, keep: ['2031-01-24'], parent: task.id })
+    expect(added(page).at(-1)).toEqual({ line: LINE, keep: ['2031-01-24'], read_on: ON, parent: task.id })
   })
   it('that is refused comes back before what was typed since', async () => {
     let answer: (one: unknown) => void = () => undefined
@@ -164,7 +189,7 @@ describe('a line that adds a task', () => {
     expect(focused()).toContain('put it back into the title')
     await page.click(chip) // Enter on it: a browser's own click
     await page.press('Alt+S')
-    expect(added(page)).toEqual([{ line: LINE, keep: ['#oracle'], initiative: billing.id }])
+    expect(added(page)).toEqual([{ line: LINE, keep: ['#oracle'], read_on: ON, initiative: billing.id }])
     expect(notice(page)).toContain('(work.add)')
   })
 })

@@ -8334,6 +8334,10 @@ starts that time again *(owner, ticket 56)*.
     year is the nearest of its date here, before today or after it; a date field means the next);
     two days, or two priorities; a tag without a letter; the first word. `keep` names words its
     writer put back. `leave` has it say a day or a priority that stays in the title, as a note's does.
+  - **What showed is what is saved.** The reading says the day it is of (`read_on`), and the add
+    takes it back: `fri` that was read at 23:59 is the same Friday after midnight. A page sends it
+    only with the very line that its chips are of. Its notice says each word that was taken, as
+    Enter may come before a chip.
   - **What was seen.** A list says each task's `edit`, and a change to many takes it as `seen`. One
     that changed since, or was archived or undone, is left and told, and the rest goes through. A new
     title or tag does not count, as those are the artifact's and say nothing against the change.

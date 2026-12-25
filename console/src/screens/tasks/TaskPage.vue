@@ -27,7 +27,7 @@ import { useWords } from '../artifacts/words'
 import { InitiativeField } from '../initiatives/load'
 import DuePill from './DuePill.vue'
 import SubtasksCard from './SubtasksCard.vue'
-import { type Added, closedDay, fixedAt, isClosed, isPersonals, kindOf, saidOfAdded, saidOfStatus, saidOfUpdate, type Status, type StatusSet, titleOf, type Updated, type Whole } from './tasks'
+import { type Added, closedDay, fixedAt, isClosed, isPersonals, kindOf, saidOfAdded, saidOfStatus, saidOfUpdate, type Status, type StatusSet, titleOf, type Typed, type Updated, type Whole } from './tasks'
 import TaskPill from './TaskPill.vue'
 import TaskSide from './TaskSide.vue'
 
@@ -69,8 +69,8 @@ const update = (asked: Record<string, string>, refused?: (failure: Failure) => v
   (refused ? inTurn<Updated> : change<Updated>)(
     ['tasks', task.value?.id ?? props.id, 'update'], asked, (answer) => saidOfUpdate(asked, answer, today.value), refused,
   )
-const addSubtask = (line: string, keep: string[]) =>
-  inTurn<Added>(['tasks', 'add'], { line, keep, parent: task.value?.id }, (answer) => saidOfAdded(answer, today.value))
+const addSubtask = (typed: Typed) =>
+  inTurn<Added>(['tasks', 'add'], { ...typed, parent: task.value?.id }, (answer) => saidOfAdded(answer, today.value))
 
 const renaming = ref(false)
 const writing = ref(false)

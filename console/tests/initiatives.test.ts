@@ -233,7 +233,7 @@ describe('the page of one', () => {
   })
   it('marks a task of it done, and adds one after the other', async () => {
     const page = await show(billing, {
-      [`POST ${LEVEL}/tasks/status`]: REAL.tasks.done, [`POST ${LEVEL}/tasks/add`]: { title: 'Pay', due: null, priority: 'normal', tags: [], undo: RUN },
+      [`POST ${LEVEL}/tasks/status`]: REAL.tasks.done, [`POST ${LEVEL}/tasks/add`]: { title: 'Pay', read: [], undo: RUN },
     })
     await page.click(page.the('input[type=checkbox]', 'Mark done: Copy the invoices'))
     expect(did(page)).toEqual([['tasks/status', { status: 'done', tasks: [billing.tasks[0]?.id] }]])

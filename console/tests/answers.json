@@ -12851,6 +12851,7 @@
         }
       ],
       "left": [],
+      "read_on": "2026-12-22",
       "warnings": []
     },
     "kept": {
@@ -12873,6 +12874,7 @@
         }
       ],
       "left": [],
+      "read_on": "2026-12-22",
       "warnings": []
     },
     "added": {
@@ -12887,6 +12889,23 @@
       "undo": "01K00000000000000000000207",
       "tags": [
         "oracle"
+      ],
+      "read": [
+        {
+          "what": "day",
+          "words": "2031-01-24",
+          "value": "2031-01-24"
+        },
+        {
+          "what": "priority",
+          "words": "!high",
+          "value": "high"
+        },
+        {
+          "what": "tag",
+          "words": "#oracle",
+          "value": "oracle"
+        }
       ],
       "warnings": []
     },

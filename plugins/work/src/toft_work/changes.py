@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import unicodedata
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import date
 from typing import Any
 
@@ -202,6 +202,8 @@ class Add(MakesTask):
 
     def on_handle(self, request: Request[AddParams]) -> Outcome:
         p, today = request.params, clock.today()
+        if p.read_on:  # it means the same after midnight as it did when it was shown
+            today = parse_day(p.read_on, "read_on", today)
         line = read_line(p.line, today, p.keep)
         day, priority, tags = line.of("day"), line.of("priority"), line.of("tag")
         due = date.fromisoformat(day[0]) if day else None
@@ -210,7 +212,8 @@ class Add(MakesTask):
             parent=p.parent, initiative=p.initiative,
         )  # fmt: skip
         id_, report = self.make(request, asked)
-        return Outcome(report=report | {"tags": tags}, artifacts=(id_,))
+        report |= {"tags": tags, "read": [asdict(one) for one in line.read]}
+        return Outcome(report=report, artifacts=(id_,))
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -94,8 +94,12 @@ export type Seen = Record<string, number>
 /** What is read off the end of a line, as it was typed (`words`), and what it says: a day as
  * `2026-12-25`. */
 export interface Read { what: 'day' | 'priority' | 'tag'; words: string; value: string }
-export interface LineRead { title: string; read: Read[] }
-export interface Added { title: string; due: string | null; priority: Priority; tags: string[]; undo?: string | null }
+/** `read_on`: the day it was read on, which `fri` or `tomorrow` is counted from. */
+export interface LineRead { title: string; read: Read[]; read_on: string }
+/** A line that adds a task. `keep`: words at its end that belong to the title. `read_on`: the day
+ * the reading that showed was of, so that the same is saved; none when nothing showed. */
+export interface Typed { line: string; keep: string[]; read_on?: string }
+export interface Added { title: string; read: Read[]; undo?: string | null }
 export interface Updated { title: string; due: string | null; repeats: string | null; undo?: string | null }
 
 export const MOST = 500 // tasks that one change takes
@@ -226,10 +230,14 @@ export function saidOfOne(one: AnySet['tasks'][number], today: string): string {
 }
 export const saidOfNew = ({ title, due }: Pick<Updated, 'title' | 'due'>, today: string): string =>
   `Added ${quoted(title)}${due ? `, due ${near(due, today)}` : ''} (work.create).`
-/** The same of one that was typed as a line: what was read of it too. */
-export function saidOfAdded({ title, due, priority, tags }: Added, today: string): string {
-  const read = [due && `due ${near(due, today)}`, priority !== 'normal' && `${priority} priority`, ...tags.map((tag) => `#${tag}`)].filter(Boolean)
-  return `Added ${[quoted(title), ...read].join(', ')} (work.add).`
+/** The same of one that was typed as a line, with each word that was taken out of its title: Enter
+ * may come before a chip showed it. */
+export function saidOfAdded({ title, read }: Added, today: string): string {
+  const said = read.map((one) => {
+    const is = one.what === 'day' ? `due ${near(one.value, today)}` : one.what === 'tag' ? `#${one.value}` : `${one.value} priority`
+    return is === one.words ? is : `${is} (${quoted(one.words)})`
+  })
+  return `Added ${[quoted(title), ...said].join(', ')} (work.add).`
 }
 /** What a change of one task came to, by what was asked for. */
 export function saidOfUpdate(asked: Partial<Record<string, string>>, { title, due, repeats }: Updated, today: string): string {

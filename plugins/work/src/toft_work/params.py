@@ -115,6 +115,10 @@ class AddParams(Params):
             "unrecorded": True,
         },
     )
+    read_on: str | None = _words(
+        "The day it was read on, for a program that showed what it says first: fri is the one "
+        "after that day (today)."
+    )
     parent: str | None = _words(
         "The task it is a subtask of: subtasks go one level deep.", complete=TASK_NAMES
     )

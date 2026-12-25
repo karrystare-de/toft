@@ -76,7 +76,7 @@ ROUTES = (
     Route("POST", "tasks/create", create,
           takes=("title", "due", "priority", "repeat", "parent", "initiative", "description")),
     Route("POST", "tasks/line", line, takes=("line", "keep")),
-    Route("POST", "tasks/add", add, takes=("line", "keep", "parent", "initiative")),
+    Route("POST", "tasks/add", add, takes=("line", "keep", "read_on", "parent", "initiative")),
     Route("POST", "tasks/status", set_status, takes=("status", "waiting_for", *MANY)),
     Route("POST", "tasks/due", set_due, takes=("due", *MANY)),
     Route("POST", "tasks/priority", set_priority, takes=("priority", *MANY)),

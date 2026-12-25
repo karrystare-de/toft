@@ -1,18 +1,18 @@
 <script setup lang="ts">
 // A line that adds a task. A day, a priority and tags at its end are read by the server, which this
 // asks while one types: what it read shows as chips, and one press puts it back into the title. The
-// line itself is never changed, so the cursor stays where it is.
-import { onBeforeUnmount, ref, shallowRef, useTemplateRef } from 'vue'
+// line itself is never changed, so the cursor stays where it is. What the chips say is what is saved:
+// a line that was read before midnight means the same after it.
+import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef } from 'vue'
 import { inLevel, post } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import { visible } from '../../text'
-import { type LineRead, type Read, saidOfRead } from './tasks'
+import { type LineRead, type Read, saidOfRead, type Typed } from './tasks'
 
 const props = defineProps<{
   level: string; label: string; placeholder: string; today: string
-  /** Add what `line` says; `keep`: words at its end that belong to the title. */
-  add: (line: string, keep: string[]) => Promise<boolean>
+  add: (line: Typed) => Promise<boolean>
 }>()
 const PAUSE = 120 // ms without a letter: then it is asked what the line says
 const MOST = 400 // characters: a title takes 200, and its words at the end come on top
@@ -20,31 +20,41 @@ const MOST = 400 // characters: a title takes 200, and its words at the end come
 const typed = ref('')
 const keep = ref<string[]>([])
 const read = shallowRef<Read[]>([])
+const said = computed(() => read.value.map((one) => saidOfRead(one, props.today)).join(', '))
 const field = useTemplateRef('field')
+let readOn: string | undefined // the day the chips are of; none while nothing is read
+let asked = '' // the line that they, or the answer to come, are of
 let question = 0 // what an answer is to: a late one says nothing of what was typed since
 let timer: number | undefined
 
+/** An answer to come is of no use any more, nor are the chips. */
 function forget(): void {
+  stop()
+  read.value = []
+  readOn = undefined
+}
+function stop(): void {
   clearTimeout(timer)
   question += 1
+  asked = ''
 }
 async function ask(): Promise<void> {
-  forget()
+  stop()
   const mine = question
-  const line = typed.value
+  asked = typed.value.trim()
   try {
-    const answer = await post<LineRead>(inLevel(props.level, 'tasks', 'line'), { line, keep: keep.value })
-    if (mine === question) read.value = answer.read
+    const answer = await post<LineRead>(inLevel(props.level, 'tasks', 'line'), { line: asked, keep: keep.value })
+    if (mine === question) [read.value, readOn] = [answer.read, answer.read_on]
   } catch { // it is read again as it is added, and that says what is wrong
-    if (mine === question) read.value = []
+    if (mine === question) forget()
   }
 }
 function changed(): void {
+  const line = typed.value.trim()
+  if (line === asked) return // a space more at its end
   forget()
-  const line = typed.value.toLowerCase()
-  keep.value = keep.value.filter((words) => line.includes(words.toLowerCase())) // typed again, it is read again
-  if (/\S\s+\S/.test(line)) timer = window.setTimeout(() => void ask(), PAUSE)
-  else read.value = [] // one word is a title
+  keep.value = keep.value.filter((words) => line.toLowerCase().includes(words.toLowerCase())) // typed again, it is read again
+  if (/\s/.test(line)) timer = window.setTimeout(() => void ask(), PAUSE) // one word is a title
 }
 function putBack({ words }: Read): void {
   keep.value = [...keep.value, words]
@@ -56,18 +66,17 @@ function putBack({ words }: Read): void {
  * refused comes back to it. */
 async function send(): Promise<void> {
   field.value?.focus()
-  const [line, kept] = [typed.value.trim(), keep.value]
+  const [line, kept, on] = [typed.value.trim(), keep.value, readOn]
   if (!line) return
   forget()
   typed.value = ''
   keep.value = []
-  read.value = []
-  if (await props.add(line, kept)) return
+  if (await props.add({ line, keep: kept, read_on: on })) return
   typed.value = [line, typed.value].filter(Boolean).join(' ')
   keep.value = [...kept, ...keep.value]
   changed()
 }
-onBeforeUnmount(forget)
+onBeforeUnmount(stop)
 defineExpose({ field })
 </script>
 
@@ -78,7 +87,8 @@ defineExpose({ field })
       <KeyButton keys="Alt+S" @press="send">Add</KeyButton>
     </div>
     <div class="row tight read-off">
-      <span class="muted small" role="status">{{ read.length ? 'Read at the line’s end:' : 'A day, !high and #tags at the end of the line are read.' }}<span v-if="read.length" class="hidden"> {{ read.map((one) => saidOfRead(one, today)).join(', ') }}</span></span>
+      <span class="muted small">{{ read.length ? 'Read at the line’s end:' : 'A day, !high and #tags at the end of the line are read.' }}</span>
+      <span class="hidden" role="status">{{ said }}</span>
       <KeyButton v-for="one in read" :key="one.words" alike small look="chip" :class="['read-chip', { 'is-high': one.what === 'priority' && one.value === 'high' }]" @press="putBack(one)">
         <span class="chip-name">{{ visible(saidOfRead(one, today)) }}</span><ShapeIcon shape="putBack" /><span class="hidden">: put it back into the title</span>
       </KeyButton>

@@ -117,8 +117,9 @@ as open until they expire, or until **Finish now**.
   `toft work undo RUN_ID` does it. A task is archived on its artifact's page.
 - **A line that adds a task,** on a task's page and an initiative's, reads a day (`fri`, `24 Dec`),
   `!high` and `#tags` at its end. What it read shows as chips while you type, and one press puts one
-  back into the title. Where a word may belong to the title it stays there (see
-  [work](../../../plugins/work/README.md)).
+  back into the title. What the chips show is what is saved, also when midnight comes between; and the
+  notice says each word that was taken, as you may press Enter before a chip shows. Where a word may
+  belong to the title it stays there (see [work](../../../plugins/work/README.md)).
 - **Initiatives** (screen 8) lists a level's, and personal's beside them, read-only in a tenant, by
   status: when each moved last and what that was, in amber after 7 quiet days, and what comes next
   in it. An initiative moves when something that belongs to it does. A done one stays until you

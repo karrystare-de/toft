@@ -5,13 +5,13 @@ import { RouterLink } from 'vue-router'
 import { pageIn } from '../../levels'
 import AddLine from './AddLine.vue'
 import { useTaskFocus } from './focus'
-import { dueText, isClosed, kindOf, lower, many, titleOf, type Whole } from './tasks'
+import { dueText, isClosed, kindOf, lower, many, titleOf, type Typed, type Whole } from './tasks'
 
 type Sub = Whole['subtasks'][number]
 const props = defineProps<{
   level: string; task: Whole; today: string; fixed: string | null
   toggle: (task: Sub) => Promise<boolean>
-  add: (line: string, keep: string[]) => Promise<boolean>
+  add: (line: Typed) => Promise<boolean>
 }>()
 const line = computed(() => {
   const { subtasks, part_of } = props.task

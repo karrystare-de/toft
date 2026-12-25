@@ -31,6 +31,29 @@ def test_words_are_kept_in_the_title_when_one_says_so(s):
     assert (made["title"], made["due"], made["tags"]) == ("Watch the film fri", None, ["oracle"])
 
 
+def test_each_word_that_left_the_title_is_said(s):
+    made = ok(s.dispatch("work.add", line="Ask the DBA fri, !Normal #Oracle"))
+    assert made["read"] == [
+        {"what": "day", "words": "fri", "value": "2026-12-25"},
+        {"what": "priority", "words": "!Normal", "value": "normal"},
+        {"what": "tag", "words": "#Oracle", "value": "Oracle"},
+    ]
+    assert ok(s.dispatch("work.add", line="Ask the DBA fri", keep=["fri"]))["read"] == []
+
+
+def test_a_line_that_was_read_before_midnight_means_the_same_after_it(s, clock):
+    line = "Close the books fri"
+    clock.set(2026, 12, 24, 23, 59)
+    said = ok(s.read("work.read_line", line=line))
+    assert (said["due"], said["read_on"]) == ("2026-12-25", "2026-12-24")
+    clock.set(2026, 12, 25, 0, 1)
+    made = ok(s.dispatch("work.add", line=line, read_on=said["read_on"]))
+    assert made["due"] == "2026-12-25"
+    assert ok(s.dispatch("work.add", line=line))["due"] == "2027-01-01"  # nobody read it before
+    error = refused(s.dispatch("work.add", line=line, read_on="Atreyu"), "INVALID_PARAMS")
+    assert "`read_on`" in error.message and "Atreyu" not in error.message
+
+
 def test_it_may_be_a_subtask_or_belong_to_an_initiative(s):
     parent, billing = new(s, "Compare the engines"), start(s, "Billing")
     sub = ok(s.dispatch("work.add", line="Time a full load fri", parent=parent))

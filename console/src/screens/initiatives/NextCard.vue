@@ -10,7 +10,7 @@ import { visible } from '../../text'
 import AddLine from '../tasks/AddLine.vue'
 import DuePill from '../tasks/DuePill.vue'
 import { useTaskFocus } from '../tasks/focus'
-import { closedDay, fixedAt, isClosed, isPersonals, lower, many, titleOf } from '../tasks/tasks'
+import { closedDay, fixedAt, isClosed, isPersonals, lower, many, titleOf, type Typed } from '../tasks/tasks'
 import { wasMadeNow } from './fresh'
 import { isEnded, tally, type TaskLine, type Whole } from './initiatives'
 
@@ -19,7 +19,7 @@ const props = defineProps<{
   /** Why nothing of it can be changed here. */
   fixed: string | null
   toggle: (task: TaskLine) => Promise<boolean>
-  add: (line: string, keep: string[]) => Promise<boolean>
+  add: (line: Typed) => Promise<boolean>
 }>()
 const FIRST = 5 // tasks, until the reader asks for the others
 

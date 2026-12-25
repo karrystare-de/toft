@@ -32,7 +32,7 @@ async function show(task: Whole = waiting, more: Answers = {}): Promise<Page> {
       now = { ...now, status }
       return { ...setOf('done'), status, tasks: setOf('done').tasks.map((one) => ({ ...one, title: now.title, status })) }
     },
-    [`POST ${LEVEL}/tasks/add`]: ({ body }: Asked) => ({ title: (body as { line: string }).line, due: null, priority: 'normal', tags: [], undo: RUN }),
+    [`POST ${LEVEL}/tasks/add`]: ({ body }: Asked) => ({ title: (body as { line: string }).line, read: [], undo: RUN }),
     [`POST ${LEVEL}/changes/${RUN}/undo`]: {},
     ...more,
   })
