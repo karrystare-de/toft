@@ -202,7 +202,7 @@ function open(where: Where, pick = active.value): void {
 useKey(() => 'open', () => open('here'), { does: () => 'Open it' })
 useKey(() => 'openInTab', () => open('tab'), { does: () => 'Open it in a tab' })
 useKey(() => 'openBeside', () => open('beside'), { does: () => 'Open it beside' })
-useKey(() => 'search', () => emit('close'), { does: () => 'Close this' })
+useKey(() => 'search', () => emit('close'), { does: () => 'Close' })
 usePartKeys({
   name: 'In the list', at: () => field.value, later: 'The arrows walk the list from the field.',
   lines: () => [['Walk the list', 'ArrowUp | ArrowDown'], ...(props.level === null ? [] : [['Operations only', '>'] as const])],

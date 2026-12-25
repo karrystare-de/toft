@@ -102,6 +102,16 @@ describe('it says', () => {
     expect(groups['On every page']).toEqual(expect.arrayContaining(['Change the level: Alt+1 to 3', 'These keys: F1 or ?', 'Search and commands: Ctrl+K']))
     expect(page.the(SHEET, '').textContent).toContain('Runs and jobs. What stands here works now.')
   })
+  it('of a key that no button shows what it does now, and nothing once that is done', async () => {
+    const page = await shown('tasks')
+    const does = (keys: string) => keysNow().flatMap(({ lines }) => lines).find((line) => line.keys === keys)?.does
+    expect(does('Alt+B')).toBe('Show the list')
+    await page.press('Alt+B')
+    expect(does('Alt+B')).toBe('Show the board')
+    expect(does('Alt+Q')).toBe('To the filter')
+    await page.press('Alt+Q')
+    expect(does('Alt+Q')).toBeUndefined()
+  })
   it('under a form over the page its own keys alone, with what works whatever is open', async () => {
     const page = await shown('a new query that is typed')
     const name = onTop.value?.getAttribute('aria-label') ?? ''

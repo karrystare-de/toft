@@ -610,12 +610,12 @@ a.day:hover { border-color: #9c9c95; }
 .palette-foot .button { margin-left: auto; }
 
 /* the keys that work now */
-.key-sheet { position: fixed; top: 60px; width: 1080px; max-width: calc(100% - 32px); max-height: calc(100vh - 90px); margin: 0 auto; padding: 0; overflow: auto; border: 0; border-radius: 12px; background: var(--white); color: var(--ink); box-shadow: 0 20px 60px rgb(0 0 0 / .25); }
+.key-sheet { position: fixed; top: 60px; width: 1080px; max-width: calc(100% - 32px); max-height: calc(100vh - 90px); margin: 0 auto; padding: 0 0 1px; overflow: auto; border: 0; border-radius: 12px; background: var(--white); color: var(--ink); box-shadow: 0 20px 60px rgb(0 0 0 / .25); } /* that pixel is what a notice is read out from, which would bring a scrollbar */
 .key-sheet:focus { outline: none; }
 .key-sheet::backdrop { background: rgb(20 21 24 / .32); }
 .key-sheet h2 { font-size: 15px; }
 .key-sheet h3 { margin: 0 0 4px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #5a5c62; }
-.key-all { display: flex; flex-direction: column; gap: 14px; padding: 16px 20px 18px; }
+.key-all { display: flex; flex-direction: column; gap: 14px; padding: 16px 20px 17px; }
 .key-cols { columns: 3 290px; column-gap: 28px; }
 .key-group { break-inside: avoid; margin-bottom: 14px; }
 .key-group ul { margin: 0; padding: 0; list-style: none; }

@@ -14,8 +14,8 @@ interface Bound {
   enabled?: () => boolean
   /** What the key presses, when it is a button: Enter on it is its own, and it says what it does. */
   button?: () => Element | null | undefined
-  /** What it does, for one that no button shows; nothing while that is done, as going where one is. */
-  does?: string
+  /** What it does now, for one that no button shows; '' while that is done, as going where one is. */
+  does?: () => string
   /** The view it is in: the shell's when none is given. */
   view?: View
 }
@@ -142,7 +142,7 @@ export function useKey(act: () => Act | undefined, run: Run, { enabled = () => t
     act,
     (now) => {
       off?.()
-      off = now ? onKey(now, run, { enabled, button, get does() { return does?.() }, view }) : undefined
+      off = now ? onKey(now, run, { enabled, button, does, view }) : undefined
     },
     { immediate: true },
   )
@@ -168,7 +168,7 @@ export interface KeyGroup { name: string; lines: KeyLine[]; later?: string }
 
 const words = (one: Bound): string => {
   const button = one.button?.()
-  if (!button) return one.does ?? ''
+  if (!button) return one.does?.() ?? ''
   const label = button.getAttribute('aria-label')
   if (label) return label
   const text = button.cloneNode(true) as Element

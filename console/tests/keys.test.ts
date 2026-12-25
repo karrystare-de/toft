@@ -144,9 +144,9 @@ describe('keys', () => {
     on('remove', none, button('Move to trash', 'Del'))
     on('rename', none, button('Rename…'))
     on('compare', none, { ...button('Compare'), enabled: () => false })
-    on('menu', none, { does: '' }) // done already
-    on('undo', none, { does: 'Undo the last change' })
-    on('undoToo', none, { does: 'Undo the last change' })
+    on('menu', none, { does: () => '' }) // done already
+    on('undo', none, { does: () => 'Undo the last change' })
+    on('undoToo', none, { does: () => 'Undo the last change' })
     for (const level of ['level1', 'level2', 'level3'] as const) on(level, none, button(level))
     // in the order of the acts, with one line for the keys of one thing
     const lines = [
