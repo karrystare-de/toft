@@ -1105,32 +1105,49 @@ is newer than what its last good run read. The Pipelines list of `toft console` 
 
 | It says | When |
 |---|---|
-| `Inputs newer: sales.orders, 09:02` | the table has another version than the run read, committed at 09:02 today; an earlier day has its date |
-| `Run first: load_orders` | no input is newer yet, but the pipeline that writes one has to run |
-| `Not run to its end since it was saved` | the last good run was of another revision |
+| `Inputs newer: sales.orders, 09:02` | the table has another version than the run read, committed at 09:02 today; another day has its date |
+| `Run first: load_orders` | the pipeline that writes an input has to run before this one: an input of its own is newer, or its last run did not end well |
+| `Its last good run was of revision 1` | the latest revision has not run well yet, or an older one ran after it (`run --rev 1`) |
 | `Not known: database erp` | it reads something that toft has no version of |
+| `Not known: the contract of sales.a, which can't be tested` | it writes `sales.a`, whose contract looks at a table that is gone: its next run would be refused |
 | `Never ran`, `No run ended well` | there is no good run to compare with |
-| `Shown in personal` | it is one of personal's, whose tables a tenant can't look at |
+| `Shown in Personal` | it is one of personal's, whose tables a tenant can't look at |
 | `No input is newer` | every input is a lake table, and none has another version |
 
 - **No line says that a pipeline is up to date.** What is not known is said beside the rest:
   `Inputs newer: sales.orders, 09:02. Not known: database erp`. Not known are a database, an address
-  (`api`), a file, a lookup, and a lake table whose log can't be read.
+  (`api`), a file, a lookup, a lake table whose log can't be read, and a step with an argument or an
+  expression that this toft can't read: it may read anything.
 - **The latest revision counts,** as a run of the name runs that one, and the last real run that ended
   with `success`. A dry run never counts, nor one that failed after it wrote something.
 - **It compares versions, not clocks.** A run keeps which version it read of each lake table (`read`
   in its `steps`). So a table that is put back or made anew counts as newer too. The versions that the
   run wrote itself do not. A run of an older toft kept none: then a table is newer when its version
-  was committed after that run began.
+  was committed after that run began, and else it is `Not known: what the last run read of
+  sales.orders`. One more run settles that.
+- **The last run** is the one that began last by this computer's clock. When that clock ran ahead and
+  was put right, a run from before stays the last one until its time has come: its inputs may be
+  called newer though a later run read them.
+- **A pipeline that nobody ever ran is a draft.** It is never named after `Run first`, though it says
+  that it writes an input.
 - **A table read as `sales.orders@3`** is only newer when version 3 itself is another one now.
 - **A slice that was given its value** (`p.run(late=[2, 3])`) read no table: `Not known: what the last
   run read of ref.late`.
+- **For a program,** `--json` has all of it by name in `inputs_detail`: the `state`, the `newer` tables
+  with the moment (`at`, in UTC), what is `not_known`, the pipelines it runs `after`, and the last good
+  run (`last_good_at`, `last_good_rev`).
 - **`--no-inputs`** leaves all of that out: the list then looks at no table.
 
 **Which pipelines use a table or a query.** In `toft console`, a table's page says under **What uses
 it** which pipelines read or write it, and in which steps, and a query's page which ones run it. So
-does the question before a table is dropped, and before a query is renamed, archived or superseded.
-It goes by the latest revisions. A pipeline that this toft can't read is named as one that may use it.
+does the question before a table is dropped, before a lake goes to the trash or gets another alias,
+and before a query is renamed, archived or superseded. It goes by the latest revisions. A pipeline
+that this toft can't read is named as one that may use it.
+
+A table is used through a contract too. When the contract of `sales.facts` looks at `sales.customers`
+(a `relationship` rule), a write to `sales.facts` is refused once `sales.customers` is gone. So the
+page of `sales.customers` names that contract, and each pipeline that writes `sales.facts`.
+
 - **What can't be written of this** is a warning (`START_NOT_RECORDED`, `STEPS_NOT_KEPT`,
   `RUN_NOT_LINKED`, `END_NOT_RECORDED`), and the run goes on. For a run that was a job, the
   session's next call writes the rest of its end.

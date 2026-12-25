@@ -4087,6 +4087,9 @@ Ported from `git show dc3289409f21:src/debox/lake/` and `src/debox/datasets/qual
 - `newest(tables)`: S0, hidden: the newest version of each table, or the version `@N` names, with its
   `version_id` and when it was committed, from the log's folder and one commit. It opens no table,
   so it takes 0.3 to 0.5 s for 500 *(ticket 129)*.
+- `contracts()`: S0, hidden: the tables whose contract looks at a table (a relationship rule), each
+  with those tables, whether they are there for it, and whether a write must have them. It reads the
+  catalog, and looks at each of those tables' folder *(ticket 129)*.
 - `annotate(table, note, was=None)`: a note kept with the table, shown by `dataset.show`. With
   `was` it is kept only in the place of that note (an empty one: of none), else it is
   `NOTE_CHANGED` and nothing changes: for who edits a note they read a while ago *(ticket 69)*.
@@ -7522,8 +7525,9 @@ can, otherwise in their own runtime.
   - `record_run`: hidden, what a run ends with: it writes the run index, as the run begins and
     ends (see "Execution");
   - `overview`: hidden, a read: what the console's list says of each pipeline *(ticket 102)*;
-  - `uses(table=None, query=None)`: hidden, a read: which steps of which pipelines read or write a
-    lake table, or run a saved query (see "Which pipelines are behind") *(ticket 129)*;
+  - `uses(table=None, query=None, lake=None)`: hidden, a read: which steps of which pipelines read or
+    write a lake table, or any table of a lake, or run a saved query, and which contracts look at it
+    (see "Which pipelines are behind") *(ticket 129)*;
   - the direct functions.
 - **`run`:** in main when every step can, otherwise in the pipeline's runtime; a saved
   revision or, in a dry run, a draft.
@@ -7537,16 +7541,28 @@ nobody can tell. So nothing says "up to date". The best that is said is "no inpu
   line of the run index (`read`). An input is newer when the version there now is another one, and
   not one that the run wrote itself. Comparing the commit's time with the run's start was the other
   way: a clock that is put back, a table that is restored and one that is made anew each fool it. It
-  is used only for runs from before, which kept nothing. The line of a step is JSON, so no migration
-  is needed.
+  is used only for runs from before, which kept nothing, and only one way *(owner's review)*: a later
+  commit makes the input newer, and an earlier one settles nothing, so that is "not known" until the
+  next run. The line of a step is JSON, so no migration is needed.
 - **What it is compared with** *(call)*: the steps of the latest revision, as a run of the name runs
   those, and the newest real run that ended with `success`. A dry run is not in the run index. When
-  that run was of another revision and nothing is newer, the list says that this one has not run.
+  that run was of another revision and nothing is newer, the list says of which. The newest is the one
+  that began last by the clock, as everywhere in the run index: to go by the order in which runs came
+  in would read every run of each pipeline, or need an index and so a migration. After a clock that ran
+  ahead the list may say "newer" too long, and never "no input is newer" too soon.
 - **Not known** are a database, an address, a file, a lookup, a table whose log can't be read, a slice
-  that the run was given the value of, and a step that this toft can't read. It is said beside whatever
-  is newer, and it wins over "no input is newer".
+  that the run was given the value of, and a step with an op, an argument or an expression that this
+  toft can't read. It is said beside whatever is newer, and it wins over "no input is newer".
+- **A contract that can't be tested** *(call)*: a pipeline that writes a table whose contract needs one
+  that is gone would be refused, so it is "not known" too. A table that only a contract looks at is no
+  input: new rows in it change nothing in what the pipeline writes.
 - **One after another.** A pipeline that reads what another writes, while that other has to run, says
-  "Run first: …", also through several. A circle of them ends.
+  "Run first: …", also through several. A circle of them ends. Another has to run when an input of it
+  is newer, and when its last run did not end well, or none ever did *(owner's review)*. One that
+  nobody ever ran is a draft, and is not named.
+- **In two places, in one wording.** `toft pipeline list` says it in a sentence, and the console on a
+  line for each thing. `console/tests/inputs.json` has the cases both are tested by. For a program the
+  list has `inputs_detail`, the state and the names, which plain output leaves out.
 - **What it costs.** `dataset.newest`, a hidden read of dataset's, answers for all tables in one call.
   It lists the log's folder and reads the newest commit alone, so it opens no table; what it read of a
   commit is kept by the file's time and size. A page of 200 pipelines over 500 tables took 0.5 to
@@ -7556,8 +7572,12 @@ nobody can tell. So nothing says "up to date". The best that is said is "no inpu
 - **Who uses a thing** goes by the latest revision of each active pipeline. One that can't be read is
   told as one that may: a question that left it out would be answered with less than toft knows. No
   link is made for it *(owner's review: "no new link type")*. The console asks before `dataset.drop`,
-  and before a query is renamed, archived or superseded, as a pipeline finds a query by its name while
-  that is active. Archiving a lake table's artifact changes nothing for a run, so it asks nothing.
+  before a lake goes to the trash (`storage.trash`) or gets another alias (`storage.mark`), and before a
+  query is renamed, archived or superseded, as a pipeline finds a query by its name while that is
+  active. Archiving a lake table's artifact changes nothing for a run, so it asks nothing.
+- **Through a contract.** A write is refused when its contract looks at a table that is gone. So whoever
+  writes `sales.facts` uses the table its contract looks at, and the contract is named by itself when no
+  pipeline writes there. A tenant can't ask for personal's contracts, and says so.
 
 ## Backup (`toft-backup`)
 
@@ -8525,8 +8545,9 @@ once the owner has turned to something else.
   place of its page, with a way back to the list. The rows that had come stay, and a note that was
   typed can be copied. A table that can't be read says why in its line of the list, and the others
   show as they are.
-- **What uses it** has the pipelines that read or write the table, with the steps, above what is
-  linked to it *(ticket 129)*. Until both are known it says "none" of neither.
+- **What uses it** has the pipelines that read or write the table, with the steps, and the tables
+  whose contract looks at it, above what is linked to it *(ticket 129)*. Until both are known it says
+  "none" of neither.
 - **Not on this screen:** dropping and restoring a table (`toft dataset drop`, `restore`), and
   making a lake (`toft storage create NAME --kind lake`), which the empty list names.
 

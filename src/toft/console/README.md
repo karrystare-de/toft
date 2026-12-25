@@ -489,12 +489,14 @@ time to close them: they show as open until they expire, or until **Finish now**
   note or of a column's name. What the lakes hold shows a moment after their names. A lake shows 50
   tables at first, and more with **More tables**.
 - **A table's page** has its note, its columns, its contract, its history and its rows, and what it is
-  linked to. **What uses it** names the pipelines that read or write it, with the steps. Nothing on
-  the page shows a file's own smallest and largest values, or what an operation was
-  given. **Edit the note** (`Alt`+`E`) and **Set other rules** (`Alt`+`S`) change only the note or the
-  contract that you saw: when it was changed meanwhile, what you typed stays and the page says so.
-  Each has an **Undo**, which is a run of its own. A contract that is refused says why in its form, and
-  nothing changes.
+  linked to. **What uses it** names the pipelines that read or write it, with the steps, and the
+  tables whose contract looks at it: a write to one of those is refused once this table is gone. The
+  question before a drop in **Commands** says the same, and the one before a lake goes to the trash or
+  gets another alias names the pipelines that use a table of it. Nothing on the page shows a file's
+  own smallest and largest values, or what an operation was given. **Edit the note** (`Alt`+`E`) and
+  **Set other rules** (`Alt`+`S`) change only the note or the contract that you saw: when it was
+  changed meanwhile, what you typed stays and the page says so. Each has an **Undo**, which is a run
+  of its own. A contract that is refused says why in its form, and nothing changes.
 - **Jobs of a table.** **Summarize columns** (`Alt`+`S`) finds the nulls, the distinct values (about),
   the smallest and the largest of each column, and **Check now** (`Alt`+`K`) tests the rows by the
   contract and shows some that break it. Each reads the whole table in a job, whose log shows while it
@@ -919,7 +921,7 @@ that it changes nothing ([dispatch](../dispatch/README.md) says when it may). An
 One that uses a profile asks `screens/production.py` first (`weighed`): its params with what each
 `@last` stands for, in which environment, and what to ask. An operation whose profiles are in what it
 is given, as a pipeline's are in its document, has a line in `NAMED_IN` there. One that takes away
-what a pipeline finds by its name, as `dataset.drop` does, has a line in `_BEFORE` of
+what a pipeline finds by its name, as `dataset.drop` and `storage.trash` do, has a line in `_BEFORE` of
 `screens/uses.py`: its question then names those pipelines.
 `start(..., alone=True)` makes it in the level's own session, for an operation that needs the
 level to itself; what a page must still be told meanwhile is its route's `beside`, answered

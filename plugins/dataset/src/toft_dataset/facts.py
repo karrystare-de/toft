@@ -159,7 +159,7 @@ class Newest(DatasetHandler):
     """Tell which version each of many lake tables is at, and since when.
 
     It is what a pipeline's list asks, to say whether what a run read is still the newest. It looks
-    into each table's log and opens no table, so 500 of them take a fifth of a second."""
+    into each table's log and opens no table, so it answers for hundreds of them at once."""
 
     name = "dataset.newest"
     params_cls = NewestParams
