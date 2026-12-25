@@ -1,6 +1,7 @@
 // Screen 21, Queries: the library, a query with its text and revisions, and the rows it gives.
 import { EditorView } from '@codemirror/view'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { COLOURED_MAX } from '../src/editor/sql'
 import { ROW } from '../src/grid'
 import { start } from '../src/levels'
 import { hide, notice } from '../src/notices'
@@ -1603,6 +1604,95 @@ it.each([
   await later(3000)
   expect(page.the('.error', 'NO_SUCH_COLUMN').textContent).toContain(said)
   expect(editor.contentDOM.querySelector('.sql-wrong')?.textContent).toBe(word)
+})
+const NO_REGIN = told('ended', { how: 'failed', error: { code: 'NO_SUCH_COLUMN', message: 'line 1: regin: there is no such column', hint: '', at: { line: 1, column: 12, length: 5 } } })
+const wrongIn = async (page: ShownPage) => (await editorOf(page)).contentDOM.querySelector('.sql-wrong')?.textContent
+describe.each(['shows by itself', 'is chosen'])('a text of another tab that %s while a statement of the one before runs', (how) => {
+  it.each([
+    ['another one', 'SELECT 8;\nSELECT 9', 'line 3: regin: ', undefined, 'SELECT 8'],
+    ['the same with lines over it', `-- theirs\n${SEVERAL}`, 'line 4: regin: ', 'regin', 'SELECT id, regin\nFROM orders WHERE region = :region'],
+  ])('is what runs next, and has the mark on its own words only: %s', async (_name, theirs, says, word, next) => {
+    const drafts = drafting()
+    let now = told('opening')
+    const page = await edit({ ...served(said.rows.opened).answers, [CURSOR]: () => now, ...drafts.answers, [ONE]: () => ({ ...said.query.orders, typed: drafts.typed }) })
+    const take = drafts.answers[`POST ${AT}/queries/${ID}/draft`] as (asked: Asked) => object
+    const stale = said.typed.stale.error
+    page.answers[`POST ${AT}/queries/${ID}/draft`] = (asked: Asked) =>
+      ((asked.body as { base: number }).base === drafts.typed.edit ? take(asked) : refused(409, stale.code, stale.message, stale.hint ?? ''))
+    await write(page, SEVERAL)
+    const editor = await editorOf(page)
+    editor.dispatch({ selection: { anchor: 11, head: 27 } })
+    const typedThere = () => { drafts.typed = { ...drafts.typed, sql: theirs, edit: 7, typed_at: '2026-12-22T15:00:00Z' } }
+    if (how === 'is chosen') typedThere()
+    await later(2000)
+    await page.press('Ctrl+Enter')
+    expect(ranAs(page)).toEqual(['SELECT id, regin'])
+    if (how === 'is chosen') await page.press('Alt+G')
+    else { typedThere(); await later(10_000) }
+    expect(await sqlIn(page)).toBe(theirs)
+    now = NO_REGIN
+    await later(3000)
+    expect(page.the('.error', 'NO_SUCH_COLUMN').textContent).toContain(says)
+    expect(await wrongIn(page)).toBe(word)
+    editor.dispatch({ selection: { anchor: word ? editor.state.doc.toString().indexOf('regin') : 0 } })
+    await later(400)
+    if (word) await page.fill(':region', 'EU')
+    now = said.rows.opened
+    await page.press('Ctrl+Enter')
+    await later(200)
+    expect(ranAs(page).slice(1)).toEqual([next])
+    expect(await wrongIn(page)).toBeUndefined()
+  })
+})
+it('what was refused of a query whose name another one has now marks nothing in that one, which runs as it is saved', async () => {
+  const { page, replace } = await replaced()
+  let now = told('opening')
+  Object.assign(page.answers, served(said.rows.opened).answers, { [CURSOR]: () => now })
+  await write(page, 'SELECT id, regin')
+  await page.press('Ctrl+Enter')
+  await settled()
+  replace()
+  await later(10_000)
+  now = NO_REGIN
+  await later(3000)
+  expect(page.the('.error', 'NO_SUCH_COLUMN').textContent).toContain('line 1: regin: ')
+  expect(page.all('.sql').map((box) => box.shadowRoot?.querySelector('.sql-wrong'))).toEqual([null, null])
+  expect(page.button('Run')).toBeTruthy()
+  page.answers[ONE] = { ...said.query.orders, query: { ...said.query.orders.query, id: 'OTHER', rev: 1, latest: 1, sql: "SELECT 'theirs'", binds: [] } }
+  await later(10_000)
+  await page.press('Ctrl+Enter')
+  await settled()
+  expect(ranAs(page)).toEqual(['SELECT id, regin', 1])
+})
+it('an earlier revision that shows while an edit waits runs as that revision', async () => {
+  const typed: Typed = { ...said.typed.some.typed, of: ID, sql: 'SELECT mine' }
+  const answer = (asked: Asked) => ({ ...query(asked), typed })
+  const page = await edit({ ...served(said.rows.opened).answers, ...drafting(typed).answers, [ONE]: answer }, '/l/acme/queries/orders?rev=1')
+  await editorOf(page)
+  await later(400)
+  for (const name of said.earlier.query.binds ?? []) await page.fill(`:${name}`, 'EU')
+  expect(page.button('Run rev 1')).toBeTruthy()
+  await page.press('Ctrl+Enter')
+  await later(200)
+  expect(ranAs(page)).toEqual([1])
+})
+it('a very long text is what the button and the binds are of, as it is typed and when another tab’s takes its place', async () => {
+  const drafts = drafting()
+  const page = await edit({ ...served(said.rows.opened).answers, ...drafts.answers, [ONE]: () => ({ ...said.query.orders, typed: drafts.typed }) })
+  const long = `-- ${'x'.repeat(COLOURED_MAX)}\n`
+  await write(page, `${long}SELECT 1`)
+  expect(page.button('Run the edit')).toBeTruthy()
+  await write(page, `${long}SELECT 1;\nSELECT 2`)
+  await later(2000)
+  expect(page.button('Run statement 1')).toBeTruthy()
+  drafts.typed = { ...drafts.typed, sql: `${long}SELECT 'x`, edit: 7 }
+  page.answers[`POST ${AT}/queries/binds`] = refused(400, 'SQL_UNREADABLE', 'a quote is never closed', 'Close it.')
+  await later(10_000)
+  expect(page.button('Run the edit')).toBeTruthy()
+  await page.press('Ctrl+Enter')
+  await settled()
+  expect(ranAs(page)).toEqual([])
+  expect(page.the('.problem', 'a quote is never closed')).toBeTruthy()
 })
 // "the last" is what the box has marked: an answer for a statement before it is told, and marks nothing
 const LATE = { how: 'failed', error: { code: 'NO_SUCH_COLUMN', message: 'line 2: region: there is no such column', hint: '', at: { line: 2, column: 19, length: 6 } } } as const

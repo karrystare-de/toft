@@ -235,7 +235,7 @@ function renamed(name: string): void {
 
 const results = useTemplateRef<InstanceType<typeof ResultCard>>('results')
 /** What would run is a part of the text, all of the edited one, or a revision. */
-const { chosen, part, sql: toRun, sqlNow, refusal, take } = useToRun(
+const { hears, part, sql: toRun, sqlNow, refusal, take } = useToRun(
   () => (personal.value ? null : sqlBox.value), () => text.value, () => (editing.value ? edited.value : undefined))
 function toRows(): void {
   if (!results.value?.toRows()) tell('No rows to go to yet')
@@ -416,7 +416,7 @@ async function copyEdited(): Promise<void> {
               <KeyButton v-if="editing" keys="Alt+S" @press="pick({ tab: 'revisions', to: 'edited' })">See the change</KeyButton>
               <KeyButton v-if="editing || !isLatest" keys="Ctrl+S" :look="editing ? 'main' : 'plain'" :unavailable="fixed" @press="save">{{ editing ? `Save as rev ${nextRev}` : `Make rev ${query.rev} the latest` }}</KeyButton>
             </div>
-            <SqlEditor ref="sqlBox" v-model="text" :label="`The SQL of ${visible(query.name)}`" :engine="query.engine" :read-only="readOnly" :runs="!personal" @chooses="chosen = $event" @to-rows="toRows" />
+            <SqlEditor ref="sqlBox" v-model="text" :label="`The SQL of ${visible(query.name)}`" :engine="query.engine" :read-only="readOnly" :runs="!personal" @chooses="hears" @to-rows="toRows" />
             <p v-if="bindsIssue" class="problem">{{ visible(bindsIssue.message) }}. {{ visible(bindsIssue.hint ?? '') }}</p>
             <ErrorBox v-if="saveFailure" :issue="saveFailure" />
           </section>
