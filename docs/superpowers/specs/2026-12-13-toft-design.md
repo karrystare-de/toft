@@ -8029,7 +8029,9 @@ once the owner has turned to something else.
   but for that, and `storage.outdated` keeps what it found, with its time (`project_outdated` in the
   storage catalog). The page shows that, and asks again only when the owner does. Measured on Windows:
   a list of 12 projects 0.5 to 0.8 s, where git stands in them 0.5 s and asked for after the list, a
-  page of a project of 5,000 files 0.2 s, one folder of 10,000 files 0.3 s. PERF_LINE
+  page of a project of 5,000 files 0.2 s, one folder of 10,000 files 0.3 s. A
+  list of 100 projects takes 2.3 to 3 s on a computer that is busy with other work, and git in them 5
+  to 8 s: after an answer that took over 2 s, the page asks four times less often.
 - **What can't be read is said, and the rest shows** *(call)*: git that is missing, a folder without a
   repository, one without a commit, a merge that goes on, a file that is broken or not UTF-8 (what `>`
   writes in Windows PowerShell 5). One project's trouble stands on its own row and page, with the
