@@ -115,6 +115,7 @@ const CHANGED: Choice[] = [
 const SORTS: Choice[] = [{ value: '', label: 'Best match' }, { value: 'newest', label: 'Newest' }]
 
 const operations = shallowRef<Operation[]>([])
+useKept('operations', operations, true)
 usePoll<Operation[]>({
   ask: (signal) => askOperations(props.level, signal),
   got: (answer) => { operations.value = answer },
