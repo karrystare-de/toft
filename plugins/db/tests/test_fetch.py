@@ -504,6 +504,7 @@ def test_binds_that_are_no_json_values_or_names_are_invalid_params(s, erp, binds
         ('SELECT 1 AS "Marker7", 2 AS "Marker7"', "1 and 2 of the query have the same name"),
         ("SELECT 1 AS 'Marker7', 2 AS 'Marker7'", "1 and 2 of the query have the same name"),
         ("SELECT 'Marker7', 'Marker7'", "1 and 2 of the query have the same name"),
+        ("SELECT id + 70123, id + 70123 FROM orders", "1 and 2 of the query have the same name"),
     ],
 )
 def test_two_columns_of_one_name_are_duplicate_columns(s, local, app_db, sql, said):

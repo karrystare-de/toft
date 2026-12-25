@@ -406,6 +406,7 @@ def test_a_text_between_dollars_may_have_a_tag_of_any_letters(platform, tag):
         (ORACLE, "select 1 from dual;\n / \n-- c", "select 1 from dual"),
         (ORACLE, "select 1 from dual\n/ 2", "select 1 from dual\n/ 2"),  # a division
         (ORACLE, "select 1\n/\n2 from dual", "select 1\n/\n2 from dual"),
+        (ORACLE, "select 1 from dual\n/ -- why", "select 1 from dual\n/ -- why"),  # not alone
         (POSTGRES, "select 1\n/\n", "select 1\n/"),  # it ends nothing there
         (DUCKDB, "select 1;-- c", "select 1"),
     ],

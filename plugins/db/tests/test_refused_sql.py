@@ -51,6 +51,13 @@ def test_oracle_says_the_line_and_the_word(s, erp, oracle):
     assert kept["message"] == e.message and kept["at"] == {"line": 4, "column": 6, "length": 5}
 
 
+def test_a_table_that_is_not_there_says_how_to_find_one(s, erp, oracle):
+    sql = "SELECT id FROM ordrs"
+    oracle.fail[sql] = refused_at(f"ORA-00942: {SAID}", sql, "ordrs")
+    e = failed(s.dispatch("db.fetch_all", profile=erp, sql=sql), "NO_SUCH_TABLE")
+    assert "toft db list --profile erp --pattern" in e.hint
+
+
 def test_postgres_says_the_line_and_the_word_as_they_were_typed(s, shop, postgres):
     """psycopg sends another text: DECLARE before it, `$1` for each bind and `%` for `%%`."""
     sql = (
