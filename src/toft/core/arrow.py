@@ -107,9 +107,10 @@ def inner_types(type_: pa.DataType) -> list[pa.DataType]:
 @contextmanager
 def parquet_reader(raw: BinaryIO, rows: int) -> Iterator[pa.RecordBatchReader]:
     """The rows of the open Parquet file `raw` in their order, in batches of up to `rows`, fewer
-    where they are wide: about `PIECE_BYTES`. What is not taken yet is not read, and what was read
-    is let go of, which a dataset's scanner does neither of. A file that is not Parquet is
-    refused here, by pyarrow's own error, and a damaged page as its rows are read."""
+    where they are wide: about `PIECE_BYTES`, but for one wide value that many lists or structs
+    hold, which the file has once and nothing in it tells of. What is not taken yet is not read, and
+    what was read is let go of, which a dataset's scanner does neither of. A file that is not
+    Parquet is refused here, by pyarrow's own error, and a damaged page as its rows are read."""
     import pyarrow as pa
     import pyarrow.parquet as pq
 
@@ -118,41 +119,64 @@ def parquet_reader(raw: BinaryIO, rows: int) -> Iterator[pa.RecordBatchReader]:
         return pq.ParquetFile(raw, pre_buffer=False, buffer_size=2**20, **more)
 
     with opened() as file:
-        schema, repeated = file.schema_arrow, _may_repeat(file, rows)
-        if not repeated:
-            yield pa.RecordBatchReader.from_batches(schema, _batches(file, rows, schema))
-            return
-        with opened(metadata=file.metadata, read_dictionary=repeated) as again:
-            yield pa.RecordBatchReader.from_batches(schema, _batches(again, rows, schema))
+        meta, schema, texts = file.metadata, file.schema_arrow, _texts(file)
+
+        def batches() -> Iterator[pa.RecordBatch]:
+            for n in range(meta.num_row_groups):
+                group = meta.row_group(n)
+                fit = PIECE_BYTES * group.num_rows // max(group.total_byte_size, 1) + 1
+                most = min(rows, fit)
+                wide = _may_repeat(group, texts, most)
+                if wide:
+                    with opened(metadata=meta, read_dictionary=wide) as again:
+                        wide = _repeats(again, n, wide, most)
+                if not wide:
+                    yield from file.iter_batches(most, row_groups=[n])
+                    continue
+                with opened(metadata=meta, read_dictionary=wide) as again:
+                    for batch in again.iter_batches(most, row_groups=[n]):
+                        yield from _spelled_out(batch, schema)
+
+        yield pa.RecordBatchReader.from_batches(schema, batches())
 
 
-def _may_repeat(file: pq.ParquetFile, rows: int) -> list[str]:
-    """The columns of text or bytes that may hold a wide value in many rows. The file keeps it once,
-    in a dictionary, so its own numbers don't say how much `rows` rows of them are."""
+def _texts(file: pq.ParquetFile) -> set[str]:
+    """The columns of text or bytes that can be read as a dictionary."""
     import pyarrow as pa
 
-    t, meta = pa.types, file.metadata
+    t = pa.types
     kinds = (t.is_string, t.is_large_string, t.is_string_view)
     kinds += (t.is_binary, t.is_large_binary, t.is_binary_view)
     plain = {field.name for field in file.schema_arrow if any(is_(field.type) for is_ in kinds)}
     # a field `b` of a struct `a`, and a column `a.b`, are called the same
-    called = Counter(file.schema.column(n).path for n in range(meta.num_columns))
-    found: dict[str, None] = {}
-    for group in map(meta.row_group, range(meta.num_row_groups)):
-        for column in map(group.column, range(group.num_columns)):
-            name = column.path_in_schema
-            wide = column.has_dictionary_page and column.total_uncompressed_size * rows
-            if wide > PIECE_BYTES and name in plain and called[name] == 1:
-                found[name] = None
-    return [*found]
+    called = Counter(file.schema.column(n).path for n in range(file.metadata.num_columns))
+    return {name for name in plain if called[name] == 1}
 
 
-def _batches(file: pq.ParquetFile, rows: int, schema: pa.Schema) -> Iterator[pa.RecordBatch]:
-    for n in range(file.metadata.num_row_groups):
-        group = file.metadata.row_group(n)
-        fit = PIECE_BYTES * group.num_rows // max(group.total_byte_size, 1) + 1
-        for batch in file.iter_batches(min(rows, fit), row_groups=[n]):
-            yield from _spelled_out(batch, schema)
+def _may_repeat(group: pq.RowGroupMetaData, texts: set[str], rows: int) -> list[str]:
+    """Those of `texts` that may hold a wide value in many rows of `group`. The file keeps it once,
+    in a dictionary, so its own numbers don't say how much `rows` rows of it are."""
+    columns = map(group.column, range(group.num_columns))
+    return [
+        column.path_in_schema
+        for column in columns
+        if column.has_dictionary_page
+        and column.total_uncompressed_size * rows > PIECE_BYTES
+        and column.path_in_schema in texts
+    ]
+
+
+def _repeats(file: pq.ParquetFile, group: int, names: list[str], rows: int) -> list[str]:
+    """Those of the columns `names`, which `file` gives as dictionaries, that have a value so wide
+    that `rows` rows of it are over `PIECE_BYTES`: the first row comes with all of a dictionary."""
+    import pyarrow.compute as pc
+
+    first = next(file.iter_batches(1, row_groups=[group], columns=names))
+    longest = {
+        name: pc.max(pc.binary_length(first.column(name).dictionary)).as_py() for name in names
+    }
+    # none at all: its first page has no value, so nothing is known
+    return [name for name, most in longest.items() if most is None or most * rows > PIECE_BYTES]
 
 
 def _spelled_out(batch: pa.RecordBatch, schema: pa.Schema) -> Iterator[pa.RecordBatch]:

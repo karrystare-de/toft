@@ -11,6 +11,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from toft.core import arrow
 from toft.core.arrow import (
     holds,
     inner_types,
@@ -131,9 +132,11 @@ def test_a_file_s_rows_come_as_they_went_in(most):
     assert batches_of(several.slice(0, 0), most) == []
 
 
-def test_a_batch_of_wide_rows_has_few_of_them():
+@pytest.mark.parametrize("dictionary", [True, False])
+def test_a_batch_of_wide_rows_has_few_of_them(dictionary):
     table = pa.table({"n": range(48), "note": [f"{n:0{MIB}}" for n in range(48)]})
-    assert max(batch.nbytes for batch in batches_of(table)) <= 18 * MIB
+    batches = batches_of(table, use_dictionary=dictionary)
+    assert max(batch.nbytes for batch in batches) <= 18 * MIB
 
 
 @pytest.mark.parametrize("type_", [pa.string(), pa.large_string(), pa.string_view()])
@@ -147,6 +150,30 @@ def test_one_wide_value_in_many_rows_is_counted_in_each(type_):
     assert max(weight for _, weight in batches) <= 17 * MIB
     assert sum(rows for rows, _ in batches) == 20_042
     assert max(rows for rows, _ in batches) <= 10_000 and len(batches) < 10
+
+
+def test_a_wide_value_behind_many_nulls_is_found():
+    """In a later row group, whose first pages hold no value."""
+    nulls = pa.nulls(100_000, pa.string())
+    note = pa.chunked_array([nulls, nulls, pa.array(["x" * MIB] * 40)])
+    table = pa.table({"n": range(200_040), "note": note, "name": ["z"] * 200_040})
+    batches = batches_of(table, row_group_size=100_000)
+    assert max(batch.nbytes for batch in batches) <= 18 * MIB
+    late = batches_of(table.slice(100_000), data_page_size=1_000, write_batch_size=100)
+    assert max(batch.nbytes for batch in late) <= 18 * MIB
+
+
+def test_short_texts_are_read_as_they_are(monkeypatch):
+    """Taking them out of their dictionary, a batch at a time, takes six times as long."""
+
+    def refused(*_: object) -> None:
+        raise AssertionError("they came as a dictionary")
+
+    monkeypatch.setattr(arrow, "_spelled_out", refused)
+    names = [f"customer {n % 1_000}" * 5 for n in range(50_000)]
+    batches_of(
+        pa.table({"n": range(50_000), "name": names, "note": [f"n{n}" for n in range(50_000)]})
+    )
 
 
 def test_what_was_read_is_let_go_of():
