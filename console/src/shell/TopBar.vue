@@ -65,7 +65,7 @@ function go(level: string | null): void {
       <LevelButton :of="null" in-row :current="level === null" @go="go" />
     </div>
     <KeyButton act="search" look="search" @press="emit('search')">
-      <ShapeIcon shape="search" /><span class="grow">Search and commands</span>
+      <ShapeIcon shape="search" /><span class="grow">Search<span class="and-more"> and commands</span></span>
     </KeyButton>
     <KeyButton act="capture" unavailable="Not built yet: quick capture">
       <ShapeIcon shape="plus" />Capture

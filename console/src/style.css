@@ -71,7 +71,7 @@ details[open] summary .count { display: none; }
 
 /* the header */
 .beside { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-header { position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 24px; border-bottom: 3px solid var(--tone, var(--line)); background: var(--white); }
+header { position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 24px; border-bottom: 3px solid var(--tone, var(--line)); background: var(--white); }
 .segments { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: 7px; background: var(--side); }
 .running { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); text-decoration: none; }
 .running:hover { text-decoration: underline; }
@@ -86,8 +86,9 @@ header { position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; 
 .button.danger-main { background: var(--bad); border-color: var(--bad); color: #fff; }
 .button.danger-main:hover { background: #912018; }
 .button.icon { width: 30px; height: 30px; padding: 0; justify-content: center; stroke: none; }
-.button.search { flex: 1 1 220px; max-width: 460px; height: 32px; background: var(--ground); color: var(--muted); }
-.button.search .grow { text-align: left; }
+.button.search { flex: 1 1 145px; min-width: 0; max-width: 460px; height: 32px; background: var(--ground); color: var(--muted); }
+.button.search .grow { overflow: hidden; text-align: left; text-overflow: ellipsis; }
+@media (min-width: 1001px) and (max-width: 1560px) { .button.search .and-more { display: none; } } /* so that the header is one row beside the levels */
 .button.segment { height: 26px; padding: 0 12px; border: 0; background: none; color: var(--ink-2); }
 .button.segment:hover { background: #e6e6e0; }
 .button.segment[aria-current=true] { background: var(--white); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
@@ -132,7 +133,7 @@ header { position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; 
 .level-square.plain { min-width: 10px; width: 10px; height: 10px; padding: 0; border-radius: 3px; }
 .level-square.tone-global { background: none; box-shadow: inset 0 0 0 1.5px var(--tone); color: var(--ink); forced-color-adjust: auto; }
 .level-name, a.level-name:hover { color: var(--tone, inherit); }
-.segments > .level-pick { padding: 0 9px; }
+.segments > .level-pick { padding: 0 8px; gap: 6px; }
 .segments > .level-pick:hover:not([aria-current=true]) { background: var(--ground); }
 
 /* what a button opens under itself, over the page */

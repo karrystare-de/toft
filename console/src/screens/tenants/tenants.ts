@@ -76,7 +76,7 @@ export function useTenantChanges(then: () => Promise<unknown>) {
     if (done && answer && !answer.changed) tell(`${calledOf(tenant)} is ${colour} already`)
     else if (done && answer) {
       const other = answer.swapped_with
-      changed(`${calledOf(tenant)} is ${colour} now${other ? `, and ${other} is ${answer.was}` : ''}`, takenBack(answer, then), { hint: 'Open tabs change at once.' })
+      changed(`Coloured ${calledOf(tenant)} ${colour}${other ? `, and ${other} ${answer.was}` : ''}`, takenBack(answer, then), { hint: 'Open tabs change at once.' })
     }
     await then()
   }
