@@ -440,8 +440,9 @@ Builders port them to the new shape; they don't reinvent them.
 
 ```
 TOFT_HOME/
-  tenants.sqlite               # TenantCatalog: name, display_name, status (active|archived),
-                               #   created_at, archived_at, settings (promote word list)
+  tenants.sqlite               # TenantCatalog: name, display_name, number, colour, status
+                               #   (active|archived), created_at, archived_at, settings (promote
+                               #   word list)
   tenants/personal/            # the personal level, kept like a tenant (see "Levels")
   tenants/<tenant>/
     catalogs/<module>.sqlite   # one per record-keeping module: storage, artifacts, runs, vault,
@@ -1184,7 +1185,11 @@ to one tenant, an environment, and the jobs it started.
   and swaps when a tenant has it, in one transaction. Personal's colour is its own. *(call, ticket 134)*
   The tenant's run says which colour it got and had, and never which tenant it swapped with, as no
   tenant's history names another. A list from before got its numbers by name, personal first, which is
-  how the keys went until then. A backup has both, and a restore takes neither from another tenant.
+  how the keys went until then. That goes one way and toft makes no copy, so the tenants README says
+  what to copy before it. A backup has both in its manifest, and none of it among the settings: a toft
+  from before there were any would take them for two settings, and its undo would put back one of those.
+  A restore takes neither from another tenant, and says what it changes. A colour that a toft doesn't
+  know, as a later one gave it, shuts nobody out: the tenant has it by name, and grey in the console.
   `tenant promote` runs in a session of the tenant it copies from.
 - **Tenant settings** hold the promote word list. They are records in `TenantCatalog`, set
   through operations, never a settings file. The words show in that tenant alone, where a change
@@ -7565,6 +7570,7 @@ can, otherwise in their own runtime.
   replaced: that is there for an hour's undo, and is to be gone after it. A promote word can be
   read in `settings.json` as the level's files can, and in no manifest, report or run, which say
   how many there are. A word that is taken off the list later stays in the backups made before.
+  The tenant's number and colour stand in the manifest *(ticket 134)*.
 - **Whole or not there.** `create` works in `<dir>/.making-<name>/` and holds a lock beside
   it. The manifest is written last, and then the folder is renamed to its name. So a backup
   cut short is never listed; the next `create` or `prune` of the level removes what a dead

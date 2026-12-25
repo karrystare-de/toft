@@ -184,21 +184,20 @@ PERSONAL_NUMBER = 1  # and 0 is the global view's: both for good
 @dataclass(frozen=True)
 class TenantRecord:
     """One row of the tenant list. Times are ISO 8601 in UTC, to the second. `number` is the
-    tenant's for good: Alt and the number opens it in the console. `colour` is None for personal,
-    which has one of its own that no tenant can have."""
+    tenant's for good: Alt and the number opens it in the console. `colour` is a `TenantColour`,
+    or the name of one that only a later toft has; None for personal, which has one of its own
+    that no tenant can have."""
 
     name: str
     display_name: str | None
     number: int
-    colour: TenantColour | None
+    colour: str | None
     status: TenantStatus
     created_at: str
     archived_at: str | None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "status", TenantStatus(self.status))
-        if self.colour is not None:
-            object.__setattr__(self, "colour", TenantColour(self.colour))
 
     @property
     def archived(self) -> bool:
@@ -237,6 +236,14 @@ def _undo_time() -> tuple[str, str]:
     return _iso(now - REPLACED_KEPT), _iso(now)
 
 
+def _colour_at(place: str) -> str:
+    """The SQL of the colour that the tenant in that place got as the list was given colours. It
+    names them itself: a migration stays as it is, whatever comes to `TenantColour`."""
+    return f"""CASE {place} % 8
+            WHEN 1 THEN 'blue' WHEN 2 THEN 'brown' WHEN 3 THEN 'teal' WHEN 4 THEN 'pink'
+            WHEN 5 THEN 'olive' WHEN 6 THEN 'wine' WHEN 7 THEN 'navy' ELSE 'slate' END"""
+
+
 class TenantCatalog(Catalog):
     """The tenant list with each tenant's settings, and every statement on them: one file for
     the whole home, `TOFT_HOME/tenants.sqlite`. It sets no `Catalog.NAME`, so `for_tenant`
@@ -264,19 +271,24 @@ class TenantCatalog(Catalog):
             PRIMARY KEY (tenant, name)
         )""",
         # A tenant that is there gets the number of the place it stood in: personal 1, then the
-        # others by name, the archived ones too. The colours go round in the order of today.
-        """ALTER TABLE tenants ADD COLUMN number INTEGER CHECK (number > 0);
+        # others by name, the archived ones too. So does one that an older toft makes yet: it had
+        # the list open as this ran, and writes a row with neither.
+        f"""ALTER TABLE tenants ADD COLUMN number INTEGER CHECK (number > 0);
         ALTER TABLE tenants ADD COLUMN colour TEXT;
         UPDATE tenants SET number = 1 WHERE name = 'personal';
-        UPDATE tenants SET number = placed.at + 1, colour = CASE placed.at % 8
-            WHEN 1 THEN 'blue' WHEN 2 THEN 'brown' WHEN 3 THEN 'teal' WHEN 4 THEN 'pink'
-            WHEN 5 THEN 'olive' WHEN 6 THEN 'wine' WHEN 7 THEN 'navy' ELSE 'slate' END
+        UPDATE tenants SET number = placed.at + 1, colour = {_colour_at("placed.at")}
         FROM (
             SELECT name, row_number() OVER (ORDER BY name) AS at
             FROM tenants WHERE name != 'personal'
         ) AS placed
         WHERE placed.name = tenants.name;
-        CREATE UNIQUE INDEX tenants_number ON tenants (number)""",
+        CREATE UNIQUE INDEX tenants_number ON tenants (number);
+        CREATE TRIGGER tenants_marked AFTER INSERT ON tenants WHEN new.number IS NULL BEGIN
+            UPDATE tenants SET number = 1 WHERE name = new.name AND name = 'personal';
+            UPDATE tenants SET number = last.number + 1, colour = {_colour_at("last.number")}
+            FROM (SELECT coalesce(max(number), 1) AS number FROM tenants) AS last
+            WHERE name = new.name AND name != 'personal';
+        END""",
     )
     COLUMNS = "name, display_name, number, colour, status, created_at, archived_at"
 
@@ -331,8 +343,8 @@ class TenantCatalog(Catalog):
     def set_number(self, name: str, number: int) -> None:
         self.execute("UPDATE tenants SET number = ? WHERE name = ?", (number, name))
 
-    def set_colour(self, name: str, colour: TenantColour) -> None:
-        self.execute("UPDATE tenants SET colour = ? WHERE name = ?", (colour.value, name))
+    def set_colour(self, name: str, colour: str) -> None:
+        self.execute("UPDATE tenants SET colour = ? WHERE name = ?", (str(colour), name))
 
     def set_archived(self, name: str, archived: bool) -> None:
         """Archive tenant `name` now, or make it active again."""

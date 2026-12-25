@@ -66,7 +66,11 @@ class SetColourParams(NameParams):
             "help": "The tenant to swap with, when several have the colour. Left out: the active "
             "one with the lowest number.",
             "complete": "tenant",
+            "unrecorded": True,  # a tenant's history, which its backup has too, names no other
         },
+    )
+    dry_run: bool = field(
+        default=False, metadata={"help": "Only say which tenant it would swap with."}
     )
 
 
@@ -289,19 +293,22 @@ class SetColour(_TenantHandler):
     """Change the colour that tells a tenant from the others in the console.
 
     A colour that another tenant has, an archived one too, is swapped with it, so no two are
-    alike as long as there are colours for all. The same command with the colour that it `was`
-    swaps them back."""
+    alike as long as there are colours for all. To swap them back, run it with the colour that it
+    `was`, and --swap-with the tenant that it was `swapped_with`."""
 
     name = "tenant.set_colour"
     full_help = True
     params_cls = SetColourParams
     safety_tier = "S1"
     # not `swapped_with`: a tenant's own history names no other tenant
-    history_keys = ("colour", "was", "changed")
+    history_keys = ("colour", "was", "changed", "dry_run")
 
     def on_handle(self, request: Request) -> Outcome:
         p = request.params
-        return Outcome(report=marks.set_colour(toft_home(), p.name, p.colour, p.swap_with))
+        report = marks.set_colour(
+            toft_home(), p.name, p.colour, swap_with=p.swap_with, dry_run=p.dry_run
+        )
+        return Outcome(report=report)
 
 
 class _SettingsHandler(_TenantHandler):
@@ -448,7 +455,7 @@ class PromoteKinds(Handler):
 
 
 class CopySettings(_SettingsHandler):
-    """Give a tenant's settings to its backup (a step of toft backup create)."""
+    """Give a tenant's settings, number and colour to its backup (a step of toft backup create)."""
 
     name = "tenant.copy_settings"
     safety_tier = "S0"
@@ -462,17 +469,19 @@ class CopySettings(_SettingsHandler):
             ("backup",),
             "Back the tenant up: toft backup create. See its settings: toft tenant settings NAME.",
         )
-        copy, sizes = settings.copied(toft_home(), request.params.name)
-        return Outcome(value=copy, report={"settings": sizes})
+        copy, report = settings.copied(toft_home(), request.params.name)
+        return Outcome(value=copy, report=report)
 
 
 @dataclass(frozen=True, kw_only=True)
 class RestoreSettingsParams(NameParams):
+    number: int | None = field(default=None, metadata={"help": "The number the backup has."})
+    colour: str | None = field(default=None, metadata={"help": "The colour the backup has."})
     dry_run: bool = field(default=False, metadata={"help": "Only say what would change."})
 
 
 class RestoreSettings(_SettingsHandler):
-    """Put a tenant's settings back from its backup (a step of toft backup restore)."""
+    """Put back a tenant's settings, number and colour (a step of toft backup restore)."""
 
     name = "tenant.restore_settings"
     params_cls = RestoreSettingsParams
@@ -494,6 +503,8 @@ class RestoreSettings(_SettingsHandler):
             toft_home(),
             p.name,
             request.value,
+            number=p.number,
+            colour=p.colour,
             dry_run=p.dry_run,
             run_id=request.run_id,
             operation=self.name,

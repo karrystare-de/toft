@@ -83,6 +83,15 @@ class Did:
         return [name for name in {**was, **left} if was.get(name) != left.get(name)]
 
 
+def _changed(fact: str, left: Thing, now: Thing) -> str:
+    return f"its {SAID.get(fact, fact)} was changed since"
+
+
+SAID = {"restore_by": "place in the trash", "latest": "latest revision", "saved_at": "call",
+        "params": "call", "bytes": "copy", "files": "copy",
+        "archived_at": "status"}  # fmt: skip
+
+
 @dataclass(frozen=True)
 class Back:
     """How one operation is taken back. `find`: reads the thing. `calls`: what takes it back; None
@@ -90,8 +99,8 @@ class Back:
     is there; `says`: the key of the report that names it after, when that may be another.
     `only`: the param without which it is not taken back, so nothing is read for it. `whole`: only
     while nothing at all of it changed, as the thing goes then: else while what the call changed
-    is as it left it. `waits`: the call may take long, so a page does not wait for it in one
-    request."""
+    is as it left it. `since`: what to say of a fact that is not as the call left it. `waits`: the
+    call may take long, so a page does not wait for it in one request."""
 
     find: Callable[[Read, str], Thing]
     calls: Callable[[Did], Sequence[Call] | None]
@@ -99,6 +108,7 @@ class Back:
     says: str | None = None
     only: str | None = None
     whole: bool = False
+    since: Callable[[str, Thing, Thing], str] = _changed
     waits: bool = False
 
     def named(self, params: Mapping[str, Any]) -> str | None:
@@ -213,6 +223,16 @@ def _colours(read: Read, at: str) -> Thing:
         if tenant["colour"]:
             facts.setdefault(f"{HAVE}{tenant['colour']}", []).append(tenant["name"])
     return Thing(at, facts, {"colour": mine["colour"]})
+
+
+def _colours_since(fact: str, left: Thing, now: Thing) -> str:
+    """Whose colour it is that changed: the tenant's own, or one of those that have `fact`."""
+    if now.more["colour"] != left.more["colour"]:
+        return "its colour was changed since"
+    colour, had = fact.removeprefix(HAVE), left.facts.get(fact, ())
+    if any(name not in had for name in now.facts.get(fact, ())):
+        return f"another tenant got {colour} since"
+    return f"a tenant that had {colour} got another colour since"
 
 
 def _backup(read: Read, at: str) -> Thing:
@@ -424,7 +444,7 @@ BACKS: dict[str, Back] = {
     "runs.preset_save": Back(_preset, _preset_back, "name", "name"),
     "tenant.archive": Back(_tenant, _by("tenant.unarchive", "name"), "name"),
     "tenant.unarchive": Back(_tenant, _by("tenant.archive", "name"), "name"),
-    "tenant.set_colour": Back(_colours, _colour_back, "name"),
+    "tenant.set_colour": Back(_colours, _colour_back, "name", since=_colours_since),
     "tenant.use_here": Back(_copy, _put_away, says="id", whole=True),
     "backup.create": Back(
         _backup, _by("backup.delete", "name"), says="name", whole=True, waits=True
@@ -553,7 +573,7 @@ class Backs:
         now = _found(back.find, read, did.left.at if did.left else did.before().at)
         if isinstance(now, HandlerError):
             raise now
-        refuse_changed(did, now, whole=back.whole)
+        refuse_changed(did, now, back)
         if back.whole and _is_shown_since(did, now, read):
             raise changed_since("a document shows it now")
         calls = self._calls(kept)
@@ -581,21 +601,17 @@ class Backs:
                     one.did = replace(its, left=now)
 
 
-def refuse_changed(did: Did, now: Thing | None, *, whole: bool) -> None:
+def refuse_changed(did: Did, now: Thing | None, back: Back) -> None:
     """CHANGED_SINCE once the thing is another one, or something later changed what the call
     left: anything of it, when it goes (`whole`)."""
     left, found = _facts(did.left), _facts(now)
     if left.get("id") != found.get("id") or bool(left) != bool(found):
         raise changed_since("another one has its name now, or it is gone" if left else
                             "there is one of its name again")  # fmt: skip
-    names = {**left, **found} if whole else ["status", *did.changed]
+    names = {**left, **found} if back.whole else ["status", *did.changed]
     for name in names:
-        if left.get(name) != found.get(name):
-            if name.startswith(HAVE):
-                raise changed_since(
-                    f"another tenant got {name.removeprefix(HAVE)} since, or gave it up"
-                )
-            raise changed_since(f"its {SAID.get(name, name)} was changed since")
+        if now is not None and left.get(name) != found.get(name):
+            raise changed_since(back.since(name, did.after(), now))
 
 
 def _is_shown_since(did: Did, now: Thing | None, read: Read) -> bool:
@@ -622,11 +638,6 @@ def _is_typed_in(now: Thing | None, read: Read) -> bool:
     if now is None or "draft" not in now.more:
         return False
     return read("query.typed", of=now.more["draft"])["sql"] is not None
-
-
-SAID = {"restore_by": "place in the trash", "latest": "latest revision", "saved_at": "call",
-        "params": "call", "bytes": "copy", "files": "copy",
-        "archived_at": "status"}  # fmt: skip
 
 
 def changed_since(why: str) -> HandlerError:

@@ -178,7 +178,6 @@ def report_of(home: Path, record: TenantRecord) -> Report:
     """What a tenant command says of a tenant."""
     return {
         **dataclasses.asdict(record),
-        "colour": record.colour and record.colour.value,
         "status": record.status.value,
         "root": str(TenantContext.at(home, record.name).root),
         "personal": record.name == PERSONAL,

@@ -154,6 +154,32 @@ def test_a_colour_that_another_tenant_has_is_swapped_with_it(tenants, create, ar
     assert colours(tenants) == {"acme": "blue", "beta": "brown", "cobalt": "teal"}
 
 
+def test_a_dry_run_says_what_would_change_and_changes_nothing(tenants, create):
+    """A swap is of two tenants, and one of them was not named."""
+    create("acme", "beta")
+    before = listed(tenants)
+    would = ok(tenants.dispatch(SET, name="acme", colour="brown", dry_run=True))
+    assert listed(tenants) == before
+    e = err(tenants.dispatch(SET, name="acme", colour="brown", swap_with="acme", dry_run=True))
+    assert e.code == "COLOUR_NOT_THERE"  # it is refused what the command is
+    done = ok(tenants.dispatch(SET, name="acme", colour="brown"))
+    assert (would["dry_run"], done["dry_run"]) == (True, False)
+    assert {**would, "dry_run": False} == done and done["swapped_with"] == "beta"
+
+
+def test_what_it_was_and_whom_it_swapped_with_undo_any_swap(tenants, create):
+    """With more tenants than colours the colour alone may find another one."""
+    create(*NAMES)
+    ok(tenants.dispatch("tenant.archive", name="beta"))
+    before = colours(tenants)
+    for name in NAMES:
+        for colour in ORDER:
+            done = ok(tenants.dispatch(SET, name=name, colour=colour))
+            back = {"colour": done["was"], "swap_with": done["swapped_with"]}
+            ok(tenants.dispatch(SET, name=name, **back))
+            assert colours(tenants) == before, (name, colour)
+
+
 def test_a_swap_that_fails_half_way_leaves_both_as_they_were(tenants, create, monkeypatch):
     create("acme", "beta")
     paint = TenantCatalog.set_colour
@@ -209,6 +235,23 @@ def test_one_named_to_swap_with_that_has_not_the_colour_is_refused(tenants, crea
     assert colours(tenants) == {"acme": "blue", "beta": "brown", "cobalt": "teal"}
 
 
+def test_a_colour_that_only_a_later_toft_has_shuts_nobody_out(tenants, create):
+    """A tenant has it by name, as that toft wrote it; every other command goes on, and it is
+    swapped as any other is, so that toft finds it again."""
+    home = create("acme", "beta", "cobalt")
+    with closing(sqlite3.connect(home / "tenants.sqlite", autocommit=True)) as con:
+        con.execute("UPDATE tenants SET colour = 'gold' WHERE name = 'acme'")
+    assert colours(tenants) == {"acme": "gold", "beta": "brown", "cobalt": "teal"}
+    with Session("acme") as gold, Session("beta") as other:
+        assert ok(gold.read("runs.list")) and ok(other.read("runs.list"))
+    create("dune")
+    assert colours(tenants)["dune"] == "blue"
+    swapped = ok(tenants.dispatch(SET, name="acme", colour="brown"))
+    assert (swapped["was"], swapped["swapped_with"]) == ("gold", "beta")
+    assert colours(tenants) == {"acme": "brown", "beta": "gold", "cobalt": "teal", "dune": "blue"}
+    assert err(tenants.dispatch(SET, name="acme", colour="gold")).code == "INVALID_PARAMS"
+
+
 def test_personal_keeps_its_own_colour(tenants, create):
     create("acme")
     e = err(tenants.dispatch(SET, name="personal", colour="blue"))
@@ -237,25 +280,50 @@ def test_a_process_held_to_one_tenant_changes_no_others_colour(tenants, create, 
     assert colours(tenants) == {"acme": "teal", "beta": "brown"}
 
 
-def test_a_change_stands_in_the_history_of_its_tenant_and_names_no_other(create):
-    home = create("acme", "zanzibar")
+def test_a_change_stands_in_the_history_of_its_tenant_and_names_no_other(create, monkeypatch):
+    """Whom it swapped with, whom it was asked to, and who has the colour: a tenant's history,
+    which its backup takes along, says none of it, however the command ended."""
+    others = ("zanzibar", "quokkabank")
+    home = create("acme", *others)
+
+    def broken(catalog: TenantCatalog, name: str, colour: TenantColour) -> None:
+        raise RuntimeError(f"no colour for {name} beside zanzibar")
+
     with TenantCommands() as d:
         assert ok(d.dispatch(SET, name="acme", colour="brown"))["swapped_with"] == "zanzibar"
+        assert ok(d.dispatch(SET, name="acme", colour="teal", swap_with="quokkabank"))
+        assert ok(d.dispatch(SET, name="acme", colour="teal", swap_with="zanzibar"))
+        refused = err(d.dispatch(SET, name="acme", colour="blue", swap_with="quokkabank"))
+        assert refused.code == "COLOUR_NOT_THERE" and "toft tenant list" in str(refused.hint)
+        assert not [name for name in others if name in f"{refused.message} {refused.hint}"]
+        for wrong in ({"colour": "zanzibar"}, {"colour": "blue", "swap": "zanzibar"}):
+            assert err(d.dispatch(SET, name="acme", **wrong)).code == "INVALID_PARAMS"
+        with monkeypatch.context() as patched:
+            patched.setattr(TenantCatalog, "set_colour", broken)
+            crashed = err(d.dispatch(SET, name="acme", colour="blue", swap_with="zanzibar"))
+            assert crashed.code == "UNEXPECTED_ERROR"
+        with monkeypatch.context() as patched:
+            patched.setenv("TOFT_TENANT", "zanzibar")
+            assert err(d.dispatch(SET, name="acme", colour="blue")).code == "TENANT_LOCKED"
     with Session("acme") as s:
-        (run,) = ok(s.read("runs.list", all=True))["runs"]
-        shown = ok(s.read("runs.show", run_id=run["run_id"]))
-        assert run["operation"] == SET
+        runs = ok(s.read("runs.list", all=True))["runs"]
+        shown = ok(s.read("runs.show", run_id=runs[-1]["run_id"]))
+        assert {run["operation"] for run in runs} == {SET} and len(runs) >= 5
         assert {"colour": "brown", "was": "blue"}.items() <= shown["result"]["report"].items()
         # and a session, which is in one tenant, changes none
         assert err(s.dispatch(SET, name="acme", colour="teal")).code == "TENANT_COMMAND_IN_TENANT"
     held = [p for p in (home / "tenants" / "acme").rglob("*") if p.is_file()]
-    assert held and not [p.name for p in held if b"zanzibar" in p.read_bytes()]
+    assert b"tenant.set_colour" in (home / "tenants/acme/catalogs/runs.sqlite").read_bytes()
+    assert not [(p.name, n) for p in held for n in others if n.encode() in p.read_bytes()]
 
 
 # -- a home an older toft made ---------------------------------------------------------------------
 
 
 THEN = "2026-12-01T08:00:00+00:00"
+# What the tenants of today get, in their order. Written out, and not `ORDER`: that one goes with
+# the colours toft has, and what a migration gave stays what it was when a colour comes or goes.
+GIVEN = ["blue", "brown", "teal", "pink", "olive", "wine", "navy", "slate"]
 
 
 def older_home(names: Sequence[str], archived: Sequence[str] = (), *, version: int = 2) -> Path:
@@ -296,7 +364,7 @@ def test_todays_tenants_get_theirs_in_the_order_they_stood_in(tenants, version):
     them: Alt+2 opens what it opened the day before."""
     older_home(["personal", *NAMES], archived=["beta"], version=version)
     assert numbers(tenants) == {"personal": 1, **{name: at for at, name in enumerate(NAMES, 2)}}
-    assert [*colours(tenants).values()] == [*ORDER, "blue", "brown"]
+    assert [*colours(tenants).values()] == [*GIVEN, "blue", "brown"]
     statuses = {t["name"]: (t["status"], t["archived_at"]) for t in listed(tenants)}
     assert statuses["beta"] == ("archived", THEN) and statuses["acme"] == ("active", None)
     if version > 1:
@@ -326,6 +394,27 @@ def older_home_without_rows(home: Path) -> None:
         for migration in TenantCatalog.MIGRATIONS[:2]:
             con.execute(migration)
         con.execute("PRAGMA user_version = 2")
+
+
+@pytest.mark.parametrize("there", [[], ["personal", "acme", "beta"]])
+def test_a_tenant_that_an_older_toft_makes_as_the_list_is_upgraded_has_both_too(tenants, there):
+    """It had the list open and waited for the lock, so it writes a row as it always did."""
+    if there:
+        older_home(there)
+    else:
+        older_home_without_rows(toft_home())
+    listed(tenants)
+    late = ["late", "later"] if there else ["personal", "late", "later"]
+    with closing(sqlite3.connect(toft_home() / "tenants.sqlite", autocommit=True)) as con:
+        con.executemany(
+            "INSERT INTO tenants (name, display_name, status, created_at) VALUES (?, ?, ?, ?)",
+            [(name, None, "active", THEN) for name in late],
+        )
+    at = {name: at for at, name in enumerate([*there, *late], 1)}
+    assert numbers(tenants) == at
+    assert colours(tenants) == {n: GIVEN[i - 2] for n, i in at.items() if n != "personal"}
+    assert ok(tenants.dispatch(SET, name="late", colour="slate"))["changed"] is True
+    assert ok(tenants.dispatch("tenant.create", name="next"))["number"] == len(at) + 1
 
 
 KILLED = """

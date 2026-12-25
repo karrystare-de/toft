@@ -12,11 +12,16 @@ const FILLS: Readonly<Record<string, string>> = { ...TONES, personal: '#6b4fc0',
 
 /** The level a sign is of: null is Global, and none is one that isn't there. */
 export type Signed = Pick<Level, 'name' | 'colour'> | null | undefined
-const nameOf = (of: Signed): string | null => (of === null ? 'global' : of?.name === 'personal' ? 'personal' : of?.colour ?? null)
+function nameOf(of: Signed): string | undefined {
+  if (of === null) return 'global'
+  if (!of || of.name === 'personal') return of?.name
+  return COLOURS.find((colour) => colour === of.colour) ?? 'none' // a later toft's, which has none here
+}
 /** The class that gives what has it the level's colour (`--tone`). */
 export const toneOf = (of: Signed): string => (nameOf(of) ? `tone-${nameOf(of)}` : '')
 
-/** The tab's icon: the level's letter, white on its colour. toft's own for a level that isn't there. */
+/** The tab's icon: the level's letter, white on its colour. toft's own for a level that isn't there,
+ * or has a colour that this page doesn't know. */
 export function iconOf(of: Signed): string {
   const fill = FILLS[nameOf(of) ?? '']
   if (of === undefined || !fill) return '/icon.svg'

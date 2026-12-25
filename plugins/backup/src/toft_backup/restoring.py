@@ -6,7 +6,7 @@ is set aside, never deleted."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -34,12 +34,13 @@ SECRETS, SETTINGS = "vault.restore_secrets", "tenant.restore_settings"
 @dataclass(frozen=True)
 class Checked:
     """A backup that can be restored: the passphrase that opens its `secrets` (None without a
-    vault), and its settings."""
+    vault), its settings, and the tenant's number and colour (`mark`)."""
 
     backup: Backup
     passphrase: str
     secrets: bytes | None
     settings: bytes
+    mark: Mapping[str, Any]
 
 
 class Restore(BackupHandler):
@@ -74,7 +75,8 @@ class Restore(BackupHandler):
             tried = self.context.dispatch(SECRETS, blob, passphrase=passphrase, dry_run=True)
             stay = tried.report["kept"]
         settings = read_settings(backup)
-        would = self.context.dispatch(SETTINGS, settings, name=level.name, dry_run=True)
+        mark = {"number": backup.manifest.number, "colour": backup.manifest.colour}
+        would = self.context.dispatch(SETTINGS, settings, name=level.name, **mark, dry_run=True)
         found = holders(self.context, request)
         if found and not p.dry_run:
             raise in_use(found)
@@ -86,7 +88,8 @@ class Restore(BackupHandler):
             known = (*self.of_backup(backup), *_unchecked(backup))
             kept = _kept(stay, backup.name, restored=False)
             return Outcome(report=report, warnings=(*busy, *known, *gone, *kept))
-        return self.restore(request, level, Checked(backup, passphrase, blob, settings), report)
+        checked = Checked(backup, passphrase, blob, settings, mark)
+        return self.restore(request, level, checked, report)
 
     def report(self, backup: Backup, level: Level, *, dry_run: bool) -> dict[str, Any]:
         m = backup.manifest
@@ -158,7 +161,7 @@ class Restore(BackupHandler):
             aside = level.set_aside(swap, holds, now())
             unread = carry_over(swap.catalogs, swap.today, classes)
             swap.swap(holds.skips.stores)
-            gone, refused = self.put_settings_back(checked.settings)
+            gone, refused = self.put_settings_back(checked.settings, checked.mark)
             secrets, problems = self.put_secrets_back(checked.secrets, holds.secrets, passphrase)
             problems = [*refused, *problems]
             if problems:
@@ -228,10 +231,12 @@ class Restore(BackupHandler):
         )
         return Holds(secrets=b"", skips=skips, **self.settings()), (lost,)
 
-    def put_settings_back(self, settings: bytes) -> tuple[tuple[Issue, ...], list[Issue]]:
-        """The settings as the backup has them: what to know of it, and what failed, which is
-        told, not raised, as for the secrets."""
-        got = self.context.dispatch(SETTINGS, settings, check=False, name=self.tenant.name)
+    def put_settings_back(
+        self, settings: bytes, mark: Mapping[str, Any]
+    ) -> tuple[tuple[Issue, ...], list[Issue]]:
+        """The settings, number and colour as the backup has them: what to know of it, and what
+        failed, which is told, not raised, as for the secrets."""
+        got = self.context.dispatch(SETTINGS, settings, check=False, name=self.tenant.name, **mark)
         if not got.ok:
             return (), [_again(e) for e in got.errors]
         command = f"toft tenant undo-settings {self.tenant.name} {got.report['undo']}"

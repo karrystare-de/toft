@@ -73,7 +73,7 @@ the only employer tenant.
 | `tenant.show(name)` | S0 | One tenant: number, colour, status, display name, when it was created and archived, its folder. |
 | `tenant.archive(name)` | S1 | Sessions opened in it from now on can read but not change it. Says how many runs still go on there, and how many jobs wait. |
 | `tenant.unarchive(name)` | S1 | Makes it writable again. |
-| `tenant.set_colour(name, colour, swap_with=None)` | S1 | Gives the tenant another colour. A tenant that has it gets this one's: [below](#a-number-and-a-colour). |
+| `tenant.set_colour(name, colour, swap_with=None, dry_run=False)` | S1 | Gives the tenant another colour. A tenant that has it gets this one's: [below](#a-number-and-a-colour). |
 | `tenant.settings(name)` | S0 | The tenant's settings: its promote word list; and for each setting its last change (`changes`): when, how many there were (`edit`), and the run whose change can still be undone (`undo`). |
 | `tenant.set_promote_words(name, words, add=False, base=None, dry_run=False)` | S1 | Replaces the promote word list, or adds to it. Says which words it took away. |
 | `tenant.undo_settings(name, run_id)` | S1 | Takes back the last change of a setting, within an hour of it: the one that run made. |
@@ -119,6 +119,7 @@ wrong employer. In the console both are on the tenant's square, and its name is 
 
 ```sh
 toft tenant list                      # each tenant's number and colour
+toft tenant set-colour acme brown --dry-run    # which tenant it would swap with
 toft tenant set-colour acme brown     # another colour; Tab completes their names
 ```
 
@@ -130,19 +131,43 @@ toft tenant set-colour acme brown     # another colour; Tab completes their name
   first one that no other tenant has, an archived one included, so no two of the first eight are
   alike. After that they repeat: the new one gets the colour that the fewest active tenants have.
 - **A colour that another tenant has is swapped with it**, in one step: the report says with which
-  (`swapped_with`). The same command with the colour it had (`was`) swaps them back. When several have it,
-  the active one with the lowest number swaps, or the one that `--swap-with` names.
+  (`swapped_with`). When several have it, the active one with the lowest number swaps, or the one that
+  `--swap-with` names. To swap them back, give both that the report said, its `was` and its
+  `swapped_with`: `toft tenant set-colour acme blue --swap-with beta`.
+- A later toft may have more colours. This one lists a tenant with such a colour by the colour's name,
+  and the console draws it in grey.
 - Personal has a colour of its own that no tenant can have (`PERSONAL_HAS_ITS_COLOUR`).
-- The tenant's own run history says which colour it got and had, and never which other tenant was
-  part of it. While `TOFT_TENANT` is set, a colour that another tenant has is `TENANT_LOCKED`.
-- **A backup has both.** A restore gives the tenant the number and colour it had, which matters in
-  another `TOFT_HOME`. It takes neither from another tenant: when one has it by then, the tenant
-  keeps its own, and the restore says so (`NUMBER_KEPT`, `COLOUR_KEPT`).
+- The tenant's own run history, which its backups have too, says which colour it got and had, and
+  never which other tenant was part of it. While `TOFT_TENANT` is set, a colour that another tenant has is `TENANT_LOCKED`.
+- **A backup has both**, in its `backup.json`. A restore gives the tenant the number and colour it
+  had, and says what changes (`NUMBER_CHANGED`: another key opens it from then on; `COLOUR_CHANGED`),
+  its dry run too. It takes neither from another tenant: when one has it by then, or this toft does
+  not know the colour, the tenant keeps its own (`NUMBER_KEPT`, `COLOUR_KEPT`).
 
-A tenant list from before there were numbers is brought up to date when it is first opened. Its
-tenants get the numbers of the places they stood in, by name with personal first and the archived
-ones among them, so each keeps its key. An older toft can't open the list from then on
-(`CATALOG_TOO_NEW`).
+### The upgrade from a toft without them
+
+A tenant list from before there were numbers is brought up to date by the first toft command that
+opens it. Its tenants get the numbers of the places they stood in, by name with personal first and
+the archived ones among them, so each keeps its key. **This goes one way:** an older toft can't open
+the list from then on (`CATALOG_TOO_NEW`), and toft makes no copy of it. So before the first start of
+the new toft, close every console, session and notebook, and copy the list, which is one small file
+in `TOFT_HOME` (the folders of the tenants are not changed):
+
+```sh
+mkdir ~/toft-list-before
+cp ~/.toft/tenants.sqlite* ~/toft-list-before/     # the same in PowerShell
+```
+
+To go back to the older toft, close toft again and put the copy in the list's place:
+
+```sh
+rm ~/.toft/tenants.sqlite*
+cp ~/toft-list-before/tenants.sqlite* ~/.toft/
+```
+
+What the list got since is not in the copy: a promote word list as it was changed, who was archived,
+and a tenant made since. Its folder is still there: `toft tenant create NAME` with the same name
+takes it over, with all it holds.
 
 ## Settings: the promote word list
 
@@ -184,7 +209,8 @@ toft tenant set-promote-words acme '[]'                           # clears it
   of its settings, without the list that an undo keeps, and a restore puts them back, which can be
   undone like any change. So a word you take off the list is still in the backups made before:
   delete those too when it must be gone. Two steps do it, `tenant.copy_settings` and
-  `tenant.restore_settings`, for the backup module alone (`NOT_FOR_CALLER` for another).
+  `tenant.restore_settings`, for the backup module alone (`NOT_FOR_CALLER` for another). The tenant's
+  number and colour go with them, beside the settings and not among them.
 
 An older toft can't open a tenant list that has settings: it says to upgrade (`CATALOG_TOO_NEW`).
 
@@ -420,7 +446,7 @@ to a tenant: every tenant may read it. A personal session reaches no tenant's fo
 | `TENANT_NOT_FOUND` | No tenant has that name. | The closest name and every tenant, or `toft tenant create NAME`. |
 | `PERSONAL_NOT_ARCHIVABLE` | `tenant.archive personal`. | Personal is never archived. |
 | `PERSONAL_HAS_ITS_COLOUR` | `tenant.set_colour personal`. | Change an employer tenant's colour. |
-| `COLOUR_NOT_THERE` | `--swap-with` names a tenant that does not have the colour. | Which ones have it, or none: leave it out. |
+| `COLOUR_NOT_THERE` | `--swap-with` names a tenant that does not have the colour. | `toft tenant list` shows who has it; or leave it out. |
 | `PERSONAL_HAS_NO_WORDS` | Personal's promote word list set or undone. | Set the words of the tenant you promote from. |
 | `INVALID_WORD` | A word that can't be kept, or that no text would ever match. | What to do about it, by the word's place. |
 | `TOO_MANY_WORDS` | More than 1,000 words. | Keep the words that give the tenant away. |

@@ -1,6 +1,7 @@
 // A level's sign: its square with its number and colour, in the header, the menus and the tab's icon;
 // and the archived ones, which stand under More.
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import css from '../src/style.css?raw'
 import { iconOf } from '../src/tones'
 import { beside } from '../src/tabs'
 import { keysNow } from '../src/keys'
@@ -22,7 +23,9 @@ describe('the level switcher', () => {
     const page = await open('/l/acme/runs', having())
     expect(inHeader(page)).toEqual(['1Personal', '2acme', '3borealis', '6ember', '0Global'])
     const signs = page.all('header .segments > .button.segment .level-square')
-    expect(signs.map((one) => `${one.textContent} ${tone(one)}`)).toEqual(['1 tone-personal', '2 tone-blue', '3 tone-brown', '6 tone-olive', '0 tone-global'])
+    const tones = ['tone-personal', 'tone-blue', 'tone-brown', 'tone-olive', 'tone-global']
+    expect(signs.map((one) => `${one.textContent} ${tone(one)}`)).toEqual(['1', '2', '3', '6', '0'].map((number, at) => `${number} ${tones[at]}`))
+    expect(page.all('header .segments > .button.segment').map((one) => tone(one.querySelector('.level-name')?.closest('[class*=tone-]')))).toEqual(tones)
     expect(more(page).textContent).toContain('2')
   })
   it('gives a level the key of its number, whatever its place is', async () => {
@@ -158,6 +161,34 @@ describe('the colour of the level', () => {
   })
 })
 
+describe('what has a level’s colour', () => {
+  const sheet = document.createElement('style')
+  /** What the page's own styles make of an element, in the light look. */
+  const drawn = (one: Element | null | undefined) => {
+    if (!one) throw new Error('it is not there')
+    sheet.textContent = css.replace(/light-dark\((#\w+), #\w+\)/g, '$1') // which no test page knows
+    document.head.append(sheet)
+    const { borderBottom, background, color } = getComputedStyle(one)
+    sheet.remove()
+    return { borderBottom, background, color }
+  }
+  it('is drawn in it: the line under the header, the square and the name', async () => {
+    const page = await open('/l/acme/runs', having())
+    const acme = page.the('header button', 'acme')
+    expect(drawn(page.all('header')[0]).borderBottom).toBe('3px solid #175cf7')
+    expect(drawn(acme.querySelector('.level-square')).background).toBe('#175cf7')
+    expect(drawn(acme.querySelector('.level-name')).color).toBe('#175cf7')
+  })
+  it('of a colour that only a later toft has, none: not even that of the header it stands in', async () => {
+    const page = await open('/l/acme/runs', having([...LEVELS, level('gilt', 7, 'gold')]))
+    const gilt = page.the('header button', 'gilt')
+    expect(tone(gilt)).toBe('tone-none')
+    expect(css).toContain('\n.tone-none { --tone: initial; }')
+    await page.press('Alt+7')
+    expect([at(), tone(page.all('header')[0]), icon()]).toEqual(['/l/gilt/runs', 'tone-none', '/icon.svg'])
+  })
+})
+
 describe('the other tabs', () => {
   /** The channel between them, with nobody but this test at its other end. */
   class Tabs {
@@ -194,6 +225,14 @@ describe('the other tabs', () => {
     await later(61_000)
     expect(tab?.said).toBe(1)
   })
+  it('are told of a colour that changed, though there are as many levels as before', async () => {
+    vi.stubGlobal('BroadcastChannel', Tabs)
+    const page = await open('/l/acme/runs', having())
+    const [tab] = Tabs.open
+    page.answers['/api/start'] = having(LEVELS.map((one) => (one.name === 'acme' ? { ...one, colour: 'slate' } : one)))['/api/start']
+    await later(61_000)
+    expect(tab?.said).toBe(1)
+  })
 })
 
 describe('Ctrl+K', () => {
@@ -227,6 +266,8 @@ describe('the tab’s icon', () => {
     const page = await open('/l/acme/runs', having())
     const said = () => /fill="(#\w+)".*fill="(#\w+)">(.)</.exec(icon())?.slice(1).join(' ')
     expect(icon()).toMatch(/^data:image\/svg\+xml,<svg xmlns=/)
+    // a # that is not escaped ends the address, and the browser draws nothing
+    expect(new URL(document.querySelector('link[rel=icon]')?.getAttribute('href') ?? '').hash).toBe('')
     expect(said()).toBe('#175cf7 #fff A')
     await page.press('Alt+3')
     expect(said()).toBe('#7a4200 #fff B')

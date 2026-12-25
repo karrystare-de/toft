@@ -51,7 +51,7 @@ describe('the colours of the levels', () => {
     const [, light = '', dark = ''] = /light-dark\((#\w+), (#\w+)\)/.exec(text) ?? []
     return { light, dark }
   }
-  const all = [...css.matchAll(/^\.tone-(\w+) \{ --tone: ([^;]+); \}$/gm)].map(([, name = '', given = '']) => ({ name, ...inBoth(given) }))
+  const all = [...css.matchAll(/^\.tone-(\w+) \{ --tone: (light-dark[^;]+); \}$/gm)].map(([, name = '', given = '']) => ({ name, ...inBoth(given) }))
   const onIt = inBoth(rule(':is(.level-square, .colour-show)'))
   const inRoot = (name: string) => new RegExp(`--${name}: (#\\w+);`).exec(rule(':root'))?.[1] ?? ''
   const hovered = /tbody tr:hover > \* \{ background: (#\w+); \}/.exec(css)?.[1] ?? ''
@@ -85,6 +85,11 @@ describe('the colours of the levels', () => {
     expect(Object.fromEntries(eight.map(({ name, light }) => [name, light]))).toEqual(TONES)
     const fill = (of: Parameters<typeof iconOf>[0]) => /fill="(#\w+)"/.exec(decodeURIComponent(iconOf(of)))?.[1]
     expect([fill(level('personal', 1, null)), fill(null)]).toEqual(all.slice(-2).map(({ light }) => light))
+    expect(css.match(/--tone:/g)).toHaveLength(all.length + 1) // and no other rule gives one: `.tone-none` takes it
+  })
+  it('stay where the system has its own colours, as they are what they say', () => {
+    expect(rule(':is(.level-square, .colour-show)')).toContain('forced-color-adjust: none;')
+    expect(rule('.level-square.tone-global')).toContain('forced-color-adjust: auto;') // a ring, in the system's
   })
   it.each(LOOKS)('are read in the %s look: the number on each, and each as a name on what it stands on', (look) => {
     expect([...GROUNDS[look], onIt[look]].filter((one) => !/^#\w{3,6}$/.test(one))).toEqual([])
