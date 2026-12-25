@@ -485,6 +485,8 @@ describe('emptying the trash', () => {
     expect(notice.value).toMatchObject({ text: 'Emptied the trash of 2,000 entries, 2.0 MiB, and stopped there (storage.gc).', failed: true })
     expect(notice.value?.warnings?.map(({ code }) => code)).toEqual(['CATALOG_BUSY'])
     expect(page.text).toContain('500 entries')
+    await page.press('Ctrl+Z')
+    expect(notice.value?.text).toContain('Emptied the trash of 2,000 entries, 2.0 MiB, and stopped there')
   })
   it('names what a program held open, which stays', async () => {
     const held = { code: 'TRASH_NOT_EMPTIED', message: 'another program has trash item T2 open', hint: 'Close it.', category: 'RESOURCE' }
