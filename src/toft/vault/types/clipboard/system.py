@@ -89,7 +89,10 @@ class HeldByProgram:
         return CopyState.ON if code is None else _ENDS.get(code, CopyState.UNKNOWN)
 
     def left_s(self) -> float:
-        return max(0.0, self.until - time.monotonic()) if self.sure else 0.0
+        # the holder counts from when it copied, some ms before this heard of it: it ends first
+        if not self.sure or self.process.poll() is not None:
+            return 0.0
+        return max(0.0, self.until - time.monotonic())
 
 
 def _word(stream: IO[bytes], within_s: float) -> str | None:
