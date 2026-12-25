@@ -12,6 +12,7 @@ import http.client
 import json
 import socket
 import struct
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -38,6 +39,8 @@ from .conftest import START_S, Browser, Reply, failed, result, until
 TOKEN = "jupyters-own-token-0123456789abcdefghijklmno"
 CONFIG = '<script id="jupyter-config-data" type="application/json">'
 BIG = 3 * 1024 * 1024
+# for SO_LINGER: a socket that closes says no farewell. Windows takes shorts, the others ints
+NO_FAREWELL = struct.pack("hh" if sys.platform == "win32" else "ii", 1, 0)
 
 
 @dataclass
@@ -51,6 +54,8 @@ class FakeLab:
     page: str | None = None  # what `/lab` answers; None: a page as JupyterLab's
     asked: list[dict[str, Any]] = field(default_factory=list)
     messages: list[str | bytes] = field(default_factory=list)
+    opened: int = 0  # web sockets, so far
+    still_open: int = 0
     left: threading.Event = field(default_factory=threading.Event)  # a web socket was closed
     code: int | None = None  # and with this
     stop: Callable[[], None] = lambda: None
@@ -141,13 +146,18 @@ def lab_running(**fields: Any) -> Iterator[FakeLab]:
         head = post = put = patch = delete = get
 
     class Channels(WebSocketHandler):
-        def prepare(self) -> None:
+        async def prepare(self) -> None:
+            if self.request.query == "slow":
+                await asyncio.sleep(0.2)
             if not keep(self):
                 self.set_status(403)
                 self.finish()
 
         def select_subprotocol(self, subprotocols: list[str]) -> str | None:
             return subprotocols[-1] if subprotocols else None
+
+        def open(self) -> None:
+            lab.opened, lab.still_open = lab.opened + 1, lab.still_open + 1
 
         async def on_message(self, message: str | bytes) -> None:
             lab.messages.append(message)
@@ -163,6 +173,7 @@ def lab_running(**fields: Any) -> Iterator[FakeLab]:
                 self.write_message(message, binary=isinstance(message, bytes))
 
         def on_close(self) -> None:
+            lab.still_open -= 1
             lab.code = self.close_code
             lab.left.set()
 
@@ -509,6 +520,7 @@ def test_a_page_the_console_can_not_read_is_not_shown(start, lab, page):
     reply = inside(start(reached(lab)).browser).get("/lab")
     assert reply.status == 502 and "JupyterLab" in reply.text and CONFIG not in reply.text
     assert TOKEN not in reply.text
+    assert reply.headers["Content-Security-Policy"].startswith("default-src 'none'; frame-anc")
 
 
 def test_no_other_answer_has_the_token(start, lab):
@@ -594,11 +606,16 @@ def test_a_browser_that_goes_leaves_nothing_behind(start, hanging):
     with acme.send("GET", "/api/x"):  # it waits for its answer, and goes
         until(lambda: hanging.got and hanging.got[0].endswith(b"\r\n\r\n"))
     until(lambda: hanging.closed == 1)
-    for _ in range(60):  # and it goes at once, while the console connects to JupyterLab
-        one = acme.send("GET", "/api/x")
-        one.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh", 1, 0))  # no farewell
-        one.close()
-    until(lambda: len(hanging.got) > 1 and hanging.closed == len(hanging.got))
+
+    def many_go_at_once() -> bool:  # while the console connects to JupyterLab, if it read them yet
+        for _ in range(30):
+            one = acme.send("GET", "/api/x")
+            one.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, NO_FAREWELL)
+            one.close()
+        return len(hanging.got) > 10
+
+    until(many_go_at_once)
+    until(lambda: hanging.closed == len(hanging.got))
 
 
 def test_a_jupyterlab_that_takes_no_connection_is_not_waited_for_without_end(
@@ -768,12 +785,17 @@ def test_a_page_that_goes_as_its_web_socket_opens_is_let_go_of(start, lab):
     acme = inside(up.browser)
     web = ("Upgrade: websocket", "Connection: Upgrade", "Sec-WebSocket-Version: 13",
            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==")  # fmt: skip
-    for _ in range(40):
-        one = acme.send("GET", "/api/kernels/k/channels", *web)
-        one.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh", 1, 0))
-        one.close()
-    until(lambda: acme.get("/api/status").status == 200)
-    until(lambda: not up.console.labs._labs["acme"].sockets)
+
+    def many_go_at_once() -> bool:
+        for _ in range(30):
+            one = acme.send("GET", "/api/kernels/k/channels?slow", *web)
+            one.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, NO_FAREWELL)
+            one.close()
+        return lab.opened > 10
+
+    until(many_go_at_once)
+    until(lambda: lab.still_open == 0 and not up.console.labs._labs["acme"].sockets)
+    assert acme.get("/api/status").status == 200
 
 
 def test_a_large_output_comes_whole(start, lab):
