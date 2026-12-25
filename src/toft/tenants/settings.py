@@ -15,7 +15,8 @@ change came between (CHANGED_SINCE), so two pages that edit one list never lose 
 without saying so.
 
 **A backup of the tenant has a copy** (`copied`): what each setting holds, and never what its last
-change replaced. A restore puts the copy back (`put_back`), a change as any other."""
+change replaced. A restore puts the copy back (`put_back`), a change as any other. The tenant's
+number and colour travel in the same copy (`toft.tenants.marks`)."""
 
 from __future__ import annotations
 
@@ -26,8 +27,9 @@ from pathlib import Path
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import PERSONAL
-from toft.core.tenant import SettingRecord, TenantCatalog, TenantContext
+from toft.core.tenant import SettingRecord, TenantCatalog, TenantColour, TenantContext
 from toft.dispatch import refuse_changes
+from toft.tenants import marks
 from toft.tenants.service import PROMOTE_WORDS, Report, find, opened, reachable
 from toft.tenants.words import read_words, word_key
 
@@ -144,20 +146,24 @@ def undo(home: Path, name: str, undone: str, *, run_id: str, operation: str) -> 
 
 
 def copied(home: Path, name: str) -> tuple[bytes, dict[str, int]]:
-    """Tenant `name`'s settings for its backup, and how many values each holds."""
+    """Tenant `name`'s settings for its backup, its number and colour among them, and how many
+    values each setting holds."""
     reachable(name)
     with opened(home, name) as catalog:
-        find(catalog, name)
+        mark = marks.copied(find(catalog, name))
         held = {kept.name: words for kept in catalog.settings(name) if (words := _words(kept))}
-    return json.dumps(held).encode(), {setting: len(words) for setting, words in held.items()}
+    return json.dumps({**held, **mark}).encode(), {
+        setting: len(words) for setting, words in held.items()
+    }
 
 
 def put_back(
     home: Path, name: str, copy: object, *, dry_run: bool, run_id: str, operation: str
-) -> Report:
+) -> tuple[Report, tuple[Issue, ...]]:
     """Make tenant `name`'s settings what `copy` (`copied`) has, or with `dry_run` only say what
-    that would change. A setting the copy has not was empty; one that is the same is left alone."""
-    held = _read_copy(copy)
+    that would change; and what to warn of. A setting the copy has not was empty; one that is the
+    same is left alone."""
+    held, number, colour = _read_copy(copy)
     reachable(name)
     with (
         opened(home, name) as catalog,
@@ -170,25 +176,31 @@ def put_back(
             kept = now.get(setting)
             edit = kept.edit + 1 if kept else 1
             _write(catalog, name, setting, held.get(setting, []), _words(kept), edit, run_id)
-    return {
+        kept_marks = marks.put_back(catalog, name, number, colour, dry_run=dry_run)
+    report = {
         **_compared(name, _words(now.get(PROMOTE_WORDS)), held.get(PROMOTE_WORDS, [])),
         "changed": changed,
         "dry_run": dry_run,
         "undo": run_id if changed and not dry_run else None,
     }
+    return report, kept_marks
 
 
-def _read_copy(copy: object) -> dict[str, list[str]]:
-    """What `copied` wrote; SETTINGS_UNREADABLE, quoting none of it, for anything else."""
+def _read_copy(copy: object) -> tuple[dict[str, list[str]], int | None, TenantColour | None]:
+    """What `copied` wrote: the settings, and the number and colour, None each in an older toft's.
+    SETTINGS_UNREADABLE, quoting none of it, for anything else."""
     try:
         held = json.loads(copy) if isinstance(copy, bytes) else None
+        if not isinstance(held, dict) or not all(
+            isinstance(words, list) and all(isinstance(word, str) for word in words)
+            for words in held.values()
+        ):
+            raise ValueError("no settings")
+        number, colour = marks.read_copy(held)
     except (ValueError, RecursionError):
-        held = None
-    if isinstance(held, dict) and all(
-        isinstance(words, list) and all(isinstance(word, str) for word in words)
-        for words in held.values()
-    ):
-        return held
+        pass
+    else:
+        return {name: v for name, v in held.items() if name not in marks.MARKS}, number, colour
     raise HandlerError(
         ErrorCategory.UNSUPPORTED,
         "SETTINGS_UNREADABLE",

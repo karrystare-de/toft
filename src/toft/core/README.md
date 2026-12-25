@@ -620,9 +620,10 @@ files temp
   ask main for reads and let main make the writes (core names no dispatch API; the dispatch
   README says how a plugin declares them).
 - **The tenant list** is `TenantCatalog`, one file for the whole home,
-  `TOFT_HOME/tenants.sqlite`: name, display name, status (`active` or `archived`), created
-  and archived times, and each tenant's settings (`SettingRecord`). Its statements are its methods
-  (`records`, `record`, `add`, `set_archived`; `setting`, `setting_changed_by`, `has_settings`,
+  `TOFT_HOME/tenants.sqlite`: name, display name, number, colour (`TenantColour`), status
+  (`active` or `archived`), created and archived times, and each tenant's settings
+  (`SettingRecord`). Its statements are its methods (`records`, `record`, `add`, which picks the
+  number and the colour, `set_number`, `set_colour`, `set_archived`; `setting`, `setting_changed_by`, `has_settings`,
   `setting_sizes`, `keep_setting`). Every change is made in `changing()`, one transaction that also
   erases what the settings' changes replaced once their undo is over. Only the tenants module
   writes it, and only it reads a setting's value: any other reader asks for sizes. `read_tenants(home)` reads it, and

@@ -15,9 +15,9 @@ from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.personal import PERSONAL
-from toft.core.tenant import toft_home
+from toft.core.tenant import TenantColour, toft_home
 from toft.dispatch import Handler, HandlerContext, Outcome, Request, refuse_unless_caller
-from toft.tenants import service, settings
+from toft.tenants import marks, service, settings
 from toft.tenants.configs import TenantConfig
 from toft.tenants.picked import WHAT_QUALIFIES
 from toft.tenants.promote import Promote
@@ -51,6 +51,21 @@ class CreateParams(Params):
         metadata={
             "help": "A name to show for it, such as `Acme Corp`: at most "
             f"{service.DISPLAY_NAME_MAX} characters."
+        },
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class SetColourParams(NameParams):
+    colour: TenantColour = field(
+        metadata={"help": f"One of {', '.join(TenantColour)}.", "positional": True}
+    )
+    swap_with: str | None = field(
+        default=None,
+        metadata={
+            "help": "The tenant to swap with, when several have the colour. Left out: the active "
+            "one with the lowest number.",
+            "complete": "tenant",
         },
     )
 
@@ -270,6 +285,25 @@ class Unarchive(_TenantHandler):
         return Outcome(report=service.set_archived(toft_home(), request.params.name, False))
 
 
+class SetColour(_TenantHandler):
+    """Change the colour that tells a tenant from the others in the console.
+
+    A colour that another tenant has, an archived one too, is swapped with it, so no two are
+    alike as long as there are colours for all. The same command with the colour that it `was`
+    swaps them back."""
+
+    name = "tenant.set_colour"
+    full_help = True
+    params_cls = SetColourParams
+    safety_tier = "S1"
+    # not `swapped_with`: a tenant's own history names no other tenant
+    history_keys = ("colour", "was", "changed")
+
+    def on_handle(self, request: Request) -> Outcome:
+        p = request.params
+        return Outcome(report=marks.set_colour(toft_home(), p.name, p.colour, p.swap_with))
+
+
 class _SettingsHandler(_TenantHandler):
     """An operation on one tenant's settings: on a Dispatcher with no tenant, and in that
     tenant's own session, which reaches no other tenant's."""
@@ -456,16 +490,15 @@ class RestoreSettings(_SettingsHandler):
             "set-promote-words NAME WORDS.",
         )
         p = request.params
-        return Outcome(
-            report=settings.put_back(
-                toft_home(),
-                p.name,
-                request.value,
-                dry_run=p.dry_run,
-                run_id=request.run_id,
-                operation=self.name,
-            )
+        report, warnings = settings.put_back(
+            toft_home(),
+            p.name,
+            request.value,
+            dry_run=p.dry_run,
+            run_id=request.run_id,
+            operation=self.name,
         )
+        return Outcome(report=report, warnings=warnings)
 
 
 HANDLERS = (
@@ -474,6 +507,7 @@ HANDLERS = (
     Show,
     Archive,
     Unarchive,
+    SetColour,
     Settings,
     SetPromoteWords,
     UndoSettings,

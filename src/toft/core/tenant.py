@@ -7,11 +7,13 @@ folder is `toft.core.paths.refuse_other_tenant`."""
 from __future__ import annotations
 
 import os
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
+from itertools import count
 from pathlib import Path
 from typing import Self
 
@@ -162,18 +164,41 @@ class TenantStatus(StrEnum):
     ARCHIVED = "archived"
 
 
+class TenantColour(StrEnum):
+    """The colours that tell tenants apart, in the order toft gives them: a new tenant gets the
+    first that no other one has. What each looks like is the console's `style.css`."""
+
+    BLUE = "blue"
+    BROWN = "brown"
+    TEAL = "teal"
+    PINK = "pink"
+    OLIVE = "olive"
+    WINE = "wine"
+    NAVY = "navy"
+    SLATE = "slate"
+
+
+PERSONAL_NUMBER = 1  # and 0 is the global view's: both for good
+
+
 @dataclass(frozen=True)
 class TenantRecord:
-    """One row of the tenant list. Times are ISO 8601 in UTC, to the second."""
+    """One row of the tenant list. Times are ISO 8601 in UTC, to the second. `number` is the
+    tenant's for good: Alt and the number opens it in the console. `colour` is None for personal,
+    which has one of its own that no tenant can have."""
 
     name: str
     display_name: str | None
+    number: int
+    colour: TenantColour | None
     status: TenantStatus
     created_at: str
     archived_at: str | None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "status", TenantStatus(self.status))
+        if self.colour is not None:
+            object.__setattr__(self, "colour", TenantColour(self.colour))
 
     @property
     def archived(self) -> bool:
@@ -238,8 +263,22 @@ class TenantCatalog(Catalog):
             replaced TEXT,
             PRIMARY KEY (tenant, name)
         )""",
+        # A tenant that is there gets the number of the place it stood in: personal 1, then the
+        # others by name, the archived ones too. The colours go round in the order of today.
+        """ALTER TABLE tenants ADD COLUMN number INTEGER CHECK (number > 0);
+        ALTER TABLE tenants ADD COLUMN colour TEXT;
+        UPDATE tenants SET number = 1 WHERE name = 'personal';
+        UPDATE tenants SET number = placed.at + 1, colour = CASE placed.at % 8
+            WHEN 1 THEN 'blue' WHEN 2 THEN 'brown' WHEN 3 THEN 'teal' WHEN 4 THEN 'pink'
+            WHEN 5 THEN 'olive' WHEN 6 THEN 'wine' WHEN 7 THEN 'navy' ELSE 'slate' END
+        FROM (
+            SELECT name, row_number() OVER (ORDER BY name) AS at
+            FROM tenants WHERE name != 'personal'
+        ) AS placed
+        WHERE placed.name = tenants.name;
+        CREATE UNIQUE INDEX tenants_number ON tenants (number)""",
     )
-    COLUMNS = "name, display_name, status, created_at, archived_at"
+    COLUMNS = "name, display_name, number, colour, status, created_at, archived_at"
 
     @classmethod
     def at(cls, home: Path) -> Self:
@@ -267,12 +306,8 @@ class TenantCatalog(Catalog):
         self.empty_log()
 
     def records(self) -> list[TenantRecord]:
-        """Every tenant, personal first, then by name."""
-        return self.query(
-            f"SELECT {self.COLUMNS} FROM tenants ORDER BY name != ?, name",
-            (PERSONAL,),
-            row=TenantRecord,
-        )
+        """Every tenant by its number, so personal first."""
+        return self.query(f"SELECT {self.COLUMNS} FROM tenants ORDER BY number", row=TenantRecord)
 
     def record(self, name: str) -> TenantRecord | None:
         return self.one(
@@ -280,11 +315,26 @@ class TenantCatalog(Catalog):
         )
 
     def add(self, name: str, display_name: str | None) -> None:
-        """Write a new tenant's row: active, created now."""
+        """Write a new tenant's row: active, created now, with the lowest number that is free and
+        a colour (`_next_colour`). Both are picked by what is there, so it belongs in `changing`:
+        of two that are made at once, one waits for the other."""
+        records = self.records()
+        taken = {PERSONAL_NUMBER, *(r.number for r in records)}
+        number, colour = PERSONAL_NUMBER, None
+        if name != PERSONAL:
+            number = next(n for n in count(1) if n not in taken)
+            colour = _next_colour(records).value
         self.execute(
-            "INSERT INTO tenants (name, display_name, status, created_at) VALUES (?, ?, ?, ?)",
-            (name, display_name, TenantStatus.ACTIVE.value, _now()),
+            "INSERT INTO tenants (name, display_name, number, colour, status, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (name, display_name, number, colour, TenantStatus.ACTIVE.value, _now()),
         )
+
+    def set_number(self, name: str, number: int) -> None:
+        self.execute("UPDATE tenants SET number = ? WHERE name = ?", (number, name))
+
+    def set_colour(self, name: str, colour: TenantColour) -> None:
+        self.execute("UPDATE tenants SET colour = ? WHERE name = ?", (colour.value, name))
 
     def set_archived(self, name: str, archived: bool) -> None:
         """Archive tenant `name` now, or make it active again."""
@@ -339,6 +389,14 @@ class TenantCatalog(Catalog):
             "run_id = excluded.run_id, replaced = excluded.replaced",
             (tenant, name, value, edit, _now(), run_id, replaced),
         )
+
+
+def _next_colour(records: Sequence[TenantRecord]) -> TenantColour:
+    """The colour of a new tenant: the first that nobody has. Once each is somebody's, the one
+    that the fewest active tenants have, as only those stand side by side."""
+    active = Counter(r.colour for r in records if not r.archived)
+    every = Counter(r.colour for r in records)
+    return min(TenantColour, key=lambda colour: (active[colour], every[colour]))
 
 
 def _now() -> str:

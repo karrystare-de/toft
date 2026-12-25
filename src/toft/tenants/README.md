@@ -17,8 +17,8 @@ Everything toft keeps is under `TOFT_HOME` (`.toft` in your user folder when it 
 
 ```
 TOFT_HOME/
-  tenants.sqlite            # the tenant list: name, display name, status, created, archived,
-                            #   and each tenant's settings
+  tenants.sqlite            # the tenant list: name, display name, number, colour, status,
+                            #   created, archived, and each tenant's settings
   tenants/personal/         # your own level, laid out like a tenant
   tenants/<tenant>/
     catalogs/               # one SQLite catalog per module that keeps records
@@ -69,10 +69,11 @@ the only employer tenant.
 | Operation | Tier | What it does |
 |---|---|---|
 | `tenant.create(name, display_name=None)` | S1 | Makes the tenant's folders and its row; on a home without personal, makes personal first. The display name is what the console calls it: at most 200 characters on one line, and none when it is empty. |
-| `tenant.list` | S0 | Every tenant, personal first, with its status; marks personal and the current one. |
-| `tenant.show(name)` | S0 | One tenant: status, display name, when it was created and archived, its folder. |
+| `tenant.list` | S0 | Every tenant by its number, so personal first, with its colour and status; marks personal and the current one. |
+| `tenant.show(name)` | S0 | One tenant: number, colour, status, display name, when it was created and archived, its folder. |
 | `tenant.archive(name)` | S1 | Sessions opened in it from now on can read but not change it. Says how many runs still go on there, and how many jobs wait. |
 | `tenant.unarchive(name)` | S1 | Makes it writable again. |
+| `tenant.set_colour(name, colour, swap_with=None)` | S1 | Gives the tenant another colour. A tenant that has it gets this one's: [below](#a-number-and-a-colour). |
 | `tenant.settings(name)` | S0 | The tenant's settings: its promote word list; and for each setting its last change (`changes`): when, how many there were (`edit`), and the run whose change can still be undone (`undo`). |
 | `tenant.set_promote_words(name, words, add=False, base=None, dry_run=False)` | S1 | Replaces the promote word list, or adds to it. Says which words it took away. |
 | `tenant.undo_settings(name, run_id)` | S1 | Takes back the last change of a setting, within an hour of it: the one that run made. |
@@ -110,6 +111,38 @@ for good.
 
 In the console all of this is **Tenants and settings** (screen 32), promote is **Promote** (screen
 31), and **Use here** (`Alt`+`N`) is a button on the page of what personal has.
+
+## A number and a colour
+
+Each tenant has a **number** and a **colour** of its own, so that a note or a run does not go to the
+wrong employer. In the console both are on the tenant's square, and its name is in its colour.
+
+```sh
+toft tenant list                      # each tenant's number and colour
+toft tenant set-colour acme brown     # another colour; Tab completes their names
+```
+
+- **The number is for good.** Personal is 1, and the first tenant 2. A new one takes the lowest
+  number that is free. An archived tenant keeps its own, so `Alt`+`2` opens the same tenant next
+  year. From 10 on there is no key: `Ctrl`+`K` finds each level by its name. (0 is the console's
+  global view.)
+- **The colours** are blue, brown, teal, pink, olive, wine, navy and slate. A new tenant gets the
+  first one that no other tenant has, an archived one included, so no two of the first eight are
+  alike. After that they repeat: the new one gets the colour that the fewest active tenants have.
+- **A colour that another tenant has is swapped with it**, in one step: the report says with which
+  (`swapped_with`). The same command with the colour it had (`was`) swaps them back. When several have it,
+  the active one with the lowest number swaps, or the one that `--swap-with` names.
+- Personal has a colour of its own that no tenant can have (`PERSONAL_HAS_ITS_COLOUR`).
+- The tenant's own run history says which colour it got and had, and never which other tenant was
+  part of it. While `TOFT_TENANT` is set, a colour that another tenant has is `TENANT_LOCKED`.
+- **A backup has both.** A restore gives the tenant the number and colour it had, which matters in
+  another `TOFT_HOME`. It takes neither from another tenant: when one has it by then, the tenant
+  keeps its own, and the restore says so (`NUMBER_KEPT`, `COLOUR_KEPT`).
+
+A tenant list from before there were numbers is brought up to date when it is first opened. Its
+tenants get the numbers of the places they stood in, by name with personal first and the archived
+ones among them, so each keeps its key. An older toft can't open the list from then on
+(`CATALOG_TOO_NEW`).
 
 ## Settings: the promote word list
 
@@ -386,6 +419,8 @@ to a tenant: every tenant may read it. A personal session reaches no tenant's fo
 | `TENANT_FOLDER_BLOCKED` | A link or a file is where one of the tenant's folders goes. | Move it aside, then create the tenant again. |
 | `TENANT_NOT_FOUND` | No tenant has that name. | The closest name and every tenant, or `toft tenant create NAME`. |
 | `PERSONAL_NOT_ARCHIVABLE` | `tenant.archive personal`. | Personal is never archived. |
+| `PERSONAL_HAS_ITS_COLOUR` | `tenant.set_colour personal`. | Change an employer tenant's colour. |
+| `COLOUR_NOT_THERE` | `--swap-with` names a tenant that does not have the colour. | Which ones have it, or none: leave it out. |
 | `PERSONAL_HAS_NO_WORDS` | Personal's promote word list set or undone. | Set the words of the tenant you promote from. |
 | `INVALID_WORD` | A word that can't be kept, or that no text would ever match. | What to do about it, by the word's place. |
 | `TOO_MANY_WORDS` | More than 1,000 words. | Keep the words that give the tenant away. |

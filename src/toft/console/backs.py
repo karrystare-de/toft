@@ -198,6 +198,23 @@ def _tenant(read: Read, at: str) -> Thing:
     return Thing(at, {"id": f"{now['name']} {now['created_at']}", **facts})
 
 
+HAVE = "who has "  # before a colour: the names of the tenants that have it
+
+
+def _colours(read: Read, at: str) -> Thing:
+    """A tenant by who has each colour, as a change of one swaps it with another tenant's: it is
+    as it was left while no third tenant came to have either."""
+    listed = read("tenant.list")["tenants"]
+    mine = next((tenant for tenant in listed if tenant["name"] == at), None)
+    if mine is None:
+        raise _gone("the tenant")
+    facts: dict[str, Any] = {"id": f"{at} {mine['created_at']}"}
+    for tenant in listed:
+        if tenant["colour"]:
+            facts.setdefault(f"{HAVE}{tenant['colour']}", []).append(tenant["name"])
+    return Thing(at, facts, {"colour": mine["colour"]})
+
+
 def _backup(read: Read, at: str) -> Thing:
     for backup in read("backup.list")["backups"]:
         if backup["name"] == at:
@@ -366,6 +383,15 @@ def _made(did: Did) -> list[Call] | None:
     return [("docs.delete", {"doc": did.after().at})] if did.report.get("made") else None
 
 
+def _colour_back(did: Did) -> list[Call]:
+    """The colour it had, from the very tenant that got it: another may have had it all along."""
+    was, left = did.before(), did.after()
+    fact = f"{HAVE}{was.more['colour']}"
+    got = [name for name in left.facts.get(fact, ()) if name not in was.facts[fact]]
+    given = {"name": left.at, "colour": was.more["colour"], "swap_with": next(iter(got), None)}
+    return [("tenant.set_colour", given)]
+
+
 def _name_back(did: Did) -> list[Call]:
     return [("query.rename", {"name": did.after().at, "to": did.before().at})]
 
@@ -398,6 +424,7 @@ BACKS: dict[str, Back] = {
     "runs.preset_save": Back(_preset, _preset_back, "name", "name"),
     "tenant.archive": Back(_tenant, _by("tenant.unarchive", "name"), "name"),
     "tenant.unarchive": Back(_tenant, _by("tenant.archive", "name"), "name"),
+    "tenant.set_colour": Back(_colours, _colour_back, "name"),
     "tenant.use_here": Back(_copy, _put_away, says="id", whole=True),
     "backup.create": Back(
         _backup, _by("backup.delete", "name"), says="name", whole=True, waits=True
@@ -564,6 +591,10 @@ def refuse_changed(did: Did, now: Thing | None, *, whole: bool) -> None:
     names = {**left, **found} if whole else ["status", *did.changed]
     for name in names:
         if left.get(name) != found.get(name):
+            if name.startswith(HAVE):
+                raise changed_since(
+                    f"another tenant got {name.removeprefix(HAVE)} since, or gave it up"
+                )
             raise changed_since(f"its {SAID.get(name, name)} was changed since")
 
 

@@ -55,8 +55,12 @@ def test_the_list_has_every_tenant_and_personal_with_dates_and_counts(real):
     said(real.post(f"{ALL}/beta/archive"))
     personal, acme, beta = said(real.get(ALL))["tenants"]
     assert set(acme) == {
-        "name", "display_name", "status", "created_at", "archived_at", "personal", "word_count",
+        "name", "display_name", "number", "colour", "status", "created_at", "archived_at",
+        "personal", "word_count",
     }  # fmt: skip
+    assert [(t["number"], t["colour"]) for t in (personal, acme, beta)] == [
+        (1, None), (2, "blue"), (3, "brown"),
+    ]  # fmt: skip
     assert (personal["name"], personal["personal"], personal["word_count"]) == ("personal", True, 0)
     assert (acme["name"], acme["status"], acme["archived_at"]) == ("acme", "active", None)
     assert acme["word_count"] == 2 and acme["created_at"].endswith("+00:00")
@@ -161,6 +165,35 @@ def test_a_name_the_rules_refuse_is_refused_from_the_page_too_and_makes_nothing(
     assert sorted(p for p in toft_home().rglob("*") if p.is_dir()) == before
     assert [t["name"] for t in said(real.get(ALL))["tenants"]] == ["personal", "acme", "beta"]
     assert holding(toft_home(), WORD) == []
+
+
+# -- a colour --------------------------------------------------------------------------------------
+
+
+def test_a_colour_that_is_picked_is_on_every_page_at_once_and_the_other_tenant_has_the_old_one(
+    real,
+):
+    said(real.post(f"{ALL}/beta/archive"))
+    changed = said(real.post(f"{ALL}/acme/colour", {"colour": "brown"}))
+    assert (changed["name"], changed["colour"], changed["was"]) == ("acme", "brown", "blue")
+    assert (changed["swapped_with"], changed["changed"]) == ("beta", True)
+    levels = said(real.get("/api/start"))["levels"]
+    assert [(level["name"], level["number"], level["colour"]) for level in levels] == [
+        ("personal", 1, None), ("acme", 2, "brown"), ("beta", 3, "blue"),
+    ]  # fmt: skip
+    assert levels[2]["archived_at"] and not levels[1]["archived_at"]
+    (run,) = runs("acme")
+    assert run["operation"] == "tenant.set_colour" and "beta" not in json.dumps(run)
+    assert [o for o in operations("beta") if "colour" in o] == []
+
+
+def test_a_colour_there_is_not_or_for_personal_is_refused(real):
+    refused(real.post(f"{ALL}/acme/colour", {"colour": "gold"}), 400, "INVALID_PARAMS")
+    refused(real.post(f"{ALL}/acme/colour", {}), 400, "INVALID_PARAMS")
+    refused(real.post(f"{ALL}/acme/colour", {"colour": "teal", "to": 1}), 400, "INVALID_REQUEST")
+    refused(real.post(f"{ALL}/personal/colour", {"colour": "teal"}), 422, "PERSONAL_HAS_ITS_COLOUR")
+    refused(real.post(f"{ALL}/nobody/colour", {"colour": "teal"}), 404, "TENANT_NOT_FOUND")
+    assert [t["colour"] for t in said(real.get(ALL))["tenants"]] == [None, "blue", "brown"]
 
 
 # -- archived, and brought back --------------------------------------------------------------------

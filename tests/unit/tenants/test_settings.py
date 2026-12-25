@@ -21,7 +21,7 @@ from toft.core.errors import ErrorCategory
 from toft.core.params import Params
 from toft.core.tenant import TenantCatalog, TenantContext, toft_home
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
-from toft.tenants import MODULE
+from toft.tenants import MODULE, marks
 from toft.tenants.words import MOST_WORDS, WORD_MAX
 
 SET, SHOW, UNDO = "tenant.set_promote_words", "tenant.settings", "tenant.undo_settings"
@@ -660,6 +660,11 @@ def copied(name: str = "acme") -> ExecutionResult:
         return d.dispatch(AsBackup.name, op=COPY, name=name)
 
 
+def held(copy: ExecutionResult) -> dict[str, Any]:
+    """The settings in it, without the tenant's number and colour (test_colours.py)."""
+    return {name: v for name, v in json.loads(copy.value).items() if name not in marks.MARKS}
+
+
 def put_back(copy: Any, name: str = "acme", dry_run: bool = False, **how: Any) -> ExecutionResult:
     with as_backup(name, **how) as d:
         return d.dispatch(AsBackup.name, copy, op=BACK, name=name, dry_run=dry_run)
@@ -672,10 +677,10 @@ def test_a_copy_has_the_tenant_s_words_alone_and_none_that_an_undo_keeps(tenants
     ok(tenants.dispatch(SET, name="beta", words=["Beta Bank"]))
     got = copied()
     assert ok(got) == {"settings": {"promote_words": 2}}  # how many, never which
-    assert json.loads(got.value) == {"promote_words": ["ORA7", "Straße"]}
-    assert json.loads(copied("beta").value) == {"promote_words": ["Beta Bank"]}
+    assert held(got) == {"promote_words": ["ORA7", "Straße"]}
+    assert held(copied("beta")) == {"promote_words": ["Beta Bank"]}
     create("gamma")
-    assert (ok(copied("gamma")), copied("gamma").value) == ({"settings": {}}, b"{}")
+    assert (ok(copied("gamma")), held(copied("gamma"))) == ({"settings": {}}, {})
 
 
 def test_what_a_copy_has_is_put_back_and_can_be_undone(tenants, create):
@@ -713,14 +718,41 @@ def test_a_tenant_that_had_no_words_has_none_again(tenants, create):
 
 
 @pytest.mark.parametrize(
-    "copy", [b"", b"[]", b'{"promote_words": "ORA7"}', b'{"promote_words": [7]}', b"\xff", None]
-)
+    "copy",
+    [
+        b"", b"[]", b'{"promote_words": "ORA7"}', b'{"promote_words": [7]}', b"\xff", None,
+        b'{"number": []}', b'{"number": ["2", "3"]}', b'{"number": ["1"]}', b'{"number": ["-2"]}',
+        b'{"number": ["99999999999999999999"]}', b'{"number": [2]}', b'{"colour": ["gold"]}',
+    ],
+)  # fmt: skip
 def test_a_copy_that_is_none_changes_nothing_and_is_not_quoted(tenants, create, copy):
     create("acme")
     ok(tenants.dispatch(SET, name="acme", words=["ORA7"]))
     refused = err(put_back(copy))
     assert refused.code == "SETTINGS_UNREADABLE" and "ORA7" not in str(refused)
     assert words(tenants) == ["ORA7"]
+
+
+def test_a_copy_brings_the_number_and_the_colour_as_long_as_nobody_else_has_them(tenants, create):
+    create("acme", "beta")
+
+    def mark(name: str) -> tuple[int, str | None]:
+        shown = ok(tenants.dispatch("tenant.show", name=name))
+        return shown["number"], shown["colour"]
+
+    assert json.loads(copied().value) == {"number": ["2"], "colour": ["blue"]}
+    assert copied("personal").value == b"{}"
+    given = b'{"number": ["7"], "colour": ["olive"]}'
+    put_back(given, dry_run=True)
+    assert mark("acme") == (2, "blue")
+    put_back(given)
+    assert mark("acme") == (7, "olive")
+    ok(put_back(b"{}"))  # an older toft's says nothing of them
+    assert mark("acme") == (7, "olive")
+    ok(put_back(b'{"number": ["3"], "colour": ["brown"]}'))  # both are beta's
+    assert (mark("acme"), mark("beta")) == ((7, "olive"), (3, "brown"))
+    ok(put_back(given.replace(b"7", b"9"), "personal"))
+    assert mark("personal") == (1, None)
 
 
 def test_only_the_backup_module_copies_settings_and_only_its_own_level_s(tenants, create):

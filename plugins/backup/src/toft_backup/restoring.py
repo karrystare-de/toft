@@ -74,7 +74,7 @@ class Restore(BackupHandler):
             tried = self.context.dispatch(SECRETS, blob, passphrase=passphrase, dry_run=True)
             stay = tried.report["kept"]
         settings = read_settings(backup)
-        would = self.context.dispatch(SETTINGS, settings, name=level.name, dry_run=True).report
+        would = self.context.dispatch(SETTINGS, settings, name=level.name, dry_run=True)
         found = holders(self.context, request)
         if found and not p.dry_run:
             raise in_use(found)
@@ -82,7 +82,7 @@ class Restore(BackupHandler):
         report = self.report(backup, level, dry_run=p.dry_run)
         if p.dry_run or passphrase is None:
             busy = (Issue.from_error(in_use(found)),) if found else ()
-            gone = _taken_off(would["removed"], None)
+            gone = (*_taken_off(would.report["removed"], None), *would.warnings)
             known = (*self.of_backup(backup), *_unchecked(backup))
             kept = _kept(stay, backup.name, restored=False)
             return Outcome(report=report, warnings=(*busy, *known, *gone, *kept))
@@ -235,7 +235,7 @@ class Restore(BackupHandler):
         if not got.ok:
             return (), [_again(e) for e in got.errors]
         command = f"toft tenant undo-settings {self.tenant.name} {got.report['undo']}"
-        return _taken_off(got.report["removed"], command), []
+        return (*_taken_off(got.report["removed"], command), *got.warnings), []
 
     def put_secrets_back(
         self, blob: bytes | None, before: bytes, passphrase: str
