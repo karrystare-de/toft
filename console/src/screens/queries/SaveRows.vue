@@ -45,7 +45,7 @@ function said(report: Record<string, unknown>): string {
     :shown="['format']" :follows="follows" :keeps="keeps" :said="said" @done="all = null"
   >
     <p>{{ all.sql ? 'It runs' : 'The table is read' }} anew: the file gets every row, not only the {{ many }} that came, and they may differ from these.</p>
-    <pre v-if="all.sql" class="whole" tabindex="0" aria-label="What runs">{{ visible(all.sql) }}</pre>
+    <pre v-if="all.sql" class="whole what-runs" tabindex="0" aria-label="What runs">{{ visible(all.sql) }}</pre>
     <p v-if="all.on" class="small">Runs on <b>{{ visible(all.on) }}</b></p>
     <p v-if="all.values?.length" class="small">With the values you gave: <template v-for="([bind, value], at) in all.values" :key="bind">{{ at ? ', ' : '' }}<code>{{ visible(bind) }}</code> is <code>{{ visible(value) }}</code></template></p>
   </CallBox>

@@ -728,7 +728,8 @@ aside.of-operation { width: 260px; }
 .grid-part { gap: 8px; }
 .grid-find { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .grid-find .field { flex: 0 1 280px; height: 30px; }
-.whole { margin: 0; max-height: 50vh; padding: 10px 12px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--soft); font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.whole { flex: none; margin: 0; max-height: 50vh; padding: 10px 12px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--soft); font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.what-runs { max-height: 160px; } /* the fields under it stay in sight */
 
 /* queries */
 .queries { min-width: 700px; table-layout: fixed; }
