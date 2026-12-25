@@ -29,6 +29,7 @@ MONDAY = date(2026, 12, 21)
         ("Friday, 24 Dec 2027", date(2027, 12, 24)),
         ("8 jan", date(2027, 1, 8)),  # long past this year: the next one
         ("1 Nov", date(2026, 11, 1)),  # and one that only just went stays
+        ("1 Oct", date(2027, 10, 1)),  # not the nearest, as at a line's end
         ("29 feb 2028", date(2028, 2, 29)),
     ],
 )
