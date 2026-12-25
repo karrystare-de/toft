@@ -26,9 +26,6 @@ SKIP = "if: steps.scope.outputs.skip != 'true'"
 CI_VARS = {"EVENT", "BASE", "TOKEN", "GITHUB_OUTPUT"}
 # The systems whose tests run in parts: `<system>-parts` runs them, `<system>` is the check.
 IN_PARTS = ["ubuntu", "windows", "macos"]
-# Switched off for now, as ci.yml says: its parts are skipped, and its check passes on that alone.
-OFF = {"macos"}
-PASSES_ON = {system: "skipped" if system in OFF else "success" for system in IN_PARTS}
 
 _spec = importlib.util.spec_from_file_location("ci_changes", SCRIPT)
 ci_changes = importlib.util.module_from_spec(_spec)
@@ -116,11 +113,9 @@ def test_the_required_jobs_keep_their_names_and_always_run():
     assert re.search(r"^    name: test \(macos-latest\)$", jobs["macos"], re.M)
     assert re.search(r"^    name: light main$", jobs["light-main"], re.M)
     # A path filter or a job-level `if` would leave a required check pending; the only `if`s
-    # make each system's check run whatever its parts did, and switch the parts of `OFF` off.
+    # make each system's check run whatever its parts did.
     assert "paths" not in CI.split("\njobs:\n")[0]
-    ifs = ["    if: always()"] * len(IN_PARTS) + ["    if: false"] * len(OFF)
-    assert sorted(re.findall(r"^    if: .*$", CI, re.M)) == sorted(ifs)
-    assert all("\n    if: false\n" in jobs[f"{system}-parts"] for system in OFF)
+    assert re.findall(r"^    if: .*$", CI, re.M) == ["    if: always()"] * len(IN_PARTS)
     assert all("\n    if: always()\n" in jobs[system] for system in IN_PARTS)
 
 
@@ -135,14 +130,12 @@ def test_the_parts_have_names_of_their_own(system):
 @pytest.mark.parametrize("system", IN_PARTS)
 def test_a_system_passes_only_when_every_part_passed(system):
     """`needs.<job>.result` is `success` only when every part of the matrix succeeded; it is
-    `failure`, `cancelled` or `skipped` otherwise, and each of those fails the check. One that is
-    switched off passes on `skipped` alone, and says that nothing was tested."""
+    `failure`, `cancelled` or `skipped` otherwise, and each of those fails the check."""
     jobs = _job_texts(CI)
     assert f"    needs: {system}-parts\n" in jobs[system]
     (step,) = _jobs(CI)[system]
     assert f"RESULT: ${{{{ needs.{system}-parts.result }}}}" in step
-    assert f'[ "$RESULT" = {PASSES_ON[system]} ]' in _run_lines(step)
-    assert ("was not tested there" in step) == (system in OFF)
+    assert '[ "$RESULT" = success ]' in _run_lines(step)
     assert "steps.scope" not in step  # it runs for toolkit-only changes too, and passes then
 
 
@@ -156,7 +149,7 @@ def test_the_check_reads_the_parts_result(system, result, tmp_path):
     done = subprocess.run(
         [bash, str(script)], env={**os.environ, "RESULT": result}, capture_output=True, check=False
     )
-    assert (done.returncode == 0) == (result == PASSES_ON[system])
+    assert (done.returncode == 0) == (result == "success")
 
 
 def _bash() -> str:

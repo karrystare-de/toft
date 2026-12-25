@@ -142,8 +142,7 @@ sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
 CI runs the unit tests in parts, each on a runner of its own: twelve for Windows, nine
 for macOS, five for Linux (`test (windows-latest, part 1 of 12)` and so on). The required checks
 `test (ubuntu-latest)`, `test (windows-latest)` and `test (macos-latest)` pass once every part
-of theirs has passed. (macOS is switched off for now, until the pull requests that were open on
-2026-12-25 are merged: its parts are skipped, and its check only says so.)
+of theirs has passed.
 `--part I/N` (the root `conftest.py`) runs only the test files dealt to part I of N, whole, by
 their stored times in `tests/durations.json`: the longest file first, each to the part with
 the least time so far. Part 1 also runs the checks that are not tests, so it starts with 1% of the
