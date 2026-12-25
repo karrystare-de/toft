@@ -64,9 +64,9 @@ def test_the_readme_s_python_runs(lakes, monkeypatch, capsys):
             built.append(names.get("p"))
         built[-1].save()
         built[-1].run()
-    direct, _, dry, _, document, sliced = printed
+    direct, _, dry, _, document, sliced, renamed = printed
     told = blocks("text")
-    assert (direct, document, sliced) == (told[0], told[2], told[3])
+    assert (direct, document, sliced, renamed) == (told[0], *told[2:])
     assert [line.split()[:3] for line in dry.splitlines()[:4]] == [
         line.split()[:3] for line in told[1].splitlines()[:4]
     ]

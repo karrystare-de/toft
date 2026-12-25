@@ -3076,7 +3076,7 @@
           "name": "notebook.list",
           "help": "List this tenant's running JupyterLab servers (pid, port, URL without its token).",
           "tier": "S0",
-          "does": "keeps",
+          "does": "reads",
           "changes_with": [],
           "in": "main",
           "kit": null,
@@ -4769,63 +4769,12 @@
             "others": []
           },
           "problem": null
-        },
-        {
-          "table": "sales.returns",
-          "mark": "1.2.3",
-          "table_id": "01K00000000000000000000063/returns",
-          "version": 0,
-          "at": "2026-12-22T14:00:00.000+00:00",
-          "operation": "WRITE",
-          "run_id": "01K00000000000000000000067",
-          "outside": false,
-          "version_id": "0000000000000006",
-          "rows": 3,
-          "files": 1,
-          "bytes": 2048,
-          "columns": [
-            "id",
-            "status"
-          ],
-          "more_columns": 0,
-          "note": null,
-          "contract": {
-            "count": 1,
-            "id": "01K00000000000000000000077",
-            "checked_as": "01K00000000000000000000077@0.0000000000000006",
-            "tested": false,
-            "broken": null,
-            "fresh_for_s": null,
-            "others": []
-          },
-          "problem": null
-        },
-        {
-          "table": "personal:mine.budget",
-          "mark": "1.2.3",
-          "table_id": "01K00000000000000000000060/budget",
-          "version": 0,
-          "at": "2026-12-22T14:00:00.000+00:00",
-          "operation": "WRITE",
-          "run_id": "01K00000000000000000000061",
-          "outside": false,
-          "version_id": "0000000000000007",
-          "rows": 1,
-          "files": 1,
-          "bytes": 2048,
-          "columns": [
-            "id",
-            "status"
-          ],
-          "more_columns": 0,
-          "note": null,
-          "contract": {
-            "count": 0
-          },
-          "problem": null
         }
       ],
-      "left": [],
+      "left": [
+        "sales.returns",
+        "personal:mine.budget"
+      ],
       "warnings": []
     },
     "last": {
@@ -12831,11 +12780,208 @@
       "warnings": []
     }
   },
+  "notebooks": {
+    "none": {
+      "server": null,
+      "stopped": false,
+      "warnings": []
+    },
+    "alone": {
+      "session": null,
+      "jobs": [],
+      "more": false,
+      "others": [
+        {
+          "token": "01K00000000000000000000016",
+          "tenant": "acme",
+          "environment": null,
+          "notebook": "load.ipynb",
+          "pid": 1234,
+          "opened_at": "2026-12-22T10:00:00+00:00",
+          "last_call_at": null,
+          "expires_at": "2026-12-23T02:00:00+00:00",
+          "status": "open",
+          "closed_at": null,
+          "opened_by": "notebook",
+          "expired": false,
+          "current": false,
+          "jobs": []
+        },
+        {
+          "token": "01K00000000000000000000001",
+          "tenant": "acme",
+          "environment": "prod",
+          "notebook": null,
+          "pid": 1234,
+          "opened_at": "2026-12-22T10:00:00+00:00",
+          "last_call_at": "2026-12-22T14:00:00+00:00",
+          "expires_at": "2026-12-23T02:00:00+00:00",
+          "status": "open",
+          "closed_at": null,
+          "opened_by": "script",
+          "expired": false,
+          "current": false,
+          "jobs": [
+            {
+              "run_id": "01K00000000000000000000013",
+              "operation": "echo.register",
+              "worker": "running"
+            }
+          ]
+        }
+      ],
+      "more_others": 0,
+      "warnings": []
+    },
+    "running": {
+      "server": {
+        "pid": 1234,
+        "port": 8888,
+        "url": "http://127.0.0.1:8888/lab",
+        "folder": "/home/me/toft/notebooks",
+        "since": "2026-12-22T08:12:00+00:00",
+        "answers": true
+      },
+      "stopped": false,
+      "warnings": []
+    },
+    "silent": {
+      "server": {
+        "pid": 1234,
+        "port": 8888,
+        "url": "http://127.0.0.1:8888/lab",
+        "folder": "/home/me/toft/notebooks",
+        "since": "2026-12-22T08:12:00+00:00",
+        "answers": false
+      },
+      "stopped": false,
+      "warnings": []
+    },
+    "stopped": {
+      "server": null,
+      "stopped": true,
+      "warnings": []
+    },
+    "not_installed": {
+      "error": {
+        "code": "NOT_INSTALLED",
+        "message": "JupyterLab is not installed in main",
+        "hint": "Run: uv sync --extra main --extra notebook"
+      }
+    },
+    "beside": {
+      "session": {
+        "token": "01K00000000000000000000207",
+        "tenant": "acme",
+        "environment": "dev",
+        "notebook": "/home/me/toft/notebooks/q3/orders.ipynb",
+        "pid": 1234,
+        "opened_at": "2026-12-22T10:00:00+00:00",
+        "last_call_at": "2026-12-22T14:00:00+00:00",
+        "expires_at": "2026-12-23T02:00:00+00:00",
+        "status": "open",
+        "closed_at": null,
+        "opened_by": "notebook",
+        "expired": false,
+        "current": false,
+        "jobs": [
+          {
+            "run_id": "01K00000000000000000000210",
+            "operation": "echo.register",
+            "worker": "running"
+          }
+        ]
+      },
+      "jobs": [
+        {
+          "run_id": "01K00000000000000000000210",
+          "operation": "echo.register",
+          "about": null,
+          "status": "running",
+          "started_at": "2026-12-22T14:00:00.000+00:00",
+          "finished_at": null
+        },
+        {
+          "run_id": "01K00000000000000000000209",
+          "operation": "echo.register",
+          "about": null,
+          "status": "cancelled",
+          "started_at": "2026-12-22T14:00:00.000+00:00",
+          "finished_at": "2026-12-22T14:00:07.000+00:00"
+        }
+      ],
+      "more": false,
+      "others": [
+        {
+          "token": "01K00000000000000000000208",
+          "tenant": "acme",
+          "environment": "dev",
+          "notebook": "/home/me/toft/notebooks/load <b>2.ipynb",
+          "pid": 1234,
+          "opened_at": "2026-12-22T10:00:00+00:00",
+          "last_call_at": null,
+          "expires_at": "2026-12-23T02:00:00+00:00",
+          "status": "open",
+          "closed_at": null,
+          "opened_by": "notebook",
+          "expired": false,
+          "current": false,
+          "jobs": [
+            {
+              "run_id": "01K00000000000000000000211",
+              "operation": "echo.register",
+              "worker": "running"
+            }
+          ]
+        },
+        {
+          "token": "01K00000000000000000000016",
+          "tenant": "acme",
+          "environment": null,
+          "notebook": "load.ipynb",
+          "pid": 1234,
+          "opened_at": "2026-12-22T10:00:00+00:00",
+          "last_call_at": null,
+          "expires_at": "2026-12-23T02:00:00+00:00",
+          "status": "open",
+          "closed_at": null,
+          "opened_by": "notebook",
+          "expired": false,
+          "current": false,
+          "jobs": []
+        },
+        {
+          "token": "01K00000000000000000000001",
+          "tenant": "acme",
+          "environment": "prod",
+          "notebook": null,
+          "pid": 1234,
+          "opened_at": "2026-12-22T10:00:00+00:00",
+          "last_call_at": "2026-12-22T14:00:00+00:00",
+          "expires_at": "2026-12-23T02:00:00+00:00",
+          "status": "open",
+          "closed_at": null,
+          "opened_by": "script",
+          "expired": false,
+          "current": false,
+          "jobs": [
+            {
+              "run_id": "01K00000000000000000000013",
+              "operation": "echo.register",
+              "worker": "running"
+            }
+          ]
+        }
+      ],
+      "more_others": 0,
+      "warnings": []
+    }
+  },
   "projects": {
     "list": {
       "projects": [
         {
-          "id": "01K00000000000000000000208",
+          "id": "01K00000000000000000000213",
           "scope": "scn-extract",
           "status": "open",
           "purpose": "Tables by SCN, <b>only new</b> rows",
@@ -12844,7 +12990,7 @@
           "last": {
             "lint": {
               "task": "lint",
-              "run_id": "01K00000000000000000000212",
+              "run_id": "01K00000000000000000000217",
               "operation": "storage.lint",
               "exit_code": 0,
               "finished_at": "2026-12-22T14:00:07.000+00:00",
@@ -12852,7 +12998,7 @@
             },
             "test": {
               "task": "test",
-              "run_id": "01K00000000000000000000215",
+              "run_id": "01K00000000000000000000220",
               "operation": "storage.test",
               "exit_code": 1,
               "finished_at": "2026-12-22T14:00:07.000+00:00",
@@ -12860,7 +13006,7 @@
             }
           },
           "outdated": {
-            "run_id": "01K00000000000000000000213",
+            "run_id": "01K00000000000000000000218",
             "asked_at": "2026-12-22T14:00:00+00:00",
             "packages": [
               {
@@ -12880,7 +13026,7 @@
           "stage": null
         },
         {
-          "id": "01K00000000000000000000210",
+          "id": "01K00000000000000000000215",
           "scope": "torn",
           "status": "open",
           "purpose": null,
@@ -12903,7 +13049,7 @@
           "stage": null
         },
         {
-          "id": "01K00000000000000000000209",
+          "id": "01K00000000000000000000214",
           "scope": "work/rates",
           "status": "open",
           "purpose": null,
@@ -13143,7 +13289,7 @@
       }
     },
     "one": {
-      "id": "01K00000000000000000000208",
+      "id": "01K00000000000000000000213",
       "scope": "scn-extract",
       "status": "open",
       "purpose": "Tables by SCN, <b>only new</b> rows",
@@ -13165,7 +13311,7 @@
         }
       ],
       "outdated": {
-        "run_id": "01K00000000000000000000213",
+        "run_id": "01K00000000000000000000218",
         "asked_at": "2026-12-22T14:00:00+00:00",
         "packages": [
           {
@@ -13211,7 +13357,7 @@
       "last": {
         "lint": {
           "task": "lint",
-          "run_id": "01K00000000000000000000212",
+          "run_id": "01K00000000000000000000217",
           "operation": "storage.lint",
           "exit_code": 0,
           "finished_at": "2026-12-22T14:00:07.000+00:00",
@@ -13219,7 +13365,7 @@
         },
         "test": {
           "task": "test",
-          "run_id": "01K00000000000000000000215",
+          "run_id": "01K00000000000000000000220",
           "operation": "storage.test",
           "exit_code": 1,
           "finished_at": "2026-12-22T14:00:07.000+00:00",
@@ -13273,7 +13419,7 @@
       "warnings": []
     },
     "bare": {
-      "id": "01K00000000000000000000209",
+      "id": "01K00000000000000000000214",
       "scope": "work/rates",
       "status": "open",
       "purpose": null,
@@ -13325,7 +13471,7 @@
       ]
     },
     "torn": {
-      "id": "01K00000000000000000000210",
+      "id": "01K00000000000000000000215",
       "scope": "torn",
       "status": "open",
       "purpose": null,
@@ -13515,7 +13661,7 @@
     "runs": {
       "runs": [
         {
-          "run_id": "01K00000000000000000000215",
+          "run_id": "01K00000000000000000000220",
           "operation": "storage.test",
           "level": "tenant",
           "status": "failed",
@@ -13533,7 +13679,7 @@
           "parent_operation": null
         },
         {
-          "run_id": "01K00000000000000000000214",
+          "run_id": "01K00000000000000000000219",
           "operation": "storage.test",
           "level": "tenant",
           "status": "failed",
@@ -13551,7 +13697,7 @@
           "parent_operation": null
         },
         {
-          "run_id": "01K00000000000000000000213",
+          "run_id": "01K00000000000000000000218",
           "operation": "storage.outdated",
           "level": "tenant",
           "status": "success",
@@ -13569,7 +13715,7 @@
           "parent_operation": null
         },
         {
-          "run_id": "01K00000000000000000000212",
+          "run_id": "01K00000000000000000000217",
           "operation": "storage.lint",
           "level": "tenant",
           "status": "success",
@@ -13587,7 +13733,7 @@
           "parent_operation": null
         },
         {
-          "run_id": "01K00000000000000000000211",
+          "run_id": "01K00000000000000000000216",
           "operation": "storage.approve_secrets",
           "level": "tenant",
           "status": "success",
@@ -13605,7 +13751,7 @@
           "parent_operation": null
         },
         {
-          "run_id": "01K00000000000000000000207",
+          "run_id": "01K00000000000000000000212",
           "operation": "storage.create",
           "level": "tenant",
           "status": "success",
@@ -13629,7 +13775,7 @@
     "reset": {
       "operation": "storage.project_reset",
       "ended": true,
-      "run_id": "01K00000000000000000000216",
+      "run_id": "01K00000000000000000000221",
       "progress": null,
       "can_cancel": false,
       "status": "success",
@@ -13647,7 +13793,7 @@
     "update": {
       "operation": "storage.project_update",
       "ended": true,
-      "run_id": "01K00000000000000000000217",
+      "run_id": "01K00000000000000000000222",
       "progress": null,
       "can_cancel": false,
       "status": "success",
@@ -13680,7 +13826,7 @@
     "failed": {
       "operation": "storage.test",
       "ended": true,
-      "run_id": "01K00000000000000000000215",
+      "run_id": "01K00000000000000000000220",
       "progress": null,
       "can_cancel": false,
       "status": "failed",
@@ -13699,7 +13845,7 @@
     "refused": {
       "operation": "storage.test",
       "ended": true,
-      "run_id": "01K00000000000000000000218",
+      "run_id": "01K00000000000000000000223",
       "progress": null,
       "can_cancel": false,
       "status": "failed",
@@ -14027,7 +14173,7 @@
       "now": {
         "operation": "runtimes.reset",
         "ended": false,
-        "run_id": "01K00000000000000000000219",
+        "run_id": "01K00000000000000000000224",
         "progress": null,
         "can_cancel": false,
         "warnings": []
@@ -14035,8 +14181,8 @@
       "cancel": {
         "error": {
           "code": "NOT_CANCELLABLE",
-          "message": "run 01K00000000000000000000219 (runtimes.reset) can't be cancelled: a runtime that is changed only in part is broken.",
-          "hint": "It ends by itself. Follow it: toft runs log 01K00000000000000000000219"
+          "message": "run 01K00000000000000000000224 (runtimes.reset) can't be cancelled: a runtime that is changed only in part is broken.",
+          "hint": "It ends by itself. Follow it: toft runs log 01K00000000000000000000224"
         }
       }
     }

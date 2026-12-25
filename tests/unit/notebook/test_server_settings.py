@@ -44,6 +44,9 @@ HOSTILE = {
     "IdentityProvider": {"token": ""},
     "PasswordIdentityProvider": {"hashed_password": "argon2:x", "allow_password_change": True},
     "LabApp": {"extension_manager": "pypi"},
+    "AsyncMappingKernelManager": {
+        "kernel_manager_class": "jupyter_client.ioloop.AsyncIOLoopKernelManager"
+    },
 }
 NAMES = ("jupyter_config.json", "jupyter_server_config.json", "jupyter_lab_config.json")
 POINTERS = ("JUPYTER_CONFIG_DIR", "JUPYTER_CONFIG_PATH", "JUPYTER_USE_PROGRAMDATA")
@@ -110,6 +113,7 @@ GUARDED = {
     "identity_provider_class": "jupyter_server.auth.identity.PasswordIdentityProvider",
     "authorizer_class": "jupyter_server.auth.authorizer.AllowAllAuthorizer",
     "contents_manager_class": "toft.notebook.types.jupyterlab.contents.InsideContentsManager",
+    "kernel_manager_class": "toft.notebook.types.jupyterlab.kernels.JobsGoOnKernelManager",
     "hashed_password": "",
     "allow_password_change": False,
     "extension_manager": "readonly",

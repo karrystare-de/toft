@@ -3,7 +3,6 @@
 import { computed, shallowRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel, post } from '../../api'
-import ConfirmBox from '../../components/ConfirmBox.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import { labelOf, pageIn } from '../../levels'
@@ -13,6 +12,7 @@ import { fileName, visible } from '../../text'
 import { startedAt, until, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import { openedBy } from './filters'
+import FinishBox from './FinishBox.vue'
 import RunsTabs from './RunsTabs.vue'
 import type { Session } from './shapes'
 import StartedFrom from './StartedFrom.vue'
@@ -88,13 +88,6 @@ async function finish(): Promise<void> {
       <span>A notebook opens one with <code>toft.init()</code>, a script with <code>with toft.init() as s:</code>.</span>
     </EmptyState>
     <p v-else-if="!failure" class="muted">Asking for the sessions of {{ name }}…</p>
-    <ConfirmBox v-if="asked" over :title="`Finish the session of ${whose(asked)}?`" keep="Keep it open" act="Finish now" @keep="asked = null" @act="finish">
-      <ul>
-        <li>Only a session whose process is gone is finished. One that still runs is left as it is: close it there.</li>
-        <li>{{ asked.jobs.length ? 'Its running jobs go on, and this console holds them.' : 'It has no running job.' }}</li>
-        <li>Its temp scopes are cleared, and the runs it left end as interrupted.</li>
-        <li>It can't be resumed afterwards: the next <code>toft.init()</code> there opens a new one.</li>
-      </ul>
-    </ConfirmBox>
+    <FinishBox v-if="asked" :of="whose(asked)" :jobs="asked.jobs.length" @keep="asked = null" @act="finish" />
   </section>
 </template>

@@ -10,6 +10,8 @@ import { firstLevel, labelOf, loadStart, pageIn, start } from './levels'
 import { type Place, placeOf } from './looking'
 import { usePoll } from './poll'
 import { FIRST } from './screens'
+import { labs } from './screens/notebooks/frames'
+import { LabFrames } from './screens/notebooks/load'
 import { LEFT } from './screens/search/left'
 import LeftOut from './shell/LeftOut.vue'
 import NotAnswered from './shell/NotAnswered.vue'
@@ -122,6 +124,7 @@ async function openPicked(place: Place, where: 'here' | 'tab' | 'beside'): Promi
     <SidePane v-if="start && known && beside" ref="side" :key="beside.level ?? ''" :to="beside" />
     </div>
   </div>
+  <LabFrames v-if="labs.size" />
   <SearchPalette v-if="searching && start" :level="known ? level : null" @close="searching = false" @open="openPicked" />
   <NoticeBar />
   <!-- of which every field is, so that the browser keeps nothing typed in one: tests/fields.test.ts -->

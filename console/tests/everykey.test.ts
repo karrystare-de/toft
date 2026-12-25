@@ -153,6 +153,7 @@ const SAMPLES: Record<string, { at: string; typed?: Record<string, string>; answ
   'projects/:name': { at: 'projects/scn-extract', answers: PROJECTS },
   runtimes: { at: 'runtimes?status=stale', answers: RUNTIMES },
   'runtimes/:name': { at: 'runtimes/dev', answers: RUNTIMES },
+  notebooks: { at: 'notebooks', answers: { '/api/levels/acme/notebooks': REAL.notebooks.running, '/api/levels/acme/notebooks/beside': REAL.notebooks.beside } },
   vault: { at: 'vault?show=look', answers: ofVault },
   'vault/:profile': { at: 'vault/partner', answers: ofVault },
   promote: {

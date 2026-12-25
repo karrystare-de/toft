@@ -11,6 +11,7 @@ import { newRouter } from '../src/router'
 import '../src/screens/designs/pages' // loaded late by the page, and here before any test
 import '../src/screens/initiatives/pages'
 import '../src/screens/library/pages'
+import '../src/screens/notebooks/pages'
 import '../src/screens/pipelines/pages'
 import '../src/screens/projects/pages'
 import '../src/screens/runtimes/pages'
@@ -88,6 +89,8 @@ const NOTHING: Record<string, object> = {
   '/runtimes/count': { runtimes: 0, found: 0, bytes: 0, left: 0 },
   '/runtimes/sizes': { runtimes: {}, store: null, left: 0 },
   '/runs/about': { runs: [], more: false },
+  '/notebooks': { server: null },
+  '/notebooks/beside': { session: null, jobs: [], more: false, others: [], more_others: 0 },
   '/vault': { profiles: [] },
   '/vault/count': { profiles: 0 },
   '/vault/forms': { platforms: [], classification_by_environment: {} },
