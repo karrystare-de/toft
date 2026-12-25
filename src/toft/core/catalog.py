@@ -51,6 +51,7 @@ SYNCHRONOUS = "FULL"
 _NEW = ".new-"
 _LOCK = ".lock"
 _FILES = ("", "-journal", "-wal", "-shm")  # a catalog's file, and what SQLite makes beside it
+_WINDOWS = sys.platform == "win32"
 _NO_LOCKS = os.strerror(errno.ENOLCK)  # the system's name for "files can't be locked here"
 
 type Row = dict[str, Any]
@@ -689,7 +690,7 @@ def _held_to_write(path: Path) -> Iterator[None]:
 
     A file that nobody may write is left to SQLite, which can still read it. POSIX refuses nobody,
     and a handle more would harm there (`_make_private_file`)."""
-    if sys.platform != "win32":
+    if not _WINDOWS:
         yield
         return
     import _winapi  # Windows' own CreateFile, which keeps the Windows error
