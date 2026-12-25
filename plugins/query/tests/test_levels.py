@@ -137,6 +137,17 @@ def test_a_draft_stays_at_its_own_level(s, personal):
     assert ok(personal.dispatch("query.typed", of=ref))["sql"] == "SELECT 1"
 
 
+def test_personal_names_its_new_query_with_the_prefix_too(personal):
+    new = {"sql": "SELECT 1", "name": "orders", "engine": "oracle", "description": "All"}
+    ok(personal.dispatch("query.draft", of="personal:new", **new))
+    (one,) = ok(personal.dispatch("query.drafts"))["drafts"]
+    assert (one["of"], one["name"], one["engine"]) == ("new", "orders", "oracle")
+    told = refused(
+        personal.dispatch("query.draft", of="personal:new", sql="", rev=1), "INVALID_PARAMS"
+    )
+    assert "only a query that is there has `rev`" in told.message
+
+
 def test_a_read_makes_nothing(s):
     assert ok(s.dispatch("query.drafts"))["drafts"] == []
     assert ok(s.dispatch("query.typed", of="new"))["edit"] == 0

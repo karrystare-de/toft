@@ -57,7 +57,7 @@ class Draft(Change):
     def on_handle(self, request: Request[DraftParams]) -> Outcome:
         p = request.params
         of = self.changed(p.of)
-        typed = self.typed(p)
+        typed = self.typed(p, of)
         with QueryCatalog.for_tenant(self.saved.tenant) as catalog:
             query = of_query(catalog, of)
             engine = p.engine
@@ -89,13 +89,14 @@ class Draft(Change):
             return None
         return None if named.personal else self.saved.named.active(named)
 
-    def typed(self, p: DraftParams) -> Typed | None:
-        """What was typed, once it is something a catalog can hold; None to throw the draft away."""
+    def typed(self, p: DraftParams, of: str) -> Typed | None:
+        """What was typed for `of`, once it is something a catalog can hold; None to throw the
+        draft away."""
         config = self.context.config
         assert isinstance(config, QueriesConfig)  # the spec's config_cls
-        others = OF_A_QUERY if p.of == NEW else OF_THE_NEW
+        others = OF_A_QUERY if of == NEW else OF_THE_NEW
         if odd := [name for name in others if getattr(p, name) is not None]:
-            which = "a query that is there" if p.of == NEW else "the new query"
+            which = "a query that is there" if of == NEW else "the new query"
             raise invalid(f"only {which} has `{odd[0]}`", "Leave it out.")
         if p.sql is None:
             return None
