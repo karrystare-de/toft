@@ -5780,7 +5780,8 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
   - The rule of the two writers is docs' ("Knowledge base"), in `toft.dispatch.writing` for both. A save
     says which draft its text was (`base`, `writer`, `number`), and drops that one in its own
     transaction; one that somebody else typed meanwhile stays. The row stays when its text goes, so
-    `edit` only goes up, and a late text brings nothing back.
+    `edit` only goes up, and a late text brings nothing back. A page that closes as it saves sends its
+    text once more, as a later one: what a query of the typed name holds by now is no draft of `new`.
   - A page saves by the query's name, and says which query it is of (`of`, its id). When another one has
     the name by now, the save is `QUERY_REPLACED`: the text stays the draft of the query it was typed
     for, and can be saved as a new one, which drops that draft (`draft`).

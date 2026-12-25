@@ -252,6 +252,18 @@ def test_what_was_typed_is_kept_without_a_run_and_goes_as_it_is_saved(page):
     assert gone.json()["draft"] is False
 
 
+def test_a_new_query_s_text_that_its_page_sent_as_it_closed_is_no_draft_of_the_next(page):
+    at = f"{ACME}queries/new"
+    new = {"sql": ORDERS, "name": "orders", "engine": "sqlite", "description": "", "base": 0}
+    page.post(f"{at}/draft", {**new, "writer": "a", "number": 1})
+    save(page, draft="new", base=1, writer="a", number=2)
+    # the page closed before it had the answer, and what it sent then comes last
+    left = page.post(f"{at}/left", {**new, "writer": "a", "number": 3}).json()
+    assert (left["kept"], left["draft"]) == (True, False)
+    assert page.get(f"{at}/typed").json()["typed"]["sql"] is None
+    assert page.get(ACME + "queries").json()["drafts"] == []
+
+
 def test_a_draft_another_page_wrote_is_not_gone_over(page):
     save(page)
     at = f"{ACME}queries/{of(page)['query']['id']}/draft"

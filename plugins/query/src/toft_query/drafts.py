@@ -20,6 +20,7 @@ does."""
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from os.path import commonprefix
@@ -27,7 +28,7 @@ from os.path import commonprefix
 from toft.contracts import Issue
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.dispatch.named import ranges
+from toft.dispatch.named import NamedArtifact, ranges
 from toft.dispatch.writing import Writing, follows, is_late
 from toft_query.catalog import DraftRow, QueryCatalog, Typed, digest
 from toft_query.credentials import credential_lines, holds_credential, with_credentials
@@ -76,33 +77,62 @@ class LeftOut:
 
 
 def keep(
-    catalog: QueryCatalog, of: str, typed: Typed | None, sent: Writing, engine: str | None
+    catalog: QueryCatalog,
+    of: str,
+    typed: Typed | None,
+    sent: Writing,
+    engine: str | None,
+    called: Callable[[str], NamedArtifact | None],
 ) -> Kept:
     """Make `typed` the draft, or drop the one there is (None), by the rules above. `engine` is
-    what its SQL is read as."""
+    what its SQL is read as; `called` gives the active query of a name."""
     rest, left_out = (None, None) if typed is None else _without_credentials(typed, engine)
-    with catalog.transaction():
-        row = catalog.draft(of)
-        whole = left_out is not None and _came_whole(row.typed, typed, engine)
-        refused = left_out is not None and (rest is None or _nothing_left(of, rest, whole))
-        if rest is not None and _is_nothing_new(catalog, of, rest):
-            rest = None
-        same = not refused and row.typed == rest
-        if is_late(sent, row):
-            return Kept(row, late=True, kept=same, left_out=left_out if same else None)
-        if row.typed is not None and not (same or follows(sent, row) or sent.base == row.edit):
-            raise _stale(row)
-        if refused:
-            _put(catalog, row, row.typed if whole else None, sent)
-        elif not same or follows(sent, row) or row.typed is None:
-            _put(catalog, row, rest, sent)
-        now = catalog.draft(of)
-    went = row.typed is not None and now.typed != row.typed
+    looked: set[str] = set()  # the queries that hold the text of a new one, when it was asked
+    is_saved = False  # as one of them, under its name
+    while True:
+        with catalog.transaction():
+            holders = _holders(catalog, of, rest)
+            if holders <= looked:
+                done, went = _change(catalog, of, typed, rest, left_out, sent, engine, is_saved)
+                break
+        # names are another catalog's, and no call is made in a transaction
+        looked, is_saved = holders, _is_that_one(rest, holders, called)
     if went and left_out is not None:
         catalog.empty_log()  # it is overwritten in the file, and the log still has it
-    if refused:
+    if done is None:
         raise _credential(went)
-    return Kept(now, left_out=left_out)
+    return done
+
+
+def _change(
+    catalog: QueryCatalog,
+    of: str,
+    typed: Typed | None,
+    rest: Typed | None,
+    left_out: LeftOut | None,
+    sent: Writing,
+    engine: str | None,
+    is_saved: bool,
+) -> tuple[Kept | None, bool]:
+    """Do it, in a transaction: what became of the text, None when it is refused, and whether the
+    text of before went."""
+    row = catalog.draft(of)
+    whole = left_out is not None and _came_whole(row.typed, typed, engine)
+    refused = left_out is not None and (rest is None or _nothing_left(of, rest, whole))
+    if rest is not None and (is_saved or _is_nothing_new(catalog, of, rest)):
+        rest = None
+    same = not refused and row.typed == rest
+    if is_late(sent, row):
+        return Kept(row, late=True, kept=same, left_out=left_out if same else None), False
+    if row.typed is not None and not (same or follows(sent, row) or sent.base == row.edit):
+        raise _stale(row)
+    if refused:
+        _put(catalog, row, row.typed if whole else None, sent)
+    elif not same or follows(sent, row) or row.typed is None:
+        _put(catalog, row, rest, sent)
+    now = catalog.draft(of)
+    went = row.typed is not None and now.typed != row.typed
+    return None if refused else Kept(now, left_out=left_out), went
 
 
 def saved_as(catalog: QueryCatalog, of: str, sql: str, sent: Writing) -> None:
@@ -147,8 +177,30 @@ def _is_nothing_new(catalog: QueryCatalog, of: str, typed: Typed) -> bool:
         said = (typed.sql, typed.name, typed.description)
         return not any(text and text.strip() for text in said)
     query = catalog.entry(of)
-    held = catalog.holding(of, digest(typed.sql.encode("utf-8")))
+    held = catalog.holding(of, _digest(typed))
     return query is not None and held is not None and held.rev in (query.latest, typed.after)
+
+
+def _holders(catalog: QueryCatalog, of: str, typed: Typed | None) -> set[str]:
+    """The queries that a new one's text may be saved as by now: a page that closes as it saves one
+    sends the text once more, and that may come after the save."""
+    if of != NEW or typed is None or not typed.name:
+        return set()
+    return catalog.saved_with(_digest(typed), typed.engine)
+
+
+def _is_that_one(
+    typed: Typed | None, holders: set[str], called: Callable[[str], NamedArtifact | None]
+) -> bool:
+    """Whether the query of the typed name is one of `holders`, and nothing more was said of it."""
+    one = called(typed.name) if typed is not None and typed.name else None
+    if typed is None or one is None or one.id not in holders:
+        return False
+    return (typed.description or "").strip() in ("", one.description)
+
+
+def _digest(typed: Typed) -> str:
+    return digest(typed.sql.encode("utf-8"))
 
 
 def _without_credentials(typed: Typed, engine: str | None) -> tuple[Typed | None, LeftOut | None]:

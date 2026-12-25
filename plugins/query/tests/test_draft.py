@@ -307,6 +307,58 @@ def test_the_first_save_drops_the_new_query_s_draft_and_no_other_does(s, orders)
     assert typed(s, ok(s.dispatch("query.show", name="returns"))["id"])["sql"] is None
 
 
+NEW_TEXT = {"of": "new", "name": "returns", "engine": "sqlite", "writer": "a"}
+
+
+def test_what_was_saved_is_no_draft_when_it_comes_once_more_after_the_save(s):
+    """A page that closes as it saves sends its text again: as a later one, which may come last."""
+    keep(s, sql=EDIT, number=1, **NEW_TEXT)
+    id_ = save(s, "returns", EDIT, after=0, draft="new", writer="a", number=2)["id"]
+    closing = keep(s, sql=EDIT, description="", number=3, **{**NEW_TEXT, "name": " returns "})
+    assert (closing["kept"], closing["draft"]) == (True, False)
+    assert drafts(s) == []
+    # so the next new query begins empty, and saves
+    assert typed(s, "new")["sql"] is None
+    save(s, "other", "SELECT 7", after=0, draft="new", writer="a", number=4)
+    # an Undo of the first save archives the query, and then this text is the draft again
+    status(s, id_, "archived")
+    assert keep(s, sql=EDIT, number=5, **NEW_TEXT)["draft"] is True
+
+
+def test_it_is_none_too_when_it_is_saved_as_its_name_is_looked_up(s, monkeypatch):
+    save(s, "other", EDIT)  # it holds the same text, so names are looked up
+    act_before(
+        monkeypatch,
+        NamedArtifacts,
+        "active",
+        lambda: act_before(
+            monkeypatch,
+            QueryCatalog,
+            "transaction",
+            lambda: save(s, "returns", EDIT, after=0, draft="new", writer="a", number=1),
+        ),
+    )
+    assert keep(s, sql=EDIT, number=2, **NEW_TEXT)["draft"] is False
+    assert drafts(s) == []
+
+
+@pytest.mark.parametrize(
+    "more",
+    [
+        {"name": "other"},
+        {"name": "no name of a query: \\"},
+        {"name": None},
+        {"engine": "oracle"},
+        {"description": "What came back."},
+        {"sql": f"{EDIT} LIMIT 5"},
+    ],
+)
+def test_a_new_query_that_says_more_than_the_saved_one_is_a_draft(s, more):
+    save(s, "returns", EDIT)
+    save(s, "other", "SELECT 7")
+    assert keep(s, **{**NEW_TEXT, "sql": EDIT, "number": 1, **more})["draft"] is True
+
+
 @pytest.mark.parametrize(
     ("sql", "more", "code"),
     [

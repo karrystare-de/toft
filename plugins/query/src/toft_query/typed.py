@@ -66,7 +66,7 @@ class Draft(Change):
                 if typed is not None:
                     after = p.after or query.latest
                     typed = Typed(sql=typed.sql, after=after, rev=p.rev or after)
-            done = keep(catalog, of, typed, p, engine)
+            done = keep(catalog, of, typed, p, engine, self.called)
         report: Report = {
             "of": of,
             "kept": done.kept,
@@ -80,6 +80,14 @@ class Draft(Change):
             report["left_out"] = {"lines": list(out.lines), "texts": list(out.texts)}
             warnings.append(out.issue)
         return Outcome(report=report, warnings=tuple(warnings))
+
+    def called(self, name: str) -> NamedArtifact | None:
+        """The active query of this level that `name` names, if it is a name at all."""
+        try:
+            named = self.saved.name(name.strip())  # as the console saves it
+        except HandlerError:
+            return None
+        return None if named.personal else self.saved.named.active(named)
 
     def typed(self, p: DraftParams) -> Typed | None:
         """What was typed, once it is something a catalog can hold; None to throw the draft away."""

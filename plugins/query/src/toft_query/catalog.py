@@ -260,6 +260,15 @@ class QueryCatalog(IndexedCatalog):
             row=RevisionRow,
         )
 
+    def saved_with(self, sha256: str, engine: str | None) -> set[str]:
+        """The ids of the queries, for `engine` when it is given, that hold the text of `sha256`."""
+        rows = self.query(
+            "SELECT query_id FROM revisions JOIN queries ON id = query_id"
+            " WHERE sha256 = ? AND engine = coalesce(?, engine)",
+            (sha256, engine),
+        )
+        return {row["query_id"] for row in rows}
+
     def revisions(self, query_id: str, limit: int) -> list[RevisionRow]:
         """A query's revisions, the newest first, up to `limit`."""
         return self.query(
