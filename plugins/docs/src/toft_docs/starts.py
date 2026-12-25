@@ -312,10 +312,6 @@ class Starting:
         )
         if done.ok:
             self.hold(package=True)
-            its = done.report
-            titles = [one["title"] for one in (*its["personal"], *its["personal_left_out"])]
-            # a warning may name a copy, which has the title it was made of
-            self.documents.unsaid(*titles, *(one["path"].split("/", 2)[2] for one in its["files"]))
             gone = len(self.plan.bring) - len(bring)
             return (*done.warnings, *([not_linked(gone, name)] if gone else []))
         again = f"Write it with toft storage context {name}"
