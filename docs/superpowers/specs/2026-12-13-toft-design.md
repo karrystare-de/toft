@@ -7640,12 +7640,51 @@ criteria of the tickets that were still open.
   drafts on the server two seconds after the last letter, until they are saved or thrown away. A SQL
   text that holds a credential is not kept, and the page says so.
 - **Undo reaches back** over the last ten changes of this console, for the hour that toft can undo them.
-  *(call, ticket 118)* The list is the page's own, in its memory: what it changed in any level, with how
-  each is taken back. To it come the changes that the modules themselves keep, of the level the page is
-  in and made by a console (`<module>.undoable`, hidden, beside each `<module>.undo`), so another tab, a
-  reload and a restarted console go on where the last one was. What was made in a terminal is undone on
-  its run's page, by no key. A notice names the level of a change when it is not the page's. In a text field
-  Alt+Z takes back only what a notice offers, as UniKey users press it while they type.
+  *(call, ticket 118)* One rule holds for it all: **a press is about the newest change, and it takes back
+  that very thing as it was left, or nothing, and says so.** Never an older change without a word, and
+  never another thing that has the same name by now.
+  - **A change** is a call that a page of a console made or started, that ended well, and whose operation
+    changes something: what its own page says it does (`does`), so a query that is run is none. Left out
+    are dry runs, calls that say they changed nothing, what the console did by itself (it empties the
+    trash), and undos. Run history has them, so another tab, a reload and a console that was started again
+    know the same ones. What is done on a page alone, and is no call, is a change of that page too: an
+    edit that was thrown away, a copy changed in Promote.
+  - **Which count.** In a level: all of that level's, whichever tab made them, and what this tab made
+    anywhere. Elsewhere only this tab's own. What was made in a terminal is undone on its run's page, by
+    no key. They go by when they ended, the newest first.
+  - **What can't be taken back is said first.** When something newer than the change that a press would
+    take back can't be, that press changes nothing: one notice names what is newer (two by name, then how
+    many more) and what the next press takes back, and that press does it.
+  - **What takes one back.** A module that keeps what its changes replaced says so (`<module>.undoable`,
+    hidden, beside each `<module>.undo`). Of the others the console itself remembers, by the call's run,
+    the thing as it was and as the call left it: its id, name, status and content (of a long text its
+    checksum), and one table (`console/backs.py`) says which call puts back what was. So is taken back: a
+    document or library file that was made, renamed, changed in kind, field or source, archived, deleted or
+    restored; an earlier version of it, and an earlier revision of a query, that was made the latest again;
+    a query's name; a saved view; a table's note and contract; a preset, where the one it replaced comes
+    back; a tenant that was archived or brought back; a backup that was just made.
+  - **What is asked before it.** The console reads the thing again right before, by its id, and refuses
+    with `CHANGED_SINCE` when what the change changed is no longer as it left it. When taking it back puts
+    the whole thing away, all of it must be so: a document that was written in since stays. Where the
+    operation itself takes what it replaces (a note, a contract), it is given that too. After an undo, what
+    it brought back counts as what the change before it left, so two changes of one thing go back one
+    after the other.
+  - **An undo is no change to go back through.** `<module>.undo` is told by its name, and any other call
+    that takes one back by the console's memory.
+  - **An end, or tried again.** Some refusals are an end: `CHANGED_SINCE` and its kin, which the server
+    lists and says with the refusal (`over`). The change is let go then, and the next press is about the
+    one before it. After any other refusal (`CATALOG_BUSY`) the next press tries the same change again.
+    When the level's changes can't be read, the press says that it can't tell, and changes nothing.
+  - **One at a time.** "Undoing …" shows at once. A press waits for what is still being sent, and for the
+    undo before it, and says so. One that was made before a refusal or a question could be read does
+    nothing more.
+  - **What does not outlive what.** A reload loses what was done on the page alone, and that several calls
+    were one change (five files that were added together go back one by one). A console that is started
+    again also forgets what it remembered: those changes are then named and not taken back, and a call
+    that took one back counts as a change of its own.
+  - In a text field Alt+Z takes back only what a notice offers, as UniKey users press it while they type.
+    In Global, and in a level that is not the change's, a notice says its operation, level and time, and
+    no name of a tag, document or file.
 - **One rule for finding words,** in every index, filter and highlight: no marks, `đ` as `d`, any
   case, words in any order. What has the marks as they were typed comes first.
 - **A Scratch page for each level** (screen 21) holds SQL that has no name: several statements in one
