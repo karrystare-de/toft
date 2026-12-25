@@ -3,7 +3,7 @@
 // or clears it. A change takes the place of the contract that shows here and of no other, and its
 // Undo brings that one back.
 import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef } from 'vue'
-import { Failure, failureOf, type Issue } from '../../api'
+import { failureOf } from '../../api'
 import { useOneAtATime, useRefused } from '../../changes'
 import ConfirmBox from '../../components/ConfirmBox.vue'
 import DataGrid from '../../components/DataGrid.vue'
@@ -119,11 +119,6 @@ const cannotCheck = computed(() => {
 })
 const checkButton = useTemplateRef('checkButton')
 followLost(running, () => checkButton.value)
-const whole = (sample: Verdict['sample']) => async (row: number, column: number): Promise<string> => {
-  const cell = sample.rows[row]?.[column]
-  if (cell == null) throw new Failure({ code: 'NO_CELL', message: 'the page has no such cell' } satisfies Issue)
-  return cell
-}
 const columnsOf = (sample: Verdict['sample']) => sample.columns.map((name) => ({ name, type: '', kind: 'text' }))
 const said = computed(() => {
   if (verdicts.value) return `Checked ${startedAt(kept.value?.at)} at version ${now.value?.version}.`
@@ -171,7 +166,7 @@ const said = computed(() => {
       </div>
       <section v-for="one in samples" :key="one.place" class="card" :aria-label="`Rows that break rule ${one.place}`">
         <h2>Rows that break rule {{ one.place }} <span class="count">{{ one.violations !== null && one.violations > one.sample.rows.length ? `the first ${one.sample.rows.length} of ${number(one.violations)}` : number(one.sample.rows.length) }}</span></h2>
-        <DataGrid :label="`Rows that break rule ${one.place}`" :columns="columnsOf(one.sample)" :rows="one.sample.rows" :whole="whole(one.sample)" />
+        <DataGrid :label="`Rows that break rule ${one.place}`" :columns="columnsOf(one.sample)" :rows="one.sample.rows" />
         <p class="muted small">Shown here only: run history keeps the counts, never the rows.</p>
       </section>
       <p class="muted small">An <b>error</b> rule refuses the whole write; a <b>warn</b> rule lets it through with a warning.</p>

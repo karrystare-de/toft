@@ -48,7 +48,9 @@ from toft_pipeline.values import list_column
 if TYPE_CHECKING:
     import pyarrow as pa
 
-SAMPLE_CHARS = 200  # the most a sample row's value shows of a long text or list
+# the most a sample row's value shows of a long text or list; the console's page tells by it, and by
+# the "…" of `_short`, that the value is cut (`SAMPLE_CHARS` in toft.console.screens.verdicts)
+SAMPLE_CHARS = 200
 IN_MAIN_OR_A_RUNTIME = (
     "Main gets it with the `main` extra: uv sync --extra main (in a checkout: "
     "uv sync --all-packages --extra all); a runtime with the `pipeline` feature "

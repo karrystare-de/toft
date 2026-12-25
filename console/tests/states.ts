@@ -103,7 +103,7 @@ function stale(): Answers {
     return said409(QUERIES.typed.stale)
   } })
 }
-const rows: Answers = query({ [`POST ${AT}/query/orders/rows`]: { ...QUERIES.begun, started: 'C' }, [`${AT}/cursors/C`]: QUERIES.rows.opened, [`${AT}/cursors/C/cell`]: QUERIES.cell, [`POST ${AT}/queries/binds`]: { binds: ['region'] } })
+const rows: Answers = query({ [`POST ${AT}/query/orders/rows`]: { ...QUERIES.begun, started: 'C' }, [`${AT}/cursors/C`]: QUERIES.rows.opened, [`POST ${AT}/cursors/C/cells`]: QUERIES.cells, [`POST ${AT}/queries/binds`]: { binds: ['region'] } })
 async function ran(page: ShownPage): Promise<void> {
   await page.fill(':region', 'EU')
   await page.press('Ctrl+Enter')
@@ -191,6 +191,8 @@ export const FURTHER: State[] = [
     await later(12_000)
   } },
   { name: 'the rows of a query', address: '/l/acme/queries/orders', answers: rows, go: ran },
+  { name: 'rows that are sorted', address: '/l/acme/queries/orders', answers: rows, go: async (page) => { await ran(page); await page.click(page.the('[role=columnheader]', 'region')) } },
+  { name: 'a word that is looked for in the rows', address: '/l/acme/queries/orders', answers: rows, go: async (page) => { await ran(page); page.the('[role=grid]', '').focus(); await page.press('Ctrl+F'); await page.fill('Find in the rows that came', 'EU') } },
   { name: 'the whole of a value', address: '/l/acme/queries/orders', answers: rows, go: async (page) => { await ran(page); page.the('[role=grid]', '').focus(); for (const keys of ['ArrowDown', 'ArrowRight', 'ArrowRight', 'Enter']) await page.press(keys) } },
   { name: 'a runtime while nothing runs', address: '/l/acme/runtimes/dev', answers: { ...SAMPLES['runtimes/:name']?.answers, [`${AT}/runs/about`]: { runs: [], more: false } }, go: () => undefined },
   { name: 'a line to carry over', address: '/l/acme/daily', answers: { ...SAMPLES.daily?.answers, [`${AT}/daily`]: REAL.daily.offered, [`POST ${AT}/daily/carry`]: () => ({ ...REAL.daily.carried, ...undoneBy() }) }, go: () => undefined },
@@ -210,7 +212,7 @@ export const FURTHER: State[] = [
 /** Each part of a page that takes keys itself (`usePartKeys`): its name, a state that has it, and where
  * the focus goes in it; none where it has the focus already. */
 export const PARTS: [name: string, state: string, box: string][] = [
-  ['In the rows', 'the rows of a query', '[role=grid]'], ['In the graph', 'graph', '.graph'], ['On the board', 'tasks', '.board a'], ['On the board', 'a card that is picked up with the keys', ''],
+  ['In the rows', 'the rows of a query', '[role=grid]'], ['In the rows', 'a word that is looked for in the rows', ''], ['In the graph', 'graph', '.graph'], ['On the board', 'tasks', '.board a'], ['On the board', 'a card that is picked up with the keys', ''],
   ['In the diagram', 'pipelines/:name', '.steps-box button[tabindex="0"]'], ['In the SQL', 'queries/:name', '.sql'], ['In the text', 'documents/:id', '.editor'],
   ['In the list', 'what supersedes an artifact', '[role=combobox]'], ['In the list', 'Ctrl+K', ''],
 ]

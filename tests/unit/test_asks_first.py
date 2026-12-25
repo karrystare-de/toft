@@ -37,6 +37,7 @@ NEEDS_NO_QUESTION = {
     "artifacts.unlink": UNDONE,
     "artifacts.untag": UNDONE,
     "backup.create": MAKES,
+    "dataset.download": MAKES,
     "dataset.restore": MAKES,
     "dataset.write": "it needs rows, so a form never runs it; a version of the table is kept",
     "db.download": MAKES,

@@ -3,6 +3,7 @@ save is one, and rows come from a cursor whose rows, bound values and SQL go now
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 import time
@@ -25,6 +26,7 @@ from .conftest import Browser, failed, make_tenants, over_own_sessions
 from .test_backups_screen import PASSPHRASE, back_up, call
 
 ACME = "/api/levels/acme/"
+CONSOLE_TESTS = Path(__file__).parents[3] / "console" / "tests"
 WAIT_S = 30
 ORDERS = "SELECT id, region, amount FROM orders WHERE region = :region ORDER BY id"
 LINE = {"engine": "sqlite", "rev": 1, "description": None, "tags": [], "updated": "2026-12-18",
@@ -195,6 +197,45 @@ def runs(page: Browser) -> list[dict[str, Any]]:
 
 
 EU = [("region", "text", "EU")]
+
+# what is typed for a bind, and its JSON in the form of "Save all rows": the page's own test reads
+# the same table (`console/tests/binds.test.ts`)
+TYPED = json.loads((CONSOLE_TESTS / "binds.json").read_text(encoding="utf-8"))
+SENT_AS = {"date": "text", "empty": "text"}  # `sent` in the page's binds.ts
+
+
+@pytest.mark.parametrize(("kind", "typed", "as_json"), TYPED)
+def test_a_value_is_the_same_for_a_run_and_for_saving_all_its_rows(kind, typed, as_json):
+    sent = {"name": "a", "kind": SENT_AS.get(kind, kind), "value": typed}
+    values, problems = queries._values([sent])
+    again = json.loads(as_json)
+    # by repr: 1.0 is no 1, and -0.0 no 0.0
+    assert not problems and repr(values["a"]) == repr(again)
+
+
+def test_save_all_rows_of_a_run_writes_them_with_its_values_and_keeps_none(page, orders):
+    """The call that the page's form makes: `db.download` with the run's own SQL and values."""
+    with inline_session("acme") as s:
+        s.dispatch("storage.create", scope="out", kind="folder").raise_for_error()
+        folder = Path(s.dispatch("storage.path", scope="out").report["path"])
+    save(page)
+    sql = ORDERS.replace(":region", ":region AND id < :below")
+    params = {"profile": "local", "sql": sql, "to_scope": "out", "to_name": "orders.csv",
+              "format": "csv", "binds": f'{{"region":"EU","below":{2**53 + 11}}}'}  # fmt: skip
+    start = f"{ACME}commands/db.download/start"
+    begun = page.post(start, {"params": params, "once": "s"}).json()
+    assert (begun["problems"], begun["asks"]) == ([], [])
+    until = time.monotonic() + WAIT_S
+    while not (now := page.get(f"{ACME}started/{begun['started']}").json())["ended"]:
+        assert time.monotonic() < until, now
+        time.sleep(0.01)
+    assert now["status"] == "success", now
+    lines = (folder / "orders.csv").read_text(encoding="utf-8").splitlines()
+    assert [line.split(",")[0] for line in lines[1:]] == [str(2**53 + n) for n in (2, 4, 6, 8, 10)]
+    kept = json.dumps(runs(page))
+    assert str(2**53 + 11) not in kept and "EU" not in kept
+    asked = page.post(start, {"params": {**params, "profile": "shop-prod"}, "once": "p"}).json()
+    assert asked["started"] is None and "production" in asked["asks"][0]
 
 
 def test_a_query_is_saved_shown_compared_and_renamed(page):
@@ -474,16 +515,25 @@ def test_a_reason_or_a_place_that_is_none_is_refused(page):
     assert page.post(f"{at}/end", {"why": "done"}).error["code"] == "INVALID_REQUEST"
     assert page.post(f"{at}/next", {"after": "x"}).error["code"] == "INVALID_REQUEST"
     assert page.get(f"{at}?have=-1").error["code"] == "INVALID_REQUEST"
-    assert page.get(f"{at}/cell?batch=1&row=0&column=0").error["code"] == "CELL_NOT_KEPT"
+    for none in (None, {}, [[1, 0]], [[1, 0, "x"]], [[1, 0, 0, 0]], ["100"], [[1, 0, -1]]):
+        assert page.post(f"{at}/cells", {"cells": none}).error["code"] == "INVALID_REQUEST"
 
 
-def test_a_cut_cell_is_read_whole(page):
-    save(page, sql="SELECT printf('%.*c', 5000, 'x') AS long")
+def test_cut_cells_are_read_whole_all_at_once_or_none_of_them(page):
+    sql = "SELECT 1 AS n, printf('%.*c', 5000, 'x') AS a, printf('%.*c', 4000, 'y') AS b"
+    save(page, sql=sql)
     cursor = run(page)["started"]
-    cell = when(page, cursor, "ended")["batch"]["rows"][0][0]
-    assert cell["size"] == 5000 and len(cell["cut"]) < 1000
-    whole = page.get(f"{ACME}cursors/{cursor}/cell?batch=1&row=0&column=0").json()["text"]
-    assert whole == "x" * 5000
+    row = when(page, cursor, "ended")["batch"]["rows"][0]
+    before = [run["run_id"] for run in runs(page)]
+    assert row[1]["size"] == 5000 and len(row[1]["cut"]) < 1000
+    at = f"{ACME}cursors/{cursor}/cells"
+    whole = page.post(at, {"cells": [[1, 0, 2], [1, 0, 1]]}).json()["texts"]
+    assert whole == ["y" * 4000, "x" * 5000]  # in the order they were asked for
+    of_two = [[1, 0, 1], [1, 0, 0]]
+    for cells, words in (([[1, 0, 0]], "of this cell"), (of_two, "of 1 of these 2")):
+        refused = page.post(at, {"cells": cells}).error
+        assert refused["code"] == "CELL_NOT_KEPT" and words in refused["message"]
+    assert [run["run_id"] for run in runs(page)] == before  # to read them is no run
 
 
 def test_a_busy_level_holds_back_no_cursor(page, monkeypatch):
@@ -500,6 +550,8 @@ def test_a_busy_level_holds_back_no_cursor(page, monkeypatch):
     monkeypatch.setattr(Levels, "look", busy)
     assert page.post(f"{ACME}cursors/{cursor}/next", {"after": 1}).status == 200
     assert when(page, cursor, "open", have=1)["rows"] == 100
+    none_cut = page.post(f"{ACME}cursors/{cursor}/cells", {"cells": [[1, 0, 0]]})
+    assert none_cut.error["code"] == "CELL_NOT_KEPT"
     assert page.post(f"{ACME}cursors/{cursor}/end", {"why": "closed"}).status == 200
     assert when(page, cursor, "ended")["how"] == "closed"
 
