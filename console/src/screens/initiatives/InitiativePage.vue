@@ -20,7 +20,7 @@ import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import TagsRow from '../artifacts/TagsRow.vue'
 import CallBox from '../search/CallBox.vue'
-import { isClosed, isPersonals, saidOfNew, saidOfStatus as saidOfTasks, type StatusSet as TasksSet, type Updated } from '../tasks/tasks'
+import { type Added, isClosed, isPersonals, saidOfAdded, saidOfStatus as saidOfTasks, type StatusSet as TasksSet } from '../tasks/tasks'
 import {
   days, fixedAt, type Linked, nameOf, NAMES, quoted, saidOfLink, saidOfStatus, saidOfUnlink, type Status, STATUSES, type StatusSet, type TaskLine, type Whole,
 } from './initiatives'
@@ -60,9 +60,9 @@ const setStatus = (to: Status) => change<StatusSet>(at('status'), { status: to }
 const toggle = (task: TaskLine) =>
   change<TasksSet>(['tasks', 'status'], { status: isClosed(task) ? 'open' : 'done', tasks: [task.id] }, (answer) => saidOfTasks(answer, today.value))
 /** One that is refused is named: its reader may have left the field it would come back to. */
-const add = (text: string) => inTurn<Updated>(
-  ['tasks', 'create'], { title: text, initiative: one.value?.id }, (answer) => saidOfNew(answer, today.value),
-  (failure) => tellFailure({ ...failure, message: `${quoted(text)} was not added: ${failure.message}` }),
+const add = (line: string, keep: string[]) => inTurn<Added>(
+  ['tasks', 'add'], { line, keep, initiative: one.value?.id }, (answer) => saidOfAdded(answer, today.value),
+  (failure) => tellFailure({ ...failure, message: `${quoted(line)} was not added: ${failure.message}` }),
 )
 const link = (thing: { id: string }) => change<Linked>(at('link'), { things: [thing.id] }, saidOfLink)
 const unlink = (thing: { id: string }) => change<Linked>(at('unlink'), { things: [thing.id] }, saidOfUnlink)

@@ -38,6 +38,8 @@ export interface Task extends Known {
   initiative_ids: string[]
   tags: string[]
   closed_at: string | null
+  /** It grows with each change of the task: what the page saw of it. */
+  edit: number
   level: string
   read_only: boolean
 }
@@ -67,20 +69,36 @@ export interface Whole extends Known {
   updated_at: string
   description: string
 }
-/** What a change of status says, and what a dry run says it would. */
-export interface StatusSet {
-  status: Status
+/** What a change to many says, and what a dry run says it would. */
+interface ManySet<Line> {
   changed: number
   unchanged: number
-  made: number
-  tasks: {
-    id: string; title: string; was: Status; status: Status; changes: boolean
-    next_id: string | null; next_due: string | null; subtasks_open: number
-  }[]
+  /** How many it leaves as they are; `why` says so of each. */
+  left: number
+  tasks: (Line & { id: string; title: string | null; changes: boolean; why: string | null })[]
   undo?: string | null
 }
+export interface StatusSet extends ManySet<{ was: Status; status: Status; next_id: string | null; next_due: string | null; subtasks_open: number }> {
+  status: Status
+  made: number
+}
+/** `due`: the day that was asked for; a task that repeats goes to its rule's first one from then on. */
+export interface DueSet extends ManySet<{ was: string | null; due: string | null; repeats: string | null }> { due: string | null }
+export interface PrioritySet extends ManySet<{ was: Priority; priority: Priority }> { priority: Priority }
+export type AnySet = StatusSet | DueSet | PrioritySet
+/** What many tasks can be given at once, as the server calls it. */
+export type What = 'status' | 'due' | 'priority'
+/** The tasks a change is for, as the reader saw each (its `edit`). */
+export type Seen = Record<string, number>
+
+/** What is read off the end of a line, as it was typed (`words`), and what it says: a day as
+ * `2026-12-25`. */
+export interface Read { what: 'day' | 'priority' | 'tag'; words: string; value: string }
+export interface LineRead { title: string; read: Read[] }
+export interface Added { title: string; due: string | null; priority: Priority; tags: string[]; undo?: string | null }
 export interface Updated { title: string; due: string | null; repeats: string | null; undo?: string | null }
 
+export const MOST = 500 // tasks that one change takes
 export const many = (n: number, one: string, more = `${one}s`): string => `${n.toLocaleString('en')} ${n === 1 ? one : more}`
 /** Whether it is one of personal's, read from a tenant: its id says so. That it is `read_only` does
  * not: so is each of an archived tenant's own. */
@@ -135,12 +153,18 @@ const LATELY = 7 // days
 export const isLately = ({ closed_at }: Task, now = new Date()): boolean =>
   !closed_at || now.getTime() - Date.parse(closed_at) <= LATELY * 86_400_000
 
+/** What one thing that was read off a line comes to. */
+export function saidOfRead({ what, value }: Read, today: string): string {
+  if (what === 'day') return `Due ${near(value, today)}`
+  return what === 'tag' ? `#${value}` : `${value[0]?.toUpperCase()}${value.slice(1)} priority`
+}
+
 const quoted = (title: string) => `“${visible(title.replace(/^personal:/, ''))}”`
 /** What a change of status came to: what it made, and what it left open. */
 export function saidOfStatus({ status, made, tasks }: StatusSet, today: string): string {
   const changed = tasks.filter((task) => task.changes)
   const [task] = changed
-  if (!task) return ''
+  if (!task) return NONE_CHANGED
   const by = '(work.set_status).'
   if (changed.length > 1) {
     const next = made ? ` ${made} of them ${made === 1 ? 'repeats: its next one is' : 'repeat: their next ones are'} made` : ''
@@ -148,10 +172,65 @@ export function saidOfStatus({ status, made, tasks }: StatusSet, today: string):
   }
   const next = task.next_due ? `. The next one is due ${near(task.next_due, today)}` : ''
   const left = task.subtasks_open ? `. ${many(task.subtasks_open, 'subtask is', 'subtasks are')} still open` : ''
-  return `${quoted(task.title)} is ${lower(status)}${next}${left} ${by}`
+  return `${quoted(task.title ?? '')} is ${lower(status)}${next}${left} ${by}`
+}
+/** What a day or a priority for many came to; a task that repeats may have got another day. */
+function saidOfDue({ due, tasks }: DueSet, today: string): string {
+  const changed = tasks.filter((task) => task.changes)
+  const same = changed.filter((task) => task.due === due)
+  const by = '(work.set_due).'
+  const [one] = changed
+  if (!one) return NONE_CHANGED
+  if (changed.length === 1) {
+    const rule = same.length ? '' : `, as it repeats ${one.repeats}`
+    return `${quoted(one.title ?? '')} ${one.due ? `is due ${near(one.due, today)}${rule}` : 'has no due date now'} ${by}`
+  }
+  if (!due) return `${many(changed.length, 'task')} have no due date now ${by}`
+  const others = changed.length - same.length
+  const theirs = others ? `${many(others, 'repeating task is', 'repeating tasks are')} on the next day of ${others === 1 ? 'its' : 'their'} rule` : ''
+  const those = same.length ? `${many(same.length, 'task is', 'tasks are')} due ${near(due, today)}` : ''
+  return `${[those, theirs].filter(Boolean).join(', and ')} ${by}`
+}
+function saidOfPriority({ priority, tasks }: PrioritySet): string {
+  const changed = tasks.filter((task) => task.changes)
+  const [one] = changed
+  if (!one) return NONE_CHANGED
+  return `${changed.length === 1 ? `The priority of ${quoted(one.title ?? '')} is` : `${many(changed.length, 'task')} have the priority`} ${priority} (work.set_priority).`
+}
+const NONE_CHANGED = 'Nothing changed.'
+const NAMED = 3 // of those that were left, in a notice
+/** Which ones a change to many left as they are, after what it did: the server says only how many. */
+function withLeft(said: string, { tasks }: AnySet): string {
+  const left = tasks.filter((task) => task.why)
+  if (!left.length) return said
+  const names = left.slice(0, NAMED).map((task) => (task.title ? quoted(task.title) : 'one that is gone'))
+  const more = left.length - names.length
+  return `${said} Left as ${left.length === 1 ? 'it is' : 'they are'}: ${names.join(', ')}${more ? ` and ${more.toLocaleString('en')} more` : ''}.`
+}
+/** What a change to many came to, with those it left. */
+export function saidOfMany(answer: AnySet, today: string): string {
+  if ('due' in answer) return withLeft(saidOfDue(answer, today), answer)
+  return withLeft('priority' in answer ? saidOfPriority(answer) : saidOfStatus(answer, today), answer)
+}
+/** What a change does to one of its tasks, in the list of a dry run. */
+export function saidOfOne(one: AnySet['tasks'][number], today: string): string {
+  if (one.why) return `stays: ${one.why}`
+  if ('status' in one) {
+    if (!one.changes) return `stays: it is ${lower(one.status)} already`
+    return `${lower(one.was)} → ${lower(one.status)}${one.next_due ? `, and makes the next one, due ${near(one.next_due, today)}` : ''}`
+  }
+  if ('priority' in one) return one.changes ? `${one.was} → ${one.priority}` : `stays: it is ${one.priority} already`
+  const day = (due: string | null) => (due ? near(due, today) : 'no date')
+  if (!one.changes) return `stays: ${one.due ? `it is due ${day(one.due)}` : 'it has no date'} already`
+  return `${day(one.was)} → ${day(one.due)}${one.due && one.repeats ? `, as it repeats ${one.repeats}` : ''}`
 }
 export const saidOfNew = ({ title, due }: Pick<Updated, 'title' | 'due'>, today: string): string =>
   `Added ${quoted(title)}${due ? `, due ${near(due, today)}` : ''} (work.create).`
+/** The same of one that was typed as a line: what was read of it too. */
+export function saidOfAdded({ title, due, priority, tags }: Added, today: string): string {
+  const read = [due && `due ${near(due, today)}`, priority !== 'normal' && `${priority} priority`, ...tags.map((tag) => `#${tag}`)].filter(Boolean)
+  return `Added ${[quoted(title), ...read].join(', ')} (work.add).`
+}
 /** What a change of one task came to, by what was asked for. */
 export function saidOfUpdate(asked: Partial<Record<string, string>>, { title, due, repeats }: Updated, today: string): string {
   const by = '(work.update).'

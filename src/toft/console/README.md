@@ -103,7 +103,10 @@ as open until they expire, or until **Finish now**.
   is every task, on a board with a column for each status, or in a list (`Alt`+`B`). Drag a card to
   change its status; by keyboard `Space` picks it up, the arrows move it, `Space` sets it down and
   `Esc` puts it back. A card set down on Waiting asks what it waits for. In the list, tick several
-  tasks and give them one status, and see what would change first. What is closed shows for 7 days,
+  tasks and give them one status, day or priority, and see what would change first. One that somebody
+  changed since you ticked it is left as it is: the notice names it, and it stays ticked. **All late
+  to**, beside Next, moves what is late to one day, but not what waits on others. A task that repeats
+  goes to its rule's first day from then on. What is closed shows for 7 days,
   and longer when you ask. A page shows 2,000 tasks at most, what is to do first; then find one by
   its title in the terminal, as the page says.
 - **A task's page** has its status, day, priority, repeat rule, description, subtasks, tags, links
@@ -112,6 +115,10 @@ as open until they expire, or until **Finish now**.
   you leave their line; a title, a description, a tag or a subtask once you save it, so leaving the
   page first loses that. Every change is a run, and its notice has **Undo**, as
   `toft work undo RUN_ID` does it. A task is archived on its artifact's page.
+- **A line that adds a task,** on a task's page and an initiative's, reads a day (`fri`, `24 Dec`),
+  `!high` and `#tags` at its end. What it read shows as chips while you type, and one press puts one
+  back into the title. Where a word may belong to the title it stays there (see
+  [work](../../../plugins/work/README.md)).
 - **Initiatives** (screen 8) lists a level's, and personal's beside them, read-only in a tenant, by
   status: when each moved last and what that was, in amber after 7 quiet days, and what comes next
   in it. An initiative moves when something that belongs to it does. A done one stays until you
@@ -682,7 +689,9 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/tasks` | `work.list`: what is to do, and what was closed in the last 7 days (`closed=all`: ever), up to 2,000; `work.counts` of the level, and of personal |
 | `GET …/tasks/counts` | `work.counts`, for Global |
 | `GET …/tasks/ID` | `work.show`. Personal's is `personal:ID` |
-| `POST …/tasks/create`, `…/tasks/status`, `…/tasks/ID/update` | `work.create`, `work.set_status` (also its dry run), `work.update` |
+| `POST …/tasks/line` | `work.read_line`: what is read off the end of a line while it is typed. No run |
+| `POST …/tasks/create`, `…/tasks/add`, `…/tasks/ID/update` | `work.create`; `work.add`, from one line; `work.update` |
+| `POST …/tasks/status`, `…/tasks/due`, `…/tasks/priority` | `work.set_status`, `work.set_due`, `work.set_priority`, each of many tasks as the page has `seen` them, and its dry run |
 | `GET …/initiatives` | `work.initiatives` (`archived=true`: those too), up to 500, beside the level's session |
 | `GET …/initiatives/counts` | `work.initiative_counts`, for Global |
 | `GET …/initiatives/names` | `work.initiative_names`: the level's, and personal's beside them, to pick one |

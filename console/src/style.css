@@ -362,6 +362,12 @@ select.of-initiative { width: 170px; }
 .moving { position: fixed; bottom: 78px; left: 16px; right: 16px; z-index: 30; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 14px; width: fit-content; margin: 0 auto; padding: 8px 14px; border: 1px solid var(--accent); border-radius: 8px; background: #e8eefc; box-shadow: 0 8px 24px rgb(0 0 0 / .12); }
 .line { height: 30px; width: 100%; min-width: 0; padding: 0 9px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--white); color: var(--ink); font: inherit; }
 .line.short { width: 130px; }
+.line.day { width: 104px; height: 26px; font-size: 12px; }
+.add-task { gap: 4px; }
+.read-off { min-height: 24px; } /* its chips come as one types, and move nothing */
+.button.read-chip { gap: 5px; border-color: #bfcdf3; background: #f6f8fd; color: #1e44a8; }
+.button.read-chip.is-high { border-color: #f3c9c4; background: #fff8f7; color: var(--bad); }
+.read-chip .icon { width: 11px; height: 11px; }
 .line.grow { width: auto; }
 .line:read-only { background: var(--soft); color: #6f7177; }
 .quick { gap: 4px; }

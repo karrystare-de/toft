@@ -1,9 +1,9 @@
 <script setup lang="ts">
 // A task's subtasks, one level deep, and a line that adds one.
-import { computed, ref, useTemplateRef } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
-import KeyButton from '../../components/KeyButton.vue'
 import { pageIn } from '../../levels'
+import AddLine from './AddLine.vue'
 import { useTaskFocus } from './focus'
 import { dueText, isClosed, kindOf, lower, many, titleOf, type Whole } from './tasks'
 
@@ -11,7 +11,7 @@ type Sub = Whole['subtasks'][number]
 const props = defineProps<{
   level: string; task: Whole; today: string; fixed: string | null
   toggle: (task: Sub) => Promise<boolean>
-  add: (title: string) => Promise<boolean>
+  add: (line: string, keep: string[]) => Promise<boolean>
 }>()
 const line = computed(() => {
   const { subtasks, part_of } = props.task
@@ -24,17 +24,6 @@ const about = (sub: Sub) => [
   sub.repeats && !isClosed(sub) ? `repeats ${sub.repeats}` : '',
 ].filter(Boolean).join(', ')
 
-const typed = ref('')
-const field = useTemplateRef('field')
-/** Several can be typed one after the other: the field is free at once, and a title that was
- * refused comes back to it. */
-async function send(): Promise<void> {
-  field.value?.focus()
-  const title = typed.value.trim()
-  if (!title) return
-  typed.value = ''
-  if (!await props.add(title)) typed.value = [title, typed.value].filter(Boolean).join(' ')
-}
 const box = useTemplateRef('box')
 useTaskFocus(() => box.value)
 </script>
@@ -51,10 +40,7 @@ useTaskFocus(() => box.value)
       <span class="small" :class="kindOf(sub, today) === 'late' ? 'high' : 'muted'">{{ about(sub) }}</span>
     </div>
     <p v-if="task.part_of" class="muted">Subtasks go one level deep. To split this one, add subtasks to “{{ titleOf(task.part_of) }}”.</p>
-    <div v-else-if="!fixed" class="row">
-      <input ref="field" v-model="typed" type="text" class="line grow" aria-label="Add a subtask" placeholder="Add a subtask, Enter saves" maxlength="200" autocomplete="one-time-code" form="nowhere" @keydown.enter.prevent="send">
-      <KeyButton keys="Alt+S" @press="send">Add</KeyButton>
-    </div>
+    <AddLine v-else-if="!fixed" :level="level" :today="today" label="Add a subtask" placeholder="Add a subtask, Enter saves" :add="add" />
     <span v-if="task.subtasks.length > 1" class="hidden">{{ many(task.subtasks.length, 'subtask') }}</span>
   </section>
 </template>

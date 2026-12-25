@@ -2,10 +2,14 @@
 // alone (the `undo` of the module that made it), and one at a time.
 import { onBeforeUnmount, ref, shallowRef } from 'vue'
 import { type Failure, inLevel, post } from './api'
-import { attempt, changed, tell, tellFailure } from './notices'
+import { attempt, changed, partly, tell, tellFailure } from './notices'
 
 /** What a change says: the run that `changes/RUN_ID/undo` takes back, when it can be. */
-export interface Changed { undo?: string | null }
+export interface Changed {
+  undo?: string | null
+  /** Of a change to many: how many it left as they are. Its warnings say why. */
+  left?: number
+}
 /** What was done, in words: said before the answer comes, or made of it. */
 type Said<Answer> = string | ((answer: Answer) => string)
 type Body = object | (() => Promise<object>)
@@ -80,17 +84,22 @@ export function useChanges(level: () => string, then: () => Promise<unknown>) {
   ): Promise<boolean> {
     let said = ''
     let run: string | null | undefined
+    let left = 0
     const done = await attempt(async () => {
       const answer = await post<Answer>(inLevel(there, ...path), typeof body === 'function' ? await body() : body)
       run = answer.undo
+      left = answer.left ?? 0
       said = typeof what === 'string' ? what : what(answer)
       return answer
     }, refused)
     if (done && run) {
       const id = run
       // what there is now shows also when it was not undone: something else changed it since
-      changed(said, () => post(inLevel(there, 'changes', id, 'undo')).finally(then))
-    } else if (done) tell('Nothing changed: it was so already.')
+      const undo = () => post(inLevel(there, 'changes', id, 'undo')).finally(then)
+      if (left) partly(said, [], undo)
+      else changed(said, undo)
+    } else if (done && left) partly(said, [])
+    else if (done) tell('Nothing changed: it was so already.')
     await then()
     return done
   }
