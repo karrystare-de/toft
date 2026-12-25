@@ -2,7 +2,7 @@
 // that does in full is in tests/rows.test.ts. A page with rows gets its line in `LISTS`.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { shownTabs } from '../src/tabs'
-import { addresses, SAMPLES } from './addresses'
+import { addresses, SAMPLES, SCREENS } from './addresses'
 import { REAL, taskOf, TASKS } from './answers'
 import { type Answers, type Asked, close, later, open, row, settled, type ShownPage } from './page'
 
@@ -144,19 +144,31 @@ describe.each(Object.entries(LISTS))('%s', (_, list) => {
 })
 const router = () => `${location.pathname}${location.search}`
 
-/** The filters that no row stands under: of a picture, and of what opens nothing. */
-const NO_ROWS = ['graph', 'lakes/:name']
-it.each(addresses.filter(({ path }) => !NO_ROWS.includes(path)))('a filter leads to rows: $address', async ({ address, typed, answers }) => {
+/** The filters that no row stands under: of a picture, of what opens nothing, and of a sample that holds
+ * nothing (its lists are above). */
+const NO_ROWS = ['graph', 'lakes/:name', 'promote']
+/** The tables of a page beside its list, or without one: nobody walks through sizes. */
+const NO_LIST = ['storage/usage']
+/** Where the things that a page lists have their pages, as in `runs` and `runs/:runId`: what the page's
+ * data holds is linked there, whatever the page looks like and whether or not it marks its rows. */
+const ELSE: Record<string, string> = {
+  knowledge: 'documents/', designs: 'design/', storage: 'storage/scopes/', tools: 'commands/',
+  documents: '', design: '', daily: '', // no lists: the one that was open last, and a day
+}
+const pages = SCREENS.flatMap((screen) => screen.pages ?? [])
+const beginOf = (path: string) => ELSE[path] ?? (pages.some((one) => one.path.startsWith(`${path}/:`)) ? `${path}/` : '')
+it.each(addresses)('what a page lists is walked, and its filter leads there: $address', async ({ path, address, typed, answers }) => {
   const page = await open(address, answers, typed)
   await vi.dynamicImportSettled()
   await later(100)
+  const begin = path === 'global' || path.startsWith('global/') ? '/l/' : beginOf(path) && `/l/acme/${beginOf(path)}`
+  const things = (rows: string) => new Set(page.all(`main ${rows}`).map((one) => one.getAttribute('href') ?? '').filter((to) => begin && to.startsWith(begin)))
+  expect(things('[data-row] a[href], a[data-row]')).toEqual(things('a[href]'))
+  if (begin) expect(things('a[href]').size, `nothing of ${begin}`).toBeGreaterThan(0)
+  if (!path.includes(':') && !NO_LIST.includes(path)) expect(page.all('main tbody tr:not([data-row])').map((one) => one.textContent)).toEqual([])
   const [filter] = page.all('main input[type=search]')
-  const rows = page.all('main [data-row]').length
-  if (filter) {
-    filter.focus()
-    await page.press('ArrowDown')
-    expect(!!inRow(), `${rows} rows`).toBe(rows > 0)
-  }
-  // no table with a filter was forgotten
-  if (filter) expect(page.all('main tbody tr:not([data-row])').map((one) => one.textContent)).toEqual([])
+  if (!filter) return
+  filter.focus()
+  await page.press('ArrowDown')
+  expect(!!inRow()).toBe(!NO_ROWS.includes(path))
 })
