@@ -19,6 +19,8 @@ NO_THING = {
     "artifact_kind": "a word of a type",
     "artifact_type": "every level has the types",
     "backup": "a backup is of the whole home",
+    "context_personal": "one of personal's to pick, which no preset keeps",
+    "design_personal": "one of personal's to pick, which no preset keeps",
     "dir_entry": "a file, in the scope that is named beside it",
     "document_kind": "a level's setting, which a document's own module refuses",
     "document_template": "every level has the templates",
