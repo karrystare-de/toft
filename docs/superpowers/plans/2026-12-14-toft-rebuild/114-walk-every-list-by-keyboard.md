@@ -5,7 +5,7 @@ opens one, and coming back returns to it.
 
 **Blocked by:** 113 One set of keys, and F1 shows them
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "One set of keys", "Console QoL"
 
