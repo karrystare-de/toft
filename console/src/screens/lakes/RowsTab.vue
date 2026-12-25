@@ -28,7 +28,10 @@ async function read(): Promise<void> {
   starting.value = true
   refused.value = null
   try {
-    await start(['lakes', 'table', props.name, 'rows'], { once: crypto.randomUUID() }, { from: props.name, what: 'table', size: SIZE })
+    await start(['lakes', 'table', props.name, 'rows'], { once: crypto.randomUUID() }, {
+      from: props.name, what: 'table', size: SIZE,
+      all: { operation: 'dataset.download', sent: { table: props.name }, file: props.name.replace(/^.*\./, '') },
+    })
   } catch (error) {
     refused.value = failureOf(error)
   } finally {

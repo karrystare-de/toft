@@ -217,9 +217,11 @@ watch(wanted, (now) => { if (now) toFound() })
 
 // -- the keys
 function keyed(event: KeyboardEvent): void {
-  if (event.key.toLowerCase() !== 'f' || !event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return
+  if (!event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return
+  const run = { f: find, c: bar.value?.has(event.target as Element) && !bar.value.marked() ? copy : undefined }[event.key.toLowerCase()]
+  if (!run) return
   event.preventDefault()
-  void find()
+  void run()
 }
 /** What the browser has picked of a text goes: Ctrl+C would copy that. */
 const unmark = () => window.getSelection()?.removeAllRanges()
@@ -255,9 +257,10 @@ function pressed(event: MouseEvent): void {
   toGrid()
 }
 usePartKeys({
-  name: 'In the rows', at: () => part.value, later: 'Tab goes into the rows. F1 there shows their keys.',
+  name: 'In the rows', at: () => part.value,
+  later: props.tools ? 'Tab goes into the rows, and there Ctrl+F, Find and Ctrl+C, Copy work. F1 there shows their other keys.' : 'Tab goes into the rows. F1 there shows their keys.',
   lines: () => (bar.value?.has(document.activeElement)
-    ? [['The next one', 'Enter'], ['The one before', 'Shift+Enter'], ['Back to the rows', 'Escape'], ['Find anew', 'Ctrl+F']]
+    ? [['Next', 'Enter'], ['Previous', 'Shift+Enter'], ['Close', 'Escape'], ['Copy', 'Ctrl+C'], ['Find', 'Ctrl+F']]
     : [
         ['Move', 'ArrowUp | ArrowDown | ArrowLeft | ArrowRight'], [`${PAGE} rows up, or down`, 'PageUp | PageDown'],
         ['First column, last column', 'Home | End'], ['First row, last row', 'Ctrl+Home | Ctrl+End'],

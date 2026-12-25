@@ -14,7 +14,9 @@ function start(): void {
   box.value?.select()
 }
 onMounted(start)
-defineExpose({ start, has: (one: Element | null) => !!one && one === box.value })
+/** Whether some of its own text is picked, which Ctrl+C copies then. */
+const marked = () => box.value?.selectionStart !== box.value?.selectionEnd
+defineExpose({ start, marked, has: (one: Element | null) => !!one && one === box.value })
 </script>
 
 <template>

@@ -15,9 +15,22 @@ const UNREACHED = 5000 // after no answer
 /** How many runs this console's pages got to know: a list of last runs beside one is asked anew. */
 export const runsKnown = ref(0)
 
+/** The call that writes every row to a file, but for where to: what was read, as it was read, with
+ * the values it was given. It is in this page's memory only, and goes with the rows. */
+export interface Everything {
+  operation: 'db.download' | 'dataset.download'
+  sent: Record<string, string>
+  /** What the file is named after. */
+  file: string
+  /** To show in its form: the statement, what it runs on, and each value by its bind. */
+  sql?: string
+  on?: string
+  values?: [bind: string, value: string][]
+}
 /** What was run, to say it over its rows: a query, or a look at a lake's table. */
 export interface Ran {
   from: string
+  all: Everything
   what: 'query' | 'table'
   size: number
   /** How its refusal is told, when a box holds what was sent. */

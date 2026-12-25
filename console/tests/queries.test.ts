@@ -1118,6 +1118,82 @@ it('Ctrl+C copies the whole value of a cell', async () => {
   await page.press('Ctrl+C')
   expect(copied).toEqual(['9007199254740993', said.cells.texts[0]])
 })
+/** What the server answers to "Save all rows": the form, and that the call it starts ended as `ended`. */
+const downloads = (ended: object = said.all_saved): Answers => ({
+  [`${AT}/commands/db.download`]: said.save_form,
+  [`POST ${AT}/commands/db.download/start`]: { problems: [], asks: [], started: 'S' },
+  [`${AT}/started/S`]: ended,
+})
+const saved = (page: ShownPage) => page.of('/commands/db.download/start', 'POST').map(({ body }) => (body as { params: Record<string, string> }).params)
+it('Save all rows opens the form of the download, with the query, its profile, its values and the format filled in', async () => {
+  const { page } = await runs(said.rows.opened, downloads())
+  await page.press('Alt+S')
+  const box = page.the('dialog', 'Save all rows of orders')
+  const { sql } = said.query.orders.query
+  expect(box.querySelector('pre')?.textContent).toBe(sql)
+  expect(box.textContent).toContain('It runs anew: the file gets every row, not only the 3 rows that came, and they may differ from these.')
+  expect(box.textContent).toMatch(/Runs on\s*app/)
+  expect(box.textContent).toMatch(/With the values you gave:\s*:region is EU/)
+  expect(page.all('dialog .param-name b').map((name) => name.textContent)).toEqual(['to_scope', 'to_name', 'format'])
+  expect([field(page, 'to_name').value, field(page, 'format').value]).toEqual(['orders_{date}.parquet', 'parquet'])
+  expect(document.activeElement?.id).toBe(field(page, 'to_scope').id)
+  await page.fill('to_scope', 'out')
+  await page.press('Ctrl+Enter')
+  await later(500)
+  expect(saved(page)).toEqual([{ profile: 'app', sql, binds: '{"region":"EU"}', to_scope: 'out', to_name: 'orders_{date}.parquet', format: 'parquet' }])
+  expect([page.all('dialog'), notice.value?.text]).toEqual([[], 'Saved 60 rows as orders.csv in out.'])
+  expect(cells(page)).toHaveLength(3) // what came is as it was, and so is its cursor
+  expect(page.of('/cursors/C/end', 'POST')).toEqual([])
+})
+it('the name’s ending goes with the format, and what was typed is there when the form opens again', async () => {
+  const { page } = await runs(said.rows.opened, downloads())
+  await page.press('Alt+S')
+  await page.fill('format', 'csv')
+  expect(field(page, 'to_name').value).toBe('orders_{date}.csv')
+  await page.fill('to_name', 'mine.dat')
+  await page.fill('format', 'parquet')
+  expect(field(page, 'to_name').value).toBe('mine.dat')
+  await page.fill('to_scope', 'out')
+  await page.press('Escape')
+  expect(page.all('dialog')).toEqual([])
+  await page.press('Alt+S')
+  expect([field(page, 'to_scope').value, field(page, 'to_name').value]).toEqual(['out', 'mine.dat'])
+})
+it('what is saved is what was run: the text, the values and the profile as they were then', async () => {
+  const { page } = await runs(said.rows.opened, downloads())
+  await page.fill('What :region is', 'number')
+  await page.fill(':region', '9007199254740993')
+  await page.press('Alt+S')
+  await page.fill('to_scope', 'out')
+  await page.press('Ctrl+Enter')
+  await later(500)
+  await write(page, 'SELECT 1 AS other WHERE 1 = :region')
+  await later(500)
+  await page.press('Ctrl+Enter')
+  await later(500)
+  await page.press('Alt+S')
+  await later(500) // a yes takes a moment
+  await page.press('Ctrl+Enter')
+  await later(500)
+  expect(saved(page).map(({ sql, binds }) => [sql, binds])).toEqual([
+    [said.query.orders.query.sql, '{"region":"EU"}'], ['SELECT 1 AS other WHERE 1 = :region', '{"region":9007199254740993}'],
+  ])
+})
+it('Save all rows on production asks each time, and why it was refused is said', async () => {
+  const asks = ['This uses production: `app` is a profile of prod.']
+  const failed = { ...said.all_saved, status: 'failed', report: null, errors: [{ code: 'FILE_EXISTS', message: '1 file(s) of this call already exist', hint: 'Pass if_exists.', field: null }] }
+  const { page } = await runs(said.rows.opened, { ...downloads(failed),
+    [`POST ${AT}/commands/db.download/start`]: ({ body }: Asked) => ((body as { confirmed?: string[] }).confirmed ? { problems: [], asks: [], started: 'S' } : { problems: [], asks, started: null }) })
+  await page.press('Alt+S')
+  await page.fill('to_scope', 'out')
+  await page.press('Ctrl+Enter')
+  expect(page.the('dialog dialog', 'Run db.download').textContent).toContain('is a profile of prod')
+  await later(500)
+  await page.press('Enter')
+  await later(500)
+  expect(page.of('/commands/db.download/start', 'POST').map(({ body }) => (body as { confirmed?: string[] }).confirmed)).toEqual([undefined, asks])
+  expect(notice.value).toMatchObject({ failed: true, text: 'db.download failed: 1 file(s) of this call already exist' })
+})
 it('the next batch is asked for on request, and comes under the first', async () => {
   const { page, cursor } = await runs([said.rows.opened])
   expect(page.of('/next', 'POST')).toEqual([])

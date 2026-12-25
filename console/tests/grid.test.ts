@@ -398,6 +398,18 @@ it('that a long text is found only as far as it shows is said while there is one
   await page.set({ rows: ROWS })
   expect(page.says()).not.toContain('Long texts')
 })
+it('Ctrl+C in the field copies the cell that was found, and what is picked of the field’s own text when there is any', async () => {
+  const page = await show()
+  await page.press('Ctrl+F')
+  await page.find('Đặng')
+  const field = document.activeElement as HTMLInputElement
+  field.setSelectionRange(0, 2)
+  expect([await page.press('Ctrl+C'), copied]).toEqual([false, []])
+  field.setSelectionRange(2, 2)
+  expect(await page.press('Ctrl+C')).toBe(true)
+  expect(copied.map(({ text }) => text)).toEqual(['Đặng'])
+  expect(document.activeElement).toBe(field)
+})
 it('outside the grid Ctrl+F is the browser’s, and in it with Shift or Alt too', async () => {
   const page = await show()
   expect(await page.press('Ctrl+Shift+F')).toBe(false)
@@ -411,7 +423,7 @@ it('the sheet of keys says them where the focus is: among the rows, or in the fi
   const keys = () => keysNow().find(({ name }) => name === 'In the rows')?.lines.flatMap((line) => line.keys.split(' | ')) ?? []
   expect(keys()).toEqual(expect.arrayContaining(['Shift+ArrowDown', 'Ctrl+A', 'Ctrl+C', 'Ctrl+F', 'Ctrl+Space', 'Shift+Space', 'Enter']))
   await page.press('Ctrl+F')
-  expect(keys()).toEqual(['Enter', 'Shift+Enter', 'Escape', 'Ctrl+F'])
+  expect(keys()).toEqual(['Enter', 'Shift+Enter', 'Escape', 'Ctrl+C', 'Ctrl+F'])
 })
 it('a grid among others on its page has no buttons over it, and the keys all the same', async () => {
   const page = await show({ tools: false })

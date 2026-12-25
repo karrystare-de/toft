@@ -3,6 +3,7 @@ save is one, and rows come from a cursor whose rows, bound values and SQL go now
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 import time
@@ -195,6 +196,48 @@ def runs(page: Browser) -> list[dict[str, Any]]:
 
 
 EU = [("region", "text", "EU")]
+
+# as `console/tests/binds.test.ts` has it of the page: what is typed, and the JSON that "Save all
+# rows" gives the operation's form for it
+TYPED_AS = [
+    ("text", "EU", '"EU"'), ("text", "42", '"42"'), ("text", 'a"b\n', '"a\\"b\\n"'),
+    ("number", "9007199254740993", "9007199254740993"), ("number", " +5 ", "5"),
+    ("number", "-007", "-7"), ("number", "0.1", "0.1"), ("number", ".5", "0.5"),
+    ("number", "3.0", "3.0"), ("number", "1e3", "1000.0"), ("number", "1E-9", "1e-9"),
+    ("yes_no", "true", "true"), ("yes_no", "false", "false"), ("null", "", "null"),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(("kind", "typed", "as_json"), TYPED_AS)
+def test_a_value_is_the_same_for_a_run_and_for_saving_all_its_rows(kind, typed, as_json):
+    values, problems = queries._values([{"name": "a", "kind": kind, "value": typed}])
+    again = json.loads(as_json)
+    assert not problems and (values["a"], type(values["a"])) == (again, type(again))
+
+
+def test_save_all_rows_of_a_run_writes_them_with_its_values_and_keeps_none(page, orders):
+    """The call that the page's form makes: `db.download` with the run's own SQL and values."""
+    with inline_session("acme") as s:
+        s.dispatch("storage.create", scope="out", kind="folder").raise_for_error()
+        folder = Path(s.dispatch("storage.path", scope="out").report["path"])
+    save(page)
+    sql = ORDERS.replace(":region", ":region AND id < :below")
+    params = {"profile": "local", "sql": sql, "to_scope": "out", "to_name": "orders.csv",
+              "format": "csv", "binds": f'{{"region":"EU","below":{2**53 + 11}}}'}  # fmt: skip
+    start = f"{ACME}commands/db.download/start"
+    begun = page.post(start, {"params": params, "once": "s"}).json()
+    assert (begun["problems"], begun["asks"]) == ([], [])
+    until = time.monotonic() + WAIT_S
+    while not (now := page.get(f"{ACME}started/{begun['started']}").json())["ended"]:
+        assert time.monotonic() < until, now
+        time.sleep(0.01)
+    assert now["status"] == "success", now
+    lines = (folder / "orders.csv").read_text(encoding="utf-8").splitlines()
+    assert [line.split(",")[0] for line in lines[1:]] == [str(2**53 + n) for n in (2, 4, 6, 8, 10)]
+    kept = json.dumps(runs(page))
+    assert str(2**53 + 11) not in kept and "EU" not in kept
+    asked = page.post(start, {"params": {**params, "profile": "shop-prod"}, "once": "p"}).json()
+    assert asked["started"] is None and "production" in asked["asks"][0]
 
 
 def test_a_query_is_saved_shown_compared_and_renamed(page):

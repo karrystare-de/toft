@@ -26,6 +26,7 @@ import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
 import MadeFrom from '../use/MadeFrom.vue'
 import UseHere from '../use/UseHere.vue'
+import { asJson, saidOf, type Sent as Bind } from './binds'
 import { type Edit, editOf, type Keeper, type Left, type Writing } from './keeper'
 import KeptBox from './KeptBox.vue'
 import KeptLine from './KeptLine.vue'
@@ -33,7 +34,7 @@ import LeftText from './LeftText.vue'
 import RenameQuery from './RenameQuery.vue'
 import ResultCard from './ResultCard.vue'
 import RevisionsTab from './RevisionsTab.vue'
-import { useRows } from './rows'
+import { type Everything, useRows } from './rows'
 import RunCard from './RunCard.vue'
 import { bindIn, type QueryAnswer } from './shapes'
 import { movedBy, type Sent, useToRun } from './torun'
@@ -299,7 +300,7 @@ async function ready(): Promise<boolean> {
   return false
 }
 
-interface Given { profile: string; size: number; binds: object[] }
+interface Given { profile: string; size: number; binds: Bind[] }
 const problems = shallowRef<{ field: string; message: string; hint: string }[]>([])
 const runFailure = shallowRef<Issue | null>(null)
 const asks = shallowRef<{ said: string[]; again: () => void } | null>(null)
@@ -311,11 +312,12 @@ async function run(given: Given, sent?: Sent, rev = query.value?.rev ?? 0, confi
   runFailure.value = asks.value = null
   const now = sent ?? take()
   const { sql, called, placed } = now
+  const whole = sql ?? query.value?.sql ?? ''
   try {
     const begun = await start(
       ['query', props.name, 'rows'],
       { ...given, ...(sql === undefined ? { rev } : { sql }), once: crypto.randomUUID(), ...(confirmed ? { confirmed } : {}) },
-      { from: `${given.profile}, ${called ?? (sql === undefined ? `rev ${rev}` : 'the edited text')}`, what: 'query', size: given.size, placed },
+      { from: `${given.profile}, ${called ?? (sql === undefined ? `rev ${rev}` : 'the edited text')}`, what: 'query', size: given.size, placed, all: everything(whole, given) },
     )
     problems.value = begun.problems
     // what is asked about is what runs, whatever is typed meanwhile
@@ -326,6 +328,10 @@ async function run(given: Given, sent?: Sent, rev = query.value?.rev ?? 0, confi
     starting.value = false
   }
 }
+const everything = (text: string, { profile, binds: given }: Given): Everything => ({
+  operation: 'db.download', sent: { profile, sql: text, ...(given.length ? { binds: asJson(given) } : {}) }, file: query.value?.name ?? '',
+  sql: text, on: profile, values: given.map((one) => [bindIn(query.value?.engine ?? '', one.name), saidOf(one)]),
+})
 const act = computed(() => {
   if (part.value) return part.value.picked ? 'Run the picked text' : `Run statement ${part.value.no}`
   return editing.value ? 'Run the edit' : isLatest.value ? 'Run' : `Run rev ${query.value?.rev}`

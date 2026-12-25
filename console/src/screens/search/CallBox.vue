@@ -41,6 +41,8 @@ const props = defineProps<{
   fixed?: boolean
   /** What is filled in is what there is: only what is changed goes with the call. */
   edits?: boolean
+  /** The values once one of them is another, for one that goes with it (`RunForm`). */
+  follows?: (now: Values, changed: string) => Values
   /** What was done, in words, made of the call's report. */
   said?: (report: Record<string, unknown>) => string
   /** Told how the call goes, from its start until it has ended (null). */
@@ -120,7 +122,7 @@ function say(now: Started, { level, operation, then, said }: Of): void {
     <div v-if="waits" class="row ends"><KeyButton act="cancel" @press="emit('done')">Cancel</KeyButton></div>
     <div v-else ref="box">
       <RunForm
-        :level="level" :form="form" :at="['commands', operation, 'start']" :filled="filled" :sent="sent" :undone="undone" :shown="shown" :does="does" :fixed="fixed" :edits="edits" :keeps="keeps" in-box :waits="going"
+        :level="level" :form="form" :at="['commands', operation, 'start']" :filled="filled" :sent="sent" :undone="undone" :shown="shown" :does="does" :fixed="fixed" :edits="edits" :follows="follows" :keeps="keeps" in-box :waits="going"
         @started="started" @cancel="emit('done')"
       />
     </div>
