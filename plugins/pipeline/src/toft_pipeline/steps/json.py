@@ -126,18 +126,14 @@ class _Json:
         ((*found,),) = self.rows.look(f"SELECT {counts} FROM {self.source}")
         return found
 
-    def see(self, test: str) -> str:
-        """A SELECT, for a hint, of the rows that are true for `test`."""
-        return f"SELECT * FROM input WHERE {test}"
-
     def broken(self, rows: int, null: str) -> Unread:
         """What is said of `rows` whose text is no JSON; `null` says what is null for it."""
         return Unread(
             "valid_json",
             rows,
-            f"hold{'s' * (rows == 1)} text that is no JSON: {null}",
-            "A `sql` step on the same rows shows them: "
-            f"{self.see(f'NOT json_valid({self.column})')}.",
+            f"with text that is no JSON: {null}",
+            "A `sql` step on the same rows shows them: SELECT * FROM input WHERE NOT "
+            f"json_valid({self.column}).",
         )
 
 
@@ -246,19 +242,20 @@ def _unlisted(held: _Json, path: _Path, twice: str, kind: str) -> tuple[Unread, 
         f"{held.text} IS NOT NULL AND {kind} IS NULL",
         f"{kind} IS NOT NULL",
     )
-    why = f"hold{'s' * (other == 1)} something else than a list at `path`: the row stays, with null"
+    null = "each stays, with a null"
+    why = f"with something else than a list at `path`: {null}"
     hint = "Take one value out with json_get(x, '$.a') in an `add` step."
     if nothing and not something:
-        other, why = nothing, "with JSON, and none has anything at `path`: each stays, with a null"
+        other, why = nothing, f"with JSON, and none has anything at `path`: {null}"
         hint = "Look at the path: a key is found in its own case, and `$` is the whole text."
     return (
-        held.broken(broken, "the row stays, with a null"),
+        held.broken(broken, null),
         Unread("json_list", other, why, hint),
         Unread(
             "json_unique_keys",
             two,
-            f"ha{'s' if two == 1 else 've'} a key of `path` twice in one object, and nothing says "
-            "which of them counts: the row stays, with a null",
+            "with a key of `path` twice in one object, and nothing says which of them counts: "
+            f"{null}",
             "Mend it where the JSON is made, or take the first of them with json_get(x, '$.a').",
         ),
     )
@@ -321,19 +318,19 @@ def _flatten(args: JsonFlattenArgs, inputs: tuple[Input, ...]) -> Reading:
         f"json_type({held.text}) NOT IN ('OBJECT', 'NULL')",
         twice,
     )
+    null = "null in the new columns"
     unread = (
-        held.broken(broken, "their new columns are null"),
+        held.broken(broken, null),
         Unread(
             "json_object",
             other,
-            f"hold{'s' * (other == 1)} JSON that is no object: their new columns are null",
+            f"with JSON that is no object: {null}",
             "Make rows of a list first, with a `json_explode` step.",
         ),
         Unread(
             "json_unique_keys",
             two,
-            f"ha{'s' if two == 1 else 've'} a key twice in one object, and nothing says which of "
-            "them counts: their new columns are null",
+            f"with a key twice in one object, and nothing says which of them counts: {null}",
             "Mend it where the JSON is made, or take the first of them with json_get(x, '$.a') in "
             "an `add` step.",
         ),
