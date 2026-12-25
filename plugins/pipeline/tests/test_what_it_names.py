@@ -135,11 +135,11 @@ def test_the_whole_document_names_these(s):
                                            "all": "lookup('least') + lookup('vat')"}}},
         {"op": "write", "args": {"table": "out.sales"}},
         {"op": "lake", "args": {"table": "personal:raw.orders@3"}},
-        runtime="etl", vars={"day": "lookup('no')"}, description="{{lookup:no}}",
+        runtime="personal:etl", vars={"day": "lookup('no')"}, description="{{lookup:no}}",
     )  # fmt: skip
     told = said(s, document)
     assert [(n["type"], n["name"], n["revision"]) for n in told["names"]] == [
-        ("runtime", "etl", None),
+        ("runtime", "personal:etl", None),
         ("profile", "shop", None),
         ("query", "rates", "2"),
         ("lake_table", "personal:raw.orders", "3"),
@@ -151,6 +151,7 @@ def test_the_whole_document_names_these(s):
     ]
     own = told["document"]
     assert own.keys() == document.keys() and own["vars"] == document["vars"]
+    assert own["runtime"] == "etl"
     assert [step["args"] for step in own["steps"]] == [
         {"profile": "shop", "saved_query": "rates"},
         {"table": "raw.orders"},
