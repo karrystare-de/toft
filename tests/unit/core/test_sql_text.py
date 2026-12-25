@@ -5,7 +5,11 @@ and what makes them unreadable. Which text is a query at all is db's to say
 from __future__ import annotations
 
 import contextlib
+import json
+import os
+import random
 import time
+from pathlib import Path
 
 import pytest
 
@@ -18,6 +22,7 @@ from toft.core.sql_text import (
     POSTGRES,
     SQL_UNREADABLE,
     SQLITE,
+    UnendedSql,
     bind_names,
     certain_binds,
     column_at,
@@ -320,21 +325,23 @@ def test_the_letters_that_so_many_bytes_hold():
 
 
 @pytest.mark.parametrize(
-    ("sql", "name", "called", "found"),
+    ("sql", "name", "of", "found"),
     [
-        ("SELECT regin FROM t", "regin", False, ["regin"]),
-        ("SELECT REGIN, 'regin', \"regin\" -- regin\nFROM t", "Regin", False, ["REGIN", '"regin"']),
-        ("SELECT o.regin, p.regin, regin FROM t", "regin", False, ["o.regin", "p.regin", "regin"]),
-        ("SELECT o.regin, p.regin, regin FROM t", "p.regin", False, ["p.regin"]),
-        ("SELECT o.x AS regin, regin FROM t", "regin", False, ["regin"]),  # there it gets the name
-        ("SELECT t.id FROM t", "t", False, ["t"]),  # a table's, and not the column's of it
-        ("SELECT foo, foo(1), foo (2) FROM t", "foo", True, ["foo", "foo"]),
-        ("SELECT foo(1) FROM t", "foo", False, []),
-        ("SELECT id FROM t", "regin", False, []),
+        ("SELECT regin FROM t", "regin", "any", ["regin"]),
+        ("SELECT REGIN, 'regin', \"regin\" -- regin\nFROM t", "Regin", "any", ["REGIN", '"regin"']),
+        ("SELECT o.regin, p.regin, regin FROM t", "regin", "any", ["o.regin", "p.regin", "regin"]),
+        ("SELECT o.regin, p.regin, regin FROM t", "p.regin", "any", ["p.regin"]),
+        ("SELECT o.x AS regin, regin FROM t", "regin", "any", ["regin"]),  # there it gets the name
+        ("SELECT t.id FROM t", "t", "any", ["t"]),  # a table's, and not the column's of it
+        ("SELECT foo, foo(1), foo (2) FROM t", "foo", "function", ["foo", "foo"]),
+        ("SELECT foo(1) FROM t", "foo", "any", []),
+        ("SELECT id FROM t", "regin", "any", []),
+        ("SELECT x.id, x, c.x.id, y.x FROM t", "x", "owner", ["x.id"]),
+        ("SELECT CAST(a AS foo), a::foo, foo(1) AS b", "foo", "type", ["foo", "foo", "foo"]),
     ],
 )
-def test_where_a_name_stands_as_a_name(sql, name, called, found):
-    wheres = wheres_of(sql, SQLITE, name, called=called)
+def test_where_a_name_stands_as_a_name(sql, name, of, found):
+    wheres = wheres_of(sql, SQLITE, name, of)
     assert [sql[start:end] for start, end in wheres] == found
 
 
@@ -356,3 +363,116 @@ def test_a_column_that_stands_at_several_places_is_the_one_the_engine_refuses():
     many = f"SELECT {', '.join(['region'] * 50)} FROM t"
     asked.clear()
     assert column_at(many, SQLITE, "region", refused) is None and len(asked) <= 20
+
+
+# What a text of the comparison is made of: what opens and closes something, in every engine.
+PIECES = [
+    "'",
+    "''",
+    '"',
+    '""',
+    "`",
+    "[",
+    "]",
+    "--",
+    "/*",
+    "*/",
+    "/",
+    "*",
+    "-",
+    "\\",
+    "$$",
+    "$a$",
+    "$",
+]
+PIECES += [
+    "q'[",
+    "]'",
+    "q'!",
+    "!'",
+    "nq'(",
+    ")'",
+    "Q'",
+    "N'",
+    "E'",
+    "e'",
+    "\\'",
+    "{",
+    "}",
+    "<",
+    ">",
+]
+PIECES += [
+    ";",
+    ";",
+    ";",
+    "\n",
+    "\n",
+    "\r\n",
+    "\r",
+    "\t",
+    " ",
+    " ",
+    "\u00a0",
+    "\u3000",
+    "\ufeff",
+    "\u0085",
+]
+PIECES += [
+    "SELECT ",
+    "end",
+    "a",
+    "x1",
+    "1",
+    "2.5e3",
+    "_b",
+    "c#",
+    ":a",
+    "::",
+    "@",
+    "%(a)s",
+    "(",
+    ")",
+    ",",
+    ".",
+]
+PIECES += [
+    "\u00e0",
+    "ti\u1ebfng",
+    "e\u0300",
+    "\u0110\u1ed3ng ",
+    "\U0001f600",
+    "\U00020000",
+    "\u00b2",
+    "\u0664",
+    "\u20ac",
+]
+TEXTS = Path(__file__).parents[3] / "console" / "tests" / "sqltokens.json"
+KINDS = {"word": "w", "name": "n", "string": "s", "comment": "c", "other": "o"}
+
+
+def test_the_console_splits_the_same_texts_in_the_same_way():
+    """`console/tests/tokens.test.ts` reads these with the page's own reader: a text, the engine,
+    and the parts it has, each as its kind's first letter and where it starts and ends, counted as
+    JavaScript does. Write them again, once a text is split in another way, with
+    TOFT_WRITE_ANSWERS=1."""
+    chance = random.Random(121)
+    said = []
+    for n in range(1600):
+        text = "".join(chance.choice(PIECES) for _ in range(chance.randint(1, 14)))
+        engine = (ORACLE, POSTGRES, SQLITE, DUCKDB)[n % 4]
+        units = [0]  # letters of JavaScript's before each of the text
+        for letter in text:
+            units.append(units[-1] + (2 if ord(letter) > 0xFFFF else 1))
+        parts = []
+        try:
+            for token in sql_tokens(text, engine):
+                parts.append(f"{KINDS[token.kind]}{units[token.start]}-{units[token.end]}")
+        except UnendedSql as exc:  # the page goes on: that part ends with the text
+            of = {"a comment": "c", "a quoted name": "n"}.get(exc.what, "s")
+            parts.append(f"{of}{units[exc.start]}-{units[-1]}")
+        said.append([engine, text, " ".join(parts)])
+    whole = "[\n" + ",\n".join(json.dumps(row) for row in said) + "\n]\n"
+    if os.environ.get("TOFT_WRITE_ANSWERS"):
+        TEXTS.write_text(whole, encoding="utf-8", newline="\n")
+    assert json.loads(TEXTS.read_text(encoding="utf-8")) == said
