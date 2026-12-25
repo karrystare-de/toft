@@ -310,11 +310,17 @@ cur = s.dataset.fetch_many(sql="SELECT * FROM sales.orders", size=1000)
   and `information_schema.tables` list those names, and the views under their lakes'
   schemas. DuckDB cannot hide them, as each view needs its data by name; query the views
   (`"alias"."table"`), and list the tables with `toft dataset tables`.
-- **Errors keep no values.** An unknown table hints the closest view
-  (`Did you mean "sales"."orders"?`), an unknown function says only DuckDB's built-in
-  functions run, and an unknown column points to `toft dataset show`. Any other DuckDB error names its type only,
-  as its message can quote row values; and where DuckDB's words repeat a text or a value of the
-  query, they have `...` for it. Run history keeps the query, with any token,
+- **A query that is wrong says where.** `line 2: regin: there is no such column`: the line and
+  the word of your own text, and a sentence in plain words, as a wrong query of a database says
+  it (see the db plugin's README for the codes; a lake's also has `NO_SUCH_TYPE` and
+  `COLUMNS_DO_NOT_FIT`). An unknown table hints the closest view
+  (`Did you mean "sales"."orders"?`), an unknown column the closest one of the tables the query
+  names, and an unknown function says only DuckDB's built-in functions run. DuckDB says the place
+  of a text it cannot read. For a name it does not know, toft looks for the name in the query,
+  and says no line when it stands at several places and none is surely the wrong one.
+- **Errors keep no values,** and none of DuckDB's words, which can repeat a value of the query's
+  or of a row: an error toft has no sentence for names DuckDB's kind alone (`Binder Error`,
+  `Conversion Error`), with the code `SQL_ERROR`. Run history keeps the query, with any token,
   password or connection string in it hidden (the owner's call, 2026-12-22): a value it
   quotes (`WHERE name = 'ACME'`) is kept with it.
 

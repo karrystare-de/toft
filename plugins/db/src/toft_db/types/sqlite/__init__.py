@@ -445,7 +445,7 @@ def _place(conn: sqlite3.Connection, sql: str, fault: Fault, name: str | None) -
     if fault in (NO_COLUMN, TWO_COLUMNS):
         said = _said(conn, sql)
         return column_at(sql, SQLITE, name, lambda text: _said(conn, text) == said)
-    wheres = wheres_of(sql, SQLITE, name, called=fault in _FUNCTIONS)
+    wheres = wheres_of(sql, SQLITE, name, "function" if fault in _FUNCTIONS else "any")
     # a table or a function that is missing is so wherever it stands; not so what is misused
     sure = wheres and (fault in (NO_TABLE, NO_FUNCTION) or len(wheres) == 1)
     return wheres[0][0] if sure else None

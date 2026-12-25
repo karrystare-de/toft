@@ -4187,8 +4187,9 @@ when it was built (Task 19)").
 
 **Run history keeps the query *(owner, 2026-12-22)*.** A fetch's `sql` is recorded as typed,
 through the secret scrubber (`toft.core.redact`): a token, a password or a connection string
-in it is hidden. A value it quotes (`WHERE customer = 'ACME'`) is kept with it, and DuckDB's
-parser and binder errors keep their words, which can repeat part of the query.
+in it is hidden. A value it quotes (`WHERE customer = 'ACME'`) is kept with it. What the run
+keeps of a refusal is toft's own: the line, the column and the name that is wrong, and none of
+DuckDB's words *(ticket 121)*.
 
 ### Settled when it was built (Task 18a)
 
@@ -4544,7 +4545,15 @@ SQL over lake tables: `dataset.fetch_*(sql=...)`, with the statement test in cor
 - **Errors.** `sql_error` maps DuckDB's errors (see "`toft.core`"); a failure while the
   result streams comes through Arrow as an `OSError` carrying DuckDB's message, so it names
   DuckDB's kind when that is on the allowlist (`the query failed (Conversion Error)`), else
-  `OSError`, and keeps nothing after it. An unknown table (`CatalogException`, `BinderException`) gets the
+  `OSError`, and keeps nothing after it. A query that is wrong as it is written says the line, the
+  word and a sentence *(ticket 121)*, as a refused statement of a database does (see "db"):
+  `line 2: regin: there is no such column`, `NO_SUCH_COLUMN`. DuckDB gives the place of a text it
+  cannot read as data (`json_serialize_sql`: bytes of UTF-8 from 0). It gives none for a name it
+  does not know, so the name is read from its words, and looked for in the query; when it stands
+  at several places, DuckDB is asked with NULL at the others, which runs nothing. The rest of its
+  words is dropped: what no sentence is for says `DuckDB cannot run it as it is written (Binder
+  Error)`, as `SQL_ERROR`. A step of a pipeline and an `sql` rule keep DuckDB's words, as before.
+  An unknown table gets the
   closest view in the hint (`Did you mean "sales"."orders"?`), else the views it can read; an
   unknown function (an extension's, as `delta_scan`, or a misspelt one) gets a hint that the
   sandbox runs DuckDB's built-in functions only; an unknown column points to

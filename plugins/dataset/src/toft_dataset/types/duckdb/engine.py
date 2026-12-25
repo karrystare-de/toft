@@ -21,17 +21,19 @@ from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 from toft.contracts import Issue
 from toft.core import rules as core_rules
 from toft.core import sql as core_sql
-from toft.core.errors import HandlerError, did_you_mean
+from toft.core.errors import HandlerError
 from toft.core.ids import new_id
 from toft.core.packages import needs
 from toft.core.rules import Connection
 from toft.core.scoped_paths import ScopedPath
 from toft.core.sql import ident, single_select, sql_error
-from toft_dataset.refs import Located, TableRef, VisibleLake, listed, scan
+from toft.core.sql_text import DUCKDB, wheres_of
+from toft_dataset.refs import Located, TableRef, VisibleLake, scan
 from toft_dataset.rulesets import rule_cannot_run
 from toft_dataset.types import IN_MAIN_OR_A_RUNTIME, Needed
 from toft_dataset.types.delta import damage, tables
 from toft_dataset.types.duckdb import reconcile as reconcile_sql
+from toft_dataset.types.duckdb import refused
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -55,14 +57,6 @@ SCAN_FAILED = "InvalidInputException"
 # read any number of tables, so nothing but the text says which it was; the view's name is
 # toft's own (`Query._views`). With other words the error is SQL_ERROR, by its type
 _SCAN_OF = re.compile(r"reading the stream registered as '(__lake_\d+)' failed")
-# the table a catalog or binder error names: `Table with name x does not exist`, `Table
-# with name "a.x" does not exist because ...`, `Referenced table "a.x" not found`
-_MISSING_TABLE = re.compile(
-    r'(?:Table with name|Referenced table) "?([^"!]+?)"? (?:does not exist|not found)'
-)
-# a function DuckDB does not have: `Scalar Function with name x does not exist!`, `Table
-# Function with name "delta_scan" is not in the catalog, but it exists in the delta extension`
-_MISSING_FUNCTION = re.compile(r'Function with name "?[^"\s!]+"? (?:does not exist|is not in)')
 
 
 def duckdb(needed: Needed = FOR_QUALITY) -> Any:
@@ -382,12 +376,16 @@ class Query:
         db = duckdb(FOR_SQL)
         tables.deltalake()  # NOT_INSTALLED now, not as a skipped table for every table
         with connected(self.spill) as con:
+            try:
+                con.extract_statements(self.sql)
+            except db.ParserException:
+                raise refused.unread(con, self.sql) from None
             single_select(con, self.sql)  # before any lake is read: refused, nothing opened
             views = self._views(con)
             try:
                 reader = con.run(lambda db: db.sql(self.sql).to_arrow_reader(self.size))
             except (db.Error, pa.ArrowException, OSError) as exc:
-                raise self._unread(exc) or _query_error(db, exc, self.sql, views) from None
+                raise self._unread(exc) or self._wrong(db, con, exc, views) from None
             try:
                 yield from self._rows(db, con, reader)
             finally:
@@ -414,6 +412,20 @@ class Query:
             yield batch
         if empty:  # the verbs keep the columns from it
             yield pa.RecordBatch.from_pylist([], schema=reader.schema)
+
+    def _wrong(
+        self, db: Any, con: core_sql.Stoppable[Any], exc: BaseException, views: list[TableRef]
+    ) -> HandlerError:
+        """What is wrong with the query (`refused.wrong_sql`), when it is its text."""
+        if not isinstance(exc, db.CatalogException | db.BinderException):
+            return sql_error(exc, self.sql)
+        named = [
+            field.name
+            for read in self._made.values()
+            if wheres_of(self.sql, DUCKDB, read.found.ref.table)
+            for field in read.table.schema().fields
+        ]
+        return refused.wrong_sql(con, exc, self.sql, views, named)
 
     def _unread(self, exc: BaseException) -> HandlerError | None:
         """What is wrong with the table whose files `exc` says could not be read; None when it
@@ -451,7 +463,7 @@ def _view(con: Lake, found: Located, registered: str) -> tables.Whole:
     """The table's latest version as view "<alias>"."<table>", over the Arrow dataset
     registered as `registered`."""
     read = _register(con, found, registered)
-    con.execute(f"CREATE VIEW {_name(found.ref)} AS SELECT * FROM {ident(registered)}")
+    con.execute(f"CREATE VIEW {refused.shown(found.ref)} AS SELECT * FROM {ident(registered)}")
     return read
 
 
@@ -479,47 +491,3 @@ def _skipped(ref: TableRef, exc: BaseException) -> Issue:
         f"{ref.name} cannot be read, so the query cannot see it ({why})",
         f"The other tables were queried. See what is wrong with: toft dataset fetch-one {ref.name}",
     )
-
-
-def _query_error(db: Any, exc: BaseException, sql: str, views: Sequence[TableRef]) -> HandlerError:
-    """`sql_error`, with close view names in the hint for an unknown table, the sandbox's
-    built-in functions for an unknown function, and `toft dataset show` for a column."""
-    error = sql_error(exc, sql)
-    if not isinstance(exc, db.CatalogException | db.BinderException):
-        return error
-    hint = _names_hint(error.message, views)
-    return HandlerError(error.category, error.code, error.message, hint)
-
-
-def _names_hint(message: str, views: Sequence[TableRef]) -> str:
-    if _MISSING_FUNCTION.search(message):
-        return (
-            "The function is not available in the SQL sandbox: it loads no extension and "
-            "reads no file (delta_scan, read_csv and the like), so only DuckDB's built-in "
-            "functions run, over the lakes' views. The message may name a close built-in one."
-        )
-    missing = _MISSING_TABLE.search(message)
-    if missing is None:  # a column: DuckDB's message names the candidates
-        return (
-            "Fix the query: the message says what DuckDB could not find. See a table's "
-            "columns with: toft dataset show alias.table"
-        )
-    near = _closest(missing.group(1), views)
-    shown = listed([_name(v) for v in views])
-    where = f"The query can read: {shown}." if views else "No lake has a readable table yet."
-    return f"{f'{near} ' if near else ''}{where} See the lakes' tables with: toft dataset tables"
-
-
-def _closest(name: str, views: Sequence[TableRef]) -> str:
-    """`Did you mean "a"."t"?` for the view closest to `name` (`alias.table`, or a table
-    name alone: DuckDB names an unknown table without its schema), or "" for none."""
-    by_name: dict[str, TableRef] = {}
-    for view in views:  # the first view of a table name, by alias
-        by_name.setdefault(view.name if "." in name else view.table, view)
-    near = did_you_mean(name, by_name)  # `Did you mean `<name>`?`
-    return f"Did you mean {_name(by_name[near.split('`')[1]])}?" if near else ""
-
-
-def _name(ref: TableRef) -> str:
-    """A view's name as SQL: "alias"."table"."""
-    return f"{ident(ref.alias)}.{ident(ref.table)}"
