@@ -7,7 +7,8 @@ templates' daily-use helpers listed in the design's "The editor" all work on the
 (screen 10) and on document lists.
 
 **Blocked by:** 51 Documents, 52 Document search and mentions, 54 The knowledge graph, 57 Tasks,
-111 The Knowledge home and the document page
+111 The Knowledge home and the document page, 113 One set of keys, and F1 shows them, 119
+Nothing typed is lost: tasks, Ctrl+S and the console's address
 
 **Status:** ready-for-agent
 
@@ -26,26 +27,17 @@ templates' daily-use helpers listed in the design's "The editor" all work on the
       is drawn live, and the browser marks misspelt words.
 - [ ] Tables: Tab moves between cells, rows and columns can be added, and a range pasted from
       Excel becomes a Markdown table.
-- [ ] `[[` suggests every artifact by name (personal's with the `personal:` prefix inside a
-      tenant) and offers to create a new document when nothing matches. Suggestions record no
-      run.
 - [ ] The kind's fields show as a small form at the top of the document, never as raw YAML,
       and changing one is a recorded change.
-- [ ] Linking: backlinks each show the sentence around the link; unlinked mentions (this
-      document's name in plain text elsewhere) can be linked in one click; links show a
-      preview on hover; a list of broken links offers suggested fixes; the side panel shows a
-      local graph.
-- [ ] Finding and moving around: Ctrl+K, recent and pinned documents, tabs, two documents side
-      by side, back and forward, saved views, an outline beside long documents, and focus
-      mode.
-- [ ] Nested tags (`oracle/performance`) are suggested as the owner types. Lists offer bulk
-      tag, change kind and archive; each takes `dry_run=True`, which lists what would change,
-      and the change shows a notice with Undo.
-- [ ] A new document fills its template's fill-ins (date, title, initiative). "Add missing
-      sections" brings an older document up to its kind's template without changing its
-      existing text, and its dry run lists the sections it would add.
-- [ ] A checklist line becomes a real task, linked both ways, only when the owner asks; saving
-      a document never makes a task.
-- [ ] Any document can be printed (and so saved as PDF), and a link to it copied. Matches the
-      approved mockup (the existing mockup for screen 10).
+- [ ] Enter in a checklist, a list or a quote starts the next line of it, and ends it on an
+      empty one; one key, or a click on the box, ticks a line; Ctrl+B and Ctrl+I make the picked
+      words bold and italic. The marks stay in the text as typed.
+- [ ] A document opens where the cursor last was in it, today's log at the end of its Log
+      section, a new document under its first heading, each with the cursor in the text.
 - [ ] The README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-25, from the screen review: points 11 and 12 are criteria now. The ticket was split:
+  linking is 137, finding and moving around 138, and what a document can do (fill-ins, tasks
+  from lines, printing) 139. The design's keys (ticket 113) come first.
