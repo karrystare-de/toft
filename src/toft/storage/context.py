@@ -71,6 +71,8 @@ MOST_BYTES = 20_000_000  # of all the documents together
 WAIT_S = 10.0  # for another call that writes the same project's
 LOCK = "context.lock"
 MENTIONS, IMPLEMENTS = "mentions", "implements"
+GONE = ("missing", "trashed")
+UNKNOWN = "-"  # the type of an artifact that is gone, or of one of personal's that can't be read
 CLOSED = ("done", "dropped")
 SHOWN = 5  # titles that a warning names
 PICK = {"id": str, "type": str, "title": str, "name": str}
@@ -216,7 +218,8 @@ class Context(ProjectHandler):
             self.context.mark_secret(one["title"])
         with read_catalog(self.tenant) as cat:
             before = set() if cat is None else cat.picked(row.id)
-        before &= {one["id"] for one in among}
+        # one that is put away, or can't be read just now, stays picked while it is linked
+        before &= {one["id"] for one in links.every if one["type"] != MENTIONS}
         bring = picked(p.bring, among, row.name)
         out = picked(p.take_out, [one for one in among if one["id"] in {*before, *bring}], row.name)
         return Choice(among, frozenset({*before, *bring} - {*out}), from_tenant(self.tenant))
@@ -423,7 +426,7 @@ def linked_to(context: HandlerContext, row: ScopeRow, in_tenant: bool) -> Links:
         return Links(own)
     of_designs: dict[str, list[dict[str, Any]]] = {}
     for line in context.dispatch("artifacts.linked", ids=list(designs)).report["links"]:
-        if personal_part(line["id"]) is not None and line["end_type"] in COPIED:
+        if personal_part(line["id"]) is not None and line["end_type"] in (*COPIED, UNKNOWN):
             of_designs.setdefault(designs[line["of"]], []).append(line)
     return Links(own, of_designs)
 
@@ -442,7 +445,7 @@ def gather(
                 mentioned |= {link["id"]} if of == row.name else set()
                 continue
             if personal_part(link["id"]) is not None and link["id"] not in choice.ids:
-                personal |= {link["id"]} if link["status"] != "trashed" else set()
+                personal |= {link["id"]} if link["status"] not in GONE else set()
                 continue
             ends.setdefault(link["id"], link)
             way = link["type"].replace("_", " ")
@@ -474,7 +477,9 @@ def gather(
         package.documents.append(copy)
     read_tasks(context, package, [Found(one, "") for one in tasks], head, "work" in has)
     for one in ends.values():
-        if one["end_type"] not in ("document", "task", "-"):
+        if one["end_type"] == UNKNOWN and one["status"] not in GONE:
+            leave_out(package, Found(one, ""), "personal's catalog can't be read now")
+        if one["end_type"] not in (*COPIED, UNKNOWN):
             found = Found(one, "; ".join(said[one["id"]]))
             what = one["end_type"].replace("_", " ")
             name = f" `{one['name']}`" if one["name"] else f" `{one['id']}`"
@@ -501,14 +506,14 @@ class Found:
     def away(self) -> str | None:
         """Why it is not copied, when its artifact says so already; "" for one that is gone."""
         status = self.end["status"]
-        return None if status == "active" else "" if status in ("missing", "trashed") else status
+        return None if status == "active" else "" if status in GONE else status
 
 
 def leave_out(package: Package, found: Found, why: str) -> None:
     """Name what is not copied in the index; one that is gone or in the trash is not named."""
     if not why:
         return
-    package.left_out.append(f"- {found.title}: {why}")
+    package.left_out.append(f"- {found.title or found.id}: {why}")
     if why != found.away:
         package.cut += 1
 

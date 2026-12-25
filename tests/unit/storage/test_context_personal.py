@@ -3,7 +3,9 @@ not pick for that very project, no title either, and what they picked again at e
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Iterator
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -116,6 +118,22 @@ def test_one_that_is_unlinked_is_no_longer_picked(s, project, mine):
     assert left(write(s)) == [] and holds(project) == (False, False)
     link(s, "orders", "references", mine[0])
     assert left(write(s)) == [NOTE]
+
+
+def test_one_that_cannot_be_read_just_now_is_said_and_stays_picked(s, project, mine):
+    design = new(s, "Orders extract", kind="design")
+    link(s, "orders", "implements", design)
+    link(s, design, "references", mine[0])
+    write(s, bring=[NOTE])
+    kept = toft_home() / "tenants/personal/catalogs/artifacts.sqlite"
+    with closing(sqlite3.connect(kept)) as con:
+        (version,) = con.execute("PRAGMA user_version").fetchone()
+        con.execute(f"PRAGMA user_version = {version - 1}")  # made by an older toft
+    assert "CONTEXT_CUT" in [w.code for w in write(s).warnings]
+    assert holds(project) == (False, False)
+    with closing(sqlite3.connect(kept)) as con:
+        con.execute(f"PRAGMA user_version = {version}")
+    assert left(write(s)) == [] and holds(project) == (True, False)
 
 
 def test_what_a_design_of_the_project_is_linked_to_can_be_picked_too(s, project, mine):
