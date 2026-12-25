@@ -6434,6 +6434,8 @@ recorded run.
     what was changed by hand in that row, so its text is the one that sha256 is of.
   - **A number is never used twice.** The next is one more than the highest of the latest,
     the revisions and the run index, so a recorded run never comes to mean another document.
+    A query's number follows the same rule. It is written once, in `toft.dispatch.named`
+    (`next_rev`), as is how both are found by their names and refused.
   - **A pipeline is kept under its artifact's id,** and its name is only the artifact's, so a
     rename changes one catalog. A document is given back under the pipeline's name now. The
     second of two renames of one pipeline at once is `PIPELINE_NOT_FOUND`, as a query's is.

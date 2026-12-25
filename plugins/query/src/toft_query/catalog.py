@@ -29,6 +29,7 @@ from typing import Any
 from toft.core.ages import stamp
 from toft.core.errors import HandlerError
 from toft.core.search import INDEX_STALE, IndexedCatalog, SearchIndex, phrase, snippet_of
+from toft.dispatch.named import RevNumbers, next_rev
 
 SEARCH = "query_search"
 SEARCH_TABLE = f"""CREATE VIRTUAL TABLE {SEARCH} USING fts5(
@@ -77,6 +78,7 @@ MIGRATIONS = (
     """,
 )
 _REVISION = "query_id, rev, sha256, bytes, saved_at, added, removed, changed"
+_NUMBERS = (RevNumbers("queries", "id", "latest"), RevNumbers("revisions", "query_id", "rev"))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -192,17 +194,9 @@ class QueryCatalog(IndexedCatalog):
     # -- changes -----------------------------------------------------------------------------
 
     def next_rev(self, query_id: str) -> int:
-        """The number after the highest one a revision of the query has had, as far as its rows
-        tell: a number whose row was lost while it was the latest never comes to mean another
-        text."""
-        found = self.one(
-            "SELECT 1 + max("
-            "(SELECT coalesce(max(latest), 0) FROM queries WHERE id = ?),"
-            "(SELECT coalesce(max(rev), 0) FROM revisions WHERE query_id = ?)) AS rev",
-            (query_id, query_id),
-        )
-        assert found is not None  # an aggregate gives one row
-        return found["rev"]
+        """The number a new revision of the query takes, as far as its rows tell: its files may
+        tell of more (`toft_query.saving`)."""
+        return next_rev(self, query_id, _NUMBERS)
 
     def keep(
         self,
