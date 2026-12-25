@@ -16,7 +16,7 @@ import functools
 import re
 from collections.abc import Iterator
 
-from toft.core.redact import is_secret_name
+from toft.core.redact import is_no_word, is_secret_name
 from toft.tenants.values import (
     MOST,
     Credential,
@@ -26,7 +26,6 @@ from toft.tenants.values import (
     in_comment,
     literal_at,
     literals_from,
-    looks_secret,
     opened_by,
     said_in_code,
     says_nothing,
@@ -252,7 +251,7 @@ def _on_the_next_line(text: str, at: int, kind: Kind, code: bool) -> Credential 
     if literal_at(text, at, code=code) is not None:
         return value_at(text, at, kind, code=code, told=Told.LITTLE)
     word = _NEXT_WORD.match(text, at)
-    if word is None or not looks_secret(word["value"]) or _setting(word["value"]):
+    if word is None or not is_no_word(word["value"]) or _setting(word["value"]):
         return None
     return value_at(text, at, kind, code=code, told=Told.LITTLE)
 
@@ -371,7 +370,7 @@ def _column(text: str, start: int, end: int, kind: Kind, code: bool) -> Iterator
 
 def _csv_value(text: str, start: int, end: int, kind: Kind) -> Credential | None:
     said = text[start:end].strip().strip("\"'")
-    if not looks_secret(said):
+    if not is_no_word(said):
         return None
     start = text.index(said, start)
     return Credential(start, start + len(said), kind)

@@ -94,6 +94,18 @@ SEPARATOR = (
     r"""|`(?:\*\*)?[ \t]*[:=][ \t]*(?=`[^`\n]{1,1024}`))"""
 )
 _NAME_SEP = re.compile(rf"(?<![\w.-])(?P<name>[\w.-]{{1,{_NAME_MAX}}}){SEPARATOR}")
+# The cell beside a name in a row of a table, `| password | x |`, also in bold or in backticks. A
+# table that describes params has a word there, so only what is no word is a secret. What
+# stands under a name in the table's head is not looked for: a text is read in parts, and the head
+# may be in one long gone.
+_ROW = re.compile(
+    rf"(?P<name>[\w.-]{{1,{_NAME_MAX}}})[*`]{{0,4}}(?P<bar>[ \t]*\|[ \t]*)"
+    r"[*_`]{0,4}(?P<value>[^\s|`]{1,1024})"
+)
+_CELL_BEGINS = re.compile(r"(?:^|\|)[ \t]{0,40}[*_`]{0,4}\Z", re.MULTILINE)
+# The code in an address that opens something: what a login hands back (`/back?code=...`), the
+# key of an Azure function. `?code=404` and `?code=NOT_FOUND` open nothing (`_opens`).
+_CODE = re.compile(r"(?:[?&#]|&amp;)code=(?P<code>[\w.~%/+=!*$-]{20,2048})", re.IGNORECASE)
 _SCHEMES = r"bearer|basic|token|digest|negotiate|ntlm"
 _VALUE = re.compile(
     rf"(?P<scheme>(?:{_SCHEMES})[ \t]+)?"
@@ -102,32 +114,48 @@ _VALUE = re.compile(
     re.IGNORECASE,
 )
 _AUTH = re.compile(r"(?:[\w.-]*[_.-])?auth(?:orization)?", re.IGNORECASE)
-# A token known by its shape alone, wherever it stands: what it begins with, and the rest. Long
-# enough that a word sharing the start is no token.
-TOKENS: Mapping[str, tuple[tuple[str, ...], str]] = {
-    "GitHub": (("ghp_", "gho_", "ghu_", "ghs_", "ghr_"), r"[A-Za-z0-9]{30,255}"),
-    "GitHub, fine-grained": (("github_pat_",), r"[A-Za-z0-9_]{40,255}"),
-    "Slack": (("xoxa-", "xoxb-", "xoxp-", "xoxs-"), r"[A-Za-z0-9-]{10,255}"),
-    "AWS, an access key id": (("AKIA",), r"[0-9A-Z]{16}"),
-    "a JWT": (("eyJ",), r"[A-Za-z0-9_-]{5,2048}(?:\.[A-Za-z0-9_-]{5,2048}){2}"),
-    "an API key": (("sk-",), r"[A-Za-z0-9_-]{20,255}"),
-    "GitLab": (("glpat-",), r"[A-Za-z0-9_-]{20,255}(?:\.[A-Za-z0-9_-]{2,40}){0,2}"),
-    "npm": (("npm_",), r"[A-Za-z0-9]{36}"),
-    "PyPI": (("pypi-",), r"[A-Za-z0-9_-]{50,1024}"),
-    "Stripe": (("sk_live_", "sk_test_", "rk_live_", "rk_test_"), r"[A-Za-z0-9]{16,255}"),
-    "Google": (("AIza",), r"[A-Za-z0-9_-]{35}"),
-    "Databricks": (("dapi",), r"[0-9a-f]{32}(?:-\d{1,2})?"),
-    "Slack, a hook": (
+
+
+class Token(NamedTuple):
+    """How a token known by its shape alone is made: one of `marks`, then `rest`, a pattern, which
+    is long enough that a word with the mark is no token. `before`: what stands ahead of the mark,
+    in a token that has its own in the middle."""
+
+    marks: tuple[str, ...]
+    rest: str
+    before: str = ""
+
+
+TOKENS: Mapping[str, Token] = {
+    "GitHub": Token(("ghp_", "gho_", "ghu_", "ghs_", "ghr_"), r"[A-Za-z0-9]{30,255}"),
+    "GitHub, fine-grained": Token(("github_pat_",), r"[A-Za-z0-9_]{40,255}"),
+    "Slack": Token(("xoxa-", "xoxb-", "xoxp-", "xoxs-"), r"[A-Za-z0-9-]{10,255}"),
+    "AWS, an access key id": Token(("AKIA",), r"[0-9A-Z]{16}"),
+    "a JWT": Token(("eyJ",), r"[A-Za-z0-9_-]{5,2048}(?:\.[A-Za-z0-9_-]{5,2048}){2}"),
+    "an API key": Token(("sk-",), r"[A-Za-z0-9_-]{20,255}"),
+    "GitLab": Token(("glpat-",), r"[A-Za-z0-9_-]{20,255}(?:\.[A-Za-z0-9_-]{2,40}){0,2}"),
+    "npm": Token(("npm_",), r"[A-Za-z0-9]{36}"),
+    "PyPI": Token(("pypi-",), r"[A-Za-z0-9_-]{50,1024}"),
+    "Stripe": Token(("sk_live_", "sk_test_", "rk_live_", "rk_test_"), r"[A-Za-z0-9]{16,255}"),
+    "Google": Token(("AIza",), r"[A-Za-z0-9_-]{35}"),
+    "Databricks": Token(("dapi",), r"[0-9a-f]{32}(?:-\d{1,2})?"),
+    "Slack, a hook": Token(
         ("hooks.slack.com/services/",),
         r"[A-Z0-9]{8,14}/[A-Z0-9]{8,14}/[A-Za-z0-9]{16,40}",
     ),
-    "Hugging Face": (("hf_",), r"[A-Za-z0-9]{30,64}"),
-    "SendGrid": (("SG.",), r"[A-Za-z0-9_-]{16,32}\.[A-Za-z0-9_-]{32,64}"),
+    "Hugging Face": Token(("hf_",), r"[A-Za-z0-9]{30,64}"),
+    "SendGrid": Token(("SG.",), r"[A-Za-z0-9_-]{16,32}\.[A-Za-z0-9_-]{32,64}"),
+    "age, a private key": Token(
+        ("AGE-SECRET-KEY-",), r"(?:[A-Z0-9]{1,16}-)?1[02-9AC-HJ-NP-Z]{40,1024}"
+    ),
+    "Azure, a client's secret": Token(
+        ("Q~",), r"[A-Za-z0-9_~.-]{31,34}", before=r"[A-Za-z0-9_~.-]{3}\d"
+    ),
 }
 _TOKENS = tuple(
-    (mark, re.compile(rf"(?<![\w-]){re.escape(mark)}{rest}(?![\w-])"))
-    for marks, rest in TOKENS.values()
-    for mark in marks
+    (mark, re.compile(rf"(?<![\w-]){token.before}{re.escape(mark)}{token.rest}(?![\w-])"))
+    for token in TOKENS.values()
+    for mark in token.marks
 )
 _IN_BEARERS = ("bearer", "basic")
 _BEARER = re.compile(
@@ -186,6 +214,40 @@ _WORDS = re.compile(r"[a-z]{0,19}(?:[A-Z][a-z]{1,19})*\d{0,14}|[A-Z]{1,19}\d{0,1
 _BETWEEN_WORDS = re.compile(r"[-._~+/=]")
 _RANDOM_MIN = 10  # so many characters of a token in no word make it a real one
 
+# what stands where a secret would, and is none: nothing, `:name`, `${NAME}`, `{name}`, `$NAME`,
+# `%s`, `%(name)s`, `<your password>`, `***`, `...`, `?`, what covers one already
+_STANDS_FOR_ONE = re.compile(
+    r"(?::[A-Za-z]\w*|\$?\{[^{}]*\}\}?|\$?\{\{[^{}]*\}\}|\$[A-Za-z_]\w*|\$\([^()]*\)|%s|%\(\w+\)s"
+    r"|%\w+%|<[^<>]*>|&lt;[^<>\n]*&gt;|\*+|\.{2,}|…|\?|&\w+|-+|‹[^‹›]*›)?",
+)
+# what may stand behind a value, and is none of it
+CLOSING = ")]},:+|`.;*_"
+# what says of a value what it is, or that there is one: a column's type, `required`
+_DESCRIBED = frozenset(
+    word
+    for line in (
+        "string str text bytes varchar varchar2 nvarchar nvarchar2 char nchar clob number int",
+        "integer bool boolean uuid blob any object secretstr null none nil undefined unset empty",
+        "true false yes no ja nein required optional mandatory hidden masked encrypted hashed",
+        "redacted covered env vault keyring tbd todo n/a na",
+    )
+    for word in line.split()
+)
+_SIZE = re.compile(r"\([\d, ]*(?:char|byte)?\)\Z", re.IGNORECASE)
+# a word with a digit in it that everybody knows
+_KNOWN = re.compile(
+    r"(?:sha|md|utf|base|hs|rs|es|ps|aes|rsa|argon|x?oauth|saml|http|ipv|pbkdf|pkcs|x|v|kb|part"
+    r"|step|python|py|oracle|version|phase|chapter|q|fy)[-_]?\d[\d.v/-]*(?:[-_][a-z]{2,8})?"
+    r"|\d[\d.,:/-]*[a-z]{0,8}",  # a date, a time, a size
+    re.IGNORECASE,
+)
+_ODD = frozenset("!@#$%^&*+?~")  # marks that words don't have
+# of a word that nothing but its look tells of, what makes it none: another setting (`Pass
+# format='sql'`), a variable's name (`DB2_USER`, `AES-256`), an expression or a pattern
+_OTHER = re.compile(
+    r"[\w.-]{2,}=(?!=|\Z).*|[A-Z][A-Z0-9]*(?:[_-][A-Z0-9]+)+|.*(?:[|\\()\[\]{}]|://).*", re.DOTALL
+)
+
 _WORD = re.compile(r"\w+")
 # With no more long values than this, each is looked for itself (a scan of the text each);
 # with more, first only those whose first characters the text holds, up to `_SOME`.
@@ -200,6 +262,7 @@ class Shape(Enum):
     ORACLE = auto()  # user/password@host
     NAMED = auto()  # after a secret's name
     BEARER = auto()  # after `bearer` or `basic`
+    CODE = auto()  # an address's `?code=`
     TOKEN = auto()  # known by its shape alone
     PRIVATE_KEY = auto()
     PAIRS = auto()  # a key=value connection string
@@ -225,8 +288,11 @@ def sights(text: str) -> Iterator[Sight]:
     for start, end in _around(text, "@", _ORACLE, _ORACLE_START, 1200):
         yield Sight(Shape.ORACLE, start, end, CONNECTION_STRING, start, end)
     low = _lowered(text)
-    for m in _names(text, low):
-        yield from _named(text, m)
+    yield from _named(text, low)
+    for m in _codes(text, low):
+        start, end = m.span("code")
+        shown = f"{text[m.start() : start]}{REDACTED}"
+        yield Sight(Shape.CODE, m.start(), end, shown, start, end)
     for m in _bearers(text, low):
         start, end = m.span("token")
         shown = f"{m['scheme']}{REDACTED}"
@@ -266,8 +332,21 @@ def _finds(text: str, word: str) -> Iterator[int]:
         at = text.find(word, at + len(word))
 
 
-def _names(text: str, low: str) -> Iterator[re.Match[str]]:
-    """Each secret's name with a `:` or a `=` after it."""
+def _named(text: str, low: str) -> Iterator[Sight]:
+    """The value of each secret that stands after its name: after a `:` or a `=`, or in the next
+    cell of a table's row."""
+    rows = "|" in text
+    for start in _words_with_names(text, low):
+        m = _NAME_SEP.match(text, start)
+        if m is not None:
+            if is_secret_name(m["name"]):
+                yield from _set(text, m)
+        elif rows and (one := _in_a_row(text, start)) is not None:
+            yield one
+
+
+def _words_with_names(text: str, low: str) -> list[int]:
+    """Where each word begins that holds what the names of secrets hold (`_IN_NAMES`)."""
     starts = set()
     for word in _IN_NAMES:
         until = 0  # where the last name with it ended
@@ -280,10 +359,7 @@ def _names(text: str, low: str) -> Iterator[re.Match[str]]:
             starts.add(start)
             rest = _NAME.match(text, at)
             until = rest.end() if rest else at
-    for start in sorted(starts):
-        m = _NAME_SEP.match(text, start)
-        if m is not None and is_secret_name(m["name"]):
-            yield m
+    return sorted(starts)
 
 
 def _in_name(char: str) -> bool:
@@ -320,8 +396,35 @@ def _runs_of_pairs(text: str, low: str) -> Iterator[re.Match[str]]:
             yield from _PAIRS.finditer(text, text.rfind("\n", 0, m.start()) + 1, until)
 
 
-def _named(text: str, m: re.Match[str]) -> Iterator[Sight]:
-    """The value after the secret's name `m` found, if there is one."""
+def _in_a_row(text: str, start: int) -> Sight | None:
+    """The cell beside the secret's name that begins at `start`, when it is no word."""
+    m = _ROW.match(text, start)
+    if m is None or not is_secret_name(m["name"].strip("_")) or not is_no_word(m["value"]):
+        return None
+    if _CELL_BEGINS.search(text, max(0, start - 50), start) is None:
+        return None
+    if m["bar"] == "|":  # `|password|x|`, or the words of a pattern: `Expired|InvalidToken|x`
+        line = text.rfind("\n", max(0, start - MAX_SPAN), start) + 1
+        if text[line : line + 1] != "|":
+            return None
+    first, last = m.span("value")
+    return Sight(Shape.NAMED, start, last, f"{text[start:first]}{REDACTED}", first, last, m["name"])
+
+
+def _codes(text: str, low: str) -> Iterator[re.Match[str]]:
+    """Each code in an address that opens something."""
+    if "code=" in low:
+        yield from (m for m in _CODE.finditer(text) if _opens(m["code"]))
+
+
+def _opens(code: str) -> bool:
+    """Whether an address's code is a random one: no number, no words (`Order%20not%20found`)."""
+    said = unquote_plus(code).replace(" ", "-")
+    return is_random(said) and any(c.isalpha() for c in said)
+
+
+def _set(text: str, m: re.Match[str]) -> Iterator[Sight]:
+    """The value after the secret's name and the `:` or `=` that `m` found, if there is one."""
     value = _VALUE.match(text, m.end())
     if value is None:
         return
@@ -605,6 +708,28 @@ def is_random(token: str) -> bool:
     """Whether `token` is no words joined by `-`, `_` or the like: `sk-orders-by-region` is."""
     odd = (part for part in _BETWEEN_WORDS.split(token) if not _WORDS.fullmatch(part))
     return sum(map(len, odd)) >= _RANDOM_MIN
+
+
+def is_no_word(value: str) -> bool:
+    """Whether `value`, wherever it stands, is no word: letters with a digit or an odd mark."""
+    said = value.strip("`\"'(").rstrip(f"{CLOSING}!?")
+    if len(said) < 6 or " " in said or is_placeholder(said):
+        return False
+    if _KNOWN.fullmatch(said) or _OTHER.fullmatch(said):
+        return False
+    if describes(value.strip()):  # `varchar(30)`
+        return False
+    return any(map(str.isalpha, said)) and any(c.isdigit() or c in _ODD for c in said)
+
+
+def is_placeholder(value: str) -> bool:
+    """Whether `value` stands for any: `:name`, `${NAME}`, `<your password>`, `***`, nothing."""
+    return _STANDS_FOR_ONE.fullmatch(value) is not None
+
+
+def describes(value: str) -> bool:
+    """Whether `value` says what a value is, or that there is one: `varchar(30)`, `required`."""
+    return _SIZE.sub("", value).lower() in _DESCRIBED
 
 
 def pairs(text: str) -> list[tuple[str, str]]:

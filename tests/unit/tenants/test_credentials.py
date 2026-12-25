@@ -27,6 +27,10 @@ AWS = made_up("AKIA", 16, string.ascii_uppercase + string.digits)
 SLACK = made_up("xoxb-", 40)
 SK = made_up("sk-", 40)
 JWT = ".".join(("eyJ" + made_up("", 20), made_up("", 40), made_up("", 40)))
+BECH32 = "QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L"
+AGE = made_up("AGE-SECRET-" + "KEY-1", 58, BECH32)
+AZURE = made_up("", 3) + "8Q" + "~" + made_up("", 34)
+CODE = made_up("0a", 40)
 BASIC = base64.b64encode(f"scott:{PW}".encode()).decode()
 KEY = "\n".join(
     [
@@ -64,6 +68,11 @@ def covered(text: str, *, code: bool = False) -> str:
         (f"id {AWS}.", "id [access token]."),
         (f"{SLACK} and {SK}", "[access token] and [access token]"),
         (f"jwt {JWT}", "jwt [access token]"),
+        (f"# {AGE}", "# [private key]"),
+        (f"client {AZURE};", "client [access token];"),
+        (f"https://x.example.com/f?code={CODE}==", "https://x.example.com/f?code=[secret]"),
+        (f"/back?a=1&code={CODE}&state=2", "/back?a=1&code=[secret]&state=2"),
+        (f"| password | {PW} |", "| password | [password] |"),
         (f"postgresql://scott:{PW}@db01/dwh", "[connection string]"),
         (f"see https://ann:{PW}@wiki.example.com/x now", "see [connection string] now"),
         (f"scott/{PW}@db01:1521/DWH", "[connection string]"),
@@ -128,6 +137,7 @@ def test_one_that_is_url_encoded_is_found() -> None:
         "host=localhost port=5432 dbname=test",
         "https://example.com:8080/a@b",
         "token_url = 'https://x.example.com'",
+        "https://x.example.com/?code=404&code=DE&code=ORDER_NOT_FOUND_IN_THE_LAKE",
         "f'postgresql://{user}:{password}@{host}/{db}'",
         "token = f(a,b,c,d,e,g,h,i,j,k,l,m,n,o,p,q,r,s,t,u)",
         "https://x.internal/a?token=f(a,b,c,d,e,g,h,i,j,k,l,m,n,o,p,q,r,s,t,u)",
@@ -189,7 +199,8 @@ def test_it_knows_no_less_than_the_scrubber() -> None:
     """What the scrubber takes out of a log for its shape, this finds: the exceptions are the
     ones the tests above name."""
     texts = [
-        *(f"x {one} y" for one in (GITHUB, AWS, SLACK, SK, JWT, KEY)),
+        *(f"x {one} y" for one in (GITHUB, AWS, SLACK, SK, JWT, KEY, AGE, AZURE)),
+        *(f"{before}{PW}{PW} |" for before in ("| password | ", "/x?code=")),
         *(f"{name}={PW}" for name in ("password", "db_pwd", "sig", "x-auth", "accountkey")),
         f"Bearer {PW}{PW}",
         f"ftp://ann:{PW}@files01/x",

@@ -122,6 +122,10 @@ def test_a_long_name_is_read_in_time_that_grows_with_its_length(piece):
         ("__Password:__ hunter2", "__Password:__ <redacted>"),
         ("`password`: `hunter2 x` y", "`password`: `<redacted>` y"),
         ("**`password`**: `hunter2`", "**`password`**: `<redacted>`"),
+        ("| password | hunter2 |", "| password | <redacted> |"),  # a row of a table
+        ("| 1 | **Password** | `hunter2 x` | y |", "| 1 | **Password** | `<redacted> x` | y |"),
+        ("|`DB_PASSWORD`|hunter2|", "|`DB_PASSWORD`|<redacted>|"),
+        ("password | hunter2\nuser | scott", "password | <redacted>\nuser | scott"),
         ("Authorization: Bearer abcdefgh12345", "Authorization: Bearer <redacted>"),
         ("authorization: Basic dXNlcjpwdw==", "authorization: Basic <redacted>"),
         ("sent Bearer abcdefgh12345 to it", "sent Bearer <redacted> to it"),
@@ -172,6 +176,16 @@ def test_a_connection_string_is_replaced_whole(text):
         "a `password` and a `token`: both",
         "- `password`: what the user types, `*` for none",
         "| password | text |\n|---|---|\n",
+        "| `password` | varchar2(30) | the password of the profile |",
+        "| token | sha-256 | 2026-12-25 |",
+        "| password | `:pw` |",
+        "| password | ${DB_PASSWORD_2} |",
+        "| secret | DB2_PASSWORD |",
+        "| password | |",
+        "| password |\nhunter2 |",  # another row
+        "echo my password | sha512sum",
+        "| password_hint | hunter2 |",
+        "match='Expired|InvalidToken|TransportError.*401'",  # a pattern, and no row
         "2 ** 3: **bold** `code`",
     ],
 )
@@ -212,6 +226,10 @@ JWT = "eyJ" + "hbGciOiJIUzI1NiJ9." + "eyJzdWIiOiIxIn0." + "c2lnbmF0dXJlLXNpZ25hd
         "hooks.slack.com" + "/services/T0A1B2C3D/B0A1B2C3D4/" + "a1B2" * 6,
         "h" + "f_" + "a1B2" * 8,
         "S" + "G." + "a1B2c3D4e5F6g7H8i9J0kL" + "." + "m1N2" * 10 + "o3P",  # SendGrid
+        "AGE-SECRET" + "-KEY-1" + "QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L" + "QPZRY9X8GF2TVDW0S3JN54KHCE",
+        "AGE-SECRET" + "-KEY-PQ-1" + "QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L" * 2,
+        "a1B8" + "Q~" + "x9Y_~.-" * 4 + "z8W7v6",  # Azure, a client's secret
+        ".~c7" + "Q~" + "x9Yw" * 8 + "z8",
     ],
 )
 def test_a_token_known_by_its_shape_is_redacted_anywhere(token):
@@ -234,9 +252,53 @@ def test_a_token_known_by_its_shape_is_redacted_anywhere(token):
         "AIza alone",
         "dapi" + "0a1b" * 9,  # longer than a token of Databricks is
         "SG.a.b and e.g. SG.X",
+        "AGE-SECRET-KEY-1... and AGE-SECRET-KEY-1QPZRY",
+        "age1" + "qpzry9x8gf2tvdw0s3jn54khce6mua7l" * 2,  # a public key
+        "8Q~ marks one of Azure's, as in abc8Q~def",
     ],
 )
 def test_what_only_starts_like_a_token_is_kept(text):
+    assert redact(text) == text
+
+
+CODE = "SplxlOBe" + "ZQQYbYS6" + "WxSbIA"  # a code for a token, as an address brings it
+
+
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        (f"GET /back?code={CODE}&state=1", f"GET /back?code={REDACTED}&state=1"),
+        (
+            f"https://app.example/back?a=1&code={CODE}",
+            f"https://app.example/back?a=1&code={REDACTED}",
+        ),
+        (f"href='/back?a=1&amp;code={CODE}'", f"href='/back?a=1&amp;code={REDACTED}'"),
+        (f"https://app.example/#code={CODE} now", f"https://app.example/#code={REDACTED} now"),
+        (
+            f"https://f.example/api/load?Code={CODE * 2}==",
+            f"https://f.example/api/load?Code={REDACTED}",
+        ),
+        (f"/back?code=4%2F0{CODE}&scope=x", f"/back?code={REDACTED}&scope=x"),
+    ],
+)
+def test_a_code_in_an_address_that_opens_something_is_redacted(text, said):
+    assert redact(text) == said
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "/x?code=200",
+        "/x?code=DE&country=1",
+        "/x?code=INVALID_PARAMS_OF_THE_CALL",
+        "/x?code=12345678901234567890",
+        "/x?code=orders-by-region-and-by-day-2026",
+        "/x?code={code}&zip_code=" + CODE,
+        f"code={CODE}",  # in no address
+        f"/x?barcode={CODE}",
+    ],
+)
+def test_a_code_in_an_address_that_opens_nothing_is_kept(text):
     assert redact(text) == text
 
 
