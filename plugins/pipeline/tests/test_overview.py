@@ -11,6 +11,7 @@ import pytest
 
 from toft.contracts import Issue
 from toft.core.tenant import TenantContext, toft_home
+from toft.session import Session
 from toft.testing import inline_session
 from toft_pipeline.catalog import PipelineCatalog
 from toft_pipeline.document import digest
@@ -246,3 +247,87 @@ def test_personal_s_come_after_the_tenant_s_own_with_the_prefix(lakes, personals
     assert theirs["reads"] == ["personal:mine.days"]
     assert theirs["writes"] == ["personal:mine.year"]
     assert [w["table"] for w in theirs["last"]["writes"]] == ["personal:mine.year"]
+
+
+# -- what names a profile --------------------------------------------------------------------------
+
+
+def reads_with(profile: str, name: str) -> dict[str, Any]:
+    source = {"op": "source", "args": {"profile": profile, "query": "select 1"}}
+    return {"schema_version": 1, "name": name, "steps": [source]}
+
+
+def test_a_pipeline_names_the_profile_its_latest_revision_connects_with(lakes):
+    for given in (
+        reads_with("Erp", "daily"),
+        reads_with("other", "else"),
+        chain(LAKE, name="lake"),
+    ):
+        ok(lakes.dispatch("pipeline.save", document=given))
+    named = ok(lakes.read("pipeline.names_profile", profile="ERP"))
+    assert named == {"named": [{"type": "pipeline", "name": "daily"}], "total": 1}
+    ok(lakes.dispatch("pipeline.save", document=reads_with("other", "daily")))
+    assert ok(lakes.read("pipeline.names_profile", profile="erp"))["total"] == 0
+
+
+def changed(s: Session, name: str, document: dict[str, Any]) -> None:
+    """The pipeline's document, as a toft that is not this one saved it."""
+    text = json.dumps(document)
+    edit(
+        "UPDATE revisions SET document = ?, sha256 = ? WHERE pipeline_id = ?",
+        text, digest(text.encode()), overview(s)[name]["id"],
+    )  # fmt: skip
+
+
+def not_read(s: Session, profile: str = "erp") -> list[str]:
+    """The pipelines that are told as those that may name the profile."""
+    result = s.read("pipeline.names_profile", profile=profile)
+    assert result.ok and {w.code for w in result.warnings} <= {"NAMES_NOT_TOLD"}
+    return [w.message.rpartition(": ")[2] for w in result.warnings]
+
+
+def test_a_pipeline_that_can_t_be_read_may_name_the_profile_and_is_told(lakes):
+    for name in ("args", "damaged", "gone", "good", "newer", "op"):
+        ok(lakes.dispatch("pipeline.save", document=reads_with("erp", name)))
+    assert not_read(lakes) == []
+    changed(lakes, "newer", {**reads_with("erp", "newer"), "schema_version": 99})
+    step = reads_with("ERP", "args")["steps"][0]
+    changed(
+        lakes,
+        "args",
+        {**reads_with("ERP", "args"), "steps": [{**step, "args": {**step["args"], "how": 1}}]},
+    )
+    changed(lakes, "op", {**reads_with("erp", "op"), "steps": [{**step, "op": "teleport"}]})
+    of = {name: line["id"] for name, line in overview(lakes).items()}
+    edit("UPDATE revisions SET document = 'x' WHERE pipeline_id = ?", of["damaged"])
+    edit("DELETE FROM revisions WHERE pipeline_id = ?", of["gone"])
+    result = lakes.read("pipeline.names_profile", profile="erp")
+    assert result.report == {"named": [{"type": "pipeline", "name": "good"}], "total": 1}
+    (told,) = result.warnings
+    assert told.message == (
+        "pipeline has 5 that can't be read, and that may name the profile: "
+        "pipeline args, pipeline damaged, pipeline gone and 2 more"
+    )
+    assert "toft pipeline show NAME" in (told.hint or "")
+    # one that has an op or an arg this toft lacks still says its args, and `other` is in none
+    assert not_read(lakes, "other") == ["pipeline damaged, pipeline gone, pipeline newer"]
+
+
+def test_a_step_that_connects_with_nothing_is_no_reason_to_warn(lakes):
+    """This toft knows that a filter reads through no profile, whatever its args say."""
+    ok(lakes.dispatch("pipeline.save", document=chain(LAKE, name="p")))
+    odd = {"op": "filter", "args": {"expr": "a > 1", "erp": "erp"}}
+    changed(lakes, "p", {**chain(LAKE, name="p"), "steps": [*chain(LAKE)["steps"], odd]})
+    assert ok(lakes.read("pipeline.names_profile", profile="erp"))["total"] == 0
+    assert not_read(lakes) == []
+
+
+def test_a_level_whose_pipelines_have_lost_their_catalog_may_name_any(lakes, monkeypatch):
+    ok(lakes.dispatch("pipeline.save", document=reads_with("erp", "daily")))
+    monkeypatch.setattr(PipelineCatalog, "existing", classmethod(lambda cls, tenant: None))
+    assert not_read(lakes) == ["pipeline daily"]
+
+
+def test_a_level_without_a_pipeline_names_no_profile():
+    with inline_session("empty") as s:
+        assert ok(s.read("pipeline.names_profile", profile="erp"))["total"] == 0

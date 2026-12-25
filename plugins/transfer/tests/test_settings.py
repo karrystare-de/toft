@@ -10,6 +10,8 @@ from toft.core.config import ConnectorConfig, ModuleConfig
 from toft.dispatch import ModuleSpec, connector_schema_handler
 from toft.testing import MemorySecrets, add_profile, failed, inline_session, ok, plan_of
 from toft.vault.configs import VaultConfig
+from toft_transfer.configs import SftpConfig
+from toft_transfer.settings import KEYS
 
 from .conftest import SECRET, SETTINGS, add_sftp
 from .fakes import KEY
@@ -146,3 +148,10 @@ def test_the_connector_s_fields_are_listed_and_tested_in_main(s, server):
     add_sftp(s, "slow", connector={"timeout_s": 90})
     plan_of(s, "transfer.list", profile="slow")
     assert server.seen == []
+
+
+def test_the_console_s_form_asks_for_every_setting_a_profile_takes():
+    form = SftpConfig.profile_form()
+    asked = [one.name for one in (*form.settings, *form.more)]
+    assert sorted(asked) == sorted(KEYS)
+    assert all(one.help for one in (*form.settings, *form.more))

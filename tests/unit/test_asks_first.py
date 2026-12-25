@@ -160,6 +160,7 @@ NEEDS_NO_QUESTION |= {
     "toolkit.doctor": FINDS,
     "toolkit.show": FINDS,
     "toolkit.verify": FINDS,
+    "vault.copy": "it replaces what is on the clipboard, as every copy does",
     "work.add": MAKES,
     "work.create": MAKES,
     "work.doctor": "its repair brings the tasks and their artifacts in step, and takes away only "

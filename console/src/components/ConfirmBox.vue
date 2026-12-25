@@ -4,7 +4,7 @@
 // ones was pressed before anybody read the question; and no Enter that is typed somewhere else. A
 // question that comes after another one has a key of its own (`actKeys`): Enter twice answers one.
 import { onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
-import { useOwnKeys } from '../keys'
+import { openedBy, useOwnKeys } from '../keys'
 import KeyButton from './KeyButton.vue'
 
 const props = withDefaults(
@@ -19,7 +19,7 @@ const reading = window.setTimeout(() => { read.value = true }, MOMENT)
 useOwnKeys(props.over, () => read.value)
 const box = useTemplateRef('box')
 const inBox = () => !!box.value?.contains(document.activeElement)
-const before = document.activeElement // what opened it gets the focus back
+const before = openedBy() // it gets the focus back
 onMounted(() => {
   if (props.over) box.value?.showModal()
   else box.value?.show()
@@ -29,7 +29,7 @@ onBeforeUnmount(() => {
   clearTimeout(reading)
   const elsewhere = !inBox() && document.activeElement !== document.body
   box.value?.close()
-  if (!elsewhere && before instanceof HTMLElement && before.isConnected) before.focus()
+  if (!elsewhere && before?.isConnected) before.focus()
 })
 </script>
 

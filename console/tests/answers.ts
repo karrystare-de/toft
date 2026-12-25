@@ -22,6 +22,7 @@ import type { Backups, Folder, Look, OneScope, Scopes, Used } from '../src/scree
 import type { Added as AddedTask, Counts as TaskCounts, DueSet, Found as Tasks, LineRead, PrioritySet, StatusSet, Task, Updated, Whole } from '../src/screens/tasks/tasks'
 import type { Changed as TenantChanged, Settings, Tenant, WordsChanged } from '../src/screens/tenants/shapes'
 import type { Tool } from '../src/screens/tools/tools'
+import type { Changed as ProfileChanged, Copied, Forms, OnClipboard, OneProfile, Profile } from '../src/screens/vault/shapes'
 import type { Issue } from '../src/api'
 import type { Start } from '../src/levels'
 import answers from './answers.json'
@@ -29,6 +30,9 @@ import answers from './answers.json'
 type Warned = { warnings: Issue[] }
 /** `T` as JSON's own type has it: one of a few words is any text. */
 type Told<T> = T extends string ? string : T extends readonly (infer One)[] ? Told<One>[] : T extends object ? { [Key in keyof T]: Told<T[Key]> } : T
+/** Each has settings of its own: JSON's type of several has them all, some undefined. */
+type SavedProfile = Omit<Told<Profile>, 'settings' | 'connector'> & { settings: object; connector: object }
+type SavedOne = Omit<Told<OneProfile>, 'profile'> & { profile: SavedProfile }
 interface Real {
   start: Start
   runs: RunPage & Warned
@@ -251,6 +255,23 @@ interface Real {
     refused: PipelineAnswer
     forgotten: { error: Issue }
   }
+  vault: {
+    list: { profiles: SavedProfile[] } & Warned
+    one: Record<keyof typeof answers.vault.one, SavedOne & Warned>
+    archived: SavedOne & Warned
+    gone: { error: Issue }
+    forms: Told<Forms> & Warned
+    count: { profiles: number } & Warned
+    added: ProfileChanged & Warned
+    edited: ProfileChanged & Warned
+    was_archived: ProfileChanged & Warned
+    copied: Copied & Warned
+    on: Told<OnClipboard> & Warned
+    tested: Record<keyof typeof answers.vault.tested, Started>
+    taken: { error: Issue }
+    in_settings: { error: Issue }
+    command: { command: string; lacks: string[]; folder: boolean } & Warned
+  }
 }
 export const REAL: Real = answers
 /** What they hold that JSON can't say the type of: one of a few words. */
@@ -263,3 +284,9 @@ export const INITIATIVES = REAL.initiatives.found as Initiatives
 export const initiativeOf = (name: keyof typeof answers.initiatives.page): Initiative => REAL.initiatives.page[name] as Initiative
 export const LOOK = REAL.storage.doctor.look as Look
 export const artifactOf = (name: keyof typeof answers.artifact): ArtifactPage => REAL.artifact[name] as ArtifactPage
+const { vault: V } = REAL
+const ones = Object.fromEntries(Object.entries(V.one).map(([name, one]) => [name, one as OneProfile])) as Record<keyof typeof answers.vault.one, OneProfile>
+/** The vault of a tenant: its profiles, a page of each, and what a form asks for on each platform. */
+export const VAULT = {
+  profiles: V.list.profiles as Profile[], pages: { ...ones, 'old-dwh': V.archived as OneProfile }, forms: V.forms as Forms, copied: V.copied, on: V.on as OnClipboard,
+}

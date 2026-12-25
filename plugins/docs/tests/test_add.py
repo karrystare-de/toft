@@ -20,11 +20,11 @@ from .conftest import TEXT, new, ok, refused, show, titles
 
 @pytest.fixture
 def file(tmp_path):
-    """`notes/SCN extract.md`, outside TOFT_HOME, as an editor on Windows wrote it."""
+    """`notes/SOP extract.md`, outside TOFT_HOME, as an editor on Windows wrote it."""
     folder = tmp_path / "notes"
     folder.mkdir()
-    path = folder / "SCN extract.md"
-    path.write_bytes(b"# SCN\r\n\r\n\xc4\x90\xc3\xa0 N\xe1\xba\xb5ng  \r\nno end")
+    path = folder / "SOP extract.md"
+    path.write_bytes(b"# SOP\r\n\r\n\xc4\x90\xc3\xa0 N\xe1\xba\xb5ng  \r\nno end")
     return path
 
 
@@ -32,7 +32,7 @@ def test_a_file_becomes_a_document_and_stays_where_it_is(s, file):
     before = file.read_bytes(), file.stat().st_mtime_ns
     result = s.dispatch("docs.add", file=str(file), kind="runbook", tags=["oracle"])
     made = ok(result)
-    assert (made["title"], made["kind"], made["moved"]) == ("SCN extract", "runbook", False)
+    assert (made["title"], made["kind"], made["moved"]) == ("SOP extract", "runbook", False)
     assert result.artifacts == (made["id"],)
     shown = show(s, made["id"])
     assert shown["text"].encode() == before[0] and shown["tags"] == ["oracle"]
@@ -49,10 +49,10 @@ def test_a_move_deletes_the_file_once_its_text_is_kept(s, file):
 
 
 def test_a_move_that_is_refused_leaves_the_file(s, file):
-    new(s, "SCN extract")
+    new(s, "SOP extract")
     refused(s.dispatch("docs.add", file=str(file), mode="move"), "DOCUMENT_EXISTS")
     refused(s.dispatch("docs.add", file=str(file), mode="move", kind="nope"), "KIND_UNKNOWN")
-    assert file.exists() and titles(s.dispatch("docs.list")) == ["SCN extract"]
+    assert file.exists() and titles(s.dispatch("docs.list")) == ["SOP extract"]
 
 
 @pytest.mark.parametrize("how", ["changed", "held", "saved again", "changed, saved again"])
@@ -78,9 +78,9 @@ def test_a_move_keeps_a_file_that_changed_or_can_not_be_deleted(s, file, monkeyp
     result = s.dispatch("docs.add", file=str(file), mode="move")
     assert result.status is Status.PARTIAL
     (left,) = result.errors
-    assert left.code == "ORIGINAL_KEPT" and left.hint and "SCN" not in f"{left.message}{left.hint}"
+    assert left.code == "ORIGINAL_KEPT" and left.hint and "SOP" not in f"{left.message}{left.hint}"
     assert result.report["moved"] is False
-    assert show(s, result.report["id"])["text"].startswith("# SCN")
+    assert show(s, result.report["id"])["text"].startswith("# SOP")
     texts = sorted(path.read_bytes().decode() for path in file.parent.iterdir())
     assert (
         texts
@@ -105,7 +105,7 @@ def test_a_link_is_read_and_never_moved(s, file, tmp_path, mode):
         pytest.skip("no right to make a symlink here")
     result = s.dispatch("docs.add", file=str(link), mode=mode)
     if mode == "copy":
-        assert show(s, ok(result)["id"])["text"].startswith("# SCN")
+        assert show(s, ok(result)["id"])["text"].startswith("# SOP")
     else:
         refused(result, "MOVE_SOURCE_HAS_LINKS")
     assert link.is_symlink() and file.exists()
