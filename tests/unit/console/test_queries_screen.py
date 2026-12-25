@@ -632,6 +632,24 @@ def test_a_run_of_edited_sql_keeps_its_text_and_never_a_bound_value_or_a_row(pag
     assert kept == {"tenants/acme/catalogs/runs"}
 
 
+@pytest.mark.parametrize("way", ["draft", "left"])
+def test_a_text_that_was_refused_for_its_password_is_nowhere(page, way, capfd, caplog):
+    save(page)
+    lines = "\n".join(f"  column_{n}," for n in range(400))
+    secret = "tr0ub4dor-9f"
+    sql = f"SELECT\n{lines}\n-- postgres://scott:{secret}@db7/sales\n{lines}\n1"
+    said = f"the db: password={secret}"
+    for of_, more in ((of(page)["query"]["id"], {}), ("new", {"name": said, "description": said})):
+        typing = {"sql": sql, "writer": "a", "number": 1, **more}
+        assert secret not in page.post(f"{ACME}queries/{of_}/{way}", typing).text
+        assert secret not in page.get(f"{ACME}queries/{of_}/typed").text
+    assert secret not in page.get(ACME + "queries").text
+    assert save(page, "next", sql).error["code"] == "SECRET_IN_TEXT"
+    assert [n for n, data in everything(toft_home()).items() if secret.encode() in data] == []
+    out, err = capfd.readouterr()
+    assert secret not in out + err + caplog.text
+
+
 def test_an_error_of_the_database_quotes_neither_the_text_nor_a_value(page, capfd):
     save(page)
     sql = f"SELECT '{LITERAL}' AS a, :b AS b FROM no_such_table"

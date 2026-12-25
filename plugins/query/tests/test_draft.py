@@ -5,6 +5,7 @@ and a save or a discard drops it."""
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
 from typing import Any, get_args, get_type_hints
 
 import pytest
@@ -271,14 +272,16 @@ def test_a_save_that_keeps_nothing_leaves_the_draft(s, orders, sql, more, code):
 # -- a credential ----------------------------------------------------------------------------------
 
 SECRET = "tr0ub4dor-9f"
+# more than a page of SQLite's, so that a shorter text leaves pages free
+LONG = "\n".join(f"  column_{n} AS halibut_{n}," for n in range(400))
 
 
-def held() -> list[str]:
-    """The files under TOFT_HOME that hold the secret, SQLite's logs too. A lock's file is empty,
-    and Windows lets nobody read one that is held."""
+def held(text: str = SECRET) -> list[str]:
+    """The files under TOFT_HOME that hold the text, SQLite's logs and free pages, run history and
+    toft's log too. A lock's file is empty, and Windows lets nobody read one that is held."""
     files = (p for p in sorted(toft_home().rglob("*")) if p.is_file())
     found = [p for p in files if p.suffix != ".lock"]
-    return [str(p) for p in found if SECRET.encode() in p.read_bytes()]
+    return [str(p) for p in found if text.encode() in p.read_bytes()]
 
 
 @pytest.mark.parametrize(
@@ -372,6 +375,38 @@ def test_the_beginning_goes_from_the_log_as_well_while_another_has_the_catalog_o
             s.dispatch("query.draft", of=orders, sql=whole, writer="a", number=2), "SECRET_IN_TEXT"
         )
         assert held() == []
+
+
+@pytest.mark.parametrize("open_elsewhere", [False, True])
+def test_a_long_text_that_was_refused_is_in_no_file(s, orders, caplog, open_elsewhere):
+    """In no row, no free page and no log: neither what was refused, nor the half kept before."""
+    begun = f"SELECT\n{LONG}\n-- postgres://scott:{SECRET}"
+    with QueryCatalog.for_tenant(s.context) if open_elsewhere else nullcontext():
+        for of, more in ((orders, {}), ("new", {"name": "n", "description": f"password={SECRET}"})):
+            if of == orders:
+                keep(s, of, f"{begun}\n{LONG}", writer="a", number=1)
+                assert held() != []  # so that this looks where it is
+            whole = f"{begun}@db7/sales\n{LONG}"
+            result = s.dispatch("query.draft", of=of, sql=whole, writer="a", number=2, **more)
+            assert SECRET not in str(result) + caplog.text
+            assert held() == []
+        result = s.dispatch("query.save", name="next", sql=whole, engine="sqlite")
+        assert not result.ok and SECRET not in str(result) + caplog.text
+        assert held() == []
+
+
+@pytest.mark.parametrize("how", ["discarded", "saved as another text", "written over"])
+def test_a_long_draft_that_is_gone_is_in_no_file(s, orders, how):
+    """A few letters of what was typed are not to be found once it is thrown away."""
+    keep(s, orders, f"SELECT\n{LONG}\n1", writer="a", number=1)
+    assert held("halibut_399") != []
+    if how == "discarded":
+        keep(s, orders, None, discard=True, writer="a", number=2)
+    elif how == "written over":
+        keep(s, orders, "SELECT 1", writer="a", number=2)
+    else:
+        save(s, sql="SELECT 1", writer="a", number=2)
+    assert held("halibut_") == []
 
 
 def test_a_draft_that_had_none_of_it_stays(s, orders):
