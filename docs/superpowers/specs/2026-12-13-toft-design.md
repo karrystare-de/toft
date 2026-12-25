@@ -6787,42 +6787,55 @@ the args and an example.
 paths and an example.
 - **A path means what XPath says,** but for names: one is found without its namespace, as `file` finds
   the elements of an XML file, and a prefix in a path is left out. Capitals count. An attribute
-  without a namespace comes before one in one. `path` starts at the document, with `/` or `//`, and
-  each of `fields` in the element, so `.//sku` is at any depth in it. What toft doesn't read (`[1]`,
-  `..`, `.`, `*`, an axis, a function, `|`) is refused as the pipeline is saved, with the step that
-  does it instead. *Rejected:* a mapping of prefixes as an arg; and ElementTree's own paths, which
-  need a tree of the document, and end in no attribute and no text.
+  without a namespace comes before one in one, and two of one name are several values, as two
+  elements are. `path` starts at the document, with `/` or `//`, and each of `fields` in the element,
+  so `.//sku` is at any depth in it. What toft doesn't read (`[2]`, `..`, `.`, `*`, an axis, a
+  function, `|`) is refused as the pipeline is saved, with the step that does it instead.
+  *Rejected:* a mapping of prefixes as an arg; and ElementTree's own paths, which need a tree of the
+  document, and end in no attribute and no text.
 - **Every value is a text, as written,** with its white space: `trim`, `blank_to_null` and `cast` are
   steps already. An element's value is all the text in it, and `text()` its own, in one piece. An
   empty element or attribute is null, as a missing one is: a reader of the table can do nothing with
   the difference.
 - **Of several, `xml_get` takes the first** in the document, as a step makes one row of one, and says
-  in how many rows there were more. *Rejected:* an error, which would stop a day's load for one row.
+  in how many rows there were more. A path that ends with `[1]` says that the first is meant, and
+  isn't counted: a warning that each day's run gives is one nobody reads. That is `(//total)[1]` in
+  XPath, whose `//total[1]` is the first in each element. *Rejected:* an error, which would stop a
+  day's load for one row.
+- **A new column takes the place of no other** but the XML's, which goes: a field `id` would else
+  overwrite the table's `id` without a word.
 - **No row goes missing.** `xml_explode` keeps a row with no such element, or with no XML, with nulls
   in its fields, as `explode` and `json_explode` do. The XML column is not in its rows: each would
   repeat the whole document.
-- **What a step says of its rows is a count,** as the JSON steps do it (`Unread`: a `TEXT_NOT_READ`
-  warning and findings of level `warn`): how many hold no XML, are unsafe, are too much, have more
-  than one value, and, when it is so of all of them, that nothing is at `path` or for a field. The
-  last two are the only sign of a path with a slip in it.
+- **What a step says of its rows is a count,** as the JSON steps do it (`Unread`, with findings of
+  level `warn`): how many hold no XML, are unsafe or take too much (`TEXT_NOT_READ`), have more than
+  one value, and, when it is so of all of them, that nothing is at `path` or for a field
+  (`TEXT_READ_IN_PART`). The last two are the only sign of a path with a slip in it.
 - **A document made to do harm is a null, and counted.** defusedxml stops at the first entity a
   document declares, and fetches nothing. toft refuses three more that it lets through: an
   attribute's default, which every element of the document would get (100 kB of it in 20,000
   elements is 2 GB to go through); the use of an entity that a DTD outside declares, which the parser leaves
   out of the text without a word; and size: over 256 elements in one another, as in the other
-  readers, or elements in one another that would give 16 times what the document holds.
+  readers, a tag or a comment over 16 MiB, which the parser holds whole with an object for each
+  attribute, or too much that comes of it. What comes of it is counted as the memory it takes in
+  Python, each row, value and text: 512 MiB at most, and 64 times the document, as elements in one
+  another each give all the text in them.
 - **There is no tree.** A document is followed as it is parsed, all of a step's paths at once, and
   only the values found are kept, so a step holds a document, its values and some 16 MiB of rows.
 - **The encoding a document declares is not looked at.** The column is text, whatever the file was
   in, and a declaration of `utf-16` that a source left there would fail every row.
 - **A batch has at most 10,000 rows and some 16 MiB,** coming in and going out: 10,000 rows of 1 MB
   are 10 GB. `toft.core.arrow.parquet_reader` reads a step's file so, for these steps and for
-  `dataset.write` alike; no dataset scanner is in it.
+  `dataset.write` alike; no dataset scanner is in it. A file has a text that many rows share once,
+  so a text column with a wide one is read as a dictionary and cut by what its rows take. One that
+  is in many lists or structs is not found so: such a batch may be far larger.
 - **Sizes.** On a busy computer, in one thread: 1,000,000 documents of 130 bytes in 70 s, some half
   of it to make a parser for each; 1,000 of 1 MB in 95 s (`xml_get`) and 275 s (`xml_explode`,
-  12,000,000 rows of five fields). The memory grew by 40 to 200 MiB. One document of 50 MB takes a
-  second when it is one text, up to 50 s when it is 12 million elements, and up to 900 MB with
-  3 million attributes in one element. 100,000 levels are refused in a second, a billion laughs at once.
+  12,000,000 rows of five fields). The memory grew by 40 to 200 MiB. One document of 50 MB takes less
+  than a second when it is one text, and up to 50 s when it is 12 million elements; 630,000 order
+  lines with four fields took 22 s and 270 MB. The most memory was 550 MB, for a text in 200
+  elements in one another, which is then refused. 3 million attributes in one element, 100,000
+  levels and a billion laughs are refused at once.
 
 ### Execution
 

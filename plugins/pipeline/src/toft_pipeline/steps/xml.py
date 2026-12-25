@@ -116,16 +116,19 @@ def _nothing(found: Found, null: str) -> Unread:
 @dataclass(frozen=True, kw_only=True)
 class XmlGetArgs(Params):
     """Take one value out of the XML in a text column: an element's text, or an attribute. It is a
-    text, and null in a row whose document has none, or is no XML. Of several the first is taken."""
+    text, and null in a row whose document has none, or is no XML."""
 
     column: str = field(metadata={"help": "The text column with the XML; it stays."})
     path: str = field(
         metadata={
             "help": f"Where the value is, {_PATH_HELP}. At its end @name is an attribute, and "
-            "text() the element's own text without that of the elements in it."
+            "text() the element's own text without that of the elements in it. The first of "
+            "several is taken, and the row counted, unless the path ends with [1]."
         }
     )
-    out: str = field(metadata={"help": "What the new column is called."})
+    out: str = field(
+        metadata={"help": "What the new column is called: `column`'s own name, or a new one."}
+    )
 
     def __post_init__(self) -> None:
         _ = self.where

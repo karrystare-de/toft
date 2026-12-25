@@ -447,36 +447,44 @@ say which group a row is in; without it all rows are one.
 | `//line`, `/order//line` | An element at any depth: anywhere, or anywhere in the root. |
 | `/order/@no`, `//total/@cur` | An attribute of the element before it. |
 | `/order/total/text()` | The element's own text, without that of the elements in it. |
+| `//total[1]` | The first there is, when you know that there may be more. |
 | `sku`, `price/@cur`, `@n`, `text()`, `.//sku` | In `fields`: the same, from the element the row is made of. `.//sku` is at any depth in it. |
 
-- **Nothing else is a path.** `line[1]`, `..`, `*`, an axis or a function of XPath is refused as the
+- **Nothing else is a path.** `line[2]`, `..`, `*`, an axis or a function of XPath is refused as the
   pipeline is saved, and the hint says which step does it instead: `filter` for a condition, and an
   `xml_get` before the `xml_explode` for a value from further up, as the order's number above.
 - **A name is written without its namespace,** `total` for `<s:total>` and for `<total xmlns="...">`,
-  as `file` finds an XML file's elements. A prefix in a path is left out. Capitals count:
-  `Total` is another name.
+  as `file` finds an XML file's elements. A prefix in a path is left out, so it does not choose: of
+  `type` and `x:type` in one element `@x:type` takes the one without a prefix, and says that there
+  were several. Capitals count: `Total` is another name.
 - **Every value is a text, as it is written,** with its white space; CDATA and characters like
   `&amp;` are read. `cast` the columns that are numbers or days, and `trim` the others. An element
   or an attribute with nothing in it is null, as a missing one is.
 - **Of several the first is taken** by `xml_get`, and for each of `fields`. The step says in how many
-  rows there were more.
+  rows there were more. End the path with `[1]` when the first is the one you mean, and it says
+  nothing. It is the first in the document, or in the element of the row, as `(//total)[1]` is in
+  XPath; `//total[1]` there is the first in each element that has one.
+- **A new column takes the place of no other.** The XML's own name may be used again, as in
+  `xml_get(day, "body", "//total", "body")`; any other that the table has, in any case, is refused.
 - **A row that can't be read goes on, with null,** and the step says how many there are: a
   `TEXT_NOT_READ` warning, and a finding of level `warn` in the run's `steps`. A direct function
-  gives a Python warning. The rules are the step's own: `valid_xml`, that the text is XML;
-  `safe_xml` and `xml_size`, that it is not made to do harm (below); `xml_one_value`, that there is
-  one value to take; `xml_path`, that some row has anything at `path`; and `xml_fields`, that some
-  element has anything for each field. To fail the run instead, put a `check` step after it, on a
-  column that has to have a value.
+  gives a Python warning. The rules are the step's own: `valid_xml`, that the text is XML; and
+  `safe_xml` and `xml_size`, that it is not made to do harm (below). Of what was read it says, as
+  `TEXT_READ_IN_PART`: `xml_one_value`, that there is one value to take; `xml_path`, that some row
+  has anything at `path`; and `xml_fields`, that some element has anything for each field. To fail
+  the run instead, put a `check` step after it, on a column that has to have a value.
 - **A document can't harm the run.** What it declares for itself, an `<!ENTITY>` or an attribute's
   default, is never filled in, and nothing outside it is fetched: a row that needs that is null
-  (`safe_xml`). So is one with over 256 elements in one another, and one whose elements in one
-  another would give 16 times the text it holds (`xml_size`).
+  (`safe_xml`). So is one that takes too much (`xml_size`): over 256 elements in one another, a tag
+  or a comment over 16 MiB, or values that take over 512 MiB of memory, or over 64 times the
+  document's size, as when elements in one another each give all the text in them.
 - **The encoding that a document declares is not looked at,** as the column is text already. Bytes
   in UTF-8 are made text in a `sql` step before: `SELECT * REPLACE (decode(body) AS body) FROM input`.
 - **The steps run in Python,** in the run's own process, so they take longer than one in DuckDB.
   A million documents of 130 bytes took 70 s. A thousand of 1 MB took 95 s with `xml_get`, and 275 s
   with `xml_explode`, which made 12 million rows of them with five fields each. Neither held more than
-  some 200 MB. Leave out the rows you don't need in a `filter` before.
+  some 200 MB. One very large document, of 50 MB, takes up to 50 s and 600 MB. Leave out the rows
+  you don't need in a `filter` before.
 
 *Your own SQL.*
 
