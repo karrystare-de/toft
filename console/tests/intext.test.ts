@@ -196,6 +196,32 @@ describe('a file that comes into a text', () => {
     expect([textIn(page), asked]).toEqual(['One two.', [[{ with: ['NEW1'] }, 'One two.']]]) // the console has the text without them by then
     expect(notice.value).toMatchObject({ text: 'Undone: Added 2 files to acme’s library, and the text shows them.', hint: 'The files are in the library’s trash for 30 days.' })
   })
+  it('is asked for by /file, goes where that was typed, and can be the same one again', async () => {
+    const page = await show(served('One two.'))
+    const picker = page.the('input[type=file]', '') as HTMLInputElement
+    const asked = vi.spyOn(picker, 'click').mockReturnValue(undefined)
+    const pick = async (...files: File[]) => {
+      Object.defineProperty(picker, 'files', { value: files, configurable: true })
+      picker.dispatchEvent(new Event('change'))
+      await settled()
+    }
+    await later(500) // an Enter right after the page came is not for the text
+    cursor(page, 4)
+    for (const letter of '/file') view(page).dispatch(view(page).state.replaceSelection(letter), { userEvent: 'input.type' })
+    expect(asked).not.toHaveBeenCalled()
+    await page.press('ArrowDown', view(page).contentDOM) // behind words nothing is marked by itself
+    await page.press('Enter', view(page).contentDOM)
+    expect([asked.mock.calls.length, textIn(page)]).toEqual([1, 'One two.'])
+    await pick() // the browser's question was left without one
+    expect([textIn(page), page.sent]).toEqual(['One two.', []])
+    for (const letter of '/file') view(page).dispatch(view(page).state.replaceSelection(letter), { userEvent: 'input.type' })
+    await page.press('ArrowDown', view(page).contentDOM)
+    await page.press('Enter', view(page).contentDOM)
+    await pick(file('board.png'))
+    expect([textIn(page), picker.value]).toEqual(['One ![[board.png]]two.', ''])
+    await pick(file('other.png')) // nobody asked for it
+    expect(textIn(page)).toBe('One ![[board.png]]two.')
+  })
   it('gets the moment as its name when it is a picture without one', async () => {
     const page = await show(served(''))
     await give(page, 'paste', [file('image.png')])

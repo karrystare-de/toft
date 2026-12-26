@@ -191,14 +191,15 @@ def test_deleting_puts_a_note_and_a_file_in_the_trash_and_drops_a_task(s, tmp_pa
     file = tmp_path / "a.txt"
     file.write_text("a", encoding="utf-8")
     note, task = capture(s, "Load failed #a"), capture(s, "Call Anna", kind="task")
-    kept = capture(s, file=str(file))
+    kept, link = capture(s, file=str(file)), capture(s, "https://example.com/a b")
     before = picture(s)
-    done = ok(s.dispatch("inbox.delete", captures=[note["id"], task["id"], kept["id"]]))
-    assert [one["now"] for one in done["captures"]] == ["trash", "dropped", "trash"]
+    all_ = [note["id"], task["id"], kept["id"], link["id"]]
+    done = ok(s.dispatch("inbox.delete", captures=all_))
+    assert [one["now"] for one in done["captures"]] == ["trash", "dropped", "trash", "trash"]
     assert waiting(s) == [] and ok(s.dispatch("work.list"))["tasks"] == []
     assert show(s, note["id"])["status"] == "trashed"
     undo(s, done)
-    assert picture(s) == before and len(waiting(s)) == 3
+    assert picture(s) == before and len(waiting(s)) == 4
     ok(s.dispatch("inbox.delete", captures=[note["id"]]))
     ok(s.dispatch("docs.restore", doc=note["id"]))
     assert "Load failed" in waiting(s)
@@ -398,6 +399,12 @@ def test_a_capture_can_t_be_about_itself(s):
     ("given", "title", "due", "tags"),
     [
         ({"title": "Call Bo fri"}, "Call Bo fri", "2026-12-28", ["oracle"]),
+        (
+            {"title": "Call Anna mon !high"},  # what it is called already, said as it is
+            "Call Anna mon !high",
+            "2026-12-28",
+            ["oracle"],
+        ),
         ({"due": "24 Dec"}, "Call Anna", "2026-12-24", ["oracle"]),
         ({"due": "none"}, "Call Anna", None, ["oracle"]),
         ({"tags": ["dwh", "exit"]}, "Call Anna", "2026-12-28", ["dwh", "exit"]),
@@ -548,6 +555,31 @@ def test_a_sorting_that_is_killed_can_be_undone(s, monkeypatch, many, as_):
     ok(s.dispatch("inbox.undo", run_id=last["run_id"]))
     after = {id_: one | {"updated_at": None} for id_, one in picture(s).items()}
     assert {id_: after[id_] for id_ in before} == before and len(waiting(s)) == 3
+
+
+def test_a_kill_right_after_the_kind_was_set_leaves_the_capture_waiting(s, monkeypatch):
+    """Between what docs did and the word of it in the Inbox's catalog. That one has the kind that
+    was asked for, waits still, and is filed by the same call again."""
+    made = [capture(s, f"Load {n} failed\nbody")["id"] for n in range(2)]
+    with monkeypatch.context() as m:
+        real = HandlerContext.dispatch
+
+        def dies(self, op, *args, **given):
+            done = real(self, op, *args, **given)
+            if op == "docs.set_kind" and given["doc"] == made[1]:
+                m.setattr("toft_inbox.base.Record.end", lambda self: None)
+                raise Killed
+            return done
+
+        m.setattr(HandlerContext, "dispatch", dies)
+        with pytest.raises(Killed):
+            s.dispatch("inbox.sort", captures=made, as_="problem")
+    assert waiting(s) == ["Load 1 failed"] and show(s, made[1])["kind"] == "problem"
+    (last, *_) = ok(s.dispatch("inbox.undoable"))["changes"]
+    ok(s.dispatch("inbox.undo", run_id=last["run_id"]))
+    assert len(waiting(s)) == 2 and show(s, made[0])["kind"] == "note"
+    assert sort(s, *made, as_="problem")["changed"] == 2 and waiting(s) == []
+    assert show(s, made[1])["text"].strip() == "body"
 
 
 def _busy(monkeypatch, operation, after):

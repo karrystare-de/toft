@@ -65,7 +65,7 @@ it.each(STATES)('$name: Del is the page’s only where the page’s own thing ha
     if (said !== works || waits === works) wrong.push(`the sheet says it ${said ? 'works' : waits ? 'waits' : 'is not there'}`)
     return works
   }
-  ;(document.activeElement as HTMLElement | null)?.blur()
+  ;(focusedNow() as HTMLElement | null)?.blur() // a document's text has it as its page opens
   expect(press(), 'while nothing has the focus').toBe(true)
   const through = () => {
     const button = its.button?.() ?? null

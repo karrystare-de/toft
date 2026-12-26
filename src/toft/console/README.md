@@ -155,7 +155,8 @@ address for good, stop the console and delete `console.json`.
     "About: this run" (`Alt`+`B` takes it off). **Make a task…** (`Alt`+`F`) on those pages opens the
     box for a task about it; on a run that failed the task says what to look at. A design and a file
     have it under **More**, without the key.
-  - *Keep it open for the next one* (`Alt`+`K`) is for several thoughts in a row.
+  - *Keep it open for the next one* (`Alt`+`K`) is for several thoughts in a row: each leaves the box
+    at once, and what could not be captured stands below it with the reason.
 - **Inbox** (screen 2) lists what you captured in this level and have not sorted, the last one first.
   Beside the list is what the capture could be, with the reason: a suggestion is made by rules on this
   computer ([how](../../../plugins/inbox/README.md)), and nothing is filed by one until you press.
@@ -383,10 +384,73 @@ address for good, stop the console and delete `console.json`.
   its tags, backlinks, versions, links and graph beside it. The Markdown is kept exactly as it is typed or
   loaded: line ends, tabs, blanks at the end of a line, control characters. What you paste gets the
   line ends the document has. A paragraph of over 100,000 letters is not coloured, so that typing
-  stays quick. `Tab` leaves the text, and `Alt`+`E` goes back to it. Tick two versions to compare
+  stays quick. `Tab` leaves the text (in a table press `Esc` first), and `Alt`+`E` goes back to it. Tick two versions to compare
   only the lines that changed, or to bring the older one back. **More** (`Alt`+`U`) renames
   (`F2`), archives and moves to the trash (`Del`); each has an **Undo**. A rename also puts the new title in the text of each
   document that links to this one, and says how many.
+- **Writing in a document,** a daily log or a design. The text shows formatted as you type it: headings
+  are large, words between `**` bold, a list has its dots, a checklist its boxes. The line the cursor is
+  in, and each line you picked, shows its Markdown signs, as long as the text has the focus. That is how
+  it looks and no more: what is stored, what you copy and what a search finds is the Markdown, letter for
+  letter as you typed it. Two versions that are compared show as plain Markdown. So do, in
+  the text, a `[word]` with no address, a heading that has a line of `===` under it, HTML and front
+  matter. A picture of another computer is not loaded, and its line says so.
+- **What toft puts in a text** is only what one of these keys asks for, and one `Ctrl`+`Z` takes it out:
+  - `Enter` in a line of a list, a checklist or a quote starts the next one with the same signs: the next
+    number, an open box. On an empty line of it, it ends the list, one level at a time. The numbers below
+    stay as they are. `Shift`+`Enter` is a line end and nothing more.
+  - `Ctrl`+`.` ticks the line, or takes the tick off; so does a click on its box. With several lines
+    picked, all are ticked when one is open.
+  - `Ctrl`+`B` and `Ctrl`+`I` put `**` and `*` around the words you picked, in each line of them, or
+    around the word the cursor is in; pressed again, they take them off. Markdown does not take every such sign:
+    right between a full stop or a bracket and a letter (`**two.**Three`) the stars stay in sight.
+  - `/` at the start of a line, or after a space, opens a menu. Type on to narrow it, and `Enter` takes what
+    is marked. With the `/` alone nothing is, and behind other words neither, as `Run chkdsk /f` is a sentence: `Enter`
+    is a line end then, until you mark one with `↓`. A click takes one at once. `Esc` leaves what you typed. It
+    stays shut in code, in a path, a date or an address. What each writes (`⏎` is a line end, `¦` the
+    cursor, and what stands between `«` and `»` is picked):
+
+    | Type | Writes |
+    | --- | --- |
+    | `/heading 1` | `# ¦` |
+    | `/heading 2` | `## ¦` |
+    | `/heading 3` | `### ¦` |
+    | `/table` | `\| ¦ \|  \|⏎\| --- \| --- \|⏎\|  \|  \|` |
+    | `/checklist` | `- [ ] ¦`; in a line of a list only its box |
+    | `/code` | ` ```⏎¦⏎``` ` |
+    | `/sql`, `/python` | ` ```sql⏎¦⏎``` `, ` ```python⏎¦⏎``` ` |
+    | `/diagram` | ` ```mermaid⏎flowchart LR⏎  «A[One] --> B[Two]»⏎``` ` |
+    | `/callout`, or `/tip`, `/important`, `/warning`, `/caution` | `> [!NOTE]⏎> ¦`, or `TIP` and so on in its place |
+    | `/file` | nothing: it asks which file, adds it to the library and names it there |
+    | `/link` | `[[¦` |
+
+    Beside words, a block goes under their line, with an empty line between; a table and a callout have one
+    above and below them as well. In a quote each line gets its `>`.
+- **Tables.** A table shows as one while you write in it; the line the cursor is in shows its `|`. `Tab` goes to
+  the next cell and `Shift`+`Tab` back; behind the last cell, `Tab` makes a new row. In a table, `/` offers a row
+  below or above, a column after or before, and to take out the row or the column. Cells you copied in
+  Excel come in as a table, the first row as its head; inside a table they are rows below the cursor's.
+  One cell alone comes in as its text. So does a table from a web page that holds code, a heading or a quote. What you
+  paste or drop into a cell stays in that cell: a `|` comes in as `\|` and a line end as `<br>`, unless you copied it out of a
+  table in this page, which comes in as it is.
+  Only what was typed or pasted changes: toft never lays a table out again. `Ctrl`+`Shift`+`V` pastes
+  cells as text.
+- **Code** between two lines of ` ``` ` has colours when the first names its language: `sql`, `python`,
+  `json`, `javascript`, `typescript`, `yaml`, `toml`, `shell`, `powershell`. **Copy** in its corner, or `Ctrl`+`Shift`+`H`
+  with the cursor in it, copies what is between the lines, letter for letter.
+- **Spelling** is the browser's own: red lines under words it does not know, never in code, an address or a
+  link, and a right click has what it suggests. It knows the languages that are ticked in the
+  browser's settings, under Languages, so a Vietnamese text has red lines everywhere until Vietnamese is
+  among them; it is turned off there too. toft sends no text anywhere, but the browser can: with "Microsoft Editor" in
+  Edge, or "Enhanced spell check" in Chrome, it sends what you type to Microsoft or Google. The **Basic**
+  one stays on the computer: pick that for what must not leave it.
+- **A document opens where your cursor last was,** with the cursor in the text, also the next day and in another
+  browser. Today's log opens at the end of its Log section, and a document that nobody opened yet under its
+  first heading. A link to a section goes to that section, and **Back** to where you were. toft keeps
+  the line and the letter with the document, in no run. The cursor stays out of the text when you
+  are already elsewhere, on this page or in the one beside it, and in a text you can't change. What you
+  type before the text is there is not written, and is no key of the page: `Tab` leaves the text, and then
+  `G` and the page's other letters work.
 - **Links between documents.** `[[Name]]` in a text links to what has that name, once a version of
   it is kept. `Ctrl`+`Enter` opens the link the cursor is in, and `Ctrl`+click any: a document opens
   in its page, at the section a `[[Name#section]]` names, and anything else on its own. One that
@@ -1258,6 +1322,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/daily`, `…/daily/DAY` | `docs.daily_days`: the log of a day (today's), the days around it, and the lines that can be carried over |
 | `GET …/daily/due` | `work.list` of what is late or due today |
 | `POST …/daily/start`, `…/daily/carry` | `docs.daily`; `docs.daily_carry`, with `lines` and the `of` they were numbered in, or `leave` |
+| `POST …/documents/ID/place` | `docs.place`: where its cursor is, a `line` and a `letter`. No run |
 | `POST …/documents/ID/left` | `docs.draft`, `docs.save`: what a closing page had, whole (`text`) or only what changed (`pieces`) |
 | `GET …/storage/scopes` | `storage.list`, `storage.trash_list`, and the sizes known so far |
 | `GET …/storage/scopes/SCOPE`, `…/files` | `storage.show`; `storage.browse`. Personal's scope is `personal:NAME` |

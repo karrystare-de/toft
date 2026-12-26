@@ -3,6 +3,8 @@ is. What stops it all the same leaves a rest that the next try takes back."""
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
 from toft.core.errors import ErrorCategory, HandlerError
@@ -233,7 +235,8 @@ def test_an_undo_that_is_killed_goes_on_with_the_next_try(s, monkeypatch, act, m
     assert len(tasks) == (3 if act is _dropped else 0)
 
 
-def test_an_undo_that_was_killed_does_not_skip_what_was_changed_after_it(s, monkeypatch):
+@pytest.mark.parametrize("changed", [(2,), (0, 1, 2)], ids=["the one it was at", "all"])
+def test_an_undo_that_was_killed_does_not_skip_what_was_changed_after_it(s, monkeypatch, changed):
     done = ok(s.dispatch("inbox.sort", captures=three(s), as_="task"))
     real = HandlerContext.dispatch
 
@@ -246,7 +249,7 @@ def test_an_undo_that_was_killed_does_not_skip_what_was_changed_after_it(s, monk
     with pytest.raises(KeyboardInterrupt):
         s.dispatch("inbox.undo", run_id=done["undo"])
     monkeypatch.setattr(HandlerContext, "dispatch", real)
-    for n in range(3):
+    for n in changed:
         ok(s.dispatch("work.update", task=tasks_named(s, f"Load {n}"), due="2027-02-01"))
     before = everything(s)
     refused(s.dispatch("inbox.undo", run_id=done["undo"]), "CHANGED_SINCE")
@@ -267,3 +270,17 @@ def test_a_restored_backup_keeps_no_undo_of_before_it(s):
     with InboxCatalog(staged / "inbox.sqlite") as restored:
         assert restored.change(done["undo"]) is None and restored.kept() == []
         assert restored.change(today_s["undo"]) is None
+
+
+def test_what_is_deleted_for_good_leaves_the_inbox_and_its_undo_as_they_were(s, monkeypatch):
+    """The trash is emptied while an Undo stands: that says so, and brings nothing back."""
+    ids = three(s)
+    done = ok(s.dispatch("inbox.delete", captures=ids[:2]))
+    with monkeypatch.context() as m:
+        m.setattr("toft_docs.clock.now", lambda: datetime.now(UTC) + timedelta(days=31))
+        ok(s.dispatch("docs.gc"))
+    gone = [one["id"] for one in ok(s.dispatch("artifacts.find", status="all"))["artifacts"]]
+    assert gone == ids[2:]
+    before = everything(s)
+    error = refused(s.dispatch("inbox.undo", run_id=done["undo"]), "CHANGED_SINCE")
+    assert error.hint and everything(s) == before and waiting(s) == ["Load 2 failed"]
