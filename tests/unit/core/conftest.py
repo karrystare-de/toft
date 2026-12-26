@@ -1,11 +1,13 @@
 """What the core tests share: tenants seeded straight into the tenant list, a file that another
-program holds open, and stand-ins for the DuckDB pieces `toft.core.sql` and `toft.core.rules` meet
-(core imports no driver)."""
+program holds open, how quick one thing is beside another, and stand-ins for the DuckDB pieces
+`toft.core.sql` and `toft.core.rules` meet (core imports no driver)."""
 
 from __future__ import annotations
 
 import contextlib
+import math
 import threading
+import time
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -53,6 +55,30 @@ def held_by_another(path: Path, access: int, share: int) -> Iterator[Callable[[]
         yield close
     finally:
         close()
+
+
+def is_quicker(
+    work: Callable[[], object], times: float, other: Callable[[], object], *, spare_s: float = 0.0
+) -> bool:
+    """Whether `work` takes less than `times` the time of `other`, and `spare_s` more.
+
+    By what this thread itself works: a clock on the wall also counts the time it waits for a
+    processor that other tests have. The two take turns, and the best of each counts, as a slow
+    moment of the computer, or a round of Python's garbage collector, can fall into one of them. It
+    takes three of those to call a quick one slow; a slow one is slow each time. The clock moves in
+    steps, 16 ms on Windows."""
+
+    def worked_s(what: Callable[[], object]) -> float:
+        began = time.thread_time()
+        what()
+        return time.thread_time() - began
+
+    best = its_best = math.inf
+    for _ in range(3):
+        best, its_best = min(best, worked_s(work)), min(its_best, worked_s(other))
+        if best < times * its_best + spare_s:
+            return True
+    return False
 
 
 DELETE, READ = 0x00010000, 0x80000000  # what a file is opened for

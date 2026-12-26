@@ -93,7 +93,11 @@ export interface Link {
 /** The projects among those that link to it, by which it is built: not those that are gone. */
 export const implementing = (links: readonly Link[]): Link[] => links.filter(({ direction, type, end_type, status }) =>
   direction === '<-' && type === 'implements' && end_type === 'project' && !['missing', 'trashed'].includes(status))
+/** Where the thing is that an artifact stands for: `away` when its module, which archived it for that,
+ * says no more. `until` and `restore` are of one in the trash; `restore` is null once nothing does. */
+export interface Whereabouts { state: 'there' | 'trash' | 'gone' | 'away'; until: string | null; restore: string | null }
 export interface ArtifactPage {
+  whereabouts: Whereabouts
   /** What is still open of it, as a move to a later stage warns of it. */
   unfinished: Issue[]
   artifact: Artifact

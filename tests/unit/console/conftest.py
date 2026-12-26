@@ -388,7 +388,9 @@ def over_own_sessions(
     """A browser in a console over toft's own sessions."""
     openers = {
         "open_session": open_session,
-        "open_reader": fields.pop("open_reader", lambda level: reader(level, None)),
+        "open_reader": fields.pop(
+            "open_reader", lambda level, environment=None: reader(level, environment)
+        ),
         "open_commands": lambda: TenantCommands(opened_by="console"),
     }
     console = Console(

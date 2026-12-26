@@ -16,7 +16,14 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from enum import Enum, StrEnum, auto
 
-from toft.core.redact import CLOSING, describes, is_no_word, is_placeholder, is_secret_name
+from toft.core.redact import (
+    CLOSING,
+    describes,
+    in_quotes,
+    is_no_word,
+    is_placeholder,
+    is_secret_name,
+)
 
 
 class Kind(StrEnum):
@@ -93,6 +100,7 @@ _BARE = re.compile(
     rf"{{1,{MOST}}}"
 )
 _BARE_IN_CODE = re.compile(rf"""[^\s,;&|"'<>`]{{1,{MOST}}}""")
+_LETTERS = re.compile(r"[rbfuRBFU]{0,2}(?=\\{0,8}[\"'])")  # before a quote: `b'x'`
 _LINE_END = re.compile(r"[ \t]*(?:\||\r?\n|\Z)")
 _PHRASE = re.compile(r"[^\W\d_]{1,30}(?:[ \t]+[^\W\d_]{1,30}){0,5}")
 _TELLS = words(  # words of a sentence about a value, and of no passphrase
@@ -104,10 +112,20 @@ _LOOK_BACK = 300  # characters of a line
 
 
 def value_at(
-    text: str, at: int, kind: Kind, *, code: bool = False, told: Told = Told.ALL
+    text: str,
+    at: int,
+    kind: Kind,
+    *,
+    code: bool = False,
+    told: Told = Told.ALL,
+    one_word: bool = False,
 ) -> Credential | None:
-    """The secret of `kind` that begins at `at`, or None when what stands there is none."""
-    if (quoted := literal_at(text, at, code=code)) is not None:
+    """The secret of `kind` that begins at `at`, or None when what stands there is none.
+    `one_word`: a space ends it when it has no quotes, as in a command; elsewhere a password may
+    be a phrase."""
+    opens = _LETTERS.match(text, at)
+    quoted = in_quotes(text, opens.end()) if opens is not None else None
+    if (quoted := quoted or literal_at(text, at, code=code)) is not None:
         start, end = quoted
         if scheme := _SCHEME.match(text, start, end):
             start = scheme.end()
@@ -131,7 +149,8 @@ def value_at(
     said = text[start:end]
     if is_placeholder(said) or (told is Told.LITTLE and not is_no_word(said)):
         return None
-    if told is Told.ALL and kind is Kind.PASSWORD and text[at - 1 : at] in (" ", "\t"):
+    phrase = told is Told.ALL and kind is Kind.PASSWORD and not one_word
+    if phrase and text[at - 1 : at] in (" ", "\t"):
         end = _phrase_end(text, end)
     return None if says_nothing(text[start:end], kind) else Credential(start, end, kind)
 

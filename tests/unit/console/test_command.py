@@ -29,8 +29,9 @@ from toft.console.address import take
 from toft.console.command import OPENED
 from toft.console.listener import listen
 from toft.core.tenant import TenantContext, toft_home
+from toft.session import Session
 from toft.sessions.catalog import SessionsCatalog
-from toft.testing import make_tenants, refused_imports
+from toft.testing import add_profile, make_tenants, refused_imports
 
 from .conftest import START_S, Browser
 
@@ -214,6 +215,22 @@ def test_an_environment_told_by_the_variable_is_in_a_copied_command_too(visit, m
 
     (command,) = visit(ask=ask).got
     assert "--environment prod" in str(command)
+
+
+@pytest.mark.parametrize("own", [[], ["--environment", "dev"]])
+def test_it_asks_of_a_profile_in_the_environment_of_that(visit, tmp_path, own):
+    """Whether a query can run in an archived tenant: the vault gives a profile with an
+    environment to no session of another, nor of none."""
+    with Session("acme") as s:
+        for name, environment in (("live", "prod"), ("any", None)):
+            settings = {"path": str(tmp_path / "orders.db")}
+            add_profile(s, name, "sqlite", settings=settings, environment=environment)
+
+    def ask(browser: Browser) -> object:
+        ready = "/api/levels/acme/queries/ready?profile="
+        return [browser.get(ready + name).json() for name in ("live", "any")]
+
+    assert visit(*own, ask=ask).got == [[{"refused": None, "warnings": []}] * 2]
 
 
 def test_a_tenant_that_is_not_there_is_refused_before_anything_starts(monkeypatch, capsys):

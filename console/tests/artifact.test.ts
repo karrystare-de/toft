@@ -20,6 +20,7 @@ type Page = Awaited<ReturnType<typeof open>>
 const show = (more: Answers = {}, id = ID) => open(`/l/acme/artifacts/${encodeURIComponent(id)}`, { ...ANSWERS, ...more })
 const card = (page: Page, name: string) => page.the(`section[aria-label="${name}"]`, '')
 const did = (page: Page) => page.asked.filter((a) => a.method === 'POST' && !a.path.includes('/drafts/') && !a.path.endsWith('/visit')).map((a) => [a.path.replace(`${LEVEL}/`, ''), a.body])
+const changes = (path: string, more = {}): Answers => ({ [`POST ${LEVEL}/${path}`]: { ...REAL.changed, ...more }, [`POST ${LEVEL}/changes/${RUN}/undo`]: {} })
 const notice = (page: Page) => page.all('.notice').map((e) => e.textContent).join()
 
 describe('an artifact’s page', () => {
@@ -94,7 +95,6 @@ describe('an artifact’s page', () => {
 })
 
 describe('a change', () => {
-  const changes = (path: string, more = {}): Answers => ({ [`POST ${LEVEL}/${path}`]: { ...REAL.changed, ...more }, [`POST ${LEVEL}/changes/${RUN}/undo`]: {} })
   it('tags it, says so by its operation, and Undo takes back that run', async () => {
     const page = await show(changes(`artifacts/${ID}/tag`))
     await page.press('Alt+G')
@@ -385,6 +385,77 @@ it.each([['lake_table', 'lake table', 'lakes'], ['pipeline', 'pipeline', 'pipeli
 })
 it.each([['lake_table', '/l/acme/lakes/personal%3Akit'], ['project', '/l/personal/projects/kit'], ['runtime', '/l/personal/runtimes/kit']])('of personal’s %s opens where its page is', (type, page) => {
   expect(openIn('acme', { id: 'personal:01A', type, kind: null, name: 'personal:kit', status: 'active' })).toBe(page)
+})
+
+describe('of what is not there', () => {
+  const UNTIL = '2027-01-25T10:00:00.000+00:00'
+  const RESTORE = 'toft storage restore T1'
+  const at = (whereabouts: object, more: object = {}, id = ID) => ({
+    [AT]: { ...linked, artifact: { ...linked.artifact, id, status: 'archived', ...more }, whereabouts: { until: null, restore: null, ...whereabouts } },
+  })
+  const trashed = { state: 'trash', until: UNTIL, restore: RESTORE }
+  const note = (page: Page) => page.all('main .warnings').map((e) => e.textContent?.replace(/\s+/g, ' ').trim())
+  const keyOf = (page: Page, name: string) => page.button(name).getAttribute('aria-disabled')
+
+  it('says that it is in the trash, until when, and leads to where it is restored', async () => {
+    const page = await show({ [AT]: REAL.storage.trashed })
+    expect(REAL.storage.trashed.whereabouts).toMatchObject({ state: 'trash' })
+    expect(note(page)[0]).toMatch(/^In the trash\. It is kept until .*\d.*\. ?Restore it from the trash$/)
+    await page.click(page.link('Restore it from the trash'))
+    expect(location.pathname + location.search).toBe('/l/acme/storage/trash')
+    expect(window.history.state.typed).toEqual({ text: 'old' }) // it is looked for there
+  })
+  it.each([
+    ['scope', 'raw/in', {}, '/l/acme/storage/trash'], ['lake_table', 'sales.orders', {}, '/l/acme/storage/trash'],
+    ['document', 'Plan', { module: 'docs' }, `/l/acme/documents/${ID}`], ['library_file', 'a.pdf', { module: 'docs' }, `/l/acme/library/${ID}`],
+    ['document', 'Reload', { module: 'docs', kind: 'design' }, `/l/acme/design/${ID}`],
+  ])('leads for a %s, %s, to its own place', async (type, name, more, address) => {
+    const page = await show(at(trashed, { type, name, ...more }))
+    expect(page.the('main .warnings a', '').getAttribute('href')).toBe(address)
+  })
+  it.each([['archived', 'Unarchive'], ['superseded', 'Make active']])('is made active by no button or key, %s', async (status, name) => {
+    const page = await show({ ...changes(`artifacts/${ID}/status`), ...at(trashed, { status }) })
+    expect(keyOf(page, name)).toBe('true')
+    expect(page.button(name).textContent).toContain('It is in the trash: restore it first')
+    await page.press('Alt+W')
+    expect(did(page)).toEqual([])
+  })
+  it('gets no stage either, as that would make it active', async () => {
+    const page = await show(at(trashed, { type: 'project', stage: 'building' }))
+    expect((page.the('main select', '') as HTMLSelectElement).disabled).toBe(true)
+  })
+  it('says that its days are over, and that nothing restores it any more', async () => {
+    const past = { ...trashed, until: '2020-01-25T10:00:00.000+00:00' }
+    const page = await show(at(past))
+    expect(note(page)[0]).toContain('Its days there are over: it goes for good when the trash is emptied.')
+    expect(page.all('main .warnings a')).toHaveLength(1)
+    close()
+    const late = await show(at({ ...past, restore: null }))
+    expect(note(late)).toEqual(['In the trash. It can’t be restored any more.'])
+  })
+  it.each([['gone', 'Gone for good.'], ['away', 'Not there any more. Once it is back, the storage module makes this active again.']])('says so of one that is %s', async (state, said) => {
+    const page = await show(at({ state }))
+    expect(note(page)[0]).toContain(said)
+    expect(page.all('main .warnings a')).toEqual([])
+    expect(keyOf(page, 'Unarchive')).toBe('true')
+  })
+  it('of an archived profile, opens what the vault keeps of it', async () => {
+    const page = await show(at({ state: 'gone' }, { type: 'profile', module: 'vault', name: 'app' }))
+    expect(page.link('Open the profile').getAttribute('href')).toBe(`/l/acme/vault/${ID}`)
+    close()
+    const scope = await show(at({ state: 'trash' }, { status: 'superseded', type: 'scope', name: 'raw' }))
+    expect(scope.text).not.toContain('Open the scope')
+  })
+  it('of personal’s, sends to Personal', async () => {
+    const page = await show(at({ state: 'away' }, {}, `personal:${ID}`))
+    expect(note(page)[0]).toContain('Whether it can be restored, its page in Personal says.')
+  })
+  it('that somebody archived by hand is unarchived as ever', async () => {
+    const page = await show({ ...changes(`artifacts/${ID}/status`), ...at({ state: 'there' }) })
+    expect(note(page)).toEqual([])
+    await page.press('Alt+W')
+    expect(did(page)).toEqual([[`artifacts/${ID}/status`, { status: 'active' }]])
+  })
 })
 
 describe('its stage', () => {

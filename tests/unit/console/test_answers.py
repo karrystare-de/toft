@@ -98,6 +98,7 @@ SAME = {
     "mark": "1.2.3",
     "deleted_at": "2026-12-22T14:00:00+00:00",
     "restore_by": "2027-01-21T14:00:00.000+00:00",
+    "until": "2026-12-29T14:00:00.000+00:00",
     "asked_at": "2026-12-22T14:00:00+00:00",
     "sized_at": "2026-12-22T14:00:00.000+00:00",
     "modified": "2026-12-22T14:00:00.000+00:00",
@@ -691,6 +692,10 @@ def storage_of(browser: Browser) -> dict[str, Any]:
     def get(path: str) -> Any:
         return browser.get(f"{at}/{path}").json()
 
+    def artifact_of(name: str) -> Any:
+        found = browser.get(f"/api/levels/acme/artifacts?status=all&name={name}&exact=true").json()
+        return browser.get(f"/api/levels/acme/artifacts/{found['artifacts'][0]['id']}").json()
+
     get("scopes")  # its session is open: one that opens later removes a temp scope of nobody's
     with Session("acme", record=False) as s:
         s.dispatch("storage.create", scope="erp", kind="lake").raise_for_error()
@@ -718,6 +723,7 @@ def storage_of(browser: Browser) -> dict[str, Any]:
         "files": {"top": get("scopes/sales/files"), "empty": get("scopes/sales/files?dir=2026/q3"),
                   "gone": get("scopes/kept/files")},
         "used": get("used"),
+        "trashed": artifact_of("old"),
         "doctor": look,
         "no_look": browser.get("/api/levels/personal/storage/doctor").json(),
         **backups_of(browser),
@@ -885,6 +891,12 @@ def scratch_of(folder: Path) -> dict[str, Any]:
 
             return until(lambda: found if (found := now())["state"] == "ended" else None)
 
+        def opened(begun: Any) -> Any:
+            """`begun`, once its rows are open: its run then began before that of the next call."""
+            look = f"cursors/{begun['started']}?have=0"
+            until(lambda: begun if get(look)["state"] == "open" else None)
+            return begun
+
         count = "select count(*) as n\nfrom orders"
         closed(rows("select 'x' as a -- password=" + PLANTED, "erp"))
         asks = rows(count, "erp-prod")
@@ -899,7 +911,7 @@ def scratch_of(folder: Path) -> dict[str, Any]:
             ).json(),
             "asks": asks,
             "open": open_,
-            "begun": rows("select id from orders", "erp"),
+            "begun": opened(rows("select id from orders", "erp")),
             "change": rows("select 1;\ndelete from orders", "erp-prod"),
             "lakes_change": closed(rows("delete from sales.orders", None)),
             "ran": get("scratch/ran"),

@@ -11,7 +11,8 @@ history or logs).
   shows beside what it left out (`Qz7Kp2mV9xRb...`), as pytest's one line for a failure does.
 - **The value after a secret's name** (`is_secret_name`): `password=x`, `DB_PASSWORD: x`,
   `"client_secret": "x"`, `**Password:** x`, `?sig=x`, `Authorization: Bearer x`, and a bearer
-  or basic credential anywhere. Also the cell beside it in a row of a table, when it looks made up
+  or basic credential anywhere; to the end of the line when its quote is never closed
+  (`password='x`). Also the cell beside it in a row of a table, when it looks made up
   (`| password | hunter2 |`; `_is_set`), and a random `?code=` in an address, which opens what it
   leads to.
 - **The password that SQL sets** (`_sql_passwords`), quoted or not, wherever the statement stands (a
@@ -106,7 +107,7 @@ _NAME_MAX = 64
 # `**password**: x`. A name in backticks has a value in backticks too: text that describes a param
 # (`password`: what the user types) sets none.
 SEPARATOR = (
-    r"""(?:["']?(?:\*\*)?[ \t]*[:=](?:\*\*|__)?[ \t]*"""
+    r"""(?:(?:\\{0,8}["'])?(?:\*\*)?[ \t]*[:=](?:\*\*|__)?[ \t]*"""
     r"""|`(?:\*\*)?[ \t]*[:=][ \t]*(?=`[^`\n]{1,1024}`))"""
 )
 _NAME_SEP = re.compile(rf"(?<![\w.-])(?P<name>[\w.-]{{1,{_NAME_MAX}}}){SEPARATOR}")
@@ -132,10 +133,19 @@ _SCHEMES = r"bearer|basic|token|digest|negotiate|ntlm"
 _VALUE = re.compile(
     rf"(?P<scheme>(?:{_SCHEMES})[ \t]+)?"
     r"""(?P<letter>(?:[nebuf]|r?b|b?r|u&)(?=["']))?"""  # `N'x'`, `b'x'`
-    r"""(?P<value>"[^"\n]{0,1024}"|'[^'\n]{0,1024}'|(?<=[ \t*_])`[^`\n]{0,1024}`"""
+    r"""(?P<value>(?P<quote>\\{0,8}["'])|(?<=[ \t*_])`[^`\n]{0,1024}`"""  # `in_quotes` has the rest
     r"""|(?:<redacted>|[^\s,;&"'<>]){1,1024})""",
     re.IGNORECASE,
 )
+_QUOTED_MAX = 4096  # characters of a value in quotes
+# what opens it, behind a `\` in a text in a text: three quotes in Python, two in a string of SQL
+_OPENS_VALUE = re.compile(
+    r"(?P<one>\\{0,8}[\"'])"
+    r"(?:(?P<three>(?P=one){2}(?!(?P=one)))|(?P<two>(?P=one)"
+    r"(?=<redacted>|[^\s\"'\\;,)\]}&|+.:<>/?])))?"
+)
+# behind a quote that is never closed: nothing, or what goes on after a string that it ended
+_OPENS_NONE = re.compile(r"\s|\Z|\\{0,8}[\"']{1,3}\s{0,40}(?:[,);\]}:]|\Z)")
 _AUTH = re.compile(r"(?:[\w.-]*[_.-])?auth(?:orization)?", re.IGNORECASE)
 
 
@@ -591,7 +601,8 @@ def _password_at(text: str, at: int) -> _Set | None:
         first, quote = m.end(), m["quote"]
         if _JOINED_TO.match(text, first) or _ends_a_string(text, m.start("quote"), first):
             return None
-        last = _closing(text, first, quote, escapes=(m["letter"] or "") in ("E", "e"))
+        escapes = (m["letter"] or "") in ("E", "e")
+        last = _closing(text, first, quote, first + _SET_MAX, escapes=escapes)
     elif (m := _DOLLARS.match(text, at)) is not None:
         first, quote = m.end(), "$"
         last = text.find(m[0], first, first + _SET_MAX)
@@ -618,10 +629,10 @@ def _says_none(said: str) -> bool:
     return _STANDS_IN_SQL.fullmatch(said) is not None
 
 
-def _closing(text: str, first: int, quote: str, *, escapes: bool) -> int:
-    """Where the `quote` is that ends the value begun at `first`, or -1. Two of them are one that is
-    in the value, and so is one behind a `\\` that the value goes on after."""
-    until = first + _SET_MAX
+def _closing(text: str, first: int, quote: str, until: int, *, escapes: bool = False) -> int:
+    """Where the `quote` is that ends the value begun at `first`, or -1 when none does before
+    `until`. Two of them are one that is in the value, and so is one behind a `\\` that the value
+    goes on after."""
     at = text.find(quote, first, until)
     while at >= 0:
         after = at + len(quote)
@@ -644,7 +655,34 @@ def _ends_a_string(text: str, quote: int, after: int) -> bool:
         return False
     far = max(0, quote - _STATEMENT_MAX)
     line = max(far, text.rfind("\n", far, quote) + 1)
-    return text.count(text[after - 1], line, quote) % 2 == 1
+    return text.count(text[quote:after], line, quote) % 2 == 1
+
+
+def in_quotes(text: str, at: int) -> tuple[int, int] | None:
+    """Where the value is whose quote stands at `at`: up to the quote that closes it, on its line
+    unless there are three, or to the end of the line when none does (a statement that was refused,
+    a text that was cut). None: no quote is there, or it ends a string and opens no value."""
+    m = _OPENS_VALUE.match(text, at)
+    if m is None:
+        return None
+    most = m.end() + _QUOTED_MAX
+    line = text.find("\n", m.end(), most)
+    until = line if line >= 0 else most
+    if m["three"]:  # else it is one, and the value begins with two
+        last = _closing(text, m.end(), m[0], most)
+        if last >= 0:
+            return m.end(), last
+    first, quote = (m.end(), m[0]) if m["two"] else (m.end("one"), m["one"])
+    last = _closing(text, first, quote, until)
+    if last >= 0:
+        return first, last
+    if (
+        _OPENS_NONE.match(text, first)
+        or _JOINED_TO.match(text, first)
+        or _ends_a_string(text, at, first)
+    ):
+        return None
+    return first, first + len(text[first:until].rstrip())
 
 
 def _runs_of_pairs(text: str, low: str) -> Iterator[re.Match[str]]:
@@ -718,15 +756,17 @@ def _set(text: str, m: re.Match[str]) -> Iterator[Sight]:
     # itself (password=basic)
     scheme = value["scheme"] or ""
     keep = scheme if scheme and _AUTH.fullmatch(m["name"]) else ""
-    said = value["value"]
-    quoted = said[0] if said[0] in "'\"`" and said[0] == said[-1] and len(said) > 1 else ""
     first, last = value.span("value")
-    if scheme and not keep:
-        first = value.start()
-    elif quoted:
-        first, last = first + 1, last - 1
-    shown = f"{m[0]}{keep}{value['letter'] or ''}{quoted}{REDACTED}{quoted}"
-    yield Sight(Shape.NAMED, m.start(), value.end(), shown, first, last, m["name"])
+    opens = ""
+    if value["quote"]:
+        if (found := in_quotes(text, first)) is None:
+            return
+        opens, (first, last) = text[first : found[0]], found
+    elif text[first] == text[last - 1] == "`" and last - first > 1:
+        opens, first, last = "`", first + 1, last - 1
+    shown = f"{m[0]}{keep}{value['letter'] or ''}{opens}{REDACTED}"
+    first = value.start() if scheme and not keep else first
+    yield Sight(Shape.NAMED, m.start(), last, shown, first, last, m["name"])
 
 
 def is_secret_name(name: str) -> bool:

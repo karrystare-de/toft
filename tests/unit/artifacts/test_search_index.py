@@ -270,7 +270,9 @@ def damage(path: Path, statement: str) -> None:
 # index).
 DAMAGE = {
     "a block zeroed": ("UPDATE artifacts_words_data SET block = zeroblob(length(block)) "
-                       "WHERE id > 10", ()),
+                       "WHERE id > 10", ("search",)),
+    "its list of parts zeroed": ("UPDATE artifacts_words_data SET block = "
+                                 "zeroblob(length(block)) WHERE id = 10", ("search", "describe")),
     "blocks deleted": ("DELETE FROM artifacts_words_data WHERE id > 10", ("search",)),
     "a trigger dropped": ("DROP TRIGGER artifacts_search_change", ()),
     "the index dropped": ("DROP TABLE artifacts_words", ("search", "describe")),
@@ -299,10 +301,11 @@ def test_doctor_finds_a_damaged_search_index_and_repair_rebuilds_it(s, home, how
     assert s.dispatch("artifacts.doctor").warnings == ()
 
 
-def test_personal_s_damaged_index_is_left_out_of_a_tenant_s_search(home):
+@pytest.mark.parametrize("how", ["a block zeroed", "blocks deleted"])
+def test_personal_s_damaged_index_is_left_out_of_a_tenant_s_search(home, how):
     with Session("personal") as p:
         reg(p, "plum notes", "note")
-    damage(catalog_path(home, "personal"), "DELETE FROM artifacts_words_data WHERE id > 10")
+    damage(catalog_path(home, "personal"), DAMAGE[how][0])
     with Session("acme") as s:
         mine = reg(s, "plum pie")
         result = s.dispatch("artifacts.search", text="plum")

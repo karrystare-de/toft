@@ -17,7 +17,7 @@ from toft.dispatch.profiles import NAMED_SHOWN, NamesProfile, Naming, Unread
 from toft.session import Session
 from toft.testing import MemorySecrets, add_profile, inline_session
 
-from .conftest import SECRET, ok, run_rows, session
+from .conftest import SECRET, failed, ok, run_rows, session
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -123,6 +123,28 @@ def test_each_profile_is_told_with_its_settings_and_never_its_secret(s):
         "last_test": None,
         "changed": False,
     }
+
+
+def test_the_artifact_of_an_archived_profile_is_made_active_by_nobody(s):
+    ok(s.dispatch("vault.add", name="erp", platform="echo", secret=SECRET))
+    aid = overview(s)["erp"]["artifact_id"]
+    active = {"id": aid, "status": "active"}
+    ok(s.dispatch("artifacts.set_status", id=aid, status="archived"))  # by hand: it is there still
+    assert read(s, "artifacts.whereabouts", id=aid)["state"] == "there"
+    ok(s.dispatch("artifacts.set_status", **active))
+    ok(s.dispatch("vault.archive", name="erp"))
+    said = {"id": aid, "state": "gone", "until": None, "restore": None}
+    assert read(s, "artifacts.whereabouts", id=aid) == said
+    e = failed(s.dispatch("artifacts.set_status", **active), "ARTIFACT_GONE")
+    assert "gone for good" in e.message
+    ok(s.dispatch("vault.add", name="erp", platform="echo", secret=SECRET))  # another of the name
+    assert read(s, "artifacts.whereabouts", id=aid) == said
+    assert "whereabouts" not in run_rows(s)  # what artifacts asks is no run
+
+
+def test_where_a_profile_is_makes_no_vault(s):
+    assert read(s, "vault.whereabouts", id="01JF3ZK8Q2N4V6W8Y0A2C4E6G8")["state"] == "gone"
+    assert not list(toft_home().rglob("vault.sqlite"))
 
 
 def test_a_level_without_a_vault_has_no_profiles_and_gets_none(s):
