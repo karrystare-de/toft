@@ -26,7 +26,7 @@ Plugin `toft-dataset` (import `toft_dataset`), module `dataset`.
 | `dataset.fetch_all` | main | S0 | Fetch every row as one table, up to `max_rows`. |
 | `dataset.fetch_many` | main | S0 | Open a cursor and fetch its first `size` rows; use it from one thread for the rest. |
 | `dataset.fetch_one` | main | S0 | Fetch the first row as a one-row table, then close the source. |
-| `dataset.history` | main | S0 | List a lake table's versions, newest first: when, the operation, rows written, the run. |
+| `dataset.history` | main | S0 | List a lake table's versions, newest first: when, what, rows, run, and if still readable. |
 | `dataset.inspect_tables` | runtime | S0 | Open each table of a lake with deltalake, for dataset.doctor --deep. |
 | `dataset.newest` | main | S0 | Tell which version each of many lake tables is at, and since when. |
 | `dataset.read_rules` | main | S0 | Read a TOML rules file in a scope and validate its rules, for `dataset.check` to plan. |
@@ -296,8 +296,8 @@ cur = s.dataset.fetch_many(sql="SELECT * FROM sales.orders", size=1000)
 ```
 
 An older version is a name of its own, in quotes: `sales."orders@3"` is version 3 of
-`sales.orders` (`toft dataset history sales.orders` lists them). It stands wherever a table
-does, also beside the table as it is now:
+`sales.orders` (`toft dataset history sales.orders` lists them, and which can still be read). It
+stands wherever a table does, also beside the table as it is now:
 
 ```sh
 toft dataset fetch-all --sql 'select * from sales."orders@3" where id = 7'

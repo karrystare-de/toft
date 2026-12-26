@@ -109,7 +109,7 @@ export interface Table extends Written {
 /** What made a version's run: the run it is a part of and what that was about, or where it was started. */
 export interface Maker { opened_by: string | null; notebook: string | null; parent_operation: string | null; parent_about: string | null }
 /** `maker`: null when the level's history has no such run. */
-export interface Version { version: number; at: string | null; operation: string | null; rows: number | null; run_id: string | null; maker: Maker | null }
+export interface Version { version: number; at: string | null; operation: string | null; rows: number | null; run_id: string | null; maker: Maker | null; readable: boolean | null }
 export interface Versions { versions: Version[]; more: boolean }
 export interface Link { id: string; type: string; kind: string | null; name: string; status: string; link: string; out: boolean }
 

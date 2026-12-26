@@ -24,11 +24,12 @@ import { startedAt, wholeMoment } from '../../time'
 import { changedSince, inPage } from '../../undos'
 import BindFields from './BindFields.vue'
 import type { Sent as Bind } from './binds'
+import { type Carried, carriedTo } from './carried'
 import { type Given, givenOf, holdValues, LAKES, remember, SIZES } from './given'
 import { SCRATCH, scratchOf } from './keeper'
 import LastTexts from './LastTexts.vue'
 import OnWhat from './OnWhat.vue'
-import { place, put } from './puts'
+import { onlyOf, place, put } from './puts'
 import QueriesHead from './QueriesHead.vue'
 import ResultCard from './ResultCard.vue'
 import { everyRow, useRun } from './run'
@@ -60,11 +61,13 @@ watch(fixed, (is) => {
   write(now)
 })
 const given = shallowRef<Given>() // once it is known what the runs before were given
+const isRead = ref(false) // whether it is known what was typed here before
 const { failure: unread } = usePoll<{ typed: Typed }>({
   ask: (signal) => get(inLevel(level, 'queries', SCRATCH, 'typed'), {}, signal),
   got({ typed }) {
     given.value ??= givenOf(level, SCRATCH, typed.run)
     const was = keeper.seen(typed)
+    isRead.value = true
     if (!was) return
     const now = keeper.state.text
     heard(now ? 'The Scratch page was typed on elsewhere, and that text shows now' : 'The Scratch page was emptied elsewhere', inPage(level, () => keeper.back(was, now)))
@@ -281,25 +284,56 @@ function named(): void {
   void count()
 }
 
-async function putBack(one: LastText): Promise<void> {
+/** Put a statement into the box, and the cursor at it. `back`: what else an Undo takes back. */
+async function putIn(its: string, more: { hint: string | null; act?: { label: string; run: () => void } }, back?: () => void): Promise<void> {
   const was = text.value
-  const { sql, at, isNew } = put(was, one.sql, engine.value)
-  const its = one.profile ?? LAKES
-  const about = its === LAKES ? 'the lakes' : visible(its)
-  const offered = its === LAKES || page.value?.profiles.some(({ name }) => name === its)
-  const elsewhere = its === on.value ? null : `It ran on ${about}${offered ? `, and the box is on ${onLakes.value ? 'the lakes' : visible(on.value) || 'nothing yet'}` : ', which is not offered here any more'}.`
-  const more = { hint: elsewhere, act: elsewhere && offered ? { label: `Pick ${about}`, run: () => pick(its) } : undefined }
-  if (isNew) {
+  const { sql, at, where } = put(was, its, engine.value)
+  if (where === 'there') tell('It is in the box already: the cursor is at it', more)
+  else {
     write(sql)
-    changed('Put at the end of the box', inPage(level, async () => {
+    const said = where === 'end' ? 'Put at the end of the box' : 'Put at the start of the box, as a quote or a comment there never ends'
+    changed(said, inPage(level, async () => {
       if (text.value !== sql) throw changedSince('the Scratch page was typed on since')
       write(was)
+      back?.()
     }), more)
-  } else tell('It is in the box already: the cursor is at it', more)
+  }
   await nextTick()
   take() // what an earlier run says of its text later is of no word here
   if (sqlBox.value) place(sqlBox.value, sql, at)
 }
+function putBack(one: LastText): Promise<void> {
+  const its = one.profile ?? LAKES
+  const about = its === LAKES ? 'the lakes' : visible(its)
+  const offered = its === LAKES || page.value?.profiles.some(({ name }) => name === its)
+  const elsewhere = its === on.value ? null : `It ran on ${about}${offered ? `, and the box is on ${onLakes.value ? 'the lakes' : visible(on.value) || 'nothing yet'}` : ', which is not offered here any more'}.`
+  return putIn(one.sql, { hint: elsewhere, act: elsewhere && offered ? { label: `Pick ${about}`, run: () => pick(its) } : undefined })
+}
+
+// -- a statement that another page has for this one -------------------------------------------
+
+const carried = shallowRef(carriedTo(level)) // until it is in the box
+const isOpen = ref(false) // whether the box says already what it would run
+function hearsBox(now: Parameters<typeof hears>[0]): void {
+  hears(now)
+  isOpen.value = true
+}
+/** It is for the lakes, so that is what the box is on then. What was typed here before is known first:
+ * it is never written over. */
+async function bring({ sql, from, runs }: Carried): Promise<void> {
+  const before = on.value
+  const moved = before !== LAKES
+  pick(LAKES)
+  const hint = [`It is from the page of ${visible(from)}.`, moved && `The box is on the lakes now, and no more on ${visible(before)}.`, !runs && 'Run it when you are ready.']
+  await putIn(sql, { hint: hint.filter(Boolean).join(' ') }, () => { if (moved && onLakes.value) pick(before) })
+  if (runs && sqlNow() === onlyOf(sql, engine.value)) await run() // that statement, or none
+}
+watch(() => isRead.value && isOpen.value && !!page.value, (can) => {
+  const now = carried.value
+  if (!can || !now) return
+  carried.value = null
+  void bring(now)
+})
 
 const letValues = holdValues(level, SCRATCH)
 onBeforeUnmount(() => {
@@ -314,6 +348,7 @@ onBeforeUnmount(() => {
     <QueriesHead :level="level" :library="library" :taken="!!keeper.state.other" />
     <ErrorBox v-if="unasked && !page" :issue="unasked">What a statement can run on is not known yet. It is asked for again.</ErrorBox>
     <ErrorBox v-if="unread" :issue="unread">What was typed here before can’t be read yet. It is asked for again.</ErrorBox>
+    <p v-if="carried && (unasked || unread)" class="small"><b>The statement from the page of {{ visible(carried.from) }} waits:</b> it goes into the box once it is known what stands there.</p>
     <KeptBox :keeper="keeper" what="The Scratch page" name="the Scratch page" :fixed="fixed" @gone="sqlBox?.focus()">
       <template #default="{ text: other }"><SqlEditor :model-value="other.sql" label="The text that was typed elsewhere" :engine="engine" read-only /></template>
     </KeptBox>
@@ -345,7 +380,7 @@ onBeforeUnmount(() => {
         </span>
         <KeyButton v-if="openUntil" act="askAgain" small @press="askAgain">Ask again from now on</KeyButton>
       </div>
-      <SqlEditor ref="sqlBox" v-model="text" label="SQL of the Scratch page" :engine="engine" runs @chooses="hears" @to-rows="toRows" />
+      <SqlEditor ref="sqlBox" v-model="text" label="SQL of the Scratch page" :engine="engine" runs @chooses="hearsBox" @to-rows="toRows" />
       <p v-if="fixed" class="small"><b>What you type is kept nowhere:</b> {{ fixed }}. It is on this page until you leave it, and can run.</p>
       <div v-if="binds.length" class="stack scratch-values">
         <b class="small">Values of {{ called }}</b>

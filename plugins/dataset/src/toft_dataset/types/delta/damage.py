@@ -16,7 +16,7 @@ import re
 import stat
 import sys
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import unquote
@@ -94,6 +94,8 @@ _DENIED = _Fault(
     "can't be opened: you may not read them",
     MAKE_READABLE,
 )
+_AWAY = (_MISSING, _LINKED)
+LOOKED_THROUGH = 64 * 2**20  # bytes of a table's log, for which of its versions can still be read
 _WORST_FIRST = (_LINKED, _MISSING, _RESIZED, _DAMAGED, _LOCKED, _DENIED)
 
 
@@ -121,6 +123,37 @@ def refuse_lost_files(found: Located, table: Any) -> None:
         if away := [path for path, fault in seen if fault is _MISSING and _like_a_place(path)]:
             raise _outside(found, table, len(away))
     raise _worst(found, table, faults)
+
+
+def readable(found: Located, versions: Sequence[int]) -> dict[int, bool | None]:
+    """Which of the table's `versions`, the newest first, can still be read, by what a vacuum and a
+    cleaned-up log take: an entry of the log, or a data file that a later one of them let go. None
+    where that takes too long to tell. The files that the first one has are not looked at: a read
+    does that, and with one of those missing it is the table that is damaged."""
+    told: dict[int, bool | None] = dict.fromkeys(versions)
+    lost = commits.made_of_gone(found.path, versions)
+    log, folder = (found.path / DELTA_LOG).os_path_to_read(), _Folder(found.path)
+    seen: dict[str, bool] = {}
+    missing: set[str] = set()  # those of the version that `at` is the next one of
+    left, at = LOOKED_THROUGH, max(versions, default=0)
+    for version in versions:
+        while at > version and left > 0 and version not in lost:
+            entry = log / f"{at:020}.json"
+            try:
+                left -= entry.stat().st_size
+            except FileNotFoundError:  # a checkpoint stands for it, which does not say this
+                return told
+            added, let_go = commits.files_changed(entry)
+            for path in let_go - seen.keys():
+                name = _name(path)
+                seen[path] = name is not None and folder.seen(name, None) not in _AWAY
+            missing = (missing - added) | {path for path in let_go if not seen[path]}
+            at -= 1
+        if version in lost:
+            told[version] = False
+        elif at == version:
+            told[version] = not missing
+    return told
 
 
 def like_a_url(path: str) -> bool:

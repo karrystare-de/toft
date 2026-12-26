@@ -8,9 +8,11 @@ can't be read refuses the statement and is no warning.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import deltalake
+import duckdb
 import pytest
 
 from toft.core.errors import ErrorCategory
@@ -242,3 +244,80 @@ def test_the_help_names_the_form():
 
     help_ = {f.name: f.help for f in describe(fetch_all_params())}["sql"]
     assert 'sales."orders@3"' in help_
+
+
+# -- which versions can still be read ----------------------------------------------------------
+
+
+def readable(s, limit: int = 50) -> dict[int, bool | None]:
+    listed = ok(s.dispatch("dataset.history", table="sales.orders", limit=limit)).report["versions"]
+    return {one["version"]: one["readable"] for one in listed}
+
+
+def test_history_says_which_versions_a_vacuum_left(lakes):
+    assert readable(lakes) == {2: True, 1: True, 0: True}
+    ok(write(lakes, "sales.orders", with_ids(10), mode="append"))  # version 3
+    ok(write(lakes, "sales.orders", with_ids(11), mode="overwrite"))  # version 4
+    deltalake.DeltaTable(lake_folder(lakes) / "orders").vacuum(
+        retention_hours=0, enforce_retention_duration=False, dry_run=False
+    )
+    told = readable(lakes)
+    assert told.pop(max(told)) is True  # a vacuum may add versions of its own, which change no row
+    for version, whole in told.items():
+        res = sql(lakes, f'SELECT id FROM sales."orders@{version}"')
+        assert (not res.errors) is whole, (version, res.errors)
+    assert told[0] is told[1] is told[2] is told[3] is False
+
+
+def test_a_version_is_lost_with_a_file_that_a_later_one_let_go(lakes):
+    (added,) = {*_files(lakes, 1)} - {*_files(lakes, 0)}
+    added.unlink()
+    assert readable(lakes) == {2: True, 1: False, 0: True}
+    assert readable(lakes, limit=2) == {2: True, 1: False}
+    assert ids(lakes, 'SELECT id FROM sales."orders@0"') == [0, 1]
+
+
+def test_a_version_that_the_log_can_not_make_any_more_is_not_readable(lakes):
+    log = lake_folder(lakes) / "orders" / "_delta_log"
+    deltalake.DeltaTable(lake_folder(lakes) / "orders").create_checkpoint()
+    (log / "00000000000000000000.json").unlink()  # as a cleaned-up log is
+    assert readable(lakes) == {2: True, 1: False}
+    assert error(sql(lakes, 'SELECT 1 FROM sales."orders@1"')).code == "TABLE_VERSION_NOT_FOUND"
+
+
+def test_an_entry_of_another_tool_tells_what_it_can(lakes):
+    """What toft can't make out leaves a version unsaid, and the list whole."""
+    entry = lake_folder(lakes) / "orders" / "_delta_log" / "00000000000000000002.json"
+    text = entry.read_text("utf-8")
+    entry.write_text(text.rstrip() + '\n{"unheard of":{"path":7}}\n', "utf-8")
+    assert readable(lakes) == {2: True, 1: True, 0: True}
+    entry.write_text(text.rstrip() + '\n{"remove":{"path"}}\n', "utf-8")
+    told = lakes.dispatch("dataset.history", table="sales.orders")
+    assert told.errors or {v["readable"] for v in told.report["versions"]} == {None}
+
+
+def test_a_log_too_long_to_look_through_leaves_the_rest_unsaid(lakes, monkeypatch):
+    from toft_dataset.types.delta import damage
+
+    monkeypatch.setattr(damage, "LOOKED_THROUGH", 1)  # bytes of log entries
+    assert readable(lakes) == {2: True, 1: True, 0: None}
+
+
+# -- the names that the console writes ---------------------------------------------------------
+
+
+def test_the_console_quotes_every_word_that_duckdb_takes_for_no_alias():
+    """A page writes `sales.orders` without quotes where that is a name. A word that DuckDB came to
+    reserve since would make its first statement one that can't be read."""
+    page = Path(__file__).parents[3] / "console" / "src" / "screens" / "lakes" / "statement.ts"
+    quoted = set(page.read_text("utf-8").split("new Set(`")[1].split("`")[0].split())
+    with duckdb.connect() as con:
+        words = [
+            word for (word,) in con.execute("SELECT keyword_name FROM duckdb_keywords()").fetchall()
+        ]
+        for word in words:
+            read = con.execute("SELECT json_serialize_sql(?)", [f'SELECT * FROM {word}."t@3"'])
+            if json.loads(read.fetchone()[0])["error"]:
+                assert word in quoted, f"add `{word}` to TAKEN in {page.name}"
+            after = con.execute("SELECT json_serialize_sql(?)", [f'SELECT * FROM "a".{word}'])
+            assert not json.loads(after.fetchone()[0])["error"], word

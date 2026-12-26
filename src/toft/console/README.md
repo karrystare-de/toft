@@ -462,7 +462,9 @@ address for good, stop the console and delete `console.json`.
 - **The Scratch page** is what Queries (screen 21) opens with: SQL that has no name yet, "how many orders
   today?" for one. Each level has one, on its first tab. Pick what it runs on (`Alt`+`P`): a profile, or
   **The lakes**, whose tables are named `LAKE.TABLE`. Type, and press `Ctrl`+`Enter`: the statement at
-  the cursor runs, and its rows stand below. The box has every key of a query's (below).
+  the cursor runs, and its rows stand below. The box has every key of a query's (below). On the lakes
+  an older version is a table of its own, in quotes: `select * from sales."orders@3"`
+  ([dataset](../../../plugins/dataset/README.md)).
   - **It only reads.** Anything else is `READ_ONLY_SQL`, which says what changes data instead. On the
     lakes that is `dataset.write`, and a button opens its form. A statement that shows that it changes
     something is refused before anything is asked. What a function does its text does not show: there
@@ -485,6 +487,9 @@ address for good, stop the console and delete `console.json`.
     the one it ran on. **Undo** takes it out again.
     History keeps a text without the passwords in it, so one that held any stands there but can't be
     put back: it is another text now.
+  - **A table's page puts a statement here too:** **Query it** and **Read these rows** (see Lakes). It
+    goes to the end of the box, and what stood there stays; one that is there already is gone to. The
+    page is on the lakes then, and says what it was on before. **Undo** takes both back.
   - **When you leave** by the menu, a tab or another level, the cursor closes, and the page says so and
     that production asks again. The text is there when you come back, the rows are not.
 - **Saved queries** are the second tab: the level's queries, and personal's beside them, read-only in a
@@ -627,6 +632,12 @@ address for good, stop the console and delete `console.json`.
   version and how many rows broke each rule, and never a value.
 - **A table's rows** come 50 at a time, when you press **Read the first 50 rows** (`Ctrl`+`Enter`): that
   is a run, as every fetch is. They come from a cursor, as a query's do.
+- **A table in SQL.** **Query it** (`Alt`+`P`) opens the Scratch page with `select * from sales.orders`
+  at the end of what you have there. It does not run: change it first, or press `Ctrl`+`Enter`. In
+  **History**, **Read these rows** beside an older version does the same with that version, and shows
+  its rows, as that is what you asked for: the statement above them says which version they are of. A
+  version whose files a vacuum took says so in place of the button. A table of personal's has neither
+  in a tenant, where a statement reads the tenant's own lakes: open it in Personal.
 - **Pipelines** (screen 22) lists the level's pipelines, and personal's beside them, read-only in a
   tenant: the latest revision, how the last run went and the ones before it, and the tables each writes.
   What failed is first, and the newest of those stands above the list with why. The filter

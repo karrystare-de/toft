@@ -1012,19 +1012,18 @@ describe('the contract', () => {
 describe('the history', () => {
   it('lists each version newest first with when, how, the rows it added and its run', async () => {
     const versions = [
-      { version: 2, at: '2026-12-22T14:00:00Z', operation: 'WRITE', rows: 1200, run_id: null, maker: null },
-      { version: 1, at: '2026-12-21T14:00:00Z', operation: 'MERGE', rows: null, run_id: 'R1', maker: null },
+      { version: 2, at: '2026-12-22T14:00:00Z', operation: 'WRITE', rows: 1200, run_id: null, maker: null, readable: true },
+      { version: 1, at: '2026-12-21T14:00:00Z', operation: 'MERGE', rows: null, run_id: 'R1', maker: null, readable: true },
     ]
     const page = await show({ ...ORDERS, version: 2 }, { [`${pathOf(ORDERS.table)}/history`]: { versions, more: false } }, '?tab=history')
     const rows = rowsOf(page, 'Versions')
     expect(rows[0]).toMatch(/^2 now.*WRITE1,200outside toft: no run made it$/)
-    expect(rows[1]).toMatch(/^1.*MERGE–R1$/)
+    expect(rows[1]).toMatch(/^1.*MERGE–R1/)
     expect(page.link('R1').getAttribute('href')).toBe('/l/acme/runs/R1')
     await page.press('Alt+O') // of the run that the trust card is about
     expect(window.location.pathname).toBe(`/l/acme/runs/${ORDERS.run_id}`)
     window.history.back()
     await later(100)
-    expect(page.text).toContain('sales.orders@1')
     expect(changes(page)).toEqual([])
   })
   it.each([
@@ -1035,14 +1034,14 @@ describe('the history', () => {
     ['', {}],
   ])('says who made a version, beside its run: %s', async (who, made) => {
     const maker = { opened_by: null, notebook: null, parent_operation: null, parent_about: null, ...made }
-    const versions = [{ version: 1, at: null, operation: 'WRITE', rows: 1, run_id: 'R1', maker }]
+    const versions = [{ version: 1, at: null, operation: 'WRITE', rows: 1, run_id: 'R1', maker, readable: true }]
     const page = await show(ORDERS, { [`${pathOf(ORDERS.table)}/history`]: { versions, more: false } }, '?tab=history')
-    expect(page.all('.versions th').map(textOf).slice(-2)).toEqual(['Rows written', 'Made by'])
-    expect(textOf(page.all('.versions td').at(-1))).toBe(`${who} R1`.trim())
+    expect(page.all('.versions th').map(textOf).slice(-3)).toEqual(['Rows written', 'Made by', 'Its rows'])
+    expect(textOf(page.all('.versions td').at(-2))).toBe(`${who} R1`.trim())
   })
   it('has older ones a press away, and a new one as soon as the page knows of it', async () => {
     let version = 3
-    const history = ({ query }: Asked) => ({ versions: Array.from({ length: Math.min(Number(query.limit), 400) }, (_, at) => ({ version: version + 397 - at, at: null, operation: 'WRITE', rows: 1, run_id: 'R', maker: null })), more: Number(query.limit) < 400 })
+    const history = ({ query }: Asked) => ({ versions: Array.from({ length: Math.min(Number(query.limit), 400) }, (_, at) => ({ version: version + 397 - at, at: null, operation: 'WRITE', rows: 1, run_id: 'R', maker: null, readable: true })), more: Number(query.limit) < 400 })
     const page = await show(ORDERS, { [pathOf(ORDERS.table)]: () => ({ ...ORDERS, version, mark: `${version}` }), [`${pathOf(ORDERS.table)}/history`]: history }, '?tab=history')
     const first = rowsOf(page, 'Versions').length
     await page.press('Alt+M')

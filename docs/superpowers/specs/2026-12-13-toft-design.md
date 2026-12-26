@@ -8929,6 +8929,21 @@ kept with it, never a value.
   They are walked as every list is, but Enter puts the text in the box where it opens a link elsewhere: a
   row here has no link *(call)*.
 - **The lakes** ask no question: they are the level's own files, and nothing on this page changes them.
+- **A statement from a table's page *(ticket 124)*.** "Query it", and "Read these rows" of an older version,
+  open this page with a statement. It is handed over in the page's memory alone, so it stands in no address,
+  no storage of the browser and no log, and only for the Scratch page of that level that opens next.
+  - **Nothing that stood in the box goes.** The page waits until the console has said what was typed there,
+    by this tab or another, and puts the statement at the end as one of its own. Where the text ends in a
+    quote or a comment that never ends, all that follows would be a part of that, so the statement goes to
+    the start. One that stands there already is gone to, and not put twice; a comment around it does
+    not count. While the console can't say what was typed, the page says that the statement waits.
+  - **The box is on the lakes then** *(call)*, and the notice says what it was on before: a statement over
+    the lakes that runs on a profile would read another table of that name. Undo takes back both.
+  - **"Query it" never runs by itself.** "Read these rows" does *(call)*: its rows are what was asked for,
+    the lakes have no question and only read. What runs then is that statement or none: the page looks
+    whether it is what the cursor stands in.
+  - In an archived tenant it is on the page alone, as all that is typed there is. Personal's table has
+    neither in a tenant, as a statement reads the lakes of its own level: the button says so.
 - **Its own keys:** Alt+P goes to what it runs on, Alt+W asks about production again from now on, and
   Alt+G opens the form of the operation that changes a lake. The approved board had Alt+T for the second,
   which is "try again" on every page *(call)*.
@@ -9028,6 +9043,15 @@ kept with it, never a value.
 - **The history** says who made each version, by its run: the pipeline by its name, the operation that
   the write was a part of, the notebook, or the CLI (`runs.makers`, one read for all). Its number of
   rows is what the operation wrote: a merge's counts the rows it changed as well as those it added.
+  Each older version has "Read these rows" *(ticket 124)*, which opens the Scratch page, but for one that
+  can't be read any more. `dataset.history` says that (`readable`): it goes back from the newest version
+  through the log's entries, and looks once whether each file that one of them let go is still there. It
+  reads 64 MB of the log at most; of the versions before that it says nothing, and the button stands
+  there: a read that finds a file missing refuses, and says which version. A file that the newest version
+  has too is not looked at: when that is missing, the table is damaged, and every read says so.
+- **"Query it"** (Alt+P) stands beside the table's name *(ticket 124)*. The statement names the table
+  without quotes where DuckDB takes it so (`sales.orders`), and with them for a word of SQL, a dash or a
+  number at the start (`"order".orders`).
 - **A table that is gone** (dropped, renamed, its lake in the trash) shows the error with its hint in
   place of its page, with a way back to the list. The rows that had come stay, and a note that was
   typed can be copied. A table that can't be read says why in its line of the list, and the others

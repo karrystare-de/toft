@@ -826,13 +826,25 @@ class Show(DatasetHandler):
 
 
 class History(DatasetHandler):
-    """List a lake table's versions, newest first: when, the operation, rows written, the run."""
+    """List a lake table's versions, newest first: when, what, rows, run, and if still readable.
+
+    `readable` is false for a version with a file that a vacuum took, or a log entry that is gone;
+    and nothing where toft did not look, as in a very long log."""
 
     name = "dataset.history"
     params_cls = HistoryParams
     reads_only = True
     history_keys = ("table",)
-    tables = {"versions": {"version": int, "at": str, "operation": str, "rows": int, "run_id": str}}
+    tables = {
+        "versions": {
+            "version": int,
+            "at": str,
+            "operation": str,
+            "rows": int,
+            "run_id": str,
+            "readable": bool,
+        }
+    }
 
     def on_handle(self, request: Request) -> Outcome:
         p: HistoryParams = request.params

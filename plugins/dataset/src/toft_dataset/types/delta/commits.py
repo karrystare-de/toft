@@ -168,6 +168,30 @@ def emptied(folder: ScopedPath, version: int, since: int | None = None) -> int |
     return max(sure, default=None)
 
 
+def made_of_gone(folder: ScopedPath, versions: Iterable[int]) -> set[int]:
+    """Those of `versions` that `gone` finds an entry missing of, by one look at the log."""
+    names = [path.name for path in (folder / DELTA_LOG).iterdir()]
+    entries = {int(name[1]) for name in map(_COMMIT.fullmatch, names) if name}
+    whole = {int(name[1]) for name in map(_CHECKPOINT.fullmatch, names) if name}
+    asked, found, is_whole = set(versions), set(), True
+    for version in range(max(asked, default=-1) + 1):
+        is_whole = version in whole or (is_whole and version in entries)
+        if version in asked and not is_whole:
+            found.add(version)
+    return found
+
+
+def files_changed(entry: ReadOnlyPath) -> tuple[set[str], set[str]]:
+    """The data files that a log entry adds and those that it lets go, by their paths in it."""
+    changed: dict[str, set[str]] = {"add": set(), "remove": set()}
+    with entry.open("rb") as lines:
+        for line in lines:
+            for kind in changed:
+                if f'"{kind}"'.encode() in line and (action := json.loads(line).get(kind)):
+                    changed[kind].add(str(action["path"]))
+    return changed["add"], changed["remove"]
+
+
 def _checkpoint(names: Iterable[str], version: int) -> int:
     """The newest checkpoint at or before `version`, which needs no entry up to it; -1: none."""
     whole = (int(name[1]) for name in map(_CHECKPOINT.fullmatch, names) if name)
