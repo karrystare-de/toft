@@ -32,6 +32,7 @@ from toft_schedule.file_rules import NotKept, rule_in
 from toft_schedule.ics import Block, Line
 from toft_schedule.occurring import last_of, rule_of
 from toft_schedule.times import DAY, FIRST, LAST, LONGEST, Time, zone_of
+from toft_schedule.zones import steady
 
 NO_TITLE = "No title"
 AND_THOSE_AFTER = "was changed from one of its days on, and not that day alone"
@@ -387,7 +388,8 @@ def _time(event: _Event, start: _Moment, series: bool, by: ZoneInfo | None = Non
             )
         notes.append(f"the file's own clock “{start.clock[:60]}” keeps the time of {zone.key}: it "
                      "goes by that")  # fmt: skip
-    if series and zone is not None and zone.key == "UTC" and event.clocks.here.key != "UTC":
+    year = max(start.wall.year, clock.today().year)
+    if series and zone and zone.key == "UTC" and not steady(event.clocks.here, year):
         notes.append(
             "the file repeats it by UTC, so here it moves by an hour when the clocks change"
         )

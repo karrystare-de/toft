@@ -9,7 +9,7 @@ schedule.
 
 **Blocked by:** 56 Mockups: tasks, schedule, initiatives, templates, review queue, 60 Today
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "The schedule (`schedule` plugin)", "Capture, the inbox and the day", "The
 plugins at a glance", "Non-goals" (not in v1), "Personal, tenant and global", "Screens"
@@ -41,7 +41,7 @@ plugins at a glance", "Non-goals" (not in v1), "Personal, tenant and global", "S
       day's meeting notes, titled, dated and linked to the entry, or opens them when they are
       there.
 - [x] Matches the approved mockup (ticket 56).
-- [ ] The plugin's README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
+- [x] The plugin's README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
 
 ## Comments
 
@@ -80,8 +80,11 @@ plugins at a glance", "Non-goals" (not in v1), "Personal, tenant and global", "S
     ends it; `docs` finishes what it finds.
 - 2026-12-25, from the screen review: point 54 is a criterion now. What an `.ics` import brings
   is somebody else's text: an address in it is shown before it is opened.
-- 2026-12-27, when the schedule was built: all of it is there but one thing, a change of its own that
-  comes next: moving to core what `docs`, `work` and the schedule share (the changes that Undo takes
-  back, and finding a thing by its name or id). What was settled is in the
+- 2026-12-27, when the schedule was built: every criterion is met. What was settled is in the
   design under "Settled when the schedule was built". No package reads the `.ics` file: the design
   says why.
+- 2026-12-27: a pull request of its own follows, with no change of the schedule's catalog. It moves to
+  core what `docs`, `work` and the schedule share (the changes that Undo takes back, and finding a
+  thing by its name or id), and mends what the reviews found last: a day with a date of its own goes
+  along when every one is moved, control and direction marks in a file's text are taken out, a file made
+  to be slow is refused sooner, and a few words are put right.

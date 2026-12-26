@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sqlite3
+
 import pytest
 
 from .conftest import everything, listed, new, ok, refused, remove, rows, seen, show, undo, update
@@ -145,6 +147,14 @@ def test_a_day_s_own_time_that_it_takes_stays_when_every_one_takes_none(s, weekl
     assert rows("SELECT * FROM days") == [] and show(s, weekly, on="24 Dec")["free"]
     undo(s, put_back)
     assert everything() == held
+
+
+def test_a_day_that_was_taken_out_keeps_nothing_of_its_own(s, weekly):
+    """By the catalog itself: such a row would come back otherwise than its series."""
+    remove(s, weekly, on="24 Dec")
+    for column, value in (("free", 0), ("title", "Late"), ("description", "")):
+        with pytest.raises(sqlite3.IntegrityError):
+            rows(f"UPDATE days SET {column} = ?", value)
 
 
 def test_only_the_whole_has_a_rule_and_links(s, weekly):

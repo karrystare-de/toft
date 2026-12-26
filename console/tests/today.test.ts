@@ -442,6 +442,14 @@ describe('the schedule', () => {
     await page.click(page.button('Show 5 more'))
     expect(rows(page, SCHEDULE)).toHaveLength(13)
   })
+  it('has what time it is after the last one, when nothing comes any more', async () => {
+    day.schedule.schedule.entries = entries().filter((one) => one.state === 'over' || one.state === 'on now')
+    const page = await show()
+    const [line, ...others] = card(page, SCHEDULE).querySelectorAll('.day-now')
+    expect(others).toEqual([])
+    expect(line?.previousElementSibling?.textContent).toContain('DBA')
+    expect(line?.nextElementSibling?.textContent).toBe('Open the schedule')
+  })
   it('has Personal’s beside a tenant’s, read-only, and says what the clocks do', async () => {
     Object.assign(named('Focus'), { title: 'personal:Focus', id: 'personal:F1', level: 'personal', read_only: true, clock: 'America/New_York', clock_at: '08:30', notes: ['the clocks go back while it lasts: it ends at 17:30'] })
     const page = await show()

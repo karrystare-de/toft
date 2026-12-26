@@ -338,6 +338,12 @@ def test_a_series_by_utc_moves_here_when_the_clocks_change_and_says_so(s, bring)
     assert [one["at"] for one in listed(s, "2027-03-22..2027-03-30")] == ["10:00", "11:00"]
 
 
+def test_a_series_by_utc_says_nothing_of_the_clocks_where_they_never_change(bring, clock):
+    clock.travel("Asia/Bangkok")
+    line = one(bring, "DTSTART:20270322T090000Z\nDURATION:PT1H\nRRULE:FREQ=WEEKLY")
+    assert (line["at"], line["clock"], line["notes"]) == ("16:00", "UTC", [])
+
+
 def test_a_series_by_a_clock_only_the_file_describes(s, bring, tmp_path):
     text = "DTSTART;TZID=Customized Time Zone:20270301T100000\nDURATION:PT1H\nRRULE:FREQ=WEEKLY"
     line = one(bring, text)

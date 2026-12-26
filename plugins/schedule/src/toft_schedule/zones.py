@@ -130,6 +130,11 @@ def alike(one: ZoneInfo, other: ZoneInfo, year: int) -> bool:
     return one.key == other.key or _offsets(one, year) == _offsets(other, year)
 
 
+def steady(zone: ZoneInfo, year: int) -> bool:
+    """Whether the clocks of a zone stay as they are, through that year and the next."""
+    return len(set(_offsets(zone, year))) == 1
+
+
 @lru_cache(maxsize=32)
 def _like(offsets: Offsets, year: int) -> ZoneInfo | None:
     """A zone with that time, for a computer whose name for its own says none: always the same, as

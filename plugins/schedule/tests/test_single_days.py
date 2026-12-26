@@ -124,6 +124,46 @@ def test_a_day_that_takes_no_time_in_the_file_is_told_with_the_call(s, bring, lo
     assert moved.endswith("--at 13:00 --free")
 
 
+NEAR_MIDNIGHT = pytest.mark.parametrize(
+    ("zone", "at", "by_utc", "here"),
+    [
+        ("Asia/Bangkok", "003000", "20270113T173000Z", "2027-01-13 18:30"),
+        ("America/New_York", "233000", "20270115T043000Z", "2027-01-15 05:30"),
+    ],
+)
+
+
+def near_midnight(zone: str, at: str) -> str:
+    """A series of each day, on whose 14 January UTC has another date than its own zone."""
+    begins = f"DTSTART;TZID={zone}:20270111T{at}\nDURATION:PT15M"
+    return series(f"{begins}\nRRULE:FREQ=DAILY;COUNT=7")
+
+
+@NEAR_MIDNIGHT
+def test_a_day_near_midnight_is_the_one_by_the_clock_of_its_series(
+    s, bring, zone, at, by_utc, here
+):
+    """By UTC's date it was the day before or after, which the series has too."""
+    id_ = bring(near_midnight(zone, at))["added"][0]["id"]
+    was = [f"{one['day']} {one['at']}" for one in listed(s, MANY)]
+    assert here in was and len(was) == 7
+    of_day = one_day(f"RECURRENCE-ID:{by_utc}\nDTSTART:20270114T120000Z\nDURATION:PT15M")
+    why = left_out(bring, of_day)
+    assert f"--on 2027-01-14T{at[:2]}:{at[2:4]} " in why, why
+    call_in(s, why)
+    now = [f"{one['day']} {one['at']}" for one in listed(s, MANY)]
+    assert sorted(now) == sorted({*was, "2027-01-14 13:00"} - {here})
+    assert [one["on"] for one in show(s, id_)["days"]] == [f"2027-01-14T{at[:2]}:{at[2:4]}"]
+
+
+@NEAR_MIDNIGHT
+def test_a_series_after_its_day_near_midnight_is_without_that_day(s, bring, zone, at, by_utc, here):
+    bring(one_day(f"RECURRENCE-ID:{by_utc}\nDTSTART:20270114T120000Z\nDURATION:PT15M"))
+    bring(near_midnight(zone, at))
+    now = [f"{one['day']} {one['at']}" for one in listed(s, MANY)]
+    assert len(now) == 7 and "2027-01-14 13:00" in now and here not in now
+
+
 def test_whole_days_of_a_series_become_a_time(s, bring):
     whole = "DTSTART;VALUE=DATE:20261224\nRRULE:FREQ=WEEKLY"
     id_ = bring(series(whole))["added"][0]["id"]

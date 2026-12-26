@@ -346,7 +346,7 @@ const own = computed(() => found.value?.days ?? [])
         </label>
         <label class="check entry-whole"><input type="checkbox" :checked="form.all_day" @change="wholeDays(($event.target as HTMLInputElement).checked)">all day</label>
       </div>
-      <label v-if="form.kind !== 'deadline'" class="check entry-free"><input v-model="form.free" type="checkbox">takes no time<span class="muted small">, as a birthday: the free hours pass over it</span></label>
+      <label v-if="form.kind !== 'deadline'" class="check entry-free"><input v-model="form.free" type="checkbox">takes no time <span class="muted small">a birthday, say: the free hours pass over it</span></label>
       <div class="small" role="status">
         <div v-if="wrong" class="problem"><SaidWords :text="[wrong.message, wrong.hint].filter(Boolean).join('. ')" /></div>
         <template v-else-if="reads">

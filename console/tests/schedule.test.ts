@@ -52,6 +52,11 @@ describe('the week', () => {
     expect(page.asked.filter(({ method, path }) => method !== 'GET' && path.startsWith('/api/levels'))).toEqual([]) // to look records no run
   })
 
+  it('draws what takes no time without a colour, and says so in its name', async () => {
+    const entries = week.entries.map((one) => ({ ...one, free: one.title === 'Year-end freeze' || one.kind === 'deadline' }))
+    const page = await open(WEEK, { ...SCHEDULED, [AT]: { ...week, entries } })
+    expect(page.all('.entry-link.is-free').map((one) => one.getAttribute('aria-label'))).toEqual(['Year-end freeze, time block, Fri 25 Dec to Sun 27 Dec, takes no time'])
+  })
   it('is this week at the screen’s own address, and the days are walked by the week', async () => {
     const page = await open('/l/acme/schedule', SCHEDULED)
     expect(page.button('This week').getAttribute('aria-current')).toBe('true')
@@ -164,6 +169,9 @@ describe('the month', () => {
       [['2 / 4', '‹ On call, until 08:00']], [['4 / 6', '22:00 Load']],
     ])
     expect(page.all('.month-day').filter((day) => day.textContent?.includes('Late'))).toHaveLength(1)
+    // and what is a bar is in no day's own list too
+    expect(page.all('.month-day').filter((day) => /On call|Load/.test(day.textContent ?? ''))).toEqual([])
+    expect(page.all('.entry-link')).toHaveLength(3)
     expect(page.the('.entry-bar a', 'On call').getAttribute('aria-label')).toContain('Fri 29 Jan 2027 17:00–08:00 on Tue 2 Feb 2027')
   })
 
@@ -707,9 +715,11 @@ describe('the form of an entry', () => {
   })
   it('of Personal’s is there to read, and leads to where it is changed', async () => {
     const id = idOf('Dentist')
-    const page = await open(`/l/acme/schedule/${encodeURIComponent(id)}`, SCHEDULED)
+    const address = `schedule/${encodeURIComponent(id)}`
+    const page = await open(`/l/acme/${address}`, { ...SCHEDULED, [`/api/levels/acme/${address}`]: { ...REAL.schedule.entry.personals, free: true } })
     const box = page.the('dialog', '')
     expect(box.textContent).toContain('Personal’s is read-only in acme')
+    expect(box.textContent).toContain('12:00-13:00, takes no time')
     expect(box.querySelectorAll('input, textarea')).toHaveLength(0)
     expect(page.link('Open in Personal').getAttribute('href')).toBe(`/l/personal/schedule/${id.slice(9)}`)
   })
