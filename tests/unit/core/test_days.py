@@ -6,7 +6,18 @@ from datetime import date, timedelta
 
 import pytest
 
-from toft.core.days import MONTHS, day_at_end, day_text, monday, parse_day
+from toft.core.days import (
+    DATE_WORDS,
+    MONTHS,
+    almost_date_word,
+    date_word,
+    date_words,
+    day_at_end,
+    day_of_word,
+    day_text,
+    monday,
+    parse_day,
+)
 from toft.core.errors import ErrorCategory, HandlerError
 
 MONDAY = date(2026, 12, 21)
@@ -175,3 +186,96 @@ def test_the_nearest_day_is_found_for_each_day_of_the_year(turn):
             line = f"Read it {day.day} {MONTHS[day.month - 1]}"
             found, is_ = day_at_end(line, today), near.get((day.day, day.month))
             assert found == (None if is_ is None else (len("Read it "), is_)), (line, today)
+
+
+# -- dates as words --------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("typed", "word", "day"),
+    [
+        ("@today", "@today", date(2026, 12, 21)),
+        ("@yesterday", "@yesterday", date(2026, 12, 20)),
+        ("@today-7", "@today-7", date(2026, 12, 14)),
+        ("@today-0", "@today-0", MONDAY),
+        ("@today-355", "@today-355", date(2025, 12, 31)),
+        ("@month", "@month", date(2026, 12, 1)),
+        ("@last-month", "@last-month", date(2026, 11, 1)),
+        ("  @Today ", "@today", MONDAY),
+        ("@TODAY - 7", "@today-7", date(2026, 12, 14)),
+        ("@today \u2013 07", "@today-7", date(2026, 12, 14)),  # a dash that a text editor made
+        ("@Last-Month", "@last-month", date(2026, 11, 1)),
+    ],
+)
+def test_a_date_word_is_a_day_that_counts_from_the_one_given(typed, word, day):
+    assert date_word(typed) == word
+    assert day_of_word(word, MONDAY) == day
+
+
+@pytest.mark.parametrize(
+    ("today", "yesterday", "last_month"),
+    [
+        (date(2027, 1, 1), date(2026, 12, 31), date(2026, 12, 1)),
+        (date(2028, 3, 1), date(2028, 2, 29), date(2028, 2, 1)),
+        (date(2027, 3, 31), date(2027, 3, 30), date(2027, 2, 1)),
+    ],
+)
+def test_date_words_go_past_the_end_of_a_month_and_of_a_year(today, yesterday, last_month):
+    assert day_of_word("@yesterday", today) == yesterday
+    assert day_of_word("@last-month", today) == last_month
+
+
+@pytest.mark.parametrize("word", ["@today-60000", "@today-999999"])
+def test_a_date_word_that_goes_back_too_far_is_no_day(word):
+    assert date_word(word) == word
+    assert day_of_word(word, MONDAY) is None
+
+
+@pytest.mark.parametrize(
+    "typed",
+    ["today", "@", "@tomorrow", "@today+1", "@today-", "@today-x", "@yesterday-1", "@month-1",
+     "@last month", "@last", "@last-run", "@ today", "@today-7 days", "@today-\u0667",
+     "@today-1234567", "@t\u043eday", "@today" * 50_000, ""],
+)  # fmt: skip
+def test_any_other_text_is_no_date_word(typed):
+    assert date_word(typed) is None
+
+
+@pytest.mark.parametrize(
+    "typed",
+    ["@yesterdy", "@todya", "@Todayy", "@months", "@last month", "@last_month", "@today+1",
+     "@today-", "@today - x", "@yesterday-1", "@month-1"],
+)  # fmt: skip
+def test_what_is_one_slip_from_a_date_word_is_almost_one(typed):
+    assert date_word(typed) is None
+    assert almost_date_word(typed)
+
+
+@pytest.mark.parametrize(
+    "text", ["@bob", "@home", "@todo", "@last", "@last-run", "@today's menu", "today", "", "@"]
+)
+def test_another_text_is_not_almost_a_date_word(text):
+    assert not almost_date_word(text)
+
+
+def test_a_date_word_is_not_almost_one():
+    assert not any(almost_date_word(word) for word in DATE_WORDS)
+
+
+@pytest.mark.parametrize(
+    ("typed", "first"),
+    [("@yesterdy", "@yesterday"), ("@mnth", "@month"), ("@lastmonth", "@last-month"),
+     ("@today+1", "@today"), ("", "@today")],
+)  # fmt: skip
+def test_the_date_words_there_are_are_told_nearest_first(typed, first):
+    said = date_words(typed)
+    assert said.startswith(f"{first} ") or said.startswith(f"{first},")
+    assert all(word in said for word in DATE_WORDS)
+    assert "first of this month" in said and "first of last month" in said
+
+
+def test_a_typed_day_that_is_a_date_word_is_told_where_those_are_for():
+    with pytest.raises(HandlerError) as e:
+        parse_day("@today", "due", MONDAY)
+    assert e.value.code == "INVALID_PARAMS" and "`due`" in e.value.message
+    assert "date word" in e.value.message and "24 Dec" in e.value.hint

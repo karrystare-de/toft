@@ -1,10 +1,12 @@
 """A day as a person types one (`24 Dec`, `fri`, `tomorrow`, `2026-12-24`), by itself or at the
-end of a line, and how toft writes one. Which day today is belongs to whoever asks: it is the
+end of a line, and how toft writes one; and a date word (`@yesterday`), which stands for another
+day each day, for what runs again and again. Which day today is belongs to whoever asks: it is the
 owner's own, at their computer, never UTC's, so nothing here reads a clock."""
 
 from __future__ import annotations
 
 import calendar
+import difflib
 import re
 from datetime import date, timedelta
 
@@ -19,6 +21,7 @@ JUST_WENT = timedelta(days=60)  # a day typed without its year that is longer ag
 HALF_A_YEAR = timedelta(days=183)  # of 366: the nearest one of a date is never farther away
 _TYPED_MAX = 40  # no day takes more to type
 DAY_HINT = "Write it as 24 Dec, 2026-12-24, fri, tomorrow or next week."
+_NOT_HERE = f"The words with an @ are for a pipeline, whose runs work them out anew. {DAY_HINT}"
 
 _ISO = re.compile(r"([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})")
 _TYPED = re.compile(r"(?:([a-z]{3,}) )?([0-9]{1,2}) ([a-z]{3,})(?: ([0-9]{4}))?")
@@ -27,12 +30,28 @@ _WORDS_MAX = 4  # of a day: `fri 24 Dec 2027`
 # short names of weekdays that are words without a mark in Vietnamese too: `cá thu` is a fish
 _ALSO_VIETNAMESE = ("mon", "sun", "thu")
 
+# The date words there are, each with what it stands for, as every help text and refusal says it
+_WORDS_SAID = {
+    "@today": "@today",
+    "@yesterday": "@yesterday",
+    "@today-7": "@today-7 (that many days ago)",
+    "@month": "@month (the first of this month)",
+    "@last-month": "@last-month (the first of last month)",
+}
+DATE_WORDS = tuple(_WORDS_SAID)
+_STEMS = ("@today", "@yesterday", "@month", "@last-month")
+_AGO = re.compile(r"@today-([0-9]{1,6})")
+_WORD_MAX = 30  # no date word takes more to type, blanks and all
+_DASHES = re.compile(r"\s*[-\u2010-\u2015\u2212]\s*")  # an editor or a page makes one of a minus
+
 
 def parse_day(text: str, field: str, today: date) -> date:
     """The day `text` says: `today`, `tomorrow`, `next week` (its Monday), a weekday (the next
     one after today), `24 Dec` with or without a weekday and a year, or `2026-12-24`, in any
     case. INVALID_PARAMS for anything else, also for a weekday that is not the date's; the message
     names the field, never what was given."""
+    if date_word(text) is not None:
+        raise _invalid(f"`{field}` takes a day, and was given a date word", _NOT_HERE)
     words = _words(text[: _TYPED_MAX + 1])
     if words == "today":
         return today
@@ -168,6 +187,55 @@ def _no_day(field: str) -> HandlerError:
 
 def _invalid(message: str, hint: str) -> HandlerError:
     return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", message, hint)
+
+
+def date_word(text: str) -> str | None:
+    """The date word that `text` is, as toft writes it (`@today-7`); None for any other text. Its
+    case is free, and so are blanks around it and around its minus."""
+    word = _DASHES.sub("-", text[: _WORD_MAX + 1].strip().lower())
+    if len(text.strip()) > _WORD_MAX or not word.isascii():
+        return None
+    ago = _AGO.fullmatch(word)
+    return word if word in _STEMS else f"@today-{int(ago[1])}" if ago else None
+
+
+def day_of_word(word: str, today: date) -> date | None:
+    """The day that `word`, one of `date_word`'s, stands for when `today` is the day; None for one
+    before 1900. `@month` is the first of the month, `@last-month` the first of the one before."""
+    first = today.replace(day=1)
+    if word == "@month":
+        return first
+    if word == "@last-month":
+        return (first - timedelta(days=1)).replace(day=1)
+    ago = _AGO.fullmatch(word)
+    back = timedelta(days=int(ago[1]) if ago else word == "@yesterday")
+    earliest = date(YEARS.start, 1, 1)
+    return today - back if today - earliest >= back else None
+
+
+def almost_date_word(text: str) -> bool:
+    """Whether `text` is meant for a date word and is none: one letter off, or one with what it does
+    not take (`@today+1`). `@bob` is a text."""
+    word = _DASHES.sub("-", text[: _WORD_MAX + 1].strip().lower())
+    if not word.startswith("@") or len(text.strip()) > _WORD_MAX or date_word(text) is not None:
+        return False
+    return any(re.match(rf"{stem}\s*[+-]", word) or _one_off(word, stem) for stem in _STEMS)
+
+
+def date_words(near: str = "") -> str:
+    """The date words there are, with what they stand for: the ones like `near` first."""
+    like = near.lower()[:_WORD_MAX]
+    alike = {word: difflib.SequenceMatcher(None, like, word).ratio() for word in DATE_WORDS}
+    return ", ".join(_WORDS_SAID[word] for word in sorted(DATE_WORDS, key=lambda w: -alike[w]))
+
+
+def _one_off(text: str, word: str) -> bool:
+    """Whether one letter more, less or other, or two that changed places, make `text` of `word`."""
+    while text and word and text[0] == word[0]:
+        text, word = text[1:], word[1:]
+    while text and word and text[-1] == word[-1]:
+        text, word = text[:-1], word[:-1]
+    return max(len(text), len(word)) <= 1 or (len(text) == 2 and text == word[::-1])
 
 
 def monday(day: date) -> date:
