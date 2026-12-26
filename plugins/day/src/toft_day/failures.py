@@ -11,9 +11,8 @@ from toft.core.errors import HandlerError
 from toft.core.tenant import TenantContext
 from toft_day.asked import Asked, Report, local_time
 from toft_day.catalog import DayCatalog, Window, window
-from toft_day.seeing import unseen
 
-SHOWN = 50  # runs; `total` counts the rest
+SHOWN = 50  # runs, and as many from before the last three days; `total` counts the rest
 TOLD = ("operation", "about", "status", "ended", "error", "ran_well", "run_id")
 
 
@@ -21,12 +20,20 @@ def failures(asked: Asked) -> Report:
     seen = _window(asked)
     said = asked.read("runs.failures", **seen.asks(), limit=SHOWN)
     runs, total = said["failures"], said["total"]
-    older = unseen_before(asked, seen, runs, total)
+    older = sum(_is_older(one, seen) for one in runs)
+    if total > len(runs):
+        # those from a time away show in any case: they stay until each was seen
+        away = asked.read("runs.failures", **seen.asks(), until=seen.early, limit=SHOWN)
+        have = {one["run_id"] for one in runs}
+        runs += [one for one in away["failures"] if one["run_id"] not in have]
+        older = away["total"]
     report: Report = {
         "runs": [
             {**one, "older": _is_older(one, seen)} if asked.wide else _line(one) for one in runs
         ],
         "total": total,
+        # one that does not show may have run well too, which nobody looked for
+        "to_look_at": total - sum(one["ran_well"] is not None for one in runs),
         "since": local_time(seen.back_to or seen.since) if not asked.wide else seen.since,
         "back_to": seen.back_to,
         "older": older,
@@ -41,13 +48,6 @@ def failures(asked: Asked) -> Report:
     else:
         report["hint"] = "What happened: toft runs show RUN_ID, and toft runs log RUN_ID"
     return report
-
-
-def unseen_before(asked: Asked, seen: Window, runs: list[Report], total: int) -> int:
-    """How many of the failures that show ended before the last three days."""
-    if total <= len(runs):
-        return sum(_is_older(one, seen) for one in runs)
-    return unseen(asked.context, seen) or 0
 
 
 def _is_older(run: Mapping[str, Any], seen: Window) -> bool:

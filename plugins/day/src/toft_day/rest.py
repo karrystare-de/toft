@@ -74,14 +74,12 @@ def _behind(asked: Asked, one: Mapping[str, Any]) -> Report:
 def backup(asked: Asked) -> Report:
     result = asked.context.read("backup.doctor")
     found = [one for one in result.warnings if one.code not in NOT_TODAY]
-    problems = [{"code": one.code, "message": one.message, "hint": one.hint} for one in found]
     report: Report = {
         "newest": result.report.get("newest"),
         "old": any(one.code == "BACKUP_OLD" for one in found),
-        "problems": problems,
     }
-    if not found or asked.wide:
-        return report
-    for one in problems:
-        del one["hint"]  # a table would cut it
-    return report | {"hint": found[0].hint}
+    if asked.wide:
+        problems = [{"code": one.code, "message": one.message, "hint": one.hint} for one in found]
+        return report | {"problems": problems}
+    report["problems"] = [one.message for one in found]  # whole: a table would cut them
+    return report | {"hint": found[0].hint} if found else report

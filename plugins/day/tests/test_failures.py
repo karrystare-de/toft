@@ -6,6 +6,7 @@ import pytest
 
 from toft.contracts import Status
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.runs import failing
 from toft.runs.failing import Failures
 
 from .conftest import ok, ran, refused, rows, runs, show
@@ -260,3 +261,25 @@ def test_the_rest_of_a_long_list_is_counted_and_so_are_the_older_ones(s, clock, 
         ran(s, clock, days=days)
     said = failures(s)
     assert (len(said["runs"]), said["total"], said["older"]) == (3, 4, 4)
+
+
+def test_those_from_a_time_away_show_beside_a_long_list_of_new_ones(s, clock, monkeypatch):
+    """Else nobody could see them, nor say so, for as long as newer ones fill the list."""
+    monkeypatch.setattr("toft_day.failures.SHOWN", 2)
+    visit(s, clock)
+    clock.later(days=9)
+    old = [ran(s, clock, days=days) for days in (8, 7, 6)]
+    new = [ran(s, clock, hours=hours) for hours in (3, 2, 1)]
+    said = failures(s, wide=True)
+    assert [one["run_id"] for one in said["runs"]] == [new[2], new[1], old[2], old[1]]
+    assert (said["total"], said["older"]) == (6, 3)
+    assert ok(s.dispatch("day.seen", runs=old[1:]))["left"] == 1
+    assert ids(s) == [new[2], new[1], old[0]]
+
+
+def test_how_many_are_to_be_looked_at_leaves_out_what_ran_well_since(s, clock, monkeypatch):
+    first, _ = ran(s, clock, hours=3), ran(s, clock, hours=2)
+    well = {"run_id": "01J000000000000000000000AA", "at": clock.ago(hours=1)}
+    monkeypatch.setattr(failing, "_ran_well", lambda cat, rows: {first: well})
+    said = failures(s)
+    assert (said["total"], said["to_look_at"]) == (2, 1)

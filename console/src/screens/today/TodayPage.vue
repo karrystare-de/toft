@@ -49,26 +49,25 @@ const stopped = computed(() => notActive(level))
 
 /** What a part says now; what it said before it failed is on its card, with when that was. */
 const now = <N extends 'tasks' | 'failures' | 'running'>(name: N): Part<N>['is'] => (parts[name].failure ? null : (parts[name] as Part<N>).is)
-const late = computed(() => now('tasks')?.late ?? 0)
-/** Those that no later run made good, with those that do not show. */
-const toLookAt = computed(() => {
-  const { runs = [], total = 0 } = now('failures') ?? {}
-  return runs.filter((run) => !run.ran_well).length + total - runs.length
-})
-const going = computed(() => now('running')?.total ?? 0)
-const HEAD = ['tasks', 'failures', 'running'] as const
+const NONE = { tasks: 'late', failures: 'failed', running: 'running' }
+const HEAD = Object.keys(NONE) as (keyof typeof NONE)[]
 const line = computed(() => {
+  const { late = 0, to_chase = 0 } = now('tasks') ?? {}
+  const [toLookAt, going] = [now('failures')?.to_look_at ?? 0, now('running')?.total ?? 0]
   const counts = [
-    late.value ? `${many(late.value, 'task')} late` : '', toLookAt.value ? `${many(toLookAt.value, 'failure')} to look at` : '', going.value ? `${many(going.value, 'job')} running` : '',
+    late ? `${many(late, 'task')} late` : '', to_chase ? `${to_chase.toLocaleString('en')} to chase` : '',
+    toLookAt ? `${many(toLookAt, 'failure')} to look at` : '', going ? `${many(going, 'job')} running` : '',
   ].filter(Boolean)
-  const failed = HEAD.filter((name) => parts[name].failure)
-  const lacks = HEAD.filter((name) => !parts[name].failure && parts[name].is && !parts[name].whole)
-  const asking = HEAD.some((name) => !parts[name].failure && (!parts[name].is || parts[name].old))
+  const here = HEAD.filter((name) => !parts[name].notHere)
+  const failed = here.filter((name) => parts[name].failure)
+  const lacks = here.filter((name) => !parts[name].failure && parts[name].is && !parts[name].whole)
+  const asking = here.some((name) => !parts[name].failure && (!parts[name].is || parts[name].old))
+  const none = here.map((name) => NONE[name]).join(', ').replace(/, (?=[^,]*$)/, ' or ')
   return [
     ...(today.value ? [longDay(today.value), `week ${week.value}`] : []), ...counts,
     ...(failed.length ? [`not known now: the ${failed.map((name) => WORDS[name]).join(', the ')}`] : []), 
     ...(lacks.length ? [`not all known: the ${lacks.map((name) => WORDS[name]).join(', the ')}`] : []), ...(asking ? ['asking…'] : []),
-    ...(counts.length || failed.length || lacks.length || asking ? [] : ['nothing late, failed or running']),
+    ...(counts.length || failed.length || lacks.length || asking || !none ? [] : [`nothing ${none}`]),
   ].join(' · ')
 })
 

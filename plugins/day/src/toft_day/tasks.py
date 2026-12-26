@@ -18,13 +18,19 @@ def tasks(asked: Asked) -> Report:
     level = {"level": asked.own_level} if asked.own else {}
     found = asked.read("work.list", due=f"..{asked.day}", limit=TASKS, **level)
     due, total = found["tasks"], found["total"]
-    late = sum(one["due"] < str(asked.day) for one in due)
+    late = sum(is_late(asked, one) for one in due)
+    to_chase = sum(chase(one) is not None for one in due)
     if total > len(due):
         before = f"..{asked.day - timedelta(days=1)}"
-        late = asked.read("work.list", due=before, limit=1, **level)["total"]
+
+        def count(until: str, **which: Any) -> int:
+            return int(asked.read("work.list", due=until, limit=1, **which, **level)["total"])
+
+        late = count(before) - count(before, status="waiting")
+        to_chase = count(f"..{asked.day}", status="waiting")
     about = ran_last(asked, [one["id"] for one in due])
     lines = [line(asked, one, about) for one in due]
-    report: Report = {"due": lines, "total": total, "late": late}
+    report: Report = {"due": lines, "total": total, "late": late, "to_chase": to_chase}
     if not total:
         report["hint"] = asked.none(
             "Nothing is due. Plan something: toft work add 'Call Anna today'"
@@ -35,7 +41,7 @@ def tasks(asked: Asked) -> Report:
 
 
 def line(asked: Asked, one: Mapping[str, Any], about: Mapping[str, list[Report]] | None) -> Report:
-    late, note = one["due"] < str(asked.day), chase(one)
+    late, note = is_late(asked, one), chase(one)
     runs = None if about is None else about.get(one["id"], [])
     if asked.wide:
         return {**one, "late": late, "note": note, "runs": runs}
@@ -47,6 +53,12 @@ def line(asked: Asked, one: Mapping[str, Any], about: Mapping[str, list[Report]]
         "last_run": None if not runs else ", ".join(map(_in_words, runs)),
         "id": one["id"],
     }
+
+
+def is_late(asked: Asked, task: Mapping[str, Any]) -> bool:
+    """Whether its day has passed and it is the owner's to do: who waits for somebody has them to
+    chase, on the day and after it."""
+    return bool(task["due"] < str(asked.day)) and task["status"] != "waiting"
 
 
 def chase(task: Mapping[str, Any]) -> str | None:

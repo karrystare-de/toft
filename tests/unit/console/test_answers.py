@@ -50,6 +50,7 @@ from toft.testing import (
     make_tenants,
 )
 from toft.vault.configs import VaultConfig
+from toft_day.show import PARTS
 
 from ..runtimes.conftest import STORE, FakeStorage
 from ..runtimes.executor_helpers import Spawns, executor_storage
@@ -1682,7 +1683,7 @@ def today_of(browser: Browser, start_job, monkeypatch: pytest.MonkeyPatch) -> di
     before a week away, captures, and what a tick and "Seen" answer. The pipelines that are behind
     are `pipelines_of`'s."""
     at, noon = "/api/levels/depot", datetime(2026, 12, 22, 12).astimezone(UTC)
-    parts = ("tasks", "log", "running", "failures", "inbox", "pipelines", "backup")
+    parts = tuple(PARTS)  # each has its card: `today.test.ts` holds the page's to these
 
     def day() -> dict[str, Any]:
         return {part: browser.get(f"{at}/today/{part}").json() for part in parts}

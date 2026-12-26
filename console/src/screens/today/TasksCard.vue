@@ -37,8 +37,9 @@ const due = computed(() => props.part.is?.due ?? [])
 const shown = computed(() => (all.value ? due.value : due.value.slice(0, FIRST)))
 const cut = computed(() => (props.part.is?.total ?? 0) - due.value.length)
 const count = computed(() => {
-  const { late = 0, total = 0 } = props.part.is ?? {}
-  return [late ? `${late} late` : '', total - late ? `${total - late} due today` : ''].filter(Boolean).join(', ')
+  const { late = 0, total = 0, to_chase: waiting = 0 } = props.part.is ?? {}
+  const now = total - late - waiting
+  return [late ? `${late} late` : '', now ? `${now} due today` : '', waiting ? `${waiting} to chase` : ''].filter(Boolean).join(', ')
 })
 /** What stands under what is to do: the task itself, for one whose somebody is to be chased. */
 const about = (task: DueTask) =>

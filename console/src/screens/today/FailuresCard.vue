@@ -34,6 +34,9 @@ const shown = computed(() => (all.value ? runs.value : runs.value.slice(0, FIRST
 const cut = computed(() => (props.part.is?.total ?? 0) - runs.value.length)
 /** Those from before the last three days that stand here. */
 const older = computed(() => shown.value.filter(({ older: is }) => is).map(({ run_id }) => run_id))
+/** Those that are behind "Show more", where nobody sees them. */
+const hidden = computed(() => runs.value.filter(({ older: is }) => is).length - older.value.length)
+const among = (status: string) => withQuery(pageIn(props.level, 'runs'), { status })
 const from = computed(() => (props.part.is?.older && props.part.is.back_to ? `since your visit of ${dayOfMoment(props.part.is.back_to)}` : 'last 3 days'))
 const called = ({ operation, about }: Failed) => visible(about ? `${operation} ${about}` : operation)
 const noted = (run: Failed) => `${run.operation}${run.about ? ` ${run.about}` : ''} ${statusLabel(run.status)}: `
@@ -54,8 +57,9 @@ const noted = (run: Failed) => `${run.operation}${run.about ? ` ${run.about}` : 
         <KeyButton alike small :unavailable="noLog" @press="emit('note', noted(run))">Note in log<span class="hidden">: {{ called(run) }}</span></KeyButton>
       </div>
     </div>
+    <p v-if="hidden" class="muted small">{{ many(hidden, 'failure') }} from before the last 3 days {{ hidden === 1 ? 'is' : 'are' }} further down.</p>
     <div v-if="runs.length > FIRST" :data-rest="all ? undefined : ''"><KeyButton alike small @press="all = !all">{{ all ? 'Show fewer' : `Show ${runs.length - FIRST} more` }}</KeyButton></div>
-    <p v-if="cut > 0" class="small" :data-rest="runs.length > FIRST ? undefined : ''">And <RouterLink :to="withQuery(pageIn(level, 'runs'), { status: 'failed' })">{{ cut }} more among the runs</RouterLink>.</p>
+    <p v-if="cut > 0" class="small" :data-rest="runs.length > FIRST ? undefined : ''">And {{ cut.toLocaleString('en') }} more among the runs that <RouterLink :to="among('failed')">failed</RouterLink>, <RouterLink :to="among('interrupted')">were interrupted</RouterLink>, or <RouterLink :to="among('partial')">did a part of it</RouterLink>.</p>
     <p v-if="!runs.length && part.whole" class="muted">Nothing failed in the last 3 days. <RouterLink :to="pageIn(level, 'runs')">Every run</RouterLink> is in Runs and jobs.</p>
     <div v-if="older.length" class="row tight">
       <span class="muted small grow">{{ many(older.length, 'failure') }} here from before the last 3 days.</span>

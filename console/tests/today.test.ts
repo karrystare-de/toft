@@ -1,6 +1,7 @@
 // Today (screen 1), with the server's own answers: what the day holds, a part at a time. What must never
 // be: that it looks clear when it isn't, or that a tick, or "Seen", is of something else than was meant.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { WORDS } from '../src/screens/today/parts'
 import type { Failed, Going, PlanLine } from '../src/screens/today/shapes'
 import { type DayTold, DAYS, madeOf, REAL } from './answers'
 import { type Answers, type Asked, callOf, close, later, level, open, refused, settled, type ShownPage, START, undoneBy } from './page'
@@ -84,9 +85,9 @@ describe('what the day holds', () => {
   it('shows with every part of it, and is no change and no more than one visit', async () => {
     const page = await show()
     expect(page.all('h1')[0]?.textContent).toBe('Today')
-    expect(headline(page)).toBe('Tuesday 22 December 2026 · week 52 · 1 task late · 2 failures to look at · 1 job running')
+    expect(headline(page)).toBe('Tuesday 22 December 2026 · week 52 · 1 task late · 1 to chase · 2 failures to look at · 1 job running')
     expect(rows(page, TASKS)).toHaveLength(4)
-    expect(said(page, TASKS)).toContain('1 late, 3 due today')
+    expect(said(page, TASKS)).toContain('1 late, 2 due today, 1 to chase')
     expect(rows(page, TASKS)[0]).toContain('Load the <b>ledger</b>')
     expect(said(page, 'Running jobs')).toContain('echo.register')
     expect(said(page, 'Recent failures')).toContain("no scope 'nowhere'")
@@ -196,10 +197,10 @@ describe('a part that has no answer', () => {
   })
   it('says how many more there are than it shows', async () => {
     const one = nth(day.tasks.tasks.due)
-    day.tasks.tasks = { due: Array.from({ length: 12 }, (_, at) => ({ ...one, id: `T${at}` })), total: 40, late: 40 }
+    day.tasks.tasks = { due: Array.from({ length: 12 }, (_, at) => ({ ...one, id: `T${at}` })), total: 40, late: 37, to_chase: 2 }
     day.log.log = { ...day.log.log, plan_after: 3, unticked_elsewhere: 2, log_before: 5 }
     day.running.running = { ...day.running.running, total: 9 }
-    day.failures.failures = { ...day.failures.failures, total: 70 }
+    day.failures.failures = { ...day.failures.failures, total: 70, to_look_at: 69 }
     day.pipelines.pipelines = { behind: [], total: 9, not_known: 4 }
     const page = await show()
     expect(rows(page, TASKS)).toHaveLength(8)
@@ -208,9 +209,44 @@ describe('a part that has no answer', () => {
     expect(said(page, LOG)).toContain('And 3 more lines of the plan, and 2 unticked lines elsewhere in it.')
     expect(said(page, LOG)).toContain('5 earlier lines')
     expect(said(page, 'Running jobs')).toContain('And 8 more.')
-    expect(said(page, 'Recent failures')).toContain('And 67 more among the runs.')
-    expect(headline(page)).toContain('40 tasks late · 69 failures to look at · 9 jobs running')
+    expect(said(page, 'Recent failures')).toContain('And 67 more among the runs that failed, were interrupted, or did a part of it.')
+    expect(card(page, 'Recent failures').querySelectorAll('a[href*="status="]').length).toBe(3)
+    expect([...card(page, 'Recent failures').querySelectorAll('a[href*="status="]')].map((a) => a.getAttribute('href'))).toEqual(
+      ['failed', 'interrupted', 'partial'].map((status) => `/l/acme/runs?status=${status}`),
+    )
+    expect(headline(page)).toContain('37 tasks late · 2 to chase · 69 failures to look at · 9 jobs running')
+    expect(said(page, TASKS)).toContain('37 late, 1 due today, 2 to chase')
     expect(said(page, 'Pipelines to run again')).toContain('Of 4 pipelines nobody can say.')
+  })
+  it('is asked for again soon after it failed, also the backup, which nobody asks for but every ten minutes', async () => {
+    let broken = true
+    const page = await show({ [`${AT}/today/backup`]: () => (broken ? gone() : day.backup) })
+    expect(said(page, 'Last backup')).toContain('its catalog can’t be read')
+    broken = false
+    await later(20_000)
+    expect(page.of('/today/backup')).toHaveLength(2)
+    expect(said(page, 'Last backup')).toContain('depot has no backup')
+    await later(60_000)
+    expect(page.of('/today/backup')).toHaveLength(2)
+  })
+  it('and of which not all could be read is asked for again soon too', async () => {
+    Object.assign(day.pipelines, { not_whole: ['pipelines'], warnings: [] })
+    const page = await show()
+    await later(20_000)
+    expect(page.of('/today/pipelines')).toHaveLength(2)
+  })
+  it.each([
+    [['tasks'], 'nothing failed or running'], [['tasks', 'running'], 'nothing failed'], [['failures'], 'nothing late or running'], [['tasks', 'failures', 'running'], ''],
+  ] as const)('of a toft without it (%s) is in no word of the line under the title', async (parts, words) => {
+    day = copy(EMPTY)
+    const none = (part: string) => ({ day: '2026-12-22', week: 52, at: WHOLE.inbox.at, not_here: [part], warnings: [] })
+    const page = await show(Object.fromEntries(parts.map((part) => [`${AT}/today/${part}`, none(part)])))
+    expect(headline(page)).toBe(['Tuesday 22 December 2026 · week 52', words].filter(Boolean).join(' · '))
+  })
+  it('has a card for each part that the server has', async () => {
+    const page = await show()
+    expect(Object.keys(WORDS)).toEqual(Object.keys(WHOLE))
+    expect(page.all('.day-card')).toHaveLength(Object.keys(WHOLE).length)
   })
   it('of a toft without it says so, and is no failure', async () => {
     const page = await show({ [`${AT}/today/inbox`]: { day: '2026-12-22', week: 52, at: WHOLE.inbox.at, not_here: ['inbox'], warnings: [] } })
@@ -672,7 +708,7 @@ describe('what failed', () => {
     return [{ ...last, ended_at: '2026-12-22T14:00:07.000+00:00' }, again, { ...missed, ended_at: '2026-12-16T12:00:00.000+00:00', older: true }]
   }
   beforeEach(() => {
-    day.failures.failures = { runs: dated(), total: 3, since: '2026-12-14T11:59:00.000+00:00', back_to: '2026-12-14T12:00:00.000+00:00', older: 1 }
+    day.failures.failures = { runs: dated(), total: 3, to_look_at: 2, since: '2026-12-14T11:59:00.000+00:00', back_to: '2026-12-14T12:00:00.000+00:00', older: 1 }
   })
   it('goes back to the last visit, says since when, and one that ran well since stays', async () => {
     const page = await show()
@@ -689,6 +725,18 @@ describe('what failed', () => {
     expect(page.text).toContain('Marked 1 failure as seen (day.seen).')
     expect(rows(page, 'Recent failures')).toHaveLength(3)
     expect(page.all('[data-row=LATE]')).toHaveLength(1)
+  })
+  it('says that some from a time away are behind “Show more”, where nobody sees them yet', async () => {
+    const [last, old] = [nth(dated()), nth(dated(), 2)]
+    const news = Array.from({ length: 6 }, (_, at) => ({ ...last, run_id: `N${at}` }))
+    day.failures.failures = { ...day.failures.failures, runs: [...news, old], total: 80, older: 1 }
+    const page = await show()
+    expect(said(page, 'Recent failures')).toContain('1 failure from before the last 3 days is further down.')
+    expect(page.all('button').some((button) => button.textContent?.trim() === 'Seen')).toBe(false)
+    await page.click(page.button('Show 1 more'))
+    expect(said(page, 'Recent failures')).not.toContain('further down')
+    await page.click(page.button('Seen'))
+    expect(posted(page, '/today/seen')).toEqual([{ runs: [old.run_id] }])
   })
   it('marks none as seen that is behind “Show more”', async () => {
     const old = nth(dated(), 2)
@@ -884,7 +932,7 @@ describe('the last backup', () => {
 describe('Personal’s tasks in a tenant', () => {
   it('stand with the others, and are read-only', async () => {
     const one = nth(day.tasks.tasks.due)
-    day.tasks.tasks = { due: [{ ...one, id: 'personal:T1', title: 'personal:Dentist', level: 'personal', read_only: true, runs: [] }], total: 1, late: 1 }
+    day.tasks.tasks = { due: [{ ...one, id: 'personal:T1', title: 'personal:Dentist', level: 'personal', read_only: true, runs: [] }], total: 1, late: 1, to_chase: 0 }
     const page = await show()
     expect(page.link('Dentist').textContent).toBe('Dentist')
     expect((boxOf(page, 'Mark done: Dentist') as HTMLInputElement).disabled).toBe(true)

@@ -9852,7 +9852,8 @@ starts that time again *(owner, ticket 56)*.
   - **Looking makes nothing.** Today's log is made when its reader opens it, from its template and with
     the offer of what was left. The text of the log is edited on its own page alone, so no text has two
     editors; Today adds a line to it and ticks its plan.
-  - **A task that waits** stands here and in Next on the day it was given, as "Chase: the DBA team".
+  - **A task that waits** stands here and in Next from the day it was given, as "Chase: the DBA team". It
+    is one to chase and never late, as somebody else has it; the line under the title counts both.
     The card of what waits is sorted by that day.
   - **A tick in the plan** marks the task that the line links to done, in one change with one Undo: both,
     or neither. What the Undo needs is kept first: when it can't be, nothing is ticked. When the task can't be closed and somebody wrote in the line meanwhile, the line stays
@@ -9876,11 +9877,15 @@ starts that time again *(owner, ticket 56)*.
     there are none, the next visit ends the time away. A visit is the
     page being opened, come back to or used: never a page that was left open, a poll or `toft today`.
     When that was and what was seen is in the level's `day` catalog, in no run, and goes with a backup;
-    a level that lost it shows too much, never too little. What Today itself refused, such as a tick of
+    a level that lost it shows too much, never too little. Those from a time away show beside the last 50,
+    however many are newer: nobody could say "Seen" to them else. What Today itself refused, such as a tick of
     a line that changed, was told as it was pressed, so it is none.
   - **A task about a pipeline or a preset** shows how that ran last, and Run opens its form. When the run
     ended well, its notice asks whether the task is done, also after the page was left. Nothing is
     ticked by that alone.
+  - **One part waits for no other.** Each is answered beside the level's session, by a reader of its own
+    (8 ms more), so a catalog that is locked is waited for by the parts that read it alone. What could not
+    be read, or not all of it, is asked for again after 15 seconds.
   - **How often it asks:** running jobs every 10 seconds, and every 5 while one runs; tasks, log and
     failures every 30; the Inbox every minute; the pipelines every 5 and the backup every 10 minutes, so
     those two may be that old. Nothing is asked while nobody looks at the page.
