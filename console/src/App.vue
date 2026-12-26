@@ -130,18 +130,20 @@ async function openPicked(place: Place, where: 'here' | 'tab' | 'beside', press?
   if (press) await nextTick() // the box is gone, and the page has the focus again
   if (press && where === 'here' && pressNow(press)) return
   const isThere = press && pressSoon(press)
-  if (where === 'beside' || (where === 'here' && fromSide)) await openBeside(place)
-  else {
+  try {
+    if (where === 'beside' || (where === 'here' && fromSide)) return await openBeside(place)
     if (where === 'tab') await openTab(router, place)
     else await router.push(place)
     await nextTick()
     if (!main.value?.contains(document.activeElement)) main.value?.focus({ preventScroll: true }) // a page may take the focus itself
+  } finally {
+    isThere?.()
   }
-  isThere?.()
 }
 /** Do what the page can, which has the focus again as it had before Ctrl+K. */
 async function doHere(one: PageAct): Promise<void> {
   searching.value = false
+  meant()
   await nextTick()
   one.press()
 }

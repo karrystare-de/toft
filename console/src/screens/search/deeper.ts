@@ -3,7 +3,7 @@
 // `search/columns` in `screens/search.py`). Each is a question of its own, asked once the names are there:
 // so these come as fast as if nothing else was looked for, and one that is slow or broken holds nobody up.
 import { computed, onBeforeUnmount, ref, type ShallowRef, shallowRef, watch } from 'vue'
-import { type Failure, failureOf, get, inLevel, type Issue, type Query } from '../../api'
+import { type Failure, failureOf, get, inLevel, type Issue, type Query, warningsOf } from '../../api'
 import { marked, type Piece, piecesOf } from '../../marks'
 import { usePoll } from '../../poll'
 import { midnight, startedAt } from '../../time'
@@ -33,9 +33,9 @@ export interface DeepHit extends Omit<Hit, 'id' | 'updated_at'> {
 /** Of the tables, `left` are still to be looked into, `lost` can't be, and what is known is as of `at`. */
 export interface Deep { artifacts: DeepHit[]; more: boolean; left?: number; lost?: number; at?: string | null }
 
-/** What one of them said, `of` which question; '' for none. */
-export interface Told extends Deep { of: string; failure: Failure | null }
-export const NOTHING: Told = { artifacts: [], more: false, of: '', failure: null }
+/** What one of them said, `of` which question; '' for none. `warnings`: what it is without. */
+export interface Told extends Deep { of: string; failure: Failure | null; warnings: Issue[] }
+export const NOTHING: Told = { artifacts: [], more: false, of: '', failure: null, warnings: [] }
 /** `text`, and the filters. */
 export type Question = Query & { text: string; limit: number }
 
@@ -69,7 +69,7 @@ function useOne(from: From, level: () => string | null, asked: () => Question | 
         for (;;) {
           const { artifacts, ...more } = await get<Deep>(inLevel(level() ?? '', 'search', from), question, signal)
           const before = last
-          last = { ...last, ...more, artifacts: grown(before.artifacts, artifacts) }
+          last = { ...last, ...more, artifacts: grown(before.artifacts, artifacts), warnings: warningsOf(signal) }
           // as long as each look gets further
           if (!last.left || last.left === before.left || signal.aborted) return last
           told.value = last
@@ -100,10 +100,11 @@ export function useDeeper(level: () => string | null, asked: () => Question | nu
   /** Whether it said something of what is asked now, and whether that is all. */
   const isThere = (from: From) => !!of.value && told[from].value.of === of.value
   const isWhole = (from: From) => isThere(from) && !told[from].value.left
-  /** What can't be looked into, and why: the words that were typed are never in it. */
+  /** What can't be looked into, or not whole, and why: the words that were typed are never in it. */
   const failures = computed<Issue[]>(() => FROM.flatMap((from) => {
-    const { failure } = told[from].value
-    return failure && isThere(from) ? { code: failure.code, message: `${SOURCES[from].what} can’t be looked into: ${failure.message}`, hint: failure.hint } : []
+    const { failure, warnings } = told[from].value
+    if (!isThere(from)) return []
+    return [...warnings, ...(failure ? [{ code: failure.code, message: `${SOURCES[from].what} can’t be looked into: ${failure.message}`, hint: failure.hint }] : [])]
   }))
   return { of, told, isThere, isWhole, failures }
 }

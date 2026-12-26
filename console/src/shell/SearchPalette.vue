@@ -6,8 +6,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { countMatches, useAcross } from '../across'
 import { ACTS } from '../acts'
-import { beginsLike, newNote } from '../begins'
 import { type Failure, failureOf, get, inLevel, once } from '../api'
+import { beginsLike, newNote } from '../begins'
 import ErrorBox from '../components/ErrorBox.vue'
 import KeyButton from '../components/KeyButton.vue'
 import KeyHint from '../components/KeyHint.vue'
@@ -154,7 +154,6 @@ const operationPick = ({ name, help, in: runsIn }: Operation): Pick => ({
   hint: runsIn === 'runtime' ? 'starts a job' : 'operation', to: pageIn(props.level, 'commands', name),
 })
 
-
 // nothing at all: one or two that are called nearly so. Only the arrows mark one of these: nobody typed it
 const isNothing = computed(() => !!looked.value && !waiting.value && !seeking.value && !there.value.length)
 const close = useClosest(() => props.level, () => (isNothing.value ? wanted.value : ''))
@@ -267,7 +266,7 @@ watch([waiting, active, seeking], () => {
   const where = toOpen.value
   if (!where || waiting.value || (!active.value && seeking.value && !failure.value)) return
   toOpen.value = null
-  // what the page would do is seen first: it is marked, and another Enter does it
+  // what the page would do is seen first: it is marked, and the next Enter does it
   if (active.value && !active.value.act && !failure.value) open(where)
 })
 function open(where: Where, pick = active.value): void {
@@ -308,7 +307,7 @@ const said = computed(() => {
   if (waiting.value) return 'Looking…'
   const { length } = shown.value
   if (seeking.value) return length ? `${length} to pick from, and still looking` : 'Still looking…'
-  return length ? `${length} to pick from` : 'Nothing matches'
+  return length ? `${length} to pick from` : `Nothing ${warnings.value.length ? 'that could be looked into ' : ''}matches`
 })
 </script>
 

@@ -1,7 +1,7 @@
 // What Ctrl+K begins, what it lists of the page under it, and the note it always ends with. None of them
 // makes anything by the Enter that picked it, and what was typed is in no address.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { BEGINS, takenTitle } from '../src/begins'
+import { BEGINS, newNote, takenTitle } from '../src/begins'
 import { SAMPLES } from './addresses'
 import { REAL } from './answers'
 import { saysOf } from './buttons'
@@ -114,14 +114,15 @@ describe('what is begun', () => {
     expect(at()).toBe('/l/personal/tenants')
     expect(field().matches('input')).toBe(true)
   })
-  it('is pressed on the page one is at, whose filters stay as they are', async () => {
-    const page = await box('/l/acme/tasks', { ...FORMS, ...SAMPLES.tasks?.answers }, { text: 'orders' })
+  it.each([['tasks', 'New task'], ['scratch', 'New query']])('is pressed on the page one is at when that has it, which stays as it is: %s', async (path, name) => {
+    const page = await box(`/l/acme/${path}`, { ...FORMS, ...SAMPLES[path]?.answers }, { text: 'orders' })
     const { state } = window.history
-    await look(page, 'new task')
+    await look(page, name)
     expect(inGroup(page, 'On this page')).toEqual([]) // it is one thing, listed once
     await page.press('Enter')
     await settled()
-    expect(field().closest('dialog')?.getAttribute('aria-label')).toBe('New task')
+    expect(field().closest('dialog')?.getAttribute('aria-label')).toBe(name)
+    expect(at()).toBe(`/l/acme/${path}`)
     expect(window.history.state).toEqual(state)
   })
   it.each([['a tab of its own', 'Ctrl+Enter', 'main'], ['the page beside', 'Alt+Enter', '.beside-page']])('opens in %s too, with its form', async (_, keys, place) => {
@@ -339,15 +340,13 @@ describe('the last line', () => {
     await arrive()
     expect([at(), field().value]).toEqual(['/l/personal/knowledge', 'zebra'])
   })
-  it('gives its words to nobody else when the form does not come', async () => {
-    const page = await box('/l/acme/runs', { ...HELD, ...SAMPLES.knowledge?.answers })
-    await look(page, 'zebra')
-    await page.press('ArrowUp')
-    const { answers } = page
-    void answers
-    await page.press('Enter')
-    await arrive()
-    await later(100)
+  it('gives its words to the form that opens right then, and to no later one', async () => {
+    const { press } = newNote('zebra', 'acme')
+    vi.useFakeTimers()
+    press?.before?.()
+    expect([takenTitle(), takenTitle()]).toEqual(['zebra', null])
+    press?.before?.()
+    await later(10) // no form came
     expect(takenTitle()).toBeNull()
   })
 })

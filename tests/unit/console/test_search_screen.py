@@ -451,6 +451,26 @@ def test_over_real_sessions_each_is_found_with_its_line_and_no_run_is_made(real)
     assert runs("acme") == before
 
 
+def test_personal_s_broken_index_leaves_the_tenant_s_queries_and_is_said(real):
+    for level, name in (("personal", "mine"), ("acme", "weekly")):
+        with Session(level) as s:
+            sql = "SELECT a FROM customer"
+            s.dispatch("query.save", name=name, sql=sql, engine="sqlite").raise_for_error()
+    overwrite("personal", "query", "query_words")
+    said = real.get(f"{ACME}search/sql?text=custom&part=true").json()
+    assert [one["name"] for one in said["artifacts"]] == ["weekly"]
+    (warning,) = said["warnings"]
+    assert "personal's queries are left out" in warning["message"]
+    assert "toft --tenant personal query doctor --repair" in warning["hint"]
+
+
+def overwrite(level: str, module: str, index: str) -> None:
+    file = toft_home() / "tenants" / level / "catalogs" / f"{module}.sqlite"
+    with closing(sqlite3.connect(file)) as con, con:
+        zero = f"UPDATE {index}_data SET block = zeroblob(length(block)) WHERE id > 10"
+        assert con.execute(zero).rowcount
+
+
 INDEXES = {
     "artifacts": ("artifacts_words", "search", "artifacts", "toft artifacts doctor --repair"),
     "docs": ("documents_words", "search", "docs", "toft docs doctor --repair"),
@@ -472,10 +492,7 @@ def test_an_overwritten_index_is_said_and_empties_no_other_place(real, which, te
         ):
             s.dispatch(operation, **params).raise_for_error()
     index, at, module, fix = INDEXES[which]
-    file = toft_home() / "tenants" / "acme" / "catalogs" / f"{module}.sqlite"
-    with closing(sqlite3.connect(file)) as con, con:
-        zero = f"UPDATE {index}_data SET block = zeroblob(length(block)) WHERE id > 10"
-        assert con.execute(zero).rowcount
+    overwrite("acme", module, index)
 
     def ask(path: str) -> Any:
         return real.get(f"{ACME}{path}?text={text}&part=true")

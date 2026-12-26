@@ -8533,9 +8533,9 @@ marked line says, and who types a name gets what they got before.
   not looked into, as an edit that nobody saved is no saved query. Tasks need no index: 2,000 are read in 25 to
   60 ms, 20,000 in under 0.7 s.
 - **Columns** are read from a table's own files, not from a copy in the catalog, which a write from elsewhere
-  would leave behind. The console remembers them in its memory until the table's file changes. The first look
-  after a start reads every table, some 15 ms each; it begins as the box opens, and the box says
-  how far it is.
+  would leave behind. The console keeps them in its memory, looks for what changed once that is 30 s old, and
+  the heading says as of when it is. The first look after a start reads every table, some 15 ms each; it begins
+  as the box opens, and the box says how far it is.
 - **Called nearly so** is offered only when nothing at all matches, at most two, and never marked by itself.
 - **The acts** are one table (`console/src/begins.ts`). Each goes to its page's address and presses that page's own
   button as soon as it can be pressed, so a form is the same from here as from there, and nothing is made by the

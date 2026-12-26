@@ -273,6 +273,20 @@ describe('one that fails', () => {
     await look(whole, 'zzz')
     expect(whole.the('.palette-none', '').textContent).toContain('Nothing matches “zzz”')
   })
+  it('is named too when only Personal’s is left out of it, in the box and on the page', async () => {
+    const warnings = [{ code: 'SEARCH_INDEX_STALE', message: 'personal’s queries are left out: the search index of queries is damaged', hint: 'Run: toft --tenant personal query doctor --repair', category: 'resource' }]
+    const answers: Answers = { [`${LEVEL}/search/sql`]: { ...found(query('late rates')), warnings } }
+    const page = await box(answers)
+    await look(page, 'orders')
+    expect(lines(page).join()).toContain('late rates')
+    expect(page.the('.palette-besides', '').textContent).toMatch(/personal’s queries are left out.*Run: toft --tenant personal query doctor --repair/)
+    await look(page, 'orders x') // which says the same, once
+    expect(page.all('.palette-besides li, .palette-besides .warning').length).toBeLessThan(2)
+    close()
+    const other = await open('/l/acme/search', { ...ANSWERS, ...answers }, { text: 'orders' })
+    await later(1500)
+    expect(other.the('main', '').textContent).toContain('personal’s queries are left out')
+  })
   it('is said by the page, and not by the page under it', async () => {
     const page = await box({ [`${LEVEL}/search/sql`]: refused(500, 'X', 'x', 'y') })
     await look(page, 'orders')

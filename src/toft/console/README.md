@@ -74,10 +74,10 @@ address for good, stop the console and delete `console.json`.
     with a table's name before a column too (`orders.customer_id`). Each match shows where it was found: the
     line of the SQL with its number, the words of the task, the column with its type. These stand under all the
     rest, up to four of each, and one that comes late goes under what is there, so no line moves
-    under your hand. A place that can't be looked into is named with how to mend it, and the others show. An
-    edit of a query that you did not save is not looked into.
-  - *When nothing matches*, what is called nearly so is offered: a slip or two of the fingers in a word of four
-    letters or more. Only the arrows pick one, never `Enter` by itself.
+    under your hand. A place that can't be looked into, as when its search index was damaged, is named with how
+    to mend it, and the others show. An edit of a query that you did not save is not looked into.
+  - *When nothing matches*, what is called nearly so is offered, for three letters or more. Only the arrows
+    pick one, never `Enter` by itself.
   - *It begins things in plain words*: New task, New document, New design, New query, New initiative, New
     project, New scope, New runtime, Add a profile, Add files, Today's log, Back up now and New tenant. `new`
     shows all that are new, and other words find them too (`todo`, `upload`, `journal`). Each opens the page and
@@ -1182,7 +1182,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/sessions` | `sessions.list` |
 | `POST …/sessions/TOKEN/finish` | `sessions.finish` |
 | `GET …/search`, `…/search/matches` | `artifacts.search` and `docs.search`: the matches of both, each once; how many, up to 100, with those of SQL and tasks |
-| `GET …/search/sql`, `…/search/tasks`, `…/search/columns` | `query.search`, `work.search` and `dataset.columns`: each match with its line. The console remembers a table's columns until its file changes, in its memory only. Each is asked on its own, so a slow one holds nobody up. They record no run |
+| `GET …/search/sql`, `…/search/tasks`, `…/search/columns` | `query.search`, `work.search` and `dataset.columns`: each match with its line. The console keeps the tables' columns in its memory only, and looks for what changed after 30 s. Each is asked on its own, so a slow one holds nobody up. They record no run |
 | `GET …/search/closest` | `artifacts.names`: up to two that are called nearly so |
 | `GET …/artifacts`, `…/artifacts/counts` | `artifacts.find`, `artifacts.counts` |
 | `GET …/artifacts/words` | `artifacts.types`, and the stages and link types there are |
