@@ -6,7 +6,7 @@ today?" is typed and run.
 **Blocked by:** 112 Mockups: what the screen review adds, 120 Queries keep what was typed, 121
 The SQL box: its keys, and the line that is wrong
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "What the screen review settled", "Screens", "Security", "query (`toft-query`)"
 
