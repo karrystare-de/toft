@@ -1154,7 +1154,7 @@ to one tenant, an environment, and the jobs it started.
     different modules; and ending the job only once all is told, as then a cancel could still win
     while its effects are applied.
   - **What is told of a worker *(call, ticket 30)*:** running, gone, or unknown (its start
-    time can't be read: access denied, `ps` too slow). Unknown is never gone: such a job is
+    time can't be read: the system refuses). Unknown is never gone: such a job is
     reported, never collected or ended. A job's worker that main's Windows job object keeps
     from breaking away (a launcher's) ends with main too: its run warns `JOB_ENDS_WITH_MAIN`
     as it starts.

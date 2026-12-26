@@ -3,9 +3,14 @@ gone, or can't be told (unknown is never gone), and ending it with what it start
 
 from __future__ import annotations
 
+import ctypes
+import errno
 import os
+import signal
 import subprocess
 import sys
+import time
+from collections.abc import Callable
 
 import pytest
 
@@ -50,8 +55,8 @@ def test_another_start_time_with_the_same_pid_is_another_process(sleeper):
 
 
 def test_a_start_is_told_the_same_wherever_the_clock_is_set(monkeypatch):
-    """macOS' `ps` says it in local time: a laptop that travels, or the end of summer time,
-    must not make every process look like another."""
+    """macOS keeps the time of day: a laptop that travels, or the end of summer time, must not
+    make every process look like another."""
     before = processes.started_at(os.getpid())
     for zone in ("Asia/Tokyo", "America/Lima"):
         monkeypatch.setenv("TZ", zone)
@@ -59,15 +64,14 @@ def test_a_start_is_told_the_same_wherever_the_clock_is_set(monkeypatch):
 
 
 def test_this_process_s_start_is_looked_up_once(monkeypatch):
-    """Each run keeps it, and macOS starts `ps` to tell it. What couldn't be told is asked
-    again."""
+    """Each run keeps it. What couldn't be told is asked again."""
     monkeypatch.setattr(os, "getpid", lambda: 4_000_000_001)  # one not looked up before
     looked_up: list[int] = []
 
     def unknown_once(pid: int) -> str:
         looked_up.append(pid)
         if len(looked_up) == 1:
-            raise processes.StartUnknown("ps was too slow")
+            raise processes.StartUnknown("refused just then")
         return "a start"
 
     monkeypatch.setattr(processes, "started_at", unknown_once)
@@ -75,18 +79,23 @@ def test_this_process_s_start_is_looked_up_once(monkeypatch):
     assert looked_up == [os.getpid()] * 2
 
 
-def test_a_process_that_is_gone_is_told_without_starting_another(monkeypatch):
-    """Run history asks of every process that left a run behind, and macOS' `ps` is a process
-    each time."""
+def test_a_process_is_looked_up_without_starting_another(sleeper, monkeypatch):
+    """Run history asks of every process that left a run behind, a call of every job that runs:
+    macOS started `ps` for each."""
+    proc, _ = sleeper
     gone = subprocess.Popen([sys.executable, "-c", "pass"])
     gone.wait(60)
 
     def refused(*args: object, **kwargs: object) -> None:
         raise AssertionError("started a process to look")
 
-    monkeypatch.setattr(subprocess, "run", refused)
+    monkeypatch.setattr(subprocess, "Popen", refused)
+    monkeypatch.setattr(os, "system", refused)
+    assert processes.liveness(named(proc.pid)) is Liveness.RUNNING
     assert processes.started_at(gone.pid) is None
     assert processes.started_at(2**40) is None  # no pid of any process
+    if sys.platform != "win32":
+        assert named(proc.pid) in processes.started_by(os.getpid())
 
 
 def test_no_process_runs_with_no_pid():
@@ -176,3 +185,126 @@ def test_what_a_process_started_is_told_with_what_that_started():
         proc.kill()
         proc.wait()
         proc.stdout.close()
+
+
+# -- macOS: the kernel's table of processes, held to what `ps` says --------------------------------
+
+on_macos = pytest.mark.skipif(sys.platform != "darwin", reason="macOS' table of processes")
+
+
+def by_ps(pid: int) -> tuple[str, str]:
+    """The state and the start of process `pid` as an older toft asked for them and kept them; both
+    are empty for one that `ps` does not know."""
+    done = subprocess.run(
+        ["ps", "-o", "stat=", "-o", "lstart=", "-p", str(pid)],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "LC_ALL": "C", "TZ": "UTC"},
+        check=False,
+    )
+    state, _, started = done.stdout.strip().partition(" ")
+    return state, " ".join(started.split())
+
+
+@on_macos
+@pytest.mark.parametrize("which", ["this", "a child", "a stopped child", "another user's"])
+def test_a_start_is_the_one_ps_says(sleeper, which):
+    """So a job that an older toft started, which kept what `ps` said, is still known as running."""
+    proc, _ = sleeper
+    pid = {"this": os.getpid(), "another user's": 1}.get(which, proc.pid)
+    if which == "a stopped child":
+        proc.send_signal(signal.SIGSTOP)
+        while not by_ps(pid)[0].startswith("T"):
+            time.sleep(0.01)
+    if which == "another user's":
+        with pytest.raises(PermissionError):
+            os.kill(pid, 0)
+    state, started = by_ps(pid)
+    assert state and started
+    assert processes.started_at(pid) == started
+    assert processes.liveness(ProcessIdentity(pid, started)) is Liveness.RUNNING
+
+
+@on_macos
+def test_a_process_that_ended_is_gone_before_and_after_it_is_reaped():
+    proc = subprocess.Popen(SLEEP)
+    identity = named(proc.pid)
+    proc.kill()
+    while not (state := by_ps(proc.pid)[0]).startswith("Z"):
+        assert state, "this test alone reaps it"
+        time.sleep(0.01)
+    os.kill(proc.pid, 0)  # its pid is still its own
+    assert processes.started_at(proc.pid) is None
+    assert processes.liveness(identity) is Liveness.GONE
+    assert proc.pid not in [one.pid for one in processes.started_by(os.getpid())]
+    proc.wait(60)
+    assert by_ps(proc.pid) == ("", "")
+    assert processes.liveness(identity) is Liveness.GONE
+
+
+@on_macos
+@pytest.mark.parametrize("room", [1, None], ids=["too little room at first", "as it is"])
+def test_each_process_has_the_parent_ps_says(monkeypatch, room):
+    """Those that ran before and after are held to it: others come and go."""
+
+    def pairs_by_ps() -> set[tuple[int, int]]:
+        argv = ["ps", "-A", "-o", "pid=", "-o", "ppid=", "-o", "stat="]
+        listed = subprocess.run(argv, capture_output=True, text=True, check=True)
+        rows = [line.split() for line in listed.stdout.splitlines()]
+        return {(int(pid), int(parent)) for pid, parent, state in rows if state[0] != "Z"}
+
+    if room is not None:
+        monkeypatch.setattr(processes, "_ROOM", room)
+    before = pairs_by_ps()
+    told = set(processes._macos_parents())
+    stayed = before & pairs_by_ps()
+    assert (os.getpid(), os.getppid()) in stayed and len(stayed) > 20
+    assert stayed <= told
+
+
+def answering(row: bytes = b"", refused: int = 0) -> Callable[[], Callable[..., int]]:
+    """`processes._sysctl` of a system that tells of each process what `row` holds, or refuses with
+    the error `refused`."""
+
+    def call(name: object, length: int, rows: object, size: object, *_: object) -> int:
+        if refused:
+            ctypes.set_errno(refused)
+            return -1
+        ctypes.memmove(rows, row, len(row))
+        ctypes.cast(size, ctypes.POINTER(ctypes.c_size_t))[0] = len(row)
+        return 0
+
+    return lambda: call
+
+
+@on_macos
+@pytest.mark.parametrize("why", ["refused", "a row of another size", "another process's row"])
+def test_a_process_the_kernel_says_nothing_of_is_unknown_never_gone(sleeper, monkeypatch, why):
+    """A sandbox may keep the table from a program, and a later macOS may lay it out in another
+    way. A process that is gone is still told, by its pid."""
+    proc, _ = sleeper
+    identity = named(proc.pid)
+    gone = subprocess.Popen([sys.executable, "-c", "pass"])
+    gone.wait(60)
+    other = processes._ROW.pack(1_764_998_103, 2, proc.pid + 1, 1)
+    said = {
+        "refused": answering(refused=errno.EPERM),
+        "a row of another size": answering(other[:-4]),
+        "another process's row": answering(other),
+    }
+    monkeypatch.setattr(processes, "_sysctl", said[why])
+    with pytest.raises(processes.StartUnknown, match=f"process {proc.pid}: sysctl"):
+        processes.started_at(proc.pid)
+    assert processes.liveness(identity) is Liveness.UNKNOWN
+    assert processes.start_or_empty(proc.pid) == ""
+    assert not processes.end(identity) and proc.poll() is None
+    assert processes.started_at(gone.pid) is None
+    if why != "another process's row":
+        assert processes.started_by(os.getpid()) == []
+
+
+@on_macos
+def test_a_start_on_a_day_of_one_digit_has_one_blank_as_an_older_toft_kept_it(monkeypatch):
+    row = processes._ROW.pack(1_764_998_103, 2, os.getpid(), 1)
+    monkeypatch.setattr(processes, "_sysctl", answering(row))
+    assert processes.started_at(os.getpid()) == "Sat Dec 6 05:15:03 2025"
