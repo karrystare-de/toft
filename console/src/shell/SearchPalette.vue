@@ -20,6 +20,7 @@ import { labelOf, pageIn, start } from '../levels'
 import { lookingFor, type Place } from '../looking'
 import { holds, marked, type Piece, piecesOf, wordsOf } from '../marks'
 import { closeBox, openOver } from '../modal'
+import { useSecond } from '../moment'
 import { usePicker } from '../picker'
 import { usePoll } from '../poll'
 import { visible } from '../text'
@@ -49,6 +50,7 @@ interface Group { name: string; picks: Pick[]; old?: boolean; besides?: string }
 
 const here = pageActs() // before this is over the page
 useOwnKeys(true)
+useSecond()
 const box = useTemplateRef('box')
 const field = useTemplateRef('field')
 const before = document.activeElement // it has the focus again when nothing is picked

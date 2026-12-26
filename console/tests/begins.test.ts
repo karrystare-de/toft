@@ -229,6 +229,37 @@ describe('on this page', () => {
     await later(600)
     expect(sent(page)).toEqual([])
   })
+  it('takes the second of two quick presses, and one that is held, for the one that picked it: also that of a double click', async () => {
+    for (const isKey of [true, false]) {
+      const page = await box('/l/acme/runs', SAMPLES.runs?.answers)
+      const presses = vi.fn()
+      const line = inGroup(page, 'On this page').find((one) => one.includes('goes to its button')) ?? ''
+      expect(line).toBeTruthy()
+      const pick = options(page).find((one) => one.textContent?.replace(/\s+/g, ' ').trim() === line) as HTMLElement
+      while (marked(page) !== line) await page.press('ArrowDown')
+      if (isKey) await page.press('Enter')
+      else pick.click()
+      await settled()
+      const button = document.activeElement as HTMLElement
+      expect(button.matches('main button')).toBe(true)
+      button.addEventListener('click', presses, true)
+      const press = (detail: number) => {
+        if (!isKey) return button.dispatchEvent(new MouseEvent('click', { detail, bubbles: true, cancelable: true }))
+        const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, composed: true })
+        button.dispatchEvent(event)
+        if (!event.defaultPrevented) button.click() // as the browser does
+      }
+      await later(80)
+      press(2)
+      expect(presses).not.toHaveBeenCalled()
+      if (isKey) expect(await repeat('Enter')).toBe(true)
+      await later(500)
+      if (isKey) expect(await repeat('Enter')).toBe(true) // held since then
+      press(1)
+      expect(presses).toHaveBeenCalledTimes(1)
+      leave()
+    }
+  })
   it('does no other thing when the button says another one by now', async () => {
     const page = await box('/l/acme/artifacts', SAMPLES.artifacts?.answers, { text: 'x' })
     const line = inGroup(page, 'On this page').find((one) => /^Unpin/.test(one)) ?? ''

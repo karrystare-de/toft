@@ -2,8 +2,8 @@
 // anybody read what it says. Both boxes have it (`ConfirmBox`, `FormBox`), and `KeyButton` keeps to it,
 // for its key and for a click.
 //
-// And the moment after quick capture closed (`useSecond`): what was under it has the focus again, and
-// the second of two quick presses was meant for the box.
+// And the moment after quick capture or Ctrl+K closed (`useSecond`): what was under it has the focus again,
+// or the button that Ctrl+K went to, and the second of two quick presses was meant for the box.
 import { inject, type InjectionKey, onBeforeUnmount, provide, watch } from 'vue'
 import type { Act } from './acts'
 
@@ -35,7 +35,7 @@ export function useRead(act: () => Act | undefined, can: () => boolean): () => b
 let closedAt = -Infinity
 let waits = false // for that key to be let go
 
-/** This box closes by Ctrl+Enter, over anything: a form that is half filled in, a question, a query. */
+/** This box closes by Enter or Ctrl+Enter, over anything: a form that is half filled in, a question, a query. */
 export function useSecond(): void {
   waits = false
   onBeforeUnmount(() => { [closedAt, waits] = [performance.now(), true] })
