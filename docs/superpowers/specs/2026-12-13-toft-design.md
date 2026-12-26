@@ -1659,20 +1659,20 @@ after it.
   the one rule for finding words (see "What the screen review settled").
   Document text has its own index in `docs` (see "Knowledge base"); the console merges both.
   - **What is in the trash is restored by its module, and by nothing else** *(call, 2026-12-26)*.
-    The artifact of a scope, a lake table, a document or a library file stays while its thing is in the
-    trash, archived. Making it active there gave an artifact of nothing: its page said "active", the
-    scope's page `SCOPE_NOT_FOUND`. So `set_status`, `set_stage`, a `supersedes` link and its end, and
-    `undo` are `ARTIFACT_TRASHED` for it, with the module's own command as the hint
-    (`toft storage restore ID`), and `ARTIFACT_GONE` once the trash was emptied, or for a profile that was archived in the vault,
-    which has no way back; only the module, which
-    brings the thing back too, makes it active. The page of the artifact says that it is in the trash and
-    until when, and leads to Restore. A module says where a thing is by a hidden read
-    (`ModuleSpec.whereabouts`, by type), and artifacts asks it before the catalog is locked. Three ways
-    were looked at. To go by `archived_because = gone` alone needs no read, but misses each one that was
-    archived by hand or superseded before it went to the trash, and a dropped table, and has no date and
-    no command. To let Unarchive restore it would make one key do two things, and a restore may have to
-    ask (a taken name, a scope that is in the trash too). The read costs one call for each page. A
-    runtime needs none: its artifact goes with it. One of personal's, seen from a tenant, goes by its own
+    The artifact of a scope, a lake table, a document or a library file stays while its thing is in
+    the trash, archived. Making it active there gave an artifact of nothing: its page said "active",
+    the scope's page `SCOPE_NOT_FOUND`. So `set_status`, `set_stage`, a `supersedes` link and its
+    end, and `undo` are `ARTIFACT_TRASHED` for it, with the module's own command as the hint
+    (`toft storage restore ID`), and `ARTIFACT_GONE` once the trash was emptied, or for a profile that was
+    archived in the vault, which has no way back; only the module, which brings the thing back too,
+    makes it active. The page of the artifact says that it is in the trash and until when, and leads
+    to Restore. A module says where a thing is by a hidden read (`ModuleSpec.whereabouts`, by type),
+    and artifacts asks it before the catalog is locked. Three ways were looked at. To go by
+    `archived_because = gone` alone needs no read, but misses each one that was archived by hand or
+    superseded before it went to the trash, and a dropped table, and has no date and no command. To
+    let Unarchive restore it would make one key do two things, and a restore may have to ask (a
+    taken name, a scope that is in the trash too). The read costs one call for each page. A runtime
+    needs none: its artifact goes with it. One of personal's, seen from a tenant, goes by its own
     row, as a tenant reads no trash of personal's.
   - **"Nothing found" is true** *(call, 2026-12-26)*, in the search of artifacts, documents,
     queries and lookups. FTS5 takes many a page that was overwritten for one without the word. So a

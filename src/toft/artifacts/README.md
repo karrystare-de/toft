@@ -206,18 +206,17 @@ What matches what:
   beside a word it asks for nothing (`launch 🚀 – 12` finds `launch plan 12`), and alone it finds
   nothing.
 
-The index lives in the catalog beside the rows, and each change to an artifact rewrites its
-entry in the same statement, so the two never disagree. If the index is damaged anyway (a
-disk fault, a hand edit), the artifacts are not: `toft artifacts doctor` finds it
-(`SEARCH_INDEX_STALE`) and `--repair` makes it again from them. A search that finds nothing looks
-first whether the pages it read were overwritten, and says that instead of "nothing"; one that finds
-something may still lack what stood on such a page, which only the doctor tells. A catalog made
-before search came
-gains the index, built from its rows, the first time its own level opens it (personal's
-in a personal session: see `personal:` above), and so does one whose index did not find a word
-without its marks: 100,000 artifacts take 4 s. An older toft can't open the catalog afterwards.
-A damaged page in the index from before stops none of it: that index stays in the file, unread, and
-`toft backup create` refuses such a file, as it does any damaged one.
+The index lives in the catalog beside the rows, and each change to an artifact rewrites its entry
+in the same statement, so the two never disagree. If the index is damaged anyway (a disk fault, a
+hand edit), the artifacts are not: `toft artifacts doctor` finds it (`SEARCH_INDEX_STALE`) and
+`--repair` makes it again from them. A search that finds nothing looks first whether the pages it
+read were overwritten, and says that instead of "nothing"; one that finds something may still lack
+what stood on such a page, which only the doctor tells. A catalog made before search came gains
+the index, built from its rows, the first time its own level opens it (personal's in a personal
+session: see `personal:` above), and so does one whose index did not find a word without its
+marks: 100,000 artifacts take 4 s. An older toft can't open the catalog afterwards. A damaged page
+in the index from before stops none of it: that index stays in the file, unread, and `toft backup
+create` refuses such a file, as it does any damaged one.
 Search is a read (S0): it works in an
 archived tenant and on personal from a tenant, and moves no `@last`. Run history keeps the
 search text as its length and the tags filter as how many tags it holds, and never a
@@ -270,11 +269,11 @@ ARTIFACT_TRASHED: that scope is in the trash
   Bring it back first: toft storage restore 01MAP
 ```
 
-Its module says where the thing is (`ModuleSpec.whereabouts`), and `artifacts.whereabouts ID` reads it
-for a page: `there`, in the `trash` (and until when), `gone`, or `away`, when the module has no trash
-to ask and archived it as its file went. The artifact of a profile that was archived in the vault is
-`gone` too: its secret was deleted, and nothing takes that back. One you archived yourself is `there`, and is made active as
-ever. One of personal's is asked about in personal.
+Its module says where the thing is (`ModuleSpec.whereabouts`), and `artifacts.whereabouts ID`
+reads it for a page: `there`, in the `trash` (and until when), `gone`, or `away`, when the module
+has no trash to ask and archived it as its file went. The artifact of a profile that was archived
+in the vault is `gone` too: its secret was deleted, and nothing takes that back. One you archived
+yourself is `there`, and is made active as ever. One of personal's is asked about in personal.
 
 **`[[Name]]` in a text** is a `mentions` link that the text's module writes, a document's today
 (`plugins/docs/README.md` says what may stand between the brackets). Two hidden operations are for

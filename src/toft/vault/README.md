@@ -331,7 +331,8 @@ says how the store is, also when no profile has a secret and that is no finding.
 ## Files
 
 - `handlers.py`: the profile operations, `test`, `platforms` and the child-only answers.
-- `overview.py`: `overview`, `named_by`, `forms` and `check_settings`, for a page; and `whereabouts`, which artifacts asks.
+- `overview.py`: `overview`, `named_by`, `forms` and `check_settings`, for a page; and
+  `whereabouts`, which artifacts asks.
 - `exports.py`: `export` and `import`; `portable.py`: the envelope and the document.
 - `restoring.py`: `restore_secrets`, a step of `toft backup restore`.
 - `doctor.py`: `vault.doctor`.
