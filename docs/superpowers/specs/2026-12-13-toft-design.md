@@ -1796,7 +1796,9 @@ after it.
     a secret typed by mistake, so the catalog overwrites what it drops. The first change to the
     level's artifacts after the hour drops it, never a read, as a read writes nothing *(call,
     2026-12-25)*. `artifacts.undo` puts it back in one transaction, and is `CHANGED_SINCE` once
-    a later change set the same thing: it takes back one change, never two.
+    a later change set the same thing: it takes back one change, never two. Tasks, initiatives and
+    entries keep theirs in their module's catalog by the same rules, with one class of the core
+    (`toft.core.undo_store`), as each is written in two catalogs *(2026-12-27)*.
 - **Types registered by modules:**
   - `scope`, `project`, `lake` (storage);
   - `lake_table` (dataset);
@@ -9818,11 +9820,12 @@ starts that time again *(owner, ticket 56)*.
     Neither does once anything was done to a task that would go, or to its subtasks, by
     whichever door: a title, a date, a tag, a link either way, a pin (`CHANGED_SINCE`; the module
     asks `artifacts.marks`). The console's Undo asks the module that made the change.
-  - **A change in two catalogs.** A title is the artifact's and the rest is the row's, so the work
-    catalog keeps what a change is about to do in artifacts' (`begun`), and the transaction that
-    writes its rows ends that record. One that fails, or that Ctrl-C ends, takes itself back
-    unless its rows are written by then. After a kill `work.doctor --repair` does that, and ends an
-    undo that stopped: the tasks are as before the change or as after it, never both.
+  - **A change in two catalogs.** A title is the artifact's and the rest is the row's, so the
+    work catalog keeps what a change is about to do in artifacts' (`begun`, in
+    `toft.core.undo_store` as the schedule's is), and the transaction that writes its rows ends
+    that record. One that fails, or that Ctrl-C ends, takes itself back unless its rows are
+    written by then. After a kill `work.doctor --repair` does that, and ends an undo that
+    stopped: the tasks are as before the change or as after it, never both.
   - **Subtasks** are tasks with a `parent`. A task with open ones may be set done: the answer says
     how many are left. One can be moved to another task or made a task of its own
     (`--parent none`); a task that has subtasks can't become one.
@@ -9978,12 +9981,12 @@ starts that time again *(owner, ticket 56)*.
     document goes to the trash.
   - **Two catalogs.** An entry's title and its being removed are its artifact's, all else is in
     `schedule.sqlite`. What a change is about to do in the first is written down in the second before it
-    does it, so what a kill stopped halfway is known, and `schedule.doctor --repair` ends it or takes it
-    back. An entry of the same title that is just being made looks the same for a moment, so repair
-    leaves what is younger than a minute to the next one. A change is made once its rows are written:
-    what can't be done after that, as another program holds a catalog, is a warning, never a failure.
-    An import registers all its entries in one transaction (`artifacts.register_all`, hidden):
-    3,000 events took 67 s one after another, and take 2 s.
+    does it (`begun`, in `toft.core.undo_store`), so what a kill stopped halfway is known, and
+    `schedule.doctor --repair` ends it or takes it back. An entry of the same title that is just being
+    made looks the same for a moment, so repair leaves what is younger than a minute to the next one. A
+    change is made once its rows are written: what can't be done after that, as another program holds a
+    catalog, is a warning, never a failure. An import registers all its entries in one transaction
+    (`artifacts.register_all`, hidden): 3,000 events took 67 s one after another, and take 2 s.
   - **What can't be read is never put at a time that may be wrong.** A damaged rule, or a zone that this
     computer has not got: the entry is left out of the lists with a warning, and the doctor names it. A
     computer that says no time zone gets `ZONE_UNKNOWN`, and no guess. The zone is read anew at each
