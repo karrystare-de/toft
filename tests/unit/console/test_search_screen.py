@@ -19,7 +19,7 @@ from toft.core.errors import ErrorCategory
 from toft.core.tenant import toft_home
 from toft.session import Session
 
-from .conftest import failed, result
+from .conftest import FakeSession, failed, result
 
 ACME = "/api/levels/acme/"
 D = "01JF3ZK8Q2N4V6W8Y0A2C4E6G8"
@@ -341,6 +341,16 @@ def test_the_columns_are_looked_at_before_anything_is_typed(start):
     assert told(up, "columns", "text=.")["artifacts"] == []
 
 
+def test_what_is_wrong_with_a_lake_is_not_said_to_who_looks_for_a_column(start):
+    """The Lakes page says it: here it would name what nobody asked for."""
+    odd = Issue("TABLE_IS_LINK", "sales.odd is a link", "Look at it.")
+    tables = result("dataset.tables", LAKE["dataset.tables"], warnings=(odd,))
+    up = start({**LAKE, "dataset.tables": tables, "personal:dataset.tables": tables,
+                "personal:dataset.columns": LAKE["dataset.columns"]})  # fmt: skip
+    said = told(up, "columns", "text=customer")
+    assert len(said["artifacts"]) == 4 and said["warnings"] == []
+
+
 def test_a_table_with_no_artifact_is_found_and_no_filter_keeps_it(start):
     up = start({**LAKE, "artifacts.find": {"artifacts": [artifact("O")]}})
     names = [one["name"] for one in told(up, "columns", "text=customer")["artifacts"]]
@@ -357,6 +367,23 @@ def test_personal_s_lakes_that_can_not_be_read_are_a_warning_in_personal_there_a
     assert [one["code"] for one in said["warnings"]] == ["CATALOG_OUTDATED"]
     said = up.browser.get("/api/levels/personal/search/columns?text=customer").json()
     assert {one["level"] for one in said["artifacts"]} == {"personal"} and not said["warnings"]
+
+
+@pytest.mark.parametrize("path", ["sql", "tasks", "columns", "closest", "matches"])
+def test_what_may_take_long_holds_no_call_of_the_level_s_up(start, path):
+    """A reader of its own answers it, though the level has a session."""
+    names, readers = both([artifact("A")], []), []
+
+    def reader(level: str) -> FakeSession:
+        readers.append(FakeSession(level, {**names, **LAKE, "artifacts.names": {"artifacts": []}}))
+        return readers[-1]
+
+    up = start(names, open_reader=reader)
+    found(up)
+    before = [*up.session("acme").calls]
+    assert before and not readers
+    assert up.browser.get(f"{ACME}search/{path}?text=customer").status == 200
+    assert up.session("acme").calls == before and readers[0].calls
 
 
 def test_one_that_fails_says_so_and_never_what_was_typed(start):

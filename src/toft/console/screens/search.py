@@ -57,7 +57,8 @@ def search(asked: Asked) -> Report:
 
 
 def matches(asked: Asked) -> Report:
-    """How many match, counted to `COUNTED`: what Global shows of a level, never which."""
+    """How many match, counted to `COUNTED`: what Global shows of a level, never which. A word that
+    few names hold is looked for in all the tasks too, so this holds no call of the level's up."""
     named, said = _both(asked, COUNTED + 1)
     found = {one["id"] for one in [*named, *said]}
     for what, rows in (("the SQL of the saved queries", _queries), ("the tasks", _tasks)):
@@ -216,10 +217,8 @@ def in_columns(asked: Asked) -> Report:
         looks.append(_look(asked, asked.level, asked.read))
         found += _tables(asked, asked.level, "")
     if asked.level != PERSONAL and level in (None, PERSONAL):
-        told = [*asked.warnings]
         theirs = of_personal(asked, lambda read: [_look(asked, PERSONAL, read)])
         looks += theirs
-        asked.warnings[:] = [w for w in asked.warnings if w not in told]
         found += _tables(asked, PERSONAL, PREFIX) if theirs else []
     kept, limit = _kept(asked, TABLE, found), limit_of(asked)
     return {
@@ -317,7 +316,7 @@ def _near(typed: str, words: Iterable[str]) -> list[str]:
 
 ROUTES = (
     Route("GET", "search", search, takes=(*FILTERS, "limit")),
-    Route("GET", "search/matches", matches, takes=FILTERS, opens=False),
+    Route("GET", "search/matches", matches, takes=FILTERS, apart=True),
     Route("GET", "search/sql", in_sql, takes=(*FILTERS, "limit"), apart=True),
     Route("GET", "search/tasks", in_tasks, takes=(*FILTERS, "limit"), apart=True),
     Route("GET", "search/columns", in_columns, takes=(*FILTERS, "limit"), apart=True),

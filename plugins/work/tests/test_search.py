@@ -51,6 +51,15 @@ def test_a_hit_says_what_it_is_and_shows_the_words_in_the_description(s):
     assert hit["snippet"] is None
 
 
+def test_only_an_open_task_whose_day_is_over_is_late(s):
+    for title, due in (("a", "18 Dec"), ("b", "today"), ("c", "28 Dec"), ("d", "18 Dec")):
+        new(s, f"ledger {title}", due=due)
+    new(s, "ledger e")
+    done(s, "ledger d")
+    late = {one["title"][-1]: one["late"] for one in search(s, "ledger")}
+    assert late == {"a": True, "b": False, "c": False, "d": False, "e": False}
+
+
 def test_what_is_left_to_do_comes_before_what_is_done(s):
     new(s, "a ledger", due="28 Dec")
     new(s, "b ledger", due="22 Dec")

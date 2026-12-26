@@ -57,6 +57,25 @@ def test_a_column_that_another_program_added_is_told(t):
     assert now["columns"][-1] == ["customer_id", "int64"] and now["mark"] != before["mark"]
 
 
+def test_a_table_that_is_written_while_it_is_read_is_not_taken_for_known(t, monkeypatch):
+    """Its mark is of before: the next look finds it changed, and reads it again."""
+    engine, folder = facts_module.delta_engine(), str(lake_folder(t) / "orders")
+    read = engine.typed_columns
+
+    def written_meanwhile(found: Any) -> Any:
+        said = read(found)
+        more = orders(1).append_column("customer_id", pa.array([7]))
+        deltalake.write_deltalake(folder, more, mode="append", schema_mode="merge")
+        return said
+
+    with monkeypatch.context() as patch:
+        patch.setattr(engine, "typed_columns", written_meanwhile)
+        before = of(t)
+    assert "customer_id" not in dict(before["columns"])
+    (now,) = columns(t, marks=(before["mark"],))["tables"]
+    assert "customer_id" in dict(now["columns"])
+
+
 def test_each_table_that_cannot_be_told_of_has_its_own_error(t):
     ok(write(t, "sales.emptied", orders(2)))
     (lake_folder(t) / "emptied" / "_delta_log" / f"{0:020}.json").write_bytes(b"")
