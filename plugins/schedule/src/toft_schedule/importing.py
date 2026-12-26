@@ -295,6 +295,10 @@ def other_in_file(one: Found | LeftOut, its: Known, here: ZoneInfo, today: date)
         says.append(f"the file has {named}{more} otherwise")
     if one.title != its.title:
         says.append(f"the file calls it “{one.title}”")
+    if one.description != its.row.description:
+        there, here_at = (addresses(text)[:1] for text in (one.description, its.row.description))
+        is_moved = there and there != here_at
+        says.append(f"the file has another {'address to join it at' if is_moved else 'text'}")
     return says
 
 

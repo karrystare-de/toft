@@ -22,10 +22,10 @@ from toft_schedule.catalog import DayRow, EntryRow
 from toft_schedule.changes import (
     checked_rule,
     every_one,
-    first_day_notes,
     one_day,
     refuse_whole,
     row_of,
+    rule_notes,
     which,
 )
 from toft_schedule.occurring import Occurrence, is_series, next_ones, occurrence
@@ -52,12 +52,13 @@ class Reading(ScheduleRead):
         left: list[str] = []
         try:
             if entry is None:
-                row = self.new(p, here, today)
+                row, whole = self.new(p, here, today), True
                 days: Collection[DayRow] = ()
                 one = occurrence(row, row.time.day, here)
             else:
                 asks = UpdateParams(**{name: getattr(p, name) for name in _BOTH})
                 at = which(entry, p.on, p.every, here, today)
+                whole = not at.one and (p.repeat is not None or p.day is not None)
                 if at.one:
                     refuse_whole(asks)
                     change = one_day(asks, entry, at.found, None, None, here, today)
@@ -77,8 +78,8 @@ class Reading(ScheduleRead):
                 "param": exc.param, "message": exc.message, "hint": exc.hint,
             }})  # fmt: skip
         when = when_of(one.time, one.span, here)
-        if row.repeat is not None and (entry is None or p.repeat is not None):
-            when["notes"] += first_day_notes(row)
+        if whole:
+            when["notes"] += rule_notes(row)
         many = one.time.reach + COMING  # of days that last into each other, those before it too
         after = [each for each in next_ones(row, days, one.span.first, here, many)
                  if each.span.start > one.span.start][:COMING]  # fmt: skip

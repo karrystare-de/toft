@@ -442,6 +442,23 @@ def test_an_event_that_is_here_stays_as_it_is_and_the_answer_says_what_the_file_
     assert everything() == before
 
 
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        ("Bring the forms. https://meet.example/j/1", "the file has another text"),
+        ("https://meet.example/j/2", "the file has another address to join it at"),
+        ("https://meet.example/j/1", None),
+        (None, "the file has another text"),
+    ],
+)
+def test_an_event_with_another_text_or_address_says_so(s, bring, text, said):
+    """Who gets a call's new address in a new invitation would wait at the old one."""
+    with_text = f"{DAY}\nDESCRIPTION:{{}}"
+    bring(event(with_text.format("https://meet.example/j/1")))
+    result = bring(event(DAY if text is None else with_text.format(text)))
+    assert [line["file"] for line in result["here"]] == [said]
+
+
 EXCHANGE = """DTSTART;TZID={0}:20261224T000000
 DTEND;TZID={0}:20261225T000000
 X-MICROSOFT-CDO-ALLDAYEVENT:TRUE"""
