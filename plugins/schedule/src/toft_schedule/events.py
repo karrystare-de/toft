@@ -34,6 +34,7 @@ from toft_schedule.occurring import last_of, rule_of
 from toft_schedule.times import DAY, FIRST, LAST, LONGEST, Time, zone_of
 
 NO_TITLE = "No title"
+A_DAY = timedelta(days=1)
 TEXT_MAX = 100_000  # characters of a description
 UID_MAX = 200  # of an event's own name; a longer one is known by its digest
 _DATE = re.compile(r"\d{8}", re.ASCII)
@@ -494,8 +495,10 @@ def _rule(event: _Event, line: Line, start: _Moment, time: Time) -> tuple[Repeat
     rule, until = rule_in(line.value, first)
     if until is not None and _FOREVER.fullmatch(until):
         until, rule = None, replace(rule, until=None)
+    certain = True
     if until is not None:
-        rule = replace(rule, until=_until(event, until, time))
+        last, certain = _until(event, until, time)
+        rule = replace(rule, until=last)
     try:
         rule = rule_of(rule.text)  # as the catalog will read it
     except HandlerError:
@@ -507,7 +510,12 @@ def _rule(event: _Event, line: Line, start: _Moment, time: Time) -> tuple[Repeat
             notes.append(f"its rule ends on {day_text(rule.until)} and gives no time: that day is "
                          "taken as its last one")  # fmt: skip
     alone = replace(rule, count=None, until=None)
-    if not alone.between(time.day - timedelta(days=1), time.day, time.day):
+    if not certain and rule.until is not None:
+        near = alone.between(time.day, rule.until - A_DAY, rule.until + A_DAY)
+        if near not in ([], [rule.until]):
+            notes.append(f"its rule ends at a time by UTC, and its days have none: "
+                         f"{day_text(rule.until)} is taken as its last one")  # fmt: skip
+    if not alone.between(time.day - A_DAY, time.day, time.day):
         if rule.count is not None:
             raise NotKept("begins on a day that its repeat rule doesn't fall on, and the file "
                           "doesn't say whether that is one of its times")  # fmt: skip
@@ -518,21 +526,46 @@ def _rule(event: _Event, line: Line, start: _Moment, time: Time) -> tuple[Repeat
     return rule, notes
 
 
-def _until(event: _Event, text: str, time: Time) -> date:
-    """The last day of a series: the last one it may begin on before what `UNTIL` says, or at it."""
-    end = _moment(event, Line("UNTIL", {}, text), "an end of its repeats")
-    if end.day or time.zone is None:
+def _until(event: _Event, text: str, time: Time) -> tuple[date, bool]:
+    """The last day of a series: the last one it may begin on before what `UNTIL` says, or at it;
+    and whether that is certain."""
+    end, certain = _moment(event, Line("UNTIL", {}, text), "an end of its repeats"), True
+    if end.day or time.zone is None and not text.endswith("Z"):
         last = end.wall.date()
+    elif time.zone is None:
+        last, certain = _whole_until(event, end.wall)
     else:
         zone = zone_of(time.zone)
         # by UTC as the standard has it, or by the series' own clock
         until = _utc(end.wall, zone) if not text.endswith("Z") else end.wall.replace(tzinfo=UTC)
-        last = until.astimezone(zone).date() + timedelta(days=1)
+        last = until.astimezone(zone).date() + A_DAY
         while _utc(datetime.fromisoformat(time.on(last).start), zone) > until:
-            last -= timedelta(days=1)
+            last -= A_DAY
     if last < time.day:
         raise NotKept("ends before it begins: its repeat rule ends before its first day")
-    return last
+    return last, certain
+
+
+def _whole_until(event: _Event, at: datetime) -> tuple[date, bool]:
+    """The last day of a series of whole days whose rule ends at a time of UTC's, and whether that
+    is certain. Exchange means the midnight of the last day by the clock it writes the days with.
+    With no such clock, one that begins or ends a day of UTC's means that day; any other is read by
+    the calendar's clock, or this computer's."""
+    line = event.block.one("DTSTART")
+    name = "" if line is None else line.params.get("TZID", "").strip()
+    if name:
+        zone, own = event.clocks.named(name), event.clocks.described(name)
+        if zone is None and own is not None:
+            return (at + own.offset(at)).date(), True
+    else:
+        if f"{at:%H%M%S}" in ("000000", "235959"):
+            return at.date(), True
+        zone = event.clocks.named(event.zone) if event.zone else None
+        zone = zone or event.clocks.here
+    if zone is None:
+        return at.date(), False
+    there = at.replace(tzinfo=UTC).astimezone(zone).date()
+    return there, bool(name) or there == at.date()
 
 
 def _changed_days(
