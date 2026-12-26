@@ -54,6 +54,8 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   toft query show orders                       # its SQL, its binds, its revisions (--rev 1)
   toft query list
   toft query search "region amount"            # every word: a name first, then what it says
+  toft query search --sql "customer_id"        # in the SQL alone, with the number of the line that has it
+  toft query search --sql "customer_id" --wide # and with that line
   toft query diff orders 1 3
   toft query rename orders orders-by-region    # its revisions, tags and links stay with it
   toft query fetch-all orders-by-region shop --binds region=EU --max-rows 100

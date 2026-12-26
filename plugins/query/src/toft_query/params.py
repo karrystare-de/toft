@@ -280,12 +280,12 @@ class RenameParams(Params):
     to: str = field(metadata={"help": "Its new name.", "positional": True})
 
 
-def _wide() -> Any:
+def _wide(more: str = "") -> Any:
     return field(
         default=False,
         metadata={
             "help": "More columns: how many lines the last change added and removed, and the "
-            "first of them."
+            f"first of them{more}."
         },
     )
 
@@ -306,8 +306,27 @@ class SearchParams(Params):
             "unrecorded": True,
         }
     )
+    part: bool = field(
+        default=False,
+        metadata={"help": "The start of a word of the SQL is enough, as while you type."},
+    )
+    sql: bool = field(
+        default=False,
+        metadata={
+            "help": "Look in the SQL alone, the best match there first: a query that is only "
+            "called so, or described so, is left out."
+        },
+    )
+    level: Literal["tenant", "personal"] | None = field(
+        default=None,
+        metadata={"help": "Only this level's (default: from a tenant, personal's too)."},
+    )
     limit: int = field(default=20, metadata={"help": "At most this many (default 20)."})
-    wide: bool = _wide()
+    wide: bool = _wide(", and the line of the SQL that holds the words, without a secret in it")
+    ids: list[str] | None = field(
+        default=None,
+        metadata={"help": "Look among these queries alone, by their ids (default: all of them)."},
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
