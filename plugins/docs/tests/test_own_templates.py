@@ -6,6 +6,7 @@ from __future__ import annotations
 import pytest
 
 from toft.testing import inline_session, tenant_command
+from toft_docs import own_templates
 from toft_docs.templates import TEMPLATES
 
 from .conftest import MODULES, new, ok, refused, rows, runs, show
@@ -208,6 +209,101 @@ def test_an_undo_after_another_change_is_refused(s):
     e = refused(s.dispatch("docs.undo", run_id=first["undo"]), "CHANGED_SINCE")
     assert "template-show" in e.hint
     assert shown(s)["text"] == "## Two\n"
+
+
+@pytest.fixture
+def meanwhile(s, monkeypatch):
+    """`meanwhile(name, operation, **params)`: another session does that on the decision template
+    right before `own_templates.NAME` is called next, or right `behind` it. What it was answered,
+    once it was."""
+    said = []
+
+    def comes(name, operation, *, behind=False, **params):
+        real = getattr(own_templates, name)
+
+        def other():
+            monkeypatch.setattr(own_templates, name, real)
+            with inline_session(modules=MODULES) as session:
+                said.append(session.dispatch(operation, template="decision", **params))
+
+        def then(*args, **kwargs):
+            if behind:
+                done = real(*args, **kwargs)
+                other()
+                return done
+            other()
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(own_templates, name, then)
+        return said
+
+    return comes
+
+
+def test_of_two_saves_at_once_the_second_is_refused_and_goes_over_nothing(s, meanwhile):
+    save(s)
+    said = meanwhile("artifact_of", "docs.template_save", text="## Theirs\n", after=1)
+    refused(s.dispatch("docs.template_save", template="decision", text="## Mine\n", after=1),
+            "TEMPLATE_CHANGED")  # fmt: skip
+    assert ok(said[0])["version"] == 2
+    assert (shown(s)["version"], shown(s)["text"]) == (2, "## Theirs\n")
+
+
+@pytest.mark.parametrize("behind", [False, True])  # it finds the artifact of the other, or not yet
+def test_of_two_first_saves_at_once_too(s, meanwhile, behind):
+    said = meanwhile("artifacts", "docs.template_save", text="## Theirs\n", behind=behind)
+    refused(s.dispatch("docs.template_save", template="decision", text="## Mine\n"),
+            "TEMPLATE_CHANGED")  # fmt: skip
+    assert ok(said[0])["version"] == 1
+    assert shown(s)["text"] == "## Theirs\n" and len(artifacts(s)) == 1
+
+
+def test_a_save_while_another_goes_back_to_the_built_in_one_is_refused(s, meanwhile):
+    save(s)
+    said = meanwhile("artifact_of", "docs.template_reset", after=1)
+    e = refused(s.dispatch("docs.template_save", template="decision", text="## Mine\n", after=1),
+                "TEMPLATE_CHANGED")  # fmt: skip
+    reset = ok(said[0])
+    assert reset["changed"] is True and shown(s)["own"] is False
+    # its text is kept all the same, and the refusal says where
+    assert "version 2" in e.message and "--from-version 2" in e.hint
+    assert shown(s, from_version=2)["text"] == "## Mine\n"
+    assert [one["run_id"] for one in ok(s.dispatch("docs.undoable"))["changes"]][0] == reset["undo"]
+
+
+@pytest.mark.parametrize("back", ["reset", "undo"])
+def test_going_back_while_another_saves_is_refused_and_that_one_is_used(s, meanwhile, back):
+    first = save(s)
+    said = meanwhile("put_away", "docs.template_save", text="## Theirs\n", after=1)
+    if back == "reset":
+        done = s.dispatch("docs.template_reset", template="decision", after=1)
+        refused(done, "TEMPLATE_CHANGED")
+    else:
+        refused(s.dispatch("docs.undo", run_id=first["undo"]), "CHANGED_SINCE")
+    theirs = ok(said[0])
+    now = shown(s)
+    assert (now["version"], now["text"], theirs["version"]) == (2, "## Theirs\n", 2)
+    offered = [one["run_id"] for one in ok(s.dispatch("docs.undoable"))["changes"]]
+    assert offered == [theirs["undo"], first["undo"]]
+
+
+def test_a_reset_that_was_stopped_halfway_can_be_undone(s, monkeypatch):
+    save(s)
+    real = own_templates.put_away
+
+    def stopped(*args, **kwargs):
+        real(*args, **kwargs)
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patched:
+        patched.setattr(own_templates, "put_away", stopped)
+        with pytest.raises(KeyboardInterrupt):
+            s.dispatch("docs.template_reset", template="decision")
+    assert shown(s)["own"] is False
+    last, _ = ok(s.dispatch("docs.undoable"))["changes"]
+    assert last["operation"] == "docs.template_reset"
+    ok(s.dispatch("docs.undo", run_id=last["run_id"]))
+    assert shown(s)["text"] == TEXT
 
 
 def test_fields_of_its_own_are_added_changed_and_taken_out(s):

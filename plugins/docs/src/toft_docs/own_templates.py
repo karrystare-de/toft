@@ -6,8 +6,11 @@ the artifact with all of them, and the Undo of a save is a version again. Every 
 is: a template is read as one is made, and never after.
 
 **A save** makes the artifact first and its version after that. Killed in between, the artifact has
-no text and the built-in template is used; the same save made again finishes it. The catalog is not
-held while another module is asked.
+no text and the built-in template is used; the same save made again finishes it.
+
+**Which one is used stands in two catalogs:** the artifact's status, and the last version here. So
+each looks at the other one after it wrote its own: a save at the status, and `put_away` at the
+version. Of a save and a reset at once never both say that it was done.
 
 A template's text and its fields are the owner's words: no run, log or message has one. Its name is
 toft's own."""
@@ -390,8 +393,9 @@ def keep(
     request: Request[Any] | None,
 ) -> TemplateRow:
     """Keep the text as the next version of the level's own template, which is made when there is
-    none; TEMPLATE_CHANGED when another call changed it meanwhile. `request`: whose change it is,
-    for Undo (None: it is one)."""
+    none; TEMPLATE_CHANGED when another call changed it meanwhile, or put it away: the version is
+    kept then, and the refusal says which it is. `request`: whose change it is, for Undo (None: it
+    is one)."""
     id_ = artifact_of(documents, used)
     with documents.to_write() as catalog, catalog.transaction():
         last = catalog.own_templates().get(id_)
@@ -410,6 +414,18 @@ def keep(
         if request is not None:
             became = {"id": id_, "version": row.version}
             remember(catalog, request, id_, version_used(used), became)
+    if not artifacts(documents, ids=[id_]):
+        if request is not None:
+            with documents.to_write() as catalog:
+                catalog.drop_kept_change(request.run_id)
+        raise HandlerError(
+            ErrorCategory.CONFLICT,
+            "TEMPLATE_CHANGED",
+            "another call went back to the built-in template at the same time; this one is kept as "
+            f"version {row.version}, and may not be the one that is used",
+            f"See which one is: toft docs template-show {word(used.builtin.name)}. To use this "
+            f"one: toft docs template-save {word(used.builtin.name)} --from-version {row.version}",
+        )
     if used.version is not None:
         documents.tell(id_)
     return row
@@ -474,10 +490,27 @@ class ResetTemplate(TemplateChange):
         # what Undo takes back is kept first: without it nothing would say that it can be
         with documents.to_write() as catalog, catalog.transaction():
             remember(catalog, request, id_, version_used(used), None)
-        documents.context.dispatch("artifacts.set_status", id=id_, status="archived")
+        if not put_away(documents, used):
+            with documents.to_write() as catalog:
+                catalog.drop_kept_change(request.run_id)
+            raise changed_meanwhile(used)
         if request.caller is None:
             report["undo"] = request.run_id
         return Outcome(report=report, artifacts=(id_,))
+
+
+def put_away(documents: Documents, used: InUse) -> bool:
+    """Use the built-in template in the place of `used`, which is kept with every version. False
+    when another call saved one meanwhile: that is used then, as nobody asked for it to go."""
+    assert used.about is not None
+    id_, dispatch = str(used.about["id"]), documents.context.dispatch
+    dispatch("artifacts.set_status", id=id_, status="archived")
+    with documents.to_write() as catalog:
+        last = catalog.own_templates()[id_].version
+    if last == used.version:
+        return True
+    dispatch("artifacts.set_status", id=id_, status="active")
+    return False
 
 
 # -- undo -------------------------------------------------------------------------------------
@@ -509,6 +542,16 @@ def as_left(row: TemplateRow | None) -> tuple[Any, ...] | None:
     return None if row is None else (row.artifact_id, row.text, row.fields)
 
 
+def changed_since(template: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "CHANGED_SINCE",
+        "it can't be undone any more: the template was changed since",
+        f"Change it as you want it now; how it is: toft docs template-show {word(template)}. "
+        f"Its versions: toft docs template-versions {word(template)}",
+    )
+
+
 def take_back_template(documents: Documents, done: KeptChange) -> Report:
     """Use again what was used before a save or a reset. The text a save replaced is a new version,
     so the one that is taken back stays readable too."""
@@ -520,17 +563,12 @@ def take_back_template(documents: Documents, done: KeptChange) -> Report:
     used = templates_in(documents)[template]
     # by what each says: the Undo of a later save is a version of its own
     if as_left(used.row) != as_left(left):
-        raise HandlerError(
-            ErrorCategory.CONFLICT,
-            "CHANGED_SINCE",
-            "it can't be undone any more: the template was changed since",
-            f"Change it as you want it now; how it is: toft docs template-show {word(template)}. "
-            f"Its versions: toft docs template-versions {word(template)}",
-        )
+        raise changed_since(template)
     report: Report = {"undone": done.operation, "template": template, "id": done.artifact_id}
     dispatch = documents.context.dispatch
     if done.was is None:
-        dispatch("artifacts.set_status", id=done.artifact_id, status="archived")
+        if not put_away(documents, used):
+            raise changed_since(template)
         report["version"] = None
     elif done.became is None:
         dispatch("artifacts.set_status", id=done.artifact_id, status="active")
