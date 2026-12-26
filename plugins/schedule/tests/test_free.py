@@ -8,7 +8,7 @@ import pytest
 from toft.core.errors import HandlerError
 from toft_schedule.configs import ScheduleConfig
 
-from .conftest import new, ok, refused, remove, runs, update, warned
+from .conftest import listed, new, ok, refused, remove, runs, show, update, warned
 
 
 def free(s, when="week", **given):
@@ -51,6 +51,30 @@ def test_personal_s_entries_take_their_time_and_removed_ones_none(s, personal):
     gone = new(s, "Cancelled", "22 Dec", at="12:00")
     remove(s, gone)
     assert free(s, "22 Dec")[0] == ["22 10:00-17:00"]
+
+
+def test_what_takes_no_time_is_passed_over(s, personal):
+    """A birthday and a holiday stand on their day, and the day's hours are free all the same."""
+    new(personal, "Anna's birthday", "22 Dec", all_day=True, repeat="yearly", free=True)
+    lunch = new(s, "Lunch is served", "22 Dec", at="12:00", length="2 h", free=True)
+    assert free(s, "22 Dec") == (["22 09:00-17:00"], [])
+    update(s, lunch, free=False)
+    assert free(s, "22 Dec")[0] == ["22 09:00-12:00", "22 14:00-17:00"]
+
+
+def test_one_day_of_a_series_may_take_no_time_or_be_the_only_one_that_does(s):
+    taken = new(s, "Shift", "21 Dec", at="9:00", length="8 h", repeat="daily")
+    update(s, taken, on="22 Dec", free=True)
+    assert free(s) == (
+        ["22 09:00-17:00"],
+        [f"{day} nothing long enough" for day in (21, 23, 24, 25)],
+    )
+    update(s, taken, every=True, free=True)
+    assert len(free(s)[0]) == 5
+    update(s, taken, on="23 Dec", free=False)
+    assert free(s)[1] == ["23 nothing long enough"]
+    assert [one["free"] for one in listed(s)] == [True, True, False, True, True, True, True]
+    assert (show(s, taken)["free"], show(s, taken, on="23 Dec")["free"]) == (True, False)
 
 
 def test_a_day_that_is_over_is_not_free_nor_is_what_is_before_now(s, clock):

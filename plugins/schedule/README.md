@@ -125,6 +125,7 @@ Plugin `toft-schedule` (import `toft_schedule`), module `schedule`.
   | an event with a time and an end | a meeting |
   | one with a time and no end | a deadline |
   | one of whole days | a time block |
+  | one it marks as free, as most birthdays, holidays and whole days are | the same, and it takes no time |
   | a day of a series that was moved, changed or taken out | the same, for that day alone |
   | a time with no time zone | this computer's, or its calendar's, with a note |
   | a title or text with a password in it | left out of the entry, with a note |
@@ -139,9 +140,11 @@ Plugin `toft-schedule` (import `toft_schedule`), module `schedule`.
 - **Tasks that are due** show in the list on their day, under the entries. They are no entries: move
   one with `toft work set-due`. Needs `toft-work`.
 - **Free hours and time for tasks.** What is free between the meetings and the time blocks, your own
-  and Personal's; a deadline takes no time, and an entry of whole days takes the whole day:
+  and Personal's; a deadline takes no time, and an entry of whole days takes the whole day, unless it
+  is marked as one that takes none (`--free`), as a birthday:
 
   ```sh
+  toft schedule create "Anna's birthday" --day 2027-02-03 --all-day --free --repeat yearly
   toft schedule free                             # an hour or more, this week from now on
   toft schedule free "next week" --length "2 h"
   toft schedule unplanned                        # tasks due this week, or late, with no time set aside

@@ -45,8 +45,8 @@ type Line = dict[str, Any]
 
 CHUNK = 1024 * 1024  # of a file that is sent
 ADDED = {
-    "title": str, "kind": str, "when": str, "repeats": str, "changed_days": int, "notes": list,
-    "join": str, "key": str, "id": str,
+    "title": str, "kind": str, "when": str, "repeats": str, "free": bool, "changed_days": int,
+    "notes": list, "join": str, "key": str, "id": str,
 }  # fmt: skip
 
 
@@ -57,8 +57,9 @@ def key_of(uid: str) -> str:
 
 
 def row_of(one: Found, id_: str, edit: str) -> EntryRow:
-    return EntryRow(id=id_, kind=one.kind, repeat=one.repeat, last=one.last, edit=edit,
-                    description=one.description, uid=one.uid, **timed(one.time))  # fmt: skip
+    return EntryRow(id=id_, kind=one.kind, free=int(one.free), repeat=one.repeat, last=one.last,
+                    edit=edit, description=one.description, uid=one.uid,
+                    **timed(one.time))  # fmt: skip
 
 
 class Importing(ScheduleChange):
@@ -244,6 +245,7 @@ def line_of(one: Found, id_: str | None, here: ZoneInfo, today: date) -> Line:
         "kind": one.kind,
         "when": when_said(span, today),
         "repeats": words_of(one.repeat),
+        "free": one.free,
         "changed_days": len(one.days),
         "notes": [*when.pop("notes"), *one.notes],
         "join": join_in(one.description),
@@ -265,7 +267,7 @@ def not_kept(found: Read) -> str | None:
     return " and ".join(said) or None
 
 
-def noted(added: Iterable[Line], same: Iterable[Line], out: Iterable[Line]) -> Iterator[str]:
+def noted(added: Sequence[Line], same: Iterable[Line], out: Iterable[Line]) -> Iterator[str]:
     """All there is to know of one event or another, a line each: a table in a terminal cuts what
     is longer than its column."""
     for line in added:
@@ -277,6 +279,10 @@ def noted(added: Iterable[Line], same: Iterable[Line], out: Iterable[Line]) -> I
     for line in out:
         when = f" ({line['when']})" if line["when"] else ""
         yield f"{line['title']}{when} is left out: it {line['why']}"
+    if free := sum(line["free"] for line in added):  # one line for all: a year has many birthdays
+        takes, them = ("takes", "it") if free == 1 else ("take", "them")
+        yield (f"{free:,} of them {takes} no time, as the file marks {them} as free: the free "
+               f"hours pass over {them}")  # fmt: skip
 
 
 def told(same: Sequence[Line], out: Sequence[Line]) -> tuple[Issue, ...]:

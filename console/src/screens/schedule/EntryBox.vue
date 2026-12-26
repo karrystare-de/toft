@@ -33,7 +33,7 @@ import { isPersonals, titleOf } from '../tasks/tasks'
 import { putBack, quoted, remove, saidOfChange, saidOfNew, saidOfSeries, type Scope, sentence } from './changes'
 import { commandOf } from './command'
 import { aboutOf, type Fields, fieldsOf, paramsOf, textsOf, typedDay, whenOf, withTexts } from './fields'
-import { fixedAt, MEANS, NAMES } from './schedule'
+import { fixedAt, MEANS, NAMES, noTime } from './schedule'
 import { type Changed, KINDS, type Reading, type Whole } from './shapes'
 import WhichOnes from './WhichOnes.vue'
 import { askWhole, isSameDay } from './whole'
@@ -72,7 +72,7 @@ const { failure, now: look } = usePoll<Whole | null>({
   key: () => day.value,
   own: 'failure',
 })
-const NEW: Fields = { title: '', kind: 'meeting', day: typedDay(props.today), at: '09:00', length: '1 h', all_day: false, repeat: '', about: [], description: '' }
+const NEW: Fields = { title: '', kind: 'meeting', day: typedDay(props.today), at: '09:00', length: '1 h', all_day: false, free: false, repeat: '', about: [], description: '' }
 /** What the fields say while nothing is typed; none of a new one is kept yet. */
 const opened = shallowRef<Fields | null>(props.id ? null : { ...NEW, ...props.begins })
 const form = reactive<Fields>({ ...NEW, ...props.begins })
@@ -315,7 +315,7 @@ const own = computed(() => found.value?.days ?? [])
       </div>
       <dl>
         <dt>What</dt><dd>{{ NAMES[found.kind] }}</dd>
-        <dt>When</dt><dd>{{ found.when }}<template v-if="found.clock"> ({{ found.clock_at }} in {{ visible(found.clock) }})</template></dd>
+        <dt>When</dt><dd>{{ found.when }}<template v-if="found.clock"> ({{ found.clock_at }} in {{ visible(found.clock) }})</template><template v-if="noTime(found)">, {{ noTime(found) }}</template></dd>
         <template v-if="found.repeats"><dt>Repeats</dt><dd>{{ found.repeats }}</dd></template>
         <template v-if="found.links.length"><dt>Links</dt><dd><template v-for="link in found.links" :key="link.link_id"><RouterLink :to="endOf(level, link)">{{ visible(link.name || link.id) }}</RouterLink>{{ ' ' }}</template></dd></template>
       </dl>
@@ -346,6 +346,7 @@ const own = computed(() => found.value?.days ?? [])
         </label>
         <label class="check entry-whole"><input type="checkbox" :checked="form.all_day" @change="wholeDays(($event.target as HTMLInputElement).checked)">all day</label>
       </div>
+      <label v-if="form.kind !== 'deadline'" class="check entry-free"><input v-model="form.free" type="checkbox">takes no time<span class="muted small">, as a birthday: the free hours pass over it</span></label>
       <div class="small" role="status">
         <div v-if="wrong" class="problem"><SaidWords :text="[wrong.message, wrong.hint].filter(Boolean).join('. ')" /></div>
         <template v-else-if="reads">

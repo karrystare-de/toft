@@ -12,6 +12,8 @@ export interface Fields {
   at: string
   length: string
   all_day: boolean
+  /** It takes no time. */
+  free: boolean
   repeat: string
   /** What it is linked to as being about, by id. */
   about: string[]
@@ -19,7 +21,7 @@ export interface Fields {
 }
 export type Params = Record<string, unknown>
 /** What says when an entry is: what the server reads while it is typed. */
-const WHEN = ['kind', 'day', 'at', 'length', 'all_day', 'repeat'] as const
+const WHEN = ['kind', 'day', 'at', 'length', 'all_day', 'free', 'repeat'] as const
 
 /** A day as the form has it, with its year: it reads the same tomorrow. */
 export const typedDay = (day: string): string => `${monthDay(day, day)} ${day.slice(0, 4)}`
@@ -28,7 +30,7 @@ export const typedDay = (day: string): string => `${monthDay(day, day)} ${day.sl
 export const aboutOf = ({ links }: Pick<Whole, 'links'>): Link[] =>
   links.filter(({ direction, type, status }) => direction === '->' && type === 'related_to' && status !== 'missing')
 export const fieldsOf = (one: Whole): Fields => ({
-  title: one.title, kind: one.kind, day: typedDay(one.day), at: one.at ?? '', length: one.length ?? '', all_day: one.all_day, repeat: one.repeat ?? '',
+  title: one.title, kind: one.kind, day: typedDay(one.day), at: one.at ?? '', length: one.length ?? '', all_day: one.all_day, free: one.free, repeat: one.repeat ?? '',
   about: aboutOf(one).map(({ id }) => id), description: one.description,
 })
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
@@ -49,6 +51,7 @@ export function paramsOf(now: Fields, was: Fields | null): Params {
   // says that it is missing, where leaving it out would keep what it was
   const isOther = isNew('length') || was?.all_day !== now.all_day || (was.kind === 'deadline')
   if (lasts && isOther && (timed || now.length.trim())) said.length = now.length.trim()
+  if (lasts && isNew('free') && (was || now.free)) said.free = now.free
   if (isNew('repeat') && (was || now.repeat)) said.repeat = now.repeat || 'none'
   if (isNew('about') && (was || now.about.length)) said.about = now.about
   if (isNew('description') && (was || now.description)) said.description = now.description
@@ -68,6 +71,6 @@ export function textsOf(said: Params, now: Fields, which: { on?: string; every?:
 /** `was` with what a draft says in place of it. */
 export function withTexts(was: Fields, texts: Texts): Fields {
   const all: Record<string, unknown> = { ...was }
-  for (const [name, text] of Object.entries(texts)) if (name in was) all[name] = name === 'all_day' ? text === 'yes' : text
+  for (const [name, text] of Object.entries(texts)) if (name in was) all[name] = typeof all[name] === 'boolean' ? text === 'yes' : text
   return all as unknown as Fields
 }

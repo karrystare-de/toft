@@ -604,6 +604,40 @@ describe('the form of an entry', () => {
     await page.press('Ctrl+Enter')
     expect(bodies(page, '/create')).toEqual([{ title: 'Tax return', kind: 'deadline', day: '2027-03-28', all_day: true }]) // the day that was read
   })
+  it('says that an entry takes no time, and asks what is on beside it then', async () => {
+    const page = await open(WEEK, SCHEDULED)
+    await page.click(page.button('New entry…'))
+    await page.fill('What', 'Lunch is served')
+    await page.click(page.the('.entry-free input', ''))
+    await later(200)
+    expect(bodies(page, '/read').at(-1)).toMatchObject({ free: true })
+    expect(page.the('.entry-command code', '').textContent).toContain('--free')
+    await page.press('Ctrl+Enter')
+    expect(bodies(page, '/create')).toEqual([expect.objectContaining({ title: 'Lunch is served', free: true })])
+    // a deadline takes none anyway: there is nothing to tick, and nothing is sent of it
+    await page.click(page.button('New entry…'))
+    await page.fill('What', 'Tax return')
+    await page.click(page.the('.entry-free input', ''))
+    await page.click(page.the('.entry-form button', 'deadline'))
+    expect(page.all('.entry-free')).toEqual([])
+    await later(200)
+    await page.press('Ctrl+Enter')
+    expect(bodies(page, '/create')[1]).not.toHaveProperty('free')
+  })
+  const ticked = (page: ShownPage) => (page.the('.entry-free input', '') as HTMLInputElement).checked
+  it('gives one day of a series its time again', async () => {
+    const free = { ...entryOf('day'), free: true }
+    const page = await open(ENTRY, { ...SCHEDULED, [`${AT}/${REVIEW}`]: free })
+    expect(ticked(page)).toBe(true)
+    await page.click(page.the('.entry-free input', ''))
+    await later(2000)
+    await page.press('Escape')
+    await page.click(entry(page, 'Grants review')) // what was typed is there again, a tick too
+    expect(ticked(page)).toBe(false)
+    await later(600) // a box takes no yes before it could be read
+    await page.press('Ctrl+Enter')
+    expect(bodies(page, '/update')).toEqual([{ free: false, on: '2026-12-24T14:30', seen: free.edit }])
+  })
   it('keeps what was typed after Esc, and has it again', async () => {
     const page = await open(WEEK, SCHEDULED)
     await page.click(page.button('New entry…'))
@@ -754,6 +788,7 @@ describe('a calendar file', () => {
     expect(box).toContain('Would be added · 2')
     expect(box).toContain('Kick-off with <b>Contoso</b> meetinghttps://meet.example/kick-off')
     expect(box).toContain('Mon 11 Jan 2027 09:00-09:30 (08:00 in UTC, which it goes by), every Mon, 3 times')
+    expect(box).toContain('Tue 12 Jan 2027, all day, takes no time')
     expect(box).toContain('Here already, left as they are · 1Audit')
     expect(box).toContain('The file says Thu 14 Jan 2027 10:00-11:00.')
     expect(box).toContain('Left out · 1')

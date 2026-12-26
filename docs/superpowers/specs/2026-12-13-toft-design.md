@@ -9930,7 +9930,11 @@ starts that time again *(owner, ticket 56)*.
     **Time is set aside** for one by a time block that is about it and is not over. "Due with no time
     set aside" lists the tasks of this week and those that are late; not those that wait for someone,
     nor subtasks. Free hours count the meetings and time blocks of both levels; a deadline takes no
-    time, and an entry of whole days takes its days.
+    time, and an entry of whole days takes its days. **An entry may take no time** (`free`), as a
+    birthday or a holiday: the free hours and "at the same time as" pass over it. It is a tick in the
+    form, `--free` in a terminal, of one day of a series too, and is drawn white. An import takes it
+    from the file: Outlook's own word for it (*Free*, *Working elsewhere*) where there is one, and
+    `TRANSP` else. Most whole days are marked so, and each took its day from the free hours before.
   - **Personal's entries show in a tenant's week,** to be read, with a tick on the page that hides them.
     Global asks each level only how many there are this week.
   - **The plugin's catalog is new**, and no other one gets a new version for it. With 300 entries and 50

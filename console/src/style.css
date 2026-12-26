@@ -1390,6 +1390,7 @@ aside.sort-card { position: sticky; top: calc(var(--header, 53px) + 12px); width
 .entry-link.is-time_block { border-color: #c4e4cf; border-left-color: var(--good); background: #e5f4ea; color: #14492a; }
 .entry-link.is-deadline { border-color: #f6cfcb; border-left-color: var(--bad); background: #fdecec; color: #7a1a12; }
 .entry-link.is-personals { border-color: #dcd3f2; border-left-color: #7a4fc8; background: #f3f0fa; color: #3b2a6b; }
+.entry-link.is-free { background: var(--white); }
 .entry-link.is-task { border: 1px dashed #8e9095; background: var(--white); color: var(--ink); cursor: pointer; }
 .entry-link.is-task.is-late { border-color: var(--bad); color: var(--bad); }
 .entry-link.is-held { outline: 2px solid var(--accent); box-shadow: 0 8px 20px rgb(44 91 216 / .25); }

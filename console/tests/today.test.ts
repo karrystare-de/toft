@@ -378,7 +378,7 @@ describe('the schedule', () => {
     const page = await show()
     const told = [...card(page, SCHEDULE).querySelectorAll('.day-row')].map((row) => [...row.querySelectorAll('.day-when, a, .pill, .muted')].map((one) => one.textContent))
     expect(told).toEqual([
-      ['all day', 'Fair'], ['09:15–09:30', 'Stand-up', 'over', '15 min · every Tue'], ['11:45–12:30', 'DBA <b>review</b>', 'on now', '45 min'], ['14:00–15:00', 'Call the bank', 'next', '1 h'],
+      ['all day', 'Fair', 'takes no time'], ['09:15–09:30', 'Stand-up', 'over', '15 min · every Tue'], ['11:45–12:30', 'DBA <b>review</b>', 'on now', '45 min'], ['14:00–15:00', 'Call the bank', 'next', '1 h'],
       ['15:30–17:30', 'Focus', 'time block · 2 h'], ['17:00', 'Close the quarter', 'deadline'], ['from 22:00', 'Load window', 'time block · 9 h'],
     ])
     expect(said(page, SCHEDULE)).toContain('7 entries')

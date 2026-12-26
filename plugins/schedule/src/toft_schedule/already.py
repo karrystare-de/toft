@@ -46,7 +46,8 @@ class Known:
 def days_of(entry: str, days: Iterable[ChangedDay]) -> list[DayRow]:
     return [
         DayRow(entry=entry, day=str(one.day), gone=int(one.gone), title=one.title, kind=one.kind,
-               description=one.description, **({} if one.time is None else timed(one.time)))
+               free=None if one.free is None else int(one.free), description=one.description,
+               **({} if one.time is None else timed(one.time)))
         for one in days
     ]  # fmt: skip
 
@@ -90,6 +91,8 @@ def other_in_file(one: Found | LeftOut, its: Known, here: ZoneInfo, today: date)
         when = when_said(one.time.span(here), today)
         words = words_of(one.repeat) or ("once" if its.row.repeat else None)
         says.append(f"the file says {when}" + (f", {words}" if words else ""))
+    if one.free != its.row.free:
+        says.append(f"it takes {'no' if one.free else 'its'} time in the file")
     theirs = {day.day: day for day in days_of(its.row.id, one.days)}
     ours = {day.day: day for day in its.days}
     other = [day for day in sorted({*theirs, *ours}) if theirs.get(day) != ours.get(day)]
@@ -146,7 +149,7 @@ def day_of_series(one: Found | LeftOut, series: Known, here: ZoneInfo, today: da
     if change is None and not falls_on(row, key):
         add = "" if isinstance(one, LeftOut) else (
             ". To have it here by itself: toft schedule create TITLE"
-            f"{_flags(one.time, None, here)}")  # fmt: skip
+            f"{_flags(one, None, here)}")  # fmt: skip
         return out(f"is here, and not on {day}{add}")
     ref, gone = row.time.on(key).start, change is not None and bool(change.gone)
     if isinstance(one, LeftOut):
@@ -160,9 +163,12 @@ def day_of_series(one: Found | LeftOut, series: Known, here: ZoneInfo, today: da
     now = occurrence(row, key, here, change)
     title = (change and change.title) or series.title
     words = "".join(f"; {said}" for said in _other_words(one, title, now.description))
+    call = f"toft schedule update {row.id} --on {ref}{_flags(one, now, here)}"
     if one.time.span(here) == now.span:
-        return out(f"is here, and has {day} so already{words}")
-    call = f"toft schedule update {row.id} --on {ref}{_flags(one.time, now, here)}"
+        if one.free == now.free:
+            return out(f"is here, and has {day} so already{words}")
+        takes = "no time in the file, and does" if one.free else "its time in the file, and none"
+        return out(f"is here: {day} takes {takes} here: {call}{words}")
     return out(f"is here: {day} is {there} in the file and {_when_on(now.time, day, here, today)} "
                f"here: {call}{words}")  # fmt: skip
 
@@ -172,9 +178,10 @@ def _when_on(time: Time, day: str, here: ZoneInfo, today: date) -> str:
     return when_said(time.span(here), today).removeprefix(day).lstrip(", ")
 
 
-def _flags(time: Time, now: Occurrence | None, here: ZoneInfo) -> str:
-    """What a call says to put an entry that is `now` (None: a new one) at `time`. Its title is
-    never in it: the words of a file belong into no command."""
+def _flags(one: Found, now: Occurrence | None, here: ZoneInfo) -> str:
+    """What a call says to put an entry that is `now` (None: a new one) where the file has it. Its
+    title is never in it: the words of a file belong into no command."""
+    time = one.time
     to, was = time.span(here), None if now is None else now.span
     flags = []
     if now is None or bool(time.length) != bool(now.time.length):
@@ -191,6 +198,8 @@ def _flags(time: Time, now: Occurrence | None, here: ZoneInfo) -> str:
     same = now is not None and (now.time.length, was and was.all_day) == (time.length, to.all_day)
     if time.length and not same:
         flags.append(f'--length "{length_text(time.length, all_day=to.all_day)}"')
+    if one.free != (now is not None and now.free):
+        flags.append("--free" if one.free else "--no-free")
     return "".join(f" {flag}" for flag in flags)
 
 

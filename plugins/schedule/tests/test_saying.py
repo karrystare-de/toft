@@ -104,6 +104,16 @@ def test_what_is_on_at_the_same_time_is_named(s, personal):
     assert read(s, day="24 Dec", at="16:15", length="1 h")["beside"] == []
 
 
+def test_what_takes_no_time_is_at_nobody_s_time(s):
+    new(s, "Lunch is served", at="14:00", length="2 h", free=True)
+    id_ = new(s, "Standup", at="14:30")
+    typed = {"day": "24 Dec", "at": "14:30", "length": "1 h"}
+    assert [one["title"] for one in read(s, **typed)["beside"]] == ["Standup"]
+    assert read(s, **typed, free=True)["beside"] == []
+    new(s, "Beside it", at="14:45")
+    assert read(s, entry=id_)["beside"] != [] and read(s, entry=id_, free=True)["beside"] == []
+
+
 def test_what_a_change_would_make_of_an_entry(s):
     id_ = new(s)
     said = read(s, entry=id_, at="15:00")

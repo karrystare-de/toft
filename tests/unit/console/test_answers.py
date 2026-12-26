@@ -1776,6 +1776,7 @@ END:VEVENT\r
 BEGIN:VEVENT\r
 UID:day\r
 DTSTART;VALUE=DATE:20270112\r
+TRANSP:TRANSPARENT\r
 SUMMARY:Office closed\r
 END:VEVENT\r
 %sBEGIN:VEVENT\r
@@ -1938,7 +1939,7 @@ def today_of(browser: Browser, start_job, monkeypatch: pytest.MonkeyPatch) -> di
         entry("Call the bank", "14:00", length="1 h", description="https://meet.example/j/9")
         entry("Focus", "15:30", length="2 h", kind="time_block")
         entry("Close the quarter", "17:00", kind="deadline")
-        entry("Fair", None, all_day=True)
+        entry("Fair", None, all_day=True, free=True)
         entry("Load window", "22:00", length="9 h", kind="time_block")
         do("runs.preset_save", name="scopes", operation="storage.list", params={})
         do("runs.preset_run", name="scopes")

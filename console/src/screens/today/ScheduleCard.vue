@@ -12,7 +12,7 @@ import { visible } from '../../text'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
 import { joinAt, sentence } from '../schedule/changes'
-import { keyOf, NAMES } from '../schedule/schedule'
+import { keyOf, NAMES, noTime } from '../schedule/schedule'
 import { isPersonals, many, titleOf } from '../tasks/tasks'
 import PartCard from './PartCard.vue'
 import type { Part } from './parts'
@@ -34,7 +34,7 @@ const shown = computed(() => {
 const later = computed(() => shown.value.find((one) => one.at !== null && !['over', 'on now'].includes(one.state ?? '')))
 const time = computed(() => props.part.is?.now.slice(11, 16))
 const about = (one: Scheduled) => [
-  one.kind !== 'meeting' && NAMES[one.kind], (one.at !== null || one.last_day !== one.day) && one.length, one.repeats, one.clock && `${one.clock_at} in ${visible(one.clock)}`,
+  one.kind !== 'meeting' && NAMES[one.kind], (one.at !== null || one.last_day !== one.day) && one.length, noTime(one), one.repeats, one.clock && `${one.clock_at} in ${visible(one.clock)}`,
 ].filter(Boolean).join(' · ')
 
 const joins = inRow('join')

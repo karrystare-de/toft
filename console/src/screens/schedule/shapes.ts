@@ -28,6 +28,8 @@ interface Known extends When {
   id: string
   title: string
   kind: Kind
+  /** It takes no time, as a birthday: the free hours pass over it. */
+  free: boolean
   repeats: string | null
   /** It is on several days, each of which can be changed alone: it repeats, or a day that was changed
    * by itself when it did is still there. */
@@ -98,7 +100,7 @@ export interface Brought {
   out: number
   /** How many are left out as they are over (`since`). */
   earlier: number
-  added: (Event & { kind: Kind; repeats: string | null; changed_days: number; notes: string[]; join: string | null; key: string; id: string | null; clock: string | null; clock_at: string | null })[]
+  added: (Event & { kind: Kind; free: boolean; repeats: string | null; changed_days: number; notes: string[]; join: string | null; key: string; id: string | null; clock: string | null; clock_at: string | null })[]
   here: (Event & { repeats: string | null; file: string | null; id: string; removed: boolean; differs: boolean })[]
   left_out: (Event & { why: string })[]
   not_kept: string | null

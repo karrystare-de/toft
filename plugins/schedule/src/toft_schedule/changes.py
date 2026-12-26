@@ -289,8 +289,8 @@ class Create(ScheduleChange):
         try:
             making.begin([title])
             id_ = making.one(title)
-            row = EntryRow(id=id_, kind=p.kind, description=description, edit=request.run_id,
-                           **row_of(time, rule))  # fmt: skip
+            row = EntryRow(id=id_, kind=p.kind, free=int(p.free), description=description,
+                           edit=request.run_id, **row_of(time, rule))  # fmt: skip
             if targets:  # they go with the artifact, if that is taken back
                 making.relink([{"source": id_, "type": ABOUT, "target": to} for to in targets], [])
             marks = its.marks([id_])
@@ -301,7 +301,8 @@ class Create(ScheduleChange):
             making.take_back()
             raise
         found = occurrence(row, time.day, here)
-        report = {"id": id_, "title": title, "kind": p.kind, **said(found, here, today)}
+        report = {"id": id_, "title": title, "kind": p.kind, "free": p.free,
+                  **said(found, here, today)}  # fmt: skip
         report |= {"repeats": words_of(row.repeat), **undo_id(journal, request)}
         report["notes"] += rule_notes(row)
         return Outcome(report=report, artifacts=(id_,))
@@ -360,8 +361,8 @@ class Update(ScheduleChange):
 
     def on_handle(self, request: Request[UpdateParams]) -> Outcome:
         p, its, here, today = request.params, self.entries, clock.zone(), clock.today()
-        given = [name for name in ("title", "kind", "day", "at", "length", "all_day", "repeat",
-                                   "clock", "about", "description")
+        given = [name for name in ("title", "kind", "day", "at", "length", "all_day", "free",
+                                   "repeat", "clock", "about", "description")
                  if getattr(p, name) is not None]  # fmt: skip
         if not given:
             raise invalid(
@@ -421,6 +422,7 @@ class Update(ScheduleChange):
             "id": entry.id,
             "title": (own.title if at.one and own else None) or title or entry.title,
             "kind": found.kind,
+            "free": found.free,
             **said(found, here, today),
             "repeats": words_of(now.repeat),
             "changed": changed,
@@ -452,7 +454,7 @@ def one_day(
     """That day of the series with what is its own from now on. What is as the series says is not
     its own, and follows the series."""
     row, was = entry.whole, found.change or DayRow(entry=entry.id, day=str(found.key))
-    kind = p.kind or found.kind
+    kind, free = p.kind or found.kind, found.free if p.free is None else p.free
     time = time_of(p, kind, found.time, here, today)
     series = row.time.on(found.key)
     title = was.title if title is None else title if title != entry.title else None
@@ -464,7 +466,8 @@ def one_day(
     follows = time == series and falls_on(row, found.key)
     own: dict[str, Any] = {} if follows else timed(time)
     new = DayRow(entry=entry.id, day=str(found.key), title=title, description=text,
-                 kind=None if kind == row.kind else kind, **own)  # fmt: skip
+                 kind=None if kind == row.kind else kind,
+                 free=None if free == row.free else int(free), **own)  # fmt: skip
     others = tuple(day for day in entry.days if day.day != new.day)
     return Change({}, (*others, new) if new.own else others, found.key)
 
@@ -502,6 +505,8 @@ def every_one(
     columns = {"kind": kind, **row_of(first, rule)}
     if text is not None:
         columns["description"] = text
+    if p.free is not None:
+        columns["free"] = int(p.free)
     shift = to.day - found.key
     shown = first.day if p.repeat is not None else found.key + shift
     said = p.day is not None and p.on is None and is_series(row, entry.days)

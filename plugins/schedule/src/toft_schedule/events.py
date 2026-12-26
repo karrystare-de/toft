@@ -47,6 +47,7 @@ _LASTS = re.compile(
 )
 # where an address to join by is written, by those that keep it apart from the text
 _JOIN = ("CONFERENCE", "X-GOOGLE-CONFERENCE", "X-MICROSOFT-SKYPETEAMSMEETINGURL")
+_OUTLOOKS = ("FREE", "WORKINGELSEWHERE", "TENTATIVE", "BUSY", "OOF")  # what one shows a time as
 _NOT_AN_INVITATION = {
     "REPLY": "is a guest's answer to an invitation, and no invitation",
     "COUNTER": "proposes another time, and changes none",
@@ -65,6 +66,7 @@ class ChangedDay:
     title: str | None = None
     kind: str | None = None
     time: Time | None = None
+    free: bool | None = None
     description: str | None = None
 
 
@@ -76,6 +78,7 @@ class Found:
     title: str
     kind: str
     time: Time
+    free: bool = False  # it takes no time, by the file
     repeat: str | None = None
     description: str = ""
     days: tuple[ChangedDay, ...] = ()
@@ -495,8 +498,8 @@ def _entry(uid: str, event: _Event, start: _Moment, timed: _Timed, of_days: list
     if line is not None:
         rule, more = _rule(event, line, start, time)
         repeat, notes = rule.text, [*notes, *more]
-    found = Found(uid=uid, title=title, kind=kind, time=time, repeat=repeat, description=text,
-                  notes=tuple(notes))  # fmt: skip
+    found = Found(uid=uid, title=title, kind=kind, time=time, free=_free(block, time),
+                  repeat=repeat, description=text, notes=tuple(notes))  # fmt: skip
     taken = any(line.value.strip() for line in block.all("EXDATE"))
     if (of_days or taken) and repeat is None:
         raise NotKept("has days that are changed or taken out, and doesn't repeat")
@@ -654,14 +657,26 @@ def _changed_day(found: Found, event: _Event, day: date) -> tuple[ChangedDay, li
         timed.time, _title(event.block), _description(event.block),
     )  # fmt: skip
     kind = "time_block" if time.all_day else "meeting" if time.length else "deadline"
+    free = _free(event.block, time)
     changed = ChangedDay(
         day=day,
         title=None if title == found.title else title,
         kind=None if kind == found.kind else kind,
         time=None if time == found.time.on(day) else time,
+        free=None if free == found.free else free,
         description=None if text == found.description else text,
     )
     return changed, [*timed.notes, *of_title, *of_text]
+
+
+def _free(block: Block, time: Time) -> bool:
+    """Whether it takes no time, as a birthday, a holiday and most whole days: a mark of the file's.
+    Outlook has a word of its own, which says more than the standard's; who works elsewhere that day
+    works. One with no length takes none, marked or not."""
+    said = block.word("X-MICROSOFT-CDO-BUSYSTATUS")
+    if said not in _OUTLOOKS:
+        said = "FREE" if block.word("TRANSP") == "TRANSPARENT" else "BUSY"
+    return bool(time.length) and said in ("FREE", "WORKINGELSEWHERE")
 
 
 # -- what it says ---------------------------------------------------------------------------------

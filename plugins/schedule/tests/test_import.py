@@ -352,6 +352,67 @@ def test_a_series_by_a_clock_only_the_file_describes(s, bring, tmp_path):
     assert "no time zone this computer knows has the same time" in left["why"]
 
 
+BUSY = "X-MICROSOFT-CDO-BUSYSTATUS"
+
+
+@pytest.mark.parametrize(
+    ("lines", "free"),
+    [
+        ("", False),
+        ("TRANSP:OPAQUE", False),
+        ("TRANSP:TRANSPARENT", True),  # Google's whole days
+        ("transp:transparent", True),
+        (f"TRANSP:TRANSPARENT\n{BUSY}:FREE", True),  # Outlook's
+        (f"{BUSY}:FREE", True),
+        (f"TRANSP:TRANSPARENT\n{BUSY}:WORKINGELSEWHERE", True),  # one works there
+        (f"TRANSP:OPAQUE\n{BUSY}:OOF", False),
+        (f"TRANSP:TRANSPARENT\n{BUSY}:BUSY", False),  # Outlook goes by its own word
+        (f"TRANSP:TRANSPARENT\n{BUSY}:SOMETHING", True),
+    ],
+)
+def test_what_the_file_marks_as_free_takes_no_time(s, bring, lines, free):
+    line = one(bring, f"DTSTART;VALUE=DATE:20261224\n{lines}")
+    assert (line["free"], show(s, line["id"])["free"]) == (free, free)
+    days = ok(s.dispatch("schedule.free", when="24 Dec"))
+    assert bool(days["free"]) == free
+
+
+def test_how_many_take_no_time_is_told_in_one_line(bring):
+    """A line each would hide what there is to say of the others."""
+    birthday = "DTSTART;VALUE=DATE:20261224\nTRANSP:TRANSPARENT"
+    report = bring(
+        event(birthday),
+        event(birthday, uid="two"),
+        event(DAY, uid="three"),
+        event("DTSTART:20261224T090000Z\nTRANSP:TRANSPARENT", uid="four"),
+        dry_run=True,
+    )
+    assert report["notes"] == (
+        "2 of them take no time, as the file marks them as free: the free hours pass over them"
+    )
+    assert [line["free"] for line in report["added"]] == [True, True, False, False]
+    assert (
+        "1 of them takes no time, as the file marks it as free" in bring(event(birthday))["notes"]
+    )
+
+
+def test_one_day_of_a_series_takes_no_time_in_the_file(s, bring):
+    series = f"{DAY}\nRRULE:FREQ=WEEKLY"
+    of_day = "RECURRENCE-ID;TZID=Europe/Oslo:20261231T143000\n{}\nTRANSP:{}"
+    late = DAY.replace("20261224", "20261231")
+    file = event(series), event(of_day.format(late, "TRANSPARENT"))
+    bring(*file)
+    assert rows("SELECT day, free, start FROM days") == [("2026-12-31", 1, None)]
+    assert bring(*file)["here"][0]["file"] is None
+    bring(
+        event(f"{series}\nTRANSP:TRANSPARENT", uid="two"),
+        event(of_day.format(late, "OPAQUE"), uid="two"),
+    )
+    assert [one["free"] for one in listed(s, "2026-12-24..2026-12-31", title="Grants")] == [
+        False, True, True, False,
+    ]  # fmt: skip
+
+
 def test_the_days_of_a_series_that_are_not_as_the_others(s, bring):
     series = f"{DAY}\nRRULE:FREQ=WEEKLY\nEXDATE;TZID=Europe/Oslo:20261231T143000,20270107T143000"
     early = """RECURRENCE-ID;TZID=Europe/Oslo:20270114T143000
@@ -512,6 +573,15 @@ def test_a_series_of_whole_days_that_ends_at_a_time_keeps_its_last_day(
     assert len(says) == noted and all(
         f"{last} 2027 is taken as its last one" in one for one in says
     )
+
+
+def test_an_event_that_takes_no_time_in_the_file_and_does_here_is_told(s, bring):
+    (line,) = bring(event(DAY))["added"]
+    free = event(f"{DAY}\nTRANSP:TRANSPARENT")
+    assert bring(free)["here"][0]["file"] == "it takes no time in the file"
+    update(s, line["id"], free=True)
+    assert bring(free)["here"][0]["file"] is None
+    assert bring(event(DAY))["here"][0]["file"] == "it takes its time in the file"
 
 
 def test_an_event_that_is_called_off_and_still_here_is_told(s, bring, tmp_path):

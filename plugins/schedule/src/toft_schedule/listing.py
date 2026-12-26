@@ -32,7 +32,7 @@ NAMES = 1_000  # the titles shell completion takes
 COMING = 5  # of the days a series is on next, how many its page shows
 LINE = {
     "day": str, "at": str, "until": str, "title": str, "kind": str, "length": str, "repeats": str,
-    "changed": bool, "level": str, "on": str, "id": str,
+    "free": bool, "changed": bool, "level": str, "on": str, "id": str,
 }  # fmt: skip
 DUE = {"due": str, "title": str, "status": str, "priority": str, "level": str, "id": str}
 
@@ -152,6 +152,7 @@ class Show(ScheduleRead):
             "id": entry.ref,
             "title": (is_one and first.change and first.change.title) or entry.title,
             "kind": first.kind if is_one else row.kind,
+            "free": first.free if is_one else bool(row.free),
             "on": first.ref if is_one else None,
             "changed": is_one and first.change is not None,
             "when": when_said(first.span, today),

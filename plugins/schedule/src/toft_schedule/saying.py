@@ -102,11 +102,12 @@ class Reading(ScheduleRead):
         time = time_of(p, kind, None, here, today)
         with about("repeat"):
             rule = checked_rule(p.repeat, time.day, today) if p.repeat else None
-        return EntryRow(id="", kind=kind, edit="", **row_of(time, rule))
+        return EntryRow(id="", kind=kind, free=int(bool(p.free)), edit="", **row_of(time, rule))
 
     def beside(self, one: Occurrence, is_known: bool) -> list[Line]:
-        """What is on at the same time, personal's too: whole days and deadlines take no hour."""
-        if one.span.all_day or not one.time.length:
+        """What is on at the same time, personal's too: whole days and deadlines take no hour, nor
+        does what is marked so."""
+        if one.span.all_day or not one.time.length or one.free:
             return []
         start, end = (at.astimezone(UTC) for at in (one.span.start, one.span.end))
         its, today = self.entries, clock.today()
@@ -123,7 +124,7 @@ class Reading(ScheduleRead):
                 if is_known and not personal and other.row.id == one.row.id:
                     continue
                 span = other.span
-                if span.all_day or not other.time.length:
+                if span.all_day or not other.time.length or other.free:
                     continue
                 begins = span.start.astimezone(UTC)
                 if begins < end and span.end.astimezone(UTC) > start:
@@ -134,6 +135,7 @@ class Reading(ScheduleRead):
         return [said for _, said in sorted(found, key=lambda each: each[0])[:BESIDE]]
 
 
-_BOTH = ("entry", "on", "every", "kind", "day", "at", "length", "all_day", "repeat", "clock")
+_BOTH = ("entry", "on", "every", "kind", "day", "at", "length", "all_day", "free", "repeat",
+         "clock")  # fmt: skip
 
 HANDLERS = (Reading,)

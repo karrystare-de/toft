@@ -100,6 +100,7 @@ def line_of(one: Occurrence, title: str, here: ZoneInfo) -> Line:
         "kind": one.kind,
         "length": when.pop("length"),
         "repeats": words_of(one.row.repeat),
+        "free": one.free,
         "changed": one.change is not None,
         "on": one.ref,
         **when,

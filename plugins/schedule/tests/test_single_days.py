@@ -37,6 +37,8 @@ def call_in(s, why: str) -> None:
         name = rest.pop(0)
         if name in ("--all-day", "--no-all-day"):
             given["all_day"] = name == "--all-day"
+        elif name in ("--free", "--no-free"):
+            given["free"] = name == "--free"
         elif name.startswith("--"):
             given[name[2:].replace("-", "_")] = rest.pop(0)
         else:
@@ -102,6 +104,24 @@ def test_the_call_makes_that_day_what_the_file_has(s, bring, loans, lines, says,
     (day,) = show(s, loans)["days"]
     assert day["when"] == then
     assert "so already" in left_out(bring, of_day)
+
+
+def test_a_day_that_takes_no_time_in_the_file_is_told_with_the_call(s, bring, loans):
+    same = f"RECURRENCE-ID;{CLOCK}:20270114T143000\nDTSTART;{CLOCK}:20270114T143000\nDURATION:PT45M"
+    free = one_day(f"{same}\nTRANSP:TRANSPARENT")
+    why = left_out(bring, free)
+    assert why == (
+        "is one day of “Weekly loans”, which is here: Thu 14 Jan 2027 takes no time in the file, "
+        f"and does here: toft schedule update {loans} --on 2027-01-14T14:30 --free"
+    )
+    call_in(s, why)
+    assert show(s, loans, on="2027-01-14T14:30")["free"] and "so already" in left_out(bring, free)
+    why = left_out(bring, one_day(same))
+    assert "takes its time in the file, and none here: " in why and why.endswith("--no-free")
+    call_in(s, why)
+    assert "so already" in left_out(bring, one_day(same))
+    moved = left_out(bring, one_day(f"{CHANGED}\nTRANSP:TRANSPARENT"))
+    assert moved.endswith("--at 13:00 --free")
 
 
 def test_whole_days_of_a_series_become_a_time(s, bring):

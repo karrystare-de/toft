@@ -60,7 +60,7 @@ def test_each_change_is_taken_back_whole_one_after_the_other(s, clock):
     chance = random.Random(65)
     entry = new(s, "It", "21 Dec", repeat="daily")
     before, made = [], []
-    for step in range(36):
+    for step in range(44):
         clock.later(seconds=2)
         line = [one for one in listed(s, "2026-12-14..2027-02-28") if one["id"] == entry]
         which = {"every": True}
@@ -69,7 +69,8 @@ def test_each_change_is_taken_back_whole_one_after_the_other(s, clock):
         change = chance.choice(
             [{"title": f"Title {step}"}, {"at": f"{chance.randrange(24)}:15"}, {"day": "26 Dec"},
              {"length": f"{chance.randrange(1, 9)} h"}, {"kind": "time_block"}, {"all_day": True},
-             {"description": f"Text {step}"}, {"repeat": chance.choice(RULES)}, "remove"]
+             {"description": f"Text {step}"}, {"repeat": chance.choice(RULES)},
+             {"free": chance.random() < 0.5}, "remove"]
         )  # fmt: skip
         held = everything()
         if change == "remove":
@@ -95,6 +96,17 @@ def test_a_change_of_something_else_stays(s):
     undo(s, moved)
     shown = show(s, id_)
     assert (shown["title"], shown["at"], shown["description"]) == ("Grants", "14:30", "Room 4")
+
+
+def test_what_takes_no_time_takes_it_again(s, daily):
+    before = everything()
+    free = update(s, daily, every=True, free=True)
+    again = update(s, daily, every=True, free=False)
+    error = refused(s.dispatch("schedule.undo", run_id=free["undo"]), "CHANGED_SINCE")
+    assert "whether it takes time was changed again" in error.message
+    undo(s, again)
+    undo(s, free)
+    assert everything() == before
 
 
 def test_a_later_change_of_the_same_thing_is_not_taken_back(s, daily):

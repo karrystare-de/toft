@@ -37,6 +37,12 @@ class Occurrence:
         return (self.change and self.change.kind) or self.row.kind
 
     @property
+    def free(self) -> bool:
+        """Whether it takes no time, as a birthday."""
+        own = None if self.change is None else self.change.free
+        return bool(self.row.free if own is None else own)
+
+    @property
     def description(self) -> str:
         own = None if self.change is None else self.change.description
         return self.row.description if own is None else own
