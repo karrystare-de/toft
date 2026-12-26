@@ -143,6 +143,85 @@ def test_the_value_after_a_secrets_name_is_redacted(text, said):
     assert redact(text) == said
 
 
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        # never closed, as in a statement that a server refused: to the end of the line
+        ("password='hunter2", "password='<redacted>"),
+        ("SELECT 1 WHERE password='hun ter2", "SELECT 1 WHERE password='<redacted>"),
+        ('a\nPGPASSWORD="hunter2 \r\nb', 'a\nPGPASSWORD="<redacted> \r\nb'),
+        ('{"client_secret": "hunter2', '{"client_secret": "<redacted>'),
+        ("don't say password='hunter2", "don't say password='<redacted>"),
+        ("password=N'hunter2", "password=N'<redacted>"),
+        ("password='" + "k9" * 2500, "password='<redacted>" + "k9" * 452),
+        ("x 'a password=''hunter2 b", "x 'a password=''<redacted>"),
+        # behind a backslash, as JSON and Python write a text in a text
+        (r"WHERE password=\"hunter2\" AND a", r"WHERE password=\"<redacted>\" AND a"),
+        (r"password=\\\"hunter2\\\" x", r"password=\\\"<redacted>\\\" x"),
+        (r"password=\"hunter2", r"password=\"<redacted>"),
+        (
+            json.dumps({"body": json.dumps({"password": "hunter2", "n": 1}), "m": 2}),
+            json.dumps({"body": json.dumps({"password": "<redacted>", "n": 1}), "m": 2}),
+        ),
+        # a quote in the value: two of them in SQL, one behind a backslash elsewhere
+        ("password='hun''ter2' AND a", "password='<redacted>' AND a"),
+        ('{"password": "hun\\"ter2", "n": 1}', '{"password": "<redacted>", "n": 1}'),
+        # two quotes, in a string of SQL, and three in Python
+        (
+            "EXECUTE 'UPDATE t SET password=''hunter2'' WHERE a'",
+            "EXECUTE 'UPDATE t SET password=''<redacted>'' WHERE a'",
+        ),
+        ("password='''hunter2'''", "password='''<redacted>'''"),
+        ('password = """hun\nter2"""\nx = 1', 'password = """<redacted>"""\nx = 1'),
+        # a long one
+        (f'password="{"k9" * 2000}" next', 'password="<redacted>" next'),
+    ],
+)
+def test_a_value_in_quotes_after_a_secrets_name_is_redacted_whole(text, said):
+    assert redact(text) == said
+    if "k9" not in said:
+        assert redact(said) == said
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "print('password: ')",
+        'log("token:", value)',
+        "'token: ' + value",
+        "SELECT 'password=' || pw",
+        "SELECT 'password='||pw",
+        json.dumps({"msg": 'log("token:", value)', "n": 1}),
+        'f("password=\'", pw)',
+        'say "token:" and go',
+        "assert 'password=' in text",
+        "the 'password:' of it",
+        "x = 'password='",
+        "password='",
+        '{"sql": "x = \'password=\'", "n": 1}',
+        json.dumps({"msg": 'it said "password="', "n": 1}),
+        '{"password": "\n',
+    ],
+)
+def test_a_quote_that_opens_no_value_after_a_secrets_name_takes_nothing(text):
+    assert redact(text) == text
+
+
+def test_the_empty_values_of_a_mapping_take_nothing_that_stands_between_them():
+    assert redact("[{'password': ''}, {'password': ''}]") == (
+        "[{'password': '<redacted>'}, {'password': '<redacted>'}]"
+    )
+
+
+@pytest.mark.parametrize("piece", ["password='", "password=' x ", 'password=\\"a ', "password=',"])
+def test_a_text_full_of_opened_quotes_is_read_in_time_that_grows_with_its_length(piece):
+    """The bound is far above what a slow machine needs."""
+    text = piece * (1_000_000 // len(piece))
+    started = time.perf_counter()
+    redact(text)
+    assert time.perf_counter() - started < 5
+
+
 def test_backticks_after_a_name_in_code_take_no_more_than_before():
     said = "the `password=` key of `profiles.toml`"
     assert redact(said) == "the `password=<redacted> key of `profiles.toml`"
@@ -1121,6 +1200,8 @@ def test_a_secret_written_in_pieces_is_scrubbed_whole():
         "| password | hunter2 |",  # a row of a table
         f"GET /back?code={LONG} 200",
         f"assert '{LONG[:12]}...{LONG[-13:-6]}... 1 failed",
+        "WHERE password='hunter2 x\nnext",  # a quote that is never closed
+        r"{\"password\": \"hunter2\"}",
     ],
 )
 def test_what_is_told_by_what_stands_beside_it_is_scrubbed_wherever_the_text_is_cut(text):

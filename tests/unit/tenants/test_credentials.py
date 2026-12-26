@@ -91,6 +91,13 @@ def covered(text: str, *, code: bool = False) -> str:
         ("ALTER USER etl\nIDENTIFIED BY\nsunshine", "ALTER USER etl\nIDENTIFIED BY\n[password]"),
         (f"CREATE LOGIN x WITH PASSWORD = N'{PW}'", "CREATE LOGIN x WITH PASSWORD = N'[password]'"),
         ("SET PASSWORD FOR etl = 'sunshine'", "SET PASSWORD FOR etl = '[password]'"),
+        # a quote that is never closed, one behind a backslash, and one in the value
+        (f"password='{PW}", "password='[password]"),
+        (f"WHERE password='{PW} x\nAND a", "WHERE password='[password]\nAND a"),
+        (f'{{"client_secret": "{PW}', '{"client_secret": "[secret]'),
+        (rf"{{\"password\": \"{PW}\"}}", r"{\"password\": \"[password]\"}"),
+        (f"password='{PW}''{PW}' AND a", "password='[password]' AND a"),
+        (f"password=''{PW}'' AND a", "password=''[password]'' AND a"),
         (f"a\n{KEY}\nb", "a\n[private key]\nb"),
         # two in one line, each with its own place
         (f"password={PW}, token={PW}!", "password=[password], token=[access token]"),

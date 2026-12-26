@@ -4443,7 +4443,8 @@ when it was built (Task 19)").
 through the secret scrubber (`toft.core.redact`): a token, a password or a connection string
 in it is hidden, and so is the password that a statement sets (`ALTER USER a IDENTIFIED BY x`,
 `ALTER ROLE a PASSWORD 'x'`, the login of a database link), in a comment, a string or a statement
-that was refused too *(since 2026-12-26; what history held before stays as it is)*. The half of a
+that was refused too *(since 2026-12-26; what history held before stays as it is)*. A value whose
+quote is never closed (`password='x`) is hidden to the end of its line. The half of a
 statement (`identified by tiger` alone) reads as English, and stays. A value it quotes
 (`WHERE customer = 'ACME'`) is kept with it. What the run keeps of a refusal is toft's own: the
 line, the column and the name that is wrong, and none of DuckDB's words *(ticket 121)*.
