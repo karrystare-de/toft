@@ -73,7 +73,9 @@ export function onKey(act: Act, run: Run, more: Omit<Bound, 'act' | 'run'> = {})
   return () => {
     const at = bound.indexOf(one)
     if (at >= 0) bound.splice(at, 1)
-    if (!bound.length) window.removeEventListener('keydown', pressed)
+    if (bound.length) return
+    window.removeEventListener('keydown', pressed)
+    unheard = -Infinity
   }
 }
 
@@ -247,6 +249,7 @@ function pressed(event: KeyboardEvent): void {
     matches(event, keysOf(one)) && (one.inWord || !event.isComposing) && above(one) >= under && (one.enabled?.() ?? true) && (one.view?.here?.() ?? true))
   const [first, ...others] = able
   if (!first) {
+    if (event.key.length === 1 && !event.ctrlKey && !event.altKey && !event.metaKey && !isTyping()) unheard = performance.now()
     // a page that saves with it can't now: the browser would save the page itself as a file
     if (matches(event, ACTS.keepVersion) && bound.some((one) => one.act === 'keepVersion')) event.preventDefault()
     return
@@ -260,6 +263,9 @@ function pressed(event: KeyboardEvent): void {
   found.run()
 }
 let byKey: Element | null = null // the button that a key presses now
+let unheard = -Infinity
+/** When a letter was last typed that nothing took: a text that is still loading, say, was meant. */
+export const unheardAt = (): number => unheard
 
 /** What opens a dialog now, which has the focus back as that goes: what has it, or the button whose
  * key was pressed while nothing had it. */

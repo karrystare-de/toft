@@ -78,6 +78,11 @@ def draft(asked: Action) -> Report:
     return done
 
 
+def place(asked: Action) -> Report:
+    """Keep where its cursor is, for the next time its page opens."""
+    return asked.do("docs.place", id=asked.path["id"], **asked.given)
+
+
 def aside(asked: Action) -> Report:
     """Keep a text as a version, before the one the document has."""
     return _aside(asked, asked.given.get("text"))
@@ -218,6 +223,7 @@ ROUTES = (
         body=BODY,
     ),
     Route("POST", "documents/{id}/draft", draft, takes=WRITING, body=BODY),
+    Route("POST", "documents/{id}/place", place, takes=("line", "letter")),
     Route("POST", "documents/{id}/follow", follow, takes=("target",)),
     Route("POST", "documents/{id}/shown", shown, takes=("links",)),
     Route("POST", "documents/{id}/aside", aside, takes=("text",), body=BODY),

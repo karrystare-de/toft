@@ -9,13 +9,16 @@ import type { Editor, Place } from '../../editor/editor'
 import type { Known } from '../../editor/embeds'
 import type { Spot } from '../../editor/files'
 import { openWhenLoaded } from '../../editor/load'
-import { useKey, usePartKeys } from '../../keys'
+import type { Spot as Cursor } from '../../editor/starts'
+import { unheardAt, useKey, usePartKeys } from '../../keys'
 import { lazily } from '../../lazy'
+import { MOMENT } from '../../moment'
 import { attempt, tell } from '../../notices'
 import { visible } from '../../text'
 import { useKept } from '../../visits'
 import type { Bringing } from './bringing'
 import type { Keeper } from './keeper'
+import { placeKept, usePlace } from './places'
 
 const props = defineProps<{
   keeper: Keeper
@@ -23,8 +26,12 @@ const props = defineProps<{
   readOnly: boolean
   /** Why it is read-only, in words. */
   fixed?: string | null
+  /** Whether it was just made: the cursor goes into it from wherever it is. */
   first: boolean
   heading?: string | null
+  /** Where its cursor was last, as the server says it; and whether it is today's log. */
+  kept?: Cursor | null
+  log?: boolean
 }>()
 const emit = defineEmits<{ follow: [target: string | null] }>()
 const box = useTemplateRef('box')
@@ -34,6 +41,7 @@ const open = ref(false)
 const place = shallowRef<Place | null>(null)
 useKept('place', place)
 let editor: Editor | null = null
+const moved = usePlace(() => props.keeper, () => (props.readOnly ? null : editor?.spot() ?? null))
 // the library's part of a text, which the pages without one don't wait for
 const InText = lazily(async () => (await import('./InText.vue')).default, 'the files in the text')
 const sight = shallowRef<string[]>([])
@@ -60,7 +68,7 @@ onMounted(async () => {
   try {
     editor = await openWhenLoaded(() => box.value && {
       box: box.value, text: props.keeper.text(), name: `Text of ${props.title}`, readOnly: props.readOnly,
-      place: place.value ?? undefined, typed() { props.keeper.typed(); leftOut.value = editor?.leftOut() ?? null },
+      place: place.value ?? undefined, start: { kept: placeKept(props.keeper.level, props.keeper.id, props.kept), log: props.log }, moved, typed() { props.keeper.typed(); leftOut.value = editor?.leftOut() ?? null },
       untaken: props.keeper.missed, follow: (target) => emit('follow', target),
       sees: (links) => { sight.value = links },
       takes: (brought, spot, how) => { given.value = [...given.value, { ...brought, spot, how }] },
@@ -76,9 +84,26 @@ onMounted(async () => {
   leftOut.value = editor.leftOut()
   open.value = true
   await nextTick() // what is not shown yet takes no focus
-  if (props.first) editor?.focus()
   if (props.heading) goTo(props.heading)
+  if (props.first || props.heading) editor?.arrive()
+  else if (!props.readOnly) await comeIn()
 })
+/** Whether the reader went to this page and is still at its start: a link that the page was left by, a
+ * box that opened meanwhile and the page beside keep the focus. */
+function isAtStart(): boolean {
+  const at = document.activeElement
+  if (!box.value) return false // it was left meanwhile
+  return at && at !== document.body ? at.contains(box.value) : !box.value.closest('.beside-page')
+}
+/** Letters that were typed before the text was there went nowhere, and the rest of them doesn't go
+ * into it alone: it waits until nobody types. */
+async function comeIn(): Promise<void> {
+  for (let left = 1; left > 0;) {
+    left = unheardAt() + MOMENT - performance.now()
+    if (left > 0) await new Promise((over) => setTimeout(over, left))
+  }
+  if (isAtStart()) editor?.arrive()
+}
 onBeforeUnmount(() => {
   props.keeper.leave()
   const [name, ...more] = waiting.value

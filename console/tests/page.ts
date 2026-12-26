@@ -352,19 +352,6 @@ export class ShownPage {
 const { error: say } = nodes
 nodes.error = (...what: unknown[]) => { if (!String(what[0]).includes('Iframe page loading is disabled')) say.apply(nodes, what) }
 
-// A shadow root has no active element while the focus is in another one's; happy-dom throws.
-const active = Object.getOwnPropertyDescriptor(ShadowRoot.prototype, 'activeElement')
-Object.defineProperty(ShadowRoot.prototype, 'activeElement', {
-  configurable: true,
-  get(this: ShadowRoot): unknown {
-    try {
-      return active?.get?.call(this) ?? null
-    } catch {
-      return null
-    }
-  },
-})
-
 // A browser gives nothing the focus that is not shown; happy-dom would.
 const focus = HTMLElement.prototype.focus
 HTMLElement.prototype.focus = function (this: HTMLElement, options?: FocusOptions) {

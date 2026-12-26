@@ -51,6 +51,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.list` | main | S0 | List the documents, the last changed first: the tenant's and, from a tenant, personal's. |
 | `docs.name_version` | main | S1 | Give one of a document's versions a name, or another one than it has. |
 | `docs.new` | main | S1 | Write a new document: a note from its template, or any other kind, or your own text. |
+| `docs.place` | main | S1 | Keep where the cursor of a document is, so that its page opens there the next time. |
 | `docs.rename` | main | S1 | Give a document another title, and write it in the other documents that name this one. |
 | `docs.restore` | main | S1 | Bring a document back from the trash, its text and every version, within 30 days. |
 | `docs.save` | main | S1 | Keep a document's draft as a version, or a text, a file's or an earlier version's. |

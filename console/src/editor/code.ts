@@ -6,18 +6,19 @@ import { type Command, type EditorView, WidgetType } from '@codemirror/view'
 import type { Parser, SyntaxNode } from '@lezer/common'
 import { tags } from '@lezer/highlight'
 import { parseCode } from '@lezer/markdown'
+import { fromConsole } from '../recognise'
 import { textOf } from './exact'
 import { piecesOf } from './sql'
 
 type Mode = Parameters<typeof StreamLanguage.define>[0]
-const python = async () => (await import('@codemirror/legacy-modes/mode/python')).python as Mode
-const json = async () => (await import('@codemirror/legacy-modes/mode/javascript')).json as Mode
-const javascript = async () => (await import('@codemirror/legacy-modes/mode/javascript')).javascript as Mode
-const typescript = async () => (await import('@codemirror/legacy-modes/mode/javascript')).typescript as Mode
-const yaml = async () => (await import('@codemirror/legacy-modes/mode/yaml')).yaml as Mode
-const toml = async () => (await import('@codemirror/legacy-modes/mode/toml')).toml as Mode
-const shell = async () => (await import('@codemirror/legacy-modes/mode/shell')).shell as Mode
-const powershell = async () => (await import('@codemirror/legacy-modes/mode/powershell')).powerShell as Mode
+const python = async () => (await fromConsole(() => import('@codemirror/legacy-modes/mode/python'))).python as Mode
+const json = async () => (await fromConsole(() => import('@codemirror/legacy-modes/mode/javascript'))).json as Mode
+const javascript = async () => (await fromConsole(() => import('@codemirror/legacy-modes/mode/javascript'))).javascript as Mode
+const typescript = async () => (await fromConsole(() => import('@codemirror/legacy-modes/mode/javascript'))).typescript as Mode
+const yaml = async () => (await fromConsole(() => import('@codemirror/legacy-modes/mode/yaml'))).yaml as Mode
+const toml = async () => (await fromConsole(() => import('@codemirror/legacy-modes/mode/toml'))).toml as Mode
+const shell = async () => (await fromConsole(() => import('@codemirror/legacy-modes/mode/shell'))).shell as Mode
+const powershell = async () => (await fromConsole(() => import('@codemirror/legacy-modes/mode/powershell'))).powerShell as Mode
 /** By the word behind the fence. SQL is read as in a query (`sql.ts`). */
 const MODES = new Map(Object.entries<() => Promise<Mode>>({
   python, py: python, json, javascript, js: javascript, typescript, ts: typescript, yaml, yml: yaml, toml,

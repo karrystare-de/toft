@@ -1,6 +1,7 @@
 // A key that is held writes nothing in a text it was not pressed in (`held.ts`). `¦` is the cursor.
 import type { EditorView } from '@codemirror/view'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
+import { arrive } from '../src/editor/held'
 import { now, opened, pressIn, typeIn, useEditors } from './hands'
 
 useEditors()
@@ -36,4 +37,26 @@ it('an input method has its keys, held or not', () => {
   const view = opened('¦')
   expect(again(view, 'a', { keyCode: 229 })).toBe(false)
   expect(again(view, 'a', { code: '' })).toBe(false)
+})
+
+it('the second of two quick presses of Enter writes no line in a text that took the focus in between', () => {
+  const view = opened('- a¦', { follow: () => undefined })
+  arrive(view)
+  for (const key of ['Enter', 'Shift+Enter', 'Enter']) expect(pressIn(view, key)).toBe(true)
+  expect(again(view, 'Enter')).toBe(true) // nor does it when it is held
+  expect(now(view)).toBe('- a¦')
+  arrive(view)
+  vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 501)
+  pressIn(view, 'Enter')
+  expect(now(view)).toBe('- a\n- ¦')
+})
+it('but one after something was typed does, and a key that writes nothing works at once', async () => {
+  const follow = vi.fn()
+  const view = opened('[[a¦]]', { follow })
+  arrive(view)
+  pressIn(view, 'Ctrl+Enter')
+  expect(follow).toHaveBeenCalledWith('a')
+  arrive(view)
+  await typeIn(view, 'b\n')
+  expect(now(view)).toBe('[[ab\n¦]]')
 })

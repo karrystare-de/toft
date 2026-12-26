@@ -22,7 +22,7 @@ import { exact, opening, showing, textOf } from './exact'
 import { bold, italic } from './emphasis'
 import { type Asks, files, type Takes } from './files'
 import { links } from './links'
-import { held } from './held'
+import { arrive, held } from './held'
 import { goOn } from './lists'
 import { look, marked } from './look'
 import { slash } from './menu'
@@ -30,6 +30,7 @@ import { preview } from './preview'
 import { sectionAt } from './sections'
 import { sheets } from './sheets'
 import { sql, writtenFor } from './sql'
+import { type Spot, spotAt, type Start, startOf } from './starts'
 import { tick } from './ticks'
 import { untaken } from './untaken'
 
@@ -45,6 +46,10 @@ export interface Editor {
   show: (text: string) => void
   fix: (readOnly: boolean) => void
   focus: () => void
+  /** Take the focus as the page opens: the Enter that opened it writes nothing here (`held.ts`). */
+  arrive: () => void
+  /** Where the cursor is, as the server keeps it. */
+  spot: () => Spot
   /** What it leaves out for this text, as the page says it; null when nothing. */
   leftOut: () => string | null
   place: () => Place
@@ -78,6 +83,10 @@ export interface Opening {
   chooses?: (now: Chosen | null | undefined) => void
   readOnly: boolean
   place?: Place
+  /** Where it opens without that (`starts.ts`). */
+  start?: Start
+  /** Called as the reader moves the cursor, or types. */
+  moved?: () => void
   /** Called after each change the reader makes. */
   typed: () => void
   /** Called when something the reader typed is not in the text, as an exception stopped the editor;
@@ -152,7 +161,7 @@ const forNobody = EditorView.updateListener.of(({ view }) => {
   for (const field of view.dom.querySelectorAll('.cm-panels input')) field.setAttribute('autocomplete', 'one-time-code')
 })
 
-export function openEditor({ box, text, name, language = 'markdown', engine = '', chooses, readOnly, place, typed, untaken: missed, follow, sees, takes, asks, copies }: Opening): Editor {
+export function openEditor({ box, text, name, language = 'markdown', engine = '', chooses, readOnly, place, start, moved, typed, untaken: missed, follow, sees, takes, asks, copies }: Opening): Editor {
   const root = box.shadowRoot ?? box.attachShadow({ mode: 'open' })
   const fixed = new Compartment()
   // a command may forget to ask whether the text is read-only (`insertNewline` does), so none can change it
@@ -160,12 +169,13 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
   let own = true // whether a change is the reader's
   const { doc, own: ends } = opening(text)
   const within = (at: number) => Math.min(at, doc.length)
+  const cursor = place ? within(place.cursor) : start ? startOf(doc, start) : 0
   const view = new EditorView({
     root,
     parent: root,
     state: EditorState.create({
       doc,
-      selection: { anchor: within(place?.cursor ?? 0) },
+      selection: { anchor: cursor },
       extensions: [
         exact(ends), history(), language === 'sql' ? [sql(engine), sqlBox(!!chooses)] : [follow ? links(follow) : [], sees ? embeds(sees) : [], colours(doc, { asks, copies }), diagrams(), held, EditorView.contentAttributes.of({ spellcheck: 'true' }), EditorView.lineWrapping],
         takes ? files(takes, asks) : [], keys, look,
@@ -174,6 +184,7 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
         EditorView.contentAttributes.of({ 'aria-label': name, 'aria-description': language === 'sql' ? 'Tab leaves the text' : 'Tab leaves the text. In a table it goes to the next cell: there press Esc, then Tab' }),
         EditorView.updateListener.of(({ docChanged, selectionSet, startState, state }) => {
           if (docChanged && own) typed()
+          if ((docChanged || selectionSet) && own) moved?.()
           const now = chosenNow(state)
           if (chosenNow(startState) !== now) chooses?.(now)
           else if (!now && selectionSet && !docChanged) chooses?.(undefined)
@@ -181,7 +192,7 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
         fixed.of(fixedBy(readOnly)), untaken(missed),
       ],
     }),
-    scrollTo: place && EditorView.scrollIntoView(within(place.top), { y: 'start', yMargin: 0 }),
+    scrollTo: place ? EditorView.scrollIntoView(within(place.top), { y: 'start', yMargin: 0 }) : cursor ? EditorView.scrollIntoView(cursor, { y: 'center' }) : undefined,
   })
   chooses?.(chosenNow(view.state))
   return {
@@ -196,6 +207,8 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
     },
     fix: (on) => { view.dispatch({ effects: fixed.reconfigure(fixedBy(on)) }) },
     focus: () => { view.focus() },
+    arrive: () => { arrive(view) },
+    spot: () => spotAt(view.state.doc, view.state.selection.main.head),
     leftOut: () => view.state.field(leftOut, false) ?? null,
     place: () => ({
       cursor: view.state.selection.main.head,

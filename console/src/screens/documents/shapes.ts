@@ -44,6 +44,8 @@ export interface Document {
   draft_at: string | null
   /** Goes up with each change of the text. */
   edit: number
+  /** Where its cursor was last; null when nobody opened it yet. */
+  place: { line: number; letter: number } | null
   /** Null when it was asked for `unless_edit`, and is still that one. */
   text: string | null
   /** Whether only names in its links changed since that one: what it links to has another title. */
