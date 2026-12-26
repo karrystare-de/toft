@@ -315,7 +315,7 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   Going to a place in an open text: `Editor.goTo`, which takes a heading; a hit needs one that takes a
   place. As a text opens, `comeIn` in `EditorBox.vue` says which comes first: a heading that was asked for,
   where this visit left it, then `startOf`. What brings the reader there says `toText()` (`letters.ts`), and takes
-  it back when no cursor comes. Something in `/`: a line in `BLOCKS` or `itemsAt`,
+  it back when no cursor comes; `useComing` in `documents/fresh.ts` does for a text that comes by itself. Something in `/`: a line in `BLOCKS` or `itemsAt`,
   and in the table of `src/toft/console/README.md`, which `tests/menu.test.ts` reads. Its text in full is `Editor.text`; a print shows
   the signs of no line, as none has the focus.
 - **CodeMirror reads a typed letter back from the page**, and 6.44.5 still forgets the line break

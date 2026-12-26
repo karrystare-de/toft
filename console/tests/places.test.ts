@@ -4,6 +4,7 @@ import { EditorView } from '@codemirror/view'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { keepers } from '../src/screens/documents/keeper'
 import type { Document } from '../src/screens/documents/shapes'
+import { going } from '../src/shell/going'
 import { REAL } from './answers'
 import { pressIn, typeIn } from './hands'
 import { type Answers, close, later, open, refused, settled, type ShownPage } from './page'
@@ -148,14 +149,14 @@ it('letters typed before the text is there are not in it, nor the rest of the wo
   expect([isIn(page), editor(page).state.doc.toString()]).toEqual([true, TEXT])
 })
 it('nor is a page’s key among them, and who pressed one for elsewhere is let go', async () => {
-  for (const [key, isLast] of [['F2', false], ['G', false], ['Escape', true]] as const) {
+  for (const [keys, isLast, goes] of [['G R', true, null], ['F2 A', false, null], ['Escape', true, null], ['Escape G', false, '']] as const) {
     const [held, let_] = holds(() => document_({}))
     const page = await open(HERE, served({}, { [`${AT}/documents/${ID}`]: held }))
-    await page.press(key, document.body)
+    for (const key of keys.split(' ')) await page.press(key, document.body)
     let_()
     await ready(page)
     await later(1000)
-    expect([key, isIn(page), editor(page).state.doc.toString()]).toEqual([key, isLast, TEXT])
+    expect([keys, window.location.pathname, going.value, isIn(page), editor(page).state.doc.toString()]).toEqual([keys, HERE, goes, isLast, TEXT])
     for (const keeper of [...keepers]) keeper.drop()
     close()
   }
@@ -171,6 +172,16 @@ it('who goes into it by its key while it waits writes there at once, Enter too',
   await later(600)
   pressIn(editor(page), 'Enter')
   expect(editor(page).state.doc.lines).toBe(TEXT.split('\n').length + 1)
+})
+it.each<[string, Answers]>([
+  ['that can’t be changed', { [`${AT}/documents/${ID}`]: document_({ status: 'trashed' }) }],
+  ['that is not there', { [`${AT}/documents/${ID}`]: refused(404, 'DOCUMENT_NOT_FOUND', 'no such document', 'Look at the list.') }],
+])('a text %s takes no letter from the page', async (_what, more) => {
+  const page = await open(HERE, served({}, more))
+  await later(1000)
+  await page.press('G', document.body)
+  await page.press('R', document.body)
+  expect([window.location.pathname, page.all('.editor').length < 2]).toEqual(['/l/acme/runs', true])
 })
 it('what the reader went to meanwhile keeps the focus', async () => {
   const [held, let_] = holds(() => document_({}))

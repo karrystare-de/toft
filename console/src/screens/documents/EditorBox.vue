@@ -11,7 +11,7 @@ import type { Spot } from '../../editor/files'
 import { openWhenLoaded } from '../../editor/load'
 import type { Spot as Cursor } from '../../editor/starts'
 import { useKey, usePartKeys } from '../../keys'
-import { INTO_TEXT, isTextAwaited, meant, sinceLetter, toText } from '../../letters'
+import { INTO_TEXT, isTextAwaited, meant, noText, sinceLetter, toText } from '../../letters'
 import { lazily } from '../../lazy'
 import { MOMENT } from '../../moment'
 import { attempt, tell } from '../../notices'
@@ -70,10 +70,9 @@ async function copies(code: string | null): Promise<void> {
 let isAsked = false
 onMounted(async () => {
   isAsked = props.first || !!props.heading || isTextAwaited('intoText')
-  // else it takes the cursor by itself, unless another field was asked for, as with F2: a letter that is
-  // typed on the way is none of the page's
-  const comes = !isAsked && !props.readOnly && isAtStart() && !INTO_TEXT.some(isTextAwaited)
-  const notComing = comes ? toText() : () => undefined
+  // else it takes the cursor by itself, unless another field was asked for, as with F2
+  const comes = isAsked || (!props.readOnly && isAtStart() && !INTO_TEXT.some(isTextAwaited))
+  if (!comes) noText()
   try {
     editor = await openWhenLoaded(() => box.value && {
       box: box.value, text: props.keeper.text(), name: `Text of ${props.title}`, readOnly: props.readOnly,
@@ -87,16 +86,17 @@ onMounted(async () => {
   } catch (error) {
     failure.value = failureOf(error)
   }
-  if (!editor) return notComing()
+  if (!editor) return noText()
   const { text, show } = editor
   props.keeper.attach({ text, show: (other) => { show(other); leftOut.value = editor?.leftOut() ?? null } })
   leftOut.value = editor.leftOut()
   open.value = true
   await nextTick() // what is not shown yet takes no focus
+  const isHere = comes && (isAsked || await isComing())
+  if (!box.value) return // it was left meanwhile
   if (props.heading) goTo(props.heading)
-  if (isAsked) editor?.arrive()
-  else if (!comes || !await isComing()) notComing()
-  else editor?.arrive()
+  if (isHere) editor?.arrive()
+  else noText()
 })
 /** Whether the reader went to this page and is still at its start: a link that the page was left by, a
  * box that opened meanwhile and the page beside keep the focus, and who pressed G goes elsewhere. */
@@ -109,7 +109,7 @@ function isAtStart(): boolean {
  * into it alone: it waits until nobody types. */
 async function isComing(): Promise<boolean> {
   for (let left = MOMENT - sinceLetter(); left > 0; left = MOMENT - sinceLetter()) await new Promise((over) => setTimeout(over, left))
-  return isAtStart() && document.activeElement !== box.value // a reader who is in it already writes there
+  return isAtStart() && document.activeElement !== box.value // who is in it already writes there
 }
 onBeforeUnmount(() => {
   props.keeper.leave()

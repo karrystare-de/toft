@@ -58,6 +58,6 @@ def test_a_document_that_is_not_there_has_none(s):
 
 def test_personals_is_kept_by_personal_alone(s, personal):
     doc = new(personal)
-    result = place(s, f"personal:{doc}", 2)
-    assert not result.ok
+    e = refused(place(s, f"personal:{doc}", 2), "PERSONAL_READ_ONLY")
+    assert "ersonal" in f"{e.message}{e.hint}"
     assert show(personal, doc)["place"] is None

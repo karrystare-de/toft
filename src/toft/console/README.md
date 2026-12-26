@@ -385,8 +385,10 @@ address for good, stop the console and delete `console.json`.
 - **A document opens where your cursor last was,** with the cursor in the text, also the next day and in another
   browser. Today's log opens at the end of its Log section, and a document that nobody opened yet under its
   first heading. A link to a section goes to that section, and **Back** to where you were. toft keeps
-  the line and the letter with the document, in no run. The cursor stays out of the text when you are already elsewhere
-  on the page, in the page that is open beside another, and in a text you can't change. What you type before the text is there is not written.
+  the line and the letter with the document, in no run. The cursor stays out of the text when you
+  are already elsewhere, on this page or in the one beside it, and in a text you can't change. What you
+  type before the text is there is not written, and is no key of the page: `Tab` leaves the text, and then
+  `G` and the page's other letters work.
 - **Links between documents.** `[[Name]]` in a text links to what has that name, once a version of
   it is kept. `Ctrl`+`Enter` opens the link the cursor is in, and `Ctrl`+click any: a document opens
   in its page, at the section a `[[Name#section]]` names, and anything else on its own. One that

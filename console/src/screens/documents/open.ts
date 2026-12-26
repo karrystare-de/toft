@@ -8,6 +8,7 @@ import { tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { useVisit } from '../artifacts/visit'
+import { useComing } from './fresh'
 import { findKeeper, type Keeper, keepText } from './keeper'
 import { type Document, titleOf } from './shapes'
 import { useDocumentWords } from './words'
@@ -57,18 +58,19 @@ export function useDocument({ level, id, isMine, hasCarried = () => false }: Ope
 
   const personal = computed(() => level !== 'personal' && document.value?.level === 'personal')
   const trashed = computed(() => document.value?.status === 'trashed')
+  /** Why nothing of it can be changed here. */
+  const fixed = computed(() => {
+    const name = visible(labelOf(level))
+    if (personal.value) return `Personal’s is read-only in ${name}: open it in Personal`
+    if (trashed.value) return 'It is in the trash: restore it first'
+    return notActive(level) ?? (document.value?.read_only ? `${name} takes no changes now` : null)
+  })
+  useComing(() => !!failure.value || !!fixed.value)
   return {
-    words, document, keeper, elsewhere, failure, now, personal, trashed,
+    words, document, keeper, elsewhere, fixed, failure, now, personal, trashed,
     title: computed(() => (document.value ? titleOf(document.value) : '')),
     /** It is not in the level (any more). What was typed here is still shown, when there is any. */
     gone: computed(() => (failure.value?.code === 'DOCUMENT_NOT_FOUND' ? failure.value : null)),
-    /** Why nothing of it can be changed here. */
-    fixed: computed(() => {
-      const name = visible(labelOf(level))
-      if (personal.value) return `Personal’s is read-only in ${name}: open it in Personal`
-      if (trashed.value) return 'It is in the trash: restore it first'
-      return notActive(level) ?? (document.value?.read_only ? `${name} takes no changes now` : null)
-    }),
     /** Let what was typed go: the page starts again from what the document holds. */
     async letGo(): Promise<void> {
       keeper.value?.drop()

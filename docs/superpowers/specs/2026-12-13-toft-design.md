@@ -9302,8 +9302,11 @@ log opens at the end of its Log section, a document nobody opened yet under its 
 page is left, in no run (`docs.place`). The page's memory was the other way: simpler, but it ends with
 the tab, and the owner opens a document again the next day. The list of what was opened last (`artifacts`) drops old
 rows, so it can't keep it either. The text takes the focus only when the reader went to the page and is still at
-its start: not from a link or box that has it, not in the page beside another, not in a text that can't be
-changed. Keys that were pressed before the text was there write nothing in it.
+its start: not from a link or box that has it, not in the page beside while the first one has it, not in a text
+that can't be changed. Its page says from its start that the cursor is on its way, so a letter typed meanwhile
+is none of the page's ("One set of keys"). It writes nothing in the text either: that waits until nobody has typed for
+half a second, or the rest of a word would be in there. A text the reader asked for, with Alt+E or by making it, comes at once.
+The price: G is a letter once a document is open, and Tab comes before it.
 
 **Ctrl+S keeps a version at once** *(ticket 119)*, in a document, a daily log and a design. The focus and
 the cursor stay, and the notice says which version it is and offers "Name it" (Alt+D): that names the
