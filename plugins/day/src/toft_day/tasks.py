@@ -3,7 +3,7 @@ chased, and how what each is about ran last."""
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Mapping
 from datetime import timedelta
 from typing import Any
 
@@ -95,16 +95,3 @@ def _run(asked: Asked, link: Mapping[str, Any], last: Mapping[str, Any] | None) 
         "last_run": last and last["last_run"],
         "last_at": last and last["last_at"],
     }
-
-
-def states(asked: Asked, ids: Iterable[str]) -> dict[str, Report] | None:
-    """What each of these tasks is now, by its id, whatever its day; None when that is not known,
-    as a warning says then."""
-    wanted = list(dict.fromkeys(ids))
-    if not wanted:
-        return {}
-    said = asked.read_beside(
-        "the state of the tasks in the plan", "work.list",
-        ids=wanted, status="all", limit=len(wanted),
-    )  # fmt: skip
-    return None if said is None else {one["id"]: one for one in said["tasks"]}

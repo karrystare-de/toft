@@ -9,12 +9,13 @@ import { near, shortDay } from '../../days'
 import { useKey } from '../../keys'
 import { notActive, pageIn } from '../../levels'
 import { visible } from '../../text'
+import { openIn } from '../artifacts/address'
 import TaskPill from '../tasks/TaskPill.vue'
-import { isClosed, many, titleOf } from '../tasks/tasks'
+import { isClosed, lower, many, titleOf } from '../tasks/tasks'
 import AddToLog from './AddToLog.vue'
 import PartCard from './PartCard.vue'
 import type { Part } from './parts'
-import { alone, known, unknown, wordsOf } from './plan'
+import { alone, known, leads, unknown, wordsOf } from './plan'
 import SaidLine from './SaidLine.vue'
 import type { PlanLine } from './shapes'
 
@@ -58,7 +59,8 @@ defineExpose({ note: (text: string) => adding.value?.start(text) })
           <div class="grow">
             <span class="day-words"><SaidLine :level="level" :says="line.says" :more="line.more" /></span>
             <template v-for="task in line.tasks ?? []" :key="task.id">
-              {{ ' ' }}<TaskPill :status="task.status" :title="titleOf(task)" /><span v-if="task.due && !isClosed(task)" class="muted small"> due {{ near(task.due, today) }}</span>
+              {{ ' ' }}<TaskPill v-if="leads(line, task.id)" :status="task.status" :title="titleOf(task)" />
+              <RouterLink v-else class="plain" :to="openIn(level, { id: task.id, type: 'task' })" :aria-label="`${titleOf(task)}: ${lower(task.status)}`"><TaskPill :status="task.status" :title="titleOf(task)" /></RouterLink><span v-if="task.due && !isClosed(task)" class="muted small"> due {{ near(task.due, today) }}</span>
             </template>
             <div v-if="unknown(line) ?? alone(line)" class="muted small">{{ unknown(line) ?? alone(line) }}</div>
           </div>

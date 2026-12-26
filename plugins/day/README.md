@@ -77,7 +77,9 @@ Plugin `toft-day` (import `toft_day`), module `day`.
 - **A tick in the plan** (`toft day tick`, or the box on the page) marks the task that the line links to
   done, both or neither, and one undo takes both back. It closes a task only when the line links to
   that one alone, it is still to do, and it is the level's own: a line that links to two is ticked by
-  itself. When the task can't be closed and somebody wrote in the line meanwhile, the line stays ticked,
+  itself. Of several tasks with one title, a daily one's for instance, the line is about the one that is to
+  do; when several are, it is ticked by itself and says how many are called so (`plan.py` has the rule).
+  When the task can't be closed and somebody wrote in the line meanwhile, the line stays ticked,
   and the error says so. The page sends the line as it was and the task that it said, so a plan or a title that
   changed meanwhile ticks nothing (`LINE_CHANGED`, `TASK_CHANGED`).
 - **The weekly review**, in a terminal as on the console's screen 5:

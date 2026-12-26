@@ -3,30 +3,28 @@ last entries. It is only read: the log is made when its owner asks for it."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import Any
 
 from toft_day.asked import Asked, Report
-from toft_day.tasks import states
-from toft_day.ticking import closes, linked
+from toft_day.plan import About, closes, read_plan, says
 
 LEFT_OUT = ("day",)  # the answer says it
 
 
 def log(asked: Asked) -> Report:
     read = asked.read("docs.daily_lines", day=str(asked.day))
-    named = {id_ for one in read["plan"] for id_ in linked(one)}
-    now = states(asked, sorted(named))
+    now = read_plan(asked, read["plan"], asked.day)
+    plan = [(one, None if now is None else now.about(one)) for one in read["plan"]]
     hint = _hint(read)
     if asked.wide:
-        plan = [_whole(one, _tasks(one, now)) for one in read["plan"]]
         report = {key: value for key, value in read.items() if key not in LEFT_OUT}
-        report |= {"plan": plan, "entries": report.pop("log")}
+        report |= {"plan": [_whole(*one) for one in plan], "entries": report.pop("log")}
     else:
         report = {
             "title": read["title"],
             "id": read["id"],
-            "plan": [_line(one, _tasks(one, now)) for one in read["plan"]],
+            "plan": [_line(*one) for one in plan],
             "plan_after": read["plan_after"],
             "unticked": read["unticked"],
             "unticked_elsewhere": read["unticked_elsewhere"],
@@ -42,21 +40,27 @@ def words(line: Mapping[str, Any]) -> str:
     return "".join(part["text"] for part in line["says"])
 
 
-def _tasks(line: Mapping[str, Any], now: Mapping[str, Report] | None) -> list[Report] | None:
-    """The tasks a line of the plan links to, as they are now; None when that is not known."""
-    ids = linked(line)
-    if now is None and ids:
-        return None
-    return [now[id_] for id_ in ids if now and id_ in now]
+def _whole(line: Mapping[str, Any], about: About | None) -> Report:
+    """A line as a page has it, with what it is about and which task a tick of it marks done.
+    `tasks` is None when that is not known."""
+    links = [one for one in line["links"] if one["type"] == "task"]
+    return {
+        **line,
+        "says": says(line, about),
+        "links": len(links),
+        "tasks": None if about is None and links else list(about.tasks) if about else [],
+        "alike": about.alike if about else 0,
+        "closes": closes(line, about),
+    }
 
 
-def _whole(line: Mapping[str, Any], tasks: Sequence[Report] | None) -> Report:
-    """A line as a page has it, with which task a tick of it marks done."""
-    return {**line, "tasks": tasks, "closes": closes(line, tasks)}
-
-
-def _line(line: Mapping[str, Any], tasks: Sequence[Report] | None) -> Report:
-    state = "not known" if tasks is None else ", ".join(one["status"] for one in tasks)
+def _line(line: Mapping[str, Any], about: About | None) -> Report:
+    if about is None:
+        state = "not known" if any(one["type"] == "task" for one in line["links"]) else ""
+    elif about.alike and about.links == 1:
+        state = f"{about.alike} open tasks are called so"
+    else:
+        state = ", ".join(one["status"] for one in about.tasks)
     text = "  " * line["deep"] + words(line)
     return {"line": line["line"], "ticked": line["ticked"], "text": text, "task": state or None}
 

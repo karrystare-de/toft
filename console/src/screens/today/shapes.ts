@@ -29,7 +29,12 @@ export interface PlanLine {
   says: Said[]
   /** It says more than its first words. */
   more: boolean
-  /** The tasks it links to, as they are now; null when that is not known. */
+  /** How many tasks it links to. */
+  links: number
+  /** How many open tasks have the title that it links to, when it may mean any of them; else 0. */
+  alike: number
+  /** The tasks it is about, as they are now, and at most three of those `alike`; null when that is not
+   * known. A link of its words to one leads to that one. */
   tasks: (Task & { status: Status })[] | null
   /** The one task that a tick of it marks done. */
   closes: string | null
