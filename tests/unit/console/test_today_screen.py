@@ -4,22 +4,23 @@ its "Seen" change is one run each, with one undo."""
 
 from __future__ import annotations
 
+import threading
+
 import pytest
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory
 from toft.session import Session
+from toft_day.show import PARTS
 
-from .conftest import failed, result
+from .conftest import failed, result, until
 
 ACME = "/api/levels/acme/"
 MINE = "/api/levels/personal/"
 RUN = "01JF3ZK8Q2N4V6W8Y0A2C4E6G8"
 
 
-@pytest.mark.parametrize(
-    "part", ["tasks", "log", "running", "failures", "inbox", "pipelines", "backup"]
-)
+@pytest.mark.parametrize("part", PARTS)
 def test_each_part_is_read_by_itself_with_recording_off(start, part):
     up = start({"day.show": {"day": "2026-12-21", part: {}}})
     assert up.browser.get(ACME + f"today/{part}").json()["day"] == "2026-12-21"
@@ -27,15 +28,33 @@ def test_each_part_is_read_by_itself_with_recording_off(start, part):
     assert asked == [("read", "day.show", {"parts": [part], "wide": True})]
 
 
-@pytest.mark.parametrize("part", ["failures", "pipelines", "backup"])
-def test_a_part_that_may_take_long_holds_up_no_other_call_of_the_level(start, part):
-    up = start({"day.show": {"day": "2026-12-21", part: {}}})
-    up.browser.get(ACME + "today/tasks")
-    up.browser.get(ACME + f"today/{part}")
-    its, beside = [one for one in up.opened if one.level == "acme"]
-    assert [[call[2]["parts"] for call in one.calls] for one in (its, beside)] == [
-        [["tasks"]], [[part]],
-    ]  # fmt: skip
+def test_a_part_that_waits_holds_up_no_other_part_and_no_other_call(start):
+    """One catalog that is locked is waited for by the parts that read it alone."""
+    locked, answers = threading.Event(), {}
+
+    def said(session, **asked):
+        if asked["parts"] == ["tasks"]:
+            locked.wait(60)
+        return _one_part({part: {} for part in PARTS}, **asked)
+
+    up = start({"day.show": said, "docs.daily_line": {"at": "09:15"}})
+
+    def ask(path):
+        answers[path] = up.browser.get(ACME + path).status
+
+    waits = threading.Thread(target=ask, args=("today/tasks",))
+    waits.start()
+    try:
+        until(lambda: any(one[1] == "day.show" for one in up.calls))
+        for part in list(PARTS)[1:]:
+            ask(f"today/{part}")
+        line = up.browser.post(ACME + "today/line", {"text": "Restarted the slot"})
+        assert "today/tasks" not in answers
+    finally:
+        locked.set()
+        waits.join(60)
+    assert line.status == 200
+    assert answers == {f"today/{part}": 200 for part in PARTS}
 
 
 def test_a_part_that_can_t_be_read_is_no_empty_one(start):
@@ -82,7 +101,7 @@ def test_global_is_told_how_many_and_no_word_of_a_level(start):
     parts = {
         "tasks": {"due": [{"title": "Load the ledger"}], "total": 3, "late": 1},
         "running": {"runs": [{"about": "ledger"}], "total": 2},
-        "failures": {"runs": [{"about": "ledger", "ran_well": None}], "total": 1},
+        "failures": {"runs": [{"about": "ledger"}], "total": 2, "to_look_at": 1},
         "inbox": {"total": 4, "captures": [{"title": "secret"}]},
     }
     up = start({"day.show": lambda session, **asked: _one_part(parts, **asked)})
@@ -124,7 +143,7 @@ def history(level: str = "acme") -> int:
 
 def test_a_day_with_real_modules_leaves_no_run_until_something_is_done(real):
     before = history()
-    for part in ("tasks", "log", "running", "failures", "inbox", "pipelines", "backup"):
+    for part in PARTS:
         assert real.get(ACME + f"today/{part}").status == 200
     real.post(ACME + "today/visit", {"at": "2026-12-21T09:00:00.000+00:00"})
     assert real.get(MINE + "today/counts").status == 200

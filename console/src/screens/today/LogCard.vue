@@ -91,7 +91,7 @@ defineExpose({ note: (text: string) => adding.value?.start(text) })
       <p class="muted">
         No log for today yet. It starts from the daily log template<template v-if="log?.offer">, and offers the {{ many(log.offer.lines, 'unticked line') }} of your last log, {{ shortDay(log.offer.day, today) }}</template>.
       </p>
-      <div><KeyButton act="add" :unavailable="fixed ?? making" @press="emit('open')">Start it from the template</KeyButton></div>
+      <div><KeyButton act="add" :unavailable="fixed ?? making" @press="emit('open')">Start today’s log</KeyButton></div>
     </template>
   </PartCard>
 </template>

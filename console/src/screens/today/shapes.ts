@@ -15,8 +15,9 @@ export interface About {
 }
 /** `note`: whom to chase. `runs`: null when it is not known what it links to. */
 export interface DueTask extends Task { note: string | null; runs: About[] | null }
-/** `total`: how many there are, shown or not. */
-export interface Tasks { due: DueTask[]; total: number; late: number; hint?: string }
+/** `total`: how many there are, shown or not. `late`: of those to do. `to_chase`: that wait for somebody,
+ * with their day come or passed. */
+export interface Tasks { due: DueTask[]; total: number; late: number; to_chase: number; hint?: string }
 
 /** A piece of a line's words, and what it links to. */
 export interface Said { text: string; to: { id: string; type: string | null; kind: string | null; name: string | null; status: string } | null }
@@ -70,6 +71,8 @@ export interface Failed extends Omit<RunRow, 'parent' | 'parent_operation'> { en
 export interface Failures {
   runs: Failed[]
   total: number
+  /** Without those that show and ran well since. */
+  to_look_at: number
   /** Every failure since then shows. */
   since: string
   /** When the day was looked at last, when that is longer ago. */

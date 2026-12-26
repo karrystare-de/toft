@@ -19524,6 +19524,7 @@
           "due": [],
           "total": 0,
           "late": 0,
+          "to_chase": 0,
           "hint": "Nothing is due. Plan something: toft work add 'Call Anna today'"
         },
         "warnings": []
@@ -19570,6 +19571,7 @@
         "failures": {
           "runs": [],
           "total": 0,
+          "to_look_at": 0,
           "since": "2026-12-22T14:00:00.000+00:00",
           "back_to": null,
           "older": 0,
@@ -19739,7 +19741,8 @@
             }
           ],
           "total": 4,
-          "late": 1
+          "late": 1,
+          "to_chase": 1
         },
         "warnings": []
       },
@@ -20087,6 +20090,7 @@
             }
           ],
           "total": 3,
+          "to_look_at": 2,
           "since": "2026-12-22T14:00:00.000+00:00",
           "back_to": "2026-12-22T14:00:00.000+00:00",
           "older": 1,
@@ -20168,7 +20172,7 @@
       "due": 4,
       "late": 1,
       "running": 1,
-      "failures": 3,
+      "failures": 2,
       "waiting": 2,
       "warnings": []
     },
@@ -20289,6 +20293,7 @@
           }
         ],
         "total": 2,
+        "to_look_at": 1,
         "since": "2026-12-22T14:00:00.000+00:00",
         "back_to": null,
         "older": 0,

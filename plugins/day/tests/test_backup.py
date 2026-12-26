@@ -25,7 +25,7 @@ def test_none_yet_is_said_with_what_makes_one(s, backups):
     (one,) = said["problems"]
     assert one["code"] == "BACKUP_OLD" and "backup create" in one["hint"]
     line = show(s, "backup")["backup"]
-    assert line["problems"] == [{"code": "BACKUP_OLD", "message": one["message"]}]
+    assert line["problems"] == [one["message"]]  # whole: a table would cut it
     assert line["hint"] == one["hint"]
 
 

@@ -52,7 +52,7 @@ Doctor warns of old backups, and the trash can be looked into
   part is added in `plugins/day/README.md`. The operations are a plugin of its own, `day`, as what Today
   shows belongs to six others. What differs from the board: "Cancel…" where it has "Stop…", as on every
   page; the name of a run opens it, so it has no button for that; the Schedule and "Last week's review"
-  come with 65 and 61; two cards more, for the pipelines to run again and the last backup; the end of a
+  come with 65 and 66; two cards more, for the pipelines to run again and the last backup; the end of a
   running job's log stands under it. A running call in main has no "Cancel…": it says where to stop it.
 - For 65: the Schedule is a part in `PARTS` (`toft_day/show.py`), which gives `toft today` its lines too, and
   a card in `TodayPage.vue`, first in `.day-side`, as on the board. For 66: "how many entries of the

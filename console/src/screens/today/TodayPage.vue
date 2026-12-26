@@ -6,7 +6,7 @@
 // Another part is a line in `parts.ts` and a card here: see plugins/day/README.md.
 import { computed, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { inLevel, post } from '../../api'
+import { type Failure, get, inLevel, post } from '../../api'
 import { useChanges, useOneAtATime } from '../../changes'
 import KeyButton from '../../components/KeyButton.vue'
 import { longDay, near, plus } from '../../days'
@@ -32,7 +32,7 @@ import PipelinesCard from './PipelinesCard.vue'
 import { lineOf, wordsOf } from './plan'
 import RunAbout from './RunAbout.vue'
 import RunningCard from './RunningCard.vue'
-import type { About, PlanLine, Ticked } from './shapes'
+import type { About, Answer, Log, PlanLine, Ticked } from './shapes'
 import { sayEnd } from './started'
 import TasksCard from './TasksCard.vue'
 import { useTicks } from './ticks'
@@ -49,26 +49,25 @@ const stopped = computed(() => notActive(level))
 
 /** What a part says now; what it said before it failed is on its card, with when that was. */
 const now = <N extends 'tasks' | 'failures' | 'running'>(name: N): Part<N>['is'] => (parts[name].failure ? null : (parts[name] as Part<N>).is)
-const late = computed(() => now('tasks')?.late ?? 0)
-/** Those that no later run made good, with those that do not show. */
-const toLookAt = computed(() => {
-  const { runs = [], total = 0 } = now('failures') ?? {}
-  return runs.filter((run) => !run.ran_well).length + total - runs.length
-})
-const going = computed(() => now('running')?.total ?? 0)
-const HEAD = ['tasks', 'failures', 'running'] as const
+const NONE = { tasks: 'late', failures: 'failed', running: 'running' }
+const HEAD = Object.keys(NONE) as (keyof typeof NONE)[]
 const line = computed(() => {
+  const { late = 0, to_chase = 0 } = now('tasks') ?? {}
+  const [toLookAt, going] = [now('failures')?.to_look_at ?? 0, now('running')?.total ?? 0]
   const counts = [
-    late.value ? `${many(late.value, 'task')} late` : '', toLookAt.value ? `${many(toLookAt.value, 'failure')} to look at` : '', going.value ? `${many(going.value, 'job')} running` : '',
+    late ? `${many(late, 'task')} late` : '', to_chase ? `${to_chase.toLocaleString('en')} to chase` : '',
+    toLookAt ? `${many(toLookAt, 'failure')} to look at` : '', going ? `${many(going, 'job')} running` : '',
   ].filter(Boolean)
-  const failed = HEAD.filter((name) => parts[name].failure)
-  const lacks = HEAD.filter((name) => !parts[name].failure && parts[name].is && !parts[name].whole)
-  const asking = HEAD.some((name) => !parts[name].failure && (!parts[name].is || parts[name].old))
+  const here = HEAD.filter((name) => !parts[name].notHere)
+  const failed = here.filter((name) => parts[name].failure)
+  const lacks = here.filter((name) => !parts[name].failure && parts[name].is && !parts[name].whole)
+  const asking = here.some((name) => !parts[name].failure && (!parts[name].is || parts[name].old))
+  const none = here.map((name) => NONE[name]).join(', ').replace(/, (?=[^,]*$)/, ' or ')
   return [
     ...(today.value ? [longDay(today.value), `week ${week.value}`] : []), ...counts,
     ...(failed.length ? [`not known now: the ${failed.map((name) => WORDS[name]).join(', the ')}`] : []), 
     ...(lacks.length ? [`not all known: the ${lacks.map((name) => WORDS[name]).join(', the ')}`] : []), ...(asking ? ['asking…'] : []),
-    ...(counts.length || failed.length || lacks.length || asking ? [] : ['nothing late, failed or running']),
+    ...(counts.length || failed.length || lacks.length || asking || !none ? [] : [`nothing ${none}`]),
   ].join(' · ')
 })
 
@@ -77,23 +76,29 @@ const line = computed(() => {
 const { change, inTurn: done, making } = useChanges(() => level, () => ask('tasks', 'log'))
 const { going: ticking, once } = useTicks()
 const fixed = (task: Task) => fixedAt(level, task)
-/** Tick a line as it stands here, and with it the one task that it is about: one act, with one Undo. */
-const tick = (one: PlanLine) => {
+type Refused = (failure: Failure) => void
+/** Tick a line as it stood on `day`, and with it the one task that it is about: one act, with one Undo. */
+const tick = (one: PlanLine, day = parts.log.day, refused?: Refused) => {
   const { line, key, closes } = one
   const task = one.tasks?.find(({ id }) => id === closes)
-  return once([key, ...(closes ? [closes] : [])], () => done<Ticked>(['today', 'tick'], { line, day: parts.log.day, key, closes: closes ?? '' }, ({ next_due: next, subtasks_open: open, already }) => {
+  return once([key, ...(closes ? [closes] : [])], () => done<Ticked>(['today', 'tick'], { line, day, key, closes: closes ?? '' }, ({ next_due: next, subtasks_open: open, already }) => {
     if (already) return ''
     if (!task) return `Ticked “${visible(wordsOf(one).trim())}” in the plan (day.tick).`
     const more = [next && `The next one is due ${near(next, today.value)}.`, open && `${many(open, 'subtask is', 'subtasks are')} still open.`].filter(Boolean).join(' ')
     return `“${titleOf(task)}” is done, and ticked in the plan (day.tick).${more ? ` ${more}` : ''}`
-  }))
+  }, refused))
 }
-/** A task that a line of the plan is all about is ticked there too. */
-function finish(task: Task): Promise<boolean> {
-  const { log } = parts
-  const its = log.failure || stopped.value || log.is?.read_only ? undefined : lineOf(log.is?.plan ?? [], task.id)
-  if (its) return tick(its)
-  return once([task.id], () => done<StatusSet>(['tasks', 'status'], { status: 'done', tasks: [task.id] }, (answer) => saidOfStatus(answer, today.value)))
+/** Mark it done; a line of the plan of `log` that is all about it is ticked too. */
+function finish(task: Task, log: Log | null | undefined, day = parts.log.day, refused?: Refused): Promise<boolean> {
+  const its = stopped.value || log?.read_only ? undefined : lineOf(log?.plan ?? [], task.id)
+  if (its) return tick(its, day, refused)
+  return once([task.id], () => done<StatusSet>(['tasks', 'status'], { status: 'done', tasks: [task.id] }, (answer) => saidOfStatus(answer, today.value), refused))
+}
+/** The same from a run's notice. This page may be left by then: the plan is the one of now, and the page
+ * that shows asks again. */
+async function finishLater(task: Task, refused: Refused): Promise<void> {
+  const now = await get<Answer<'log'>>(inLevel(level, 'today', 'log')).catch(() => null)
+  if (await finish(task, now?.log, now?.day, refused)) askAgain()
 }
 const later = (task: Task) => {
   const asked = { due: plus(today.value, 1) }
@@ -131,7 +136,7 @@ const isGoing = (name: string) => !!parts.running.is?.runs.some((run) => run.ope
 function started(id: string): void {
   const of = about.value
   about.value = null
-  if (of) void sayEnd(level, id, of, { router, finish, went: () => void ask('running', 'tasks', 'pipelines', 'failures') })
+  if (of) void sayEnd(level, id, of, { router, finish: finishLater, went: () => void ask('running', 'tasks', 'pipelines', 'failures') })
 }
 const { of: rerun, busy, start: again, done: rerunDone } = useRerun()
 const wentAgain = () => void ask('running', 'failures')
@@ -160,7 +165,7 @@ const backup = computed(() => !parts.backup.is || !!parts.backup.failure || part
     <RunAbout v-if="about" :level="level" :type="about.type" :name="about.name" :going="isGoing(about.name)" @started="started" @cancel="about = null" />
     <div class="day-parts">
       <div class="day-main">
-        <TasksCard :level="level" :part="parts.tasks" :today="today" :fixed="fixed" :ticking="ticking" :making="making" @done="finish" @later="later" @run="({ type, name }, task) => { about = { type, name, task } }" />
+        <TasksCard :level="level" :part="parts.tasks" :today="today" :fixed="fixed" :ticking="ticking" :making="making" @done="finish($event, parts.log.failure ? null : parts.log.is)" @later="later" @run="({ type, name }, task) => { about = { type, name, task } }" />
         <LogCard ref="logCard" :level="level" :part="parts.log" :today="today" :ticking="ticking" :making="starting" :add="addLine" :tick="tick" @open="openLog" />
       </div>
       <div class="day-runs">

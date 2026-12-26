@@ -76,13 +76,27 @@ def test_who_waits_is_to_be_chased_once_the_day_has_come(s):
     }  # fmt: skip
 
 
+def test_who_waits_is_not_late_when_the_day_has_passed(s):
+    """As in Tasks: somebody else has it, and is to be chased."""
+    waits, late = new(s, "Get the grant", due="18 Dec"), new(s, "Send it", due="18 Dec")
+    ok(s.dispatch("work.set_status", status="waiting", tasks=[waits], waiting_for="Bo"))
+    said = show(s, "tasks")["tasks"]
+    assert {one["id"]: (one["late"], one["note"]) for one in said["due"]} == {
+        waits: (False, "Chase: Bo"), late: (True, None),
+    }  # fmt: skip
+    assert (said["total"], said["late"], said["to_chase"]) == (2, 1, 1)
+
+
 def test_the_rest_of_a_long_list_is_counted(s, monkeypatch):
     monkeypatch.setattr("toft_day.tasks.TASKS", 2)
     for title, due in (("a", "15 Dec"), ("b", "16 Dec"), ("c", "17 Dec"), ("d", "today")):
         new(s, title, due=due)
+    for title, due in (("e", "17 Dec"), ("f", "today"), ("g", "tomorrow")):
+        waits = new(s, title, due=due)
+        ok(s.dispatch("work.set_status", status="waiting", tasks=[waits]))
     said = show(s, "tasks")["tasks"]
     assert [one["title"] for one in said["due"]] == ["a", "b"]
-    assert (said["total"], said["late"]) == (4, 3)
+    assert (said["total"], said["late"], said["to_chase"]) == (6, 3, 2)
 
 
 def test_personals_tasks_stand_in_a_tenants_day_and_can_only_be_read(s, personal):

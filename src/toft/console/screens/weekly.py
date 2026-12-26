@@ -44,6 +44,6 @@ def counts(asked: Asked) -> Report:
 
 ROUTES = (
     Route("GET", "review/counts", counts, opens=False),
-    Route("GET", "review/{week}/{part}", part),
+    Route("GET", "review/{week}/{part}", part, apart=True),
     Route("POST", "review/{week}/finish", finish, takes=("notes", DRAFT), body=BODY),
 )

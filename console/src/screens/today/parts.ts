@@ -11,6 +11,7 @@ import type { Answer, Name, Parts } from './shapes'
 /** Milliseconds until each is asked again. What reads every pipeline or backup may be minutes old. */
 const EVERY: Record<Name, number> = { tasks: 30_000, log: 30_000, running: 10_000, failures: 30_000, inbox: 60_000, pipelines: 300_000, backup: 600_000 }
 const WHILE_RUNNING = 5000
+const NOT_KNOWN = 15_000 // of a part that failed, or that lacks something: what kept it may be over
 const SLOW = 1000 // ms: before that, what it said the last time needs no word
 const TOO_OLD = 2 // times that it was to be asked: what stands is then no longer what is
 /** What each is called inside a sentence. */
@@ -44,8 +45,10 @@ export type Part<N extends Name> = PartOf<N, Parts[N], Answer<N>>
 
 /** The part `name` of what `path` answers for, kept as `kept` for who comes back to the page. */
 export function usePart<N extends string, Is, A extends Told & { [name in N]?: Is }>(
-  name: N, path: string, kept: string, every: () => number, got: (answer: A) => void = () => undefined,
+  name: N, path: string, kept: string, usual: () => number, got: (answer: A) => void = () => undefined,
 ): PartOf<N, Is, A> {
+  const isWhole = () => !said.value?.not_whole?.includes(name)
+  const every = () => (failure.value || !isWhole() ? Math.min(usual(), NOT_KNOWN) : usual())
   const said = shallowRef<A | null>(null)
   useKept(kept, said)
   const old = ref(false)
@@ -84,7 +87,7 @@ export function usePart<N extends string, Is, A extends Told & { [name in N]?: I
     get at() { return said.value?.at ?? null },
     get day() { return said.value?.day ?? null },
     get old() { return !!said.value && old.value },
-    get whole() { return !said.value?.not_whole?.includes(name) },
+    get whole() { return isWhole() },
     get notHere() { return !!said.value?.not_here?.includes(name) },
   }) as PartOf<N, Is, A>
 }

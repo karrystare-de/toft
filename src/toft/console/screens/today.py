@@ -1,10 +1,10 @@
 """Screen 1, Today: the tasks that are due or carried over, today's log, what runs, what failed and
 was not seen, and what else needs a look (`day.show`).
 
-Each part is asked for by itself, so a slow one holds up no other, and one that can't be read says
-so in its own place and never looks empty. Those that read every pipeline or backup, or a long
-history, are answered beside the level's session (`Route.apart`). Looking makes nothing and is no
-run; a tick in the plan, "Seen" and a line for the log are one run each, with one undo."""
+Each part is asked for by itself, and answered beside the level's session (`Route.apart`): a slow
+one, or one whose catalog another program holds, is waited for alone. One that can't be read says so
+in its own place and never looks empty. Looking makes nothing and is no run; a tick in the plan,
+"Seen" and a line for the log are one run each, with one undo."""
 
 from __future__ import annotations
 
@@ -13,7 +13,6 @@ from toft.console.screens.fields import invalid
 from toft.contracts import Issue
 from toft.core.errors import HandlerError
 
-SLOW = ("failures", "pipelines", "backup")
 TICK = ("line", "day", "key", "closes")
 
 
@@ -21,22 +20,16 @@ def part(asked: Asked) -> Report:
     return asked.read("day.show", parts=[asked.path["part"]], wide=True)
 
 
-def slow(name: str) -> Route:
-    def answer(asked: Asked) -> Report:
-        return asked.read("day.show", parts=[name], wide=True)
-
-    return Route("GET", f"today/{name}", answer, apart=True)
-
-
 def counts(asked: Asked) -> Report:
     """What Global says of a level: how many, never which; None of what is not known. Personal's
-    tasks count in Personal alone, though each tenant's page shows them too."""
+    tasks count in Personal alone, though each tenant's page shows them too. The failures are those
+    to look at, as the level's own page counts them: not one that ran well since."""
     tasks = part_known(asked, "day.show", "tasks", own=True)
     return {
         "due": tasks.get("total"),
         "late": tasks.get("late"),
         "running": part_known(asked, "day.show", "running", own=True).get("total"),
-        "failures": part_known(asked, "day.show", "failures", own=True).get("total"),
+        "failures": part_known(asked, "day.show", "failures", own=True).get("to_look_at"),
         "waiting": part_known(asked, "day.show", "inbox", own=True).get("total"),
     }
 
@@ -79,8 +72,7 @@ def line(asked: Action) -> Report:
 
 ROUTES = (
     Route("GET", "today/counts", counts, opens=False),
-    *map(slow, SLOW),
-    Route("GET", "today/{part}", part),
+    Route("GET", "today/{part}", part, apart=True),
     Route("POST", "today/visit", visit, takes=("at",)),
     Route("POST", "today/seen", seen, takes=("runs",)),
     Route("POST", "today/tick", tick, takes=TICK),
