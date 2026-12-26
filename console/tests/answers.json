@@ -20077,7 +20077,7 @@
       "warnings": []
     }
   },
-  "review": {
+  "weekly": {
     "empty": {
       "done": {
         "week": "2026-W52",
@@ -20086,6 +20086,12 @@
         "over": false,
         "day": "2026-12-22",
         "at": "2026-12-22T14:00:00.000+00:00",
+        "finished": null,
+        "before": {
+          "week": "2026-W51",
+          "finished": false,
+          "hint": "Finish it: toft day week-finish 2026-W51"
+        },
         "done": {
           "tasks": [],
           "total": 0,
@@ -20101,6 +20107,12 @@
         "over": false,
         "day": "2026-12-22",
         "at": "2026-12-22T14:00:00.000+00:00",
+        "finished": null,
+        "before": {
+          "week": "2026-W51",
+          "finished": false,
+          "hint": "Finish it: toft day week-finish 2026-W51"
+        },
         "open": {
           "to_decide": 0,
           "tasks": [],
@@ -20108,7 +20120,8 @@
           "planned": {
             "last": "2027-01-03",
             "total": 0,
-            "tasks": []
+            "tasks": [],
+            "hint": "No task has a day until then. Give one: toft work set-due mon TASK"
           },
           "hint": "Nothing is left to plan or to drop. What is planned: toft day show tasks"
         },
@@ -20121,6 +20134,12 @@
         "over": false,
         "day": "2026-12-22",
         "at": "2026-12-22T14:00:00.000+00:00",
+        "finished": null,
+        "before": {
+          "week": "2026-W51",
+          "finished": false,
+          "hint": "Finish it: toft day week-finish 2026-W51"
+        },
         "written": {
           "documents": [],
           "total": 0,
@@ -20136,6 +20155,12 @@
         "over": false,
         "day": "2026-12-22",
         "at": "2026-12-22T14:00:00.000+00:00",
+        "finished": null,
+        "before": {
+          "week": "2026-W51",
+          "finished": false,
+          "hint": "Finish it: toft day week-finish 2026-W51"
+        },
         "failed": {
           "runs": [],
           "total": 0,
@@ -20153,6 +20178,12 @@
         "over": false,
         "day": "2026-12-22",
         "at": "2026-12-22T14:00:00.000+00:00",
+        "finished": null,
+        "before": {
+          "week": "2026-W51",
+          "finished": false,
+          "hint": "Finish it: toft day week-finish 2026-W51"
+        },
         "done": {
           "tasks": [
             {
@@ -20210,6 +20241,12 @@
         "over": false,
         "day": "2026-12-22",
         "at": "2026-12-22T14:00:00.000+00:00",
+        "finished": null,
+        "before": {
+          "week": "2026-W51",
+          "finished": false,
+          "hint": "Finish it: toft day week-finish 2026-W51"
+        },
         "open": {
           "to_decide": 5,
           "tasks": [
@@ -20363,7 +20400,7 @@
               }
             ]
           },
-          "hint": "Plan a task (toft work set-due mon TASK) or drop it (toft work set-status dropped TASK); file a capture (toft inbox sort CAPTURE)."
+          "hint": "Plan a task (toft work set-due mon TASK) or drop it (toft work set-status dropped TASK). File a capture (toft inbox sort CAPTURE)."
         },
         "warnings": []
       },
@@ -20374,6 +20411,12 @@
         "over": false,
         "day": "2026-12-22",
         "at": "2026-12-22T14:00:00.000+00:00",
+        "finished": null,
+        "before": {
+          "week": "2026-W51",
+          "finished": false,
+          "hint": "Finish it: toft day week-finish 2026-W51"
+        },
         "written": {
           "documents": [
             {
@@ -20434,6 +20477,12 @@
         "over": false,
         "day": "2026-12-22",
         "at": "2026-12-22T14:00:00.000+00:00",
+        "finished": null,
+        "before": {
+          "week": "2026-W51",
+          "finished": false,
+          "hint": "Finish it: toft day week-finish 2026-W51"
+        },
         "failed": {
           "runs": [
             {
@@ -20493,6 +20542,12 @@
         "over": true,
         "day": "2026-12-22",
         "at": "2026-12-22T14:00:00.000+00:00",
+        "finished": null,
+        "before": {
+          "week": "2026-W50",
+          "finished": false,
+          "hint": "Finish it: toft day week-finish 2026-W50"
+        },
         "done": {
           "tasks": [
             {
@@ -20529,6 +20584,12 @@
         "over": true,
         "day": "2026-12-22",
         "at": "2026-12-22T14:00:00.000+00:00",
+        "finished": null,
+        "before": {
+          "week": "2026-W50",
+          "finished": false,
+          "hint": "Finish it: toft day week-finish 2026-W50"
+        },
         "open": {
           "to_decide": 5,
           "tasks": [
@@ -20682,7 +20743,7 @@
               }
             ]
           },
-          "hint": "Plan a task (toft work set-due mon TASK) or drop it (toft work set-status dropped TASK); file a capture (toft inbox sort CAPTURE)."
+          "hint": "Plan a task (toft work set-due mon TASK) or drop it (toft work set-status dropped TASK). File a capture (toft inbox sort CAPTURE)."
         },
         "warnings": []
       },
@@ -20693,6 +20754,12 @@
         "over": true,
         "day": "2026-12-22",
         "at": "2026-12-22T14:00:00.000+00:00",
+        "finished": null,
+        "before": {
+          "week": "2026-W50",
+          "finished": false,
+          "hint": "Finish it: toft day week-finish 2026-W50"
+        },
         "written": {
           "documents": [],
           "total": 0,
@@ -20708,6 +20775,12 @@
         "over": true,
         "day": "2026-12-22",
         "at": "2026-12-22T14:00:00.000+00:00",
+        "finished": null,
+        "before": {
+          "week": "2026-W50",
+          "finished": false,
+          "hint": "Finish it: toft day week-finish 2026-W50"
+        },
         "failed": {
           "runs": [],
           "total": 0,
@@ -20718,6 +20791,7 @@
       }
     },
     "counts": {
+      "finished": false,
       "done": 2,
       "to_decide": 5,
       "written": 4,
@@ -20831,6 +20905,382 @@
         "message": "week 2027-W20 has not begun, so there is nothing to look back at",
         "hint": "Look at this week, or at an earlier one: toft day week, toft day week last"
       }
+    },
+    "refused": {
+      "error": {
+        "code": "WEEK_NOT_DECIDED",
+        "message": "week 2026-W52 can't be finished: 2 open entries are neither planned nor dropped",
+        "hint": "Plan a task (toft work set-due mon TASK) or drop it (toft work set-status dropped TASK). File a capture (toft inbox sort CAPTURE). Which they are: toft day week --parts open"
+      }
+    },
+    "finish": {
+      "week": "2026-W52",
+      "first": "2026-12-21",
+      "last": "2026-12-27",
+      "title": "Weekly review 2026-W52",
+      "id": "01K00000000000000000000361",
+      "done": 2,
+      "dropped": 2,
+      "planned": 6,
+      "written": 2,
+      "failed": 2,
+      "undo": "01K00000000000000000000360",
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000360",
+          "level": "harbour",
+          "operation": "day.week_finish",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": true
+        }
+      ],
+      "warnings": []
+    },
+    "finished": {
+      "done": {
+        "week": "2026-W52",
+        "first": "2026-12-21",
+        "last": "2026-12-27",
+        "over": false,
+        "day": "2026-12-22",
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "finished": {
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "document": "Weekly review 2026-W52",
+          "state": "there",
+          "id": "01K00000000000000000000361",
+          "hint": "Read it: toft docs show 01K00000000000000000000361"
+        },
+        "before": {
+          "week": "2026-W51",
+          "finished": false,
+          "hint": "Finish it: toft day week-finish 2026-W51"
+        },
+        "done": {
+          "tasks": [
+            {
+              "title": "Send the figures",
+              "status": "done",
+              "due": "2026-12-22",
+              "late": false,
+              "priority": "normal",
+              "repeats": "every Tue",
+              "waiting_for": null,
+              "subtasks": 0,
+              "subtasks_done": 0,
+              "part_of": null,
+              "parent_id": null,
+              "initiatives": [],
+              "initiative_ids": [],
+              "tags": [],
+              "closed_at": "2026-12-22T14:00:00.000+00:00",
+              "edit": 2,
+              "id": "01K00000000000000000000344",
+              "level": "tenant",
+              "read_only": false
+            },
+            {
+              "title": "Move the rows",
+              "status": "done",
+              "due": null,
+              "late": false,
+              "priority": "normal",
+              "repeats": null,
+              "waiting_for": null,
+              "subtasks": 0,
+              "subtasks_done": 0,
+              "part_of": "Load the <b>ledger</b>",
+              "parent_id": "01K00000000000000000000341",
+              "initiatives": [],
+              "initiative_ids": [],
+              "tags": [],
+              "closed_at": "2026-12-22T14:00:00.000+00:00",
+              "edit": 2,
+              "id": "01K00000000000000000000342",
+              "level": "tenant",
+              "read_only": false
+            }
+          ],
+          "total": 2,
+          "dropped": 2
+        },
+        "warnings": []
+      },
+      "open": {
+        "week": "2026-W52",
+        "first": "2026-12-21",
+        "last": "2026-12-27",
+        "over": false,
+        "day": "2026-12-22",
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "finished": {
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "document": "Weekly review 2026-W52",
+          "state": "there",
+          "id": "01K00000000000000000000361",
+          "hint": "Read it: toft docs show 01K00000000000000000000361"
+        },
+        "before": {
+          "week": "2026-W51",
+          "finished": false,
+          "hint": "Finish it: toft day week-finish 2026-W51"
+        },
+        "open": {
+          "to_decide": 0,
+          "tasks": [],
+          "captures": [],
+          "planned": {
+            "last": "2027-01-03",
+            "total": 6,
+            "tasks": [
+              {
+                "title": "The slot’s owner",
+                "status": "waiting",
+                "due": "2026-12-25",
+                "late": false,
+                "priority": "normal",
+                "repeats": null,
+                "waiting_for": "the <i>DBA</i> team",
+                "subtasks": 0,
+                "subtasks_done": 0,
+                "part_of": null,
+                "parent_id": null,
+                "initiatives": [],
+                "initiative_ids": [],
+                "tags": [],
+                "closed_at": null,
+                "edit": 3,
+                "id": "01K00000000000000000000347",
+                "level": "tenant",
+                "read_only": false
+              },
+              {
+                "title": "Why is <b>raw</b> so large",
+                "status": "open",
+                "due": "2026-12-25",
+                "late": false,
+                "priority": "normal",
+                "repeats": null,
+                "waiting_for": null,
+                "subtasks": 0,
+                "subtasks_done": 0,
+                "part_of": null,
+                "parent_id": null,
+                "initiatives": [],
+                "initiative_ids": [],
+                "tags": [],
+                "closed_at": null,
+                "edit": 1,
+                "id": "01K00000000000000000000359",
+                "level": "tenant",
+                "read_only": false
+              },
+              {
+                "title": "Ask for the grant",
+                "status": "open",
+                "due": "2026-12-28",
+                "late": false,
+                "priority": "normal",
+                "repeats": null,
+                "waiting_for": null,
+                "subtasks": 0,
+                "subtasks_done": 0,
+                "part_of": null,
+                "parent_id": null,
+                "initiatives": [],
+                "initiative_ids": [],
+                "tags": [],
+                "closed_at": null,
+                "edit": 2,
+                "id": "01K00000000000000000000346",
+                "level": "tenant",
+                "read_only": false
+              },
+              {
+                "title": "Cut over",
+                "status": "open",
+                "due": "2026-12-28",
+                "late": false,
+                "priority": "normal",
+                "repeats": null,
+                "waiting_for": null,
+                "subtasks": 0,
+                "subtasks_done": 0,
+                "part_of": null,
+                "parent_id": null,
+                "initiatives": [],
+                "initiative_ids": [],
+                "tags": [],
+                "closed_at": null,
+                "edit": 1,
+                "id": "01K00000000000000000000348",
+                "level": "tenant",
+                "read_only": false
+              },
+              {
+                "title": "Send the figures",
+                "status": "open",
+                "due": "2026-12-29",
+                "late": false,
+                "priority": "normal",
+                "repeats": "every Tue",
+                "waiting_for": null,
+                "subtasks": 0,
+                "subtasks_done": 0,
+                "part_of": null,
+                "parent_id": null,
+                "initiatives": [],
+                "initiative_ids": [],
+                "tags": [],
+                "closed_at": null,
+                "edit": 1,
+                "id": "01K00000000000000000000345",
+                "level": "tenant",
+                "read_only": false
+              }
+            ]
+          },
+          "hint": "Nothing is left to plan or to drop. What is planned: toft day show tasks"
+        },
+        "warnings": []
+      },
+      "written": {
+        "week": "2026-W52",
+        "first": "2026-12-21",
+        "last": "2026-12-27",
+        "over": false,
+        "day": "2026-12-22",
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "finished": {
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "document": "Weekly review 2026-W52",
+          "state": "there",
+          "id": "01K00000000000000000000361",
+          "hint": "Read it: toft docs show 01K00000000000000000000361"
+        },
+        "before": {
+          "week": "2026-W51",
+          "finished": false,
+          "hint": "Finish it: toft day week-finish 2026-W51"
+        },
+        "written": {
+          "documents": [
+            {
+              "title": "Extract by SCN",
+              "kind": "decision",
+              "new": true,
+              "versions": 1,
+              "draft": false,
+              "written": "2026-12-22T14:00:00.000+00:00",
+              "status": "active",
+              "id": "01K00000000000000000000349"
+            },
+            {
+              "title": "Runbook <b>slots</b>",
+              "kind": "runbook",
+              "new": false,
+              "versions": 1,
+              "draft": false,
+              "written": "2026-12-22T14:00:00.000+00:00",
+              "status": "active",
+              "id": "01K00000000000000000000339"
+            }
+          ],
+          "total": 2,
+          "logs": [
+            {
+              "day": "2026-12-22",
+              "id": "01K00000000000000000000350"
+            }
+          ]
+        },
+        "warnings": []
+      },
+      "failed": {
+        "week": "2026-W52",
+        "first": "2026-12-21",
+        "last": "2026-12-27",
+        "over": false,
+        "day": "2026-12-22",
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "finished": {
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "document": "Weekly review 2026-W52",
+          "state": "there",
+          "id": "01K00000000000000000000361",
+          "hint": "Read it: toft docs show 01K00000000000000000000361"
+        },
+        "before": {
+          "week": "2026-W51",
+          "finished": false,
+          "hint": "Finish it: toft day week-finish 2026-W51"
+        },
+        "failed": {
+          "runs": [
+            {
+              "run_id": "01K00000000000000000000353",
+              "operation": "storage.show",
+              "level": "tenant",
+              "status": "failed",
+              "started": "2026-12-22 14:00:00",
+              "duration": "12ms",
+              "about": "old",
+              "module": "storage",
+              "runs_in": "main",
+              "environment": "prod",
+              "opened_by": "script",
+              "notebook": null,
+              "started_at": "2026-12-22T14:00:00.000+00:00",
+              "error_code": "SCOPE_NOT_FOUND",
+              "error": "no scope 'old'",
+              "ended_at": "2026-12-22T14:00:07.000+00:00",
+              "ran_well": null
+            },
+            {
+              "run_id": "01K00000000000000000000354",
+              "operation": "storage.show",
+              "level": "tenant",
+              "status": "failed",
+              "started": "2026-12-22 14:00:00",
+              "duration": "12ms",
+              "about": "raw",
+              "module": "storage",
+              "runs_in": "main",
+              "environment": "prod",
+              "opened_by": "script",
+              "notebook": null,
+              "started_at": "2026-12-22T14:00:00.000+00:00",
+              "error_code": "SCOPE_NOT_FOUND",
+              "error": "no scope 'raw'",
+              "ended_at": "2026-12-22T14:00:07.000+00:00",
+              "ran_well": {
+                "run_id": "01K00000000000000000000355",
+                "at": "2026-12-22T14:00:00.000+00:00"
+              }
+            }
+          ],
+          "total": 2,
+          "still": 1,
+          "hint": "What happened: toft runs show RUN_ID, and toft runs log RUN_ID"
+        },
+        "warnings": []
+      }
+    },
+    "trashed": {
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "document": "Weekly review 2026-W52",
+      "state": "trash",
+      "id": "01K00000000000000000000361",
+      "until": "2026-12-29T14:00:00.000+00:00",
+      "restore": "toft docs restore 01K00000000000000000000361",
+      "hint": "Its document is in the trash: toft docs restore 01K00000000000000000000361"
+    },
+    "gone": {
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "document": null,
+      "state": "gone",
+      "id": "01K00000000000000000000361",
+      "hint": "Its document was deleted for good. The week stays finished."
     }
   }
 }

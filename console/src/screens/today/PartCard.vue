@@ -29,7 +29,7 @@ const old = computed(() => !!props.part.is && (!!props.part.failure || props.par
     </div>
     <p v-if="same" class="muted small">{{ part.is ? 'Not asked again' : 'Not known' }}, for the same reason as the {{ day?.words[same] }}.</p>
     <ErrorBox v-else-if="part.failure" :issue="part.failure" />
-    <WarningList :warnings="part.warnings" />
+    <WarningList :warnings="day?.warningsOf(part.name) ?? part.warnings" />
     <p v-if="old" class="day-old small" :title="wholeMoment(part.at)">As it was at {{ startedAt(part.at) }}.</p>
     <slot v-if="part.is" />
     <p v-else-if="part.notHere" class="muted small">This toft has nothing that knows of it.</p>

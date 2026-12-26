@@ -25,7 +25,7 @@ import '../src/screens/pipelines/pages'
 import '../src/screens/projects/pages'
 import '../src/screens/queries/pages'
 import '../src/screens/runtimes/pages'
-import '../src/screens/review/pages'
+import '../src/screens/weekly/pages'
 import '../src/screens/today/pages'
 import { forgetCalls as forgetStarted } from '../src/screens/calls/calls'
 import '../src/screens/vault/pages'
@@ -80,7 +80,7 @@ const FREE = {
   pipelines: { behind: [], total: 0, not_known: 0 },
   backup: { newest: '2026-12-21T15:00:00.000+00:00', old: false, problems: [] },
 }
-const A_WEEK = { week: '2026-W52', first: '2026-12-21', last: '2026-12-27', over: false, day: '2026-12-22', at: '2026-12-22T15:00:00.000+00:00', warnings: [] }
+const A_WEEK = { week: '2026-W52', first: '2026-12-21', last: '2026-12-27', over: false, day: '2026-12-22', at: '2026-12-22T15:00:00.000+00:00', finished: null, before: null, warnings: [] }
 /** A part of a week in which nothing was. */
 const NO_WORK = {
   done: { tasks: [], total: 0, dropped: 0 },
@@ -105,7 +105,7 @@ const NOTHING: Record<string, object> = {
   ...Object.fromEntries(Object.entries(FREE).map(([part, says]) => [`/today/${part}`, { ...A_DAY, [part]: says }])),
   '/today/counts': { due: 0, late: 0, running: 0, failures: 0, waiting: 0 },
   ...Object.fromEntries(Object.entries(NO_WORK).map(([part, says]) => [`/review/this/${part}`, { ...A_WEEK, [part]: says }])),
-  '/review/counts': { done: 0, to_decide: 0, written: 0, failed: 0, still: 0 },
+  '/review/counts': { finished: false, done: 0, to_decide: 0, written: 0, failed: 0, still: 0 },
   '/daily': TODAY,
   '/daily/today': TODAY,
   '/daily/due': { tasks: [], total: 0 },

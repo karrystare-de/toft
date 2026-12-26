@@ -1773,10 +1773,10 @@ def today_of(browser: Browser, start_job, monkeypatch: pytest.MonkeyPatch) -> di
     return moment(said)
 
 
-def review_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+def week_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """What is said of a week, that of Tuesday 22 December 2026, in a tenant of its own: before
-    there is anything, and with something of each kind; of the week before it; and what planning and
-    dropping a task or a capture answer."""
+    there is anything, and with something of each kind; of the week before it; what planning and
+    dropping a task or a capture answer; and what its finish does, wherever its document is then."""
     at, noon = "/api/levels/harbour", datetime(2026, 12, 22, 12).astimezone(UTC)
     now = noon - timedelta(days=9)
 
@@ -1804,6 +1804,9 @@ def review_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, An
             return str(id_)
 
         old = do("docs.new", title="Runbook <b>slots</b>", kind="runbook", text="One\n")["id"]
+        artifacts = TenantContext.at(toft_home(), "harbour").catalog_path("artifacts")
+        with closing(sqlite3.connect(artifacts)) as con, con:  # so there is a week before this one
+            con.execute("UPDATE artifacts SET created_at = ?", (now.isoformat(),))
         now = noon - timedelta(days=5)
         task("Agree the columns", "done")
         now = noon
@@ -1842,7 +1845,10 @@ def review_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, An
             edits = {one["id"]: one["edit"] for one in tasks}
             return {"tasks": list(edits), "seen": edits}
 
-        return {
+        def finished() -> Any:
+            return browser.get(f"{at}/review/this/done").json()["finished"]
+
+        said = {
             "empty": empty,
             "whole": full,
             "last": week("last"),
@@ -1851,7 +1857,19 @@ def review_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, An
             "dropped": post("tasks/status", status="dropped", **seen(grown, *grown["steps"])),
             "filed": post("inbox/sort", captures=[thought], as_="task", due="fri"),
             "coming": browser.get(f"{at}/review/2027-W20/done").json(),
+            "refused": post("review/2026-W52/finish", notes="Ask Bo"),
         }
+        left = week()["open"]["open"]
+        do("work.set_due", due="fri", tasks=[one["id"] for one in left["tasks"]])
+        do("inbox.delete", captures=[one["id"] for one in left["captures"]])
+        said["finish"] = post("review/2026-W52/finish", notes="Ask <b>Bo</b>")
+        said["finished"] = week()
+        do("docs.delete", doc=said["finish"]["id"])
+        said["trashed"] = finished()
+        now = noon + timedelta(days=31)  # and its week was that of 22 December
+        do("docs.gc")
+        now = noon
+        return said | {"gone": finished()}
 
 
 def trash_of(browser: Browser) -> dict[str, Any]:
@@ -2018,7 +2036,7 @@ def answers(tmp_path, start_job, gone_session, monkeypatch, notebook_machine) ->
                 "calls": numbered(get("calls")["calls"]),
                 "inbox": inbox_of(browser),
                 "today": today_of(browser, start_job, monkeypatch),
-                "review": review_of(browser, monkeypatch),
+                "weekly": week_of(browser, monkeypatch),
             }
         )
 

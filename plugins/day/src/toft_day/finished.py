@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import cast
 
+from toft.core.ages import stamp
 from toft.core.errors import HandlerError
 from toft.core.tenant import TenantContext
 from toft.dispatch import Where
@@ -38,21 +39,34 @@ def reviews(asked: Asked) -> list[str]:
 
 def told(asked: Asked, week: Week) -> Report:
     """`finished`: when that was and its document, or None; and the week before (`before`), which
-    may still wait for it. When toft can't say, neither is in it, and a warning has why."""
+    may still wait for it, or None in a level that held nothing then. When toft can't say, neither
+    is in it, and a warning has why."""
     earlier = week.before
     try:
         row, was = rows_of(asked, week, earlier)
     except HandlerError as exc:
         asked.warn("whether the week is finished", exc)
         return {}
-    before: Report = {
-        "week": earlier.name,
-        "finished": was is not None,
-        "hint": f"Look at it: toft day week {earlier.name}",
-    }
-    if was is None:
-        before["hint"] = f"Finish it: toft day week-finish {earlier.name}"
+    before: Report | None = None
+    if was is not None or _held_anything(asked, week):
+        hint = f"{'Look at' if was else 'Finish'} it: toft day week{'' if was else '-finish'} "
+        before = {
+            "week": earlier.name,
+            "finished": was is not None,
+            "hint": hint + earlier.name,
+        }
     return {"finished": row and _finished(asked, row), "before": before}
+
+
+def _held_anything(asked: Asked, week: Week) -> bool:
+    """Whether the level had anything before that week. When that can't be asked, it had."""
+    found = asked.read_beside(
+        "what there was before the week", "artifacts.find",
+        status="all", level=asked.own_level, sort="created_at", limit=1, wide=True,
+    )  # fmt: skip
+    if found is None:
+        return True
+    return any(one["created_at"] < stamp(week.begins) for one in found["artifacts"])
 
 
 def _finished(asked: Asked, row: WeekRow) -> Report:

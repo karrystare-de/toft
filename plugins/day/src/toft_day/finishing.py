@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
+from toft.contracts import Issue
 from toft.core import locks
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.locks import LockFolder
@@ -223,10 +224,13 @@ def _finished_already(week: Week, row: WeekRow) -> HandlerError:
 # -- taking it back --------------------------------------------------------------------------------
 
 
-def take_back(context: HandlerContext, tenant: TenantContext, run_id: str) -> Report | None:
+def take_back(
+    context: HandlerContext, tenant: TenantContext, run_id: str
+) -> tuple[Report, tuple[Issue, ...]] | None:
     """Undo the finish that the run `run_id` was: the week is open again, its document is in the
-    trash, and its notes are typed again. None when that run finished no week, or too long ago.
-    CHANGED_SINCE, before anything is, when somebody wrote in the document since."""
+    trash, and its notes are typed again, or a warning says where they are. None when that run
+    finished no week, or too long ago. CHANGED_SINCE, before anything is, when somebody wrote in
+    the document since."""
     with alone(tenant):
         with DayCatalog.for_tenant(tenant) as catalog:
             row = catalog.week_by(run_id, clock.now())
@@ -248,20 +252,30 @@ def take_back(context: HandlerContext, tenant: TenantContext, run_id: str) -> Re
                 context.dispatch("docs.restore", check=False, doc=id_)
             raise
         week = Week(date.fromisoformat(row.monday))
-        if notes:
-            _type_again(context, week, notes)
-    return {"week": week.name, "id": id_}
+        typed = not notes or _type_again(context, week, notes)
+    return {"week": week.name, "id": id_}, () if typed else (_not_typed(id_),)
 
 
-def _type_again(context: HandlerContext, week: Week, notes: str) -> None:
-    """Have the notes as the draft again, unless others are typed by now. They are in the document
-    in the trash, whatever becomes of this."""
+def _type_again(context: HandlerContext, week: Week, notes: str) -> bool:
+    """Have the notes as the draft again, unless others are typed by now: whether the draft has all
+    of them."""
     now = _draft(context, week)
-    if now["texts"] is None:
-        context.dispatch(
-            "artifacts.draft", check=False,
-            save=FinishWeek.name, of=week.name, texts={NOTES: notes}, base=now["edit"],
-        )  # fmt: skip
+    if now["texts"] is not None:
+        return _notes_in(now) == notes
+    kept = context.dispatch(
+        "artifacts.draft", check=False,
+        save=FinishWeek.name, of=week.name, texts={NOTES: notes}, base=now["edit"],
+    )  # fmt: skip
+    return kept.ok and bool(kept.report["kept"]) and kept.report["left_out"] is None
+
+
+def _not_typed(id_: str) -> Issue:
+    return Issue(
+        "NOTES_NOT_TYPED",
+        "the review's notes are not all typed again: others are typed there by now, or they hold "
+        "what looks like a password",
+        f"They are in its document, which is in the trash: toft docs show {id_}",
+    )
 
 
 def _written_in(id_: str) -> HandlerError:

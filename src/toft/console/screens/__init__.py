@@ -23,7 +23,6 @@ from toft.console.screens import (
     projects,
     promote,
     queries,
-    review,
     runs,
     runtimes,
     scratch,
@@ -37,6 +36,7 @@ from toft.console.screens import (
     undoing,
     use,
     vault,
+    weekly,
 )
 from toft.console.screens.base import Action, Asked, Place, Route
 
@@ -65,7 +65,7 @@ ROUTES: tuple[Route, ...] = (
     *trash.ROUTES,
     *tasks.ROUTES,
     *today.ROUTES,
-    *review.ROUTES,
+    *weekly.ROUTES,
     *inbox.ROUTES,
     *initiatives.ROUTES,
     *tenants.ROUTES,

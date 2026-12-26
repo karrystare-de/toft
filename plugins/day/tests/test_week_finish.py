@@ -62,6 +62,12 @@ def at(clock, day: str) -> None:
     clock.at = datetime.fromisoformat(day).astimezone()
 
 
+def held_since(s, at: str) -> None:
+    """Have the level hold something that was made then."""
+    id_ = new(s, "Made then", due="fri")
+    rows("artifacts", "UPDATE artifacts SET created_at = ? WHERE id = ?", at, id_)
+
+
 # -- it is finished only when all is decided -------------------------------------------------------
 
 
@@ -200,7 +206,8 @@ def test_an_archived_level_finishes_nothing_and_shows_what_was(s):
 # -- which week ------------------------------------------------------------------------------------
 
 
-def test_an_earlier_week_and_the_one_before_a_week(s):
+def test_an_earlier_week_and_the_one_before_a_week(s, clock):
+    held_since(s, clock.ago(days=14))
     assert finish(s, "last")["week"] == LAST
     report = ok(s.dispatch("day.week"))
     assert report["finished"] is None
@@ -210,6 +217,13 @@ def test_an_earlier_week_and_the_one_before_a_week(s):
     assert ok(s.dispatch("day.week", week="last"))["before"] == {
         "week": "2026-W50", "finished": False, "hint": "Finish it: toft day week-finish 2026-W50",
     }  # fmt: skip
+
+
+def test_a_level_that_held_nothing_before_the_week_has_none_to_finish(s, clock):
+    assert ok(s.dispatch("day.week"))["before"] is None
+    held_since(s, clock.ago(hours=10))  # Sunday, 23:00
+    assert ok(s.dispatch("day.week"))["before"]["finished"] is False
+    assert ok(s.dispatch("day.week", week="last"))["before"] is None
 
 
 def test_a_week_that_has_not_begun_is_not_finished(s):
@@ -428,9 +442,19 @@ def test_an_undo_opens_the_week_and_the_notes_are_typed_again(s, clock):
 def test_notes_that_were_typed_since_stay_the_draft(s):
     report = finish(s, notes="saved")
     type_(s, "typed since")
-    ok(undo(s, report["undo"]))
+    result = undo(s, report["undo"])
+    (warning,) = result.warnings
+    assert result.ok and warning.code == "NOTES_NOT_TYPED" and report["id"] in warning.hint
     assert typed(s)["texts"] == {"notes": "typed since"}
     assert "saved" in show(s, report["id"])["text"]
+
+
+def test_notes_with_a_password_are_told_not_to_be_typed_again(s):
+    report = finish(s, notes="Ask Bo.\npassword: hunter2-Zx81-qqLm")
+    result = undo(s, report["undo"])
+    assert result.ok and [one.code for one in result.warnings] == ["NOTES_NOT_TYPED"]
+    assert typed(s)["texts"] == {"notes": "Ask Bo."}
+    assert "hunter2" in show(s, report["id"])["text"]
 
 
 @pytest.mark.parametrize("how", ["saved", "typed"])

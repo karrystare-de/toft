@@ -46,11 +46,12 @@ class Undo(DayHandler):
         with catalog:
             is_week = catalog.week_by(run_id, now) is not None
         if is_week:
-            opened = finishing.take_back(self.context, self.tenant, run_id)
-            if opened is None:  # another window took it back as this one waited
+            back = finishing.take_back(self.context, self.tenant, run_id)
+            if back is None:  # another window took it back as this one waited
                 raise _no_change()
+            opened, warnings = back
             report = {"undone": finishing.FinishWeek.name, "run_id": run_id, **opened}
-            return Outcome(report=report, artifacts=(opened["id"],))
+            return Outcome(report=report, warnings=warnings, artifacts=(opened["id"],))
         with catalog:
             if (tick := catalog.tick(run_id, now)) is not None:
                 take_back(self.context, catalog, tick)

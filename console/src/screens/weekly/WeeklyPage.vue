@@ -1,0 +1,133 @@
+<script setup lang="ts">
+// Screen 5, the weekly review: what got done in a week, what is still open and is planned or dropped
+// here, what was written and what failed; then its notes, and its finish. Looking at it makes nothing
+// and is no run. Each part is asked for by itself (`week.ts`). It has no list of what a tenant does not
+// own: Personal's are reviewed there.
+import { computed, useTemplateRef } from 'vue'
+import { RouterLink, useRouter } from 'vue-router'
+import type { Failure } from '../../api'
+import { useChanges } from '../../changes'
+import KeyButton from '../../components/KeyButton.vue'
+import ShapeIcon from '../../components/ShapeIcon.vue'
+import { plus, shortDay, weekOf } from '../../days'
+import { followLost } from '../../focus'
+import { notActive, pageIn } from '../../levels'
+import { toRow } from '../../rows'
+import { startedAt } from '../../time'
+import { useTitle } from '../../title'
+import type { Capture, Sorted } from '../inbox/shapes'
+import { deleted, filed } from '../inbox/sorting'
+import { type DueSet, many, saidOfMany, type Seen, type StatusSet } from '../tasks/tasks'
+import DoneCard from './DoneCard.vue'
+import FailedCard from './FailedCard.vue'
+import FinishedCard from './FinishedCard.vue'
+import NotesCard from './NotesCard.vue'
+import OpenCard from './OpenCard.vue'
+import PlannedCard from './PlannedCard.vue'
+import type { Name, OpenTask } from './shapes'
+import { numberOf, type Part, useWeek } from './week'
+import WrittenCard from './WrittenCard.vue'
+
+const props = defineProps<{ level: string; week?: string }>()
+const { level } = props // the page is made anew for each, and for each week
+const router = useRouter()
+const { week: of, finished, today, parts, ask } = useWeek(level, props.week ?? 'this')
+const stopped = computed(() => notActive(level))
+
+// -- which week -----------------------------------------------------------------------------------
+const number = computed(() => (of.value ? weekOf(of.value.first).week : null))
+useTitle(() => (number.value ? `Weekly review, week ${number.value}` : null))
+const days = computed(() => (of.value ? `${shortDay(of.value.first, today.value)} to ${shortDay(of.value.last, today.value)}${of.value.over ? '' : ', so far'}` : 'asking…'))
+const NOT_KNOWN = 'It is not known yet which week this is'
+const beside = (days: number) => (of.value ? weekOf(plus(of.value.first, days)).name : null)
+const before = computed(() => beside(-7))
+const after = computed(() => beside(7))
+const isNow = computed(() => !!of.value && !of.value.over)
+function toWeek(name: string): void {
+  const isThis = !!today.value && weekOf(today.value).name === name
+  void router.push(isThis ? pageIn(level, 'review') : pageIn(level, 'review', name))
+}
+/** The week before this one, while nobody finished it. */
+const unfinished = computed(() => (isNow.value && of.value?.before?.finished === false ? of.value.before.week : null))
+
+// -- the four numbers, each the way to its list -----------------------------------------------------
+const cards = { done: useTemplateRef('done'), open: useTemplateRef('open'), finished: useTemplateRef('finished'), written: useTemplateRef('written'), failed: useTemplateRef('failed') }
+/** What a part says now: one that can't be asked again is not known, whatever it said before. */
+const known = <N extends Name>(name: N) => (parts[name].failure ? null : (parts[name] as Part<N>).is)
+const tiles = computed((): { name: Name | 'finished'; title: string; many: number | string | null; under: string }[] => {
+  const [done, left, written, failed] = [known('done'), known('open'), known('written'), known('failed')]
+  return [
+    { name: 'done', title: 'Done', many: done?.total ?? null, under: done?.dropped ? `and ${done.dropped.toLocaleString('en')} dropped` : 'tasks' },
+    finished.value ? { name: 'finished', title: 'Review', many: 'Finished', under: startedAt(finished.value.at) }
+      : { name: 'open', title: 'Still open', many: left?.to_decide ?? null, under: left?.to_decide ? 'to plan or drop' : 'all decided' },
+    { name: 'written', title: 'Written', many: written?.total ?? null, under: written?.logs.length ? `and ${many(written.logs.length, 'daily log')}` : 'documents' },
+    { name: 'failed', title: 'Failed', many: failed?.total ?? null, under: failed?.total ? (failed.still ? `${failed.still.toLocaleString('en')} not run well since` : 'all ran well since') : 'runs' },
+  ]
+})
+const go = (name: keyof typeof cards) => {
+  const box = cards[name].value?.box() ?? null
+  if (box?.querySelector('[data-row]')) void toRow(box)
+  else box?.focus() // no list, or an empty one
+}
+
+// -- what is decided: each is one change, with one Undo ---------------------------------------------
+const { change, making } = useChanges(() => level, () => ask('open', 'done'))
+const together = (seen: Seen) => ({ tasks: Object.keys(seen), seen })
+const plan = (tasks: OpenTask[], day: string, refused?: (failure: Failure) => void) =>
+  change<DueSet>(['tasks', 'due'], { due: day, ...together(Object.fromEntries(tasks.map(({ id, edit }) => [id, edit]))) }, (answer) => saidOfMany(answer, today.value), refused)
+/** A task goes with its subtasks that are still to do: without them, each would stand here alone. */
+const drop = (tasks: OpenTask[]) => {
+  const all = tasks.flatMap(({ id, edit, steps }) => [{ id, edit }, ...steps])
+  return change<StatusSet>(['tasks', 'status'], { status: 'dropped', ...together(Object.fromEntries(all.map(({ id, edit }) => [id, edit]))) }, (answer) => saidOfMany(answer, today.value))
+}
+const file = (one: Capture, day: string, refused?: (failure: Failure) => void) =>
+  change<Sorted>(['inbox', 'sort'], { captures: [one.id], as_: 'task', due: day }, (answer) => filed(answer, null), refused)
+const remove = (one: Capture) => change<Sorted>(['inbox', 'delete'], { captures: [one.id] }, deleted)
+
+// -- its finish -------------------------------------------------------------------------------------
+/** Why it can't be finished, while this page knows of something that is left. Else the server says it. */
+const waits = computed(() => {
+  if (!parts.open.told && !parts.open.failure) return 'What is still open is being asked for'
+  const n = known('open')?.to_decide ?? 0
+  return n ? `${n.toLocaleString('en')} ${n === 1 ? 'entry is' : 'entries are'} left to plan or drop` : null
+})
+async function look(): Promise<boolean> {
+  await ask('done', 'open', 'written', 'failed')
+  return !!finished.value
+}
+followLost(() => !!finished.value, () => cards.finished.value?.box())
+</script>
+
+<template>
+  <section class="page">
+    <div class="row">
+      <div class="grow">
+        <h1>Weekly review{{ number ? ` · week ${number}` : '' }}</h1>
+        <div class="muted">{{ days }}<template v-if="level !== 'personal'"> · Personal’s are reviewed in Personal</template></div>
+        <div v-if="unfinished" class="muted">Week {{ numberOf(unfinished) }} is not finished yet: <RouterLink :to="pageIn(level, 'review', unfinished)">look back at it</RouterLink>.</div>
+      </div>
+      <KeyButton act="previous" :unavailable="before ? null : NOT_KNOWN" @press="toWeek(before!)"><ShapeIcon shape="back" />Previous</KeyButton>
+      <KeyButton act="today" :look="isNow ? undefined : 'main'" :unavailable="isNow ? 'This is the current week' : null" @press="router.push(pageIn(level, 'review'))">This week</KeyButton>
+      <KeyButton act="next" :unavailable="isNow ? 'This is the current week' : after ? null : NOT_KNOWN" @press="toWeek(after!)">Next<ShapeIcon shape="forward" /></KeyButton>
+    </div>
+    <div v-if="stopped" class="personal-note">{{ stopped }}</div>
+    <div class="week-tiles" role="group" aria-label="The week in numbers">
+      <KeyButton v-for="tile in tiles" :key="tile.name" alike look="bare" class="week-tile" @press="go(tile.name)">
+        <span class="muted small">{{ tile.title }}</span><b>{{ tile.many?.toLocaleString('en') ?? '–' }}</b><span class="muted small">{{ tile.many === null ? (tile.name !== 'finished' && parts[tile.name].failure ? 'not known' : 'asking…') : tile.under }}</span>
+      </KeyButton>
+    </div>
+    <div class="week-parts">
+      <div class="week-main">
+        <FinishedCard v-if="of && finished" ref="finished" :level="level" :week="of.week" :finished="finished" :goes-on="!of.over" :fixed="stopped" />
+        <OpenCard v-else ref="open" :level="level" :part="parts.open" :today="today" :making="making" :plan="plan" :file="file" @drop="drop" @remove="remove" />
+        <DoneCard ref="done" :level="level" :part="parts.done" :today="today" />
+      </div>
+      <div class="week-side">
+        <PlannedCard v-if="parts.open.is && !finished" :level="level" :planned="parts.open.is.planned" :today="today" />
+        <WrittenCard ref="written" :level="level" :part="parts.written" />
+        <FailedCard ref="failed" :level="level" :part="parts.failed" />
+        <NotesCard v-if="of && !finished" :level="level" :week="of.week" :fixed="stopped" :waits="waits" :look="look" />
+      </div>
+    </div>
+  </section>
+</template>

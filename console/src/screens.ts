@@ -29,7 +29,7 @@ import QueriesAcross from './screens/queries/QueriesAcross.vue'
 import QueriesPage from './screens/queries/QueriesPage.vue'
 import QueryPage from './screens/queries/QueryPage.vue'
 import { ScratchPage } from './screens/queries/load'
-import { ReviewAcross, ReviewPage } from './screens/review/load'
+import { WeeklyAcross, WeeklyPage } from './screens/weekly/load'
 import PresetPage from './screens/runs/PresetPage.vue'
 import PresetsPage from './screens/runs/PresetsPage.vue'
 import RunPage from './screens/runs/RunPage.vue'
@@ -396,8 +396,8 @@ export const GROUPS: Group[] = [
       {
         number: 5, label: 'Weekly review', path: 'review', go: 'W',
         about: 'Go through the week that was, and plan or drop what is still open.',
-        pages: [{ path: 'review', view: ReviewPage, title: 'Weekly review' }, { path: 'review/:week', view: ReviewPage, title: 'Weekly review' }],
-        across: ReviewAcross,
+        pages: [{ path: 'review', view: WeeklyPage, title: 'Weekly review' }, { path: 'review/:week', view: WeeklyPage, title: 'Weekly review' }],
+        across: WeeklyAcross,
       },
     ],
   },

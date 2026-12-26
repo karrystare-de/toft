@@ -9874,7 +9874,26 @@ starts that time again *(owner, ticket 56)*.
   - **The console opens on Today.** An address that is typed, a reload and Back stay as they are. Global
     has how many of each every level has, its own tasks alone, and none of their text.
 - **Weekly review:** what got done, what is still open, what was written and what failed.
-  It can be marked finished only once every open item is planned or dropped *(owner)*.
+  It can be marked finished only once every open item is planned or dropped *(owner)*. `toft day week`
+  prints the same, and `toft day week-finish` finishes it. Settled when it was built *(calls, ticket 66)*:
+  - **It is in the `day` plugin,** and reads as Today does: each part by itself, one that can't be read
+    says why, and looking leaves no run. A week is Monday to Sunday by this computer's days, with its ISO
+    number, and a level reviews its own things alone. This week shows first, and any earlier one opens.
+  - **What is still open is as things are now,** whichever week shows: to plan last week and this one is
+    the same work. Every one of them has a row, with nothing cut. A tick, a day for several and a drop are
+    changes of the tasks themselves, each one run with one Undo; a task that changed since its row was
+    drawn is left as it is, and that is told. A task is dropped with its subtasks that are still to do.
+  - **The server says whether all is decided,** as the week is finished, and never the page. A part that
+    can't be read refuses it, and so does a task that artifacts lost: nobody knows that it is planned.
+  - **Any week up to this one can be finished,** also before it is over, and once. What came after that is
+    on the page and not in the document. The page says so when the week before is not finished.
+  - **The notes** are a draft of the finish, by its week, kept from the first letter. They stand first in
+    the document, and what the week held after them, as text: it reads the same in a year, whatever its
+    tasks and documents are called by then.
+  - **That a week was finished is one row of its own** in the level's `day` catalog, with times and ids and
+    no word of what was in it. So it stays finished when its document is in the trash, deleted for good or
+    restored, and the page says which. Undo, within the hour, takes back both, and has the notes typed
+    again; it does neither once somebody wrote in the document.
 
 ## Catalogs *(owner)*
 
@@ -10066,8 +10085,10 @@ Writing the tickets raised these questions; the owner accepted each answer.
   for `DocsConfig.stale_after_days` (90). Opening one records nothing, so it does not count.
 - **The weekly review.** An open item is a task not `done` or `dropped`, or an unsorted inbox
   item. It is planned when it has a due date or a schedule entry, or is waiting on a date the
-  owner sets; it is dropped by `dropped` (a task) or by deleting it (an inbox item). Each
-  finished review is kept as a document of kind `review`.
+  owner sets; it is dropped by `dropped` (a task) or by deleting it (an inbox item). A day that has
+  gone by plans nothing, and one that waits with no day is not planned: nothing would ask for it again
+  *(ticket 66)*. Each finished review is kept as a document of kind `review`; until that is a kind, of
+  `note`. Schedule entries count once there are any.
 - **Starting a project from a design** is `docs.start_project`, which child-dispatches
   `storage.create`, `artifacts.relink`, `artifacts.set_stage`, `work.create_for` (all the tasks, or
   none) and `storage.context` under one run. Going on and Undo ask `storage.since_made` what the

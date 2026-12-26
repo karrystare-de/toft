@@ -43,8 +43,13 @@ def counts(asked: Asked) -> Report:
 
 def part_known(asked: Asked, operation: str, name: str, **given: bool) -> Report:
     """That part of a day or a week; an empty one, with why, when it can't be read."""
+    return with_part(asked, operation, name, **given).get(name) or {}
+
+
+def with_part(asked: Asked, operation: str, name: str, **given: bool) -> Report:
+    """All that is said of a day or a week with that part of it alone."""
     try:
-        return asked.read(operation, parts=[name], **given).get(name) or {}
+        return asked.read(operation, parts=[name], **given)
     except HandlerError as exc:  # the other counts stand
         asked.warnings.append(Issue.from_error(exc))
         return {}

@@ -72,8 +72,8 @@ export function usePart<N extends string, Is, A extends Told & { [name in N]?: I
 
 /** What the cards of a page share. `words`: what each part is called inside a sentence. `today`: the day
  * that the newest answer is of. `saidBy`: the part before one that failed for the same reason, so its card
- * has said why. */
-interface OfPage { today: Ref<string>; words: Record<string, string>; saidBy: (name: string) => string | null }
+ * has said why. `warningsOf`: what a part says besides, but for what the card of one before it says. */
+interface OfPage { today: Ref<string>; words: Record<string, string>; saidBy: (name: string) => string | null; warningsOf: (name: string) => Issue[] }
 export const DAY: InjectionKey<OfPage> = Symbol('the day that the cards are of')
 /** Have the cards of a page share what its parts say; gives the day that the newest answer is of. */
 export function useCards(parts: Record<string, PartOf<string, unknown>>, words: Record<string, string>) {
@@ -84,7 +84,12 @@ export function useCards(parts: Record<string, PartOf<string, unknown>>, words: 
     const names = Object.keys(parts)
     return names.slice(0, names.indexOf(name)).find((one) => failure && parts[one]?.failure?.code === failure.code && parts[one].failure.message === failure.message) ?? null
   }
-  provide(DAY, { today, words, saidBy })
+  function warningsOf(name: string): Issue[] {
+    const names = Object.keys(parts)
+    const before = names.slice(0, names.indexOf(name)).flatMap((one) => parts[one]?.warnings ?? [])
+    return (parts[name]?.warnings ?? []).filter(({ code, message }) => !before.some((one) => one.code === code && one.message === message))
+  }
+  provide(DAY, { today, words, saidBy, warningsOf })
   return { newest, today }
 }
 
