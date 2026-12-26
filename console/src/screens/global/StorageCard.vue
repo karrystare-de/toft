@@ -3,7 +3,7 @@
 import { computed } from 'vue'
 import { monthsOf } from '../../days'
 import { humanSize } from '../../size'
-import { heldBy, isUnread } from './numbers'
+import { heldBy } from './numbers'
 import type { Held, Numbers } from './shapes'
 import SharesCard, { type Share } from './SharesCard.vue'
 import { sizeOf } from './words'
@@ -16,8 +16,10 @@ const props = defineProps<{
 }>()
 
 const rows = computed(() => props.numbers.levels.map((one): Share => {
-  const lakes = Math.min(one.lake_bytes ?? 0, one.bytes ?? 0)
-  return { name: one.name, parts: [lakes, (one.bytes ?? 0) - lakes], ...saidOf(one) }
+  const bytes = one.bytes ?? 0
+  if (one.lake_bytes === null) return { name: one.name, parts: [0, 0], unsaid: bytes, ...saidOf(one) }
+  const lakes = Math.min(one.lake_bytes ?? 0, bytes)
+  return { name: one.name, parts: [lakes, bytes - lakes], ...saidOf(one) }
 }))
 const all = computed(() => {
   const { levels } = props.numbers
@@ -35,14 +37,15 @@ function saidOf(one: Held): Pick<Share, 'said' | 'under'> {
   return { said: sizeOf(one), under: [lakesOf(one), grewOf(one.name)].filter(Boolean).join(', ') }
 }
 function lakesOf(one: Held): string {
-  if (typeof one.lake_bytes !== 'number') return ''
+  if (one.lake_bytes === null) return 'lakes not known'
   return one.lake_bytes ? `lakes ${humanSize(one.lake_bytes)}` : 'no lakes'
 }
 /** `512.0 MiB more in December`; '' of a level that has no lakes, or was not there then. */
 function grewOf(level: string): string {
   const grew = props.numbers.trends.find((one) => one.level === level && one.by === 'month' && one.begins === props.month)?.lake_growth
-  if (typeof grew !== 'number' || !heldBy(props.numbers, level)?.lake_bytes || isUnread(props.numbers.unread, level, 'dataset')) return ''
+  if (grew === undefined || !heldBy(props.numbers, level)?.lake_bytes) return ''
   const month = monthsOf([props.month])
+  if (grew === null) return `growth in ${month} not known`
   return grew ? `${humanSize(Math.abs(grew))} ${grew > 0 ? 'more' : 'less'} in ${month}` : `no growth in ${month}`
 }
 </script>

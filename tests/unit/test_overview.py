@@ -246,6 +246,21 @@ def test_a_word_where_a_time_belongs_does_not_come_out(levels, capsys, caplog, m
     assert WORD not in repr(result) + json.dumps(result.to_dict())
 
 
+def test_a_lake_whose_folder_is_gone_is_told_with_the_reason_and_not_as_an_empty_one(levels):
+    lake = TenantContext.at(toft_home(), "acme").files_root / f"{WORD}_lake"
+    lake.rename(lake.with_name("elsewhere"))
+    found = levels.read("tenant.overview", sizes=True).raise_for_error()
+    acme, (week,) = by_name(found.report)["acme"], trend(found.report, "acme")
+    assert (acme["lake_tables"], acme["lake_bytes"]) == (None, None)
+    assert (week["lake_size"], week["lake_growth"]) == (None, None)
+    assert acme["bytes"] > 0 and acme["unread_folders"] == 1
+    assert {(row["level"], row["module"], row["code"]) for row in found.report["unread"]} == {
+        ("acme", "storage", "SCOPE_FOLDER_MISSING"), ("acme", "dataset", "LAKE_FOLDER_MISSING"),
+    }  # fmt: skip
+    assert found.warnings and WORD not in repr(found)
+    assert by_name(found.report)["globex"]["lake_tables"] == 0
+
+
 def test_a_level_that_is_restored_or_gone_keeps_no_other_from_being_told(levels, monkeypatch):
     home = toft_home()
     journal = home / "tenants" / "acme" / RESTORE / JOURNAL

@@ -51,6 +51,7 @@ def test_a_level_with_no_tasks_has_none(s):
         "held": {"tasks": 0, "open_tasks": 0},
         "daily": {"done": [0] * 4, "open": [0] * 4, "overdue": [0] * 4},
         "last_active": None,
+        "unread": None,
     }
 
 

@@ -22,8 +22,9 @@ _CHECKPOINT = re.compile(r"(\d{20})\.checkpoint(?:\.\d{10}\.\d{10})?\.parquet")
 
 def sizes_at(log: ReadOnlyPath, moments: Sequence[float]) -> list[int | None]:
     """The bytes of the table, whose own log this is, at each of `moments` (in seconds since 1970,
-    the earliest first), of what was committed before it: 0 before its first version. An OSError or
-    a ValueError for a log that can't be read."""
+    the earliest first), of what was committed before it: 0 before its first version, and None
+    before the oldest one that a cleaned-up log still tells of. An OSError or a ValueError for a log
+    that can't be read, or misses an entry."""
     entries = {entry.name: entry for entry in log.glob("*")}
     commits = {
         int(found[1]): entries[found[0]] for found in map(_COMMIT.fullmatch, entries) if found
@@ -35,7 +36,7 @@ def sizes_at(log: ReadOnlyPath, moments: Sequence[float]) -> list[int | None]:
     newest = max((*commits, *parts), default=-1)
     base = None if newest < 0 else _base(commits, parts, newest, moments[0])
     if base is None:
-        return [None] * len(moments)
+        raise ValueError("an entry of the table's log is not there")
     files = {} if base < 0 else _checkpoint(parts[base])
     # from when each version counts, and how large it is; before the first of them nothing is known,
     # but where that is the version the table was made by

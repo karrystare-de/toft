@@ -12,7 +12,8 @@ from typing import Any
 import deltalake
 import pytest
 
-from toft.testing import ok, tally_of
+from toft.testing import folder_link, ok, tally_of
+from toft_dataset import refs
 from toft_dataset.types.delta.sizes import sizes_at
 
 from .conftest import drop, lake_folder, orders, write
@@ -67,6 +68,40 @@ def test_a_level_with_no_lake_has_no_table(s):
     assert found["daily"] == {"lake_size": [0, 0, 0], "lake_growth": [0, 0, 0]}
 
 
+@pytest.mark.parametrize("sizes", [False, True])
+def test_a_lake_whose_folder_is_not_there_is_not_known_and_never_empty(t, table, sizes):
+    lake_folder(t).rename(lake_folder(t).with_name("elsewhere"))
+    found = tally_of(t, "dataset", *DAYS, sizes=sizes)
+    none = {"lake_size": [None] * 3, "lake_growth": [None] * 3}
+    assert found["held"] == {"lake_tables": None} and found["daily"] == (none if sizes else {})
+    assert found["unread"] == "LAKE_FOLDER_MISSING"
+
+
+def test_a_folder_that_can_t_be_looked_into_may_be_a_table(t, table, monkeypatch):
+    ok(write(t, "sales.other", orders(3)))
+    look = refs._plainly_a_table
+
+    def refused(folder: Any) -> bool | None:
+        if folder.name == "other":
+            raise PermissionError(13, "zanzibar")
+        return look(folder)
+
+    monkeypatch.setattr(refs, "_plainly_a_table", refused)
+    found = tally_of(t, "dataset", *DAYS, sizes=True)
+    assert found["held"] == {"lake_tables": None} and found["unread"] == "LAKE_UNREADABLE"
+    assert found["daily"] == {"lake_size": [None] * 3, "lake_growth": [None] * 3}
+
+
+def test_a_link_in_a_lake_is_no_table_and_hides_none(t, table, tmp_path):
+    (tmp_path / "far" / "_delta_log").mkdir(parents=True)
+    folder_link(
+        lake_folder(t) / "linked", tmp_path / "far", "junction" if os.name == "nt" else "symlink"
+    )
+    found = tally_of(t, "dataset", *DAYS, sizes=True)
+    assert found["held"] == {"lake_tables": 1} and found["unread"] is None
+    assert None not in found["daily"]["lake_size"]
+
+
 def test_what_takes_a_look_into_each_log_is_told_when_asked_for(t):
     found = tally_of(t, "dataset", *DAYS)
     assert found["held"] == {"lake_tables": 1} and found["daily"] == {}
@@ -97,8 +132,9 @@ def test_a_log_that_was_cleaned_up_tells_of_the_days_it_still_has(t, table):
     before = told(t)
     assert before["lake_size"][1:] == [whole, whole]
     entry(table, 0).unlink()
-    assert told(t)["lake_size"] == [None, whole, whole]
-    assert told(t)["lake_growth"] == [None, None, 0]
+    found = tally_of(t, "dataset", *DAYS, sizes=True)
+    assert found["daily"] == {"lake_size": [None, whole, whole], "lake_growth": [None, None, 0]}
+    assert found["unread"] is None  # nothing is wrong there: a log is cleaned up in time
     # its entry gone too, the version is as old as its checkpoint's file
     entry(table, 1).unlink()
     (kept,) = (table / "_delta_log").glob("*.checkpoint.parquet")
@@ -129,7 +165,7 @@ def test_a_log_that_can_t_be_read_is_not_known_and_never_nothing(t, table, spoil
         entry(table, 1).write_text(text[:40] if spoil == "half an entry" else "[1]\n", "utf-8")
     found = tally_of(t, "dataset", *DAYS, sizes=True)
     assert found["daily"] == {"lake_size": [None] * 3, "lake_growth": [None] * 3}
-    assert found["held"] == {"lake_tables": 1}
+    assert found["held"] == {"lake_tables": 1} and found["unread"] == "LAKE_UNREADABLE"
 
 
 def test_one_table_that_can_t_be_told_of_leaves_the_day_unknown(t, table):

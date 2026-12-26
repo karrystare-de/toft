@@ -73,6 +73,8 @@ export interface Measure {
   /** What the tallest bar is. */
   most: (n: number) => string
   note: string
+  /** What `?` is, when it is more than what can't be read. */
+  unknown?: string
 }
 const inHours = (seconds: number) => (seconds / 3600).toLocaleString('en', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 /** `1.5 h`. */
@@ -122,6 +124,7 @@ export const MEASURES: readonly Measure[] = [
     value: 'lakes', label: 'Lakes', legend: [['solid', 'there before'], ['hatched', 'added']],
     parts: (one) => apart(one.lake_size, one.lake_growth, (size, grew) => (grew > 0 ? [size - grew, grew] : [size, 0])),
     most: humanSize, note: 'Size is at the end. Growth is what came, less what went.',
+    unknown: '“?” is what can’t be read now, or what a table’s log doesn’t tell any more: old entries of it are cleaned up.',
     rows: [
       { of: 'lake_size', name: 'Size', as: 'size', ends: true, say: (told) => told },
       { of: 'lake_growth', name: 'Growth', as: 'size', say: (told, n) => `${told.replace('−', '')} ${n && n < 0 ? 'less' : 'more'}` },
@@ -224,7 +227,7 @@ export function drawn(numbers: Numbers, measure: Measure, by: 'day' | 'week'): D
       measure.note,
       ...(by === 'day' && heads.length > 1 ? [`The last ${heads.length} days.`] : []),
       ...(cells.has(NOT_THERE) ? ['“–” is before a level was made, or after it was archived.'] : []),
-      ...(cells.has(UNKNOWN) ? ['“?” is what can’t be read now.'] : []),
+      ...(cells.has(UNKNOWN) ? [measure.unknown ?? '“?” is what can’t be read now.'] : []),
     ].join(' '),
   }
 }

@@ -23,22 +23,23 @@ from toft.dispatch.tally import SIZES, Daily, Held, Told
 # why a level, or one module's part of it, could not be read, as far as anybody is told
 CODES = frozenset({
     "CATALOG_BUSY", "CATALOG_CORRUPT", "CATALOG_OUTDATED", "CATALOG_TOO_NEW", "CATALOG_UNAVAILABLE",
-    "ENTRY_DAMAGED", "ENTRY_UNREGISTERED", "FOLDER_UNREADABLE", "LEVEL_BEING_RESTORED",
-    "LEVEL_MISSING", "ZONE_UNKNOWN",
+    "ENTRY_DAMAGED", "ENTRY_UNREGISTERED", "FOLDER_UNREADABLE", "LAKE_FOLDER_MISSING",
+    "LAKE_UNREADABLE", "LEVEL_BEING_RESTORED", "LEVEL_MISSING", "SCOPE_FOLDER_MISSING",
+    "ZONE_UNKNOWN",
 })  # fmt: skip
 NOT_COUNTED = "NOT_COUNTED"  # any other
 _MOST = 2**63  # no count is larger; a text can be written as a number
 _MOMENT = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?\+00:00", re.ASCII)
 _DAY = re.compile(r"\d{4}-\d\d-\d\d", re.ASCII)
-_KEYS = {"held", "daily", "last_active"}
+_KEYS = {"held", "daily", "last_active", "unread"}
 _BUSY = {"times", "days", "left_out"}
 
 
 @dataclass
 class Passed:
     """What one level told. None is what is not known: a day that no record tells of, what no
-    module here tells, and all that a module tells which could not be read; `unread` says why, by
-    that module (None: the whole level)."""
+    module here tells, and what a module could not read; `unread` says why, by that module (None:
+    the whole level)."""
 
     held: dict[str, int | None]
     daily: dict[str, list[int | None]]
@@ -67,6 +68,8 @@ def passed(told: Sequence[Told], days: int, *, sizes: bool) -> Passed:
             continue
         out.held |= result.report["held"]
         out.daily |= result.report["daily"]
+        if (why := result.report["unread"]) is not None or None in result.report["held"].values():
+            out.unread[module] = code_of(why or "")
         if (at := result.report["last_active"]) is not None:
             at = stamp(datetime.fromisoformat(at))
             out.last_active = max(at, out.last_active or at)
@@ -149,10 +152,11 @@ def _is_tally(
     return (
         set(report["held"]) == {*held}
         and set(report["daily"]) == {*daily}
-        and all(_is_count(n) and n >= 0 for n in report["held"].values())
+        and all(n is None or (_is_count(n) and n >= 0) for n in report["held"].values())
         and all(isinstance(one, list) and len(one) == days for one in lists)
         and all(n is None or _is_count(n) for one in lists for n in one)
         and (report["last_active"] is None or _is_moment(report["last_active"]))
+        and (report["unread"] is None or isinstance(report["unread"], str))
     )
 
 

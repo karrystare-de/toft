@@ -270,6 +270,30 @@ describe('Global', () => {
     expect(cells(page, '.every-storage')[2]).toEqual(['acme', 'not known it can’t be read now'])
   })
 
+  it('says of what its lakes take, and of how they grew, that it is not known', async () => {
+    const of = world()
+    of.sized['acme'] = { ...sizes(3 * GIB, 0, 1), lake_bytes: null } as never
+    of.quick.levels = of.quick.levels.map((one) => (one.name === 'acme' ? { ...one, lake_tables: null } : one))
+    const told = of.one
+    of.one = (name) => {
+      const all = told(name)
+      if (name !== 'acme') return all
+      const why = [{ level: 'acme', module: 'storage', code: 'SCOPE_FOLDER_MISSING' }, { level: 'acme', module: 'dataset', code: 'LAKE_FOLDER_MISSING' }]
+      return { ...all, unread: why, trends: all.trends.map((one) => ({ ...one, lake_size: null, lake_growth: null })) }
+    }
+    const page = await show('/global?show=lakes', of)
+    expect(cells(page, '.every-storage')[2]).toEqual(['acme', 'at least 3.0 GiB lakes not known'])
+    const [, acme] = page.all('.every-storage tbody tr')
+    expect([...acme?.querySelectorAll('rect') ?? []].map((rect) => rect.getAttribute('class'))).toEqual(['every-ground']) // it is neither
+    expect(cells(page, '.every-facts')[8]).toEqual(['Lake tables', '0', 'not known', '0', '0'])
+    expect(trend(page, 'acme')['Size, MiB']).toEqual(Array.from({ length: 10 }, () => '?'))
+    expect(page.text).toContain('“?” is what can’t be read now, or what a table’s log doesn’t tell any more')
+    close()
+    of.sized['acme'] = sizes(3 * GIB, 2 * GIB) // a table's log that can't be read
+    const again = await show('/global', of)
+    expect(cells(again, '.every-storage')[2]).toEqual(['acme', '3.0 GiB lakes 2.0 GiB, growth in December not known'])
+  })
+
   it('asks for numbers alone, and has nothing that changes a level', async () => {
     const page = await show()
     const asked = page.asked.map(({ method, path }) => `${method} ${path}`)

@@ -7,6 +7,8 @@ export interface Share {
   name: string
   /** The two parts of its bar, in any unit. */
   parts: [solid: number, hatched: number]
+  /** What it has besides, of which nobody knows the part. */
+  unsaid?: number
   /** What is said beside the bar, and under it. */
   said: string
   under: string
@@ -22,7 +24,7 @@ const props = defineProps<{
   rows: Share[]
   hatched: string
 }>()
-const most = computed(() => Math.max(...props.rows.map(({ parts: [solid, rest] }) => solid + rest)))
+const most = computed(() => Math.max(...props.rows.map(({ parts: [solid, rest], unsaid = 0 }) => solid + rest + unsaid)))
 const width = (n: number) => `${most.value ? (100 * n) / most.value : 0}%`
 </script>
 
@@ -36,13 +38,14 @@ const width = (n: number) => `${most.value ? (100 * n) / most.value : 0}%`
     <table>
       <thead class="hidden"><tr><th scope="col">Level</th><th scope="col">{{ column }}</th></tr></thead>
       <tbody>
-        <tr v-for="{ name: level, parts: [solid, rest], said, under } in rows" :key="level" :data-row="level">
+        <tr v-for="{ name: level, parts: [solid, rest], unsaid, said, under } in rows" :key="level" :data-row="level">
           <th scope="row"><LevelName :of="level" /></th>
           <td>
             <span class="every-share">
               <svg aria-hidden="true">
                 <rect v-if="solid" :width="width(solid)" height="14" class="every-solid" />
                 <rect v-if="rest" :x="width(solid)" :width="width(rest)" height="14" :fill="hatched" />
+                <rect v-if="unsaid" :width="width(unsaid)" height="14" class="every-ground" />
               </svg>
               <b>{{ said }}</b>
             </span>{{ ' ' }}

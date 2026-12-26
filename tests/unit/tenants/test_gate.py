@@ -14,7 +14,9 @@ from toft.tenants import gate
 
 WORD = "zanzibar"
 MODULE = Tallied("docs.tally", (Held.DOCUMENTS,), (Daily.CREATED,))
-GOOD = {"held": {"documents": 3}, "daily": {"created": [1, None]}, "last_active": None}
+GOOD = {
+    "held": {"documents": 3}, "daily": {"created": [1, None]}, "last_active": None, "unread": None,
+}  # fmt: skip
 
 
 def told(report: dict[str, Any], *errors: Issue, tallied: Tallied = MODULE) -> Told:
@@ -38,6 +40,15 @@ def test_numbers_and_moments_pass():
     assert out.last_active == "2026-12-26T10:00:00.000+00:00" and out.unread == {}
 
 
+def test_what_a_module_could_not_read_is_not_known_with_the_code_that_says_why():
+    out = passed(told({**GOOD, "held": {"documents": None}, "unread": "FOLDER_UNREADABLE"}))
+    assert out.held["documents"] is None and out.daily["created"] == [1, None]
+    assert out.unread == {"docs": "FOLDER_UNREADABLE"}
+    for unread in (WORD.upper(), None):  # a code nobody knows, and no word of why at all
+        out = passed(told({**GOOD, "held": {"documents": None}, "unread": unread}))
+        assert out.unread == {"docs": gate.NOT_COUNTED}
+
+
 def test_what_no_module_tells_is_not_known():
     out = passed(told(GOOD))
     assert out.held["tasks"] is None and out.daily["runs"] == [None, None]
@@ -57,6 +68,8 @@ def test_what_no_module_tells_is_not_known():
         {"held": {"tasks": 1}},  # a name that is known, and that it does not tell
         {"held": {}},
         {"held": [WORD]},
+        {"unread": [WORD]},
+        {"unread": 7},
         {"daily": {"created": [1, WORD]}},
         {"daily": {"created": [1, 2, 3]}},
         {"daily": {"created": {WORD: 1}}},
@@ -98,9 +111,9 @@ def test_of_a_level_that_can_t_be_read_nothing_is_known():
 
 def test_what_takes_long_is_there_only_when_it_was_asked_for():
     lakes = Tallied("docs.tally", (Held.BYTES,), (Daily.LAKE_SIZE,))
-    answer = {"held": {"bytes": 5}, "daily": {"lake_size": [1, 2]}, "last_active": None}
+    answer = {**GOOD, "held": {"bytes": 5}, "daily": {"lake_size": [1, 2]}}
     assert passed(told(answer, tallied=lakes), sizes=True).held["bytes"] == 5
-    out = passed(told({"held": {}, "daily": {}, "last_active": None}, tallied=lakes))
+    out = passed(told({**GOOD, "held": {}, "daily": {}}, tallied=lakes))
     assert "bytes" not in out.held and "lake_size" not in out.daily and not out.unread
     # and one that was not asked for them, and tells them, says more than it may
     assert passed(told(answer, tallied=lakes)).unread == {"docs": "NOT_COUNTED"}

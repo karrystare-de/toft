@@ -240,8 +240,10 @@ text of an error. The report has:
 - With **`--sizes`**: what the level's files take (`bytes`, `size`), how much of that the lakes' folders
   are (`lake_bytes`), and by week `lake_size` and `lake_growth`: the bytes of the tables' versions of then,
   without the files of older ones. This reads every folder, so it takes longer the more there is.
+  `unread_folders` says how many folders could not be read: `bytes` is what the others take then.
 - **`unread`:** the levels that could not be read whole, by module, each with a code. A warning
   (`LEVEL_NOT_COUNTED`) says what to do. Their numbers are null (`-`), never 0, and all others are shown.
+  So is what a lake holds whose folder is not there, or that can't be looked into whole.
 
 **What is worked out, and not kept:** toft keeps no history of your tasks. What was open and overdue in a
 week gone by comes from when each task was made and closed and the day it is due *now*: one that was put

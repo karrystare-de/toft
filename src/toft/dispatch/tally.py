@@ -158,17 +158,20 @@ def _midnight(day: date) -> datetime:
 @dataclass(frozen=True)
 class Tally:
     """What an operation of this kind reports. Of `daily`, a list is as long as the days are many,
-    and None in it says that this can't be known of the day."""
+    and None in it says that this can't be known of the day. A number that can't be known now is
+    None too, never 0 and never what the rest come to: `unread` says why, in an error's code."""
 
-    held: Mapping[Held, int] = field(default_factory=dict)
+    held: Mapping[Held, int | None] = field(default_factory=dict)
     daily: Mapping[Daily, Sequence[int | None]] = field(default_factory=dict)
     last_active: str | None = None  # when something was last done there: a catalog's time
+    unread: str | None = None  # what kept some of it from being read, as FOLDER_UNREADABLE
 
     def report(self) -> dict[str, Any]:
         return {
             "held": {str(name): number for name, number in self.held.items()},
             "daily": {str(name): list(days) for name, days in self.daily.items()},
             "last_active": self.last_active,
+            "unread": self.unread,
         }
 
 

@@ -38,7 +38,7 @@ def save(s, doc: str, text: str) -> None:
 
 def test_a_level_with_no_documents_has_none(s):
     none = {"created": [0, 0, 0], "changed": [0, 0, 0]}
-    assert told(s) == {"held": {"documents": 0}, "daily": none, "last_active": None}
+    assert told(s) == {"held": {"documents": 0}, "daily": none, "last_active": None, "unread": None}
 
 
 def test_a_document_is_created_once_and_changed_once_a_day(s, day):
