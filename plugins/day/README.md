@@ -53,7 +53,7 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   | Part | What it holds | Whose it is |
   |---|---|---|
   | `tasks` | the tasks due today and those carried over (due before, still to do), the latest first; with `Chase: WHO` for one that waits for somebody and whose day has come, and how the pipeline or preset that a task links to ran last | `work` |
-  | `log` | today's daily log: its plan, line by line, with what is ticked and the state of each task a line links to, and its last entries | `docs` |
+  | `log` | today's daily log: its plan, line by line, with what is ticked and the state of each task a line links to, and its last entries; before there is one, how many lines the last one left | `docs` |
   | `running` | what runs now | `runs` |
   | `failures` | what failed and was not seen yet | `runs`, and this plugin |
   | `inbox` | how many captures wait, and the last three | `inbox` |

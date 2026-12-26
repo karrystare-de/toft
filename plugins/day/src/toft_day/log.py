@@ -61,15 +61,24 @@ def _line(line: Mapping[str, Any], tasks: Sequence[Report] | None) -> Report:
     return {"line": line["line"], "ticked": line["ticked"], "text": text, "task": state or None}
 
 
+def _many(lines: int) -> str:
+    return "1 line" if lines == 1 else f"{lines} lines"
+
+
 def _hint(read: Mapping[str, Any]) -> str | None:
     if read["id"] is None:
-        return "There is no log of today yet. Make it from its template: toft docs daily"
+        make = "Make it from its template: toft docs daily"
+        if offer := read["offer"]:
+            return (
+                f"There is no log of today yet, and the last one, of {offer['day']}, has "
+                f"{_many(offer['lines'])} not ticked, which can be carried over. {make}"
+            )
+        return f"There is no log of today yet. {make}"
     if read["status"] != "active":
         return f"Today's log is in the trash. Bring it back: toft docs restore {read['id']}"
     if offer := read["offer"]:
-        many = "1 line" if offer["lines"] == 1 else f"{offer['lines']} lines"
         return (
-            f"The log of {offer['day']} has {many} that are not ticked. Carry them over: "
+            f"The log of {offer['day']} has {_many(offer['lines'])} not ticked. Carry them over: "
             "toft docs daily-carry (--dry-run shows them, --leave leaves them there)"
         )
     if not read["plan"] and not read["log"]:

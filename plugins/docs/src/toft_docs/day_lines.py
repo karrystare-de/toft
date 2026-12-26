@@ -42,7 +42,7 @@ from toft_docs.checklist import (
 )
 from toft_docs.daily import DAY, Beside, about, log_day, no_log
 from toft_docs.documents import trashed_error
-from toft_docs.offers import readable, seen_offer
+from toft_docs.offers import left_before, readable, seen_offer
 from toft_docs.writing import revise
 
 PLANNED = 100  # lines of the plan that are told, with how many more there are
@@ -71,7 +71,8 @@ class DailyLines(DocsRead):
     def on_handle(self, request: Request[LinesParams]) -> Outcome:
         documents, today = self.documents, clock.today()
         day = log_day(request.params.day, today)
-        catalog, held, now, offer = documents.catalog(), None, None, None
+        catalog, held, now = documents.catalog(), None, None
+        left: tuple[str, int] | None = None  # of the last log, for today's
         warnings: tuple[Any, ...] = ()
         if catalog is not None:
             with catalog:
@@ -80,16 +81,19 @@ class DailyLines(DocsRead):
                     now = text_of(catalog, held)
                     if day == today:
                         offer, warnings = seen_offer(catalog, held)
+                        if offer is not None and not offer.answered:
+                            left = (offer.day, len(offer.lines))
+                elif held is None and day == today:
+                    left, warnings = left_before(catalog, day.isoformat())
         log, lost = about(documents, held)
         told = _nothing() if now is None else self.told(now)
-        offered = None if offer is None or offer.answered else offer
         report = {
             "day": day.isoformat(),
             **log,
             "read_only": documents.tenant.read_only or documents.tenant.archived,
             "edit": None if now is None else now.row.edit,
             **told,
-            "offer": offered and {"day": offered.day, "lines": len(offered.lines)},
+            "offer": left and {"day": left[0], "lines": left[1]},
         }
         return Outcome(report=report, warnings=(*lost, *warnings))
 
