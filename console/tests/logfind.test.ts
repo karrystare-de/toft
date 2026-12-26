@@ -215,7 +215,12 @@ describe('finding in a run’s log', () => {
 })
 
 describe('finding in a log that grows', () => {
-  it('pauses it at the line, counts what is written so far, and Follow goes on', async () => {
+  /** The two ways out of the field, which a letter of the page is heard after at once (`letters.ts`). */
+  const LEAVES = {
+    Tab: async (page: ShownPage) => { await page.press('Tab'); log(page).focus() }, // as the browser does with it
+    Esc: (page: ShownPage) => page.press('Escape'),
+  }
+  it.each(['Tab', 'Esc'] as const)('pauses it at the line, counts what is written so far, and after %s Follow goes on', async (way) => {
     let written = 20
     const page = await shown(RUNNING, served(() => LINES.slice(0, written).join(''), () => true))
     await finds(page, 'error')
@@ -226,7 +231,8 @@ describe('finding in a log that grows', () => {
     expect(lit(page)).toEqual(['ERROR: row 3 is bad'])
     await page.press('Shift+Enter')
     expect(said(page)).toBe('Line 30 of 40 so far, from the end again.')
-    log(page).focus()
+    await LEAVES[way](page)
+    expect(document.activeElement).toBe(log(page))
     await page.press('F')
     await later(1000)
     expect(log(page).textContent).toContain('row 39')

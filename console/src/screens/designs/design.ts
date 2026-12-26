@@ -3,7 +3,7 @@
 // that is being kept, nor a text for a tick.
 import { computed, ref, type ShallowRef, shallowRef } from 'vue'
 import { get, inLevel } from '../../api'
-import { useChanges } from '../../changes'
+import { notAdded, useChanges } from '../../changes'
 import { usePoll } from '../../poll'
 import type { Keeper } from '../documents/keeper'
 import type { Document } from '../documents/shapes'
@@ -39,6 +39,7 @@ export function useDesign(level: () => string, document: ShallowRef<Document | n
   }
   const add = (text: string, topic: string | null) => inTurn(
     ['designs', id(), 'lines', 'add'], { text, ...(topic ? { topic } : {}) }, `“${text}” is in this design’s checklist (docs.design_add_line).`,
+    notAdded(text),
   )
   const remove = ({ line, text }: ChecklistLine) => inTurn(
     ['designs', id(), 'lines', 'remove'], { line }, `Took “${text}” out of this design’s checklist (docs.design_remove_line).`,

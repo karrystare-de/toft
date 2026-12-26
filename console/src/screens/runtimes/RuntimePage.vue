@@ -16,6 +16,7 @@ import { inWords, visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
+import { openNamed } from '../artifacts/address'
 import { useCalls } from '../calls/calls'
 import CallsCard from '../calls/CallsCard.vue'
 import OperationBox from '../calls/OperationBox.vue'
@@ -122,7 +123,7 @@ const NAMES: Record<string, string> = { ready: '', building: 'is-building', brok
             <span v-if="isStale(page)" class="pill is-partial">stale</span>
           </div>
           <p class="muted">
-            <template v-if="page.owner?.state === 'open'">made for the pipeline <RouterLink class="mono" :to="pageIn(level, 'pipelines', page.owner.name)">{{ visible(page.owner.name) }}</RouterLink></template>
+            <template v-if="page.owner?.state === 'open'">made for the pipeline <RouterLink class="mono" :to="openNamed(level, 'pipeline', page.owner.name)">{{ visible(page.owner.name) }}</RouterLink></template>
             <template v-else>{{ visible(madeOf(page)) }}</template>
             · {{ sizeOf(sizes?.runtimes[page.scope], sizes?.left ?? 1) }} · last used <span :title="wholeMoment(page.last_used_at)">{{ usedOf(page) }}</span> · expires <span :title="page.expires_at ? wholeMoment(page.expires_at) : undefined">{{ expiresOf(page) }}</span>
           </p>

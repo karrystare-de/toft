@@ -46,8 +46,10 @@ def test_what_is_no_library_file_is_named_and_not_shown(s):
     doc, other = new(s, "Plan"), new(s, "Notes")
     said = shown(s, doc, "![[Notes]]")["![[Notes]]"]
     assert (said["id"], said["title"], said["is"], said["name"], said["kind"]) == (
-        other, "Notes", "document", None, None,
+        other, "Notes", "document", None, "note",
     )  # fmt: skip
+    ok(s.dispatch("docs.new", title="Orders", kind="design"))
+    assert shown(s, doc, "![[Orders]]")["![[Orders]]"]["kind"] == "design"  # it opens as one
 
 
 def test_personals_text_and_personals_file_are_read_from_a_tenant(s, personal):

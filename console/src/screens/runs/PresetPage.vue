@@ -10,6 +10,7 @@ import { labelOf, pageIn } from '../../levels'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { useTitle } from '../../title'
+import { useVisit } from '../artifacts/visit'
 import type { Made } from '../search/form'
 import RunForm from '../search/RunForm.vue'
 import SafetyPill from '../search/SafetyPill.vue'
@@ -22,6 +23,7 @@ const isPersonals = computed(() => props.level !== 'personal' && props.name.star
 useTitle(() => props.name)
 
 const preset = shallowRef<Preset | null>(null)
+useVisit(props.level, () => preset.value?.id)
 const { failure } = usePoll<Preset>({
   ask: (signal) => get(inLevel(props.level, 'presets', props.name), {}, signal),
   got: (answer) => { preset.value = answer },
@@ -45,7 +47,7 @@ const { failure: cannotRun } = usePoll<Made | null>({
     </div>
     <div class="row">
       <h1 class="mono grow">{{ visible(name) }}</h1>
-      <UseHere v-if="isPersonals && preset" :level="level" :of="{ ...preset, type: 'preset' }" />
+      <UseHere v-if="isPersonals && preset" :level="level" :of="{ ...preset, type: 'preset', kind: null, status: 'active' }" />
     </div>
     <ErrorBox v-if="failure" :issue="failure" />
     <template v-if="preset">

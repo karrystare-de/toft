@@ -28,6 +28,7 @@ import type { Writing } from '../../typed'
 import { inPage, takenBack, type Told } from '../../undos'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
+import { useVisit } from '../artifacts/visit'
 import UsedIn from '../pipelines/UsedIn.vue'
 import { useUses } from '../pipelines/uses'
 import MadeFrom from '../use/MadeFrom.vue'
@@ -113,6 +114,7 @@ function isAnother({ id, name, engine }: QueryAnswer['query'], its: Keeper<Edit>
 const gone = computed(() => (failure.value?.code === 'QUERY_NOT_FOUND' ? failure.value : null))
 const query = computed(() => page.value?.query)
 useTitle(() => query.value?.name)
+useVisit(props.level, () => query.value?.id)
 const { uses, failure: noUses } = useUses(props.level, { query: props.name })
 
 const personal = computed(() => props.level !== 'personal' && props.name.startsWith('personal:'))
@@ -334,7 +336,7 @@ async function copyEdited(): Promise<void> {
       <div v-if="personal" class="personal-note">
         <span class="grow"><b>Personal · read-only in {{ levelName }}.</b> It is changed and run at the Personal level. To run it here, take a copy: that one is {{ levelName }}’s own.</span>
         <RouterLink class="button" :to="pageIn('personal', 'queries', bare)">Open in Personal</RouterLink>
-        <UseHere :level="level" :of="{ ...query, type: 'query' }" />
+        <UseHere :level="level" :of="{ ...query, type: 'query', kind: null, status: 'active' }" />
       </div>
       <div class="row">
         <div class="stack grow query-head">

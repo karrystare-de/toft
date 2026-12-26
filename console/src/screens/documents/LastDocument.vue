@@ -6,6 +6,7 @@ import { get, inLevel } from '../../api'
 import EmptyState from '../../components/EmptyState.vue'
 import { pageIn } from '../../levels'
 import { usePoll } from '../../poll'
+import { openIn } from '../artifacts/address'
 import type { Found } from './shapes'
 
 const props = defineProps<{ level: string }>()
@@ -15,7 +16,7 @@ usePoll<Found>({
   ask: (signal) => get(inLevel(props.level, 'documents'), { limit: 1 }, signal),
   got: ({ documents: [last] }) => {
     none.value = !last
-    if (last) void router.replace(pageIn(props.level, 'documents', last.id))
+    if (last) void router.replace(openIn(props.level, { ...last, type: 'document' }))
   },
   every: () => null,
 })

@@ -578,8 +578,8 @@ class Names(Read):
 
 class Named(Read):
     """What each artifact of a run is called, by its id as run history keeps it: a screen
-    shows names, and history has the ids only. One that is gone keeps its id alone; from a
-    tenant, personal's is `read_only`."""
+    shows names and opens them, and history has the ids only. One that is gone keeps its id
+    alone; from a tenant, personal's is `read_only`."""
 
     name = "artifacts.named"
     params_cls = NamedParams
@@ -597,13 +597,9 @@ class Named(Read):
     def named(levels: Levels, artifact_id: str) -> Report:
         found = levels.touched(artifact_id)
         if found is None:
-            return {"id": artifact_id, "type": None, "name": None, "read_only": None}
-        return {
-            "id": found.ref,
-            "type": found.row.type,
-            "name": found.name,
-            "read_only": found.personal,
-        }
+            none = dict.fromkeys(("type", "name", "kind", "read_only"))
+            return {"id": artifact_id, "status": "missing", **none}
+        return {**found.shown(), "read_only": found.personal}
 
 
 class Types(Read):

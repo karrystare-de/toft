@@ -77,7 +77,9 @@ it('a line of a run’s log, which the server finds and the page marks', async (
   expect(page.all('.log mark').map((one) => one.textContent)).toEqual(['Đối', 'hàng'])
 })
 it('screens', () => {
-  expect(screensLike(['home', 'know'], 'acme').map(({ label }) => label.map(({ text }) => text).join(''))).toEqual(['Go to Knowledge home'])
+  expect(screensLike('home know', 'acme').others.map(({ label }) => label.map(({ text }) => text).join(''))).toEqual(['Go to Knowledge home'])
+  expect(screensLike('Trạng – ', 'acme')).toEqual({ first: [], others: [] })
+  expect(['Quéries', 'jobs – runs', '– runs'].map((typed) => Object.values(screensLike(typed, 'acme')).flat()[0]?.to)).toEqual(['/l/acme/scratch', '/l/acme/runs', '/l/acme/runs'])
 })
 it('columns of a wide table, and names of the graph', async () => {
   const table = { ...REAL.lakes.table['sales.orders'], level: 'acme' }

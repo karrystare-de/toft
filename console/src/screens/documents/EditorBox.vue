@@ -8,6 +8,7 @@ import type { Editor, Place } from '../../editor/editor'
 import type { Known } from '../../editor/embeds'
 import { openWhenLoaded } from '../../editor/load'
 import { useKey, usePartKeys } from '../../keys'
+import { isTextAwaited, meant, toText } from '../../letters'
 import { lazily } from '../../lazy'
 import { tell } from '../../notices'
 import { visible } from '../../text'
@@ -57,8 +58,8 @@ onMounted(async () => {
   leftOut.value = editor.leftOut()
   open.value = true
   await nextTick() // what is not shown yet takes no focus
-  if (props.first) editor?.focus()
   if (props.heading) goTo(props.heading)
+  else if (props.first || isTextAwaited('intoText')) editor?.focus()
 })
 onBeforeUnmount(() => {
   props.keeper.leave()
@@ -68,10 +69,12 @@ onBeforeUnmount(() => {
   editor?.close()
 })
 watch(() => props.readOnly, (on) => editor?.fix(on))
-const focus = () => editor?.focus()
+const focus = () => { if (editor) editor.focus(); else if (!failure.value) toText() }
 /** Show a section of the text, and go on from there. */
 function goTo(heading: string): void {
-  if (!editor?.goTo(heading)) tell('The document has no section of that name any more.', { hint: 'Its text says what it is called now, or that it is gone.' })
+  if (editor?.goTo(heading)) return
+  meant() // no cursor comes
+  tell('The document has no section of that name any more.', { hint: 'Its text says what it is called now, or that it is gone.' })
 }
 useKey(() => 'intoText', focus, { does: () => (box.value === document.activeElement ? '' : 'Into the text') })
 usePartKeys({

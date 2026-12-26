@@ -21,6 +21,7 @@ import { humanSize } from '../../size'
 import { visible } from '../../text'
 import { wholeMoment } from '../../time'
 import { useKept } from '../../visits'
+import { openIn } from '../artifacts/address'
 import TagChips from '../artifacts/TagChips.vue'
 import { useTags } from '../artifacts/tags'
 import { useDocumentChanges } from '../documents/changes'
@@ -184,7 +185,7 @@ async function begun(): Promise<void> {
                 <td class="size">{{ line.size ?? '–' }}</td>
                 <td>
                   <template v-if="uses[line.id]?.length">
-                    <RouterLink :to="pageIn(level, 'documents', uses[line.id]?.[0]?.id ?? '')">{{ visible(bareOf(uses[line.id]?.[0]?.title ?? '')) }}</RouterLink>
+                    <RouterLink v-for="use in uses[line.id]?.slice(0, 1)" :key="use.id" :to="openIn(level, { ...use, type: 'document' })">{{ visible(bareOf(use.title)) }}</RouterLink>
                     {{ ' ' }}<RouterLink v-if="(uses[line.id]?.length ?? 0) > 1" class="muted small" :to="pageIn(level, 'library', line.id)">and {{ (uses[line.id]?.length ?? 0) - 1 }} more<span class="hidden">{{ ` documents that name ${visible(bareOf(line.title))}` }}</span></RouterLink>
                   </template>
                   <span v-else class="muted">no document yet</span>

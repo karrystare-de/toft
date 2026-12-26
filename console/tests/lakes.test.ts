@@ -58,7 +58,7 @@ const lastOf = ({ table_id: id }: Table, one: Write): Last => ({ writes: { [id]:
 const NEVER: Last = { writes: {}, named: {}, checks: {} }
 const archived = { ...START, levels: START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived' } : one)) }
 const rulesOf = (page: ShownPage) => page.all<HTMLInputElement>('.run-form :is(input, textarea)')[0]?.value
-const changes = (page: ShownPage) => page.asked.filter(({ method, path }) => method !== 'GET' && !path.endsWith('/lakes/facts') && path !== '/api/calls/seen')
+const changes = (page: ShownPage) => page.asked.filter(({ method, path }) => method !== 'GET' && !path.endsWith('/lakes/facts') && !path.endsWith('/visit') && path !== '/api/calls/seen')
 
 // -- the list ------------------------------------------------------------------------------------
 
@@ -319,7 +319,7 @@ describe('a table', () => {
     const page = await show(ORDERS)
     const side = page.the('section', 'Links and place')
     expect(textOf(side)).toContain('It is linked to nothing.')
-    expect(side.querySelector('ul a')?.getAttribute('href')).toBe(`/l/acme/artifacts/${said.links.links[0]?.id}`)
+    expect(side.querySelector('ul a')?.getAttribute('href')).toBe(`/l/acme/storage/scopes/${said.links.links[0]?.name}`)
     expect(textOf(side)).toContain('scope · depends on')
     expect(page.link(ORDERS.artifact_id ?? '').getAttribute('href')).toBe(`/l/acme/artifacts/${ORDERS.artifact_id}`)
   })
@@ -1172,7 +1172,7 @@ describe('personal’s, from a tenant', () => {
     expect(page.text).toContain('s.personal.dataset.fetch_all(table="mine.budget@0")') // its name alone is no table of acme's
     expect(page.all('.versions a')[0]?.getAttribute('href')).toMatch(/^\/l\/personal\/runs\//)
     expect(page.all('dd a').map((a) => a.getAttribute('href'))).toContain(`/l/acme/artifacts/personal%3A${BUDGET.artifact_id}`)
-    expect(page.the('section', 'Links and place').querySelector('ul a')?.getAttribute('href')).toBe(`/l/acme/artifacts/personal%3A${said.links.links[0]?.id}`)
+    expect(page.the('section', 'Links and place').querySelector('ul a')?.getAttribute('href')).toBe(`/l/acme/storage/scopes/personal%3A${said.links.links[0]?.name}`)
   })
   it('an archived tenant’s own is read-only too, and is not called personal’s', async () => {
     const page = await show(ORDERS, { '/api/start': archived }, '?tab=contract')

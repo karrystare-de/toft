@@ -19,7 +19,7 @@ const found = (initiatives: Line[], counts = {}) => ({ initiatives, total: initi
 type Page = Awaited<ReturnType<typeof open>>
 const list = (initiatives: Line[] = INITIATIVES.initiatives, more: Answers = {}, query = '') =>
   open(`/l/acme/initiatives${query}`, { [AT]: found(initiatives, { archived: 1 }), ...more })
-const did = (page: Page) => page.asked.filter((a) => a.method === 'POST' && !a.path.includes('/drafts/')).map((a) => [a.path.replace(`${LEVEL}/`, ''), a.body])
+const did = (page: Page) => page.asked.filter((a) => a.method === 'POST' && !/\/visit$|\/drafts\//.test(a.path)).map((a) => [a.path.replace(`${LEVEL}/`, ''), a.body])
 const notice = (page: Page) => page.all('.notice').map((e) => e.textContent).join()
 const groups = (page: Page) => Object.fromEntries(page.all('section.stack').map((e) => [e.getAttribute('aria-label'), [...e.querySelectorAll('.initiative .named a')].map((a) => a.textContent)]))
 const rowOf = (page: Page, name: string) => page.the('.initiative', name).textContent?.replace(/\s+/g, ' ') ?? ''
@@ -215,7 +215,7 @@ describe('the page of one', () => {
     expect(moved.textContent).toContain('Billing on ORA7 and 2 more belong to it now')
     expect(moved.querySelector('a')?.getAttribute('href')).toBe(`/l/acme/runs/${billing.moves[0]?.run_id}`)
     expect(page.all('.linked-kind').map((e) => [e.getAttribute('aria-label'), e.querySelector('a')?.getAttribute('href')])).toEqual([
-      ['Designs', `/l/acme/documents/${billing.things[0]?.id}`], ['Pipelines and queries', `/l/acme/artifacts/${billing.things[1]?.id}`],
+      ['Designs', `/l/acme/design/${billing.things[0]?.id}`], ['Pipelines and queries', `/l/acme/queries/${billing.things[1]?.name}`],
     ])
     expect(page.all('.linked-runs tbody tr')).toHaveLength(1)
     expect(page.text).toContain('Since 1 Dec, no end set')

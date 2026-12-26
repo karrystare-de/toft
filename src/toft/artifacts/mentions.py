@@ -264,10 +264,7 @@ def said(means: tuple[Found, Reading] | None) -> Report | None:
         return None
     found, reading = means
     return {
-        "id": found.ref,
-        "type": found.row.type,
-        "name": found.name,
-        "status": found.row.status,
+        **found.shown(),
         "heading": reading.heading,
         "start": reading.start,
         "end": reading.end,
@@ -310,7 +307,9 @@ class Mentioning(Read):
                 if source is None or source.module != link.written_by:
                     continue
                 for ref in targets[link.target]:
-                    found[ref].append(line(Found(source, personal=personal)))
+                    found[ref].append(
+                        {**line(Found(source, personal=personal)), "kind": source.kind}
+                    )
         return {"mentioning": found}
 
 

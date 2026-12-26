@@ -3,7 +3,7 @@
 import { computed } from 'vue'
 import { get, inLevel } from '../api'
 import { countOf, type Counts } from '../counts'
-import { pageIn } from '../levels'
+import { screenIn } from '../goto'
 import { FIRST, GLOBAL, screenAt } from '../screens'
 import { midnight } from '../time'
 import AcrossLevels from './AcrossLevels.vue'
@@ -24,7 +24,7 @@ async function count(level: string, signal: AbortSignal): Promise<string> {
 </script>
 
 <template>
-  <AcrossLevels :title="screen === GLOBAL ? GLOBAL.label : `${there.label}: pick a level`" :count="count" :to="(level) => pageIn(level, there.path)">
+  <AcrossLevels :title="screen === GLOBAL ? GLOBAL.label : `${there.label}: pick a level`" :count="count" :to="(level) => screenIn(level, there)">
     <p v-if="screen === GLOBAL">
       This screen is not built yet. Global shows counts only, never a
       tenant's runs or their params. Pick a level to see what it holds.

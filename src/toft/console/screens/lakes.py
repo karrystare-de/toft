@@ -296,7 +296,7 @@ def links(asked: Asked) -> Report:
         out = link["source"] == own
         other = named.get(link["target"] if out else link["source"])
         if own in (link["source"], link["target"]) and other is not None and other["id"] != own:
-            kept = {key: other[key] for key in ("id", "type", "name", "status")}
+            kept = {key: other[key] for key in ("id", "type", "kind", "name", "status")}
             found.append({**kept, "link": link["type"], "out": out})
     return {"links": found, "level": level}
 

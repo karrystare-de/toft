@@ -10,11 +10,14 @@ import KeyHint from '../../components/KeyHint.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import StagePill from '../../components/StagePill.vue'
 import { useKey } from '../../keys'
+import { toText } from '../../letters'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { changed, tellFailure } from '../../notices'
 import type { Told } from '../../undos'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
+import { useUnsent } from '../../unsent'
+import { openIn } from '../artifacts/address'
 import { unmake } from '../documents/changes'
 import { madeNow } from '../documents/fresh'
 import { type Document, type Found, type Line, titleOf } from '../documents/shapes'
@@ -68,7 +71,7 @@ const offers = useInitiatives(() => props.level, () => null)
 const initiatives = computed(() => (offers.value ?? []).filter(({ level, status }) => (props.level === 'personal' || level !== 'personal') && ['active', 'paused'].includes(status)))
 const initiative = ref('')
 
-const title = ref('')
+const { text: title, taken: isMade } = useUnsent('its title')
 const titleBox = useTemplateRef('titleBox')
 useKey(() => 'title', () => titleBox.value?.focus(), { does: () => 'To its title' })
 const making = ref(false)
@@ -89,11 +92,13 @@ async function make(): Promise<void> {
   making.value = true
   refused.value = taken.value = null
   const { level } = props
+  const notMade = toText()
   const into = initiatives.value.find(({ id }) => id === initiative.value)
   const asked = { title: title.value.trim(), template: template.value.name, ...(start.value ? { derived_from: start.value.id } : {}) }
   try {
     const made = await post<{ id: string; title: string } & Told>(inLevel(level, 'documents', 'new'), asked)
-    // it is made: what goes wrong from here is said beside that
+    isMade(asked.title)
+    // what goes wrong from here is said beside that
     let runs = made.runs_made ?? []
     const notIn = into && await post<Told>(inLevel(level, 'initiatives', into.id, 'link'), { things: [made.id] }).then(({ runs_made }) => { runs = [...runs, ...runs_made ?? []]; return null }, failureOf)
     const besides = notIn ? [{ ...notIn, message: `It is not in “${into.name}”: ${notIn.message}` }] : []
@@ -104,6 +109,7 @@ async function make(): Promise<void> {
     const where = into && !notIn ? `, in “${into.name}” (docs.new, work.initiative_link).` : ' (docs.new).'
     changed(`Made “${made.title}”, ${aOf(asked.template)} design${where}`, undo, { act, warnings: [...warningsIn(made), ...besides] })
   } catch (error) {
+    notMade()
     const failure = failureOf(error)
     if (left) {
       tellFailure({ code: failure.code, message: `“${asked.title}” was not made: ${failure.message}`, hint: failure.hint })
@@ -155,7 +161,7 @@ async function findTaken(level: string, said: string): Promise<void> {
         <h2>Name it</h2>
         <label class="design-field"><span class="row">Title <KeyHint act="title" /></span><input ref="titleBox" v-model="title" type="text" class="line" aria-label="Title" maxlength="200" autocomplete="one-time-code" form="nowhere"></label>
         <ErrorBox v-if="refused" :issue="refused">
-          <RouterLink v-if="taken" class="button small" :to="pageIn(level, taken.kind === 'design' ? 'design' : 'documents', taken.id)">Open “{{ visible(titleOf(taken)) }}”</RouterLink>
+          <RouterLink v-if="taken" class="button small" :to="openIn(level, { ...taken, type: 'document' })">Open “{{ visible(titleOf(taken)) }}”</RouterLink>
         </ErrorBox>
         <label class="design-field">Start from (optional)
           <select v-model="from" aria-label="Start from">

@@ -6,6 +6,7 @@ import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
 import { pageIn, withQuery } from '../../levels'
+import { openNamed } from '../artifacts/address'
 import { cannotRerun, useRerun } from './again'
 import RerunRun from './RerunRun.vue'
 import type { Run } from './shapes'
@@ -15,7 +16,7 @@ const emit = defineEmits<{ started: [id: string] }>()
 const { of, busy, start, done } = useRerun()
 const pipeline = computed(() => {
   const name = props.run.operation === 'pipeline.run' ? props.run.params?.name : null
-  return typeof name === 'string' && name ? withQuery(pageIn(props.level, 'pipelines', name), { run: props.run.run_id }) : null
+  return typeof name === 'string' && name ? withQuery(openNamed(props.level, 'pipeline', name), { run: props.run.run_id }) : null
 })
 </script>
 

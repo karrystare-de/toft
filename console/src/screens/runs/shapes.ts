@@ -27,11 +27,13 @@ export interface RunPage {
 }
 /** A param to give again, why, and what is left of it. */
 export interface ToGive { field: string; why: string; kept: unknown }
-/** An artifact by its id; the rest is null once it is gone. */
+/** An artifact by its id; its status is `missing`, and the rest null, once it is gone. */
 export interface NamedArtifact {
   id: string
   type: string | null
   name: string | null
+  status: string
+  kind: string | null
   read_only: boolean | null
 }
 export interface Run extends RunLine {

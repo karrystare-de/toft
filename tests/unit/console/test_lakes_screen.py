@@ -186,7 +186,9 @@ def test_a_very_wide_table_and_a_very_long_rule_are_cut_and_say_so(start, monkey
 
 def test_each_link_says_which_way_it_goes_and_those_of_others_are_left_out(start):
     def node(id_: str) -> dict[str, Any]:
-        return {"id": id_, "type": "lake_table", "name": id_.lower(), "status": "active"}
+        shown = {"A": ("document", "design")}.get(id_, ("lake_table", None))
+        about = dict(zip(("type", "kind"), shown, strict=True))
+        return {"id": id_, "name": id_.lower(), "status": "active", **about}
 
     links = [("A", "T"), ("T", "B"), ("A", "B"), ("T", "T")]
     drawn = {
@@ -198,6 +200,7 @@ def test_each_link_says_which_way_it_goes_and_those_of_others_are_left_out(start
     graph = result("artifacts.graph", drawn, warnings=cut)
     said = start({"artifacts.graph": graph}).browser.get(at).json()
     assert [(link["id"], link["out"]) for link in said["links"]] == [("A", False), ("B", True)]
+    assert [link["kind"] for link in said["links"]] == ["design", None]  # it opens on its own page
     assert [one["code"] for one in said["warnings"]] == ["GRAPH_CUT"]  # its runs are not here
 
 
