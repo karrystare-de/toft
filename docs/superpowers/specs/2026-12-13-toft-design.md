@@ -8378,10 +8378,10 @@ The acts that several screens have and the table does not name *(call, ticket 11
 table, then to the approved boards, then to the key that most screens had, then to a first letter. An
 act that can't get a good key has none: Tab goes to its button, and Enter presses it.
 
-In Quick capture Alt and a letter say what it is: **N** note, **T** task *(owner)*, **E** idea, **L** link,
-**F** file, **G** today's log. Alt+T does not try again there: that box is over the page, and no key of the
-page works under it. An idea is on E and not on I, as Edge keeps Alt+I for itself in a text *(call,
-ticket 59)*.
+In Quick capture Alt and a letter say what it is: **N** note, **T** task *(owner)*, **E** idea, **L**
+link, **F** file, **G** today's log. **B** says whether it is about the page, and **K** keeps the box
+open. Alt+T does not try again there: that box is over the page, and no key of the page works under it.
+An idea is on E and not on I, as Edge keeps Alt+I for itself in a text *(call, ticket 59)*.
 
 | Act | Key |
 |---|---|
@@ -8392,7 +8392,7 @@ ticket 59)*.
 | More actions (the menu of a page) | Alt+U |
 | Copy the link; copy as a command or a call; copy a text | Alt+C; Alt+G; Alt+Y |
 | Add a link; a tag; put it in an initiative; pin it | Alt+L; Alt+G; Alt+N; Alt+P |
-| Make a task about this page; in the box, that it is about it | Alt+F; Alt+B |
+| Make a task about what the page shows | Alt+F |
 | Set what was picked beside the button: a kind, a stage, the fields of several tasks | Alt+K |
 | Restore, unarchive, make an older one the latest | Alt+W |
 | Compare, see what changed | Alt+W |

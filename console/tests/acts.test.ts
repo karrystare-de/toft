@@ -34,7 +34,7 @@ const FREE = ['G', 'ArrowDown', 'ArrowUp', 'Space', 'Ctrl+F', 'Ctrl+\\']
 /** Each row of the second table: its first words, and its acts. */
 const OTHERS: [row: string, ...acts: (keyof typeof SHARED)[]][] = [
   ['The yes of a question', 'confirm', 'cancel'], ['The yes that Enter must not give', 'yes'], ['New;', 'add', 'useHere'], ['Edit the text', 'edit', 'intoText', 'intoLab'],
-  ['More actions', 'menu'], ['Copy the link;', 'copyLink', 'copyCall', 'copyText'], ['Add a link;', 'addLink', 'tag', 'initiative', 'pin'], ['Set what was picked', 'setPicked'],
+  ['More actions', 'menu'], ['Copy the link;', 'copyLink', 'copyCall', 'copyText'], ['Add a link;', 'addLink', 'tag', 'initiative', 'pin'], ['Make a task', 'makeTask'], ['Set what was picked', 'setPicked'],
   ['Restore,', 'restore'], ['Compare,', 'compare'], ['Dry run,', 'dryRun'], ['Cancel what runs,', 'stop', 'stopReading'], ['Open its run;', 'openRun', 'openInCode'],
   ['Test code;', 'test', 'check'], ['Go on with mine;', 'mine', 'other', 'discard'], ['Save as a preset', 'savePreset'], ['Previous;', 'previous', 'next', 'newest'],
   ['Show everything', 'everything'], ['Columns;', 'columns', 'view', 'pickNone'], ['Filters:', 'kind', 'type', 'status', 'stage', 'level', 'when'],
