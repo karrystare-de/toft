@@ -8071,8 +8071,8 @@ ports are passed on, a development server by accident. The owner's own programs 
 can read `TOFT_HOME` as it is. A page of a site can't listen at all.
 
 **What such a program would get, and what stands before it.** With a port picked anew at each start it
-could wait on the one that was just let go, for the tabs that were still open there. So the first four
-rows are no worse than before, and better; the fifth and the sixth are what a lasting address adds.
+could wait on the one that was just let go, for the tabs that were still open there. So the first five
+rows are no worse than before, and better; the last three are what a lasting address adds.
 
 | What | What stands before it |
 |---|---|
