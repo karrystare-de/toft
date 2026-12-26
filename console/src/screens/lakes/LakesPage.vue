@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Screen 19: a level's lakes with their tables, and personal's read-only beside them. The names
 // come at once, and what there is to say of each table after them, a part at a time.
-import { computed, ref, shallowRef, useTemplateRef } from 'vue'
+import { computed, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import EmptyState from '../../components/EmptyState.vue'
@@ -67,7 +67,8 @@ function answering(line: Line): Line | undefined {
   return holds(at.join('\n'), left) ? { ...line, at } : undefined
 }
 const [FIRST, MORE] = [50, 200] // rows of a lake
-const longer = ref<Record<string, number>>({})
+const longer = shallowRef<Record<string, number>>({})
+useKept('longer', longer)
 interface Part { lake: Lake; rows: Line[]; found: number }
 const parts = computed(() => lakes.value.flatMap((lake): Part[] => {
   const rows = (lines.value.get(lake.alias) ?? []).flatMap((line) => answering(line) ?? [])
@@ -140,7 +141,7 @@ function goesBy({ fact, judged }: Line): string {
           <table class="lake-tables" :aria-label="`Tables of ${visible(part.lake.alias)}`">
             <thead><tr><th scope="col">Table</th><th scope="col">Trust</th><th scope="col">Last written</th><th scope="col" class="amount">Rows</th><th scope="col"><span class="hidden">Artifact</span></th></tr></thead>
             <tbody>
-              <tr v-for="line in part.rows" :key="line.table">
+              <tr v-for="line in part.rows" :key="line.table" :data-row="line.table">
                 <td>
                   <RouterLink class="mono strong" :to="pageIn(level, 'lakes', line.table)">{{ visible(line.table) }}</RouterLink>
                   <div class="muted small clamped">{{ under(line) }}</div>
@@ -173,7 +174,7 @@ function goesBy({ fact, judged }: Line): string {
         <p v-else class="muted small">No tables yet. Its first table is written in Personal.</p>
         <div v-if="part.found > part.rows.length" class="row">
           <KeyButton alike @press="further(part)">More tables of {{ visible(bare(part.lake.alias)) }}</KeyButton>
-          <span class="muted small">{{ number(part.rows.length) }} of {{ number(part.found) }} shown</span>
+          <span class="muted small" data-rest>{{ number(part.rows.length) }} of {{ number(part.found) }} shown</span>
         </div>
       </section>
       <EmptyState v-if="!parts.length" title="No tables match these filters">

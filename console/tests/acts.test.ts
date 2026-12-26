@@ -137,7 +137,7 @@ describe('every button', () => {
 
 /** Who hears a key besides `useKey`, and what holds it to the set. */
 const HEARS: Record<string, string> = {
-  'keys.ts': 'the one listener',
+  'keys.ts': 'the one listener', 'rows.ts': 'the rows of every list (`usePartKeys`)',
   'public/lab.js': 'JupyterLab’s page hands over what HANDED names: tests/lab.test.ts', 'screens/notebooks/frames.ts': 'and this presses it here',
   'editor/editor.ts': 'a text: tests/inside.test.ts reads its keymaps', 'editor/box.ts': 'a text', 'editor/links.ts': 'a text',
   'components/DataGrid.vue': 'a part (`usePartKeys`): tests/inside.test.ts presses every key in it', 'components/PopList.vue': 'a part', 'graph/GraphPicture.vue': 'a part', 'screens/pipelines/StepDiagram.vue': 'a part', 'screens/tasks/TaskBoard.vue': 'a part',

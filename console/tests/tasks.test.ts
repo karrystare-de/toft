@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { longDay, monday, monthDay, monthsOf, near, plus, shortDay, stripDay, wholeDay } from '../src/days'
 import { dueText, type DueSet, kindOf, partsOf, type PrioritySet, ruleOf, saidOfMany, saidOfOne, saidOfStatus, type Status, type StatusSet, type Task } from '../src/screens/tasks/tasks'
+import { keysNow } from '../src/keys'
 import { REAL } from './answers'
 import { type Answers, type Asked, close, focused, later, madeBy, open, refused, settled, START } from './page'
 
@@ -63,10 +64,10 @@ const show = (tasks: Task[] = SOME, more: Answers = {}, query = '', typed = {}) 
 const did = (page: Page) => page.asked.filter((a) => a.method === 'POST').map((a) => [a.path.replace(`${LEVEL}/`, ''), a.body])
 const notice = (page: Page) => page.all('.notice').map((e) => e.textContent).join()
 const column = (page: Page, name: string) => page.the('.column', name)
-const inColumn = (page: Page, name: string) => [...column(page, name).querySelectorAll<HTMLElement>('.task-card')].map((e) => e.dataset.task)
-const card = (page: Page, id: string) => page.the(`.task-card[data-task="${id}"]`, '')
-const at = () => (document.activeElement as HTMLElement).dataset.task
-const rows = (page: Page) => page.all('table.tasks tbody tr').map((e) => e.dataset.task)
+const inColumn = (page: Page, name: string) => [...column(page, name).querySelectorAll<HTMLElement>('.task-card')].map((e) => e.dataset.row)
+const card = (page: Page, id: string) => page.the(`.task-card[data-row="${id}"]`, '')
+const at = () => (document.activeElement as HTMLElement).dataset.row
+const rows = (page: Page) => page.all('table.tasks tbody tr').map((e) => e.dataset.row)
 const tick = async (page: Page, name: string) => page.click(page.the('input[type=checkbox]', name))
 
 describe('days', () => {
@@ -255,6 +256,209 @@ describe('the start of the page', () => {
   })
 })
 
+describe('Next, with the keys', () => {
+  const row = () => document.activeElement?.closest<HTMLElement>('[data-row]')?.dataset.row
+  const inList = () => document.activeElement?.closest<HTMLElement>('[data-rows]')?.dataset.rows
+  it('has the focus at its first on Alt+F, and only while there is one', async () => {
+    const page = await show()
+    await page.press('Alt+F')
+    expect([inList(), row(), document.activeElement?.textContent]).toEqual(['next', 'late', 'Task late'])
+    close()
+    const none = await show([task('soon', { due: '2026-12-24' })])
+    await none.press('Alt+F')
+    expect(document.activeElement).toBe(document.body)
+  })
+  it('stands above the filter: the arrows go from one to the other', async () => {
+    const page = await show(SOME, {}, '?show=list')
+    page.the('input[type=search]', 'Find a task').focus()
+    await page.press('ArrowUp')
+    expect([inList(), row()]).toEqual(['waiting', 'waits'])
+    await page.press('ArrowUp')
+    expect([inList(), row()]).toEqual(['next', 'today'])
+    for (const key of ['ArrowDown', 'ArrowDown']) await page.press(key)
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Find a task')
+    await page.press('ArrowDown')
+    expect([inList(), row()]).toEqual(['tasks', 'waits'])
+  })
+  it('is one of the lists that a screen on goes through, and Home and End stay in', async () => {
+    const page = await show(SOME, {}, '?show=list')
+    await page.press('Alt+F')
+    const went = []
+    for (const key of ['End', 'PageDown', 'Home', 'PageUp']) {
+      await page.press(key)
+      went.push(`${inList()} ${row()}`)
+    }
+    const last = page.all('table.tasks tbody tr').at(-1)?.dataset.row
+    const first = page.all('table.tasks tbody tr')[0]?.dataset.row
+    expect(went).toEqual(['next today', `tasks ${last}`, `tasks ${first}`, 'next late'])
+  })
+  it('marks one done with Space, moves it to tomorrow with Alt+O, each with its Undo, and goes to the next one', async () => {
+    let taken = 0
+    const page = await show(SOME, { [`POST ${LEVEL}/changes/${RUN}/undo`]: () => { taken += 1; return {} } })
+    await page.press('Alt+F')
+    await page.press(' ')
+    expect(did(page)).toEqual([['tasks/status', { status: 'done', tasks: ['late'] }]])
+    expect(notice(page)).toContain('“Task late” is done (work.set_status).')
+    expect([inList(), row(), document.activeElement?.matches('a')]).toEqual(['next', 'sub', true]) // not the card on the board, which is done
+    await page.press('Alt+Z')
+    await later(500)
+    await page.press('Alt+O')
+    expect(did(page).at(-1)).toEqual(['tasks/sub/update', { due: '2026-12-23' }])
+    expect(notice(page)).toContain('“Task sub” is due tomorrow (work.update).')
+    expect(row()).toBe('personal:gift')
+    await page.press('Alt+Z')
+    expect(taken).toBe(2)
+  })
+  it.each([[' ', 'tasks/status'], ['Alt+O', 'tasks/late/update']])('%s twice in a hurry is one task, however soon the answer came', async (keys, path) => {
+    const page = await show()
+    await page.press('Alt+F')
+    await page.press(keys)
+    expect(row()).toBe('sub')
+    await page.press(keys)
+    await later(450) // the change is over and done with
+    await page.press(keys)
+    expect(did(page).map(([one]) => one)).toEqual([path])
+    await later(100)
+    await page.press(keys)
+    expect(did(page)).toHaveLength(2)
+  })
+  it('twice while the first is on its way is one task too', async () => {
+    let answer: (() => void) | undefined
+    const page = await show(SOME, { [`POST ${TASKS}/status`]: () => new Promise((done) => { answer = () => done(setTo('done', ['late'])) }) })
+    await page.press('Alt+F')
+    for (const keys of [' ', ' ', 'Alt+O']) await page.press(keys)
+    expect(did(page)).toHaveLength(1)
+    answer?.()
+    await settled()
+    expect(did(page)).toHaveLength(1)
+  })
+  const marked = (page: Page) => did(page).map(([, body]) => (body as { tasks: string[] }).tasks)
+  /** Press a key, and say whether something took it; `repeat`: it is held. */
+  const press = async (init: KeyboardEventInit) => {
+    const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })
+    document.activeElement?.dispatchEvent(event)
+    await settled()
+    return event.defaultPrevented
+  }
+  it.each(['a', 'input'])('one that is held down is one task, on its %s', async (what) => {
+    const page = await show()
+    page.the(`.next[data-row=late] ${what}`, '').focus()
+    expect([await press({ key: ' ', repeat: true }), await press({ key: 'o', code: 'KeyO', altKey: true, repeat: true })]).toEqual([true, true]) // nor does the page scroll
+    expect(did(page)).toEqual([])
+  })
+  it('Space and ↓ in turn mark those it was pressed on, and leave none out', async () => {
+    const page = await show([1, 2, 3, 4].map((n) => task(`T${n}`, { due: '2026-12-18' })))
+    await page.press('Alt+F')
+    for (const keys of [' ', 'ArrowDown', ' ']) {
+      await page.press(keys)
+      await later(400)
+    }
+    expect(marked(page)).toEqual([['T1'], ['T2']])
+  })
+  it('leaves Space to a button in a row, and shows the key of each', async () => {
+    const page = await show()
+    const button = page.the('.next[data-row=late] button', 'Tomorrow')
+    button.focus()
+    expect([await press({ key: ' ' }), button.getAttribute('aria-keyshortcuts')]).toEqual([false, 'Alt+O'])
+    expect(did(page)).toEqual([])
+  })
+  it('goes on from the row that the reader was at last, whatever he pressed in a page beside', async () => {
+    const page = await show([1, 2, 3].map((n) => task(`T${n}`, { due: '2026-12-18' })), { [`${TASKS}/T1`]: { ...REAL.tasks.page.with_subtasks, id: 'T1' } })
+    await page.press('Alt+F')
+    await page.press('Alt+Enter')
+    await page.press('Alt+V')
+    for (const key of ['ArrowDown', 'ArrowDown']) await page.press(key)
+    expect(row()).toBe('T3')
+    page.the('.beside-page', '').focus() // by the mouse
+    await page.press('Alt+V')
+    expect(row()).toBe('T3')
+    await page.press(' ')
+    expect(marked(page)).toEqual([['T3']])
+  })
+  it('gives one a day with Alt+G: what is typed is read by the server, and Undo takes it back', async () => {
+    const page = await show()
+    await page.press('Alt+F')
+    await page.press('Alt+G')
+    const box = page.the('dialog', 'Give “Task late” a day')
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('The day it is due: another day')
+    ;(document.activeElement as HTMLInputElement).value = 'fri'
+    document.activeElement?.dispatchEvent(new Event('input', { bubbles: true }))
+    await page.press('Enter')
+    expect(did(page)).toEqual([['tasks/late/update', { due: 'fri' }]])
+    expect(box.isConnected).toBe(false)
+    expect(notice(page)).toContain('Undo')
+    expect(inList()).toBe('next')
+  })
+  it('says beside the field why a day was refused, and Esc goes back to the row', async () => {
+    const page = await show(SOME, { [`POST ${TASKS}/late/update`]: refused(422, 'DAY_UNREADABLE', '“xyz” is no day', 'Try 24 Dec or fri.') })
+    await page.press('Alt+F')
+    await page.press('Alt+G')
+    await page.fill('The day it is due: another day', 'xyz')
+    await page.press('Enter')
+    expect(page.the('dialog', 'Give “Task late” a day').textContent).toContain('Try 24 Dec or fri.')
+    expect((document.activeElement as HTMLInputElement).value).toBe('xyz')
+    await page.press('Escape')
+    expect([page.all('dialog').length, inList(), row()]).toEqual([0, 'next', 'late'])
+  })
+  it('gives a day at a press, and goes to the next one when that leaves', async () => {
+    const page = await show()
+    await page.press('Alt+F')
+    await page.press('Alt+G')
+    await page.click(page.the('dialog button', 'Tomorrow'))
+    expect(did(page)).toEqual([['tasks/late/update', { due: 'tomorrow' }]])
+    await later(100)
+    expect([page.all('dialog').length, inList(), row()]).toEqual([0, 'next', 'sub'])
+  })
+  it('goes to the next one from the box of a task that left the list meanwhile', async () => {
+    const page = await show()
+    await page.press('Alt+F')
+    await page.press('Alt+G')
+    page.answers[TASKS] = found(SOME.filter(({ id }) => id !== 'late'))
+    await later(31_000)
+    expect(page.all('.next[data-row=late]')).toEqual([])
+    await page.press('Escape')
+    expect([page.all('dialog').length, inList(), row()]).toEqual([0, 'next', 'sub'])
+    expect(await press({ key: 'Enter' })).toBe(true) // of a task that nobody saw yet
+    await page.press(' ')
+    expect(did(page)).toEqual([])
+    await later(500)
+    expect(await press({ key: 'Enter' })).toBe(false)
+  })
+  it('gives a day once, however often it is pressed', async () => {
+    let answer: (() => void) | undefined
+    const page = await show(SOME, { [`POST ${TASKS}/late/update`]: () => new Promise((done) => { answer = () => done({ title: 'Task late', due: '2026-12-23', repeats: null, ...madeBy(RUN) }) }) })
+    await page.press('Alt+F')
+    await page.press('Alt+G')
+    await page.fill('The day it is due: another day', 'fri')
+    await Promise.all([press({ key: 'Enter' }), press({ key: 'Enter' })]) // the second before the page shows anything of the first
+    await page.press('Enter')
+    answer?.()
+    await later(100)
+    expect(did(page)).toEqual([['tasks/late/update', { due: 'fri' }]])
+  })
+  it('changes nothing of Personal’s in a tenant, and says why', async () => {
+    const page = await show()
+    await page.press('Alt+F')
+    for (const key of ['ArrowDown', 'ArrowDown']) await page.press(key)
+    expect(row()).toBe('personal:gift')
+    for (const keys of [' ', 'Alt+O', 'Alt+G']) await page.press(keys)
+    expect([did(page), page.all('dialog')]).toEqual([[], []])
+    expect(notice(page)).toContain('open it in Personal')
+    expect(keysNow().flatMap(({ lines }) => lines.map(({ keys }) => keys)).filter((keys) => ['Alt+O', 'Alt+G'].includes(keys))).toEqual([]) // the sheet names none that does nothing
+  })
+  it('has those keys on its rows alone, and says them there', async () => {
+    const page = await show(SOME, {}, '?show=list')
+    for (const keys of ['Alt+O', 'Alt+G']) await page.press(keys)
+    page.the('input[type=search]', 'Find a task').focus()
+    await page.press('ArrowDown')
+    for (const keys of ['Alt+O', 'Alt+G']) await page.press(keys)
+    expect([did(page), page.all('dialog')]).toEqual([[], []])
+    await page.press('Alt+F')
+    const said = keysNow().flatMap(({ lines }) => lines.map(({ does, keys }) => `${keys}: ${does}`))
+    expect(said).toEqual(expect.arrayContaining(['Space: Mark done: Task late', 'Alt+O: Tomorrow: move Task late to tomorrow', 'Alt+G: Day…: give Task late a day', 'Ctrl+Enter: Open it in a tab']))
+  })
+})
+
 describe('the board', () => {
   it('has a column for each status, what is to do first at the top, and no subtask', async () => {
     const page = await show()
@@ -288,6 +492,18 @@ describe('the board', () => {
     expect(page.all('.moving')).toEqual([])
     expect(at()).toBe('today')
     expect(notice(page)).toContain('“Task today” is in progress')
+  })
+  it('picks up no card that has the focus only because the one before it went', async () => {
+    const page = await show()
+    card(page, 'today').focus()
+    page.answers[TASKS] = found(SOME.filter(({ id }) => id !== 'today'))
+    while (page.all('.task-card[data-row=today]').length) await later(100)
+    expect(at()).toBe('soon')
+    await page.press(' ')
+    expect(page.all('.moving')).toEqual([])
+    await later(500)
+    await page.press(' ')
+    expect(page.the('.moving', '').textContent).toContain('Moving “Task soon”')
   })
   it('Esc puts a card back, and nothing was changed', async () => {
     const page = await show()
@@ -370,7 +586,10 @@ describe('the board', () => {
       await page.press(key)
       went.push(at())
     }
-    expect(went).toEqual(['personal:gift', 'today', 'doing', 'ended', 'ended', 'doing', 'doing'])
+    expect(went).toEqual(['personal:gift', 'today', 'doing', 'ended', 'ended', 'doing', undefined])
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Find a task') // above the first card
+    await page.press('ArrowDown')
+    expect(at()).toBe('late')
   })
   it('asks what a card that was moved to Waiting waits for, and keeps it', async () => {
     const page = await show()
@@ -512,7 +731,7 @@ describe('the board', () => {
     expect(next.textContent).toContain('Hand over the ledger')
     expect([...next.querySelectorAll('.lock')]).toEqual([])
     expect(next.querySelector('input')?.title).toContain('gamma is archived')
-    const locked = () => page.all('main .lock').map((e) => e.closest('[data-task]')?.getAttribute('data-task'))
+    const locked = () => page.all('main .lock').map((e) => e.closest('[data-row]')?.getAttribute('data-row'))
     expect(locked()).toEqual([gift])
     card(page, own).focus()
     await page.press(' ')
@@ -531,14 +750,14 @@ describe('the filters', () => {
   it('leave the tasks they say, on the board and in the list, and the way back to all', async () => {
     const page = await show()
     await page.type('Find a task', 'SOO task')
-    expect(page.all('.task-card').map((e) => e.dataset.task)).toEqual(['soon'])
+    expect(page.all('.task-card').map((e) => e.dataset.row)).toEqual(['soon'])
     await page.press('Alt+X')
     expect(page.all('.task-card')).toHaveLength(8)
     await page.fill('Priority', 'high')
-    expect(page.all('.task-card').map((e) => e.dataset.task)).toEqual(['late'])
+    expect(page.all('.task-card').map((e) => e.dataset.row)).toEqual(['late'])
     await page.press('Alt+X')
     await page.click(page.the('.choice', 'Late').querySelector('input') as HTMLElement)
-    expect(page.all('.task-card').map((e) => e.dataset.task)).toEqual(['late', 'sub', 'personal:gift', 'waits']) // a subtask too
+    expect(page.all('.task-card').map((e) => e.dataset.row)).toEqual(['late', 'sub', 'personal:gift', 'waits']) // a subtask too
     await page.press('Alt+B')
     expect(rows(page)).toEqual(['waits', 'late', 'sub', 'personal:gift'])
     expect(window.location.search).toBe('?due=late&show=list')
@@ -569,6 +788,16 @@ describe('the filters', () => {
     await page.type('Find a task', 'x')
     expect(page.of('/tasks').at(-1)?.query).toEqual({ closed: 'all' })
   })
+  it('lead with ↓ to a task that was closed long ago, once the server has said it', async () => {
+    const old = over('zebra', 'done', '2025-01-02')
+    const page = await show([task('a')], { [TASKS]: async ({ query }: Asked) => { await new Promise((ok) => setTimeout(ok, 200)); return found(query.closed ? [task('a'), old] : [task('a')]) } }, '?show=list')
+    await later(300)
+    await page.fill('Find a task', 'zebra')
+    await page.press('ArrowDown')
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Find a task')
+    await later(300)
+    expect(document.activeElement?.closest<HTMLElement>('[data-row]')?.dataset.row).toBe('zebra')
+  })
   it('that leave many show the first of them', async () => {
     const page = await show(Array.from({ length: 60 }, (_, n) => task(`t${n}`)), {}, '', { text: 'task' })
     expect(inColumn(page, 'Open')).toHaveLength(50)
@@ -594,7 +823,7 @@ describe('the list', () => {
   it('has a row for each, what is to do first', async () => {
     const page = await list()
     expect(rows(page)).toEqual(['waits', 'late', 'personal:gift', 'today', 'soon', 'doing', 'none', 'ended'])
-    const cells = [...page.the('table.tasks tbody tr[data-task=today]', '').querySelectorAll('td')].map((e) => e.textContent?.trim())
+    const cells = [...page.the('table.tasks tbody tr[data-row=today]', '').querySelectorAll('td')].map((e) => e.textContent?.trim())
     expect(cells).toEqual(['', 'Task today', 'open', 'today', 'normal', 'every Tue'])
     expect(page.text).toContain('8 tasks shown.')
   })
@@ -763,6 +992,7 @@ describe('the list', () => {
     for (const name of ['late', 'today']) await tick(page, `Select Task ${name}`)
     await page.fill('Priority', 'high')
     expect(page.the('.picked', '').textContent).toContain('1 task selected') // what shows is what a change is for
+    expect(page.the('.picked', '').textContent).toContain('1 more stays ticked, but does not show: it is not changed.')
     await page.press('Alt+K')
     expect(did(page).at(-1)?.[1]).toMatchObject({ tasks: ['late'] })
     expect(page.all('.picked')).toEqual([])
@@ -880,7 +1110,7 @@ describe('the initiatives of tasks', () => {
     expect(card(page, 'personal:d').textContent).toContain('Garden')
     expect(card(page, 'personal:d').textContent).not.toContain('personal:')
     await page.press('Alt+B')
-    expect(page.the('table.tasks tr[data-task=b]', '').textContent).toContain('Billing, Audit')
+    expect(page.the('table.tasks tr[data-row=b]', '').textContent).toContain('Billing, Audit')
   })
   it('are a filter, which shows a subtask that belongs to one itself, and asks for the closed ones too', async () => {
     const page = await show(some)

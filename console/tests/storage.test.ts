@@ -485,11 +485,33 @@ describe('one scope', () => {
     arrive({ ...FILES.top, dir: '2026' })
     await settled()
     expect(page.all('table.files tbody tr')).toHaveLength(FILES.top.entries.length)
-    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement?.closest('tr') === page.all('table.files tbody tr')[0]).toBe(true) // the first of it
+    const enter = () => {
+      const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+      document.activeElement?.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    expect(enter()).toBe(true) // a second one, of who opened the folder: nobody saw this row yet
+    await later(500)
+    expect(enter()).toBe(false)
     window.history.back()
     await later(50)
     expect(page.all('table.files tbody tr')).toHaveLength(FILES.top.entries.length)
     expect(document.activeElement?.textContent).toBe('2026') // the link it was left by
+  })
+  it('goes back to the folder that was opened, and to no other that has the focus meanwhile', async () => {
+    const [folder] = FILES.top.entries
+    const named = (dir: string, ...names: string[]) => ({ ...FILES.top, dir, entries: names.map((name) => ({ ...folder, name })) })
+    const page = await open('/l/acme/storage/scopes/sales', sales({
+      [`${AT}/scopes/sales/files`]: ({ query }: { query: Record<string, string> }) => (query.dir ? named(query.dir, 'x', 'y') : named('', 'a', 'b', 'c')),
+    }))
+    const link = page.the('table.files [data-row=b] a', '')
+    link.focus()
+    await page.click(link)
+    expect(document.activeElement?.textContent).toBe('x')
+    window.history.back()
+    await later(50)
+    expect(document.activeElement?.textContent).toBe('b')
   })
   it('names the file that a row’s Trash is for by the folder the row is in', async () => {
     const page = await open('/l/acme/storage/scopes/sales?dir=2026', sales({

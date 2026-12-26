@@ -117,7 +117,7 @@ const moduleAt = (id: string) => withQuery(pageIn(props.level, 'tools'), { of: i
           <span class="muted small"><span class="safety changes" /> changes things, <span class="safety twice" /> asks twice, no dot: keeps your data as it is</span>
         </div>
         <div class="card tool-groups">
-          <section v-for="group in groups" :key="group.id" :aria-label="visible(group.label)">
+          <section v-for="group in groups" :key="group.id" :data-row="group.id" :aria-label="visible(group.label)">
             <div>
               <RouterLink class="strong" :to="moduleAt(group.id)">{{ visible(group.label) }} <span class="count">{{ group.tools.length }}</span></RouterLink>
               <div class="muted small">{{ group.about }}</div>
@@ -144,7 +144,7 @@ const moduleAt = (id: string) => withQuery(pageIn(props.level, 'tools'), { of: i
         <table ref="table" class="tools">
           <thead><tr><th scope="col">Name</th><th scope="col">What it does</th><th scope="col">Safety</th><th scope="col">Runs in</th></tr></thead>
           <tbody>
-            <tr v-for="tool in rows.slice(0, most)" :key="tool.name">
+            <tr v-for="tool in rows.slice(0, most)" :key="tool.name" :data-row="tool.name">
               <td><RouterLink class="mono strong" :to="to(tool)"><MarkedText :pieces="marked(tool.name, words)" /></RouterLink></td>
               <td><MarkedText :pieces="marked(tool.help, words)" /></td>
               <td><span v-if="isAlone(tool)" class="pill is-quiet">no form yet</span><SafetyPill v-else :of="tool" /></td>
@@ -153,7 +153,10 @@ const moduleAt = (id: string) => withQuery(pageIn(props.level, 'tools'), { of: i
           </tbody>
         </table>
       </div>
-      <div v-if="rows.length > most"><KeyButton act="showMore" @press="most += PAGE">Show {{ Math.min(PAGE, rows.length - most) }} more</KeyButton></div>
+      <div v-if="rows.length > most" class="row">
+        <KeyButton act="showMore" @press="most += PAGE">Show {{ Math.min(PAGE, rows.length - most) }} more</KeyButton>
+        <span class="muted small" data-rest>{{ most }} of {{ rows.length }} shown</span>
+      </div>
       <EmptyState v-if="!rows.length" :title="words.length ? `Nothing toft has does “${visible(text.trim())}”${filters.of || filters.does || filters.about ? ' with these filters' : ''}` : 'Nothing here with these filters'">
         <span>Try the name of a file type or a system, or look through all modules.</span>
       </EmptyState>

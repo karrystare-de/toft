@@ -123,6 +123,12 @@ time to close them: they show as open until they expire, or until **Finish now**
   goes to its rule's first day from then on. What is closed shows for 7 days,
   and longer when you ask. A page shows 2,000 tasks at most, what is to do first; then find one by
   its title in the terminal, as the page says.
+  By keyboard, `Alt`+`F` goes to the first of what is late or due today. There `Space` marks a task done,
+  **Tomorrow** (`Alt`+`O`) moves it and **Day…** (`Alt`+`G`) asks for another day. Each leaves an
+  **Undo**, and the next task has the focus. For half a second that one takes none of these keys, so
+  pressing twice changes one task, and `↓` stays on it: the step was taken already. A key that is held
+  changes one task too. A task that is still due after you gave it a day keeps the focus: there an `Enter`
+  too many opens its page.
 - **A task's page** has its status, day, priority, repeat rule, description, subtasks, tags, links
   and runs. Search, Ctrl+K and links open it for a task. Each is changed where it stands: a day is
   typed as on the command line (`fri`, `24 Dec`). A day, a rule and what it waits for are kept when
@@ -684,6 +690,18 @@ time to close them: they show as open until they expire, or until **Finish now**
     the filter, `Alt`+`X` clears the filters, `Alt`+`M` shows more, `Alt`+`N` makes a new one, `Alt`+`E`
     edits and `Alt`+`U` is **More**. `Alt`+`1`…`9` picks a level by its number, `Alt`+`0` Global, and
     `Alt`+`←` and `Alt`+`→` go back and forward.
+  - **Every list is walked by its rows.** `↓` in the filter goes to the first row, `↓` and `↑` go on from
+    row to row, and `↑` from the first one is the filter again, with what you typed. Right after typing,
+    `↓` waits in the field until the list is the one of your text, so it never goes to a row that your text
+    leaves out. A page without a
+    filter has its first row on `Alt`+`Q`. `Home` and `End` are the first and the last one that is there,
+    `PgUp` and `PgDn` go a screen. `Enter` opens the row, `Ctrl`+`Enter` in a tab, `Alt`+`Enter` beside,
+    and back brings you to that row, as `Alt`+`V` does to the one that you left on that side. `Space` ticks
+    it where rows can be ticked (tasks, subtasks, Promote); elsewhere it scrolls. A list that is read again
+    leaves the focus on the same row, at the same place on the screen; when that row is gone, the next one
+    has it. When so much is new that your row is no longer among the first 500, the filter has the focus,
+    and a notice says so. The **Trash** of Storage is not walked yet: `Tab` goes from one **Restore** to
+    the next.
   - `Del` asks first or leaves an **Undo**. It takes what the page is about, and only while nothing or that
     thing's own title and buttons have the focus: in a list, a card, a panel or a text it does nothing, so
     it never takes the whole for a part. F1 says there that it waits. The yes to a question is

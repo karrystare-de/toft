@@ -153,7 +153,7 @@ const sinceOf = ({ since }: Line) => (since ? `${many(since, 'version')} since` 
       </label>
       <ChoiceRow v-if="inTenant" v-model="ofLevel" name="Level" act="level" :choices="LEVELS" chips named />
       <KeyButton v-if="filtered" act="clearFilters" @press="clear">Clear filters</KeyButton>
-      <span v-if="!loading && library" class="muted small">{{ rows.length }} of {{ library.found }} shown</span>
+      <span v-if="!loading && library" class="muted small" data-rest>{{ rows.length }} of {{ library.found }} shown</span>
     </div>
     <template v-if="rows.length">
       <div v-if="!byStage" class="scroll">
@@ -167,7 +167,7 @@ const sinceOf = ({ since }: Line) => (since ? `${many(since, 'version')} since` 
             </tr>
           </thead>
           <tbody>
-            <tr v-for="line in rows" :key="line.id">
+            <tr v-for="line in rows" :key="line.id" :data-row="line.id">
               <td>
                 <div class="named">
                   <LevelDot :personal="line.level === 'personal'" :read-only="isPersonals(line)" />
@@ -194,7 +194,7 @@ const sinceOf = ({ since }: Line) => (since ? `${many(since, 'version')} since` 
       <div v-else class="board by-stage">
         <section v-for="{ stage, count, cards } in columns" :key="stage" class="column" :aria-label="`${inWords(stage)}: ${count}`">
           <div class="row"><b class="grow"><StagePill :stage="stage" /></b><span class="count">{{ count }}</span></div>
-          <div v-for="line in cards" :key="line.id" class="card design-card">
+          <div v-for="line in cards" :key="line.id" class="card design-card" :data-row="line.id">
             <div class="named">
               <LevelDot :personal="line.level === 'personal'" :read-only="isPersonals(line)" />
               <RouterLink class="strong" :to="pageIn(level, 'design', line.id)">{{ visible(titleOf(line)) }}</RouterLink>

@@ -10,7 +10,6 @@ import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import { useFilters } from '../../filters'
-import { followLost } from '../../focus'
 import { useFilterKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { holds, wordsOf } from '../../marks'
@@ -62,23 +61,15 @@ const none = computed(() => (words.value.length
 
 const form = shallowRef<{ was?: Profile; like?: Profile; secret?: boolean } | null>(null)
 const cannotAdd = computed(() => (forms.value ? null : 'Asking what each platform takes'))
-const box = useTemplateRef('box')
-const rowOf = (id: string) => box.value?.querySelector<HTMLElement>(`[data-profile="${CSS.escape(id)}"] a`)
 async function kept({ name: called }: Changed): Promise<void> {
   const added = !form.value?.was
   form.value = null
   await (added ? router.push(pageIn(props.level, 'vault', called)) : now()) // a new one is tested next: from its page
 }
-const has = (id: string) => all.value.some((one) => one.id === id)
-// a row that goes, by a filter or a change made elsewhere, leaves the focus in the list
-followLost(rows, (had) => {
-  const id = had.closest<HTMLElement>('[data-profile]')?.dataset.profile
-  return (id && has(id) ? rowOf(id) : null) ?? box.value?.querySelector<HTMLElement>('[data-profile] a') ?? textBox.value
-})
 </script>
 
 <template>
-  <section ref="box" class="page">
+  <section class="page">
     <div class="row top">
       <div class="grow">
         <h1>Vault</h1>
