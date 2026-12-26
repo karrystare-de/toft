@@ -24,7 +24,7 @@ from dataclasses import asdict, dataclass, field, fields
 from datetime import date, datetime, timedelta
 from typing import Any, Literal, get_args
 
-from toft.core.undo_store import TABLES, UndoStore
+from toft.core.undo_store import UNDO_TABLES, UndoStore
 from toft_schedule import clock
 from toft_schedule.times import DAY, Time
 
@@ -82,7 +82,7 @@ MIGRATIONS = (
         day TEXT NOT NULL CHECK (day IS date(day)),
         UNIQUE (entry, day)
     ) STRICT;
-    {TABLES}
+    {UNDO_TABLES}
     """,
 )
 

@@ -31,7 +31,7 @@ UNDO_FOR = timedelta(hours=1)  # and for how long: what one replaced may be a se
 
 # The two tables, for the migration that a module's catalog begins with. Catalogs were made with
 # this text, so it never changes: a new column is a migration of its own in each module.
-TABLES = """CREATE TABLE changes (
+UNDO_TABLES = """CREATE TABLE changes (
         run_id TEXT NOT NULL PRIMARY KEY,
         operation TEXT NOT NULL,
         made_at TEXT NOT NULL,
@@ -93,9 +93,9 @@ class BegunRow[L]:
 
 
 class UndoStore[J: Replaced, L](Catalog):
-    """A catalog with the two `TABLES`. A subclass names what it keeps of a change (`JOURNAL`, `J`)
-    and of what is left to do (`LEFT`, `L`), both dataclasses of what JSON holds, says what its
-    changes are made to (`OF`) and tells the time (`now`)."""
+    """A catalog with the two `UNDO_TABLES`. A subclass names what it keeps of a change
+    (`JOURNAL`, `J`) and of what is left to do (`LEFT`, `L`), both dataclasses of what JSON holds,
+    says what its changes are made to (`OF`) and tells the time (`now`)."""
 
     SECURE_DELETE = True  # what was replaced is gone from the file too
     JOURNAL: type[J]

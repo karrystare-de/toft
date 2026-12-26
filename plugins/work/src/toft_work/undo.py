@@ -11,28 +11,26 @@ a repeating task's `done` takes the next one away again, and nothing of the owne
 an undo puts back is as the change before that one left it (`WorkCatalog.same_again`), so several
 changes of one task are undone one after the other, down to the one that made it.
 
-The last `CHANGES_KEPT` are kept, each once and for an hour: what one replaced may be a secret
-typed by mistake. The next change erases those whose hour is over. A change another module's
-operation asked for is that module's to take back, by the run it named (`toft_work.many`); what the
-Inbox or Today asks for is the owner's own (`is_owners`).
+How long a change is kept, and how many, is the core's (`toft.core.undo_store`). A change another
+module's operation asked for is that module's to take back, by the run it named (`toft_work.many`);
+what the Inbox or Today asks for is the owner's own (`is_owners`).
 `work.undoable` says which there are, for the page of a run and for Ctrl+Z in the console."""
 
 from __future__ import annotations
 
 from collections.abc import Collection, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import AbstractContextManager
 from typing import Any
 
 from toft.core.ages import stamp
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import HandlerError
 from toft.core.params import Params
+from toft.core.undo_store import changed_since, no_change
 from toft.dispatch import Outcome, Request
 from toft_work import clock
 from toft_work.base import WorkChange, WorkRead
 from toft_work.belonging import initiative_in
 from toft_work.catalog import (
-    CHANGES_KEPT,
-    ChangeRow,
     InitiativeRow,
     Journal,
     Left,
@@ -56,32 +54,18 @@ def is_owners(request: Request[Any]) -> bool:
     return request.caller in (None, INBOX, DAY)
 
 
-@contextmanager
 def changing(
     catalog: WorkCatalog,
     request: Request[Any],
     making: Making | None = None,
     *,
     kept_as: str | None = None,
-) -> Iterator[Journal]:
+) -> AbstractContextManager[Journal]:
     """One transaction of `request`'s, with what it replaces kept for undo when the owner made
     the call, or as the change of the run `kept_as`; what it was `making` is made with it. Dispatch
     nothing in it: it holds the catalog's lock."""
-    now = clock.now()
-    with catalog.transaction():
-        erased = catalog.forget_changes()
-        catalog.journal = journal = Journal()
-        try:
-            yield journal
-        finally:
-            catalog.journal = None
-        if making is not None:
-            making.end(catalog)
-        run = request.run_id if is_owners(request) else kept_as
-        if journal and run is not None:
-            catalog.keep_change(run, request.operation, stamp(now), journal)
-    if erased:
-        catalog.empty_log()
+    run_id = request.run_id if is_owners(request) else kept_as
+    return catalog.changing(run_id, request.operation, making)
 
 
 def undo_id(journal: Journal, request: Request[Any]) -> dict[str, str]:
@@ -103,12 +87,12 @@ class Undo(WorkChange):
     def on_handle(self, request: Request[UndoParams]) -> Outcome:
         tasks, run_id = self.tasks, request.params.run_id.strip().upper()
         with tasks.to_write() as catalog:
-            before = kept_change(catalog, run_id).journal
+            before = catalog.change_to_undo(run_id).journal
             marks = seen_beside(self, catalog, before)
             if any(before.links.values()):  # its only change, and all of it in the other catalog
                 self.put_links_back(before.links)
             with catalog.transaction():
-                kept = kept_change(catalog, run_id)
+                kept = catalog.change_to_undo(run_id)
                 what = kept.journal
                 ids = (*what.rows, *what.titles, *what.made)
                 kind = self.initiatives if catalog.rows(InitiativeRow, ids) else tasks
@@ -158,8 +142,8 @@ class UndoRefused(WorkRead):
         for run_id in request.params.run_ids:
             try:
                 if catalog is None:
-                    raise no_change()
-                what = kept_change(catalog, run_id).journal
+                    raise no_change(WorkCatalog.OF)
+                what = catalog.change_to_undo(run_id).journal
                 as_left(catalog, what, seen_beside(self, catalog, what, but))
             except HandlerError as exc:
                 refused.append({"run_id": run_id, "code": exc.code, "why": exc.message})
@@ -183,17 +167,10 @@ class Undoable(WorkRead):
             return Outcome(report={"changes": []})
         with catalog:
             kept = catalog.kept_changes()
-        return Outcome(report={"changes": [_told(one) for one in kept]})
-
-
-def _told(kept: ChangeRow) -> dict[str, str | None]:
-    what = kept.journal
-    return {
-        "run_id": kept.run_id,
-        "operation": kept.operation,
-        "artifact": next(iter((*what.rows, *what.titles, *what.made)), None),
-        "made_at": kept.made_at,
-    }
+        lines = [
+            one.told((*one.journal.rows, *one.journal.titles, *one.journal.made)) for one in kept
+        ]
+        return Outcome(report={"changes": lines})
 
 
 def seen_beside(
@@ -249,23 +226,6 @@ def refuse_retitled(
             other["id"] != id_ for other in its.find(False, name=was, exact=True)
         ):
             raise changed_since("another initiative has its old name now")
-
-
-def kept_change(catalog: WorkCatalog, run_id: str) -> ChangeRow:
-    kept = catalog.kept_change(run_id)
-    if kept is None:
-        raise no_change()
-    return kept
-
-
-def no_change() -> HandlerError:
-    return HandlerError(
-        ErrorCategory.NOT_FOUND,
-        "CHANGE_NOT_FOUND",
-        "no change to undo by that run here",
-        f"The last {CHANGES_KEPT} changes made to tasks and initiatives can be undone, each "
-        "once and for an hour. A link's or a tag's is undone with toft artifacts undo RUN_ID.",
-    )
 
 
 def as_left(
@@ -335,13 +295,3 @@ def worked_on(row: Row, made: Collection[str]) -> HandlerError:
         f"is not to be done: toft work {command} dropped {id_}"
     )
     return exc
-
-
-def changed_since(why: str) -> HandlerError:
-    return HandlerError(
-        ErrorCategory.CONFLICT,
-        "CHANGED_SINCE",
-        f"it can't be undone any more: {why}",
-        "Undo takes back one change and no later one, so nothing was changed. Change it as you "
-        "want it now.",
-    )

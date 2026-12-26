@@ -15,8 +15,8 @@ from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.undo_store import (
     CHANGES_KEPT,
-    TABLES,
     UNDO_FOR,
+    UNDO_TABLES,
     BegunRow,
     ChangeRow,
     UndoStore,
@@ -44,7 +44,7 @@ class Left:
 
 class Books(UndoStore[Journal, Left]):
     NAME = "books"
-    MIGRATIONS = (f"CREATE TABLE books (id TEXT PRIMARY KEY, shelf TEXT) STRICT; {TABLES}",)
+    MIGRATIONS = (f"CREATE TABLE books (id TEXT PRIMARY KEY, shelf TEXT) STRICT; {UNDO_TABLES}",)
     JOURNAL, LEFT, OF = Journal, Left, "the books"
     time = NOON
 
