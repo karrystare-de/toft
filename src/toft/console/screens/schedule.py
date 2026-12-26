@@ -32,10 +32,11 @@ def counts(asked: Asked) -> Report:
 
 
 def plan(asked: Asked) -> Report:
-    """Beside a week: the hours in it that are free, and the tasks no time is set aside for."""
+    """Beside a week: the hours in it that are free, and the tasks due by its end that no time is
+    set aside for."""
     return {
         "free": asked.read("schedule.free", **asked.given),
-        "unplanned": asked.read("schedule.unplanned")["tasks"],
+        "unplanned": asked.read("schedule.unplanned", **asked.given)["tasks"],
     }
 
 
