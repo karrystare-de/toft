@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Screen 12: a level's library, and personal's read-only beside it: papers, pictures and exports,
 // what each is, and which documents show it.
-import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { get, inLevel } from '../../api'
 import ChoiceRow from '../../components/ChoiceRow.vue'
@@ -60,7 +60,8 @@ const queue = queueOf(props.level)
 watch(queue.last, () => void now()) // some were added, or taken back
 
 const rows = computed(() => rowsOf(files.value, uses.value, filters.value))
-const limit = ref(PAGE)
+const limit = shallowRef(PAGE)
+useKept('limit', limit)
 watch(filters, () => { limit.value = PAGE })
 const ofStatus = computed(() => rowsOf(files.value, uses.value, { text: '', type: '', level: '', tags: '', sort: '', status: filters.value.status }).length)
 const choices = computed(() => choicesOf(files.value, filters.value, labelOf(props.level)))
@@ -139,7 +140,7 @@ async function begun(): Promise<void> {
             <input ref="textBox" v-model="text" type="search" aria-label="Find a file" maxlength="200" autocomplete="one-time-code" form="nowhere" placeholder="Find by title, file name, source or tag">
             <KeyHint act="filter" />
           </label>
-          <span class="muted small" role="status">{{ rows.length }} of {{ ofStatus }} shown</span>
+          <span class="muted small" role="status" data-rest>{{ Math.min(rows.length, limit) }} of {{ ofStatus }} shown</span>
           <KeyButton v-if="filtered" act="clearFilters" @press="clear">Clear</KeyButton>
         </div>
         <ChoiceRow v-model="status" name="Status" act="status" :choices="choices.statuses" chips />
@@ -162,7 +163,7 @@ async function begun(): Promise<void> {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="line in rows.slice(0, limit)" :key="line.id" :class="{ 'is-new': queue.last.value.includes(line.id) }">
+              <tr v-for="line in rows.slice(0, limit)" :key="line.id" :data-row="line.id" :class="{ 'is-new': queue.last.value.includes(line.id) }">
                 <td>
                   <div class="library-file">
                     <TypeSign :name="line.name" :kind="line.kind" :type="line.type" />

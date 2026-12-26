@@ -38,7 +38,19 @@ it('a hidden field shows nothing, not even how long its text is, nor a button th
 it('what shows with the focus takes no place: a press takes the focus away, and what lies beside it must not move under the mouse', () => {
   const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector = '', body = '']) => ({ selectors: selector.split(',').map((one) => one.trim()), body }))
   const shown = rules.filter(({ body }) => /display: (?!none)/.test(body)).flatMap(({ selectors }) => selectors.flatMap((one) => /:focus-(?:visible|within)\)? (\.[\w-]+)$/.exec(one)?.[1] ?? []))
-  expect(shown).toEqual(['.focused', '.tip'])
+  expect(shown).toEqual(['.focused', '.in-row', '.tip'])
   const apart = (name: string) => rules.some(({ selectors, body }) => selectors.some((one) => one === name || one === `.button ${name}`) && body.includes('position: absolute'))
   expect(shown.filter((name) => !apart(name))).toEqual([])
+})
+
+it('the row that has the focus is marked, stops clear of what stays in sight over it, and shows the keys of its buttons', () => {
+  const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector = '', body = '']) => ({ selector: selector.trim(), body }))
+  const of = (property: string, ...parts: string[]) => rules.filter(({ selector, body }) => parts.every((part) => selector.includes(part)) && new RegExp(`(^|;|\\s)${property}:`).test(body))
+  expect(of('background', 'tr[data-row]', ':focus-visible', ':has(:focus-visible)').map(({ body }) => body.trim())).toEqual([expect.stringMatching(/#[0-9a-f]{6}/)])
+  expect(of('background', '[data-row]:not(tr)', ':focus-visible')).toHaveLength(1)
+  const room = of('scroll-margin', '[data-row]', 'input[type=search]')
+  expect(room.map(({ body }) => ['--header', '--list-head'].every((one) => body.includes(one)))).toEqual([true])
+  expect(of('scroll-margin-top', '.beside-page', '[data-row]')).toHaveLength(1) // the head of a side is its own
+  expect(of('display', '[data-row]:has(:focus-visible) .in-row')).toHaveLength(1)
+  for (const pane of ['main [data-row]', '.beside-page:has(']) expect(of('overflow-anchor', pane), 'or the browser scrolls as well as rows.ts').toHaveLength(1)
 })

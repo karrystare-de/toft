@@ -1,10 +1,9 @@
 <script setup lang="ts">
 // The operations that ran last, each once, to open again.
-import { computed, shallowRef, useTemplateRef } from 'vue'
+import { computed, shallowRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import StatusDot from '../../components/StatusDot.vue'
-import { followLost } from '../../focus'
 import { pageIn } from '../../levels'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
@@ -28,14 +27,12 @@ const lately = computed(() => {
   for (const run of runs.value) if (there.has(run.operation) && !by.has(run.operation)) by.set(run.operation, run)
   return [...by.values()].slice(0, SHOWN)
 })
-const box = useTemplateRef('box')
-followLost(lately, () => box.value?.querySelector('a')) // a newer one took its place
 </script>
 
 <template>
-  <div v-if="lately.length" ref="box" class="row lately">
+  <div v-if="lately.length" class="row lately" data-rows="lately">
     <span class="muted small">Used lately</span>
-    <RouterLink v-for="run in lately" :key="run.operation" class="button chip" :to="pageIn(level, 'commands', run.operation)" :title="wholeMoment(run.started_at)">
+    <RouterLink v-for="run in lately" :key="run.operation" class="button chip" :data-row="run.operation" :to="pageIn(level, 'commands', run.operation)" :title="wholeMoment(run.started_at)">
       <StatusDot :status="run.status" /><span class="mono">{{ visible(run.operation) }}</span><span class="muted">{{ startedAt(run.started_at) }}</span>
     </RouterLink>
   </div>

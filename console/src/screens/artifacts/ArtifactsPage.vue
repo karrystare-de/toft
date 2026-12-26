@@ -138,7 +138,7 @@ const heads = computed(() => [...HEADS, ...columns.value.map((column): [string, 
             <KeyHint act="filter" />
           </label>
           <ChoiceRow v-model="since" name="Updated" act="when" :choices="DATES" chips />
-          <span v-if="total !== null && !loading" class="muted small">{{ rows.length }} of {{ total }} shown</span>
+          <span v-if="total !== null && !loading" class="muted small" data-rest>{{ rows.length }} of {{ total }} shown</span>
           <KeyButton act="columns" :on="choosing" @press="choosing = !choosing">Columns</KeyButton>
           <KeyButton v-if="filtered" act="clearFilters" @press="clear">Clear filters</KeyButton>
         </div>
@@ -160,7 +160,7 @@ const heads = computed(() => [...HEADS, ...columns.value.map((column): [string, 
               </tr>
             </thead>
             <tbody>
-              <tr v-for="line in rows" :key="line.id">
+              <tr v-for="line in rows" :key="line.id" :data-row="line.id">
                 <td>
                   <div class="named">
                     <LevelDot :personal="line.level === 'personal'" :read-only="line.read_only" />
