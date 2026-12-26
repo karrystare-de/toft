@@ -363,6 +363,40 @@ describe('one that fails', () => {
 describe('nothing found', () => {
   const NONE = { [`${LEVEL}/search/sql`]: found(), [`${LEVEL}/search/tasks`]: found(), [`${LEVEL}/search/columns`]: columns([]) }
   const CLOSE = { [`${LEVEL}/search/closest`]: elsewhere.closest }
+  it('lets no arrow reach the new note, or what is called nearly so, as long as it still looks', async () => {
+    const nearly = { artifacts: [{ ...first(REAL.search.artifacts), id: 'Q-n', type: 'query', name: 'oreders' }] }
+    const { answers, now } = heldOf({ ...ANSWERS, [`${LEVEL}/search/closest`]: nearly }, 'search', 'search/sql', 'search/tasks', 'search/columns', 'search/closest')
+    for (const key of ['ArrowDown', 'ArrowUp'] as const) {
+      const page = await box(answers)
+      await look(page, 'orders', 100)
+      await page.press(key)
+      expect(marked(page)).toBe('')
+      await now('search')
+      await later(400)
+      await page.press(key)
+      expect(marked(page)).toBe('')
+      await now('search/sql')
+      await later(400)
+      expect(marked(page)).toContain('late rates') // as if no arrow had been pressed
+      for (let i = 0; i < 3; i += 1) await page.press(key)
+      expect(marked(page)).toContain('late rates') // the only one there is
+      for (const end of ['search/tasks', 'search/columns']) await now(end)
+      await page.press('ArrowUp')
+      if (key === 'ArrowUp') await page.press('ArrowUp') // past the first
+      expect(marked(page)).toMatch(key === 'ArrowUp' ? /^sales\.lines/ : /^New note/)
+      close()
+    }
+    const none = heldOf({ [`${LEVEL}/search/closest`]: nearly }, 'search/closest')
+    const page = await box({ [`${LEVEL}/search/sql`]: found(), [`${LEVEL}/search/tasks`]: found(), [`${LEVEL}/search/columns`]: columns([]), ...none.answers })
+    await look(page, 'orders')
+    await page.press('ArrowDown')
+    expect(marked(page)).toBe('')
+    await none.now('search/closest')
+    await page.press('ArrowDown')
+    expect(marked(page)).toContain('oreders')
+    await page.press('ArrowDown')
+    expect(marked(page)).toContain('New note')
+  })
   it('offers what is called nearly so, which only the arrows mark', async () => {
     const page = await box({ ...NONE, ...CLOSE })
     await look(page, 'slaes')

@@ -126,7 +126,7 @@ const everything = computed<DeepHit[]>(() => {
   return [...all.value.artifacts, ...besideNamed(FROM.flatMap((from) => (isThere(from) ? told[from].value.artifacts : [])), all.value.artifacts)]
 })
 const isNothing = computed(() => !!wanted.value && !waiting.value && !failure.value && !isSeeking.value && !shown.value)
-const close = useClosest(() => props.level, () => (isNothing.value && !everything.value.length ? looked.value : ''))
+const { close } = useClosest(() => props.level, () => (isNothing.value && !everything.value.length ? looked.value : ''))
 const counted = (of: (hit: DeepHit) => string[]) => {
   const by = new Map<string, number>()
   for (const hit of everything.value) for (const value of of(hit)) by.set(value, (by.get(value) ?? 0) + 1)

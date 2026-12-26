@@ -153,20 +153,25 @@ export function headOf({ from, isMore }: Standing): string {
 }
 
 /** One or two that are called nearly as `asked` is, for when nothing is found; '' asks for none. That it
- * can't be said is no failure of anything. */
+ * can't be said is no failure of anything: there is none then. `isAsking`: the answer is still to come. */
 export function useClosest(level: () => string | null, asked: () => string) {
   const close = shallowRef<{ of: string; hits: Hit[] }>({ of: '', hits: [] })
   usePoll({
     ask: async (signal) => {
       const of = asked()
-      return { of, hits: of ? (await get<{ artifacts: Hit[] }>(inLevel(level() ?? '', 'search', 'closest'), { text: of }, signal)).artifacts : [] }
+      if (!of) return { of, hits: [] }
+      return get<{ artifacts: Hit[] }>(inLevel(level() ?? '', 'search', 'closest'), { text: of }, signal)
+        .then(({ artifacts }) => ({ of, hits: artifacts }), () => ({ of, hits: [] }))
     },
     got: (answer) => { close.value = answer },
     every: () => null,
     key: asked,
     own: 'all',
   })
-  return computed(() => (close.value.of && close.value.of === asked() ? close.value.hits : []))
+  return {
+    close: computed(() => (close.value.of && close.value.of === asked() ? close.value.hits : [])),
+    isAsking: computed(() => !!asked() && close.value.of !== asked()),
+  }
 }
 
 // -- in words --------------------------------------------------------------------------------------

@@ -156,7 +156,7 @@ const operationPick = ({ name, help, in: runsIn }: Operation): Pick => ({
 
 // nothing at all: one or two that are called nearly so. Only the arrows mark one of these: nobody typed it
 const isNothing = computed(() => !!looked.value && !waiting.value && !seeking.value && !there.value.length)
-const close = useClosest(() => props.level, () => (isNothing.value ? wanted.value : ''))
+const { close, isAsking } = useClosest(() => props.level, () => (isNothing.value ? wanted.value : ''))
 const groups = computed<Group[]>(() => (close.value.length
   ? [{ name: 'Called nearly so', picks: close.value.map((hit) => ({ ...artifactPick('close', hit), quiet: true })) }]
   : there.value))
@@ -256,7 +256,9 @@ const note = computed<Pick>(() => {
 const shown = computed(() => groups.value.flatMap((group) => (group.old ? [] : group.picks)))
 const picks = computed(() => [...shown.value, note.value].filter(({ why }) => !why))
 // nothing comes above a screen that starts with what is typed, so that one needs no waiting for
-const { id, chosen, active, optionId, move } = usePicker(() => picks.value, () => !waiting.value || !!screens.value.first.length)
+const { id, chosen, active, optionId, move } = usePicker(
+  () => picks.value, () => !waiting.value || !!screens.value.first.length, () => !waiting.value && !seeking.value && !isAsking.value,
+)
 
 /** Enter was pressed before all was there: the first opens once it is. */
 const toOpen = ref<Where | null>(null)
