@@ -151,7 +151,8 @@ def _document(read: Read, at: str) -> Thing:
     now = read("docs.show", doc=at)
     facts = {key: now[key] for key in ("id", "title", "kind", "status", "restore_by")}
     facts |= {key: now[key] for key in ("tags", "description")}
-    facts |= {f"field {name}": value for name, value in now["fields"].items()}
+    held = {**now["fields"], **now["own_fields"]}
+    facts |= {f"field {name}": value for name, value in held.items()}
     facts["text"] = _digest(now["text"] or "")
     return Thing(now["id"], facts)
 
@@ -307,7 +308,15 @@ def _pipeline(read: Read, at: str) -> Thing:
     return Thing(now["name"], {key: now[key] for key in ("id", "name", "latest")})
 
 
-COPIED = {"query": _query, "pipeline": _pipeline, "preset": _preset}  # each found by its name
+def _template(read: Read, at: str) -> Thing:
+    """A template of the level's own, by its artifact's name: `decision template`."""
+    now = read("docs.template_show", template=at.rpartition(" ")[0])
+    return Thing(at, {key: now[key] for key in ("id", "version")})
+
+
+COPIED = {
+    "query": _query, "pipeline": _pipeline, "preset": _preset, "template": _template,
+}  # fmt: skip  # each found by its name
 
 
 def _copy(read: Read, at: str) -> Thing:

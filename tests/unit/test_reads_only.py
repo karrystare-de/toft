@@ -83,6 +83,8 @@ CASES: dict[str, dict[str, Any] | str] = {
     "docs.search": {"text": "two", "part": True},
     "docs.settings": {},
     "docs.show": {"doc": "{document}"},
+    "docs.template_show": {"template": "decision"},
+    "docs.template_versions": {"template": "decision"},
     "docs.templates": {},
     "docs.undo_refused": {
         "restore": ["{document}"],
@@ -272,6 +274,7 @@ def _filled(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator
         assert not s.dispatch("pipeline.run", name="daily").ok  # a run, for its row
         call = {"name": "raw", "operation": "storage.show", "params": {"scope": "raw"}}
         s.dispatch("runs.preset_save", **call).raise_for_error()
+        s.dispatch("docs.template_save", template="decision", text="## Why").raise_for_error()
         doc = s.dispatch("docs.new", title="Plan", tags=["star"]).raise_for_error().artifacts[0]
         s.dispatch("docs.save", doc=doc, text="two").raise_for_error()
         edit = s.dispatch("docs.show", doc=doc).raise_for_error().report["edit"]

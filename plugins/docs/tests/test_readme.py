@@ -39,10 +39,10 @@ def test_the_readme_s_examples_make_documents_and_a_library_file(s, monkeypatch,
 
 
 def commands(block: int, more_than: int) -> list[str]:
-    """The lines of one of the README's blocks of commands: documents, the daily log, designs, a
-    project of one, and the library."""
+    """The lines of one of the README's blocks of commands: documents, templates, the daily log,
+    designs, a project of one, and the library."""
     blocks = re.findall(r"(?s)```sh\n(.*?)```", README.read_text(encoding="utf-8"))
-    assert len(blocks) == 5
+    assert len(blocks) == 6
     lines = [line.strip() for line in blocks[block].strip().splitlines()]
     assert len(lines) > more_than and all("toft " in line for line in lines)
     return lines
@@ -74,6 +74,20 @@ def test_each_command_the_readme_shows_runs(cli, editor, monkeypatch, tmp_path):
         assert code == 0, (line, out, err)
 
 
+def test_each_command_the_readme_shows_of_the_templates_runs(cli, monkeypatch, tmp_path):
+    mine = ("docs", "template-save", "decision", "--text", "## Mine\n", "--tenant", "personal")
+    assert cli(*mine)[0] == 0
+    assert cli("work", "initiative-create", "Billing", "--goal", "Off the old one")[0] == 0
+    for line in commands(1, 7):
+        first, _, piped = line.partition(" | ")
+        if piped:
+            text = b"# {{title}}\n\nFor {{initiative}}, {{date}}\n\n## Why\n"
+            monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(text)))
+        code, out, err = cli(*shlex.split(piped or first, comments=True)[1:])
+        assert code == 0, (line, out, err)
+    assert cli("docs", "show", "Late orders")[1].count("## Mine") == 1
+
+
 def test_each_command_the_readme_shows_of_the_daily_log_runs(cli, on, editor):
     on(MONDAY - timedelta(days=1))  # its yesterday
     assert cli("docs", "daily")[0] == 0
@@ -81,7 +95,7 @@ def test_each_command_the_readme_shows_of_the_daily_log_runs(cli, on, editor):
     assert cli("docs", "save", "Daily log 2026-12-13", "--text", text)[0] == 0
     on(MONDAY)
     run_id = ""
-    for line in commands(1, 8):
+    for line in commands(2, 8):
         words = shlex.split(line.replace("RUN_ID", run_id), comments=True)
         code, out, err = cli(*words[1:])
         assert code == 0, (line, out, err)
@@ -92,7 +106,7 @@ def test_each_command_the_readme_shows_of_the_daily_log_runs(cli, on, editor):
 
 def test_each_command_the_readme_shows_of_the_designs_runs(cli):
     assert cli("docs", "new", "An idea of mine", "--kind", "idea")[0] == 0
-    for line in commands(2, 9):
+    for line in commands(3, 9):
         code, out, err = cli(*shlex.split(line, comments=True)[1:])
         assert code == 0, (line, out, err)
         if "docs new" in line:
@@ -107,7 +121,7 @@ def test_each_command_the_readme_shows_of_starting_a_project_runs(cli):
     mine = "personal:My notes on SCN"
     assert cli("artifacts", "link", "Orders pipeline", "references", mine)[0] == 0
     run_id = ""
-    for line in commands(3, 4):
+    for line in commands(4, 4):
         words = shlex.split(line.replace("RUN_ID", run_id), comments=True)
         code, out, err = cli(*words[1:])
         assert code == 0, (line, out, err)
@@ -122,7 +136,7 @@ def test_each_command_the_readme_shows_of_the_library_runs(cli, monkeypatch, tmp
         (tmp_path / name).parent.mkdir(exist_ok=True)
         (tmp_path / name).write_bytes(data)
     assert cli("docs", "new", "Kafka naming")[0] == 0
-    for line in commands(4, 8):
+    for line in commands(5, 8):
         if "put-back" in line:  # what it is for: its stored file is gone
             next(folder("acme").rglob("slides.pdf")).unlink()
         for one in [line, *(part for part in line.split("#")[1:] if "toft " in part)]:

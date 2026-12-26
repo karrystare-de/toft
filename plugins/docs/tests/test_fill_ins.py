@@ -1,0 +1,222 @@
+"""The fill-ins of a template, `{{date}}`, `{{title}}` and `{{initiative}}`: what a new document has
+in their place, and what is refused."""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+import toft_docs
+import toft_work
+from toft.testing import inline_session
+from toft_docs.kinds import KINDS
+
+from .conftest import TEXT, daily, new, ok, refused, rows, show, titles
+
+FILLED = "# {{title}}\n\n{{ Date }}, for {{initiative}}.\n"
+
+
+@pytest.fixture
+def s():
+    with inline_session(modules=(toft_docs.MODULE, toft_work.MODULE)) as session:
+        yield session
+
+
+def save(s, text, template="decision", **params):
+    return ok(s.dispatch("docs.template_save", template=template, text=text, **params))
+
+
+def made(s, title="Keep it", kind="decision", **params):
+    return show(s, ok(s.dispatch("docs.new", title=title, kind=kind, **params))["id"])
+
+
+def test_each_is_filled_in_once_as_the_document_is_made(s, on):
+    save(s, FILLED)
+    assert made(s)["text"] == "# Keep it\n\nMon 14 Dec 2026, for no initiative.\n"
+    on(date(2026, 12, 21))
+    # what a title says is no fill-in
+    assert made(s, "About {{date}} and {{title}}")["text"].startswith(
+        "# About {{date}} and {{title}}\n\nMon 21 Dec 2026"
+    )
+
+
+def test_a_text_of_your_own_is_kept_as_it_is(s):
+    save(s, FILLED)
+    assert made(s, text=FILLED)["text"] == FILLED
+
+
+def test_a_backslash_makes_it_text(s):
+    save(s, "Write \\{{title}} in it, {{title}}.\n\n    { {date} } {{date\n}}\n")
+    assert made(s)["text"] == "Write {{title}} in it, Keep it.\n\n    { {date} } {{date\n}}\n"
+
+
+@pytest.mark.parametrize("word", ["titel", "date:short", "", "initiatives"])
+def test_one_that_there_is_not_is_refused_with_those_there_are(s, word):
+    text = "## Why\n\nFor {{date}}\n{{" + word + "}}\n"
+    result = s.dispatch("docs.template_save", template="decision", text=text)
+    e = refused(result, "FILL_IN_UNKNOWN")
+    assert "line 4" in e.message
+    assert "date, initiative, title" in e.hint and "\\{{" in e.hint
+    if word == "titel":
+        assert "Did you mean `title`?" in e.hint and "titel" not in e.message
+    assert ok(s.dispatch("docs.template_show", template="decision"))["own"] is False
+
+
+def test_the_initiative_is_filled_in_and_linked(s):
+    ok(s.dispatch("work.initiative_create", name="Billing {{date}}", goal="Off the old one"))
+    save(s, "For {{initiative}}\n")
+    one = made(s, initiative="billing {{date}}")
+    assert one["text"] == "For Billing {{date}}\n"
+    links = ok(s.dispatch("artifacts.related", id=one["id"]))["links"]
+    assert [(link["type"], link["name"]) for link in links] == [("part_of", "Billing {{date}}")]
+
+
+def test_a_document_with_a_text_of_its_own_is_linked_too(s):
+    ok(s.dispatch("work.initiative_create", name="Billing", goal="x"))
+    one = made(s, text=TEXT, initiative="Billing")
+    assert one["text"] == TEXT
+    assert len(ok(s.dispatch("artifacts.related", id=one["id"]))["links"]) == 1
+
+
+def test_an_initiative_that_there_is_not_makes_no_document(s):
+    e = refused(s.dispatch("docs.new", title="X", initiative="Biling"), "INITIATIVE_NOT_FOUND")
+    assert "Biling" not in e.message
+    assert titles(s.dispatch("docs.list")) == []
+
+
+def test_personals_initiative_takes_no_document_of_a_tenants(s):
+    with inline_session("personal", modules=(toft_docs.MODULE, toft_work.MODULE)) as personal:
+        ok(personal.dispatch("work.initiative_create", name="Mine", goal="x"))
+    refused(s.dispatch("docs.new", title="X", initiative="personal:Mine"), "PERSONAL_READ_ONLY")
+    assert titles(s.dispatch("docs.list")) == []
+
+
+def test_a_document_that_cannot_be_linked_is_not_there(s, monkeypatch):
+    ok(s.dispatch("work.initiative_create", name="Billing", goal="x"))
+    from toft_work.initiative_changes import Link
+
+    def fails(self, request):
+        raise RuntimeError("no")
+
+    monkeypatch.setattr(Link, "on_handle", fails)
+    result = s.dispatch("docs.new", title="X", initiative="Billing")
+    assert not result.ok and result.errors[0].hint
+    assert titles(s.dispatch("docs.list")) == []
+
+
+def test_a_dry_run_looks_at_the_initiative_too(s):
+    refused(
+        s.dispatch("docs.new", title="X", initiative="Biling", dry_run=True), "INITIATIVE_NOT_FOUND"
+    )
+
+
+def test_a_daily_log_starts_from_the_levels_own(s, on):
+    save(s, "# {{title}}\n\n## Plan\n\n{{date}}\n\n## Log\n\n## Open questions\n", "daily log")
+    log = show(s, daily(s)["id"])
+    assert log["text"].startswith("# Daily log 2026-12-14\n\n## Plan\n\nMon 14 Dec 2026\n")
+
+
+def test_a_document_of_a_file_has_the_kinds_own_fields(s, tmp_path):
+    save(s, None, "note", fields={"outcome": "kept|dropped"}, starts={"outcome": "dropped"})
+    file = tmp_path / "a.md"
+    file.write_text("x\n", encoding="utf-8")
+    added = ok(s.dispatch("docs.add", file=str(file)))["id"]
+    assert show(s, added)["own_fields"] == {"outcome": "dropped"}
+
+
+def test_a_new_document_has_the_field_as_it_starts_and_those_there_have_it_not_set(s):
+    old = new(s, "Old")
+    save(s, None, "note", fields={"outcome": "kept|dropped"}, starts={"outcome": "dropped"})
+    young = new(s, "Young")
+    assert show(s, old)["own_fields"] == {}
+    assert show(s, young)["own_fields"] == {"outcome": "dropped"}
+    # a document keeps what it has, whatever the template says later
+    save(s, None, "note", starts={"outcome": "kept"})
+    assert show(s, young)["own_fields"] == {"outcome": "dropped"}
+    done = ok(s.dispatch("docs.set_fields", doc=old, fields={"outcome": "KEPT"}))
+    assert (done["own_fields"], done["changed"]) == ({"outcome": "kept"}, True)
+    assert show(s, old)["own_fields"] == {"outcome": "kept"}
+    e = refused(s.dispatch("docs.set_fields", doc=old, fields={"outcome": "x"}), "INVALID_PARAMS")
+    assert "kept|dropped" in e.hint and "outcome" not in e.message
+    done = ok(s.dispatch("docs.set_fields", doc=young, fields={"outcome": ""}))
+    assert (done["own_fields"], done["changed"]) == ({}, True)
+    assert show(s, young)["own_fields"] == {}
+    save(s, None, "note", drop=["outcome"])
+    assert show(s, old)["own_fields"] == {"outcome": "kept"}  # what was said of it stays
+    refused(s.dispatch("docs.set_fields", doc=old, fields={"outcome": "kept"}), "INVALID_PARAMS")
+
+
+def test_a_field_is_the_kinds_and_is_there_again_with_it(s):
+    save(s, None, "note", fields={"outcome": "kept|dropped"})
+    id_ = new(s, "One")
+    ok(s.dispatch("docs.set_kind", doc=id_, kind="decision"))
+    one = show(s, id_)
+    assert (one["fields"], one["own_fields"]) == ({"status": "proposed"}, {})
+    ok(s.dispatch("docs.set_kind", doc=id_, kind="note"))
+    assert show(s, id_)["own_fields"] == {"outcome": "kept"}
+
+
+def test_built_in_and_own_fields_are_set_in_one_call(s):
+    save(s, None, "decision", fields={"decided_by": "me|the team"})
+    id_ = new(s, "One", kind="decision")
+    done = ok(s.dispatch("docs.set_fields", doc=id_,
+                         fields={"status": "accepted", "decided_by": "The-Team"}))  # fmt: skip
+    assert (done["fields"], done["own_fields"], done["state"]) == (
+        {"status": "accepted"}, {"decided_by": "the team"}, "accepted",
+    )  # fmt: skip
+
+
+def test_an_untouched_template_becomes_the_new_kinds(s, on):
+    save(s, FILLED)
+    save(s, "# {{title}}, an idea of {{date}}\n", "idea")
+    id_ = made(s)["id"]
+    on(date(2026, 12, 21))
+    ok(s.dispatch("docs.set_kind", doc=id_, kind="idea"))
+    assert show(s, id_)["text"] == "# Keep it, an idea of Mon 14 Dec 2026\n"  # the day it was made
+    ok(s.dispatch("docs.set_kind", doc=id_, kind="note"))
+    assert show(s, id_)["text"] == KINDS["note"].template
+
+
+@pytest.mark.parametrize("since", ["typed", "renamed", "edited template"])
+def test_a_text_that_may_be_the_owners_stays_as_the_kind_changes(s, since):
+    save(s, FILLED)
+    id_ = made(s)["id"]
+    untouched = show(s, id_)["text"]
+    if since == "typed":
+        untouched += "Mine.\n"
+        ok(s.dispatch("docs.save", doc=id_, text=untouched))
+    elif since == "renamed":  # nobody can say any more what it began with
+        ok(s.dispatch("docs.rename", doc=id_, to="Another"))
+    else:
+        save(s, "## Another\n")
+    ok(s.dispatch("docs.set_kind", doc=id_, kind="idea"))
+    now = show(s, id_)["text"]
+    assert now == (KINDS["idea"].template if since == "edited template" else untouched)
+
+
+def test_a_document_made_halfway_gets_the_levels_own(s, on, monkeypatch):
+    from datetime import time
+
+    from toft_docs.catalog import DocsCatalog
+
+    save(s, FILLED)
+    with monkeypatch.context() as patched:
+
+        def stop(*args, **kwargs):
+            raise KeyboardInterrupt
+
+        patched.setattr(DocsCatalog, "add", stop)
+        with pytest.raises(KeyboardInterrupt):
+            s.dispatch("docs.new", title="Half", kind="decision")
+    on(date(2030, 1, 1), time(13))
+    s.dispatch("docs.doctor", repair=True)
+    (text,) = rows("SELECT text FROM versions")[0]
+    assert text.startswith("# Half\n\n") and "{{" not in text
+
+
+def test_a_design_that_goes_on_from_an_idea_has_what_that_says_as_it_says_it(s):
+    idea = new(s, "Idea", text="Of {{date}}.\n", kind="idea")
+    save(s, "## Context\n\n{{title}}\n\n## Open questions\n", "api")
+    text = made(s, "Design", None, template="api", derived_from=idea)["text"]
+    assert text == "## Context\n\nOf {{date}}.\n\nDesign\n\n## Open questions\n"

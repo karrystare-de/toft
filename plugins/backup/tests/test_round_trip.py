@@ -259,7 +259,8 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
     library, which came with ticket 53, nor projects started from a design (ticket 63), nor
     drafts of queries (ticket 120) or of what is typed for an artifact (ticket 119). Nor do its
     links say which revision they mean (ticket 98), and one that the owner made is there afterwards
-    all the same. And its search indexes have the words as they were written (ticket 117)."""
+    all the same. And its search indexes have the words as they were written (ticket 117). It has
+    no templates of its own either (ticket 61)."""
     orders = new(filled, "Orders")
     a = new(filled, "A", "alpha, see [[Orders]]")
     query = {"name": "orders", "engine": "sqlite"}
@@ -288,6 +289,11 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
         ],
         "lookups": ["UPDATE lookups_words SET description = 'as it was written'"],
         "docs": [
+            "DROP TABLE places",
+            "DROP TABLE template_versions",
+            "DROP TABLE own_fields",
+            "DROP TABLE still_right",
+            "DROP TABLE kept_changes",
             "DROP TABLE starts",
             "DROP TABLE documents_words",
             "DROP TABLE documents_marks",
@@ -311,7 +317,7 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
         ],
     }
     # how many the steps take back, where it is not one
-    migrations = {"runs": 3, "docs": 6, "artifacts": 4, "query": 3}
+    migrations = {"runs": 3, "docs": 8, "artifacts": 4, "query": 3}
     manifest = json.loads((place() / name / "backup.json").read_bytes())
     versions = {}
     for catalog in manifest["catalogs"]:

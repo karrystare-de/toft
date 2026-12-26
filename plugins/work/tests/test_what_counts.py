@@ -82,6 +82,14 @@ def library_file(s: Session, data: bytes = b"%PDF-1.4") -> ExecutionResult:
     return s.dispatch("docs.library_put", value=data, name="paper.pdf")
 
 
+def template(s: Session) -> str:
+    return ok(save_template("## One\n")(s))["id"]
+
+
+def save_template(text: str) -> Call:
+    return lambda s: s.dispatch("docs.template_save", template="decision", text=text)
+
+
 def query(s: Session) -> str:
     return save_query("SELECT 1")(s).artifacts[0]
 
@@ -204,6 +212,12 @@ CASES: dict[str, tuple[Callable[[Session], str], Call, Call | None]] = {
         lambda s: ok(s.dispatch("docs.daily"))["id"],
         call("docs.daily_line", text="Restarted the slot"),
         None,
+    ),
+    "docs.template_save": (template, save_template("## Two\n"), save_template("## Two\n")),
+    "docs.template_reset": (
+        template,
+        call("docs.template_reset", template="decision"),
+        call("docs.template_reset", template="decision"),
     ),
     "artifacts.set_stage": (
         document("idea"),

@@ -119,6 +119,15 @@ class NewParams(Params):
             "unrecorded": True,
         },
     )
+    initiative: str | None = field(
+        default=None,
+        metadata={
+            "help": "The initiative it is made for: it belongs to that one then, and a template's "
+            "{{initiative}} says its name.",
+            "complete": "initiative",
+            "unrecorded": True,
+        },
+    )
     tags: list[str] | None = _tags()
     description: str | None = _description()
     dry_run: bool = field(

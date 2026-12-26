@@ -40,6 +40,7 @@ from toft_docs.catalog import DayRow, DocsCatalog
 from toft_docs.documents import Document, Documents, exists_error, restore_by, trashed_error
 from toft_docs.handlers import made
 from toft_docs.kinds import KINDS
+from toft_docs.level_templates import templates_in
 from toft_docs.making import NewDocument, make
 from toft_docs.offers import seen_offer
 from toft_docs.params import invalid
@@ -138,9 +139,10 @@ def open_log(documents: Documents, day: str) -> Opened:
 def start(documents: Documents, title: str) -> Opened:
     """A new log from the template; or the one that has the title: made by hand, or by another call
     just now, which may not have kept its day yet."""
+    template = templates_in(documents)[KIND.name]
+    new = NewDocument(title=title, kind=template.kind, text=template.begins(title))
     try:
-        text = KIND.template
-        return Opened(make(documents, NewDocument(title=title, kind=KIND, text=text)), made=True)
+        return Opened(make(documents, new), made=True)
     except HandlerError as exc:
         if exc.code != "DOCUMENT_EXISTS":
             raise

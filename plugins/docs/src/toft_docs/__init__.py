@@ -15,6 +15,7 @@ from toft_docs.editing import Edit
 from toft_docs.entries import HANDLERS as ENTRIES
 from toft_docs.handlers import HANDLERS
 from toft_docs.kinds import KINDS, STAGE
+from toft_docs.level_templates import TEMPLATE_TYPE
 from toft_docs.library_adding import HANDLERS as LIBRARY_ADDING
 from toft_docs.library_handlers import HANDLERS as LIBRARY
 from toft_docs.library_params import LIBRARY_FILE
@@ -23,6 +24,7 @@ from toft_docs.library_reading import HANDLERS as LIBRARY_READING
 from toft_docs.library_shown import HANDLERS as LIBRARY_SHOWN
 from toft_docs.library_trash import HANDLERS as LIBRARY_TRASH
 from toft_docs.library_uses import HANDLERS as LIBRARY_USES
+from toft_docs.own_templates import HANDLERS as OWN_TEMPLATES
 from toft_docs.params import DOCUMENT, KIND, TEMPLATE
 from toft_docs.search import Search
 from toft_docs.start_project import DESIGN_PERSONAL
@@ -37,6 +39,7 @@ MODULE = ModuleSpec(
     DocsConfig,
     (
         *HANDLERS,
+        *OWN_TEMPLATES,
         DesignList,
         *DESIGNS,
         *STARTING,
@@ -61,7 +64,7 @@ MODULE = ModuleSpec(
     ),
     owns_scope=True,
     scope=SCOPE,
-    artifact_types=(DOCUMENT, LIBRARY_FILE),
+    artifact_types=(DOCUMENT, LIBRARY_FILE, TEMPLATE_TYPE),
     stages={
         DOCUMENT: Staged(
             kinds=tuple(kind.name for kind in KINDS.values() if kind.field(STAGE) is not None),

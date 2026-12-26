@@ -22,7 +22,6 @@ from toft.testing import act_before, inline_session, tenant_command
 from toft_docs import catalog as catalog_module
 from toft_docs.base import DocsChange
 from toft_docs.catalog import MIGRATIONS, MOST_NAMES, DocsCatalog
-from toft_docs.kinds import KINDS, Kind
 
 from .conftest import MODULES, catalog_file, new, ok, refused, rows, runs, show
 
@@ -187,10 +186,9 @@ def test_an_archived_document_gives_its_links_to_an_active_one_of_its_name(s):
     assert links(s, a) == {(orders, "docs")} and findings(s) == []
 
 
-def test_another_kinds_template_links_what_it_names(s, monkeypatch):
+def test_another_kinds_template_links_what_it_names(s):
     orders = new(s, "Orders")
-    templates = {"note": KINDS["note"].template, "runbook": "see [[Orders]]"}
-    monkeypatch.setattr(Kind, "template", property(lambda kind: templates[kind.name]))
+    ok(s.dispatch("docs.template_save", template="runbook", text="see [[Orders]]"))
     a = new(s, "A", None)
     assert links(s, a) == set()
     ok(s.dispatch("docs.set_kind", doc=a, kind="runbook"))

@@ -46,7 +46,8 @@ design ever gave a line: none is given twice, so a page or a script that names o
 another. `design_changes` holds what the last changes of these replaced, for Undo.
 `library_files` has the library's files (`toft_docs.library_catalog`): not their bytes, which are
 files of the module's own scope. `starts` has the projects that are being started from designs, and
-those that can be taken back (`toft_docs.starts_catalog`).
+those that can be taken back (`toft_docs.starts_catalog`). The level's own templates, and what the
+owner says of an artifact beside its text, are in `toft_docs.templates_catalog`.
 
 Each text is the last column of its table: SQLite keeps a long one apart from its row, and reads
 none of it for a statement that names only the columns before it."""
@@ -67,6 +68,8 @@ from toft_docs.library_catalog import MIGRATION as LIBRARY_FILES
 from toft_docs.library_catalog import LibraryTable
 from toft_docs.starts_catalog import MIGRATION as STARTS
 from toft_docs.starts_catalog import StartsTable
+from toft_docs.templates_catalog import MIGRATION as TEMPLATES
+from toft_docs.templates_catalog import TemplatesTable
 
 SEARCH = "documents_words"
 MARKS = "documents_marks"
@@ -236,6 +239,17 @@ MIGRATIONS = (
     # 7: a search index that finds a word without its marks (`index_text`), and one that has them;
     # both are made from the texts by `IndexedCatalog.migrated`
     f"CREATE VIEW last_words AS SELECT num, {index_text('text')} AS words FROM last_texts",
+    # 8: where the cursor of a document was last
+    """
+    CREATE TABLE places (
+        document_id TEXT NOT NULL PRIMARY KEY
+            REFERENCES documents (id) ON UPDATE CASCADE ON DELETE CASCADE,
+        line INTEGER NOT NULL CHECK (line > 0),
+        letter INTEGER NOT NULL CHECK (letter >= 0)
+    ) STRICT, WITHOUT ROWID;
+    """,
+    # 9: the level's own templates, and what is still right (`toft_docs.templates_catalog`)
+    TEMPLATES,
 )
 WORDS_IN = 2  # the migrations that read the documents made before (`DocsCatalog.migrated`)
 LIBRARY_IN = MIGRATIONS.index(LIBRARY_FILES) + 1
@@ -266,7 +280,8 @@ _LOGS = """SELECT l.day, l.document_id, l.answered, d.trashed_at FROM daily_logs
     JOIN documents d ON d.id = l.document_id
     WHERE EXISTS (SELECT 1 FROM versions v WHERE v.document_id = d.id)"""
 
-_DESIGN = """SELECT g.document_id, g.template, v.version AS baseline, v.name AS baseline_name,
+_DESIGN = """SELECT g.document_id, g.template, g.template_version,
+        v.version AS baseline, v.name AS baseline_name,
         v.saved_at AS baseline_saved_at, g.baseline_at,
         (SELECT count(*) FROM versions a WHERE a.document_id = g.document_id
             AND a.version > v.version) AS since,
@@ -342,12 +357,14 @@ class CarriedRow:
 
 @dataclass(frozen=True, kw_only=True)
 class DesignRow:
-    """What is kept of a design beside its text: its template's name, the version that is its
-    baseline (when it was kept, its name, since when it is that, and how many came `since`),
+    """What is kept of a design beside its text: its template's name (`template_version`: the
+    version of the level's own that it was made of; None: the built-in one), the version that is
+    its baseline (when it was kept, its name, since when it is that, and how many came `since`),
     and how many lines its checklist has, and how many of them are ticked."""
 
     document_id: str
     template: str
+    template_version: int | None = None
     baseline: int | None = None
     baseline_name: str | None = None
     baseline_saved_at: str | None = None
@@ -491,7 +508,7 @@ def unless_damaged[T](read: Callable[[], T]) -> T | None:
         return None
 
 
-class DocsCatalog(LibraryTable, StartsTable, IndexedCatalog):
+class DocsCatalog(LibraryTable, StartsTable, TemplatesTable, IndexedCatalog):
     NAME = "docs"
     MIGRATIONS = MIGRATIONS
     INDEX = INDEX
@@ -954,10 +971,15 @@ class DocsCatalog(LibraryTable, StartsTable, IndexedCatalog):
         """Forget those of `before` and earlier: nothing asks for them any more."""
         self.execute("DELETE FROM carried WHERE made_at <= ?", (before,))
 
-    def begin_design(self, id_: str, template: str, lines: Collection[LineRow]) -> None:
-        """Keep which template a design is made of, and its checklist, unless it has one."""
-        sql = "INSERT INTO designs (document_id, template) VALUES (?, ?) "
-        done = self.execute(f"{sql} ON CONFLICT DO NOTHING RETURNING 1 AS one", (id_, template))
+    def begin_design(
+        self, id_: str, template: str, lines: Collection[LineRow], version: int | None = None
+    ) -> None:
+        """Keep which template a design is made of (`version`: of the level's own), and its
+        checklist, unless it has one."""
+        sql = "INSERT INTO designs (document_id, template, template_version) VALUES (?, ?, ?) "
+        done = self.execute(
+            f"{sql} ON CONFLICT DO NOTHING RETURNING 1 AS one", (id_, template, version)
+        )
         for line in lines if done else ():
             self.put_line(id_, line)
 
@@ -1027,11 +1049,13 @@ class DocsCatalog(LibraryTable, StartsTable, IndexedCatalog):
         over into one can be undone any more, nor is it put into a text (`carried`). A design has
         the baseline and the ticks it had then, and none of them can be undone either; a line that
         was added since is gone, and its number is given to no other. Nor can the start of a
-        project; one that the backup caught halfway goes on by `docs.doctor --repair`."""
+        project, or a change of a template; a start that the backup caught halfway goes on by
+        `docs.doctor --repair`."""
         with self.transaction():
             self.execute("UPDATE documents SET writer = NULL, number = NULL")
             self.execute("DELETE FROM carried")
             self.execute("DELETE FROM design_changes")
+            self.execute("DELETE FROM kept_changes")
             self.execute("DELETE FROM starts WHERE state = 'made'")
             self.execute("UPDATE renamings SET stopped = 1 WHERE edit IS NULL")
             for row in today.query("SELECT id, edit FROM documents") if today is not None else ():

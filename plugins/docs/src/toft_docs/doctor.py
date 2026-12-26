@@ -25,12 +25,14 @@ from toft_docs.documents import (
     past_restoring,
 )
 from toft_docs.kinds import KINDS, NOTE, kind_of
+from toft_docs.level_templates import templates_in
 from toft_docs.linking import link_again, make_links, out_of_step
 from toft_docs.making import NewDocument, add_text, register
 from toft_docs.params import DOCUMENT, DoctorParams
 from toft_docs.renaming import change_texts, unfinished
 from toft_docs.starts import Starting, is_stopped, put_right
 from toft_docs.starts_catalog import StartRow
+from toft_docs.templates import template_of
 from toft_docs.titles import put_away
 from toft_docs.unsaved import unsaved_texts
 
@@ -237,8 +239,9 @@ def go_on(documents: Documents, change: str) -> None:
 
 def finish(documents: Documents, id_: str, its: Mapping[str, Any]) -> None:
     """Give a document that was made only halfway its kind's template as its text."""
-    kind = kind_of(its["kind"])
-    add_text(documents, id_, NewDocument(title=its["name"], kind=kind, text=kind.template))
+    template = templates_in(documents)[template_of(kind_of(its["kind"])).name]
+    text = template.begins(its["name"], day=clock.day_of(its["created_at"]))
+    add_text(documents, id_, NewDocument(title=its["name"], kind=template.kind, text=text))
 
 
 def recover(documents: Documents, id_: str, *, trashed: bool) -> None:

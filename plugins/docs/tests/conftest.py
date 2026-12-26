@@ -44,6 +44,7 @@ class Call(Handler):
 
 
 MODULES = (toft_docs.MODULE,)
+TEMPLATES_KEPT = ("template_versions", "own_fields", "still_right", "kept_changes")
 MAKER = ModuleSpec("maker", ModuleConfig, (Call,))
 MONDAY, FRIDAY = date(2026, 12, 14), date(2026, 12, 11)
 TEXT = "## Problem\n\nThe reload takes 3 h 40 min.\n"
@@ -156,6 +157,10 @@ def index_before(con: sqlite3.Connection) -> None:
         " content_rowid = 'num', tokenize = 'unicode61 remove_diacritics 2')"
     )
     con.execute("INSERT INTO documents_search (documents_search) VALUES ('rebuild')")
+    con.execute("DROP TABLE places")  # a later migration made it
+    for table in TEMPLATES_KEPT:  # and these
+        con.execute(f"DROP TABLE {table}")
+    con.execute("ALTER TABLE designs DROP COLUMN template_version")
 
 
 def catalog_file(level: str = "t", module: str = "docs") -> Path:

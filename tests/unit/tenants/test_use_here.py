@@ -1049,3 +1049,86 @@ def test_what_is_no_copy_was_made_of_nothing(s, personal):
 
 def catalog(level: str, module: str) -> Path:
     return toft_home() / "tenants" / level / "catalogs" / f"{module}.sqlite"
+
+
+# -- a document's template ---------------------------------------------------------------------
+
+
+def template(s: Session, text: str = "## Why\n", name: str = "decision", **more: Any) -> str:
+    return ok(s.dispatch("docs.template_save", template=name, text=text, **more)).report["id"]
+
+
+def in_use(s: Session, name: str = "decision") -> dict[str, Any]:
+    shown = dict(ok(s.dispatch("docs.template_show", template=name)).report)
+    return {key: shown[key] for key in ("text", "fields", "own", "version")}
+
+
+def test_a_template_of_personal_s_becomes_the_tenant_s_own(s, personal):
+    theirs = template(personal, fields={"outcome": "kept|dropped"}, starts={"outcome": "dropped"},
+                      field_help={"outcome": "How it ended"})  # fmt: skip
+    template(personal, "## Why, and what else\n")
+    ok(personal.dispatch("artifacts.tag", id=theirs, tags=["house style"]))
+    before = in_use(personal)
+    look = used(s, "personal:decision template", dry_run=True)
+    assert (look["type"], look["taken"], look["problem"]) == ("template", False, None)
+    assert in_use(s)["own"] is False
+
+    made = used(s, "personal:decision template")
+    assert (made["type"], made["revision"]) == ("template", "2")
+    assert in_use(s) == before | {"version": 1}
+    assert ok(s.dispatch("artifacts.get", id=made["id"])).report["tags"] == ["house style"]
+    assert link(s, made["id"]) == ("derived_from", f"personal:{theirs}", "2")
+
+    template(personal, "## Another\n")
+    assert in_use(s)["text"] == before["text"]
+    original = ok(s.dispatch("tenant.made_from", id=made["id"])).report["original"]
+    assert (original["newest"], original["changed"], original["status"]) == ("3", True, "active")
+    ok(personal.dispatch("docs.template_reset", template="decision"))
+    original = ok(s.dispatch("tenant.made_from", id=made["id"])).report["original"]
+    assert (original["newest"], original["status"], original["why"]) == (None, "archived", None)
+
+
+def test_a_tenant_with_a_template_of_its_own_keeps_it(s, personal):
+    template(personal)
+    mine = template(s, "## Mine\n")
+    e = failed(use(s, "personal:decision template"), "USE_NAME_TAKEN")
+    assert "toft docs template-reset decision" in e.hint and "is kept" in e.hint
+    assert in_use(s)["text"] == "## Mine\n"
+    assert used(s, "personal:decision template", dry_run=True)["taken"] is True
+    ok(s.dispatch("docs.template_reset", template="decision"))
+    made = used(s, "personal:decision template")
+    assert made["id"] != mine and in_use(s)["text"] == "## Why\n"
+    assert ok(s.dispatch("docs.template_show", template="decision", from_version=1)).report[
+        "text"
+    ] == ("## Mine\n")
+
+
+def test_a_template_s_copy_has_no_other_name(s, personal):
+    template(
+        personal, name="daily log", text="# {{date}}\n\n## Plan\n\n## Log\n\n## Open questions\n"
+    )
+    failed(use(s, "personal:daily log template", to="another"), "INVALID_PARAMS")
+    assert used(s, "personal:daily log template", to="Daily log template")["id"]
+
+
+def test_a_template_of_personal_s_that_says_what_the_built_in_one_does_is_copied(s, personal):
+    built_in = in_use(personal)["text"]
+    template(personal)
+    template(personal, built_in)
+    made = used(s, "personal:decision template")
+    assert made["id"] and in_use(s) == in_use(personal) | {"version": 1}
+
+
+def test_a_template_that_is_built_in_is_nothing_to_copy(s, personal):
+    failed(use(s, "personal:decision template"), "USE_NOT_FOUND")
+    template(personal)
+    ok(personal.dispatch("docs.template_reset", template="decision"))
+    failed(use(s, "personal:decision template"), "USE_NOT_ACTIVE")
+
+
+def test_a_document_s_own_fields_stay_and_are_said(s, personal):
+    template(personal, "x\n", "note", fields={"outcome": "kept|dropped"})
+    note(personal, "Order rules")
+    made = used(s, "personal:Order rules")
+    assert any("own template" in one["note"] for one in made["notes"])
+    assert ok(s.dispatch("docs.show", doc="Order rules")).report["own_fields"] == {}

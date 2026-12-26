@@ -61,9 +61,13 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.settings` | main | S0 | What a page that edits a document goes by: when to ask for a version, how much it holds. |
 | `docs.show` | main | S0 | Show a document: its text (the draft, when it has one), its kind, fields and tags. |
 | `docs.start_project` | main | S1 | Start a project from a design: the project, its link to the design, and its first tasks. |
+| `docs.template_reset` | main | S1 | Go back to the built-in template: new documents of the kind start from that one again. |
+| `docs.template_save` | main | S1 | Save a template of the level's own, which new documents of its kind start from. |
+| `docs.template_show` | main | S0 | Show what a new document of a kind starts from: its text, its sections and its fields. |
+| `docs.template_versions` | main | S0 | List the versions of a template of the level's own, the newest first. |
 | `docs.templates` | main | S0 | List what a new document can start from: each kind's template, and the five of a design. |
 | `docs.unarchive` | main | S1 | Show an archived document in lists again. |
-| `docs.undo` | main | S1 | Undo one of your last changes to a design or a daily log, or the start of a project. |
+| `docs.undo` | main | S1 | Undo one of your last changes to a design, a daily log or a template, or a project's start. |
 | `docs.undo_refused` | main | S0 | Which documents and library files can't be put back as they were, and why (modules only). |
 | `docs.undoable` | main | S0 | The changes that `docs.undo` can still take back, the newest first (screens only). |
 | `docs.unfinished` | main | S0 | What is still open of a design; of any other document there is nothing. |
@@ -128,6 +132,45 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   own, so `artifacts.set_stage` changes it too). A field's value stays while the document is another
   kind, and is there again when it comes back. An archived document can be given another kind and
   stays archived; its new kind's first stage is set when `unarchive` shows it again.
+- **Your own templates.** What a new document of a kind starts from can be changed, in each level for
+  itself:
+
+  ```sh
+  toft docs template-show decision              # its text; --builtin for the built-in one
+  cat decision.md | toft docs template-save decision --text -
+  toft docs template-save decision --fields "outcome=kept|dropped" --starts outcome=dropped
+  toft docs template-versions decision          # every one you saved
+  toft docs template-save decision --from-version 1   # that one again
+  toft docs template-reset decision             # back to the built-in one; your versions stay
+  toft use "personal:decision template"         # in a tenant: a copy of personal's
+  toft docs new "Late orders" --kind decision --initiative Billing
+  ```
+
+  - **No document that is there changes,** whatever you do to a template. A document is made of it once,
+    and its text is its own from then on.
+  - **Fill-ins.** `{{date}}`, `{{title}}` and `{{initiative}}` in a template become the day the document
+    is made, its title and the initiative you give with `--initiative`, which the new document is linked
+    to in the same call (without one the text says "no initiative"). Any other is refused
+    (`FILL_IN_UNKNOWN`), with the nearest one and the list of them. `\{{date}}` stays `{{date}}` in the
+    document. What is filled in is not looked at again: a document called `{{date}}` keeps that title.
+  - **Sections** are the `##` headings. Each needs a name (`SECTION_UNNAMED`). toft reads some of them: a
+    daily log's Plan, Log and Open questions, and a design's Context and Open questions. A template
+    without one is kept, and the call says what no longer happens (`SECTION_USED`).
+  - **Fields.** A kind can have fields of your own, each with a list of words to choose from. A new
+    document starts with the first, or with the one `--starts` says; a document from before has it "not
+    set" until you give it (`toft docs set-fields`). A field taken out stays on the documents that have
+    it. The built-in ones (a decision's `status`, an idea's `stage`) stay as they are, as toft reads them
+    itself, and a design has none of its own.
+  - **A better built-in template of a later toft** changes nothing for you while you use one of your own:
+    `--builtin` shows what it is now.
+  - **Two at once:** `--after 3` saves only when version 3 is still the one in use, or `0` for the
+    built-in one (`TEMPLATE_CHANGED`).
+  - **Undo.** Each of these can be taken back for an hour, with `docs undo` and the id that it printed.
+    After that, `--from-version` does the same.
+  - **Personal's** templates are for personal's documents. From a tenant you read them
+    (`toft docs templates --level personal`, `template-show personal:decision`), and `toft use` takes a
+    copy, linked `derived_from`. A tenant that has a template of its own for that kind keeps it
+    (`USE_NAME_TAKEN`): go back to the built-in one first.
 - **The text is kept exactly:** line ends, blanks at the end of a line, tabs, control characters,
   no last newline. It is at most 10,000,000 bytes of UTF-8 (`TEXT_TOO_LARGE`; more with
   `toft.init(docs=DocsConfig(max_text_bytes=20_000_000))`). Only half of an emoji is refused: no
