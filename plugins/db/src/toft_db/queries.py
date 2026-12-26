@@ -16,6 +16,12 @@ It is not the only guard, since text can't say all a query does: each engine run
 where the server refuses writes (the design, db: "The connection refuses changes itself"),
 and only a login that may only read stops what a function the query calls does on its own.
 
+`refuse_changes` is for who has to know before a server is asked: the console, which asks a person
+for a yes on production, and asks for none on a text that is no read (`db.screen`). It refuses what
+a text shows beyond doubt and `screen_sql` leaves to the server, which refuses each too: a WITH
+that inserts, updates, deletes or merges, in a part of it or as its statement; `SELECT ... INTO`;
+`FOR UPDATE` and `FOR SHARE`, which lock rows; and a second statement after a `;`.
+
 `validate_binds` keeps a call's binds to values a ticket can carry: each named like an
 identifier, with text, a number, true/false or null. A message names a bind by its name when
 run history would keep that name, else by its place (`bind 2`): a key typed wrong can be a
@@ -79,6 +85,99 @@ def screen_sql(sql: str, platform: str) -> None:
     if advances := next((t for t in code if _advances(t, platform)), None):
         error = read_only_sql("the SQL reads a sequence's NEXTVAL, which advances the sequence")
         raise placed(error, sql, platform, advances.start, with_word=False)
+
+
+def refuse_changes(sql: str, platform: str) -> None:
+    """READ_ONLY_SQL for what `screen_sql` refuses, and for a text that shows, though it starts as a
+    query, that it does more than read (see the module)."""
+    screen_sql(sql, platform)
+    code = [t for t in sql_tokens(sql, platform) if t.kind != "comment"]
+    parts = [t.text if t.kind in ("word", "other") else None for t in code]
+    if (found := _second(parts)) is not None:
+        why = "the SQL holds more than one statement: a run is of one"
+    elif (found := _change(parts)) is not None:
+        why = f"the SQL holds {parts[found]}, which changes data: only a query may run"
+    elif (found := _into(parts)) is not None:
+        why = "the SQL holds SELECT ... INTO, which makes a table: only a query may run"
+    elif (found := _lock(parts)) is not None:
+        word = "SHARE" if "SHARE" in parts[found : found + 3] else "UPDATE"
+        why = f"the SQL holds FOR {word}, which locks the rows it reads: only a query may run"
+    if found is not None:
+        raise placed(read_only_sql(why), sql, platform, code[found].start, with_word=False)
+
+
+type _Parts = Sequence[str | None]  # a word in upper case, a sign, or None for a quoted part
+_NAMED_SO = (".", "AS")  # what stands before a word that is a name, whatever word it is
+
+
+def _second(parts: _Parts) -> int | None:
+    """Where a statement after the first one begins."""
+    ended = parts.index(";") if ";" in parts else len(parts)
+    return next((i for i in range(ended, len(parts)) if parts[i] != ";"), None)
+
+
+def _change(parts: _Parts) -> int | None:
+    """The word of a WITH that changes data: DELETE FROM and UPDATE ... SET where a statement
+    begins, as both words may be names; INSERT, MERGE and REPLACE wherever INTO follows, as that
+    is never one."""
+    # of the text and of each open bracket: whether its statement, after a WITH's parts, has begun
+    begun = [parts[0] != "WITH"]
+    for i, part in enumerate(parts):
+        after = parts[i + 1] if i + 1 < len(parts) else None
+        starts = parts[i - 1] == "(" or not begun[-1]
+        if part == "(":
+            begun.append(after != "WITH")
+        elif part == ")" and len(begun) > 1:
+            begun.pop()
+        elif part in ("INSERT", "MERGE", "REPLACE"):
+            if after == "INTO" or (part == "INSERT" and after == "OR"):
+                return i
+        elif part == "DELETE":
+            if starts and after == "FROM":
+                return i
+        elif part == "UPDATE":
+            if starts and after not in ("AS", "(") and _sets(parts, i):
+                return i
+        elif part in ("SELECT", "VALUES", "TABLE") and after != "AS":
+            begun[-1] = True
+    return None
+
+
+def _sets(parts: _Parts, start: int) -> bool:
+    """Whether a SET follows in the same brackets, as in every UPDATE."""
+    depth = 0
+    for part in parts[start:]:
+        depth += (part == "(") - (part == ")")
+        if depth < 0:
+            return False
+        if part == "SET" and not depth:
+            return True
+    return False
+
+
+def _into(parts: _Parts) -> int | None:
+    found = (i for i, part in enumerate(parts) if part == "INTO" and i)
+    return next((i for i in found if parts[i - 1] not in _NAMED_SO), None)
+
+
+_LOCKS = (("UPDATE",), ("SHARE",), ("NO", "KEY", "UPDATE"), ("KEY", "SHARE"))
+_QUERY = ("SELECT", "WITH", "VALUES", "TABLE", "(")  # what a query in brackets begins with
+
+
+def _lock(parts: _Parts) -> int | None:
+    """The FOR that locks what a query reads. Another one stands in brackets that hold no query:
+    `substring(name FOR share)`, `PIVOT (sum(a) FOR share IN (1, 2))`."""
+    begins = [0]  # of the text and of each open bracket: its first word
+    for i, part in enumerate(parts):
+        if part == "(":
+            begins.append(i + 1)
+        elif part == ")" and len(begins) > 1:
+            begins.pop()
+        elif part == "FOR" and parts[i - 1] not in _NAMED_SO and parts[begins[-1]] in _QUERY:
+            words = tuple(parts[i + 1 : i + 4])
+            if words[:1] in _LOCKS or words[:2] in _LOCKS or words in _LOCKS:
+                return i
+    return None
 
 
 def validate_binds(binds: Mapping[str, Any], *, sql: str | None, platform: str) -> None:

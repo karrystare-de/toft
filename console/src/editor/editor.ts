@@ -71,8 +71,8 @@ export interface Opening {
   /** Whose SQL it is: `oracle`, `postgres`, `sqlite`, `duckdb`. */
   engine?: string
   /** Hears what a run of the SQL would send, as the cursor moves; null when that is nothing, or the
-   * text is too long to say so at each step. Without it nothing here is run. */
-  chooses?: (now: Chosen | null) => void
+   * text is too long to say so at each step: then a step is undefined. Without it nothing here is run. */
+  chooses?: (now: Chosen | null | undefined) => void
   readOnly: boolean
   place?: Place
   /** Called after each change the reader makes. */
@@ -160,9 +160,11 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), highlightSpecialChars(),
         highlightSelectionMatches(), search({ top: true }), forNobody,
         EditorView.contentAttributes.of({ 'aria-label': name, 'aria-description': language === 'sql' ? 'Tab leaves the text' : 'Tab leaves the text. In a table it goes to the next cell: there press Esc, then Tab' }),
-        EditorView.updateListener.of(({ docChanged, startState, state }) => {
+        EditorView.updateListener.of(({ docChanged, selectionSet, startState, state }) => {
           if (docChanged && own) typed()
-          if (chosenNow(startState) !== chosenNow(state)) chooses?.(chosenNow(state))
+          const now = chosenNow(state)
+          if (chosenNow(startState) !== now) chooses?.(now)
+          else if (!now && selectionSet && !docChanged) chooses?.(undefined)
         }),
         fixed.of(fixedBy(readOnly)), untaken(missed),
       ],

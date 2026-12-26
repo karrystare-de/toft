@@ -232,8 +232,9 @@ it('the same text is cut in another way for another engine', () => {
 })
 it('a very long text has no bar, and its statement is found when it runs', () => {
   const view = opened(`${'SELECT 1;\n'.repeat(COLOURED_MAX / 10 + 1)}SELECT 2`)
-  expect(chosen.at(-1)).toBeNull()
+  expect(chosen.filter((one) => one)).toEqual([])
   view.dispatch({ selection: { anchor: view.state.doc.length } })
+  expect(chosen.at(-1)).toBeUndefined() // a step of the cursor: it is asked once that stands still
   expect(editor.part()).toMatchObject({ sql: 'SELECT 2', whole: false })
 })
 

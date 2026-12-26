@@ -51,6 +51,9 @@ FOR_QUALITY = Needed(
 FOR_SQL = Needed("lake tables cannot be queried with SQL", IN_MAIN_OR_A_RUNTIME)
 FOR_CONTRACT = Needed("a table with a contract cannot be written", IN_MAIN_OR_A_RUNTIME)
 FOR_MERGE = Needed("rows cannot be merged into a table", IN_MAIN_OR_A_RUNTIME)
+INSTEAD = (  # the end of a refused query's hint
+    " A lake table changes by a write: dataset.write puts rows in it (toft dataset write --help)."
+)
 # how DuckDB names a failed scan of Arrow data, such as a table's: a damaged file ends one
 SCAN_FAILED = "InvalidInputException"
 # in the text of one, whose view it read. A query's own fault has the same type, and the query may
@@ -385,7 +388,8 @@ class Query:
                 con.extract_statements(self.sql)
             except db.ParserException as exc:
                 raise refused.unread(exc, self.sql) from None
-            single_select(con, self.sql)  # before any lake is read: refused, nothing opened
+            # before any lake is read: refused, nothing opened
+            single_select(con, self.sql, instead=INSTEAD)
             views = self._views(con)
             try:
                 reader = con.run(lambda db: db.sql(self.sql).to_arrow_reader(self.size))
