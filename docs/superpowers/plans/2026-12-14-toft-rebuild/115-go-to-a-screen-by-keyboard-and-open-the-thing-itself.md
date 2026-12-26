@@ -5,7 +5,7 @@ typed, and opens a query, a preset or a scope on its own page.
 
 **Blocked by:** 113 One set of keys, and F1 shows them
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "One set of keys", "What the screen review settled", "Screens"
 
