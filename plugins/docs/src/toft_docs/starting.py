@@ -4,8 +4,8 @@
 Only what stays whole there is put in: a text with a fence that nothing closes would take the
 sections after it in, and one that is very long is no opening. The link leads to all of it.
 
-And the initiative it is made for (`put_in_initiative`), which it belongs to from the start: a
-document that says so in its text and does not belong there is not made."""
+And the initiative it is made for (`put_in_initiative`), which it belongs to from the start: none
+is left that says so in its text and does not belong there."""
 
 from __future__ import annotations
 

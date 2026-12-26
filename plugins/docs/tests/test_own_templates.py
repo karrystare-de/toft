@@ -94,6 +94,15 @@ def test_a_document_of_the_levels_own_template_opens_where_its_reader_begins_to_
     assert show(s, mine["id"])["place"] is None  # it is no text of the template
 
 
+def test_a_new_title_changes_the_mentions_in_the_documents_and_not_in_the_template(s):
+    on_call = new(s, "On call")
+    save(s, text="## Who\n\nSee [[On call]].\n")
+    id_ = ok(s.dispatch("docs.new", title="X", template="decision"))["id"]
+    ok(s.dispatch("docs.rename", doc=on_call, to="Duty"))
+    assert "[[Duty]]" in show(s, id_)["text"]
+    assert "[[On call]]" in shown(s)["text"]
+
+
 def test_it_opens_behind_a_heading_that_ends_the_text(s):
     save(s, text="## Why\n\nSay it.\n\n## What 🎉")
     made = ok(s.dispatch("docs.new", title="X", kind="decision"))["id"]

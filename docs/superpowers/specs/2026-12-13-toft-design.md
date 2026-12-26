@@ -9380,7 +9380,7 @@ version diffs show only real changes. Every one of these is in v1 *(owner)*:
 - **Fill-ins are `{{date}}`, `{{title}}` and `{{initiative}}`,** and any other is refused with the nearest
   and the list. `\{{date}}` is text. What was filled in is never looked at again, so a title with braces
   stays as it is. The document is linked to the initiative in the same change that makes it: when the link
-  fails, there is no document.
+  fails, the document is in the trash, and the refusal says so.
 - **What toft reads itself** stays possible to take out, and the save says what no longer happens: Plan, Log
   and Open questions of a daily log, Context and Open questions of a design. The built-in fields (a
   decision's status, an idea's stage) can't be changed, only your own, which are lists of words.

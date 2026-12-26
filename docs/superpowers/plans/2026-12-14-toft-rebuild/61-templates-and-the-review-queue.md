@@ -9,7 +9,7 @@ sorted or archived.
 **Blocked by:** 52 Document search and mentions, 56 Mockups: tasks, schedule, initiatives,
 templates, review queue, 59 Quick capture and the inbox, 114 Walk every list by keyboard
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "Documents" (kinds), "The editor" (templates and daily use), "Review queue",
 "Personal, tenant and global" (copy to use), "Screens"
@@ -18,27 +18,27 @@ templates, review queue, 59 Quick capture and the inbox, 114 Walk every list by 
 
 ## Acceptance criteria
 
-- [ ] Screen 14 lists the template of every document kind and edits one: its sections, the
+- [x] Screen 14 lists the template of every document kind and edits one: its sections, the
       kind's fields and the fill-ins (date, title, initiative). Saving it is a recorded
       change.
-- [ ] A new document of that kind starts from the edited template; existing documents are not
+- [x] A new document of that kind starts from the edited template; existing documents are not
       changed.
-- [ ] A template that uses an unknown fill-in is refused with a hint that lists the fill-ins.
-- [ ] A template's `initiative` fill-in offers the level's initiatives (from ticket 64).
-- [ ] Each level keeps its own templates. Inside a tenant, personal's templates show
+- [x] A template that uses an unknown fill-in is refused with a hint that lists the fill-ins.
+- [x] A template's `initiative` fill-in offers the level's initiatives (from ticket 64).
+- [x] Each level keeps its own templates. Inside a tenant, personal's templates show
       read-only, editing one is refused with `PERSONAL_READ_ONLY`, and "Use here" copies it
       into the tenant, linked `derived_from` the original.
-- [ ] Template operations take `--json` from the CLI, and every expected error has a hint.
-- [ ] Screen 15 lists the level's unsorted artifacts, documents with open questions, and
+- [x] Template operations take `--json` from the CLI, and every expected error has a hint.
+- [x] Screen 15 lists the level's unsorted artifacts, documents with open questions, and
       artifacts not looked at for a while (by `updated_at`, older than an age a config field
       sets).
-- [ ] Each entry in the Review queue opens its artifact, and can be sorted or archived from
+- [x] Each entry in the Review queue opens its artifact, and can be sorted or archived from
       the list with an Undo notice, after which it leaves the list.
-- [ ] Loading either screen records no run.
-- [ ] Alt+Enter opens an entry of the Review queue beside the list and leaves the focus there;
+- [x] Loading either screen records no run.
+- [x] Alt+Enter opens an entry of the Review queue beside the list and leaves the focus there;
       Up and Down then show the next one, and Space, sort and archive act on the row.
-- [ ] Matches the approved mockup (ticket 56).
-- [ ] The plugin's README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
+- [x] Matches the approved mockup (ticket 56).
+- [x] The plugin's README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
 
 ## Comments
 
@@ -55,3 +55,9 @@ templates, review queue, 59 Quick capture and the inbox, 114 Walk every list by 
   hidden and records no run. To link the new document to the one that was picked:
   `work.initiative_link(initiative, things)`.
 - 2026-12-25, from the screen review: point 56 is a criterion now.
+- 2026-12-26, as it was built (the design's "Your own templates" and "Review queue" say why): a level's own
+  template is an artifact of type `template`, with every version kept in the docs catalog, and "Still right" is
+  kept there too, beside the thing. A design has a line for each of its five templates. Other than the boards:
+  "Use here" is refused while the tenant has a template of its own, where the board replaced that one; the
+  sections are moved in a list under the text; archiving is Del and filing is Alt+S, where the board had E and
+  Ctrl+Enter, which mean something else on the other screens.
