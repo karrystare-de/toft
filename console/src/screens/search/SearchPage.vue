@@ -214,7 +214,7 @@ const said = computed(() => {
               </div>
               <div v-if="under.length" class="snippet"><MarkedText :pieces="under" /></div>
             </article>
-            <p v-if="section.from === 'names' && !section.rows.length && sections.length > 1" class="muted">Nothing is called so, and no document says it.</p>
+            <p v-if="section.from === 'names' && !section.rows.length && sections.length > 1 && !warnings.length" class="muted">Nothing is called so, and no document says it.</p>
           </template>
           <EmptyState v-if="isNothing" :title="filtered && everything.length ? 'Nothing matches with these filters' : `Nothing ${isLess ? 'that could be looked into ' : ''}at ${name} contains “${visible(looked)}”`">
             <span>{{ filtered && everything.length ? 'Clear them to see what matches without.' : 'Try part of a name, a tag, a word of a document or of a query’s SQL, or another level.' }}</span>

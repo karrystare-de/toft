@@ -268,6 +268,14 @@ describe('one that fails', () => {
     await later(1500)
     expect(other.the('main', '').textContent).toContain('Nothing that could be looked into at acme contains “zzz”')
     expect(other.the('main', '').textContent).toContain('Run: toft query doctor --repair')
+    const less = { ...none, warnings: [{ code: 'SEARCH_INDEX_STALE', message: 'this list is without the documents', hint: 'Run: toft docs doctor --repair', category: 'resource' }] }
+    for (const [names, says] of [[none, true], [less, false]] as const) {
+      close()
+      const page = await open('/l/acme/search', { ...ANSWERS, [`${LEVEL}/search`]: names }, { text: 'orders' })
+      await later(1500)
+      expect(page.the('main', '').textContent).toContain('late rates')
+      expect(page.the('main', '').textContent?.includes('Nothing is called so, and no document says it')).toBe(says)
+    }
     close()
     const whole = await box({ ...answers, [`${LEVEL}/search/sql`]: none })
     await look(whole, 'zzz')
