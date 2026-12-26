@@ -503,10 +503,9 @@ describe('the form of an entry', () => {
   it('has nothing that a day could be like which the series falls on no more', async () => {
     const day = entryOf('day')
     const page = await open(ENTRY, { ...SCHEDULED, [`${AT}/${REVIEW}`]: { ...day, days: day.days.map((one) => ({ ...one, in_series: false })) } })
-    const [moved, gone] = ['Make it like the others, Thu 31 Dec', 'Make it like the others, Thu 7 Jan 2027'].map((name) => page.the('button', name))
-    expect([moved, gone].map((one) => one?.querySelector('.tip')?.textContent?.trim())).toEqual(['The series falls on that day no more: open it from its week to change or remove it', 'The series falls on that day no more'])
-    await page.click(moved!)
-    await page.click(gone!)
+    const buttons = ['Thu 31 Dec', 'Thu 7 Jan 2027'].map((one) => page.the('button', `Make it like the others, ${one}`))
+    expect(buttons.map((one) => one.querySelector('.tip')?.textContent?.trim())).toEqual(['The series falls on that day no more: open it from its week to change or remove it', 'The series falls on that day no more'])
+    for (const one of buttons) await page.click(one)
     expect(bodies(page, '/put-back')).toEqual([])
   })
   it('of a series that its address names with no day is that of its next one, over its week', async () => {
