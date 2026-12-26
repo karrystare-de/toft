@@ -85,6 +85,10 @@ part with the drivers refused, and fails on a plugin laid out another way; CI ru
   - its extras are named in the root's `all` extra, which `uv sync --all-packages --extra all`
     installs for the checks and the tests. Nothing syncs `--all-extras`: `plugins/toolkit` has
     an extra for each of the toolkit's kits.
+- A plugin that keeps records has a `tally` (`ModuleSpec.tally`): how many there are, for the global
+  view, in numbers alone. See "Numbers for the global view" in
+  [dispatch](../src/toft/dispatch/README.md#numbers-for-the-global-view); one that has a catalog and
+  nothing to tell says why in `tests/unit/test_overview.py`.
 - `plugins/toolkit` alone imports `toft_kit`, the toolkit's own package, for `bundle`, `verify`
   and `cache`. `scripts/gen_kit_extras.py` writes its extras from the kits' `pyproject.toml`
   files, the ones that clash into the root's `[tool.uv] conflicts`, and `toolkit/kits.json`, one

@@ -346,7 +346,8 @@ it('in Global, opens a level’s page there also when it was asked for beside', 
 
 // Written on the box as it was before it looked into SQL, tasks and columns, began things and listed what
 // the page can do: who types a name and presses Enter gets what they always got. What is begun in plain words
-// (“new document”, “back up”) opened an operation's page until then, and is in `begins.test.ts`.
+// (“new document”, “back up”) opened an operation's page until then, and is in `begins.test.ts`. One letter
+// finds the screen whose name it begins: “g” is Global since that has a page, and was the graph before.
 describe('Enter opens what it did', () => {
   const CALLED = ['orders', 'order notes', 'customer ledger', 'personal:diary', 'new prices', 'today']
   const called = ({ query }: Asked) => ({ artifacts: CALLED.filter((name) => name.includes(String(query.text))).map((name) => hit(name, { id: name.startsWith('personal:') ? `personal:${name}` : name })), more: false })
@@ -360,7 +361,7 @@ describe('Enter opens what it did', () => {
     ['orders', '/storage/scopes/orders'], ['order', '/storage/scopes/orders'], ['customer led', '/storage/scopes/customer ledger'],
     ['diary', '/storage/scopes/personal:diary'], ['notes', '/storage/scopes/order notes'], ['new p', '/storage/scopes/new prices'], ['today', '/storage/scopes/today'],
     ['queries', '/scratch'], ['query', '/scratch'], ['run', '/runs'], ['tasks', '/tasks'], ['task', '/tasks'], ['daily', '/daily'], ['new', '/designs/new'], ['new design', '/designs/new'],
-    ['backup', '/storage/backups'], ['back', '/storage/backups'], ['vault', '/vault'], ['profile', '/vault'], ['g', '/graph'], ['7', '/schedule'], ['trash', '/storage/trash'],
+    ['backup', '/storage/backups'], ['back', '/storage/backups'], ['vault', '/vault'], ['profile', '/vault'], ['graph', '/graph'], ['gr', '/graph'], ['g', '/global'], ['7', '/schedule'], ['trash', '/storage/trash'],
     ['doctor', '/storage/doctor'], ['save', '/queries'], ['design', '/designs'], ['tenant', '/tenants'],
     ['storage.create', '/commands/storage.create'], ['age.cre', '/commands/storage.create'], ['docs.new', '/commands/docs.new'], ['work.create', '/commands/work.create'],
     ['> trash', '/commands/storage.trash'], ['link', '/commands/artifacts.link'], ['archive', '/commands/docs.archive'], ['add', '/commands/docs.add'],
@@ -370,6 +371,6 @@ describe('Enter opens what it did', () => {
     await page.press('Ctrl+K')
     await look(page, typed, 1000)
     await page.press('Enter')
-    expect(decodeURIComponent(at())).toBe(there.startsWith('/l/') ? there : `/l/acme${there}`)
+    expect(decodeURIComponent(at())).toBe(/^\/(l\/|global)/.test(there) ? there : `/l/acme${there}`)
   })
 })

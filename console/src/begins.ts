@@ -34,6 +34,7 @@ const NOTE: Begin = { name: 'New note', hint: 'quick capture', thing: 'note', al
 export const BEGINS: readonly Begin[] = [
   { name: 'New task', path: 'tasks', press: add('New task…'), hint: 'a form', thing: 'task todo', alone: 'todo', also: MAKE },
   NOTE,
+  { name: 'New entry', path: 'schedule', press: add('New entry…'), hint: 'a form', thing: 'entry meeting deadline', also: `${MAKE} schedule calendar appointment event time block` },
   { name: 'New document', path: 'knowledge', press: add('New document'), hint: 'a form', thing: 'document doc', also: `${MAKE} write note page` },
   { name: 'New design', path: 'designs/new', hint: 'its page', thing: 'design', also: `${MAKE} draw` },
   { name: 'New query', path: 'queries', press: add('New query…'), hint: 'a form', thing: 'query', also: `${MAKE} write` },

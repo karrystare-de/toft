@@ -90,8 +90,8 @@ describe('a screen is found', () => {
   it('in Global where Global shows it', () => {
     expect(screensLike('que', null).first.map(({ to }) => to)).toEqual(['/global/scratch'])
     expect(like('trash', null)).toEqual([[], []]) // Global has the screen alone
-    expect(screensLike('glo', 'acme').first.map(({ to }) => to)).toEqual([]) // not built
-    expect(screensLike('glo', 'acme').others.map(({ to }) => to)).toEqual(['/global'])
+    expect(screensLike('glo', 'acme').first.map(({ to }) => to)).toEqual(['/global'])
+    expect(screensLike('glo', 'acme').others).toEqual([])
   })
   it('and each opens its own page', async () => {
     for (const [name, way] of screensLike('go', 'acme').others.entries()) {

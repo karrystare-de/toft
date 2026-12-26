@@ -110,6 +110,8 @@ const SAME: Record<string, string> = {
   'In the text Ctrl+Enter': 'it opens a link, as on a row', 'In the SQL Ctrl+D': 'the browser’s bookmark is no use in a text', 'In the text Ctrl+D': 'as in the SQL',
   'On the board Ctrl+Enter': 'it opens a row in a tab', 'On the board Alt+Enter': 'it opens a row beside', 'On a row Ctrl+Enter': 'the same', 'On a row Alt+Enter': 'the same',
   'On the board Tab': 'a card that is picked up stays with who holds it',
+  'In the week Ctrl+Enter': 'it opens an entry in a tab', 'In the week Alt+Enter': 'it opens an entry beside', 'In the month Ctrl+Enter': 'the same', 'In the month Alt+Enter': 'the same',
+  'In the week Tab': 'an entry that is picked up stays with who holds it',
 }
 /** What a text does with these is what the browser does, there: all of it, and the next one found. */
 const OWN = ['Ctrl+A', 'Ctrl+G', 'F3']

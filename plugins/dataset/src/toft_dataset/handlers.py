@@ -74,6 +74,13 @@ def delta_engine() -> Any:
     return tables
 
 
+def delta_sizes() -> Any:
+    """What tells how large a table was, by its log alone (it imports no deltalake)."""
+    from toft_dataset.types.delta import sizes
+
+    return sizes
+
+
 def duckdb_engine() -> Any:
     """The DuckDB engine, imported when an SQL fetch, a checked write or a merge runs (it
     imports duckdb)."""

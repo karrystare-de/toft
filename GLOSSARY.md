@@ -96,7 +96,8 @@ _Avoid_: workspace, client, org
 
 **Global**:
 The view across personal and every tenant, for what is useful to see together, such as
-schedules and each tenant's metrics. It shows metadata only, never a tenant's content.
+schedules and each tenant's metrics. It shows metadata only, never a tenant's content: of an
+entry, when it is and how long.
 _Avoid_: dashboard, overview, workspace
 
 **Promote**:
@@ -284,6 +285,15 @@ _Avoid_: autosave, temporary copy, unsaved changes
 **Schedule**:
 The calendar of meetings, deadlines, time blocks and task due dates. It never runs anything.
 _Avoid_: scheduler, cron, job
+
+**Entry**:
+A meeting, a deadline or a time block in the schedule. A task's due date shows there and is no entry.
+_Avoid_: event (what a calendar file holds), appointment
+
+**Series**:
+An entry that repeats. One day of it can be changed or removed by itself, and stays so when the
+others change.
+_Avoid_: recurring event, instance
 
 ### Safety
 

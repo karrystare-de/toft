@@ -4,13 +4,13 @@ import { computed } from 'vue'
 import { get, inLevel } from '../api'
 import { countOf, type Counts } from '../counts'
 import { screenIn } from '../goto'
-import { FIRST, GLOBAL, screenAt } from '../screens'
+import { FIRST, screenAt } from '../screens'
 import { midnight } from '../time'
 import AcrossLevels from './AcrossLevels.vue'
+import OpeningPage from './OpeningPage.vue'
 
-const props = defineProps<{ path?: string }>()
-const screen = computed(() => screenAt(props.path || GLOBAL.path) ?? GLOBAL)
-const there = computed(() => (screen.value === GLOBAL ? FIRST : screen.value))
+const props = defineProps<{ path: string }>()
+const there = computed(() => screenAt(props.path))
 
 async function count(level: string, signal: AbortSignal): Promise<string> {
   const { counts } = await get<Counts>(inLevel(level, 'runs', 'counts'), { since: midnight() }, signal)
@@ -24,12 +24,9 @@ async function count(level: string, signal: AbortSignal): Promise<string> {
 </script>
 
 <template>
-  <AcrossLevels :title="screen === GLOBAL ? GLOBAL.label : `${there.label}: pick a level`" :count="count" :to="(level) => screenIn(level, there)">
-    <p v-if="screen === GLOBAL">
-      This screen is not built yet. Global shows counts only, never a
-      tenant's runs or their params. Pick a level to see what it holds.
-    </p>
-    <p v-else>
+  <OpeningPage v-if="!there" lost />
+  <AcrossLevels v-else :title="`${there.label}: pick a level`" :count="count" :to="(level) => screenIn(level, there ?? FIRST)">
+    <p>
       {{ there.label }} belongs to a level. Global shows counts only, never a tenant's runs or
       their params. Pick a level to go on.
     </p>

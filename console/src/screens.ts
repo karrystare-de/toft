@@ -12,6 +12,7 @@ import DocumentPage from './screens/documents/DocumentPage.vue'
 import KnowledgeAcross from './screens/documents/KnowledgeAcross.vue'
 import KnowledgePage from './screens/documents/KnowledgePage.vue'
 import LastDocument from './screens/documents/LastDocument.vue'
+import { EveryLevelPage } from './screens/global/load'
 import GraphAcross from './screens/graph/GraphAcross.vue'
 import GraphPage from './screens/graph/GraphPage.vue'
 import { CapturePage, InboxAcross, InboxPage } from './screens/inbox/load'
@@ -35,6 +36,7 @@ import RunPage from './screens/runs/RunPage.vue'
 import RunsPage from './screens/runs/RunsPage.vue'
 import SessionsPage from './screens/runs/SessionsPage.vue'
 import { RuntimePage, RuntimesAcross, RuntimesPage } from './screens/runtimes/load'
+import { ScheduleAcross, SchedulePage } from './screens/schedule/load'
 import SearchAcross from './screens/search/SearchAcross.vue'
 import SearchPage from './screens/search/SearchPage.vue'
 import BackupsPage from './screens/storage/BackupsPage.vue'
@@ -157,6 +159,20 @@ const INITIATIVES: Screen = {
     { path: 'initiatives/:id', view: InitiativePage, title: 'Initiative' },
   ],
   across: InitiativesAcross,
+}
+
+const SCHEDULE: Screen = {
+  number: 7,
+  label: 'Schedule',
+  path: 'schedule',
+  go: 'C',
+  also: ['calendar', 'meetings', 'week', 'month'],
+  about: 'The week and the month: meetings, deadlines, time blocks, and the tasks that are due.',
+  pages: [
+    { path: 'schedule', view: SchedulePage, title: 'Schedule' },
+    { path: 'schedule/:id', view: SchedulePage, title: 'Schedule' },
+  ],
+  across: ScheduleAcross,
 }
 
 const LIBRARY: Screen = {
@@ -361,10 +377,14 @@ export const STORAGE: Screen = {
   across: StorageAcross,
 }
 
-export const GLOBAL: Screen = later(
-  34, 'Global schedule and metrics', 'global', '0',
-  'The schedule of every level together, tenants as busy only, and their counts.',
-)
+export const GLOBAL: Screen = {
+  number: 34,
+  label: 'Global schedule and metrics',
+  path: 'global',
+  go: '0',
+  about: 'Every level side by side in counts, sizes and times, and nothing of what is in a tenant.',
+  pages: [{ path: 'global', view: EveryLevelPage, title: 'Global' }],
+}
 
 export const GROUPS: Group[] = [
   {
@@ -389,7 +409,7 @@ export const GROUPS: Group[] = [
     open: false,
     screens: [
       TASKS,
-      later(7, 'Schedule', 'schedule', 'C', 'The week and the month, and their entries.'),
+      SCHEDULE,
       INITIATIVES,
     ],
   },

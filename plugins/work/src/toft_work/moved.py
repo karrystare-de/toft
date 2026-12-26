@@ -10,8 +10,8 @@ door: a task that is done or gets another date, a document's new version, a tabl
 written, a pipeline that ran, also one that failed. So does what is done to a subtask of a task
 that belongs, under its own title, though it is no task of the initiative.
 **What doesn't** is upkeep, which is no work on it (`UPKEEP`): a new name or title, tags, a pin,
-putting it away and back, what a `doctor` repaired, a restore, and what came to nothing: a dry run,
-a change that changed nothing, one undone since.
+putting it away and back, a time in the schedule, what a `doctor` repaired, a restore, and what came
+to nothing: a dry run, a change that changed nothing, one undone since.
 
 **Quiet** is counted in the owner's days (`toft_work.clock`): a thing that moved at 23:50 yesterday
 moved one day ago. An active initiative is quiet from the seventh day on; of a paused one nothing is
@@ -38,11 +38,13 @@ MOVES = 7  # how many of the last moves an initiative's page gives
 
 # Whose runs are no work on a thing they change, for `runs.touching`: those of a module that keeps
 # toft's own things in order (`notebook` registers what is in its folder, a connection or a runtime
-# is what the work is done with, and what `inbox` files is said by the runs it calls), those of an
-# operation by its name, and those whose report says that nothing changed (all that is named here is
-# so in it). `tests/test_what_counts.py` has every operation there is.
+# is what the work is done with, what `inbox` files is said by the runs it calls, and a meeting that
+# is put on the calendar or moved there is still to come), those of an operation by its name, and
+# those whose report says that nothing changed (all that is named here is so in it).
+# `tests/test_what_counts.py` has every operation there is.
 _NEVER = (
-    "artifacts", "backup", "inbox", "notebook", "runs", "runtimes", "sessions", "tenant", "vault",
+    "artifacts", "backup", "inbox", "notebook", "runs", "runtimes", "schedule", "sessions",
+    "tenant", "vault",
 )  # fmt: skip
 _UPKEEP = (
     "rename", "undo", "undo_*", "doctor", "restore", "restore_*", "archive", "unarchive", "delete",

@@ -1,0 +1,245 @@
+"""A change that stops between its two catalogs, killed or by Ctrl-C: it is made or it is not, and
+what a kill leaves, `schedule.doctor --repair` ends or takes back. So the schedule is always as it
+is with no kill: as before the change, or as after it."""
+
+from __future__ import annotations
+
+import itertools
+import shutil
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from toft.core.tenant import toft_home
+from toft.dispatch import HandlerContext
+from toft.session import Session
+from toft.testing import act_before, inline_session
+from toft_schedule.catalog import ScheduleCatalog
+from toft_schedule.entries import Entries
+
+from .conftest import MODULES, listed, new, ok, refused, remove, show, update
+from .files import calendar, event, saved
+
+ALL = "2026-12-01..2027-03-31"
+
+
+def shown(s: Session) -> list[tuple[Any, ...]]:
+    return [(one["title"], one["start"], one["end"], one["kind"], one["changed"])
+            for one in listed(s, ALL)]  # fmt: skip
+
+
+def state(s: Session) -> tuple[Any, ...]:
+    """What a person sees of the schedule: each day of each entry, and its links."""
+    lines = shown(s)
+    found = ok(s.dispatch("artifacts.find", status="active", wide=True))["artifacts"]
+    linked = [(one["name"], [link["name"] for link in show(s, one["id"])["links"]])
+              for one in found if one["type"] == "schedule_entry"]  # fmt: skip
+    return lines, sorted(linked), sorted(one["name"] for one in found)
+
+
+@contextmanager
+def at_each_step(monkeypatch: pytest.MonkeyPatch, act: Callable[[], None]) -> Iterator[None]:
+    """Run `act` after each step of a call: one is what may have changed one of the level's two
+    catalogs, a call of another module or a transaction of this one."""
+    dispatch, real = HandlerContext.dispatch, ScheduleCatalog.transaction
+
+    def stepping(*args: Any, **kwargs: Any) -> Any:
+        result = dispatch(*args, **kwargs)
+        act()
+        return result
+
+    @contextmanager
+    def transaction(catalog: ScheduleCatalog) -> Iterator[None]:
+        with real(catalog):
+            yield
+        act()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ScheduleCatalog, "transaction", transaction)
+        patch.setattr(HandlerContext, "dispatch", stepping)
+        yield
+
+
+class Homes:
+    """Copies of the home, as a kill leaves it."""
+
+    def __init__(self, to: Path) -> None:
+        self.to, self.kept, self.seen = to, list[Path](), set[bytes]()
+
+    def keep(self) -> None:
+        """Another one, when what the level's two catalogs hold is no longer as in the last."""
+        folder = toft_home() / "tenants" / "t" / "catalogs"
+        files = [folder / f"{name}.sqlite{end}" for name in ("schedule", "artifacts")
+                 for end in ("", "-wal")]  # fmt: skip
+        held = b"|".join(file.read_bytes() if file.exists() else b"" for file in files)
+        if held not in self.seen:
+            self.seen.add(held)
+            self.kept.append(self.to / str(len(self.kept)))
+            shutil.copytree(toft_home(), self.kept[-1], ignore=shutil.ignore_patterns("*-shm"))
+
+
+@contextmanager
+def session_in(monkeypatch: pytest.MonkeyPatch, home: Path) -> Iterator[Session]:
+    monkeypatch.setenv("TOFT_HOME", str(home))
+    with inline_session(modules=MODULES) as s:
+        yield s
+
+
+def repaired(s: Session, clock: Any) -> tuple[Any, ...]:
+    """The state, once repair has run two minutes later and finds nothing any more."""
+    was, clock.at = clock.at, datetime.now(UTC) + timedelta(minutes=2)
+    ok(s.dispatch("schedule.doctor", repair=True))
+    assert ok(s.dispatch("schedule.doctor"))["findings"] == []
+    clock.at = was
+    return state(s)
+
+
+def series(s: Session) -> str:
+    """A meeting that repeats, with a changed day, a removed one and a link."""
+    new(s, "The plan"), new(s, "The notes")
+    id_ = new(s, "Review", "2026-12-03", repeat="weekly", about=["The plan"])
+    update(s, id_, on="24 Dec", at="10:00", title="Early")
+    remove(s, id_, on="31 Dec")
+    return id_
+
+
+def a_create(s: Session) -> tuple[str, dict[str, Any]]:
+    new(s, "Review")  # one of the same title is there already
+    return "schedule.create", {"title": "Review", "day": "fri", "at": "9", "about": ["Review"]}
+
+
+def a_renaming(s: Session) -> tuple[str, dict[str, Any]]:
+    given = {"title": "Renamed", "at": "16:00", "about": ["The notes"]}
+    return "schedule.update", {"entry": series(s), "every": True, **given}
+
+
+def a_day(s: Session) -> tuple[str, dict[str, Any]]:
+    return "schedule.update", {"entry": series(s), "on": "7 Jan", "title": "New", "at": "16:00"}
+
+
+def a_removal(s: Session) -> tuple[str, dict[str, Any]]:
+    return "schedule.remove", {"entry": series(s), "every": True}
+
+
+def an_import(s: Session) -> tuple[str, dict[str, Any]]:
+    new(s, "Review")
+    times = "DTSTART:20261224T133000Z\nDURATION:PT45M"
+    events = (event(times, title="Review"), event(f"{times}\nRRULE:FREQ=DAILY;COUNT=3", uid="two"))
+    return "schedule.import", {"file": saved(toft_home().parent, calendar(*events))}
+
+
+CHANGES = {
+    "a create": a_create, "a renaming": a_renaming, "a day": a_day, "a removal": a_removal,
+    "an import": an_import,
+}  # fmt: skip
+UNDONE = [(name, undone) for name in CHANGES for undone in (False, True)]
+NAMES = [f"{'the undo of ' if undone else ''}{name}" for name, undone in UNDONE]
+
+
+@pytest.fixture
+def change(request, s) -> tuple[str, dict[str, Any]]:
+    """An operation and its params, for `CHANGES`' name; or the undo of it."""
+    name, undone = request.param
+    operation, params = CHANGES[name](s)
+    if undone:
+        return "schedule.undo", {"run_id": ok(s.dispatch(operation, **params))["undo"]}
+    return operation, params
+
+
+@pytest.mark.parametrize("change", UNDONE, indirect=True, ids=NAMES)
+def test_after_a_kill_at_any_step_repair_ends_the_change_or_takes_it_back(
+    s, monkeypatch, tmp_path, clock, change
+):
+    operation, params = change
+    homes, before = Homes(tmp_path / "kills"), state(s)
+    homes.keep()
+    with at_each_step(monkeypatch, homes.keep):
+        ok(s.dispatch(operation, **params))
+    homes.keep()
+    after = state(s)
+    s.close()
+    assert before != after and len(homes.kept) >= 3
+    ends = []
+    for home in homes.kept:
+        with session_in(monkeypatch, home) as killed:
+            ends.append(repaired(killed, clock))
+    assert [end in (before, after) for end in ends] == [True] * len(ends)
+    assert (ends[0], ends[-1]) == (before, after)
+
+
+@pytest.mark.parametrize("change", UNDONE, indirect=True, ids=NAMES)
+def test_ctrl_c_at_any_step_leaves_the_change_made_or_not(s, monkeypatch, tmp_path, clock, change):
+    """Also just after it was written: then it is made, and no title or link of it is taken away."""
+    operation, params = change
+    homes, before = Homes(tmp_path / "presses"), state(s)
+    homes.keep()
+    s.close()
+    ends, whole = [], []
+    for at in itertools.count(1):
+        home = tmp_path / str(at)
+        shutil.copytree(homes.kept[0], home)
+        steps = itertools.count(1)
+
+        def press(steps=steps, at=at) -> None:
+            if next(steps) == at:
+                raise KeyboardInterrupt
+
+        with session_in(monkeypatch, home) as pressed:
+            try:
+                with at_each_step(monkeypatch, press):
+                    ok(pressed.dispatch(operation, **params))
+            except KeyboardInterrupt:
+                if operation != "schedule.undo":  # the call takes it back itself, with no repair
+                    whole.append(shown(pressed))
+                ends.append(repaired(pressed, clock))
+                continue
+            after = state(pressed)
+            break
+    assert before != after and len(ends) >= 3
+    assert [end in (before, after) for end in ends] == [True] * len(ends)
+    assert ends[0] == before and ends[-1] == after
+    assert all(lines in (before[0], after[0]) for lines in whole)
+
+
+@pytest.mark.parametrize("whole", [True, False], ids=["at its end", "still at it"])
+def test_a_call_that_repair_took_for_a_killed_one_changes_nothing(s, monkeypatch, clock, whole):
+    """It took minutes, and repair ran in another window meanwhile, or runs still: what the call
+    makes would have no title any more."""
+    new(s, "Review")
+    before = state(s)
+
+    def pressed() -> None:
+        raise KeyboardInterrupt
+
+    def meanwhile() -> None:
+        with inline_session(modules=MODULES) as other:
+            if whole:
+                repaired(other, clock)
+                return
+            act_before(monkeypatch, Entries, "unregister", pressed)
+            with pytest.raises(KeyboardInterrupt):
+                repaired(other, clock)
+        clock.on("2026-12-21")
+
+    act_before(monkeypatch, Entries, "marks", meanwhile)
+    refused(s.dispatch("schedule.create", title="Talk", day="fri", at="9"), "ENTRY_BUSY")
+    assert state(s) == before == repaired(s, clock)
+
+
+def test_an_entry_that_was_changed_in_between_is_not_written_over(s, monkeypatch):
+    """Another window moved it between the look and the change."""
+    id_ = new(s, "Review", repeat="weekly")
+
+    def meanwhile() -> None:
+        with inline_session(modules=MODULES) as other:
+            update(other, id_, on="24 Dec", at="10:00")
+
+    act_before(monkeypatch, Entries, "rename", meanwhile)
+    refused(s.dispatch("schedule.update", entry=id_, every=True, title="Grants", at="16:00"),
+            "ENTRY_CHANGED")  # fmt: skip
+    assert [(one["title"], one["at"]) for one in listed(s)] == [("Review", "10:00")]
+    assert ok(s.dispatch("schedule.doctor"))["findings"] == []

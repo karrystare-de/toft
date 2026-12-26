@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from toft.artifacts.away import Away
 from toft.artifacts.catalog import ArtifactCatalog
 from toft.artifacts.changes import HANDLERS as _CHANGES
 from toft.artifacts.doctor import Doctor
@@ -27,7 +28,7 @@ from toft.dispatch.fetch import LAKE_TABLE
 
 HANDLERS = (
     *_OWNERS, *_READS, *_SEARCH, *_GRAPH, *_CHANGES, *_STAGES, *_LINKED, *_MENTIONS, *_UNDO,
-    *_VIEWS, *_DRAFTS, *_WHEREABOUTS, Doctor,
+    *_VIEWS, *_DRAFTS, *_WHEREABOUTS, Away, Doctor,
 )  # fmt: skip
 
 # the field types @last fills: `artifact` (any artifact, by id), `scope` (a scope, project or
@@ -35,14 +36,17 @@ HANDLERS = (
 # `runtime` (a runtime, by name), `lake_table` (a lake table, alias.table), `query` (a saved
 # query, by name), `pipeline` (a saved pipeline, by name), `document` (a document, by id),
 # `library_file` (a file of the library, by id), `preset` (a call kept, by name), `work_task` (a
-# task, by id) and `initiative` (one, by id); `artifacts.recent --of` reads which artifact types a
-# field type takes from the module that lists its names
+# task, by id), `initiative` (one, by id) and `schedule_entry` (one, by id); `artifacts.recent --of`
+# reads which artifact types a field type takes from the module that lists its names
 LAST = frozenset(
     {"artifact", "scope", "project", "profile", "runtime", LAKE_TABLE, "query", "document"}
-    | {"library_file", "pipeline", "preset", "work_task", "initiative"}
+    | {"library_file", "pipeline", "preset", "work_task", "initiative", "schedule_entry"}
 )
-# their names are no key: an archived document's or library file's is free, and tasks share theirs
-BY_ID = frozenset({"artifact", "document", "library_file", "work_task", "initiative"})
+# their names are no key: an archived document's or library file's is free, and tasks and entries
+# share theirs
+BY_ID = frozenset(
+    {"artifact", "document", "library_file", "work_task", "initiative", "schedule_entry"}
+)
 
 
 def last_artifact(dispatch: Callable[..., ExecutionResult], complete: str) -> str:

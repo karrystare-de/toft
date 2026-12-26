@@ -17,6 +17,7 @@ members = [
     "toft-mail",
     "toft-pipeline",
     "toft-query",
+    "toft-schedule",
     "toft-toolkit",
     "toft-transfer",
     "toft-work",
@@ -3236,6 +3237,7 @@ all = [
     { name = "toft-mail", extra = ["ews", "run"] },
     { name = "toft-pipeline", extra = ["run"] },
     { name = "toft-query" },
+    { name = "toft-schedule" },
     { name = "toft-toolkit" },
     { name = "toft-transfer", extra = ["run", "sftp"] },
     { name = "toft-work" },
@@ -3261,6 +3263,7 @@ main = [
     { name = "toft-mail" },
     { name = "toft-pipeline" },
     { name = "toft-query" },
+    { name = "toft-schedule" },
     { name = "toft-toolkit" },
     { name = "toft-transfer" },
     { name = "toft-work" },
@@ -3319,6 +3322,8 @@ requires-dist = [
     { name = "toft-pipeline", extras = ["run"], marker = "extra == 'all'", editable = "plugins/pipeline" },
     { name = "toft-query", marker = "extra == 'main'", editable = "plugins/query" },
     { name = "toft-query", extras = ["run"], marker = "extra == 'all'", editable = "plugins/query" },
+    { name = "toft-schedule", marker = "extra == 'main'", editable = "plugins/schedule" },
+    { name = "toft-schedule", extras = ["run"], marker = "extra == 'all'", editable = "plugins/schedule" },
     { name = "toft-toolkit", marker = "extra == 'main'", editable = "plugins/toolkit" },
     { name = "toft-toolkit", extras = ["run"], marker = "extra == 'all'", editable = "plugins/toolkit" },
     { name = "toft-transfer", marker = "extra == 'main'", editable = "plugins/transfer" },
@@ -3606,6 +3611,18 @@ provides-extras = ["run"]
 name = "toft-query"
 version = "0.1.0"
 source = { editable = "plugins/query" }
+dependencies = [
+    { name = "toft" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "toft", editable = "." }]
+provides-extras = ["run"]
+
+[[package]]
+name = "toft-schedule"
+version = "0.1.0"
+source = { editable = "plugins/schedule" }
 dependencies = [
     { name = "toft" },
 ]

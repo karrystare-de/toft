@@ -25,6 +25,7 @@ import '../src/screens/pipelines/pages'
 import '../src/screens/projects/pages'
 import '../src/screens/queries/pages'
 import '../src/screens/runtimes/pages'
+import '../src/screens/schedule/pages'
 import { forgetCalls as forgetStarted } from '../src/screens/calls/calls'
 import '../src/screens/vault/pages'
 import './selection'
@@ -124,6 +125,9 @@ const NOTHING: Record<string, object> = {
   '/search/columns': { artifacts: [], more: false, left: 0, lost: 0, at: null },
   '/search/closest': { artifacts: [] },
   '/graph': { nodes: [], links: [], counts: [{ filter: 'total', value: null, count: 0 }], more_links: false },
+  '/schedule': { from: '', to: '', zone: 'Europe/Oslo', now: '2026-12-22T16:00+01:00', entries: [], total: 0, tasks: [], clock_changes: [] },
+  '/schedule/plan': { free: { free: [], full: [], hours: '09:00-17:00' }, unplanned: [] },
+  '/schedule/counts': { week: 0 },
   '/settings': { promote_words: [], word_count: 0, changed_at: null, edit: 0, undo: null },
   '/api/tenants': { tenants: [], next: { number: 2, colour: 'blue' } },
   '/promote': { things: [], counts: [], words: 1 },
@@ -131,6 +135,10 @@ const NOTHING: Record<string, object> = {
   '/promote/count': { things: 0 },
   '/changes': { changes: [] },
   '/api/calls': { calls: [] },
+  '/api/global': { at: '2026-12-22T14:00:00.000+00:00', levels: [], trends: [], unread: [] },
+  '/api/global/week': { from: '2026-12-21', to: '2026-12-27', now: '2026-12-22T16:00+01:00', busy: [], unread: [] },
+  '/week': { entries: [] },
+  '/week/free': { free: [], hours: '09:00-17:00', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] },
 }
 
 /** What an answer says of the run that changed something, for Ctrl+Z. */
@@ -241,12 +249,15 @@ export class ShownPage {
   readonly drafts: DraftServer
   /** The files that were sent, in order. */
   readonly sent: SentFile[] = []
+  /** The addresses that a button opened a tab at. happy-dom would ask the network for each. */
+  readonly tabs: string[] = []
 
   constructor(answers: Answers, drafts = new DraftServer()) {
     this.answers = { '/api/start': START, ...answers }
     this.drafts = drafts
     vi.stubGlobal('fetch', (path: string, init?: RequestInit) => this.#answer(path, init))
-    const { sent } = this
+    const { sent, tabs } = this
+    vi.stubGlobal('open', (address: string) => { tabs.push(address); return null })
     const answer = (asked: Asked) => this.#say(asked)
     vi.stubGlobal('XMLHttpRequest', class extends SentFile {
       constructor() {
@@ -275,6 +286,7 @@ export class ShownPage {
     if (answer === undefined && name.endsWith('/sessions')) answer = { sessions: [] }
     if (answer === undefined && name.includes('/made-from/')) answer = { original: null }
     if (answer === undefined && name.includes('/initiatives/of/')) answer = { initiatives: [] }
+    if (answer === undefined && name.startsWith('/api/global/levels/')) answer = NOTHING['/api/global']
     if (answer === undefined) answer = NOTHING[name.replace(/^\/api\/levels\/[^/]+/, '')]
     if (answer === undefined) answer = this.drafts.answer(asked.path, asked.body as object ?? {})
     if (answer === undefined) answer = takenBack(asked)

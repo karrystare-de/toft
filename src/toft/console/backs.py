@@ -458,7 +458,7 @@ def _preset_back(did: Did) -> list[Call]:
 
 
 def _made(did: Did) -> list[Call] | None:
-    """The log of a day, when it was not there."""
+    """The log of a day, or the notes of a meeting, when they were not there."""
     return [("docs.delete", {"doc": did.after().at})] if did.report.get("made") else None
 
 
@@ -505,6 +505,7 @@ BACKS: dict[str, Back] = {
     "docs.library_restore": Back(
         _file, _by("docs.library_delete", "file"), "file", "id", whole=True
     ),
+    "schedule.notes": Back(_document, _made, says="document", whole=True),
     "query.rename": Back(_query, _name_back, "name", "name"),
     "query.save": Back(_query, _query_back, "name", "name"),
     "artifacts.views": Back(_view, _view_back, "name"),

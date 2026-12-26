@@ -37,6 +37,7 @@ Plugin `toft-dataset` (import `toft_dataset`), module `dataset`.
 | `dataset.show` | main | S0 | Show a lake table: version, rows, files, columns, level, artifact, note and contract. |
 | `dataset.stats` | runtime | S0 | Summarize a lake table: each column's type, minimum, maximum, distinct and null counts. |
 | `dataset.tables` | main | S0 | List the lakes' tables: each folder that holds a Delta log, its level and artifact. |
+| `dataset.tally` | main | S0 | Count the lakes' tables and, when asked, how large they were on each day (modules only). |
 | `dataset.whereabouts` | main | S0 | Where the table of an artifact is: there, in the trash, or gone from it. |
 | `dataset.write` | main | S1 | Write rows to a lake table: append, overwrite or merge by key; the first write makes it. |
 

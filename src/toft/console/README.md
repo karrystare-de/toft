@@ -263,6 +263,27 @@ address for good, stop the console and delete `console.json`.
   takes it out, and neither changes the thing itself. **Edit** (`Alt`+`E`) sends only what you changed;
   a day that you empty is none. `Del` archives it, and `Alt`+`W` brings it back. On a task's page and an
   artifact's, **Put it in an initiative…** (`Alt`+`N`) puts the thing in one, in place of the one it was in.
+- **Schedule** (screen 7, `G` then `C`) shows a week or a month (`Alt`+`B`): meetings, deadlines and time
+  blocks, the tasks that are due, and personal's entries, which can only be read in a tenant.
+  - *The line at the top* says what is on now and what comes next, with **Join** (`Alt`+`C`) and
+    **Meeting notes** (`Alt`+`E`): that day's, which are made when there are none. In the week
+    these two are of the entry that has the focus. Join shows the address before you open it, and only
+    your press opens it.
+  - *Press an empty hour,* or **New entry…** (`Alt`+`N`), for a new one; press an entry to change it. The form
+    says below the fields what it read (`Fri 25 Dec 14:30-15:30`), what else is on then, and the next
+    days of one that repeats. What you type is kept, as everywhere.
+  - *To move an entry,* drag it, or press `Space` on it, then the arrows: a quarter of an hour, or a day.
+    `Shift` with them makes it longer or shorter, `Space` or `Enter` sets it down, `Esc` puts it back.
+  - *One that repeats* asks whether you mean that day alone (`Enter`) or **Every one** (`Alt`+`Y`). A day that
+    was changed by itself stays when the others change, and the answer names it. The form lists them
+    under *Days of their own*, each with **Make it like the others**.
+  - *Times are this computer's.* An entry of another time zone says which, and one that lasts through a
+    change of the clocks says so in its box.
+  - *Beside this week and the next ones* stand your **free hours**, each one press from a time block, and what is
+    **due with no time set aside**, with **Find an hour**.
+  - **Import .ics…** (`Alt`+`S`) takes an `.ics` file, picked, dropped or by its path. It shows first
+    what it would add, what is here already and what it leaves out, and why. Nothing here is changed by it, and
+    toft keeps no tie to the calendar.
 - **Tabs, and two pages side by side.** `Alt`+`A` opens the page in a new tab, `Alt`+`J` beside
   itself, and `Alt`+`V` goes to the other side. Each side has its own back, and the keys work on
   the side you are in. The tabs of a level show in that level only. They are in the page's memory:
@@ -363,9 +384,37 @@ address for good, stop the console and delete `console.json`.
   swapped with it in one step, and **Undo** swaps them back, unless either colour
   changed hands again since. The
   tabs that are open follow at once; a change made in a terminal reaches them within half a minute.
+  The list says when each was **last active**: when something was last done in it, whoever did it. A
+  tenant's page says it too, and what the tenant **holds**, which comes a moment later, as counting the
+  files reads every folder of it. Both are the numbers of `toft tenant overview` ([tenants](../tenants/README.md)).
   A tenant's page has its **promote word list**, in the tenant's own level only: any other level has
   how many words there are. When another page or a terminal changed the list while you typed, nothing
   is saved until you say whether to bring that into yours. Global shows the same and changes nothing.
+- **Global schedule and metrics** (screen 34, `Alt`+`0`) has personal and every tenant side by side, the
+  archived ones too, in counts, sizes, days and lengths of time: no name, title or text of what a tenant
+  has is on it, and nothing on it changes a level. It shows
+  - what the files of each take now, what of it is lakes, and how much those grew this month or the last
+    one (`Alt`+`W`). The sizes come one level after the other, as counting reads every folder;
+  - the **hours** of that month in meetings and in time blocks, up to now;
+  - what each holds: when it was made and last active, its documents, tasks, projects, lake tables and
+    runtimes. A level's name leads to it;
+  - the **week** over all levels but the archived ones: personal's entries with their titles, a tenant's as
+    its name and a length, each in its level's colour. Over it stands what overlaps. `Alt`+`P` and
+    `Alt`+`F` go a week back and on, `Alt`+`O` to this one. A day's name opens that day as a list, with what
+    each entry overlaps and which half hours are free, and `Alt`+`B` goes back to the week. A tenant's entry
+    leads to that tenant's schedule: which one it is, only the tenant knows. When a level's entries can't
+    all be read the page says so, and says no hour to be free;
+  - **trends** of the last nine weeks or fifteen days (`Alt`+`Y`): runs, tasks, documents, lakes or hours
+    (`Alt`+`K`), as bars on one scale for all levels, over the numbers that they are drawn from. `–` is
+    before a level was made or after it was archived, `?` is what can't be read now, and `≥` a job time
+    without the jobs that were killed or still run: nobody knows how long they worked.
+
+  What you picked is in the address. The numbers are those of `toft tenant overview`, and the tenants' part
+  of the week that of `toft tenant week` ([tenants](../tenants/README.md)): each level counts its own,
+  nothing of it is kept, and opening the page records no run. What can't be read is said at the top with
+  what helps, and what only another program holds up is asked for again after 15 seconds. While `TOFT_TENANT`
+  is set to a tenant, that one and Personal's numbers are all there is, and Personal's entries are not in
+  the week: the page says so.
 - **Promote** (screen 31) takes what you wrote in a tenant to personal, as copies. Tick documents,
   queries, pipelines, presets and projects, and **Scan them** (`Alt`+`S`): that is a dry run, and each
   thing shows what gives the tenant away, beside its text. Put something else in its place, edit the
@@ -896,7 +945,7 @@ address for good, stop the console and delete `console.json`.
     **Undoing…**; a press meanwhile waits its turn. It also waits for what a page is still saving, but
     not for a file that is being sent nor for a call that a form started and that still runs.
   - *After the console was started again* it still undoes what toft itself keeps: changes of artifacts,
-    tasks, initiatives and designs, a project started from a design, a daily log's carried lines, promote
+    tasks, initiatives, designs and the schedule, a project started from a design, a daily log's carried lines, promote
     words, and what went to the trash.
     The others (a document's title or place, a query's name or text, a saved view, a note, a contract, a preset,
     a tenant that was archived or got another colour, a backup) it names, and says that they can't be undone.
@@ -1197,7 +1246,10 @@ again is in `test_trash_screen.py`). A refusal that no further try gets past goe
 other, such as `CATALOG_BUSY`, the next press tries the same change again.
 
 A route with `of="tenants"` is of no level: it is asked at `/api/<path>`, and the tenant commands
-answer it (`screens/tenants.py`). What it `do`es is in the history of the tenant that it names.
+answer it (`screens/tenants.py`). What it `do`es is in the history of the tenant that it names. One
+that is `apart=True` too reads every level, or the `{level}` of its path (`screens/everywhere.py`): it
+gets tenant commands of its own (`Levels.across`), as each request of any page asks the others which
+levels there are.
 
 A route whose requests carry a long text says how long, `body=` in bytes; any other is refused past
 1 MiB before it is read. A `GET` whose answer the page sends back, as an editor does, is
@@ -1264,11 +1316,14 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 
 | Request | Operation |
 | --- | --- |
-| `GET /api/start` | `tenant.list`: the levels with their numbers and colours, and the one to open at; which toft it is (`version`, and `built` of its page), what a page knows this console again by, and why it is not at its usual address |
+| `GET /api/start` | `tenant.list`: the levels with their numbers and colours, the one to open at, and the tenant that `TOFT_TENANT` holds the console to (`held_to`); which toft it is (`version`, and `built` of its page), what a page knows this console again by, and why it is not at its usual address |
 | `GET /api/tenants` | `tenant.list`: every tenant and personal, with how many promote words each has; and the number and colour that the `next` one gets, by the rule that `tenant.create` has |
 | `POST /api/tenants`, `GET /api/tenants/command` | `tenant.create`; none: the same as a command |
 | `POST /api/tenants/NAME/archive`, `…/unarchive` | `tenant.archive`, `tenant.unarchive` |
 | `POST /api/tenants/NAME/colour` | `tenant.set_colour`: the colour it had (`was`), and the tenant that has it now (`swapped_with`) |
+| `GET /api/global`, `GET /api/global/levels/LEVEL` | `tenant.overview`, by week, day and month: the numbers of every level; one level's again, with what its files take and how much its lakes grew |
+| `GET /api/global/week` | `tenant.week`: when each tenant's entries are in the week of `day`, without personal's |
+| `GET /api/levels/personal/week`, `…/week/free` | `schedule.list` and `schedule.free` of personal, for the same page: its entries in full, and its free half hours. Any other level is refused (`ONLY_PERSONAL`) |
 | `GET /api/levels/LEVEL/goes-on` | `runs.counts`, `sessions.waiting_jobs`: what archiving it leaves to go on |
 | `GET /api/levels/LEVEL/settings` | `tenant.settings`, of that level alone: the only answer with the promote word list |
 | `POST …/settings/words` | `tenant.set_promote_words`, for the list as the page showed it (`base`). It names the words it took away |
@@ -1331,6 +1386,13 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/initiatives/names` | `work.initiative_names`: the level's, and personal's beside them, to pick one |
 | `GET …/initiatives/ID`, `…/initiatives/of/ID` | `work.initiative_show`; `work.initiatives_of` a task, an artifact or a run |
 | `POST …/initiatives/ID/status`, `…/link`, `…/unlink` | `work.initiative_set_status`, `work.initiative_link` (`instead`: out of the others), `work.initiative_unlink` |
+| `GET …/schedule` | `schedule.list`: the entries of the days `when` names, personal's beside them, the tasks due then and the clock changes |
+| `GET …/schedule/counts` | `schedule.list` of this week, for Global: only how many |
+| `GET …/schedule/plan`, `…/schedule/free` | `schedule.free` and `schedule.unplanned`; `schedule.free` alone |
+| `GET …/schedule/ID` | `schedule.show`; `on`: one day of it. Personal's is `personal:ID` |
+| `POST …/schedule/read` | `schedule.read`: when it is, by what is typed in the form so far. No run |
+| `POST …/schedule/create`, `…/schedule/ID/WHAT` | `schedule.create`; `update` and `remove` (`on` or `every`, and `seen`), `put-back`, `notes`: the operation of `schedule` |
+| `POST …/schedule/import`, `…/schedule/sent` | `schedule.import`, of a path that was typed; `schedule.import_sent`, of the file the request brings, which toft doesn't keep; each with its dry run |
 | `GET …/documents`, `…/documents/words` | `docs.list`; `docs.kinds` and `docs.settings` |
 | `GET …/documents/ID` | `docs.show`; with `unless_edit=N`, no text while it is still that one |
 | `GET …/documents/ID/versions`, `…/diff` | `docs.versions`, `docs.diff` |

@@ -18,11 +18,14 @@ from toft.core.personal import PERSONAL
 from toft.core.tenant import TenantColour, toft_home
 from toft.dispatch import Handler, HandlerContext, Outcome, Request, refuse_unless_caller
 from toft.tenants import marks, service, settings
+from toft.tenants.base import TenantCommand
 from toft.tenants.configs import TenantConfig
+from toft.tenants.overview import Overview
 from toft.tenants.picked import WHAT_QUALIFIES
 from toft.tenants.promote import Promote
 from toft.tenants.reported import FINDINGS, NOTES, THINGS
 from toft.tenants.use_here import MadeFrom, PersonalThings, UseHere
+from toft.tenants.week import Week
 from toft.tenants.written import KINDS
 
 # what archiving warns of
@@ -158,20 +161,8 @@ class PromoteParams(Params):
     )
 
 
-class _TenantHandler(Handler):
-    module = "tenant"
-    needs_tenant = False
+class _TenantHandler(TenantCommand):
     params_cls = NameParams
-
-    def on_init(self, context: HandlerContext) -> None:
-        if context.tenant is not None:
-            raise HandlerError(
-                ErrorCategory.PERMISSION,
-                "TENANT_COMMAND_IN_TENANT",
-                f"{self.name} runs only without a tenant",
-                "The tenant commands work on every tenant, so a session in one cannot run them. "
-                "Run them on their own: toft tenant list (or a Dispatcher opened with no tenant).",
-            )
 
 
 class Create(_TenantHandler):
@@ -515,6 +506,8 @@ class RestoreSettings(_SettingsHandler):
 HANDLERS = (
     Create,
     ListTenants,
+    Overview,
+    Week,
     Show,
     Archive,
     Unarchive,
