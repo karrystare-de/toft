@@ -56,11 +56,12 @@ class Download(DatasetHandler):
         refuse_other_format(p.to_name, p.format, writes=FORMATS)
         folder = fill_dir_template(p.to_dir, run_id=request.run_id, now=now)
         check_folder(folder, "to_dir")
+        path = path_in_folder(folder, name)
+        self.context.mark_names(path)
         fmt = row_format(p.format, options_for_writing(p, p.format))
         source, ask = source_of(p), Locating(self.context)
         level = source.planned_level(ask)
         source.plan(ask)  # a table that is not there is said before anything is made
-        path = path_in_folder(folder, name)
         target = {
             "scope": p.to_scope,
             "path": path,

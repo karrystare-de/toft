@@ -1731,7 +1731,8 @@ after it.
 - **Params are sanitized** before storing: secret fields and every bind value are dropped,
   and an `unrecorded` field (a batch's names) is kept as how many it holds. A bind that is a
   constant of a saved document is no secret: a handler says so (`mark_open`), and only the
-  param itself stays dropped *(call, ticket 103 review)*.
+  param itself stays dropped *(call, ticket 103 review)*. A value a call gives only to a child it
+  plans is a secret of the call as well, in main, in a job's record and in the runtime.
 - **History keys.** A handler names report keys that run history keeps (`history_keys`). A
   runtime call also keeps `runtime`, `installed` and `ticket_id`, never the ticket.
 - **A log per run *(owner)*.** What a call writes to stderr (progress, warnings, a worker's
@@ -2346,14 +2347,15 @@ How matching works:
   (`same_name_key`), so `out\a.csv`, `out/./a.csv` and `out/a.csv` are one file, and so are
   `é` written as one character and as `e` and a combining mark *(ticket 18 review)*.
 - **A value of the call in a file's name** *(ticket 122's review)*. The files of a folder grant
-  that the plan can name are in the grant (`DeferredGrant.files`), and the runtime sends such a
-  path as it is; of any other file it scrubs the name and keeps the folder, and of where a file is
-  staged it keeps the call's temp folder and the name `Delivery` gave it, which no other download
-  of the job uses. So a day's rows, bound by that day, are written to `orders_{date}.csv`, and main
-  never has to tell `a-1.csv` from `a-2.csv` by what a scrubber left of them. A name only the job knew that held a value is
-  `VALUE_IN_FILE_NAME` (INVALID_INPUT; the hint: give a `to_name`): main neither guesses the file
-  nor receives the value. Run history keeps none of a path that holds one, as the rest of it would
-  say which value it was.
+  that the plan can name are in the grant (`DeferredGrant.files`), a kit's outputs too, and the
+  runtime sends such a path as it is; of any other file it scrubs the name and keeps the folder,
+  and of where a file is staged it keeps the call's temp folder and the name `Delivery` gave it,
+  which no other `Delivery` of the job uses. So a day's rows, bound by that day, are written to
+  `orders_{date}.csv`, and main never has to tell `a-1.csv` from `a-2.csv` by what a scrubber left
+  of them. A name only the job knew that held a value is `VALUE_IN_FILE_NAME` (INVALID_INPUT; the
+  hint: give a `to_name`): main neither guesses the file nor receives the value. No run of the
+  call keeps a path that holds one, or a part of it, as the rest would say which value it was:
+  what asks about the name and what refuses it no more than what writes it (`mark_names`).
 - **Each deferred grant allows one write.** A second write that matches only a used grant is
   `NOT_GRANTED`, and the hint says the grant was already used: plan one `defer` per write. A
   folder grant allows one write per file path; a second write of a file the call already

@@ -19,7 +19,7 @@ from toft.core.ids import new_id
 from toft.dispatch.downloads import part_name
 from toft.dispatch.grants import Grants
 from toft.dispatch.handler import Handler
-from toft.testing import act_as_looked_up
+from toft.testing import LINK_KINDS, act_as_looked_up, folder_link
 
 WRITE = "storage.write_file"
 
@@ -316,15 +316,15 @@ def test_main_s_own_words_in_where_a_file_is_staged(make_ticket, tmp_path):
     temp = tmp_path / "temp"
     temp.mkdir()
     ticket = make_ticket("dl.get", temp=temp, deferred=(KNOWN,))
-    grants, run = Grants.from_ticket(ticket), new_id()  # the download's: a child of the job's
-    top, own = f"{temp.resolve()}{os.sep}", part_name(ticket.run_id, run, 12)
+    grants, delivery = Grants.from_ticket(ticket), new_id()
+    top, own = f"{temp.resolve()}{os.sep}", part_name(ticket.run_id, delivery, 12)
     for staged, words in {
         f"{top}{own}": f"{top}{own}",
         f"{top}b.csv": top,
         f"{top}download-1.part": top,
         f"{top}{own}.csv": top,
         f"{top}{own.replace('.part', '-part')}": top,
-        f"{top}{part_name(new_id(), run, 12)}": top,  # another job's
+        f"{top}{part_name(new_id(), delivery, 12)}": top,  # another job's
         f"{top}{part_name(ticket.run_id, 'pw123', 12)}": top,
         f"{top}{own.replace('-12.', '-pw123.')}": top,
         f"{top}{os.path.join('x', own)}": top,
@@ -333,6 +333,20 @@ def test_main_s_own_words_in_where_a_file_is_staged(make_ticket, tmp_path):
     }.items():
         effect = Effect(Call("dl", WRITE, write("out/x", staged=staged)), grant=0)
         assert grants.own_words(effect)["staged"] == words, staged
+
+
+@pytest.mark.parametrize("kind", LINK_KINDS)
+def test_main_knows_the_temp_folder_however_its_place_is_written(make_ticket, tmp_path, kind):
+    """The ticket's way goes through a link in a home that is behind one, and `Delivery` sends the
+    system's."""
+    (tmp_path / "real").mkdir()
+    folder_link(tmp_path / "link", tmp_path / "real", kind)
+    ticket = make_ticket("dl.get", temp=tmp_path / "link", deferred=(KNOWN,))
+    grants, own = Grants.from_ticket(ticket), part_name(ticket.run_id, new_id(), 1)
+    for folder in (tmp_path / "link", (tmp_path / "real").resolve()):
+        staged = f"{folder}{os.sep}{own}"
+        effect = Effect(Call("dl", WRITE, write("out/x", staged=staged)), grant=0)
+        assert grants.own_words(effect)["staged"] == staged, folder
 
 
 def test_main_knows_its_own_name_of_a_file_under_whichever_grant_of_the_folder(make_ticket):

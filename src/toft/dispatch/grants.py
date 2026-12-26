@@ -105,12 +105,13 @@ def file_key(path: Any, folder: str) -> str | None:
 
 @dataclass(frozen=True)
 class TicketCall:
-    """The one top-level call a runtime runs: its ticket's run id, operation and the caller
-    main had."""
+    """The one top-level call a runtime runs: its ticket's run id, operation, the caller main
+    had, and the calls main planned that it may make itself."""
 
     run_id: str
     operation: str
     caller: str | None
+    children: tuple[Call, ...] = field(default=(), repr=False)
 
 
 class CallRules(Protocol):
@@ -251,7 +252,7 @@ class Grants:
 
     @property
     def ticket_call(self) -> TicketCall:
-        return TicketCall(self.run_id, self.operation, self.caller)
+        return TicketCall(self.run_id, self.operation, self.caller, tuple(self.children.values()))
 
     def unknown(self, caller: str | None, operation: str) -> HandlerError:
         """A runtime has only what the ticket needs: an operation with no handler is

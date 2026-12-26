@@ -403,11 +403,19 @@ pool.submit(contextvars.copy_context().run, work)
 `context.mark_secret(value)` adds a secret the handler resolved, one no param held, to its
 call's redaction set: the call's log, its runs' errors and the text in their params are
 redacted of it, as of a secret param. The vault marks each secret it resolves, so a caller
-that prints or raises it leaves no trace of it.
+that prints or raises it leaves no trace of it. What a call plans to give a child
+(`planner.child(..., binds={"day": day})`) is a secret of the call from then on, as the child's own
+secret param is, and a child's child's too: nobody needs to mark it.
 
 `context.mark_open(*values)` says the opposite of values it gives its children as binds: the owner
 wrote them down where toft keeps them (a constant of a saved pipeline), so nothing is redacted for
-them. A value the call was given itself, or that was marked secret, stays one.
+them. A value the call was given itself, or that was marked secret, stays one. `planner.mark_open`
+says it in a plan, before the children are planned with them or after.
+
+`context.mark_names(*names)`, and `planner.mark_names` in a plan, name files and folders. One that
+holds a secret of the call is kept in no history or log at all, for what is left of it would say
+which value it was (see "A file's name"). Call it before the name is asked about or written.
+`download_targets` and the writes of a job do so themselves.
 
 `context.dispatch_for(module, operation, value=None, check=True, **params)` dispatches a
 child as another module: `request.caller` is `module`. It is for the module that provides
@@ -503,7 +511,8 @@ hook may use:
 | `planner.use_runtime(name, made_for=None, takes_over=None, exact=False)` | The call must run in this runtime. Without `made_for` it is one somebody made, which must hold every feature. With it (`pipeline:<id>`) it is that pipeline's alone: found by `made_for` whatever it is called, or made as `name`; when there is none, the one made for `takes_over` (`draft:<name>`: it was dry run before it was saved) becomes it. `exact`: features the call does not need go from it, when no other call uses it. |
 | `planner.resolve_source(params)` | Checks a `FileSource` and asks storage for its file now (`storage.path`), so a scope's rules refuse it before any runtime starts. See "Files: sources and targets". |
 | `planner.stage(path)` | Copies an outside file into the call's temp scope now. |
-| `planner.download_targets(params, classification=..., sources=(), level_from=None)` | Grants one `storage.write_file` per file under a `FileTarget`'s folder. |
+| `planner.download_targets(params, classification=..., sources=(), names=(), level_from=None)` | Grants one `storage.write_file` per file under a `FileTarget`'s folder. `sources` are what the source calls the files, `names` what they are called in the folder, when the plan names them itself (a kit's outputs). |
+| `planner.mark_open(*values)`, `planner.mark_names(*names)` | As the context's: values that are no secret, and names no history keeps a part of. |
 | `planner.fetch_targets(params, classification=None, level_from=None)` | Plans `fetch_all(to=)`'s `dataset.write` child, with the rows' planned level and what set it. |
 
 Those verbs are all a hook can do. It can read `planner.module` (the module it plans as),
@@ -857,21 +866,26 @@ kept in no run history of main's either.
 **A file's name** under a folder grant is main's word or the job's, and only the job's is scrubbed
 (`Grants.own_words`):
 
-- A file the plan named (`download_targets(sources=...)`, or a `to_name` that needs nothing of the
-  source's name) goes to main under its whole path, letter for letter the one in the grant. So
+- A file the plan named (`download_targets` with `sources` or `names`, or a `to_name` that needs
+  nothing of the source's name) goes to main under its whole path, letter for letter the one in the grant. So
   the rows of today, bound by today's date, are written to `orders_{date}.csv`, and `a-1.csv` and
   `a-2.csv` of a call given `1` and `2` are never one text, which main would have to tell apart.
 - Of any other file only the granted folder stays, and the name behind it is scrubbed. One that
   held a value is `VALUE_IN_FILE_NAME`: main can't say which file it is, and doesn't receive the
-  value. The file was read and isn't kept; the hint says to give it a `to_name`.
+  value. The file is made by then and isn't kept; the hint says to name it with a `to_name`.
 - Of where a file is staged the call's temp folder stays, and the name `Delivery.staging()` gives
-  it (`part_name`: the ticket's run, which no source knows, the download's own, and a number).
+  it (`part_name`: the ticket's run, which no source knows, an id of the `Delivery`'s own, and a
+  number).
   A plugin that stages one under another name (`staging_file`) has that scrubbed too, with the
   same refusal if a value was in it.
 
 A value that begins in main's words and ends in the job's is taken out whole. In main, a path a
-value stands in is kept in no history or log, whole: `orders_<redacted>.csv` beside a `to_name` of
-`orders_{date}.csv` would say which value it was. The call's own `files` say where each file is.
+value stands in is kept in no history or log, not in part either: `orders_<redacted>.csv` beside a
+`to_name` of `orders_{date}.csv` would say which value it was. That holds for each run of the call
+(the plan's `storage.path`, the write) and for what a refusal says (`FILE_EXISTS`), and for the
+folder too (`mark_names`). What the call returns has the names, in its `files` and its errors. One
+name stays in part: a name only the job knew, in what the job itself says of it, which reaches
+main scrubbed as all it sends.
 
 Back in main, `apply_result(context, ticket, result)` takes the envelope against the ticket
 main planned, and trusts nothing else:
@@ -1268,9 +1282,9 @@ since a plan reads the profile's secret before the operation's `plan()` runs.
   storage's (`check_folder`, by `relative_parts`: `/` or `\` between names, each name
   composed): one that leaves a scope (`..`, a drive, a leading `/`) is `INVALID_PARAMS`, one
   with a name Windows would refuse or change `INVALID_NAME`. A dry run grants nothing. It
-  returns the folder. `sources` are the source's names of the files, when the plan knows them: give
-  it every one it can, for a value of the call may stand in no other file's name (the grant's
-  `files`). Given `level_from` (`profile erp`), a level the scope does not take is
+  returns the folder. `sources` are the source's names of the files, when the plan knows them, and
+  `names` the files' own under `to_dir`, when the plan makes them: give it every one it can, for a
+  value of the call may stand in no other file's name (the grant's `files`). Given `level_from` (`profile erp`), a level the scope does not take is
   `CLASSIFICATION_BLOCKED` now, before anything is read, and the hint names it. In a shortcut
   (`to_scope` is `planner.call_scope`) nothing is asked or granted: the file stays where it is.
 - `planner.fetch_targets(params)` turns `fetch_all`'s `to=` into a `dataset.write` child
@@ -1279,7 +1293,7 @@ since a plan reads the profile's secret before the operation's `plan()` runs.
 In the runtime a download makes one `Delivery(context, request, classification=level)`:
 (its params are a `DownloadInto`, `FileTarget` and `allow_classification`).
 `delivery.staging()` is where the next file is written, in the temp scope, under a name no other
-download of the job uses (all of a job's files wait there until it ends), and
+`Delivery` of the job uses (all of a job's files wait there until it ends), and
 `delivery.put(staged, source_name)` moves it into place with
 `storage.write_file(scope=to_scope, path=planned_path(...), staged=..., if_exists=...,
 classification=..., allow_classification=..., source_name=<the remote name>)`: only `path`,

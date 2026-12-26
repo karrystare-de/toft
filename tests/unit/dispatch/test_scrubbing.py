@@ -144,6 +144,7 @@ def test_the_file_of_a_folder_grant_is_the_job_s_own_word(make_ticket):
         # a value that begins in main's words and ends in the job's: nothing of it stays
         ("sales/code.csv", "sales/", ["sales/code"], f"{GONE}.csv"),
         ("sales/code.csv", "sales/", ["sales/code", "code"], f"{GONE}.csv"),
+        ("sales/code.csv", "sales/", ["sales", "s/co"], f"{GONE}de.csv"),  # not the first of them
         # one that ends where main's words do is all main's
         ("sales/code.csv", "sales/", ["sales/"], "sales/code.csv"),
     ],
@@ -357,3 +358,10 @@ def test_a_value_that_is_no_secret_hides_nothing_unless_the_call_was_given_it(ma
     assert run.outcome.report["said"] == f"{GONE if given else 'sales'} in 2026, and {GONE}"
     # how a call was given it is a bind's own rule, and history keeps none
     assert {record["params"]["binds"] for record in run.child_runs} == {GONE}
+
+
+def test_what_a_planned_child_was_to_be_given_is_a_secret_though_it_never_ran(make_ticket):
+    """A plan's refusal of it, say, may hold the value, and the call tells that one on."""
+    child = Call("probe", "probe.read", {"name": "a", "binds": {"w": "hidden"}})
+    run = work(make_ticket, lambda context: {"said": "not hidden"}, children=(child,))
+    assert run.outcome.report["said"] == f"not {GONE}"

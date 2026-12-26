@@ -35,7 +35,7 @@ import codecs
 import dataclasses
 import json
 import logging
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from importlib.metadata import version
@@ -45,7 +45,7 @@ from typing import IO, Any, Self
 from toft.contracts import DeferredGrant, ExecutionResult, RuntimeResult, Ticket
 from toft.contracts.schema import refuse_other_version
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.params import Params, parse, secret_values
+from toft.core.params import Params, secret_values
 from toft.core.paths import while_held
 from toft.core.redact import Scrubber
 from toft.core.scoped_paths import ScopedPath
@@ -53,10 +53,11 @@ from toft.dispatch.apply import Progress, apply_result
 from toft.dispatch.dispatcher import FinishedJob
 from toft.dispatch.executor import RuntimeCall
 from toft.dispatch.handler import Handler, HandlerContext, Outcome, Placement
+from toft.dispatch.planner import secrets_of
 from toft.dispatch.progress import read_progress
 from toft.dispatch.runlog import Capture, RunLog
 from toft.dispatch.values import temp_scope
-from toft.dispatch.wire import fields_from_json, to_json
+from toft.dispatch.wire import to_json
 
 GRANTS_VERSION = 1
 LOG_CHUNK = 64 * 1024  # how much of a job's log a session reads at a time
@@ -248,7 +249,8 @@ class JobGrants:
 def grants_for(context: HandlerContext, ticket: Ticket, call: RuntimeCall) -> JobGrants:
     """`job_grants` for a call `context`'s Dispatcher plans."""
     at_end = call.ending.params if call.ending is not None else None
-    return job_grants(ticket, call.request.params, context.dispatcher.handler_for, at_end)
+    d = context.dispatcher
+    return job_grants(ticket, call.request.params, d.handler_for, at_end, met=d.secrets_of(context))
 
 
 def job_grants(
@@ -256,10 +258,13 @@ def job_grants(
     params: Params,
     handler_for: Callable[[str], type[Handler]],
     at_end: Mapping[str, Any] | None = None,
+    *,
+    met: Collection[str] = (),
 ) -> JobGrants:
     """The grant record's grants for `ticket`, whose call has `params` (`handler_for`: the
-    Dispatcher's, which names each deferred write's handler; `at_end`: `Ending.params`)."""
-    scrubber = Scrubber(_secrets(ticket, params))
+    Dispatcher's, which names each deferred write's handler; `at_end`: `Ending.params`; `met`:
+    every secret the call met in main, those of the calls it was planned to make too)."""
+    scrubber = Scrubber(_secrets(ticket, params).union(met))
     tied = any(_holds_secret(handler_for, g, scrubber) for g in ticket.deferred)
     told = None if at_end is None else to_json(at_end, "what a job's end is told with")
     if told is not None and _says_a_secret(told, scrubber):
@@ -340,12 +345,9 @@ def _holds_secret(
     if any(scrubber.scrub(file) != file for file in grant.files):
         return True
     try:
-        cls = handler_for(call.operation)
-        raw = fields_from_json(cls.params_cls, dict(call.params))
-        params = parse(cls.params_cls, raw, caller=call.module)  # as its child dispatch
+        return any(secrets_of(call, handler_for(call.operation).params_cls))
     except HandlerError:
         return True
-    return any(secret_values(params))
 
 
 def _says_a_secret(value: Mapping[str, Any], scrubber: Scrubber) -> bool:

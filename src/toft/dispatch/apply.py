@@ -84,7 +84,7 @@ def apply_result(
     artifacts = list(ran.artifacts)
     grants = Grants.from_ticket(ticket)
     effects = [_planned(context, grants, effect) for effect in result.effects]
-    context.dispatcher.mark_names(context, _file_names(effects))
+    context.mark_names(*_file_names(effects))
     status = ran.status
     for place, effect in enumerate(effects):
         before = progress.applied.get(place) if progress else None
@@ -162,16 +162,18 @@ def _refuse_scrubbed_file(call: Call) -> None:
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "VALUE_IN_FILE_NAME",
-            f"the file `{path}` was read and is not kept: a value the call was given, or a secret "
-            f"it used, stands in the name its source gave it ({REDACTED} is in its place here)",
+            f"the file `{path}` is made and is not kept: a value the call was given, or a secret "
+            f"it used, stands in its name, which only the job knew ({REDACTED} is in its place "
+            "here)",
             "Name the file yourself, in a call that brings it alone: --to-name orders.csv "
-            "(to_name='orders.csv').",
+            "(to_name='orders.csv'), with no {name} or {stem} in it. If the call did so, report "
+            "it: the plugin's plan knew the name and did not say so.",
         )
     if holds_mark(staged):
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "VALUE_IN_FILE_NAME",
-            f"the file `{path}` was read and is not kept: a value the call was given, or a secret "
+            f"the file `{path}` is made and is not kept: a value the call was given, or a secret "
             "it used, stands in the name it had before it was moved into its scope",
             "Run the call again. If it repeats, the plugin names that file after what it reads: "
             "report it, as `Delivery.staging()` gives it a name that holds nothing of that.",
