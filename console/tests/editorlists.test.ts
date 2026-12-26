@@ -205,10 +205,17 @@ describe('Ctrl+B and Ctrl+I pressed twice', () => {
     expect(again(4, 8, 'Ctrl+B')).toBe('one **«two.»**Three')
     expect(again(4, 12, 'Ctrl+B')).toBe('one «two.»Three') // with its signs picked
   })
-  it('leave a sign that is a letter', () => {
-    const view = opened('2 \\*«3»\\* 4')
+  it.each([['2 \\*«3»\\* 4', '2 \\**«3»*\\* 4'], ['2 \\*«3»* 4', '2 \\**«3»** 4']])('leave a sign that is a letter: %s', (before, after) => {
+    const view = opened(before)
     pressIn(view, 'Ctrl+I')
-    expect(now(view)).toBe('2 \\**«3»*\\* 4')
+    expect(now(view)).toBe(after)
+  })
+  it('take back nothing of a text that has changed since', () => {
+    const view = opened('one «two» three')
+    pressIn(view, 'Ctrl+B')
+    view.dispatch({ changes: { from: view.state.doc.length, insert: ' four' } })
+    pressIn(view, 'Ctrl+B')
+    expect(now(view)).toBe('one «two» three four')
   })
   it('leave any words as they were, at once and later', () => {
     let seed = 58

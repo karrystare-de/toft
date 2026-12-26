@@ -174,6 +174,7 @@ describe('a range from Excel', () => {
     ['blanks before it', row('<span style="mso-spacerun:yes">\u00a0\u00a0 </span>007'), '   007\r\n', '   007'],
     ['several lines, for which Excel writes quotes', row('SELECT "a"<br>\r\n<span style="mso-spacerun:yes">\u00a0\u00a0\u00a0 </span>FROM b'), '"SELECT ""a""\n    FROM b"\r\n', 'SELECT "a"\n    FROM b'],
     ['quotes of its own', row('"a"'), '"a"\r\n', '"a"'], ['quotes of its own around lines', row('"a<br>b"'), '"""a\nb"""\r\n', '"a\nb"'],
+    ['quotes of a page, which writes none', row('"Hello,<br>it failed"'), '"Hello,\nit failed"', '"Hello,\nit failed"'],
     ['the layout of a mail', '<tr><td><p>Hello,</p><p>it failed:</p><pre>ORA-00942\n  at line 3</pre></td></tr>', 'Hello,\n\nit failed:\n\nORA-00942\n  at line 3', 'Hello,\n\nit failed:\n\nORA-00942\n  at line 3'],
   ])('of one cell alone is its text, with none of what stands around it for a table: %s', (_what, cell, words, want) => {
     const view = opened('x ¦y')
@@ -206,7 +207,7 @@ describe('a range from Excel', () => {
     ['cells made into one', row('<td colspan=2 rowspan=2>a</td>', 'b') + row('c') + row('d', 'e', 'f'), '| a |  | b |\n| --- | --- | --- |\n|  |  | c |\n| d | e | f |'],
     ['a text that Excel writes over several lines', row('one\r\n  two<span style="mso-spacerun:yes">\u00a0\u00a0 </span>three', '1\u00a0200'), '| one two   three | 1\u00a0200 |'],
     ['words in blocks of their own', row('Hello,<div>it</div> failed:<ul><li>one</li><li><p>two</p></li></ul>three', '<p>a<br></p>\r\n<p>b</p>'), '| Hello,<br>it<br>failed:<br>one<br>two<br>three | a<br>b |'],
-    ['blanks that count', row('a<br>\r\n  <span style="mso-spacerun:yes">\u00a0\u00a0 </span>b', 'x\u00a0\u00a0y', ' z '), '| a<br>   b | x  y | z |'], ['blanks of a page that is laid out in lines', '<tr><td style="white-space: pre-wrap">a b</td><td>c\r\n   d</td></tr>', '| a b | c d |'],
+    ['blanks that count', row('a<br>\r\n  <span style="mso-spacerun:yes">\u00a0\u00a0 </span>b', 'x\u00a0\u00a0y', ' z ', 'p<span style="mso-spacerun:yes">   </span>q'), '| a<br>   b | x  y | z | p   q |'], ['blanks of a page that is laid out in lines', '<tr><td style="white-space: pre-wrap">a b</td><td>c\r\n   d</td></tr>', '| a b | c d |'],
     ['signs of HTML', row('&lt;b&gt; &amp;amp;', '<font class="font5">x</font>'), '| <b> &amp; | x |'], ['rows of other lengths', row('a', 'b') + row('c'), '| a | b |\n| --- | --- |\n| c |  |'],
     ['the row that Excel ends with', `${row('a', 'b')}<![if supportMisalignedColumns]><tr height=0 style='display:none'><td width=64></td><td></td></tr><![endif]>`, '| a | b |'],
   ])('with %s keeps it', (_what, cells, want) => {
@@ -316,8 +317,9 @@ describe('what is pasted into a cell', () => {
     expect(view.state.doc.line(5).text).toBe('| 1x\\|y | 2 |')
     drop('x|y', 0)
     expect(view.state.doc.line(1).text).toBe('x|yone')
+    drop('z', view.state.doc.toString().indexOf('2') + 1)
     view.dispatch({ selection: { anchor: 0 } })
-    paste(view, text('|'))
+    paste(view, text('|')) // goes to the cursor again
     expect(view.state.doc.line(1).text).toBe('|x|yone')
   })
 })
