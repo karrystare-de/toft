@@ -264,7 +264,7 @@ def test_of_two_first_saves_at_once_too(s, meanwhile, behind):
 
 
 def test_a_save_while_another_goes_back_to_the_built_in_one_is_refused(s, meanwhile):
-    save(s)
+    first = save(s)
     said = meanwhile("artifact_of", "docs.template_reset", after=1)
     e = refused(s.dispatch("docs.template_save", template="decision", text="## Mine\n", after=1),
                 "TEMPLATE_CHANGED")  # fmt: skip
@@ -273,7 +273,8 @@ def test_a_save_while_another_goes_back_to_the_built_in_one_is_refused(s, meanwh
     # its text is kept all the same, and the refusal says where
     assert "version 2" in e.message and "--from-version 2" in e.hint
     assert shown(s, from_version=2)["text"] == "## Mine\n"
-    assert [one["run_id"] for one in ok(s.dispatch("docs.undoable"))["changes"]][0] == reset["undo"]
+    offered = [one["run_id"] for one in ok(s.dispatch("docs.undoable"))["changes"]]
+    assert offered == [reset["undo"], first["undo"]]
 
 
 @pytest.mark.parametrize("back", ["reset", "undo"])
