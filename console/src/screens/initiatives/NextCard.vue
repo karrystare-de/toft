@@ -5,8 +5,8 @@ import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import { focusFrom } from '../../focus'
-import { pageIn } from '../../levels'
 import { visible } from '../../text'
+import { openIn } from '../artifacts/address'
 import AddLine from '../tasks/AddLine.vue'
 import DuePill from '../tasks/DuePill.vue'
 import { closedDay, fixedAt, isClosed, isPersonals, lower, many, titleOf, type Typed } from '../tasks/tasks'
@@ -58,7 +58,7 @@ onMounted(() => { if (wasMadeNow(props.one.id)) focusFrom(adds.value?.field ?? n
         @click.prevent="toggle(task)"
       >
       <div class="grow">
-        <RouterLink class="plain strong" :class="{ muted: isClosed(task) }" :to="pageIn(level, 'tasks', task.id)">{{ titleOf(task) }}</RouterLink>
+        <RouterLink class="plain strong" :class="{ muted: isClosed(task) }" :to="openIn(level, { id: task.id, type: 'task' })">{{ titleOf(task) }}</RouterLink>
         <template v-if="isPersonals(task) && !isPersonals(one)">{{ ' ' }}<LevelDot personal read-only /></template>
         <div v-if="about(task)" class="muted small">{{ about(task) }}</div>
       </div>

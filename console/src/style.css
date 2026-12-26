@@ -28,6 +28,8 @@ a { color: var(--accent); }
 a:hover { color: var(--accent-dark); }
 code, .mono { font-family: var(--mono); font-size: 12px; }
 code { overflow-wrap: anywhere; }
+code.said { padding: 0 3px; border-radius: 3px; background: rgb(127 127 127 / 16%); }
+.tick { font-size: 0; } /* only a copy of the text has it */
 .muted { color: var(--muted); font-weight: 400; }
 .small { font-size: 12px; }
 .strong { font-weight: 500; }
@@ -68,6 +70,10 @@ details[open] summary .count { display: none; }
 .nav[aria-current=page] { background: var(--white); box-shadow: 0 0 0 1px #deded8; font-weight: 600; color: var(--ink); }
 .badge { margin-left: auto; padding: 0 6px; border-radius: 999px; background: #dfe7fb; color: #1e44a8; font-size: 11px; font-weight: 600; }
 .nav-note { padding: 0 8px; font-size: 11.5px; }
+/* the letters after G: small in the menu, lit while one is waited for */
+.go-key { flex: none; min-width: 14px; margin-left: auto; text-align: center; font: 10.5px/1.5 var(--mono); color: #6a6c72; white-space: nowrap; }
+.badge + .go-key { margin-left: 0; }
+.lit .go-key { padding: 0 4px; border-radius: 4px; background: var(--ink); color: #fff; }
 
 /* the header */
 .beside { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -105,7 +111,8 @@ header { position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; 
 .button.bare { height: auto; padding: 0 2px; border: 0; background: none; color: #6a6c72; }
 .button.icon.small { width: 24px; height: 24px; padding: 0; }
 .button.icon[aria-pressed=true] { background: #e3e9fb; color: var(--accent-dark); }
-.button.link { height: auto; padding: 0; border: 0; background: none; color: #9db8ff; font-weight: 600; }
+.button.link { height: auto; padding: 0; border: 0; background: none; color: var(--accent); font-weight: 600; }
+.notice .button.link { color: #9db8ff; } /* that is dark */
 .button.link:hover { text-decoration: underline; }
 .button[aria-disabled=true] { color: #6f7177; background: var(--soft); cursor: default; }
 .button .focused, .button .in-row { display: none; position: absolute; right: 0; bottom: calc(100% - 5px); z-index: 30; pointer-events: none; } /* over it: the row stays as it is when a press takes the focus */
@@ -218,10 +225,11 @@ td a { color: var(--ink); text-decoration: none; }
 td a:hover { color: var(--accent); text-decoration: underline; }
 td { color: var(--ink-2); overflow-wrap: anywhere; }
 .runs { min-width: 760px; table-layout: fixed; }
-.runs th:nth-child(1) { width: 12%; }
-.runs th:nth-child(2) { width: 27%; }
-.runs th:nth-child(3), .runs th:nth-child(4) { width: 10%; }
-.runs th:nth-child(5) { width: 13%; }
+.runs th:nth-child(1) { width: 11%; }
+.runs th:nth-child(2) { width: 32%; }
+.runs th:nth-child(3) { width: 10%; }
+.runs th:nth-child(4) { width: 9%; }
+.runs th:nth-child(5) { width: 12%; }
 .runs th:nth-child(7) { width: 17%; }
 .runs th:nth-child(6) { width: 11%; }
 .artifacts { min-width: 940px; table-layout: fixed; }
@@ -679,6 +687,17 @@ a.day:hover { border-color: #9c9c95; }
 .key-group { break-inside: avoid; margin-bottom: 14px; }
 .key-group ul { margin: 0; padding: 0; list-style: none; }
 .key-group p { margin: 4px 0 0; }
+/* G, then a letter: the list that comes after a third of a second, and the same on that sheet */
+.go-panel { position: fixed; left: 16px; right: 16px; bottom: 16px; z-index: 48; display: flex; flex-direction: column; gap: 8px; max-width: 1080px; max-height: calc(100vh - 32px); margin: 0 auto; padding: 12px 16px; overflow: auto; border: 1px solid #d3d3cc; border-radius: 12px; background: var(--white); box-shadow: 0 8px 24px rgb(0 0 0 / .2); }
+body:has(.go-panel) .notice-place { visibility: hidden; } /* it stands there too, and is back as the list goes */
+.go-list { columns: 4 210px; column-gap: 24px; }
+.go-group { break-inside: avoid; margin-bottom: 10px; }
+.go-panel h3 { margin: 0 0 4px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #5a5c62; }
+.go-line { display: flex; align-items: baseline; gap: 8px; padding: 2px 4px; border-radius: 5px; color: var(--ink); font-size: 12.5px; text-decoration: none; }
+.go-line:hover { background: #f4f6fc; color: var(--ink); }
+.go-line .combos { flex: none; flex-wrap: nowrap; justify-content: flex-start; width: 44px; }
+.go-line.later { color: #6a6c72; }
+.go-line b { font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 .key-line { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 3px 0; border-bottom: 1px solid var(--line-soft); }
 .combos { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; font-size: 11.5px; color: var(--muted); }
 .result { gap: 3px; padding: 8px 14px; }
@@ -808,6 +827,24 @@ label.stack { gap: 4px; font-size: 12px; color: var(--ink-2); }
 .changed-since { padding: 10px 14px; border: 1px solid #ecd3a8; border-radius: 8px; background: #fcf6ea; }
 .revisions { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .revisions li { display: flex; flex-direction: column; gap: 2px; }
+
+/* the Scratch page */
+.scratch-on { max-width: 320px; text-overflow: ellipsis; }
+.scratch-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-left: auto; }
+.scratch-band { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 38px; padding: 5px 12px; border: 1px solid #f3c9c4; border-radius: 6px; background: #fdecec; color: #7a1810; font-size: 12.5px; }
+.scratch-band.is-open { border-color: var(--bad); background: var(--bad); color: #fff; }
+.scratch-values { gap: 8px; padding-top: 10px; border-top: 1px solid var(--line-soft); }
+.scratch-ran { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.on-what.is-other { background: #e5f4ea; color: #1b6e3d; }
+.on-what.is-prod { background: var(--bad); color: #fff; }
+.last-texts { gap: 6px; }
+.ran-texts { min-width: 640px; table-layout: fixed; }
+.ran-texts th:nth-child(1) { width: 54%; }
+.ran-texts th:nth-child(2) { width: 20%; }
+.ran-texts td { vertical-align: top; overflow-wrap: anywhere; }
+.ran-texts .button.bare { display: block; max-width: 100%; color: var(--ink); text-align: left; }
+.ran-texts .button.bare:hover { color: var(--accent); text-decoration: underline; }
+.ran-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* lakes */
 .lake { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
@@ -982,6 +1019,7 @@ label.stack { gap: 4px; font-size: 12px; color: var(--ink-2); }
 .notice.failed { border-left: 4px solid #f97066; }
 .notice-hint { color: #c9cbd1; }
 
+.broken-rule { margin: 0; font-size: 13px; scroll-margin-top: calc(var(--header, 55px) + 14px); }
 /* a log */
 .log-card { padding: 0; gap: 0; overflow: clip; }
 .log-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line-soft); }
@@ -989,6 +1027,11 @@ label.stack { gap: 4px; font-size: 12px; color: var(--ink-2); }
 .log { min-height: 120px; max-height: 62vh; padding: 10px 14px; overflow: auto; background: #17181b; color: #d9dadd; font: 12px/1.65 var(--mono); }
 .log:focus-visible { outline-offset: -2px; }
 .log pre { margin: 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; content-visibility: auto; }
+.log:has(.log-hit) pre { content-visibility: visible; } /* a part that is not drawn has no height, and the line no place to go to */
+.log-find { padding: 8px 12px; border-bottom: 1px solid var(--line-soft); }
+.log-find + .error { padding: 10px 12px; }
+.log-hit { background: #34363c; box-shadow: 0 0 0 2px #34363c; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.log mark { background: #ffd24d; color: #17181b; }
 .log-note { color: #f0b56a; }
 .log a { color: #9db8ff; }
 /* the library */

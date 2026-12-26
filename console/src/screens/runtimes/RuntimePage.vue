@@ -7,6 +7,7 @@ import { get, inLevel } from '../../api'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import WarningList from '../../components/WarningList.vue'
 import { notActive, pageIn, withQuery } from '../../levels'
@@ -15,6 +16,7 @@ import { inWords, visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
+import { openNamed } from '../artifacts/address'
 import { useCalls } from '../calls/calls'
 import CallsCard from '../calls/CallsCard.vue'
 import OperationBox from '../calls/OperationBox.vue'
@@ -108,7 +110,7 @@ const NAMES: Record<string, string> = { ready: '', building: 'is-building', brok
   <section class="page">
     <div class="crumbs"><RouterLink :to="pageIn(level, 'runtimes')">Runtimes</RouterLink><span>›</span><span class="mono">{{ visible(name) }}</span></div>
     <EmptyState v-if="gone" title="This runtime is not here">
-      <span>{{ visible(gone.message) }}. It may have been removed, or be of another level.</span>
+      <span><SaidWords :text="gone.message" />. It may have been removed, or be of another level.</span>
       <RouterLink class="button" :to="pageIn(level, 'runtimes')">See the runtimes</RouterLink>
     </EmptyState>
     <ErrorBox v-else-if="failure" :issue="failure" />
@@ -121,7 +123,7 @@ const NAMES: Record<string, string> = { ready: '', building: 'is-building', brok
             <span v-if="isStale(page)" class="pill is-partial">stale</span>
           </div>
           <p class="muted">
-            <template v-if="page.owner?.state === 'open'">made for the pipeline <RouterLink class="mono" :to="pageIn(level, 'pipelines', page.owner.name)">{{ visible(page.owner.name) }}</RouterLink></template>
+            <template v-if="page.owner?.state === 'open'">made for the pipeline <RouterLink class="mono" :to="openNamed(level, 'pipeline', page.owner.name)">{{ visible(page.owner.name) }}</RouterLink></template>
             <template v-else>{{ visible(madeOf(page)) }}</template>
             · {{ sizeOf(sizes?.runtimes[page.scope], sizes?.left ?? 1) }} · last used <span :title="wholeMoment(page.last_used_at)">{{ usedOf(page) }}</span> · expires <span :title="page.expires_at ? wholeMoment(page.expires_at) : undefined">{{ expiresOf(page) }}</span>
           </p>

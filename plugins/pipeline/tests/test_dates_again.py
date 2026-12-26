@@ -141,6 +141,8 @@ def test_a_text_that_looks_like_a_word_stays_that_text(lakes, on, who):
     saved(lakes, LAKE, says, ("look", {}), who="bob")
     first = ran(lakes, vars={"who": who})
     assert Look.seen[-1].rows[0]["who"] == who
+    found = ok(lakes.dispatch("runs.list", operation="pipeline.run", find=who.strip().lower()))
+    assert [row["run_id"] for row in found["runs"]] == [first]  # by what was typed, in any case
     on(5)
     ok(again(lakes, first))
     assert Look.seen[-1].rows[0]["who"] == who

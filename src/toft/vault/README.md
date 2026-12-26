@@ -61,8 +61,8 @@ personal has it, and the hint has the two ways to one here: add it, or bring in 
 Four more hidden reads are what the console's screen 30 is made of. Each changes nothing, leaves no
 run and asks the keyring nothing:
 
-- `overview`: every profile, the archived ones too, with its settings, how its last test went and
-  whether that was before its last change, and its secret as one word: `set`, `not_set`,
+- `overview`: every profile, the archived ones too, with its artifact, its settings, how its last test
+  went and whether that was before its last change, and its secret as one word: `set`, `not_set`,
   `needs_none` (its platform has none), `gone` (its last test found none in the keyring) or
   `deleted` (with an archived profile).
 - `named_by NAME`: the pipelines, presets and projects that name it, and would fail without it.

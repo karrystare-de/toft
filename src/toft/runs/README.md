@@ -211,8 +211,18 @@ newer = s.runs.log(run_id=job, after=part["end"], limit=65536)  # what was writt
 A part holds whole lines, unless one line is longer than `limit`, and reads no more of the file
 than it shows, however long the log: this is how the console follows a job. When `live` turns
 false the kept log takes the file's place, and its positions are its own: read it from its end
-again. A secret longer than 8 KB that begins before a part is not seen from inside it (its
-worker scrubbed it whole).
+again. A part is scrubbed with 8 KB before and after it, so it shows no half of a secret that its
+worker missed. A secret longer than that is not seen from inside it (its worker scrubbed it
+whole), and what is not written yet nobody can tell: a part that ends in a line still being
+written shows it as it is, and the next one leaves out the rest of a secret begun there.
+
+**Finding in it.** `runs.log_find`, for modules and the console, gives the next line that has each
+word of `text`, in any order, any case and with or without accents: `at` and `end` in bytes, its
+number (`line`) and how many `lines` there are. `after=` a hit's `end` goes on from it, `before=`
+its `at` goes back. It finds what a reader is shown, so nothing that was redacted, nor a secret
+that the first scrub missed: that takes the answer some milliseconds longer, and nothing else
+tells of it. One answer looks through 8 MB at most: with `found` null and `done` false, ask again
+from `reached`. In a terminal, `toft runs log RUN_ID` can be searched as any text can.
 
 - **Redacted, then capped.** Before anything is cut, a log has each secret of the call
   replaced (`toft.core.redact`): the values of its secret fields and bind values, and of
@@ -265,7 +275,7 @@ and a child process writing to the file descriptor itself, reaches the terminal 
 | `runs.preset_run NAME` | its operation's | Runs a preset; the operation's own flags after NAME take the place of what it saved. `--saved-at` refuses one that was saved again since. |
 | `runs.presets` | S0 | The presets by name: the tenant's, then personal's, each with its operation, what it is about, the params it asks for each time (`asks_for`; none for one that can't run now), each param whose saved value the operation takes no longer (`wrong`) and its last run at this level (`last_run`, `last_run_at`, `last_status`; none for personal's, seen from a tenant). |
 | `runs.preset_show NAME` | S0 | One preset: its params, and those it asks for each time, with why. |
-| `runs.latest(operations, key, param=None, dry_runs=True, tell=[])` | S0, hidden | For each value that the runs of these operations kept under `key`, the newest of those runs (one that runs now, or the one that ended last; one that was interrupted counts from when it began), the operation it is a child of, the codes of its errors, and what it kept under the keys `tell` names: when each saved query last ran, or how each table's last write went, in one read. With `param`, also the newest run of each value of that param among those that kept nothing under `key` (cancelled as they began, failed, or made by an older toft), apart in `by_param`. `dry_runs=False` leaves out those called with `dry_run`. It looks at the newest 3,000 runs of each operation, so it takes under 0.1 s over 200,000; `since` says from when on that was, and is null when it was all of them. |
+| `runs.latest(operations, key, param=None, dry_runs=True, tell=[])` | S0, hidden | For each value that the runs of these operations kept under `key`, the newest of those runs (one that runs now, or the one that ended last; one that was interrupted counts from when it began), the operation it is a child of, the run that handed it its work (`handed_by`), the codes of its errors, and what it kept under the keys `tell` names: when each saved query last ran, or how each table's last write went, in one read. With `param`, also the newest run of each value of that param among those that kept nothing under `key` (cancelled as they began, failed, or made by an older toft), apart in `by_param`. `dry_runs=False` leaves out those called with `dry_run`. It looks at the newest 3,000 runs of each operation, so it takes under 0.1 s over 200,000; `since` says from when on that was, and is null when it was all of them. |
 | `runs.makers(runs)` | S0, hidden | What made each of these runs (whole ids): the operation of the run it is a part of and what that was about, such as a pipeline's name, or else what opened its session, and the notebook. One read for all: a lake table's versions name a run each. A run that history lost is left out. |
 | `runs.touching(artifacts, leave_out={}, tell=[], limit=1)` | S0, hidden | For each group of artifacts (`artifacts`: a key of the caller's, with their ids), the last runs that changed one of them, with which: what moved last in an initiative. Only runs that change things count (no S0), and none that was a dry run or was undone since (a `MODULE.undo` that names it). `leave_out` names the operations that don't count, `*` for any part (`{"*.rename": {}}`), or only those of their runs whose report says all that is named (`{"*": {"changed": 0}}`: nothing changed; a list: one of its values). `asked_for` names those of them that count when they were asked for by themselves, and not when another run made them. A child run tells what it changed, and its parent the rest. From a tenant, `personal:ID` is looked up in personal's history. A level's history that can't be read is left out, and a warning names it and the command that mends it. It takes as long over 400,000 runs as over 10,000: a few hundred artifacts take under 0.05 s. |
 | `runs.ended(since, opened_by=None, limit=200)` | S0, hidden | The runs that ended well (`success` or `partial`) since a moment, the last to end first: what `Ctrl+Z` in the console goes back through, and what an undo would go back past. Each with its operation, what it was about, its artifacts, its params and its report as run history keeps them. A part of another run is not told, nor is a dry run. `opened_by`: only of sessions that this opened, such as `console`. |
@@ -289,19 +299,22 @@ and a child process writing to the file descriptor itself, reaches the terminal 
 | `--all` | Child runs too. |
 | `--where KEY=VALUE` | Runs whose history kept VALUE under KEY. Compared as text (`--where rows=3`); `true` and `false`, in any case, match a yes/no value (`--where dry_run=true`). `toft runs show ID` lists a run's keys under `result.report`. |
 | `--artifact ID` | Runs that touched this artifact: its whole id, or `@last`. |
-| `--find TEXT` | Runs with TEXT in the operation or in a param's value (any case, no wildcards), or whose id, or an artifact's they touched, starts with it. |
+| `--find TEXT` | Runs that have each word of TEXT, in any order and any case, accents or not (no wildcards): in the operation, in a param's value, in the code or the first sentence of its error, or as the start of the run's id or of an artifact's it touched. `--find "ora-01555 orders"` finds the runs over `orders` that ended with that error. |
 | `--module MODULE` | Runs of this module's operations. |
 | `--in-environment NAME` | Runs made in this environment, or `-` for those in none. (`--environment` before `runs` picks the session's own.) |
 | `--runtime NAME` | Runs that ran in this runtime, or `main`. |
 | `--session TOKEN` | Runs of that session (`toft sessions list` has its token). |
 | `--opened-by KIND` | Runs whose session was opened by a `notebook`, a `script`, the `cli` or the `console`. |
 | `--before RUN_ID` | Runs older than this one: the last id of a page gives the next page. |
-| `--wide` | More columns: what it was about (its first text param), module, where it ran, environment, what opened its session, the UTC start, the parent's operation. |
+| `--wide` | More columns: what it was about (its first text param), module, where it ran, environment, what opened its session, the UTC start, the code and the first sentence of its error (at most 200 characters), the parent's operation. |
 | `--limit N` | At most N runs (default 50). |
 
 A bad `--since` (an empty one too), `--where`, `--before` or `--limit` is `INVALID_PARAMS`, with
 an example in the hint. Over 100,000 runs a page takes under 0.1 s and the counts about as long;
-`--find` with text that no run has reads them all, in about half a second.
+`--find` with text that no run has reads them all, in half a second to a second and a half.
+
+What is found and shown of an error is what history kept: redacted as the run ended, so a secret can't
+be found by looking for its letters.
 
 ## Runs at personal
 

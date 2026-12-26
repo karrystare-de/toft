@@ -11,10 +11,10 @@ async function count(level: string, signal: AbortSignal): Promise<string> {
 </script>
 
 <template>
-  <AcrossLevels title="Queries belong to a level" :count="count" :to="(level) => pageIn(level, 'queries')">
+  <AcrossLevels title="Queries belong to a level" :count="count" :to="(level) => pageIn(level, 'scratch')">
     <p>
-      Global shows how many queries each level holds, never their names. Pick a level to read and
-      run them; Personal’s show in every tenant, read-only.
+      Each level has a Scratch page and queries of its own. Global shows how many queries each one
+      holds, never their names; Personal’s show in every tenant, read-only.
     </p>
   </AcrossLevels>
 </template>

@@ -21,6 +21,7 @@ Plugin `toft-db` (import `toft_db`), module `db`.
 | `db.fetch_one` | runtime | S0 | Fetch the first row as a one-row table, then close the source. |
 | `db.list` | runtime | S0 | List the objects at a profile's source: each one's schema, name and type. |
 | `db.probe` | runtime | S0 | Test a profile: log in, run one trivial call and say what the login may do. |
+| `db.screen` | main | S0 | Say whether a text only reads: READ_ONLY_SQL for one that shows it does more. |
 | `db.show` | runtime | S0 | Show one object of a profile's source: its type, its columns and its DDL as text. |
 | `db.sqlite` | runtime | S0 | Probe, list, show or query an SQLite profile's database file, read only. |
 
@@ -87,6 +88,13 @@ Plugin `toft-db` (import `toft_db`), module `db`.
   saw created or altered seconds ago can't be read in that transaction yet
   (`TABLE_JUST_CHANGED`): run it again. A PostgreSQL superuser login is refused
   (`SUPERUSER_LOGIN`; `toft vault test` warns of it).
+- **Told before a server is asked.** The console's Scratch page asks for a yes on production,
+  and asks for none on a text that is no read. So it asks the hidden read `db.screen` first,
+  which takes a text and its platform, needs no profile, and also refuses as `READ_ONLY_SQL` what
+  a fetch leaves to the server: a WITH that inserts, updates, deletes or merges (in a part of it,
+  or as its statement), `SELECT ... INTO`, `FOR UPDATE` and `FOR SHARE`, and a second statement
+  after a `;`. It reads the text alone. That a function writes, no text says: that the connection
+  refuses, or only the login (the next point).
 - **A login that may only read.** What only the login stops is a function it may call
   that writes in a transaction of its own (Oracle's autonomous transactions), through
   another connection (PostgreSQL's dblink) or outside the database (server files and

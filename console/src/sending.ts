@@ -84,9 +84,7 @@ export function leaveAll(event: Event): void {
     one.again().catch(() => {}) // while the browser asks
   }
 }
-const BEAT = 700 // ms: while something waits, the console proves itself so often that a page can close any moment
-let beating: number | undefined
-const beat = () => { if ([...all].some((one) => one.waits())) staySure() }
+let rest: (() => void) | undefined
 /** The page is hidden or seen again: the reader comes back from the tab of the console's link, say. */
 const turned = () => { for (const one of all) (document.hidden ? one.hurry : one.goOn)() }
 
@@ -96,8 +94,8 @@ export function atClose(one: Closing, on: boolean): void {
   if (on) all.add(one)
   else all.delete(one)
   if (!had === !all.size) return
-  clearInterval(beating)
-  if (on) beating = window.setInterval(beat, BEAT)
+  rest?.()
+  rest = on ? staySure(() => [...all].some((one) => one.waits())) : undefined
   const change = on ? 'addEventListener' : 'removeEventListener'
   window[change]('beforeunload', leaveAll) // only while there is one: it keeps a page out of the browser's memory
   window[change]('pagehide', leaveAll)

@@ -76,14 +76,14 @@ class LibraryShown(LibraryRead):
 def shown(
     named: Mapping[str, Any] | None, files: Mapping[str, LibraryRow], there: Collection[str]
 ) -> dict[str, Any] | None:
-    """What a page needs of what a link names: `kind` is None where that is no file to show.
+    """What a page needs of what a link names. `kind`: how a file is shown, or a document's own.
     `files` has the library's by their id, and `there` those that have their stored file."""
     if named is None:
         return None
     said = {
         "id": named["id"], "title": named["name"], "is": named["type"], "name": None,
-        "kind": None, "type": None, "size": None, "status": named["status"], "restore_by": None,
-        "missing": False,
+        "kind": named["kind"], "type": None, "size": None, "status": named["status"],
+        "restore_by": None, "missing": False,
     }  # fmt: skip
     if named["type"] != LIBRARY_FILE:
         return said

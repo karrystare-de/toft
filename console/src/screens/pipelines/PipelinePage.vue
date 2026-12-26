@@ -8,6 +8,7 @@ import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import { useFilters } from '../../filters'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
 import { tell } from '../../notices'
@@ -15,6 +16,7 @@ import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
+import { useVisit } from '../artifacts/visit'
 import { number } from '../lakes/words'
 import type { Run as InHistory } from '../runs/shapes'
 import { useUsual } from '../runs/usual'
@@ -145,6 +147,7 @@ const gone = computed(() => (failure.value?.code === 'PIPELINE_NOT_FOUND' ? fail
 const drawn = computed(() => !!page.value && String(page.value.rev) === (wanted.value || String(page.value.latest)))
 const settled = computed(() => !!listed.value || !!noRuns.value) // so that the first drawing is not of another revision
 useTitle(() => page.value?.name)
+useVisit(props.level, () => page.value?.id)
 
 const failedIn = computed(() => answer.value?.failed ?? run.value?.steps?.find(({ error }) => error)?.id ?? failedInHistory.value)
 const errors = computed(() => answer.value?.errors ?? (run.value?.error ? [run.value.error] : inHistory.value?.result?.errors ?? []))
@@ -153,7 +156,7 @@ const failedWith = computed(() => errors.value[0] ?? null)
 const warnings = computed(() => answer.value?.warnings ?? inHistory.value?.result?.warnings ?? (run.value ? warningsOf(run.value) : []))
 const usual = useUsual(() => runsIn.value, () => (run.value && isRunning(run.value) ? run.value.run_id : null))
 const told = computed(() => toldOf(run.value, { steps: page.value?.steps ?? [], rev: filters.value.rev ? page.value?.rev ?? 0 : 0, level: ranIn.value }, {
-  errors: errors.value, warnings: warnings.value, failed: failedIn.value, rows: !!answer.value?.verdicts.some(({ passed, sample }) => !passed && sample.rows.length), usual: usual.value,
+  errors: errors.value, warnings: warnings.value, failed: failedIn.value, rows: !!answer.value?.verdicts.length, usual: usual.value,
 }))
 const step = computed(() => {
   const picked = filters.value.step || failedIn.value
@@ -209,7 +212,7 @@ const openRun = () => run.value && router.push(pageIn(runsIn.value, 'runs', run.
       <RouterLink :to="pageIn(level, 'pipelines')">Pipelines</RouterLink><span>›</span><span class="mono">{{ visible(name) }}</span>
     </div>
     <EmptyState v-if="gone" title="This pipeline is not here any more">
-      <span>It was renamed, archived or superseded, or it is of another level. {{ visible(gone.hint ?? '') }}</span>
+      <span>It was renamed, archived or superseded, or it is of another level. <SaidWords :text="gone.hint ?? ''" /></span>
       <span class="row">
         <RouterLink class="button" :to="pageIn(level, 'pipelines')">See the pipelines of {{ levelName }}</RouterLink>
         <RouterLink v-if="page" class="button" :to="pageIn(level, 'artifacts', page.id)">Its artifact page</RouterLink>
@@ -223,7 +226,7 @@ const openRun = () => run.value && router.push(pageIn(runsIn.value, 'runs', run.
       <div v-if="personal" class="personal-note">
         <span class="grow"><b>Personal · read-only in {{ levelName }}.</b> It is changed and run at the Personal level. To run it here, take a copy: its steps then read and write the tables that {{ levelName }} has by those names.</span>
         <RouterLink class="button" :to="pageIn('personal', 'pipelines', bare)">Open in Personal</RouterLink>
-        <UseHere :level="level" :of="{ ...page, type: 'pipeline' }" />
+        <UseHere :level="level" :of="{ ...page, type: 'pipeline', kind: null, status: 'active' }" />
       </div>
       <div class="row">
         <div class="stack grow query-head">

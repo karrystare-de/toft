@@ -65,7 +65,7 @@ describe('the list', () => {
     expect(page.link('sales.by_region').getAttribute('href')).toBe('/l/acme/lakes/sales.by_region')
     expect(page.link('personal:year').getAttribute('href')).toBe('/l/acme/pipelines/personal%3Ayear')
     expect(page.all('.ran-bar')).toHaveLength(1)
-    expect(page.asked.every(({ method }) => method === 'GET')).toBe(true) // looking starts nothing
+    expect(page.asked.every(({ method, path }) => method === 'GET' || path.endsWith('/visit'))).toBe(true) // looking starts nothing
   })
   it('says first which of the level’s own failed, where, and what it had written, and opens it by a key', async () => {
     const page = await open('/l/acme/pipelines', { ...LIST, ...pageOf(NIGHTLY) })
@@ -131,7 +131,7 @@ describe('the list', () => {
     await later(16_000)
     expect(page.text).toContain('No pipelines match these filters') // which is no word on this one
     expect(page.text).toContain('Not among these: 1 with an input that is not known.')
-    expect(page.asked.every(({ method }) => method === 'GET')).toBe(true)
+    expect(page.asked.every(({ method, path }) => method === 'GET' || path.endsWith('/visit'))).toBe(true)
   })
   it('asks again soon while a run goes on, and shows how it goes', async () => {
     const last = lineOf('by_region').last
@@ -177,7 +177,7 @@ describe('the page of a pipeline', () => {
     expect(page.all('.step-line').length).toBe(4)
     expect(document.title).toContain('by_region')
     expect(page.text).not.toMatch(/\bnull\b|undefined|NaN/)
-    expect(page.asked.every(({ method }) => method === 'GET')).toBe(true)
+    expect(page.asked.every(({ method, path }) => method === 'GET' || path.endsWith('/visit'))).toBe(true)
   })
   it('opens the step that failed, with its error, its rules and how often each was broken', async () => {
     const page = await show(NIGHTLY)
@@ -860,6 +860,24 @@ describe('running it', () => {
     await page.click(page.all('.tabs a')[1] as HTMLElement)
     expect(rowsOf(page, 'Runs')[0]).toContain('failed in sane')
     expect(rowsOf(page, 'Runs')[0]).not.toContain('wrote')
+  })
+  it('says above the diagram that the rows are below, and takes the reader to the step that has them', async () => {
+    const page = await show(NIGHTLY, running({ [ANSWER]: said.dry.failed }))
+    await page.press('Alt+W')
+    await later(500)
+    await page.press('Ctrl+Enter')
+    expect(toldOf(page)).toContain('The rows that break them are below')
+    expect(toldOf(page)).toMatch(/How to fix: Fix the rows, or take them out in a step before this one\..*How to fix: It stops no run\.$/)
+    const goes = async () => {
+      await page.click(page.button('The rows that break them are below'))
+      await settled()
+      return textOf(document.activeElement)
+    }
+    expect(await goes()).toBe('Rows that break rule 1 1')
+    await page.click(page.the('.diagram-step', 'copy'))
+    expect(cardOf(page)).not.toContain('Rows that break rule')
+    expect(await goes()).toBe('Rows that break rule 1 1')
+    expect(location.search).toContain('step=sane')
   })
   it('says how many rows broke a rule when it shows the first of them', async () => {
     const [verdict, ...others] = said.dry.failed.verdicts

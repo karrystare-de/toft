@@ -164,6 +164,8 @@ def test_an_archived_profile_is_reached_by_its_id_and_has_its_own_runs(page):
     add(page)
     was, now = (said(page.get(f"{VAULT}/profile/{one}")) for one in (old, "erp"))
     assert was["profile"]["archived_at"] and was["profile"]["id"] == old
+    its = was["profile"]["artifact_id"]  # which every link to it knows, and not the vault's own id
+    assert said(page.get(f"{VAULT}/profile/{its}"))["profile"]["id"] == old
     assert [run["operation"] for run in was["runs"]] == ["vault.archive", "vault.add"]
     assert [run["operation"] for run in now["runs"]] == ["vault.add"]
 

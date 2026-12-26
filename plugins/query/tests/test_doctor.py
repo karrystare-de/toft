@@ -78,6 +78,7 @@ def test_a_draft_no_page_shows_is_noted_and_never_thrown_away(two):
     made = ok(two.dispatch("query.show", name="orders"))["id"]
     ok(two.dispatch("query.draft", of=made, sql="SELECT 1"))
     ok(two.dispatch("query.draft", of="new", sql="SELECT 1"))
+    ok(two.dispatch("query.draft", of="scratch", sql="SELECT 1"))
     assert "notes" not in ok(two.dispatch("query.doctor"))
     ok(two.dispatch("artifacts.set_status", id=made, status="archived"))
     for repair in (False, True):  # nothing is out of step

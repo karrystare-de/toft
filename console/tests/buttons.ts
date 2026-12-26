@@ -89,7 +89,7 @@ export const KEY_OF_WORDS: [keys: string, words: RegExp][] = [
   ['Alt+X', /^(Clear( filters)?$|All modules$|Show all\b|Show them all$|Show every task$|Back to the order they came in$)/],
   ['Alt+M', /^(More\b(?=.)|Older (versions|runs)|Next .*rows|Show( \{.*)? more\b|older revision|rows|more$)/],
   ['Alt+R', /^(Run\b(?! a uv command)|Re-run\b|Doctor$)/],
-  ['Ctrl+S', /^Save( version| as rev.*)?$/],
+  ['Ctrl+S', /^Save( version| as rev.*| as query…)?$/],
 ]
 /** The key that a button with these words has, when the table has one for them. */
 export const wordsKey = (said: string): string | undefined => KEY_OF_WORDS.find(([, words]) => words.test(said))?.[0]
@@ -128,6 +128,11 @@ export function hearing(): Map<string, string[]> {
     return [file, [...new Set(bare.match(/access-?key|\bon-?key\w*|\w*key(down|up|press|map)\b/gi) ?? [])]]
   }).filter(([, found]) => found.length))
 }
+/** The lines that listen to keys in all of a window or a document, by their file. */
+export const listeners = (): Record<string, string[]> => Object.fromEntries(Object.entries(ALL).map(([path, source]): [string, string[]] => [
+  path.replace(/^\.\.\/(src\/)?/, ''),
+  source.split('\n').filter((line) => line.includes('addEventListener(') && /['"]key(down|up|press)['"]/.test(line)).map((line) => line.trim().replace(/ \/\/ .*/, '')),
+]).filter(([file, found]) => found.length && !file.startsWith('public/'))) // JupyterLab’s page is another window
 /** The names of the parts that take keys themselves (`usePartKeys`). */
 export const partsWritten = (): string[] => Object.entries(ALL).filter(([path]) => path !== '../src/keys.ts')
   .flatMap(([path, source]) => [...source.matchAll(/\busePartKeys\((?:\{\s*name: '([^']+)')?/g)].map(([, name]) => name ?? `${path}: a part whose name can’t be read`))

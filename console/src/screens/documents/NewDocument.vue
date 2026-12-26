@@ -6,9 +6,9 @@ import { type Failure, failureOf, inLevel, post } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
 import FormBox from '../../components/FormBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
-import { pageIn } from '../../levels'
 import { changed } from '../../notices'
 import type { Told } from '../../undos'
+import { openIn } from '../artifacts/address'
 import { unmake } from './changes'
 import { madeNow } from './fresh'
 import type { Kind } from './shapes'
@@ -34,7 +34,7 @@ async function make(): Promise<void> {
     const { id, title: called } = made
     madeNow(id)
     emit('cancel')
-    await router.push(pageIn(level, 'documents', id))
+    await router.push(openIn(level, { id, type: 'document', kind: kind.value }))
     changed(`Made “${called}” (docs.new).`, unmake(made, level, id))
   } catch (error) {
     refused.value = failureOf(error)

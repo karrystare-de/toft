@@ -33,6 +33,7 @@ from deltalake import write_deltalake
 from toft import modules
 from toft.artifacts.catalog import ArtifactCatalog, LinkRow, now
 from toft.console.transfers import SENT
+from toft.console.yeses import Yeses
 from toft.core.ids import new_id
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch.jobs import LOG_FILE
@@ -851,6 +852,60 @@ def typed_in(browser: Browser, at: str, query: str, saved: str) -> dict[str, Any
     return said
 
 
+def scratch_of(folder: Path) -> dict[str, Any]:
+    """What is said on the Scratch page: over sessions whose runtime calls run in this process, in
+    a tenant of its own, where the time stands still."""
+    at = "/api/levels/yard"
+    folder.mkdir()
+    path = folder / "orders.db"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("CREATE TABLE orders (id INTEGER, region TEXT)")
+        db.executemany("INSERT INTO orders VALUES (?, 'EU')", [(n,) for n in range(60)])
+
+    def session(level: str, environment: str | None = None) -> Session:
+        return inline_session(level, environment=environment)
+
+    with session("yard") as s:
+        for name, where in (("erp", "dev"), ("erp-prod", "prod")):
+            add_profile(s, name, "sqlite", settings={"path": str(path)}, environment=where)
+    with over_own_sessions(session, open_in=session) as browser:
+        browser.console.yeses = Yeses(lambda: 0.0, lambda: 0.0)
+
+        def get(path: str) -> Any:
+            return browser.get(f"{at}/{path}").json()
+
+        def rows(sql: str, profile: str | None, **more: Any) -> Any:
+            body = {"profile": profile, "sql": sql, "size": 50, "binds": [], "once": new_id()}
+            return browser.post(f"{at}/scratch/rows", {**body, **more}).json()
+
+        def closed(begun: Any) -> Any:
+            def now() -> Any:
+                return get(f"cursors/{begun['started']}?have=0")
+
+            return until(lambda: found if (found := now())["state"] == "ended" else None)
+
+        count = "select count(*) as n\nfrom orders"
+        closed(rows("select 'x' as a -- password=" + PLANTED, "erp"))
+        asks = rows(count, "erp-prod")
+        yes = asks["yes"]["id"]
+        open_ = rows(count, "erp-prod", yes=yes, said=True)
+        closed(open_)
+        said = {
+            "page": get("scratch"),
+            "held": browser.post(f"{at}/scratch", {"yes": yes, "profile": "erp-prod"}).json(),
+            "binds": browser.post(
+                f"{at}/scratch/binds", {"profile": "erp", "sql": "select :day as day"}
+            ).json(),
+            "asks": asks,
+            "open": open_,
+            "begun": rows("select id from orders", "erp"),
+            "change": rows("select 1;\ndelete from orders", "erp-prod"),
+            "lakes_change": closed(rows("delete from sales.orders", None)),
+            "ran": get("scratch/ran"),
+        }
+        return json.loads(json.dumps(said).replace(yes, "YES"))
+
+
 def lakes_of() -> dict[str, Any]:
     """What is said of lakes and their tables, one for each way that a table can be trusted: over
     sessions whose runtime calls run in this process, in a tenant of its own."""
@@ -882,7 +937,8 @@ def lakes_of() -> dict[str, Any]:
         note = "The web shop's <b>orders</b>. One row an order."
         s.dispatch("dataset.annotate", table="sales.orders", note=note).raise_for_error()
         s.dispatch("dataset.write", rows(4), table="sales.orders").raise_for_error()
-        assert not s.dispatch("dataset.write", rows(1), table="sales.customers", check=False).ok
+        refused = s.dispatch("dataset.write", rows(1), table="sales.customers")
+        assert [error.code for error in refused.errors] == ["CONTRACT_FAILED"]
         write_deltalake(str(folder / "odd"), rows(9), mode="append")
         orders = s.read("dataset.show", table="sales.orders").report["artifact_id"]
         design = s.dispatch("storage.create", scope="reports", kind="folder").artifacts[0]
@@ -906,6 +962,18 @@ def lakes_of() -> dict[str, Any]:
         def contract(name: str, once: str, **body: Any) -> Any:
             begun = post(f"/table/{name}/contract", replaces="", once=once, **body)
             return answered(begun, "started")
+
+        def broken() -> Any:
+            """The runs of a write and of a check that rows broke a rule of, and the check again."""
+            runs = "/api/levels/harbor/runs"
+            found = f"{runs}/{checked['run_id']}"
+            again = browser.post(f"{found}/rerun", {"params": {}, "once": "a1"}).json()
+            return {
+                "refused": browser.get(f"{runs}/{refused.run_id}").json(),
+                "check": browser.get(found).json(),
+                "form": browser.get(f"{found}/rerun").json(),
+                "again": answered(again, "started"),
+            }
 
         def all_saved(once: str, **more: str) -> Any:
             """How a call that writes every row of a table to a file ended."""
@@ -947,6 +1015,7 @@ def lakes_of() -> dict[str, Any]:
             "all_saved": all_saved("s2", allow_classification="confidential"),
             "set": contract("sales.loose", "4", rules=json.dumps(unique)),
             "refused": contract("sales.odd", "5", rules='[{"type": "uniqe", "columns": ["id"]}]'),
+            "broken": broken(),
         }
 
 
@@ -1716,6 +1785,7 @@ def answers(tmp_path, start_job, gone_session, monkeypatch, notebook_machine) ->
                 "runtimes": runtimes_of(monkeypatch) | {"resetting": resetting(monkeypatch)},
                 "new_task": new_task_of(browser),
                 "trash": trash_of(browser),
+                "scratch": scratch_of(tmp_path / "scratch"),
                 # the last two, so the other ids stay as they were
                 "changes": numbered(get("levels/acme/changes")["changes"]),
                 "calls": numbered(get("calls")["calls"]),

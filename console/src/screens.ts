@@ -27,6 +27,7 @@ import PromotePage from './screens/promote/PromotePage.vue'
 import QueriesAcross from './screens/queries/QueriesAcross.vue'
 import QueriesPage from './screens/queries/QueriesPage.vue'
 import QueryPage from './screens/queries/QueryPage.vue'
+import { ScratchPage } from './screens/queries/load'
 import PresetPage from './screens/runs/PresetPage.vue'
 import PresetsPage from './screens/runs/PresetsPage.vue'
 import RunPage from './screens/runs/RunPage.vue'
@@ -67,6 +68,12 @@ export interface Screen {
   label: string
   /** Its address after `/l/LEVEL/`. */
   path: string
+  /** The letters after G that open it, `Q` or `D L`, as the design's table has them ("One set of
+   * keys"): the menu, F1 and Ctrl+K say them from here. */
+  go?: string
+  /** Other words that Ctrl+K finds it by, the first of which says why its letter is that one when its
+   * name has it nowhere. The name of a tab of it is one without this. */
+  also?: readonly string[]
   /** What it is for, in a sentence. */
   about: string
   /** Its pages, the one the navigation opens first. Without any, the screen is not built yet, and
@@ -81,14 +88,16 @@ export interface Group {
   screens: Screen[]
 }
 
-const later = (number: number, label: string, path: string, about: string): Screen => ({
-  number, label, path, about,
+const later = (number: number, label: string, path: string, go: string | undefined, about: string): Screen => ({
+  number, label, path, go, about,
 })
 
 export const RUNS: Screen = {
   number: 28,
   label: 'Runs and jobs',
   path: 'runs',
+  go: 'R',
+  also: ['log'],
   about: 'Every run of a level, live and past, with its log, its open sessions, and its presets.',
   pages: [
     { path: 'runs', view: RunsPage, title: 'Runs and jobs' },
@@ -103,6 +112,8 @@ const SEARCH: Screen = {
   number: 4,
   label: 'Search and commands',
   path: 'search',
+  go: 'F',
+  also: ['find'],
   about: 'Open any artifact or operation by part of its name.',
   pages: [{ path: 'search', view: SearchPage, title: 'Search and commands' }],
   across: SearchAcross,
@@ -112,6 +123,7 @@ const TOOLS: Screen = {
   number: 26,
   label: 'Tools',
   path: 'tools',
+  go: 'O',
   about: 'Every operation and kit, with a form to run it.',
   pages: [
     { path: 'tools', view: ToolsPage, title: 'Tools' },
@@ -124,6 +136,7 @@ const TASKS: Screen = {
   number: 6,
   label: 'Tasks',
   path: 'tasks',
+  go: 'K',
   about: 'Tasks on a board or in a list, and a page for each.',
   pages: [
     { path: 'tasks', view: TasksPage, title: 'Tasks' },
@@ -136,6 +149,7 @@ const INITIATIVES: Screen = {
   number: 8,
   label: 'Initiatives',
   path: 'initiatives',
+  go: 'V',
   about: 'Longer work with a goal, and all that belongs to it.',
   pages: [
     { path: 'initiatives', view: InitiativesPage, title: 'Initiatives' },
@@ -148,6 +162,7 @@ const LIBRARY: Screen = {
   number: 12,
   label: 'Library',
   path: 'library',
+  go: 'B',
   about: 'Papers, pictures and exports that were kept, and the documents that show them.',
   pages: [
     { path: 'library', view: FilesPage, title: 'Library' },
@@ -160,6 +175,7 @@ const ARTIFACTS: Screen = {
   number: 29,
   label: 'Artifacts',
   path: 'artifacts',
+  go: 'A',
   about: 'Everything toft keeps, by type, tag and link.',
   pages: [
     { path: 'artifacts', view: ArtifactsPage, title: 'Artifacts' },
@@ -171,10 +187,13 @@ const ARTIFACTS: Screen = {
 const QUERIES: Screen = {
   number: 21,
   label: 'Queries',
-  path: 'queries',
-  about: 'Saved queries, an editor and the results.',
+  path: 'scratch',
+  go: 'Q',
+  also: ['sql'],
+  about: 'SQL on a profile or the lakes, saved queries, and their rows.',
   pages: [
-    { path: 'queries', view: QueriesPage, title: 'Queries' },
+    { path: 'scratch', view: ScratchPage, title: 'Scratch' },
+    { path: 'queries', view: QueriesPage, title: 'Saved queries' },
     { path: 'queries/:name', view: QueryPage, title: 'Query' },
   ],
   across: QueriesAcross,
@@ -184,6 +203,7 @@ const LAKES: Screen = {
   number: 19,
   label: 'Lakes',
   path: 'lakes',
+  go: 'L',
   about: 'Lakes, their tables, and each table’s page.',
   pages: [
     { path: 'lakes', view: LakesPage, title: 'Lakes' },
@@ -196,6 +216,7 @@ const PIPELINES: Screen = {
   number: 22,
   label: 'Pipelines',
   path: 'pipelines',
+  go: 'P',
   about: 'Pipelines, their steps, and the runs of each step.',
   pages: [
     { path: 'pipelines', view: PipelinesPage, title: 'Pipelines' },
@@ -208,6 +229,7 @@ const PROJECTS: Screen = {
   number: 24,
   label: 'Projects',
   path: 'projects',
+  go: 'J',
   about: 'Projects, their state, and a page for each.',
   pages: [
     { path: 'projects', view: ProjectsPage, title: 'Projects' },
@@ -220,6 +242,7 @@ const RUNTIMES: Screen = {
   number: 27,
   label: 'Runtimes',
   path: 'runtimes',
+  go: 'U',
   about: 'The runtimes, what is installed in them, and their health.',
   pages: [
     { path: 'runtimes', view: RuntimesPage, title: 'Runtimes' },
@@ -232,6 +255,7 @@ const NOTEBOOKS: Screen = {
   number: 25,
   label: 'Notebooks',
   path: 'notebooks',
+  go: 'N',
   about: 'JupyterLab, with the jobs of its notebooks beside it.',
   pages: [{ path: 'notebooks', view: NotebooksPage, title: 'Notebooks' }],
   across: NotebooksAcross,
@@ -241,6 +265,8 @@ const VAULT: Screen = {
   number: 30,
   label: 'Vault',
   path: 'vault',
+  go: 'S V',
+  also: ['password'],
   about: 'Profiles, and their secrets copied without being shown.',
   pages: [
     { path: 'vault', view: VaultPage, title: 'Vault' },
@@ -253,6 +279,7 @@ const TENANTS: Screen = {
   number: 32,
   label: 'Tenants and settings',
   path: 'tenants',
+  go: 'S T',
   about: 'The tenants, and the settings of each.',
   pages: [
     { path: 'tenants', view: TenantsPage, title: 'Tenants and settings', global: true },
@@ -264,6 +291,7 @@ const PROMOTE: Screen = {
   number: 31,
   label: 'Promote',
   path: 'promote',
+  go: 'S P',
   about: 'Copy work from a tenant to personal, after a scan.',
   pages: [{ path: 'promote', view: PromotePage, title: 'Promote' }],
   across: PromoteAcross,
@@ -273,6 +301,7 @@ const KNOWLEDGE: Screen = {
   number: 9,
   label: 'Knowledge home',
   path: 'knowledge',
+  go: 'H',
   about: 'The way into the documents and the library.',
   pages: [{ path: 'knowledge', view: KnowledgePage, title: 'Knowledge base' }],
   across: KnowledgeAcross,
@@ -282,6 +311,7 @@ const DOCUMENTS: Screen = {
   number: 10,
   label: 'Document page',
   path: 'documents',
+  go: 'E',
   about: 'Read and edit a document.',
   pages: [
     { path: 'documents', view: LastDocument, title: 'Document page' },
@@ -294,6 +324,7 @@ const DAILY: Screen = {
   number: 11,
   label: 'Daily log',
   path: 'daily',
+  go: 'Y',
   about: 'A page for each day.',
   pages: [
     { path: 'daily', view: DailyPage, title: 'Daily log' },
@@ -306,6 +337,7 @@ const GRAPH: Screen = {
   number: 13,
   label: 'Knowledge graph',
   path: 'graph',
+  go: 'G',
   about: 'Every artifact of a level, and the links between them.',
   pages: [{ path: 'graph', view: GraphPage, title: 'Knowledge graph' }],
   across: GraphAcross,
@@ -315,6 +347,7 @@ export const STORAGE: Screen = {
   number: 33,
   label: 'Storage, Doctor and backups',
   path: 'storage',
+  go: 'S D',
   about: 'Scopes and their files, what they take, what Doctor finds, backups, and the trash.',
   pages: [
     { path: 'storage', view: ScopesPage, title: 'Scopes' },
@@ -328,7 +361,7 @@ export const STORAGE: Screen = {
 }
 
 export const GLOBAL: Screen = later(
-  34, 'Global schedule and metrics', 'global',
+  34, 'Global schedule and metrics', 'global', '0',
   'The schedule of every level together, tenants as busy only, and their counts.',
 )
 
@@ -337,11 +370,11 @@ export const GROUPS: Group[] = [
     name: 'Home',
     open: false,
     screens: [
-      later(1, 'Today', 'today', 'What the day holds: schedule, tasks, and what needs a look.'),
-      later(2, 'Inbox', 'inbox', 'What was captured, to be sorted.'),
-      later(3, 'Quick capture', 'capture', 'Keep a thought, a task or a link from anywhere.'),
+      later(1, 'Today', 'today', 'T', 'What the day holds: schedule, tasks, and what needs a look.'),
+      later(2, 'Inbox', 'inbox', 'I', 'What was captured, to be sorted.'),
+      later(3, 'Quick capture', 'capture', undefined, 'Keep a thought, a task or a link from anywhere.'),
       SEARCH,
-      later(5, 'Weekly review', 'review', 'Go through the week that was, and plan the next.'),
+      later(5, 'Weekly review', 'review', 'W', 'Go through the week that was, and plan the next.'),
     ],
   },
   {
@@ -349,7 +382,7 @@ export const GROUPS: Group[] = [
     open: false,
     screens: [
       TASKS,
-      later(7, 'Schedule', 'schedule', 'The week and the month, and their entries.'),
+      later(7, 'Schedule', 'schedule', 'C', 'The week and the month, and their entries.'),
       INITIATIVES,
     ],
   },
@@ -362,8 +395,8 @@ export const GROUPS: Group[] = [
       DAILY,
       LIBRARY,
       GRAPH,
-      later(14, 'Templates', 'templates', 'What a new document of each kind starts from.'),
-      later(15, 'Review queue', 'review-queue', 'Documents to sort, finish or read again.'),
+      later(14, 'Templates', 'templates', 'M', 'What a new document of each kind starts from.'),
+      { ...later(15, 'Review queue', 'review-queue', 'X', 'Documents to sort, finish or read again.'), also: ['cross them off'] },
     ],
   },
   {
@@ -374,6 +407,7 @@ export const GROUPS: Group[] = [
         number: 16,
         label: 'Design library',
         path: 'designs',
+        go: 'D L',
         about: 'Every design, with its stage, its baseline and its review checklist.',
         pages: [{ path: 'designs', view: LibraryPage, title: 'Design library' }],
         across: DesignsAcross,
@@ -382,6 +416,7 @@ export const GROUPS: Group[] = [
         number: 17,
         label: 'New design',
         path: 'designs/new',
+        go: 'D N',
         about: 'Start a design from a template.',
         pages: [{ path: 'designs/new', view: NewDesignPage, title: 'New design' }],
         across: DesignsAcross,
@@ -390,6 +425,7 @@ export const GROUPS: Group[] = [
         number: 18,
         label: 'Design page',
         path: 'design',
+        go: 'D P',
         about: 'Read and edit a design, its diagrams drawn live.',
         pages: [
           { path: 'design', view: LastDesign, title: 'Design page' },
@@ -404,10 +440,10 @@ export const GROUPS: Group[] = [
     open: false,
     screens: [
       LAKES,
-      later(20, 'Sources', 'sources', 'Where data comes from.'),
+      later(20, 'Sources', 'sources', 'D S', 'Where data comes from.'),
       QUERIES,
       PIPELINES,
-      later(23, 'Dictionaries', 'dictionaries', 'What tables and columns mean.'),
+      later(23, 'Dictionaries', 'dictionaries', 'D I', 'What tables and columns mean.'),
     ],
   },
   {
@@ -443,7 +479,7 @@ export const GROUPS: Group[] = [
 /** The screen the console opens on, until Today is built. */
 export const FIRST = RUNS
 
-const SCREENS = [...GROUPS.flatMap((g) => g.screens), GLOBAL]
+export const SCREENS: readonly Screen[] = [...GROUPS.flatMap((g) => g.screens), GLOBAL]
 
 /** The screen an address after the level belongs to. */
 export function screenAt(path: string): Screen | undefined {

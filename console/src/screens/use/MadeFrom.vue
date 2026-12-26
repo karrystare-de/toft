@@ -5,11 +5,12 @@ import { computed, ref, shallowRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
-import { pageIn, withQuery } from '../../levels'
+import { withQuery } from '../../levels'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import CompareBox from '../documents/CompareBox.vue'
-import { type Original, revisionOf, showing } from './shapes'
+import { openIn } from '../artifacts/address'
+import { type Original, revisionOf } from './shapes'
 
 const props = defineProps<{ level: string; id: string }>()
 const mayBeOne = computed(() => props.level !== 'personal' && !props.id.startsWith('personal:'))
@@ -21,19 +22,17 @@ usePoll<{ original: Original | null }>({
   whenShown: true, // it may have been changed in another tab
   key: () => `${props.level} ${props.id}`,
 })
-const REVISIONS: Record<string, string> = { query: 'queries', pipeline: 'pipelines' }
 /** Where its two revisions stand side by side: a document's do in a box here, and a preset has one. */
 const compared = computed(() => {
-  const { type, name, revision, newest } = original.value ?? {}
-  const screen = REVISIONS[type ?? '']
-  return screen && name ? withQuery(pageIn(props.level, screen, name), { tab: 'revisions', from: revision, to: newest }) : null
+  const of = original.value
+  return of?.name && ['query', 'pipeline'].includes(of.type ?? '') ? withQuery(openIn(props.level, of), { tab: 'revisions', from: of.revision, to: of.newest }) : null
 })
 const comparing = ref(false)
 </script>
 
 <template>
   <div v-if="original" class="small">
-    <template v-if="original.name">Copied from <RouterLink :to="showing(level, { ...original })">{{ visible(original.name) }}</RouterLink>, {{ visible(revisionOf(original.type, original.revision)) }}.</template>
+    <template v-if="original.name">Copied from <RouterLink :to="openIn(level, original)">{{ visible(original.name) }}</RouterLink>, {{ visible(revisionOf(original.type, original.revision)) }}.</template>
     <template v-else-if="original.why">Copied from something of Personal’s that can’t be read now.</template>
     <template v-else>Copied from something of Personal’s that is gone now.</template>
     {{ ' ' }}<template v-if="original.name && original.status !== 'active'">That one is {{ visible(original.status) }} now.</template>

@@ -8,6 +8,7 @@ import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import { copyText } from '../../copy'
 import { followLost } from '../../focus'
@@ -20,6 +21,7 @@ import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import LinksCard from '../artifacts/LinksCard.vue'
 import type { ArtifactPage } from '../artifacts/shapes'
+import { useVisit } from '../artifacts/visit'
 import { useWords } from '../artifacts/words'
 import { showing, useActs } from './acts'
 import AddPlace from './AddPlace.vue'
@@ -61,6 +63,7 @@ const now = () => Promise.all([askFile(), askArtifact()])
 const gone = computed(() => (failure.value && failure.value.code === 'LIBRARY_FILE_NOT_FOUND' ? failure.value : null))
 const title = computed(() => bareOf(file.value?.title ?? ''))
 useTitle(() => file.value && title.value)
+useVisit(props.level, () => file.value?.id)
 
 const trashed = computed(() => file.value?.status === 'trashed')
 /** Why nothing of it can be changed here. */
@@ -148,7 +151,7 @@ const newer = computed(() => artifact.value?.superseded_by ?? null)
       <span v-else class="mono">{{ visible(id) }}</span>
     </div>
     <EmptyState v-if="gone" title="This file is not in the library any more">
-      <span>It was deleted for good, or it is of another level. {{ visible(gone.hint ?? '') }}</span>
+      <span>It was deleted for good, or it is of another level. <SaidWords :text="gone.hint ?? ''" /></span>
       <RouterLink class="button" :to="pageIn(level, 'library')">See the library of {{ name }}</RouterLink>
     </EmptyState>
     <ErrorBox v-else-if="failure" :issue="failure" />

@@ -11,6 +11,7 @@ import { hide } from '../src/notices'
 import { forgetPresses } from '../src/undoing'
 import { forgetChanges, type Run } from '../src/undos'
 import { type Call, forgetCalls, pace } from '../src/following'
+import { meant } from '../src/letters'
 import { type Level, start } from '../src/levels'
 import { forgetConsole } from '../src/recognise'
 import { newRouter } from '../src/router'
@@ -20,6 +21,7 @@ import '../src/screens/library/pages'
 import '../src/screens/notebooks/pages'
 import '../src/screens/pipelines/pages'
 import '../src/screens/projects/pages'
+import '../src/screens/queries/pages'
 import '../src/screens/runtimes/pages'
 import { forgetCalls as forgetStarted } from '../src/screens/calls/calls'
 import '../src/screens/vault/pages'
@@ -27,6 +29,7 @@ import { forgetPromotes } from '../src/screens/promote/store'
 import { awaited } from '../src/screens/search/started'
 import { forgetHeld } from '../src/screens/vault/clipboard'
 import { foundIn } from '../src/shell/findings'
+import { forgetUnsent } from '../src/unsent'
 import { DraftServer } from './typing'
 
 export interface Asked {
@@ -82,6 +85,9 @@ const NOTHING: Record<string, object> = {
   '/initiatives/counts': { active: 0, paused: 0, done: 0, dropped: 0, archived: 0 },
   '/search': { artifacts: [], more: false },
   '/queries': { queries: [], found: 0, own: 0, personal: 0, tags: [], drafts: [] },
+  '/scratch': { profiles: [], left_s: null },
+  '/scratch/ran': { texts: [] },
+  '/queries/scratch/typed': { typed: { of: 'scratch', name: null, status: null, engine: null, after: null, bytes: null, typed_at: null, rev: null, description: null, sql: null, edit: 0, run: null } },
   '/designs': { designs: [], found: 0, open: 0, counts: [], projects: [] },
   '/designs/counts': { found: 0, open: 0, counts: [] },
   '/designs/templates': { templates: [] },
@@ -317,7 +323,7 @@ export class ShownPage {
     const key = parts.pop() ?? ''
     const code = /^[A-Z]$/.test(key) ? `Key${key}` : /^\d$/.test(key) ? `Digit${key}` : key
     on.dispatchEvent(new KeyboardEvent('keydown', {
-      key: key.length === 1 ? key.toLowerCase() : key, code, bubbles: true, cancelable: true,
+      key: key.length === 1 ? key.toLowerCase() : key, code, bubbles: true, cancelable: true, composed: true,
       altKey: parts.includes('Alt'), ctrlKey: parts.includes('Ctrl'), shiftKey: parts.includes('Shift'),
     }))
     await settled()
@@ -440,6 +446,8 @@ export function close(): void {
   forgetSent()
   forgetToft()
   backs.clear()
+  forgetUnsent()
+  meant()
   forgetCalls()
   document.body.replaceChildren()
   vi.useRealTimers()
@@ -451,7 +459,7 @@ export const row = (run_id: string, more = {}) => ({
   run_id, operation: 'db.query', level: 'tenant', status: 'success', started: '2026-12-22 14:00:00',
   duration: '12ms', children: 0, parent: null, about: 'erp', module: 'db', runs_in: 'spark',
   environment: 'prod', opened_by: 'notebook', notebook: 'orders.ipynb',
-  started_at: '2026-12-22T14:00:00.000+00:00', parent_operation: null, ...more,
+  started_at: '2026-12-22T14:00:00.000+00:00', parent_operation: null, error_code: null, error: null, ...more,
 })
 export const counts = (total: number, ...others: [string, string, number][]) => ({
   counts: [

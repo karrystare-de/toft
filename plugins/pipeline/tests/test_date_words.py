@@ -238,6 +238,8 @@ def test_a_run_may_be_given_its_day(lakes, clock):
     assert seen() == [4]
     ok(lakes.dispatch("pipeline.run", name="p", today="@today"))
     assert seen() == [1]
+    dry = ok(lakes.dispatch("pipeline.run", name="p", today="2026-03-06", dry_run=True))
+    assert [one["value"] for one in dry["variable_values"]] == ["2026-03-05"]
 
 
 @pytest.mark.parametrize(

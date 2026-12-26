@@ -15,6 +15,8 @@ export interface Edit {
   /** The revision whose text it began as. */
   rev: number
 }
+/** The text of a level's Scratch page: no save takes it away. */
+export interface ScratchText { sql: string }
 /** A query that is not there yet, as its form has it. */
 export interface NewText {
   sql: string
@@ -37,10 +39,12 @@ const keep = <T extends { sql: string }>(level: string, of: string, read: (typed
 })
 
 export const NEW = 'new' // what the server calls the query that is not there yet
+export const SCRATCH = 'scratch' // and the text of a level's Scratch page
 
 /** All there are, by level and by the query's id, which a rename leaves as it is. */
 const edits = shallowReactive(new Map<string, Keeper<Edit>>())
 const news = shallowReactive(new Map<string, Keeper<NewText>>())
+const scratches = shallowReactive(new Map<string, Keeper<ScratchText>>())
 const keyOf = (level: string, of: string) => `${level} ${of}`
 
 /** The one of a query, by its id. */
@@ -57,6 +61,12 @@ export function newOf(level: string): Keeper<NewText> {
   news.set(level, found)
   return found
 }
+/** The one of a level's Scratch page. */
+export function scratchOf(level: string): Keeper<ScratchText> {
+  const found = scratches.get(level) ?? keep<ScratchText>(level, SCRATCH, ({ sql }) => (sql === null ? null : { sql }))
+  scratches.set(level, found)
+  return found
+}
 /** What is typed and not saved, as far as this page knows; undefined when it does not. */
 export const typedOf = (level: string, id: string): Edit | null | undefined => edits.get(keyOf(level, id))?.state.text
 export const typedNew = (level: string): NewText | null | undefined => news.get(level)?.state.text
@@ -69,7 +79,6 @@ export function refuseTyped(level: string, id: string): void {
 
 /** For a test: a page that starts anew has none. */
 export function forgetKeepers(): void {
-  for (const one of [...edits.values(), ...news.values()]) one.drop()
-  edits.clear()
-  news.clear()
+  for (const one of [...edits.values(), ...news.values(), ...scratches.values()]) one.drop()
+  for (const kind of [edits, news, scratches]) kind.clear()
 }

@@ -73,6 +73,8 @@ class CursorSession(LevelSession, Protocol):
 
 
 type OpenIn = Callable[[str, str | None], CursorSession]  # a level, and an environment of it
+# Refuses a run whose profile is another one than its page was told, or asked, about.
+type Still = Callable[[CursorSession], None]
 
 
 class Cursor:
@@ -86,6 +88,7 @@ class Cursor:
         params: Mapping[str, Any],
         *,
         personal: bool,
+        still: Still | None,
         times: Times,
         wall: Callable[[], float],
         gone: Callable[[Cursor], None],
@@ -94,6 +97,7 @@ class Cursor:
         self._open_session, self._operation = open_session, operation
         self._personal = personal  # it is opened there, and stepped as any other of its session
         self._params: Mapping[str, Any] = params  # until the call is made
+        self._still = still
         self._times, self._wall, self._gone = times, wall, gone
         self._look_s = times.look_s
         self._changed = threading.Condition()
@@ -288,6 +292,8 @@ class Cursor:
         if self._why is not None:  # pressed while the session opened
             return self._stopped()
         params, self._params = self._params, {}
+        if self._still is not None:  # the session took a moment to open
+            self._still(session)
         where = session.personal if self._personal else session
         result = where.dispatch(self._operation, **params)
         del params  # a bound value is held by nothing here from now on
@@ -296,6 +302,10 @@ class Cursor:
             result = dataclasses.replace(result, value=None)  # its table held a file: that goes
             session.close_released()
             done = result.report.get("done") is not False
+            if not self._batches and (another := self._another(session)) is not None:
+                self._run_id = result.run_id
+                session.close_cursor(result.run_id or "")
+                return "failed", another
             self._take(result, page, done=done)
             if done:
                 return "done", None
@@ -305,6 +315,16 @@ class Cursor:
         with self._changed:
             self._run_id = self._run_id or result.run_id
         return "failed", result.errors[0]
+
+    def _another(self, session: CursorSession) -> Issue | None:
+        """Why no row of it is shown: what it runs on was changed while the call was made, so it
+        may have read another database than its page was asked about."""
+        if self._still is not None:
+            try:
+                self._still(session)
+            except HandlerError as exc:
+                return Issue.from_error(exc)
+        return None
 
     def _stopped(self) -> tuple[How, None]:
         why = self._why or "cancelled"
@@ -386,10 +406,11 @@ class Cursors:
 
     def start(
         self, level: str, environment: str | None, operation: str, params: Mapping[str, Any],
-        once: str, *, personal: bool = False,
+        once: str, *, personal: bool = False, still: Still | None = None,
     ) -> str:  # fmt: skip
         """Open a cursor in a session of `level`, in `environment`, or find the one that this
-        `once` opened: its id. `personal`: on what personal has, as `level` reads it."""
+        `once` opened: its id. `personal`: on what personal has, as `level` reads it. `still` is
+        asked right before the call, and again before its first row is shown."""
         with self._lock:
             if self._closed:
                 raise stopping()
@@ -409,6 +430,7 @@ class Cursors:
                 operation,
                 params,
                 personal=personal,
+                still=still,
                 times=self._times,
                 wall=self._wall,
                 gone=self._forget,

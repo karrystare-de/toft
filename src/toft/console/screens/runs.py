@@ -60,6 +60,12 @@ def log(asked: Asked) -> Report:
     return asked.read("runs.log", run_id=asked.path["run_id"], limit=LOG_PART, **asked.given)
 
 
+def log_find(asked: Action) -> Report:
+    """The next line of a run's log that has some words, or the one before; a POST, so that they
+    are in no address."""
+    return asked.read("runs.log_find", run_id=asked.path["run_id"], **asked.given)
+
+
 def cancel(asked: Action) -> Report:
     return asked.do("runs.cancel", run_id=asked.path["run_id"])
 
@@ -80,6 +86,9 @@ ROUTES = (
     Route("GET", "runs/about", about, takes=("module", "name"), apart=True),
     Route("GET", "runs/{run_id}", run),
     Route("GET", "runs/{run_id}/log", log, takes=("after", "before")),
+    Route(
+        "POST", "runs/{run_id}/log/find", log_find, takes=("text", "after", "before"), apart=True
+    ),
     Route("POST", "runs/{run_id}/cancel", cancel),
     Route("GET", "sessions", sessions),
     Route("POST", "sessions/{token}/finish", finish),

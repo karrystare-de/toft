@@ -4,6 +4,7 @@
 // `failed`: why the days can't be read.
 import { computed } from 'vue'
 import type { Failure } from '../../api'
+import SaidWords from '../../components/SaidWords.vue'
 import { monthDay } from '../../days'
 import { visible } from '../../text'
 import type { Days } from './days'
@@ -21,7 +22,7 @@ const from = computed(() => (props.days?.today && props.days.today !== now.value
       <template v-for="([word, day], n) in said" :key="word">{{ n ? ', ' : '' }}<span class="day-said"><code>{{ visible(word) }}</code> is <b>{{ monthDay(day, now) }}</b></span></template>.
       <template v-if="from">Counted from {{ monthDay(from, now) }}, the <code>today</code> that this call is given; it is {{ monthDay(now, now) }} now.</template>
     </p>
-    <p v-if="failed"><b>The days of its date words can’t be read now:</b> {{ visible(failed.message) }}. {{ visible(failed.hint ?? '') }} It starts once they stand here.</p>
+    <p v-if="failed"><b>The days of its date words can’t be read now:</b> <SaidWords :text="`${failed.message}. ${failed.hint ?? ''}`" /> It starts once they stand here.</p>
   </div>
   <p v-if="moved" class="small" role="alert">
     <b>Nothing was started.</b> {{ said.length ? 'The days above are new: read them' : 'It has no date word any more' }}, then press {{ does }} again.

@@ -4,11 +4,12 @@
 import { computed, nextTick, ref, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { type Failure, get, inLevel } from '../../api'
-import { useChanges } from '../../changes'
+import { notAdded, useChanges } from '../../changes'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import TextForm from '../../components/TextForm.vue'
 import TypedForGone from '../../components/TypedForGone.vue'
 import { near } from '../../days'
@@ -25,6 +26,7 @@ import LinksCard from '../artifacts/LinksCard.vue'
 import NameForm from '../artifacts/NameForm.vue'
 import TagsRow from '../artifacts/TagsRow.vue'
 import TouchedBy from '../artifacts/TouchedBy.vue'
+import { useVisit } from '../artifacts/visit'
 import { useWords } from '../artifacts/words'
 import { InitiativeField } from '../initiatives/load'
 import DuePill from './DuePill.vue'
@@ -52,6 +54,7 @@ const gone = computed(() => (GONE.includes(failure.value?.code ?? '') ? failure.
 const task = computed(() => (gone.value ? null : found.value))
 const title = computed(() => (task.value ? titleOf(task.value) : ''))
 useTitle(() => title.value || undefined)
+useVisit(props.level, () => task.value?.id)
 const words = useWords(props.level)
 
 const personal = computed(() => !!task.value && isPersonals(task.value))
@@ -72,7 +75,7 @@ const update = (asked: Record<string, string>, refused?: (failure: Failure) => v
     ['tasks', task.value?.id ?? props.id, 'update'], asked, (answer) => saidOfUpdate(asked, answer, today.value), refused,
   )
 const addSubtask = (typed: Typed) =>
-  inTurn<Added>(['tasks', 'add'], { ...typed, parent: task.value?.id }, (answer) => saidOfAdded(answer, today.value))
+  inTurn<Added>(['tasks', 'add'], { ...typed, parent: task.value?.id }, (answer) => saidOfAdded(answer, today.value), notAdded(typed.line))
 
 const renaming = ref(false)
 const writing = ref(false)
@@ -115,7 +118,7 @@ const facts = computed(() => {
       <span>{{ title || visible(id) }}</span>
     </div>
     <EmptyState v-if="gone" title="This task is not here any more">
-      <span>{{ gone.code === 'NOT_A_TASK' ? 'What has this id is no task.' : 'Its making was undone, or it is of another level.' }} {{ visible(gone.hint ?? '') }}</span>
+      <span>{{ gone.code === 'NOT_A_TASK' ? 'What has this id is no task.' : 'Its making was undone, or it is of another level.' }} <SaidWords :text="gone.hint ?? ''" /></span>
       <span class="row">
         <TypedForGone :place="describing(id)" />
         <RouterLink class="button" :to="pageIn(level, 'tasks')">See the tasks of {{ name }}</RouterLink>

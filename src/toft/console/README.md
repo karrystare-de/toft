@@ -65,9 +65,19 @@ address for good, stop the console and delete `console.json`.
   eight it shows, at least four are for texts that match, each with the words around them. When one
   of the two searches fails, the other's matches show, and a line says which part is missing and how
   to mend it.
-  Before you type it has the level's pinned views and artifacts and those opened last. The arrows
-  move, `Enter` opens, `Ctrl`+`Enter` opens in a tab, `Alt`+`Enter` beside the page, `Esc` closes.
+  Before you type it has the level's pinned views and artifacts and those opened last, by whatever
+  way (a runtime and a scope: from here). The arrows move, `Enter` opens, `Ctrl`+`Enter` opens in a
+  tab, `Alt`+`Enter` beside the page, `Esc` closes.
   Start with `>` for operations only. In Global it says how many match in each level, never which.
+  - *A screen comes first* when what you type begins its name, its number, one of its tabs or another
+    word for it: `que` and `Enter` opens Queries, on its Scratch page, and so do `query`, `21` and `sql`;
+    `saved` is the list of saved queries, `password` is Vault, `log` is Runs and jobs, `trash` the trash.
+    One that is not built yet is found, but not first.
+  - *Everything opens on the screen it belongs to*, here, from a link in a document and from what a run
+    touched: a query in Queries, a preset in Presets, a scope with its files, a project, a runtime, a
+    profile. One that is archived opens on its artifact page, which says so, as another may have its
+    name by now. Personal's opens in the tenant, read-only; its projects, runtimes and profiles open in
+    Personal, and the line says so before you press `Enter`.
 - **Words are found with or without their marks**, here, in every filter of a list and in the rows of a
   result: `doi soat don hang` finds "Đối soát đơn hàng", in any case and any order. What lights up is
   the text's own word. In a search, what has the marks as you typed them comes first (`đối` finds "Đối
@@ -102,7 +112,8 @@ address for good, stop the console and delete `console.json`.
   its own words, which may name a flag: the flag is beside its field. An answer shows up to 200
   rows of each table, and none over 512 KiB. It shows under the form, with the way to its run; beside
   it are the operation's presets and its last runs, asked for as the page opens or is shown again and
-  after a run of it.
+  after a run of it. When rows broke a rule, **The rows that break it are below** goes to them: they
+  are in this page only.
 - **What a form holds** is a `toft` command with `Alt`+`G`, and a preset with `Alt`+`P`; neither runs
   anything. What you typed and did not run is there when you come to the form again, until you reload
   the page, and **Empty the form** or **Start over** clears it. **Options** are open when something is filled in under them; closed,
@@ -224,19 +235,29 @@ address for good, stop the console and delete `console.json`.
   would rebuild first, then waits a minute at most for the runs in it (`RUNTIME_BUSY`: nothing was
   changed). No change of a runtime can be cancelled: ended halfway, it would be broken. **Remove…** asks twice; the default runtime can only be reset.
 - **Runs and jobs** (screen 28) lists a level's runs, live and past, 50 at a time. Filter by
-  status, where a run ran, module, environment, what started it and when; or type part of an
-  operation, of what it was about, or of a run id. Text with `=` is a param that run history
+  status, where a run ran, module, environment, what started it and when; or type words, in any
+  order: of an operation, of what it was about, of its error, or the start of a run id. A run that
+  failed says the code and the first sentence of its error in its row, and is found by both:
+  `ora-01555 orders`. Text with `=` is a param that run history
   keeps, as `toft runs list --where` takes it: `table=sales.orders`. Back, forward and a reload
   keep the filters; back and forward keep the older runs you loaded and your place in them too.
 - **A run's page** has its params (sanitized before they were kept), its result or why it failed
   and how to fix it, its child runs, the artifacts it touched, and its log. A running job's log
-  follows it; **Earlier** goes back through a long one. **Cancel job** is `toft runs cancel`,
+  follows it; **Earlier** goes back through a long one. **Find** (`Ctrl`+`F` in the log; elsewhere on
+  the page that is the browser's own) looks through the whole log, also what does not show here: type
+  words of a line, in any order. `Enter` goes to the next one and `Shift`+`Enter` back, round the
+  ends, and it says which line it is and how many there are. The code of a colour shows as `^[[31m`,
+  and its `^[` is not found: type the words beside it. A log that is followed is paused at the
+  line; a long search says how far it is, and `Esc` stops it. **Cancel job** is `toft runs cancel`,
   whichever session started the job. A call that this console started and that waits for a program,
   such as a project's tests, has its log and **Cancel run** there too. The notice says how the run
   ended, which may be before the cancel came. A run that goes on says how long it usually takes,
   once its operation ran three times on the same thing and those took about as long. **Undo**
   is there for as long as what it changed can be taken back, also when a terminal or a
-  notebook made it.
+  notebook made it. **Where rows broke a rule**, run history has how many and never which. The page
+  says so, and how to see them: **Check again to see them** checks the table once more and shows them
+  there; a pipeline's run leads to a dry run on its pipeline's page; a write is made again where it was
+  made, as only that has its rows.
 - **Re-run** (`Alt`+`R`) is `toft runs rerun`: the same call, as a new run, which the notice opens.
   It starts at once when run history kept all of it, and otherwise shows the operation's form with
   what was kept filled in and what was dropped to give again: a secret, bind values. What deletes or
@@ -245,6 +266,12 @@ address for good, stop the console and delete `console.json`.
   a run opens the form, which says the day, and asks for it when history has none.
   **Re-run last failed** does it for the newest run of the
   level that failed. An operation the console never runs says so, with the command to type.
+- **Change and run again**, beside it, always opens that form, with what the run was given filled in,
+  and starts nothing before you run it: change a date and run it. What run history did not keep is
+  empty there, and says why. The last runs on an operation's page, on Tools, have it too. No form
+  shows the rows of a cursor, so neither button can be pressed for the run of a text on the Scratch
+  page. It says to put the text in the box there again, where production is asked about. That of a
+  saved query, or of a lake's table, names the page to run it on.
 - **Copy as command** (`Alt`+`G`) puts the `toft` command that makes the run's call on the clipboard,
   for bash and PowerShell alike. What history dropped stands there as `<password>`: type it in its
   place. Copied from a console that `run.sh` or `run.bat` started, it works in that folder only.
@@ -434,7 +461,35 @@ address for good, stop the console and delete `console.json`.
     typed there again;
   - what was typed in a document that a restore took away, as it was made after the backup. All but
     the last seconds of it is in the level as it was, which the restore keeps.
-- **Queries** (screen 21) lists the level's saved queries, and personal's beside them, read-only in a
+- **The Scratch page** is what Queries (screen 21) opens with: SQL that has no name yet, "how many orders
+  today?" for one. Each level has one, on its first tab. Pick what it runs on (`Alt`+`P`): a profile, or
+  **The lakes**, whose tables are named `LAKE.TABLE`. Type, and press `Ctrl`+`Enter`: the statement at
+  the cursor runs, and its rows stand below. The box has every key of a query's (below).
+  - **It only reads.** Anything else is `READ_ONLY_SQL`, which says what changes data instead. On the
+    lakes that is `dataset.write`, and a button opens its form. A statement that shows that it changes
+    something is refused before anything is asked. What a function does its text does not show: there
+    the database refuses the write. A few get past that too, so give the profile a login that
+    [may only read](../../../plugins/db/README.md).
+  - **Production asks once.** After your yes the page runs on that profile without a question, until 30
+    minutes have passed or you leave the page. A red band over the box says until when, and **Ask again
+    from now on** (`Alt`+`W`) ends it. The time counts from the yes, not from the last run. Another tab,
+    another profile, a profile that was changed since and a console that was started again ask anew.
+    A profile that is changed at the very moment a run begins ends that run with no row
+    (`PROFILE_CHANGED`): look at the profile, then run it again.
+    **Save all rows…** asks each time, as every other page does. The environment of the profile always
+    stands beside its name.
+  - **What you type is kept,** as a query's is (below): it is there the next day. A value for a bind is
+    not: it is on the page until you leave it.
+  - **Save as query…** (`Ctrl`+`S`) asks for a name, and takes the statement at the cursor along. It
+    stays in the box too. One on the lakes can't be saved yet: a saved query runs on a profile.
+  - **The last texts that ran** stand below, the newest six. `Alt`+`Q` goes to the first, the arrows walk
+    them, and `Enter` puts one at the end of the box and leaves the profile as it is; a button offers
+    the one it ran on. **Undo** takes it out again.
+    History keeps a text without the passwords in it, so one that held any stands there but can't be
+    put back: it is another text now.
+  - **When you leave** by the menu, a tab or another level, the cursor closes, and the page says so and
+    that production asks again. The text is there when you come back, the rows are not.
+- **Saved queries** are the second tab: the level's queries, and personal's beside them, read-only in a
   tenant: what each answers, its engine, tags, what its last save changed, and when it last ran,
   from where, and how that went if it did not succeed ("no run since 4 March" when only the newest
   part of a long history was looked at). The search (`Alt`+`Q`) finds words in names, tags and the SQL itself.
@@ -566,7 +621,7 @@ address for good, stop the console and delete `console.json`.
   of its own. A contract that is refused says why in its form, and nothing changes.
 - **Jobs of a table.** **Summarize columns** (`Alt`+`S`) finds the nulls, the distinct values (about),
   the smallest and the largest of each column, and **Check now** (`Alt`+`K`) tests the rows by the
-  contract and shows some that break it. Each reads the whole table in a job, whose log shows while it
+  contract and shows some that break it, with a link to them above the rules. Each reads the whole table in a job, whose log shows while it
   runs; it goes on when you leave the page, and `Alt`+`C` cancels it. A tenant has no job of
   personal's table: open it in Personal for that. **What they find is in the console's memory
   only**: it is there when you come back to the table, and gone when you reload the page, when 50
@@ -593,9 +648,10 @@ address for good, stop the console and delete `console.json`.
   that you picked. When another is saved while the form is open, it still runs the one it says, and
   offers the new one (`Alt`+`N`). The page follows the run, and **Open the run** (`Alt`+`O`) shows it on
   Runs and jobs, where you can cancel it.
-  A dry run shows the first rows of each step and the rows that broke a rule. **Those rows are in this
+  A dry run shows the first rows of each step and the rows that broke a rule; **The rows that break it
+  are below**, beside why it failed, goes to the step that has them. **Those rows are in this
   page only**: they are gone when you reload or close it, and run history has none. Nor has it a value
-  that you gave a variable. **Dry run to see them**, beside a run that a rule stopped, reads
+  that you gave a variable. **Dry run to see them**, beside a run whose rows broke a rule, reads
   as many rows as that run did: a dry run reads the first 1,000 unless `rows` says more.
 - **Notebooks** (screen 25) is the level's JupyterLab, in the page. Opening it starts one when none
   runs (`notebook.start`, a run), and shows the one that runs otherwise. Its files are the level's
@@ -734,6 +790,10 @@ address for good, stop the console and delete `console.json`.
     the filter, `Alt`+`X` clears the filters, `Alt`+`M` shows more, `Alt`+`N` makes a new one, `Alt`+`E`
     edits and `Alt`+`U` is **More**. `Alt`+`1`…`9` picks a level by its number, `Alt`+`0` Global, and
     `Alt`+`←` and `Alt`+`→` go back and forward.
+  - `G`, then a letter, goes to a screen: `G` `Q` is Queries, `G` `D` `L` the design library. The menu shows
+    the letters, and a list of them opens when you wait a third of a second. `Esc`, a click or a letter of
+    no screen ends it. In a field, a text, the rows of a result or an open box `G` is a letter like any
+    other. What you typed and did not send stays for when you come back.
   - **Every list is walked by its rows.** `↓` in the filter goes to the first row, `↓` and `↑` go on from
     row to row, and `↑` from the first one is the filter again, with what you typed. Right after typing,
     `↓` waits in the field until the list is the one of your text, so it never goes to a row that your text
@@ -1036,6 +1096,9 @@ of a level that has none.
 A `GET` can only `read`, recorded as no run: an operation whose handler says `reads_only = True`,
 that it changes nothing ([dispatch](../dispatch/README.md) says when it may). Any other is
 `NOT_A_READ`. A `POST` can `do` (a recorded run), or `start` one that the page does not wait for.
+The Scratch page alone has a yes that holds for a while, in `yeses.py`: no other route asks that.
+One that opens a cursor on a profile gives it `still=unchanged([ROW])`, so no row shows of a profile
+that was changed as the run began (`PROFILE_CHANGED`).
 One that uses a profile asks `screens/production.py` first (`weighed`): its params with what each
 `@last` stands for, in which environment, and what to ask. An operation whose profiles are in what it
 is given, as a pipeline's are in its document, has a line in `NAMED_IN` there. One that takes away
@@ -1090,6 +1153,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/runs/counts` | `runs.counts` |
 | `GET …/runs/RUN_ID` | `runs.show`, `artifacts.named`; whether it can be undone (`undo`), by what `…/changes` asks |
 | `GET …/runs/RUN_ID/log` | `runs.log`, its end; `after=` or `before=` a byte |
+| `POST …/runs/RUN_ID/log/find` | `runs.log_find` of the words in `text`; `after` or `before` a byte. A POST, so that they are in no address; it records no run |
 | `POST …/runs/RUN_ID/cancel` | `runs.cancel` |
 | `GET …/sessions` | `sessions.list` |
 | `POST …/sessions/TOKEN/finish` | `sessions.finish` |
@@ -1118,7 +1182,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/commands/OPERATION/command` | `runs.kept`: the call a form holds as a command, or its `problems`. No run |
 | `POST …/commands/OPERATION/start` | the operation, once its params are valid and, where it asks, confirmed. `draft`: which draft it saves (`of`, `base`, `writer`, `number`, `texts`, `was`), which is dropped once the call ended well; the routes that save one text (a task's `update`, an artifact's `describe`, a table's `note`) take it too |
 | `POST …/commands/OPERATION/start/days`, `…/runs/RUN_ID/rerun/days`, `…/presets/NAME/run/days` | the operation's `days_by` (`pipeline.dates`): which day each date word of the form is now. No run. The start gets back what the page showed (`days`): when that is no longer so, or it showed none, it starts nothing, and answers with the `days` as they are. Nor does it when they can't be read: it answers why. A value that can't be read is a problem at its param, with the variable it is of (`key`) |
-| `GET …/started/ID` | how a started call goes, how much it has copied (`progress`), whether it waits for a program (`can_cancel`), what a job says it did so far (`report`), and its answer |
+| `GET …/started/ID` | how a started call goes, how much it has copied (`progress`), whether it waits for a program (`can_cancel`), what a job says it did so far (`report`), and its answer; `broken`: the rules that rows broke, with some of those rows |
 | `POST …/started/ID/left` | nobody will ask for that answer: the browser's page goes while the call runs |
 | `GET …/tasks` | `work.list`: what is to do, and what was closed in the last 7 days (`closed=all`: ever), up to 2,000; `work.counts` of the level, and of personal |
 | `GET …/tasks/counts` | `work.counts`, for Global |
@@ -1191,18 +1255,23 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/pipelines/pipeline/NAME/diff`, `…/sql` | `pipeline.diff` of `a` and `b`; `pipeline.load`: the SQL of one step |
 | `GET …/pipelines/answer/ID` | how a run that was started from the page goes, and what it found |
 | `GET …/vault`, `…/vault/count` | `vault.overview`: every profile with its last test, and its secret as a word; `vault.list`: how many, for Global |
-| `GET …/vault/profile/NAME` | the same of one, with `vault.named_by`, `runs.list` and why its last test failed. An archived one is found by its id |
+| `GET …/vault/profile/NAME` | the same of one, with `vault.named_by`, `runs.list` and why its last test failed. An archived one is found by its id, or by its artifact's, as links have it |
 | `GET …/vault/forms` | `vault.forms`: what a form asks for on each platform |
 | `GET …/vault/copied` | `vault.copied`: what became of the last secret that was copied, never the secret |
 | `POST …/vault`, `…/vault/profile/NAME/edit`, `…/archive`, `…/copy` | `vault.add`, `vault.edit`, `vault.archive`, `vault.copy`. A secret is in the body of the first two and in no answer |
 | `POST …/vault/command` | the command that does what a form holds. It says that there is a secret (`--secret=-`), and is not given it |
 | `GET …/query/NAME`, `…/query/NAME/diff` | `query.show`, `query.typed`, `artifacts.related` and `vault.list`; `query.diff` |
-| `GET …/queries/ID/typed` | `query.typed`: the draft of the query with this id, or of the new one (`new`), and what its runs were given |
+| `GET …/queries/ID/typed` | `query.typed`: the draft of the query with this id, of the new one (`new`) or of the Scratch page (`scratch`), and what its runs were given |
 | `POST …/queries/ID/draft`, `…/queries/ID/left` | `query.draft`: what was typed, or `discard`; what a closing page had. No run |
 | `POST …/queries/ID/remember` | `query.remember`: the profile, the rows at a time and the kind of each value, never a value. No run |
 | `POST …/queries/binds`, `…/query/NAME/compare` | `query.binds`, `query.compare`: of an edited text, which only a body can hold. They read, and are no runs |
 | `POST …/query/NAME/save`, `…/query/NAME/rename` | `query.save`, `query.rename` |
 | `POST …/query/NAME/rows` | `query.fetch_many`, or `db.fetch_many` for an edited text, in a session and a thread of its own |
+| `GET …/scratch`, `POST …/scratch` | `vault.list`: the profiles the Scratch page can run on. A page that has a `yes` posts it, and hears for how long it holds. No run |
+| `GET …/scratch/ran` | `runs.latest`, `runs.show`: the last texts that ran and have no name |
+| `POST …/scratch/binds` | `db.screen`, which refuses what does more than read, then `query.binds`. No run |
+| `POST …/scratch/rows` | `db.fetch_many`, or `dataset.fetch_many` with no `profile`: the first rows, or the question about production with the id that the yes to it names; and the profile as it is now |
+| `POST …/scratch/ask_again` | none: the console ends the `yes` that it holds |
 | `GET …/cursors/ID`, `POST …/cursors/ID/next`, `…/end`, `…/cells` | none: how those rows go, the next batch, its end, and the whole texts of cells that were cut. They are no runs |
 
 It is for the console's own page, which is built with it, and changes with it.

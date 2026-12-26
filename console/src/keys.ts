@@ -1,9 +1,12 @@
-// The keyboard: one listener, and what each key is for now. A page has its keys before the shell
-// (`usePageKeys`: of two side by side, the one with the focus), and a dialog before both
-// (`useOwnKeys`), until it goes. In one view a key is for one thing: for two is an error, which
-// the page shows. Which key an act has is in `acts.ts`; what works now, in words, is `keysNow`.
-import { type ComponentInternalInstance, getCurrentInstance, inject, type InjectionKey, nextTick, onBeforeUnmount, provide, shallowReactive, watch } from 'vue'
+// The keyboard, and what each key is for now. It listens twice, for all pages: before what has the focus
+// takes a key (`heard`), and after it (`pressed`). A page has its keys before the shell (`usePageKeys`:
+// of two side by side, the one with the focus), and a dialog before both (`useOwnKeys`), until it goes.
+// In one view a key is for one thing: for two is an error, which the page shows. Which key an act has is
+// in `acts.ts`; what works now, in words, is `keysNow`; and which letter is typed to nobody, and so is no
+// page's, is in `letters.ts`.
+import { type ComponentInternalInstance, getCurrentInstance, inject, type InjectionKey, nextTick, onBeforeUnmount, onUnmounted, provide, shallowReactive, watch } from 'vue'
 import { type Act, ACTS, LEVELS } from './acts'
+import { cameTo, clicked, INTO_TEXT, isTyped, mayCome, takesLetters, typing, unheard } from './letters'
 import { broken } from './opened'
 
 type Run = () => void
@@ -66,14 +69,24 @@ export const ariaKeys = (keys: string): string => keys.replace('Ctrl', 'Control'
 
 /** Run `run` on the key of `act` until the function this gives is called. */
 export function onKey(act: Act, run: Run, more: Omit<Bound, 'act' | 'run'> = {}): () => void {
-  if (!bound.length) window.addEventListener('keydown', pressed)
+  if (!bound.length) {
+    window.addEventListener('keydown', pressed)
+    window.addEventListener('keydown', heard, true) // before what has the focus takes it
+    window.addEventListener('focusin', moved)
+    window.addEventListener('pointerdown', pointed, true)
+  }
   const one = { act, run, ...more }
   bound.push(one)
   void nextTick(refuseTwice) // once the page is as it will be: a key may pass from one to another
   return () => {
     const at = bound.indexOf(one)
     if (at >= 0) bound.splice(at, 1)
-    if (!bound.length) window.removeEventListener('keydown', pressed)
+    if (next?.by === one) endNext()
+    if (bound.length) return
+    window.removeEventListener('keydown', pressed)
+    window.removeEventListener('keydown', heard, true)
+    window.removeEventListener('focusin', moved)
+    window.removeEventListener('pointerdown', pointed, true)
   }
 }
 
@@ -103,6 +116,7 @@ export function useOwnKeys(modal = false, here: () => boolean = () => true): voi
   provide(VIEW, view)
   const me = getCurrentInstance()
   if (me) own.set(me, view)
+  onUnmounted(() => { cameTo(focusedNow()) }) // no event says so when nothing has the focus then
   if (!modal) return
   modals.push(view)
   onBeforeUnmount(() => { modals.splice(modals.indexOf(view), 1) })
@@ -238,17 +252,89 @@ export function keysNow(named?: string): KeyGroup[] {
   return groups.filter(({ lines, later: how }) => lines.length || how)
 }
 
+// -- a letter after a key, as after G
+/** What waits for it: `by` is the key that it came with. */
+interface Next { by: Bound; take: (letter: string) => Taken; end: () => void }
+/** Whether one `more` is to come, it is `done`, or the letter is for nothing: then it is typed. */
+export type Taken = 'more' | 'done' | 'none'
+let next: Next | undefined
+let down = '' // where the last letter was, which may still be held
+
+/** After the key of `act`, give the next letter or number to `take` before anything else has it: a row, a
+ * picture, the page's own F. `take` says what it was. It is over, and `end` is told, with
+ * the last letter, Esc, any other key, and as soon as the focus is where the key itself does nothing:
+ * what is typed there is no letter of this. What this gives ends it too. */
+export function hearNext(act: Act, take: Next['take'], end: Next['end']): () => void {
+  endNext()
+  const by = bound.find((one) => one.act === act)
+  if (by) next = { by, take, end }
+  else end()
+  return endNext
+}
+function endNext(): void {
+  const was = next
+  next = undefined
+  was?.end()
+}
+function heard(event: KeyboardEvent): void {
+  if (/^(Shift|Control|Alt|AltGraph|Meta|CapsLock)$/.test(event.key)) return // not pressed for itself
+  if (!event.repeat) typing(event, matches(event, ACTS.keepVersion))
+  if (isTyped()) endNext()
+  const mine = () => {
+    event.preventDefault()
+    event.stopImmediatePropagation()
+  }
+  // a letter that is held must not go on into the field of the page that it opened
+  if (event.repeat) return next || (down && event.code === down) ? mine() : undefined
+  down = ''
+  if (!next) return
+  const letter = event.ctrlKey || event.altKey || event.metaKey || event.isComposing ? null : letterOf(event)
+  if (!isAble(next.by) || isKept(next.by, event.composedPath()[0]) || (!letter && event.key !== 'Escape')) return endNext()
+  mine()
+  down = event.code
+  const was = letter ? next.take(letter) : 'done'
+  if (was === 'more') return
+  endNext()
+  if (was === 'none') unheard(event)
+}
+const pointed = (event: Event) => { clicked(event.composedPath()[0]) }
+function moved(event: FocusEvent): void {
+  cameTo(event.composedPath()[0])
+  if (next && (!isAble(next.by) || isKept(next.by, event.composedPath()[0]))) endNext()
+}
+let isLatin = true // whether the letter that was typed last is one of A to Z
+/** The letter or the number that a key types, in capitals: by what is typed, as a Dvorak keyboard has it
+ * elsewhere, and by its place where another alphabet is typed. That may have a sign at the place of a
+ * letter, as Greek has at Q: it counts right after a letter of that alphabet, which G is there. */
+function letterOf({ key, code }: KeyboardEvent): string | null {
+  const isLetter = /^\p{L}$/u.test(key)
+  if (isLetter) isLatin = /^[a-z]$/i.test(key)
+  if (/^[a-z\d]$/i.test(key)) return key.toUpperCase()
+  return isLetter || !isLatin && [...key].length === 1 ? /^(?:Key|Digit)([A-Z\d])$/.exec(code)?.[1] ?? null : null
+}
+
+/** Whether Esc closes something in the page now, or lets go of it: an open menu, a form, a question, a
+ * card that is carried. The letters are that one's then. */
+export const isBusy = (): boolean =>
+  bound.some((one) => keysOf(one) === 'Escape' && isAble(one))
+const isAble = (one: Bound): boolean =>
+  viewOf(one).above >= (modals.at(-1)?.above ?? 0) && (one.enabled?.() ?? true) && (one.view?.here?.() ?? true)
+
 function pressed(event: KeyboardEvent): void {
   if (event.defaultPrevented) return // what has the focus took it
-  if (event.isComposing && event.keyCode === 229) return // an input method takes it
+  if (event.isComposing && event.keyCode === 229) return unheard(event) // an input method takes it
   const above = (one: Bound) => viewOf(one).above
-  const under = modals.at(-1)?.above ?? 0
-  const able = bound.filter((one) =>
-    matches(event, keysOf(one)) && (one.inWord || !event.isComposing) && above(one) >= under && (one.enabled?.() ?? true) && (one.view?.here?.() ?? true))
+  const able = bound.filter((one) => matches(event, keysOf(one)) && (one.inWord || !event.isComposing) && isAble(one))
   const [first, ...others] = able
-  if (!first) return
+  if (!first) {
+    // a page that saves with it can't now: the browser would save the page itself as a file
+    if (matches(event, ACTS.keepVersion) && bound.some((one) => one.act === 'keepVersion')) event.preventDefault()
+    const into = !takesLetters(event.composedPath()[0]) && INTO_TEXT.find((act) => matches(event, ACTS[act]))
+    return into ? mayCome(into) : unheard(event)
+  }
   const found = others.reduce((top, one) => (above(one) >= above(top) ? one : top), first)
   if (isKept(found, event.composedPath()[0])) return
+  if (/^(.|Delete)$/.test(keysOf(found)) && isTyped()) return unheard(event)
   event.preventDefault()
   if (event.repeat) return
   byKey = found.button?.() ?? null
@@ -287,21 +373,22 @@ export function matches(event: KeyboardEvent, keys: string): boolean {
   if (event.altKey !== wants('Alt') || event.metaKey) return false
   if (event.ctrlKey !== wants('Ctrl') || (event.shiftKey && !wants('Shift'))) return false
   if (wants('Shift') && !event.shiftKey) return false
+  if (/^[A-Z]$/.test(keys)) return letterOf(event) === keys
   // by its place too: with Alt, a Mac types another letter
   if (/^[A-Z]$/.test(key)) return event.code === `Key${key}` || event.key.toUpperCase() === key
   if (/^\d$/.test(key)) return event.code === `Digit${key}` || event.key === key
   return event.key === key || event.code === key
 }
 
-/** Whether a plain key of a page belongs to what has the focus: a letter to the field it is typed in,
- * Enter to another button or link, Del to nearly all. A field may be in a tree of its own, as the
- * editor is. */
+/** Whether a plain key of a page belongs to what has the focus: a letter to the field it is typed in, or
+ * to the rows of a result, Enter to another button or link, Del to nearly all. A field may be in a tree
+ * of its own, as the editor is. */
 function isKept(found: Bound, target: EventTarget | null | undefined): boolean {
   const keys = keysOf(found)
   if (/[^+]\+|^F\d+$/.test(keys) || keys === 'Escape' || !(target instanceof HTMLElement)) return false
   if (keys === 'Enter') return target !== found.button?.() && !!target.closest('button, a, summary')
   if (keys === 'Delete' && !isOfPage(target, found.button?.())) return true
-  return target.isContentEditable || !!target.closest('input:not([type=radio], [type=checkbox]), textarea, select')
+  return takesLetters(target)
 }
 /** Whether Del there means the thing that the page is about, whose button is `button`: only while no
  * more than the page itself has the focus, or what is marked `data-del`, the thing's own title and

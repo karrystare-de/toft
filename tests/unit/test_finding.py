@@ -12,7 +12,10 @@ from typing import Any
 
 import pytest
 
+from toft.core.tenant import TenantContext
+from toft.dispatch import RunLog
 from toft.modules import MODULES
+from toft.runs import RunHistory, RunsConfig
 from toft.session import Session
 from toft.testing import inline_session
 
@@ -30,6 +33,9 @@ FINDS: dict[str, dict[str, Any]] = {
     "docs.search.text": {},
     "lookups.search.text": {},
     "query.search.text": {},
+    "runs.counts.find": {"operation": "lookups.set"},
+    "runs.list.find": {"operation": "lookups.set"},
+    "runs.log_find.text": {},  # `run_id`: of the run that `filled` gives a log
     "storage.browse.name": {"scope": "work/files"},
     "storage.search.name": {"scope": "work/files"},
     "storage.search.text": {"scope": "work/files"},
@@ -50,7 +56,6 @@ OTHERS = {
     "db.list.pattern", "db.sqlite.pattern", "files.fetch_all.name", "files.fetch_many.name",
     "files.fetch_one.name", "mail.fetch_all.query", "mail.fetch_many.query",
     "mail.fetch_one.query", "mail.list.query", "transfer.list.name",
-    "runs.counts.find", "runs.list.find",  # ticket 127's
 }  # fmt: skip
 WORDS = {"text", "title", "find", "typed", "words", "query", "pattern"}
 
@@ -79,7 +84,11 @@ def filled(tmp_path_factory) -> Iterator[tuple[Path, Session]]:
     with pytest.MonkeyPatch.context() as patched:
         patched.setenv("TOFT_HOME", str(folder / "toft_home"))
         with inline_session() as s:
-            s.dispatch("storage.create", scope="work/files", kind="folder").raise_for_error()
+            created = s.dispatch("storage.create", scope="work/files", kind="folder")
+            FINDS["runs.log_find.text"]["run_id"] = created.raise_for_error().run_id
+            log = RunLog(f"kho\n{SAID}\n", len(SAID) + 5, 0)
+            home = TenantContext.at(folder / "toft_home", "t")
+            RunHistory(home, RunsConfig()).cancelled(created.run_id, "KeyboardInterrupt", log=log)
             for name, said in (("said", SAID), ("other", "Kho hàng")):
                 _made(s, folder, name, said)
             yield folder, s
@@ -113,6 +122,10 @@ def test_words_are_found_without_their_marks_in_any_order(filled, monkeypatch, p
         report = s.dispatch(operation, **FINDS[param], **{name: typed}).raise_for_error().report
         if operation == "artifacts.counts":
             return sum(row["artifacts"] for row in report["counts"] if row["filter"] == "status")
+        if operation == "runs.counts":
+            return next(row["runs"] for row in report["counts"] if row["filter"] == "total")
+        if operation == "runs.log_find":
+            return int(report["found"] is not None)
         return len(next(value for value in report.values() if isinstance(value, list)))
 
     typed = ["hang DOI", "Đo\u0302\u0301i  soa\u0301t", "đồi – hàng", "doi xe"]

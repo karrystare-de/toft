@@ -58,7 +58,7 @@ const lastOf = ({ table_id: id }: Table, one: Write): Last => ({ writes: { [id]:
 const NEVER: Last = { writes: {}, named: {}, checks: {} }
 const archived = { ...START, levels: START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived' } : one)) }
 const rulesOf = (page: ShownPage) => page.all<HTMLInputElement>('.run-form :is(input, textarea)')[0]?.value
-const changes = (page: ShownPage) => page.asked.filter(({ method, path }) => method !== 'GET' && !path.endsWith('/lakes/facts') && path !== '/api/calls/seen')
+const changes = (page: ShownPage) => page.asked.filter(({ method, path }) => method !== 'GET' && !path.endsWith('/lakes/facts') && !path.endsWith('/visit') && path !== '/api/calls/seen')
 
 // -- the list ------------------------------------------------------------------------------------
 
@@ -88,7 +88,8 @@ describe('the list', () => {
     const page = await open('/l/acme/lakes', LIST)
     const rows = rowsOf(page, 'Tables of sales')
     expect(rows[0]).toMatch(/^sales\.checked.*kept, with warnings3 rules · checked /)
-    expect(rows.find((row) => row.startsWith('sales.customers'))).toMatch(/not checked yet1 rule[^ ]/)
+    expect(rows.find((row) => row.startsWith('sales.returns'))).toMatch(/not checked yet1 rule[^ ]/)
+    expect(rows.slice(0, 3).find((row) => row.startsWith('sales.customers'))).toContain('last write refused1 rule')
     expect(rows.find((row) => row.startsWith('sales.orders'))).toContain('contract kept1 rule · tested as written')
     expect(rows.findIndex((row) => row.startsWith('sales.odd'))).toBeLessThan(rows.findIndex((row) => row.startsWith('sales.loose')))
     expect(rows.find((row) => row.startsWith('sales.odd'))).toContain('written outside toft')
@@ -318,7 +319,7 @@ describe('a table', () => {
     const page = await show(ORDERS)
     const side = page.the('section', 'Links and place')
     expect(textOf(side)).toContain('It is linked to nothing.')
-    expect(side.querySelector('ul a')?.getAttribute('href')).toBe(`/l/acme/artifacts/${said.links.links[0]?.id}`)
+    expect(side.querySelector('ul a')?.getAttribute('href')).toBe(`/l/acme/storage/scopes/${said.links.links[0]?.name}`)
     expect(textOf(side)).toContain('scope · depends on')
     expect(page.link(ORDERS.artifact_id ?? '').getAttribute('href')).toBe(`/l/acme/artifacts/${ORDERS.artifact_id}`)
   })
@@ -766,6 +767,8 @@ describe('the contract', () => {
     expect(rowsOf(page, 'Rules')[2]).toContain('1 violation3 rows, max 2')
     expect(page.the('section[aria-label^=Rows]', 'rule 3').querySelector('[role=grid]')).toBeTruthy()
     expect(page.text).toContain('run history keeps the counts, never the rows')
+    await page.click(page.button('The rows that break it are below'))
+    expect(textOf(document.activeElement)).toBe('Rows that break rule 3 1')
   })
   it('says how many of the rows that break a rule it shows', async () => {
     const of = said.checked.verdicts?.[2]
@@ -799,8 +802,9 @@ describe('the contract', () => {
     expect(page.link('Open the run').getAttribute('href')).toBe(`/l/acme/runs/${said.checked.run_id}`)
   })
   it('shows what a refused write broke, and what the write of the rows did, and which it is', async () => {
-    const last = (contract_id: string | null) => ({ [`${AT}/lakes/last`]: lastOf(ORDERS, write({ contract_id, broken: '1:7' })), [`${AT}/runs/W`]: { result: { errors: [] } } })
+    const last = (contract_id: string | null) => ({ [`${AT}/lakes/last`]: lastOf(ORDERS, write({ contract_id, broken: '1:7' })), [`${AT}/runs/W`]: said.broken.refused })
     let page = await show(ORDERS, last(ORDERS.contract.id ?? ''), '?tab=contract')
+    expect(textOf(page.the('section', 'Trust'))).toContain('How to fix: Nothing was written. Check the table as it is now: toft dataset check sales.customers.') // and nothing of a report
     expect([page.all('table[aria-label=Rules] th').map(textOf).at(-1), rowsOf(page, 'Rules')[0]]).toEqual(['The refused write', expect.stringMatching(/error7 violations$/)])
     close()
     page = await show(ORDERS, last('of other rules'), '?tab=contract')
@@ -1168,7 +1172,7 @@ describe('personal’s, from a tenant', () => {
     expect(page.text).toContain('s.personal.dataset.fetch_all(table="mine.budget@0")') // its name alone is no table of acme's
     expect(page.all('.versions a')[0]?.getAttribute('href')).toMatch(/^\/l\/personal\/runs\//)
     expect(page.all('dd a').map((a) => a.getAttribute('href'))).toContain(`/l/acme/artifacts/personal%3A${BUDGET.artifact_id}`)
-    expect(page.the('section', 'Links and place').querySelector('ul a')?.getAttribute('href')).toBe(`/l/acme/artifacts/personal%3A${said.links.links[0]?.id}`)
+    expect(page.the('section', 'Links and place').querySelector('ul a')?.getAttribute('href')).toBe(`/l/acme/storage/scopes/personal%3A${said.links.links[0]?.name}`)
   })
   it('an archived tenant’s own is read-only too, and is not called personal’s', async () => {
     const page = await show(ORDERS, { '/api/start': archived }, '?tab=contract')

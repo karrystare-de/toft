@@ -1,19 +1,20 @@
 <script setup lang="ts">
 // One step: what it takes and does, and what the run that is shown made of it, with the rows that
 // only a run of this page can show.
-import { computed, shallowRef } from 'vue'
+import { computed, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { type Failure, failureOf, get, inLevel, type Issue } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import SqlEditor from '../../components/SqlEditor.vue'
-import { pageIn } from '../../levels'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
+import { openNamed } from '../artifacts/address'
+import BrokenRows from '../lakes/BrokenRows.vue'
 import { many, number } from '../lakes/words'
 import SampleRows from './SampleRows.vue'
 import type { Answer, Run, Step } from './shapes'
-import { seconds, type Shown, type State, versionOf } from './words'
+import { brokenIn, seconds, type Shown, type State, versionOf } from './words'
 
 const props = defineProps<{
   level: string
@@ -70,7 +71,10 @@ usePoll<Sql | null>({
 const sql = computed(() => (came.value?.of === sqlOf.value ? came.value : null))
 const text = computed({ get: () => sql.value?.said?.sql ?? '', set: () => undefined }) // it is only read here
 
-const broken = computed(() => (props.told?.verdicts ?? []).filter(({ step, passed, sample }) => step === props.step.id && !passed && sample.rows.length))
+// the step is this card's own, so a heading does not name it
+const broken = computed(() => brokenIn(props.told).filter(({ step }) => step === props.step.id).map(({ place, violations, sample }) => ({ place, violations, sample })))
+const brokenRows = useTemplateRef('brokenRows')
+defineExpose({ toBroken: () => brokenRows.value?.go() })
 const sample = computed(() => props.told?.samples[props.step.id])
 const detailOf = (place: number) => props.told?.verdicts.find((one) => one.step === props.step.id && one.place === place)
 </script>
@@ -88,15 +92,15 @@ const detailOf = (place: number) => props.told?.verdicts.find((one) => one.step 
     <dt>Takes</dt>
     <dd v-if="step.inputs.length" class="row tight"><KeyButton v-for="input in step.inputs" :key="input" alike small class="mono" @press="emit('pick', input)">{{ visible(input) }}</KeyButton></dd>
     <dd v-else>nothing: {{ step.makes && !step.reads ? 'its value is written in it' : 'its rows come from outside' }}</dd>
-    <template v-if="step.query"><dt>Query</dt><dd><RouterLink class="mono" :to="pageIn(level, 'queries', step.query)">{{ visible(step.query) }}</RouterLink></dd></template>
-    <template v-if="step.reads"><dt>Reads</dt><dd><RouterLink class="mono" :to="pageIn(level, 'lakes', step.reads)">{{ visible(step.reads) }}</RouterLink></dd></template>
+    <template v-if="step.query"><dt>Query</dt><dd><RouterLink class="mono" :to="openNamed(level, 'query', step.query)">{{ visible(step.query) }}</RouterLink></dd></template>
+    <template v-if="step.reads"><dt>Reads</dt><dd><RouterLink class="mono" :to="openNamed(level, 'lake_table', step.reads)">{{ visible(step.reads) }}</RouterLink></dd></template>
     <template v-if="step.makes"><dt>Makes</dt><dd><span class="mono">{{ visible(step.makes) }}</span>, a {{ step.makes.startsWith(':') ? 'variable' : 'table for the steps after it' }}</dd></template>
-    <template v-if="step.writes"><dt>Writes</dt><dd><RouterLink class="mono" :to="pageIn(level, 'lakes', step.writes)">{{ visible(step.writes) }}</RouterLink></dd></template>
+    <template v-if="step.writes"><dt>Writes</dt><dd><RouterLink class="mono" :to="openNamed(level, 'lake_table', step.writes)">{{ visible(step.writes) }}</RouterLink></dd></template>
     <template v-for="arg in args" :key="arg.name"><dt class="mono">{{ visible(arg.name) }}</dt><dd class="mono">{{ visible(arg.text) }}</dd></template>
     <template v-if="step.args === null"><dt>Args</dt><dd>This toft has no op {{ visible(step.op) }}, so it can’t tell them.</dd></template>
     <template v-if="rows"><dt>Rows</dt><dd>{{ rows }}</dd></template>
     <template v-if="went?.seconds != null"><dt>Took</dt><dd>{{ seconds(went.seconds) }}</dd></template>
-    <template v-if="made"><dt>Wrote</dt><dd><RouterLink class="mono" :to="pageIn(level, 'lakes', made.table)">{{ visible(versionOf(made)) }}</RouterLink></dd></template>
+    <template v-if="made"><dt>Wrote</dt><dd><RouterLink class="mono" :to="openNamed(level, 'lake_table', made.table)">{{ visible(versionOf(made)) }}</RouterLink></dd></template>
     <template v-else-if="step.writes && run?.dry_run && went && !went.error"><dt>Wrote</dt><dd>nothing: a dry run writes nothing</dd></template>
   </dl>
   <template v-if="step.sql_sha256">
@@ -129,10 +133,7 @@ const detailOf = (place: number) => props.told?.verdicts.find((one) => one.step 
     </div>
     <p class="muted small">{{ step.writes ? `The rules are ${visible(step.writes)}’s contract, kept with the table.` : 'The rules are this step’s own.' }} Rule 1 is the first of them.</p>
   </template>
-  <section v-for="one in broken" :key="one.place" class="stack" :aria-label="`Rows that break rule ${one.place}`">
-    <h3>Rows that break rule {{ one.place }} <span class="count">{{ one.violations !== null && one.violations > one.sample.rows.length ? `the first ${number(one.sample.rows.length)} of ${number(one.violations)}` : number(one.sample.rows.length) }}</span></h3>
-    <SampleRows :label="`Rows that break rule ${one.place}`" :rows="one.sample" :columns="went?.columns" />
-  </section>
+  <BrokenRows ref="brokenRows" :rules="broken" :columns="went?.columns" />
   <section v-if="sample?.rows.length" class="stack" aria-label="Rows after it">
     <h3>The first {{ many(sample.rows.length, 'row') }} after it</h3>
     <SampleRows label="Rows after it" :rows="sample" :columns="went?.columns" />

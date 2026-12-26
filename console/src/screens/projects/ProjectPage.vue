@@ -9,6 +9,7 @@ import { useChanges } from '../../changes'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import StagePill from '../../components/StagePill.vue'
 import { notActive, pageIn } from '../../levels'
 import { usePoll } from '../../poll'
@@ -16,6 +17,7 @@ import { visible } from '../../text'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import type { ArtifactPage } from '../artifacts/shapes'
+import { useVisit } from '../artifacts/visit'
 import { type Call, useCalls } from '../calls/calls'
 import CallsCard from '../calls/CallsCard.vue'
 import DryRunBox from '../calls/DryRunBox.vue'
@@ -45,6 +47,7 @@ const { failure, warnings, now } = usePoll<Project>({
 const GONE = ['SCOPE_NOT_FOUND', 'NOT_A_PROJECT', 'SCOPE_FOLDER_MISSING']
 const gone = computed(() => (failure.value && GONE.includes(failure.value.code) ? failure.value : null))
 useTitle(() => page.value?.scope)
+useVisit(props.level, () => page.value?.id)
 
 const artifact = shallowRef<ArtifactPage | null>(null)
 useKept('artifact', artifact)
@@ -83,7 +86,7 @@ const told = (call: Call) => toldOf(call)
   <section class="page">
     <div class="crumbs"><RouterLink :to="pageIn(level, 'projects')">Projects</RouterLink><span>›</span><span class="mono">{{ visible(name) }}</span></div>
     <EmptyState v-if="gone" title="This project is not here">
-      <span>{{ visible(gone.message) }}. It may have been renamed, moved to the trash, or be of another level. {{ visible(gone.hint ?? '') }}</span>
+      <span><SaidWords :text="gone.message" />. It may have been renamed, moved to the trash, or be of another level. <SaidWords :text="gone.hint ?? ''" /></span>
       <RouterLink class="button" :to="pageIn(level, 'projects')">See the projects</RouterLink>
     </EmptyState>
     <ErrorBox v-else-if="failure" :issue="failure" />

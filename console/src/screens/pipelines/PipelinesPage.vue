@@ -8,6 +8,7 @@ import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
@@ -20,6 +21,7 @@ import { statusLabel } from '../../status'
 import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
+import { openNamed } from '../artifacts/address'
 import { many, number } from '../lakes/words'
 import type { LastRun, Line, Listed } from './shapes'
 import { besidesNewer, inOrder, inputsOf, isIn, isRunning, NEVER, NEWER, noteOf, tookOf, versionOf, whereOf } from './words'
@@ -86,7 +88,7 @@ p.save()              # revision 1, listed here</pre>
         <div class="row">
           <div class="stack grow">
             <span><b><span class="mono">{{ visible(bad.name) }}</span> failed <span :title="wholeMoment(bad.last.started_at)">{{ startedAt(bad.last.started_at) }}</span></b> <template v-if="bad.last.failed">in step <span class="mono">{{ visible(bad.last.failed) }}</span></template><template v-else>{{ whereOf(bad.last) }}</template></span>
-            <span v-if="bad.last.error">{{ visible(bad.last.error.message) }}</span>
+            <span v-if="bad.last.error"><SaidWords :text="bad.last.error.message" /></span>
             <b v-if="bad.last.writes.length">Already written: {{ visible(bad.last.writes.map(versionOf).join(', ')) }}</b>
           </div>
           <KeyButton act="openBad" look="main" @press="router.push(at(bad))">See what happened</KeyButton>
@@ -136,7 +138,7 @@ p.save()              # revision 1, listed here</pre>
                 <span v-else class="muted small">none</span>
               </td>
               <td>
-                <div v-for="table in line.writes" :key="table"><RouterLink class="mono" :to="pageIn(level, 'lakes', table)">{{ visible(table) }}</RouterLink></div>
+                <div v-for="table in line.writes" :key="table"><RouterLink class="mono" :to="openNamed(level, 'lake_table', table)">{{ visible(table) }}</RouterLink></div>
                 <span v-if="!line.writes.length" class="muted">–</span>
               </td>
             </tr>

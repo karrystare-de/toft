@@ -8,6 +8,7 @@ import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import { followLost } from '../../focus'
 import { labelOf, notActive, pageIn } from '../../levels'
@@ -16,7 +17,9 @@ import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
+import { openNamed } from '../artifacts/address'
 import { number } from '../lakes/words'
+import { useVisit } from '../artifacts/visit'
 import ArchiveBox from './ArchiveBox.vue'
 import ProfileForm from './ProfileForm.vue'
 import SecretCard from './SecretCard.vue'
@@ -41,6 +44,7 @@ const { failure, warnings, now } = usePoll<OneProfile>({
 const gone = computed(() => (failure.value?.code === 'PROFILE_NOT_FOUND' ? failure.value : null))
 const one = computed(() => (gone.value ? null : page.value?.profile ?? null))
 useTitle(() => one.value?.name)
+useVisit(props.level, () => one.value?.artifact_id)
 const { forms } = useForms(level)
 useClipboard(level)
 const { test, asking, unask, copy, archive, keep, making } = useActs(level, now)
@@ -88,8 +92,7 @@ const connector = computed(() => Object.entries(one.value?.connector ?? {}).map(
 }))
 /** What could not be read, and so may name it too. */
 const untold = computed(() => warnings.value.filter(({ code }) => code === 'NAMES_NOT_TOLD'))
-const TO: Record<string, string> = { pipeline: 'pipelines', preset: 'presets' } // a project's page is not built yet
-const placeOf = ({ type, name }: Naming) => (TO[type] ? pageIn(props.level, TO[type], name) : null)
+const placeOf = ({ type, name }: Naming) => (type === 'pipeline' || type === 'preset' || type === 'project' ? openNamed(props.level, type, name) : null)
 const namedLine = computed(() => {
   const known = page.value?.total ? 'Each fails when this profile stops working' : untold.value.length ? '' : `Nothing saved in ${levelName.value} names it yet`
   return [known, untold.value.length ? 'Not everything here could be read: see the top of the page' : ''].filter(Boolean).join('. ')
@@ -122,7 +125,7 @@ followLost(() => [one.value, form.value], start) // the button that had it may b
       <RouterLink :to="pageIn(level(), 'vault')">Vault</RouterLink><span>›</span><span class="mono">{{ visible(one?.name ?? profile) }}</span>
     </div>
     <EmptyState v-if="gone" :title="`${levelName} has no profile “${visible(profile)}”`">
-      <span>It was archived, or the address has another name. {{ visible(gone.hint ?? '') }}</span>
+      <span>It was archived, or the address has another name. <SaidWords :text="gone.hint ?? ''" /></span>
       <RouterLink class="button" :to="pageIn(level(), 'vault')">See the profiles of {{ levelName }}</RouterLink>
     </EmptyState>
     <ErrorBox v-else-if="failure" :issue="failure" />

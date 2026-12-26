@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import type { Router } from 'vue-router'
 import { failureOf } from '../../api'
+import { besidesReport } from '../../brokenrows'
 import { copyText } from '../../copy'
 import { pageIn } from '../../levels'
 import { changed, tell, tellFailure } from '../../notices'
@@ -15,21 +16,31 @@ import type { Command, Saved } from './shapes'
 export const shortId = (id: string): string => (id.length > 10 ? `${id.slice(0, 10)}…` : id)
 
 const REST = 700 // ms: the second click of two comes after the first was answered
-/** The run whose call is being made again (`RerunRun`), one at a time: `busy` says why no other. */
+/** The run whose call is being made again (`RerunRun`), one at a time: `busy` says why no other.
+ * `changes`: its form opens first, whatever history kept. */
 export function useRerun() {
   const of = ref<string | null>(null)
+  const changes = ref(false)
   const resting = ref(false)
   let rest: number | undefined
   onBeforeUnmount(() => clearTimeout(rest))
   const busy = computed(() => (of.value || resting.value ? 'It is being started' : null))
-  const start = (runId: string): void => { if (!busy.value) of.value = runId }
+  function start(runId: string, change = false): void {
+    if (busy.value) return
+    changes.value = change
+    of.value = runId
+  }
   function done(): void {
     of.value = null
     resting.value = true
     rest = window.setTimeout(() => { resting.value = false }, REST)
   }
-  return { of, busy, start, done }
+  return { of, changes, busy, start, done }
 }
+
+/** Why the call of this run can't be made again now, as its row in a list knows it. */
+export const cannotRerun = ({ status, parent }: { status: string; parent: string | null }): string | null =>
+  (status === 'running' ? 'It is still running: wait for it to end, or cancel it' : parent ? 'It was a part of another run: re-run that one' : null)
 
 const asking = new Map<string, string>()
 /** The key of the re-run of a run that is asked for (`once`): the same one until an answer says
@@ -55,7 +66,7 @@ export async function sayRun(level: string, startedId: string, operation: string
   const { run_id: run } = now
   const act = run ? { label: 'Open', run: () => router.push(pageIn(level, 'runs', run)) } : undefined
   const error = now.ended && failureIn(now)
-  if (error) return tellFailure({ code: error.code, hint: error.hint, message: `The re-run of ${operation} failed: ${error.message}` }, act)
+  if (error) return tellFailure({ code: error.code, hint: besidesReport(error).hint, message: `The re-run of ${operation} failed: ${error.message}` }, act)
   const went = now.ended ? 'ended' : 'started' // the run of a restore is known only then
   if (run) return tell(`Re-run of ${operation} ${went} as run ${shortId(run)} (runs.rerun).`, { act, hint: besides(now, dry) })
   tell(`Re-run of ${operation} ended (runs.rerun).`, { hint: besides(now, dry) })

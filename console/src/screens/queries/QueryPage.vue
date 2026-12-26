@@ -14,6 +14,7 @@ import KeptLine from '../../components/KeptLine.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeysWhile from '../../components/KeysWhile.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import SqlEditor from '../../components/SqlEditor.vue'
 import { useFilters } from '../../filters'
 import { followLost } from '../../focus'
@@ -27,17 +28,18 @@ import type { Writing } from '../../typed'
 import { inPage, takenBack, type Told } from '../../undos'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
+import { useVisit } from '../artifacts/visit'
 import UsedIn from '../pipelines/UsedIn.vue'
 import { useUses } from '../pipelines/uses'
 import MadeFrom from '../use/MadeFrom.vue'
 import UseHere from '../use/UseHere.vue'
-import { asJson, saidOf, type Sent as Bind } from './binds'
+import type { Sent as Bind } from './binds'
 import { type Edit, editOf, type Keeper, type Left } from './keeper'
 import LeftText from './LeftText.vue'
 import RenameQuery from './RenameQuery.vue'
 import ResultCard from './ResultCard.vue'
 import RevisionsTab from './RevisionsTab.vue'
-import { type Everything, useRows } from './rows'
+import { everyRow, useRun } from './run'
 import RunCard from './RunCard.vue'
 import { bindIn, type QueryAnswer } from './shapes'
 import { movedBy, type Sent, useToRun } from './torun'
@@ -112,6 +114,7 @@ function isAnother({ id, name, engine }: QueryAnswer['query'], its: Keeper<Edit>
 const gone = computed(() => (failure.value?.code === 'QUERY_NOT_FOUND' ? failure.value : null))
 const query = computed(() => page.value?.query)
 useTitle(() => query.value?.name)
+useVisit(props.level, () => query.value?.id)
 const { uses, failure: noUses } = useUses(props.level, { query: props.name })
 
 const personal = computed(() => props.level !== 'personal' && props.name.startsWith('personal:'))
@@ -242,73 +245,39 @@ function renamed(name: string, answer: Told): void {
 
 const results = useTemplateRef<InstanceType<typeof ResultCard>>('results')
 /** What would run is a part of the text, all of the edited one, or a revision. */
-const { hears, part, sql: toRun, sqlNow, refusal, take } = useToRun(
+const { hears, part, sql: toRun, sqlNow, refusal, sure, take } = useToRun(
   () => (personal.value ? null : sqlBox.value), () => text.value, () => (editing.value ? edited.value : undefined))
 function toRows(): void {
   if (!results.value?.toRows()) tell('No rows to go to yet')
 }
-const { shown, live, start, next, end, whole } = useRows(() => props.level, () => {
+/** The binds of the text that would run, as the server reads them, are asked for when it is not the
+ * saved one. */
+const { shown, live, next, end, whole, failed: runFailure, problems, asks, known, askSoon, ready: isSure, alone: atOnce, send } = useRun(() => props.level, () => {
   // what the notice before it says, and its Undo, is worth more
   if (!notice.value?.undo && !notice.value?.failed) tell(`You left ${props.name}: its cursor was closed.`)
+}, () => {
+  const [sql, of] = [sqlNow(), query.value]
+  return sql === undefined || !of ? null : { at: inLevel(props.level, 'queries', 'binds'), body: { sql, engine: of.engine }, none: of.binds ?? [] }
 })
 watch(gone, (is) => { if (is) void end(true) }) // renamed or in the trash: its rows stay
-/** Why it failed, as the text here has it. */
-const why = shallowRef<Issue | null>(null)
-watch(() => shown.value?.error, (error) => { why.value = error ? (shown.value?.ran.placed?.(error) ?? error) : null })
-const rows = computed(() => shown.value && { ...shown.value, error: why.value })
-/** The binds of the text that would run, as the server reads them, when it is not the saved one. */
-const asked = shallowRef<{ sql: string; binds: string[]; issue: Issue | null } | null>(null)
-let pause: number | undefined
-onBeforeUnmount(() => clearTimeout(pause))
-async function askBinds(): Promise<void> {
-  clearTimeout(pause)
-  const sql = sqlNow()
-  if (sql === undefined || !query.value || asked.value?.sql === sql) return
-  let answer
-  try {
-    const { binds } = await post<{ binds: string[] }>(inLevel(props.level, 'queries', 'binds'), { sql, engine: query.value.engine })
-    answer = { sql, binds, issue: null }
-  } catch (error) {
-    answer = { sql, binds: asked.value?.binds ?? query.value.binds ?? [], issue: failureOf(error) }
-  }
-  if (sqlNow() === sql) asked.value = answer
-}
-watch([editing, edited, part], () => {
-  clearTimeout(pause)
-  pause = window.setTimeout(() => void askBinds(), 300)
-}, { immediate: true })
-const binds = computed(() => (toRun.value !== undefined ? asked.value?.binds : null) ?? query.value?.binds ?? [])
+watch([editing, edited, part], askSoon, { immediate: true })
+const binds = computed(() => (toRun.value !== undefined ? known.value?.binds : null) ?? query.value?.binds ?? [])
 const tried = ref<string>()
 const bindsIssue = computed(() => {
-  if (toRun.value === undefined || asked.value?.sql !== toRun.value) return null
+  if (toRun.value === undefined || known.value?.sql !== toRun.value) return null
   if (part.value?.picked && tried.value !== toRun.value) return null // words may be picked to be copied
-  const { issue } = asked.value
+  const { issue } = known.value
   return issue ? movedBy(issue, (part.value?.lines[0] ?? 1) - 1) : null
 })
 async function ready(): Promise<boolean> {
   if (waiting.value) return false
-  if ((runFailure.value = refusal())) return false
-  const [sql, all] = [sqlNow(), text.value]
-  tried.value = sql
-  if (sql === undefined) return true
-  if (asked.value?.issue) asked.value = { ...asked.value, sql: '' } // it may have been the console
-  await askBinds()
-  await nextTick() // the form has a field for each
-  if (!here) return false
-  const now = sqlNow()
-  if (now === sql) return asked.value?.sql === sql && !asked.value.issue
-  if (now === undefined && text.value === all) return true // it was saved meanwhile, and runs as that revision
-  runFailure.value = {
-    code: 'TEXT_CHANGED', message: 'the text changed while its binds were asked for, and nothing ran', hint: 'Run it again: what shows now is what runs.',
-  }
-  return false
+  const all = text.value
+  tried.value = sqlNow()
+  // one that was saved meanwhile runs as that revision
+  return await isSure(refusal(), () => sqlNow() === undefined && text.value === all) && (sqlNow() === undefined || !known.value?.issue)
 }
 
 interface Given { profile: string; size: number; binds: Bind[] }
-const problems = shallowRef<{ field: string; message: string; hint: string }[]>([])
-const runFailure = shallowRef<Issue | null>(null)
-const asks = shallowRef<{ said: string[]; again: () => void } | null>(null)
-const starting = ref(false)
 /** What a run is of, as it was pressed. The question about production is answered later, and another
  * revision may show by then: what was asked about is what runs, what its rows are called and what
  * "Save all rows" writes. */
@@ -318,34 +287,24 @@ function press(): Pressed {
   const now = take()
   return { ...now, name, engine, rev, text: now.sql ?? sql ?? '' }
 }
-async function run(given: Given, before?: Pressed, confirmed?: string[]): Promise<void> {
-  if (starting.value) return
-  starting.value = true
-  problems.value = []
-  runFailure.value = asks.value = null
+const run = (given: Given, before?: Pressed, confirmed?: string[]) => atOnce(async () => {
   const now = before ?? press()
   const { sql, called, placed, rev } = now
-  try {
-    const begun = await start(
-      ['query', props.name, 'rows'],
-      { ...given, ...(sql === undefined ? { rev } : { sql }), once: crypto.randomUUID(), ...(confirmed ? { confirmed } : {}) },
-      { from: `${given.profile}, ${called ?? (sql === undefined ? `rev ${rev}` : 'the edited text')}`, what: 'query', size: given.size, placed, all: everything(now, given) },
-    )
-    problems.value = begun.problems
-    if (begun.asks.length) asks.value = { said: begun.asks, again: () => void run(given, now, begun.asks) }
-  } catch (error) {
-    runFailure.value = placed(failureOf(error))
-  } finally {
-    starting.value = false
-  }
-}
+  const { profile, size } = given
+  await send({
+    path: ['query', props.name, 'rows'],
+    body: { ...given, ...(sql === undefined ? { rev } : { sql }), ...(confirmed ? { confirmed } : {}) },
+    ran: {
+      from: `${profile}, ${called ?? (sql === undefined ? `rev ${rev}` : 'the edited text')}`, what: 'query', size, placed,
+      all: everyRow(now.text, profile, now.engine, given.binds, now.name),
+    },
+    placed, on: profile, again: (asked) => void run(given, now, asked),
+  })
+})
 // another query has the name now, and would run in the place of the one that was asked about
 watch(() => query.value?.id, () => { asks.value = null })
-const everything = ({ text, name, engine }: Pressed, { profile, binds: given }: Given): Everything => ({
-  operation: 'db.download', sent: { profile, sql: text, ...(given.length ? { binds: asJson(given) } : {}) }, file: name,
-  sql: text, on: profile, values: given.map((one) => [bindIn(engine, one.name), saidOf(one)]),
-})
 const act = computed(() => {
+  if (!sure.value) return 'Run'
   if (part.value) return part.value.picked ? 'Run the picked text' : `Run statement ${part.value.no}`
   return editing.value ? 'Run the edit' : isLatest.value ? 'Run' : `Run rev ${query.value?.rev}`
 })
@@ -361,7 +320,7 @@ async function copyEdited(): Promise<void> {
       <RouterLink :to="pageIn(level, 'queries')">Queries</RouterLink><span>›</span><span class="mono">{{ visible(name) }}</span>
     </div>
     <EmptyState v-if="gone" title="This query is not here any more">
-      <span>It was renamed, archived or superseded, or it is of another level. {{ visible(gone.hint ?? '') }}</span>
+      <span>It was renamed, archived or superseded, or it is of another level. <SaidWords :text="gone.hint ?? ''" /></span>
       <span v-if="keeper?.state.text">{{ keeper.state.phase === 'kept' ? 'What you typed is kept with it, whatever its name is now: it is there again once the query is.' : 'What you typed is on this page only: copy it.' }}</span>
       <span class="row">
         <RouterLink class="button" :to="pageIn(level, 'queries')">See the queries of {{ levelName }}</RouterLink>
@@ -377,7 +336,7 @@ async function copyEdited(): Promise<void> {
       <div v-if="personal" class="personal-note">
         <span class="grow"><b>Personal · read-only in {{ levelName }}.</b> It is changed and run at the Personal level. To run it here, take a copy: that one is {{ levelName }}’s own.</span>
         <RouterLink class="button" :to="pageIn('personal', 'queries', bare)">Open in Personal</RouterLink>
-        <UseHere :level="level" :of="{ ...query, type: 'query' }" />
+        <UseHere :level="level" :of="{ ...query, type: 'query', kind: null, status: 'active' }" />
       </div>
       <div class="row">
         <div class="stack grow query-head">
@@ -441,7 +400,7 @@ async function copyEdited(): Promise<void> {
               <KeyButton v-if="editing || !isLatest" :act="editing ? 'keepVersion' : 'restore'" :look="editing ? 'main' : 'plain'" :unavailable="fixed" @press="save">{{ editing ? `Save as rev ${nextRev}` : `Make rev ${query.rev} the latest` }}</KeyButton>
             </div>
             <SqlEditor ref="sqlBox" v-model="text" :label="`The SQL of ${visible(query.name)}`" :engine="query.engine" :read-only="readOnly" :runs="!personal" @chooses="hears" @to-rows="toRows" />
-            <p v-if="bindsIssue" class="problem">{{ visible(bindsIssue.message) }}. {{ visible(bindsIssue.hint ?? '') }}</p>
+            <p v-if="bindsIssue" class="problem"><SaidWords :text="bindsIssue.message" />. <SaidWords :text="bindsIssue.hint ?? ''" /></p>
             <ErrorBox v-if="saveFailure" :issue="saveFailure" />
           </section>
           <RunCard v-if="!personal" :key="query.id" :level="level" :query="query.id" :ran="page?.typed?.run ?? null" :engine="query.engine" :profiles="page?.profiles ?? []" :binds="binds" :does="act" :edited="editing || !!part" :ready="ready" :problems="problems" @run="run" />
@@ -452,11 +411,11 @@ async function copyEdited(): Promise<void> {
       <RevisionsTab v-if="inRevisions" v-model:from="from" v-model:to="to" :level="level" :query="query" :edited="edited" />
     </template>
     <p v-else-if="!failure" class="muted">Asking for the query…</p>
-    <KeysWhile v-if="rows" :here="!!gone || !inRevisions">
-      <ResultCard v-show="gone || !inRevisions" ref="results" :level="level" :name="name" :now="rows" :whole="whole" @next="next" @end="end()" />
+    <KeysWhile v-if="shown" :here="!!gone || !inRevisions">
+      <ResultCard v-show="gone || !inRevisions" ref="results" :level="level" :name="name" :now="shown" :whole="whole" @next="next" @end="end()" />
     </KeysWhile>
     <RenameQuery v-if="renaming" :level="level" :name="name" :live="live" @cancel="renaming = false" @done="renamed" />
-    <ConfirmBox v-if="asks" over :title="asks.said.join(' ')" keep="Don’t run it" does="Run it on production" @keep="asks = null" @act="asks.again()">
+    <ConfirmBox v-if="asks" over :title="asks.said" keep="Don’t run it" does="Run it on production" @keep="asks = null" @act="asks.again()">
       <span>Only what reads can run, and its load is on the database that people work with.</span>
     </ConfirmBox>
   </section>

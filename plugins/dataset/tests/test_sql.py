@@ -154,6 +154,7 @@ def test_single_select_enforced(lakes):
             e = error(res)
             assert (e.code, e.category) == ("READ_ONLY_SQL", ErrorCategory.INVALID_INPUT), query
             assert "one SELECT" in e.hint and res.value is None
+            assert "dataset.write puts rows in it" in e.hint, query
             assert ("IN (" in e.hint) == query.startswith("PIVOT"), query
     # #104 as first found: a query meant to be wrapped in SELECT ... FROM (<sql>)
     wrapped = (

@@ -10,6 +10,7 @@ export const LEVELS: readonly OfLevel[] = ['level1', 'level2', 'level3', 'level4
 export const TABLE = {
   search: 'Ctrl+K', // find or do anything
   capture: 'Ctrl+Shift+Space',
+  goTo: 'G', // then the letter of a screen, which stands in `screens.ts`
   ...Object.fromEntries(LEVELS.map((act, at) => [act, `Alt+${at + 1}`])) as Record<OfLevel, string>,
   keys: 'F1', keysToo: '?', // the sheet. `?` is by what is typed, wherever the key is
   filter: 'Alt+Q',
@@ -88,6 +89,7 @@ export const ALONE = {
   // lakes, queries, pipelines
   copyNames: 'Alt+B', saveRows: 'Alt+S', // of the rows that a page shows
   rowsAndBack: 'F6', summarize: 'Alt+S', setContract: 'Alt+S', openBad: 'Alt+O',
+  runOn: 'Alt+P', openForm: 'Alt+G', askAgain: 'Alt+W', // the Scratch page's
   // projects and runtimes
   lint: 'Alt+L', reset: 'Alt+W', approve: 'Alt+K',
   install: 'Alt+P', downloadAhead: 'Alt+L',

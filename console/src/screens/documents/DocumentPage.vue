@@ -12,6 +12,7 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import type { Act } from '../../acts'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import { followLost } from '../../focus'
 import NeighboursGraph from '../../graph/NeighboursGraph.vue'
@@ -22,6 +23,7 @@ import { visible } from '../../text'
 import { wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
+import { openIn } from '../artifacts/address'
 import NameForm from '../artifacts/NameForm.vue'
 import { type ArtifactPage, implementing } from '../artifacts/shapes'
 import TagsRow from '../artifacts/TagsRow.vue'
@@ -69,8 +71,8 @@ const design = useDesign(() => props.level, document, keeper)
 const { isDesign, design: about } = design
 /** The projects that implement a design; null until that is known. */
 const projects = computed(() => (artifact.value ? implementing(artifact.value.links) : notLinked.value ? [] : null))
-/** The screen it is on in any level. */
-const screen = computed(() => (isDesign.value ? 'design' : 'documents'))
+/** Its page in a level, by its id there. */
+const pageOf = (level: string, id: string) => openIn(level, { id, type: 'document', kind: isDesign.value ? 'design' : null })
 const { change: changeArtifact, making: linking } = useChanges(() => props.level, async () => { await Promise.all([nowLinked(), now()]) })
 
 const page = useTemplateRef('page')
@@ -93,7 +95,7 @@ async function rename(to: string): Promise<void> {
   if (await acts.rename(to)) renamed()
 }
 async function copyLink(): Promise<void> {
-  const address = window.location.origin + pageIn(props.level, screen.value, props.id)
+  const address = window.location.origin + pageOf(props.level, props.id)
   if (await attempt(() => navigator.clipboard.writeText(address))) tell('Copied the link to it.')
 }
 
@@ -143,14 +145,14 @@ const size = computed(() => {
       <span v-else class="mono">{{ visible(props.id) }}</span>
     </div>
     <EmptyState v-if="gone" title="This document is not here any more">
-      <span>It was deleted for good, or it is of another level. {{ visible(gone.hint ?? '') }}</span>
+      <span>It was deleted for good, or it is of another level. <SaidWords :text="gone.hint ?? ''" /></span>
       <RouterLink class="button" :to="pageIn(level, 'knowledge')">See the documents of {{ name }}</RouterLink>
     </EmptyState>
     <ErrorBox v-else-if="failure && keeper?.state.phase !== 'failing'" :issue="failure" />
     <template v-if="document && !gone">
       <div v-if="personal" class="personal-note">
         <span class="grow"><b>Personal · read-only in {{ name }}.</b> Change it at the Personal level: every tenant then sees it as it is there. To go on from it here, take a copy: that one is {{ name }}’s own.</span>
-        <RouterLink class="button" :to="pageIn('personal', screen, document.id.replace(/^personal:/, ''))">Open in Personal</RouterLink>
+        <RouterLink class="button" :to="pageOf('personal', document.id.replace(/^personal:/, ''))">Open in Personal</RouterLink>
         <UseHere :level="level" :of="{ ...document, type: 'document', name: document.title }" />
       </div>
       <TrashNote v-else-if="trashed" ref="trashNote" :title="title" :until="document.restore_by" :unavailable="notActive(level) ?? making" @restore="acts.restore" />
