@@ -44,8 +44,11 @@ END:VCALENDAR
         ("schedule?when=2026-11-30..2027-01-03",
          [("schedule.list", {"when": "2026-11-30..2027-01-03"})]),
         ("schedule/counts", [("schedule.list", {"when": "week", "level": "tenant"})]),
-        ("schedule/plan?when=2026-12-21..2026-12-27",
-         [("schedule.free", {"when": "2026-12-21..2026-12-27"}), ("schedule.unplanned", {})]),
+        # what is due by the end of the week that shows, and not of this one
+        ("schedule/plan?when=2026-12-28..2027-01-03",
+         [("schedule.free", {"when": "2026-12-28..2027-01-03"}),
+          ("schedule.unplanned", {"when": "2026-12-28..2027-01-03"})]),
+        ("schedule/plan", [("schedule.free", {}), ("schedule.unplanned", {})]),
         ("schedule/free?when=2026-12-21..2027-01-17&length=30%20min",
          [("schedule.free", {"when": "2026-12-21..2027-01-17", "length": "30 min"})]),
         (f"schedule/{A}", [("schedule.show", {"entry": A})]),
