@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import sqlite3
 import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
@@ -30,6 +31,7 @@ from toft.core.kept import other_types
 from toft.core.level_copy import caught_running
 from toft.core.processes import Liveness, ProcessIdentity, liveness, own_start
 from toft.dispatch import Level, OpenedBy, RunLog, RunStart, failed_result
+from toft.runs.finding import finds
 
 # A run's status as readers show it. A row stores every one but `interrupted`: a `running`
 # row whose process is gone, or that ended with its session (`status_of`).
@@ -280,6 +282,10 @@ class RunCatalog(Catalog):
     MIGRATIONS = MIGRATIONS
     # a pruned log is overwritten on disk, not left in free pages for a reader of the file
     SECURE_DELETE = True
+
+    def _prepare(self, con: sqlite3.Connection) -> None:
+        con.create_function("finds", 6, finds, deterministic=True)
+        super()._prepare(con)
 
     def carry_over(self, today: Self | None) -> None:
         """A run that was running when the backup was made (the backup's own) has an end that

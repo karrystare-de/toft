@@ -2,6 +2,7 @@
 // server holds the rules (`commands/NAME/start` says every problem on its field), so the page
 // has none of its own but what only it can know: that a secret was typed twice alike.
 import { Failure, type Issue, post } from '../../api'
+import type { Broken } from '../../brokenrows'
 import { humanSize } from '../../size'
 import type { Told } from '../../undos'
 
@@ -91,6 +92,8 @@ export interface Started extends Told {
   report?: Record<string, unknown> | null
   /** How many rows a table of the report has, for one that was cut. */
   cut?: Record<string, number>
+  /** The rules that rows break, each with some of those rows: nobody else has them. */
+  broken?: Broken[]
   errors?: (Issue & { field: string | null })[]
   warnings: Issue[]
 }

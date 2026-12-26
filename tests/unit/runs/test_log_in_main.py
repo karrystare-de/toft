@@ -130,6 +130,36 @@ def test_no_part_of_a_live_log_has_a_secret_of_the_call_nor_what_looks_like_one(
         assert "LEAKMARK" not in text and MARKER not in text and "this-call" not in text
 
 
+def test_a_line_of_it_is_found_while_it_runs_and_no_secret_is():
+    with calling() as call:
+
+        def found(text: str, **bounds: Any) -> dict[str, Any]:
+            return ok(call.reader.read("runs.log_find", run_id=call.run_id, text=text, **bounds))
+
+        assert found("row")["size"] == 0
+        call.writes(f"syncing\nrow 1 with {SECRET}\nrow")
+        said = found("row")
+        assert (said["live"], said["found"]["line"], said["found"]["lines"]) == (True, 2, 2)
+        assert found("this-call")["found"] is None and found(SECRET)["found"] is None
+        assert found("redacted")["found"]["line"] == 2
+        call.writes(" 2\n")
+        assert found("row", after=said["found"]["end"])["found"]["line"] == 3
+        call.ends()
+        assert found("row 2")["live"] is False
+
+
+def test_a_line_of_a_long_one_is_found_in_what_is_still_held():
+    with calling() as call:
+        call.writes("".join(f"line {n:07}\n" for n in range(250_000)))
+        reads = {"run_id": call.run_id, "text": "line"}
+        said = ok(call.reader.read("runs.log_find", **reads))
+        assert said["found"]["at"] == said["first"] > 1_000_000  # the first that is held
+        assert said["found"]["line"] == 1
+        assert said["found"]["lines"] == (said["size"] - said["first"]) // 13
+        last = ok(call.reader.read("runs.log_find", **reads, before=said["found"]["at"]))
+        assert last["found"] is None and last["done"]
+
+
 def test_a_call_that_ended_or_runs_in_another_process_is_not_followed():
     with calling() as call:
         call.writes("a\n")

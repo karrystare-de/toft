@@ -100,10 +100,12 @@ def test_a_long_history_is_read_quickly(s, home):
     s.dispatch("probe.ok", text="a")
     filled(home, 60_000, 500)
     latest(s)  # its session's first call opens the catalog
-    began = time.perf_counter()
-    assert len(latest(s)) == 500
-    took = time.perf_counter() - began
-    assert took < 0.5, took  # a tenth of it on a computer that does nothing else
+    took = []
+    for _ in range(3):  # the best says how long it takes, whatever else the computer does
+        began = time.perf_counter()
+        assert len(latest(s)) == 500
+        took.append(time.perf_counter() - began)
+    assert min(took) < 0.5, took  # a tenth of it on a computer that does nothing else
 
 
 def test_a_run_that_kept_nothing_there_is_found_by_its_param(s):

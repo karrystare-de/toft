@@ -803,6 +803,30 @@ def test_a_log_full_of_dots_is_scrubbed_in_little_more_time_as_it_is_written():
     assert (said + stream.finish()).count("... done\n") == 500
 
 
+# -- a text by its parts ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_the_parts_of_a_text_are_the_whole_of_it_scrubbed(seed):
+    rnd = random.Random(seed)
+    secrets = ["MRKsecret-7Q4Z", "secret-7Q4Z MRKother"]  # one goes on in the other
+    words = [*secrets, "a", "PGPASSWORD=MRKthird1", "row\n", "postgres://u:MRKfourth@h/db"]
+    text = " ".join(rnd.choices(words, k=60))
+    scrubber = Scrubber(secrets)
+    cuts = [0, *sorted(rnd.randrange(len(text)) for _ in range(9)), len(text)]
+    parts = scrubber.scrub_parts(text, cuts)
+    assert len(parts) == 10 and "".join(parts) == scrubber.scrub(text)
+    assert "MRK" not in "".join(parts)
+    after = scrubber.scrub_parts(text, cuts[3:])
+    assert "".join(after) == scrubber.scrub_after(text, cuts[3])
+
+
+def test_a_replacement_is_in_the_part_that_it_begins_in_and_no_rest_of_it_in_another():
+    text = "a MRKsecret-7Q4Z b"
+    parts = Scrubber(["MRKsecret-7Q4Z"]).scrub_parts(text, [0, 5, 9, 17, len(text)])
+    assert parts == ["a <redacted>", "", " ", "b"]
+
+
 # -- text that comes in pieces: StreamScrubber -------------------------------------------------
 
 
