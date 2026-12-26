@@ -60,6 +60,8 @@ def test_a_full_page_says_how_many_wait_in_all_and_global_only_that(start):
         ("inbox/sort", {"captures": [A], "as_": "problem", "initiative": "none",
                         "dry_run": True}, "inbox.sort"),
         ("inbox/sort", {"captures": [A, A], "suggested": True}, "inbox.sort"),
+        ("inbox/sort", {"captures": [A], "as_": "task", "title": "Call Bo", "due": "none",
+                        "tags": [""]}, "inbox.sort"),
         ("inbox/delete", {"captures": [A]}, "inbox.delete"),
     ],
 )  # fmt: skip
@@ -73,7 +75,7 @@ def test_what_changes_something_is_a_dispatch_of_the_words_as_they_are(
 
 def test_a_text_is_read_as_it_is_typed_in_no_run_and_in_no_address(start):
     up = start()
-    line = {"text": "Reply fri !high", "kind": "note", "keep": ["fri"]}
+    line = {"text": "Reply fri", "kind": "note", "keep": ["fri"], "read_on": "2026-12-22"}
     assert up.browser.post(ACME + "inbox/line", line).status == 200
     assert up.session("acme").calls == [("read", "inbox.read", line)]
     assert up.browser.get(ACME + "inbox/line?text=Reply").status in (400, 404, 405)

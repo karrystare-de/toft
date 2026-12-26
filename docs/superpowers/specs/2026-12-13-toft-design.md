@@ -9691,6 +9691,12 @@ starts that time again *(owner, ticket 56)*.
   - **A note that is filed as a task** is a new task, with an id of its own. Its title is read as a
     task's line is, and a day in it as it was meant on the day of the capture; its text, tags and the
     links the owner made go along, and the note goes to the trash.
+  - **The card fills in the title, the day and the tags** of the one that is sorted, with what the
+    capture says; what its reader changes there is filed as it is said, and the rest is read as ever.
+    The day is a task's, so it shows once the kind is task. A task and a file have only their tags
+    there: their own pages change the rest. Of several at once none of the three can be said.
+  - **Picking is all there is:** an initiative or a link that is picked in its field is filed with it.
+    A name that is typed while none is picked is said, and nothing is filed before that.
   - **One change, one Undo,** also for a hundred. What can't be filed as was asked is left in the
     Inbox and told, and the others go through; a call of one alone is refused. `dry_run` says the same
     of each. Undo is there for an hour, takes back all or nothing (`CHANGED_SINCE`), and gives links,

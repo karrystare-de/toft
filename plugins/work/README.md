@@ -64,7 +64,7 @@ Plugin `toft-work` (import `toft_work`), module `work`.
   ```sh
   toft work add "Ask the DBA for 48 h fri !high #oracle"       # a day, a priority and tags at its end
   toft work create "Reply to the DBA team"                     # a title is enough
-  toft work create "Read the alerts" --due mon --repeat weekly --priority high
+  toft work create "Read the alerts" --due mon --repeat weekly --priority high --tags dba
   toft work create "Agree the columns" --parent "Build customer billing"
   toft work list                                               # what is left to do, the soonest first
   toft work list --due overdue                                 # today, week, none, 24 Dec, 2026-12-01..2026-12-24

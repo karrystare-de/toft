@@ -78,6 +78,7 @@ Plugin `toft-inbox` (import `toft_inbox`), module `inbox`.
   toft inbox list                                          # what waits, and what each may be
   toft inbox sort "Load failed" --as problem --initiative "Oracle move"
   toft inbox sort "Call Anna" --as task
+  toft inbox sort ID --as task --title "Mend the load" --due fri --tags oracle
   toft inbox sort ID ID ID --suggested --dry-run           # what would change
   toft inbox delete "Call Bo"                              # into the trash
   toft inbox undo RUN_ID                                   # `undo` in the report, for an hour
@@ -96,6 +97,10 @@ Plugin `toft-inbox` (import `toft_inbox`), module `inbox`.
   file. What can't be filed as you asked is left in the Inbox, and the report says why.
   `--dry-run` asks the same as the sorting does, also whether the text fits a task. When another
   program holds a catalog, it stops at the first that is refused for that, and says how many are left.
+- **Of one alone** you can say more as you sort it: `--title` (a document, or the task it becomes),
+  `--due` (that task's day; `none`: no day) and `--tags`, which take the place of those it has (`''`:
+  none). What you say is taken as it is, and the rest is read as before. A task and a file keep their
+  title and their day here: their own operations change them.
 - **Deleting** moves a document or a file to the trash. A task has no trash: it is dropped. One that is
   done or dropped already stays that, and only leaves the Inbox.
 - **Undo** takes back one capture, sorting or deleting for an hour, **all of it or nothing**. Each step

@@ -30,14 +30,14 @@ def test_the_commands_run(cli, tmp_path, monkeypatch):
         code, out, _ = cli("capture", line)
         made[name] = re.findall(r"undo: (\w+)", out)[0]
         assert code == 0
-    ids = [re.findall(r"id: (\w+)", cli("capture", f"Load {n} failed")[1])[0] for n in range(3)]
+    ids = [re.findall(r"id: (\w+)", cli("capture", f"Load {n} failed")[1])[0] for n in range(4)]
     goal = ("work", "initiative-create", "Oracle move", "--goal", "Off 11g")
     assert cli(*goal)[0] == 0, cli(*goal)
     lines = [
         line for block in re.findall(r"(?s)```sh\n(.*?)```", README) for line in block.split("\n")
     ]
     commands = [shlex.split(line, comments=True) for line in lines if line.strip()]
-    assert len(commands) == 13
+    assert len(commands) == 14
     given = iter(ids)
     last = made["task"]
     for _, *argv in commands:

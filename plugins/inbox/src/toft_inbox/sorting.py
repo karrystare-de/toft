@@ -10,6 +10,9 @@ it says as it was meant when it was captured; its text is the task's description
 links that the owner made, both ways, go along. The note goes to the trash, where it is a note as
 before.
 
+**Of one alone** its title, its tags and the day a task is due can be said as it is filed: what is
+said is taken as it is, and the rest is read as before.
+
 **Deleting** moves a document or a file to the trash. A task has none: it is dropped, which its page
 shows and undoes, and is out of the Inbox. One that is done or dropped already stays that.
 
@@ -25,11 +28,13 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
-from toft.contracts import Issue
+from toft.contracts import ExecutionResult, Issue
+from toft.core.days import parse_day
+from toft.core.descriptions import checked_tags
 from toft.core.errors import ErrorCategory, HandlerError, with_names
 from toft.core.ids import is_id
 from toft.core.personal import personal_part, refuse_change
-from toft.core.titles import closest
+from toft.core.titles import checked_title, closest
 from toft.dispatch import Outcome, Request
 from toft_inbox import clock
 from toft_inbox.base import DOCUMENT, FILE, RUN, TASK, InboxHandler, Record, Report, Waiting
@@ -58,11 +63,12 @@ class Plan:
     now: str | None = None
     initiative: Mapping[str, str] | None = None
     why: str | None = None
+    called: str | None = None  # its new title
 
     def line(self) -> Report:
         return {
             "id": self.id,
-            "name": "" if self.one is None else self.one.name,
+            "name": self.called or ("" if self.one is None else self.one.name),
             "was": None if self.one is None else self.one.is_now,
             "now": self.now if self.why is None else None,
             "initiative": None if self.initiative is None else self.initiative["name"],
@@ -212,6 +218,23 @@ def told(left: Sequence[Plan]) -> tuple[Issue, ...]:
     return (Issue("CAPTURES_LEFT", f"{many}: {why}", hint, ErrorCategory.CONFLICT),)
 
 
+@dataclass(frozen=True)
+class Words:
+    """What is said of the one that is sorted; None for what is as it is, or as its title says."""
+
+    title: str | None = None
+    due: str | None = None  # a day as 2026-12-25, or "" for none
+    tags: list[str] | None = None
+
+
+# the operation that gives another title to what is no document; and a task another day
+ITS_OWN = {
+    TASK: 'Its own page and operation change it: toft work update {id} --title "..." --due fri',
+    FILE: 'Its own page and operation change it: toft docs library_rename {id} "..."',
+}
+TITLE = 'toft inbox sort ID --as task --title "Call Bo"'
+
+
 class Sort(Several[SortParams]):
     """File what waits in the Inbox: as another kind, as a task, in an initiative, or as it is.
 
@@ -226,6 +249,7 @@ class Sort(Several[SortParams]):
         initiatives = initiatives_of(self) if p.suggested or p.initiative else []
         within = None if p.initiative is None else self.initiative(p.initiative, initiatives)
         self.about = None if p.about is None else self.target(p.about)
+        self.words = Words()
         plans = []
         for one in found:
             filed, part_of, why = as_ or one.is_now, within, None
@@ -241,10 +265,40 @@ class Sort(Several[SortParams]):
                 why = f"a {one.is_now} can't be filed as {filed}"
             if why is None and self.about == one.id:
                 why = "it can't be about itself"
+            if why is None:
+                self.words = self.said(p, one, filed)
             if why is None and one.type == DOCUMENT and filed == "task":
                 why = self.no_task(one)
-            plans.append(Plan(one.id, one, filed, part_of, why))
+            plans.append(Plan(one.id, one, filed, part_of, why, self.words.title))
         return plans
+
+    def said(self, p: SortParams, one: Waiting, filed: str) -> Words:
+        """What is said of the only one there is, refused for what it can't have."""
+        self.unsaid(p.title)
+        its = ITS_OWN.get(one.type, "").format(id=one.id)
+        title = due = None
+        if p.title is not None:
+            if its:
+                raise invalid(f"a {one.is_now} keeps its `title` as it is filed", its)
+            title = checked_title(p.title, "title", TITLE)
+        if p.due is not None:
+            if filed != "task" or its:
+                hint = its or f"File it as one: toft inbox sort {one.id} --as task --due fri"
+                raise invalid("`due` is for what becomes a task", hint)
+            none = p.due.strip().casefold() == "none"
+            due = "" if none else parse_day(p.due, "due", clock.today()).isoformat()
+        if title == one.name:
+            title = None if filed != "task" else title
+        elif title is not None and filed != "task":
+            self.refuse_title(one, title)
+        given = None if p.tags is None else [tag for tag in p.tags if tag.strip()]
+        return Words(title, due, checked_tags(given) if given else given)
+
+    def refuse_title(self, one: Waiting, title: str) -> None:
+        """What renaming the document would refuse, before anything is done."""
+        asked = {one.id: {"now": one.name, "was": title}}
+        for no in self.context.read("docs.undo_refused", titles=asked).report["refused"]:
+            raise HandlerError(ErrorCategory.CONFLICT, no["code"], no["why"], "Pick another title.")
 
     def kind(self, text: str) -> str:
         """What `--as` names, as docs has it, refused before anything is filed."""
@@ -285,6 +339,9 @@ class Sort(Several[SortParams]):
         elif plan.now != one.is_now:
             self.context.dispatch("docs.set_kind", doc=id_, kind=plan.now)
             record.did(id_, did="kind", id=id_, was=one.is_now, now=plan.now)
+        if id_ == one.id and (title := self.words.title) is not None:
+            self.context.dispatch("docs.rename", doc=id_, to=title)
+            record.did(id_, did="title", id=id_, was=one.name, now=title)
         add = [
             {"source": id_, "type": type_, "target": target}
             for type_, target in (
@@ -293,12 +350,15 @@ class Sort(Several[SortParams]):
             )
             if target
         ]
-        waits = [id_] if id_ == one.id else []
+        waits, tags = [id_] if id_ == one.id else [], {}
+        if waits and self.words.tags is not None:
+            was = [tag for tag in str(one.about["tags"]).split(", ") if tag]
+            tags = {id_: {"was": was, "now": self.words.tags}}
         if add or waits:
-            done = self.context.dispatch("artifacts.relink", add=add, sort=waits).report
+            done = self.context.dispatch("artifacts.relink", add=add, sort=waits, tags=tags).report
             record.did(
                 id_, did="filed", added=[link["id"] for link in done["added"]],
-                sorted=done["sorted"],
+                sorted=done["sorted"], tags=tags,
             )  # fmt: skip
 
     def task_of(self, one: Waiting) -> Report:
@@ -314,15 +374,34 @@ class Sort(Several[SortParams]):
     def no_task(self, one: Waiting) -> str | None:
         """Why the note can't be a task, as `work.add` would say it."""
         try:
-            why = self.context.read("work.add_refused", **self.task_of(one)).report["why"]
+            asked = self.task_of(one)
+            asked["line"] = self.words.title or asked["line"]
+            why = self.context.read("work.add_refused", **asked).report["why"]
         except HandlerError as exc:  # a note that can't be read
             why = exc.message
         return None if why is None else str(why)
 
+    def new_task(self, one: Waiting) -> ExecutionResult:
+        """Make it, with what is said of it in place of what its title says."""
+        asked, words = self.task_of(one), self.words
+        if words == Words():
+            return self.context.dispatch("work.add", **asked)
+        line = {name: asked[name] for name in ("line", "read_on")}
+        read = self.context.read("work.read_line", **line).report
+        tags = [*(asked["tags"] or ()), *read["tags"]] if words.tags is None else words.tags
+        return self.context.dispatch(
+            "work.create",
+            title=words.title or read["title"],
+            due=(read["due"] if words.due is None else words.due) or None,
+            priority=read["priority"] or "normal",
+            description=asked["description"],
+            tags=tags or None,
+        )
+
     def as_task(self, record: Record, one: Waiting) -> str:
         """Make the task that a note is, and put the note away; the task's id."""
         links = self.context.read("artifacts.linked", ids=[one.id]).report["links"]
-        done = self.context.dispatch("work.add", **self.task_of(one))
+        done = self.new_task(one)
         task = str(done.report["id"])
         record.did(one.id, did="task", id=task, run=done.run_id)
         # one that takes the place of another document does so as a document

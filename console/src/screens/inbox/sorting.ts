@@ -16,6 +16,10 @@ export interface Pick {
   initiative: Named | null
   /** What it is linked to besides. */
   about: Named | null
+  /** What is said of one in place of what it says itself: as it is typed, `none` for no day. */
+  title?: string
+  due?: string
+  tags?: string[]
 }
 export const pickOf = (one: Capture): Pick => ({
   as: one.suggested ?? one.kind, about: null,
@@ -24,10 +28,11 @@ export const pickOf = (one: Capture): Pick => ({
 export const FOR_MANY: Pick = { as: SUGGESTED, initiative: null, about: null }
 
 /** What a pick asks of `inbox.sort`. */
-export function asked({ as, initiative, about }: Pick): Record<string, unknown> {
+export function asked({ as, initiative, about, title, due, tags }: Pick): Record<string, unknown> {
   return {
     ...(as === SUGGESTED ? { suggested: true } : as === AS_IT_IS ? {} : { as_: as }),
     ...(initiative ? { initiative: initiative.id } : {}), ...(about ? { about: about.id } : {}),
+    ...(title === undefined ? {} : { title }), ...(due === undefined || as !== 'task' ? {} : { due }), ...(tags ? { tags: tags.length ? tags : [''] } : {}),
   }
 }
 

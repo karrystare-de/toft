@@ -391,6 +391,122 @@ def test_a_capture_can_t_be_about_itself(s):
         assert [one["changes"] for one in done["captures"]] == [False, True]
 
 
+# --- what one capture is called, when it is due and its tags, as it is filed ---
+
+
+@pytest.mark.parametrize(
+    ("given", "title", "due", "tags"),
+    [
+        ({"title": "Call Bo fri"}, "Call Bo fri", "2026-12-28", ["oracle"]),
+        ({"due": "24 Dec"}, "Call Anna", "2026-12-24", ["oracle"]),
+        ({"due": "none"}, "Call Anna", None, ["oracle"]),
+        ({"tags": ["dwh", "exit"]}, "Call Anna", "2026-12-28", ["dwh", "exit"]),
+        ({"tags": [""]}, "Call Anna", "2026-12-28", []),
+        (
+            {"title": "Ring Bo", "due": "tomorrow", "tags": ["dwh"]},
+            "Ring Bo",
+            "2026-12-22",
+            ["dwh"],
+        ),
+    ],
+)
+def test_what_is_said_of_one_is_what_the_task_has_and_the_rest_is_read(s, given, title, due, tags):
+    note = capture(s, "Call Anna mon !high #oracle\nHe knows the DWH")
+    before = picture(s)
+    done = sort(s, note["id"], as_="task", **given)
+    (task,) = ok(s.dispatch("work.list"))["tasks"]
+    shown = ok(s.dispatch("work.show", task=task["id"]))
+    assert (shown["title"], shown["due"], shown["priority"]) == (title, due, "high")
+    assert (shown["tags"], shown["description"]) == (tags, "He knows the DWH")
+    assert done["captures"][0]["name"] == given.get("title", note["name"])
+    undo(s, done)
+    assert picture(s) == before and waiting(s) == [note["name"]]
+
+
+def test_a_document_gets_another_title_and_other_tags_with_its_kind_in_one_change(s):
+    note = capture(s, "Load failed #oracle")
+    other = ok(s.dispatch("docs.new", title="Day", text="See [[Load failed]]"))["id"]
+    before = picture(s)
+    done = sort(s, note["id"], as_="problem", title="The nightly load fails", tags=["dwh"])
+    shown = show(s, note["id"])
+    assert (shown["title"], shown["kind"], shown["tags"]) == (
+        "The nightly load fails", "problem", ["dwh"],
+    )  # fmt: skip
+    assert "[[The nightly load fails]]" in show(s, other)["text"] and waiting(s) == []
+    undo(s, done)
+    now = picture(s)
+    assert now[note["id"]] == before[note["id"]] and waiting(s) == ["Load failed"]
+    assert "[[Load failed]]" in show(s, other)["text"]
+
+
+def test_a_task_and_a_file_get_other_tags_and_nothing_else(s, tmp_path):
+    task = capture(s, "Call Anna fri #oracle", kind="task")
+    (tmp_path / "a.txt").write_text("x", "utf-8")
+    file = capture(s, file=str(tmp_path / "a.txt"))
+    for one, tag in ((task, "dwh"), (file, "exit")):
+        before = picture(s)
+        done = sort(s, one["id"], tags=[tag])
+        assert picture(s)[one["id"]]["tags"] == tag
+        undo(s, done)
+        assert picture(s) == before
+        for wrong in ({"title": "Another"}, {"due": "fri"}):
+            exc = refused(s.dispatch("inbox.sort", captures=[one["id"]], **wrong), "INVALID_PARAMS")
+            assert one["id"] in exc.hint
+    assert len(waiting(s)) == 2
+
+
+@pytest.mark.parametrize(
+    ("asked", "field"),
+    [
+        ({"as_": "note", "due": "fri"}, "due"),
+        ({"as_": "task", "due": "someday"}, "due"),
+        ({"as_": "task", "title": ""}, "title"),
+        ({"as_": "task", "title": "x" * 201}, "title"),
+        ({"as_": "problem", "title": "@home"}, "title"),
+        ({"tags": ["a//b"]}, "tag"),
+    ],
+)
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_what_can_t_be_said_of_one_is_refused_before_anything_is_done(s, asked, field, dry_run):
+    note = capture(s, "Load failed")
+    before = picture(s)
+    result = s.dispatch("inbox.sort", captures=[note["id"]], dry_run=dry_run, **asked)
+    assert not result.ok and field in result.errors[0].message
+    assert picture(s) == before and waiting(s) == ["Load failed"]
+
+
+@pytest.mark.parametrize("more", [{"title": "One"}, {"due": "fri", "as_": "task"}, {"tags": ["a"]}])
+def test_what_is_said_of_one_is_not_said_of_two(s, more):
+    ids = [capture(s, name)["id"] for name in ("A", "B")]
+    refused(s.dispatch("inbox.sort", captures=ids, **more), "INVALID_PARAMS")
+
+
+def test_a_title_that_another_has_leaves_everything_as_it_was(s):
+    ok(s.dispatch("docs.new", title="Taken", text="x"))
+    note = capture(s, "Load failed")
+    before = picture(s)
+    refused(
+        s.dispatch("inbox.sort", captures=[note["id"]], as_="problem", title="Taken"),
+        "DOCUMENT_EXISTS",
+    )
+    assert picture(s) == before
+
+
+@pytest.mark.parametrize("since", ["title", "taken", "tags"])
+def test_the_undo_of_a_title_and_tags_is_refused_whole_when_they_are_others_by_now(s, since):
+    note = capture(s, "Load failed #oracle")
+    done = sort(s, note["id"], as_="problem", title="Nightly load", tags=["dwh"])
+    if since == "title":
+        ok(s.dispatch("docs.rename", doc=note["id"], to="Another"))
+    elif since == "taken":
+        ok(s.dispatch("docs.new", title="Load failed", text="x"))
+    else:
+        ok(s.dispatch("artifacts.tag", id=note["id"], tags=["more"]))
+    before = picture(s)
+    refused(s.dispatch("inbox.undo", run_id=done["undo"]), "CHANGED_SINCE")
+    assert picture(s) == before and show(s, note["id"])["kind"] == "problem"
+
+
 # --- a kill, and a catalog that is locked ---
 
 

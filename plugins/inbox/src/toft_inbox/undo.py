@@ -40,7 +40,7 @@ AGAIN = "it can't be undone any more: "
 # what a step's owner answers when the step is taken back already
 IS_BACK = {
     "CHANGE_NOT_FOUND", "DOCUMENT_NOT_TRASHED", "LIBRARY_FILE_NOT_TRASHED", "KIND_CHANGED",
-    "LINK_GONE", "MADE",
+    "TITLE_CHANGED", "TAGS_CHANGED", "LINK_GONE", "MADE",
 }  # fmt: skip
 
 
@@ -84,6 +84,8 @@ def take_back(context: HandlerContext, step: Step) -> None:
         dispatch(operation, **{name: step["id"]})
     elif did == "kind":
         dispatch("docs.set_kind", doc=step["id"], kind=step["was"])
+    elif did == "title":
+        dispatch("docs.rename", doc=step["id"], to=step["was"])
     else:
         dispatch("artifacts.relink", **relinked([step]))
 
@@ -104,13 +106,16 @@ def go_back(context: HandlerContext, steps: list[Step], to: int, keep: Callable[
         steps.pop()
 
 
-def relinked(steps: Iterable[Step]) -> dict[str, list[Any]]:
-    """What takes back the links and the flags of `steps`, as `artifacts.relink` is asked."""
+def relinked(steps: Iterable[Step]) -> dict[str, Any]:
+    """What takes back the links, the flags and the tags of `steps`, as `artifacts.relink` is
+    asked."""
     filed = [step for step in steps if step["did"] == "filed"]
-    return {
+    tags = [one for step in filed for one in step.get("tags", {}).items()]
+    lists = {
         name: [one for step in filed for one in step.get(did, [])]
         for name, did in (("drop", "added"), ("restore", "dropped"), ("unsort", "sorted"))
     }
+    return lists | {"tags": {id_: {"was": one["now"], "now": one["was"]} for id_, one in tags}}
 
 
 class Undo(InboxHandler):
@@ -181,12 +186,14 @@ class Undo(InboxHandler):
             said = self.context.read("work.undo_refused", run_ids=list(of), but=links["drop"])
             for one in said.report["refused"]:
                 refused[of[one["run_id"]]] = one["code"], one["why"]
-        docs: dict[str, Any] = {"restore": [], "restore_files": [], "kinds": {}}
+        docs: dict[str, Any] = {"restore": [], "restore_files": [], "kinds": {}, "titles": {}}
         for step in steps:
             if step["did"] == "trashed":
                 docs["restore" if step["type"] == DOCUMENT else "restore_files"].append(step["id"])
             elif step["did"] == "kind":
                 docs["kinds"][step["id"]] = step["now"]
+            elif step["did"] == "title":
+                docs["titles"][step["id"]] = {"now": step["now"], "was": step["was"]}
             elif step["did"] == "made" and not self.is_as_made(step):
                 refused[step["of"]] = "MADE", "what was captured was changed since, or is gone"
         if any(docs.values()):
@@ -196,10 +203,8 @@ class Undo(InboxHandler):
             refused |= self.links_refused(steps, links)
         return refused
 
-    def links_refused(
-        self, steps: Sequence[Step], links: dict[str, list[Any]]
-    ) -> dict[str, Refused]:
-        def why(asked: dict[str, list[Any]]) -> Refused | None:
+    def links_refused(self, steps: Sequence[Step], links: dict[str, Any]) -> dict[str, Refused]:
+        def why(asked: dict[str, Any]) -> Refused | None:
             seen = self.context.dispatch("artifacts.relink", check=False, look=True, **asked)
             if seen.ok:
                 return None

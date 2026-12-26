@@ -5,7 +5,7 @@
 import { nextTick, ref, useTemplateRef, watch } from 'vue'
 import type { Act } from '../../acts'
 import KeyButton from '../../components/KeyButton.vue'
-import { useOwnKeys } from '../../keys'
+import OwnKeys from '../../components/OwnKeys.vue'
 import { visible } from '../../text'
 import ArtifactPicker from '../artifacts/ArtifactPicker.vue'
 import type { Named } from './sorting'
@@ -40,7 +40,6 @@ function put(one: Named | null): Promise<void> {
   picked.value = one && { id: one.id, name: one.name }
   return close()
 }
-useOwnKeys()
 </script>
 
 <template>
@@ -50,10 +49,10 @@ useOwnKeys()
       <span class="grow">{{ visible(picked.name) }}</span>
       <KeyButton alike look="bare" :label="`${leaves} ${visible(picked.name)}`" @press="put(null)">×</KeyButton>
     </div>
-    <div v-if="picking" class="form-row">
+    <OwnKeys v-if="picking"><div class="form-row">
       <ArtifactPicker :model-value="null" :level="level" :label="label" :type="type" :own="own" :except="except ?? ''" @typed="typed = $event" @update:model-value="$event && put($event)" />
       <KeyButton act="cancel" @press="close">Cancel</KeyButton>
-    </div>
+    </div></OwnKeys>
     <div v-else><KeyButton ref="button" :act="act" small :unavailable="fixed" @press="picking = true">{{ opens }}</KeyButton></div>
   </div>
 </template>

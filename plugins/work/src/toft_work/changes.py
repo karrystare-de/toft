@@ -31,7 +31,7 @@ from toft_work.belonging import link_of
 from toft_work.catalog import CLOSED, TaskRow
 from toft_work.halfway import Making
 from toft_work.initiative_params import refuse_changed
-from toft_work.lines import Line, lines_after, read_line
+from toft_work.lines import Line, lines_after, read_line, read_on
 from toft_work.params import (
     CLEARED,
     AddParams,
@@ -194,10 +194,14 @@ class Create(MakesTask):
             due, rule = scheduled(today, due, p.repeat or None)
         with about("description"):
             description = checked_description(self.tasks, p.description or "")
+        with about("tags"):
+            tags = checked_tags(p.tags) if p.tags else []
         id_, report = self.make(
             request,
-            Asked(p.title, due, p.priority, rule, description, (), p.parent, p.initiative),
+            Asked(p.title, due, p.priority, rule, description, tags, p.parent, p.initiative),
         )
+        if tags:
+            report["tags"] = tags
         return Outcome(report=report, artifacts=(id_,))
 
 
@@ -221,10 +225,7 @@ class Add(MakesTask):
 
 def in_line(tasks: Tasks, p: AddParams) -> tuple[Asked, Line]:
     """The task that a line asks for, and how the line was read; refused for what no task holds."""
-    today = clock.today()
-    if p.read_on:  # it means the same after midnight as it did when it was shown
-        today = parse_day(p.read_on, "read_on", today)
-    line = read_line(p.line, today, p.keep)
+    line = read_line(p.line, read_on(p), p.keep)
     day, priority = line.of("day"), line.of("priority")
     tags = [*(p.tags or ()), *line.of("tag")]
     with about("tags"):

@@ -51,11 +51,13 @@ class Made:
 class Reading(InboxHandler):
     """What reads a typed text the way it is captured."""
 
-    def line(self, kind: str, says: Titled, keep: Sequence[str]) -> Report:
+    def line(
+        self, kind: str, says: Titled, keep: Sequence[str], read_on: str | None = None
+    ) -> Report:
         """What the first line says, as `work.read_line` has it. A day and a priority are a task's:
         in any other they stay in the title, and are `left`."""
         leave = () if kind == "task" else ("day", "priority")
-        asked = {"line": says.title, "keep": list(keep), "leave": list(leave)}
+        asked = {"line": says.title, "keep": list(keep), "leave": list(leave), "read_on": read_on}
         line = self.context.read("work.read_line", **asked).report
         return dict(line) | ({"title": self.link(line["title"])} if kind == "link" else {})
 
@@ -87,7 +89,7 @@ class ReadText(Reading, InboxRead):
         says = titled(p.text)
         if says is None:
             return Outcome(report={"title": "", "read": [], "left": [], "read_on": None})
-        line = self.line(p.kind, says, p.keep)
+        line = self.line(p.kind, says, p.keep, p.read_on)
         return Outcome(report={name: line[name] for name in ("title", "read", "left", "read_on")})
 
 

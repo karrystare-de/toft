@@ -8,7 +8,9 @@ import { visible } from '../../text'
 import { ago } from '../../time'
 import type { Capture, Sorted } from './shapes'
 import SortPart from './SortPart.vue'
+import SortWords from './SortWords.vue'
 import { a, AS_IT_IS, AT_ONCE, canBeOther, many, type Pick, placeOf, SUGGESTED, would } from './sorting'
+import { useWords } from './saying'
 
 const props = defineProps<{
   level: string
@@ -34,6 +36,7 @@ const choices = computed(() => {
 const suggestion = computed(() => (one.value?.suggested && one.value.why ? `Suggested: ${a(one.value.suggested)}, as ${one.value.why}.` : null))
 const stays = computed(() => (one.value && !canBeOther(one.value) ? `${one.value.type === 'task' ? 'A task stays a task' : 'A file stays a file'}: its own page changes it.${one.value.status ? ` This one is ${one.value.status}: Delete only takes it out of the Inbox.` : ''}` : null))
 
+const words = useWords(() => props.level, one, () => pick.value)
 const part = (name: 'initiative' | 'about') => computed({ get: () => pick.value[name], set: (named) => { pick.value = { ...pick.value, [name]: named } } })
 const [initiative, about] = [part('initiative'), part('about')]
 // what is typed in their fields, while none is picked there
@@ -43,7 +46,7 @@ const unpicked = computed(() => {
   return text ? `“${visible(text)}” is typed as the ${what}, and none is picked. Pick one, or Esc leaves it.` : null
 })
 const stopped = computed(() => props.fixed ?? props.making ?? (props.captures.length > AT_ONCE ? `At most ${AT_ONCE} at once` : null))
-const ending = computed(() => [pick.value.initiative && `in ${visible(pick.value.initiative.name)}`, pick.value.about && `linked to ${visible(pick.value.about.name)}`].filter(Boolean).map((words) => `, ${words as string}`).join(''))
+const ending = computed(() => [...words.ending.value, pick.value.initiative && `in ${visible(pick.value.initiative.name)}`, pick.value.about && `linked to ${visible(pick.value.about.name)}`].filter(Boolean).map((words) => `, ${words as string}`).join(''))
 </script>
 
 <template>
@@ -59,6 +62,7 @@ const ending = computed(() => [pick.value.initiative && `in ${visible(pick.value
     </div>
     <span v-if="stays" class="muted small">{{ stays }}</span>
     <ChoiceRow v-else v-model="as" name="Kind" act="kind" chips named :choices="choices" />
+    <SortWords v-if="one" :key="one.id" v-model="pick" :read-day="words.readDay.value" :is-document="words.isDocument.value" :is-task="words.isTask.value" :title="words.title.value" :due="words.due.value" :tags="words.tags.value" :fixed="fixed" />
     <SortPart v-model="initiative" v-model:typed="asInitiative" :level="level" :of="one?.id ?? ''" name="Initiative" label="Part of its name" act="initiative" :opens="initiative ? 'Another one…' : 'Put it in one…'" leaves="Not in" type="initiative" own :fixed="fixed" />
     <SortPart v-model="about" v-model:typed="asAbout" :level="level" :of="one?.id ?? ''" name="Link" label="What it is about" act="addLink" opens="Add link" leaves="No link to" :except="one?.id" :fixed="fixed" />
     <div class="stack sort-ends">

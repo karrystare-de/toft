@@ -92,6 +92,7 @@ class CreateParams(Params):
         "The initiative it belongs to (toft work initiatives): its name or its id."
     )
     description: str | None = _words(DESCRIPTION_HELP, piped=True)
+    tags: list[str] | None = _words("Its tags (comma-separated, or repeated).")
 
 
 Said = Literal["day", "priority", "tag"]  # what a line's end can say of a task
@@ -156,6 +157,7 @@ class LineParams(Params):
             "a task has them."
         },
     )
+    read_on: str | None = _words("The day it is read on: fri is the one after that day (today).")
 
 
 @dataclass(frozen=True, kw_only=True)
