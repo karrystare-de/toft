@@ -171,6 +171,23 @@ def test_a_call_without_a_word_is_as_it_was(page):
     assert gone["error"]["code"] == "PIPELINE_NOT_FOUND"
 
 
+def test_a_word_is_one_as_the_run_box_sends_it_too(page):
+    """It sends what is typed for a text as JSON, so that `12` stays one."""
+    typed = {"name": "daily", "vars": ['day="@month"']}
+    seen = says(page, **typed)
+    assert seen["dates"] == [{"name": "day", "word": "@month", "day": day(1)}]
+    assert kept(page, press(page, seen=seen, **typed))[0] == [day(1)]
+    noted = {"name": "noted", "vars": ['note="@today"', f"day={day(4)}"]}
+    assert says(page, **noted)["dates"] == []  # a text stays one
+
+
+def test_a_variable_that_is_a_day_is_said_to_be_one(page):
+    shown = page.get(f"{ACME}pipelines/pipeline/noted").json()["variables"]
+    assert {one["name"]: one["is_date"] for one in shown} == {"day": True, "note": False}
+    (word,) = page.get(f"{ACME}pipelines/pipeline/daily").json()["variables"]
+    assert (word["value"], word["is_date"], word["is_text"]) == ("@yesterday", True, True)
+
+
 def test_a_word_is_said_and_no_value_beside_it(page):
     note = f"note={MARKER}"
     reply = page.post(f"{RUN}/days", {"params": {"name": "noted", "vars": ["day=@today", note]}})

@@ -241,6 +241,16 @@ def test_the_day_of_a_run_is_a_day(lakes, today):
     assert error.code == "INVALID_PARAMS" and "`today`" in error.message
 
 
+def test_a_word_that_is_another_day_by_now_makes_no_pipeline_one_that_is_behind(lakes, clock):
+    """What it reads was not written since: that is what `behind` says, and nothing of the day."""
+    keep = ("write", {"table": "sales.kept", "mode": "overwrite"})
+    saved(lakes, LAKE, OF_DAY, keep, vars={"day": "@yesterday"})
+    ok(lakes.dispatch("pipeline.run", name="p"))
+    clock(2026, 3, 6, 9)
+    (line,) = ok(lakes.read("pipeline.list"))["pipelines"]
+    assert line["inputs"] == "No input is newer"
+
+
 # -- what is said before a run ---------------------------------------------------------------------
 
 

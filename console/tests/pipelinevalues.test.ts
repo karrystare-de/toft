@@ -2,7 +2,7 @@
 // each number in it is written as Python writes that number, and takes any other for a text: so a
 // number goes as Python writes it, and one that would lose a digit does not go.
 import { expect, it } from 'vitest'
-import { varsOf, wrongIn } from '../src/screens/pipelines/given'
+import { formOf, varsOf, wrongIn } from '../src/screens/pipelines/given'
 import type { Pipeline, Variable } from '../src/screens/pipelines/shapes'
 
 const line = (value: string | null, more: Partial<Variable> = {}): Variable => ({ name: 'v', kind: 'scalar', required: value === null, value, is_text: false, ...more })
@@ -43,6 +43,15 @@ it('a text stays one, whatever it reads as', () => {
   expect(['12', 'null', '1e3', '[1]', ' a ', 'a"b\\', "''", '""', 'x\ny'].map((typed) => sent(typed, TEXT))).toEqual([
     'v="12"', 'v="null"', 'v="1e3"', 'v="[1]"', 'v=" a "', 'v="a\\"b\\\\"', 'v=""', 'v=""', 'v="x\\ny"',
   ])
+})
+it('a date word goes as the text it is, also blanks and all, and the field of a day names the words', () => {
+  const day = line('@yesterday', { is_text: true, is_date: true })
+  expect(['@today-7', ' @Today - 7 ', '2026-12-20'].map((typed) => sent(typed, day))).toEqual(['v="@today-7"', 'v=" @Today - 7 "', 'v="2026-12-20"'])
+  expect(sent('["@yesterday", "2026-12-20"]', LIST)).toBe('v=["@yesterday", "2026-12-20"]')
+  const helps = [day, TEXT, NUMBER, ANY].map((one) => formOf(of(one), false, '').fields[0]?.help ?? '')
+  expect(helps[0]).toBe('A day, such as 2026-12-20, or a date word: @today, @yesterday, @today-7 (any number of days), @month (its first day) or @last-month.')
+  expect(helps.slice(1, 3).join()).not.toContain('@')
+  expect(helps[3]).toContain('@yesterday and the other date words are days')
 })
 it('a list goes as one, with its numbers as the numbers they are', () => {
   expect(['["a", "2.50"]', '[1, 2.50, 1e3]', '[]', 'null', '["a\\"1.0,", 0.10]'].map((typed) => sent(typed, LIST))).toEqual([

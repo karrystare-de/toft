@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -28,12 +29,14 @@ from toft.console.screens.base import (
 from toft.console.screens.commands import started as how_it_goes
 from toft.console.screens.uses import uses
 from toft.console.screens.verdicts import COLUMNS, rows_shown, verdict_shown
+from toft.core.days import date_word
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import PREFIX
 
 RUN = "pipeline.run"
 REVISIONS = 201  # revisions that are read at once: the page lists 200, and knows what is before
 ARG_MAX = 2000  # characters of one arg of a step, or of a change
+DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 SQL_MAX = 100_000  # characters of a step's SQL
 _NAMED = ("reads", "writes", "query")  # what a step names outside its pipeline
 _OF_HISTORY = ("status", "started_at", "finished_at", "duration", "opened_by", "notebook")
@@ -124,7 +127,8 @@ def _args(args: Mapping[str, Any] | None) -> list[Report] | None:
 
 def _variable(line: Mapping[str, Any]) -> Report:
     """A variable with the value the document holds, as a person would type it. One that is text
-    stays text, whatever is typed in its place (`is_text`)."""
+    stays text, whatever is typed in its place (`is_text`), unless it is a day, for which a date
+    word may be typed too (`is_date`)."""
     value = line["value"]
     return {
         "name": line["name"],
@@ -132,6 +136,8 @@ def _variable(line: Mapping[str, Any]) -> Report:
         "required": line["required"],
         "value": None if value is None else _text(value),
         "is_text": isinstance(value, str),
+        "is_date": isinstance(value, str)
+        and (DAY.fullmatch(value) or date_word(value)) is not None,
     }
 
 

@@ -14,6 +14,7 @@ Plugin `toft-pipeline` (import `toft_pipeline`), module `pipeline`.
 
 | Operation | Runs in | Tier | Help |
 |---|---|---|---|
+| `pipeline.dates` | main | S0 | Say what each date word would be in a run that starts now (hidden). |
 | `pipeline.diff` | main | S0 | Compare two revisions of a pipeline: what changed in its document from A to B. |
 | `pipeline.list` | main | S0 | List the pipelines by name, each with its last run and whether what it reads is newer. |
 | `pipeline.load` | main | S0 | Load a pipeline's document, the latest or another revision, with why it can't run if so. |

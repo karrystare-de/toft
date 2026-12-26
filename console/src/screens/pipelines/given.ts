@@ -21,14 +21,15 @@ const fieldOf = (name: string) => `:${name}`
 
 const HOW: Record<Kind, string> = {
   text: 'Text, as you type it.', number: '', yes: '', list: 'A list: [1, 2].',
-  any: 'Typed as in the command line: 12, 2.5 and true are those, 2026-12-20 and 2.50 are texts, and so is "12".',
+  any: 'Typed as in the command line: 12, 2.5 and true are those, 2026-12-20 and 2.50 are texts, and so is "12". @yesterday and the other date words are days.',
 }
+const DAY = 'A day, such as 2026-12-20, or a date word: @today, @yesterday, @today-7 (any number of days), @month (its first day) or @last-month.'
 const EACH_RUN = 'The document has no value for it, so each run gives one. '
 const CUT = 'A slice of the pipeline cuts it; one given here is used instead. '
-function helpOf({ kind: of }: Variable, required: boolean, values: string[], kind: Kind): string {
+function helpOf({ kind: of, is_date: day }: Variable, required: boolean, values: string[], kind: Kind): string {
   const what = of === BIND ? 'A bind of its sources. ' : ''
   const has = values.length > 1 ? `The document gives it several values (${visible(values.slice(0, 3).join(', '))}); one given here is for all of them. ` : ''
-  return `${what}${values.length ? has : required ? EACH_RUN : CUT}${HOW[kind]}`.trim()
+  return `${what}${values.length ? has : required ? EACH_RUN : CUT}${day && kind === 'text' ? DAY : HOW[kind]}`.trim()
 }
 /** The fields of a run of `pipeline`; a dry one may say how many rows it reads. */
 export function formOf(pipeline: Pipeline, dry: boolean, usage: string): Form {
@@ -43,7 +44,7 @@ export function formOf(pipeline: Pipeline, dry: boolean, usage: string): Form {
     }
   })
   const rows: Field = { ...base, name: ROWS, flag: '--rows', help: 'How many rows to read of each source; the rest stays unread. Left empty: 1,000, or what `dry_run_rows` of the pipeline’s config says.' }
-  return { name: 'pipeline.run', usage, help: '', about: '', in: 'either', dry_run: false, tier: 'S1', does: 'keeps', changes_with: [], fields: dry ? [...fields, rows] : fields }
+  return { name: 'pipeline.run', usage, help: '', about: '', in: 'either', dry_run: false, dated: true, tier: 'S1', does: 'keeps', changes_with: [], fields: dry ? [...fields, rows] : fields }
 }
 /** What is typed for each variable, in the words that the server reads back as that value. */
 const wordsIn = (pipeline: Pipeline, typed: Record<string, unknown>) => named(pipeline).map(({ one, required, kind }) => {

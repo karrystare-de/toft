@@ -18,6 +18,8 @@ import { saidOf, visible } from '../../text'
 import { useKept } from '../../visits'
 import { heard, watched, watchOver } from '../storage/backups'
 import CallResult from './CallResult.vue'
+import { useDays } from './days'
+import DaysSaid from './DaysSaid.vue'
 import {
   about, type Begun, changes, DRY_RUN, type Dropped, edited, emptyValues, type Field, type Form, given, isDry, isMade, keepable, type Made,
   nothing, postForm, type Problem, shownOf, type Started, type Values,
@@ -108,6 +110,8 @@ const params = () => ({ ...(props.sends?.(typedNow()) ?? typedNow()), ...props.s
  * hidden or not kept. */
 const open = () => given(fields.value.filter((field) => !field.secret && !droppedOf(field)), values.value)
 
+const { days, moved, settle, change } = useDays(props.level, props.at, () => (props.form.dated ? params() : null), () => made.value?.saved_at)
+
 const problems = ref<Problem[]>([])
 const problemOf = (field: Field) => problems.value.find((problem) => problem.field === field.name)
 const elsewhere = computed(() => problems.value.filter((problem) => !fields.value.some((field) => field.name === problem.field)))
@@ -189,7 +193,11 @@ async function begin(what: Record<string, unknown>, confirmed?: string[]): Promi
   const of = JSON.stringify(what)
   if (of !== asking.of) asking = { of, once: crypto.randomUUID() }
   try {
-    const begun = await postForm<Begun>(operation.value, inLevel(props.level, ...props.at), { params: what, once: asking.once, confirmed, saved_at: made.value?.saved_at ?? undefined })
+    const begun = await postForm<Begun>(operation.value, inLevel(props.level, ...props.at), { params: what, once: asking.once, confirmed, saved_at: made.value?.saved_at ?? undefined, days: await settle(what) })
+    if (begun.days) {
+      change(what, begun.days)
+      return pauseAfter() // the second click of two has not read them
+    }
     if (begun.asks.length && props.undone && !confirmed) return await begin(what, begun.asks)
     await show(begun.problems)
     const still = JSON.stringify({ ...params(), ...(what[DRY_RUN] ? { [DRY_RUN]: true } : {}) }) === of // it may have been changed meanwhile
@@ -206,14 +214,17 @@ async function begin(what: Record<string, unknown>, confirmed?: string[]): Promi
       const dry = what[DRY_RUN] || (wasDry.value && values.value[DRY_RUN]) // what is kept as it was is not sent
       if (!dry) void watchOver(props.level, operation.value, begun.started)
       ran = dry ? null : JSON.stringify(kept.value)
-      resting.value = true
-      rest = window.setTimeout(() => { resting.value = false }, REST)
+      pauseAfter()
     }
   } catch (error) {
     refused.value = failureOf(error)
   } finally {
     starting.value = false
   }
+}
+function pauseAfter(): void {
+  resting.value = true
+  rest = window.setTimeout(() => { resting.value = false }, REST)
 }
 /** What the call that goes on was started with: once it ended well, it needs no keeping for later. */
 let ran: string | null = null
@@ -229,7 +240,7 @@ const busy = computed(() => {
   if (asks.value) return 'Say first whether to run it'
   if (props.edits && !Object.keys(its()).length) return 'Nothing is changed yet'
   if (running.value) return lost.value ? 'Its last call may still run: asking for it again' : `${operation.value} is running`
-  return resting.value ? 'It was just started' : null
+  return resting.value ? moved.value ? 'Its days just changed: read them first' : 'It was just started' : null
 })
 const cannot = computed(() => (props.form.tier === 'S0' ? null : notActive(props.level)) ?? busy.value)
 
@@ -290,6 +301,7 @@ const { failure: lost } = usePoll<Started | null>({
       <ErrorBox v-if="refused" :issue="refused" />
       <p v-if="!inBox && fields.length" class="muted small">A field left empty has its default, as in the command line; two quote marks, <code>''</code>, are an empty text, and Shift+Enter gives a text another line.</p>
       <slot name="command" :typed="open" :show="show"><code v-if="!inBox" class="muted">{{ visible(form.usage) }}</code></slot>
+      <DaysSaid v-if="form.dated" :days="days" :moved="moved" :does="does ?? 'Run'" />
       <div class="row" :class="{ ends: inBox }">
         <KeyButton v-if="inBox" act="cancel" @press="emit('cancel')">Cancel</KeyButton>
         <KeyButton act="doIt" look="main" :unavailable="cannot" @press="run()">{{ does ?? 'Run' }}</KeyButton>
