@@ -182,15 +182,15 @@ def of_an_older_toft(path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("spoil", "code"),
+    ("spoil", "code", "way"),
     [
-        (damage, "CATALOG_CORRUPT"),
-        (of_a_newer_toft, "CATALOG_TOO_NEW"),
-        (of_an_older_toft, "CATALOG_OUTDATED"),
+        (damage, "CATALOG_CORRUPT", "toft --tenant acme doctor"),
+        (of_a_newer_toft, "CATALOG_TOO_NEW", "upgrade toft"),
+        (of_an_older_toft, "CATALOG_OUTDATED", "toft --tenant acme doctor"),
     ],
 )
 def test_a_catalog_that_can_t_be_read_costs_its_own_numbers_alone(
-    levels, spoil: Callable[[Path], None], code, capsys, caplog
+    levels, spoil: Callable[[Path], None], code, way, capsys, caplog
 ):
     caplog.set_level(logging.DEBUG)
     path = TenantContext.at(toft_home(), "acme").catalog_path("docs")
@@ -204,7 +204,7 @@ def test_a_catalog_that_can_t_be_read_costs_its_own_numbers_alone(
     assert acme["tasks"] == 2 and week["done"] == 1 and acme["last_active"]
     (warning,) = found.warnings
     assert warning.code == "LEVEL_NOT_COUNTED" and f"docs ({code})" in warning.message
-    assert "toft --tenant acme doctor" in str(warning.hint)
+    assert way in str(warning.hint)
     shown = capsys.readouterr()
     assert WORD not in repr(found) + shown.out + shown.err + caplog.text
     assert path.read_bytes() == before  # not even an older one is brought up to date
@@ -280,7 +280,32 @@ def test_a_level_that_is_restored_or_gone_keeps_no_other_from_being_told(levels,
         (week,) = trend(found.report, name)
         assert set(numbers(week).values()) == {None}
     assert [w.code for w in found.warnings] == ["LEVEL_NOT_COUNTED"] * 2
+    assert "when the restore has ended" in str(found.warnings[0].hint)
+    assert "toft tenant show globex" in str(found.warnings[1].hint)
+    assert "--tenant globex" not in str(found.warnings[1].hint)  # that would make an empty one
     assert journal.read_text() == "{}"  # a look settles no restore
+
+
+def test_the_way_out_of_what_an_older_toft_wrote_brings_all_of_it_up_to_date(levels, monkeypatch):
+    """One module has no doctor, and the others' doctors say nothing of it."""
+    there = TenantContext.at(toft_home(), "acme")
+    old = [m for m in MODULES if m.tally and m.catalog and len(m.catalog.MIGRATIONS) > 1]
+    for module in old:
+        path = there.catalog_path(module.name)
+        for end in ("", "-wal", "-shm"):
+            path.with_name(path.name + end).unlink(missing_ok=True)
+        with monkeypatch.context() as patch:
+            patch.setattr(module.catalog, "MIGRATIONS", module.catalog.MIGRATIONS[:-1])
+            with module.catalog.for_tenant(there):
+                pass
+    found = levels.read("tenant.overview", name="acme").raise_for_error()
+    # the lakes are read through storage's catalog
+    assert {row["module"] for row in found.report["unread"]} == {m.name for m in old} | {"dataset"}
+    assert {"pipeline", "runs"} <= {module.name for module in old}
+    for warning in found.warnings:
+        main(str(warning.hint).split(": toft ")[1].split())
+    again = levels.read("tenant.overview", name="acme").raise_for_error()
+    assert again.report["unread"] == [] and again.warnings == ()
 
 
 def test_a_level_has_trends_from_when_it_was_made_until_it_was_archived(levels):

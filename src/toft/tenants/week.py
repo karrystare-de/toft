@@ -16,11 +16,8 @@ from toft.core.errors import HandlerError
 from toft.core.params import Params
 from toft.core.tenant import toft_home
 from toft.dispatch import Outcome, Request
-from toft.tenants import gate, service
+from toft.tenants import gate, service, uncounted
 from toft.tenants.base import TenantCommand
-from toft.tenants.overview import left_out, not_counted
-
-LEFT_OUT = "ENTRIES_LEFT_OUT"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -73,16 +70,13 @@ class Week(TenantCommand):
                 continue
             level, taken = row["name"], self._taken(row["name"], first, last)
             report["busy"] += _lines(level, taken)
-            codes = {**taken.unread, **dict.fromkeys(taken.left_out, LEFT_OUT)}
+            codes = {**taken.unread, **dict.fromkeys(taken.left_out, uncounted.LEFT_OUT)}
             report["unread"] += [
                 {"level": level, "module": module, "code": code} for module, code in codes.items()
             ]
-            if taken.unread:
-                warnings.append(not_counted(level, taken.unread))
+            warnings += uncounted.warnings(level, taken.unread)
             if many := sum(taken.left_out.values()):
-                said = "1 entry" if many == 1 else f"{many} entries"
-                what = f"{said} of {level} left out of the week: nobody can say when they are"
-                warnings.append(left_out(level, what))
+                warnings.append(uncounted.left_out(level, many))
         report["busy"].sort(key=_order)
         return Outcome(report=report, warnings=tuple(warnings))
 

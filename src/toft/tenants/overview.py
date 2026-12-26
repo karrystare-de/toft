@@ -12,18 +12,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from toft.contracts import Issue
 from toft.core.ages import stamp
 from toft.core.errors import HandlerError
 from toft.core.params import Params
 from toft.core.sizes import human_size
 from toft.core.tenant import tenant_not_found, toft_home
 from toft.dispatch import Held, Outcome, Request, Span
-from toft.tenants import gate, service
+from toft.tenants import gate, service, uncounted
 from toft.tenants.base import TenantCommand
 from toft.tenants.trends import By, Life, span_of, trends
-
-NOT_COUNTED = "LEVEL_NOT_COUNTED"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -91,12 +88,11 @@ class Overview(TenantCommand):
             told = self._told(level, span, sizes=p.sizes)
             report["levels"].append(_level(row, told))
             report["trends"] += trends(level, told.daily, by, span, _life(row, span))
-            if told.unread:
-                report["unread"] += [
-                    {"level": level, "module": module, "code": code}
-                    for module, code in told.unread.items()
-                ]
-                warnings.append(not_counted(level, told.unread))
+            report["unread"] += [
+                {"level": level, "module": module, "code": code}
+                for module, code in told.unread.items()
+            ]
+            warnings += uncounted.warnings(level, told.unread)
         return Outcome(report=report, warnings=tuple(warnings))
 
     def _told(self, level: str, span: Span, *, sizes: bool) -> gate.Passed:
@@ -127,24 +123,4 @@ def _life(row: Mapping[str, Any], span: Span) -> Life:
     archived = row["archived_at"]
     return Life(
         span.day_of(row["created_at"]), len(span) if archived is None else span.day_of(archived)
-    )
-
-
-def not_counted(level: str, unread: Mapping[str | None, str]) -> Issue:
-    """What is said of a level that could not be read whole: which modules, and the codes."""
-    if (code := unread.get(None)) is not None:
-        what = f"{level} could not be read ({code})"
-    else:
-        parts = ", ".join(f"{module} ({code})" for module, code in unread.items())
-        what = f"not all of {level} could be read: {parts}"
-    return left_out(level, what)
-
-
-def left_out(level: str, what: str) -> Issue:
-    """The warning that `what` of a level is not told, and where to see why."""
-    return Issue(
-        NOT_COUNTED,
-        what,
-        f"See what is wrong there: toft --tenant {level} doctor. It also brings up to date what an "
-        "older toft wrote.",
     )
