@@ -13,7 +13,7 @@ from toft.core.tenant import toft_home
 from toft.testing import act_before, inline_session
 from toft_query.catalog import MIGRATIONS, QueryCatalog
 
-from .conftest import MODULES, files, names, ok, refused, save
+from .conftest import MODULES, files, index_before, names, ok, refused, save
 
 FIRST = "SELECT id\nFROM orders\nWHERE region = 'EU'\n"
 SECOND = "SELECT id, amount\nFROM orders\nWHERE region = :region\n"
@@ -133,13 +133,7 @@ def test_a_catalog_from_before_has_its_queries_and_says_nothing_of_their_changes
         db.execute("DROP TABLE remembered")
         for column in ("added", "removed", "changed") if version == 1 else ():
             db.execute(f"ALTER TABLE revisions DROP COLUMN {column}")
-        db.execute("CREATE TEMP TABLE texts AS SELECT rowid AS num, sql FROM query_search")
-        db.execute("DROP TABLE query_search")
-        db.execute(
-            "CREATE VIRTUAL TABLE query_search USING fts5(sql, tokenize = "
-            "'unicode61 remove_diacritics 2')"
-        )
-        db.execute("INSERT INTO query_search (rowid, sql) SELECT num, sql FROM texts")
+        index_before(db)
         db.execute(f"PRAGMA user_version = {version}")
     assert len(MIGRATIONS) == 4
     assert ok(s.dispatch("query.search", text="orders"))["queries"][0]["snippet"]

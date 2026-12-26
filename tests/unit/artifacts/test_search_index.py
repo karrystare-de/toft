@@ -6,11 +6,13 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-from toft.artifacts.catalog import MIGRATIONS, ArtifactCatalog
+from toft.artifacts.catalog import MIGRATIONS, WITHOUT_MARKS, ArtifactCatalog
 from toft.cli import main
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import TenantContext, toft_home
@@ -51,8 +53,8 @@ class Ticket13(ArtifactCatalog):
     MIGRATIONS = MIGRATIONS[:1]
 
 
-def found(s, text: str) -> list[tuple[str, str]]:
-    hits = ok(s.dispatch("artifacts.search", text=text))["artifacts"]
+def found(s, text: str, **kw) -> list[tuple[str, str]]:
+    hits = ok(s.dispatch("artifacts.search", text=text, **kw))["artifacts"]
     return [(r["id"], r["snippet"]) for r in hits]
 
 
@@ -105,6 +107,55 @@ def test_a_catalog_ticket_14_made_keeps_its_views_and_is_searched_by_parts(home)
         made = s.dispatch("artifacts.tag", id="01OLD", tags=["late"])
         ok(s.dispatch("artifacts.undo", run_id=made.run_id))
     assert in_step(catalog_path(home))
+
+
+class WithMarks(ArtifactCatalog):
+    """The artifacts catalog before its index found a word without its marks."""
+
+    MIGRATIONS = MIGRATIONS[: WITHOUT_MARKS - 1]
+
+
+KILLED = """
+import sys, time
+from pathlib import Path
+from toft.artifacts.catalog import ArtifactCatalog
+from toft.core.sizes import Progress
+
+def add(progress, n):
+    print("halfway", flush=True)
+    time.sleep(60)
+
+Progress.add = add
+ArtifactCatalog(Path(sys.argv[1])).open()
+"""
+
+
+def test_a_step_that_is_killed_leaves_the_catalog_as_it_was_and_begins_again(home):
+    """A real process, ended in the middle of making the index again."""
+    path = catalog_path(home)
+    with WithMarks(path) as old, old.transaction():
+        for n in range(1500):
+            old.execute(
+                "INSERT INTO artifacts (id, type, module, name, name_key, tags, created_at, "
+                "updated_at) VALUES (?, 'report', 'maker', ?, ?, ?, '2026-12-01', '2026-12-01')",
+                (f"01OLD{n:04}", f"Đơn hàng {n}", f"đơn hàng {n}", json.dumps(["đối soát"])),
+            )
+    child = subprocess.Popen(
+        [sys.executable, "-c", KILLED, str(path)], stdout=subprocess.PIPE, text=True
+    )
+    try:
+        assert child.stdout is not None and child.stdout.readline() == "halfway\n"
+    finally:
+        child.kill()
+        child.communicate()
+    with WithMarks(path) as before:  # one of the next version it would refuse
+        matching = "SELECT count(*) AS n FROM artifacts_search WHERE artifacts_search MATCH ?"
+        assert before.one(matching, ("đơn",)) == {"n": 1500}
+        assert before.one(matching, ("don",)) == {"n": 0}
+    with Session("acme") as s:
+        assert len(found(s, "doi don", limit=2000)) == 1500
+        assert ok(s.dispatch("artifacts.doctor"))["findings"] == []
+    assert in_step(path)
 
 
 def test_a_failed_change_leaves_the_rows_and_the_index_as_they_were(s, home):

@@ -214,6 +214,7 @@ def test_a_field_offers_the_names_the_shell_completes(real):
 
         assert names("storage.trash", field="scope", typed="ra") == ["raw/orders", "raw/stock"]
         assert names("storage.trash", field="scope", typed="ORDER") == ["raw/orders"]
+        assert names("storage.trash", field="scope", typed="ord%C3%A9rs+ra") == ["raw/orders"]
         assert names("artifacts.tag", field="id", typed="edg") == ["ledger"]
         assert names("artifacts.tag", field="id") == ["ledger", "raw/stock", "raw/orders"]
         assert "artifacts.find" in names("runtimes.explain", field="operation", typed="artifacts.")

@@ -54,6 +54,18 @@ def counts(s: Session, **params: Any) -> dict[str, dict[str | None, int]]:
     return out
 
 
+@pytest.mark.parametrize("typed", ["doi soat", "SOAT doi", "đối soát", "đồi soat"])
+def test_a_filter_finds_words_without_their_marks_in_any_order(s, typed):
+    first = reg(s, "Đối soát đơn hàng")
+    reg(s, "doi soat kho", tags=["Hà Nội"])
+    reg(s, "said", description="Bảng đối\nsoát")
+    ok(s.dispatch("artifacts.describe", id=first, text="the newest"))
+    assert names(s, name=typed) == ["Đối soát đơn hàng", "doi soat kho"]  # the list's own order
+    assert names(s, text=typed) == ["Đối soát đơn hàng", "said", "doi soat kho"]
+    assert names(s, text=f"noi {typed}") == ["doi soat kho"]  # one word in its tag
+    assert names(s, name=" ") == names(s)
+
+
 def test_both_levels_are_listed_together_when_asked(s):
     assert names(s) == ["A", "b"]
     assert names(s, level="tenant") == ["A", "b"]

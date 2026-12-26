@@ -185,6 +185,75 @@ def test_a_long_making_of_the_index_says_how_far_it_is(notes, monkeypatch, capsy
     assert notes.index_problem() is None
 
 
+class Later(Notes):
+    """Notes whose second migration makes the search index again, in a larger way."""
+
+    INDEX = replace(
+        Notes.INDEX,
+        statements=(
+            "CREATE VIRTUAL TABLE notes_search USING fts5(body, tokenize = 'trigram')",
+            Notes.INDEX.statements[1],
+        ),
+    )
+    MIGRATIONS = (*Notes.MIGRATIONS, "")
+
+    def migrated(self, version: int) -> None:
+        if version == 2:
+            self.make_index_again()
+
+
+@pytest.fixture
+def many(tmp_path):
+    """A catalog of 2,500 notes that has not had `Later`'s second migration."""
+    path = tmp_path / "notes.sqlite"
+    with Notes(path) as catalog, catalog.transaction():
+        for n in range(2500):
+            catalog.execute("INSERT INTO notes (body) VALUES (?)", (f"plum number {n}",))
+    return path
+
+
+def _plums(catalog: Notes) -> int:
+    found = "SELECT count(*) AS n FROM notes_search WHERE notes_search MATCH 'plum'"
+    return catalog.one(found)["n"]
+
+
+@pytest.mark.parametrize("turn", [0, 1, 2])
+def test_a_step_that_stops_halfway_leaves_the_index_there_was(many, monkeypatch, turn):
+    turns = iter(range(turn))
+
+    def stop(progress: object, n: int) -> None:
+        if next(turns, None) is None:
+            raise KeyboardInterrupt
+
+    with monkeypatch.context() as patched:
+        patched.setattr("toft.core.search.Progress.add", stop)
+        with pytest.raises(KeyboardInterrupt):
+            Later(many).open()
+    with Notes(many) as before:  # one of the second version it would refuse
+        assert _plums(before) == 2500 and before.index_problem() is None
+    with Later(many) as after:
+        assert _plums(after) == 2500 and after.index_problem() is None
+        assert after.one("SELECT count(*) AS n FROM notes") == {"n": 2500}
+
+
+@pytest.mark.parametrize("room", [0, 1, 2, 5, 9])
+def test_a_disk_that_fills_up_in_a_step_leaves_the_index_there_was(many, monkeypatch, room):
+    def filled(self: Later, con: sqlite3.Connection, synchronous: str | None) -> None:
+        super(Later, self)._set_up(con, synchronous)
+        pages = con.execute("PRAGMA page_count").fetchone()[0]
+        con.execute(f"PRAGMA max_page_count = {pages + room}")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(Later, "_set_up", filled)
+        with pytest.raises(HandlerError) as raised:
+            Later(many).open()
+        assert raised.value.code == "CATALOG_UNAVAILABLE"
+    with Notes(many) as before:
+        assert _plums(before) == 2500 and before.index_problem() is None
+    with Later(many) as after:
+        assert _plums(after) == 2500 and after.index_problem() is None
+
+
 @pytest.mark.parametrize(
     "sql, problem",
     [

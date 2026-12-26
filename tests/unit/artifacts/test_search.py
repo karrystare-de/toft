@@ -108,6 +108,33 @@ def test_every_word_must_match_in_any_case_and_form(s):
     assert names(s, "cafe nothing") == []  # every word must match
 
 
+@pytest.mark.parametrize("typed", ["doi soat don hang", "DON hang soat Doi", "đối soát đơn hàng"])
+def test_words_are_found_without_their_marks_in_any_order(s, typed):
+    a = reg(s, "Đối soát đơn hàng")
+    b = reg(s, "two", description="Bảng đối soát\nđơn hàng tuần này")
+    c = reg(s, "three", tags=["đối-soát", "đơn hàng"])
+    reg(s, "Đối soát kho")
+    for part in (False, True):
+        said = {row["id"]: row["snippet"] for row in hits(s, typed, part=part)}
+        assert said == {
+            a: "**Đối** **soát** **đơn** **hàng**",
+            b: "Bảng **đối** **soát** **đơn** **hàng** tuần này",
+            c: "**đối**-**soát**, **đơn** **hàng**",
+        }
+
+
+@pytest.mark.parametrize("part", [False, True])
+def test_what_has_the_marks_as_they_were_typed_comes_first(s, part):
+    for name in ("doi doi doi", "đồi", "đổi doi"):
+        reg(s, name)
+    new = reg(s, "khác", description="một bản " + "dài " * 40 + "đối chiếu")
+    old = reg(s, "Đối tác")
+    said = names(s, "đối", part=part)
+    assert said[:2] == ["Đối tác", "khác"] and sorted(said[2:]) == ["doi doi doi", "đồi", "đổi doi"]
+    assert [row["id"] for row in hits(s, "đối", part=part, limit=2)] == [old, new]
+    assert names(s, "doi", part=part)[0] == "doi doi doi"  # no mark typed: the best first
+
+
 def test_a_run_of_cjk_is_one_word_and_an_emoji_is_no_word_as_the_readme_says(s):
     """The limits of SQLite's unicode61 tokenizer: it splits words at spaces and punctuation
     only, so a run of CJK letters with no space is one word; an emoji is no letter, so it
@@ -306,6 +333,18 @@ def personal_plum(home) -> str:
             args={"type": "note", "name": "plum notes", "description": "personal plum"},
         )
         return str(ok(made)["id"])
+
+
+@pytest.fixture
+def personal_partner(home) -> None:
+    with Session("personal") as p:
+        reg(p, "Đối tác")
+
+
+def test_what_personal_has_as_typed_comes_before_the_tenants_other(personal_partner, s):
+    reg(s, "Doi tac")
+    assert names(s, "đối tác") == ["personal:Đối tác", "Doi tac"]
+    assert names(s, "đối tác", limit=1) == ["personal:Đối tác"]
 
 
 def test_from_a_tenant_search_includes_personal_read_only(personal_plum, s):

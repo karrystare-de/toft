@@ -28,6 +28,13 @@ def test_a_list_has_what_is_left_to_do_the_soonest_first(week):
     assert titles(week, status="done") == ["sunday"]
 
 
+@pytest.mark.parametrize("typed", ["doi soat", "HANG doi", "đơn đối"])
+def test_a_title_is_found_by_its_words_without_their_marks(s, typed):
+    new(s, "Đối soát đơn hàng")
+    new(s, "Đối chiếu kho")
+    assert titles(s, title=typed) == ["Đối soát đơn hàng"]
+
+
 def test_of_one_day_the_most_pressing_comes_first(s):
     for title, priority in (("c", "low"), ("b", "normal"), ("a", "high")):
         new(s, title, due="today", priority=priority)

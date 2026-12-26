@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
+import unicodedata
 from contextlib import closing
 from typing import Any
 
@@ -14,8 +15,9 @@ import pytest
 
 from toft.contracts import ExecutionResult
 from toft.testing import inline_session, tenant_command
+from toft_docs.catalog import WITHOUT_MARKS
 
-from .conftest import MODULES, catalog_file, new, ok, refused, rows, runs, show
+from .conftest import MODULES, catalog_file, index_before, new, ok, refused, rows, runs, show
 
 
 def found(s, text: str, **params: Any) -> list[str]:
@@ -49,6 +51,77 @@ def test_any_case_and_any_accent_finds_a_word_and_syntax_is_only_text(s):
     new(s, "Vi", "Đơn hàng của khách\n\nError ORA-01031 in a_b")
     for text in ("hang", "HÀNG", "ora-01031", "a_b", 'hang" OR "zebra', "NEAR(hang)"):
         assert found(s, text) == ([] if "OR" in text or "NEAR" in text else ["Vi"]), text
+
+
+@pytest.mark.parametrize("typed", ["doi soat don hang", "hang DOI", "đối soát đơn hàng"])
+def test_words_are_found_without_their_marks_in_any_order(s, typed):
+    new(s, "As it is", "Bảng Đối soát đơn hàng tuần này")
+    new(s, "Loose marks", unicodedata.normalize("NFD", "Bảng Đối soát đơn hàng tuần này"))
+    new(s, "Other", "Đối soát kho")
+    for part in (False, True):
+        said = {one["title"]: one["snippet"] for one in
+                hits(s.dispatch("docs.search", text=typed, part=part))}  # fmt: skip
+        assert set(said) == {"As it is", "Loose marks"}
+        assert said["As it is"] == said["Loose marks"]  # the text's own letters, marks and all
+        assert "**Đối**" in said["As it is"] and "**hàng** tuần này" in said["As it is"]
+
+
+@pytest.mark.parametrize("part", [False, True])
+def test_what_has_the_marks_as_they_were_typed_comes_first(s, personal, part):
+    new(s, "Often", "doi doi doi")
+    new(s, "Hill", "đồi")
+    new(s, "Loose", unicodedata.normalize("NFD", "một bản đối chiếu " + "dài " * 40))
+    new(personal, "Mine", "đối tác")
+    first = found(s, "đối", part=part)
+    assert set(first[:2]) == {"Loose", "personal:Mine"} and set(first[2:]) == {"Often", "Hill"}
+    assert set(found(s, "đối", part=part, limit=2)) == {"Loose", "personal:Mine"}
+    assert found(s, "doi", part=part)[0] == "Often"  # no mark typed: the best first
+
+
+def test_the_marks_of_a_new_version_are_those_that_count(s):
+    id_ = new(s, "One", "đối")
+    new(s, "Two", "doi")
+    ok(s.dispatch("docs.draft", id=id_, text="đồi", base=1))
+    ok(s.dispatch("docs.save", doc=id_))
+    assert found(s, "đồi") == ["One", "Two"]
+    ok(s.dispatch("docs.draft", id=id_, text="none of it", base=2))
+    ok(s.dispatch("docs.save", doc=id_))
+    assert found(s, "đối") == ["Two"]
+    assert ok(s.dispatch("docs.doctor"))["findings"] == []
+
+
+def test_a_catalog_from_before_finds_a_word_without_its_marks(s, monkeypatch):
+    new(s, "One", "Đối soát đơn hàng")
+    new(s, "Two", "Đối soát kho")
+    with closing(sqlite3.connect(catalog_file())) as con, con:
+        index_before(con)
+        con.execute(f"PRAGMA user_version = {WITHOUT_MARKS - 1}")
+
+    def stopped(progress: object, n: int) -> None:
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patched:
+        patched.setattr("toft.core.search.Progress.add", stopped)
+        with pytest.raises(KeyboardInterrupt):
+            s.dispatch("docs.search", text="don")
+    assert rows("PRAGMA user_version") == [(WITHOUT_MARKS - 1,)]
+    matching = "SELECT count(*) FROM documents_search WHERE documents_search MATCH ?"
+    assert rows(matching, "đối") == [(2,)] and rows(matching, "doi") == [(0,)]
+    assert found(s, "don") == ["One"] and set(found(s, "doi soat")) == {"One", "Two"}
+    assert ok(s.dispatch("docs.doctor"))["findings"] == []
+
+
+def test_an_older_toft_that_is_still_open_puts_no_word_into_the_new_index(s):
+    """It opened the catalog before the step, and does not look at its version again: its version
+    of a text is kept, without the index, which the doctor then makes again."""
+    new(s, "One", "Đối soát")
+    with closing(sqlite3.connect(catalog_file())) as old:
+        for words in ("INSERT INTO documents_search (rowid, text) VALUES (9, 'đơn')",
+                      "INSERT INTO documents_search (documents_search, rowid, text) "
+                      "VALUES ('delete', 1, 'Đối soát')"):  # fmt: skip
+            with pytest.raises(sqlite3.OperationalError, match="no column named text"):
+                old.execute(words)
+    assert found(s, "doi") == ["One"]
 
 
 def test_the_start_of_a_word_is_enough_while_it_is_typed(s):

@@ -6,14 +6,16 @@ from __future__ import annotations
 
 import shutil
 import sqlite3
+from contextlib import closing
 
 import pytest
 
 from toft.contracts import ExecutionResult, Status
 from toft.core.tenant import TenantContext, toft_home
 from toft.testing import inline_session, tenant_command
+from toft_query.catalog import WITHOUT_MARKS
 
-from .conftest import MODULES, files, folder, names, ok, refused, save
+from .conftest import MODULES, files, folder, index_before, names, ok, refused, save
 
 REPAIR = "toft query doctor --repair"
 STALE = "SEARCH_INDEX_STALE"
@@ -113,6 +115,53 @@ def test_a_broken_search_index_stops_no_save_and_repair_makes_it_again(two, how)
         assert names(two.dispatch("query.search", text=text)) == [name]
     save(two, "fresh", "SELECT 8 AS eight")  # and saves reach it again
     assert names(two.dispatch("query.search", text="eight")) == ["fresh"]
+
+
+def from_before(level: str = "t") -> sqlite3.Connection:
+    """The level's catalog, open, as it was before its index found a word without its marks."""
+    con = sqlite3.connect(TenantContext.at(toft_home(), level).catalog_path("query"))
+    with con:
+        index_before(con)
+        con.execute(f"PRAGMA user_version = {WITHOUT_MARKS - 1}")
+    return con
+
+
+def test_a_catalog_from_before_finds_a_word_without_its_marks(two, monkeypatch):
+    save(two, "written", "SELECT 1 -- Đơn hàng")
+    with closing(from_before()) as con:
+        matching = "SELECT count(*) FROM query_search WHERE query_search MATCH ?"
+
+        def stopped(progress: object, n: int) -> None:
+            raise KeyboardInterrupt
+
+        with monkeypatch.context() as patched:
+            patched.setattr("toft.core.search.Progress.add", stopped)
+            with pytest.raises(KeyboardInterrupt):
+                two.dispatch("query.search", text="don")
+        assert con.execute("PRAGMA user_version").fetchone() == (WITHOUT_MARKS - 1,)
+        assert con.execute(matching, ("đơn",)).fetchone() == (1,)
+        assert con.execute(matching, ("don",)).fetchone() == (0,)
+        assert names(two.dispatch("query.search", text="don")) == ["written"]
+        assert found(two.dispatch("query.doctor")) == []
+        # a toft that opened it before the step puts no text into the new index
+        with pytest.raises(sqlite3.OperationalError, match="1 columns but 2 values|has 2 columns"):
+            con.execute("INSERT INTO query_search VALUES ('SELECT đ')")
+
+
+@pytest.mark.parametrize("how", BREAKS)
+def test_a_broken_index_from_before_leaves_none_rather_than_half_of_one(two, how):
+    """Its texts are in no row, so the step has them from the index alone."""
+    from_before().close()
+    damage(BREAKS[how])
+    whole = two.dispatch("query.search", text="amount")
+    if whole.ok:  # what is broken is no part of the texts
+        assert names(whole) == ["orders"] and found(two.dispatch("query.doctor")) == []
+        return
+    e = refused(whole, STALE)
+    assert "is missing; the saved queries are whole" in e.message and REPAIR in e.hint
+    assert names(two.dispatch("query.list")) == ["customers", "orders"]
+    assert repair(two) == [(STALE, "fixed")]
+    assert names(two.dispatch("query.search", text="amount")) == ["orders"]
 
 
 @pytest.mark.parametrize("how", ["table", "blocks", "segments", "texts", "settings"])

@@ -488,7 +488,10 @@ class IndexedCatalog(Catalog):
         drop = f"DROP TABLE IF EXISTS {name}"
         try:
             self.execute(drop)
-        except HandlerError:  # FTS5 opens a table to drop it, and its settings are gone: make some
+        except HandlerError as exc:
+            if exc.code != INDEX_STALE:  # a full disk has ended the transaction
+                raise
+            # FTS5 opens a table to drop it, and its settings are gone: make some
             settings = f"{name}_config"
             self.execute(f"CREATE TABLE IF NOT EXISTS {settings} (k PRIMARY KEY, v) WITHOUT ROWID")
             self.execute(f"REPLACE INTO {settings} VALUES ('version', {_SETTINGS_VERSION})")
