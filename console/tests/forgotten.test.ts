@@ -20,7 +20,9 @@ async function opened(address: string): Promise<{ page: WeakRef<ShownPage>; main
 it('keeps nothing of the pages before the last one', async () => {
   const pages = [await opened('/l/acme/runs'), await opened('/l/acme/tasks'), await opened('/l/acme/runs')]
   await opened('/l/acme/tasks') // the browser still knows the last one: its focus, its events
-  await new Promise((soon) => setTimeout(soon)) // what is asked of a WeakRef stays until the task is done
-  collect()
+  for (let i = 0; i < 3; i += 1) {
+    await new Promise((soon) => setTimeout(soon)) // what a WeakRef was made of stays until its task is done
+    collect()
+  }
   expect(pages.map(({ page, main }) => [page.deref(), main.deref()].map((one) => one !== undefined))).toEqual(pages.map(() => [false, false]))
 })

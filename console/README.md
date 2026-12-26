@@ -30,12 +30,15 @@ npm run test -- --shard=2/3
 
 A part has five minutes, and should stay well under 200 seconds on a slow runner. When one gets slow:
 
-- Look at its log, which has the time of each file (`✓ tests/pressed.test.ts (165 tests) 74000ms`).
+- Look at its log, which has the time of each file (`✓ tests/pressed.test.ts (165 tests) 40000ms`).
   When one part takes much longer than the others, bring the seconds in `shards.ts` up to date.
 - Runners differ: one takes half as long again as another over the same tests.
 - The time goes into drawing pages, not into waiting: a test's clock is made up (`later(500)` takes no
   half second). A test that opens every page takes as long as some hundred others, so put a new thing
   to look for on every page into one that opens them already.
+- Nothing may hold on to a page that its test closed: at 10 MB each, a file of a hundred pages spent a
+  third of its time on collecting them. `tests/forgotten.test.ts` fails then, and a heap snapshot
+  (`node:v8`, `writeHeapSnapshot`) says who holds it.
 - No file can be split over two parts, so a file that takes a third of all the tests' time is as long
   as its part.
 

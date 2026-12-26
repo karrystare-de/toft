@@ -217,7 +217,7 @@ QoL as a finding.**
   hand; refresh the times when the parts drift apart (README.md, "Set up, lint and test"). To
   run one part as CI does, see Checks.
 - CI runs the console's front end in three parts, and `console/shards.ts` deals the test files to
-  them: a new one by its size. A test there that opens every page of the console takes 20 to 70
+  them: a new one by its size. A test there that opens every page of the console takes 13 to 40
   seconds, so put a new thing to look for on every page into one that opens them already
   (console/README.md, "The tests in CI").
 

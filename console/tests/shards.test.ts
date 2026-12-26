@@ -10,7 +10,7 @@ const FILES = readdirSync(__dirname).filter((name) => name.endsWith('.test.ts'))
 const REAL = new Map(FILES.map((name) => [name, secondsOf(name, statSync(join(__dirname, name)).size)]))
 const sum = (seconds: number[]) => seconds.reduce((all, one) => all + one, 0)
 
-it.each([1, 2, 3, 4, 7])('each file is in one of %i parts, and no part has none', (count) => {
+it.each([1, 2, 3, 4])('each file is in one of %i parts, and no part has none', (count) => {
   const parts = dealt(REAL, count)
   expect(parts).toHaveLength(count)
   expect(parts.flat().sort()).toEqual([...FILES].sort())

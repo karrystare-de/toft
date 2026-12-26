@@ -7,15 +7,14 @@ import { basename } from 'node:path'
 import { BaseSequencer, type TestSpecification } from 'vitest/node'
 
 /** The seconds of the files that take much longer than their size tells: most open every page. CI's log
- * has each file's time (`✓ tests/pressed.test.ts (165 tests) 74000ms`): when one part takes much longer
+ * has each file's time (`✓ tests/pressed.test.ts (165 tests) 40000ms`): when one part takes much longer
  * than the others, write here what it says of its longest. */
 export const LONG: Record<string, number> = {
-  'pressed.test.ts': 74, 'inside.test.ts': 67, 'going.test.ts': 25, 'lists.test.ts': 24, 'everykey.test.ts': 21,
-  'sheet.test.ts': 19, 'queries.test.ts': 19, 'tasks.test.ts': 14, 'projects.test.ts': 11, 'lakes.test.ts': 11, 'pipelines.test.ts': 10,
+  'pressed.test.ts': 40, 'inside.test.ts': 30, 'going.test.ts': 20, 'lists.test.ts': 16, 'sheet.test.ts': 14, 'queries.test.ts': 14, 'everykey.test.ts': 13,
 }
-const PACE = 5500 // bytes of any other file for a second of it
-/** What the first part does besides its tests: lint, types and the build take 30 s, and all three workers wait. */
-export const CHECKS = 90
+const PACE = 6500 // bytes of any other file for a second of it, its set-up included
+/** What the first part does besides its tests: lint, types and the build take 26 s, and all three workers wait. */
+export const CHECKS = 78
 
 export const secondsOf = (name: string, bytes: number): number => LONG[name] ?? bytes / PACE
 
