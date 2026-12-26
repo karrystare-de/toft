@@ -133,6 +133,12 @@ def settle(root: Path) -> None:
         unlock(got)
 
 
+def is_restoring(root: Path) -> bool:
+    """Whether a restore has the level at `root` closed, or was killed as it had: for who only
+    looks, and neither waits for it nor settles it."""
+    return os.path.lexists(os.path.join(root, RESTORE, JOURNAL))
+
+
 def being_restored(level: str) -> HandlerError:
     """What a call gets that waited long enough for a restore: later, it may be made. It names
     the level, as a call in a tenant may read personal, or promote to it."""

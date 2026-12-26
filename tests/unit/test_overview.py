@@ -1,0 +1,265 @@
+"""`toft tenant overview`, over levels that have something of everything: what it counts, that no
+word of a tenant comes out with it, and that asking leaves every level as it was."""
+
+from __future__ import annotations
+
+import json
+import logging
+import sqlite3
+from collections.abc import Callable, Iterator
+from contextlib import closing
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pyarrow as pa
+import pytest
+
+from toft.cli.main import main
+from toft.core.level_swap import JOURNAL, RESTORE
+from toft.core.tenant import TenantContext, toft_home
+from toft.dispatch import Daily, Held
+from toft.modules import MODULES
+from toft.session import Session, TenantCommands
+from toft.testing import add_profile
+
+from .test_reads_only import contents
+
+WORD = "zanzibar"  # stands in the name of everything that acme has
+# modules with a catalog that tell nothing by themselves, each with why
+TELL_NOTHING = {
+    "artifacts": "each artifact is a thing of another module's, which counts it",
+    "sessions": "what a session did is in its runs",
+    "inbox": "what it captures are documents and tasks; its own rows are Undo's",
+    "schedule": "its hours come with the global week",
+}
+
+
+def fill(s: Session, folder: Path) -> None:
+    """One of each thing there is, named with the word."""
+
+    def do(operation: str, *value: Any, **params: Any) -> Any:
+        return s.dispatch(operation, *value, **params).raise_for_error()
+
+    do("storage.create", scope=WORD, kind="folder")
+    do("storage.create", scope=f"{WORD}_lake", kind="lake")
+    do("storage.create", scope=f"work/{WORD}", kind="project")
+    (TenantContext.at(toft_home(), "acme").files_root / WORD / f"{WORD}.csv").write_text(WORD)
+    do("dataset.write", pa.table({"id": [1, 2]}), table=f"{WORD}_lake.{WORD}")
+    do("query.save", name=WORD, sql=f"SELECT '{WORD}'", engine="sqlite")
+    add_profile(s, WORD, "sqlite", settings={"path": str(folder / f"{WORD}.db")})
+    step = {"op": "lake", "args": {"table": f"{WORD}_lake.{WORD}"}}
+    do("pipeline.save", document={"schema_version": 1, "name": WORD, "steps": [step]})
+    assert not s.dispatch("pipeline.run", name="no_such").ok
+    do("lookups.set", name=WORD, data={WORD: WORD})
+    doc = do("docs.new", title=WORD, text=WORD, tags=[WORD]).artifacts[0]
+    do("docs.save", doc=doc, text=f"{WORD} again")
+    do("docs.daily")
+    do("work.create", title=WORD, due="2026-01-02")
+    done = do("work.create", title=f"{WORD} done").artifacts[0]
+    do("work.set_status", tasks=[done], status="done")
+    do("work.initiative_create", name=WORD, goal=WORD)
+    do("schedule.create", title=WORD, day="2026-12-24", at="14:30")
+    do("inbox.capture", text=WORD)
+    kept = TenantContext.at(toft_home(), "acme").catalog_path("runtimes")
+    with closing(sqlite3.connect(kept)) as db, db:
+        db.execute(
+            "INSERT INTO runtimes (name, scope, status, made_by, created_at)"
+            f" VALUES ('{WORD}', 'runtimes/{WORD}', 'ready', 'manual', '2026-12-01')"
+        )
+
+
+@pytest.fixture
+def levels(tmp_path) -> Iterator[TenantCommands]:
+    with TenantCommands() as commands:
+        for name in ("acme", "globex"):
+            commands.dispatch("tenant.create", name=name).raise_for_error()
+        with Session("acme", opened_by="script") as s:
+            s.dispatch("runtimes.list").raise_for_error()
+            fill(s, tmp_path)
+        yield commands
+
+
+def by_name(report: Any) -> dict[str, dict[str, Any]]:
+    return {level["name"]: level for level in report["levels"]}
+
+
+def trend(report: Any, level: str) -> list[dict[str, Any]]:
+    return [line for line in report["trends"] if line["level"] == level]
+
+
+def numbers(line: dict[str, Any]) -> dict[str, Any]:
+    """What a line of `levels` or `trends` says in numbers."""
+    words = {"name", "status", "last_active", "created_at", "archived_at", "size"}
+    return {key: n for key, n in line.items() if key not in words | {"level", "by", "begins"}}
+
+
+def test_every_module_that_keeps_records_tells_or_says_why_not():
+    silent = {m.name for m in MODULES if m.catalog is not None and m.tally is None}
+    assert silent == TELL_NOTHING.keys()
+
+
+def test_a_top_level_call_of_a_tally_is_refused(levels):
+    asked = {"since": "2026-12-01", "until": "2026-12-02"}
+    with Session("acme", opened_by="script") as s:
+        for module in MODULES:
+            if module.tally is None:
+                continue
+            for call in (s.dispatch, s.read):
+                assert call(module.tally.operation, **asked).errors[0].code == "CHILD_ONLY"
+
+
+def test_it_counts_what_each_level_holds(levels):
+    found = levels.read("tenant.overview", sizes=True, by=["day"]).raise_for_error()
+    assert found.warnings == () and found.report["unread"] == []
+    told = by_name(found.report)
+    assert list(told) == ["personal", "acme", "globex"]
+    held = numbers(told["acme"])
+    assert {name: n for name, n in held.items() if "bytes" not in name} == {
+        "documents": 3, "tasks": 2, "open_tasks": 1, "projects": 1, "lake_tables": 1,
+        "runtimes": 1, "scopes": held["scopes"], "profiles": 1, "queries": 1, "pipelines": 1,
+        "lookups": 1, "unread_folders": 0,
+    }  # fmt: skip
+    assert held["bytes"] > held["lake_bytes"] > 0 and held["scopes"] >= 3
+    assert told["acme"]["size"].endswith("KiB")
+    (today,) = trend(found.report, "acme")  # it was made today
+    assert today["by"] == "day" and today["begins"] == found.report["until"]
+    assert today["runs"] > 10 and today["failed"] == 1 and today["job_seconds"] == 0
+    assert (today["done"], today["open"], today["overdue"]) == (1, 1, 1)
+    assert (today["created"], today["changed"]) == (3, 1)
+    assert today["lake_size"] == today["lake_growth"] > 0
+    assert found.report["at"] >= told["acme"]["last_active"] > told["acme"]["created_at"]
+    assert set(numbers(told["globex"]).values()) == {0} and told["globex"]["last_active"] is None
+    (nothing,) = trend(found.report, "globex")
+    assert {n for name, n in numbers(nothing).items() if name != "runs"} == {0}
+    assert set(held) == {str(one) for one in Held} and set(numbers(today)) == {*map(str, Daily)}
+
+
+def test_what_takes_long_is_left_out_until_it_is_asked_for(levels):
+    report = levels.read("tenant.overview", name="acme").raise_for_error().report
+    ((acme,), (week,)) = (report["levels"], report["trends"])
+    assert not {"bytes", "size", "lake_bytes", "unread_folders"} & set(acme)
+    assert not {"lake_size", "lake_growth"} & set(week) and week["by"] == "week"
+
+
+def test_no_word_of_a_tenant_comes_out(levels, capsys, caplog):
+    caplog.set_level(logging.DEBUG)
+    runs = "SELECT count(*) FROM runs"
+    counted = {name: one_of(name, "runs", runs) for name in ("acme", "globex")}
+    before = contents()
+    result = levels.read("tenant.overview", sizes=True).raise_for_error()
+    assert WORD not in repr(result) + json.dumps(result.to_dict())
+    for how in ([], ["--sizes"], ["acme", "--sizes"], ["--json"], ["acme", "--json", "--sizes"]):
+        assert main(["tenant", "overview", *how]) == 0
+    shown = capsys.readouterr()
+    assert "acme" in shown.out and WORD not in shown.out + shown.err + caplog.text
+    # nothing was written for it, no run of it is kept, and no level says it was active
+    assert contents() == before
+    assert {name: one_of(name, "runs", runs) for name in counted} == counted
+
+
+def one_of(level: str, module: str, sql: str) -> int:
+    path = TenantContext.at(toft_home(), level).catalog_path(module)
+    if not path.exists():
+        return 0
+    with closing(sqlite3.connect(path)) as db:
+        return db.execute(sql).fetchone()[0]
+
+
+def damage(path: Path) -> None:
+    path.write_bytes(WORD.encode() * 1000)
+
+
+def of_a_newer_toft(path: Path) -> None:
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("PRAGMA user_version = 999")
+
+
+def of_an_older_toft(path: Path) -> None:
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("PRAGMA user_version = 1")
+
+
+@pytest.mark.parametrize(
+    ("spoil", "code"),
+    [
+        (damage, "CATALOG_CORRUPT"),
+        (of_a_newer_toft, "CATALOG_TOO_NEW"),
+        (of_an_older_toft, "CATALOG_OUTDATED"),
+    ],
+)
+def test_a_catalog_that_can_t_be_read_costs_its_own_numbers_alone(
+    levels, spoil: Callable[[Path], None], code, capsys, caplog
+):
+    caplog.set_level(logging.DEBUG)
+    path = TenantContext.at(toft_home(), "acme").catalog_path("docs")
+    spoil(path)
+    before = path.read_bytes()
+    found = levels.read("tenant.overview").raise_for_error()
+    assert found.report["unread"] == [{"level": "acme", "module": "docs", "code": code}]
+    acme = by_name(found.report)["acme"]
+    ((week,), (other,)) = (trend(found.report, name) for name in ("acme", "globex"))
+    assert acme["documents"] is None and week["created"] is None and other["created"] == 0
+    assert acme["tasks"] == 2 and week["done"] == 1 and acme["last_active"]
+    (warning,) = found.warnings
+    assert warning.code == "LEVEL_NOT_COUNTED" and f"docs ({code})" in warning.message
+    assert "toft --tenant acme doctor" in str(warning.hint)
+    shown = capsys.readouterr()
+    assert WORD not in repr(found) + shown.out + shown.err + caplog.text
+    assert path.read_bytes() == before  # not even an older one is brought up to date
+
+
+def test_a_level_that_is_restored_or_gone_keeps_no_other_from_being_told(levels, monkeypatch):
+    home = toft_home()
+    journal = home / "tenants" / "acme" / RESTORE / JOURNAL
+    journal.parent.mkdir(exist_ok=True)
+    journal.write_text("{}")
+    (home / "tenants" / "globex").rename(home / "elsewhere")
+    monkeypatch.setattr("toft.core.level_swap.WAIT_S", 60.0)  # nobody waits for a restore
+    found = levels.read("tenant.overview").raise_for_error()
+    told = by_name(found.report)
+    assert told["personal"]["documents"] == 0
+    assert found.report["unread"] == [
+        {"level": "acme", "module": None, "code": "LEVEL_BEING_RESTORED"},
+        {"level": "globex", "module": None, "code": "LEVEL_MISSING"},
+    ]
+    for name in ("acme", "globex"):
+        assert set(numbers(told[name]).values()) == {None} and told[name]["last_active"] is None
+        (week,) = trend(found.report, name)
+        assert set(numbers(week).values()) == {None}
+    assert [w.code for w in found.warnings] == ["LEVEL_NOT_COUNTED"] * 2
+    assert journal.read_text() == "{}"  # a look settles no restore
+
+
+def test_a_level_has_trends_from_when_it_was_made_until_it_was_archived(levels):
+    now = datetime.now(UTC)
+    ago = {n: (now - timedelta(weeks=n)).isoformat(timespec="seconds") for n in (2, 5)}
+    with closing(sqlite3.connect(toft_home() / "tenants.sqlite")) as db, db:
+        db.execute(f"UPDATE tenants SET created_at = '{ago[5]}'")
+        db.execute(
+            f"UPDATE tenants SET status = 'archived', archived_at = '{ago[2]}' WHERE name = 'acme'"
+        )
+    report = levels.read("tenant.overview").raise_for_error().report
+    assert len(trend(report, "globex")) == 6
+    assert len(trend(report, "acme")) == 4  # its weeks end with the one it was archived in
+    acme = by_name(report)["acme"]
+    assert acme["documents"] == 3 and acme["status"] == "archived"
+
+
+def test_while_toft_tenant_is_set_only_its_tenant_and_personal_are_told(levels, monkeypatch):
+    monkeypatch.setenv("TOFT_TENANT", "globex")
+    found = levels.read("tenant.overview").raise_for_error()
+    assert list(by_name(found.report)) == ["personal", "globex"]
+    (error,) = levels.read("tenant.overview", name="acme").errors
+    assert error.code == "TENANT_LOCKED"
+
+
+def test_a_session_in_a_tenant_asks_no_level(levels):
+    with Session("acme", opened_by="script") as s:
+        (error,) = s.dispatch("tenant.overview").errors
+        assert error.code == "TENANT_COMMAND_IN_TENANT"
+
+
+def test_a_name_there_is_not_is_refused_with_the_close_one(levels):
+    (error,) = levels.read("tenant.overview", name="acmee").errors
+    assert error.code == "TENANT_NOT_FOUND" and "acme" in str(error.hint)

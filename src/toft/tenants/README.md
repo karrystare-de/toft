@@ -72,6 +72,7 @@ the only employer tenant.
 | `tenant.create(name, display_name=None)` | S1 | Makes the tenant's folders and its row; on a home without personal, makes personal first. The display name is what the console calls it: at most 200 characters on one line, and none when it is empty. |
 | `tenant.list` | S0 | Every tenant by its number, so personal first, with its colour and status; marks personal and the current one. |
 | `tenant.show(name)` | S0 | One tenant: number, colour, status, display name, when it was created and archived, its folder. |
+| `tenant.overview(name=None, by=["week"], sizes=False)` | S0 | Every level side by side: what each holds, when it was last active, and its trends: [below](#every-level-side-by-side). |
 | `tenant.archive(name)` | S1 | Sessions opened in it from now on can read but not change it. Says how many runs still go on there, and how many jobs wait. |
 | `tenant.unarchive(name)` | S1 | Makes it writable again. |
 | `tenant.set_colour(name, colour, swap_with=None, dry_run=False)` | S1 | Gives the tenant another colour. A tenant that has it gets this one's: [below](#a-number-and-a-colour). |
@@ -214,6 +215,46 @@ toft tenant set-promote-words acme '[]'                           # clears it
   number and colour go with them, beside the settings and not among them.
 
 An older toft can't open a tenant list that has settings: it says to upgrade (`CATALOG_TOO_NEW`).
+
+## Every level side by side
+
+```sh
+toft tenant overview                    # personal and every tenant, archived ones too
+toft tenant overview acme --by day      # one level, its last fifteen days
+toft tenant overview --by week --by month --sizes --json   # what the console's screen 34 shows
+```
+
+Only counts, dates and lengths of time leave a tenant for this: no name, no title, no path, not even the
+text of an error. The report has:
+
+- **`levels`:** for each level its status, when it was created, archived and last active, and how much it
+  holds now: documents, tasks (and how many are open), projects, lake tables, runtimes, scopes, profiles,
+  saved queries, pipelines and lookups. What is in the trash or put away is not counted, nor is a subtask.
+- **`trends`:** a line for each of the last nine weeks (`--by day`: fifteen days; `--by month`: last month
+  and this one) that the level was there in. What was done is added up: `runs`, `failed`, `job_seconds`
+  (the time that runs in a runtime took), tasks `done`, documents `created` and `changed` (documents, not
+  saves). How it stood is as the week ended: tasks `open` and `overdue`.
+- With **`--sizes`**: what the level's files take (`bytes`, `size`), how much of that the lakes' folders
+  are (`lake_bytes`), and by week `lake_size` and `lake_growth`: the bytes of the tables' versions of then,
+  without the files of older ones. This reads every folder, so it takes longer the more there is.
+- **`unread`:** the levels that could not be read whole, by module, each with a code. A warning
+  (`LEVEL_NOT_COUNTED`) says what to do. Their numbers are null (`-`), never 0, and all others are shown.
+
+**What is worked out, and not kept:** toft keeps no history of your tasks. What was open and overdue in a
+week gone by comes from when each task was made and closed and the day it is due *now*: one that was put
+off is counted as late by its new day, and one that was opened again as open all along. A lake's size on a
+day gone by comes from its tables' own versions, so a table that was dropped is in none of them, and a day
+from before the oldest version that is kept is not known.
+
+**Last active** is when the last run in the level ended. To show, archive or colour a tenant is no work in
+it, and so doesn't count.
+
+Nothing is written for it: no answer is kept, no run is recorded, here or in the level, and no catalog is
+made or brought up to date. A level that is being restored is said to be, without a wait.
+
+Each module tells its own numbers and may tell nothing else
+([dispatch](../dispatch/README.md#numbers-for-the-global-view)); `gate.py` holds each answer to that, and
+takes one with anything else in it for none.
 
 ## Promote: take what you wrote to personal
 

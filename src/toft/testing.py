@@ -1058,6 +1058,17 @@ class _KilledHistory:
             self._store.cancelled(run_id, reason, **how)
 
 
+def tally_of(
+    session: Session, module: str, since: str, until: str, *, sizes: bool = False
+) -> Mapping[str, Any]:
+    """What `module` tells the global view of `session`'s level (`ModuleSpec.tally`) from day to
+    day, both as 2026-12-01: its `held`, its `daily` and its `last_active`. As the tenants module
+    asks for it, which alone may."""
+    asked = {"since": since, "until": until, "sizes": sizes}
+    (result,) = (told.result for told in session._own.tallies(asked) if told.module == module)
+    return ok(result).report
+
+
 def killed_mid_job(session: Session, operation: str, /, **params: Any) -> str:
     """Run `operation` as a job of a kernel that is killed while the job runs: the job ends by
     itself, and its result and what it staged stay in its temp scope. Its run's id. It is

@@ -24,7 +24,7 @@ from toft.core.tenant import TenantCatalog
 from toft.dispatch import Handler, HandlerContext, ModuleSpec, Outcome, Request
 from toft.dispatch.handler import AtLevel
 from toft.runs import MODULE as RUNS
-from toft.session import Session, init
+from toft.session import Session, TenantCommands, init
 from toft.testing import failed, ok, tenant_command
 
 from .conftest import MANAGING, PROBE, NotesCatalog
@@ -35,7 +35,7 @@ class AcrossParams(Params):
     operation: str = field(metadata={"help": "What to run there."})
     params: dict[str, Any] = field(default_factory=dict, metadata={"help": "Its params."})
     level: str = field(default="personal", metadata={"help": "Where."})
-    how: str = field(default="", metadata={"help": "`thread` or `transaction`."})
+    how: str = field(default="", metadata={"help": "`thread`, `transaction` or `tally`."})
     times: int = field(default=1, metadata={"help": "How often."})
     dry_run: bool = field(default=False, metadata={"help": "Only ask."})
 
@@ -52,6 +52,8 @@ class Across(Handler):
     def on_handle(self, request: Request) -> Outcome:
         p = request.params
         got: list[ExecutionResult] = []
+        if p.how.startswith("tally"):
+            return self._tally(p)
 
         def run(there: AtLevel) -> None:
             got.append(there.dispatch(p.operation, check=False, **p.params))
@@ -72,11 +74,42 @@ class Across(Handler):
             return Outcome(report={"run": result.run_id}, errors=result.errors, status="failed")
         return Outcome(report={"run": result.run_id, "got": dict(result.report)})
 
+    def _tally(self, p: AcrossParams) -> Outcome:
+        said: list[Any] = []
+
+        def ask() -> None:
+            try:
+                told = self.context.tally_level(p.level, since="2026-12-01", until="2026-12-01")
+                said.extend(one.module for one in told)
+            except HandlerError as exc:
+                said.append(exc.code)
+
+        if p.how == "tally in a thread":
+            thread = threading.Thread(target=ask)
+            thread.start()
+            thread.join()
+        else:
+            ask()
+        return Outcome(report={"told": said})
+
 
 class Keep(Across):
     """The same, of an operation that changes the tenant."""
 
     name = "tenant.keep"
+    changes_tenant = True
+
+
+class Counts(Across):
+    """Ask what a level holds, with no tenant."""
+
+    name = "tenant.counts"
+    needs_tenant = False
+
+
+class OthersCount(Counts):
+    name = "other.counts"
+    module = "other"
     changes_tenant = True
 
 
@@ -167,11 +200,18 @@ def specs(monkeypatch) -> tuple[ModuleSpec, ...]:
     gateway in place of the tenants module's own."""
     own = next(m for m in MANAGING if m.name == "tenant")
     across = ModuleSpec(
-        "tenant", own.config_cls, (*own.handlers, Across, Keep, Repeats), names=own.names
+        "tenant", own.config_cls, (*own.handlers, Across, Keep, Repeats, Counts), names=own.names
     )
     rest = tuple(m for m in MANAGING if m.name != "tenant")
     probe = replace(PROBE, handlers=(*PROBE.handlers, Tell, Enter, Stop, Scratch))
-    found = (*rest, across, ARTIFACTS, RUNS, probe, ModuleSpec("other", ModuleConfig, (Tries,)))
+    found = (
+        *rest,
+        across,
+        ARTIFACTS,
+        RUNS,
+        probe,
+        ModuleSpec("other", ModuleConfig, (Tries, OthersCount)),
+    )
     monkeypatch.setattr(modules, "MODULES", found, raising=False)
     return found
 
@@ -342,6 +382,33 @@ def test_a_tenant_reaches_personal_alone(create) -> None:
             s.dispatch("tenant.across", operation="probe.look", level="acme"), "LEVEL_OUT_OF_REACH"
         )
     assert rows(home, "beta") == [] and len(rows(home, "acme")) == 2
+
+
+@pytest.mark.parametrize(
+    ("operation", "how", "code"),
+    [
+        ("tenant.across", "tally", "LEVEL_OUT_OF_REACH"),  # its own level's session asks none
+        ("other.tries", "tally", "GATEWAY_OWNED"),
+        ("tenant.across", "tally in a thread", "GATEWAY_OWNED"),
+    ],
+)
+@pytest.mark.parametrize("level", ["personal", "acme"])
+def test_no_call_in_a_session_counts_what_a_level_holds(acme, operation, how, code, level) -> None:
+    said = ok(acme.dispatch(operation, operation="", how=how, level=level)).report["told"]
+    assert said == [code]
+
+
+def test_only_the_tenants_module_counts_what_a_level_holds(home) -> None:
+    with TenantCommands() as commands:
+        for operation, how, told in (
+            ("tenant.counts", "tally", ["storage", "runs"]),
+            ("tenant.counts", "tally in a thread", ["GATEWAY_OWNED"]),
+            ("other.counts", "tally", ["GATEWAY_OWNED"]),
+        ):
+            done = commands.dispatch(operation, operation="", how=how, level="acme")
+            assert set(told) <= set(ok(done).report["told"]), operation
+        error = commands.dispatch("tenant.counts", operation="probe.look", level="acme").errors[0]
+        assert error.code == "LEVEL_OUT_OF_REACH"  # it runs nothing there
 
 
 def test_a_process_held_to_its_tenant_writes_nowhere_else(home, monkeypatch) -> None:

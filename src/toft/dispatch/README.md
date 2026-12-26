@@ -9,6 +9,7 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 |---|---|
 | `handler.py` | `Handler` and its lifecycle, `Request`, `Outcome`, `HandlerContext` (child dispatch). |
 | `module.py` | `ModuleSpec`: what every module and plugin exports as `MODULE`. |
+| `tally.py` | What a module tells the global view of a level: `Tallied`, `TallyHandler`, `Held`, `Daily`, `Span`. |
 | `dispatcher.py` | The `Dispatcher`, `RunStore`, `RunStart` and `NullRunStore`. |
 | `scrubbing.py` | What of a result goes through the scrubber of its call's secrets, and the names that never do. |
 | `runlog.py` | `RunLog` and how a call's log is caught: what it writes to `sys.stderr`, redacted, its end kept. |
@@ -151,6 +152,7 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`:
 | `shared_names` | Those of its artifact types whose active artifacts may share a name (`task`); every other artifact's name is its type's once. |
 | `stages` | Those of its artifact types whose artifacts have a stage, each to `Staged(kinds=(), unfinished=None)`: of which kinds (all, when it names none), and the hidden read that says what is still open of one by its `id`, which a move to a later stage warns of (`artifacts.set_stage`). It reports `unfinished`: per warning its `code`, `message`, `hint` and `names`, the owner's words in it. |
 | `whereabouts` | Those of its artifact types whose things can go to a trash or be gone, each to the hidden read that says where one is by its artifact's `id` (`WhereaboutsParams`). It reports a `Whereabouts`: `state` is `there`, `trash`, `gone` or `away`, and of one in the trash `until` when it is kept and the command that restores it (`restore`, None once nothing does). While a thing is not there, nobody but its module makes its artifact active (`artifacts.set_status`). |
+| `tally` | How much the module keeps in a level, for the [global view](#numbers-for-the-global-view): `Tallied(operation, held=(), daily=())`. Every module that keeps records of its own has one. |
 | `connector_configs` | Platform to `ConnectorConfig` class; the plugin that holds a platform owns its feature, and no second module may name it (`PLATFORM_EXISTS`). |
 | `catalog` | The class of the module's catalog (`catalogs/<name>.sqlite`), when it has one: a restore migrates a backup's copy with it and hands over what the copy keeps of today's (`Catalog.carry_over`, [core](../core/README.md)). Name it, or a restore says the catalog is no module's. |
 | `run_store` | Set by the module that keeps run history (`runs`): its tenant and its config to its `RunStore`. |
@@ -158,6 +160,42 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`:
 | `names` | `complete` type to `NameSource(operation, key, field="name", where={}, given=(), params={}, maybe=(), typed=None, suffix="")`: the operation whose report lists that type's names under `key` (each record's `field`, only those matching `where`). It runs with its fixed `params` (profiles: `artifacts.find` with `type="profile"`), plus the values of its `given` fields already typed for the command being completed (a project's tasks: `given=("scope",)`); with one of them not typed yet there are no names. A `maybe` field's value goes along when it is typed (a file's `dir`), and the param `typed` names takes the word typed so far, for a list too long to give whole. `suffix` follows each name (`=` where a value is typed next: `--var since=`). The CLI's completion and prompts dispatch it. |
 | `shortcuts` | Shortcut word (`@last`, `@last-run`: `SHORTCUT_WORDS`) to `Shortcut(types, find)`: in a field whose `complete` type is in `types`, the word stands for `find(dispatch, complete)`, which dispatches at the level of the call it serves. The module that keeps what the word names fills it (artifacts `@last`, runs `@last-run`). |
 | `facade` | What wraps the module's command group facade (`s.<module>`, `toft.<module>`): the session calls it once with the generic facade, whose `module_config` is the module's config, and gives what it returns. `None` (the default) gives the generic facade. dataset's adds `s.dataset["alias.table"]`. |
+
+### Numbers for the global view
+
+The global view shows every level side by side, and only counts, dates and lengths of time may leave a
+tenant for it. So a module that keeps records tells how much, by an operation made for that alone: a
+`TallyHandler`, which is hidden, child-only and not recorded, only reads, and answers with a `Tally`.
+
+```python
+class TallyNotes(TallyHandler):
+    """Count the level's notes, and those written on each day (modules only)."""
+
+    name = "notes.tally"
+    module = "notes"
+
+    def tally(self, span: Span, *, sizes: bool) -> Tally:
+        rows = ...  # from the module's own catalog
+        return Tally(
+            {Held.DOCUMENTS: len(rows)}, {Daily.CREATED: span.counted(r["made_at"] for r in rows)}
+        )
+```
+
+- **What it may tell stands in `tally.py`:** `Held` is what a level holds now, `Daily` what is told of each
+  day. The module's `Tallied` says which of them are its own; each has one module that tells it. A new
+  number is a new name there.
+- `Span` is the days that are asked for, by this computer's clock: `counted` puts a catalog's times on
+  their days, `seconds` a stretch of time (past midnight it falls on both), `day_of` one time.
+- A level that has nothing yet has 0 of it. A day that can't be known is `None` in its list, never 0.
+- What takes longer the more there is (`SIZES`) is told only with `sizes`.
+- What no list shows, a trashed or an archived thing, is not counted: `self.away(type)` gives the ids of
+  the artifacts that are put away.
+
+The tenants module asks for them (`tenant.overview`): `context.tally_level(level, since=, until=, sizes=)`
+goes through the gateway to that level and gets the answer of every module there that has a `tally`, and
+nothing else can be asked this way. The level's catalogs are opened to be read alone, no run is recorded
+there, and one that is being restored is said to be (`LEVEL_BEING_RESTORED`) without a wait. Any other
+module is `GATEWAY_OWNED`, and in a tenant's session it is `LEVEL_OUT_OF_REACH`.
 
 ### A module's doctor
 
@@ -237,6 +275,7 @@ says how to fix it:
 | `MODULE_NAME_RESERVED` | The module is named `session` (the caller of what a session runs for itself), or like a command of toft's own beside the command groups (`CLI_COMMANDS`: `completion`, `doctor`, `console`, and the short word `use`), which its command group would hide. |
 | `MODULE_SCOPE_RESERVED` | The module owns a scope (`owns_scope`) at `runtimes` or in it (`RUNTIMES_FOLDER`): that folder holds the runtimes and the package store, and is no scope. |
 | `DOCTOR_INVALID` | Its `<module>.doctor` could not run as `toft doctor` runs it: not S0, not in main, hidden or child-only, or a param with no default (the message says which). |
+| `INVALID_TALLY` | Its `tally` names an operation it does not have, or one that is no `TallyHandler` that stays hidden, child-only and unrecorded, or it tells a number that another module tells. |
 | `PARAM_NAME_RESERVED` | A param is named `value`, `check` or `from_cli`, which `dispatch` and `context.dispatch` take themselves; or like a global CLI flag (`json`, `tenant`, `environment`, `help`, `version`) without being an option block (a `Config` field). |
 | `EXECUTOR_EXISTS` | A second module sets `executor`. |
 | `PLATFORM_EXISTS` | A second module provides a platform (`connector_configs`): one plugin owns it, with its settings, feature and probe. |

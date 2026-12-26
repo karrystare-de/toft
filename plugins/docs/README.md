@@ -61,6 +61,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.settings` | main | S0 | What a page that edits a document goes by: when to ask for a version, how much it holds. |
 | `docs.show` | main | S0 | Show a document: its text (the draft, when it has one), its kind, fields and tags. |
 | `docs.start_project` | main | S1 | Start a project from a design: the project, its link to the design, and its first tasks. |
+| `docs.tally` | main | S0 | Count the level's documents, and those created and changed on each day (modules only). |
 | `docs.templates` | main | S0 | List what a new document can start from: each kind's template, and the five of a design. |
 | `docs.unarchive` | main | S1 | Show an archived document in lists again. |
 | `docs.undo` | main | S1 | Undo one of your last changes to a design or a daily log, or the start of a project. |

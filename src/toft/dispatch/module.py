@@ -12,6 +12,7 @@ from toft.contracts import ExecutionResult
 from toft.core.config import ConnectorConfig, ModuleConfig
 from toft.core.params import Params
 from toft.dispatch.handler import Handler, HandlerContext
+from toft.dispatch.tally import Tallied
 
 if TYPE_CHECKING:
     from toft.core.catalog import Catalog
@@ -127,6 +128,9 @@ class ModuleSpec:
     # hidden read-only operation that says where it is now (`WhereaboutsParams`, `Whereabouts`).
     # While that is not `there`, only the module makes the artifact active
     whereabouts: Mapping[str, str] = MappingProxyType({})
+    # what it tells the global view of a level, and its hidden, child-only read that does
+    # (`toft.dispatch.tally`): how many, how much and when, never what
+    tally: Tallied | None = None
     # platform -> its engine's config; the plugin that holds a platform owns its feature
     connector_configs: Mapping[str, type[ConnectorConfig]] = MappingProxyType({})
     # the class of the module's catalog, when it keeps one: a restore migrates and settles the

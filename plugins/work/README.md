@@ -38,6 +38,7 @@ Plugin `toft-work` (import `toft_work`), module `work`.
 | `work.set_priority` | main | S1 | Give many tasks one priority in one change. |
 | `work.set_status` | main | S1 | Set the status of one task or of several, all of them or none. |
 | `work.show` | main | S0 | Show a task: what it says, its subtasks, its links both ways, and when it comes back. |
+| `work.tally` | main | S0 | Count the level's tasks, those done on each day, and those open and overdue (modules only). |
 | `work.undo` | main | S1 | Undo one of your last changes to tasks and initiatives. |
 | `work.undo_for` | main | S1 | Take back the tasks that were made for another module's run, once (modules only). |
 | `work.undo_refused` | main | S0 | Which of some changes `work.undo` would refuse now, and why (modules only). |

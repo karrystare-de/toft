@@ -36,6 +36,7 @@ from toft.dispatch.gateway import RunThere
 if TYPE_CHECKING:
     from toft.dispatch.dispatcher import Dispatcher
     from toft.dispatch.planner import Planner
+    from toft.dispatch.tally import Told
 
 SafetyTier = Literal["S0", "S1", "S2"]
 RunsIn = Literal["main", "runtime"]
@@ -239,6 +240,12 @@ class HandlerContext:
         other is GATEWAY_OWNED, and so is a thread with no call of its own."""
         with self.dispatcher.at_level(self, level, dry_run=dry_run) as run:
             yield AtLevel(run)
+
+    def tally_level(self, level: str, **params: Any) -> list[Told]:
+        """What each module tells of `level`, any there is: `TallyParams` of `params`, asked with
+        nothing recorded anywhere (`toft.dispatch.tally`). For the tenants module's global view,
+        from no level; any other module is GATEWAY_OWNED."""
+        return self.dispatcher.tally_level(self, level, params)
 
     def mark_secret(self, value: str) -> None:
         """Redact `value` from the log and run history of the call this handler runs in, as a

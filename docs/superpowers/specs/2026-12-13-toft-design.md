@@ -746,6 +746,8 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`, with:
 - `connector_configs`: platform → `ConnectorConfig` class. The plugin whose `connector_configs`
   contains a platform owns that platform's feature;
 - `run_store`: set by the module that keeps run history (`runs`); the session injects it;
+- `tally`: the operation that tells the global view how much the module keeps in a level, and which
+  numbers it tells (see "The global view") *(call, ticket 96)*;
 - `catalog`: the class of the module's catalog, when it keeps one: a restore migrates and
   settles the backup's copy with it (see "Backup") *(ticket 79)*;
 - `executor`: set by the one module that runs runtime operations (`runtimes`). A second module
@@ -1014,6 +1016,35 @@ For each tenant and for personal, side by side *(owner)*:
 - **Only counts, dates and durations** leave a tenant. Each module that keeps records answers
   with a hidden S0 operation that returns counts *(call)*; the `tenants` module asks each
   tenant in turn and keeps no copy of the answers.
+
+How it is built *(call, ticket 96)*:
+- **`tenant.overview [NAME] [--by week|day|month] [--sizes]`** is all of it: `levels` (the facts),
+  `trends` (a line a week, a day or a month) and `unread`. Screen 34 shows its answer, and screen 32
+  shows two columns of it. It is S0, leaves no run anywhere, and nothing of it is kept.
+- **A module tells by its `tally`** (`ModuleSpec.tally`, the operation `<module>.tally`), of a base
+  that is made for this alone. Which numbers there are stands in one list in `toft.dispatch.tally`,
+  and each has one module that tells it. The gateway has a way of its own for it that names no
+  operation (`TenantGateway.tally`), so nothing else can be asked across levels, and only by the
+  commands that run with no tenant: a tenant's session reaches no other level this way.
+- **One gate** (`toft.tenants.gate`) lets an answer out: the numbers and moments it knows, by their
+  type, and nothing else. A module whose answer has more in it has given none. Of a failure only a
+  code goes on, of a short list; its message and its hint, which name files and scopes, stay.
+- **A look changes nothing.** The level's catalogs are opened to be read alone, so none is made or
+  brought up to date. A level that is being restored is said to be at once, and never settled.
+- **A level that can't be read costs its own numbers alone**, and a module its own: they are not known
+  (null, `–`), never 0, and the reason stands beside them. The numbers of a catalog that an older toft
+  wrote are not known until that level is opened once.
+- **Quick and slow apart.** What the files take and how the lakes grew takes longer the more there is,
+  so it is told only when it is asked for (`--sizes`).
+- **Days** are this computer's, from midnight to midnight, and a week begins on Monday, as the
+  schedule's does. A run counts on the day it began; a job's time on the days it worked.
+- **What is worked out:** toft keeps no history of the tasks, so what was open and overdue on a day gone
+  by comes from when each was made and closed, and the day it is due now. A lake's size comes from its
+  tables' own versions: a dropped table is in none of the days, and a day before the oldest version
+  kept is not known.
+- **Last active** is the end of the last run in the level, but for a tenant command: to show, archive or
+  colour a tenant is no work in it.
+- **What a list doesn't show isn't counted**: the trash, what is archived, and a subtask by itself.
 
 ## Sessions, tenants and the CLI
 
@@ -10036,9 +10067,10 @@ The owner's decisions are marked *(owner)* where they apply; the hard-to-reverse
   and how a worker runs apart from its kernel's process group on each OS.
 - How the architecture checker recognises a path that is not a scoped path.
 - The `docs` catalog's layout (versions, the FTS5 index), and the idle time that cuts a version.
-- The names of the hidden count operations behind the global view.
 
 Decided during the build (these were left to the builder, and are now settled):
+- **The names of the hidden count operations behind the global view:** `<module>.tally` (see "The
+  global view").
 - **Whether to rename `StorageConfig.max_unpack_bytes`:** it is `max_copy_bytes` (see
   "Settled when it was built (Task 22)").
 - **The framing on stdin and stdout:** see "The worker: running one ticket", "The channel".

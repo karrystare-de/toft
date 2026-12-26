@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from toft.core.ids import is_id, made_at, new_id
+from toft.core.ids import first_id, is_id, made_at, new_id
 
 CROCKFORD = set("0123456789ABCDEFGHJKMNPQRSTVWXYZ")  # no I, L, O or U
 
@@ -33,6 +33,14 @@ def test_an_id_says_when_it_was_made():
     before = datetime.now(UTC) - timedelta(milliseconds=1)
     assert before <= made_at(new_id()) <= datetime.now(UTC) + timedelta(milliseconds=1)
     assert made_at("01ARZ3NDEKTSV4RRFFQ69G5FAV").isoformat() == "2016-07-30T23:54:10.259000+00:00"
+
+
+def test_the_first_id_of_a_moment_comes_before_every_id_made_then():
+    moment = datetime(2026, 12, 26, 9, 30, 0, 125_000, tzinfo=UTC)
+    assert made_at(first_id(moment)) == moment
+    before = first_id(moment - timedelta(milliseconds=1))[:-1] + "Z"
+    assert before < first_id(moment) < first_id(moment + timedelta(milliseconds=1))
+    assert first_id(moment - timedelta(days=1)) < first_id(datetime.now(UTC)) <= new_id()
 
 
 def test_is_id_knows_the_ids_toft_makes():

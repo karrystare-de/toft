@@ -79,14 +79,16 @@ from toft.core.days import date_word, wrong_word
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean, with_names
 from toft.core.ids import new_id
 from toft.core.interrupts import finishes, interruptible
+from toft.core.level_swap import being_restored, is_restoring
 from toft.core.names import TENANT_NAME, validate_tenant_name
 from toft.core.params import describe
-from toft.core.paths import FILES, locate
+from toft.core.paths import CATALOGS, FILES, locate
 from toft.core.personal import PERSONAL
 from toft.core.tenant import (
     TENANT_VARIABLE,
     TenantContext,
     default_environment,
+    locked_out,
     locked_tenant,
     read_tenants,
     resolve_tenant,
@@ -111,6 +113,7 @@ from toft.dispatch import (
     finishing,
     runlog,
 )
+from toft.dispatch.tally import Told
 from toft.notebook import MODULE as NOTEBOOK
 
 log = logging.getLogger("toft.session")
@@ -1220,14 +1223,13 @@ class _Gateway:
                 if SWEEP in own:
                     _sweep(there, closing=True)
 
+    def tally(self, level: str, params: Mapping[str, Any]) -> list[Told]:
+        """LEVEL_OUT_OF_REACH: only the tenant commands ask, which run in no level."""
+        raise _out_of_reach()
+
     def _refuse(self, level: str) -> None:
         if level != PERSONAL or self._here.name == PERSONAL or self._here.read_only:
-            raise HandlerError(
-                ErrorCategory.PERMISSION,
-                "LEVEL_OUT_OF_REACH",
-                "a call reaches no level but its own, and from a tenant personal",
-                "Run it at the level it is about: toft --tenant NAME ...",
-            )
+            raise _out_of_reach()
         locked = locked_tenant()
         if locked not in (None, PERSONAL):
             raise HandlerError(
@@ -1241,6 +1243,48 @@ class _Gateway:
         records = read_tenants(self._home)
         if all(record.name != level for record in records):
             raise tenant_not_found(level, [record.name for record in records])
+
+
+def _out_of_reach() -> HandlerError:
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "LEVEL_OUT_OF_REACH",
+        "a call reaches no level but its own, and from a tenant personal",
+        "Run it at the level it is about: toft --tenant NAME ...",
+    )
+
+
+class _ToCount:
+    """The way from the tenant commands, which run in no level, into every one (`TenantGateway`):
+    only to count what it holds, and for nothing else. The level is read as a tenant reads
+    personal: no catalog there is made, brought up to date or written, and no history kept."""
+
+    def __init__(self, specs: Sequence[ModuleSpec]) -> None:
+        self._specs = specs
+
+    def open(self, level: str, *, dry_run: bool = False) -> contextlib.AbstractContextManager[Any]:
+        """LEVEL_OUT_OF_REACH: no call of the tenant commands runs in a level."""
+        raise _out_of_reach()
+
+    def tally(self, level: str, params: Mapping[str, Any]) -> list[Told]:
+        """TENANT_LOCKED while `TOFT_TENANT` holds this process to another tenant;
+        LEVEL_BEING_RESTORED, at once and with nothing settled; LEVEL_MISSING for one whose folder
+        is not there: it is not empty."""
+        locked = locked_tenant()
+        if locked and level not in (locked, PERSONAL):
+            raise locked_out(locked, f"Unset {TENANT_VARIABLE} to see the other tenants.")
+        there = TenantContext.at(toft_home(), level, read_only=True)
+        if is_restoring(there.root):
+            raise being_restored(level)
+        if not (there.root / CATALOGS).is_dir():
+            raise HandlerError(
+                ErrorCategory.NOT_FOUND,
+                "LEVEL_MISSING",
+                f"the folder of {level} is not in TOFT_HOME",
+                f"Put it back where it was: toft tenant show {level} says where.",
+            )
+        with _registered(Dispatcher(there, {}, NullRunStore()), self._specs) as asked:
+            return asked.tallies(params)
 
 
 def _sweep(dispatcher: Dispatcher, *, closing: bool) -> None:
@@ -1509,7 +1553,8 @@ class TenantCommands:
         configs = {TENANT_MODULE: config, **(configs or {})}
         _refuse_unknown_modules(configs, specs)
         store = _HistoryOfNamed(functools.partial(run_store_of, specs, configs))
-        dispatcher = Dispatcher(None, configs, store, opener=Opener(kind=opened_by))
+        opener, gateway = Opener(kind=opened_by), _ToCount(specs)
+        dispatcher = Dispatcher(None, configs, store, opener=opener, gateway=gateway)
         self._dispatcher = _registered(dispatcher, specs)
         self._ops = {o.name: o for o in self._dispatcher.operations()}
         self._shortcuts = shortcuts_of(specs)

@@ -33,6 +33,13 @@ def made_at(id_: str) -> datetime:
     return datetime(1970, 1, 1, tzinfo=UTC) + timedelta(milliseconds=ms)
 
 
+def first_id(at: datetime) -> str:
+    """The lowest id of that moment: every id made then or later is no less, and any made before is.
+    It is no thing's own id."""
+    value = int(at.timestamp() * 1000) << 80
+    return "".join(_ALPHABET[(value >> s) & 31] for s in range(125, -1, -5))
+
+
 def is_id(text: str) -> bool:
     """Whether `text` has the shape of an id `new_id` makes: 26 characters of its alphabet,
     upper case. A tag such as `trash-<id>` is toft's only when this holds after the dash."""

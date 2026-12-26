@@ -17,13 +17,15 @@ from toft_pipeline.facade import PipelineFacade
 from toft_pipeline.handlers import HANDLERS
 from toft_pipeline.params import PIPELINE, REVISION, VARIABLE
 from toft_pipeline.saved import ARTIFACT_TYPE
+from toft_pipeline.tally import TALLIED, TallyPipelines
 
 MODULE = ModuleSpec(
     "pipeline",
     PipelineConfig,
-    HANDLERS,
+    (*HANDLERS, TallyPipelines),
     artifact_types=(ARTIFACT_TYPE,),
     catalog=PipelineCatalog,
+    tally=TALLIED,
     names={
         # the names `list` gives: the tenant's, then personal:NAME
         PIPELINE: NameSource("pipeline.list", key="pipelines", params={"inputs": False}),

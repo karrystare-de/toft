@@ -158,6 +158,7 @@ from toft.dispatch.module import SHORTCUT_WORDS, ModuleSpec
 from toft.dispatch.planner import Ending, Planner, call_of, local_now, secrets_of
 from toft.dispatch.runlog import Capture, RunLog, capturing, followed
 from toft.dispatch.scrubbing import Scrub, scrubbed_json, scrubbed_params, scrubbed_result
+from toft.dispatch.tally import TallyHandler, Told
 from toft.dispatch.values import answered_path
 from toft.dispatch.wire import to_json
 
@@ -511,6 +512,7 @@ class Dispatcher:
                 names.add(h.name)
             refuse_unrunnable_doctor(spec)  # once its handlers passed: it reads them
             _check_ends(spec)
+            _check_tally(spec, self._specs.values())
             if not self._rules.in_runtime:  # there a main operation is a stand-in
                 _check_days(spec)
             refuse_connector_without_schema(spec)
@@ -1211,6 +1213,41 @@ class Dispatcher:
                 )
 
             yield run
+
+    def tally_level(
+        self, context: HandlerContext, level: str, params: Mapping[str, Any]
+    ) -> list[Told]:
+        """What `HandlerContext.tally_level` gives: each module's tally of `level`, by the gateway.
+        Only a call of the tenants module may ask (GATEWAY_OWNED), and no run is recorded."""
+        if not self._gave(context):
+            raise _not_a_handler_context(context.module)
+        if (frame := self._reaching()) is None:
+            raise gateway_owned(context.module)
+        self._refuse_in_transaction(context, frame, "")
+        if self._gateway is None:
+            raise no_gateway()
+        return self._gateway.tally(level, params)
+
+    def tallies(self, params: Mapping[str, Any]) -> list[Told]:
+        """What each module here tells the global view (`ModuleSpec.tally`), as the tenants module
+        asks it, which alone does: with recording off. For the gateway."""
+        return [
+            Told(
+                spec.name,
+                spec.tally,
+                self._dispatch(
+                    spec.tally.operation,
+                    None,
+                    caller=GATEWAY_MODULE,
+                    parent_run_id=None,
+                    from_cli=False,
+                    raw=dict(params),
+                    quiet=True,
+                ),
+            )
+            for spec in self.modules()
+            if spec.tally is not None
+        ]
 
     def _reaching(self) -> _Frame | None:
         """This thread's call, when it is one of the module that may reach another level."""
@@ -2726,6 +2763,38 @@ def _check_days(spec: ModuleSpec) -> None:
             f"handler {h.__name__} has its days said by {h.days_by!r}, which can't say them",
             f"{wrong.rstrip()} Name the hidden read of {spec.name} that does, or remove `days_by`.",
         )
+
+
+def _check_tally(spec: ModuleSpec, others: Iterable[ModuleSpec]) -> None:
+    """INVALID_TALLY unless what tells the global view of the module is an operation of its own that
+    was made for that, as no other may be asked across levels, and tells what no other module
+    does."""
+    if spec.tally is None:
+        return
+    handlers = {h.name: h for h in spec.handlers}
+    found = handlers.get(spec.tally.operation)
+    tells = {*spec.tally.held, *spec.tally.daily}
+    twice = [
+        f"{other.name} tells `{name}`"
+        for other in others
+        if other.tally is not None and other.name != spec.name
+        for name in sorted(tells & {*other.tally.held, *other.tally.daily})
+    ]
+    if found is None:
+        wrong = f"{spec.name} has no such operation. {did_you_mean(spec.tally.operation, handlers)}"
+    elif not issubclass(found, TallyHandler):
+        wrong = "It must be a `TallyHandler`, which tells numbers and moments alone."
+    elif not (found.reads_only and found.child_only and found.hidden) or found.recorded:
+        wrong = "It must stay hidden, child-only and unrecorded, and only read, as its base is."
+    elif twice:
+        wrong = f"{', '.join(twice)}: each number has one module that tells it."
+    else:
+        return
+    raise _internal(
+        "INVALID_TALLY",
+        f"module {spec.name!r} has its tally told by {spec.tally.operation!r}, which can't tell it",
+        wrong.rstrip(),
+    )
 
 
 def _check_name(h: type[Handler], module: str) -> None:

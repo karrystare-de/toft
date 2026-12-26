@@ -17,6 +17,7 @@ from toft_work.listing import HANDLERS as READS
 from toft_work.many import CreateFor, UndoFor
 from toft_work.params import TASK, TASK_NAMES
 from toft_work.several import HANDLERS as SEVERAL
+from toft_work.tally import TALLIED, TallyTasks
 from toft_work.undo import Undo, Undoable, UndoRefused
 
 MODULE = ModuleSpec(
@@ -34,11 +35,13 @@ MODULE = ModuleSpec(
         Undo,
         Undoable,
         UndoRefused,
+        TallyTasks,
         Doctor,
     ),
     artifact_types=(TASK, INITIATIVE),
     shared_names=(TASK,),  # a task that repeats has one title each time
     catalog=WorkCatalog,
+    tally=TALLIED,
     names={
         # the titles of the tasks left to do: the tenant's, then personal:TITLE
         TASK_NAMES: NameSource("work.names", key="tasks", where={"type": TASK}, typed="typed"),
