@@ -436,7 +436,8 @@ address for good, stop the console and delete `console.json`.
   - **trends** of the last nine weeks or fifteen days (`Alt`+`Y`): runs, tasks, documents, lakes or hours
     (`Alt`+`K`), as bars on one scale for all levels, over the numbers that they are drawn from. `–` is
     before a level was made or after it was archived, `?` is what can't be read now, and `≥` a job time
-    without the jobs that were killed or still run: nobody knows how long they worked.
+    without the jobs that were killed or still run: nobody knows how long they worked. A task is late when
+    Today says so, and a failed run counts also when it ran well later, which Today leaves out.
 
   What you picked is in the address. The numbers are those of `toft tenant overview`, and the tenants' part
   of the week that of `toft tenant week` ([tenants](../tenants/README.md)): each level counts its own,
