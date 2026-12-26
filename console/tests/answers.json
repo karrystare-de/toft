@@ -7401,6 +7401,7 @@
         }
       ],
       "total": 8,
+      "lost": 0,
       "counts": {
         "acme": {
           "open": 2,
@@ -9075,6 +9076,7 @@
       }
     ],
     "total": 1,
+    "lost": 0,
     "warnings": []
   },
   "tenants": {
@@ -9422,6 +9424,7 @@
         }
       ],
       "total": 4,
+      "lost": 0,
       "counts": {
         "gamma": {
           "open": 1,
