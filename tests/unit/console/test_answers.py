@@ -1233,7 +1233,7 @@ def review_of() -> dict[str, Any]:
         def post(path: str, **body: Any) -> Any:
             return browser.post(f"{at}/{path}", body).json()
 
-        empty = browser.get(f"{at}/review").json()
+        empty = browser.get(f"{at}/review-queue").json()
         post("inbox/capture", text="Sales load <b>failed</b> with ORA-01555")
         who = "- [ ] Who <b>owns</b> it?\n  Ask Bo.\n"
         text = f"# Lake\n\n## Open questions\n\n{who}- [ ] Until when?\n- [x] Where?\n"
@@ -1246,17 +1246,17 @@ def review_of() -> dict[str, Any]:
             for id_, days in zip(old, ages.values(), strict=True):
                 then = (datetime.now(UTC) - timedelta(days=days)).isoformat(timespec="milliseconds")
                 con.execute("UPDATE artifacts SET updated_at = ? WHERE id = ?", (then, id_))
-        found = browser.get(f"{at}/review").json()
+        found = browser.get(f"{at}/review-queue").json()
         (one,) = found["questions"]
         key = one["questions"][0]["key"]
-        right = post("review/still-right", thing=old[0])
+        right = post("review-queue/still-right", thing=old[0])
         return {
             "empty": empty,
             "found": found,
-            "counts": browser.get(f"{at}/review/counts").json(),
+            "counts": browser.get(f"{at}/review-queue/counts").json(),
             "right": right | {"again": "2027-03-22"},
-            "ticked": post("review/tick", doc=asks["id"], key=key),
-            "refused": post("review/tick", doc=asks["id"], key=key),
+            "ticked": post("review-queue/tick", doc=asks["id"], key=key),
+            "refused": post("review-queue/tick", doc=asks["id"], key=key),
         }
 
 

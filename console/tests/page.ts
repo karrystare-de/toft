@@ -24,6 +24,7 @@ import '../src/screens/notebooks/pages'
 import '../src/screens/pipelines/pages'
 import '../src/screens/projects/pages'
 import '../src/screens/queries/pages'
+import '../src/screens/review/pages'
 import '../src/screens/runtimes/pages'
 import '../src/screens/templates/pages'
 import { forgetCalls as forgetStarted } from '../src/screens/calls/calls'
@@ -100,6 +101,8 @@ const NOTHING: Record<string, object> = {
   '/designs/templates': { templates: [] },
   '/templates': { templates: [], personal: [] },
   '/templates/counts': { own: 0 },
+  '/review-queue': { unsorted: [], questions: [], stale: [], counts: { unsorted: 0, questions: 0, stale: 0 }, days: 90, kinds: [] },
+  '/review-queue/counts': { waiting: 0 },
   '/lakes': { lakes: [], more: 0 },
   '/lakes/last': { writes: {}, named: {}, checks: {} },
   '/lakes/count': { lakes: 0, tables: 0 },

@@ -61,8 +61,8 @@ def tick(asked: Action) -> Report:
 
 
 ROUTES = (
-    Route("GET", "review", found),
-    Route("GET", "review/counts", counts, opens=False),
-    Route("POST", "review/still-right", still_right, takes=("thing",)),
-    Route("POST", "review/tick", tick, takes=("doc", "key")),
+    Route("GET", "review-queue", found),
+    Route("GET", "review-queue/counts", counts, opens=False),
+    Route("POST", "review-queue/still-right", still_right, takes=("thing",)),
+    Route("POST", "review-queue/tick", tick, takes=("doc", "key")),
 )

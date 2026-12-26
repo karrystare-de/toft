@@ -10,6 +10,7 @@ import type { Counts as DesignCounts, Design, Library as Designs, ProjectMade, T
 import type { Aside, Diff, Document, Drafted, Found as Documents, Named, Renamed, Saved as Kept, Versions, Words as DocumentWords } from '../src/screens/documents/shapes'
 import type { Counts as InitiativeCounts, Found as Initiatives, In, Linked, StatusSet as InitiativeSet, Whole as Initiative } from '../src/screens/initiatives/initiatives'
 import type { Captured, Found as Waiting, Sorted } from '../src/screens/inbox/shapes'
+import type { Found as Queue, SaidRight, Ticked } from '../src/screens/review/shapes'
 import type { Call, Listed, Past } from '../src/screens/promote/shapes'
 import type { Command, Log, Preset, PresetLine, Run, RunPage, Saved as Saved_, Session } from '../src/screens/runs/shapes'
 import type { Begun, Form, Made, Problem, Started } from '../src/screens/search/form'
@@ -323,6 +324,14 @@ interface Real {
     deleted: Sorted & Warned
     refused: { error: Issue }
     counts: { waiting: number } & Warned
+  }
+  review: {
+    empty: Queue & Warned
+    found: Queue & Warned
+    counts: { waiting: number } & Warned
+    right: Told<SaidRight> & Warned
+    ticked: Told<Ticked> & Warned
+    refused: { error: Issue }
   }
   templates: {
     builtin: { list: OwnTemplates & Warned; page: Told<Template> & Warned }

@@ -31,6 +31,12 @@ export const FILES_IT: Answers = Object.fromEntries([
     return { ...REAL.inbox.deleted, changed: 1, captures: [{ ...one, name: `One ${filings += 1}` }], ...undoneBy() }
   }]),
 ])
+/** A Review queue that has something of each sort, and more than it shows of the last. */
+const QUEUE: Answers = {
+  ...FILES_IT, '/api/levels/acme/review-queue': { ...REAL.review.found, counts: { ...REAL.review.found.counts, stale: 120 } }, '/api/levels/personal/review-queue/counts': { waiting: 4 },
+  'POST /api/levels/acme/review-queue/still-right': () => ({ ...REAL.review.right, title: `One ${filings += 1}`, ...undoneBy() }),
+  'POST /api/levels/acme/review-queue/tick': () => ({ ...REAL.review.ticked, title: `One ${filings += 1}`, ...undoneBy() }),
+}
 const TEMPLATES = '/api/levels/acme/templates'
 /** One of the tenant's own, with a field of its own and two versions. */
 export const aTemplate: Answers = {
@@ -210,6 +216,7 @@ export const SAMPLES: Record<string, { at: string; typed?: Record<string, string
     at: 'storage/scopes/sales', typed: { name: 'o' },
     answers: { [`${STORAGE}/scopes/sales`]: REAL.storage.scope.sales, [`${STORAGE}/scopes/sales/files`]: { ...REAL.storage.files.top, more: true } },
   },
+  'review-queue': { at: 'review-queue', answers: QUEUE },
   templates: { at: 'templates', answers: { [TEMPLATES]: { ...REAL.templates.list, personal: REAL.templates.list.personal.map((one, at) => ({ ...one, here: at ? null : one.here })) } } },
   'templates/:name': { at: 'templates/decision', answers: typedOver },
   inbox: { at: 'inbox?kind=note', answers: FILES_IT },

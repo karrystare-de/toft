@@ -57,6 +57,10 @@ const CAPTURE: Answers = {
 }
 const { documents: DOCS, designs: DESIGNS, queries: QUERIES, promote: PROMOTE } = REAL
 const DOC = `${AT}/documents/${DOCS.document.id}`
+/** A Review queue with nothing but one document that asks. */
+const QUEUE_OF_ONE: Answers = {
+  ...SAMPLES['review-queue']?.answers, [`${AT}/review-queue`]: { ...REAL.review.found, unsorted: [], stale: [], counts: { unsorted: 0, questions: 1, stale: 0 } },
+}
 const oneDocument = (more: Answers = {}): Answers => ({ ...SAMPLES['documents/:id']?.answers, ...more })
 const DOC_AT = `/l/acme/documents/${DOCS.document.id}`
 /** A document that another page writes to as soon as this one does. */
@@ -288,6 +292,8 @@ export const FURTHER: State[] = [
   { name: 'a template with a fill-in that there is not', address: '/l/acme/templates/decision', answers: () => ({ ...aTemplate }), go: async (page) => { await write(page, '{{titel}}'); await page.press('Ctrl+S') } },
   { name: 'captures that are ticked', address: '/l/acme/inbox', answers: FILES_IT, go: (page) => page.click(page.the('label.check', 'Select all')) },
   { name: 'a capture that has a kind to pick', address: '/l/acme/inbox', answers: FILES_IT, go: () => undefined },
+  { name: 'a sort of the queue that has none left', address: '/l/acme/review-queue?why=stale', answers: QUEUE_OF_ONE, go: () => undefined },
+  { name: 'a question of the queue', address: '/l/acme/review-queue', answers: QUEUE_OF_ONE, go: async (page) => { await page.press(' ') } },
   { name: 'the sheet of keys', address: '/l/acme/runs', answers: {}, go: (page) => page.press('F1') },
   { name: 'a page beside another', address: '/l/acme/runs', answers: {}, go: async () => { beside.value = { level: 'acme', place: pageIn('acme', 'sessions') }; await settled() } },
 ]

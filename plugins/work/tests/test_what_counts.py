@@ -70,6 +70,7 @@ def document(kind: str) -> Callable[[Session], str]:
 
 
 ASK = "- [ ] Ask Ana"
+ASKS = "## Open questions\n- [ ] Who owns it?\n"
 
 
 def own_line(s: Session) -> int:
@@ -196,6 +197,11 @@ CASES: dict[str, tuple[Callable[[Session], str], Call, Call | None]] = {
         lambda s: ok(s.dispatch("docs.new", title="Plan", kind="design", checklist=ASK))["id"],
         lambda s: s.dispatch("docs.design_remove_line", doc="Plan", line=own_line(s)),
         None,
+    ),
+    "docs.tick_question": (
+        lambda s: ok(s.dispatch("docs.new", title="Plan", kind="note", text=ASKS))["id"],
+        call("docs.tick_question", doc="Plan", line=2),
+        None,  # one that is ticked is refused
     ),
     "docs.library_set_source": (
         lambda s: library_file(s).artifacts[0],

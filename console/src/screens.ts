@@ -37,6 +37,7 @@ import SessionsPage from './screens/runs/SessionsPage.vue'
 import { RuntimePage, RuntimesAcross, RuntimesPage } from './screens/runtimes/load'
 import SearchAcross from './screens/search/SearchAcross.vue'
 import SearchPage from './screens/search/SearchPage.vue'
+import { ReviewAcross, ReviewPage } from './screens/review/load'
 import BackupsPage from './screens/storage/BackupsPage.vue'
 import DoctorPage from './screens/storage/DoctorPage.vue'
 import ScopePage from './screens/storage/ScopePage.vue'
@@ -184,6 +185,17 @@ const TEMPLATES: Screen = {
     { path: 'templates/:name', view: TemplatePage, title: 'Template' },
   ],
   across: TemplatesAcross,
+}
+
+const REVIEW: Screen = {
+  number: 15,
+  label: 'Review queue',
+  path: 'review-queue',
+  go: 'X',
+  about: 'What to sort, to answer or to read again.',
+  also: ['cross them off'],
+  pages: [{ path: 'review-queue', view: ReviewPage, title: 'Review queue' }],
+  across: ReviewAcross,
 }
 
 const ARTIFACTS: Screen = {
@@ -417,7 +429,7 @@ export const GROUPS: Group[] = [
       LIBRARY,
       GRAPH,
       TEMPLATES,
-      { ...later(15, 'Review queue', 'review-queue', 'X', 'Documents to sort, finish or read again.'), also: ['cross them off'] },
+      REVIEW,
     ],
   },
   {

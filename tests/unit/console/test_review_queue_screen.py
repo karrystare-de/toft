@@ -23,7 +23,7 @@ ASKS = "# Lake\n\n## Open questions\n\n- [ ] Who owns it?\n- [ ] Until when?\n- 
 
 
 def review(real, level: str = "acme") -> dict[str, Any]:
-    return ok(real.get(f"/api/levels/{level}/review"))
+    return ok(real.get(f"/api/levels/{level}/review-queue"))
 
 
 def made(real, title: str, text: str | None = None, level: str = "acme") -> str:
@@ -44,7 +44,7 @@ def test_the_queue_is_read_with_recording_off(start):
     said = {"questions": [], "stale": [], "counts": counts, "stale_after_days": 90}
     kinds = {"kinds": [{"name": "note"}, {"name": "daily log"}, {"name": "runbook"}]}
     up = start({"docs.review": said, "inbox.list": {"captures": [{"id": A}]}, "docs.kinds": kinds})
-    shown = up.browser.get(ACME + "review").json()
+    shown = up.browser.get(ACME + "review-queue").json()
     assert (shown["unsorted"], shown["kinds"], shown["days"]) == (
         [{"id": A}], ["note", "runbook"], 90,
     )  # fmt: skip
@@ -58,7 +58,7 @@ def test_global_and_a_tenant_hear_how_many_and_never_which(start):
     counts = [{"why": "unsorted", "things": 3}, {"why": "questions", "things": 4},
               {"why": "stale", "things": 700}]  # fmt: skip
     up = start({"docs.review": {"counts": counts}})
-    assert up.browser.get(MINE + "review/counts").json()["waiting"] == 707
+    assert up.browser.get(MINE + "review-queue/counts").json()["waiting"] == 707
     assert up.session("personal").calls == [("read", "docs.review", {"limit": 1})]
 
 
@@ -71,14 +71,14 @@ def test_global_and_a_tenant_hear_how_many_and_never_which(start):
 )
 def test_a_change_is_passed_on_as_it_is(start, path, body, operation):
     up = start()
-    assert up.browser.post(f"{ACME}review/{path}", body).status == 200
+    assert up.browser.post(f"{ACME}review-queue/{path}", body).status == 200
     assert up.session("acme").calls == [("dispatch", operation, body)]
 
 
 def test_a_refused_change_says_why_with_its_hint(start):
     refusal = failed("docs.tick_question", "QUESTION_CHANGED", ErrorCategory.CONFLICT)
     up = start({"docs.tick_question": refusal})
-    said = up.browser.post(ACME + "review/tick", {"doc": A, "key": "x"}).json()["error"]
+    said = up.browser.post(ACME + "review-queue/tick", {"doc": A, "key": "x"}).json()["error"]
     assert (said["code"], said["hint"]) == ("QUESTION_CHANGED", "Do this.")
 
 
@@ -90,12 +90,12 @@ def test_a_document_shows_once_with_its_questions_and_a_tick_leaves_the_others(r
     assert [each["question"] for each in one["questions"]] == ["Who owns it?", "Until when?"]
     assert "question" not in one and operations() == before
     until = one["questions"][1]["key"]
-    done = ok(real.post(ACME + "review/tick", {"doc": id_, "key": until}))
+    done = ok(real.post(ACME + "review-queue/tick", {"doc": id_, "key": until}))
     assert (done["left"], done["question"]) == (1, "Until when?")
     ((left,),) = [each["questions"] for each in review(real)["questions"]]
     assert left["question"] == "Who owns it?"
     # it is ticked, so the same press again hits nothing, and not the one that is left
-    refused(real.post(ACME + "review/tick", {"doc": id_, "key": until}), "QUESTION_CHANGED")
+    refused(real.post(ACME + "review-queue/tick", {"doc": id_, "key": until}), "QUESTION_CHANGED")
     ok(real.post(f"{ACME}changes/{done['undo']}/undo", {}))
     assert len(review(real)["questions"][0]["questions"]) == 2
 
@@ -118,7 +118,7 @@ def test_what_nobody_looked_at_goes_when_it_is_still_right_and_is_back_after_an_
     aged(old, 99)
     aged(older, 200)
     assert [one["title"] for one in review(real)["stale"]] == ["Lanes", "Rates"]
-    done = ok(real.post(ACME + "review/still-right", {"thing": older}))
+    done = ok(real.post(ACME + "review-queue/still-right", {"thing": older}))
     assert [one["title"] for one in review(real)["stale"]] == ["Rates"]
     assert (done["title"], done["undo"]) == ("Lanes", done["runs_made"][-1]["run_id"])
     ok(real.post(f"{ACME}changes/{done['undo']}/undo", {}))
@@ -128,6 +128,6 @@ def test_what_nobody_looked_at_goes_when_it_is_still_right_and_is_back_after_an_
 def test_personals_are_in_its_own_queue_and_never_in_a_tenants(real):
     made(real, "Mine", ASKS, level="personal")
     assert review(real)["questions"] == []
-    assert ok(real.get(MINE + "review/counts"))["waiting"] == 1
+    assert ok(real.get(MINE + "review-queue/counts"))["waiting"] == 1
     (one,) = review(real, "personal")["questions"]
     assert one["title"] == "Mine"

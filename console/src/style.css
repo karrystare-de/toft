@@ -1342,6 +1342,21 @@ aside.sort-card { position: sticky; top: calc(var(--header, 53px) + 12px); width
   .captures > li a { scroll-margin-top: inherit; }
 }
 
+/* the review queue */
+.to-review { display: flex; flex-direction: column; gap: 22px; }
+.to-review ul { display: flex; flex-direction: column; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--white); list-style: none; }
+.to-review li { display: flex; flex-direction: column; gap: 10px; padding: 10px 14px; }
+.to-review li + li { border-top: 1px solid var(--line-soft); }
+.to-review li:focus-within, .to-review li.open { background: #f6f8fe; }
+.queued { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 14px; }
+.queued > .pill { flex: none; min-width: 84px; text-align: center; }
+.queued > .grow { flex: 1 1 340px; min-width: 0; overflow-wrap: anywhere; }
+.question { align-items: flex-start; }
+.question input { flex: none; margin-top: 4px; }
+.question .more { display: block; }
+.to-review .sort-card { padding: 14px; }
+.review-keys { margin-left: auto; gap: 4px 14px; }
+
 /* the templates */
 .template-list { min-width: 620px; table-layout: fixed; }
 .template-list td { vertical-align: top; overflow-wrap: anywhere; }
