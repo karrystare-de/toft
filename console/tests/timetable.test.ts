@@ -1,6 +1,6 @@
 // Where an entry stands in the week and in the month: worked out of the days and times the server says.
 import { describe, expect, it } from 'vitest'
-import { barsOf, hoursOf, hoursShown, lengthOf, monthAfter, partsOf, saidOf, spanOf, timeOf, weekNumber, weeksOf } from '../src/screens/schedule/schedule'
+import { barsOf, fullOf, hoursOf, hoursShown, lengthOf, monthAfter, nextOf, partsOf, saidOf, shownIn, spanOf, startsIn, timeOf, weekNumber, weeksOf } from '../src/screens/schedule/schedule'
 import type { Entry } from '../src/screens/schedule/shapes'
 
 const TODAY = '2026-12-24'
@@ -39,6 +39,12 @@ describe('a day of the week', () => {
     expect(drawn([after, third, second, first])).toEqual([['09:00', '10:30', '1 of 2'], ['09:30', '10:00', '2 of 2'], ['10:00', '11:00', '2 of 2'], ['11:00', '12:00', '1 of 1']])
   })
 
+  it('gives one the room beside it that nothing else takes', () => {
+    const wide = (...entries: Entry[]) => partsOf(entries, TODAY).map(({ one, column, wide: has, columns }) => `${one.at} ${column + 1}+${has} of ${columns}`)
+    expect(wide(entry('10:00', '12:00'), entry('10:15', '10:30'), entry('11:00', '12:00'), entry('11:15', '12:45'))).toEqual(['10:00 1+1 of 3', '10:15 2+2 of 3', '11:00 2+1 of 3', '11:15 3+1 of 3'])
+    expect(wide(entry('10:00', '11:00'))).toEqual(['10:00 1+1 of 1'])
+  })
+
   it('never draws one over another, of 500 made-up days', () => {
     let seed = 7
     const next = (below: number) => (seed = (seed * 48271) % 2147483647) % below
@@ -51,10 +57,12 @@ describe('a day of the week', () => {
       const parts = partsOf(entries, TODAY)
       expect(parts).toHaveLength(entries.length)
       for (const one of parts) {
-        expect(one.column).toBeLessThan(one.columns)
+        expect(one.wide).toBeGreaterThan(0)
+        expect(one.column + one.wide).toBeLessThanOrEqual(one.columns)
         for (const other of parts) {
-          const [left, right] = [one.column / one.columns, (one.column + 1) / one.columns]
-          const isApart = one === other || one.to <= other.from || other.to <= one.from || right <= other.column / other.columns + 1e-9 || (other.column + 1) / other.columns <= left + 1e-9
+          const sides = ({ column, wide, columns }: typeof one) => [column / columns, (column + wide) / columns] as const
+          const [[left, right], [begins, ends]] = [sides(one), sides(other)]
+          const isApart = one === other || one.to <= other.from || other.to <= one.from || right <= begins + 1e-9 || ends <= left + 1e-9
           expect(isApart, `${day}: ${JSON.stringify([one, other])}`).toBe(true)
         }
       }
@@ -103,4 +111,54 @@ describe('in words', () => {
     expect(saidOf(entry('14:30', '15:15', { repeats: 'every Thu', changed: true }), TODAY, ['picked up'])).toBe('Review, meeting, Thu 24 Dec 14:30–15:15, every Thu, this day was changed by itself, picked up')
     expect(saidOf(entry(null, null, { id: 'personal:A', title: 'personal:Trip', kind: 'time_block', last_day: '2026-12-26' }), TODAY)).toBe('Trip, time block, Thu 24 Dec to Sat 26 Dec, Personal’s, read-only')
   })
+})
+
+describe('now, and next', () => {
+  const at = (from: string, to: string | null, more: Partial<Entry> = {}) => entry(from, to, { id: from, start: `${more.day ?? TODAY}T${from}+01:00`, end: `${more.last_day ?? more.day ?? TODAY}T${to ?? from}+01:00`, ...more })
+  const said = (now: string, ...entries: Entry[]) => {
+    const { on, next } = nextOf(entries, `${TODAY}T${now}+01:00`)
+    return [on?.at ?? null, next?.at ?? null]
+  }
+
+  it('is what began and has not ended, and what begins after it', () => {
+    const day = [at('09:00', '10:00'), at('10:00', '11:00'), at('17:00', null, { kind: 'deadline' })]
+    expect([said('08:59', ...day), said('09:00', ...day), said('09:59', ...day), said('10:00', ...day), said('11:00', ...day), said('17:00', ...day)]).toEqual([
+      [null, '09:00'], ['09:00', '10:00'], ['09:00', '10:00'], ['10:00', '17:00'], [null, '17:00'], [null, null], // a deadline is a moment
+    ])
+  })
+  it('is the one that began last, of two that are on; one of whole days is not a thing to go to', () => {
+    expect(said('09:30', at('00:00', '12:00'), at('09:15', '10:00'), entry(null, null))).toEqual(['09:15', null])
+  })
+  it('goes by the moment where the clock shows a time twice', () => {
+    const night = [entry('02:30', '02:45', { start: '2027-10-31T02:30+02:00', end: '2027-10-31T02:45+02:00' }), entry('02:15', '02:30', { start: '2027-10-31T02:15+01:00', end: '2027-10-31T02:30+01:00' })]
+    expect(nextOf(night, '2027-10-31T02:35+02:00')).toEqual({ on: night[0], next: night[1] })
+    expect(nextOf(night, '2027-10-31T02:20+01:00')).toEqual({ on: night[1], next: null })
+  })
+})
+
+describe('an hour for a task', () => {
+  const slot = (at: string, until: string, minutes: number) => ({ day: TODAY, at, until, length: '', minutes })
+  const starts = (minutes: number, ...free: ReturnType<typeof slot>[]) => startsIn(free, minutes).map((one) => one.at)
+
+  it('begins where one is free, or each half hour after that while it fits', () => {
+    expect(starts(60, slot('09:15', '10:15', 60), slot('13:00', '15:00', 120))).toEqual(['09:15', '13:00', '13:30', '14:00'])
+    expect(starts(120, slot('09:15', '10:15', 60), slot('13:00', '15:00', 120))).toEqual(['13:00'])
+    expect(starts(60, slot('22:30', '00:00', 90))).toEqual(['22:30', '23:00'])
+  })
+  it('ends in it where the clocks change', () => {
+    expect(starts(60, slot('00:00', '04:00', 300))).toEqual(['00:00', '00:30', '01:00', '01:30', '02:00', '02:30', '03:00']) // an hour comes twice
+    expect(starts(60, slot('00:00', '04:00', 180)).at(-1)).toBe('02:00') // one is missing
+  })
+  it('tells of days that are full for one reason at once', () => {
+    const full = (day: number, why: string) => ({ day: `2026-12-${day}`, why })
+    expect(fullOf([full(21, 'Trip'), full(22, 'Trip'), full(24, 'Trip'), full(25, 'Christmas')])).toEqual([
+      { from: '2026-12-21', to: '2026-12-22', why: 'Trip' }, { from: '2026-12-24', to: '2026-12-24', why: 'Trip' }, { from: '2026-12-25', to: '2026-12-25', why: 'Christmas' },
+    ])
+    expect(fullOf([])).toEqual([])
+  })
+})
+
+it('an address names a day or a month that there is, or nothing', () => {
+  expect([shownIn('2026-12'), shownIn('2026-12-24'), shownIn('2028-02-29')]).toEqual([{ month: '2026-12' }, { day: '2026-12-24' }, { day: '2028-02-29' }])
+  expect(['2026-13', '2026-02-30', '2027-02-29', '2026-1', 'today', '1026-12-24', '9026-12', '2026-12-24T10:00', ' 2026-12'].map(shownIn)).toEqual(Array(9).fill(null))
 })

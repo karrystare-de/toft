@@ -52,10 +52,9 @@ const STEPS: Record<string, [across: number, down: number]> = { ArrowUp: [0, -1]
 function pressed(event: KeyboardEvent, key: string): void {
   const step = STEPS[event.key]
   if (!step || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
-  const to = nextFrom(key, step)
-  if (event.key === 'ArrowUp' && !to) return // out of the month (`rows.ts`)
   event.preventDefault()
   event.stopPropagation()
+  const to = nextFrom(key, step)
   if (to) void toRow(box.value, to)
 }
 /** Down goes on in the same weekday of a later week, and across over the end of a week. */

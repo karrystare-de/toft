@@ -43,6 +43,8 @@ const props = defineProps<{
   id?: string; on?: string | null
   /** What a new one begins with. */
   begins?: Partial<Fields>
+  /** Its reader picked that time. */
+  timed?: boolean
   /** Makes a change of the page, one at a time. */
   change: Change
   /** Shows what there is now on the page. */
@@ -83,14 +85,14 @@ const fixed = computed(() => (!found.value ? null : found.value.removed ? 'It wa
 
 // -- what is typed
 
-const scope = ref<Scope>('one')
+const chosen = ref<Scope>('one')
 /** Why a change can't be of one day: only the whole series has some of it, or no day was opened. */
 const ofAll = computed(() => {
   if (!isSeries.value) return null
   if (!found.value?.on) return 'Open it from a day of a week to change that day alone'
   return 'repeat' in typed.value || 'about' in typed.value ? 'How it repeats and what it is about are of every one' : null
 })
-watch(ofAll, (why) => { if (why) scope.value = 'every' }, { immediate: true, flush: 'sync' })
+const scope = computed<Scope>(() => (ofAll.value ? 'every' : chosen.value))
 const which = computed(() => (isSeries.value ? { on: found.value?.on ?? undefined, ...(scope.value === 'every' ? { every: true } : {}) } : {}))
 /** What a save would send. */
 const typed = computed(() => (opened.value ? paramsOf(form, isNew ? null : opened.value) : {}))
@@ -109,7 +111,7 @@ function show(text: Typing | null): void {
   if (isSeries.value && typeof on === 'string' && on !== found.value?.on && on !== day.value) return void (day.value = on)
   mine = text
   Object.assign(form, text ? withTexts(opened.value, text.texts) : opened.value)
-  if (text) scope.value = every ? 'every' : 'one'
+  if (text) chosen.value = every ? 'every' : 'one'
 }
 watch(() => [draft.text, draft.isKnown, found.value?.on] as const, ([text, isKnown]) => {
   if (isKnown && text !== mine) show(text)
@@ -131,7 +133,7 @@ const sameTexts = (one: Texts, other: Texts) => inOrder(one) === inOrder(other)
 const isOpen = computed(() => (isNew || !!found.value) && (!!fixed.value || draft.isKnown))
 const ofOtherDay = computed(() => !!props.on && !!found.value?.on && found.value.on !== props.on)
 /** A new one was typed before, for another time than the one that was picked now. */
-const ofOtherTime = computed(() => isNew && !!props.begins && !!draft.text && (['day', 'at'] as const).some((name) => props.begins?.[name] !== undefined && draft.text?.texts[name] !== undefined && !typedHere.value && draft.text.texts[name] !== props.begins[name]))
+const ofOtherTime = computed(() => isNew && props.timed && !!draft.text && (['day', 'at'] as const).some((name) => props.begins?.[name] !== undefined && draft.text?.texts[name] !== undefined && !typedHere.value && draft.text.texts[name] !== props.begins[name]))
 
 // -- how the server reads it
 
@@ -256,9 +258,10 @@ const save = () => alone(async () => {
   }
 })
 async function discard(): Promise<void> {
+  const goesOn = ofOtherTime.value // with the time that was picked
   if (!await draft.discard()) return
   if (ofOtherDay.value) day.value = props.on ?? null // that one was asked for
-  else if (!ofOtherTime.value) emit('done')
+  else if (!goesOn) emit('done')
 }
 /** Esc keeps what is typed. The page has a line for that of a new one, and none for this one's. */
 function leave(): void {
@@ -285,6 +288,7 @@ async function copy(): Promise<void> {
   const { value } = command
   if (value && await attempt(() => copyText(`${start.value?.toft ?? 'toft'} ${value}`, 'the command'))) tell('Copied the command.')
 }
+const hasNotes = computed(() => !!found.value && !found.value.removed && (props.level === 'personal' || !isPersonals(found.value)))
 const head = computed(() => (isNew ? 'New entry' : title.value || 'Entry'))
 const own = computed(() => found.value?.days ?? [])
 </script>
@@ -372,26 +376,29 @@ const own = computed(() => found.value?.days ?? [])
       <div v-if="isSeries" class="row entry-scope">
         <span>It repeats {{ found?.repeats }}. Change</span>
         <div class="segments" role="group" aria-label="Which ones">
-          <KeyButton alike look="segment" :current="scope === 'one'" :unavailable="ofAll" @press="scope = 'one'">only {{ theDay }}</KeyButton>
-          <KeyButton alike look="segment" :current="scope === 'every'" @press="scope = 'every'">every one</KeyButton>
+          <KeyButton alike look="segment" :current="scope === 'one'" :unavailable="ofAll" @press="chosen = 'one'">only {{ theDay }}</KeyButton>
+          <KeyButton alike look="segment" :current="scope === 'every'" @press="chosen = 'every'">every one</KeyButton>
         </div>
       </div>
-      <div class="row entry-command">
+      <div v-if="isNew || isTyped" class="row entry-command">
         <code class="grow">{{ command === null ? 'What you typed can’t be one command: it has more than one line, or quotes of both kinds.' : visible(`${start?.toft ?? 'toft'} ${command}`) }}</code>
-        <KeyButton act="copyCall" small :unavailable="command === null ? 'It is no one command' : null" @press="copy">Copy as command</KeyButton>
+        <KeyButton act="copyCall" small :unavailable="command === null ? 'It is no one command' : form.title.trim() ? null : 'Say what it is first'" @press="copy">Copy as command</KeyButton>
       </div>
       <ErrorBox v-if="refused" :issue="refused"><p v-if="refused.code === 'ENTRY_CHANGED'" class="small">The form shows it as it is now, with what you typed. Save it again to keep yours.</p></ErrorBox>
       <WhichOnes v-if="removing" over :title="`Remove ${title ? quoted(found!) : 'it'}?`" :only="`Only ${theDay}`" keep="Keep it" danger @keep="removing = false" @pick="take">It repeats {{ found?.repeats }}.</WhichOnes>
     </div>
 
-    <p v-if="found?.join" class="small entry-join">It is joined at <code>{{ visible(found.join) }}</code></p>
+    <div v-if="found?.join || hasNotes" class="row">
+      <span class="grow small entry-join"><template v-if="found?.join">It is joined at <code>{{ visible(found.join) }}</code></template></span>
+      <KeyButton v-if="found?.join" act="join" @press="emit('join', found.join)">Join</KeyButton>
+      <KeyButton v-if="found && hasNotes" act="intoNotes" :unavailable="found.document ? null : fixed" @press="emit('notes', found)">{{ found.document ? 'Open its notes' : 'Make notes' }}</KeyButton>
+    </div>
     <div class="row">
       <KeyButton v-if="found && !fixed" act="remove" look="danger" :unavailable="making" @press="isSeries && found.on ? (removing = true) : take(isSeries ? 'every' : null)">Remove</KeyButton>
-      <span class="grow muted small"><template v-if="isOpen && !fixed"><KeptLine v-if="draft.keeper && draft.text" :state="draft.keeper.state" esc /><template v-else>Esc keeps what you typed, and closes this.</template></template></span>
+      <span class="grow muted small entry-kept"><template v-if="isOpen && !fixed"><KeptLine v-if="draft.keeper && draft.text" :state="draft.keeper.state" esc /><template v-else>Esc keeps what you typed, and closes this.</template></template></span>
       <KeyButton v-if="draft.text && isOpen && !fixed" act="discard" @press="discard">Discard</KeyButton>
-      <KeyButton v-if="found?.join" act="join" @press="emit('join', found.join)">Join</KeyButton>
-      <KeyButton v-if="found && !found.removed && (level === 'personal' || !isPersonals(found))" act="intoNotes" :unavailable="found.document ? null : fixed" @press="emit('notes', found)">{{ found.document ? 'Open its notes' : 'Make notes' }}</KeyButton>
-      <KeyButton act="cancel" @press="leave">Close</KeyButton>
+      <KeyButton v-if="picking" alike @press="leave">Close</KeyButton>
+      <KeyButton v-else act="cancel" @press="leave">Close</KeyButton>
       <KeyButton v-if="isOpen && !fixed" act="doIt" look="main" :unavailable="cannot" @press="save">{{ isNew ? 'Add it' : 'Save' }}</KeyButton>
     </div>
   </FormBox>

@@ -59,8 +59,9 @@ export interface Part {
   /** It began on a day before, or goes on after this one. */
   more: boolean
   goesOn: boolean
-  /** Its column of those that the ones beside it take. */
+  /** Its column of those that the ones beside it take, and how many it has: those after it that are free. */
   column: number
+  wide: number
   columns: number
 }
 /** What is on at some hour of `day`, each in a column of its own while they overlap. */
@@ -70,13 +71,16 @@ export function partsOf(entries: readonly Entry[], day: string): Part[] {
     const ends = one.until === null ? from : one.last_day > day || one.until === '00:00' ? DAY : minutesOf(one.until)
     // where the clocks go back it may end at the time it began at, or before that
     const to = Math.min(DAY, Math.max(ends, ends > from ? 0 : from + (one.minutes ?? 0), from + LOW))
-    return { one, from: Math.min(from, DAY - LOW), to, more: one.day < day, goesOn: one.last_day > day, column: 0, columns: 1 }
+    return { one, from: Math.min(from, DAY - LOW), to, more: one.day < day, goesOn: one.last_day > day, column: 0, wide: 1, columns: 1 }
   }).sort((a, b) => a.from - b.from || b.to - a.to)
   let together: Part[] = []
   let until = 0
   const settle = () => {
     const columns = Math.max(0, ...together.map((part) => part.column)) + 1
-    for (const part of together) part.columns = columns
+    for (const part of together) {
+      const beside = together.filter((other) => other.column > part.column && other.from < part.to && part.from < other.to)
+      Object.assign(part, { columns, wide: Math.min(columns, ...beside.map((other) => other.column)) - part.column })
+    }
     together = []
   }
   for (const part of parts) {
@@ -169,8 +173,10 @@ export function nextOf(entries: readonly Entry[], now: string): { on: Entry | nu
 export interface Start { day: string; at: string }
 const HALF = 30 // minutes from one start to the next
 /** Where `minutes` fit in what is free: at the beginning of each, and every half hour after it. */
-export const startsIn = (free: readonly Slot[], minutes: number): Start[] => free.flatMap((slot) =>
-  Array.from({ length: Math.max(0, Math.floor((slot.minutes - minutes) / HALF) + 1) }, (_, at) => ({ day: slot.day, at: timeOf(minutesOf(slot.at) + at * HALF) })))
+export const startsIn = (free: readonly Slot[], minutes: number): Start[] => free.flatMap((slot) => {
+  const room = Math.min(slot.minutes, (minutesOf(slot.until) || DAY) - minutesOf(slot.at)) // a clock that changes in it shows more, or less
+  return Array.from({ length: Math.max(0, Math.floor((room - minutes) / HALF) + 1) }, (_, at) => ({ day: slot.day, at: timeOf(minutesOf(slot.at) + at * HALF) }))
+})
 /** Days that are full one after the other for the same reason, as one line. */
 export function fullOf(full: readonly { day: string; why: string }[]): { from: string; to: string; why: string }[] {
   const lines: { from: string; to: string; why: string }[] = []
