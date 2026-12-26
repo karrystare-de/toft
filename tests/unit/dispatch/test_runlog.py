@@ -309,3 +309,15 @@ def test_what_was_written_before_an_error_is_shown(monkeypatch):
         print("half", SECRET, end="")
         raise KeyboardInterrupt
     assert (out.getvalue(), err.getvalue()) == ("", "half <redacted>")
+
+
+def test_what_a_planned_call_is_given_is_a_secret_until_it_is_said_to_be_none():
+    """Also when the call's scrubber was made before that; never what the call was given itself."""
+    call = Capture(100)
+    call.add_planned(["sales", "north", "east"])
+    call.add_params(["north"])
+    text = "sales in north and east"
+    assert call.scrubber.scrub(text) == "<redacted> in <redacted> and <redacted>"
+    call.mark_open(["sales", "north"])
+    assert call.scrubber.scrub(text) == "sales in <redacted> and <redacted>"
+    assert call.secrets == {"north", "east"}

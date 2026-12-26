@@ -164,7 +164,7 @@ class KitOperation(Handler):
         if dry_run:
             return self._not_run(asked, {"would_write": []})
         with own_temp(self.context, request, purpose="kit") as temp:
-            outcome = self._run(asked, request, temp.folder, job=job)
+            outcome = self._run(asked, request, temp.folder)
         return dataclasses.replace(outcome, warnings=(*outcome.warnings, *temp.left))
 
     def _not_run(self, asked: Asked, report: dict[str, Any]) -> Outcome:
@@ -178,7 +178,7 @@ class KitOperation(Handler):
         report = {"said": words.said(exc), "classification": asked.level}
         return Outcome(Status.FAILED, report=report, errors=(Issue.from_error(asked.failure(exc)),))
 
-    def _run(self, asked: Asked, request: Request, temp: ScopedPath, *, job: bool) -> Outcome:
+    def _run(self, asked: Asked, request: Request, temp: ScopedPath) -> Outcome:
         """Run the kit in the call's temp scope, and move what it wrote into place. An error it
         raised with findings is a partial result: they are shown, and what it wrote before is
         kept. One without is a failure, and nothing it wrote is."""
@@ -216,7 +216,7 @@ class KitOperation(Handler):
             words.path(out, asked.target.label())
             moved = placing.move(
                 asked.target, outputs, work, written, self.context,
-                inputs.asked_by(self.context), job=job,
+                inputs.asked_by(self.context), request,
             )  # fmt: skip
             for own, name in moved.names.items():
                 words.path(out / own, asked.target.label(name))
