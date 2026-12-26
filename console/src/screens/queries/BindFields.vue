@@ -4,6 +4,7 @@
 import { ref, useId, watch } from 'vue'
 import type { Issue } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import { plus } from '../../days'
 import { midnight } from '../../time'
 import { type BindKind, isGiven, KINDS, NOT_GIVEN, type Sent, sent, type Typed } from './binds'
@@ -69,6 +70,6 @@ defineExpose({ given })
         <KeyButton v-for="[day, away] in DAYS" :key="day" alike small @press="typed[name].value = plus(midnight(), away)">{{ day }}</KeyButton>
       </template>
     </span>
-    <span v-if="problem(name)" :id="`${id}-${name}-why`" class="problem">{{ problem(name)?.message }}. {{ problem(name)?.hint }}</span>
+    <span v-if="problem(name)" :id="`${id}-${name}-why`" class="problem"><SaidWords :text="problem(name)?.message ?? ''" />. <SaidWords :text="problem(name)?.hint ?? ''" /></span>
   </div>
 </template>

@@ -12,6 +12,7 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import type { Act } from '../../acts'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import { followLost } from '../../focus'
 import NeighboursGraph from '../../graph/NeighboursGraph.vue'
@@ -144,7 +145,7 @@ const size = computed(() => {
       <span v-else class="mono">{{ visible(props.id) }}</span>
     </div>
     <EmptyState v-if="gone" title="This document is not here any more">
-      <span>It was deleted for good, or it is of another level. {{ visible(gone.hint ?? '') }}</span>
+      <span>It was deleted for good, or it is of another level. <SaidWords :text="gone.hint ?? ''" /></span>
       <RouterLink class="button" :to="pageIn(level, 'knowledge')">See the documents of {{ name }}</RouterLink>
     </EmptyState>
     <ErrorBox v-else-if="failure && keeper?.state.phase !== 'failing'" :issue="failure" />

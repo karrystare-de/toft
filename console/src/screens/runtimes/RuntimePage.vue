@@ -7,6 +7,7 @@ import { get, inLevel } from '../../api'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import WarningList from '../../components/WarningList.vue'
 import { notActive, pageIn, withQuery } from '../../levels'
@@ -109,7 +110,7 @@ const NAMES: Record<string, string> = { ready: '', building: 'is-building', brok
   <section class="page">
     <div class="crumbs"><RouterLink :to="pageIn(level, 'runtimes')">Runtimes</RouterLink><span>›</span><span class="mono">{{ visible(name) }}</span></div>
     <EmptyState v-if="gone" title="This runtime is not here">
-      <span>{{ visible(gone.message) }}. It may have been removed, or be of another level.</span>
+      <span><SaidWords :text="gone.message" />. It may have been removed, or be of another level.</span>
       <RouterLink class="button" :to="pageIn(level, 'runtimes')">See the runtimes</RouterLink>
     </EmptyState>
     <ErrorBox v-else-if="failure" :issue="failure" />

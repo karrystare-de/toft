@@ -28,6 +28,8 @@ a { color: var(--accent); }
 a:hover { color: var(--accent-dark); }
 code, .mono { font-family: var(--mono); font-size: 12px; }
 code { overflow-wrap: anywhere; }
+code.said { padding: 0 3px; border-radius: 3px; background: rgb(127 127 127 / 16%); }
+.tick { font-size: 0; } /* only a copy of the text has it */
 .muted { color: var(--muted); font-weight: 400; }
 .small { font-size: 12px; }
 .strong { font-weight: 500; }
@@ -109,7 +111,8 @@ header { position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; 
 .button.bare { height: auto; padding: 0 2px; border: 0; background: none; color: #6a6c72; }
 .button.icon.small { width: 24px; height: 24px; padding: 0; }
 .button.icon[aria-pressed=true] { background: #e3e9fb; color: var(--accent-dark); }
-.button.link { height: auto; padding: 0; border: 0; background: none; color: #9db8ff; font-weight: 600; }
+.button.link { height: auto; padding: 0; border: 0; background: none; color: var(--accent); font-weight: 600; }
+.notice .button.link { color: #9db8ff; } /* that is dark */
 .button.link:hover { text-decoration: underline; }
 .button[aria-disabled=true] { color: #6f7177; background: var(--soft); cursor: default; }
 .button .focused, .button .in-row { display: none; position: absolute; right: 0; bottom: calc(100% - 5px); z-index: 30; pointer-events: none; } /* over it: the row stays as it is when a press takes the focus */
@@ -222,10 +225,11 @@ td a { color: var(--ink); text-decoration: none; }
 td a:hover { color: var(--accent); text-decoration: underline; }
 td { color: var(--ink-2); overflow-wrap: anywhere; }
 .runs { min-width: 760px; table-layout: fixed; }
-.runs th:nth-child(1) { width: 12%; }
-.runs th:nth-child(2) { width: 27%; }
-.runs th:nth-child(3), .runs th:nth-child(4) { width: 10%; }
-.runs th:nth-child(5) { width: 13%; }
+.runs th:nth-child(1) { width: 11%; }
+.runs th:nth-child(2) { width: 32%; }
+.runs th:nth-child(3) { width: 10%; }
+.runs th:nth-child(4) { width: 9%; }
+.runs th:nth-child(5) { width: 12%; }
 .runs th:nth-child(7) { width: 17%; }
 .runs th:nth-child(6) { width: 11%; }
 .artifacts { min-width: 940px; table-layout: fixed; }
@@ -1016,6 +1020,7 @@ label.stack { gap: 4px; font-size: 12px; color: var(--ink-2); }
 .notice.failed { border-left: 4px solid #f97066; }
 .notice-hint { color: #c9cbd1; }
 
+.broken-rule { margin: 0; font-size: 13px; scroll-margin-top: calc(var(--header, 55px) + 14px); }
 /* a log */
 .log-card { padding: 0; gap: 0; overflow: clip; }
 .log-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line-soft); }
@@ -1023,6 +1028,11 @@ label.stack { gap: 4px; font-size: 12px; color: var(--ink-2); }
 .log { min-height: 120px; max-height: 62vh; padding: 10px 14px; overflow: auto; background: #17181b; color: #d9dadd; font: 12px/1.65 var(--mono); }
 .log:focus-visible { outline-offset: -2px; }
 .log pre { margin: 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; content-visibility: auto; }
+.log:has(.log-hit) pre { content-visibility: visible; } /* a part that is not drawn has no height, and the line no place to go to */
+.log-find { padding: 8px 12px; border-bottom: 1px solid var(--line-soft); }
+.log-find + .error { padding: 10px 12px; }
+.log-hit { background: #34363c; box-shadow: 0 0 0 2px #34363c; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.log mark { background: #ffd24d; color: #17181b; }
 .log-note { color: #f0b56a; }
 .log a { color: #9db8ff; }
 /* the library */

@@ -9,6 +9,7 @@ import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
@@ -106,7 +107,7 @@ const barsSaid = (line: Line) => before(line).map(({ started_at: moment, status 
         <div class="row">
           <div class="stack grow">
             <span><b><span class="mono">{{ visible(bad.name) }}</span> failed <span :title="wholeMoment(bad.last.started_at)">{{ startedAt(bad.last.started_at) }}</span></b> <template v-if="bad.last.failed">in step <span class="mono">{{ visible(bad.last.failed) }}</span></template><template v-else>{{ whereOf(bad.last) }}</template></span>
-            <span v-if="bad.last.error">{{ visible(bad.last.error.message) }}</span>
+            <span v-if="bad.last.error"><SaidWords :text="bad.last.error.message" /></span>
             <b v-if="bad.last.writes.length">Already written: {{ visible(bad.last.writes.map(versionOf).join(', ')) }}</b>
           </div>
           <KeyButton act="openBad" look="main" @press="router.push(at(bad))">See what happened</KeyButton>

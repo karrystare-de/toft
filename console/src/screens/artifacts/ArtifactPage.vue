@@ -11,6 +11,7 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import TypedForGone from '../../components/TypedForGone.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import GraphCard from '../../graph/GraphCard.vue'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
@@ -129,7 +130,7 @@ const facts = computed(() => {
       <span v-else class="mono">{{ visible(id) }}</span>
     </div>
     <EmptyState v-if="gone" title="This artifact is not here any more">
-      <span>It was deleted by what made it, or it is of another level. {{ visible(gone.hint ?? '') }}</span>
+      <span>It was deleted by what made it, or it is of another level. <SaidWords :text="gone.hint ?? ''" /></span>
       <span class="row">
         <TypedForGone :place="describing(level, id, page?.artifact.name)" />
         <RouterLink class="button" :to="pageIn(level, 'artifacts')">See the artifacts of {{ name }}</RouterLink>

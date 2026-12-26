@@ -25,6 +25,7 @@ from toft.console.screens.fields import (
 )
 from toft.console.screens.production import weighed
 from toft.console.screens.uses import before
+from toft.console.screens.verdicts import broken_of
 from toft.console.starts import Started, can_cancel, progress_of
 from toft.contracts import ExecutionResult, Issue
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
@@ -335,6 +336,7 @@ def started(asked: Asked) -> Report:
             "status": call.status,
             "report": {},
             "cut": {},
+            "broken": [],
             "errors": [error_said(call.failure, ())],
         }
     if call.result is not None:
@@ -405,12 +407,17 @@ def _so_far(asked: Asked, call: Started) -> Report:
 
 
 def answer(result: ExecutionResult, fields: Sequence[FieldInfo]) -> Report:
-    """A result as its form shows it."""
-    report, cut = report_shown(result.own_report())
+    """A result as its form shows it; `broken`: the rules that rows break, with some of them."""
+    own = result.own_report()
+    if "verdicts" in own:  # before a cell is cut: a piece of a secret is not known by its shape
+        own = {**own, "verdicts": redacted(own["verdicts"])}
+    broken, told = broken_of(own)
+    report, cut = report_shown(told)
     return {
         "status": result.status,
         "report": report,
         "cut": cut,
+        "broken": broken,
         "errors": [error_said(e, fields) for e in result.errors],
     }
 

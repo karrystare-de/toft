@@ -3,6 +3,7 @@
 import { computed, ref, useId, useTemplateRef } from 'vue'
 import KeyButton from '../../components/KeyButton.vue'
 import NameOptions from '../../components/NameOptions.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import { visible } from '../../text'
 import { type Dropped, type Field, isMany, type Problem, type Value } from './form'
 import HiddenInput from './HiddenInput.vue'
@@ -113,7 +114,7 @@ const describedBy = computed(() => [`${id}-help`, ...(props.problem ? [`${id}-pr
         </label>
       </template>
       <div v-if="problem" :id="`${id}-problem`" class="problem" role="alert">
-        {{ visible([problem.message, problem.hint].filter(Boolean).join('. ')) }}
+        <SaidWords :text="[problem.message, problem.hint].filter(Boolean).join('. ')" />{{ ' ' }}
         <KeyButton v-if="field.required && field.kind === 'text' && !field.secret && value === ''" alike small @press="value = EMPTY">Give an empty text</KeyButton>
       </div>
       <div :id="`${id}-help`" class="muted small">

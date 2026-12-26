@@ -2,6 +2,7 @@
 // How the run that is shown went: in a sentence, with why it failed and how to mend it, and what it
 // wrote before that.
 import { RouterLink } from 'vue-router'
+import { areBelow, besidesReport } from '../../brokenrows'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import StatusPill from '../../components/StatusPill.vue'
@@ -17,8 +18,10 @@ defineProps<{
   opens: boolean
   /** Whether a dry run can be made here. */
   runs: boolean
+  /** How many rules rows break that this page has. */
+  broken: number
 }>()
-const emit = defineEmits<{ open: []; more: [] }>()
+const emit = defineEmits<{ open: []; more: []; rows: [] }>()
 </script>
 
 <template>
@@ -34,11 +37,12 @@ const emit = defineEmits<{ open: []; more: [] }>()
       </span>
       <KeyButton v-if="opens" act="openRun" small @press="emit('open')">Open the run</KeyButton>
     </div>
-    <ErrorBox v-for="(issue, at) in told.errors" :key="at" :issue="issue" />
+    <ErrorBox v-for="(issue, at) in told.errors" :key="at" :issue="besidesReport(issue)" />
+    <p v-if="broken" class="small"><KeyButton alike look="link" @press="emit('rows')">{{ areBelow({ length: broken }) }}</KeyButton></p>
     <p v-if="told.rowsLost" class="small">
       Run history keeps no rows, so those that broke the rule are not here.
       <KeyButton v-if="runs" alike small @press="emit('more')">Dry run to see them</KeyButton>
     </p>
-    <WarningList :warnings="told.warnings" />
+    <WarningList :warnings="told.warnings.map(besidesReport)" />
   </section>
 </template>

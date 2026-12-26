@@ -12,6 +12,7 @@ import { askAgain } from '../poll'
 import { visible } from '../text'
 import { undoNow } from '../undoing'
 import KeyButton from './KeyButton.vue'
+import SaidWords from './SaidWords.vue'
 import WarningList from './WarningList.vue'
 
 /** The level the page is in; null in Global. */
@@ -99,8 +100,8 @@ onBeforeUnmount(() => { for (const what of WHEN) document.removeEventListener(wh
     <div ref="box" class="notice-place" :class="{ up }" @focusin="entered" @focusout="gone">
       <div v-if="notice" class="notice" :class="{ failed: notice.failed }" role="group" aria-label="Notice" @mouseenter="hold('mouse', true)" @mouseleave="hold('mouse', false)">
         <span class="notice-said">
-          {{ visible(words?.text ?? '') }}
-          <span v-if="words?.hint" class="notice-hint">{{ visible(words.hint) }}</span>
+          <SaidWords :text="words?.text ?? ''" />{{ ' ' }}
+          <span v-if="words?.hint" class="notice-hint"><SaidWords :text="words.hint" /></span>
           <WarningList :warnings="words?.warnings ?? []" />
         </span>
         <KeyButton v-if="notice.act" act="noticeAct" look="link" @press="actNow">{{ notice.act.label }}</KeyButton>
