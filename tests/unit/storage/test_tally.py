@@ -36,7 +36,7 @@ def test_what_the_scopes_take_is_read_when_asked_for(d, files):
         (files / scope / "a.bin").write_bytes(b"x" * 1000)
     held = told(d, sizes=True)
     each = {name: size_of(d, name) for name in ("files", "sales")}
-    assert held["bytes"] == sum(each.values()) > 2000 and held["unread"] == 0
+    assert held["bytes"] == sum(each.values()) > 2000 and held["unread_folders"] == 0
     assert held["lake_bytes"] == each["sales"]
 
 
@@ -49,4 +49,4 @@ def test_a_scope_that_cannot_be_read_costs_its_own_bytes_alone(d, files, link):
     link(files / "linked", files.parent / "outside")
     held = told(d, sizes=True)
     assert held["bytes"] == size_of(d, "files")
-    assert held["unread"] == 2
+    assert held["unread_folders"] == 2
