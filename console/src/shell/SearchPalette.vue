@@ -1,11 +1,13 @@
 <script setup lang="ts">
-// Ctrl+K: any artifact by part of its name, any document by its text, any operation, any screen, any
-// level, from the keyboard alone.
+// Ctrl+K: any artifact by part of its name, any document by its text, a query by its SQL, a task by its
+// description, a table by a column, any operation, any screen, any level, from the keyboard alone. It begins
+// things in plain words (`begins.ts`), does what the page under it can, and ends with a new note.
 // In Global it says how many match in each level, never which.
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { countMatches, useAcross } from '../across'
 import { ACTS } from '../acts'
 import { type Failure, failureOf, get, inLevel, once } from '../api'
+import { beginsLike, newNote, noteHint } from '../begins'
 import ErrorBox from '../components/ErrorBox.vue'
 import KeyButton from '../components/KeyButton.vue'
 import KeyHint from '../components/KeyHint.vue'
@@ -13,11 +15,12 @@ import MarkedText from '../components/MarkedText.vue'
 import ShapeIcon from '../components/ShapeIcon.vue'
 import WarningList from '../components/WarningList.vue'
 import { levelsLike, screensLike, type Way } from '../goto'
-import { useKey, useOwnKeys, usePartKeys } from '../keys'
+import { type PageAct, pageActs, shownKeys, useKey, useOwnKeys, usePartKeys, type Wanted } from '../keys'
 import { labelOf, pageIn, start } from '../levels'
 import { lookingFor, type Place } from '../looking'
-import { marked, type Piece, piecesOf, wordsOf } from '../marks'
+import { bare, holds, marked, type Piece, piecesOf, wordsOf } from '../marks'
 import { closeBox, openOver } from '../modal'
+import { useSecond } from '../moment'
 import { usePicker } from '../picker'
 import { usePoll } from '../poll'
 import { visible } from '../text'
@@ -25,20 +28,33 @@ import { isToldBy, openIn, opensInPersonal } from '../screens/artifacts/address'
 import type { Hits, Saved } from '../screens/artifacts/shapes'
 import { tellVisit } from '../screens/artifacts/visit'
 import { placeOfView } from '../screens/artifacts/views'
+import { besidesOf, FROM, headOf, howFar, inWords, isOnlyName, keyOf, lineOf, placeOfHit, toldOf, useClosest, useDeeper, useStanding } from '../screens/search/deeper'
 import { askOperations, lookedFor, matching, onlyOperations, type Operation } from '../screens/search/operations'
 
-const props = defineProps<{ level: string | null }>()
+/** `aside`: it was opened from the page beside. */
+const props = defineProps<{ level: string | null; aside?: boolean }>()
 type Where = 'here' | 'tab' | 'beside'
-const emit = defineEmits<{ close: []; keys: []; open: [place: Place, where: Where] }>()
+const emit = defineEmits<{ close: []; keys: []; do: [does: () => void]; open: [place: Place, where: Where, press?: Wanted] }>()
 
 const PAUSE = 80 // ms without typing, before the artifacts are asked for
 const MOST = 8 // artifacts, and operations beside them
-/** One with no `to` is the sheet of keys. `used`: an artifact whose page does not say itself that it was
- * opened, by its id. */
-interface Pick extends Omit<Way, 'to'> { under?: Piece[]; to?: Place; used?: string }
-interface Group { name: string; picks: Pick[]; old?: boolean }
+const FEW = 4 // of each that is looked into deeper
+const STOOD = 250 // ms without typing, before anything is looked into deeper: nobody waits for what they type on from
+const GRACE = 300 // ms for those to answer, before they show as they come
+const LONG = 1000 // ms that the names may take, before the rest is looked for all the same
+const LETTERS = 500 // that the field takes: the server looks for no longer text
+const AGAIN = 250 // ms between two looks at what else the page can do, as it may still be loading
+const SEEN = 300 // ms in which nobody can have seen that another line stands there now
+/** One with no `to` is the sheet of keys, or what the page can do (`act`). `used`: an artifact whose page
+ * does not say itself that it was opened, by its id. `press`: what is pressed on the page that opens.
+ * `begin`: what it does right here, over the page. `why`: it can't be picked now. */
+interface Pick extends Omit<Way, 'to'> { under?: Piece[]; to?: Place; used?: string; quiet?: boolean; act?: PageAct; press?: Wanted; begin?: () => void; why?: string | null }
+interface Group { name: string; picks: Pick[]; old?: boolean; besides?: string }
 
+const here = shallowRef(pageActs()) // before this is over the page
 useOwnKeys(true)
+let isTaken = false // by an Enter or a click, which may come twice
+useSecond({ isBy: () => isTaken })
 const box = useTemplateRef('box')
 const field = useTemplateRef('field')
 const before = document.activeElement // it has the focus again when nothing is picked
@@ -55,6 +71,18 @@ onBeforeUnmount(() => {
 const typed = ref('')
 const looked = computed(() => lookedFor(typed.value))
 const words = computed(() => wordsOf(looked.value))
+/** As the server looks for them in a name. */
+const inNames = computed(() => words.value.map(bare))
+/** What came to the page since stands under what it had: while nothing is typed that is the end of the list,
+ * and with another letter the list is another. The page beside has no keys while the focus is in here. */
+function takeLater(): void {
+  if (props.aside) return
+  const more = pageActs(true).filter(({ act }) => !here.value.some((one) => one.act === act))
+  if (more.length) here.value = [...here.value, ...more]
+}
+watch(typed, takeLater, { flush: 'sync' })
+const looks = window.setInterval(() => { if (!typed.value) takeLater() }, AGAIN)
+onBeforeUnmount(() => clearInterval(looks))
 /** The text the artifacts are asked for; '' for none. */
 const wanted = computed(() => (props.level === null || onlyOperations(typed.value) ? '' : looked.value))
 
@@ -104,7 +132,23 @@ const old = computed(() => !!wanted.value && found.value.of !== wanted.value)
 /** Whether something is still to come. Nothing is marked by itself before all is there: what
  * comes first in the list is what Enter opens, and an artifact may come above what is shown. */
 const waiting = computed(() => old.value || !(listed.value || notListed.value))
-const warnings = computed(() => once([...listWarnings.value, ...foundWarnings.value]))
+
+// what says it elsewhere comes after the names, and under everything else
+const deep = ref('')
+let stood = 0 // when a letter was typed last
+let later: number | undefined
+watch(wanted, () => { stood = performance.now() }, { flush: 'sync' })
+watch([wanted, old], ([text, still]) => {
+  clearTimeout(later)
+  if (deep.value !== text) deep.value = ''
+  if (text.length > 1 && !deep.value) later = window.setTimeout(() => { deep.value = text }, Math.max(0, stood + (still ? LONG : STOOD) - performance.now()))
+}, { flush: 'sync' })
+onBeforeUnmount(() => clearTimeout(later))
+const deeper = useDeeper(() => props.level, () => (deep.value ? { text: deep.value, limit: FEW } : null), () => props.level !== null && !typed.value)
+const { standing, isLate } = useStanding(deeper, GRACE)
+const seeking = computed(() => wanted.value.length > 1 && !FROM.every(deeper.isWhole))
+
+const warnings = computed(() => once([...listWarnings.value, ...foundWarnings.value, ...deeper.failures.value]))
 const failure = computed(() => (old.value ? null : found.value.failure) ?? notListed.value)
 
 // Global: how many match in each level
@@ -117,7 +161,7 @@ const counts = useAcross(
 const KEYS_LIKE = 'keys of this page, keyboard, shortcuts, help, f1'
 const plain = (text: string): Piece[] => [{ text, hit: false }]
 const artifactPick = (group: string, one: { id: string; name: string; type: string; status: string; kind: string | null }): Pick => ({
-  key: `${group} ${one.id}`, label: marked(one.name, words.value),
+  key: `${group} ${one.id}`, label: marked(one.name, inNames.value),
   hint: [one.kind ?? one.type, one.status === 'active' ? '' : one.status, opensInPersonal(props.level, one) ? 'opens in Personal' : ''].filter(Boolean).join(' · '),
   to: openIn(props.level, one), used: isToldBy(props.level, one) ? one.id : undefined,
 })
@@ -126,10 +170,55 @@ const operationPick = ({ name, help, in: runsIn }: Operation): Pick => ({
   hint: runsIn === 'runtime' ? 'starts a job' : 'operation', to: pageIn(props.level, 'commands', name),
 })
 
+// nothing at all: one or two that are called nearly so. Only the arrows mark one of these: nobody typed it
+const isNothing = computed(() => !!looked.value && !waiting.value && !seeking.value && !there.value.length)
+const { close, isAsking } = useClosest(() => props.level, () => (isNothing.value ? wanted.value : ''))
+const LATER = [...FROM, 'close'] // the groups that come after the others
+let moved = 0 // when one of them came to stand where something else was before
+watch([standing, close], () => { moved = performance.now() })
+const groups = computed<Group[]>(() => (close.value.length
+  ? [{ name: 'Called nearly so', picks: close.value.map((hit) => ({ ...artifactPick('close', hit), quiet: true })) }]
+  : there.value))
+/** What is slow, in words: said once the others had their time, or while nothing else is there. */
+const stillIn = computed(() => (!seeking.value || waiting.value || (!isLate.value && shown.value.length) ? '' : inWords(FROM.filter((from) => !deeper.isWhole(from)))))
+/** What is said elsewhere, but for what was found by its name: that is one line. */
+function deepGroups(level: string): Group[] {
+  const named = new Set(found.value.hits.map(({ id }) => id))
+  return standing.value.map((one) => ({
+    name: headOf(one), besides: besidesOf(one, deeper.told.columns.value),
+    picks: one.hits.filter(({ id }) => id === null || !named.has(id)).slice(0, FEW).map((hit) => {
+      const line = lineOf(hit, words.value)
+      return {
+        key: `${one.from} ${keyOf(hit)}`, label: marked(hit.name, inNames.value), under: isOnlyName(hit.name, line) ? undefined : line,
+        hint: [HINTS[one.from], howFar(hit)].filter(Boolean).join(' · '), to: placeOfHit(level, hit), used: toldOf(level, hit),
+      }
+    }),
+  }))
+}
+const HINTS = { sql: 'query', tasks: 'task', columns: 'table' }
+
+const some = computed(() => (props.level === null ? [] : matching(operations.value, words.value)))
+const begins = computed(() => (onlyOperations(typed.value) ? [] : beginsLike(words.value, props.level)).map(({ name, why, ...one }) => ({
+  ...one, key: `begin ${name}`, label: marked(name, words.value), why, under: why ? plain(why) : undefined,
+})))
+/** What the page can do, but for what is begun above: all of it while nothing is typed, when only the
+ * arrows mark one. */
+const actPicks = computed<Pick[]>(() => (onlyOperations(typed.value) ? [] : here.value.filter(({ act, does }) => holds(does, words.value)
+  && !begins.value.some(({ press }) => press?.act === act && press.does === does))).map((act) => ({
+  key: `act ${act.act} ${act.does}`, label: marked(act.does, words.value), act, quiet: !looked.value,
+  hint: [act.goes ? 'goes to its button' : '', shownKeys(ACTS[act.act]).join('+')].filter(Boolean).join(' · '),
+})))
+/** Those that are called just what was typed: they come before an operation that only has the word. */
+const calledSo = computed(() => (some.value.length ? actPicks.value.filter(({ act }) => !!act && !!looked.value && wordsOf(act.does).map(bare).join(' ') === inNames.value.join(' ')) : []))
 const screens = computed(() => screensLike(onlyOperations(typed.value) ? '' : looked.value, props.level))
-const groups = computed<Group[]>(() => {
+/** What there is, but for what is only called nearly so. */
+const there = computed<Group[]>(() => {
   const all: Group[] = [{ name: 'Go to', picks: screens.value.first }]
   const { level } = props
+  // before the operations when Enter opens a screen anyway, when its thing is named, or it is called so and none
+  // of them is: who types an operation's name gets that
+  const doIt = { name: 'Do it', picks: begins.value }
+  const isBefore = screens.value.first.length > 0 || begins.value.some(({ isNamed }) => isNamed) || begins.value.some(({ isCalled }) => isCalled) && !some.value.some(({ name }) => holds(name, [words.value.join(' ')]))
   if (level !== null && !looked.value && !onlyOperations(typed.value)) {
     const { views, pins, recent } = saved.value
     all.push({
@@ -150,14 +239,12 @@ const groups = computed<Group[]>(() => {
       picks: found.value.hits.map((hit) => {
         const pick = artifactPick('artifact', hit)
         const under = piecesOf(hit.snippet)
-        const said = under.map(({ text }) => text).join('')
-        return {
-          ...pick,
-          under: said === hit.name || `personal:${said}` === hit.name ? undefined : under,
-        }
+        return { ...pick, under: isOnlyName(hit.name, under) ? undefined : under }
       }),
     })
   }
+  if (isBefore) all.push(doIt)
+  all.push({ name: 'On this page', picks: calledSo.value })
   if (level === null) {
     all.push({
       name: 'Levels',
@@ -169,38 +256,55 @@ const groups = computed<Group[]>(() => {
       })),
     })
   } else if (looked.value || onlyOperations(typed.value)) {
-    const some = matching(operations.value, words.value)
-    all.push({ name: 'Operations', picks: (onlyOperations(typed.value) ? some : some.slice(0, MOST)).map(operationPick) })
+    all.push({ name: 'Operations', picks: (onlyOperations(typed.value) ? some.value : some.value.slice(0, MOST)).map(operationPick) })
   }
+  if (!isBefore) all.push(doIt)
   if (looked.value && !onlyOperations(typed.value)) {
     all.push({ name: 'Another level', picks: levelsLike(words.value, level) })
     all.push({ name: 'Screens', picks: screens.value.others })
     if (words.value.every((word) => KEYS_LIKE.includes(word))) {
-      all.push({ name: 'Do it', picks: [{ key: 'keys', label: marked('Keys of this page', words.value), hint: ACTS.keys }] })
+      all.push({ name: 'Keys', picks: [{ key: 'keys', label: marked('Keys of this page', words.value), hint: ACTS.keys }] })
     }
   }
+  all.push({ name: 'On this page', picks: actPicks.value.filter((pick) => !calledSo.value.includes(pick)) })
+  if (level !== null) all.push(...deepGroups(level))
   return all.filter(({ name, picks }) => picks.length || (name === 'Artifacts' && old.value))
 })
-const picks = computed(() => groups.value.flatMap((group) => (group.old ? [] : group.picks)))
+/** The last line, whatever else there is. */
+const note = computed<Pick>(() => {
+  const text = typed.value.trim()
+  const under = typed.value.length < LETTERS ? undefined : plain(`Its first ${LETTERS} letters: this field takes no more, so paste a longer text there`)
+  return { key: 'new note', label: plain(text ? `New note: “${text}”` : 'New note'), under, hint: noteHint(props.level), quiet: true, ...newNote(text, props.level) }
+})
+const shown = computed(() => groups.value.flatMap((group) => (group.old ? [] : group.picks)))
+const picks = computed(() => [...shown.value, note.value].filter(({ why }) => !why))
 // nothing comes above a screen that starts with what is typed, so that one needs no waiting for
-const { id, chosen, active, optionId, move } = usePicker(() => picks.value, () => !waiting.value || !!screens.value.first.length)
+const { id, chosen, active, optionId, move } = usePicker(
+  () => picks.value, () => !waiting.value || !!screens.value.first.length, () => !waiting.value && !seeking.value && !isAsking.value,
+)
 
 /** Enter was pressed before all was there: the first opens once it is. */
 const toOpen = ref<Where | null>(null)
 watch(typed, () => { chosen.value = null })
 watch([typed, chosen], () => { toOpen.value = null })
-watch(waiting, (still) => {
+watch([waiting, active, seeking], () => {
   const where = toOpen.value
+  if (!where || waiting.value || (!active.value && seeking.value && !failure.value)) return
   toOpen.value = null
-  if (!still && where && !failure.value) open(where)
+  // what the page would do is seen first: it is marked, and the next Enter does it
+  if (active.value && !active.value.act && !failure.value) open(where)
 })
 function open(where: Where, pick = active.value): void {
   if (pick) {
+    const does = pick.begin ?? pick.act?.press
+    if (does && where !== 'here') return // in another tab, or beside, the page is another one
+    isTaken = true
+    if (does) return emit('do', does)
     if (!pick.to) return emit('keys')
-    picked = true
+    picked = !pick.press // the page has the focus again when the button is one of its own
     if (pick.used) tellVisit(props.level ?? '', pick.used)
-    emit('open', pick.to, where)
-  } else if (waiting.value) {
+    emit('open', pick.to, where, pick.press)
+  } else if (waiting.value || seeking.value) {
     clearTimeout(pause)
     asked.value = wanted.value
     toOpen.value = where
@@ -215,7 +319,9 @@ usePartKeys({
   lines: () => [['Walk the list', 'ArrowUp | ArrowDown'], ...(props.level === null ? [] : [['Operations only', '>'] as const])],
 })
 function openAt(event: MouseEvent, pick: Pick): void {
+  if (pick.why) return
   chosen.value = pick.key
+  if (moved && performance.now() < moved + SEEN && (pick === note.value || LATER.some((from) => pick.key.startsWith(`${from} `)))) return // the click was meant for what stood there
   open(event.ctrlKey || event.metaKey ? 'tab' : event.altKey ? 'beside' : 'here', pick)
 }
 const all = computed(() => lookingFor(pageIn(props.level, 'search'), typed.value.trim()))
@@ -227,8 +333,9 @@ function openAll(): void {
 const said = computed(() => {
   if (toOpen.value) return 'Looking… The first one opens'
   if (waiting.value) return 'Looking…'
-  const { length } = picks.value
-  return length ? `${length} to pick from` : 'Nothing matches'
+  const { length } = shown.value
+  if (seeking.value) return length ? `${length} to pick from, and still looking` : 'Still looking…'
+  return length ? `${length} to pick from` : `Nothing ${warnings.value.length ? 'that could be looked into ' : ''}matches`
 })
 </script>
 
@@ -241,33 +348,47 @@ const said = computed(() => {
       <ShapeIcon shape="search" />
       <input
         ref="field" v-model="typed" type="search" role="combobox" aria-label="Search and commands" aria-expanded="true"
-        aria-autocomplete="list" :aria-controls="`${id}-list`" :aria-activedescendant="optionId(active)" maxlength="500"
+        aria-autocomplete="list" :aria-controls="`${id}-list`" :aria-activedescendant="optionId(active)" :maxlength="LETTERS"
         autocomplete="one-time-code" form="nowhere" spellcheck="false"
         :placeholder="level === null ? 'Count what matches in each level, or go to a screen' : 'Open anything by part of its name, a document by its text, or type an operation'"
         @keydown.down.exact.prevent="move(1)" @keydown.up.exact.prevent="move(-1)"
       >
       <KeyButton act="cancel" small @press="emit('close')">Close</KeyButton>
     </div>
-    <div :id="`${id}-list`" class="palette-list" role="listbox" aria-label="What there is to open" :aria-busy="waiting">
-      <div v-for="(group, place) in groups" :key="group.name" role="group" :aria-labelledby="`${id}-group-${place}`">
-        <div :id="`${id}-group-${place}`" class="palette-group">{{ group.name }}<span v-if="group.old && group.picks.length">: looking…</span></div>
-        <div
-          v-for="pick in group.picks" :id="optionId(pick)" :key="pick.key" class="palette-pick" :class="{ 'is-old': group.old }" role="option"
-          :aria-selected="pick === active" @click="openAt($event, pick)"
-        >
-          <span class="palette-label"><MarkedText :pieces="pick.label" /><span v-if="pick.under" class="palette-under"><MarkedText :pieces="pick.under" /></span></span>
-          <span class="palette-hint">{{ visible(pick.hint) }}</span>
+    <div :id="`${id}-list`" role="listbox" aria-label="What there is to open" :aria-busy="waiting">
+      <div class="palette-list">
+        <p v-if="isNothing && !failure" class="palette-none">
+          Nothing {{ warnings.length ? 'that could be looked into ' : '' }}matches “{{ visible(looked) }}”. Try part of a name, a tag, a word of a document or of a query’s SQL, or an operation such as artifacts.link.
+        </p>
+        <div v-for="(group, place) in groups" :key="`${group.name} ${place}`" role="group" :aria-labelledby="`${id}-group-${place}`">
+          <div :id="`${id}-group-${place}`" class="palette-group">{{ group.name }}<span v-if="group.old && group.picks.length">: looking…</span><span v-if="group.besides" class="palette-as-of">{{ group.besides }}</span></div>
+          <div
+            v-for="pick in group.picks" :id="optionId(pick)" :key="pick.key" class="palette-pick" :class="{ 'is-old': group.old || pick.why }" role="option"
+            :aria-selected="pick === active" :aria-disabled="pick.why ? 'true' : undefined" @click="openAt($event, pick)"
+          >
+            <span class="palette-label"><MarkedText :pieces="pick.label" /><span v-if="pick.under" class="palette-under"><MarkedText :pieces="pick.under" /></span></span>
+            <span class="palette-hint">{{ visible(pick.hint) }}</span>
+          </div>
+          <p v-if="!group.picks.length" class="palette-none">Looking…</p>
         </div>
-        <p v-if="!group.picks.length" class="palette-none">Looking…</p>
+        <p v-if="!failure && !looked && !groups.some(({ name }) => name !== 'On this page')" class="palette-none">
+          Nothing is pinned here, and no artifact was opened yet. Type part of a name, words of a
+          document, <b>new</b> for what can be begun, or
+          <KeyHint keys=">" /> for the operations.
+        </p>
+        <p v-if="stillIn" class="palette-none">Still looking in {{ stillIn }}…</p>
       </div>
-      <p v-if="!failure && !picks.length && !looked" class="palette-none">
-        Nothing is pinned here, and no artifact was opened yet. Type part of a name, words of a
-        document, or
-        <KeyHint keys=">" /> for the operations.
-      </p>
-      <p v-else-if="!failure && !picks.length && !waiting" class="palette-none">
-        Nothing matches “{{ visible(looked) }}”. Try part of a name, a tag, a word of a document, or an operation such as artifacts.link.
-      </p>
+      <div
+        :id="optionId(note)" class="palette-pick palette-last" :class="{ 'is-old': note.why }" role="option"
+        :aria-selected="note === active" :aria-disabled="note.why ? 'true' : undefined" @click="openAt($event, note)"
+      >
+        <span class="grow">
+          <span class="palette-label"><MarkedText :pieces="note.label" /></span>
+          <span v-if="note.why" class="palette-under">{{ note.why }}</span>
+          <span v-else-if="note.under" class="palette-under"><MarkedText :pieces="note.under" /></span>
+        </span>
+        <span class="palette-hint">{{ note.hint }}</span>
+      </div>
     </div>
     <div v-if="failure || warnings.length" class="palette-besides">
       <ErrorBox v-if="failure" :issue="failure" />

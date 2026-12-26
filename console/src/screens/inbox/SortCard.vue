@@ -66,7 +66,7 @@ const ending = computed(() => [...words.ending.value, pick.value.initiative && `
     <span v-if="stays" class="muted small">{{ stays }}</span>
     <ChoiceRow v-else v-model="as" name="Kind" act="kind" chips named :choices="choices" />
     <SortWords v-if="one" :key="one.id" v-model="pick" :read-day="words.readDay.value" :is-document="words.isDocument.value" :is-task="words.isTask.value" :title="words.title.value" :due="words.due.value" :tags="words.tags.value" :fixed="fixed" />
-    <SortPart v-model="initiative" v-model:typed="asInitiative" :level="level" :of="one?.id ?? ''" name="Initiative" label="Part of its name" act="initiative" :opens="initiative ? 'Another one…' : 'Put it in one…'" leaves="Not in" type="initiative" own :fixed="fixed" />
+    <SortPart v-model="initiative" v-model:typed="asInitiative" :level="level" :of="one?.id ?? ''" name="Initiative" label="Part of its name" act="initiative" :opens="initiative ? 'Another initiative…' : 'Put it in an initiative…'" leaves="Not in" type="initiative" own :fixed="fixed" />
     <SortPart v-model="about" v-model:typed="asAbout" :level="level" :of="one?.id ?? ''" name="Link" label="What it is about" act="addLink" opens="Add link" leaves="No link to" :except="one?.id" :fixed="fixed" />
     <div class="stack sort-ends">
       <span v-if="unpicked" class="small warnings" role="status">{{ unpicked }}</span>

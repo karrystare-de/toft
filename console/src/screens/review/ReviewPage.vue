@@ -189,7 +189,7 @@ const line = computed(() => {
               @sort="openForm(row)" @use="file(row)" @right="right(row)" @tick="tick(row, $event)"
             >
               <template #end>
-                <KeyButton in-row="remove" small :unavailable="fixed ?? making ?? looking" @press="archive(row)">Archive<span class="hidden"> {{ visible(row.name) }}</span></KeyButton>
+                <KeyButton in-row="remove" small :unavailable="fixed ?? making ?? looking" @press="archive(row)">Archive<span class="hidden">{{ ` ${visible(row.name)}` }}</span></KeyButton>
               </template>
               <SortCard
                 v-if="sorting === row.id && row.why === 'unsorted'" :model-value="pickFor(row.capture)" :level="level" :captures="[row.capture]" :several="false" place="" :kinds="found.kinds"

@@ -2,8 +2,8 @@
 // anybody read what it says. Both boxes have it (`ConfirmBox`, `FormBox`), and `KeyButton` keeps to it,
 // for its key and for a click.
 //
-// And the moment after quick capture closed (`useSecond`): what was under it has the focus again, and
-// the second of two quick presses was meant for the box.
+// And the moment after quick capture or Ctrl+K closed (`useSecond`): what was under it has the focus again,
+// or the button that Ctrl+K went to, and the second of two quick presses was meant for the box.
 import { inject, type InjectionKey, onBeforeUnmount, provide, watch } from 'vue'
 import type { Act } from './acts'
 
@@ -34,23 +34,29 @@ export function useRead(act: () => Act | undefined, can: () => boolean): () => b
 // -- after a box that closes by the key that sends what is in it
 let closedAt = -Infinity
 let waits = false // for that key to be let go
+let isInto = false // it opened the box that is there now, and is no line in the text of that one
 
-/** This box closes by Ctrl+Enter, over anything: a form that is half filled in, a question, a query. */
-export function useSecond(): void {
-  waits = false
-  onBeforeUnmount(() => { [closedAt, waits] = [performance.now(), true] })
+/** This box closes by Enter or Ctrl+Enter, over anything: a form that is half filled in, a question, a query.
+ * `isBy`: whether it closed by that, and not by Esc, after which an Enter is a new one. `isInto`: it was
+ * itself opened by an Enter in another one, whose second press is no line of what is typed here. */
+export function useSecond({ isBy = () => true, isInto: into = false }: { isBy?: () => boolean; isInto?: boolean } = {}): void {
+  isInto = waits = into && waits
+  onBeforeUnmount(() => {
+    isInto = false
+    if (isBy()) [closedAt, waits] = [performance.now(), true]
+  })
 }
 const isSoon = () => performance.now() - closedAt < MOMENT
 /** Whether `event` is that second press: an Enter that comes too soon after, or is held since before. In
- * a text Enter alone sends nothing, and breaks its line. */
+ * a text Enter alone sends nothing, and breaks its line: it is none there, but in the text that the first opened. */
 export function isSecond(event: KeyboardEvent): boolean {
   if (!waits || event.key !== 'Enter') return false
   const [at] = event.composedPath()
-  if (!event.ctrlKey && at instanceof HTMLElement && (at.isContentEditable || at.matches('textarea'))) return false
+  if (!isInto && !event.ctrlKey && at instanceof HTMLElement && (at.isContentEditable || at.matches('textarea'))) return false
   waits = event.repeat || isSoon()
   return waits
 }
 /** The same of a click: the second one of a double click. */
 export const isSecondClick = (event: MouseEvent): boolean => event.detail > 1 && isSoon()
 /** For a test: a page that starts anew has closed none. */
-export const forgetSecond = (): void => { [closedAt, waits] = [-Infinity, false] }
+export const forgetSecond = (): void => { [closedAt, waits, isInto] = [-Infinity, false, false] }

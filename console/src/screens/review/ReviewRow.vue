@@ -57,8 +57,8 @@ const more = computed(() => (props.row.why === 'questions' ? props.row.asks.open
         <span v-else-if="row.why === 'stale' && row.stale.links" class="small">{{ linked(row.stale) }}</span>
       </div>
       <div class="row tight">
-        <KeyButton v-if="row.why === 'unsorted'" alike small data-space="Sort it" :aria-expanded="open" :unavailable="stopped" @press="emit('sort')">Sort…</KeyButton>
-        <KeyButton v-if="row.why === 'stale'" alike small data-space="Say it is still right" :unavailable="stopped" @press="emit('right')">Still right</KeyButton>
+        <KeyButton v-if="row.why === 'unsorted'" alike small data-space="Sort it" :aria-expanded="open" :unavailable="stopped" @press="emit('sort')">Sort…<span class="hidden">{{ ` ${visible(row.name)}` }}</span></KeyButton>
+        <KeyButton v-if="row.why === 'stale'" alike small data-space="Say it is still right" :unavailable="stopped" @press="emit('right')">Still right<span class="hidden">{{ `: ${visible(row.name)}` }}</span></KeyButton>
         <slot name="end" />
       </div>
     </div>

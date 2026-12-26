@@ -2,6 +2,7 @@
 // order from its row: sorted, said to be still right, answered or archived, each with its Undo. No act may
 // reach another row than the one with the focus.
 import { afterEach, describe, expect, it } from 'vitest'
+import { pageActs } from '../src/keys'
 import { notice } from '../src/notices'
 import type { Capture } from '../src/screens/inbox/shapes'
 import { groupsOf, linked, rowsOf, ticked, whatIs, whenOf } from '../src/screens/review/queue'
@@ -248,6 +249,11 @@ describe('what nobody looked at', () => {
 })
 
 describe('archiving', () => {
+  it('says in Ctrl+K which one it is of', async () => {
+    const page = await show()
+    await go(page, 'Old T')
+    expect(pageActs().map(({ does }) => does)).toEqual(['Archive Old T'])
+  })
   it('is of the row with the focus, whatever sort it is of, and has an Undo', async () => {
     const page = await show()
     for (const [name, id] of [['Thought B', 'B'], ['Lake Q', 'Q'], ['Old T', 'T']] as const) {

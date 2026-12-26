@@ -52,7 +52,8 @@ describe('the search page', () => {
   it('says that there are more than it shows', async () => {
     const page = await search('x', { [`${LEVEL}/search`]: { artifacts: [hit('a'), hit('b', { stage: null })], more: true } })
     expect(said(page)).toContain('The best 2 results at acme')
-    expect(page.the('[aria-label=Filters] [aria-label=Type] label', 'All').textContent).toContain('2')
+    expect(page.the('[aria-label=Filters] [aria-label=Type] label', 'All').textContent).toContain('2+') // a filter may leave more
+    expect(page.the('[aria-label=Filters]', '').textContent).toContain('Counted in the best 2')
   })
   it('has the stages in the order an artifact goes through them', async () => {
     const [first, second] = REAL.words.stages.slice(4) // by name they are the other way round
@@ -110,6 +111,7 @@ describe('the search page', () => {
     expect(page.the('.empty', '').textContent).toContain('Nothing matches with these filters')
     close()
     const other = await search('zzz', { [`${LEVEL}/search`]: { artifacts: [], more: false } })
+    await later(1000)
     expect(other.the('.empty', '').textContent).toContain('Nothing at acme contains “zzz”')
   })
   it('says a failure with its fix, not that nothing matches', async () => {
@@ -123,6 +125,87 @@ describe('the search page', () => {
     page.answers[`${LEVEL}/search`] = () => new Promise(() => undefined)
     await page.press('Alt+ArrowLeft')
     expect(names(page)).toEqual(['sales'])
+  })
+})
+
+describe('looks into more than names', () => {
+  const { sql: inSql, tasks, columns: inColumns, closest } = REAL.elsewhere
+  const sql = { ...inSql, artifacts: inSql.artifacts.map((one) => ({ ...one, id: `Q-${one.id}` })) } // each answer counts its ids from 0
+  const columns = { ...inColumns, artifacts: inColumns.artifacts.map((one) => ({ ...one, id: `personal:L-${one.id}` })) }
+  const DEEP: Answers = {
+    [`${LEVEL}/search`]: { artifacts: [hit('sales'), hit('rates', { id: sql.artifacts[1]?.id, type: 'query' })], more: false }, [`${LEVEL}/search/sql`]: { ...sql, more: false },
+    [`${LEVEL}/search/tasks`]: { ...tasks, more: false }, [`${LEVEL}/search/columns`]: columns,
+  }
+  const heads = (page: Page) => page.all('.with-aside h2').map((e) => e.textContent).slice(0, -1) // the last one is of the operations
+  const choices = (page: Page, name: string) => page.all(`[aria-label=Filters] [aria-label=${name}] label`).map((e) => e.textContent)
+
+  it('the SQL of queries, tasks and the columns of tables, each with where it matched, under what is called so', async () => {
+    const page = await search('id', DEEP)
+    await later(1000)
+    expect(page.asked.filter(({ path }) => path.includes('/search')).map(({ path }) => path.split('/').pop())).toEqual(['search', 'sql', 'tasks', 'columns']) // the names first
+    expect(page.of('/search/sql').map(({ query }) => query)).toEqual([{ text: 'id', limit: '200', part: 'true' }])
+    expect(heads(page)).toEqual(['Results', 'In the SQL of queries', 'Tasks', 'Tables with such a column'].map((name) => expect.stringContaining(name)))
+    expect(names(page)).toEqual(['sales', 'rates', 'invoices', 'refunds', ...tasks.artifacts.map(({ name }) => name), ...columns.artifacts.map(({ name }) => name)])
+    expect(page.all('.result').map((e) => e.querySelector('.snippet')?.textContent)).toContain('Line 1: SELECT 1')
+    expect(page.the('.result', 'Reply about').textContent).toContain('days late')
+    expect(page.the('.result', 'personal:diary.days').textContent).toContain('id int64')
+    expect(page.link('personal:diary.days').getAttribute('href')).toBe('/l/acme/lakes/personal%3Adiary.days')
+    expect(said(page)).toContain('10 of 10 results')
+    expect(choices(page, 'Type')).toEqual(['All10', 'lake_table3', 'query3', 'scope1', 'task3'])
+  })
+  it('and narrows those by the same filters, each of which says what it can’t be of', async () => {
+    const page = await search('id', DEEP)
+    await later(1000)
+    await page.click(page.the('[aria-label=Filters] [aria-label=Type] label', 'task'))
+    await later(1000)
+    expect(page.of('/search/tasks').map(({ query }) => query)).toContainEqual({ text: 'id', limit: '200', part: 'true', type: 'task' })
+    expect(choices(page, 'Type')).toEqual(['All10', 'lake_table3', 'query3', 'scope1', 'task3'])
+    close()
+    const kind = await search('id', DEEP, '?kind=note')
+    await later(1000)
+    expect(kind.text).toContain('A query, a task and a table have no kind and no stage')
+  })
+  it('says of each number at a filter that it may leave more, when one of the three has more', async () => {
+    const page = await search('id', { ...DEEP, [`${LEVEL}/search/tasks`]: { ...tasks, more: true } }, '?type=task')
+    await later(1000)
+    expect(choices(page, 'Type')).toEqual(['All10+', 'lake_table3+', 'query3+', 'scope1+', 'task3+'])
+    expect(page.the('[aria-label=Filters]', '').textContent).toContain('Counted in the best 10')
+    expect(said(page)).not.toContain(' of 10')
+  })
+  it('says why a table that toft did not write is gone once a tag or a day is picked', async () => {
+    const [one] = columns.artifacts
+    const found = ({ query }: Asked) => ({ ...columns, artifacts: query.since ? [] : [{ ...one, id: null, name: 'lake.orders' }] })
+    const page = await search('id', { ...DEEP, [`${LEVEL}/search/columns`]: found }, '?since=7d')
+    await later(1000)
+    expect(names(page)).not.toContain('lake.orders')
+    expect(page.text).toContain('1 table that toft did not write has no tags and no day here')
+    await page.press('Alt+X')
+    await later(1000)
+    expect(names(page)).toContain('lake.orders')
+    expect(page.text).not.toContain('did not write')
+  })
+  it('says which it is still looking into, and which it can’t', async () => {
+    const page = await search('id', { ...DEEP, [`${LEVEL}/search/sql`]: () => new Promise(() => undefined), [`${LEVEL}/search/tasks`]: refused(500, 'CATALOG_DAMAGED', 'the catalog is damaged', 'Run: toft doctor') })
+    await later(1000)
+    expect(said(page)).toContain('still looking in the SQL of the queries')
+    expect(page.the('main .warnings', '').textContent).toContain('the tasks can’t be looked into: the catalog is damaged')
+    expect(names(page)).toContain('personal:diary.days')
+  })
+  it('offers what is called nearly so when nothing matches', async () => {
+    const page = await search('slaes', { [`${LEVEL}/search`]: { artifacts: [], more: false }, [`${LEVEL}/search/closest`]: closest })
+    await later(1000)
+    expect(page.the('.empty', '').textContent).toContain('Nothing at acme contains “slaes”')
+    expect(page.the('.empty', '').textContent).toContain('Called nearly so')
+    expect(page.the('.empty a', 'sales').getAttribute('href')).toBe('/l/acme/storage/scopes/sales')
+  })
+  it('back gives all of it at once', async () => {
+    const page = await search('id', DEEP)
+    await later(1000)
+    const all = names(page)
+    await page.click(page.link('invoices'))
+    for (const one of ['', '/sql', '/tasks', '/columns']) page.answers[`${LEVEL}/search${one}`] = () => new Promise(() => undefined)
+    await page.press('Alt+ArrowLeft')
+    expect(names(page)).toEqual(all)
   })
 })
 

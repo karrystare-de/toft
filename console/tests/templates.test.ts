@@ -3,6 +3,7 @@
 // that was written goes without a way back.
 import { EditorView } from '@codemirror/view'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { pageActs } from '../src/keys'
 import { start } from '../src/levels'
 import { hide, notice } from '../src/notices'
 import { changesOf } from '../src/screens/templates/working'
@@ -93,6 +94,11 @@ describe('the list', () => {
   })
 })
 
+it('says in Ctrl+K what each act of the page is of', async () => {
+  const page = await show()
+  await write(page, 'x')
+  expect(pageActs().map(({ does }) => does)).toEqual(['Save the template', 'Drop the changes', 'Add a section', 'Add a field…'])
+})
 describe('what is typed', () => {
   it('is no template before Save: it is kept as a draft, and the page says so', async () => {
     const page = await show()

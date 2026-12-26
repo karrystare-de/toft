@@ -524,7 +524,7 @@ describe('the initiatives of a thing, on its own page', () => {
     await page.press('Enter')
     expect(did(page)).toEqual([[`initiatives/${audit.id}/link`, { things: [task.id], instead: true }]])
     expect(notice(page)).toContain('taken out of Move <b>billing</b>')
-    expect(focused()).toContain('Another one…')
+    expect(focused()).toContain('Another initiative…')
   })
   it('say before which ones it leaves, and take one beside them, by keyboard', async () => {
     const two = [...its, { id: 'B', name: 'Autumn', link_id: 'L' }]
