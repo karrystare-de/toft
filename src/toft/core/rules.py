@@ -44,14 +44,16 @@ from toft.core.sql import (
     calculation_hint,
     compared,
     ident,
+    literal,
     loses_digits,
     number_value,
     single_select,
     sql_error,
+    tables_read,
     the_same,
     without_literals,
 )
-from toft.core.sql_text import DUCKDB, without_end
+from toft.core.sql_text import DUCKDB, sql_tokens, without_end
 
 INVALID_RULES = "INVALID_RULES"
 # DuckDB's errors (by class name) that a rule brings on itself: its SQL, what the sandbox
@@ -445,8 +447,29 @@ def compile_rule(
     `relationship` rule's `to` to the name of the view that holds that table. DuckDB rounds one of
     two numbers to the other's type before it compares them: `type_of`, which `evaluate` gives, says
     those types, and then the numbers are compared as they are."""
+    others = {to: _ident(name) for to, name in views.items()}
+    return _compiled(rule, now, _ident(view), columns, others, type_of)
+
+
+def _compiled(
+    rule: Mapping[str, Any],
+    now: datetime,
+    src: str,
+    columns: Mapping[str, str],
+    others: Mapping[str, str],
+    type_of: TypeIn | None,
+    *,
+    written: bool = False,
+) -> Query:
+    """`compile_rule`, of the rows that the SQL `src` names. `written`: the values are in the text,
+    as DuckDB reads them back to what it is given in their place, and none is bound."""
     kind = RuleType(rule["type"])
-    src = _ident(view)
+
+    def bound(place: int, value: Any) -> Value:
+        return _bound(place, value, written=written)
+
+    def query_of(sql: str, *binds: Any) -> Query:
+        return _rows(sql, *(() if written else binds))
 
     def column() -> Value:
         """The rule's own, with its type: "" when nothing says it."""
@@ -465,33 +488,35 @@ def compile_rule(
         )
     if kind is RuleType.ACCEPTED_VALUES:
         one, binds = column(), tuple(rule["values"])
-        values = [_bound(n, value) for n, value in enumerate(binds, 1)]
+        values = [bound(n, value) for n, value in enumerate(binds, 1)]
         if type_of is None or not loses_digits([one, *values]):
-            test = f"{one.sql} NOT IN ({', '.join('?' for _ in binds)})"
+            test = f"{one.sql} NOT IN ({', '.join(v.sql if written else '?' for v in values)})"
         else:
             test = f"NOT ({among(one, values, _not_told)})"
-        return _rows(f"SELECT * FROM {src} WHERE {test}", *binds)
+        return query_of(f"SELECT * FROM {src} WHERE {test}", *binds)
     if kind is RuleType.RANGE:
         one, ops = column(), {"min": "<", "max": ">"}
         binds = tuple(rule[bound] for bound in ops if bound in rule)
         sides = zip([op for bound, op in ops.items() if bound in rule], binds, strict=True)
-        values = [(op, _bound(n, value)) for n, (op, value) in enumerate(sides, 1)]
+        values = [(op, bound(n, value)) for n, (op, value) in enumerate(sides, 1)]
         exact = type_of is not None and any(loses_digits([one, value]) for _, value in values)
         tests = [
-            compared(one, op, value, _not_told) if exact else f"{one.sql} {op} ?"
+            compared(one, op, value, _not_told)
+            if exact
+            else f"{one.sql} {op} {value.sql if written else '?'}"
             for op, value in values
         ]
-        query = _rows(f"SELECT * FROM {src} WHERE {' OR '.join(tests)}", *binds)
+        query = query_of(f"SELECT * FROM {src} WHERE {' OR '.join(tests)}", *binds)
         return replace(query, raises=(_BOUND_NOT_TOLD,) if exact else ())
     if kind is RuleType.RELATIONSHIP:
-        return _rows(_relationship_sql(rule, src, views, column(), type_of))
+        return _rows(_relationship_sql(rule, src, others, column(), type_of))
     if kind is RuleType.FRESHNESS:
-        cutoff = now - parse_age(rule["max_age"], "max_age")
+        cutoff = (now - parse_age(rule["max_age"], "max_age")).isoformat()
         newest = f"max({_ident(rule['column'])})"
-        return _rows(
-            f"SELECT {newest} AS newest FROM {src} "
-            f"HAVING {newest} IS NULL OR {newest}::TIMESTAMPTZ < ?::TIMESTAMPTZ",
-            cutoff.isoformat(),
+        return query_of(
+            f"SELECT {newest} AS newest FROM {src} HAVING {newest} IS NULL "
+            f"OR {newest}::TIMESTAMPTZ < {_literal(cutoff) if written else '?'}::TIMESTAMPTZ",
+            cutoff,
         )
     if kind is RuleType.SQL:
         return _rows(without_end(rule["sql"], DUCKDB))
@@ -527,14 +552,28 @@ def _not_told(one: Value, other: Value) -> str:
     return _BOUND_NOT_TOLD.sql
 
 
-def _bound(place: int, value: Any) -> Value:
-    """The `place`th of a query's bound values, from 1."""
-    mark = f"${place}"
+def _bound(place: int, value: Any, *, written: bool = False) -> Value:
+    """The `place`th of a query's bound values, from 1; `written`: in the text, in place of it."""
+    mark = _literal(value) if written else f"${place}"
     if isinstance(value, bool):
         return Value(mark, "BOOLEAN")
     if isinstance(value, int):
         return number_value(mark, value)
     return Value(mark, "DOUBLE" if isinstance(value, float) else "VARCHAR", given=True)
+
+
+def _literal(value: Any) -> str:
+    """A rule's value as SQL, which DuckDB reads as the very value and type that it binds."""
+    if isinstance(value, bool):
+        return str(value).lower()
+    if isinstance(value, float):  # without an exponent it is a DECIMAL, which compares otherwise
+        text = repr(value)
+        return text if "e" in text else f"{text}e0"
+    if isinstance(value, int):
+        return str(value)
+    if "\r" in value:  # a text box makes another line end of it, and so another value
+        return "E" + literal(value.replace("\\", "\\\\").replace("\r", "\\r"))
+    return literal(value)
 
 
 def _rows(sql: str, *binds: Any) -> Query:
@@ -544,17 +583,17 @@ def _rows(sql: str, *binds: Any) -> Query:
 def _relationship_sql(
     rule: Mapping[str, Any],
     src: str,
-    views: Mapping[str, str],
+    others: Mapping[str, str],
     one: Value,
     type_of: TypeIn | None,
 ) -> str:
     target = rule["to"]
-    if target not in views:
+    if target not in others:
         raise _invalid(
             f"relationship target {target!r} has no table to read",
-            did_you_mean(target, views) or "Name a table the check can read, as alias.table.",
+            did_you_mean(target, others) or "Name a table the check can read, as alias.table.",
         )
-    rows, other = _ident(views[target]), _ident(rule["to_column"])
+    rows, other = others[target], _ident(rule["to_column"])
     known = f"SELECT {other} FROM {rows} WHERE {other} IS NOT NULL"
     if type_of is not None:
         there = Value(other, type_of(other, rows))
@@ -685,10 +724,7 @@ def evaluate(
     RuleNotRun, or what `unable` makes of it. A `sql` rule leaves a temp view `data` on `con`
     (when `view` is not `data`), so give each call its own connection."""
     columns = _describe(con, view)
-
-    def type_of(sql: str, rows: str) -> str:
-        return str(con.execute(f"DESCRIBE SELECT {sql} AS part FROM {rows}").fetchall()[0][1])
-
+    type_of = _types(con)
     verdicts = []
     for n, rule in enumerate(rules, 1):
         raises: tuple[RaisedError, ...] = ()
@@ -699,15 +735,10 @@ def evaluate(
             )
             raises = query.raises
             failed, count, rows, detail = _run(con, rule, query, sample, columns)
-        except HandlerError as exc:
-            not_run = RuleNotRun(exc, n, rule)
         except (AttributeError, TypeError):  # the caller's bug, not the rule's: let it show
             raise
         except Exception as exc:  # the driver's boundary: core cannot name its classes
-            safe = _driver_error(
-                exc, rule, columns, raises, lambda sql: con.execute(sql).fetchall()
-            )
-            not_run = RuleNotRun(safe, n, rule, rule_is_wrong=type(exc).__name__ in _RULE_ERRORS)
+            not_run = _not_run(con, exc, n, rule, columns, raises)
         else:
             verdicts.append(verdict(n, rule, not failed, count, rows, detail))
             continue
@@ -715,6 +746,85 @@ def evaluate(
             raise not_run
         verdicts.append(unable(not_run))
     return verdicts
+
+
+def _types(con: Connection) -> TypeIn:
+    def type_of(sql: str, rows: str) -> str:
+        return str(con.execute(f"DESCRIBE SELECT {sql} AS part FROM {rows}").fetchall()[0][1])
+
+    return type_of
+
+
+def _not_run(
+    con: Connection,
+    exc: Exception,
+    place: int,
+    rule: Mapping[str, Any],
+    columns: Mapping[str, str],
+    raises: Iterable[RaisedError] = (),
+) -> RuleNotRun:
+    """Why the rule could not run: toft's refusal, or the driver's error in words safe to keep."""
+    if isinstance(exc, HandlerError):
+        return RuleNotRun(exc, place, rule)
+    safe = _driver_error(exc, rule, columns, raises, lambda sql: con.execute(sql).fetchall())
+    return RuleNotRun(safe, place, rule, rule_is_wrong=type(exc).__name__ in _RULE_ERRORS)
+
+
+def statement(
+    con: Connection,
+    place: int,
+    rule: Mapping[str, Any],
+    now: datetime,
+    *,
+    rows: str,
+    others: Mapping[str, str],
+    views: Mapping[str, str],
+) -> str | None:
+    """The SELECT whose rows `evaluate` counts for the rule at `place`, as a person can read it and
+    run it: its values are in its text, and it names the table (`rows`), and a relationship's other
+    one (`others`, by the rule's `to`), as they are in SQL. A `sql` rule stands in it whole, over a
+    WITH for `data` and for each of `views` (by the name a check has for it) that it reads. None
+    for a rule about the table as a whole, which no row breaks. DuckDB has read it on `con`, which
+    should have no view that the person's own connection has not: RuleNotRun when it can't."""
+    if rule["type"] in (RuleType.ROW_COUNT, RuleType.COLUMNS):
+        return None
+    columns: dict[str, str] = {}
+    try:
+        described = con.execute(f"DESCRIBE SELECT * FROM {rows}").fetchall()
+        columns |= {row[0]: row[1] for row in described}
+        sql = _compiled(rule, now, rows, columns, others, _types(con), written=True).sql
+        if rule["type"] == RuleType.SQL:
+            sql = _over(con, sql, {DATA: f"SELECT * FROM {rows}"} | dict(views))
+        sql = _as_typed(sql)
+        con.execute(f"DESCRIBE {sql}")
+    except (AttributeError, TypeError):  # the caller's bug, not the rule's: let it show
+        raise
+    except Exception as exc:  # the driver's boundary: core cannot name its classes
+        raise _not_run(con, exc, place, rule, columns) from None
+    return sql
+
+
+def _over(con: Connection, sql: str, views: Mapping[str, str]) -> str:
+    """A rule's own SELECT, in brackets as `_run` reads it, over a WITH for each of `views` that it
+    names. A name of a check's own that a WITH can't have (`main.data`) DuckDB finds nowhere."""
+    single_select(con, sql, code=INVALID_RULES)
+    read = {name.casefold() for schema, name in tables_read(con, sql) if not schema}
+    named = [f"{name} AS ({of})" for name, of in views.items() if name in read]
+    return (f"WITH {', '.join(named)}\n" if named else "") + f"SELECT * FROM (\n{sql}\n)"
+
+
+def _as_typed(sql: str) -> str:
+    """`sql` with the line ends that a text box keeps. Inside a text or a name they are a part of
+    it, and it would find other rows: that one is refused."""
+    if "\r" not in sql:
+        return sql
+    for token in sql_tokens(sql, DUCKDB):
+        if token.kind in ("string", "name") and "\r" in sql[token.start : token.end]:
+            raise _invalid(
+                "a text in it holds a line end that no text box keeps",
+                "Write that line end as chr(13), or in an E'...' text as \\r.",
+            )
+    return sql.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def verdict(

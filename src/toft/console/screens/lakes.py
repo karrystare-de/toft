@@ -282,6 +282,17 @@ def history(asked: Asked) -> Report:
     return {**found, "versions": [{**v, "maker": makers.get(v["run_id"])} for v in versions]}
 
 
+def rule_query(asked: Asked) -> Report:
+    """The statement that finds the rows that break the rule at `place` of the contract that the
+    page shows at that `version` (`checked_as`), and the `others` it reads as they are now. Its text
+    has the rule's values, as the page has them: they are in no run and in no address."""
+    read, _, name = reached(asked, asked.path["table"])
+    place, version = (_number_of(asked, key) for key in ("place", "version"))
+    which = _text_of(asked, "checked_as")
+    said = read("dataset.rule_query", table=f"{name}@{version}", place=place, checked_as=which)
+    return {key: said[key] for key in ("sql", "version", "others")}
+
+
 def links(asked: Asked) -> Report:
     """The artifacts that the table is linked to: which way, and what each is. The runs that
     wrote it are its history's to say."""
@@ -421,6 +432,13 @@ def _text_of(asked: Asked, name: str) -> str:
     return found
 
 
+def _number_of(asked: Asked, name: str) -> int:
+    found = _text_of(asked, name)
+    if not (found.isascii() and found.isdecimal() and len(found) < 20):
+        raise invalid(f"`{name}` is no number", "Reload the page.")
+    return int(found)
+
+
 TABLE = "lakes/table/{table}"
 ROUTES: Sequence[Route] = (
     Route("GET", "lakes", lakes, apart=True),
@@ -431,6 +449,7 @@ ROUTES: Sequence[Route] = (
     Route("GET", "lakes/answer/{started_id}", answer, apart=True),
     Route("GET", TABLE, table, takes=("mark",), apart=True, exact=True),
     Route("GET", f"{TABLE}/history", history, takes=("limit",), apart=True),
+    Route("GET", f"{TABLE}/rule", rule_query, takes=("place", "version", "checked_as"), apart=True),
     Route("GET", f"{TABLE}/links", links, takes=("artifact",), apart=True),
     Route("POST", f"{TABLE}/note", annotate, takes=("note", "was", DRAFT)),
     Route("POST", f"{TABLE}/contract", contract,

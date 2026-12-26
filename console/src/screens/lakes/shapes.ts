@@ -90,6 +90,9 @@ export interface Rule {
   /** What must hold, in words. */
   holds: string
 }
+/** What finds the rows that break one of them: its SQL, the version of the table it reads, and the
+ * other tables it reads, as they are when it runs. */
+export interface RuleQuery { sql: string; version: number; others: string[] }
 export interface Table extends Written {
   table: string
   table_id: string

@@ -1,5 +1,6 @@
-"""`dataset.stats`, `dataset.check`, `dataset.reconcile` and `dataset.read_rules`: what lake
-tables hold, whether they keep their rules, and whether two of them agree (light: no driver).
+"""`dataset.stats`, `dataset.check`, `dataset.rule_query`, `dataset.reconcile` and
+`dataset.read_rules`: what lake tables hold, whether they keep their rules, which rows do not, and
+whether two of them agree (light: no driver).
 
 stats, check and reconcile run in a runtime: in main, dataset only reads, writes and queries
 lake tables and checks a written table's contract (ADR 0004), so they start a runtime with
@@ -31,8 +32,14 @@ from toft.dispatch import Outcome, Request
 from toft.dispatch.values import temp_scope
 from toft_dataset import refs
 from toft_dataset.catalog import checked_as
-from toft_dataset.handlers import DatasetHandler, Locating, Planning, column_names
-from toft_dataset.params import CheckParams, ReadRulesParams, ReconcileParams, StatsParams
+from toft_dataset.handlers import DatasetHandler, Locating, Planning, Reading, column_names
+from toft_dataset.params import (
+    CheckParams,
+    ReadRulesParams,
+    ReconcileParams,
+    RuleQueryParams,
+    StatsParams,
+)
 from toft_dataset.rulesets import (
     UNABLE,
     Tested,
@@ -142,6 +149,58 @@ class Check(DatasetHandler):
         told = {"table": found.ref.name, "version": version.number}
         told["checked_as"] = checked_as(tested.contract_id, *version)
         return _outcome(told, verdicts, level)
+
+
+class RuleQuery(DatasetHandler):
+    """Write the SELECT that finds the rows that break a rule of a lake table's contract.
+
+    It is the check's own, with its values in the text and the version that was checked in the
+    table's name, so it finds the rows that the check counted whenever it runs; but for a rule that
+    looks into another table, which it reads as that is by then (`others`). `checked_as` says which
+    contract at which version the caller means: CONTRACT_REPLACED when the table has another. A
+    rule about the table as a whole has none (RULE_HAS_NO_ROWS), and neither has a `sql` rule that
+    names its rows as only a check can (RULE_NOT_A_QUERY). It reads no row."""
+
+    name = "dataset.rule_query"
+    params_cls = RuleQueryParams
+    reads_only = True
+    hidden = True  # the console's: a terminal has the check's own sample
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: RuleQueryParams = request.params
+        ask = Reading(self.context)
+        found = refs.find_table(ask, refs.parse_table(p.table))
+        name = found.ref.name
+        tested = contract_of(ask, found.ref, found.lake_id)
+        if not 0 < p.place <= len(tested.rules):
+            raise _another_contract(name)
+        told = duckdb_engine().finds(
+            found, p.place, tested.rules, tested.targets, now=datetime.now(UTC)
+        )
+        if checked_as(tested.contract_id, *told.version) != p.checked_as:
+            raise _another_contract(name)
+        if told.sql is None:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "RULE_HAS_NO_ROWS",
+                f"rule {p.place} ({tested.rules[p.place - 1]['type']}) is about the table as a "
+                "whole, so no row breaks it",
+                f"A check says how far off it is: toft dataset check {name}.",
+            )
+        report = {"table": name, "version": told.version.number, "sql": told.sql}
+        return Outcome(
+            report={**report, "others": told.others},
+            classification=strictest(found.level, *tested.levels),
+        )
+
+
+def _another_contract(table: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "CONTRACT_REPLACED",
+        f"{table} or its contract is another by now than the one that was checked",
+        f"Check it again: toft dataset check {table}.",
+    )
 
 
 class Reconcile(DatasetHandler):
@@ -369,4 +428,4 @@ def _tables_differ(s: Summary) -> Issue:
     )
 
 
-HANDLERS = (Stats, Check, Reconcile, ReadRules)
+HANDLERS = (Stats, Check, RuleQuery, Reconcile, ReadRules)

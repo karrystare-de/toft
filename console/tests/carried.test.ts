@@ -6,8 +6,8 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { notice } from '../src/notices'
 import { forgetFacts } from '../src/screens/lakes/facts'
 import { forgetJobs } from '../src/screens/lakes/jobs'
-import type { Table, Version } from '../src/screens/lakes/shapes'
-import { inSql } from '../src/screens/lakes/statement'
+import type { Rule, Table, Version } from '../src/screens/lakes/shapes'
+import { finds, inSql } from '../src/screens/lakes/statement'
 import { carriedTo, carry } from '../src/screens/queries/carried'
 import { forgetGiven } from '../src/screens/queries/given'
 import { forgetKeepers } from '../src/screens/queries/keeper'
@@ -193,6 +193,61 @@ describe('Read these rows', () => {
     const page = await show(server(null, { table: BUDGET }), '?tab=history', BUDGET)
     expect(page.all('.versions button')).toEqual([])
     expect(page.text).toContain('in a notebook')
+  })
+})
+
+describe('Query them', () => {
+  const CHECKED = { ...LAKES.table['sales.checked'], level: 'acme' } as Table
+  const AS_IT_IS = CHECKED.contract.checked_as ?? ''
+  const ran = (broken: string) => ({ ...LAKES.last, checks: { [AS_IT_IS]: { ...Object.values(LAKES.last.checks)[0], broken } } })
+  const contract = async (last: object, table: Table = CHECKED, more: Answers = {}) =>
+    show(server(null, { table, more: { [`${AT}/lakes/last`]: last, [`${pathOf(table.table)}/rule`]: LAKES.rule_query, ...more } } as Parameters<typeof server>[1]), '?tab=contract', table)
+  const offered = (page: ShownPage) => page.all('.rules tbody tr').map((row) => !!row.querySelector('button'))
+
+  it('is beside each rule that rows of the table break: none of the table as a whole, none that could not run', async () => {
+    expect(offered(await contract(ran('2:2 3:1')))).toEqual([false, true, false])
+    close()
+    expect(offered(await contract(ran('2:- 3:1')))).toEqual([false, false, false])
+  })
+  it('puts the statement that finds them in the box, and does not run it', async () => {
+    const page = await contract(ran('2:2 3:1'))
+    const seen = addressesSeen()
+    await page.click(page.button('Query them'))
+    expect(page.of('/rule').map(({ query }) => query)).toEqual([{ place: '2', version: String(CHECKED.version), checked_as: AS_IT_IS }])
+    expect(await textIn(page)).toBe(`-- sales.checked, version 0: the rows that break rule 2 (accepted_values)\n${LAKES.rule_query.sql}`)
+    await later(1000)
+    expect([runs(page), runsOn(page)]).toEqual([[], '@lakes'])
+    expect(seen()).not.toMatch(/select/i)
+  })
+  it('says why there is none, and stays', async () => {
+    const page = await contract(ran('2:2'), CHECKED, { [`${pathOf(CHECKED.table)}/rule`]: refused(409, 'CONTRACT_REPLACED', 'the contract is another by now', 'Check it again.') })
+    await page.click(page.button('Query them'))
+    expect(page.the('.error', 'CONTRACT_REPLACED').textContent).toContain('Check it again.')
+    expect(window.location.pathname).toContain('/lakes/')
+  })
+  it('takes nobody away who went elsewhere while it was written', async () => {
+    let answer: (said: unknown) => void = () => undefined
+    const page = await contract(ran('2:2'), CHECKED, { [`${pathOf(CHECKED.table)}/rule`]: () => new Promise((resolve) => { answer = resolve }) })
+    await page.click(page.button('Query them'))
+    await page.click(page.link('Tasks'))
+    answer(LAKES.rule_query)
+    await later(500)
+    expect(window.location.pathname).toBe('/l/acme/tasks')
+  })
+  it('is not for the rows of a refused write, which are in no table, nor for personal’s in a tenant', async () => {
+    const write = { ...Object.values(LAKES.last.writes)[0], status: 'failed', refused: true, contract_id: CHECKED.contract.id, broken: '2:2', started_at: '2031-01-01T00:00:00Z', finished_at: '2031-01-01T00:00:01Z', run_id: 'W' }
+    const page = await contract({ ...LAKES.last, checks: {}, writes: { [CHECKED.table_id]: write } })
+    expect(offered(page)).toEqual([false, false, false])
+    expect(page.the('.rules', 'The refused write').textContent).toContain('2 violations')
+    expect(page.text).toContain('The rows that broke a rule are in no table')
+    close()
+    expect(offered(await contract(ran('2:2'), { ...CHECKED, table: `personal:${CHECKED.table}`, level: 'personal' }))).toEqual([false, false, false])
+  })
+  it('says what its rows are where they are none of the table’s, and which table it reads as that is now', () => {
+    const of = (type: string, others: string[] = []) => finds('sales.orders', { place: 4, type } as Rule, { sql: 'SELECT 1', version: 3, others }).split('\n').slice(1)
+    expect(of('not_null')).toEqual(['SELECT 1'])
+    expect(of('unique')).toEqual(['-- each value that is there more than once, and how often', 'SELECT 1'])
+    expect(of('relationship', ['crm.people'])).toEqual(['-- crm.people is read as it is now', 'SELECT 1'])
   })
 })
 

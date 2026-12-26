@@ -33,6 +33,7 @@ Plugin `toft-dataset` (import `toft_dataset`), module `dataset`.
 | `dataset.reconcile` | runtime | S0 | Reconcile two lake tables, or two versions of one, and report what differs. |
 | `dataset.register` | main | S1 | Register a lake table that is there with no artifact, for the operation that wrote it. |
 | `dataset.restore` | main | S1 | Put a dropped lake table back from the trash, every version, and its artifact with it. |
+| `dataset.rule_query` | main | S0 | Write the SELECT that finds the rows that break a rule of a lake table's contract. |
 | `dataset.show` | main | S0 | Show a lake table: version, rows, files, columns, level, artifact, note and contract. |
 | `dataset.stats` | runtime | S0 | Summarize a lake table: each column's type, minimum, maximum, distinct and null counts. |
 | `dataset.tables` | main | S0 | List the lakes' tables: each folder that holds a Delta log, its level and artifact. |

@@ -329,6 +329,15 @@ class CheckParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class RuleQueryParams(Params):
+    table: str = field(metadata={"help": f"{_TABLE}; alias.table@3: its version 3."})
+    place: int = field(metadata={"help": "Which rule of its contract, from 1."})
+    checked_as: str = field(
+        metadata={"help": "The contract at a version, as the check said it (`checked_as`)."}
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
 class AnnotateParams(Params):
     table: str = field(metadata={"help": f"{_TABLE}.", "positional": True, "complete": LAKE_TABLE})
     note: str = field(

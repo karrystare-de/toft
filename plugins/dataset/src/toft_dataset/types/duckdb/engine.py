@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 from collections.abc import Container, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
+from dataclasses import replace
 from datetime import datetime
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
@@ -30,7 +31,7 @@ from toft.core.scoped_paths import ScopedPath
 from toft.core.sql import ident, single_select, sql_error, tables_read, words_of
 from toft.core.sql_text import DUCKDB, names_of, placed
 from toft_dataset.refs import Located, TableRef, VisibleLake, parse_table, refuse_link, scan
-from toft_dataset.rulesets import rule_cannot_run
+from toft_dataset.rulesets import no_query, not_run, rule_cannot_run
 from toft_dataset.types import IN_MAIN_OR_A_RUNTIME, Needed
 from toft_dataset.types.delta import damage, tables
 from toft_dataset.types.duckdb import reconcile as reconcile_sql
@@ -77,19 +78,18 @@ class Lake(Connection, Protocol):
     def register(self, view_name: str, python_object: Any, /) -> Any: ...
 
 
-def sandboxed(spill: ScopedPath, *, errors_as_data: bool = False) -> core_sql.Stoppable[Any]:
+def sandboxed(spill: ScopedPath | None, *, errors_as_data: bool = False) -> core_sql.Stoppable[Any]:
     """A new in-memory DuckDB connection (no database file), locked in by the sandbox
     before anything else runs on it; closed again if a SET fails. Ctrl-C stops its queries. No
     folder is allowed: DuckDB allows its own spill folder in `spill` (a folder of the call's
-    own), and nothing else."""
-    return core_sql.sandboxed(
-        duckdb().connect, spill.os_path_to_write(), errors_as_data=errors_as_data
-    )
+    own; None for a call that reads no row), and nothing else."""
+    folder = None if spill is None else spill.os_path_to_write()
+    return core_sql.sandboxed(duckdb().connect, folder, errors_as_data=errors_as_data)
 
 
 @contextmanager
 def connected(
-    spill: ScopedPath, *, errors_as_data: bool = False
+    spill: ScopedPath | None, *, errors_as_data: bool = False
 ) -> Iterator[core_sql.Stoppable[Any]]:
     """A sandboxed connection (`sandboxed`) for one call, closed when the block ends, on every
     path."""
@@ -220,6 +220,61 @@ def _targets(
         else:
             views[to] = f"__to_{n}"
     return views, opened
+
+
+class Finds(NamedTuple):
+    """The statement that finds the rows that break a rule, as `Query` runs it: the version it
+    reads of the rule's table, its SQL (None: no row breaks such a rule), and the other tables it
+    reads, as they are when it runs."""
+
+    version: Version
+    sql: str | None
+    others: list[str]
+
+
+def finds(
+    found: Located,
+    place: int,
+    rules: Sequence[Mapping[str, Any]],
+    targets: Mapping[str, Located | None],
+    *,
+    now: datetime,
+) -> Finds:
+    """What finds the rows of `found`'s version that break the rule at `place` of its contract. It
+    reads no row. The tables have the names that a query has for them (`_view`), and no other, so
+    one that DuckDB reads here is one that a query of the same text can run."""
+    rule = rules[place - 1]
+    with connected(None) as con:
+        for alias in sorted({t.ref.alias for t in (found, *targets.values()) if t is not None}):
+            con.execute(f"CREATE SCHEMA {ident(alias)}")
+        # the number is said in full, though the call may have left it out, and both looks are at it
+        ref = replace(found.ref, version=tables.open_table(found).version())
+        own = TableRef(ref.alias, f"{ref.table}@{ref.version}")
+        read = _view(con, replace(found, ref=ref), "__lake", own.table)
+        there: dict[str, str] = {}  # each target by the rule's `to`, as SQL
+        views: dict[str, str] = {}  # and by the name that a check has for it (`_targets`)
+        names: list[str] = []
+        for n, (to, target) in enumerate(targets.items()):
+            if target is None:
+                continue
+            try:
+                _view(con, target, f"__lake_{n}")
+            except _unreadable():
+                continue  # a rule that needs it cannot run, and says so
+            there[to] = refused.shown(target.ref)
+            views[f"__to_{n}"] = f"SELECT * FROM {there[to]}"
+            names.append(target.ref.name)
+        rows = refused.shown(own)
+        there |= {found.ref.name: rows}  # a rule that looks into its own table
+        try:
+            sql = core_rules.statement(con, place, rule, now, rows=rows, others=there, views=views)
+        except core_rules.RuleNotRun as exc:
+            if rule["type"] in (core_rules.RuleType.SQL, core_rules.RuleType.EXPECT):
+                raise no_query(exc, found.ref.name) from None
+            raise not_run(exc, found.ref.name) from None
+        read_by_name = set() if sql is None else {".".join(n) for n in tables_read(con, sql)}
+        others = [name for name in names if name in read_by_name]
+        return Finds(Version(read.version, tables.version_id(read)), sql, others)
 
 
 def contract(

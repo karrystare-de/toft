@@ -14,7 +14,7 @@ import type { Command, Log, Preset, PresetLine, Run, RunPage, Saved as Saved_, S
 import type { Begun, Form, Made, Problem, Started } from '../src/screens/search/form'
 import type { Operation } from '../src/screens/search/operations'
 import type { BegunRows, Diff as SqlDiff, Drafted as Drafted_, LastRuns, LastText, Library, OnWhat, QueryAnswer, Remembered, Told as RowsTold, Typed } from '../src/screens/queries/shapes'
-import type { Answer as JobAnswer, Fact, Lakes, Last, Link, Table, Versions as TableVersions } from '../src/screens/lakes/shapes'
+import type { Answer as JobAnswer, Fact, Lakes, Last, Link, RuleQuery, Table, Versions as TableVersions } from '../src/screens/lakes/shapes'
 import type { Beside, State as NotebooksState } from '../src/screens/notebooks/shapes'
 import type { Added, Found as LibraryFound, LibraryFile, Lines, Looked, Plan, Shown } from '../src/screens/library/shapes'
 import type { Answer as PipelineAnswer, Diff as PipelineDiff, Listed as Pipelines, Pipeline, Revisions, Runs as PipelineRuns } from '../src/screens/pipelines/shapes'
@@ -236,6 +236,7 @@ interface Real {
     broken: { refused: Run; check: Run; form: Told<Omit<Made, 'fields' | 'values'>> & { fields: object[]; values: object }; again: Started }
     table: Record<keyof typeof answers.lakes.table, Table & Warned>
     history: TableVersions & Warned
+    rule_query: RuleQuery & Warned
     links: { links: Link[]; level: string } & Warned
     gone: { error: Issue }
     noted: { note: string | null } & Warned

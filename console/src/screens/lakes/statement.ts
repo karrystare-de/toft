@@ -1,4 +1,5 @@
 // A lake's table in SQL, as `dataset.fetch_*(sql=...)` and the Scratch page read it.
+import type { Rule, RuleQuery } from './shapes'
 import { bare } from './words'
 
 /** The words that DuckDB does not take for a lake's alias without quotes: its reserved ones and those of
@@ -22,4 +23,22 @@ export function inSql(table: string, version?: number): string {
   const alias = PLAIN.test(lake) && !TAKEN.has(lake) ? lake : `"${lake}"`
   // after the dot DuckDB takes every word for a name
   return `${alias}.${version === undefined && PLAIN.test(name) ? name : `"${name}${version === undefined ? '' : `@${version}`}"`}`
+}
+
+/** Those that say something of the table as a whole: no row breaks one, so none is to be found. */
+const OF_THE_WHOLE = new Set(['row_count', 'columns'])
+export const hasRows = ({ type }: Rule): boolean => !OF_THE_WHOLE.has(type)
+/** What the rows of the statement are, where they are no rows of the table. */
+const FINDS: Readonly<Record<string, string>> = {
+  unique: 'each value that is there more than once, and how often',
+  freshness: 'the newest of them all, when it is older than the rule allows',
+}
+/** The statement that finds the rows that break a rule, under a comment that says which rows those are. */
+export function finds(table: string, { place, type }: Rule, { sql, version, others }: RuleQuery): string {
+  const said = [
+    `${table}, version ${version}: the rows that break rule ${place} (${type})`,
+    ...(FINDS[type] ? [FINDS[type]] : []),
+    ...others.map((other) => `${other} is read as it is now`),
+  ]
+  return [...said.map((line) => `-- ${line}`), sql].join('\n')
 }

@@ -6171,6 +6171,12 @@
       "more": true,
       "warnings": []
     },
+    "rule_query": {
+      "sql": "SELECT * FROM \"sales\".\"checked@0\" WHERE \"status\" NOT IN ('open')",
+      "version": 0,
+      "others": [],
+      "warnings": []
+    },
     "links": {
       "links": [
         {
