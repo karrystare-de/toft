@@ -6,6 +6,7 @@ import { changed, notice } from '../src/notices'
 import { forgetGiven, givenOf, holdValues } from '../src/screens/queries/given'
 import { forgetKeepers } from '../src/screens/queries/keeper'
 import type { LastText, Remembered, Typed } from '../src/screens/queries/shapes'
+import { timeOf } from '../src/screens/queries/yeses'
 import { inPage } from '../src/undos'
 import { REAL } from './answers'
 import { type Answers, type Asked, close, later, level, open, refused, settled, type ShownPage, START, undoneBy } from './page'
@@ -255,6 +256,18 @@ describe('a run', () => {
     await settled()
     expect(page.the('.error', 'TEXT_CHANGED')).toBeTruthy()
     expect(runs(page)).toEqual([])
+  })
+  it('a console that could not say the binds is asked for them again', async () => {
+    const at = `POST ${AT}/scratch/binds`
+    const { [at]: binds } = new Server().answers
+    const page = await show(new Server({ more: { [at]: refused(503, 'LEVEL_BUSY', 'the level is busy', 'Wait.') } }))
+    await write(page, 'select 1')
+    await run(page)
+    expect([runs(page), page.text]).toEqual([[], expect.stringContaining('the level is busy')])
+    page.answers[at] = binds ?? {}
+    await run(page)
+    expect(runs(page)).toHaveLength(1)
+    expect(page.text).not.toContain('the level is busy')
   })
   it('nor on another profile than the one it was pressed for', async () => {
     const page = await show(new Server({ sql: 'select 1' }))
@@ -531,12 +544,13 @@ describe('production', () => {
     await settled()
     expect(questions(page)).toHaveLength(1)
   })
-  it('a newer yes is ended by no timer and no answer of an older one', async () => {
+  it.each([['held then', () => {}], ['held no more', (server: Server) => { server.yeses.clear() }]])('a newer yes is ended by no timer and no answer of an older one, which %s', async (_, before) => {
     const server = onProd()
     const page = await show(server)
     await run(page)
     await yes(page)
     const looks = held(page, `POST ${AT}/scratch`)
+    before(server)
     await later(HALF_AN_HOUR / 2)
     expect(looks.waits()).toBe(1)
     server.yeses.clear() // the console started anew
@@ -548,6 +562,20 @@ describe('production', () => {
     expect([band(page), notice.value]).toEqual([expect.stringContaining('open until'), null])
     await run(page)
     expect([questions(page), runs(page).at(-1)?.yes]).toEqual([[], 'Y2'])
+  })
+  it('the page goes by the console’s clock each time it hears of a yes', async () => {
+    const server = onProd()
+    const page = await show(server)
+    await run(page)
+    await yes(page)
+    for (const minutes of [20, 5]) { // the computer slept, say
+      const until = Date.now() + minutes * 60_000
+      server.yeses.set('Y1', until)
+      await later(16_000)
+      expect(band(page)).toContain(`open until ${timeOf(until)}.`)
+    }
+    await later(5 * 60_000)
+    expect(band(page)).toContain('The next run asks first')
   })
   it('the id of a yes stands in no address', async () => {
     const page = await show(onProd())

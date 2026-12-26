@@ -98,13 +98,11 @@ export function useRun(level: () => string, left: () => void, asking: () => Aski
       starting.value = false
     }
   }
-  /** Send it, and say what keeps it from starting. What the console answered; null when it began
-   * nothing that this page can show. */
+  /** Send it, and say what keeps it from starting. What the console answered; null when it refused. */
   async function send({ path, body, ran, placed, on, again }: Sending): Promise<Omit<BegunRows, 'started'> | null> {
     failed.value = asks.value = null
     try {
       const begun = await start(path, { ...body, once: crypto.randomUUID() }, ran)
-      if (!here) return null
       problems.value = begun.problems
       if (begun.asks.length) asks.value = { on, said: begun.asks.join(' '), holds: begun.yes?.holds_s ?? 0, again: () => { again(begun.asks) } }
       return begun
