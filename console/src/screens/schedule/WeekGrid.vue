@@ -3,7 +3,7 @@
 // entry is moved with the mouse, or with the keys: Space picks it up, the arrows move it, Space sets it
 // down and Esc puts it back. Nothing changes until it is set down, and then it stays where it was put
 // while that is being done. Every time is the server's: what is drawn here counts with no time zone.
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useId, useTemplateRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import KeyButton from '../../components/KeyButton.vue'
 import { daysTo, plus, shortDay, weekday, WEEKDAYS } from '../../days'
 import { useKey, usePartKeys } from '../../keys'
@@ -11,9 +11,10 @@ import { tell } from '../../notices'
 import { inRow, toRow } from '../../rows'
 import { visible } from '../../text'
 import { isPersonals, type Task, titleOf } from '../tasks/tasks'
+import { sentence } from './changes'
 import EntryLink from './EntryLink.vue'
 import { barsOf, DAY, dueOn, hoursOf, hoursShown, keyOf, lengthOf, minutesOf, type Part, partsOf, type Place, saidOf, STEP, timeOf, weekOf } from './schedule'
-import type { ClockChange, Entry } from './shapes'
+import type { ClockChange, Entry, RowKeys } from './shapes'
 import TaskLink from './TaskLink.vue'
 
 const props = defineProps<{
@@ -30,7 +31,7 @@ const props = defineProps<{
   /** Change it, once its reader said which ones it is about: whether that was done. */
   move: (one: Entry, to: Place) => Promise<boolean>
 }>()
-const emit = defineEmits<{ open: [one: Entry]; add: [day: string, at: string]; join: [one: Entry]; notes: [one: Entry] }>()
+const emit = defineEmits<{ open: [one: Entry]; add: [day: string, at: string]; join: [one: Entry]; notes: [one: Entry]; keys: [now: RowKeys] }>()
 const HOUR = 50 // px
 const BAR = 25 // px, of a line of whole days
 const box = useTemplateRef('box')
@@ -88,13 +89,14 @@ function pressed(event: KeyboardEvent, key: string, one: Entry | null): void {
   const mine = byKeys.value?.key === key ? byKeys.value : null
   const step = STEPS[event.key]
   if (event.shiftKey && !(mine && step?.[1])) return
-  if (!step && !(event.key === ' ' && one) && !(mine && ['Enter', 'Escape', 'Tab'].includes(event.key))) return
+  if (!step && event.key !== ' ' && !(mine && ['Enter', 'Escape', 'Tab'].includes(event.key))) return
   const to = step && !mine ? nextFrom(key, step) : undefined
   if (event.key === 'ArrowUp' && !mine && !to) return // out of the week (`rows.ts`)
   event.preventDefault()
   event.stopPropagation()
   if (step) return mine ? carry(mine, step, event.shiftKey) : void (to && toRow(box.value, to))
-  if (event.repeat || !one) return
+  if (!one) return tell('A task is due that day. Its due date is changed on its own page: Enter opens it.')
+  if (event.repeat) return
   if (!mine) pickUp(one, false)
   else if (event.key === 'Escape') putBack()
   else if (event.key !== 'Tab') void setDown() // Tab leaves none in the air
@@ -141,10 +143,15 @@ useKey(() => (byKeys.value ? 'cancel' : undefined), putBack, { does: () => 'Put 
 const [joins, writes] = [inRow('join'), inRow('intoNotes')]
 useKey(() => 'join', joins.press, { ...joins, spare: true })
 useKey(() => 'intoNotes', writes.press, { ...writes, spare: true })
+const tellKeys = () => emit('keys', { join: joins.enabled(), notes: writes.enabled() })
+watch(() => props.entries, tellKeys, { flush: 'post' }) // the one that had them may be gone
 // a press of the mouse anywhere puts back one that the keys hold
 const pointed = () => { if (byKeys.value) putBack() }
 onMounted(() => { document.addEventListener('pointerdown', pointed) })
-onBeforeUnmount(() => { document.removeEventListener('pointerdown', pointed) })
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', pointed)
+  emit('keys', { join: false, notes: false })
+})
 
 // -- by the mouse
 
@@ -210,12 +217,22 @@ const isAgain = (part: Part) => part.more && part.one.day >= props.from
 const changeOn = (day: string) => props.changes.find((change) => change.day === day)
 const textOf = ({ turn, from, until }: ClockChange) => (turn === 'forward' ? `No ${from}–${until}: the clocks go forward` : `${from}–${until} comes twice: the clocks go back`)
 const isLow = (part: Part) => part.to - part.from < 42 // minutes: its title takes the line
-const hasRoom = (part: Part) => part.to - part.from >= 65 // for its two buttons below the time
+const hasRoom = (part: Part) => part.to - part.from >= 65 && part.wide === part.columns // for its two buttons below the time
 const LINE = 15 // px
 /** How many lines of its title show, so that its time does too, and no line is cut in half. */
-const linesOf = (part: Part) => Math.max(1, Math.floor((((part.to - part.from) / 60) * HOUR - 5) / LINE) - 1 - (hasRoom(part) ? 1 : 0))
+const linesOf = (part: Part) => Math.max(1, Math.floor((((part.to - part.from) / 60) * HOUR - 5) / LINE) - 1 - (hasRoom(part) ? 1 : 0) - (hasRoom(part) && part.one.notes.length ? 2 : 0))
+const timesOf = ({ at: from, until }: Entry) => (until === null ? from : `${from}–${until === '00:00' ? '24:00' : until}`)
 const styleOf = (part: Part) => ({
-  top: `${top(part.from)}px`, height: `${((part.to - part.from) / 60) * HOUR - 1}px`, left: `calc(${(part.column * 100) / part.columns}% + 2px)`, width: `calc(${100 / part.columns}% - 4px)`,
+  top: `${top(part.from)}px`, height: `${((part.to - part.from) / 60) * HOUR - 1}px`, left: `calc(${(part.column * 100) / part.columns}% + 2px)`, width: `calc(${(part.wide * 100) / part.columns}% - 4px)`,
+})
+const NARROW = 52 // px: a column of a day with some words in it
+/** The width of each day: more for one with much on at once, and less for a weekend with nothing on. */
+const widths = computed(() => {
+  const least = parts.value.map((on) => Math.max(0, ...on.map((part) => (part.columns > 1 ? Math.min(6, part.columns) * NARROW : 0))))
+  return {
+    '--days': least.map((px, at) => `minmax(${px}px, ${at > 4 && freeWeekend.value ? .5 : 1}fr)`).join(' '),
+    minWidth: `${Math.max(620, 46 + least.reduce((all, px) => all + Math.max(75, px), 0))}px`,
+  }
 })
 const said = (one: Entry) => saidOf(one, props.today, [...one.notes, props.fixed(one) && !isPersonals(one) ? 'can’t be moved here' : null, byKeys.value?.key === keyOf(one) ? 'picked up' : null])
 const line = computed(() => {
@@ -230,7 +247,7 @@ const line = computed(() => {
 </script>
 
 <template>
-  <div ref="box" class="stack" tabindex="-1" role="group" aria-label="The week" data-rows="week" data-walks>
+  <div ref="box" class="stack" tabindex="-1" role="group" aria-label="The week" data-rows="week" data-walks @focusin="tellKeys" @focusout="nextTick(tellKeys)">
     <div v-if="!stopped && entries.length" :id="how" class="row small muted timetable-how">
       <span>Drag an entry to move it. By keyboard:</span>
       <span class="row tight"><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> between entries</span>
@@ -238,10 +255,10 @@ const line = computed(() => {
       <span class="row tight"><kbd>Enter</kbd> opens it</span>
     </div>
     <div class="card timetable">
-      <div class="timetable-wide" :class="{ 'is-free-weekend': freeWeekend, 'is-dragged-over': held?.drag }">
+      <div class="timetable-wide" :class="{ 'is-dragged-over': held?.drag }" :style="widths">
         <div class="timetable-heads">
           <span class="timetable-hours" />
-          <div v-for="(day, col) in days" :key="day" class="timetable-head" :class="{ 'is-today': day === today, 'is-weekend': col > 4 }">
+          <div v-for="(day, col) in days" :key="day" class="timetable-head" :class="{ 'is-today': day === today, 'is-weekend': col > 4 }" :aria-current="day === today ? 'date' : undefined">
             <b>{{ WEEKDAYS[weekday(day)] }}</b> <span>{{ Number(day.slice(8)) }}</span><span v-if="day === today" class="timetable-today"> today</span>
           </div>
         </div>
@@ -271,14 +288,15 @@ const line = computed(() => {
               v-if="changeOn(day) && minutesOf(changeOn(day)!.from) >= hours[0] * 60" class="clock-change"
               :style="{ top: `${top(minutesOf(changeOn(day)!.from))}px`, height: `${((minutesOf(changeOn(day)!.until) - minutesOf(changeOn(day)!.from)) / 60) * HOUR}px` }"
             >{{ textOf(changeOn(day)!) }}</div>
-            <div v-for="part in parts[col]" :key="keyOf(part.one)" class="entry-box" :class="{ 'is-low': isLow(part), 'has-room': hasRoom(part), 'is-thin': part.columns > 2 }" :data-row="isAgain(part) ? undefined : keyOf(part.one)" :style="styleOf(part)">
+            <div v-for="part in parts[col]" :key="keyOf(part.one)" class="entry-box" :class="{ 'is-low': isLow(part), 'has-room': hasRoom(part), 'is-thin': part.wide < part.columns }" :data-row="isAgain(part) ? undefined : keyOf(part.one)" :style="styleOf(part)">
               <EntryLink
                 :level="level" :one="part.one" :said="said(part.one)" :how="stopped ? undefined : how" :held="byKeys?.key === keyOf(part.one)" :gone="held?.drag && held.key === keyOf(part.one)" :fixed="part.more || !!fixed(part.one)"
                 :tabindex="isAgain(part) ? -1 : undefined"
                 @open="emit('open', part.one)" @keydown="pressed($event, keyOf(part.one), part.one)" @dragstart="start($event, part.one, 1)" @dragend="putBack"
               >
-                <span class="entry-title" :style="{ maxHeight: `${linesOf(part) * LINE}px` }">{{ part.more ? '… ' : '' }}<template v-if="isLow(part)">{{ part.one.at }} </template>{{ titleOf(part.one) }}</span>
-                <span v-if="!isLow(part)" class="entry-time">{{ part.more ? `until ${part.one.until}` : hoursOf(part.one, today) }}<template v-if="part.one.clock"> ({{ part.one.clock_at }} in {{ visible(part.one.clock) }})</template><template v-if="part.one.repeats"> ↻</template></span>
+                <span class="entry-title" :class="{ 'is-one': linesOf(part) === 1 }" :style="{ WebkitLineClamp: linesOf(part) }">{{ part.more ? '… ' : '' }}{{ isLow(part) ? `${part.one.at} ` : '' }}{{ titleOf(part.one) }}</span>
+                <span v-if="!isLow(part)" class="entry-time">{{ part.more ? `until ${part.one.until}` : timesOf(part.one) }}<template v-if="part.one.clock"> ({{ part.one.clock_at }} in {{ visible(part.one.clock) }})</template><template v-if="part.one.repeats"> ↻</template></span>
+                <span v-for="note in hasRoom(part) ? part.one.notes : []" :key="note" class="entry-more">{{ sentence(visible(note)) }}</span>
               </EntryLink>
               <div v-if="!isAgain(part)" class="entry-acts">
                 <KeyButton v-if="part.one.join" in-row="join" look="link" small :label="`Join: ${visible(part.one.join)}`" @press="emit('join', part.one)">Join</KeyButton>

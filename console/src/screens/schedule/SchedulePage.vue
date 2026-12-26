@@ -31,9 +31,9 @@ import ImportBox from './ImportBox.vue'
 import MonthGrid from './MonthGrid.vue'
 import NextLine from './NextLine.vue'
 import PlanCards from './PlanCards.vue'
-import { fixedAt, keyOf, lengthOf, monthAfter, type Place, shownIn, spanOf, weekNumber, weeksOf } from './schedule'
+import { DAY, fixedAt, keyOf, lengthOf, minutesOf, monthAfter, type Place, shownIn, spanOf, timeOf, weekNumber, weeksOf } from './schedule'
 import SetAside from './SetAside.vue'
-import type { Changed, ClockChange, Entry, Found, Reading, Slot, Whole } from './shapes'
+import type { Changed, ClockChange, Entry, Found, Reading, RowKeys, Slot, Whole } from './shapes'
 import WeekGrid from './WeekGrid.vue'
 import WhichOnes from './WhichOnes.vue'
 
@@ -126,6 +126,7 @@ const entries = computed(() => some(here.value?.entries))
 const tasks = computed(() => some<Task>(here.value?.tasks))
 const minutesNow = computed(() => Number(here.value?.now.slice(11, 13) ?? 0) * 60 + Number(here.value?.now.slice(14, 16) ?? 0))
 
+const taken = shallowRef<RowKeys>({ join: false, notes: false })
 const plans = useTemplateRef('plans')
 /** The weeks from this one to three on, where there is something to plan. */
 const isPlanned = computed(() => !month.value && !stopped.value && isDayKnown.value && from.value >= monday(today.value) && from.value <= plus(monday(today.value), 21))
@@ -169,15 +170,22 @@ const importing = ref(false)
 
 // -- one entry, or a new one
 
-const editing = shallowRef<{ id?: string; on?: string | null; begins?: Partial<Fields> } | null>(null)
+const editing = shallowRef<{ id?: string; on?: string | null; begins?: Partial<Fields>; timed?: boolean } | null>(null)
 const draft = useDraft(() => ({ level: props.level, save: 'schedule.create', name: 'a new entry' }))
 const addButton = useTemplateRef('addButton')
 const openEntry = (one: Entry) => { editing.value = { id: one.id, on: one.repeats ? one.on : null } }
-function add(day: string, at?: string): void {
-  editing.value = { begins: { day: typedDay(day), ...(at ? { at } : {}) } }
+/** `timed`: its reader picked that time, and did not only ask for a new one. */
+function add(day: string, at?: string, timed = false): void {
+  editing.value = { begins: { day: typedDay(day), ...(at ? { at } : {}) }, timed }
 }
-const addHere = () => add(isNow.value || month.value ? today.value : from.value)
-const fill = ({ day: on, at, length }: Slot) => { editing.value = { begins: { kind: 'time_block', day: typedDay(on), at, length } } }
+/** Today from the next half hour on, or the first day of another week. */
+function addHere(): void {
+  if (!isNow.value && !month.value) return add(from.value)
+  const { value: now } = day
+  const minutes = now ? minutesOf(now.now.slice(11, 16)) : 0
+  add(today.value, now && minutes > minutesOf('09:00') ? timeOf(Math.min(DAY - 30, Math.ceil(minutes / 30) * 30)) : undefined)
+}
+const fill = ({ day: on, at, length }: Slot) => { editing.value = { begins: { kind: 'time_block', day: typedDay(on), at, length }, timed: true } }
 async function close(): Promise<void> {
   editing.value = null
   if (!props.id) return
@@ -213,7 +221,7 @@ const notes = (one: { id: string; document: string | null; on: string | null; re
     <div class="row">
       <div class="grow">
         <h1>Schedule</h1>
-        <NextLine v-if="day" :level="level" :entries="some(day.entries)" :now="day.now" :stopped="stopped" @open="openEntry" @join="joinAt($event.join)" @notes="notes" />
+        <NextLine v-if="day" :level="level" :entries="some(day.entries)" :now="day.now" :stopped="stopped" :taken="taken" @open="openEntry" @join="joinAt($event.join)" @notes="notes" />
         <div v-else class="muted">Asking for today…</div>
       </div>
       <KeyButton act="importFile" :unavailable="stopped" @press="importing = true">Import .ics…</KeyButton>
@@ -238,8 +246,8 @@ const notes = (one: { id: string; document: string | null; on: string | null; re
       <div class="segments" role="group" aria-label="Show">
         <KeyButton alike look="segment" :current="!month" @press="month && showWeek()">Week</KeyButton>
         <KeyButton alike look="segment" :current="!!month" @press="month || showMonth()">Month</KeyButton>
-        <KeyHint act="view" />
       </div>
+      <KeyHint act="view" />
     </div>
     <div v-if="notThere" class="problem" role="alert"><SaidWords :text="[notThere.message, notThere.hint].filter(Boolean).join('. ')" /></div>
     <div v-if="isNoDay" class="problem" role="alert">The address names no day and no month: “{{ visible(filters.when) }}”. This is the current week.</div>
@@ -258,7 +266,7 @@ const notes = (one: { id: string; document: string | null; on: string | null; re
       <MonthGrid v-if="month" :level="level" :month="month" :weeks="weeks" :entries="entries" :tasks="tasks" :today="today" @open="openEntry" @week="goTo" />
       <WeekGrid
         v-else :key="from" :level="level" :from="from" :entries="entries" :tasks="tasks" :changes="here.clock_changes" :today="today" :now="minutesNow" :stopped="stopped" :fixed="fixed" :move="move"
-        @open="openEntry" @add="add" @join="joinAt($event.join)" @notes="notes"
+        @open="openEntry" @add="(on, at) => add(on, at, true)" @join="joinAt($event.join)" @notes="notes" @keys="taken = $event"
       />
     </template>
     <div v-else class="card timetable-wait muted" role="status">{{ failure ? `The ${month ? 'month' : 'week'} could not be read, so nothing here says what is on in it.` : `Asking for ${span}…` }}</div>
@@ -268,7 +276,7 @@ const notes = (one: { id: string; document: string | null; on: string | null; re
 
     <WhichOnes v-if="asking" :title="asking.title" :only="asking.only" keep="Put it back" over @keep="asking.answer(null)" @pick="asking.answer($event)">{{ asking.repeats }}</WhichOnes>
     <EntryBox
-      v-if="editing" :id="editing.id" :key="`${editing.id} ${editing.on}`" :level="level" :today="today" :on="editing.on" :begins="editing.begins" :change="change" :then="look"
+      v-if="editing" :id="editing.id" :key="`${editing.id} ${editing.on}`" :level="level" :today="today" :on="editing.on" :begins="editing.begins" :timed="editing.timed" :change="change" :then="look"
       @done="close" @join="joinAt" @notes="notes"
     />
     <ImportBox v-if="importing" :level="level" :then="look" @done="importing = false" />

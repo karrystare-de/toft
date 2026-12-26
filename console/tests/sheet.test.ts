@@ -22,7 +22,7 @@ function said(page: ShownPage): Record<string, string[]> {
   ]]))
 }
 async function shown(state: string): Promise<ShownPage> {
-  const place = addresses.find(({ path }) => path === state)
+  const place = addresses.find(({ path, address }) => path === state || address === state)
   const found = place ? { ...place, name: state, go: () => undefined } : FURTHER.find(({ name }) => name === state)
   if (!found) throw new Error(`no state is called “${state}”`)
   return there(found)

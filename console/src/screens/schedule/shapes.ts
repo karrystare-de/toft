@@ -95,10 +95,12 @@ export interface Brought {
   out: number
   /** How many are left out as they are over (`since`). */
   earlier: number
-  added: (Event & { kind: Kind; repeats: string | null; changed_days: number; notes: string[]; join: string | null; key: string; id: string | null })[]
+  added: (Event & { kind: Kind; repeats: string | null; changed_days: number; notes: string[]; join: string | null; key: string; id: string | null; clock: string | null; clock_at: string | null })[]
   here: (Event & { repeats: string | null; file: string | null; id: string; removed: boolean; differs: boolean })[]
   left_out: (Event & { why: string })[]
   not_kept: string | null
   /** What the file held when it was looked at. */
   seen: string
 }
+/** The keys that an entry of the week has while it has the focus. */
+export interface RowKeys { join: boolean; notes: boolean }

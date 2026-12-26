@@ -3,14 +3,14 @@
 // notes. While an entry of the week has the focus, their keys are that one's (`WeekGrid.vue`).
 import { computed } from 'vue'
 import KeyButton from '../../components/KeyButton.vue'
+import KeyHint from '../../components/KeyHint.vue'
 import { longDay, shortDay } from '../../days'
-import { inRow } from '../../rows'
 import { visible } from '../../text'
 import { isPersonals, titleOf } from '../tasks/tasks'
 import { nextOf } from './schedule'
-import type { Entry } from './shapes'
+import type { Entry, RowKeys } from './shapes'
 
-const props = defineProps<{ level: string; entries: Entry[]; /** The moment the server said them. */ now: string; stopped: string | null }>()
+const props = defineProps<{ level: string; entries: Entry[]; /** The moment the server said them. */ now: string; stopped: string | null; /** Which of the two keys an entry of the week has now. */ taken: RowKeys }>()
 const emit = defineEmits<{ open: [one: Entry]; join: [one: Entry]; notes: [one: Entry] }>()
 const SOON = 10 * 60_000 // ms: what begins by then is what one gets ready for
 const today = computed(() => props.now.slice(0, 10))
@@ -25,7 +25,6 @@ const lines = computed(() => [
   ...(found.value.on ? [{ one: found.value.on, before: 'on now:', after: `until ${ends(found.value.on)}` }] : []),
   ...(found.value.next ? [{ one: found.value.next, before: 'next is', after: `at ${found.value.next.at}${found.value.next.length ? `, for ${found.value.next.length}` : ''}` }] : []),
 ])
-const [joins, notes] = [inRow('join'), inRow('intoNotes')]
 </script>
 
 <template>
@@ -35,8 +34,11 @@ const [joins, notes] = [inRow('join'), inRow('intoNotes')]
     <template v-for="{ one, before, after } in lines" :key="before">
       <span> · {{ before }} <KeyButton alike look="link" @press="emit('open', one)">{{ titleOf(one) }}</KeyButton> {{ after }}</span>
       <template v-if="one === main">
-        <KeyButton v-if="one.join" act="join" small :key-when="() => !joins.enabled()" :label="`Join “${titleOf(one)}”: ${visible(one.join)}`" @press="emit('join', one)">Join</KeyButton>
-        <KeyButton v-if="!isPersonals(one) || level === 'personal'" act="intoNotes" small :key-when="() => !notes.enabled()" :unavailable="one.document ? null : stopped" @press="emit('notes', one)">Notes</KeyButton>
+        <KeyButton v-if="one.join && taken.join" alike small :label="`Join “${titleOf(one)}”: ${visible(one.join)}`" @press="emit('join', one)">Join</KeyButton>
+        <KeyButton v-else-if="one.join" act="join" small :label="`Join “${titleOf(one)}”: ${visible(one.join)}`" @press="emit('join', one)">Join <KeyHint act="join" /></KeyButton>
+        <template v-if="isPersonals(one) && level !== 'personal'" />
+        <KeyButton v-else-if="taken.notes" alike small :unavailable="one.document ? null : stopped" @press="emit('notes', one)">Notes</KeyButton>
+        <KeyButton v-else act="intoNotes" small :unavailable="one.document ? null : stopped" @press="emit('notes', one)">Notes</KeyButton>
       </template>
     </template>
   </div>

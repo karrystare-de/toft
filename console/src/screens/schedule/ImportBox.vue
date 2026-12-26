@@ -147,7 +147,7 @@ const level = computed(() => visible(labelOf(props.level)))
           <label v-for="one in some(said.added)" :key="one.key" class="event-line">
             <input type="checkbox" :checked="!out.has(one.key)" @change="tick(one.key)">
             <span><b>{{ visible(one.title) }}</b> <span class="muted">{{ NAMES[one.kind] }}</span><span v-if="one.join" class="small event-join">{{ visible(one.join) }}</span></span>
-            <span>{{ one.when }}<template v-if="one.repeats">, {{ one.repeats }}</template><template v-if="one.changed_days">, {{ many(one.changed_days, 'day') }} of its own</template><span v-for="note in one.notes" :key="note" class="small entry-note">{{ sentence(visible(note)) }}</span></span>
+            <span>{{ one.when }}<template v-if="one.clock"> ({{ one.clock_at }} in {{ visible(one.clock) }}, which it goes by)</template><template v-if="one.repeats">, {{ one.repeats }}</template><template v-if="one.changed_days">, {{ many(one.changed_days, 'day') }} of its own</template><span v-for="note in one.notes" :key="note" class="small entry-note">{{ sentence(visible(note)) }}</span></span>
           </label>
           <span v-if="!said.added.length" class="muted">Nothing new is in it.</span>
         </section>

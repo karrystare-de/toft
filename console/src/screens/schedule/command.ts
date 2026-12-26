@@ -7,7 +7,7 @@ import type { Which } from './changes'
  * that is changed; none for a new one. */
 export function commandOf(level: string, of: ({ id: string } & Which) | null, said: Params): string | null {
   const { title, ...rest } = said
-  const words = ['--tenant', level, 'schedule', of ? 'update' : 'create', of ? of.id : String(title ?? 'TITLE')]
+  const words = ['--tenant', level, 'schedule', of ? 'update' : 'create', of ? of.id : String(title || 'TITLE')]
   if (of && title !== undefined) words.push('--title', String(title))
   if (of?.on && !of.every) words.push('--on', of.on)
   if (of?.every) words.push('--every', ...(of.on ? ['--on', of.on] : []))
