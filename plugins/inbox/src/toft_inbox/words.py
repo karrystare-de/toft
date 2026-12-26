@@ -14,7 +14,7 @@ from toft.core.personal import PREFIX
 from toft.core.titles import TITLE_MAX
 
 _ADDRESS = re.compile(r"https?://[^\s<>\"]+", re.IGNORECASE)
-_MARK = re.compile(r"(?:#{1,6}|[-*+] \[[ xX]\]|[-*+]|>)[ \t]+(?=\S)")
+_MARK = re.compile(r"\A(?:#{1,6}|[-*+] \[[ xX]\]|[-*+]|>)[ \t]+(?=\S)")
 _AWAY = re.compile(rf"(?:{PREFIX}|@)\s*", re.IGNORECASE)
 
 

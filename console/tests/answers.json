@@ -18064,5 +18064,401 @@
       "can_cancel": false,
       "runs_made": []
     }
-  ]
+  ],
+  "inbox": {
+    "empty": {
+      "captures": [],
+      "waiting": 0,
+      "warnings": []
+    },
+    "made": {
+      "note": {
+        "id": "01K00000000000000000000281",
+        "name": "Sales load <b>failed</b> with ORA-01555",
+        "kind": "note",
+        "tags": [],
+        "added": true,
+        "level": "acme",
+        "undo": "01K00000000000000000000280",
+        "runs_made": [
+          {
+            "run_id": "01K00000000000000000000280",
+            "level": "acme",
+            "operation": "inbox.capture",
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "undoable": true
+          }
+        ],
+        "warnings": []
+      },
+      "task": {
+        "id": "01K00000000000000000000283",
+        "name": "Ask the DBA",
+        "kind": "task",
+        "due": "2031-01-24",
+        "priority": "high",
+        "tags": [
+          "oracle"
+        ],
+        "added": true,
+        "level": "acme",
+        "undo": "01K00000000000000000000282",
+        "runs_made": [
+          {
+            "run_id": "01K00000000000000000000282",
+            "level": "acme",
+            "operation": "inbox.capture",
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "undoable": true
+          }
+        ],
+        "warnings": []
+      },
+      "idea": {
+        "id": "01K00000000000000000000285",
+        "name": "What if the load ran by SCN",
+        "kind": "idea",
+        "tags": [],
+        "added": true,
+        "level": "acme",
+        "undo": "01K00000000000000000000284",
+        "runs_made": [
+          {
+            "run_id": "01K00000000000000000000284",
+            "level": "acme",
+            "operation": "inbox.capture",
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "undoable": true
+          }
+        ],
+        "warnings": []
+      },
+      "link": {
+        "id": "01K00000000000000000000287",
+        "name": "docs.example.com/slots",
+        "kind": "link",
+        "tags": [],
+        "added": true,
+        "level": "acme",
+        "undo": "01K00000000000000000000286",
+        "runs_made": [
+          {
+            "run_id": "01K00000000000000000000286",
+            "level": "acme",
+            "operation": "inbox.capture",
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "undoable": true
+          }
+        ],
+        "warnings": []
+      },
+      "log": {
+        "id": "01K00000000000000000000289",
+        "name": "Daily log 2026-12-22",
+        "kind": "log",
+        "day": "2026-12-22",
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "added": true,
+        "level": "acme",
+        "undo": "01K00000000000000000000288",
+        "runs_made": [
+          {
+            "run_id": "01K00000000000000000000288",
+            "level": "acme",
+            "operation": "inbox.capture",
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "undoable": true
+          }
+        ],
+        "warnings": []
+      },
+      "file": {
+        "id": "01K00000000000000000000291",
+        "name": "2026-12-22 14.00.png",
+        "kind": "file",
+        "bytes": 16,
+        "added": true,
+        "level": "acme",
+        "undo": "01K00000000000000000000290",
+        "runs_made": [
+          {
+            "run_id": "01K00000000000000000000290",
+            "level": "acme",
+            "operation": "inbox.capture_file",
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "undoable": true
+          }
+        ],
+        "warnings": []
+      }
+    },
+    "found": {
+      "captures": [
+        {
+          "name": "The DBA team sits on floor 3",
+          "kind": "note",
+          "captured": "2026-12-22T14:00:00.000+00:00",
+          "due": null,
+          "tags": "",
+          "suggested": null,
+          "initiative": null,
+          "why": null,
+          "id": "01K00000000000000000000292",
+          "type": "document",
+          "initiative_id": null
+        },
+        {
+          "name": "2026-12-22 14.00.png",
+          "kind": "file",
+          "captured": "2026-12-22T14:00:00.000+00:00",
+          "due": null,
+          "tags": "",
+          "suggested": "file",
+          "initiative": null,
+          "why": "it is a file",
+          "id": "01K00000000000000000000291",
+          "type": "library_file",
+          "initiative_id": null
+        },
+        {
+          "name": "docs.example.com/slots",
+          "kind": "reference",
+          "captured": "2026-12-22T14:00:00.000+00:00",
+          "due": null,
+          "tags": "",
+          "suggested": "reference",
+          "initiative": null,
+          "why": "it is a link",
+          "id": "01K00000000000000000000287",
+          "type": "document",
+          "initiative_id": null
+        },
+        {
+          "name": "What if the load ran by SCN",
+          "kind": "idea",
+          "captured": "2026-12-22T14:00:00.000+00:00",
+          "due": null,
+          "tags": "",
+          "suggested": "idea",
+          "initiative": null,
+          "why": "it was captured as one",
+          "id": "01K00000000000000000000285",
+          "type": "document",
+          "initiative_id": null
+        },
+        {
+          "name": "Ask the DBA",
+          "kind": "task",
+          "captured": "2026-12-22T14:00:00.000+00:00",
+          "due": "2031-01-24",
+          "tags": "oracle",
+          "suggested": "task",
+          "initiative": null,
+          "why": "it is a task",
+          "id": "01K00000000000000000000283",
+          "type": "task",
+          "initiative_id": null
+        },
+        {
+          "name": "Sales load <b>failed</b> with ORA-01555",
+          "kind": "note",
+          "captured": "2026-12-22T14:00:00.000+00:00",
+          "due": null,
+          "tags": "",
+          "suggested": "problem",
+          "initiative": null,
+          "why": "it says that something failed",
+          "id": "01K00000000000000000000281",
+          "type": "document",
+          "initiative_id": null
+        }
+      ],
+      "waiting": 6,
+      "warnings": []
+    },
+    "dry": {
+      "changed": 5,
+      "left": 1,
+      "dry_run": true,
+      "captures": [
+        {
+          "id": "01K00000000000000000000292",
+          "name": "The DBA team sits on floor 3",
+          "was": "note",
+          "now": null,
+          "initiative": null,
+          "changes": false,
+          "why": "nothing is suggested for it"
+        },
+        {
+          "id": "01K00000000000000000000291",
+          "name": "2026-12-22 14.00.png",
+          "was": "file",
+          "now": "file",
+          "initiative": null,
+          "changes": true,
+          "why": null
+        },
+        {
+          "id": "01K00000000000000000000287",
+          "name": "docs.example.com/slots",
+          "was": "reference",
+          "now": "reference",
+          "initiative": null,
+          "changes": true,
+          "why": null
+        },
+        {
+          "id": "01K00000000000000000000285",
+          "name": "What if the load ran by SCN",
+          "was": "idea",
+          "now": "idea",
+          "initiative": null,
+          "changes": true,
+          "why": null
+        },
+        {
+          "id": "01K00000000000000000000283",
+          "name": "Ask the DBA",
+          "was": "task",
+          "now": "task",
+          "initiative": null,
+          "changes": true,
+          "why": null
+        },
+        {
+          "id": "01K00000000000000000000281",
+          "name": "Sales load <b>failed</b> with ORA-01555",
+          "was": "note",
+          "now": "problem",
+          "initiative": null,
+          "changes": true,
+          "why": null
+        }
+      ],
+      "warnings": [
+        {
+          "code": "CAPTURES_LEFT",
+          "message": "1 was left as it is: nothing is suggested for it",
+          "hint": "See what waits: toft inbox list"
+        }
+      ]
+    },
+    "sorted": {
+      "changed": 5,
+      "left": 1,
+      "dry_run": false,
+      "captures": [
+        {
+          "id": "01K00000000000000000000292",
+          "name": "The DBA team sits on floor 3",
+          "was": "note",
+          "now": null,
+          "initiative": null,
+          "changes": false,
+          "why": "nothing is suggested for it"
+        },
+        {
+          "id": "01K00000000000000000000291",
+          "name": "2026-12-22 14.00.png",
+          "was": "file",
+          "now": "file",
+          "initiative": null,
+          "changes": true,
+          "why": null
+        },
+        {
+          "id": "01K00000000000000000000287",
+          "name": "docs.example.com/slots",
+          "was": "reference",
+          "now": "reference",
+          "initiative": null,
+          "changes": true,
+          "why": null
+        },
+        {
+          "id": "01K00000000000000000000285",
+          "name": "What if the load ran by SCN",
+          "was": "idea",
+          "now": "idea",
+          "initiative": null,
+          "changes": true,
+          "why": null
+        },
+        {
+          "id": "01K00000000000000000000283",
+          "name": "Ask the DBA",
+          "was": "task",
+          "now": "task",
+          "initiative": null,
+          "changes": true,
+          "why": null
+        },
+        {
+          "id": "01K00000000000000000000281",
+          "name": "Sales load <b>failed</b> with ORA-01555",
+          "was": "note",
+          "now": "problem",
+          "initiative": null,
+          "changes": true,
+          "why": null
+        }
+      ],
+      "undo": "01K00000000000000000000293",
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000293",
+          "level": "acme",
+          "operation": "inbox.sort",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": true
+        }
+      ],
+      "warnings": [
+        {
+          "code": "CAPTURES_LEFT",
+          "message": "1 was left as it is: nothing is suggested for it",
+          "hint": "See what waits: toft inbox list"
+        }
+      ]
+    },
+    "deleted": {
+      "changed": 1,
+      "left": 0,
+      "dry_run": false,
+      "captures": [
+        {
+          "id": "01K00000000000000000000292",
+          "name": "The DBA team sits on floor 3",
+          "was": "note",
+          "now": "trash",
+          "initiative": null,
+          "changes": true,
+          "why": null
+        }
+      ],
+      "undo": "01K00000000000000000000294",
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000294",
+          "level": "acme",
+          "operation": "inbox.delete",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": true
+        }
+      ],
+      "warnings": []
+    },
+    "refused": {
+      "error": {
+        "code": "SECRET_IN_TEXT",
+        "message": "the title looks like it holds a secret (a password, a token, a key or a connection string), and an artifact keeps what it is given",
+        "hint": "Leave the credential out: keep it in the vault (toft vault) and name or describe the artifact without it. (child run 01K00000000000000000000295; failed 2 levels down, in run 01K00000000000000000000296)"
+      }
+    },
+    "counts": {
+      "waiting": 0,
+      "warnings": []
+    }
+  }
 }

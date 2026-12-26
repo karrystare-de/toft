@@ -79,6 +79,15 @@ class CaptureFileParams(DetailsParams):
     )
 
 
+@dataclass(frozen=True, kw_only=True)
+class ReadParams(Params):
+    text: str = field(metadata={"help": "What is typed.", "unrecorded": True})
+    kind: Literal["note", "task", "idea", "link"] = "note"
+    keep: tuple[str, ...] = field(
+        default=(), metadata={"help": "Words that stay in the title.", "unrecorded": True}
+    )
+
+
 def _captures(what: str) -> Any:
     return field(
         metadata={

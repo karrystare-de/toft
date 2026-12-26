@@ -13,6 +13,7 @@ the owner's words: a password in a title, a level that is archived. Then nothing
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -20,8 +21,8 @@ from toft.contracts import Issue
 from toft.core.descriptions import refuse_secret
 from toft.core.errors import HandlerError
 from toft.dispatch import Outcome, Request
-from toft_inbox.base import DOCUMENT, FILE, RUN, InboxHandler, Record, Report
-from toft_inbox.params import CaptureFileParams, CaptureParams, DetailsParams, invalid
+from toft_inbox.base import DOCUMENT, FILE, RUN, InboxHandler, InboxRead, Record, Report
+from toft_inbox.params import CaptureFileParams, CaptureParams, DetailsParams, ReadParams, invalid
 from toft_inbox.words import Titled, is_address, lone_address, titled, without_scheme
 
 NOTHING = "there is nothing to capture"
@@ -42,7 +43,49 @@ class Made:
         return str(self.report["id"])
 
 
-class Capturing(InboxHandler):
+class Reading(InboxHandler):
+    """What reads a typed text the way it is captured."""
+
+    def line(self, kind: str, says: Titled, keep: Sequence[str]) -> Report:
+        """What the first line says, as `work.read_line` has it. A day and a priority are a task's:
+        in any other they stay in the title, and are `left`."""
+        leave = () if kind == "task" else ("day", "priority")
+        asked = {"line": says.title, "keep": list(keep), "leave": list(leave)}
+        line = self.context.read("work.read_line", **asked).report
+        return dict(line) | ({"title": self.link(line["title"])} if kind == "link" else {})
+
+    def link(self, line: str) -> str:
+        """The title of a link: what is said beside its address, or the address."""
+        if not is_address(line):
+            raise invalid(
+                "a link begins with http:// or https://",
+                "Type the whole address, or leave --kind out: then it is a note.",
+            )
+        address, _, more = line.partition(" ")
+        refuse_secret(address, "text")
+        says = titled(more.strip() or without_scheme(address))
+        return line if says is None else says.title
+
+
+class ReadText(Reading, InboxRead):
+    """Read a text that is being typed, as `toft capture` does: its title, and what the end of its
+    line says (screens only)."""
+
+    name = "inbox.read"
+    params_cls = ReadParams
+    hidden = True
+
+    def on_handle(self, request: Request[ReadParams]) -> Outcome:
+        p = request.params
+        self.unsaid(p.text)
+        says = titled(p.text)
+        if says is None:
+            return Outcome(report={"title": "", "read": [], "left": [], "read_on": None})
+        line = self.line(p.kind, says, p.keep)
+        return Outcome(report={name: line[name] for name in ("title", "read", "left", "read_on")})
+
+
+class Capturing(Reading):
     """Base of what captures one thing."""
 
     safety_tier = "S1"
@@ -155,32 +198,16 @@ class Capture(Capturing):
     def document(self, p: CaptureParams, kind: str, says: Titled, text: str) -> Made:
         """A note or an idea: its line is its title, but for the tags at its end. A link keeps its
         address in the text as it was typed; nothing is fetched from there."""
-        line = self.context.read(
-            "work.read_line", line=says.title, keep=p.keep, leave=("day", "priority")
-        ).report
-        title, rest = line["title"], says.rest
-        if kind == "link":
-            title, rest = self.link(title), text.strip()
+        line = self.line(kind, says, p.keep)
+        rest = text.strip() if kind == "link" else says.rest
         done = self.context.dispatch(
-            "docs.new", title=title, kind="reference" if kind == "link" else kind, text=rest,
-            tags=line["tags"] or None, unsorted=True, numbered=True,
+            "docs.new", title=line["title"], text=rest, tags=line["tags"] or None,
+            kind="reference" if kind == "link" else kind, unsorted=True, numbered=True,
         )  # fmt: skip
         said = done.report
         report = {"id": said["id"], "name": said["title"], "kind": kind, "tags": line["tags"]}
         step = {"did": "made", "type": DOCUMENT, "id": said["id"]}
         return Made(report, step, list(done.warnings))
-
-    def link(self, line: str) -> str:
-        """The title of a link: what is said beside its address, or the address."""
-        if not is_address(line):
-            raise invalid(
-                "a link begins with http:// or https://",
-                "Type the whole address, or leave --kind out: then it is a note.",
-            )
-        address, _, more = line.partition(" ")
-        refuse_secret(address, "text")
-        says = titled(more.strip() or without_scheme(address))
-        return line if says is None else says.title
 
     def log(self, text: str) -> Made:
         done = self.context.dispatch("docs.daily_line", text=text)
@@ -210,4 +237,4 @@ class CaptureFile(Capturing):
         return self.finish(request, made, p.about)
 
 
-HANDLERS = (Capture, CaptureFile)
+HANDLERS = (Capture, CaptureFile, ReadText)

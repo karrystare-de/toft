@@ -88,6 +88,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "docs.versions": {"doc": "{document}"},
     "httpapi.connector_schema": {"platform": "http"},
     "inbox.list": {},
+    "inbox.read": {"text": "Call Anna fri #oracle", "keep": ["fri"]},
     "inbox.undoable": {},
     "mail.connector_schema": {"platform": "owa"},
     "notebook.list": {},

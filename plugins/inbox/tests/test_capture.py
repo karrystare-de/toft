@@ -6,6 +6,7 @@ from __future__ import annotations
 import pytest
 
 from toft.testing import inline_session, tenant_command
+from toft_inbox.words import titled
 
 from .conftest import MODULES, capture, ok, refused, rows, show, undo, waiting, warned
 
@@ -211,3 +212,45 @@ def test_an_hour_later_it_can_t_be_undone(s, clock):
     clock.later(minutes=61)
     assert ok(s.dispatch("inbox.undoable"))["changes"] == []
     refused(s.dispatch("inbox.undo", run_id=made["undo"]), "CHANGE_NOT_FOUND")
+
+
+@pytest.mark.parametrize(
+    ("text", "title"),
+    [
+        ("a > b - c # d", "a > b - c # d"),
+        ("## Slots", "Slots"),
+        ("- [ ] check it", "check it"),
+        ("> said Bo", "said Bo"),
+        ("#oracle is slow", "#oracle is slow"),
+        ("@\nnext", "next"),
+        ("personal: @Bo has it", "Bo has it"),
+        ("x" * 250, "x" * 199 + "\u2026"),
+        ("word " * 60, ("word " * 39).strip() + "\u2026"),
+    ],
+)
+def test_the_title_is_the_first_line_without_what_a_title_can_t_be(text, title):
+    found = titled(text)
+    assert found is not None and found.title == title
+
+
+@pytest.mark.parametrize("text", ["", " \n ", "@", "personal:", "\u200b"])
+def test_what_shows_nothing_has_no_title(text):
+    assert titled(text) is None
+
+
+def read(s, text, kind="note", keep=()):
+    said = ok(s.dispatch("inbox.read", text=text, kind=kind, keep=keep))
+    words = [[one["words"] for one in said[part]] for part in ("read", "left")]
+    return said["title"], *words
+
+
+def test_what_is_read_of_a_typed_text_is_what_it_is_captured_as(s):
+    line = "Call Anna fri !high #oracle\nabout the lock"
+    assert read(s, line, "task") == ("Call Anna", ["fri", "!high", "#oracle"], [])
+    assert read(s, line) == ("Call Anna fri !high", ["#oracle"], ["fri", "!high"])
+    assert read(s, line, "task", ["fri"]) == ("Call Anna fri", ["!high", "#oracle"], [])
+    for kind in ("note", "task", "idea"):
+        assert capture(s, line, kind=kind)["name"].startswith(read(s, line, kind)[0])
+    assert read(s, "https://a.example/x", "link")[0] == "a.example/x"
+    assert read(s, " ") == ("", [], [])
+    refused(s.dispatch("inbox.read", text="a.example", kind="link"), "INVALID_PARAMS")
