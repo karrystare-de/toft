@@ -8,7 +8,6 @@ import random
 import re
 import string
 import time
-from collections.abc import Callable
 from typing import Any
 from urllib.parse import quote, quote_plus, unquote, unquote_plus
 
@@ -26,6 +25,8 @@ from toft.core.redact import (
     is_secret_name,
     redact,
 )
+
+from .conftest import is_quicker
 
 # -- a secret's name ------------------------------------------------------------------------
 
@@ -397,16 +398,8 @@ def test_a_text_with_no_secret_is_read_faster_than_one_pattern_reads_it():
     text = "\n".join(lines)
     each = re.compile(r"(?<![\w.-])[\w.-]{1,64}[ \t]*[:=]")
 
-    def took(what: Callable[[], Any]) -> float:
-        times = []
-        for _ in range(3):
-            started = time.perf_counter()
-            what()
-            times.append(time.perf_counter() - started)
-        return min(times)
-
     assert redact(text) == text
-    assert took(lambda: redact(text)) < 2 * took(lambda: each.findall(text))
+    assert is_quicker(lambda: redact(text), 2, lambda: each.findall(text))  # it takes as long
 
 
 # -- a private key's block --------------------------------------------------------------------
