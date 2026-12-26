@@ -123,8 +123,9 @@ const operationPick = ({ name, help, in: runsIn }: Operation): Pick => ({
   hint: runsIn === 'runtime' ? 'starts a job' : 'operation', to: pageIn(props.level, 'commands', name),
 })
 
+const screens = computed(() => screensLike(onlyOperations(typed.value) ? '' : looked.value, props.level))
 const groups = computed<Group[]>(() => {
-  const all: Group[] = []
+  const all: Group[] = [{ name: 'Go to', picks: screens.value.first }]
   const { level } = props
   if (level !== null && !looked.value && !onlyOperations(typed.value)) {
     const { views, pins, recent } = saved.value
@@ -170,7 +171,7 @@ const groups = computed<Group[]>(() => {
   }
   if (looked.value && !onlyOperations(typed.value)) {
     all.push({ name: 'Another level', picks: levelsLike(words.value, level) })
-    all.push({ name: 'Screens', picks: screensLike(words.value, level) })
+    all.push({ name: 'Screens', picks: screens.value.others })
     if (words.value.every((word) => KEYS_LIKE.includes(word))) {
       all.push({ name: 'Do it', picks: [{ key: 'keys', label: marked('Keys of this page', words.value), hint: ACTS.keys }] })
     }
@@ -178,7 +179,8 @@ const groups = computed<Group[]>(() => {
   return all.filter(({ name, picks }) => picks.length || (name === 'Artifacts' && old.value))
 })
 const picks = computed(() => groups.value.flatMap((group) => (group.old ? [] : group.picks)))
-const { id, chosen, active, optionId, move } = usePicker(() => picks.value, () => !waiting.value)
+// nothing comes above a screen that starts with what is typed, so that one needs no waiting for
+const { id, chosen, active, optionId, move } = usePicker(() => picks.value, () => !waiting.value || !!screens.value.first.length)
 
 /** Enter was pressed before all was there: the first opens once it is. */
 const toOpen = ref<Where | null>(null)
