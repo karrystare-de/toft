@@ -1,6 +1,7 @@
 // The day, in parts that are each asked for by themselves: a slow one holds up no other, and one that
 // can't be read says so in its own place. A part that has not answered, or that failed, is never an
-// empty one, and what it said before is shown with the moment it was so.
+// empty one, and what it said before is shown with the moment it was so. The weekly review has its parts
+// from here too (`usePart`, `PartCard.vue`).
 import { computed, type InjectionKey, onBeforeUnmount, onMounted, provide, reactive, ref, type Ref, shallowRef, watch } from 'vue'
 import { type Failure, get, inLevel, type Issue } from '../../api'
 import { usePoll } from '../../poll'
@@ -16,14 +17,17 @@ export const WORDS: Record<Name, string> = {
   tasks: 'tasks', log: 'daily log', running: 'running jobs', failures: 'failures', inbox: 'Inbox', pipelines: 'pipelines', backup: 'last backup',
 }
 
-export interface Part<N extends Name> {
+/** What an answer says besides its one part: when it was so, by whose day. */
+interface Told { at: string; day: string; not_here?: string[] }
+export interface PartOf<N extends string, Is, A extends Told = Told> {
   name: N
   /** What it said last, null before it said anything. */
-  is: Parts[N] | null
+  is: Is | null
+  /** That answer whole. */
+  told: A | null
   /** When that was so, and of which day. */
   at: string | null
   day: string | null
-  week: number
   failure: Failure | null
   warnings: Issue[]
   /** Whether what shows is from before: this page asked again, and has no answer yet. */
@@ -32,17 +36,21 @@ export interface Part<N extends Name> {
   notHere: boolean
   now: () => Promise<void>
 }
+export type Part<N extends Name> = PartOf<N, Parts[N], Answer<N>>
 
-function usePart<N extends Name>(level: string, name: N, got: (answer: Answer<N>) => void = () => undefined, every = () => EVERY[name]): Part<N> {
-  const said = shallowRef<Answer<N> | null>(null)
-  useKept(`the day: ${name}`, said)
+/** The part `name` of what `path` answers for, kept as `kept` for who comes back to the page. */
+export function usePart<N extends string, Is, A extends Told & { [name in N]?: Is }>(
+  name: N, path: string, kept: string, every: () => number, got: (answer: A) => void = () => undefined,
+): PartOf<N, Is, A> {
+  const said = shallowRef<A | null>(null)
+  useKept(kept, said)
   const came = ref(false)
   const slow = ref(false)
   let timer: number | undefined
   onMounted(() => { timer = window.setTimeout(() => { slow.value = true }, SLOW) })
   onBeforeUnmount(() => clearTimeout(timer))
-  const { failure, warnings, now } = usePoll<Answer<N>>({
-    ask: (signal) => get(inLevel(level, 'today', name), {}, signal),
+  const { failure, warnings, now } = usePoll<A>({
+    ask: (signal) => get(path, {}, signal),
     got: (answer) => {
       said.value = answer
       came.value = true
@@ -53,51 +61,60 @@ function usePart<N extends Name>(level: string, name: N, got: (answer: Answer<N>
   })
   return reactive({
     name, failure, warnings, now,
-    get is(): Parts[N] | null { return (said.value?.[name] as Parts[N] | undefined) ?? null },
+    get is() { return said.value?.[name] ?? null },
+    get told() { return said.value },
     get at() { return said.value?.at ?? null },
     get day() { return said.value?.day ?? null },
-    get week() { return said.value?.week ?? 0 },
     get old() { return !!said.value && !came.value && slow.value },
     get notHere() { return !!said.value?.not_here?.includes(name) },
-  }) as Part<N>
+  }) as PartOf<N, Is, A>
 }
 
-const NAMES = Object.keys(WORDS) as Name[]
-interface OfDay { today: Ref<string>; saidBy: (name: Name) => Name | null }
-export const DAY: InjectionKey<OfDay> = Symbol('the day that the cards are of')
+/** What the cards of a page share. `words`: what each part is called inside a sentence. `today`: the day
+ * that the newest answer is of. `saidBy`: the part before one that failed for the same reason, so its card
+ * has said why. */
+interface OfPage { today: Ref<string>; words: Record<string, string>; saidBy: (name: string) => string | null }
+export const DAY: InjectionKey<OfPage> = Symbol('the day that the cards are of')
+/** Have the cards of a page share what its parts say; gives the day that the newest answer is of. */
+export function useCards(parts: Record<string, PartOf<string, unknown>>, words: Record<string, string>) {
+  const newest = computed(() => Object.values(parts).reduce((one, other) => ((other.at ?? '') > (one.at ?? '') ? other : one)))
+  const today = computed(() => newest.value.day ?? '')
+  function saidBy(name: string): string | null {
+    const failure = parts[name]?.failure
+    const names = Object.keys(parts)
+    return names.slice(0, names.indexOf(name)).find((one) => failure && parts[one]?.failure?.code === failure.code && parts[one].failure.message === failure.message) ?? null
+  }
+  provide(DAY, { today, words, saidBy })
+  return { newest, today }
+}
+
 /** The day of `level`. `today` is the day that the newest answer is of, one for all of it: once a part
  * answers with the next one, the others are asked again. */
 export function useDay(level: string) {
   const running = shallowRef<string[]>([])
+  const of = <N extends Name>(name: N, got?: (answer: Answer<N>) => void, every = () => EVERY[name]): Part<N> =>
+    usePart<N, Parts[N], Answer<N>>(name, inLevel(level, 'today', name), `the day: ${name}`, every, got)
   const parts = {
-    tasks: usePart(level, 'tasks'),
-    log: usePart(level, 'log'),
-    running: usePart(level, 'running', ({ running: now }) => {
+    tasks: of('tasks'),
+    log: of('log'),
+    running: of('running', ({ running: now }) => {
       const ids = now?.runs.map(({ run_id }) => run_id) ?? []
       const ended = running.value.some((id) => !ids.includes(id))
       running.value = ids
       if (ended) ask('failures', 'tasks', 'pipelines') // what came of it
     }, () => (running.value.length ? WHILE_RUNNING : EVERY.running)),
-    failures: usePart(level, 'failures'),
-    inbox: usePart(level, 'inbox'),
-    pipelines: usePart(level, 'pipelines'),
-    backup: usePart(level, 'backup'),
+    failures: of('failures'),
+    inbox: of('inbox'),
+    pipelines: of('pipelines'),
+    backup: of('backup'),
   }
-  const newest = computed(() => Object.values(parts).reduce((one, other) => ((other.at ?? '') > (one.at ?? '') ? other : one)))
-  const today = computed(() => newest.value.day ?? '')
-  const week = computed(() => newest.value.week)
+  const { newest, today } = useCards(parts, WORDS)
+  const week = computed(() => (newest.value.told as { week?: number } | null)?.week ?? 0)
   watch(today, (now, was) => {
     if (was) for (const one of Object.values(parts)) if (one.is && one.day !== now) void one.now()
   }, { flush: 'sync' })
   function ask(...names: Name[]): Promise<unknown> {
     return Promise.all(names.map((name) => parts[name].now()))
   }
-  /** The part before `name` that failed for the same reason: its card has said why. */
-  function saidBy(name: Name): Name | null {
-    const { failure } = parts[name]
-    const before = NAMES.slice(0, NAMES.indexOf(name))
-    return before.find((one) => failure && parts[one].failure?.code === failure.code && parts[one].failure?.message === failure.message) ?? null
-  }
-  provide(DAY, { today, saidBy })
   return { today, week, parts, ask }
 }

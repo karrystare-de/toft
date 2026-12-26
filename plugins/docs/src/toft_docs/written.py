@@ -37,8 +37,9 @@ class WrittenParams(Params):
 
 
 class Written(DocsRead):
-    """The level's own documents that were made or changed on some days, the last one first, and
-    which of those days have a daily log."""
+    """Tell which of the level's own documents were made or changed on some days.
+
+    The last one first, and beside them which of those days have a daily log."""
 
     name = "docs.written"
     params_cls = WrittenParams

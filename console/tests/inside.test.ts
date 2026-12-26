@@ -56,6 +56,7 @@ it.each(STATES)('$name: Del is the page’s only where the page’s own thing ha
   const page = await there(state)
   const its = [...live].find(({ act, can }) => act === 'remove' && can())
   if (!its || onTop.value) return
+  const ofRow = its.button?.()?.matches('[data-act=remove]') // one in each row, whose key is its row's alone
   const wrong: string[] = []
   const press = () => {
     meant() // who gets there with Tab did it on purpose
@@ -66,7 +67,8 @@ it.each(STATES)('$name: Del is the page’s only where the page’s own thing ha
     return works
   }
   ;(focusedNow() as HTMLElement | null)?.blur() // a document's text has it as its page opens
-  expect(press(), 'while nothing has the focus').toBe(true)
+  expect(press(), 'while nothing has the focus').toBe(!ofRow)
+  if (ofRow) return
   const through = () => {
     const button = its.button?.() ?? null
     for (const one of page.all(FOCUSABLE)) {

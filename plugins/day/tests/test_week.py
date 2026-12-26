@@ -157,7 +157,7 @@ def test_a_task_is_to_decide_until_it_has_a_day_from_today_on(s):
     assert report["to_decide"] == 2
     assert report["planned"]["total"] == 3
     assert [one["title"] for one in report["planned"]["tasks"]] == ["today", "friday"]
-    assert report["planned"]["until"] == "2027-01-03"  # the Sunday of the week after this one
+    assert report["planned"]["last"] == "2027-01-03"  # the Sunday of the week after this one
 
 
 def test_a_task_that_waits_or_is_begun_is_to_decide_like_any_other(s):

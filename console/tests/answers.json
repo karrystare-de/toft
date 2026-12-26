@@ -20076,5 +20076,761 @@
       },
       "warnings": []
     }
+  },
+  "review": {
+    "empty": {
+      "done": {
+        "week": "2026-W52",
+        "first": "2026-12-21",
+        "last": "2026-12-27",
+        "over": false,
+        "day": "2026-12-22",
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "done": {
+          "tasks": [],
+          "total": 0,
+          "dropped": 0,
+          "hint": "No task got done. When one is: toft work set-status done TASK"
+        },
+        "warnings": []
+      },
+      "open": {
+        "week": "2026-W52",
+        "first": "2026-12-21",
+        "last": "2026-12-27",
+        "over": false,
+        "day": "2026-12-22",
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "open": {
+          "to_decide": 0,
+          "tasks": [],
+          "captures": [],
+          "planned": {
+            "last": "2027-01-03",
+            "total": 0,
+            "tasks": []
+          },
+          "hint": "Nothing is left to plan or to drop. What is planned: toft day show tasks"
+        },
+        "warnings": []
+      },
+      "written": {
+        "week": "2026-W52",
+        "first": "2026-12-21",
+        "last": "2026-12-27",
+        "over": false,
+        "day": "2026-12-22",
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "written": {
+          "documents": [],
+          "total": 0,
+          "logs": [],
+          "hint": "No document was made or changed. Write one: toft docs new 'A title'"
+        },
+        "warnings": []
+      },
+      "failed": {
+        "week": "2026-W52",
+        "first": "2026-12-21",
+        "last": "2026-12-27",
+        "over": false,
+        "day": "2026-12-22",
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "failed": {
+          "runs": [],
+          "total": 0,
+          "still": 0,
+          "hint": "Nothing failed. Every run: toft runs list"
+        },
+        "warnings": []
+      }
+    },
+    "whole": {
+      "done": {
+        "week": "2026-W52",
+        "first": "2026-12-21",
+        "last": "2026-12-27",
+        "over": false,
+        "day": "2026-12-22",
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "done": {
+          "tasks": [
+            {
+              "title": "Send the figures",
+              "status": "done",
+              "due": "2026-12-22",
+              "late": false,
+              "priority": "normal",
+              "repeats": "every Tue",
+              "waiting_for": null,
+              "subtasks": 0,
+              "subtasks_done": 0,
+              "part_of": null,
+              "parent_id": null,
+              "initiatives": [],
+              "initiative_ids": [],
+              "tags": [],
+              "closed_at": "2026-12-22T14:00:00.000+00:00",
+              "edit": 2,
+              "id": "01K00000000000000000000344",
+              "level": "tenant",
+              "read_only": false
+            },
+            {
+              "title": "Move the rows",
+              "status": "done",
+              "due": null,
+              "late": false,
+              "priority": "normal",
+              "repeats": null,
+              "waiting_for": null,
+              "subtasks": 0,
+              "subtasks_done": 0,
+              "part_of": "Load the <b>ledger</b>",
+              "parent_id": "01K00000000000000000000341",
+              "initiatives": [],
+              "initiative_ids": [],
+              "tags": [],
+              "closed_at": "2026-12-22T14:00:00.000+00:00",
+              "edit": 2,
+              "id": "01K00000000000000000000342",
+              "level": "tenant",
+              "read_only": false
+            }
+          ],
+          "total": 2,
+          "dropped": 1
+        },
+        "warnings": []
+      },
+      "open": {
+        "week": "2026-W52",
+        "first": "2026-12-21",
+        "last": "2026-12-27",
+        "over": false,
+        "day": "2026-12-22",
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "open": {
+          "to_decide": 5,
+          "tasks": [
+            {
+              "title": "Ask for the grant",
+              "status": "open",
+              "due": "2026-12-18",
+              "late": true,
+              "priority": "normal",
+              "repeats": null,
+              "waiting_for": null,
+              "subtasks": 0,
+              "subtasks_done": 0,
+              "part_of": null,
+              "parent_id": null,
+              "initiatives": [],
+              "initiative_ids": [],
+              "tags": [],
+              "closed_at": null,
+              "edit": 1,
+              "id": "01K00000000000000000000346",
+              "level": "tenant",
+              "read_only": false,
+              "steps": []
+            },
+            {
+              "title": "Load the <b>ledger</b>",
+              "status": "open",
+              "due": null,
+              "late": false,
+              "priority": "high",
+              "repeats": null,
+              "waiting_for": null,
+              "subtasks": 2,
+              "subtasks_done": 1,
+              "part_of": null,
+              "parent_id": null,
+              "initiatives": [],
+              "initiative_ids": [],
+              "tags": [],
+              "closed_at": null,
+              "edit": 1,
+              "id": "01K00000000000000000000341",
+              "level": "tenant",
+              "read_only": false,
+              "steps": [
+                {
+                  "id": "01K00000000000000000000343",
+                  "edit": 1
+                }
+              ]
+            },
+            {
+              "title": "The slot’s owner",
+              "status": "waiting",
+              "due": null,
+              "late": false,
+              "priority": "normal",
+              "repeats": null,
+              "waiting_for": "the <i>DBA</i> team",
+              "subtasks": 0,
+              "subtasks_done": 0,
+              "part_of": null,
+              "parent_id": null,
+              "initiatives": [],
+              "initiative_ids": [],
+              "tags": [],
+              "closed_at": null,
+              "edit": 2,
+              "id": "01K00000000000000000000347",
+              "level": "tenant",
+              "read_only": false,
+              "steps": []
+            }
+          ],
+          "captures": [
+            {
+              "name": "example.com/scn",
+              "kind": "reference",
+              "status": null,
+              "captured": "2026-12-22T14:00:00.000+00:00",
+              "due": null,
+              "tags": "",
+              "suggested": "reference",
+              "initiative": null,
+              "why": "it is a link",
+              "id": "01K00000000000000000000352",
+              "type": "document",
+              "initiative_id": null
+            },
+            {
+              "name": "Why is <b>raw</b> so large",
+              "kind": "idea",
+              "status": null,
+              "captured": "2026-12-22T14:00:00.000+00:00",
+              "due": null,
+              "tags": "",
+              "suggested": "idea",
+              "initiative": null,
+              "why": "it was captured as one",
+              "id": "01K00000000000000000000351",
+              "type": "document",
+              "initiative_id": null
+            }
+          ],
+          "planned": {
+            "last": "2027-01-03",
+            "total": 3,
+            "tasks": [
+              {
+                "title": "Cut over",
+                "status": "open",
+                "due": "2026-12-28",
+                "late": false,
+                "priority": "normal",
+                "repeats": null,
+                "waiting_for": null,
+                "subtasks": 0,
+                "subtasks_done": 0,
+                "part_of": null,
+                "parent_id": null,
+                "initiatives": [],
+                "initiative_ids": [],
+                "tags": [],
+                "closed_at": null,
+                "edit": 1,
+                "id": "01K00000000000000000000348",
+                "level": "tenant",
+                "read_only": false
+              },
+              {
+                "title": "Send the figures",
+                "status": "open",
+                "due": "2026-12-29",
+                "late": false,
+                "priority": "normal",
+                "repeats": "every Tue",
+                "waiting_for": null,
+                "subtasks": 0,
+                "subtasks_done": 0,
+                "part_of": null,
+                "parent_id": null,
+                "initiatives": [],
+                "initiative_ids": [],
+                "tags": [],
+                "closed_at": null,
+                "edit": 1,
+                "id": "01K00000000000000000000345",
+                "level": "tenant",
+                "read_only": false
+              }
+            ]
+          },
+          "hint": "Plan a task (toft work set-due mon TASK) or drop it (toft work set-status dropped TASK); file a capture (toft inbox sort CAPTURE)."
+        },
+        "warnings": []
+      },
+      "written": {
+        "week": "2026-W52",
+        "first": "2026-12-21",
+        "last": "2026-12-27",
+        "over": false,
+        "day": "2026-12-22",
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "written": {
+          "documents": [
+            {
+              "title": "example.com/scn",
+              "kind": "reference",
+              "new": true,
+              "versions": 1,
+              "draft": false,
+              "written": "2026-12-22T14:00:00.000+00:00",
+              "status": "active",
+              "id": "01K00000000000000000000352"
+            },
+            {
+              "title": "Why is <b>raw</b> so large",
+              "kind": "idea",
+              "new": true,
+              "versions": 1,
+              "draft": false,
+              "written": "2026-12-22T14:00:00.000+00:00",
+              "status": "active",
+              "id": "01K00000000000000000000351"
+            },
+            {
+              "title": "Extract by SCN",
+              "kind": "decision",
+              "new": true,
+              "versions": 1,
+              "draft": false,
+              "written": "2026-12-22T14:00:00.000+00:00",
+              "status": "active",
+              "id": "01K00000000000000000000349"
+            },
+            {
+              "title": "Runbook <b>slots</b>",
+              "kind": "runbook",
+              "new": false,
+              "versions": 1,
+              "draft": false,
+              "written": "2026-12-22T14:00:00.000+00:00",
+              "status": "active",
+              "id": "01K00000000000000000000339"
+            }
+          ],
+          "total": 4,
+          "logs": [
+            {
+              "day": "2026-12-22",
+              "id": "01K00000000000000000000350"
+            }
+          ]
+        },
+        "warnings": []
+      },
+      "failed": {
+        "week": "2026-W52",
+        "first": "2026-12-21",
+        "last": "2026-12-27",
+        "over": false,
+        "day": "2026-12-22",
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "failed": {
+          "runs": [
+            {
+              "run_id": "01K00000000000000000000353",
+              "operation": "storage.show",
+              "level": "tenant",
+              "status": "failed",
+              "started": "2026-12-22 14:00:00",
+              "duration": "12ms",
+              "about": "old",
+              "module": "storage",
+              "runs_in": "main",
+              "environment": "prod",
+              "opened_by": "script",
+              "notebook": null,
+              "started_at": "2026-12-22T14:00:00.000+00:00",
+              "error_code": "SCOPE_NOT_FOUND",
+              "error": "no scope 'old'",
+              "ended_at": "2026-12-22T14:00:07.000+00:00",
+              "ran_well": null
+            },
+            {
+              "run_id": "01K00000000000000000000354",
+              "operation": "storage.show",
+              "level": "tenant",
+              "status": "failed",
+              "started": "2026-12-22 14:00:00",
+              "duration": "12ms",
+              "about": "raw",
+              "module": "storage",
+              "runs_in": "main",
+              "environment": "prod",
+              "opened_by": "script",
+              "notebook": null,
+              "started_at": "2026-12-22T14:00:00.000+00:00",
+              "error_code": "SCOPE_NOT_FOUND",
+              "error": "no scope 'raw'",
+              "ended_at": "2026-12-22T14:00:07.000+00:00",
+              "ran_well": {
+                "run_id": "01K00000000000000000000355",
+                "at": "2026-12-22T14:00:00.000+00:00"
+              }
+            }
+          ],
+          "total": 2,
+          "still": 1,
+          "hint": "What happened: toft runs show RUN_ID, and toft runs log RUN_ID"
+        },
+        "warnings": []
+      }
+    },
+    "last": {
+      "done": {
+        "week": "2026-W51",
+        "first": "2026-12-14",
+        "last": "2026-12-20",
+        "over": true,
+        "day": "2026-12-22",
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "done": {
+          "tasks": [
+            {
+              "title": "Agree the columns",
+              "status": "done",
+              "due": null,
+              "late": false,
+              "priority": "normal",
+              "repeats": null,
+              "waiting_for": null,
+              "subtasks": 0,
+              "subtasks_done": 0,
+              "part_of": null,
+              "parent_id": null,
+              "initiatives": [],
+              "initiative_ids": [],
+              "tags": [],
+              "closed_at": "2026-12-22T14:00:00.000+00:00",
+              "edit": 2,
+              "id": "01K00000000000000000000340",
+              "level": "tenant",
+              "read_only": false
+            }
+          ],
+          "total": 1,
+          "dropped": 0
+        },
+        "warnings": []
+      },
+      "open": {
+        "week": "2026-W51",
+        "first": "2026-12-14",
+        "last": "2026-12-20",
+        "over": true,
+        "day": "2026-12-22",
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "open": {
+          "to_decide": 5,
+          "tasks": [
+            {
+              "title": "Ask for the grant",
+              "status": "open",
+              "due": "2026-12-18",
+              "late": true,
+              "priority": "normal",
+              "repeats": null,
+              "waiting_for": null,
+              "subtasks": 0,
+              "subtasks_done": 0,
+              "part_of": null,
+              "parent_id": null,
+              "initiatives": [],
+              "initiative_ids": [],
+              "tags": [],
+              "closed_at": null,
+              "edit": 1,
+              "id": "01K00000000000000000000346",
+              "level": "tenant",
+              "read_only": false,
+              "steps": []
+            },
+            {
+              "title": "Load the <b>ledger</b>",
+              "status": "open",
+              "due": null,
+              "late": false,
+              "priority": "high",
+              "repeats": null,
+              "waiting_for": null,
+              "subtasks": 2,
+              "subtasks_done": 1,
+              "part_of": null,
+              "parent_id": null,
+              "initiatives": [],
+              "initiative_ids": [],
+              "tags": [],
+              "closed_at": null,
+              "edit": 1,
+              "id": "01K00000000000000000000341",
+              "level": "tenant",
+              "read_only": false,
+              "steps": [
+                {
+                  "id": "01K00000000000000000000343",
+                  "edit": 1
+                }
+              ]
+            },
+            {
+              "title": "The slot’s owner",
+              "status": "waiting",
+              "due": null,
+              "late": false,
+              "priority": "normal",
+              "repeats": null,
+              "waiting_for": "the <i>DBA</i> team",
+              "subtasks": 0,
+              "subtasks_done": 0,
+              "part_of": null,
+              "parent_id": null,
+              "initiatives": [],
+              "initiative_ids": [],
+              "tags": [],
+              "closed_at": null,
+              "edit": 2,
+              "id": "01K00000000000000000000347",
+              "level": "tenant",
+              "read_only": false,
+              "steps": []
+            }
+          ],
+          "captures": [
+            {
+              "name": "example.com/scn",
+              "kind": "reference",
+              "status": null,
+              "captured": "2026-12-22T14:00:00.000+00:00",
+              "due": null,
+              "tags": "",
+              "suggested": "reference",
+              "initiative": null,
+              "why": "it is a link",
+              "id": "01K00000000000000000000352",
+              "type": "document",
+              "initiative_id": null
+            },
+            {
+              "name": "Why is <b>raw</b> so large",
+              "kind": "idea",
+              "status": null,
+              "captured": "2026-12-22T14:00:00.000+00:00",
+              "due": null,
+              "tags": "",
+              "suggested": "idea",
+              "initiative": null,
+              "why": "it was captured as one",
+              "id": "01K00000000000000000000351",
+              "type": "document",
+              "initiative_id": null
+            }
+          ],
+          "planned": {
+            "last": "2027-01-03",
+            "total": 3,
+            "tasks": [
+              {
+                "title": "Cut over",
+                "status": "open",
+                "due": "2026-12-28",
+                "late": false,
+                "priority": "normal",
+                "repeats": null,
+                "waiting_for": null,
+                "subtasks": 0,
+                "subtasks_done": 0,
+                "part_of": null,
+                "parent_id": null,
+                "initiatives": [],
+                "initiative_ids": [],
+                "tags": [],
+                "closed_at": null,
+                "edit": 1,
+                "id": "01K00000000000000000000348",
+                "level": "tenant",
+                "read_only": false
+              },
+              {
+                "title": "Send the figures",
+                "status": "open",
+                "due": "2026-12-29",
+                "late": false,
+                "priority": "normal",
+                "repeats": "every Tue",
+                "waiting_for": null,
+                "subtasks": 0,
+                "subtasks_done": 0,
+                "part_of": null,
+                "parent_id": null,
+                "initiatives": [],
+                "initiative_ids": [],
+                "tags": [],
+                "closed_at": null,
+                "edit": 1,
+                "id": "01K00000000000000000000345",
+                "level": "tenant",
+                "read_only": false
+              }
+            ]
+          },
+          "hint": "Plan a task (toft work set-due mon TASK) or drop it (toft work set-status dropped TASK); file a capture (toft inbox sort CAPTURE)."
+        },
+        "warnings": []
+      },
+      "written": {
+        "week": "2026-W51",
+        "first": "2026-12-14",
+        "last": "2026-12-20",
+        "over": true,
+        "day": "2026-12-22",
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "written": {
+          "documents": [],
+          "total": 0,
+          "logs": [],
+          "hint": "No document was made or changed. Write one: toft docs new 'A title'"
+        },
+        "warnings": []
+      },
+      "failed": {
+        "week": "2026-W51",
+        "first": "2026-12-14",
+        "last": "2026-12-20",
+        "over": true,
+        "day": "2026-12-22",
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "failed": {
+          "runs": [],
+          "total": 0,
+          "still": 0,
+          "hint": "Nothing failed. Every run: toft runs list"
+        },
+        "warnings": []
+      }
+    },
+    "counts": {
+      "done": 2,
+      "to_decide": 5,
+      "written": 4,
+      "failed": 2,
+      "still": 1,
+      "warnings": []
+    },
+    "planned": {
+      "due": "2026-12-28",
+      "changed": 1,
+      "unchanged": 0,
+      "left": 0,
+      "dry_run": false,
+      "tasks": [
+        {
+          "id": "01K00000000000000000000346",
+          "title": "Ask for the grant",
+          "was": "2026-12-18",
+          "due": "2026-12-28",
+          "changes": true,
+          "why": null,
+          "repeats": null
+        }
+      ],
+      "undo": "01K00000000000000000000356",
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000356",
+          "level": "harbour",
+          "operation": "work.set_due",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": true
+        }
+      ],
+      "warnings": []
+    },
+    "dropped": {
+      "status": "dropped",
+      "made": 0,
+      "changed": 2,
+      "unchanged": 0,
+      "left": 0,
+      "dry_run": false,
+      "tasks": [
+        {
+          "id": "01K00000000000000000000341",
+          "title": "Load the <b>ledger</b>",
+          "was": "open",
+          "status": "dropped",
+          "changes": true,
+          "why": null,
+          "next_id": null,
+          "next_due": null,
+          "subtasks_open": 1
+        },
+        {
+          "id": "01K00000000000000000000343",
+          "title": "See the totals",
+          "was": "open",
+          "status": "dropped",
+          "changes": true,
+          "why": null,
+          "next_id": null,
+          "next_due": null,
+          "subtasks_open": 0
+        }
+      ],
+      "note": "1 subtask(s) still open: toft work list --subtasks",
+      "undo": "01K00000000000000000000357",
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000357",
+          "level": "harbour",
+          "operation": "work.set_status",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": true
+        }
+      ],
+      "warnings": []
+    },
+    "filed": {
+      "changed": 1,
+      "left": 0,
+      "dry_run": false,
+      "captures": [
+        {
+          "id": "01K00000000000000000000351",
+          "name": "Why is <b>raw</b> so large",
+          "was": "idea",
+          "now": "task",
+          "initiative": null,
+          "changes": true,
+          "why": null
+        }
+      ],
+      "undo": "01K00000000000000000000358",
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000358",
+          "level": "harbour",
+          "operation": "inbox.sort",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": true
+        }
+      ],
+      "warnings": []
+    },
+    "coming": {
+      "error": {
+        "code": "WEEK_NOT_BEGUN",
+        "message": "week 2027-W20 has not begun, so there is nothing to look back at",
+        "hint": "Look at this week, or at an earlier one: toft day week, toft day week last"
+      }
+    }
   }
 }

@@ -72,7 +72,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.unfinished` | main | S0 | What is still open of a design; of any other document there is nothing. |
 | `docs.versions` | main | S0 | List a document's versions, the newest first: when each was kept, its name, its size. |
 | `docs.whereabouts` | main | S0 | Where a document or a library file is: there, in the trash, or gone. |
-| `docs.written` | main | S0 | The level's own documents that were made or changed on some days, the last one first, and |
+| `docs.written` | main | S0 | Tell which of the level's own documents were made or changed on some days. |
 
 ## Features
 

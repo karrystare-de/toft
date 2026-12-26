@@ -1342,6 +1342,28 @@ aside.sort-card { position: sticky; top: calc(var(--header, 53px) + 12px); width
   .captures > li a { scroll-margin-top: inherit; }
 }
 
+/* the week */
+.week-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.button.week-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--white); text-align: left; white-space: normal; }
+.button.week-tile:hover { border-color: var(--accent); }
+.week-tile b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.week-parts { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 14px; }
+.week-main, .week-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+@container (min-width: 820px) { /* what is to decide, and beside it what the week left */
+  .week-parts { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+}
+.week-card { gap: 6px; }
+.week-card p { margin: 0; overflow-wrap: anywhere; }
+.week-row { display: flex; align-items: flex-start; gap: 6px 8px; min-width: 0; padding: 7px 0; border-top: 1px solid var(--line-soft); overflow-wrap: anywhere; }
+.week-row > input { width: 16px; height: 16px; margin: 2px 0 0; flex: none; accent-color: var(--accent); }
+.week-row > .grow { flex-basis: 150px; }
+.week-row > .pill, .week-row > .small { flex: none; margin-top: 1px; }
+.week-why { color: var(--bad); }
+.week-several { flex-wrap: wrap; padding: 4px 0; }
+.week-list { display: flex; flex-direction: column; gap: 6px; }
+.week-sub { padding-top: 8px; }
+.week-sub h3 { margin: 0; font-size: 13px; }
+
 /* the day */
 .day-parts { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 14px; }
 .day-main, .day-runs, .day-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }

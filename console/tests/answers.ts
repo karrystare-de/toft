@@ -25,6 +25,7 @@ import type { Listed as Runtimes, Runtime, Sizes } from '../src/screens/runtimes
 import type { Backups, Emptying, Folder, Help, Look, OneScope, Scopes, TrashFound, Used } from '../src/screens/storage/shapes'
 import type { Added as AddedTask, Counts as TaskCounts, DueSet, Found as Tasks, LineRead, PrioritySet, StatusSet, Task, Updated, Whole } from '../src/screens/tasks/tasks'
 import type { Changed as TenantChanged, Coloured, Coming, Settings, Tenant, WordsChanged } from '../src/screens/tenants/shapes'
+import type { Answer as WeekAnswer, Counts as WeekCounts, Name as WeekPart, Parts as WeekParts } from '../src/screens/review/shapes'
 import type { Answer as DayAnswer, Counts as DayCounts, Name as DayPart, Parts as DayParts, Ticked } from '../src/screens/today/shapes'
 import type { Tool } from '../src/screens/tools/tools'
 import type { Copied as UsedHere, Look as UseLook, Original } from '../src/screens/use/shapes'
@@ -324,6 +325,16 @@ interface Real {
     refused: { error: Issue }
     counts: { waiting: number } & Warned
   }
+  review: {
+    empty: { [part in WeekPart]: Told<WeekAnswer<part>> & Warned }
+    whole: { [part in WeekPart]: Told<WeekAnswer<part>> & Warned }
+    last: { [part in WeekPart]: Told<WeekAnswer<part>> & Warned }
+    counts: WeekCounts & Warned
+    planned: Told<DueSet> & Warned
+    dropped: Told<StatusSet> & Warned
+    filed: Told<Sorted> & Warned
+    coming: { error: Issue }
+  }
   today: {
     empty: { [part in DayPart]: Told<DayAnswer<part>> & Warned }
     whole: { [part in DayPart]: Told<DayAnswer<part>> & Warned }
@@ -405,6 +416,10 @@ export const runtimeOf = (name: keyof typeof answers.runtimes.one): Runtime => R
 /** A day as each of its parts is told: of a level that holds nothing, and of one with some of everything. */
 export type DayTold = { [part in DayPart]: DayAnswer<part> & { [one in part]: DayParts[one] } }
 export const DAYS = { empty: REAL.today.empty as DayTold, whole: REAL.today.whole as DayTold }
+/** A week as each of its parts is told: of a level that holds nothing, of one with some of everything, and the
+ * week before that. */
+export type WeekTold = { [part in WeekPart]: WeekAnswer<part> & { [one in part]: WeekParts[one] } }
+export const WEEKS = { empty: REAL.review.empty as WeekTold, whole: REAL.review.whole as WeekTold, last: REAL.review.last as WeekTold }
 export const LOOK = REAL.storage.doctor.look as Look
 export const artifactOf = (name: keyof typeof answers.artifact): ArtifactPage => REAL.artifact[name] as ArtifactPage
 const { vault: V } = REAL

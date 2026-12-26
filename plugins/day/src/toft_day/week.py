@@ -64,15 +64,15 @@ def _task_done(one: Mapping[str, Any]) -> Report:
 
 def open_(asked: Asked, week: Week) -> Report:
     left = still_open(asked)
-    until = str(week_of(asked.day + timedelta(days=7)).sunday)
-    soon = [one for one in left.planned if one["due"] <= until]
+    last = str(week_of(asked.day + timedelta(days=7)).sunday)
+    soon = [one for one in left.planned if one["due"] <= last]
     most = EVERY if asked.wide else LINES
     report: Report = {
         "to_decide": left.to_decide,
         "tasks": _lines(asked, left.tasks, _task_open, most),
         "captures": _lines(asked, left.captures, _capture, most),
         "planned": {
-            "until": until,
+            "last": last,
             "total": len(left.planned),
             "tasks": _lines(asked, soon, _task_planned),
         },
@@ -235,7 +235,7 @@ class ShowWeek(Handler):
             "over": asked.day > week.sunday,
         }
         if p.wide:
-            report["at"] = stamp(asked.at)
+            report |= {"day": str(asked.day), "at": stamp(asked.at)}
         reads = {name: lambda read=PARTS[name]: read(asked, week) for name in wanted}
         return gathered(asked, report, reads)
 

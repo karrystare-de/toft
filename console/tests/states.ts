@@ -11,8 +11,8 @@ import { forgetGiven } from '../src/screens/queries/given'
 import { forgetKeepers } from '../src/screens/queries/keeper'
 import { beside } from '../src/tabs'
 import { inPage } from '../src/undos'
-import { A_DAY, FILES_IT, SAMPLES } from './addresses'
-import { artifactOf, DAYS, formOf, initiativeOf, madeOf, REAL } from './answers'
+import { A_DAY, A_WEEK, FILES_IT, SAMPLES } from './addresses'
+import { artifactOf, DAYS, formOf, initiativeOf, madeOf, REAL, type WeekTold, WEEKS } from './answers'
 import { Calls } from './calling'
 import { type Answers, type Asked, carrying, close, hand, later, level, refused, settled, type ShownPage, START, undoneBy } from './page'
 
@@ -55,6 +55,7 @@ const CAPTURE: Answers = {
   [`POST ${AT}/inbox/line`]: { title: 'Call Anna fri', read: [], left: [{ what: 'day', words: 'fri', value: '2026-12-25' }], read_on: '2026-12-22' },
   [`POST ${AT}/inbox/capture`]: () => ({ ...REAL.inbox.made.note, ...undoneBy() }), [`POST ${AT}/inbox/file`]: () => ({ ...REAL.inbox.made.file, ...undoneBy() }),
 }
+const weekOf = (told: WeekTold, week = 'this'): Answers => Object.fromEntries(Object.entries(told).map(([part, answer]) => [`${AT}/review/${week}/${part}`, answer]))
 /** A day whose first task is about a preset; it is run, and ends well. */
 const RUNS_ONE: Answers = {
   ...A_DAY, [`${AT}/today/tasks`]: { ...DAYS.whole.tasks, tasks: { ...DAYS.whole.tasks.tasks, due: DAYS.whole.tasks.tasks.due.slice(3) } },
@@ -278,6 +279,14 @@ export const FURTHER: State[] = [
   { name: 'a job of today that has the focus', address: '/l/acme/today', answers: A_DAY, go: (page) => { page.all('[data-rows=running] a')[0]?.focus() } },
   { name: 'a job of today that is to be cancelled', address: '/l/acme/today', answers: A_DAY, go: (page) => click(page, 'Cancel…') },
   { name: 'a preset that a task of today is about', address: '/l/acme/today', answers: RUNS_ONE, go: (page) => click(page, 'Run…: preset scopes') },
+  { name: 'a week in which nothing was', address: '/l/acme/review', answers: weekOf(WEEKS.empty), go: () => undefined },
+  { name: 'a week that is over', address: '/l/acme/review/2026-W51', answers: weekOf(WEEKS.last, '2026-W51'), go: () => undefined },
+  { name: 'a week that can’t be read', address: '/l/acme/review', answers: Object.fromEntries(Object.keys(WEEKS.empty).map((part) => [`${AT}/review/this/${part}`, refused(503, 'LEVEL_UNREADABLE', 'its catalog can’t be read', 'Try again.')])), go: () => undefined },
+  { name: 'the week of an archived tenant', address: '/l/acme/review', answers: { ...A_WEEK, '/api/start': { ...START, levels: START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived', archived_at: '2026-12-01T00:00:00+00:00' } : one)) } }, go: () => undefined },
+  { name: 'a task to plan that has the focus', address: '/l/acme/review', answers: A_WEEK, go: (page) => { page.all('[data-rows=open] a')[0]?.focus() } },
+  { name: 'a capture to decide that has the focus', address: '/l/acme/review', answers: { ...A_WEEK, [`POST ${AT}/inbox/delete`]: () => ({ ...REAL.inbox.deleted, ...undoneBy() }), [`POST ${AT}/tasks/status`]: () => ({ ...REAL.review.dropped, ...undoneBy() }) }, go: (page) => { page.all('[data-rows=captures] .week-row a')[0]?.focus() } },
+  { name: 'a day for a task that is still open', address: '/l/acme/review', answers: A_WEEK, go: async (page) => { page.all('[data-rows=open] a')[0]?.focus(); await page.press('Alt+G') } },
+  { name: 'tasks that are ticked in the review', address: '/l/acme/review', answers: A_WEEK, go: (page) => { page.all('[data-rows=open] input[type=checkbox]').slice(0, 2).forEach((one) => { one.click() }) } },
   { name: 'a task to mark done after its run', address: '/l/acme/today', answers: RUNS_ONE, go: async (page) => { await click(page, 'Run…: preset scopes'); await later(500); await page.click(page.the('.form-box button', 'Run')); await later(1000) } },
   { name: 'quick capture', address: '/l/acme/runs', answers: CAPTURE, go: async (page) => { await page.press('Ctrl+Shift+Space'); await page.fill('What to capture', 'Call Anna fri'); await later(200) } },
   { name: 'a capture that was refused, beside another text', address: '/l/acme/runs', answers: { ...CAPTURE, [`POST ${AT}/inbox/capture`]: async () => { await later(600); return refused(409, 'SECRET_IN_TEXT', 'the title holds a password', 'Leave it out.') } }, go: async (page) => {

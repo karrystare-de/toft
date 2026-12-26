@@ -31,19 +31,20 @@ def slow(name: str) -> Route:
 def counts(asked: Asked) -> Report:
     """What Global says of a level: how many, never which; None of what is not known. Personal's
     tasks count in Personal alone, though each tenant's page shows them too."""
-    tasks = _part(asked, "tasks")
+    tasks = part_known(asked, "day.show", "tasks", own=True)
     return {
         "due": tasks.get("total"),
         "late": tasks.get("late"),
-        "running": _part(asked, "running").get("total"),
-        "failures": _part(asked, "failures").get("total"),
-        "waiting": _part(asked, "inbox").get("total"),
+        "running": part_known(asked, "day.show", "running", own=True).get("total"),
+        "failures": part_known(asked, "day.show", "failures", own=True).get("total"),
+        "waiting": part_known(asked, "day.show", "inbox", own=True).get("total"),
     }
 
 
-def _part(asked: Asked, name: str) -> Report:
+def part_known(asked: Asked, operation: str, name: str, **given: bool) -> Report:
+    """That part of a day or a week; an empty one, with why, when it can't be read."""
     try:
-        return asked.read("day.show", parts=[name], own=True).get(name) or {}
+        return asked.read(operation, parts=[name], **given).get(name) or {}
     except HandlerError as exc:  # the other counts stand
         asked.warnings.append(Issue.from_error(exc))
         return {}

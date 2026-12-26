@@ -48,7 +48,7 @@ describe('a screen is found', () => {
   })
   // each screen by the first word of its name in both its numbers, by the thing it shows, and by what else its name has
   it.each(Object.entries({
-    Today: 'today', 'Search and commands': 'search searches command commands', Inbox: 'inbox', 'Quick capture': 'quick capture captures', Tasks: 'task tasks', Initiatives: 'initiative initiatives', 'Knowledge home': 'knowledge',
+    Today: 'today', 'Weekly review': 'weekly review reviews', 'Search and commands': 'search searches command commands', Inbox: 'inbox', 'Quick capture': 'quick capture captures', Tasks: 'task tasks', Initiatives: 'initiative initiatives', 'Knowledge home': 'knowledge',
     'Document page': 'document documents', 'Daily log': 'daily', Library: 'library libraries', 'Knowledge graph': 'graph graphs', 'Design library': 'design designs',
     'New design': 'new', Lakes: 'lake lakes table tables', Queries: 'query queries sql', Pipelines: 'pipeline pipelines', Projects: 'project projects', Notebooks: 'notebook notebooks',
     Tools: 'tool tools operation operations', Runtimes: 'runtime runtimes', 'Runs and jobs': 'run runs job jobs log logs', Artifacts: 'artifact artifacts', Vault: 'vault vaults profile profiles password passwords',

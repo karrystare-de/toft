@@ -108,6 +108,7 @@ SAME = {
     "console": "2026-12-22T14:00:00.000+00:00",
     "dir": "/home/me/.toft-backups",
     "seconds": 1.5,
+    "written": "2026-12-22T14:00:00.000+00:00",
 }  # fmt: skip
 ON_WINDOWS = str.maketrans("<>=", "()-")  # which allows no such name
 DOCTORED = "storage.doctor"
@@ -1772,6 +1773,87 @@ def today_of(browser: Browser, start_job, monkeypatch: pytest.MonkeyPatch) -> di
     return moment(said)
 
 
+def review_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """What is said of a week, that of Tuesday 22 December 2026, in a tenant of its own: before
+    there is anything, and with something of each kind; of the week before it; and what planning and
+    dropping a task or a capture answer."""
+    at, noon = "/api/levels/harbour", datetime(2026, 12, 22, 12).astimezone(UTC)
+    now = noon - timedelta(days=9)
+
+    def week(name: str = "this") -> dict[str, Any]:
+        parts = ("done", "open", "written", "failed")
+        return {part: browser.get(f"{at}/review/{name}/{part}").json() for part in parts}
+
+    def post(path: str, **body: Any) -> Any:
+        return browser.post(f"{at}/{path}", body).json()
+
+    with TenantCommands() as commands:
+        commands.dispatch("tenant.create", name="harbour").raise_for_error()
+    with monkeypatch.context() as patch, Session("harbour", "prod", opened_by="script") as s:
+        for module in ("day", "docs", "inbox"):
+            patch.setattr(f"toft_{module}.clock.now", lambda: now)
+        patch.setattr("toft_work.clock.now", lambda: now.astimezone())
+
+        def do(operation: str, /, **params: Any) -> Any:
+            return s.dispatch(operation, **params).raise_for_error().report
+
+        def task(title: str, status: str | None = None, **more: Any) -> str:
+            id_ = do("work.create", title=title, **more)["id"]
+            if status:
+                do("work.set_status", status=status, tasks=[id_])
+            return str(id_)
+
+        old = do("docs.new", title="Runbook <b>slots</b>", kind="runbook", text="One\n")["id"]
+        now = noon - timedelta(days=5)
+        task("Agree the columns", "done")
+        now = noon
+        empty = week()
+        whole = task("Load the <b>ledger</b>", priority="high")
+        task("Move the rows", "done", parent=whole)
+        task("See the totals", parent=whole)
+        task("Send the figures", "done", due="today", repeat="weekly")
+        task("Another reader", "dropped")
+        task("Ask for the grant", due="18 Dec 2026")
+        waits = task("The slot’s owner")
+        do("work.set_status", status="waiting", waiting_for="the <i>DBA</i> team", tasks=[waits])
+        for title, due in (("Cut over", "28 Dec 2026"), ("Review", "2027-03-01")):
+            task(title, due=due)
+        do("docs.save", doc=old, text="One\nTwo\n", name="after the <i>drill</i>")
+        do("docs.new", title="Extract by SCN", kind="decision", text="We do.\n")
+        do("docs.daily")
+        thought = do("inbox.capture", text="Why is <b>raw</b> so large", kind="idea")["id"]
+        do("inbox.capture", text="https://example.com/scn")
+        missed, again = (s.dispatch("storage.show", scope=scope).run_id for scope in ("old", "raw"))
+        do("storage.create", scope="raw", kind="folder")
+        do("storage.show", scope="raw")
+        runs = TenantContext.at(toft_home(), "harbour").catalog_path("runs")
+        with closing(sqlite3.connect(runs)) as con, con:
+            for run_id, before in ((missed, 1), (again, 20)):
+                when = (noon - timedelta(hours=before)).isoformat(timespec="milliseconds")
+                con.execute(
+                    "UPDATE runs SET started_at = ?, finished_at = ? WHERE id = ?",
+                    (when, when, run_id),
+                )
+        full = week()
+        late, grown = full["open"]["open"]["tasks"][0], full["open"]["open"]["tasks"][1]
+        assert (late["title"], len(grown["steps"])) == ("Ask for the grant", 1)
+
+        def seen(*tasks: Any) -> dict[str, Any]:
+            edits = {one["id"]: one["edit"] for one in tasks}
+            return {"tasks": list(edits), "seen": edits}
+
+        return {
+            "empty": empty,
+            "whole": full,
+            "last": week("last"),
+            "counts": browser.get(f"{at}/review/counts").json(),
+            "planned": post("tasks/due", due="next week", **seen(late)),
+            "dropped": post("tasks/status", status="dropped", **seen(grown, *grown["steps"])),
+            "filed": post("inbox/sort", captures=[thought], as_="task", due="fri"),
+            "coming": browser.get(f"{at}/review/2027-W20/done").json(),
+        }
+
+
 def trash_of(browser: Browser) -> dict[str, Any]:
     """What is said of a level's trash, in a tenant of its own: a scope that is past its days, a
     file that is not and whose name is taken again, and a lake table."""
@@ -1936,6 +2018,7 @@ def answers(tmp_path, start_job, gone_session, monkeypatch, notebook_machine) ->
                 "calls": numbered(get("calls")["calls"]),
                 "inbox": inbox_of(browser),
                 "today": today_of(browser, start_job, monkeypatch),
+                "review": review_of(browser, monkeypatch),
             }
         )
 
