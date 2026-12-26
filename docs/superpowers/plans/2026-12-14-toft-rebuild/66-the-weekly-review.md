@@ -44,6 +44,6 @@ once
 - 2026-12-26: built up to the finish. 2026-12-27: Today's line, "Copy as update", `toft today
   --standup`, and the kind `review` with a template on screen 14, which a level can replace. Left: entries
   of the schedule as a way to be planned, for when ticket 65 is merged.
-- 2026-12-27, against the mockup of screen 5: a row has "Tomorrow" and "Another day" where that has "Plan
-  this week", and the notes are saved as they are typed. "Write a case study" beside a failed run is not
+- 2026-12-27, against the mockup of screen 5: a row has "Plan…", which asks for the day, where that has
+  "Plan this week", and the notes are saved as they are typed. "Write a case study" beside a failed run is not
   built: neither the design nor a criterion has it.

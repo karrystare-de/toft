@@ -9442,7 +9442,8 @@ version diffs show only real changes. Every one of these is in v1 *(owner)*:
   stays as it is. The document is linked to the initiative in the same change that makes it: when the link
   fails, the document is in the trash, and the refusal says so.
 - **What toft reads itself** stays possible to take out, and the save says what no longer happens: Plan, Log
-  and Open questions of a daily log, Context and Open questions of a design. The built-in fields (a
+  and Open questions of a daily log, Context and Open questions of a design, and each section of a weekly
+  review, as its list goes there. The built-in fields (a
   decision's status, an idea's stage) can't be changed, only your own, which are lists of words.
 - **A design has a line for each of its five templates,** where the board has one a kind.
 - **A better built-in one of a later toft** changes nothing for a level that uses its own; its page shows
