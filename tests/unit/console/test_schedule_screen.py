@@ -150,6 +150,11 @@ def test_a_file_that_is_sent_says_what_it_would_add_and_is_brought_in_once(real)
     assert (other.status, other.error["code"]) == (409, "FILE_CHANGED")
 
 
+def test_what_is_over_can_be_left_out_of_a_file(real):
+    said = send(real, ICS, dry_run=True, since="2028-01-01").json()
+    assert (said["new"], said["earlier"]) == (0, 1)
+
+
 def test_a_file_that_is_no_calendar_or_has_no_name_is_refused(real):
     refused = send(real, b"PK\x03\x04 no calendar")
     assert refused.status == 400 and refused.error["hint"]

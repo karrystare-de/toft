@@ -86,6 +86,7 @@ def test_what_it_shows_of_one_that_repeats(s):
     shown = show(s, id_)
     assert (shown["repeats"], shown["last"]) == ("every Thu, 6 times", "2027-01-07")
     assert shown["coming"] == ["Thu 24 Dec 10:00-10:45", "Thu 7 Jan 2027 14:30-15:15"]
+    assert shown["next"] == {"on": "2026-12-24T14:30", "day": "2026-12-24"}
     days = [(day["what"], day["when"], day["title"], day["in_series"]) for day in shown["days"]]
     assert days == [
         ("changed", "Thu 24 Dec 10:00-10:45", "Early", True),

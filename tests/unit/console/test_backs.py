@@ -443,6 +443,11 @@ KINDS: dict[str, Kind] = {
         ("docs.daily", {}), there,
         since=lambda s: do(s, "docs.save", doc=there(s)[0][0], text="- [ ] Later"),
     ),
+    "the notes of a meeting": Kind(
+        ("schedule.notes", {"entry": "Call"}), there,
+        before=lambda s: do(s, "schedule.create", title="Call", day="2027-01-04", at="9:00"),
+        since=lambda s: do(s, "docs.save", doc=there(s)[0][0], text="What we said"),
+    ),
     "a file renamed": Kind(
         ("docs.library_rename", {"file": "a.txt", "to": WHO}), files, before=in_library,
         since=lambda s: do(s, "docs.library_rename", file=WHO, to="third"),

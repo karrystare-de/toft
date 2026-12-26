@@ -17,7 +17,7 @@ from toft.core.personal import PERSONAL
 
 WHEN = ("kind", "day", "at", "length", "all_day", "repeat")
 WHICH = ("on", "every")
-LOOKED = ("dry_run", "leave_out", "seen")  # what an import takes besides its file
+LOOKED = ("dry_run", "since", "leave_out", "seen")  # what an import takes besides its file
 
 
 def found(asked: Asked) -> Report:

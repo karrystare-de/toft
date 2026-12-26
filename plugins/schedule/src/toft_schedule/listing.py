@@ -146,6 +146,7 @@ class Show(ScheduleRead):
         is_one = p.on is not None
         text = first.description if is_one else row.description
         coming = next_ones(row, entry.days, today, here, COMING)
+        ahead = {"on": coming[0].ref, "day": str(coming[0].span.first)} if coming else None
         linked = self.context.dispatch("artifacts.related", id=entry.ref)
         found = addresses(text)
         report = {
@@ -160,6 +161,7 @@ class Show(ScheduleRead):
             "repeats": words_of(row.repeat),
             "last": row.last if row.repeat and rule_of(row.repeat).count else None,
             "coming": [when_said(one.span, today) for one in coming],
+            "next": ahead if row.repeat else None,
             "days": changed_days(row, entry.days, here, today),
             "join": found[0] if found else None,
             "document": self.notes_of(entry, first),
