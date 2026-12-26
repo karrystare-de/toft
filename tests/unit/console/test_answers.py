@@ -122,7 +122,7 @@ DELTA_ID = re.compile(r'(?<="delta_id": ")[0-9a-f-]{36}')  # of a lake table
 TYPED_AT = re.compile(r"(?<=typed meanwhile \(at )[^)]+")  # in the refusal of a draft
 STATE = re.compile(r'(?<="state": ")[0-9a-f]{64}')  # of a graph; a word anywhere else
 SQLITE = re.compile(r"(?<=\bSQLite )\d+(?:\.\d+)+")  # what a test of an sqlite profile says it met
-CLOCK = re.compile(r"\d\d:\d\d")  # a time of the schedule, which has a fixed day here
+TIMES = ("at", "until")  # of the schedule, whose days are fixed here: by the clock, as 14:30
 PLANTED = "typed-in-the-vault-8Kq"  # the vault's secret, and a credential typed as a setting
 FORMS = ("storage.create", "storage.trash", "vault.export", "runtimes.explain")
 OF_BACKUPS = ("backup.create", "backup.restore", "backup.prune")
@@ -135,11 +135,10 @@ def settled(value: Any) -> Any:
         if isinstance(value, dict):
             if value.keys() == {"id", "key"}:  # of a page
                 return {"id": "0" * 32, "key": "0" * 64}
-            return {k: same(v, k) for k, v in value.items()}
+            stays = TIMES if {"day", "until"} <= value.keys() else ()
+            return {k: v if k in stays else same(v, k) for k, v in value.items()}
         if isinstance(value, list):
             return [same(v) for v in value]
-        if isinstance(value, str) and CLOCK.fullmatch(value):  # of an entry, on a day of its own
-            return value
         # a document's `version` is a number, which stays
         return SAME[key] if isinstance(value, type(SAME.get(key, ...))) else value
 
