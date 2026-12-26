@@ -26,6 +26,7 @@ from toft.testing import add_profile
 from .test_reads_only import contents
 
 WORD = "zanzibar"  # stands in the name of everything that acme has
+TODAY = "date('now', 'localtime')"
 # modules with a catalog that tell nothing by themselves, each with why
 TELL_NOTHING = {
     "artifacts": "each artifact is a thing of another module's, which counts it",
@@ -207,6 +208,42 @@ def test_a_catalog_that_can_t_be_read_costs_its_own_numbers_alone(
     shown = capsys.readouterr()
     assert WORD not in repr(found) + shown.out + shown.err + caplog.text
     assert path.read_bytes() == before  # not even an older one is brought up to date
+
+
+@pytest.mark.parametrize(
+    ("module", "sql"),
+    [
+        ("work", "UPDATE tasks SET due = ?"),
+        ("work", "UPDATE tasks SET status = 'done', closed_at = ?"),
+        ("docs", "UPDATE versions SET saved_at = ?"),
+        ("runs", "UPDATE runs SET started_at = ?"),
+        ("runs", "UPDATE runs SET runtime = 'x', status = 'success', finished_at = ?"),
+        ("schedule", f"UPDATE entries SET start = {TODAY} || 'T' || ?, last = {TODAY}"),
+        ("schedule", f"UPDATE entries SET start = {TODAY} || 'T00:00', last = {TODAY}, zone = ?"),
+        ("schedule", f"UPDATE entries SET start = {TODAY} || 'T00:00', last = NULL, repeat = ?"),
+        ("lake", ""),
+    ],
+)
+def test_a_word_where_a_time_belongs_does_not_come_out(levels, capsys, caplog, module, sql):
+    """Python names the text that it could not read in what it raises."""
+    caplog.set_level(logging.DEBUG)
+    there = TenantContext.at(toft_home(), "acme")
+    if module == "lake":
+        (log,) = there.files_root.glob("**/_delta_log/*.json")
+        log.write_text(json.dumps({"add": {"path": WORD, "size": WORD}}) + "\n", "utf-8")
+    else:
+        with closing(sqlite3.connect(there.catalog_path(module))) as db, db:
+            db.execute("PRAGMA ignore_check_constraints = ON")
+            assert db.execute(sql, (WORD,)).rowcount
+    for how in (
+        ["overview", "acme", "--sizes"], ["overview", "--sizes", "--json"],
+        ["week"], ["week", "--json"],
+    ):  # fmt: skip
+        main(["tenant", *how])
+    shown = capsys.readouterr()
+    assert "acme" in shown.out and WORD not in shown.out + shown.err + caplog.text
+    result = levels.read("tenant.overview", sizes=True).raise_for_error()
+    assert WORD not in repr(result) + json.dumps(result.to_dict())
 
 
 def test_a_level_that_is_restored_or_gone_keeps_no_other_from_being_told(levels, monkeypatch):
