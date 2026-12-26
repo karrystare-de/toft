@@ -21,7 +21,8 @@ const ANSWERS: Answers = {
 }
 type Page = Awaited<ReturnType<typeof open>>
 const said = (elements: Element[]) => elements.map((one) => (one.textContent ?? '').replace(/\s+/g, ' ').trim())
-const lines = (page: Page) => said(page.all('.palette [role=option]'))
+/** All but the last line, which is always a new note (`begins.test.ts`). */
+const lines = (page: Page) => said(page.all('.palette-list [role=option]'))
 const groups = (page: Page) => said(page.all('.palette-group'))
 const marked = (page: Page) => said(page.all('.palette [aria-selected=true]')).join()
 const at = () => decodeURIComponent(location.pathname)
@@ -79,11 +80,11 @@ it('says when a task is due, that one is over, and what a table has besides', as
     [`${LEVEL}/search/columns`]: columns([table('sales.lines', { more_columns: 2 }), table('raw.orders', { id: null, columns: [{ name: 'orders', type: 'string' }, { name: 'orders_at', type: 'timestamp' }] })], { left: 0, lost: 1 }),
   })
   await look(page, 'orders')
-  expect(said(page.all('.palette-hint'))).toEqual(['query', 'task · 3 days late', 'task · tomorrow', 'task · waiting', 'task · done', 'table', 'table'])
+  expect(said(page.all('.palette-list .palette-hint'))).toEqual(['query', 'task · 3 days late', 'task · tomorrow', 'task · waiting', 'task · done', 'table', 'table'])
   expect(lines(page).at(-2)).toContain('orders_id int64 and 2 more')
   expect(lines(page).at(-1)).toContain('orders string · orders_at timestamp')
   expect(groups(page).at(-1)).toContain('1 table can’t be read')
-  await page.press('ArrowUp')
+  while (!marked(page).includes('raw.orders')) await page.press('ArrowUp')
   await page.press('Enter')
   expect(at()).toBe('/l/acme/lakes/raw.orders') // no artifact, but a table
 })
@@ -313,10 +314,10 @@ it('takes no click on a line that only now came to stand there', async () => {
   const page = await box({ ...answers, [`${LEVEL}/search/tasks`]: ({ query: { text } }: Asked) => (text ? found(task('Call the shop')) : found()) })
   await look(page, 'orders')
   await now('search/sql')
-  await page.click(first(page.all('.palette [role=option]').slice(-1)))
+  await page.click(first(page.all('.palette-list [role=option]').slice(-1)))
   expect(at()).toBe('/l/acme/runs')
   expect(marked(page)).toContain('late rates') // it is marked, and says what a further click opens
   await later(500)
-  await page.click(first(page.all('.palette [role=option]').slice(-1)))
+  await page.click(first(page.all('.palette-list [role=option]').slice(-1)))
   expect(at()).toBe('/l/acme/queries/late rates')
 })

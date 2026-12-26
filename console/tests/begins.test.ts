@@ -1,0 +1,351 @@
+// What Ctrl+K begins, what it lists of the page under it, and the note it always ends with. None of them
+// makes anything by the Enter that picked it, and what was typed is in no address.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { BEGINS, takenTitle } from '../src/begins'
+import { SAMPLES } from './addresses'
+import { REAL } from './answers'
+import { saysOf } from './buttons'
+import { addressesSeen, type Answers, type Asked, close, focused, later, level, open, settled, START } from './page'
+import { leave } from './states'
+
+afterEach(() => { leave(); vi.restoreAllMocks() })
+const LEVEL = '/api/levels/acme'
+type Page = Awaited<ReturnType<typeof open>>
+const said = (elements: Element[]) => elements.map((one) => (one.textContent ?? '').replace(/\s+/g, ' ').trim())
+const options = (page: Page) => page.all('.palette [role=option]')
+const lines = (page: Page) => said(options(page))
+const marked = (page: Page) => said(page.all('.palette [aria-selected=true]')).join()
+const inGroup = (page: Page, name: string) => said(page.all('.palette [role=group]').filter((one) => one.querySelector('.palette-group')?.textContent?.startsWith(name)).flatMap((one) => [...one.querySelectorAll('[role=option]')]))
+const at = () => decodeURIComponent(location.pathname)
+const field = () => document.activeElement as HTMLInputElement
+/** What was sent that changes something: that a page was opened is none of it, nor what a call would do. */
+const sent = (page: Page) => page.asked.filter(({ method, path, body }) => method !== 'GET' && !path.endsWith('/visit') && (body as { params?: { dry_run?: boolean } }).params?.dry_run !== true).map(({ path, body }) => [path, body])
+async function look(page: Page, text: string, ms = 1000): Promise<void> {
+  await page.fill('Search and commands', text)
+  await later(ms)
+}
+async function box(address: string, answers: Answers = {}, typed?: Record<string, string>): Promise<Page> {
+  const page = await open(address, answers, typed)
+  await vi.dynamicImportSettled()
+  await settled()
+  await page.press('Ctrl+K')
+  return page
+}
+/** A key that is held: its event comes again and again. */
+const repeat = async (key: string) => {
+  const event = new KeyboardEvent('keydown', { key, code: key, repeat: true, bubbles: true, cancelable: true, composed: true })
+  document.activeElement?.dispatchEvent(event)
+  await settled()
+  return event.defaultPrevented
+}
+const arrive = async () => { await vi.dynamicImportSettled(); await later(500); await vi.dynamicImportSettled(); await later(100) }
+const FIELD = { flag: '', required: false, default: null, help: '', choices: [], secret: false, confirm: false, asked: false, names: false, names_need: [], names_typed: false, kind: 'text' }
+/** The forms that pages ask the server for, with one field each. */
+const FORMS: Answers = Object.fromEntries(['work.create', 'work.initiative_create', 'project.new', 'storage.create', 'runtimes.create', 'backup.create'].map((name) => [`${LEVEL}/commands/${name}`, {
+  name, usage: '', help: 'Make one.', about: '', tier: 'S1', does: 'changes', in: 'main', dry_run: false, fields: [{ ...FIELD, name: 'title', required: true, asked: true }],
+}]))
+Object.assign(FORMS, { [`${LEVEL}/projects/form`]: FORMS[`${LEVEL}/commands/storage.create`] })
+const DOC = SAMPLES['documents/:id'] ?? { at: '', answers: {} }
+
+describe('what is begun', () => {
+  it.each(BEGINS.map((one) => [one.name, one] as const))('%s: Enter opens the form or the page of its screen, and makes nothing', async (name, { path, press }) => {
+    const page = await box('/l/acme/runs', { ...FORMS, ...SAMPLES[path]?.answers })
+    await look(page, name)
+    expect(inGroup(page, 'Do it')[0]).toContain(name)
+    if (!marked(page).startsWith(name)) while (!marked(page).startsWith(name)) await page.press('ArrowDown')
+    await page.press('Enter')
+    await repeat('Enter')
+    await arrive()
+    expect(at()).toBe(`/l/acme/${path}`)
+    expect(sent(page)).toEqual([])
+    expect(page.all('dialog.palette')).toEqual([])
+    if (!press) return expect(page.all('main dialog')).toEqual([])
+    const form = document.activeElement?.closest('dialog, .form-row, section') as HTMLElement
+    if (name === 'Back up now') return expect(form.getAttribute('aria-label')).toBe('Back up acme now') // which first says what it would do
+    if (name === 'Add files') return expect([form.getAttribute('aria-label'), focused()]).toEqual(['Add files to acme’s library', expect.stringContaining('Pick files')])
+    expect(field().matches('input, textarea, select')).toBe(true)
+    expect(form.querySelector('input:not([type=hidden], [disabled]), textarea, select')).toBe(field()) // the first one there
+  })
+  it('is found by another word too, and “new” shows all that are new', async () => {
+    const page = await box('/l/acme/runs')
+    await look(page, 'new')
+    expect(inGroup(page, 'Do it').map((line) => line.replace(/ ?(a form|its page|asks first)$/, ''))).toEqual([...BEGINS.map(({ name }) => name).filter((name) => name.startsWith('New')), 'Add a profile', 'Add files'])
+    for (const [typed, name] of [['todo', 'New task'], ['write note', 'New document'], ['add query', 'New query'], ['journal', 'Today’s log'], ['today\'s log', 'Today’s log'], ['backup', 'Back up now'], ['upload', 'Add files'], ['venv', 'New runtime'], ['create folder', 'New scope']] as const) {
+      await look(page, typed)
+      expect(inGroup(page, 'Do it').join(), typed).toContain(name)
+    }
+    for (const typed of ['n', '> new', 'ew', 'customer']) {
+      await look(page, typed)
+      expect(inGroup(page, 'Do it'), typed).toEqual([])
+    }
+  })
+  it('stands above an operation that only says so, and under one that is called so', async () => {
+    const operation = (name: string, help: string) => ({ name, help, tier: 'S1', in: 'main' })
+    const page = await box('/l/acme/runs', { [`${LEVEL}/commands`]: { operations: [operation('docs.new', 'Write a new document.'), operation('docs.add', 'Make a document of a file.'), operation('backup.create', 'Back up the level.')] } })
+    for (const [typed, first] of [['new document', 'New document'], ['back up', 'Back up now'], ['add', 'docs.add'], ['docs.new', 'docs.new']] as const) {
+      await look(page, typed)
+      expect(marked(page), typed).toMatch(new RegExp(`^${first}`))
+    }
+  })
+  it('in an archived level says why not, and Enter passes it by', async () => {
+    const page = await box('/l/old/runs', { '/api/start': { ...START, levels: [...START.levels, level('old', 4, 'red', { status: 'archived' })] } })
+    await look(page, 'new task')
+    expect(inGroup(page, 'Do it')).toEqual([expect.stringContaining('old is archived: nothing in it can be changed')])
+    expect(marked(page)).toBe('')
+    await page.press('Enter')
+    await page.click(options(page)[0] as HTMLElement)
+    expect(at()).toBe('/l/old/runs')
+    expect(lines(page).at(-1)).toContain('nothing in it can be changed') // no note either
+    await look(page, 'today’s')
+    expect(marked(page)).toContain('Today’s log') // its page only shows it
+    await look(page, 'new tenant')
+    expect(marked(page)).toContain('New tenant') // which is no part of this one
+  })
+  it('in Global is a tenant alone, at Personal', async () => {
+    const page = await box('/global')
+    await look(page, 'new')
+    expect(inGroup(page, 'Do it')).toEqual([expect.stringContaining('New tenant')])
+    await look(page, 'new tenant')
+    while (!marked(page).startsWith('New tenant')) await page.press('ArrowDown')
+    await page.press('Enter')
+    await arrive()
+    expect(at()).toBe('/l/personal/tenants')
+    expect(field().matches('input')).toBe(true)
+  })
+  it('is pressed on the page one is at, whose filters stay as they are', async () => {
+    const page = await box('/l/acme/tasks', { ...FORMS, ...SAMPLES.tasks?.answers }, { text: 'orders' })
+    const { state } = window.history
+    await look(page, 'new task')
+    expect(inGroup(page, 'On this page')).toEqual([]) // it is one thing, listed once
+    await page.press('Enter')
+    await settled()
+    expect(field().closest('dialog')?.getAttribute('aria-label')).toBe('New task')
+    expect(window.history.state).toEqual(state)
+  })
+  it.each([['a tab of its own', 'Ctrl+Enter', 'main'], ['the page beside', 'Alt+Enter', '.beside-page']])('opens in %s too, with its form', async (_, keys, place) => {
+    const page = await box('/l/acme/tasks', { ...SAMPLES.tasks?.answers, ...SAMPLES.knowledge?.answers })
+    await look(page, 'new document')
+    await page.press(keys)
+    await arrive()
+    expect(document.querySelector(place)?.contains(document.activeElement)).toBe(true)
+    expect(page.the('dialog[aria-label="New document"]', '').contains(document.activeElement)).toBe(true)
+  })
+})
+
+describe('on the way to a form', () => {
+  /** The knowledge page, whose buttons come when the test says so. */
+  async function onTheWay(): Promise<{ page: Page; there: () => Promise<void> }> {
+    let done = () => {}
+    const page = await box('/l/acme/runs', { ...FORMS, ...SAMPLES.projects?.answers, [`${LEVEL}/projects`]: () => new Promise((give) => { done = () => give(REAL.projects.list) }) })
+    await look(page, 'new project')
+    await page.press('Enter')
+    await arrive()
+    expect(at()).toBe('/l/acme/projects')
+    expect(page.all('dialog')).toEqual([])
+    return { page, there: async () => { done(); await later(100) } }
+  }
+  it('a letter that is typed is for the form, and no key of the page', async () => {
+    const { page, there } = await onTheWay()
+    for (const key of ['G', 'R']) await page.press(key)
+    expect(at()).toBe('/l/acme/projects')
+    await there()
+    expect(page.all('dialog, .form-box').length).toBeGreaterThan(0)
+    expect(field().matches('input, textarea, select')).toBe(true)
+  })
+  it.each([['Esc', (page: Page) => page.press('Escape')], ['another key', (page: Page) => page.press('Alt+J')], ['a click', async (page: Page) => { page.all('h1')[0]?.dispatchEvent(new Event('pointerdown', { bubbles: true, composed: true })); await settled() }]])('%s means something else, and no form comes', async (_, done) => {
+    const { page, there } = await onTheWay()
+    await done(page)
+    await there()
+    await later(1000)
+    expect(page.all('main dialog')).toEqual([])
+  })
+})
+
+describe('on this page', () => {
+  it('has the page’s own buttons, which F1 says too, once each and none of the shell’s', async () => {
+    const page = await box(`/l/acme/${DOC.at}`, DOC.answers)
+    const acts = inGroup(page, 'On this page')
+    expect(acts.length).toBeGreaterThan(5)
+    expect(new Set(acts).size).toBe(acts.length)
+    expect(acts.join('\n')).not.toMatch(/Close|new tab|Ctrl\+K/)
+    await page.press('Escape')
+    await page.press('F1')
+    const sheet = page.the('.key-sheet', '').textContent ?? ''
+    for (const line of acts) expect(sheet).toContain(line.replace(/ ?(goes to its button · )?\S+$/, ''))
+  })
+  it('marks none by itself while nothing is typed', async () => {
+    const page = await box('/l/acme/tasks', SAMPLES.tasks?.answers)
+    expect(inGroup(page, 'On this page').length).toBeGreaterThan(0)
+    expect(marked(page)).toBe('')
+    await page.press('Enter')
+    expect(page.all('dialog.palette')).toHaveLength(1)
+    await page.press('ArrowDown')
+    expect(marked(page)).toBe(inGroup(page, 'On this page')[0])
+  })
+  it('does it as its key does, on the page as it was', async () => {
+    const page = await open(`/l/acme/${DOC.at}`, DOC.answers)
+    await vi.dynamicImportSettled()
+    await settled()
+    const before = page.all('main button')[0] as HTMLElement
+    before.focus()
+    await page.press('Ctrl+K')
+    await look(page, 'versions')
+    const line = marked(page)
+    expect(inGroup(page, 'On this page')).toContain(line)
+    await page.press('Enter')
+    expect(page.all('dialog.palette')).toEqual([])
+    const byBox = [page.the('main', '').textContent, focused()]
+    close()
+    const other = await open(`/l/acme/${DOC.at}`, DOC.answers)
+    await vi.dynamicImportSettled()
+    await settled()
+    ;(other.all('main button')[0] as HTMLElement).focus()
+    await other.press('Alt+S')
+    expect(byBox).toEqual([other.the('main', '').textContent, focused()])
+    expect(byBox[0]).toContain('Save version')
+  })
+  it('only goes to the button of one that ends something, and the Enter that picked it does not press that', async () => {
+    const page = await box(`/l/acme/${DOC.at}`, DOC.answers)
+    await look(page, 'trash')
+    const line = inGroup(page, 'On this page').find((one) => one.includes('trash')) ?? ''
+    expect(line).toContain('goes to its button')
+    while (marked(page) !== line) await page.press('ArrowDown')
+    await page.press('Enter')
+    expect(focused()).toContain('trash') // in a menu, which is open now
+    expect(await repeat('Enter')).toBe(true) // the browser would press the button with it
+    await later(1000)
+    expect(page.all('dialog')).toEqual([])
+    expect(sent(page)).toEqual([])
+  })
+  it('only goes to Run too, which runs what the page shows', async () => {
+    const page = await box('/l/acme/commands/storage.create', SAMPLES['commands/:operation']?.answers)
+    await look(page, 'run')
+    while (!marked(page).startsWith('Rungoes to its button')) await page.press('ArrowDown')
+    await page.press('Enter')
+    expect(focused()).toMatch(/^Run/)
+    await later(600)
+    expect(sent(page)).toEqual([])
+  })
+  it('does no other thing when the button says another one by now', async () => {
+    const page = await box('/l/acme/artifacts', SAMPLES.artifacts?.answers, { text: 'x' })
+    const line = inGroup(page, 'On this page').find((one) => /^Unpin/.test(one)) ?? ''
+    expect(line).toBeTruthy()
+    const button = page.all('main button').find((one) => saysOf(one).startsWith('Unpin')) as HTMLElement
+    button.setAttribute('aria-label', 'Pin another')
+    while (marked(page) !== line) await page.press('ArrowDown')
+    await page.press('Enter')
+    expect(document.activeElement).toBe(button)
+    expect(sent(page)).toEqual([])
+  })
+  it('is not done by an Enter from before it was seen', async () => {
+    const page = await box(`/l/acme/${DOC.at}`, DOC.answers)
+    await look(page, 'versions', 0)
+    await page.press('Enter')
+    await later(1000)
+    expect(page.all('dialog.palette')).toHaveLength(1)
+    expect(inGroup(page, 'On this page')).toContain(marked(page))
+  })
+  it('is of the page beside when that has the focus', async () => {
+    const page = await open('/l/acme/tasks', { ...FORMS, ...SAMPLES.tasks?.answers })
+    await page.press('Alt+J')
+    await settled()
+    const side = page.the('.beside-page', '')
+    side.focus()
+    await page.press('Ctrl+K')
+    expect(inGroup(page, 'On this page').join()).toContain('New task')
+    await page.press('ArrowDown')
+    while (!marked(page).startsWith('New task')) await page.press('ArrowDown')
+    await page.press('Enter')
+    await settled()
+    expect(side.contains(document.activeElement)).toBe(true)
+  })
+  it('leaves out what can’t be done now', async () => {
+    const page = await box('/l/old/tasks', { '/api/start': { ...START, levels: [...START.levels, level('old', 4, 'red', { status: 'archived' })] } })
+    expect(inGroup(page, 'On this page').join()).not.toContain('New task')
+  })
+  it('does nothing in a tab or beside, where the page is another one', async () => {
+    const page = await box(`/l/acme/${DOC.at}`, DOC.answers)
+    await look(page, 'versions')
+    const line = marked(page)
+    for (const keys of ['Ctrl+Enter', 'Alt+Enter']) await page.press(keys)
+    expect([marked(page), page.all('dialog.palette').length]).toEqual([line, 1])
+  })
+})
+
+describe('the last line', () => {
+  const HELD: Answers = { [`${LEVEL}/search`]: ({ query }: Asked) => (query.text === 'slow' ? new Promise(() => undefined) : { artifacts: query.text === 'sales' ? REAL.search.artifacts : [], more: false }) }
+  beforeEach(() => { takenTitle() })
+  it('is always a new note with what was typed, which nothing but the arrows marks', async () => {
+    const page = await box('/l/acme/runs', HELD)
+    expect(lines(page).at(-1)).toBe('New notea form')
+    for (const typed of ['sales', 'zzz nothing', 'slow', '> trash', 'new', 'g', '   ']) {
+      await look(page, typed)
+      const text = typed.trim()
+      expect(lines(page).at(-1), typed).toBe(text ? `New note: “${text}”a form` : 'New notea form')
+      expect(marked(page), typed).not.toContain('New note')
+    }
+    await look(page, 'zzz nothing')
+    await page.press('Enter')
+    expect(at()).toBe('/l/acme/runs') // never by chance
+    await page.press('ArrowUp')
+    expect(marked(page)).toContain('New note')
+  })
+  it('opens the form of a new document with it, as a note, and makes nothing', async () => {
+    const seen = addressesSeen()
+    const page = await box('/l/acme/runs', { ...HELD, ...SAMPLES.knowledge?.answers })
+    await look(page, 'zebra crossing <b>')
+    await page.press('ArrowUp')
+    await page.press('Enter')
+    await repeat('Enter')
+    await arrive()
+    expect(at()).toBe('/l/acme/knowledge')
+    expect(field().value).toBe('zebra crossing <b>')
+    expect((page.the('dialog[aria-label="New document"]', '').querySelector('select') as HTMLSelectElement).value).toBe('note')
+    expect(sent(page)).toEqual([])
+    expect(seen()).not.toMatch(/zebra|crossing/)
+    await page.press('Escape')
+    await page.press('Alt+N')
+    expect(field().value).toBe('') // it was for that one time
+  })
+  it('is a note too on a page that shows another kind, and keeps the words of a level', async () => {
+    const page = await box('/l/acme/knowledge?kind=decision', SAMPLES.knowledge?.answers)
+    await look(page, 'zebra')
+    await page.press('ArrowUp')
+    await page.press('Enter')
+    await settled()
+    expect(field().value).toBe('zebra')
+    expect((page.the('dialog[aria-label="New document"]', '').querySelector('select') as HTMLSelectElement).value).toBe('note')
+    expect(location.search).toBe('?kind=decision')
+  })
+  it('takes 500 letters and loses none: the form says that a title is shorter', async () => {
+    const page = await box('/l/acme/runs', { ...HELD, ...SAMPLES.knowledge?.answers })
+    const long = 'wide '.repeat(100).trim()
+    await look(page, long)
+    await page.press('ArrowUp')
+    await page.press('Enter')
+    await arrive()
+    expect(field().value).toBe(long)
+    expect(page.button('Make it').getAttribute('aria-disabled')).toBe('true')
+    expect(page.button('Make it').textContent).toContain(`at most 200 characters, and this one has ${long.length}`)
+  })
+  it('is Personal’s in Global', async () => {
+    const page = await box('/global', { '/api/levels/personal/documents': REAL.documents.list, '/api/levels/personal/documents/words': REAL.documents.words })
+    await look(page, 'zebra')
+    expect(lines(page).at(-1)).toContain('from Personal')
+    await page.press('ArrowUp')
+    await page.press('Enter')
+    await arrive()
+    expect([at(), field().value]).toEqual(['/l/personal/knowledge', 'zebra'])
+  })
+  it('gives its words to nobody else when the form does not come', async () => {
+    const page = await box('/l/acme/runs', { ...HELD, ...SAMPLES.knowledge?.answers })
+    await look(page, 'zebra')
+    await page.press('ArrowUp')
+    const { answers } = page
+    void answers
+    await page.press('Enter')
+    await arrive()
+    await later(100)
+    expect(takenTitle()).toBeNull()
+  })
+})

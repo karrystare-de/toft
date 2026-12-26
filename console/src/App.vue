@@ -7,6 +7,7 @@ import TypedCommand from './components/TypedCommand.vue'
 import { guardDrops } from './drops'
 import { followFocus, followLost } from './focus'
 import { goingOn, useFollowing } from './following'
+import { type PageAct, pressNow, pressSoon, type Wanted } from './keys'
 import { meant } from './letters'
 import { firstLevel, labelOf, levelNamed, loadStart, pageIn, start } from './levels'
 import { type Place, placeOf } from './looking'
@@ -121,15 +122,28 @@ async function showKeys(): Promise<void> {
   await nextTick()
   help.value?.toggle()
 }
-/** Open what was picked: where the reader is, in a new tab, or beside. The focus goes with it. */
-async function openPicked(place: Place, where: 'here' | 'tab' | 'beside'): Promise<void> {
+/** Open what was picked: where the reader is, in a new tab, or beside. The focus goes with it. `press`: the
+ * button to press there, which is no way to go when the page here has it. */
+async function openPicked(place: Place, where: 'here' | 'tab' | 'beside', press?: Wanted): Promise<void> {
   searching.value = false
   meant() // Enter in the list picked it
-  if (where === 'beside' || (where === 'here' && fromSide)) return openBeside(place)
-  if (where === 'tab') await openTab(router, place)
-  else await router.push(place)
+  if (press) await nextTick() // the box is gone, and the page has the focus again
+  if (press && where === 'here' && pressNow(press)) return
+  const isThere = press && pressSoon(press)
+  if (where === 'beside' || (where === 'here' && fromSide)) await openBeside(place)
+  else {
+    if (where === 'tab') await openTab(router, place)
+    else await router.push(place)
+    await nextTick()
+    if (!main.value?.contains(document.activeElement)) main.value?.focus({ preventScroll: true }) // a page may take the focus itself
+  }
+  isThere?.()
+}
+/** Do what the page can, which has the focus again as it had before Ctrl+K. */
+async function doHere(one: PageAct): Promise<void> {
+  searching.value = false
   await nextTick()
-  if (!main.value?.contains(document.activeElement)) main.value?.focus({ preventScroll: true }) // a page may take the focus itself
+  one.press()
 }
 provide(ELSEWHERE, (place, where) => void openPicked(place, where))
 </script>
@@ -167,7 +181,7 @@ provide(ELSEWHERE, (place, where) => void openPicked(place, where))
     </div>
   </div>
   <LabFrames v-if="labs.size" />
-  <SearchPalette v-if="searching && start" :level="known ? level : null" @close="searching = false" @keys="showKeys" @open="openPicked" />
+  <SearchPalette v-if="searching && start" :level="known ? level : null" @close="searching = false" @keys="showKeys" @act="doHere" @open="openPicked" />
   <GoTo v-if="start" :level="level" @open="(place) => { fromSide = inSide(); void openPicked(place, 'here') }" />
   <KeysHelp ref="help" :level="level" :of="() => (inSide() ? side?.name : visible(shownName() ?? '')) || 'This page'" />
   <NoticeBar :level="known ? level : null" />
