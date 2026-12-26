@@ -10,6 +10,7 @@ import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
 from typing import Any
+from urllib.parse import quote
 
 import pytest
 
@@ -102,6 +103,24 @@ def test_the_form_asks_for_what_was_dropped_and_says_why(browser, s):
     assert again["settings"]["left"] == "host, port"
     # a text to put right stands in its field; what was hidden whole leaves it empty
     assert set(json.loads(text)["values"]) == {"name", "note"}
+
+
+def test_a_text_that_was_taken_out_whole_is_asked_for_and_never_sent(browser, s):
+    """As history keeps the path of a file whose name holds a value of the call."""
+    run = ordered(s, token="blue-pens", note="blue-pens")
+    assert got(browser, f"runs/{run}")["params"]["note"] == "<redacted>"
+    for text in ("<redacted>", "redacted pens"):  # the mark can be found, and is found as it shows
+        assert [each["run_id"] for each in got(browser, f"runs?find={quote(text)}")["runs"]] == [
+            run
+        ]
+    assert got(browser, "runs?find=blue")["runs"] == []
+    form = got(browser, f"runs/{run}/rerun")
+    assert {each["field"] for each in form["again"]} == {"token", "note"}
+    assert form["values"] == {"name": "pens"}
+    SEEN.clear()
+    begun = begin(browser, f"runs/{run}/rerun", token="blue-pens")
+    assert begun["started"] is None and SEEN == []
+    assert [each["field"] for each in begun["problems"]] == ["note"]
 
 
 def test_a_block_that_held_a_secret_is_typed_hidden(browser, s):
