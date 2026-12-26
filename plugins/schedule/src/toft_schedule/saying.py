@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Collection
 from dataclasses import replace
-from datetime import UTC, date, timedelta
+from datetime import UTC, date
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -79,7 +79,9 @@ class Reading(ScheduleRead):
         when = when_of(one.time, one.span, here)
         if row.repeat is not None and (entry is None or p.repeat is not None):
             when["notes"] += first_day_notes(row)
-        after = next_ones(row, days, one.span.first + timedelta(days=1), here, COMING)
+        many = one.time.reach + COMING  # of days that last into each other, those before it too
+        after = [each for each in next_ones(row, days, one.span.first, here, many)
+                 if each.span.start > one.span.start][:COMING]  # fmt: skip
         return Outcome(report={
             "wrong": None,
             "when": when_said(one.span, today),
