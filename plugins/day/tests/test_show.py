@@ -5,6 +5,8 @@ from __future__ import annotations
 import pytest
 
 from toft.contracts import Status
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.runs.handlers import Show as ShowRun
 from toft.testing import inline_session, tenant_command
 
 from .conftest import MODULES, damage, new, ok, ran, refused, rows, runs, save_log, show
@@ -224,6 +226,29 @@ def test_what_runs_now(s, clock):
     said = show(s, "running")["running"]
     assert [one["run_id"] for one in said["runs"]] == [run_id] and said["total"] == 1
     assert "toft runs cancel" in said["hint"]
+
+
+def test_the_running_jobs_that_do_not_show_are_counted(s, clock, monkeypatch):
+    monkeypatch.setattr("toft_day.running.SHOWN", 2)
+    for minutes in (5, 4, 3):
+        run_id = ran(s, clock, minutes=minutes)
+        rows("runs", "UPDATE runs SET status = 'running', finished_at = NULL WHERE id = ?", run_id)
+    said = show(s, "running")["running"]
+    assert (len(said["runs"]), said["total"]) == (2, 3)
+
+
+def test_whether_a_job_can_be_cancelled_is_not_known_when_that_can_t_be_read(s, clock, monkeypatch):
+    run_id = ran(s, clock, minutes=5)
+    rows("runs", "UPDATE runs SET status = 'running', finished_at = NULL WHERE id = ?", run_id)
+    (run,) = show(s, "running", wide=True)["running"]["runs"]
+    assert run["can_cancel"] is not None
+
+    def broken(self, request):
+        raise HandlerError(ErrorCategory.CONFLICT, "BROKEN", "it can't be read", "Mend it.")
+
+    monkeypatch.setattr(ShowRun, "on_handle", broken)
+    (run,) = show(s, "running", wide=True)["running"]["runs"]
+    assert (run["can_cancel"], run["progress"], run["usually_takes"]) == (None, None, None)
 
 
 def test_what_waits_in_the_inbox(s):

@@ -11,6 +11,7 @@ import pytest
 from toft.contracts import Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import toft_home
+from toft_day.catalog import DayCatalog
 
 from .conftest import damage, new, ok, refused, rows, runs, save_log, show
 
@@ -111,6 +112,14 @@ def test_a_line_that_moved_is_ticked_where_it_stands_now(s, one):
     planned(s, "New at the top", "Call Anna", "First [[Load the ledger]]")
     ok(s.dispatch("day.tick", line=line["line"], key=line["key"], closes=one))
     assert (ticked(s), state(s, one)) == ([False, False, True], "done")
+
+
+def test_of_two_lines_that_say_the_same_neither_is_taken_for_the_one_that_was_listed(s, one):
+    line = plan(s)[1]
+    same = "First [[Load the ledger]]"
+    planned(s, "New at the top", "Call Anna", same, same)
+    refused(s.dispatch("day.tick", line=line["line"], key=line["key"], closes=one), "LINE_CHANGED")
+    assert not any(ticked(s)) and state(s, one) == "open"
 
 
 def test_a_line_about_two_tasks_closes_neither(s, one):
@@ -346,6 +355,16 @@ def test_an_undo_that_stopped_halfway_says_so_and_the_next_does_the_rest(s, one,
     assert (ticked(s), state(s, one)) == ([False, False], "done")
     ok(s.dispatch("day.undo", run_id=done["undo"]))
     assert state(s, one) == "open"
+
+
+def test_what_was_done_before_a_restore_can_t_be_undone_after_it(s, one, clock):
+    """The catalogs that it changed are those of the backup by then."""
+    ok(s.dispatch("day.tick", line=plan(s)[1]["line"]))
+    with DayCatalog(toft_home() / "tenants/t/catalogs/day.sqlite") as catalog:
+        assert len(catalog.ticks(clock())) == 1
+        with catalog.transaction():
+            catalog.carry_over(None)
+        assert catalog.ticks(clock()) == []
 
 
 def test_it_is_undone_for_an_hour(s, one, clock):

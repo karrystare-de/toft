@@ -19769,7 +19769,8 @@
               ],
               "more": false
             }
-          ]
+          ],
+          "hint": "Tick a line by its number and key: toft day tick 3 335299"
         },
         "warnings": []
       },
@@ -19968,7 +19969,9 @@
       "id": "01K00000000000000000000328",
       "day": "2026-12-22",
       "line": 3,
+      "text": "Load the <b>ledger</b> before ten",
       "task": "01K00000000000000000000323",
+      "title": "Load the <b>ledger</b>",
       "next_due": null,
       "subtasks_open": 0,
       "already": false,

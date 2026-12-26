@@ -144,6 +144,14 @@ def test_seen_is_only_of_what_stood_on_the_page(s, clock):
     assert ids(s) == [new]  # what failed in the last three days shows in any case
 
 
+def test_one_of_the_last_three_days_shows_though_it_was_seen(s, clock):
+    new = ran(s, clock, hours=1)
+    ok(s.dispatch("day.seen", runs=[new]))
+    assert ids(s) == [new]
+    clock.later(days=4)
+    assert ids(s) == []
+
+
 def test_what_failed_after_the_page_was_read_is_not_taken_for_seen_by_a_later_look(s, clock):
     """The page was read, then a run failed, and only then did its owner touch the page and go away
     for a week."""

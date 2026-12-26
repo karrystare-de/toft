@@ -177,6 +177,23 @@ describe('a part that has no answer', () => {
       expect(headline(page)).not.toContain('nothing')
     }
   })
+  it('says of the plan and of a line that they say more than shows', async () => {
+    const [line, other] = [nth(day.log.log.plan), nth(day.log.log.plan, 1)]
+    const read_only = { ...nth(line.tasks), read_only: true }
+    day.log.log = {
+      ...day.log.log, plan_after: 0, plan_says_more: true,
+      plan: [{ ...line, more: true, closes: null }, { ...other, ticked: false, links: 1, alike: 0, tasks: [read_only], closes: null }],
+    }
+    day.log.log.entries = [{ line: 40, at: '09:00', says: [{ text: 'A long one', to: null }], more: true }]
+    const page = await show()
+    const [first, second] = rows(page, LOG)
+    expect(first).toContain('… it says more')
+    expect(first).toContain('It says more than shows here: the tick is for the line alone.')
+    expect(second).not.toContain('it says more')
+    expect(second).toContain('The task is read-only here: the tick is for the line alone.')
+    expect(said(page, LOG)).toContain('And the plan says more besides its lines.')
+    expect(said(page, LOG)).toContain('A long one… it says more')
+  })
   it('says how many more there are than it shows', async () => {
     const one = nth(day.tasks.tasks.due)
     day.tasks.tasks = { due: Array.from({ length: 12 }, (_, at) => ({ ...one, id: `T${at}` })), total: 40, late: 40 }
@@ -225,6 +242,17 @@ describe('the day', () => {
     await settled()
     expect(headline(page)).toContain('Wednesday 23 December 2026')
     expect(page.of('/today/log').length).toBe(before + 1)
+  })
+  it('that is there again with the page is of before until its answer is there', async () => {
+    const page = await show()
+    await page.click(page.the('nav a', 'Artifacts'))
+    for (const part of Object.keys(day)) page.answers[`${AT}/today/${part}`] = () => new Promise(() => undefined)
+    await page.press('Alt+ArrowLeft')
+    expect(rows(page, TASKS)).toHaveLength(4)
+    await later(1500)
+    expect(said(page, TASKS)).toContain('As it was at')
+    expect(headline(page)).toContain('asking…')
+    expect(page.of('/today/visit', 'POST')).toHaveLength(1) // nobody saw what there is now
   })
   it('is not asked for while nobody looks, and is once somebody does', async () => {
     const page = await show()
@@ -330,6 +358,11 @@ describe('a tick', () => {
     await page.press('Ctrl+Z')
     expect(rows(page, TASKS)).toHaveLength(4)
     expect((boxOf(page, 'Load the <b>ledger</b> before ten') as HTMLInputElement).checked).toBe(false)
+  })
+  it('says when the next one is due, and what is still open below it', async () => {
+    const page = await show({ [`POST ${AT}/today/tick`]: { ...REAL.today.ticked, next_due: '2026-12-29', subtasks_open: 2, already: false, ...undoneBy() } })
+    await page.click(boxOf(page, 'Tick it, and mark its task done: Load the <b>ledger</b>'))
+    expect(page.text).toContain('is done, and ticked in the plan (day.tick). The next one is due Tue 29 Dec. 2 subtasks are still open.')
   })
   it('of a task ticks the line that says nothing but that task, and no other line', async () => {
     const page = await show()
@@ -486,6 +519,23 @@ describe('what runs', () => {
     expect(page.text).toContain('Cancelled echo.register.')
     expect(said(page, 'Running jobs')).toContain('Nothing is running.')
   })
+  it('asks no more once that was said, though it still runs', async () => {
+    let cancelled: () => void = () => undefined
+    const page = await show({
+      [`${AT}/runs/${RUN.run_id}/log`]: { log: '', start: 0, end: 0, size: 0, live: true, note: null },
+      [`POST ${AT}/runs/${RUN.run_id}/cancel`]: () => new Promise((done) => { cancelled = () => done({ operation: 'echo.register', status: 'running', ...undoneBy(undefined, { undoable: false }) }) }),
+    })
+    nth(page.all('[data-rows=running] a')).focus()
+    await page.press('Alt+C')
+    await later(500)
+    expect(card(page, 'Running jobs').querySelectorAll('[role=group], .cancel-box, .confirm').length).toBeGreaterThan(0)
+    await page.press('Enter')
+    expect(card(page, 'Running jobs').querySelectorAll('[role=group], .cancel-box, .confirm')).toHaveLength(0)
+    expect(said(page, 'Running jobs')).toContain('It is being cancelled')
+    cancelled()
+    await settled()
+    expect(said(page, 'Running jobs')).not.toContain('It is being cancelled')
+  })
   it('goes on in the line of its log that was not ended yet', async () => {
     const part = { note: null, live: true }
     const page = await show({
@@ -573,6 +623,13 @@ describe('what failed', () => {
     nth(page.all('.day-card a')).focus()
     await settled()
     expect(visits()).toEqual([WHOLE.failures.at, '2026-12-22T15:01:00.000+00:00'])
+    for (const link of page.all('.day-card a').slice(1, 4)) link.focus()
+    await settled()
+    expect(visits()).toHaveLength(2) // of one answer it is told once
+  })
+  it('can’t be said to be seen in an archived tenant', async () => {
+    const page = await show({ '/api/start': { ...START, levels: [nth(START.levels), level('acme', 2, 'blue', { status: 'archived', archived_at: '2026-12-01T00:00:00+00:00' })] } })
+    expect(page.button('Seen').getAttribute('aria-disabled')).toBe('true')
   })
   it('is no visit while nobody sees the page, and one as its reader is back', async () => {
     let hidden = true
@@ -653,6 +710,28 @@ describe('a task about something that runs', () => {
     expect(posted(page, '/tasks/status')).toEqual([{ status: 'done', tasks: [nth(WHOLE.tasks.tasks.due, 3).id] }])
     expect(rows(page, TASKS)).toHaveLength(3)
   })
+  it('asks for what came of the run once it ended', async () => {
+    const page = await show(runs({}))
+    const before = { ...Object.fromEntries((['running', 'tasks', 'pipelines', 'failures'] as const).map((part) => [part, page.of(`/today/${part}`).length])) }
+    await start(page)
+    for (const [part, asked] of Object.entries(before)) expect(page.of(`/today/${part}`).length, part).toBeGreaterThan(asked)
+  })
+  it('says so when the run can’t be followed', async () => {
+    const page = await show({ ...runs({}), [`${AT}/started/C1`]: () => refused(404, 'CALL_NOT_FOUND', 'the console knows no such call', 'See the runs.') })
+    await start(page)
+    expect(page.text).toContain('the console knows no such call')
+    expect(page.text).not.toContain('done?')
+  })
+  it.each([
+    ['runs now', { last_status: 'running' }, 'It is running now'],
+    ['is Personal’s', { name: 'personal:scopes' }, 'It is Personal’s: take a copy of it here to run it'],
+  ])('can’t run one that %s, and says why', async (_, of, why) => {
+    Object.assign(nth(nth(day.tasks.tasks.due, 3).runs), of)
+    const page = await show(runs({}))
+    const run = nth([...rowOf(page, ABOUT).querySelectorAll('button')].filter((one) => one.textContent?.includes('Run…')))
+    expect(run.getAttribute('aria-disabled')).toBe('true')
+    expect(run.textContent).toContain(why)
+  })
   it('offers it on another page too', async () => {
     let over = false
     const answers = runs({})
@@ -687,6 +766,12 @@ describe('a task about something that runs', () => {
 
 describe('the pipelines whose inputs are newer', () => {
   const behind = { id: 'P1', name: 'nightly', rev: 3, last_run: 'R1', last_status: 'success', last_started: '2026-12-21T01:00:00+00:00', problem: null, newer: [{ table: 'sales.orders', at: '2026-12-22T13:00:00+00:00' }], after: ['load'] }
+  it('can’t be run while they run', async () => {
+    day.pipelines.pipelines = { behind: [{ ...behind, last_status: 'running' }], total: 4, not_known: 0 }
+    const run = (await show()).button('Run…: pipeline nightly')
+    expect(run.getAttribute('aria-disabled')).toBe('true')
+    expect(run.textContent).toContain('It is running now')
+  })
   it('are named with what is newer, which runs first, and a button', async () => {
     day.pipelines.pipelines = { behind: [behind, { ...behind, id: 'P2', name: 'torn', problem: 'its document can’t be read', after: [] }], total: 4, not_known: 0 }
     const page = await show({ [`${AT}/pipelines/pipeline/nightly`]: REAL.pipelines.one.nightly })
@@ -736,6 +821,20 @@ describe('in Global', () => {
       'Personalits catalog can’t be read', 'acme4 tasks due · 1 late · 1 job running · 2 unsorted · not known: its failures', 'borealisnothing due, running, failed or unsorted',
     ])
   })
+})
+
+it('calls no level clear in Global of which nothing is known', async () => {
+  const none = { due: null, late: null, running: null, failures: null, waiting: null }
+  const page = await open('/global/today', {
+    '/api/levels/acme/today/counts': none,
+    '/api/levels/borealis/today/counts': { ...none, due: 0, late: 0 },
+    '/api/levels/personal/today/counts': gone(),
+  })
+  await vi.dynamicImportSettled()
+  await settled()
+  expect(page.all('.levels a').map((one) => one.textContent).slice(1)).toEqual([
+    'acmenot known: its tasks, its jobs, its failures, its Inbox', 'borealisnot known: its jobs, its failures, its Inbox',
+  ])
 })
 
 it('is what the console opens on, and an address that was typed stays', async () => {
