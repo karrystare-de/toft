@@ -150,9 +150,9 @@ class Span:
 
     def count(self, days: Iterable[int]) -> list[int]:
         """How many of `days`, each as `day_of` tells it, are each day."""
-        found = [0] * len(self)
+        found = [0] * (many := len(self))
         for day in days:
-            if 0 <= day < len(self):
+            if 0 <= day < many:
                 found[day] += 1
         return found
 

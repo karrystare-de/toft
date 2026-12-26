@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from toft.dispatch import Daily, Span, Tallied, Tally, TallyHandler
-from toft.runs.catalog import RunCatalog
+from toft.runs.catalog import RUNNING, RunCatalog
 
 FAILED = "failed"
 # a run that ended by itself. One whose process was killed gets its end from who found it, maybe
@@ -41,10 +41,10 @@ class TallyRuns(TallyHandler):
                 f" WHERE runtime IS NOT NULL AND status IN {ENDED} AND finished_at >= ?",
                 (span.begins,),
             )
-            untimed = catalog.query(
-                "SELECT started_at FROM runs WHERE runtime IS NOT NULL"
-                f" AND status NOT IN {ENDED} AND started_at >= ? AND started_at < ?",
-                (span.begins, span.ends),
+            untimed = catalog.query(  # by the status, which few have, and not by the time
+                "SELECT started_at FROM runs WHERE runtime IS NOT NULL AND status = ?"
+                " AND +started_at >= ? AND +started_at < ?",
+                (RUNNING, span.begins, span.ends),
             )
             first = catalog.one("SELECT min(started_at) AS at FROM runs")
             last = catalog.one(

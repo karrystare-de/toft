@@ -11,6 +11,8 @@ from toft.tenants import gate, uncounted
 def test_no_way_out_opens_a_level_that_is_not_there(module):
     (one,) = uncounted.warnings("acme", {module: "LEVEL_MISSING"})
     assert "toft tenant show acme" in str(one.hint) and "--tenant" not in str(one.hint)
+    what = "acme could not be read" if module is None else "not all of acme could be read"
+    assert one.message == f"{what} (LEVEL_MISSING)"
 
 
 def test_a_reason_is_said_once_in_the_same_words_whoever_was_asked():
