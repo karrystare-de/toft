@@ -69,7 +69,8 @@ class Capture:
     def __init__(self, limit: int) -> None:
         self.limit = limit
         self._secrets: set[str] = set()
-        self._known: frozenset[str] | None = frozenset()  # `_secrets`, until one is added
+        self._planned: set[str] = set()  # of the calls planned in this one (`add_planned`)
+        self._known: frozenset[str] | None = frozenset()  # of both, until one is added
         self._scrubber: Scrubber | None = None  # of them, once it is asked for
         self._open: set[str] = set()  # what is no secret as a param of a call made in this one
         self._parts: list[str] = []
@@ -92,7 +93,7 @@ class Capture:
         another."""
         with self._lock:
             if self._known is None:
-                self._known = frozenset(self._secrets)
+                self._known = frozenset(self._secrets | (self._planned - self._open))
             return self._known
 
     @property
@@ -101,22 +102,32 @@ class Capture:
         every issue of the call, and making it takes long when a list of many ids was given."""
         with self._lock:
             if self._scrubber is None:
-                self._scrubber = Scrubber(self._secrets)
+                self._scrubber = Scrubber(self.secrets)
             return self._scrubber
 
     def add_secrets(self, values: Iterable[str]) -> None:
         """Redact these from the call's log and history too (a run's params, a secret a
         handler resolved)."""
+        self._add(self._secrets, values)
+
+    def add_planned(self, values: Iterable[str]) -> None:
+        """`add_secrets`, of the params of a call that is planned in this one, before it runs, if
+        it ever does: `mark_open` takes these back."""
+        self._add(self._planned, values)
+
+    def _add(self, to: set[str], values: Iterable[str]) -> None:
         given = {v for v in values if v}
         with self._lock:
-            new = given - self._secrets
-        if not new:
-            return
+            new = {v for v in given if not self._keeps(v)}
         reach = Scrubber.reach_of(new)
         with self._lock:
-            self._secrets |= new
-            self._known = self._scrubber = None
-            self._margin = max(self._margin, reach)
+            to |= given
+            if new:
+                self._known = self._scrubber = None
+                self._margin = max(self._margin, reach)
+
+    def _keeps(self, value: str) -> bool:
+        return value in self._secrets or (value in self._planned and value not in self._open)
 
     def add_params(self, values: Iterable[str]) -> None:
         """`add_secrets`, of a run's params: but for those that are open (`mark_open`)."""
@@ -125,9 +136,11 @@ class Capture:
         self.add_secrets(closed)
 
     def mark_open(self, values: Iterable[str]) -> None:
-        """These are no secrets as params of the calls made from now on."""
+        """These are no secrets as params of the calls made from now on, nor of those planned."""
         with self._lock:
             self._open.update(values)
+            if not self._open.isdisjoint(self._planned):
+                self._known = self._scrubber = None
 
     def write(self, text: str) -> None:
         size = _size(text)

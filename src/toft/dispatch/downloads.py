@@ -37,6 +37,7 @@ from typing import IO, TYPE_CHECKING, Any, Protocol
 from toft.contracts import Issue, Status
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError, add_hint
+from toft.core.ids import new_id
 from toft.core.names import same_name_key
 from toft.core.sizes import human_size
 from toft.dispatch import files
@@ -73,6 +74,20 @@ def fixed_name(params: files.DownloadTarget) -> bool:
     there can then be refused while planning (`download_targets(sources=...)`), though the
     source's name is known only in the job."""
     return params.to_name is not None and _FROM_SOURCE.search(params.to_name) is None
+
+
+def part_name(job: str, delivery: str, number: int) -> str:
+    """What the `Delivery` with the id `delivery` calls its file `number` until it is moved into
+    place, in the temp scope of the ticket whose run is `job`. A job may have several, in one
+    handler too, and each file waits there until the job ends, so the id is in it. No source knows
+    `job`, so no name of a source's is ever one of these."""
+    return f"download-{job}-{delivery}-{number}.part"
+
+
+def is_part_name(name: str, job: str) -> bool:
+    """Whether `name` is one `part_name` gives in the ticket whose run is `job`."""
+    own = rf"download-{re.escape(job)}-[0-9A-Za-z]{{26}}-[1-9]\d{{0,8}}\.part"
+    return re.fullmatch(own, name) is not None
 
 
 def shown(name: str) -> str:
@@ -263,6 +278,7 @@ class Delivery:
         self._context = context
         self.request = request
         self._level = classification
+        self._id = new_id()
         self._staged = 0
         self._shortcut = _in_call_scope(request.params.to_scope, request)
         self._skipped: list[dict[str, Any]] = []
@@ -332,7 +348,9 @@ class Delivery:
         name that owes nothing to the source's."""
         self._staged += 1
         if not self._shortcut:
-            return files.staging_file(self.request, f"download-{self._staged}.part")
+            planned = self.request.planned
+            job = "" if planned is None else planned.run_id  # with none, refused just below
+            return files.staging_file(self.request, part_name(job, self._id, self._staged))
         if self._staged > 1:
             raise self._many(())
         return files.staging_file(self.request, str(self.request.params.to_name))
