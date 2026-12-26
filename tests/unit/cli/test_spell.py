@@ -96,6 +96,11 @@ def test_what_was_dropped_is_a_placeholder_at_the_end():
     )
 
 
+def test_what_is_left_of_a_dropped_param_stands_before_its_placeholder():
+    line = command(INFO, {"name": "a", "settings": {"day": "@today"}}, ["settings"])
+    assert line == "demo takes --settings 'day=@today' a --settings <settings>"
+
+
 def test_what_is_typed_in_a_placeholders_place_is_no_escape():
     line = command(INFO, {"name": "a", "text": 'x "y"'}, ["password"])
     assert line.endswith(f" {ESCAPED} --password <password>")

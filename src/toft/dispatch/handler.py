@@ -19,7 +19,7 @@ import dataclasses
 import inspect
 import re
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -193,13 +193,20 @@ class HandlerContext:
         return child_result(self.dispatcher.read_child(self, operation, **params), check)
 
     def dispatch_as_called(
-        self, operation: str, /, check: bool = True, **params: Any
+        self,
+        operation: str,
+        /,
+        check: bool = True,
+        kept_days: Collection[str] = (),
+        **params: Any,
     ) -> ExecutionResult:
         """Like `dispatch`, but for whoever called this handler: the owner's own call when the
         owner did (no caller), that module's when a module or a job did. For the runs module,
         which makes a call again (`runs.rerun`, `runs.preset_run`); any other module is
-        RUNS_MODULE_ONLY."""
-        return child_result(self.dispatcher.dispatch_as_called(self, operation, **params), check)
+        RUNS_MODULE_ONLY. `kept_days` names those of `params` that have the day the call had then,
+        which nobody gives it now: so nobody is told when it has no use for one."""
+        done = self.dispatcher.dispatch_as_called(self, operation, kept_days=kept_days, **params)
+        return child_result(done, check)
 
     def dispatch_for(
         self,
@@ -262,6 +269,18 @@ class HandlerContext:
         is redacted for them, unless the call was given the same value itself, or met it as a
         secret."""
         self.dispatcher.mark_open(self, values)
+
+    @property
+    def called_at(self) -> datetime:
+        """The one time of the call this handler runs in: this computer's local time as it was made,
+        with its UTC offset, and its plan's where main planned it. The day of it is the day that the
+        call's date words count from, when it is given no other."""
+        return self.dispatcher.call_time()
+
+    def drop_day(self, param: str) -> bool:
+        """What `Planner.day_unused` says of the call this context acts in: False when the day in
+        `param` was given, and is not toft's own to forget."""
+        return self.dispatcher.drop_day(self, param)
 
 
 class AtLevel:
@@ -459,6 +478,12 @@ class Handler(ABC):
     # an S0 operation that changes something only when it is asked to: by which params, as the
     # command line has them (`--repair`). Its tier says that it reads, so a screen says this too
     changes_with: ClassVar[tuple[str, ...]] = ()
+    # a hidden read of its own module, with params of the same names, that says which day each date
+    # word of a call is (`dates`: its `word` and `day`), and the day they count from (`today`;
+    # `now`: this computer's), and which given value can't be read (`wrong`: its `name`, the
+    # `param` it is in, `message` and `hint`). The console shows them above the button that runs
+    # the call, and gives the call that day as its `today`
+    days_by: ClassVar[str | None] = None
 
     def __init__(self) -> None:
         self.state = HandlerState.CREATED

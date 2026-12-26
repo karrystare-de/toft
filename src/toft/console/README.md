@@ -294,7 +294,9 @@ address for good, stop the console and delete `console.json`.
   It starts at once when run history kept all of it, and otherwise shows the operation's form with
   what was kept filled in and what was dropped to give again: a secret, bind values. What deletes or
   replaces something asks first, each time. When the answer to it is lost, pressing it again asks for
-  the same call, and starts no second one. **Re-run last failed** does it for the newest run of the
+  the same call, and starts no second one. A date word (`@yesterday`) is the day it was in that run: such
+  a run opens the form, which says the day, and asks for it when history has none.
+  **Re-run last failed** does it for the newest run of the
   level that failed. An operation the console never runs says so, with the command to type.
 - **Change and run again**, beside it, always opens that form, with what the run was given filled in,
   and starts nothing before you run it: change a date and run it. What run history did not keep is
@@ -1215,6 +1217,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/commands/OPERATION/names` | what the command line completes a field with |
 | `POST …/commands/OPERATION/command` | `runs.kept`: the call a form holds as a command, or its `problems`. No run |
 | `POST …/commands/OPERATION/start` | the operation, once its params are valid and, where it asks, confirmed. `draft`: which draft it saves (`of`, `base`, `writer`, `number`, `texts`, `was`), which is dropped once the call ended well; the routes that save one text (a task's `update`, an artifact's `describe`, a table's `note`) take it too |
+| `POST …/commands/OPERATION/start/days`, `…/runs/RUN_ID/rerun/days`, `…/presets/NAME/run/days` | the operation's `days_by` (`pipeline.dates`): which day each date word of the form is now. No run. The start gets back what the page showed (`days`): when that is no longer so, or it showed none, it starts nothing, and answers with the `days` as they are. Nor does it when they can't be read: it answers why. A value that can't be read is a problem at its param, with the variable it is of (`key`) |
 | `GET …/started/ID` | how a started call goes, how much it has copied (`progress`), whether it waits for a program (`can_cancel`), what a job says it did so far (`report`), and its answer; `broken`: the rules that rows broke, with some of those rows |
 | `POST …/started/ID/left` | nobody will ask for that answer: the browser's page goes while the call runs |
 | `GET …/tasks` | `work.list`: what is to do, and what was closed in the last 7 days (`closed=all`: ever), up to 2,000; `work.counts` of the level, and of personal; `artifacts.find`: which of the level's own are `unsorted` |

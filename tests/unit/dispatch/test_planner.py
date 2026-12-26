@@ -965,8 +965,9 @@ def test_the_plan_time_is_mains_local_time_when_planning_started(d, monkeypatch)
     zone = timezone(timedelta(hours=-5))
     start = datetime(2020, 1, 1, 23, 59, 58, tzinfo=zone)
     clock = (start + timedelta(seconds=i) for i in range(100))  # it ticks past midnight
+    context = executor_context(d)
     monkeypatch.setattr(planner_module, "_local_now", lambda: next(clock))
-    p = planner(d, temp_scope="t1")
+    p = d.planner_for(context, "fake", run_id="R1", temp_scope="t1")
     assert p.planned_at == start
     plan = p.plan(Outer, QueryParams())  # its child is planned at the same time
     assert plan.planned_at == start

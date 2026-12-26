@@ -237,7 +237,10 @@ class Op:
     run of a pipeline with a step like it is one job there. `binds` names the arg that holds a
     value for each bind of what it asks, which its operation takes under that name too: a run may
     give another. `resolve` gives the params that only main knows, and `pin` what a saved pipeline
-    keeps so that a rerun reads the same."""
+    keeps so that a rerun reads the same.
+
+    `dated` names the arg that is the path of a file to read, in which `{date}` is the day of the
+    run (`toft_pipeline.dates`)."""
 
     name: str
     kind: OpKind
@@ -258,6 +261,7 @@ class Op:
     binds: str | None = None
     resolve: Resolve | None = None
     pin: Pin | None = None
+    dated: str | None = None
 
     @property
     def can_run(self) -> bool:

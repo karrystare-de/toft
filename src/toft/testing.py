@@ -994,7 +994,7 @@ def plan_of(
     planner = dispatcher.planner_for(
         dispatcher._context(EXECUTOR_MODULE), handler.module, run_id="R", dry_run=dry_run
     )
-    call = handler.params_cls(**(given or {}), **params)
+    call = dispatcher.bound(handler.params_cls(**(given or {}), **params))
     plan = planner.plan(handler, call)
     return planner.for_job(tempfile.gettempdir()).plan(handler, call) if plan.as_job else plan
 

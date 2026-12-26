@@ -98,7 +98,8 @@ class _FilePlace(Params):
     path: str = field(
         metadata={
             "help": "The file, by its path in the scope: 2026/rates.csv. Its name may be a "
-            "pattern, 2026/rates_*.csv, for every file that matches."
+            "pattern, 2026/rates_*.csv, for every file that matches. {date} in it is the day of "
+            "the run: rates_{date}.csv."
         }
     )
 
@@ -437,7 +438,16 @@ def _api(args: ApiArgs) -> Call:
 
 
 register(
-    Op("file", OpKind.SOURCE, FileArgs, min_inputs=0, max_inputs=0, call=_file, in_runtime=True)
+    Op(
+        "file",
+        OpKind.SOURCE,
+        FileArgs,
+        min_inputs=0,
+        max_inputs=0,
+        call=_file,
+        in_runtime=True,
+        dated="path",
+    )
 )
 register(
     Op(

@@ -12,8 +12,8 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from toft import modules
 from toft.console.screens.base import Action, Asked, Place, Report, Route
+from toft.console.screens.days import DAYS, handler_of, has_days, settled, shown
 from toft.console.screens.drafts import DRAFT, saves
 from toft.console.screens.fields import (
     error_said,
@@ -33,7 +33,7 @@ from toft.core.kept import given_again
 from toft.core.params import FieldInfo, Wrong, describe, parse, parse_part, problems_in
 from toft.core.redact import redact
 from toft.core.search import folded, folded_words, holds_words
-from toft.dispatch import Handler, OperationInfo, Returns, asked_first
+from toft.dispatch import OperationInfo, Returns, asked_first
 
 NAMES_SHOWN = 50  # names in one answer
 GIVEN_ONCE = ("tenant.promote",)  # its answer may hold whole texts of the owner's
@@ -46,6 +46,7 @@ TAKES_BYTES = {
     "storage.write_file": "Run it in a notebook: s.storage.write_file(SCOPE, PATH, value=b'...'). "
     "To copy a file in, in a terminal: toft storage copy_in SCOPE SOURCE",
 }
+STARTS = ("params", "once", "confirmed", DAYS)  # what the page starts a call with
 ARTIFACT = "artifact"  # the `complete` of a field that takes an artifact
 TWICE = "toft asks twice before this one: nothing has started yet, and no Undo takes it back."
 
@@ -133,12 +134,9 @@ def form_of(info: OperationInfo) -> Report:
         **does(info),
         "in": runs_in(info),
         "dry_run": info.dry_run,
+        "dated": has_days(info),
         "fields": [field_of(f) for f in fields],
     }
-
-
-def _handler(operation: str) -> type[Handler]:
-    return next(h for m in modules.MODULES for h in m.handlers if h.name == operation)
 
 
 def does(info: OperationInfo) -> Report:
@@ -165,7 +163,7 @@ def runs_in(info: OperationInfo) -> str:
 
 def _about(operation: str) -> str:
     """What `toft GROUP VERB --help` says after its first line; "" when that is all."""
-    _, _, more = (_handler(operation).__doc__ or "").strip().partition("\n")
+    _, _, more = (handler_of(operation).__doc__ or "").strip().partition("\n")
     return "\n".join(line.strip() for line in more.strip().splitlines())
 
 
@@ -222,7 +220,10 @@ def start(asked: Action) -> Report:
     if problems := problems_in(info.params_cls, params, from_cli=True):
         found = [problem_said(p, fields[p.field], params.get(p.field)) for p in problems]
         return begun(problems=found)
-    call = weighed(asked, info, params)
+    day, instead = settled(asked, info, params)
+    if instead is not None:
+        return begun(**instead)
+    call = weighed(asked, info, {**params, **day})
     typed = parse(info.params_cls, call.params, from_cli=True)
     asks = call.asks([*asked_first(info, typed), *before(asked, info.name, typed)])
     if asks := still_asked(info, asks, asked.given.get("confirmed")):
@@ -294,9 +295,21 @@ def for_later(info: OperationInfo, params: Any) -> tuple[dict[str, Any], list[Re
 
 
 def begun(
-    *, problems: Sequence[Report] = (), asks: Sequence[str] = (), started: str | None = None
+    *,
+    problems: Sequence[Report] = (),
+    asks: Sequence[str] = (),
+    started: str | None = None,
+    days: Report | None = None,
 ) -> Report:
-    return {"problems": list(problems), "asks": list(asks), "started": started}
+    """What came of a start: `started`, or what keeps it from that. `days`: its date words are other
+    days than the page said (`screens/days.py`)."""
+    return {"problems": list(problems), "asks": list(asks), "started": started, "days": days}
+
+
+def days(asked: Asked) -> Report:
+    """What the date words in a form are, for a call that would start now."""
+    info = offered(asked, asked.path["operation"])
+    return shown(asked, info, words_of(info, asked.given.get("params", {}))[1])
 
 
 def going(place: Place, path: Mapping[str, str]) -> Report | None:
@@ -446,9 +459,8 @@ ROUTES = (
     Route("GET", "commands", commands),
     Route("GET", "commands/{operation}", form),
     Route("GET", "commands/{operation}/names", names, takes=("field", "typed", "given")),
-    Route(
-        "POST", "commands/{operation}/start", start, takes=("params", "once", "confirmed", DRAFT)
-    ),
+    Route("POST", "commands/{operation}/start", start, takes=(*STARTS, DRAFT)),
+    Route("POST", "commands/{operation}/start/days", days, takes=("params",)),
     Route("GET", "started/{started_id}", started, meanwhile=going),
     Route("POST", "started/{started_id}/left", left, beside=True),
 )

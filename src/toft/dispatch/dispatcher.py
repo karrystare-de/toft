@@ -100,6 +100,7 @@ from toft.core.interrupts import finishes, interruptible, unbroken
 from toft.core.params import (
     Params,
     bind_outside_paths,
+    on_day,
     parse,
     sanitize,
     secret_values,
@@ -154,7 +155,7 @@ from toft.dispatch.handler import (
 )
 from toft.dispatch.handoff import HandedBy, HandOff, handed_on, refuse_hand_off, refuse_target
 from toft.dispatch.module import SHORTCUT_WORDS, ModuleSpec
-from toft.dispatch.planner import Ending, Planner, call_of, secrets_of
+from toft.dispatch.planner import Ending, Planner, call_of, local_now, secrets_of
 from toft.dispatch.runlog import Capture, RunLog, capturing, followed
 from toft.dispatch.scrubbing import Scrub, scrubbed_json, scrubbed_params, scrubbed_result
 from toft.dispatch.values import answered_path
@@ -232,7 +233,9 @@ class RunStore(Protocol):
     history keeps it (`history_keys`, issues redacted), and the outermost recorded run's log
     redacted; in-process values never reach the store. `at` is when the run ended (a run a
     runtime sent back), None for now by the store's own clock. A store may have a `kept_open()`
-    too, a context manager that holds it open for its thread (`history_kept_open`)."""
+    too, a context manager that holds it open for its thread (`history_kept_open`), and a
+    `param_dropped(run_id, param)`, which makes null a param that toft gave a run and its plan has
+    no use for (`Planner.day_unused`)."""
 
     # the most of a log the store keeps, its end; 0 keeps none, and nothing is caught
     max_log_bytes: int
@@ -303,7 +306,9 @@ class _Frame:
     applied in this call (`record_imported`), so none is applied twice. `operation`: the last
     run's; "" for a finished job, whose result main applies, and `tenant` the level that one was
     called at. `bounds`: what main's plan of the call allows its handler
-    (`Handler.planned_in_main`); None when it had none. `telling`: how telling of its end goes."""
+    (`Handler.planned_in_main`); None when it had none. `telling`: how telling of its end goes.
+    `at`: the call's one time (`Dispatcher.call_time`), and `days`: its params that have a day
+    nobody gave it now: that one (`toft.core.params.on_day`), or the one it had before."""
 
     runs: tuple[str, ...]
     recorded: tuple[str, ...]
@@ -318,6 +323,8 @@ class _Frame:
     tenant: str | None = None
     bounds: Grants | None = None
     telling: _Telling = field(default_factory=_Telling, compare=False)
+    at: datetime = field(default_factory=local_now)
+    days: frozenset[str] = frozenset()
 
     def log(self) -> RunLog | None:
         """The call's log, for the run that keeps it."""
@@ -504,6 +511,8 @@ class Dispatcher:
                 names.add(h.name)
             refuse_unrunnable_doctor(spec)  # once its handlers passed: it reads them
             _check_ends(spec)
+            if not self._rules.in_runtime:  # there a main operation is a stand-in
+                _check_days(spec)
             refuse_connector_without_schema(spec)
             refuse_connector_without_default(spec)
             refuse_owned_platform(spec, self._specs.values())
@@ -616,15 +625,27 @@ class Dispatcher:
                 raise self._unknown(operation)
             return cls
 
-    def bound[P: Params](
-        self, params: P, placed: Mapping[str, OutsidePlacement] | None = None
-    ) -> P:
-        """`params` with each outside path bound to this Dispatcher's tenant in TOFT_HOME (in a
-        runtime, from what main `placed`), and checked (`bind_outside_paths`): a call's before
-        it is planned or run, a planned child's and an explained call's alike, so every call
-        binds them here."""
+    def bound[P: Params](self, params: P) -> P:
+        """`params` with each outside path bound to this Dispatcher's tenant in TOFT_HOME, and
+        checked (`bind_outside_paths`), and with the day of the call in progress for their date
+        words (`on_day`): a planned child's and an explained call's, as `_bound` does a call's
+        before it is planned or run."""
+        return self._bound(params, None, self.call_time())[0]
+
+    def _bound[P: Params](
+        self, params: P, placed: Mapping[str, OutsidePlacement] | None, at: datetime
+    ) -> tuple[P, frozenset[str]]:
+        """`bound` for a call of the time `at` (in a runtime, from what main `placed`), and which
+        params have that day as they were given none."""
         tenant = self.tenant.name if self.tenant else ""
-        return bind_outside_paths(params, toft_home(), tenant, placed)
+        return on_day(bind_outside_paths(params, toft_home(), tenant, placed), at.date())
+
+    def call_time(self) -> datetime:
+        """The one time of the call in progress: this computer's local time, with its UTC offset,
+        as it was made, or that of the plan it is made for (`Planner.planned_at`), which a job has
+        from its ticket. Every day in the call is the day of this."""
+        frame = self._frame.get()
+        return local_now() if frame is None else frame.at
 
     def refuse_by_tenant(self, cls: type[Handler]) -> None:
         """Raise if this Dispatcher's tenant refuses a call of `cls` before it runs, unless
@@ -670,6 +691,7 @@ class Dispatcher:
             contexts=self._context,
             run_id=run_id,
             temp_scope=temp_scope,
+            at=self.call_time(),
             dry_run=dry_run,
             explain=explain,
             features_only=features_only,
@@ -738,9 +760,11 @@ class Dispatcher:
         quiet: bool = False,
         handed_by: HandedBy | None = None,
         at_once: bool = True,
+        kept_days: Collection[str] = (),
     ) -> ExecutionResult:
         """`at_once`: whether Ctrl-C stops the handler itself, as it does but for the end of
-        a planned call (`_end`), which is written whole."""
+        a planned call (`_end`), which is written whole. `kept_days`: as `dispatch_as_called` is
+        given them."""
         rules = self._rules
         ticket = rules.ticket_call if caller is None else None  # a runtime's own call
         ticket_call = ticket is not None  # main records this run, not the runtime
@@ -749,6 +773,8 @@ class Dispatcher:
         runs = outer.runs if outer else ()
         bounds = outer.bounds if outer is not None else None
         planned: set[str] = set()  # what the calls that a ticket's may make keep secret
+        made_for = rules.planned if bounds is None else bounds.planned  # the plan that named it
+        at = local_now() if made_for is None else made_for.at
         try:
             if bounds is not None and not bounds.plans_operation(caller or "", operation):
                 raise not_granted(caller or bounds.module, operation)
@@ -765,7 +791,7 @@ class Dispatcher:
             if cls.returns is Returns.CURSOR and caller is not None and not self._hands_on(runs):
                 raise _cursor_in_child(cls)
             params = parse(cls.params_cls, raw, from_cli=from_cli, caller=caller)
-            params = self.bound(params, rules.outside)
+            params, days = self._bound(params, rules.outside, at)
             if not ticket_call and caller is not None:
                 rules.allow(cls, caller, operation, params)
             if caller is None and not ticket_call and value is None and cls.value_required:
@@ -776,13 +802,14 @@ class Dispatcher:
                     return _result(run_id, operation, answer)
                 if ids:  # a param the plan allocated is main's, whatever the handler gives
                     params = parse(cls.params_cls, {**raw, **ids}, caller=caller)
-                    params = self.bound(params, rules.outside)
+                    params, days = self._bound(params, rules.outside, at)
         except HandlerError as exc:
             return _failed(run_id, operation, exc)
         except Exception as exc:  # a params class's own bug: its message may hold a value
             return ExecutionResult.failed(
                 run_id, operation, unexpected_error(run_id, operation, exc)
             )
+        days = days.union(kept_days)
         request = Request(run_id, operation, params, value, caller, parent_run_id, rules.planned)
         recorded = outer.recorded if outer else ()
         capture = outer.capture if outer else None
@@ -796,7 +823,7 @@ class Dispatcher:
             started = outer.started if outer else None
             frame = _Frame(
                 (*runs, run_id), recorded, capture, cls.module, caller, quiet=quiet,
-                started=started, operation=operation,
+                started=started, operation=operation, at=at, days=days,
             )  # fmt: skip
             if capture is not None:
                 capture.add_params(secret_values(params))
@@ -814,7 +841,7 @@ class Dispatcher:
         started = _now()
         frame = _Frame(
             (*runs, run_id), (*recorded, run_id), call, cls.module, caller,
-            owns_log=capture is None, started=started, operation=operation,
+            owns_log=capture is None, started=started, operation=operation, at=at, days=days,
         )  # fmt: skip
         start = RunStart(
             run_id=run_id,
@@ -1037,6 +1064,19 @@ class Dispatcher:
         if frame is not None and frame.capture is not None:
             frame.capture.mark_open({text for value in values for text in texts_of(value)})
 
+    def drop_day(self, context: HandlerContext, param: str) -> bool:
+        """What `HandlerContext.drop_day` calls: False when the call in progress was given its
+        `param`, a day. Else the day is toft's, and run history forgets it, in a store that can
+        (`param_dropped`); one that can't write now keeps a day more than it needs."""
+        if not self._gave(context):
+            raise _not_a_handler_context(context.module)
+        frame, drop = self._frame.get(), getattr(self._store, "param_dropped", None)
+        if frame is None or param not in frame.days:
+            return False
+        if frame.recorded and frame.runs[-1] == frame.recorded[-1] and drop is not None:
+            self._record("day", lambda: drop(frame.runs[-1], param))
+        return True
+
     def session_call(self, operation: str, /, **raw: Any) -> ExecutionResult:
         """Run a child-only operation for the session itself (recording it, sweeping its
         temp scopes), with the caller `session`. Anything else is NOT_CHILD_ONLY: call
@@ -1092,7 +1132,13 @@ class Dispatcher:
         return self._child(context, context.module, operation, None, params, quiet=True)
 
     def dispatch_as_called(
-        self, context: HandlerContext, operation: str, /, **params: Any
+        self,
+        context: HandlerContext,
+        operation: str,
+        /,
+        *,
+        kept_days: Collection[str] = (),
+        **params: Any,
     ) -> ExecutionResult:
         """Run `operation` for whoever called the call in progress: what
         `HandlerContext.dispatch_as_called` calls, for the runs module's re-run and presets. The
@@ -1109,7 +1155,7 @@ class Dispatcher:
         cls = self._ops.get(operation)
         if cls is not None and cls.returns is Returns.CURSOR:
             return _failed(new_id(), operation, _cursor_in_child(cls))
-        return self._child(context, frame.caller, operation, None, params)
+        return self._child(context, frame.caller, operation, None, params, kept_days=kept_days)
 
     def dispatch_for(
         self,
@@ -1228,6 +1274,7 @@ class Dispatcher:
         params: dict[str, Any],
         *,
         quiet: bool = False,
+        kept_days: Collection[str] = (),
     ) -> ExecutionResult:
         """Run a child call as `caller`, if `context` is one this Dispatcher gave out.
         DISPATCH_IN_TRANSACTION, raised so that no caller takes it for a failed child, while its
@@ -1251,6 +1298,7 @@ class Dispatcher:
                     from_cli=False,
                     raw=params,
                     quiet=quiet,
+                    kept_days=kept_days,
                 )
         finally:
             self._frame.reset(token)
@@ -1397,8 +1445,10 @@ class Dispatcher:
             contexts=self._context,
             run_id=request.run_id,
             temp_scope=None,  # made once the plan stands: a call it refuses makes none
+            at=self.call_time(),
             dry_run=getattr(request.params, "dry_run", False) is True,
             ending=ending,
+            notes=notes,
         )
         plan = planner.plan(cls, request.params)
         if plan.as_job:
@@ -2651,6 +2701,30 @@ def _check_ends(spec: ModuleSpec) -> None:
             f"handler {h.__name__} ends with {h.ends_with!r}, which can't be told of its calls",
             f"{wrong.rstrip()} Name the hidden, child-only operation of {spec.name} that keeps "
             "them.",
+        )
+
+
+def _check_days(spec: ModuleSpec) -> None:
+    """INVALID_DAYS_BY unless each operation that says the days of another's calls (`days_by`) is
+    there, only reads, and takes nothing that those calls have not: else a screen could say no day
+    of any of them."""
+    handlers = {h.name: h for h in spec.handlers}
+    for h in spec.handlers:
+        if h.days_by is None:
+            continue
+        found = handlers.get(h.days_by)
+        if found is None:
+            wrong = f"{spec.name} has no such operation. {did_you_mean(h.days_by, handlers)}"
+        elif not found.reads_only:
+            wrong = "It must only read (`reads_only`): a screen asks it again and again."
+        elif not _field_names(found.params_cls) <= _field_names(h.params_cls):
+            wrong = f"Each of its params must be one of {h.name}'s, whose values it is given."
+        else:
+            continue
+        raise _internal(
+            "INVALID_DAYS_BY",
+            f"handler {h.__name__} has its days said by {h.days_by!r}, which can't say them",
+            f"{wrong.rstrip()} Name the hidden read of {spec.name} that does, or remove `days_by`.",
         )
 
 
