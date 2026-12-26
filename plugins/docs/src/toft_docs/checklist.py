@@ -40,7 +40,7 @@ from itertools import islice
 from typing import NamedTuple
 
 from toft.core.diff import text_diff
-from toft.core.markdown import Heading, Outline, Point, outline_of
+from toft.core.markdown import Heading, Outline, Point, as_name, outline_of
 
 PLAN, LOG = "plan", "log"
 TRIES = 100  # lines of the other text that say the same, of which each is looked at
@@ -209,7 +209,7 @@ class _Text:
                 box = _BOX.match(self.lines[point.line], says)
             innermost = n + 1 == len(points) or points[n + 1].line > point.line
             rest = self.lines[point.line][box.end() if box else says :] if innermost else ""
-            words, line = _words(rest), None
+            words, line = as_name(rest), None
             if box is not None:
                 deep = 0 if at.above is None else at.above.deep + 1
                 line = _Line(
@@ -247,14 +247,14 @@ class _Text:
     def sections(self, title: str) -> Iterator[tuple[Heading, int]]:
         """Each heading that says `title`, and the line that what stands under it ends before."""
         for n, heading in enumerate(self.headings):
-            if _title(heading) == title:
+            if heading.name == title:
                 after = (h.line for h in self.headings[n + 1 :] if h.level <= heading.level)
                 yield heading, next(after, len(self.lines))
 
     def within(self, section: str) -> list[bool]:
         """For each line, whether it stands under a heading that says `section`, in any case."""
         within = [False] * len(self.lines)
-        for heading, end in self.sections(_words(section)):
+        for heading, end in self.sections(as_name(section)):
             within[heading.line : end] = [True] * (end - heading.line)
         return within
 
@@ -332,7 +332,7 @@ def _wholes(
             within.append(n)
             nearest.append(boxed[n] or (nearest[p] if (p := points[n].under) is not None else None))
             n += 1
-        if not within or not (words := _words(text)):
+        if not within or not (words := as_name(text)):
             continue
         box = boxed[within[-1]] if n > first else None
         made[within[-1]].update(b"\n" + _bytes(words if box is None else box.words))
@@ -352,7 +352,7 @@ def _titles(headings: Sequence[Heading], points: Sequence[Point]) -> list[bytes]
             while over and over[-1][0] >= headings[n].level:
                 over.pop()
             over.append(
-                (headings[n].level, _digest(over[-1][1] if over else b"", _title(headings[n])))
+                (headings[n].level, _digest(over[-1][1] if over else b"", headings[n].name))
             )
             n += 1
         found.append(over[-1][1] if over else b"")
@@ -384,21 +384,6 @@ def _outdent(line: str, columns: int) -> str:
             return " " * max(column - columns, 0) + line[at:]
         column = _columns(c, column)
     return ""
-
-
-def _words(text: str) -> str:
-    return " ".join(text.casefold().split())
-
-
-def _title(heading: Heading) -> str:
-    return _words(heading.title).rstrip(": ")
-
-
-def section_in(text: str, name: str) -> Heading | None:
-    """The heading of the first section of that name, as toft finds one that it reads or writes in:
-    of any level, in any case, and with or without a colon after it."""
-    asked = _words(name)
-    return next((one for one in outline_of(text).headings if _title(one) == asked), None)
 
 
 # -- which lines -------------------------------------------------------------------------------

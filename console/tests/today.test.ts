@@ -2,6 +2,7 @@
 // be: that it looks clear when it isn't, or that a tick, or "Seen", is of something else than was meant.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { pageActs } from '../src/keys'
+import { MOMENT } from '../src/moment'
 import { WORDS } from '../src/screens/today/parts'
 import type { Failed, Going, PlanLine, Scheduled } from '../src/screens/today/shapes'
 import { type DayTold, DAYS, madeOf, NESTED, REAL, taskOf } from './answers'
@@ -1133,7 +1134,7 @@ describe('the last backup', () => {
     close()
     day.backup = copy(EMPTY.backup)
     day.backup.backup = { newest: '2026-12-21T15:00:00.000+00:00', old: false, problems: [] }
-    expect((await show()).all('.day-side h2').map((one) => one.textContent)).toEqual(['Schedule', 'Inbox'])
+    expect((await show()).all('.day-side h2').map((one) => one.textContent)).toEqual(['Schedule', 'Inbox', 'This week’s review'])
     close()
     const failing = await show({ [`${AT}/today/backup`]: gone })
     expect(said(failing, 'Last backup')).toContain('its catalog can’t be read')
@@ -1193,15 +1194,152 @@ describe('in Ctrl+K, which lists what a page can do by its own words alone', () 
   it('each says what it is of', async () => {
     const page = await show()
     nth(page.all('[data-rows=due] .day-row').filter((one) => one.textContent?.includes('See the scopes'))).querySelector('a')?.focus()
-    expect(listed()).toEqual(['Run…: preset scopes', 'Tomorrow: move See the scopes to tomorrow'])
+    expect(listed()).toEqual(['Run…: preset scopes', 'Tomorrow: move See the scopes to tomorrow', 'Copy as update…'])
     nth(page.all('[data-rows=running] a')).focus()
-    expect(listed()).toEqual(['Cancel…: echo.register'])
+    expect(listed()).toEqual(['Cancel…: echo.register', 'Copy as update…'])
     nth(page.all('[data-rows=failures] a')).focus()
-    expect(listed()).toEqual(['Re-run: storage.show nowhere'])
+    expect(listed()).toEqual(['Re-run: storage.show nowhere', 'Copy as update…'])
   })
   it('also of a day that has no log', async () => {
     day = copy(EMPTY)
     await show()
-    expect(listed()).toEqual(['Start today’s log'])
+    expect(listed()).toEqual(['Start today’s log', 'Copy as update…'])
+  })
+})
+
+describe('the weekly review that waits', () => {
+  it('says how many entries of it are left, and leads there', async () => {
+    const page = await show()
+    expect(said(page, 'This week’s review')).toContain('Week 52 is not finished: 3 entries are left to plan or drop.')
+    expect(card(page, 'This week’s review').querySelector('a')?.getAttribute('href')).toBe('/l/acme/review')
+  })
+  it('names the week that is over, and that nothing is left', async () => {
+    day.review.review = { week: '2026-W51', over: true, left: 1 }
+    const page = await show()
+    expect(said(page, 'Last week’s review')).toContain('Week 51 is not finished: 1 entry is left to plan or drop.')
+    expect(card(page, 'Last week’s review').querySelector('a')?.getAttribute('href')).toBe('/l/acme/review/2026-W51')
+    close()
+    day.review.review = { week: '2026-W51', over: true, left: 0 }
+    const other = await show()
+    expect(said(other, 'Last week’s review')).toContain('Week 51 is not finished: nothing is left to plan or drop.')
+    expect(said(other, 'Last week’s review')).toContain('Finish it')
+  })
+  it('doesn’t say that nothing is left when not all could be read', async () => {
+    day.review = { ...day.review, review: { week: '2026-W52', over: false, left: 0 }, not_whole: ['review'] }
+    const page = await show()
+    expect(said(page, 'This week’s review')).toContain('Not all of it could be read: there may be more.')
+    expect(said(page, 'This week’s review')).toContain('Week 52 is not finished.')
+    expect(said(page, 'This week’s review')).not.toMatch(/nothing is left|Finish it/)
+  })
+  it('has no card while none waits, nor in a level that takes no changes, and is never told as none when it can’t be read', async () => {
+    const cards = (page: ShownPage) => page.all('section.day-card h2').map((one) => one.textContent).filter((title) => title?.includes('eview'))
+    day = copy(EMPTY)
+    expect(cards(await show())).toEqual([])
+    close()
+    day = copy(WHOLE)
+    expect(cards(await show({ '/api/start': { ...START, levels: START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived' } : one)) } }))).toEqual([])
+    close()
+    const page = await show({ [`${AT}/today/review`]: gone() })
+    expect(cards(page)).toEqual(['Weekly review'])
+    expect(said(page, 'Weekly review')).toContain('its catalog can’t be read')
+  })
+})
+
+describe('what is told to others', () => {
+  const UPDATE = REAL.today.update
+  const clipboard = (writeText: (text: string) => Promise<void>) => vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+  afterEach(() => vi.unstubAllGlobals())
+  const told = (page: ShownPage) => page.the('.form-box', 'Copy as update')
+  const ask = async (page: ShownPage) => {
+    await page.press('Alt+B')
+    await settled()
+    return told(page)
+  }
+  /** Its reader has read it: a box takes no yes before. */
+  const read = () => later(MOMENT)
+
+  it('is the same text as a terminal prints, with nothing left out', async () => {
+    const copied = vi.fn(() => Promise.resolve())
+    clipboard(copied)
+    const page = await show({ [`${AT}/today/update`]: UPDATE })
+    const box = await ask(page)
+    expect([...box.querySelectorAll('[role=group]')].map((one) => (one.textContent ?? '').replace(/\s+/g, ' ').trim())).toEqual([
+      'WaitingGrants on the slot', 'NextLoad the <b>ledger</b>Send the figuresSee the scopes',
+    ])
+    await read()
+    await page.press('Enter')
+    await settled()
+    expect(copied.mock.calls).toEqual([[UPDATE.update.text]])
+    expect(page.the('.notice', 'Copied').textContent).toContain('Copied 4 lines as an update.')
+    expect(page.all('.form-box')).toEqual([])
+  })
+  it('lacks what was left out, and a head with nothing', async () => {
+    const copied = vi.fn(() => Promise.resolve())
+    clipboard(copied)
+    const page = await show({ [`${AT}/today/update`]: UPDATE })
+    await ask(page)
+    for (const line of ['Grants on the slot', 'Send the figures']) page.the('.form-box label', line).click()
+    await settled()
+    page.the('.form-box button', 'Copy 2 lines').click()
+    await settled()
+    expect(copied.mock.calls).toEqual([['Next\n- Load the <b>ledger</b>\n- See the scopes']])
+  })
+  it('shows a mark in a title that turns what follows round, and copies the title as it is written', async () => {
+    const copied = vi.fn(() => Promise.resolve())
+    clipboard(copied)
+    const next = UPDATE.update.next.slice(0, 1).map((one) => ({ ...one, title: 'Pay \u202eten' }))
+    const page = await show({ [`${AT}/today/update`]: { ...UPDATE, update: { ...UPDATE.update, waiting: [], next } } })
+    const box = await ask(page)
+    expect(box.querySelector('label')?.textContent).toBe('Pay ⟨202E⟩ten')
+    expect(box.textContent).not.toContain('\u202e')
+    await read()
+    page.the('.form-box button', 'Copy 1 line').click()
+    await settled()
+    expect(copied.mock.calls).toEqual([['Next\n- Pay \u202eten']])
+  })
+  it('is nothing to copy when every line is left out, or while it is asked for', async () => {
+    const copied = vi.fn(() => Promise.resolve())
+    clipboard(copied)
+    let answer = (is: unknown): void => { throw new Error(String(is)) }
+    const page = await show({ [`${AT}/today/update`]: () => new Promise((resolve) => { answer = resolve }) })
+    await ask(page)
+    expect(told(page).textContent).toContain('Asking for the tasks…')
+    await read()
+    await page.press('Enter')
+    answer(UPDATE)
+    await settled()
+    for (const box of page.all('.form-box input')) box.click()
+    await settled()
+    await page.press('Enter')
+    expect(page.the('.form-box button', 'Copy 0 lines').getAttribute('aria-disabled')).toBe('true')
+    expect(copied).not.toHaveBeenCalled()
+    await page.press('Escape')
+    expect(page.all('.form-box')).toEqual([])
+  })
+  it('says when not all of it could be read, and why it can’t be at all', async () => {
+    const issue = { category: 'conflict', code: 'TASK_UNREGISTERED', message: '1 task(s) are left out', hint: 'toft work doctor --repair', details: {} }
+    const page = await show({ [`${AT}/today/update`]: { ...UPDATE, not_whole: ['update'], warnings: [issue] } })
+    expect((await ask(page)).textContent).toContain('1 task(s) are left out')
+    expect(told(page).textContent).toContain('Not all of it could be read: there may be more.')
+    close()
+    const nothing = { ...UPDATE.update, waiting: [], next: [] }
+    const none = await show({ [`${AT}/today/update`]: { ...UPDATE, update: nothing, not_whole: ['update'], warnings: [issue] } })
+    expect((await ask(none)).textContent).not.toContain('Nothing got done')
+    close()
+    const clear = await show({ [`${AT}/today/update`]: { ...UPDATE, update: nothing } })
+    expect((await ask(clear)).textContent).toContain('Nothing got done since Mon 21 Dec')
+    close()
+    const other = await show({ [`${AT}/today/update`]: gone() })
+    expect((await ask(other)).textContent).toContain('its catalog can’t be read')
+  })
+  it('stays when the browser refuses the clipboard', async () => {
+    clipboard(() => Promise.reject(new Error('no')))
+    const page = await show({ [`${AT}/today/update`]: UPDATE })
+    await ask(page)
+    await read()
+    await page.press('Enter')
+    await settled()
+    expect(page.the('.notice', 'did not let the page copy the update').textContent).toContain('Allow the clipboard')
+    expect(page.all('.form-box')).toHaveLength(1)
   })
 })

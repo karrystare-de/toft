@@ -44,7 +44,7 @@ const to = computed(() => plus(from.value, 6))
 const isNow = computed(() => (day.value ?? from.value) === (day.value ? today.value : monday(today.value)))
 const title = computed(() => {
   if (day.value) return `${shortDay(day.value, today.value)}${isNow.value ? ', today' : ''}`
-  return `Week ${weekOf(from.value)}, ${spanOf(from.value)}${isNow.value ? ', this week' : ''}`
+  return `Week ${weekOf(from.value).week}, ${spanOf(from.value)}${isNow.value ? ', this week' : ''}`
 })
 /** This week is at the page's own address. */
 const showWeek = (of: string) => emit('go', { day: '', week: monday(of) === monday(today.value) ? '' : monday(of) })

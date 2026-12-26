@@ -100,6 +100,6 @@ const asked = shallowRef<Task | null>(null) // which day?
       <div v-if="waits.length > FIRST" :data-rest="all.waits ? undefined : ''"><KeyButton alike small @press="all = { ...all, waits: !all.waits }">{{ all.waits ? 'Show fewer' : `Show ${waits.length - FIRST} more` }}</KeyButton></div>
       <p v-if="!waits.length">Nothing is waiting on anyone.</p>
     </section>
-    <DayBox v-if="asked" :task="asked" :give="give" @close="asked = null" />
+    <DayBox v-if="asked" :title="`Give “${titleOf(asked)}” a day`" :give="(day, refused) => give(asked!, day, refused)" @close="asked = null" />
   </div>
 </template>

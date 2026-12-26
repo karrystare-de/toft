@@ -15,9 +15,8 @@ from dataclasses import dataclass
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.markdown import outline_of
+from toft.core.markdown import outline_of, section_in
 from toft.core.personal import personal_part, refuse_change
-from toft_docs.checklist import section_in
 from toft_docs.design_templates import CONTEXT
 from toft_docs.documents import Document, Documents, trashed_error
 

@@ -112,6 +112,7 @@ SAME = {
     "console": "2026-12-22T14:00:00.000+00:00",
     "dir": "/home/me/.toft-backups",
     "seconds": 1.5,
+    "written": "2026-12-22T14:00:00.000+00:00",
 }  # fmt: skip
 ON_WINDOWS = str.maketrans("<>=", "()-")  # which allows no such name
 DOCTORED = "storage.doctor"
@@ -2048,6 +2049,10 @@ def today_of(browser: Browser, start_job, monkeypatch: pytest.MonkeyPatch) -> di
         do("inbox.capture", text="What if the load ran by SCN", kind="idea")
         job = start_job(s)
         (Path(job.temp_folder) / LOG_FILE).write_bytes(b"reading orders\n")
+        do(  # so that its review waits, though it is no Friday
+            "artifacts.draft", save="day.week_finish", of="2026-W52", base=0,
+            texts={"notes": "Ask Bo"},
+        )  # fmt: skip
         whole = day()
         line = whole["log"]["log"]["plan"][0]
         asked = {
@@ -2057,6 +2062,7 @@ def today_of(browser: Browser, start_job, monkeypatch: pytest.MonkeyPatch) -> di
         said = {
             "empty": empty,
             "whole": whole,
+            "update": browser.get(f"{at}/today/update").json(),
             "counts": browser.get(f"{at}/today/counts").json(),
             "ticked": post("today/tick", **asked),
             "changed": post("today/tick", **asked | {"key": "another"}),
@@ -2068,6 +2074,109 @@ def today_of(browser: Browser, start_job, monkeypatch: pytest.MonkeyPatch) -> di
         post("today/tick", **asked | {"line": nested["line"], "key": nested["key"], "closes": ""})
         said["nested"] = browser.get(f"{at}/today/log").json()
     return moment(said)
+
+
+def week_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """What is said of a week, that of Tuesday 22 December 2026, in a tenant of its own: before
+    there is anything, and with something of each kind; of the week before it; what planning and
+    dropping a task or a capture answer; and what its finish does, wherever its document is then."""
+    at, noon = "/api/levels/harbour", datetime(2026, 12, 22, 12).astimezone(UTC)
+    now = noon - timedelta(days=9)
+
+    def week(name: str = "this") -> dict[str, Any]:
+        parts = ("done", "open", "written", "failed")
+        return {part: browser.get(f"{at}/review/{name}/{part}").json() for part in parts}
+
+    def post(path: str, **body: Any) -> Any:
+        return browser.post(f"{at}/{path}", body).json()
+
+    with TenantCommands() as commands:
+        commands.dispatch("tenant.create", name="harbour").raise_for_error()
+    with monkeypatch.context() as patch, Session("harbour", "prod", opened_by="script") as s:
+        for module in ("day", "docs", "inbox", "schedule"):
+            patch.setattr(f"toft_{module}.clock.now", lambda: now)
+        patch.setattr("toft_work.clock.now", lambda: now.astimezone())
+
+        def do(operation: str, /, **params: Any) -> Any:
+            return s.dispatch(operation, **params).raise_for_error().report
+
+        def task(title: str, status: str | None = None, **more: Any) -> str:
+            id_ = do("work.create", title=title, **more)["id"]
+            if status:
+                do("work.set_status", status=status, tasks=[id_])
+            return str(id_)
+
+        old = do("docs.new", title="Runbook <b>slots</b>", kind="runbook", text="One\n")["id"]
+        artifacts = TenantContext.at(toft_home(), "harbour").catalog_path("artifacts")
+        with closing(sqlite3.connect(artifacts)) as con, con:  # so there is a week before this one
+            con.execute("UPDATE artifacts SET created_at = ?", (now.isoformat(),))
+        now = noon - timedelta(days=5)
+        task("Agree the columns", "done")
+        now = noon
+        empty = week()
+        whole = task("Load the <b>ledger</b>", priority="high")
+        task("Move the rows", "done", parent=whole)
+        task("See the totals", parent=whole)
+        task("Send the figures", "done", due="today", repeat="weekly")
+        task("Another reader", "dropped")
+        task("Ask for the grant", due="18 Dec 2026")
+        waits = task("The slot’s owner")
+        do("work.set_status", status="waiting", waiting_for="the <i>DBA</i> team", tasks=[waits])
+        for title, due in (("Cut over", "28 Dec 2026"), ("Review", "2027-03-01")):
+            task(title, due=due)
+        load = task("Write it up", due="17 Dec 2026")  # late, and with time set aside for it
+        do("schedule.create", title="Write", kind="time_block", day="23 Dec 2026", at="10:00",
+           length="1 h", about=[load])  # fmt: skip
+        do("docs.save", doc=old, text="One\nTwo\n", name="after the <i>drill</i>")
+        do("docs.new", title="Extract by SCN", kind="decision", text="We do.\n")
+        do("docs.daily")
+        thought = do("inbox.capture", text="Why is <b>raw</b> so large", kind="idea")["id"]
+        do("inbox.capture", text="https://example.com/scn")
+        missed, again = (s.dispatch("storage.show", scope=scope).run_id for scope in ("old", "raw"))
+        do("storage.create", scope="raw", kind="folder")
+        do("storage.show", scope="raw")
+        runs = TenantContext.at(toft_home(), "harbour").catalog_path("runs")
+        with closing(sqlite3.connect(runs)) as con, con:
+            for run_id, before in ((missed, 1), (again, 20)):
+                when = (noon - timedelta(hours=before)).isoformat(timespec="milliseconds")
+                con.execute(
+                    "UPDATE runs SET started_at = ?, finished_at = ? WHERE id = ?",
+                    (when, when, run_id),
+                )
+        full = week()
+        late, grown = full["open"]["open"]["tasks"][0], full["open"]["open"]["tasks"][1]
+        assert (late["title"], len(grown["steps"])) == ("Ask for the grant", 1)
+
+        def seen(*tasks: Any) -> dict[str, Any]:
+            edits = {one["id"]: one["edit"] for one in tasks}
+            return {"tasks": list(edits), "seen": edits}
+
+        def finished() -> Any:
+            return browser.get(f"{at}/review/this/done").json()["finished"]
+
+        said = {
+            "empty": empty,
+            "whole": full,
+            "last": week("last"),
+            "update": browser.get(f"{at}/review/2026-W51/update").json(),
+            "counts": browser.get(f"{at}/review/counts").json(),
+            "planned": post("tasks/due", due="next week", **seen(late)),
+            "dropped": post("tasks/status", status="dropped", **seen(grown, *grown["steps"])),
+            "filed": post("inbox/sort", captures=[thought], as_="task", due="fri"),
+            "coming": browser.get(f"{at}/review/2027-W20/done").json(),
+            "refused": post("review/2026-W52/finish", notes="Ask Bo"),
+        }
+        left = week()["open"]["open"]
+        do("work.set_due", due="fri", tasks=[one["id"] for one in left["tasks"]])
+        do("inbox.delete", captures=[one["id"] for one in left["captures"]])
+        said["finish"] = post("review/2026-W52/finish", notes="Ask <b>Bo</b>")
+        said["finished"] = week()
+        do("docs.delete", doc=said["finish"]["id"])
+        said["trashed"] = finished()
+        now = noon + timedelta(days=31)  # and its week was that of 22 December
+        do("docs.gc")
+        now = noon
+        return said | {"gone": finished()}
 
 
 def trash_of(browser: Browser) -> dict[str, Any]:
@@ -2250,6 +2359,7 @@ def answers(tmp_path, start_job, gone_session, monkeypatch, notebook_machine) ->
                 "templates": templates_of(browser),
                 "review": review_of(),
                 "today": today_of(browser, start_job, monkeypatch),
+                "weekly": week_of(browser, monkeypatch),
             }
         )
 

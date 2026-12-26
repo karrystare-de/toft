@@ -35,7 +35,8 @@ TELL_NOTHING = {
     "artifacts": "each artifact is a thing of another module's, which counts it",
     "sessions": "what a session did is in its runs",
     "inbox": "what it captures are documents and tasks; its own rows are Undo's",
-    "day": "its page is made of what the others hold; its own rows are what was seen, and Undo's",
+    "day": "its page is made of what the others hold; its own rows are what was seen, which "
+    "weeks were finished, and Undo's",
 }
 
 

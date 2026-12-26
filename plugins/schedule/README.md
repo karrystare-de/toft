@@ -25,6 +25,7 @@ Plugin `toft-schedule` (import `toft_schedule`), module `schedule`.
 | `schedule.put_back` | main | S1 | Make a day of a repeating entry like the others again, that was changed or removed alone. |
 | `schedule.read` | main | S0 | What is typed of when an entry is, as toft reads it (screens only). |
 | `schedule.remove` | main | S1 | Remove an entry, or one day of one that repeats. |
+| `schedule.set_aside` | main | S0 | Say which of some tasks time is set aside for, and the day that is next (modules only). |
 | `schedule.show` | main | S0 | Show an entry: when it is, how it repeats, its text and its links both ways. |
 | `schedule.tally` | main | S0 | Count the level's entries, and the hours of its meetings and its time blocks (modules only). |
 | `schedule.undo` | main | S1 | Undo one of your last changes to the schedule. |

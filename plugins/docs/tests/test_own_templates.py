@@ -411,6 +411,22 @@ def test_a_section_that_toft_uses_may_go_and_it_says_what_that_means(s):
     assert "Plan" in done.warnings[0].message and "Log" in done.warnings[0].message
     assert done.warnings[0].hint
     save(s, template="daily log", text="## Log\n\n## Plan\n\n## Open questions\n")
+    (gone,) = s.dispatch("docs.template_save", template="review", text="## Notes\n").warnings
+    assert (
+        "“Done”, “Dropped”, “Planned”, “Written” and “Failed”" in gone.message
+        and "without “Failed” a finished review" in gone.hint
+    )
+    assert "“Notes”" not in gone.message
+
+
+def test_it_says_what_a_document_of_a_title_begins_with(s):
+    begins = shown(s, "review", title="W51")["begins"]
+    assert begins == shown(s, "review")["text"] and begins.startswith("## Notes\n")
+    s.dispatch("docs.template_save", template="review", text="# {{title}}\n\nFor {{initiative}}\n")
+    report = shown(s, "review", title="W51 {{date}}")
+    assert report["begins"] == "# W51 {{date}}\n\nFor no initiative\n"
+    assert "{{title}}" in report["text"] and "begins" not in shown(s, "review")
+    assert shown(s, "review", title="W51", builtin=True)["begins"] == begins
 
 
 def test_nothing_the_owner_wrote_is_in_history_or_an_error(s):

@@ -41,6 +41,7 @@ def test_the_kinds_are_the_designs():
     assert list(KINDS) == [
         "note", "daily log", "concept", "article", "idea", "problem", "research", "design",
         "decision", "pattern", "runbook", "case study", "meeting notes", "reference", "snippet",
+        "review",
     ]  # fmt: skip
 
 

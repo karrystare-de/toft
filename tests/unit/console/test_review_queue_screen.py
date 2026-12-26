@@ -42,7 +42,8 @@ def test_the_queue_is_read_with_recording_off(start):
     counts = [{"why": "unsorted", "things": 1}, {"why": "questions", "things": 0},
               {"why": "stale", "things": 0}]  # fmt: skip
     said = {"questions": [], "stale": [], "counts": counts, "stale_after_days": 90}
-    kinds = {"kinds": [{"name": "note"}, {"name": "daily log"}, {"name": "runbook"}]}
+    dated = {"note": False, "daily log": True, "runbook": False}
+    kinds = {"kinds": [{"name": name, "dated": is_} for name, is_ in dated.items()]}
     up = start({"docs.review": said, "inbox.list": {"captures": [{"id": A}]}, "docs.kinds": kinds})
     shown = up.browser.get(ACME + "review-queue").json()
     assert (shown["unsorted"], shown["kinds"], shown["days"]) == (

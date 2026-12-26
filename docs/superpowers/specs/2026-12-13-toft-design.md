@@ -3490,7 +3490,7 @@ to select which package to install")*.
 | pipeline | `pipeline` (pyarrow, duckdb, defusedxml) | run, as one job in its own runtime `pipeline-<name>` | run when every step can, save, load, list, show, runs, diff, rename, prepare, record_run, and the direct functions *(owner)* | PipelineCatalog | pipeline |
 | docs | `docs` (none) | none | new, add, list, search, show, edit, draft, save, name_version, versions, diff, kinds, set_kind, set_fields, rename, archive, unarchive, delete, restore, gc, doctor; the library's add, list, show, rename, set_source, delete, restore and put_back *(ticket 53)*; later context | DocsCatalog; `library` | document, library_file |
 | work | `work` (none) | none | list, search, show, counts, create, update, set_status, undo, doctor; initiatives, initiative_show, _create, _update, _set_status, _link, _unlink, _counts | WorkCatalog | task, initiative |
-| schedule | `schedule` (none) | none | list, show, create, update, remove, put_back, notes, import, free, unplanned, undo, doctor; names, read, undoable and import_sent (hidden) | ScheduleCatalog | schedule_entry |
+| schedule | `schedule` (none) | none | list, show, create, update, remove, put_back, notes, import, free, unplanned, undo, doctor; names, read, set_aside, undoable and import_sent (hidden) | ScheduleCatalog | schedule_entry |
 
 Six plugins (query, backup, lookups, docs, work and schedule) have no execution part of
 their own, so they never
@@ -8859,7 +8859,11 @@ criteria of the tickets that were still open.
 - **Start here** stands on Today of an empty tenant. "New tenant" opens that page, and "Three things to
   do first" on the tenant's own page goes *(owner, ticket 112)*.
 - **Copy as update** gives plain lines under Done, In progress, Waiting and Next, titles as they are
-  written; lines can be unticked first.
+  written; lines can be unticked first. *(calls, ticket 66)* It stands on Today and in the weekly review, and
+  `toft today --standup` prints Today's as a text alone. Today's Done is since the working day before this
+  one, so on a Monday since Friday, and its Next is what is late or due by the next working day; a week's
+  Done is that week's, and its Next is due by the end of next week. It is of the level's own tasks alone:
+  Personal's never go out with a tenant's. The text is what the box showed, whatever is done meanwhile.
 - **Doctor warns of old backups:** none in seven days (a config field), or a folder on the same physical
   disk as `TOFT_HOME` (see "Backup").
 - **The trash of a level is a tab of screen 33** *(ticket 130)*, and Usage's card leads there. It lists the
@@ -9344,8 +9348,8 @@ package's contents.
   one row per version *(owner)*, so it stays readable with any SQLite tool. Adding a file
   copies it in (it moves only when asked).
 - **Kinds.** Every document has a kind: note, daily log, concept, article, idea, problem,
-  research, design, decision, pattern, runbook, case study, meeting notes, reference or
-  snippet. Each kind has a template (its usual sections) and a few fields of its own (a
+  research, design, decision, pattern, runbook, case study, meeting notes, reference,
+  snippet or review (of a week). Each kind has a template (its usual sections) and a few fields of its own (a
   decision has a status; an idea has a stage). A new document is a note until it is given
   another kind.
 - **Code is a project, not a document.** Components, libraries, prototypes, reference
@@ -9501,7 +9505,8 @@ version diffs show only real changes. Every one of these is in v1 *(owner)*:
   stays as it is. The document is linked to the initiative in the same change that makes it: when the link
   fails, the document is in the trash, and the refusal says so.
 - **What toft reads itself** stays possible to take out, and the save says what no longer happens: Plan, Log
-  and Open questions of a daily log, Context and Open questions of a design. The built-in fields (a
+  and Open questions of a daily log, Context and Open questions of a design, and each section of a weekly
+  review, as its list goes there. The built-in fields (a
   decision's status, an idea's stage) can't be changed, only your own, which are lists of words.
 - **A design has a line for each of its five templates,** where the board has one a kind.
 - **A better built-in one of a later toft** changes nothing for a level that uses its own; its page shows
@@ -9684,7 +9689,7 @@ starts that time again *(owner, ticket 56)*.
   the draft where there is one. One in a daily log that the next day's log has too is left out, as it was
   carried there. Ticking it in the list makes a version of the document, and is meant for the question
   itself: one that was changed meanwhile is refused, and no other is ticked in its place.
-- **Not looked at** are documents (no daily logs), library files, queries and pipelines whose last change and
+- **Not looked at** are documents (no daily logs and no weekly reviews, as their time is over), library files, queries and pipelines whose last change and
   last "Still right" are both older than `DocsConfig.stale_after_days`, 90, the longest first. Tables,
   runs and tasks have pages of their own that say how they are. Opening one doesn't count and leaves no run.
 - **"Still right" changes nothing of the thing:** no version, no other `updated_at`, no baseline, and it moves
@@ -10221,10 +10226,53 @@ starts that time again *(owner, ticket 56)*.
   - **How often it asks:** running jobs every 10 seconds, and every 5 while one runs; the schedule, tasks,
     log and failures every 30; the Inbox every minute; the pipelines every 5 and the backup every 10
     minutes, so those two may be that old. Nothing is asked while nobody looks at the page.
+  - **The weekly review that waits** has a card with how many entries of it are left, until it is finished
+    *(calls, ticket 66)*. From Monday that is last week's, unless the level held nothing then; this week's
+    waits from Friday, or as soon as notes are typed for it. One waits at a time, the earlier one first, and
+    finishing this week's ends both: all that is open was decided then. An archived level has none.
   - **The console opens on Today.** An address that is typed, a reload and Back stay as they are. Global
     has how many of each every level has, its own tasks alone, and none of their text.
 - **Weekly review:** what got done, what is still open, what was written and what failed.
-  It can be marked finished only once every open item is planned or dropped *(owner)*.
+  It can be marked finished only once every open item is planned or dropped *(owner)*. `toft day week`
+  prints the same, and `toft day week-finish` finishes it. Settled when it was built *(calls, ticket 66)*:
+  - **It is in the `day` plugin,** and reads as Today does: each part by itself, one that can't be read
+    says why, and looking leaves no run. A week is Monday to Sunday by this computer's days, with its ISO
+    number, and a level reviews its own things alone. This week shows first, and any earlier one opens.
+  - **What is still open is as things are now,** whichever week shows: to plan last week and this one is
+    the same work. Every one of them has a row, with nothing cut. A tick, a day for several and a drop are
+    changes of the tasks themselves, each one run with one Undo; a task that changed since its row was
+    drawn is left as it is, and that is told. A task is dropped with its subtasks that are still to do.
+    An archived task is put away: an open one is not to decide, and one that was done is told under Done.
+    A task that only a time block plans stands under Planned with the day of the next one. When the
+    schedule can't say, no task is called planned by it: those are to decide, with a warning that says
+    why, and the refusal of a finish says it too. toft without the schedule has its review.
+    A day for several is for those that are ticked, and a press meant for them never takes others once the
+    ticks went. All of them is a button of its own, which asks first and says how many that is.
+  - **The server says whether all is decided,** as the week is finished, and never the page. A part that
+    can't be read refuses it, and so does one of which something was left out, such as a task of which a half is
+    lost, its title or all but that: nobody knows that it is planned, and one that got done would be missing
+    from the review for good. What is left and its number are of one moment, so no change in another window
+    takes one away from it.
+    The page says "all decided" only when that was the answer now, and all of it.
+  - **Any week up to this one can be finished,** also before it is over, and once. What came after that is
+    on the page and not in the document. The page says so when the week before is not finished.
+  - **The notes** are a draft of the finish, by its week, kept from the first letter. They stand first in
+    the document, and what the week held after them, as text: it reads the same in a year, whatever its
+    tasks and documents are called by then.
+  - **Its document is of kind `review`,** with a template on screen 14 as every kind has. A level's own one
+    decides what a review has: its sections stay in their order with what is written under them, and each
+    list goes under the section of its name (Done, Dropped, Planned, Written, Failed). A list whose section
+    was taken out is left out, and the save of the template says so. Notes are never left out: without
+    their section they stand last. Like a daily log it is of a time that is over: no capture is filed as
+    one, and the Review queue asks about its open questions and never whether it is still right.
+  - **That a week was finished is one row of its own** in the level's `day` catalog, with times and ids and
+    no word of what was in it. So it stays finished when its document is in the trash, deleted for good or
+    restored, and the page says which. Undo, within the hour, takes back both, and has the notes typed
+    again; it does neither once somebody wrote in the document.
+  - **A finish that is refused leaves nothing, and what a killed one left is known by run history,** not by
+    its title and text: a review that the owner brought back for its notes, or promoted, looks the same. The
+    next finish of that week moves it to the trash and says so, when all that ever changed it are finishes
+    that ended without success, and when the new review has its notes. In doubt it stays.
 
 ## Catalogs *(owner)*
 
@@ -10416,8 +10464,11 @@ Writing the tickets raised these questions; the owner accepted each answer.
   for `DocsConfig.stale_after_days` (90). Opening one records nothing, so it does not count.
 - **The weekly review.** An open item is a task not `done` or `dropped`, or an unsorted inbox
   item. It is planned when it has a due date or a schedule entry, or is waiting on a date the
-  owner sets; it is dropped by `dropped` (a task) or by deleting it (an inbox item). Each
-  finished review is kept as a document of kind `review`.
+  owner sets; it is dropped by `dropped` (a task) or by deleting it (an inbox item). A day that has
+  gone by plans nothing, and one that waits with no day is not planned: nothing would ask for it again
+  *(ticket 66)*. The schedule entry is a time block that is about the task and is not over, by the rule of
+  "time is set aside" (`schedule.set_aside`): a meeting about it plans nothing. Each finished review is kept
+  as a document of kind `review`.
 - **Starting a project from a design** is `docs.start_project`, which child-dispatches
   `storage.create`, `artifacts.relink`, `artifacts.set_stage`, `work.create_for` (all the tasks, or
   none) and `storage.context` under one run. Going on and Undo ask `storage.since_made` what the

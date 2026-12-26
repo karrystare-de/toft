@@ -26,14 +26,13 @@ from typing import Any
 from toft.contracts import Issue
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.markdown import outline_of
+from toft.core.markdown import outline_of, section_in
 from toft.core.personal import PREFIX, from_tenant, own_part, refuse_change
 from toft.core.search import check_limit
 from toft.dispatch import Outcome, Request
 from toft_docs import clock
 from toft_docs.base import DocsChange, DocsRead
 from toft_docs.catalog import size
-from toft_docs.checklist import section_in
 from toft_docs.design_templates import CONTEXT, DESIGN, QUESTIONS, Template
 from toft_docs.documents import Documents, left_halfway
 from toft_docs.fill_ins import refuse_unknown, used_in
@@ -69,6 +68,14 @@ USED = {
     DESIGN: {
         CONTEXT: "a design made of an idea does not start with what that one says",
         QUESTIONS: "its page and the Review queue find no open question in one",
+    },
+    "review": {
+        "Notes": "the notes of a finished week stand last in its review",
+        "Done": "a finished review does not say which tasks got done",
+        "Dropped": "a finished review does not say which tasks were dropped",
+        "Planned": "a finished review does not say what was planned then",
+        "Written": "a finished review does not say what was written",
+        "Failed": "a finished review does not say what failed",
     },
 }
 type Report = dict[str, Any]
@@ -171,6 +178,8 @@ class ShowTemplate(DocsRead):
             or documents.tenant.read_only
             or documents.tenant.archived,
         }  # fmt: skip
+        if p.title is not None:
+            report["begins"] = shown.begins(p.title)
         return Outcome(report=report)
 
 
@@ -374,7 +383,8 @@ def without(template: Template, text: str) -> tuple[Issue, ...]:
     gone = {name: what for name, what in used.items() if section_in(text, name) is None}
     if not gone:
         return ()
-    names = " and ".join(f"“{name}”" for name in gone)
+    *others, last = (f"“{name}”" for name in gone)
+    names = f"{', '.join(others)} and {last}" if others else last
     return (
         Issue(
             "SECTION_USED",

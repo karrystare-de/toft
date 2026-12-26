@@ -122,7 +122,7 @@ class Tasks(Titled[TaskRow]):
                     continue
                 with catalog:
                     away = self.put_away(personal=personal)
-                    listed = catalog.listed(Wanted(subtasks=True, among=ids, but=away), EVERY)
+                    listed, _ = catalog.listed(Wanted(subtasks=True, among=ids, but=away), EVERY)
             except HandlerError as exc:
                 if not personal:
                     raise

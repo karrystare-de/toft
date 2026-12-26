@@ -30,7 +30,8 @@ def writing(text: str, number: int = 1, **more: Any) -> dict[str, Any]:
 
 
 def test_the_inbox_is_read_with_recording_off(start):
-    kinds = {"kinds": [{"name": "note"}, {"name": "daily log"}, {"name": "runbook"}]}
+    dated = {"note": False, "daily log": True, "runbook": False}
+    kinds = {"kinds": [{"name": name, "dated": is_} for name, is_ in dated.items()]}
     up = start({"inbox.list": {"captures": [{"id": A}]}, "docs.kinds": kinds})
     said = up.browser.get(ACME + "inbox").json()
     assert (said["captures"], said["waiting"]) == ([{"id": A}], 1)

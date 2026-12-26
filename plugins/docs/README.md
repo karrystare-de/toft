@@ -80,6 +80,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.unfinished` | main | S0 | What is still open of a design; of any other document there is nothing. |
 | `docs.versions` | main | S0 | List a document's versions, the newest first: when each was kept, its name, its size. |
 | `docs.whereabouts` | main | S0 | Where a document, a library file or a template is: there, in the trash, or gone. |
+| `docs.written` | main | S0 | Tell which of the level's own documents were made or changed on some days. |
 
 ## Features
 
@@ -145,6 +146,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 
   ```sh
   toft docs template-show decision              # its text; --builtin for the built-in one
+  toft docs template-show decision --title "Late orders"   # and what one of that title begins with
   cat decision.md | toft docs template-save decision --text -
   toft docs template-save decision --fields "outcome=kept|dropped" --starts outcome=dropped
   toft docs template-versions decision          # every one you saved
@@ -166,9 +168,10 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     document is there and not linked, as if you had taken it out of the initiative: `docs doctor` can't
     tell those apart. Link it with `toft work initiative-link`.
   - **Sections** are the `##` headings. Each needs a name (`SECTION_UNNAMED`). toft reads some of them: a
-    daily log's Plan, Log and Open questions, and a design's Context and Open questions. It finds them
-    by their name, in any case and with or without a colon. A template without one is kept, and the call
-    says what no longer happens (`SECTION_USED`).
+    daily log's Plan, Log and Open questions, a design's Context and Open questions, and all that a
+    weekly review starts with, where its lists go. It finds them by their name, in any case and with or
+    without a colon. A template without one is kept, and the call says what no longer happens
+    (`SECTION_USED`).
   - **A mention** such as `[[On call]]` is text in a template, and a link in each document made of it. When
     "On call" gets another title, the documents are changed with it and the template is not.
   - **Fields.** A kind can have fields of your own, each with a list of words to choose from. A new
@@ -200,8 +203,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     any kind. A tick makes a new version of the document. The line is the one that `docs review` gave: one
     that is no open question any more is refused (`QUESTION_CHANGED`), and nothing else is ticked.
   - **Not looked at** is a document, a library file, a query or a pipeline that nobody changed for
-    `DocsConfig.stale_after_days`, 90 (`toft.init(docs=DocsConfig(stale_after_days=60))`). A daily log is
-    never asked about. Opening something doesn't count, as it leaves no run.
+    `DocsConfig.stale_after_days`, 90 (`toft.init(docs=DocsConfig(stale_after_days=60))`). A daily log
+    and a weekly review are never asked about. Opening something doesn't count, as it leaves no run.
   - **Still right** changes nothing of the thing: it has no new version and no other date, only the word
     that is kept beside it. What is archived, or of another type, has none (`NOT_REVIEWED`).
   - Each of the two can be taken back for an hour, with `docs undo` and the id that it printed.

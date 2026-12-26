@@ -146,6 +146,15 @@ class Heading:
     level: int
     title: str
 
+    @property
+    def name(self) -> str:
+        """Its title as a name, however it is typed: in any case, with or without a colon."""
+        return as_name(self.title).rstrip(": ")
+
+
+def as_name(text: str) -> str:
+    return " ".join(text.casefold().split())
+
 
 @dataclass(frozen=True)
 class Outline:
@@ -163,6 +172,13 @@ def outline_of(text: str) -> Outline:
     read = _Outlined(text)
     code = read.read()
     return Outline(read.points, read.headings, code)
+
+
+def section_in(text: str, name: str) -> Heading | None:
+    """The heading of the first section of that name, as toft finds one that it reads or writes in:
+    of any level, in any case, and with or without a colon after it."""
+    asked = as_name(name)
+    return next((one for one in outline_of(text).headings if one.name == asked), None)
 
 
 @dataclass(slots=True)

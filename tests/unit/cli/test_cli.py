@@ -276,6 +276,14 @@ def test_records_inside_a_value_print_as_a_table_below_its_key():
     assert plain({"a": {"b": 1}, "c": {"rows": []}}) == 'a: {"b":1}\nc: {"rows":[]}'
 
 
+def test_a_report_that_is_one_text_prints_as_that_text():
+    """`toft today --standup`, which is pasted or piped as it is printed."""
+    assert plain({"text": "Done\n- Load \x1b[31mit"}) == "Done\n- Load \\x1b[31mit"
+    assert plain({"text": "one line"}) == "text: one line"
+    assert plain({"text": "a\nb", "not_whole": ["x"]}) == "text:\n  a\n  b\nnot_whole: x"
+    assert plain({"text": "a\nb", "where": "here"}, {"text": "a\nb"}) == "a\nb"
+
+
 def test_an_error_prints_its_code_message_and_hint(run):
     code, out, err = run("tenant", "show", "nope")
     assert code == 3 and out == ""

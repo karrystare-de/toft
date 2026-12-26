@@ -40,6 +40,7 @@ from toft.console.screens import (
     undoing,
     use,
     vault,
+    weekly,
 )
 from toft.console.screens.base import Action, Asked, Place, Route
 
@@ -70,6 +71,7 @@ ROUTES: tuple[Route, ...] = (
     *schedule.ROUTES,
     *templates.ROUTES,
     *today.ROUTES,
+    *weekly.ROUTES,
     *inbox.ROUTES,
     *review_queue.ROUTES,
     *initiatives.ROUTES,

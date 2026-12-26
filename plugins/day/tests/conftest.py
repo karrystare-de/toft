@@ -21,6 +21,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import toft_home
 from toft.session import Session
 from toft.testing import TenantCli, inline_session, tenant_cli
+from toft_work.catalog import WorkCatalog
 
 MODULES = (toft_day.MODULE,)
 
@@ -88,15 +89,35 @@ def cli(capsys, monkeypatch) -> TenantCli:
 
 @pytest.fixture
 def breaks(monkeypatch) -> Callable[..., None]:
-    """`breaks("toft_work.listing.List")`: every call of that handler fails."""
+    """`breaks("toft_work.listing.List")`: every call of that handler fails. One of toft's own is
+    given itself: a session has other names there."""
 
-    def breaks(handler: str, code: str = "BROKEN", message: str = "it can't be read") -> None:
+    def breaks(
+        handler: str | type, code: str = "BROKEN", message: str = "it can't be read"
+    ) -> None:
         def broken(self: Any, request: Any) -> Any:
             raise HandlerError(ErrorCategory.CONFLICT, code, message, "Mend it: toft doctor")
 
-        monkeypatch.setattr(f"{handler}.on_handle", broken)
+        if isinstance(handler, str):
+            monkeypatch.setattr(f"{handler}.on_handle", broken)
+        else:
+            monkeypatch.setattr(handler, "on_handle", broken)
 
     return breaks
+
+
+def after_a_look(monkeypatch, do: Callable[[], object]) -> None:
+    """`do()` right after the first read of the tasks' rows, as another window does it."""
+    query, did = WorkCatalog.query, []
+
+    def reads(self, sql, *args, **given):
+        found = query(self, sql, *args, **given)
+        if "FROM tasks t" in sql and not did:
+            did.append(True)
+            do()
+        return found
+
+    monkeypatch.setattr(WorkCatalog, "query", reads)
 
 
 def ok(result: ExecutionResult) -> dict[str, Any]:
@@ -123,6 +144,12 @@ def new(s: Session, title: str, **given: Any) -> str:
     return ok(s.dispatch("work.create", title=title, **given))["id"]
 
 
+def time_block(s: Session, *about: str, day: str, at: str = "10:00", **given: Any) -> str:
+    """An hour of the schedule kept for these tasks."""
+    given = {"title": "Keep it free", "length": "1 h", "kind": "time_block"} | given
+    return ok(s.dispatch("schedule.create", day=day, at=at, about=list(about), **given))["id"]
+
+
 def save_log(s: Session, text: str) -> str:
     """Have `text` as today's log."""
     id_ = ok(s.dispatch("docs.daily"))["id"]
@@ -139,10 +166,15 @@ def rows(module: str, sql: str, *args: Any, level: str = "t") -> list[tuple[Any,
 
 def damage(module: str, level: str = "t") -> None:
     """Have a level's catalog be no catalog any more."""
+    gone(module, level).write_bytes(b"not a catalog at all" * 200)
+
+
+def gone(module: str, level: str = "t") -> Path:
+    """Have a level's catalog be nowhere: the file that it was."""
     file = toft_home() / "tenants" / level / "catalogs" / f"{module}.sqlite"
     for one in file.parent.glob(f"{file.name}*"):
         one.unlink()
-    file.write_bytes(b"not a catalog at all" * 200)
+    return file
 
 
 def runs(level: str = "t") -> list[tuple[Any, ...]]:

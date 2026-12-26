@@ -39,8 +39,8 @@ function periodsOf(trends: Stretch[], by: By, today: string): Period[] {
       const name = WEEKDAYS[weekday(begins)] ?? ''
       return { begins, head: name, under: last ? 'so far' : String(Number(begins.slice(8))), title: `${name} ${day}`, weekend: weekday(begins) > 4 }
     }
-    const title = `week ${weekOf(begins)}, ${day} to ${last ? 'today' : monthDay(plus(begins, 6), today)}`
-    return { begins, head: `W${weekOf(begins)}`, under: last ? 'so far' : day, title, weekend: false }
+    const title = `week ${weekOf(begins).week}, ${day} to ${last ? 'today' : monthDay(plus(begins, 6), today)}`
+    return { begins, head: `W${weekOf(begins).week}`, under: last ? 'so far' : day, title, weekend: false }
   })
 }
 /** The months that there are numbers of: `November`, and the one that goes on, `December so far`. */

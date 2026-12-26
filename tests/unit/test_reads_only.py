@@ -70,6 +70,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "dataset.whereabouts": {"id": "{artifact}"},
     "day.show": {"wide": True},
     "day.undoable": {},
+    "day.week": {"wide": True},
     "db.connector_schema": {"platform": "oracle"},
     "db.screen": {"sql": "SELECT 1", "platform": "oracle"},
     "docs.daily_days": {},
@@ -104,6 +105,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "docs.unfinished": {"id": "{design}"},
     "docs.versions": {"doc": "{document}"},
     "docs.whereabouts": {"id": "{document}"},
+    "docs.written": {"first": "2026-12-01", "last": "2026-12-31"},
     "httpapi.connector_schema": {"platform": "http"},
     "inbox.list": {},
     "inbox.read": {"text": "Call Anna fri #oracle", "keep": ["fri"]},
@@ -203,6 +205,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "schedule.list": {"when": "2026-12-01..2027-01-31", "title": "raw"},
     "schedule.names": {},
     "schedule.read": {"entry": "{entry}", "every": True, "on": "2026-12-31", "day": "fri"},
+    "schedule.set_aside": {"tasks": ["{task}"]},
     "schedule.show": {"entry": "{entry}"},
     "schedule.undoable": {},
     "schedule.unplanned": {"when": "2027-01-31"},
@@ -215,6 +218,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "work.add_refused": {"line": "Load raw again fri", "description": "x"},
     "work.undo_refused": {"run_ids": ["{task_made_by}"], "but": ["{artifact}"]},
     "work.undoable": {},
+    "work.unfinished": {},
 }
 TOLD_FOR = "a child of tenant.overview, for every module at once: tests/unit/test_overview.py"
 CASES |= {m.tally.operation: TOLD_FOR for m in MODULES if m.tally is not None}

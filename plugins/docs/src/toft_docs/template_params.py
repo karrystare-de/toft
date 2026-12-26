@@ -62,6 +62,9 @@ class ShowTemplateParams(Params):
     builtin: bool = field(
         default=False, metadata={"help": "The built-in one, also when the level has its own."}
     )
+    title: str | None = _words(
+        "Also the text that a document of this title, made today, begins with (`begins`)."
+    )
 
     def __post_init__(self) -> None:
         if self.builtin and self.from_version is not None:

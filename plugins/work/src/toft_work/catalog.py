@@ -148,8 +148,9 @@ class ListedTask:
 class Wanted:
     """What a list keeps: tasks of these statuses, due on or `after` a day and on or `before`
     another (`dated` False: those with no due date), of a priority, among some ids, not among
-    others nor part of one, closed since a moment (those not closed always stay), and subtasks
-    too or whole tasks alone; `parent` for one task's subtasks. Each None takes every task."""
+    others nor part of one, closed since a moment and before another (those not closed always
+    stay), and subtasks too or whole tasks alone; `parent` for one task's subtasks. Each None
+    takes every task."""
 
     statuses: tuple[str, ...] = STATUSES
     after: date | None = None
@@ -159,6 +160,7 @@ class Wanted:
     among: Collection[str] | None = None
     but: Collection[str] = ()
     closed_since: str | None = None
+    closed_before: str | None = None
     subtasks: bool = False
     parent: str | None = None
 
@@ -176,6 +178,7 @@ class Wanted:
             ("t.id NOT IN (SELECT value FROM json_each(?))", but),
             ("ifnull(t.parent_id, '') NOT IN (SELECT value FROM json_each(?))", but),
             ("(t.closed_at IS NULL OR t.closed_at >= ?)", self.closed_since),
+            ("(t.closed_at IS NULL OR t.closed_at < ?)", self.closed_before),
             ("t.parent_id = ?", self.parent),
         ]  # fmt: skip
         kept = [(sql, value) for sql, value in parts if value is not None]
@@ -314,20 +317,22 @@ class WorkCatalog(Catalog):
         sql = "SELECT * FROM initiatives WHERE ifnull(status = ?, 1) ORDER BY id"
         return self.query(sql, (status,), row=InitiativeRow)
 
-    def listed(self, wanted: Wanted, limit: int) -> list[ListedTask]:
-        """At most `limit` of the tasks `wanted` keeps, what is left to do first. No subtask among
-        `wanted.but` is counted."""
+    def listed(self, wanted: Wanted, limit: int) -> tuple[list[ListedTask], int]:
+        """At most `limit` of the tasks `wanted` keeps, what is left to do first, and how many it
+        keeps: one statement, so both are of one moment. No subtask among `wanted.but` is
+        counted."""
         where, values = wanted.where()
         subtasks = """SELECT count(*) FROM tasks s
             WHERE s.parent_id = t.id AND s.id NOT IN (SELECT value FROM json_each(?))"""
         but = json.dumps(list(wanted.but))
         rows = self.query(
             f"""SELECT {_OF}, ({subtasks}) AS subtasks,
-                ({subtasks} AND s.status = 'done') AS subtasks_done
+                ({subtasks} AND s.status = 'done') AS subtasks_done,
+                (SELECT count(*) FROM tasks t WHERE {where}) AS total
             FROM tasks t WHERE {where} {_ORDER} LIMIT ?""",
-            (but, but, *values, limit),
+            (but, but, *values, *values, limit),
         )
-        return [_listed(row) for row in rows]
+        return [_listed(row) for row in rows], rows[0]["total"] if rows else 0
 
     def described(self, *, closed: bool, but: Collection[str]) -> list[tuple[str, str]]:
         """Every task that is left to do, or that is `closed`, and none of `but`: its id and its

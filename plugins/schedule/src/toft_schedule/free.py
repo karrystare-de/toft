@@ -1,6 +1,7 @@
 """When there is time, and for what: `schedule.free` lists the hours that no entry takes, on the
 days and in the hours that the config names, and `schedule.unplanned` the tasks that are due and
-have no time set aside.
+have no time set aside. `schedule.set_aside` says of any tasks for which of them there is, by the
+same rule (`set_aside`): the weekly review asks it.
 
 Meetings and time blocks take their time, personal's too; one of whole days takes its days. A
 deadline takes none, nor does what is marked so (`free`), as a birthday is. What toft could not read
@@ -25,11 +26,12 @@ from toft_schedule.changes import ABOUT
 from toft_schedule.configs import ScheduleConfig
 from toft_schedule.listing import DUE, due_tasks
 from toft_schedule.occurring import next_ones
-from toft_schedule.params import FreeParams, UnplannedParams
+from toft_schedule.params import FreeParams, SetAsideParams, UnplannedParams
 from toft_schedule.reading import Read, days_of, moments
 from toft_schedule.telling import Line
 from toft_schedule.times import length_text, parse_length
 
+BLOCK = "time_block"
 QUARTER = 15  # minutes: a day that has begun is free from the next quarter of an hour
 
 type Gap = tuple[datetime, datetime]  # in UTC
@@ -157,43 +159,74 @@ class Unplanned(ScheduleRead):
 
     def on_handle(self, request: Request[UnplannedParams]) -> Outcome:
         today = clock.today()
+        read = Read(self.entries, today, today, clock.zone())
         until = monday(today) + timedelta(days=6)
         if request.params.when is not None:
             with about("when"):
                 until = days_of(request.params.when, today)[1]
         due, warnings = due_tasks(self.context, f"..{until}", level=self.entries.level(False))
         due = [one for one in due if one["status"] != "waiting" and not one["parent_id"]]
-        planned = self.planned([one["id"] for one in due])
+        planned = set_aside([one["id"] for one in due], read)
         report: dict[str, Any] = {
             "until": str(until),
             "tasks": [one for one in due if one["id"] not in planned],
         }
-        return Outcome(report=report, warnings=tuple(warnings))
+        return Outcome(report=report, warnings=(*warnings, *read.warnings()))
 
-    def planned(self, tasks: list[str]) -> set[str]:
-        """Those of `tasks` that a time block is about, one that is not over."""
-        its, here, now = self.entries, clock.zone(), clock.now()
-        catalog = its.catalog() if tasks else None
-        if catalog is None:
-            return set()
-        linked = self.context.dispatch(
-            "artifacts.linked", ids=tasks, direction="in", type=ABOUT
-        ).report["links"]
-        with catalog:
-            rows = catalog.entries({own_part(link["id"]) for link in linked})
-            days = catalog.days(list(rows))
-        active = {id_ for id_, one in its.about(list(rows)).items() if one["status"] == "active"}
-        ahead = set()
-        for id_ in active:
-            if rows[id_].kind != "time_block":
-                continue
+
+class SetAside(ScheduleRead):
+    """Say which of some tasks time is set aside for, and the day that is next (modules only).
+
+    Whatever they are due, and one that waits for someone, or is a subtask, too."""
+
+    name = "schedule.set_aside"
+    params_cls = SetAsideParams
+    hidden = True
+    tables = {"tasks": {"id": str, "day": str}}
+
+    def on_handle(self, request: Request[SetAsideParams]) -> Outcome:
+        today = clock.today()
+        read = Read(self.entries, today, today, clock.zone())
+        found = set_aside(request.params.tasks, read)
+        tasks = [{"id": id_, "day": str(day)} for id_, day in found.items()]
+        return Outcome(report={"tasks": tasks}, warnings=tuple(read.warnings()))
+
+
+def set_aside(tasks: list[str], read: Read) -> dict[str, date]:
+    """Those of `tasks` that a time block is about, one that is not over, each with the day the
+    next one is on, from the first day of `read`. One of which nobody can say when it is sets none
+    aside, and `read` warns of it."""
+    its, now = read.its, clock.now()
+    catalog = its.catalog() if tasks else None
+    if catalog is None:
+        return {}
+    said = its.context.dispatch("artifacts.linked", ids=tasks, direction="in", type=ABOUT)
+    linked = said.report["links"]
+    with catalog:
+        rows = catalog.entries({own_part(link["id"]) for link in linked})
+        days = catalog.days(list(rows))
+    blocks = [id_ for id_, row in rows.items()
+              if BLOCK in (row.kind, *(day.kind for day in days[id_]))]  # fmt: skip
+    entries, next_day = its.about(blocks), dict[str, date]()
+    for id_ in blocks:
+        if id_ not in entries:
+            read.lost += 1
+        elif entries[id_]["status"] == "active":
+            many = 2 + len(days[id_])  # one may be over since this morning, or of another kind
             try:
-                left = next_ones(rows[id_], days[id_], clock.today(), here, 2)
-            except HandlerError:  # nobody can say when it is: the lists say so
+                left = next_ones(rows[id_], days[id_], read.start, read.here, many)
+            except HandlerError as exc:
+                read.leaves_out(exc)
                 continue
-            if any(one.span.end.astimezone(UTC) > now for one in left):
-                ahead.add(id_)
-        return {link["of"] for link in linked if own_part(link["id"]) in ahead}
+            ahead = (max(one.span.first, read.start) for one in left
+                     if one.kind == BLOCK and one.span.end.astimezone(UTC) > now)  # fmt: skip
+            if (day := next(ahead, None)) is not None:
+                next_day[id_] = day
+    found = dict[str, date]()
+    for link in linked:
+        if (day := next_day.get(own_part(link["id"]))) is not None:
+            found[link["of"]] = min(day, found.get(link["of"], day))
+    return found
 
 
-HANDLERS = (Free, Unplanned)
+HANDLERS = (Free, Unplanned, SetAside)

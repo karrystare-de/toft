@@ -267,6 +267,11 @@ class UnplannedParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class SetAsideParams(Params):
+    tasks: list[str] = field(metadata={"help": "The tasks, each by its whole id."})
+
+
+@dataclass(frozen=True, kw_only=True)
 class ListParams(Params):
     when: str = field(default="week", metadata={"help": DAYS_HELP, "positional": True})
     kind: Kind | None = _given("Only this kind.")

@@ -127,6 +127,7 @@ def test_a_page_can_draw_the_form_of_each_kind(s):
     (status,) = kinds["decision"]["fields"]
     assert (status["name"], status["default"]) == ("status", "proposed")
     assert status["choices"] == ["proposed", "accepted", "superseded", "rejected"]
+    assert [name for name, kind in kinds.items() if kind["dated"]] == ["daily log", "review"]
     assert kinds["note"]["fields"] == [] and kinds["note"]["template"] == KINDS["note"].template
 
 

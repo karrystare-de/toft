@@ -3,14 +3,29 @@
 from __future__ import annotations
 
 import time
+from datetime import datetime
 from typing import Any
 
 import pytest
 
 import toft_work
 from toft.testing import inline_session
+from toft_work.catalog import WorkCatalog
 
-from .conftest import MAKER, done, listed, many_more, new, ok, refused, rows, runs, show, titles
+from .conftest import (
+    MAKER,
+    catalog_file,
+    done,
+    listed,
+    many_more,
+    new,
+    ok,
+    refused,
+    rows,
+    runs,
+    show,
+    titles,
+)
 
 
 @pytest.fixture
@@ -105,6 +120,28 @@ def test_a_list_says_how_many_there_are_past_its_limit(s):
     refused(s.dispatch("work.list", limit=0), "INVALID_PARAMS")
 
 
+def after_a_look(monkeypatch, do) -> None:
+    """`do()` right after the first read of the tasks' rows, as another window does it."""
+    query, did = WorkCatalog.query, []
+
+    def reads(self, sql, *args, **given):
+        found = query(self, sql, *args, **given)
+        if "FROM tasks t" in sql and not did:
+            did.append(True)
+            do()
+        return found
+
+    monkeypatch.setattr(WorkCatalog, "query", reads)
+
+
+def test_the_tasks_and_their_number_are_of_one_moment(s, monkeypatch):
+    new(s, "Undecided")
+    new(s, "Planned", due="24 Dec")
+    after_a_look(monkeypatch, lambda: done(s, "Planned"))
+    report = ok(s.dispatch("work.list"))
+    assert (len(report["tasks"]), report["total"], report["lost"]) == (2, 2, 0)
+
+
 def test_a_list_of_closed_ones_can_stop_at_an_age(s, clock):
     for day in ("2026-12-01", "2026-12-20"):
         clock.on(day)
@@ -114,6 +151,32 @@ def test_a_list_of_closed_ones_can_stop_at_an_age(s, clock):
     report = ok(s.dispatch("work.list", status="all", closed="7d"))
     assert [one["title"] for one in report["tasks"]] == ["left", "2026-12-20"]
     assert report["total"] == 2 and ok(s.dispatch("work.counts"))["done"] == 2
+
+
+def test_a_list_can_be_of_what_was_closed_on_some_days_by_this_computers_clock(s, clock):
+    for at in ("2026-12-13T23:59", "2026-12-14T00:00", "2026-12-20T23:59", "2026-12-21T00:00"):
+        clock.at = datetime.fromisoformat(at).astimezone()
+        done(s, new(s, at))
+    clock.on("2026-12-22")
+    new(s, "left")
+
+    def closed(days: str) -> list[str]:
+        return titles(s, status="done", closed=days)
+
+    week = ["2026-12-20T23:59", "2026-12-14T00:00"]
+    assert closed("2026-12-14..2026-12-20") == week
+    assert closed("14 Dec .. 27 Dec") == ["2026-12-21T00:00", *week]  # it may end after today
+    assert closed("..2026-12-13") == ["2026-12-13T23:59"]
+    assert closed("2026-12-21..") == closed("2026-12-21") == ["2026-12-21T00:00"]
+    report = ok(s.dispatch("work.list", status="all", closed="2026-12-14..2026-12-20", limit=1))
+    assert report["total"] == 3  # as with an age, what is left to do stays
+
+
+@pytest.mark.parametrize("days", ["..", "2026-12-20..2026-12-14", "soon", "fri", "1 Jan 2027.."])
+def test_days_on_which_nothing_can_have_been_closed_are_refused(s, days):
+    error = refused(s.dispatch("work.list", closed=days), "INVALID_PARAMS")
+    assert "`closed`" in error.message and days not in error.message
+    assert "2026-12-14" in error.hint or "2026-12-01" in error.hint
 
 
 def test_subtasks_are_listed_with_their_task_and_alone_when_asked_for(s):
@@ -209,8 +272,30 @@ def test_a_task_whose_artifact_is_lost_breaks_no_list(s):
     rows("DELETE FROM artifacts WHERE id = ?", lost, module="artifacts")
     result = s.dispatch("work.list")
     assert [one["title"] for one in ok(result)["tasks"]] == ["y"]
+    assert (result.report["total"], result.report["lost"]) == (2, 1)
     assert [w.code for w in result.warnings] == ["TASK_UNREGISTERED"]
     refused(s.dispatch("work.show", task=lost), "TASK_UNREGISTERED")
+
+
+def test_a_task_that_has_only_its_title_is_counted_though_no_list_has_it(s):
+    """What made it stopped halfway, or its row was lost: `work.doctor` makes it an open task."""
+    assert ok(s.dispatch("work.unfinished"))["tasks"] == 0
+    half, archived = new(s, "Half made"), new(s, "Put away")
+    new(s, "whole")
+    rows("DELETE FROM tasks WHERE id IN (?, ?)", half, archived)
+    ok(s.dispatch("artifacts.set_status", id=archived, status="archived"))
+    assert titles(s) == ["whole"]
+    assert ok(s.dispatch("work.unfinished"))["tasks"] == 1
+
+
+def test_all_of_them_have_when_the_catalog_is_gone(s):
+    for title in ("x", "y"):
+        new(s, title)
+    file = catalog_file()
+    for one in file.parent.glob(f"{file.name}*"):
+        one.unlink()
+    assert ok(s.dispatch("work.unfinished"))["tasks"] == 2
+    assert not file.exists()
 
 
 def test_five_thousand_tasks_are_listed_in_a_moment(s):

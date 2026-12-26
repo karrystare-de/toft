@@ -8,7 +8,7 @@ import pytest
 from toft.core.errors import HandlerError
 from toft_schedule.configs import ScheduleConfig
 
-from .conftest import listed, new, ok, refused, remove, runs, show, update, warned
+from .conftest import listed, new, ok, refused, remove, rows, runs, show, update, warned
 
 
 def free(s, when="week", **given):
@@ -193,6 +193,101 @@ def test_time_that_is_over_is_set_aside_no_more(full, clock):
     assert unplanned(full) == []
     remove(full, weekly, every=True)
     assert unplanned(full) == ["Load"]
+
+
+def planned(s, *ids):
+    report = ok(s.dispatch("schedule.set_aside", tasks=list(ids)))
+    return {one["id"]: one["day"] for one in report["tasks"]}
+
+
+def test_of_the_tasks_that_are_asked_for_it_says_which_a_time_block_is_about(full, clock):
+    """Whatever they are due, and one that waits or is a part of another too."""
+    bare, parts = task(full, "No date"), task(full, "Whole", "24 Dec")
+    step = task(full, "A part", parent=parts)
+    waits = task(full, "Waits", "18 Dec")
+    ok(full.dispatch("work.set_status", tasks=[waits], status="waiting", waiting_for="Anna"))
+    met = task(full, "Only talked about")
+    new(full, "Two of them", "12 Jan 2027", kind="time_block", about=[bare, step])
+    new(full, "Sooner", "23 Dec", kind="time_block", about=[bare])
+    new(full, "Ask her", "22 Dec", kind="time_block", all_day=True, about=[waits])
+    new(full, "Talk", "22 Dec", about=[met])
+    new(full, "Say it", "22 Dec", at="10:00", kind="deadline", about=[met])
+    assert planned(full, bare, parts, step, waits, met) == {
+        bare: "2026-12-23", step: "2027-01-12", waits: "2026-12-22",
+    }  # fmt: skip
+    assert planned(full, parts) == planned(full) == {}
+    clock.on("2027-02-01")
+    assert planned(full, bare, parts, step, waits, met) == {}
+
+
+def test_a_block_is_on_the_next_day_of_its_series_that_is_not_over(full, clock):
+    id_ = task(full, "Load")
+    weekly = new(full, "Load", "14 Dec", at="10:00", kind="time_block", repeat="weekly",
+                 about=[id_])  # fmt: skip
+    assert planned(full, id_) == {id_: "2026-12-21"}
+    clock.on("2026-12-21", "10:50")
+    assert planned(full, id_) == {id_: "2026-12-28"}
+    update(full, weekly, on="28 Dec", day="30 Dec")
+    assert planned(full, id_) == {id_: "2026-12-30"}
+    ok(full.dispatch("artifacts.set_status", id=weekly, status="archived"))
+    assert planned(full, id_) == {}
+
+
+def test_a_block_that_began_yesterday_is_on_today(full, clock):
+    id_ = task(full, "Load")
+    new(full, "Night shift", "21 Dec", at="22:00", length="8 h", kind="time_block", about=[id_])
+    clock.on("2026-12-22", "03:00")
+    assert planned(full, id_) == {id_: "2026-12-22"}
+    clock.on("2026-12-22", "06:00")
+    assert planned(full, id_) == {}
+
+
+def test_a_day_of_a_series_that_is_of_another_kind_counts_as_that(full):
+    """Two that are left, and both are meetings now."""
+    id_ = task(full, "Load")
+    days = new(full, "Load", "21 Dec", kind="time_block", repeat="FREQ=DAILY;COUNT=3", about=[id_])
+    for day in ("21 Dec", "22 Dec"):
+        update(full, days, on=day, kind="meeting")
+    assert planned(full, id_) == {id_: "2026-12-23"}
+    remove(full, days, on="23 Dec")
+    assert planned(full, id_) == {}
+    talks = new(full, "Talk", "28 Dec", repeat="FREQ=DAILY;COUNT=3", about=[id_])
+    update(full, talks, on="30 Dec", kind="time_block")
+    assert planned(full, id_) == {id_: "2026-12-30"}
+
+
+@pytest.mark.parametrize(
+    ("damage", "code"),
+    [
+        ("UPDATE entries SET repeat = 'FREQ=SOMETIMES'", "ENTRY_DAMAGED"),
+        ("UPDATE entries SET zone = 'Mars/Olympus'", "ZONE_UNKNOWN"),
+    ],
+)
+def test_a_block_that_nobody_can_say_the_days_of_plans_nothing_and_that_is_told(full, damage, code):
+    id_ = task(full, "Load", "23 Dec")
+    new(full, "Load", kind="time_block", repeat="weekly", about=[id_])
+    rows(damage)
+    assert warned(full.dispatch("schedule.set_aside", tasks=[id_]), code)["tasks"] == []
+    report = warned(full.dispatch("schedule.unplanned"), code)
+    assert [one["title"] for one in report["tasks"]] == ["Load"]
+
+
+def test_only_a_time_block_that_is_about_it_matters(full):
+    """Not one that is linked to it another way, nor a meeting, also one that can't be read."""
+    id_ = task(full, "Load")
+    new(full, "Talk", repeat="weekly", about=[id_])
+    rows("UPDATE entries SET repeat = 'FREQ=SOMETIMES'")
+    other = new(full, "Other work", kind="time_block")
+    ok(full.dispatch("artifacts.link", source=other, type="references", target=id_))
+    assert planned(full, id_) == {}
+
+
+def test_a_block_that_artifacts_lost_plans_nothing_and_that_is_told(full):
+    id_ = task(full, "Load")
+    block = new(full, "Load", kind="time_block", about=[id_])
+    rows("DELETE FROM artifacts WHERE id = ?", block, module="artifacts")
+    report = warned(full.dispatch("schedule.set_aside", tasks=[id_]), "ENTRY_UNREGISTERED")
+    assert report["tasks"] == []
 
 
 def test_none_of_them_is_a_run(full):

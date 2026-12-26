@@ -11,7 +11,8 @@ over into that, and is asked there.
 **Looked at** is what was changed, or said to be still right (`docs.still_right`): opening a page
 records nothing. That word is kept beside the thing and is no change of it: no version, no new day
 in its lists, nothing for a design's baseline. Asked about are the things that say how something is
-or is done (`REVIEWED`), but no daily log: a day is over, and stays as it was.
+or is done (`REVIEWED`), but no daily log and no weekly review: that time is over, and they stay
+as they were.
 
 **`docs.tick_question` ticks the question that was seen, or none**: it is told by what it says and
 where it stands, not by the number of its line."""
@@ -37,7 +38,7 @@ from toft_docs.catalog import Current, DocsCatalog, DocumentRow
 from toft_docs.checklist import Unticked, tick_all, untick_all
 from toft_docs.daily import KIND as DAILY_LOG
 from toft_docs.documents import Documents
-from toft_docs.kinds import kind_of
+from toft_docs.kinds import KINDS, kind_of
 from toft_docs.library_params import LIBRARY_FILE
 from toft_docs.own_templates import remember
 from toft_docs.params import DOCUMENT, invalid
@@ -119,6 +120,10 @@ class Review(DocsRead):
             self.find(type=DOCUMENT, ids=list(asks)), key=lambda one: one["id"], reverse=True
         )
         away = {*asks, *logs, *drafts, *(id_ for id_, at in said.items() if at >= cutoff)}
+        for kind in KINDS.values():
+            if kind.dated:
+                its = self.find(type=DOCUMENT, kind=kind.name, before=cutoff)
+                away.update(one["id"] for one in its)
         stale = [
             one
             for type_ in self.types()
