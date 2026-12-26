@@ -7,7 +7,8 @@ import { type Cell, cellsOf, type Table, tableAt } from './tables'
 
 const AWAY = 600_000 // ms after Esc in which Tab leaves the text, unless another key comes first
 
-const cellsIn = (table: Table, line: Line): Cell[] => cellsOf(line.text, table.inside(line))
+const startIn = ({ first, starts }: Table, { number }: Line): number => starts[number - first] ?? 0
+const cellsIn = (table: Table, line: Line): Cell[] => cellsOf(line.text, startIn(table, line))
 /** Where the cursor goes in a cell: behind its words. */
 const wordsEnd = (line: Line, { from, to }: Cell): number => {
   const text = line.text.slice(from, to)
@@ -25,10 +26,16 @@ function here(state: EditorState): { table: Table; line: Line; at: number } | nu
 const ruleOf = ({ first }: Table) => first + 1
 /** How many cells a row has: as many as the head. */
 const widthOf = ({ doc }: EditorState, table: Table): number => cellsIn(table, doc.line(table.first)).length
-/** The signs of a quote that its rows stand behind. */
-const quoteOf = ({ doc }: EditorState, table: Table): string => {
+/** What a new row stands behind: the signs of a quote, and the space under a list's sign. That sign itself
+ * may be on the line of the head, never on the one under it. */
+export const leadOf = ({ doc }: EditorState, table: Table): string => {
   const line = doc.line(ruleOf(table))
-  return line.text.slice(0, table.inside(line))
+  return line.text.slice(0, startIn(table, line))
+}
+/** Whether its rows begin and end with a `|`: the line under its head says so, as no cell of it is empty. */
+const edgesOf = ({ doc }: EditorState, table: Table): { opens: boolean; closes: boolean } => {
+  const line = doc.line(ruleOf(table))
+  return { opens: line.text[startIn(table, line)] === '|', closes: line.text.trimEnd().endsWith('|') }
 }
 /** A row of `cells`, filled up to `width`. */
 export const rowOf = (cells: readonly string[], width = cells.length): string => {
@@ -48,30 +55,38 @@ const row = (under: boolean): Edit => (state) => {
   const now = here(state)
   if (state.readOnly || !now) return null
   const { table, line } = now
-  const quote = quoteOf(state, table)
+  const lead = leadOf(state, table)
   const after = state.doc.line(Math.max(under ? line.number : line.number - 1, ruleOf(table))).to
-  return { changes: { from: after, insert: state.toText(`\n${quote}${rowOf([], widthOf(state, table))}`) }, cursor: after + 1 + quote.length + 2 }
+  return { changes: { from: after, insert: state.toText(`\n${lead}${rowOf([], widthOf(state, table))}`) }, cursor: after + 1 + lead.length + 2 }
 }
 export const rowBelow = row(true)
 export const rowAbove = row(false)
 
-/** An empty column after or before the cursor's: a cell in each row that has one there. */
-const column = (after: boolean): Edit => (state) => {
+/** An empty column after or before the cursor's: a cell in each row that has one there. A row that ends
+ * without a `|` needs none behind its last: what a row has not is empty anyway. A row may have more cells
+ * than the head, and those are no column: from there it comes behind the last one. */
+const column = (behind: boolean): Edit => (state) => {
   const now = here(state)
   if (state.readOnly || !now) return null
-  const { table, at } = now
+  const { table } = now
+  const last = widthOf(state, table) - 1
+  const at = Math.min(now.at, last)
+  const after = behind || now.at > last
   const changes: { from: number; insert: string }[] = []
   let cursor = 0
   for (let no = table.first; no <= table.last; no += 1) {
     const line = state.doc.line(no)
     const cell = cellsIn(table, line)[at]
-    if (!cell) continue // a row that ends before: what it has not is empty anyway
-    const words = no === ruleOf(table) ? '---' : ''
-    const [from, insert] = after
-      ? [cell.to, line.text[cell.to] === '|' ? `| ${words} ` : `${/\s$/.test(line.text) ? '' : ' '}| ${words} |`]
-      : [line.text[cell.start] === '|' ? cell.start : cell.from, line.text[cell.start] === '|' ? `| ${words} ` : `| ${words} | `]
-    changes.push({ from: line.from + from, insert })
-    if (no === table.first) cursor = line.from + from + insert.indexOf('|') + 2
+    if (!cell) continue
+    const isRule = no === ruleOf(table)
+    const words = isRule ? '---' : ''
+    const isEnd = after && line.text[cell.to] !== '|'
+    if (isEnd && !isRule && no !== table.first) continue
+    const isStart = !after && line.text[cell.start] !== '|'
+    const insert = isEnd ? ` | ${isRule ? words : ' |'}` : isStart ? (isRule ? `${words} | ` : '|  | ') : `| ${words} `
+    const from = line.from + (after ? cell.to : isStart ? cell.from : cell.start)
+    changes.push({ from, insert })
+    if (no === table.first) cursor = from + insert.indexOf('|') + 2
   }
   return changes.length ? { changes, cursor } : null
 }
@@ -85,28 +100,54 @@ export const takeRow: Edit = (state) => {
   const { from, to } = now.line
   return { changes: { from: from - 1, to } }
 }
-/** Take out the cursor's column, unless it is the only one. */
+const canGo = (state: EditorState, { table, at }: { table: Table; at: number }): boolean => {
+  const width = widthOf(state, table)
+  return width > 1 && at < width
+}
+/** Take out the cursor's column, unless it is the only one. What is left has the signs at its edges that
+ * the table has, but for a single column: that is one only with a `|` on both sides. */
 export const takeColumn: Edit = (state) => {
   const now = here(state)
-  if (state.readOnly || !now || widthOf(state, now.table) < 2) return null
+  if (state.readOnly || !now || !canGo(state, now)) return null
+  const { table, at } = now
+  const { opens, closes } = edgesOf(state, table)
+  const isLast = widthOf(state, table) === 2 && !closes
   const changes: ChangeSpec[] = []
-  for (let no = now.table.first; no <= now.table.last; no += 1) {
+  for (let no = table.first; no <= table.last; no += 1) {
     const line = state.doc.line(no)
-    const cell = cellsIn(now.table, line)[now.at]
-    if (!cell) continue
-    const isBegun = line.text[cell.start] === '|'
-    changes.push({ from: line.from + (isBegun ? cell.start : cell.from), to: line.from + cell.to + (isBegun ? 0 : 1) })
+    const cells = cellsIn(table, line)
+    if (isLast) changes.push({ from: line.from + startIn(table, line), to: line.to, insert: rowOf([cells[at ? 0 : 1]?.text ?? '']) })
+    const cell = cells[at]
+    if (isLast || !cell) continue
+    const { text } = line
+    let [from, to] = [cell.start, cell.to]
+    if (at === 0 && (!opens || text[from] !== '|')) to += /^\| ?/.exec(text.slice(to))?.[0].length ?? 0
+    else if (!closes && at === cells.length - 1) [from, to] = [text[from - 1] === ' ' ? from - 1 : from, text.length]
+    changes.push({ from: line.from + from, to: line.from + to })
   }
   return { changes }
 }
 /** Which of these the cursor's place has a use for. */
 export function rowsAndColumns(state: EditorState): { row: boolean; column: boolean } | null {
   const now = here(state)
-  return now && { row: now.line.number > ruleOf(now.table), column: widthOf(state, now.table) > 1 }
+  return now && { row: now.line.number > ruleOf(now.table), column: canGo(state, now) }
 }
 
 // -- Tab ----------------------------------------------------------------------------------------
 
+/** What comes behind the table's last cell: the ones that its last row has not, one by one, then an empty row. */
+const next: Edit = (state) => {
+  const table = here(state)?.table
+  if (!table) return null
+  const line = state.doc.line(table.last)
+  const cells = cellsIn(table, line)
+  const last = cells.at(-1)
+  if (!last || cells.length >= widthOf(state, table)) return rowBelow(state)
+  const isClosed = line.text[last.to] === '|'
+  const from = line.from + last.to + (isClosed ? 1 : 0)
+  const insert = isClosed ? '  |' : /\s$/.test(line.text) ? '|  |' : ' |  |'
+  return { changes: { from, insert }, cursor: from + insert.length - 2 }
+}
 /** The next cell, or the one before. Behind the last one comes an empty row; before the first, and outside
  * of every table, Tab leaves the text as it leaves every field. */
 const step = (by: 1 | -1): Command => (view) => {
@@ -127,7 +168,7 @@ const step = (by: 1 | -1): Command => (view) => {
     // a key that is held makes no row after row
     if (no > table.last) {
       if (state.readOnly) return false
-      const more = repeats.has(view) ? null : edited(state, rowBelow)
+      const more = repeats.has(view) ? null : edited(state, next)
       if (more) view.dispatch(more)
       return true
     }

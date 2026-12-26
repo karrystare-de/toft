@@ -40,7 +40,7 @@ function wordsIn(state: EditorState, tree: Tree, line: Line, span: Span): Span[]
   const lead = lengthOf(leadOf(line.text))
   const heading = /^ {0,3}#{1,6}[ \t]+/.exec(line.text.slice(lead))?.[0].length ?? 0
   const table = tableAt(state, line.from)
-  const parts = table ? cellsOf(line.text, table.inside(line)).map(({ from, to, text }, at, all) => (
+  const parts = table ? cellsOf(line.text, table.starts[line.number - table.first]).map(({ from, to, text }, at, all) => (
     { from: line.from + from, to: line.from + (at === all.length - 1 && line.text.endsWith('|') ? from + text.length + 1 : to) }
   )) : [{ from: line.from + lead + heading, to: line.to }]
   return parts.flatMap(({ from, to }) => {

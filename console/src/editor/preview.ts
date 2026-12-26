@@ -61,7 +61,7 @@ class Elsewhere extends WidgetType {
 const CALLOUTS: Record<string, string> = { note: 'Note', tip: 'Tip', important: 'Important', warning: 'Warning', caution: 'Caution' }
 const calloutOf = (line: string): string | null => {
   const [, kind = ''] = /^(?:[ \t]*>)+[ \t]*\[!([a-z]+)\][ \t]*$/i.exec(line) ?? []
-  return kind.toLowerCase() in CALLOUTS ? kind.toLowerCase() : null
+  return Object.hasOwn(CALLOUTS, kind.toLowerCase()) ? kind.toLowerCase() : null
 }
 /** Its name, in place of `[!NOTE]`. */
 class Named extends WidgetType {
@@ -205,12 +205,12 @@ function dressTable(node: SyntaxNodeRef, seen: Part, { state, bare, add, tables 
     const table = tableOf(state, node.node)
     tables.set(node.from, known = { table, columns: columnsOf(state, table) })
   }
-  const { table: { first, last, inside, sides }, columns } = known
+  const { table: { first, last, starts, sides }, columns } = known
   for (const line of linesOf(state, node, seen)) {
     const here = isBare(bare, line.from, line.to)
     const row = line.number === first ? ' is-head' : line.number === first + 1 ? ' is-rule' : line.number === last ? ' is-last' : ''
     add(lineAs(`cm-row${row}${here ? ' is-bare' : ''}`).range(line.from))
-    const cells = cellsOf(line.text, inside(line))
+    const cells = cellsOf(line.text, starts[line.number - first])
     cells.forEach(({ start, from, to }, at) => {
       const begin = at ? start : 0
       const end = at === cells.length - 1 ? line.text.length : to

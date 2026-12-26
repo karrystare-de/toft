@@ -9340,7 +9340,10 @@ version diffs show only real changes. Every one of these is in v1 *(owner)*:
   With the `/` alone, Enter is a line end: a line that ends in `/` must be possible to type. A held Enter,
   or a second one right after a choice, writes nothing.
 - **Tab** goes from cell to cell in a table, and leaves the text everywhere else, as in every field. In a table
-  Esc, then Tab leaves it.
+  Esc, then Tab leaves it. Behind the last cell comes the next one its row has not, then a new row.
+- **Rows and columns** are put in as the table is written: with a `|` at its edges or without, behind a quote's
+  signs and under a list's. What was put in and is taken out again leaves the text as it was. Only a table without them that
+  is down to one column gets the `|` at its edges: it would be a heading.
 - **A range from Excel** becomes a table only when what was copied is one table and nothing else. `|` in a cell is
   written `\|`, a line end in it `<br>`.
 - **Code** is coloured by `@codemirror/legacy-modes`, one small part for each language, loaded when a text shows

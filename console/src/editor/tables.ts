@@ -1,7 +1,7 @@
 // The tables of a text. A row stays a line of the text, laid out as a row of a table: so the cursor, an
 // input method and the exact text are as on any other line, and nothing is drawn in its place.
 import { syntaxTree } from '@codemirror/language'
-import type { EditorState, Line } from '@codemirror/state'
+import type { EditorState } from '@codemirror/state'
 import type { SyntaxNode } from '@lezer/common'
 
 /** Where a cell is in its line: its words with the space around them, and the `|` before it when there
@@ -15,7 +15,7 @@ export interface Cell {
   text: string
 }
 /** The cells of a row, as GitHub's Markdown splits it: at each `|` but one that a `\` is before, also in
- * code. `after`: where the row starts in the line, behind the signs of a quote. */
+ * code. `after`: where the row starts in the line (`Table.starts`). */
 export function cellsOf(line: string, after = 0): Cell[] {
   const cells: Cell[] = []
   const lead = /^\s*/.exec(line.slice(after))?.[0].length ?? 0
@@ -41,27 +41,26 @@ export interface Table {
   /** The lines of the text it is on, from 1: its head, the one under it, and its rows. */
   first: number
   last: number
-  /** Where a row starts in its line, when it stands in a quote. */
-  inside: (line: Line) => number
+  /** Where each of them starts in its line: behind the signs of the quotes and the lists it stands in. */
+  starts: readonly number[]
   sides: readonly Side[]
 }
 const sideOf = (text: string): Side => (/^:-*:$/.test(text) ? 'center' : text.endsWith(':') ? 'right' : text.startsWith(':') ? 'left' : '')
-
-/** Behind the signs of a quote, and the indent of a list, that a row stands in. */
-const QUOTED = /^(?:[ \t]*>)*[ \t]?/
-const startIn = (node: SyntaxNode) => {
-  let quoted = false
-  for (let up = node.parent; up; up = up.parent) quoted ||= up.name === 'Blockquote'
-  return quoted ? ({ text }: Line) => QUOTED.exec(text)?.[0].length ?? 0 : () => 0
-}
 
 /** The table that `node`, a `Table` of the tree, is. */
 export function tableOf({ doc }: EditorState, node: SyntaxNode): Table {
   const first = doc.lineAt(node.from).number
   const last = doc.lineAt(node.to).number
-  const inside = startIn(node)
-  const rule = doc.line(Math.min(first + 1, last))
-  return { first, last, inside, sides: cellsOf(rule.text, inside(rule)).map(({ text }) => sideOf(text)) }
+  const starts: number[] = []
+  let at = doc.line(first).from
+  let row = node.firstChild
+  for (const text of doc.iterLines(first, last + 1)) {
+    while (row && (row.from < at || !row.name.startsWith('Table'))) row = row.nextSibling // a quote's sign may stand between them
+    starts.push(row && row.from <= at + text.length ? row.from - at : 0)
+    at += text.length + 1
+  }
+  const rule = Math.min(first + 1, last)
+  return { first, last, starts, sides: cellsOf(doc.line(rule).text, starts[rule - first]).map(({ text }) => sideOf(text)) }
 }
 /** The table that what is at `at` stands in; null when there is none, or the text is not read that far. */
 export function tableAt(state: EditorState, at: number): Table | null {
@@ -80,12 +79,12 @@ export interface Column {
   word: number
 }
 /** Its columns, also by the rows that are not in sight, so that none of them moves as one scrolls. */
-export function columnsOf({ doc }: EditorState, { first, last, inside }: Table): Column[] {
+export function columnsOf({ doc }: EditorState, { first, last, starts }: Table): Column[] {
   const columns: Column[] = []
   let no = first
   for (const text of doc.iterLines(first, last + 1)) {
     if (no !== first + 1) {
-      cellsOf(text, inside({ text } as Line)).forEach((cell, at) => {
+      cellsOf(text, starts[no - first]).forEach((cell, at) => {
         const { wide, word } = columns[at] ?? { wide: 3, word: 3 }
         columns[at] = {
           wide: Math.min(Math.max(wide, cell.text.length), WIDEST),

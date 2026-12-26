@@ -34,7 +34,7 @@ const SHOWN: [what: string, text: string, shown: string][] = [
   ['a file', '![[a.png]]', 'a.png'], ['a quote', '> a\n> > b', 'a\nb'], ['a list', '- a\n* b\n+ c\n1) d', '- a\n* b\n+ c\n1) d'],
   ['HTML', '<b>a</b> &amp;', '<b>a</b> &amp;'], ['signs that mean nothing', '2 * 3 * 4 _ a_b_c #x', '2 * 3 * 4 _ a_b_c #x'],
   ['a block of code', '```sql\n# **a**\n- [x](y)\n```', 'sql\n# **a**\n- [x](y)\n'],
-  ['code that is not closed yet', '```\na `b', '\na `b'], ['a callout', '> [!NOTE]\n> **a**', 'Note\na'], ['one in small letters', '> [!tip] \n> a', 'Tip \na'], ['one that nobody knows', '> [!a]\n> [!NOTE] b', '[!a]\n[!NOTE] b'],
+  ['code that is not closed yet', '```\na `b', '\na `b'], ['a callout', '> [!NOTE]\n> **a**', 'Note\na'], ['one in small letters', '> [!tip] \n> a', 'Tip \na'], ['one that nobody knows', '> [!a]\n> [!NOTE] b', '[!a]\n[!NOTE] b'], ['nor a word that every object has', '> [!constructor]\n> a', '[!constructor]\na'],
   ['a checklist', '- [ ] a **b**\n- [x] c\n1. [ ] d\n- [ ]', ' a b\n c\n1.  d\n- [ ]'],
 ]
 it.each(SHOWN)('%s shows as it means, and its signs in the line of the cursor', (_what, text, shown) => {

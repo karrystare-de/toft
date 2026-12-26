@@ -4,7 +4,7 @@ import { isolateHistory } from '@codemirror/commands'
 import { syntaxTree } from '@codemirror/language'
 import type { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
-import { rowOf } from './cells'
+import { leadOf as rowsLead, rowOf } from './cells'
 import { leadOf } from './lists'
 import { cellsOf, tableAt } from './tables'
 
@@ -73,10 +73,10 @@ function put(view: EditorView, rows: readonly string[][]): void {
   if (table) {
     const line = doc.lineAt(main.head)
     const head = doc.line(table.first)
-    const width = cellsOf(head.text, table.inside(head)).length
-    const quote = line.text.slice(0, table.inside(line))
+    const width = cellsOf(head.text, table.starts[0]).length
+    const quote = rowsLead(state, table)
     const text = rows.map((cells) => `\n${quote}${rowOf(cells.map(written), width)}`).join('')
-    const isEmpty = line.number > table.first + 1 && cellsOf(line.text, table.inside(line)).every((cell) => !cell.text)
+    const isEmpty = line.number > table.first + 1 && cellsOf(line.text, table.starts[line.number - table.first]).every((cell) => !cell.text)
     const from = isEmpty ? line.from - 1 : Math.max(line.to, doc.line(table.first + 1).to) // into an empty row, or under the cursor's
     const insert = state.toText(text)
     view.dispatch({ changes: { from, to: isEmpty ? line.to : from, insert }, selection: { anchor: from + insert.length }, ...step })
