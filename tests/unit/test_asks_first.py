@@ -48,6 +48,7 @@ NEEDS_NO_QUESTION = {
     "docs.daily": MAKES,
     "docs.daily_carry": "docs.undo takes the lines out again, and the last log keeps them",
     "docs.daily_line": "docs.undo takes the line out again for an hour",
+    "docs.daily_tick": "docs.undo takes the tick off again for an hour",
     "docs.design_add_line": DESIGN_UNDONE,
     "docs.design_baseline": DESIGN_UNDONE,
     "docs.design_remove_line": DESIGN_UNDONE,

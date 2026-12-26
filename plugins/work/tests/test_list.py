@@ -59,6 +59,20 @@ def test_a_list_by_due_date(week, due, found):
     assert titles(week, due=due) == found
 
 
+def test_a_list_of_these_by_their_ids(s, personal):
+    """What a page that knows of tasks by their links asks: their state, whatever it is."""
+    a, b, _ = (new(s, title) for title in "abc")
+    under = new(s, "under a", parent=a)
+    mine = f"personal:{new(personal, 'mine')}"
+    done(s, b)
+    assert sorted(titles(s, ids=[a, b, under, mine, "NONE"], status="all")) == [
+        "a", "b", "personal:mine", "under a",
+    ]  # fmt: skip
+    assert titles(s, ids=[a, b]) == ["a"]
+    assert titles(s, ids=[]) == [] == titles(s, ids=["NONE"])
+    assert listed(s, ids=[mine])[0]["read_only"] is True
+
+
 @pytest.mark.parametrize("due", ["someday", "..", "2026-12-27..2026-12-21", "a..b"])
 def test_what_is_no_day_or_range_is_refused(week, due):
     assert "`due`" in refused(week.dispatch("work.list", due=due), "INVALID_PARAMS").message

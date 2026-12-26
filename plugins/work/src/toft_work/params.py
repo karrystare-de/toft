@@ -176,6 +176,10 @@ class ListParams(Params):
         "Words of the title, in any order and case, with or without their marks. Subtasks are "
         "listed too."
     )
+    ids: list[str] | None = field(
+        default=None,
+        metadata={"help": "Only these, each by its whole id. Subtasks are listed too."},
+    )
     parent: str | None = _words("Only the subtasks of this task.", complete=TASK_NAMES)
     initiative: str | None = named_initiative("Only the tasks that belong to this initiative.")
     subtasks: bool = field(

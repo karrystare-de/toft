@@ -1,0 +1,170 @@
+"""`runs.failures`: what went wrong in a level since a moment, for the screen the day begins on.
+What it leaves out nobody looks at, so it says how many there are in all."""
+
+from __future__ import annotations
+
+import time
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from toft.core.ages import stamp
+from toft.runs.catalog import RunCatalog
+
+from .conftest import err, ok
+from .test_latest import filled
+
+LONG_AGO = "2020-01-01T00:00:00+00:00"
+
+
+def failures(s, since: str = LONG_AGO, **params) -> dict:
+    return ok(s.read("runs.failures", since=since, **params))
+
+
+def ids(report: dict) -> list[str]:
+    return [run["run_id"] for run in report["failures"]]
+
+
+def change(home, run_id: str, **columns) -> None:
+    """Have a run of acme's history as it can't be made in a test: ended long ago, or killed."""
+    with RunCatalog(home / "tenants/acme/catalogs/runs.sqlite") as cat, cat.transaction():
+        sets = ", ".join(f"{name} = ?" for name in columns)
+        cat.execute(f"UPDATE runs SET {sets} WHERE id = ?", (*columns.values(), run_id))
+
+
+def ago(**by: float) -> str:
+    return stamp(datetime.now(UTC) - timedelta(**by))
+
+
+def test_a_failed_run_is_told_with_what_it_was_and_why(s):
+    s.dispatch("probe.ok")
+    failed = s.dispatch("probe.fail", text="orders", token="x")
+    report = failures(s)
+    (run,) = report["failures"]
+    assert (run["run_id"], run["about"]) == (failed.run_id, "orders")
+    assert (run["operation"], run["error_code"]) == ("probe.fail", "PROBE_BAD")
+    assert run["status"] == "failed"
+    assert run["error"].startswith("bad token") and "x" not in run["error"].split()
+    assert run["ended_at"] >= run["started_at"] and run["ran_well"] is None
+    assert (report["total"], report["left_out"]) == (1, 0)
+
+
+def test_the_last_to_end_comes_first_and_the_rest_are_counted(s):
+    runs = [s.dispatch("probe.fail", token="x").run_id for _ in range(4)]
+    report = failures(s, limit=3)
+    assert ids(report) == runs[:0:-1] and report["total"] == 4
+
+
+def test_what_a_run_did_in_part_is_told_only_when_it_was_to_change_something(s, home):
+    looked = s.dispatch("probe.partial").run_id  # of tier S0, as a doctor that found something is
+    changed = s.dispatch("probe.partial").run_id
+    change(home, changed, safety_tier="S1")
+    assert ids(failures(s)) == [changed] != [looked]
+
+
+def test_a_child_is_told_by_the_run_that_made_it(s, home):
+    """The one that made it failed too, or went on without it."""
+    parent = s.dispatch("probe.parent").run_id
+    child = s.dispatch("probe.fail", token="x").run_id
+    change(home, child, parent_run_id=parent)
+    assert ids(failures(s)) == []
+
+
+def test_only_those_that_ended_since_then(s, home):
+    """One that began before the moment and failed after it is one of them: its id says when it
+    began."""
+    old, long_, new = (s.dispatch("probe.fail", token="x").run_id for _ in range(3))
+    change(home, old, started_at=ago(days=9), finished_at=ago(days=8))
+    change(home, long_, started_at=ago(days=9), finished_at=ago(hours=1))
+    assert set(ids(failures(s, since=ago(days=3)))) == {long_, new}
+
+
+def test_a_run_whose_process_was_killed_is_one(s, home):
+    """Nobody saw it end. When that was is not known until its session is finished, so it shows
+    whenever it began."""
+    killed = s.dispatch("probe.ok").run_id
+    change(home, killed, status="running", finished_at=None, pid=2**30, started_at=ago(days=9))
+    (run,) = failures(s, since=ago(days=3))["failures"]
+    assert (run["run_id"], run["status"], run["ended_at"]) == (killed, "interrupted", None)
+    change(home, killed, finished_at=ago(days=8))  # its session was finished that long ago
+    assert ids(failures(s, since=ago(days=3))) == []
+    change(home, killed, finished_at=ago(hours=2))
+    assert ids(failures(s, since=ago(days=3))) == [killed]
+
+
+def test_one_that_runs_now_is_none(s, running_job):
+    assert ids(failures(s)) == []
+
+
+def test_those_that_were_seen_are_left_out_and_counted(s):
+    seen, new = (s.dispatch("probe.fail", token="x").run_id for _ in range(2))
+    report = failures(s, but=[seen, "NOT-THERE"])
+    assert ids(report) == [new] and (report["total"], report["left_out"]) == (1, 1)
+
+
+def test_one_that_was_run_again_well_says_so(s, home):
+    failed = s.dispatch("probe.fail", token="x").run_id
+    again = s.dispatch("probe.ok").run_id
+    assert failures(s)["failures"][0]["ran_well"] is None  # another call's
+    change(home, again, rerun_of=failed, operation="probe.fail")
+    ran_well = failures(s)["failures"][0]["ran_well"]
+    assert ran_well["run_id"] == again and ran_well["at"]
+
+
+def test_the_same_call_made_again_by_hand_counts_too(s, home):
+    failed = s.dispatch("probe.fail", text="orders").run_id
+    other = s.dispatch("probe.ok", text="customers").run_id
+    change(home, other, operation="probe.fail")
+    assert failures(s)["failures"][0]["ran_well"] is None
+    same = s.dispatch("probe.ok", text="orders").run_id
+    change(home, same, operation="probe.fail")
+    assert failures(s)["failures"][0]["run_id"] == failed
+    assert failures(s)["failures"][0]["ran_well"]["run_id"] == same
+
+
+def test_a_call_whose_params_history_lacks_is_not_said_to_be_the_same(s, home):
+    """Two calls with other secrets, or other binds, look alike there."""
+    s.dispatch("probe.fail", token="x")
+    other = s.dispatch("probe.ok", token="y").run_id
+    change(home, other, operation="probe.fail")
+    assert failures(s)["failures"][0]["ran_well"] is None
+
+
+def test_one_that_ran_well_before_it_failed_is_no_better_for_it(s, home):
+    before = s.dispatch("probe.ok", text="orders").run_id
+    change(home, before, operation="probe.fail")
+    s.dispatch("probe.fail", text="orders")
+    assert failures(s)["failures"][0]["ran_well"] is None
+
+
+def test_a_moment_that_is_none_and_a_limit_below_one_are_refused(s):
+    assert err(s.dispatch("runs.failures", since="yesterday-ish")).code == "INVALID_PARAMS"
+    assert err(s.dispatch("runs.failures", since=LONG_AGO, limit=0)).code == "INVALID_PARAMS"
+
+
+def test_a_history_that_is_not_there_has_none(home):
+    from toft.session import Session
+
+    with Session("personal", opened_by="script") as s:
+        assert failures(s) == {"failures": [], "total": 0, "left_out": 0}
+
+
+def test_a_long_history_is_read_quickly(s, home):
+    s.dispatch("probe.ok", text="a")
+    filled(home, 60_000, 500)
+    s.dispatch("probe.fail", token="x")
+    failures(s, since=ago(days=3))
+    took = []
+    for _ in range(3):
+        began = time.perf_counter()
+        assert len(ids(failures(s, since=ago(days=3)))) == 1
+        took.append(time.perf_counter() - began)
+    assert min(took) < 0.3, took
+
+
+@pytest.mark.parametrize("limit", [1, 50])
+def test_a_limit_never_hides_how_many_there_are(s, limit):
+    for _ in range(3):
+        s.dispatch("probe.fail", token="x")
+    report = failures(s, limit=limit)
+    assert report["total"] == 3 and len(report["failures"]) == min(limit, 3)

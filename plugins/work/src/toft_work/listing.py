@@ -122,18 +122,21 @@ class List(WorkRead):
         statuses = LEFT if p.status is None else STATUSES if p.status == "all" else (p.status,)
         parent = tasks.named(p.parent) if p.parent else None
         within = self.initiatives.named(p.initiative) if p.initiative else None
-        its: dict[bool, list[str]] = {False: [], True: []}  # personal's too, in a tenant's
+        only: set[str] | None = None if p.ids is None else {id_.strip() for id_ in p.ids}
         warnings: list[Issue] = []
         if within is not None:
             gathered, left_out = gather(self.context, [within.ref])
             warnings += left_out
-            for one in gathered[within.ref].tasks:
-                its[tasks.is_personal(one.id)].append(own_part(one.id))
+            belong = {one.id for one in gathered[within.ref].tasks}
+            only = belong if only is None else belong & only
+        its: dict[bool, list[str]] = {False: [], True: []}  # personal's too, in a tenant's
+        for id_ in only or ():
+            its[tasks.is_personal(id_)].append(own_part(id_).upper())
         wanted = Wanted(
             statuses=statuses,
             priority=p.priority,
             closed_since=stamp(clock.now() - parse_age(p.closed, "closed")) if p.closed else None,
-            subtasks=p.subtasks or not (p.due is p.title is p.initiative is None),
+            subtasks=p.subtasks or not (p.due is p.title is p.initiative is p.ids is None),
             parent=parent.id if parent is not None else None,
             **(due_days(p.due, today) if p.due is not None else {}),
         )
@@ -143,7 +146,7 @@ class List(WorkRead):
                 continue
             if parent is not None and parent.personal != personal:
                 continue
-            if within is not None:
+            if only is not None:
                 if not its[personal]:
                     continue
                 wanted = replace(wanted, among=its[personal])
