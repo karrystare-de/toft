@@ -240,6 +240,12 @@ design, decision, runbook or meeting notes, which gives it a template and a few 
 own. A new document is a note until it is given another kind.
 _Avoid_: page, doc file, note (a note is one kind of document)
 
+**Template**:
+What a new document of a kind starts from: its sections, its fields and the fill-ins that are written in
+when it is made. toft brings one for each kind, and a level can have its own in its place. No document
+that is there changes with it.
+_Avoid_: layout, boilerplate, form
+
 **Design**:
 A document of kind design: the context, goals, options and their trade-offs, the decision,
 interfaces and diagrams for something to be built. Its versions are kept, one of them can be
@@ -274,6 +280,11 @@ _Avoid_: draft (what is typed and not saved), quick note, clip
 Where captures land, at the level the owner is working in, until they are sorted: given
 a kind, links or an initiative, or deleted.
 _Avoid_: draft (what is typed and not saved), queue
+
+**Review queue**:
+What of a level waits to be put in order: what is unsorted, documents with open questions, and what was
+neither changed nor said to be *still right* for 90 days.
+_Avoid_: backlog, stale list, weekly review (the look back at a whole week)
 
 **Draft**:
 What was typed and not saved yet, kept by toft so that no crash loses it: of a document, a query, a

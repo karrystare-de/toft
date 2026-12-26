@@ -219,7 +219,16 @@ ROUTES = (
         "POST",
         "documents/new",
         new,
-        takes=("title", "kind", "template", "derived_from", "text", "tags", "description"),
+        takes=(
+            "title",
+            "kind",
+            "template",
+            "initiative",
+            "derived_from",
+            "text",
+            "tags",
+            "description",
+        ),  # fmt: skip
         body=BODY,
     ),
     Route("POST", "documents/{id}/draft", draft, takes=WRITING, body=BODY),

@@ -26,6 +26,7 @@ const PAGES: Record<string, Page> = {
   query: { at: ['queries'], notWhen: ENDED },
   pipeline: { at: ['pipelines'], notWhen: ENDED },
   preset: { at: ['presets'], notWhen: ENDED },
+  template: { at: ['templates'], notWhen: ENDED }, // the built-in one is used again, and has the name
   lake_table: { at: ['lakes'], notWhen: ['archived'] }, // it was dropped
   scope: { at: ['storage', 'scopes'], notWhen: ['archived'], isBlind: true }, // it is in the trash, or gone
   lake: { at: ['storage', 'scopes'], notWhen: ['archived'], isBlind: true }, // a scope: its files, and its tables from there
@@ -44,7 +45,7 @@ export type Opened = Anything | ADocument | ById | ByName
 interface Anything { id: string; type: string | null; name: string | null; status: string; kind: string | null }
 interface ADocument { id: string; type: 'document'; kind: string | null }
 interface ById { id: string; type: 'task' | 'initiative' | 'library_file' }
-type NamedType = 'query' | 'pipeline' | 'preset' | 'lake_table' | 'scope' | 'project' | 'runtime' | 'profile'
+type NamedType = 'query' | 'pipeline' | 'preset' | 'template' | 'lake_table' | 'scope' | 'project' | 'runtime' | 'profile'
 interface ByName { id: string; type: NamedType; name: string; status: string }
 
 const isPersonals = ({ id }: Opened): boolean => id.startsWith('personal:')
@@ -68,7 +69,8 @@ export function openIn(level: string | null, of: Opened): string {
   const page = pageOf(of)
   if (!page) return pageIn(level, 'artifacts', of.id)
   if (!page.notWhen) return pageIn(level, ...page.at, of.id)
-  const bare = (page.byIdWhen?.includes(statusOf(of)) ? of.id : nameOf(of)).replace(/^personal:/, '')
+  const name = (page.byIdWhen?.includes(statusOf(of)) ? of.id : nameOf(of)).replace(/^personal:/, '')
+  const bare = of.type === 'template' ? name.replace(/ template$/, '') : name // `decision template`, of decisions
   if (!isPersonals(of)) return pageIn(level, ...page.at, bare)
   // its name as the level says it: personal's have `personal:` before theirs, as their ids do
   return page.atItsLevel ? pageIn('personal', ...page.at, bare) : pageIn(level, ...page.at, `personal:${bare}`)

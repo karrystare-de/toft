@@ -98,7 +98,10 @@ def test_a_template_no_document_has_is_refused_with_the_names(s):
     e = refused(s.dispatch("docs.new", title="X", template="pipelin"), "TEMPLATE_UNKNOWN")
     assert "Did you mean `data pipeline`?" in e.hint and "decision record" in e.hint
     e = refused(s.dispatch("docs.new", title="X", template="design"), "TEMPLATE_UNKNOWN")
-    assert "system" in e.hint
+    assert e.hint == (
+        "A design has 5 templates. Name one of them: system, data pipeline, api, data model, "
+        "decision record."
+    )
     e = refused(s.dispatch("docs.new", title="X", template="api", kind="idea"), "INVALID_PARAMS")
     assert "design" in e.hint
     assert titles(s.dispatch("docs.list")) == []

@@ -1,7 +1,7 @@
 // Which pipelines use a lake table or a saved query: for the page of that one, and for the question
 // before it goes. Those that toft can't read are told too, as each of them may.
-import { shallowRef } from 'vue'
-import { get, inLevel } from '../../api'
+import { onBeforeUnmount, ref, shallowRef } from 'vue'
+import { failureOf, get, inLevel } from '../../api'
 import { usePoll } from '../../poll'
 
 /** The steps of a pipeline that read a table (that run a query), those that write it, and those that
@@ -31,4 +31,32 @@ export function useUses(level: string, of: Used) {
     whenShown: true,
   })
   return { uses, failure }
+}
+
+/** A question before `does` is done to a query that a pipeline runs, or may. */
+export interface AskedFirst { of: string; does: string; said: string; go: () => unknown }
+/** A pipeline finds a query by its name while that is active: before one is archived or superseded, its reader
+ * hears which run it (`UsedFirst.vue`). Anything else is done at once. */
+export function useUnlessUsed(level: () => string) {
+  const asking = shallowRef<AskedFirst | null>(null)
+  const looking = ref<string | null>(null)
+  let here = true
+  onBeforeUnmount(() => { here = false })
+  async function unlessUsed(of: { type: string | null; name: string | null } | null | undefined, does: string, go: () => unknown): Promise<void> {
+    if (!of?.name || of.type !== 'query') return void await go()
+    if (looking.value) return
+    looking.value = 'Looking for the pipelines that use it'
+    let said: string
+    try {
+      said = (await askUses(level(), { query: of.name })).said.join(' ')
+    } catch (error) {
+      said = `Whether a pipeline uses it is not known: ${failureOf(error).message}.`
+    } finally {
+      looking.value = null
+    }
+    if (!here) return
+    if (said) asking.value = { of: of.name, said, does, go }
+    else await go()
+  }
+  return { asking, looking, unlessUsed }
 }

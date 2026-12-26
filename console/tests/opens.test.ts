@@ -18,7 +18,7 @@ const TYPES = REAL.words.types.map(({ type }) => type).filter((type) => type !==
 /** Where each opens in acme: active, called orders. */
 const THERE: Record<string, string> = {
   document: `documents/${ID}`, task: `tasks/${ID}`, initiative: `initiatives/${ID}`, library_file: `library/${ID}`, lake_table: 'lakes/orders', pipeline: 'pipelines/orders', query: 'queries/orders',
-  preset: 'presets/orders', scope: 'storage/scopes/orders', lake: 'storage/scopes/orders', project: 'projects/orders', runtime: 'runtimes/orders', profile: 'vault/orders', notebook: `artifacts/${ID}`,
+  preset: 'presets/orders', scope: 'storage/scopes/orders', lake: 'storage/scopes/orders', project: 'projects/orders', runtime: 'runtimes/orders', profile: 'vault/orders', template: 'templates/orders', notebook: `artifacts/${ID}`,
 }
 const one = (type: string, more = {}) => ({ id: ID, type, name: 'orders', status: 'active', kind: null, ...more })
 
@@ -48,7 +48,7 @@ describe('each type of the server', () => {
     expect(openIn('acme', one(type, { name: null }))).toBe(`/l/acme/${byName ? `artifacts/${ID}` : THERE[type]}`)
   })
   it.each(TYPES)('%s: so does what is superseded, but for a table and a scope, whose names stay theirs', (type) => {
-    const byName = ['query', 'pipeline', 'preset', 'project', 'runtime', 'profile'].includes(type)
+    const byName = ['query', 'pipeline', 'preset', 'template', 'project', 'runtime', 'profile'].includes(type)
     expect(openIn('acme', one(type, { status: 'superseded' }))).toBe(`/l/acme/${byName ? `artifacts/${ID}` : THERE[type]}`)
   })
   it.each(TYPES)('%s: personal’s opens where a tenant can read it, or at Personal', (type) => {
@@ -64,6 +64,10 @@ describe('each type of the server', () => {
       expect(Object.values(params).at(-1), name).toBe(THERE[type]?.endsWith(ID) ? ID : name)
     }
   })
+  it('a template by the kind that it is of, which its name says', () => {
+    expect(openIn('acme', one('template', { name: 'data pipeline template' }))).toBe('/l/acme/templates/data%20pipeline')
+    expect(openIn('acme', one('template', { id: `personal:${ID}`, name: 'personal:decision template' }))).toBe('/l/acme/templates/personal%3Adecision')
+  })
   it('the other end of a link the same, and a run as a run', () => {
     const link = { link_id: 'L', direction: '->' as const, type: 'uses', id: ID, end_type: 'query', kind: null, name: 'orders', status: 'active', written_by: 'owner' }
     expect(endOf('acme', link)).toBe('/l/acme/queries/orders')
@@ -78,7 +82,7 @@ describe('no address of one thing is put together by hand', () => {
   /** Its own screen's folder knows what it lists, and that it is there under its name. */
   const OWN: Record<string, string> = {
     queries: 'queries', pipelines: 'pipelines', lakes: 'lakes', tasks: 'tasks', initiatives: 'initiatives', library: 'library',
-    vault: 'vault', projects: 'projects', runtimes: 'runtimes', storage: 'storage', designs: 'design', runs: 'presets',
+    vault: 'vault', projects: 'projects', runtimes: 'runtimes', storage: 'storage', designs: 'design', runs: 'presets', templates: 'templates',
   }
   const REASONS: Record<string, string> = {
     'screens/artifacts/address.ts': 'the table itself',

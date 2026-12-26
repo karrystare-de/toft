@@ -338,7 +338,8 @@ refused (`PROMOTE_CHANGED`).
 
 ## Use here: take a copy of what personal has
 
-Every tenant can read personal's queries, pipelines, presets and documents, and runs none of them: a
+Every tenant can read personal's queries, pipelines, presets, documents and the templates of new
+documents, and runs none of them: a
 run, a job or a cursor uses only what its tenant has, so nothing you change in personal changes a
 result here. To run one, or to change it here, take a copy:
 
@@ -347,6 +348,7 @@ toft --tenant acme use personal:orders                 # acme has its own query 
 toft --tenant acme use personal:orders --dry-run       # what would be copied, and what acme lacks for it
 toft --tenant acme use personal:orders --to orders-eu  # under another name
 toft --tenant acme use "personal:Order rules"          # a document or a design, by its title
+toft --tenant acme use "personal:decision template"    # what personal's new decisions start from
 ```
 
 `toft use` is a short word for `toft tenant use-here`. Tab completes the names from `personal:` on,
@@ -379,6 +381,11 @@ and `--json` prints the result contract. In a notebook it is `s.tenant.use_here(
   name, as everywhere. When personal has two things of one name, say which with `--type`. When the
   one that is there has no link that says what it was made of, the hint adds what to do if it is a
   copy that was cut short.
+- **A document's template** keeps its name, as that says what it is for, so it takes no `--to`. The
+  copy is what the tenant's new documents of that kind start from; those that are there stay as they
+  are. A tenant with a template of its own for it is `USE_NAME_TAKEN`: go back to the built-in one
+  first (`toft docs template-reset decision`), which keeps every version of yours. No template is
+  promoted.
 - **A second copy** is a thing of its own; the report's `earlier` and the warning `USED_BEFORE` say
   which there are, also one that was renamed or archived.
 - **What is not copied this way:** a lookup has its own copy (`toft lookups copy personal:NAME`), a

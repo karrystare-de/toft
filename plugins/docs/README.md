@@ -55,6 +55,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.place` | main | S1 | Keep where the cursor of a document is, so that its page opens there the next time. |
 | `docs.rename` | main | S1 | Give a document another title, and write it in the other documents that name this one. |
 | `docs.restore` | main | S1 | Bring a document back from the trash, its text and every version, within 30 days. |
+| `docs.review` | main | S0 | List what waits to be put in order: open questions, and what nobody looked at for a while. |
 | `docs.save` | main | S1 | Keep a document's draft as a version, or a text, a file's or an earlier version's. |
 | `docs.search` | main | S0 | Search the text of the documents for words, the best match first, with snippets. |
 | `docs.set_fields` | main | S1 | Set the fields a document's kind has: a decision's status, an idea's or design's stage. |
@@ -62,14 +63,20 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.settings` | main | S0 | What a page that edits a document goes by: when to ask for a version, how much it holds. |
 | `docs.show` | main | S0 | Show a document: its text (the draft, when it has one), its kind, fields and tags. |
 | `docs.start_project` | main | S1 | Start a project from a design: the project, its link to the design, and its first tasks. |
+| `docs.still_right` | main | S1 | Say that something is still right: the Review queue asks about it again in 90 days. |
+| `docs.template_reset` | main | S1 | Go back to the built-in template: new documents of the kind start from that one again. |
+| `docs.template_save` | main | S1 | Save a template of the level's own, which new documents of its kind start from. |
+| `docs.template_show` | main | S0 | Show what a new document of a kind starts from: its text, its sections and its fields. |
+| `docs.template_versions` | main | S0 | List the versions of a template of the level's own, the newest first. |
 | `docs.templates` | main | S0 | List what a new document can start from: each kind's template, and the five of a design. |
+| `docs.tick_question` | main | S1 | Tick an open question of a document: it is answered. The text gets a new version. |
 | `docs.unarchive` | main | S1 | Show an archived document in lists again. |
-| `docs.undo` | main | S1 | Undo one of your last changes to a design or a daily log, or the start of a project. |
+| `docs.undo` | main | S1 | Undo one of your last changes to a design, a daily log or a template, or a project's start. |
 | `docs.undo_refused` | main | S0 | Which documents and library files can't be put back as they were, and why (modules only). |
 | `docs.undoable` | main | S0 | The changes that `docs.undo` can still take back, the newest first (screens only). |
 | `docs.unfinished` | main | S0 | What is still open of a design; of any other document there is nothing. |
 | `docs.versions` | main | S0 | List a document's versions, the newest first: when each was kept, its name, its size. |
-| `docs.whereabouts` | main | S0 | Where a document or a library file is: there, in the trash, or gone. |
+| `docs.whereabouts` | main | S0 | Where a document, a library file or a template is: there, in the trash, or gone. |
 
 ## Features
 
@@ -130,6 +137,71 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   own, so `artifacts.set_stage` changes it too). A field's value stays while the document is another
   kind, and is there again when it comes back. An archived document can be given another kind and
   stays archived; its new kind's first stage is set when `unarchive` shows it again.
+- **Your own templates.** What a new document of a kind starts from can be changed, in each level for
+  itself:
+
+  ```sh
+  toft docs template-show decision              # its text; --builtin for the built-in one
+  cat decision.md | toft docs template-save decision --text -
+  toft docs template-save decision --fields "outcome=kept|dropped" --starts outcome=dropped
+  toft docs template-versions decision          # every one you saved
+  toft docs template-save decision --from-version 1   # that one again
+  toft docs template-reset decision             # back to the built-in one; your versions stay
+  toft use "personal:decision template"         # in a tenant: a copy of personal's
+  toft docs new "Late orders" --kind decision --initiative Billing
+  ```
+
+  - **No document that is there changes,** whatever you do to a template. A document is made of it once,
+    and its text is its own from then on.
+  - **Fill-ins.** `{{date}}`, `{{title}}` and `{{initiative}}` in a template become the day the document
+    is made, its title and the initiative you give with `--initiative`, which the new document is linked
+    to in the same call (without one the text says "no initiative"). Any other fill-in is refused
+    (`FILL_IN_UNKNOWN`), with the nearest one and the list of them. `\{{date}}` stays `{{date}}` in the
+    document. What is filled in is not looked at again: a document called `{{date}}` keeps that title.
+  - **An initiative that is archived** takes no new document (`INITIATIVE_ARCHIVED`). When a document can't
+    be linked, it goes to the trash and the call says so. When toft itself is stopped between the two, the
+    document is there and not linked, as if you had taken it out of the initiative: `docs doctor` can't
+    tell those apart. Link it with `toft work initiative-link`.
+  - **Sections** are the `##` headings. Each needs a name (`SECTION_UNNAMED`). toft reads some of them: a
+    daily log's Plan, Log and Open questions, and a design's Context and Open questions. It finds them
+    by their name, in any case and with or without a colon. A template without one is kept, and the call
+    says what no longer happens (`SECTION_USED`).
+  - **A mention** such as `[[On call]]` is text in a template, and a link in each document made of it. When
+    "On call" gets another title, the documents are changed with it and the template is not.
+  - **Fields.** A kind can have fields of your own, each with a list of words to choose from. A new
+    document starts with the first, or with the one `--starts` says; a document from before has it "not
+    set" until you give it (`toft docs set-fields`). A field taken out stays on the documents that have
+    it, where it can be cleared (`--fields outcome=`) and not chosen anew. The built-in ones (a decision's `status`, an idea's `stage`) stay as they are, as toft reads them
+    itself, and a design has none of its own.
+  - **A better built-in template of a later toft** changes nothing for you while you use one of your own:
+    `--builtin` shows what it is now.
+  - **Two at once:** `--after 3` saves only when version 3 is still the one in use, or `0` for the
+    built-in one (`TEMPLATE_CHANGED`).
+  - **Undo.** Each of these can be taken back for an hour, with `docs undo` and the id that it printed.
+    After that, `--from-version` does the same.
+  - **Personal's** templates are for personal's documents. From a tenant you read them
+    (`toft docs templates --level personal`, `template-show personal:decision`), and `toft use` takes a
+    copy, linked `derived_from`. A tenant that has a template of its own for that kind keeps it
+    (`USE_NAME_TAKEN`): go back to the built-in one first.
+- **What waits to be put in order.** `toft docs review` is what the console's Review queue shows, beside
+  what is unsorted (`toft inbox list`):
+
+  ```sh
+  toft docs review                             # open questions, and what nobody looked at for 90 days
+  toft docs review --stale-after-days 30
+  toft docs tick-question "Kafka naming" 12    # the question in line 12 is answered
+  toft docs still-right "Load the rates"       # ask me again in 90 days
+  ```
+
+  - **An open question** is a line `- [ ] Who owns it?` under a heading `Open questions`, in a document of
+    any kind. A tick makes a new version of the document. The line is the one that `docs review` gave: one
+    that is no open question any more is refused (`QUESTION_CHANGED`), and nothing else is ticked.
+  - **Not looked at** is a document, a library file, a query or a pipeline that nobody changed for
+    `DocsConfig.stale_after_days`, 90 (`toft.init(docs=DocsConfig(stale_after_days=60))`). A daily log is
+    never asked about. Opening something doesn't count, as it leaves no run.
+  - **Still right** changes nothing of the thing: it has no new version and no other date, only the word
+    that is kept beside it. What is archived, or of another type, has none (`NOT_REVIEWED`).
+  - Each of the two can be taken back for an hour, with `docs undo` and the id that it printed.
 - **The text is kept exactly:** line ends, blanks at the end of a line, tabs, control characters,
   no last newline. It is at most 10,000,000 bytes of UTF-8 (`TEXT_TOO_LARGE`; more with
   `toft.init(docs=DocsConfig(max_text_bytes=20_000_000))`). Only half of an emoji is refused: no
@@ -510,6 +582,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     is wrong;
   - `DOCUMENT_RENAME_UNFINISHED`: some texts still say the old title of a document whose rename
     stopped halfway. Repair changes them;
+  - `TEMPLATE_UNFINISHED`: a template of the level's own has no text, as saving it stopped halfway, so
+    the built-in one is used. Repair takes it off the list; saving it again finishes it too;
   - `LIBRARY_FILE_MISSING`: the stored file of a library file is gone. Repair can't make it again: give
     it back from a copy with the command that the hint has. It has to be the same file; another one is
     refused, with both sizes (`LIBRARY_FILE_OTHER`);

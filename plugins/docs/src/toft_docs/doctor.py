@@ -25,12 +25,15 @@ from toft_docs.documents import (
     past_restoring,
 )
 from toft_docs.kinds import KINDS, NOTE, kind_of
+from toft_docs.level_templates import templates_in
 from toft_docs.linking import link_again, make_links, out_of_step
 from toft_docs.making import NewDocument, add_text, register
+from toft_docs.own_templates import without_text
 from toft_docs.params import DOCUMENT, DoctorParams
 from toft_docs.renaming import change_texts, unfinished
 from toft_docs.starts import Starting, is_stopped, put_right
 from toft_docs.starts_catalog import StartRow
+from toft_docs.templates import template_of
 from toft_docs.titles import put_away
 from toft_docs.unsaved import unsaved_texts
 
@@ -52,8 +55,9 @@ class Doctor(DocsHandler):
     documents are not those their [[links]] ask for; repair makes them so. START_UNFINISHED:
     starting a project from a design stopped halfway; repair goes on with it, or takes back what is
     left when it was being taken back. What you changed since stays as it is, and is said
-    (START_LEFT). DOCUMENT_TEXT_UNSAVED: what docs edit could not keep in a
-    document is still in its file, for you to open.
+    (START_LEFT). TEMPLATE_UNFINISHED: a template of the level's own has no text, as saving it
+    stopped halfway; repair takes it off the list. DOCUMENT_TEXT_UNSAVED: what docs edit could
+    not keep in a document is still in its file, for you to open.
 
     In the library: LIBRARY_FILE_MISSING: the file of a library file is gone; give it back with
     docs library-put-back. LIBRARY_FILE_CHANGED: it is not the one that was added; repair notes what
@@ -128,6 +132,14 @@ class Doctor(DocsHandler):
                     documents.repair,
                     partial(put_away, documents, id_, artifacts[id_]["name"], trashed=True),
                 )
+        for id_ in without_text(documents):
+            yield Finding(
+                "TEMPLATE_UNFINISHED",
+                f"the template {id_} has no text, so the built-in one is used: saving it stopped "
+                "halfway",
+                f"{documents.repair} takes it off the list. Or save it again",
+                partial(take_off, documents, id_),
+            )
         yield from library_doctor.findings(documents)
         yield from self.of_texts(documents, by)
         for path in unsaved_texts(self.context):
@@ -237,8 +249,15 @@ def go_on(documents: Documents, change: str) -> None:
 
 def finish(documents: Documents, id_: str, its: Mapping[str, Any]) -> None:
     """Give a document that was made only halfway its kind's template as its text."""
-    kind = kind_of(its["kind"])
-    add_text(documents, id_, NewDocument(title=its["name"], kind=kind, text=kind.template))
+    template = templates_in(documents)[template_of(kind_of(its["kind"])).name]
+    text = template.begins(its["name"], day=clock.day_of(its["created_at"]))
+    add_text(documents, id_, NewDocument(title=its["name"], kind=template.kind, text=text))
+
+
+def take_off(documents: Documents, id_: str) -> None:
+    """Take a template that has no text off the list, unless another call saved it just now."""
+    if id_ in without_text(documents):
+        documents.context.dispatch("artifacts.remove", id=id_)
 
 
 def recover(documents: Documents, id_: str, *, trashed: bool) -> None:

@@ -267,28 +267,31 @@ it('leads to the one that has the title already, and keeps what was typed', asyn
   expect(page.the('.name-it input', '')).toMatchObject({ value: 'Orders extract' })
 })
 
-it('puts it in an initiative of the level that goes on, and its Undo takes both back at once', async () => {
-  const page = await fresh('', { [NAMES]: REALS.initiatives, [`POST /api/levels/acme/initiatives/${AUDIT}/link`]: madeBy('LINK'), ...asMade, 'POST /api/levels/acme/changes/LINK/undo': {} })
+it('puts it in an initiative of the level that goes on, in the same change, which its Undo takes back', async () => {
+  const page = await fresh('', { [NAMES]: REALS.initiatives, ...asMade })
   expect(choices(page, 'Initiative')).toEqual(['None', 'Audit · paused']) // not one that is done, nor personal's
   await page.fill('Title', 'Orders extract')
   await page.fill('Initiative', AUDIT ?? '')
   await page.press('Ctrl+Enter')
   await isAt(`/l/acme/design/${ID}`)
-  expect(page.of(`${AUDIT}/link`, 'POST').map(({ body }) => body)).toEqual([{ things: [ID] }])
-  expect(page.text).toContain('Made “Orders extract”, a system design, in “Audit” (docs.new, work.initiative_link).')
+  expect(page.of('/documents/new', 'POST').map(({ body }) => body)).toEqual([{ title: 'Orders extract', template: 'system', initiative: AUDIT }])
+  expect(page.of('/link', 'POST')).toEqual([])
+  expect(page.text).toContain('Made “Orders extract”, a system design, in “Audit” (docs.new).')
   await page.press('Alt+Z')
   const [undone, ...more] = page.asked.filter(({ method, path }) => method === 'POST' && path.endsWith('/undo'))
-  expect([undone?.path, undone?.body, more]).toEqual(['/api/levels/acme/changes/LINK/undo', { with: [MADE] }, []]) // the link first
+  expect([undone?.path, more]).toEqual([`/api/levels/acme/changes/${MADE}/undo`, []])
 })
 
-it('opens the design also when it could not be put in its initiative, and says so', async () => {
-  const page = await fresh('', { [NAMES]: REALS.initiatives, [`POST /api/levels/acme/initiatives/${AUDIT}/link`]: refused(409, 'LEVEL_BUSY', 'something else writes in acme', 'Try again.') })
+it('makes no design when it could not be put in its initiative, and keeps what was typed', async () => {
+  const page = await fresh('', { [NAMES]: REALS.initiatives, [`POST ${TEXTS}/new`]: refused(409, 'LEVEL_BUSY', 'the document could not be put in the initiative, so it is in the trash', 'Try again.') })
   await page.fill('Title', 'Orders extract')
   await page.fill('Initiative', AUDIT ?? '')
   await page.press('Ctrl+Enter')
-  await isAt(`/l/acme/design/${ID}`)
-  expect(page.text).toContain('Made “Orders extract”, a system design (docs.new).')
-  expect(page.text).toContain('It is not in “Audit”: something else writes in acme')
+  await later(300)
+  expect(window.location.pathname).toBe('/l/acme/designs/new')
+  expect(page.text).toContain('the document could not be put in the initiative, so it is in the trash')
+  expect(page.the('.name-it input', '')).toMatchObject({ value: 'Orders extract' })
+  expect(page.the('select[aria-label=Initiative]', '')).toMatchObject({ value: AUDIT })
 })
 
 it('offers personal’s initiatives in Personal, and no field where there is none', async () => {

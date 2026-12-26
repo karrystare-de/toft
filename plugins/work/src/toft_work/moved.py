@@ -10,8 +10,8 @@ door: a task that is done or gets another date, a document's new version, a tabl
 written, a pipeline that ran, also one that failed. So does what is done to a subtask of a task
 that belongs, under its own title, though it is no task of the initiative.
 **What doesn't** is upkeep, which is no work on it (`UPKEEP`): a new name or title, tags, a pin,
-putting it away and back, what a `doctor` repaired, a restore, and what came to nothing: a dry run,
-a change that changed nothing, one undone since.
+putting it away and back, a word that it is still right, what a `doctor` repaired, a restore, and
+what came to nothing: a dry run, a change that changed nothing, one undone since.
 
 **Quiet** is counted in the owner's days (`toft_work.clock`): a thing that moved at 23:50 yesterday
 moved one day ago. An active initiative is quiet from the seventh day on; of a paused one nothing is
@@ -48,7 +48,7 @@ _UPKEEP = (
     "rename", "undo", "undo_*", "doctor", "restore", "restore_*", "archive", "unarchive", "delete",
     "drop", "trash", "gc", "move", "mark", "sync_artifact", "annotate", "env_*",
     "name_version", "library_rename", "library_delete", "library_restore",
-    "library_put_back",
+    "library_put_back", "still_right",
     "initiative_link", "initiative_unlink",  # the links say it
 )  # fmt: skip
 UPKEEP: dict[str, dict[str, Any]] = {

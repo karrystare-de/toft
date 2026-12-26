@@ -79,6 +79,7 @@ SAME = {
     "created_at": "2026-12-22T14:00:00.000+00:00",
     "last_good_at": "2026-12-22T14:00:00.000+00:00",
     "updated_at": "2026-12-22T14:00:00.000+00:00",
+    "said_at": "2026-12-22T14:00:00.000+00:00",
     "closed_at": "2026-12-22T14:00:00.000+00:00",
     "saved_at": "2026-12-22T14:00:00.000+00:00",
     "baseline_saved_at": "2026-12-22T14:00:00.000+00:00",
@@ -1182,6 +1183,84 @@ def inbox_of(browser: Browser) -> dict[str, Any]:
     }
 
 
+def templates_of(browser: Browser) -> dict[str, Any]:
+    """What is said of templates: the built-in ones, one of the tenant's own with a field and two
+    versions, two of personal's own (one that the tenant has another in place of, and one that is
+    copied), and what a save, the way back and each refusal say."""
+
+    def ask(path: str, body: dict[str, Any] | None = None, level: str = "acme") -> Any:
+        at = f"/api/levels/{level}/templates{path}"
+        return (browser.get(at) if body is None else browser.post(at, body)).json()
+
+    builtin = {"list": ask(""), "page": ask("/decision")}
+    why = "# {{title}}\n\n<b>{{date}}</b>, for {{initiative}}\n\n## Why\n\n## What then\n"
+    for name in ("decision", "runbook"):
+        ask(f"/{name}/save", {"text": f"# {{{{title}}}}\n\n## Of {name}\n"}, "personal")
+    fields = {"fields": {"outcome": "kept|dropped"}, "field_help": {"outcome": "How it ended"}}
+    first = ask("/decision/save", {"text": why, "after": 0, **fields})
+    saved = ask("/decision/save", {"text": f"{why}\n## Later\n", "after": 1})
+    theirs = ask("/personal%3Arunbook")
+    copy = browser.post("/api/levels/acme/use", {"of": theirs["id"]}).json()
+    said = {
+        "builtin": builtin,
+        "first": first,
+        "saved": saved,
+        "same": ask("/decision/save", {"after": 2}),
+        "list": ask(""),
+        "personal": ask("", level="personal"),
+        "counts": ask("/counts"),
+        "page": ask("/decision"),
+        "earlier": ask("/decision?from_version=1"),
+        "theirs": theirs,
+        "copied": ask("/runbook"),
+        "copied_from": ask("/personal%3Arunbook"),
+        "copy": copy,
+        "versions": ask("/decision/versions"),
+        "unknown": ask("/decision/save", {"text": "# {{titel}}\n"}),
+        "unnamed": ask("/decision/save", {"text": "## Why\n\n##\n"}),
+        "changed": ask("/decision/save", {"text": "## Mine\n", "after": 1}),
+        "warned": ask("/daily-log/save", {"text": "## Plan\n"}),
+    }
+    return said | {"reset": ask("/decision/reset", {"after": 2})}
+
+
+def review_of() -> dict[str, Any]:
+    """What is said of a Review queue that has something in each of its lists, and of one that has
+    nothing; and what each of its changes and a refusal say."""
+    make_tenants("queue")
+    at = "/api/levels/queue"
+    with over_own_sessions(selected="queue") as browser:
+
+        def post(path: str, **body: Any) -> Any:
+            return browser.post(f"{at}/{path}", body).json()
+
+        empty = browser.get(f"{at}/review-queue").json()
+        post("inbox/capture", text="Sales load <b>failed</b> with ORA-01555")
+        who = "- [ ] Who <b>owns</b> it?\n  Ask Bo.\n"
+        text = f"# Lake\n\n## Open questions\n\n{who}- [ ] Until when?\n- [x] Where?\n"
+        asks = post("documents/new", title="Lake", kind="decision", text=text)
+        ages = {"How rates are loaded": 99, "Lanes": 200}
+        old = [post("documents/new", title=title, kind="runbook")["id"] for title in ages]
+        path = toft_home() / "tenants/queue/catalogs/artifacts.sqlite"
+        post(f"artifacts/{asks['id']}/link", type="relates_to", target=old[0])
+        with closing(sqlite3.connect(path)) as con, con:
+            for id_, days in zip(old, ages.values(), strict=True):
+                then = (datetime.now(UTC) - timedelta(days=days)).isoformat(timespec="milliseconds")
+                con.execute("UPDATE artifacts SET updated_at = ? WHERE id = ?", (then, id_))
+        found = browser.get(f"{at}/review-queue").json()
+        (one,) = found["questions"]
+        key = one["questions"][0]["key"]
+        right = post("review-queue/still-right", thing=old[0])
+        return {
+            "empty": empty,
+            "found": found,
+            "counts": browser.get(f"{at}/review-queue/counts").json(),
+            "right": right | {"again": "2027-03-22"},
+            "ticked": post("review-queue/tick", doc=asks["id"], key=key),
+            "refused": post("review-queue/tick", doc=asks["id"], key=key),
+        }
+
+
 def initiatives_of(browser: Browser) -> dict[str, Any]:
     """What is said of initiatives: one with a task, a document, a project, a query and a run, one
     that is paused, one that is archived and one of personal's, and each change of one."""
@@ -1851,6 +1930,8 @@ def answers(tmp_path, start_job, gone_session, monkeypatch, notebook_machine) ->
                 "changes": numbered(get("levels/acme/changes")["changes"]),
                 "calls": numbered(get("calls")["calls"]),
                 "inbox": inbox_of(browser),
+                "templates": templates_of(browser),
+                "review": review_of(),
             }
         )
 

@@ -1,9 +1,11 @@
 """`docs.undo`: take back one of the owner's last changes that a page offers to undo: the lines
 carried over into a daily log (`toft_docs.carrying`), an entry of one (`toft_docs.entries`), a
-change of a design's baseline or review checklist (`toft_docs.designs`), or a project started from
-one (`toft_docs.starts`). Each can be taken back once, for an hour, and only while what it changed
-is still as it left it. A document's text needs none: every version of it is kept. `docs.undoable`
-says which there are, for the page of a run and for Ctrl+Z in the console."""
+change of a design's baseline or review checklist (`toft_docs.designs`), a template that was saved
+or put back to the built-in one (`toft_docs.own_templates`), a question that was ticked or a word
+that something is still right (`toft_docs.reviewing`), or a project started from a design
+(`toft_docs.starts`). Each can be taken back once, for an hour, and only while what it changed is
+still as it left it. A document's text needs none: every version of it is kept. `docs.undoable` says
+which there are, for the page of a run and for Ctrl+Z in the console."""
 
 from __future__ import annotations
 
@@ -25,6 +27,8 @@ from toft_docs.entries import DailyLine
 from toft_docs.handlers import Rename, refuse_taken
 from toft_docs.library import LibraryRead
 from toft_docs.meanwhile import added_by
+from toft_docs.own_templates import take_back_template
+from toft_docs.reviewing import StillRight, TickQuestion, take_back_tick, take_back_word
 from toft_docs.starts import can_be_undone, undo
 from toft_docs.titles import taken
 from toft_docs.trash import RESTORE_AS, Restore, in_trash
@@ -43,17 +47,21 @@ class UndoParams(Params):
 
 
 class Undo(DocsChange):
-    """Undo one of your last changes to a design or a daily log, or the start of a project.
+    """Undo one of your last changes to a design, a daily log or a template, or a project's start.
 
-    A design's tick, line or baseline; a log's line, or those carried over; or a project started
-    from a design, which goes to the trash: its tasks go, and the design has its stage back.
+    A design's tick, line or baseline; a log's line, or those carried over; a template that was
+    saved, or put back to the built-in one; an open question that was ticked, or that something is
+    still right; or a project started from a design, which goes to the trash: its tasks go, and the
+    design has its stage back.
 
     Once, for an hour, and only while what it changed is still as it left it. A start that stopped
     halfway can be taken back at any time."""
 
     name = "docs.undo"
     params_cls = UndoParams
-    history_keys = ("undone", "run_id", "id", "line", "removed", "stay", "version", "project")
+    history_keys = (
+        "undone", "run_id", "id", "line", "removed", "stay", "version", "project", "template",
+    )  # fmt: skip
 
     def change(self, request: Request[UndoParams]) -> Outcome:
         documents, run_id = self.documents, request.params.run_id.strip().upper()
@@ -63,6 +71,17 @@ class Undo(DocsChange):
         if start is not None and (start.state != "made" or can_be_undone(start, after)):
             report = undo(documents, start, request.run_id)
             return Outcome(report=report, artifacts=(start.document_id,))
+        with documents.to_write() as catalog:
+            kept = catalog.kept_change(run_id, after)
+            tick = next((one for one in catalog.ticks_to_undo(after) if one.run_id == run_id), None)
+        if kept is not None:
+            back = take_back_word if kept.operation == StillRight.name else take_back_template
+            report = {"run_id": run_id} | back(documents, kept)
+            return Outcome(report=report, artifacts=(kept.artifact_id,))
+        if tick is not None:
+            report = {"run_id": run_id} | take_back_tick(documents, tick, request.run_id)
+            warnings = documents.tell(tick.document_id)
+            return Outcome(report=report, warnings=warnings, artifacts=(tick.document_id,))
         with documents.to_write() as catalog:
             changed = catalog.design_change(run_id, after)
             if changed is not None:
@@ -192,6 +211,16 @@ class Undoable(DocsRead):
                 {**one, "operation": one["operation"] or operation_by(catalog, str(one["run_id"]))}
                 for one in kept
             ]
+            changes += [
+                {"run_id": one.run_id, "operation": one.operation, "artifact": one.artifact_id,
+                 "made_at": one.made_at}
+                for one in catalog.changes_since(after)
+            ]  # fmt: skip
+            changes += [
+                {"run_id": one.run_id, "operation": TickQuestion.name,
+                 "artifact": one.document_id, "made_at": one.made_at}
+                for one in catalog.ticks_to_undo(after)
+            ]  # fmt: skip
         changes += [
             {"run_id": row.run_id, "operation": "docs.start_project",
              "artifact": row.plan.project_id, "made_at": row.held_at}
@@ -216,7 +245,7 @@ def no_change() -> HandlerError:
         ErrorCategory.NOT_FOUND,
         "CHANGE_NOT_FOUND",
         "no change to take back by that run here",
-        "What docs daily-line, daily-carry, start-project and the design operations did can be "
-        "undone once, for an hour. An earlier text of a document comes back with toft docs save "
-        "DOC --from-version N.",
+        "What docs daily-line, daily-carry, start-project, template-save, template-reset, "
+        "still-right, tick-question and the design operations did can be undone once, for an "
+        "hour. An earlier text of a document comes back with toft docs save DOC --from-version N.",
     )

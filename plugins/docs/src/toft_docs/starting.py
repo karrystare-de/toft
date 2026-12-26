@@ -2,7 +2,10 @@
 `derived_from`, which toft writes, and what that one says first is put under its Context.
 
 Only what stays whole there is put in: a text with a fence that nothing closes would take the
-sections after it in, and one that is very long is no opening. The link leads to all of it."""
+sections after it in, and one that is very long is no opening. The link leads to all of it.
+
+And the initiative it is made for (`put_in_initiative`), which it belongs to from the start: none
+is left that says so in its text and does not belong there."""
 
 from __future__ import annotations
 
@@ -11,7 +14,10 @@ import re
 from dataclasses import dataclass
 
 from toft.contracts import Issue
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.markdown import outline_of
+from toft.core.personal import personal_part, refuse_change
+from toft_docs.checklist import section_in
 from toft_docs.design_templates import CONTEXT
 from toft_docs.documents import Document, Documents, trashed_error
 
@@ -44,10 +50,12 @@ def started(template: str, start: str) -> str:
     """The template's text with what `start` says first under its Context; as it is when it has no
     such section, or can't have that in it."""
     opening = opening_of(start)
-    head, heading, rest = template.partition(f"## {CONTEXT}\n")
-    if not opening or not heading:
+    heading = section_in(template, CONTEXT)
+    if not opening or heading is None:
         return template
-    text = f"{head}{heading}\n{opening}\n{rest}"
+    lines = _LINES.findall(template)
+    head, rest = "".join(lines[: heading.end]), "".join(lines[heading.end :])
+    text = f"{head.rstrip('\r\n')}\n\n{opening}\n{rest}"
     whole, had = ([(h.level, h.title) for h in outline_of(t).headings] for t in (text, template))
     return text if whole == had else template
 
@@ -77,4 +85,63 @@ def link_to_start(documents: Documents, id_: str, start: Document) -> tuple[Issu
             hint=f"Link it: toft artifacts link {id_} {DERIVED_FROM} {start.ref}",
         )
         for e in done.errors
+    )
+
+
+@dataclass(frozen=True)
+class Initiative:
+    id: str
+    name: str
+
+
+def initiative_named(documents: Documents, given: str) -> Initiative:
+    """The initiative of the level that a new document is made for. INITIATIVE_ARCHIVED for one
+    that takes nothing, before anything is made."""
+    documents.unsaid(given)
+    shown = documents.context.read("work.initiative_show", initiative=given).report
+    refuse_change(personal_part(str(shown["id"])) is not None, "work.initiative_link")
+    documents.unsaid(str(shown["name"]))
+    if shown["archived"]:
+        raise HandlerError(
+            ErrorCategory.CONFLICT,
+            "INITIATIVE_ARCHIVED",
+            "that initiative is archived, so nothing can be put in it",
+            f"Make it active first: toft artifacts set-status {shown['id']} active. Or leave "
+            "--initiative out.",
+        )
+    return Initiative(str(shown["id"]), str(shown["name"]))
+
+
+def put_in_initiative(documents: Documents, id_: str, initiative: Initiative) -> None:
+    """Make the new document a part of the initiative; put it in the trash when that fails. What
+    stops the one may stop the other too: the refusal says where the document is."""
+    dispatch = documents.context.dispatch
+    done = dispatch("work.initiative_link", check=False, initiative=initiative.id, things=[id_])
+    if done.ok:
+        return
+    why = done.errors[0]
+    if dispatch("docs.delete", check=False, doc=id_).ok:
+        raise HandlerError(
+            why.category,
+            why.code,
+            "the document could not be put in the initiative, so it is in the trash: "
+            f"{why.message}",
+            f"{why.hint or ''} Bring it back as it is: toft docs restore {id_}. Or make it again "
+            "without the initiative.".lstrip(),
+        )
+    row = documents.row(id_)
+    if row is not None and row.trashed_at is not None:
+        said = "and stopped on its way to the trash"
+        how = f"Put it there whole: toft docs doctor --repair. Then: toft docs restore {id_}."
+    else:
+        said = "and is not in the initiative"
+        how = (
+            f"Put it there: toft work initiative-link {initiative.id} {id_}. Or delete it: "
+            f"toft docs delete {id_}."
+        )
+    raise HandlerError(
+        why.category,
+        why.code,
+        f"the document is made, {said}: {why.message}",
+        f"{why.hint or ''} {how}".lstrip(),
     )

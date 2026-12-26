@@ -248,6 +248,14 @@ def pipeline(s: Hand, table: str = "raw.orders") -> None:
     do(s, "pipeline.save", document={"schema_version": 1, "name": "daily", "steps": steps})
 
 
+DECISION = {"template": "decision"}
+
+
+def templates(s: Hand) -> list[Any]:
+    shown = s.read("docs.template_show", **DECISION).report
+    return [shown["own"], shown["version"], shown["text"]]
+
+
 def personals(make: Callable[[Hand], Any]) -> Callable[[Hand], None]:
     """What `make` makes is personal's, for a copy to be taken of it."""
 
@@ -282,6 +290,11 @@ KINDS: dict[str, Kind] = {
         ("tenant.use_here", {"name": "personal:daily"}), pipelines,
         before=personals(pipeline),
         since=lambda s: pipeline(s, "raw.items"),
+    ),
+    "a copy of personal's template": Kind(
+        ("tenant.use_here", {"name": "personal:decision template"}), templates,
+        before=personals(lambda s: do(s, "docs.template_save", **DECISION, text="## Why\n")),
+        since=lambda s: do(s, "docs.template_save", **DECISION, text="## Mine\n"),
     ),
     "a query renamed": Kind(
         ("query.rename", {"name": "q", "to": "q2"}), queries,
@@ -562,6 +575,40 @@ def test_two_changes_of_one_thing_are_taken_back_one_after_the_other(page, hand,
 
 
 # -- what is not of one kind ----------------------------------------------------------------------
+
+
+@pytest.fixture
+def own_field(hand) -> str:
+    """A decision whose field `outcome` its template has no more; its id."""
+    save = {"template": "decision"}
+    do(hand, "docs.template_save", **save, fields={"outcome": "kept|dropped"})
+    id_ = note(hand, kind="decision")
+    do(hand, "docs.set_fields", doc=WHO, fields={"status": "accepted"})
+    do(hand, "docs.template_save", **save, drop=["outcome"])
+    return id_
+
+
+def fields(s: Hand) -> tuple[Any, ...]:
+    (one,) = s.read("docs.list").report["documents"]
+    now = s.read("docs.show", doc=one["id"]).report
+    return now["kind"], dict(now["fields"]), dict(now["own_fields"])
+
+
+def test_a_kind_is_taken_back_with_a_field_that_its_template_lost(page, hand, own_field):
+    was = fields(hand)
+    assert was == ("decision", {"status": "accepted"}, {"outcome": "kept"})
+    run = change(page, "docs.set_kind", doc=own_field, kind="note")
+    assert fields(hand) == ("note", {}, {})
+    assert undo(page, run) is None
+    assert fields(hand) == was
+
+
+def test_a_field_that_was_cleared_comes_back_though_its_template_lost_it(page, hand, own_field):
+    was = fields(hand)
+    run = change(page, "docs.set_fields", doc=own_field, fields={"outcome": ""})
+    assert fields(hand) == ("decision", {"status": "accepted"}, {})
+    assert undo(page, run) is None
+    assert fields(hand) == was
 
 
 def test_every_kind_names_operations_and_params_there_are():

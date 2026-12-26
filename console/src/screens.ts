@@ -37,6 +37,7 @@ import SessionsPage from './screens/runs/SessionsPage.vue'
 import { RuntimePage, RuntimesAcross, RuntimesPage } from './screens/runtimes/load'
 import SearchAcross from './screens/search/SearchAcross.vue'
 import SearchPage from './screens/search/SearchPage.vue'
+import { ReviewAcross, ReviewPage } from './screens/review/load'
 import BackupsPage from './screens/storage/BackupsPage.vue'
 import DoctorPage from './screens/storage/DoctorPage.vue'
 import ScopePage from './screens/storage/ScopePage.vue'
@@ -47,6 +48,7 @@ import UsagePage from './screens/storage/UsagePage.vue'
 import TaskPage from './screens/tasks/TaskPage.vue'
 import TasksAcross from './screens/tasks/TasksAcross.vue'
 import TasksPage from './screens/tasks/TasksPage.vue'
+import { TemplatePage, TemplatesAcross, TemplatesPage } from './screens/templates/load'
 import TenantPage from './screens/tenants/TenantPage.vue'
 import TenantsPage from './screens/tenants/TenantsPage.vue'
 import OperationPage from './screens/tools/OperationPage.vue'
@@ -170,6 +172,30 @@ const LIBRARY: Screen = {
     { path: 'library/:id', view: FilePage, title: 'Library file' },
   ],
   across: LibraryAcross,
+}
+
+const TEMPLATES: Screen = {
+  number: 14,
+  label: 'Templates',
+  path: 'templates',
+  go: 'M',
+  about: 'What a new document of each kind starts from.',
+  pages: [
+    { path: 'templates', view: TemplatesPage, title: 'Templates' },
+    { path: 'templates/:name', view: TemplatePage, title: 'Template' },
+  ],
+  across: TemplatesAcross,
+}
+
+const REVIEW: Screen = {
+  number: 15,
+  label: 'Review queue',
+  path: 'review-queue',
+  go: 'X',
+  about: 'What to sort, to answer or to read again.',
+  also: ['cross them off'],
+  pages: [{ path: 'review-queue', view: ReviewPage, title: 'Review queue' }],
+  across: ReviewAcross,
 }
 
 const ARTIFACTS: Screen = {
@@ -402,8 +428,8 @@ export const GROUPS: Group[] = [
       DAILY,
       LIBRARY,
       GRAPH,
-      later(14, 'Templates', 'templates', 'M', 'What a new document of each kind starts from.'),
-      { ...later(15, 'Review queue', 'review-queue', 'X', 'Documents to sort, finish or read again.'), also: ['cross them off'] },
+      TEMPLATES,
+      REVIEW,
     ],
   },
   {

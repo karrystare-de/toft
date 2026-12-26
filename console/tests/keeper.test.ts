@@ -30,7 +30,7 @@ class Server {
   own: { edit: number; to: (text: string) => string; renamed: boolean; undoes?: number }[] = []
 
   shown = (): Document => ({
-    id: 'D', title: 'Plan', kind: 'note', fields: {}, tags: [], description: null, level: 'tenant', read_only: false,
+    id: 'D', title: 'Plan', kind: 'note', fields: {}, own_fields: {}, tags: [], description: null, level: 'tenant', read_only: false,
     status: 'active', restore_by: null, created_at: '', updated_at: '', version: this.draft ? null : this.versions.length,
     latest: this.versions.length, versions: this.versions.length, draft: this.draft, draft_at: null, edit: this.edit, place: null, text: this.text, renamed: this.own.at(-1)?.edit === this.edit && !!this.own.at(-1)?.renamed,
   })

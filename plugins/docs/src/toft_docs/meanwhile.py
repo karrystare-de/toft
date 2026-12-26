@@ -1,8 +1,9 @@
 """What toft itself changes in a document's text while somebody may be typing in it: the names of a
 rename (`toft_docs.renaming`), and the lines carried over into a daily log (`toft_docs.carrying`),
-or an entry of it (`toft_docs.entries`), or out of it again.
+or an entry of it (`toft_docs.entries`), or out of it again; and an open question that was ticked in
+the Review queue (`toft_docs.reviewing`).
 
-Neither is a stranger's text, so nobody is asked about it: a text that was made before one gets the
+None is a stranger's text, so nobody is asked about it: a text that was made before one gets the
 same change as it is written (`toft_docs.writing`)."""
 
 from __future__ import annotations
@@ -12,7 +13,17 @@ from dataclasses import dataclass
 
 from toft.core.mentions import reworded
 from toft_docs.catalog import CarriedRow, DocsCatalog
-from toft_docs.checklist import Taken, is_entry, put_entry, put_missing, take_entry_out, take_out
+from toft_docs.checklist import (
+    Taken,
+    is_entry,
+    put_entry,
+    put_missing,
+    take_entry_out,
+    take_out,
+    tick_too,
+    without_tick,
+)
+from toft_docs.templates_catalog import TickRow
 
 
 @dataclass(frozen=True)
@@ -41,10 +52,23 @@ def changes_since(cat: DocsCatalog, id_: str, base: int) -> list[Change]:
                 row.edit, lambda text, of=of: text if of is None else _again(cat, of, text), False
             )
         )
+    ticked = cat.ticks_since(id_, base)
+    undone = _undone(ticked)
+    for tick in ticked:
+        of = None if {tick.run_id, tick.undoes} & undone else tick
+        made.append(Change(tick.edit, lambda text, of=of: _ticked(of, text), False))
     return sorted(made, key=lambda change: change.edit)
 
 
-def _undone(carried: Collection[CarriedRow]) -> set[str | None]:
+def _ticked(tick: TickRow | None, text: str) -> str:
+    """Another text with that question ticked too, or unticked; as it is when it has none such."""
+    if tick is None:
+        return text
+    change = tick_too if tick.undoes is None else without_tick
+    return change(text, tick.question) or text
+
+
+def _undone(carried: Collection[CarriedRow | TickRow]) -> set[str | None]:
     """The runs of these that others of them undid."""
     return {row.undoes for row in carried} & {row.run_id for row in carried}
 

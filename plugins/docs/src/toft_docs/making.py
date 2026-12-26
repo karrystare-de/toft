@@ -5,6 +5,7 @@ warning, and making the title again (or `docs.doctor --repair`) finishes it."""
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -30,7 +31,9 @@ class NewDocument:
     """What a new document is made of; the title, kind and text checked already. `template` is the
     one it was made of, which a design keeps, with its review checklist: the template's, unless
     `checklist` has another. `unsorted`: it waits in the inbox, by the same row that lists it, so
-    none is there without that. `numbered`: a title that another one has gets a number."""
+    none is there without that. `numbered`: a title that another one has gets a number; `begun` then
+    gives the text it begins with under that one. `template_version`: the version of the level's own
+    template. The kind is the level's, whose own fields it starts with."""
 
     title: str
     kind: Kind
@@ -38,6 +41,8 @@ class NewDocument:
     tags: list[str] | None = None
     description: str | None = None
     template: Template | None = None
+    template_version: int | None = None
+    begun: Callable[[str], str] | None = None
     checklist: list[LineRow] | None = None
     unsorted: bool = False
     numbered: bool = False
@@ -57,7 +62,8 @@ def make(documents: Documents, new: NewDocument) -> str:
         except HandlerError as exc:
             if exc.code != "DOCUMENT_EXISTS" or not new.numbered:
                 raise
-        new = replace(new, title=free(documents, new.title))
+        title = free(documents, new.title)
+        new = replace(new, title=title, text=new.begun(title) if new.begun else new.text)
 
 
 def free(documents: Documents, title: str) -> str:
@@ -163,14 +169,16 @@ def in_place_of(documents: Documents, new: NewDocument) -> str:
 
 
 def add_text(documents: Documents, id_: str, new: NewDocument) -> bool:
-    """Keep the text as the document's first version, and of a design the template it was made of
-    and its checklist; False when it has a text already."""
+    """Keep the text as the document's first version, with what it starts as of the kind's own
+    fields, and of a design the template it was made of and its checklist; False when it has a text
+    already."""
     names, template = names_in(new.text), new.template
     with documents.to_write() as catalog, catalog.transaction():
         if catalog.document(id_) is not None:
             return False
         catalog.add(id_, new.text, stamp(clock.now()), names)
+        catalog.set_own_fields(id_, new.kind.name, new.kind.own)
         if template is not None and template.kind == DESIGN:
             lines = lines_of(template) if new.checklist is None else new.checklist
-            catalog.begin_design(id_, template.name, lines)
+            catalog.begin_design(id_, template.name, lines, new.template_version)
     return True

@@ -23,6 +23,9 @@ const props = defineProps<{
   fixed: string | null
   /** What a dry run said of those that are ticked. */
   said: Sorted | null
+  /** For one whose row this is in, which says what it is: a form that Cancel closes. Its key files it while
+   * this says so. */
+  inRow?: () => boolean
 }>()
 const pick = defineModel<Pick>({ required: true })
 const emit = defineEmits<{ file: []; skip: []; remove: []; dry: []; none: [] }>()
@@ -34,7 +37,7 @@ const choices = computed(() => {
   return [...new Set([...props.several ? own : [], 'task', ...props.kinds, ...own])].map((kind) => ({ value: kind, label: kind }))
 })
 const suggestion = computed(() => (one.value?.suggested && one.value.why ? `Suggested: ${a(one.value.suggested)}, as ${one.value.why}.` : null))
-const stays = computed(() => (one.value && !canBeOther(one.value) ? `${one.value.type === 'task' ? 'A task stays a task' : 'A file stays a file'}: its own page changes it.${one.value.status ? ` This one is ${one.value.status}: Delete only takes it out of the Inbox.` : ''}` : null))
+const stays = computed(() => (one.value && !canBeOther(one.value) ? `${one.value.type === 'task' ? 'A task stays a task' : 'A file stays a file'}: its own page changes it.${one.value.status && !props.inRow ? ` This one is ${one.value.status}: Delete only takes it out of the Inbox.` : ''}` : null))
 
 const words = useWords(() => props.level, one, () => pick.value)
 const part = (name: 'initiative' | 'about') => computed({ get: () => pick.value[name], set: (named) => { pick.value = { ...pick.value, [name]: named } } })
@@ -50,14 +53,14 @@ const ending = computed(() => [...words.ending.value, pick.value.initiative && `
 </script>
 
 <template>
-  <aside class="sort-card card" :aria-label="several ? 'Sort those that are ticked' : 'Sort this capture'">
-    <div class="row sort-head">
+  <component :is="inRow ? 'section' : 'aside'" class="sort-card card" :aria-label="several ? 'Sort those that are ticked' : 'Sort this capture'">
+    <div v-if="!inRow" class="row sort-head">
       <h2 class="grow">{{ several ? `Sort ${many(captures.length, 'capture')}` : 'Sort this capture' }}</h2>
       <span class="muted small">{{ place }}</span>
     </div>
     <div v-if="one" class="stack tight">
-      <b class="sort-name">{{ visible(one.name) }}</b>
-      <span class="muted small">Captured {{ ago(one.captured) }} as {{ a(one.kind) }}</span>
+      <b v-if="!inRow" class="sort-name">{{ visible(one.name) }}</b>
+      <span v-if="!inRow" class="muted small">Captured {{ ago(one.captured) }} as {{ a(one.kind) }}</span>
       <span v-if="!stays" class="small">{{ suggestion ?? 'Nothing is suggested for it: it stays what it is, unless you pick a kind.' }}</span>
     </div>
     <span v-if="stays" class="muted small">{{ stays }}</span>
@@ -70,10 +73,11 @@ const ending = computed(() => [...words.ending.value, pick.value.initiative && `
       <span v-else-if="one" class="small">Files it as <b>{{ a(as) }}</b> in {{ placeOf(as) }}{{ ending }}.</span>
       <span v-else class="small">Files each <b>{{ as === SUGGESTED || as === AS_IT_IS ? as : `as ${a(as)}` }}</b>{{ ending }}.</span>
       <div class="row">
-        <KeyButton act="fileIt" look="main" :unavailable="stopped ?? unpicked" @press="emit('file')">{{ several ? 'File them' : 'File it' }}</KeyButton>
+        <KeyButton act="fileIt" look="main" :key-when="inRow" :unavailable="stopped ?? unpicked" @press="emit('file')">{{ several ? 'File them' : 'File it' }}</KeyButton>
         <KeyButton v-if="several" act="dryRun" :unavailable="stopped ?? unpicked" @press="emit('dry')">See what would change</KeyButton>
+        <KeyButton v-else-if="inRow" act="cancel" @press="emit('skip')">Cancel</KeyButton>
         <KeyButton v-else act="next" @press="emit('skip')">Skip</KeyButton>
-        <KeyButton act="remove" look="danger" :unavailable="stopped" @press="emit('remove')">{{ several ? 'Delete them' : 'Delete' }}</KeyButton>
+        <KeyButton v-if="!inRow" act="remove" look="danger" :unavailable="stopped" @press="emit('remove')">{{ several ? 'Delete them' : 'Delete' }}</KeyButton>
         <KeyButton v-if="several" act="pickNone" @press="emit('none')">Select none</KeyButton>
       </div>
     </div>
@@ -86,5 +90,5 @@ const ending = computed(() => [...words.ending.value, pick.value.initiative && `
         <li v-for="each in said.captures" :key="each.id"><span>{{ visible(each.name) || 'One that is gone' }}</span><span :class="{ muted: !each.changes }">{{ would(each) }}</span></li>
       </ul>
     </div>
-  </aside>
+  </component>
 </template>

@@ -120,6 +120,15 @@ class NewParams(Params):
             "unrecorded": True,
         },
     )
+    initiative: str | None = field(
+        default=None,
+        metadata={
+            "help": "The initiative it is made for: it belongs to that one then, and a template's "
+            "{{initiative}} says its name.",
+            "complete": "initiative",
+            "unrecorded": True,
+        },
+    )
     tags: list[str] | None = _tags()
     description: str | None = _description()
     dry_run: bool = field(
@@ -478,6 +487,13 @@ class FieldsParams(DocParams):
             "status=accepted for a decision, stage=building for an idea or a design.",
             "unrecorded": True,
         }
+    )
+    earlier: bool = field(
+        default=False,
+        metadata={
+            "help": "Also take a field, or a choice, that the template has no more, as an earlier "
+            "version of it gave it: to put back what the document had."
+        },
     )
 
 

@@ -5,8 +5,8 @@
 // Content-Security-Policy allows; in the page itself they would be <style> elements, which it
 // refuses. What the page listens for finds the editor's own elements by `composedPath`.
 import {
-  copyLineDown, copyLineUp, deleteLine, history, historyKeymap, indentLess, indentMore, insertNewline, moveLineDown,
-  moveLineUp, simplifySelection, standardKeymap,
+  copyLineDown, copyLineUp, deleteLine, history, historyKeymap, indentLess, indentMore, insertNewline, isolateHistory,
+  moveLineDown, moveLineUp, simplifySelection, standardKeymap,
 } from '@codemirror/commands'
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
 import { Compartment, EditorState, type Extension, StateEffect, StateField, type Text } from '@codemirror/state'
@@ -45,6 +45,9 @@ export interface Editor {
   text: () => string
   /** Show another text, that was written elsewhere: no step of the reader's to take back. */
   show: (text: string) => void
+  /** Put a text in as its reader would, one step to take back: over what is picked, or at the place that
+   * is said, with the cursor where that says. */
+  put: (text: string, at?: { from: number; to: number; cursor: number }) => void
   fix: (readOnly: boolean) => void
   focus: () => void
   /** Take the focus as the page opens: the Enter that opened it writes nothing here (`held.ts`). */
@@ -103,6 +106,9 @@ export interface Opening {
   asks?: Asks
   /** Copies a block of code; hears null when the cursor is in none. Without it none has a button. */
   copies?: Copies
+  /** Asked first as Alt with an arrow up (-1) or down is pressed: true when the page moved more than the
+   * line, a section say. */
+  moves?: (by: -1 | 1) => boolean
 }
 
 // Markdown is read a paragraph at a time (a table is one, too): all of it, again at each letter
@@ -162,7 +168,7 @@ const forNobody = EditorView.updateListener.of(({ view }) => {
   for (const field of view.dom.querySelectorAll('.cm-panels input')) field.setAttribute('autocomplete', 'one-time-code')
 })
 
-export function openEditor({ box, text, name, language = 'markdown', engine = '', chooses, readOnly, place, start, moved, typed, untaken: missed, follow, sees, takes, asks, copies }: Opening): Editor {
+export function openEditor({ box, text, name, language = 'markdown', engine = '', chooses, readOnly, place, start, moved, typed, untaken: missed, follow, sees, takes, asks, copies, moves }: Opening): Editor {
   const root = box.shadowRoot ?? box.attachShadow({ mode: 'open' })
   const fixed = new Compartment()
   // a command may forget to ask whether the text is read-only (`insertNewline` does), so none can change it
@@ -179,7 +185,7 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
       selection: { anchor: cursor },
       extensions: [
         exact(ends), history(), language === 'sql' ? [sql(engine), sqlBox(!!chooses)] : [picked, follow ? links(follow) : [], sees ? embeds(sees) : [], colours(doc, { asks, copies }), diagrams(), held, EditorView.contentAttributes.of({ spellcheck: 'true' }), EditorView.lineWrapping],
-        takes ? files(takes, asks) : [], keys, look,
+        takes ? files(takes, asks) : [], keymap.of(moves ? [{ key: 'Alt-ArrowUp', run: () => moves(-1) }, { key: 'Alt-ArrowDown', run: () => moves(1) }] : []), keys, look,
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), highlightSpecialChars(),
         highlightSelectionMatches(), search({ top: true }), forNobody,
         EditorView.contentAttributes.of({ 'aria-label': name, 'aria-description': language === 'sql' ? 'Tab leaves the text' : 'Tab leaves the text. In a table it goes to the next cell: there press Esc, then Tab' }),
@@ -205,6 +211,14 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
       } finally {
         own = true
       }
+    },
+    put(text, at) {
+      const { from, to } = at ?? view.state.selection.main
+      const insert = view.state.toText(text)
+      view.dispatch({
+        changes: { from, to, insert }, selection: { anchor: at?.cursor ?? from + insert.length },
+        scrollIntoView: true, userEvent: 'input', annotations: isolateHistory.of('full'),
+      })
     },
     fix: (on) => { view.dispatch({ effects: fixed.reconfigure(fixedBy(on)) }) },
     focus: () => { view.focus() },
