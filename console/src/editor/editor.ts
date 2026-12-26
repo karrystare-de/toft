@@ -15,6 +15,7 @@ import {
 } from '@codemirror/view'
 import { type At, box as sqlBox, type Chosen, chosenNow, markWrong, type Part, partOf, send } from './box'
 import { diagrams } from './diagrams'
+import { tabs } from './cells'
 import { type Known, draws, embeds } from './embeds'
 import { exact, opening, showing, textOf } from './exact'
 import { bold, italic } from './emphasis'
@@ -24,6 +25,7 @@ import { goOn } from './lists'
 import { look, marked } from './look'
 import { preview } from './preview'
 import { sectionAt } from './sections'
+import { sheets } from './sheets'
 import { sql, writtenFor } from './sql'
 import { tick } from './ticks'
 import { untaken } from './untaken'
@@ -106,7 +108,7 @@ const leftOut = StateField.define<string | null>({
 const marks = new Compartment()
 /** What helps with Markdown. Shift+Enter is a new line and nothing more, wherever it is pressed. */
 const helpers = keymap.of([{ key: 'Enter', run: goOn, shift: insertNewline }, { key: 'Mod-.', run: tick }, { key: 'Mod-b', run: bold }, { key: 'Mod-i', run: italic }])
-const marksFor = (without: string | null) => (without === null ? [marked(), preview(), helpers] : [])
+const marksFor = (without: string | null) => (without === null ? [marked(), preview(), helpers, tabs, sheets] : [])
 /** Colours the Markdown, or not: from the change on that makes a paragraph too long, not after. */
 const colours = (doc: Text): Extension => [leftOut, marks.of(marksFor(tooLong(doc))), EditorState.transactionExtender.of(({ changes, newDoc, startState }) => {
   let much = false
@@ -119,7 +121,7 @@ const colours = (doc: Text): Extension => [leftOut, marks.of(marksFor(tooLong(do
  * back and forth, and Ctrl+K on a Mac cuts a line's end. */
 const NOT_OURS = ['Alt-u', 'Mod-u', 'Ctrl-k']
 const ours = (all: readonly KeyBinding[]) => all.filter(({ key, mac }) => !NOT_OURS.includes(key ?? mac ?? ''))
-// Tab leaves the editor, as it does any other field. Alt with an arrow to the side is the
+// Tab leaves the editor, as it does any other field, but in a table (`cells.ts`). Alt with an arrow to the side is the
 // browser's way back, so the editor doesn't take it.
 const keys = keymap.of([
   { key: 'Enter', run: insertNewline, shift: insertNewline }, // and not a letter more, but for `helpers`
@@ -157,7 +159,7 @@ export function openEditor({ box, text, name, language = 'markdown', engine = ''
         takes ? files(takes) : [], keys, look,
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), highlightSpecialChars(),
         highlightSelectionMatches(), search({ top: true }), forNobody,
-        EditorView.contentAttributes.of({ 'aria-label': name, 'aria-description': 'Tab leaves the text' }),
+        EditorView.contentAttributes.of({ 'aria-label': name, 'aria-description': language === 'sql' ? 'Tab leaves the text' : 'Tab leaves the text. In a table it goes to the next cell: there press Esc, then Tab' }),
         EditorView.updateListener.of(({ docChanged, startState, state }) => {
           if (docChanged && own) typed()
           if (chosenNow(startState) !== chosenNow(state)) chooses?.(chosenNow(state))

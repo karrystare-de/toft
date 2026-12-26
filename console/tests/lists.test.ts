@@ -1,207 +1,225 @@
-// What Enter, a tick, Ctrl+B and Ctrl+I do to a text. `¦` is the cursor, `«` and `»` what is picked.
-import { EditorSelection } from '@codemirror/state'
-import { EditorView } from '@codemirror/view'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { type Editor, openEditor } from '../src/editor/editor'
-import { linesShown, pressIn, putIn } from './hands'
+// Every page with a list has its rows on the keyboard, from the one part that does it (`rows.ts`): what
+// that does in full is in tests/rows.test.ts. A page with rows gets its line in `LISTS`.
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { shownTabs } from '../src/tabs'
+import { addresses, SAMPLES, SCREENS } from './addresses'
+import { REAL, taskOf, TASKS } from './answers'
+import { type Answers, type Asked, close, counts, later, open, row, settled, type ShownPage } from './page'
 
-let editor: Editor | undefined
-function opened(marked: string, { readOnly = false, language = 'markdown' as 'markdown' | 'sql' } = {}): EditorView {
-  const box = document.body.appendChild(document.createElement('div'))
-  const text = marked.replace(/[¦«»]/g, '')
-  editor = openEditor({ box, text, name: 'Text of Plan', language, readOnly, typed: () => undefined, untaken: () => undefined })
-  const view = EditorView.findFromDOM(box.shadowRoot?.querySelector('.cm-content') as HTMLElement) as EditorView
-  const ranges: { anchor: number; head: number }[] = []
-  let begun = 0
-  let seen = 0
-  ;[...marked].forEach((letter) => {
-    if (letter === '«') begun = seen
-    else if (letter === '¦') ranges.push({ anchor: seen, head: seen })
-    else if (letter === '»') ranges.push({ anchor: begun, head: seen })
-    else seen += letter === '\r' ? 0 : letter.length
-  })
-  view.focus()
-  if (ranges.length) view.dispatch({ selection: EditorSelection.create([ranges.map(({ anchor, head }) => EditorSelection.range(anchor, head)).at(-1) ?? EditorSelection.cursor(0)]) })
-  return view
+afterEach(close)
+
+interface List {
+  /** Its address after the level, or in Global, and what the server says there. */
+  at: string; answers: Answers
+  /** Each of its rows, however the page marks them. */
+  rows: string
+  /** Its filter's name; none: Alt+Q goes to the first row. */
+  filter?: string
+  /** The list among others on its page (`data-rows`); `under`: below another one. */
+  named?: string; under?: true
+  /** What is typed on the page as it opens. */
+  typed?: string
+  /** It has every level, each a way out of Global. */
+  levels?: true
+  /** What is said at the last row of those that do not show, or of how many do. */
+  rest?: string
+  /** What has the focus in a row: the link that opens it, when nothing else is said. */
+  on?: 'checkbox' | 'row'
 }
-/** The text with what is picked in it. */
-function now(view: EditorView): string {
-  const { from, to } = view.state.selection.main
-  const text = view.state.doc.toString()
-  return from === to ? `${text.slice(0, from)}¦${text.slice(from)}` : `${text.slice(0, from)}«${text.slice(from, to)}»${text.slice(to)}`
+const of = (path: string): Answers => SAMPLES[path]?.answers ?? {}
+const AT = '/api/levels/acme'
+const [task] = TASKS.tasks
+const tasks = { ...TASKS, tasks: ['N1', 'N2', 'N3', 'W1', 'W2'].map((id) => ({ ...task, id, due: '2026-12-01', status: id < 'O' ? 'open' : 'waiting' })) }
+const parent = taskOf('with_subtasks')
+const before = { ...REAL.promote.before, copies: ['P1', 'P2'].map((id) => ({ ...REAL.promote.before.copies[0], id: `personal:${id}` })) }
+const LISTS: Record<string, List> = {
+  Runs: { at: 'runs', answers: { [`${AT}/runs`]: { runs: [...'CBA'].map((id) => row(id)), more: true }, [`${AT}/runs/counts`]: counts(40) }, rows: 'table.runs tbody tr', filter: 'Filter runs', rest: '3 of 40 shown' },
+  Artifacts: { at: 'artifacts', answers: of('artifacts'), rows: 'table.artifacts tbody tr', filter: 'Filter artifacts', rest: '4 of 4 shown' },
+  Knowledge: { at: 'knowledge', answers: of('knowledge'), rows: '.with-aside table tbody tr', filter: 'Filter documents', rest: '3 of 0 shown' },
+  Library: { at: 'library', answers: of('library'), rows: 'table.library-files tbody tr', filter: 'Find a file', rest: '100 of 120 shown' },
+  Lakes: { at: 'lakes', answers: of('lakes'), rows: '.lake tbody tr', filter: 'Find a table or a column' },
+  Queries: { at: 'queries', answers: of('queries'), rows: 'table.queries tbody tr', filter: 'Search queries', rest: '3 of 120 shown' },
+  Pipelines: { at: 'pipelines', answers: of('pipelines'), rows: 'table.pipelines tbody tr', filter: 'Filter pipelines' },
+  'Tools, by module': { at: 'tools', answers: { [`${AT}/tools`]: REAL.tools.list }, rows: '.tool-groups section', filter: 'Find an operation' },
+  'Presets to run': { at: 'tools', answers: of('tools'), rows: '.preset-cards article', filter: 'Find an operation', named: 'presets' },
+  'Used lately': { at: 'tools', answers: { ...of('tools'), [`${AT}/tools`]: REAL.tools.list, [`${AT}/runs`]: { runs: REAL.tools.list.operations.slice(0, 3).map(({ name }, at) => row(`U${at}`, { operation: name })), more: false } }, rows: '.lately a', named: 'lately', under: true },
+  'Tools of a module': { at: 'tools?of=alone', answers: of('tools'), rows: 'table.tools tbody tr', filter: 'Find an operation', rest: '60 of 70 shown' },
+  'Tasks, as a list': { at: 'tasks?show=list', answers: { [`${AT}/tasks`]: tasks }, rows: 'table.tasks tbody tr', filter: 'Find a task', named: 'tasks', rest: '5 tasks shown.' },
+  Next: { at: 'tasks?show=list', answers: { [`${AT}/tasks`]: tasks }, rows: 'section[aria-label=Next] .next', named: 'next' },
+  'What waits on others': { at: 'tasks?show=list', answers: { [`${AT}/tasks`]: tasks }, rows: 'section[aria-label="Waiting on others"] .next', named: 'waiting', under: true },
+  Subtasks: { at: `tasks/${parent.id}`, answers: { [`${AT}/tasks/${parent.id}`]: parent }, rows: 'section[aria-label=Subtasks] .sub', named: 'subtasks' },
+  Designs: { at: 'designs', answers: of('designs'), rows: 'table.designs tbody tr', filter: 'Filter designs', rest: '6 of 90 shown' },
+  'Designs by stage': { at: 'designs?show=stages', answers: of('designs'), rows: '.design-card', filter: 'Filter designs', rest: '6 of 90 shown' },
+  Initiatives: { at: 'initiatives', answers: of('initiatives'), rows: '.initiative' },
+  'What is next in an initiative': { at: SAMPLES['initiatives/:id']?.at ?? '', answers: of('initiatives/:id'), rows: 'section[aria-label=Next] .next', named: 'next', rest: 'Show 1 done or droppedEnter' },
+  Projects: { at: 'projects', answers: of('projects'), rows: 'table.projects-list tbody tr', filter: 'Filter projects' },
+  Runtimes: { at: 'runtimes', answers: of('runtimes'), rows: 'table.runtimes-list tbody tr' },
+  Vault: { at: 'vault', answers: of('vault'), rows: '.vault-group tbody tr', filter: 'Find a profile' },
+  Storage: { at: 'storage', answers: of('storage'), rows: 'table.scopes tbody tr', filter: 'Filter scopes', rest: '100 of 121 shown' },
+  'The files of a scope': { at: 'storage/scopes/sales', answers: of('storage/scopes/:scope'), rows: 'table.files tbody tr', filter: 'Filter this folder', rest: '3 of 3 shown' },
+  Backups: { at: 'storage/backups', answers: of('storage/backups'), rows: 'table.backups tbody tr', on: 'row', rest: '50 of 60 shown' },
+  Presets: { at: 'presets', answers: of('presets'), rows: 'table.presets tbody tr' },
+  Trash: { at: 'storage/trash', answers: of('storage/trash'), rows: 'table.trash-list .trash-entry', filter: 'Filter by name or kind', on: 'row', rest: '60 of 3 shown' },
+  Sessions: { at: 'sessions', answers: { [`${AT}/sessions`]: { sessions: ['T', 'U'].map((token) => ({ token, jobs: [], expires_at: null })) } }, rows: 'table.sessions tbody tr', on: 'row' },
+  Tenants: { at: 'tenants', answers: of('tenants'), rows: 'table.tenants tbody tr' },
+  'What one wrote': { at: 'promote', answers: { [`${AT}/promote`]: REAL.promote.list }, rows: 'table.written tbody tr', filter: 'Find what you wrote', on: 'checkbox' },
+  'What was promoted before': { at: 'promote', answers: { [`${AT}/promote`]: REAL.promote.list, [`${AT}/promote/before`]: before }, rows: 'table.past tbody tr', named: 'before', under: true },
+  'What a search found': { at: 'search', typed: 'sales', answers: { ...of('search'), [`${AT}/search`]: { ...REAL.search, artifacts: ['H1', 'H2', 'H3'].map((id) => ({ ...REAL.search.artifacts[0], id })) } }, rows: '.result', filter: 'Search everything' },
+  'The operations of a search': { at: 'search', typed: 'storage', answers: of('search'), rows: '.commands a', named: 'operations', under: true },
+  'The levels, in Global': { at: '/global/search', answers: {}, rows: '.levels a', filter: 'Search every level', levels: true },
 }
-beforeEach(() => { vi.spyOn(document, 'hasFocus').mockReturnValue(true) })
-afterEach(async () => {
-  editor?.close()
-  await new Promise((ok) => { setTimeout(ok, 15) })
-  document.body.replaceChildren()
+const shown = async (list: List): Promise<ShownPage> => {
+  const page = await open(list.at.startsWith('/') ? list.at : `/l/acme/${list.at}`, list.answers, list.typed ? { text: list.typed } : undefined)
+  await vi.dynamicImportSettled()
+  await later(100)
+  return page
+}
+const now = () => document.activeElement as HTMLElement
+/** What a screen reader says of `one` besides its name. */
+const saidOf = (one: HTMLElement) => document.getElementById(one.getAttribute('aria-describedby') ?? '')?.textContent?.replace(/\s+/g, ' ').trim()
+const inRow = () => now().closest<HTMLElement>('[data-row]')
+const linkOf = (one: HTMLElement | undefined) => (one?.matches('a') ? one : one?.querySelector<HTMLElement>('a[href]'))
+const kind = () => (now().matches('a[href]') ? undefined : now().matches('[type=checkbox]') ? 'checkbox' : now().matches('[data-row]') ? 'row' : now().tagName)
+
+describe.each(Object.entries(LISTS))('%s', (_, list) => {
+  it('is walked by its rows, each known by what stays', async () => {
+    const page = await shown(list)
+    const rows = page.all(list.rows)
+    expect(rows.length, page.text).toBeGreaterThan(1)
+    const ids = rows.map((one) => one.dataset.row)
+    expect(ids.filter((id, at) => !id || ids.indexOf(id) < at)).toEqual([])
+    expect(new Set(rows.map((one) => one.closest<HTMLElement>('[data-rows]')?.dataset.rows))).toEqual(new Set([list.named]))
+    if (list.filter) {
+      page.the('main input[type=search]', list.filter).focus()
+      await page.press('ArrowDown')
+    } else if (!list.named) await page.press('Alt+Q')
+    else linkOf(rows[0])?.focus()
+    expect([inRow() === rows[0], kind()]).toEqual([true, list.on])
+    await page.press('ArrowDown')
+    expect(inRow() === rows[1]).toBe(true)
+    await page.press('End')
+    expect(inRow() === rows.at(-1)).toBe(true)
+    expect(saidOf(now())).toBe(list.rest)
+    await page.press('Home')
+    await page.press('ArrowUp')
+    if (list.filter) expect(now().getAttribute('aria-label') ?? now().title).toContain(list.filter)
+    else if (!list.under) expect(inRow() === rows[0]).toBe(true)
+  })
+  if (list.levels) return
+  if (list.filter) it('is gone into once it shows what was just typed', async () => {
+    const page = await shown(list)
+    const rows = page.all(list.rows)
+    for (const [name, answer] of Object.entries(list.answers)) {
+      if (!name.startsWith('POST')) page.answers[name] = async (asked: Asked) => {
+        await new Promise((ok) => setTimeout(ok, 200))
+        return typeof answer === 'function' ? answer(asked) : answer
+      }
+    }
+    const field = page.the('main input[type=search]', list.filter as string) as HTMLInputElement
+    field.focus()
+    field.value = 'zzz'
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    await settled()
+    const isBehind = page.all(list.rows)[0] === rows[0] // others look at once, in what they hold
+    await page.press('ArrowDown')
+    if (isBehind) expect(now()).toBe(field)
+    await later(500)
+    const under = page.all('main [data-row]').filter((one) => field.compareDocumentPosition(one) & Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(inRow()?.dataset.row).toBe(under[0]?.dataset.row)
+  })
+  if (list.on) return
+  it('has the row again after its page, and after the tab it was opened in', async () => {
+    const page = await shown(list)
+    const withLink = page.all(list.rows).map((one, at) => (linkOf(one) ? at : -1)).filter((at) => at >= 0)
+    const place = withLink[1] ?? withLink[0] ?? 0 // a file in a folder has none
+    const its = () => page.all(list.rows)[place]
+    const id = its()?.dataset.row
+    linkOf(its())?.focus()
+    const there = now().getAttribute('href')
+    await page.press('Ctrl+Enter')
+    expect([shownTabs.value.length, router()]).toEqual([2, there])
+    await page.press('Alt+PageUp')
+    await settled()
+    expect([inRow()?.dataset.row, inRow() === its()]).toEqual([id, true])
+    await page.click(now())
+    expect(router()).toBe(there)
+    await page.press('Alt+ArrowLeft')
+    await settled()
+    expect([inRow()?.dataset.row, inRow() === its()]).toEqual([id, true])
+    page.threw() // what the page of a made-up row says is no matter of its list
+  })
+})
+const router = () => `${location.pathname}${location.search}`
+
+it('the link that had the focus has it again, not the first one of its row', async () => {
+  const page = await open('/l/acme/lakes', of('lakes'))
+  await vi.dynamicImportSettled()
+  await later(100)
+  page.all('.lake [data-row] a[href*="/artifacts/"]')[1]?.focus()
+  const had = now().getAttribute('href')
+  page.answers[`${AT}/lakes`] = { ...REAL.lakes.list, lakes: [] }
+  await later(61_000)
+  expect(page.all('.lake [data-row]')).toEqual([])
+  page.answers[`${AT}/lakes`] = REAL.lakes.list
+  await later(61_000)
+  expect(now().getAttribute('href')).toBe(had)
 })
 
-describe('Enter', () => {
-  it.each([
-    ['goes on with a list', '- a¦', '- a\n- ¦'], ['with its own sign and space', '*   a¦', '*   a\n*   ¦'], ['with the next number', '1. a¦\n2. b', '1. a\n2. ¦\n2. b'],
-    ['of another kind', '9) a¦', '9) a\n10) ¦'], ['as it was written', '01. a¦', '01. a\n02. ¦'], ['with a box, not ticked', '- [x] a¦', '- [x] a\n- [ ] ¦'],
-    ['with a numbered box', '1. [ ] a¦', '1. [ ] a\n2. [ ] ¦'], ['with a quote', '> a¦', '> a\n> ¦'], ['with a quote in one', '> > a¦', '> > a\n> > ¦'], ['with one that has no space', '>a¦', '>a\n>¦'],
-    ['with a list in a quote', '> - a¦', '> - a\n> - ¦'], ['with one further in', '- a\n  - b¦', '- a\n  - b\n  - ¦'], ['by a tab', '- a\n\t- b¦', '- a\n\t- b\n\t- ¦'], ['in a callout', '> [!NOTE]¦', '> [!NOTE]\n> ¦'],
-    ['in the middle of a line', '- a¦b', '- a\n- ¦b'], ['with no space taken', '- a¦ b', '- a\n- ¦ b'], ['at the start of its words', '- ¦ab', '- \n- ¦ab'],
-    ['where words are picked', '- a«bc»d', '- a\n- ¦d'], ['over more lines', '- a«b\n- c»d', '- a\n- ¦d'],
-    ['is a line before the sign', '¦- a', '\n¦- a'], ['in the sign', '-¦ a', '-\n¦ a'], ['before the box', '- ¦[ ] a', '- \n¦[ ] a'], ['before the sign in a quote', '> ¦- a', '> \n> ¦- a'],
-    ['is a line of words', 'a¦', 'a\n¦'], ['under a heading', '# a¦', '# a\n¦'], ['of an indented line', '  a¦', '  a\n¦'], ['in the words of an item', '- a\n  b¦', '- a\n  b\n¦'],
-    ['after a rule', '* * *¦', '* * *\n¦'], ['after a sign alone', '-¦', '-\n¦'], ['after a year in a sentence', 'It was in\n2026. a¦', 'It was in\n2026. a\n¦'], ['after bold words', '**a** b¦', '**a** b\n¦'],
-    ['in a row of a table', '| a |\n|---|\n| 1 |¦', '| a |\n|---|\n| 1 |\n¦'],
-  ])('%s', (_what, before, after) => {
-    const view = opened(before)
-    expect(pressIn(view, 'Enter')).toBe(true)
-    expect(now(view)).toBe(after)
-    pressIn(view, 'Ctrl+Z')
-    expect(view.state.doc.toString()).toBe(before.replace(/[¦«»]/g, ''))
-  })
-  it.each([
-    ['a list', ['- a\n- ¦', '- a\n¦', '- a\n\n¦']], ['a checklist', ['- [ ] a\n- [ ] ¦', '- [ ] a\n¦']], ['a quote', ['> a\n> ¦', '> a\n¦']],
-    ['a list in a list, a level at a time', ['1. a\n   - b\n   - ¦', '1. a\n   - b\n2. ¦', '1. a\n   - b\n¦']],
-    ['a list in a checklist', ['- [x] a\n  - b\n  - ¦\n- [ ] c', '- [x] a\n  - b\n- [ ] ¦\n- [ ] c']],
-    ['a list in a quote', ['> - a\n> - ¦', '> - a\n> ¦', '> - a\n¦']], ['a quote in a quote', ['> > a\n> > ¦', '> > a\n> ¦', '> > a\n¦']], ['a quote with no space', ['>a\n>¦', '>a\n¦']],
-    ['one with a paragraph in it', ['- a\n\n  b\n  - c\n  - ¦', '- a\n\n  b\n  - c\n- ¦']],
-  ])('ends %s on an empty line', (_what, [before = '', ...steps]) => {
-    const view = opened(before)
-    for (const after of steps) {
-      pressIn(view, 'Enter')
-      expect(now(view)).toBe(after)
-    }
-  })
-  it.each([
-    ['keeps the indent', '```py\nif a:\n    b¦\n```', '```py\nif a:\n    b\n    ¦\n```'], ['makes no list', '```\n- a¦\n```', '```\n- a\n¦\n```'], ['stays in the quote', '> ```\n>   a¦', '> ```\n>   a\n>   ¦'],
-    ['after the fence', '```sql¦\n```', '```sql\n¦\n```'], ['of one in a list', '- ```sql¦', '- ```sql\n  ¦'], ['that is indented', '    a¦', '    a\n    ¦'], ['before the indent', '```\n  ¦  a\n```', '```\n  \n¦  a\n```'],
-  ])('in code %s', (_what, before, after) => {
-    const view = opened(before)
-    pressIn(view, 'Enter')
-    expect(now(view)).toBe(after)
-  })
-  it('with Shift is a new line and not a letter more, everywhere', () => {
-    for (const before of ['- a¦', '> a¦', '1. [ ] a¦', '```\n  a¦\n```', 'a¦']) {
-      const view = opened(before)
-      expect(pressIn(view, 'Shift+Enter')).toBe(true)
-      expect(now(view)).toBe(before.replace('¦', '\n¦'))
-      editor?.close()
-    }
-  })
-  it('is a new line and not a letter more in SQL, in a read-only text nothing, and in one that is too long a new line', () => {
-    const sql = opened('- a¦', { language: 'sql' })
-    pressIn(sql, 'Enter')
-    expect(now(sql)).toBe('- a\n¦')
-    editor?.close()
-    const fixed = opened('- a¦', { readOnly: true })
-    for (const key of ['Enter', 'Shift+Enter', 'Ctrl+B', 'Ctrl+I', 'Ctrl+.']) pressIn(fixed, key)
-    expect(now(fixed)).toBe('- a¦')
-    editor?.close()
-    const long = opened(`- ${'a '.repeat(60_000)}¦`)
-    expect(editor?.leftOut()).toMatch(/very long/)
-    pressIn(long, 'Enter')
-    expect(long.state.doc.lineAt(long.state.selection.main.head).text).toBe('')
-  })
-  it('keeps the line ends of its text', () => {
-    const view = opened('- a\r\n- b¦\r\n')
-    pressIn(view, 'Enter')
-    expect(editor?.text()).toBe('- a\r\n- b\r\n- \r\n')
-  })
-  it('that a word is being made with is the input method’s', async () => {
-    const view = opened('- a¦')
-    view.contentDOM.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
-    await putIn(view, 'b')
-    for (const keys of ['Enter', 'Ctrl+B', 'Tab', 'Space']) expect(pressIn(view, keys)).toBe(false)
-    expect(now(view)).toBe('- ab¦')
-  })
-})
+const manyTasks = (many: number, status: string) => ({ [`${AT}/tasks`]: { ...TASKS, tasks: Array.from({ length: many }, (_, at) => ({ ...task, id: `T${1000 + at}`, due: '2026-12-01', status })) } })
+const [lake] = REAL.lakes.list.lakes
+const wide = { ...REAL.lakes.list, lakes: [{ ...lake, tables: Array.from({ length: 60 }, (_, at) => ({ table: `sales.t${100 + at}`, artifact_id: `T${at}` })) }] }
+/** The lists that begin with some of what they hold, where that is no matter of the server: what shows
+ * the others, in the list of which name. */
+const LONGER: [list: string, at: string, answers: Answers, more: string, rows: string][] = [
+  ['the library', 'library', of('library'), 'More files', 'table.library-files tbody tr'],
+  ['the scopes', 'storage', of('storage'), 'More scopes', 'table.scopes tbody tr'],
+  ['a lake', 'lakes', { ...of('lakes'), [`${AT}/lakes`]: wide }, 'More tables', '.lake tbody tr'],
+  ['the tasks', 'tasks?show=list', manyTasks(205, 'open'), 'Show more', 'table.tasks tbody tr'],
+  ['Next', 'tasks', manyTasks(12, 'open'), 'Show 4 more', '[data-rows=next] [data-row]'],
+  ['what waits', 'tasks', manyTasks(12, 'waiting'), 'Show 4 more', '[data-rows=waiting] [data-row]'],
+]
+it.each(LONGER)('back in %s has the row again that showed once more were asked for', async (_, at, answers, more, rows) => {
+  const page = await open(`/l/acme/${at}`, answers)
+  await vi.dynamicImportSettled()
+  await later(100)
+  const first = page.all(rows).length
+  await page.click(page.button(more))
+  const last = page.all(rows).at(-1)
+  expect(page.all(rows).length).toBeGreaterThan(first)
+  linkOf(last)?.focus()
+  await page.click(now())
+  expect(page.all(rows)).toEqual([])
+  await page.press('Alt+ArrowLeft')
+  await settled()
+  expect(inRow()?.dataset.row).toBe(last?.dataset.row)
+  page.threw()
+}, 20_000) // 205 rows
 
-describe('a tick', () => {
-  it.each([
-    ['is set', '- [ ] a¦ b', '- [x] a¦ b'], ['is taken off', '- [X] a¦', '- [ ] a¦'], ['in a quote, by a number, in a list', '> 1. - [ ] a¦', '> 1. - [x] a¦'], ['with the cursor in the box', '- [ ¦] a', '- [x¦] a'],
-    ['sets all when one is open', '«- [x] a\nb\n- [ ] c»', '«- [x] a\nb\n- [x] c»'], ['and takes all off when none is', '«- [x] a\n  - [x] c»', '«- [ ] a\n  - [ ] c»'],
-    ['is not of the line that what is picked ends before', '«- [ ] a\n»- [ ] b', '«- [x] a\n»- [ ] b'],
-    ['changes nothing where there is no box', '- a¦', '- a¦'], ['nor in code', '```\n- [ ] a¦\n```', '```\n- [ ] a¦\n```'], ['nor in the middle of a line', 'a - [ ] b¦', 'a - [ ] b¦'],
-  ])('%s', (_what, before, after) => {
-    const view = opened(before)
-    pressIn(view, 'Ctrl+.')
-    expect(now(view)).toBe(after)
-    if (before === after) return
-    pressIn(view, 'Ctrl+Z')
-    expect(now(view).replace(/[¦«»]/g, '')).toBe(before.replace(/[¦«»]/g, ''))
-  })
-  it('by a click changes that line alone, one step each, and leaves the cursor', () => {
-    const view = opened('- [ ] a\n- [x] b\n1. [ ] c\n\nd¦')
-    const boxes = () => [...view.contentDOM.querySelectorAll<HTMLInputElement>('.cm-tick')]
-    expect(boxes().map((box) => [box.checked, box.getAttribute('aria-label'), box.tabIndex])).toEqual([[false, 'a', -1], [true, 'b', -1], [false, 'c', -1]])
-    boxes()[0]?.click()
-    boxes()[1]?.click()
-    expect([now(view), boxes().map(({ checked }) => checked)]).toEqual(['- [x] a\n- [ ] b\n1. [ ] c\n\nd¦', [true, false, false]])
-    pressIn(view, 'Ctrl+Z')
-    expect(now(view)).toBe('- [x] a\n- [x] b\n1. [ ] c\n\nd¦')
-    pressIn(view, 'Ctrl+Z')
-    expect(now(view)).toBe('- [ ] a\n- [x] b\n1. [ ] c\n\nd¦')
-  })
-  it('can’t be set in a text that is read-only, also in one that comes to be', () => {
-    const view = opened('- [ ] a\n\nb¦')
-    const box = () => view.contentDOM.querySelector<HTMLInputElement>('.cm-tick')
-    editor?.fix(true)
-    expect(box()?.disabled).toBe(true)
-    box()?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-    expect(now(view)).toBe('- [ ] a\n\nb¦')
-    editor?.fix(false)
-    expect(box()?.disabled).toBe(false)
-  })
-})
-
-describe('Ctrl+B', () => {
-  it.each([
-    ['makes the picked words bold', 'a «b c» d', 'a **«b c»** d'], ['not the space around them', 'a« b c »d', 'a **«b c»** d'], ['each line’s', '- «a\n\n## b»c', '- **«a**\n\n## **b»**c'],
-    ['takes in what is bold in it', '«a **b** c»', '**«a b c»**'], ['and what goes on after it', '«a **b» c**', '**«a b» c**'], ['a word that is in part', '**ab**«cd»', '**ab«cd»**'],
-    ['with the word that the cursor is in', 'a b¦c d', 'a **b¦c** d'], ['with nothing: for what is typed next', 'a ¦', 'a **¦**'], ['at the end of a word too', 'ab¦', 'ab**¦**'],
-    ['around a word of code', 'a `b«c»` d', 'a **`b«c»`** d'], ['around a [[link]]', 'a [[b «c»]] d', 'a **[[b «c»]]** d'], ['in the words of a link', '[a «b»](http://c) d', '[a **«b»**](http://c) d'], ['around the address of one', '[a](http://«b»)', '**[a](http://«b»)**'],
-    ['with what is in italics', '«a *b» c* d', '**«a *b» c*** d'], ['each cell of a row', '| «a | b» |\n|---|---|', '| **«a** | **b»** |\n|---|---|'],
-  ])('%s', (_what, before, after) => {
-    const view = opened(before)
-    pressIn(view, 'Ctrl+B')
-    expect(now(view)).toBe(after)
-    pressIn(view, 'Ctrl+Z')
-    expect(view.state.doc.toString()).toBe(before.replace(/[¦«»]/g, ''))
-  })
-  it.each([
-    ['takes it off again', 'a **«b c»** d', 'a «b c» d'], ['with its signs picked', 'a «**b c**» d', 'a «b c» d'], ['the other way it is written', '__«a»__', '«a»'], ['of the word that the cursor is in', '**a b¦c**', '**a** b¦c'],
-    ['of the words that are picked', '**a «b» c**', '**a** «b» **c**'], ['of all lines', '«**a**\n- **b**»', '«a\n- b»'], ['with nothing between', 'a **¦**', 'a ¦'], ['of what is bold and in italics', '***«a»***', '*«a»*'],
-    ['of a link in it, whole', '**a [b «c»](http://d) e**', '**a** [b «c»](http://d) **e**'],
-  ])('%s', (_what, before, after) => {
-    const view = opened(before)
-    pressIn(view, 'Ctrl+B')
-    expect(now(view)).toBe(after)
-  })
-  it('ends what is bold when the cursor stands at its end, and changes no letter then', () => {
-    const view = opened('a ¦')
-    pressIn(view, 'Ctrl+B')
-    view.dispatch({ changes: { from: 4, insert: 'bc' }, selection: { anchor: 6 } })
-    pressIn(view, 'Ctrl+B')
-    expect(now(view)).toBe('a **bc**¦')
-  })
-  it('writes nothing in code, nor where only space is picked', () => {
-    for (const text of ['```\na «b» c\n```', '    a¦b', 'a« »b', '| a |\n|«---»|\n']) {
-      const view = opened(text)
-      pressIn(view, 'Ctrl+B')
-      expect(now(view)).toBe(text)
-      editor?.close()
-    }
-  })
-})
-it.each([
-  ['a «b» c', 'a *«b»* c'], ['a *«b»* c', 'a «b» c'], ['_«b»_', '«b»'], ['**«b»**', '***«b»***'], ['***«b»***', '**«b»**'], ['a ¦', 'a *¦*'], ['a *¦*', 'a ¦'], ['*a¦*', '*a*¦'], ['**a b**« c»', '**a b** *«c»*'], ['*a **«b»** c*', '*a* **«b»** *c*'],
-])('Ctrl+I in %s makes it %s', (before, after) => {
-  const view = opened(before)
-  pressIn(view, 'Ctrl+I')
-  expect(now(view)).toBe(after)
-})
-it('what Ctrl+B and Ctrl+I write shows as they mean it', () => {
-  const view = opened('- one «two» three\n¦')
-  view.dispatch({ selection: { anchor: 6, head: 9 } })
-  pressIn(view, 'Ctrl+B')
-  pressIn(view, 'Ctrl+I')
-  view.dispatch({ selection: { anchor: view.state.doc.length } })
-  expect([view.state.doc.toString(), linesShown(view)[0]]).toEqual(['- one ***two*** three\n', '- one two three'])
+/** The filters that no row stands under: of a picture, of what opens nothing, and of a sample that holds
+ * nothing (its lists are above). */
+const NO_ROWS = ['graph', 'lakes/:name', 'promote']
+/** The tables of a page beside its list, or without one: nobody walks through sizes. */
+const NO_LIST = ['storage/usage']
+/** Where the things that a page lists have their pages, as in `runs` and `runs/:runId`: what the page's
+ * data holds is linked there, whatever the page looks like and whether or not it marks its rows. */
+const ELSE: Record<string, string> = {
+  knowledge: 'documents/', designs: 'design/', storage: 'storage/scopes/', tools: 'commands/',
+  documents: '', design: '', daily: '', // no lists: the one that was open last, and a day
+}
+const pages = SCREENS.flatMap((screen) => screen.pages ?? [])
+const beginOf = (path: string) => ELSE[path] ?? (pages.some((one) => one.path.startsWith(`${path}/:`)) ? `${path}/` : '')
+it.each(addresses)('what a page lists is walked, and its filter leads there: $address', async ({ path, address, typed, answers }) => {
+  const page = await open(address, answers, typed)
+  await vi.dynamicImportSettled()
+  await later(100)
+  const begin = path === 'global' || path.startsWith('global/') ? '/l/' : beginOf(path) && `/l/acme/${beginOf(path)}`
+  const things = (rows: string) => new Set(page.all(`main ${rows}`).map((one) => one.getAttribute('href') ?? '').filter((to) => begin && to.startsWith(begin)))
+  expect(things('[data-row] a[href], a[data-row]')).toEqual(things('a[href]'))
+  if (begin) expect(things('a[href]').size, `nothing of ${begin}`).toBeGreaterThan(0)
+  if (!path.includes(':') && !NO_LIST.includes(path)) expect(page.all('main tbody tr:not([data-row])').map((one) => one.textContent)).toEqual([])
+  const [filter] = page.all('main input[type=search]')
+  if (!filter) return
+  filter.focus()
+  await page.press('ArrowDown')
+  expect(!!inRow()).toBe(!NO_ROWS.includes(path))
 })
