@@ -55,7 +55,9 @@ class Daily(StrEnum):
     OPEN = "open"
     OVERDUE = "overdue"
     CREATED = "created"
-    CHANGED = "changed"
+    CHANGED = "changed"  # how many documents: one, however often it was saved on the day
+    CHANGED_BY_WEEK = "changed_by_week"  # each on the first day of a week that it was changed on
+    CHANGED_BY_MONTH = "changed_by_month"  # and of a month: added up, their weeks and months
     MEETING_SECONDS = "meeting_seconds"  # up to now
     BLOCK_SECONDS = "block_seconds"  # of time blocks, up to now
     LAKE_SIZE = "lake_size"  # bytes, as the day ended

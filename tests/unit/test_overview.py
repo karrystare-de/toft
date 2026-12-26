@@ -133,7 +133,9 @@ def test_it_counts_what_each_level_holds(levels):
     assert set(numbers(told["globex"]).values()) == {0} and told["globex"]["last_active"] is None
     (nothing,) = trend(found.report, "globex")
     assert {n for name, n in numbers(nothing).items() if name != "runs"} == {0}
-    assert set(held) == {str(one) for one in Held} and set(numbers(today)) == {*map(str, Daily)}
+    by_itself = {Daily.CHANGED_BY_WEEK, Daily.CHANGED_BY_MONTH}  # `changed`, by week and by month
+    assert set(held) == {str(one) for one in Held}
+    assert set(numbers(today)) == {*map(str, set(Daily) - by_itself)}
 
 
 def test_what_takes_long_is_left_out_until_it_is_asked_for(levels):

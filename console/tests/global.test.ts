@@ -176,7 +176,8 @@ describe('Global', () => {
   it('counts documents, and tells the size of the lakes and how it changed', async () => {
     const page = await show('/global?show=documents')
     expect(trend(page, 'acme')['Created']?.slice(-3)).toEqual(['20', '0', '20'])
-    expect(page.text).toContain('Changed counts documents, not saves.')
+    expect(trend(page, 'acme')['Changed']?.slice(-3)).toEqual(['1', '0', '']) // two weeks' may be one document
+    expect(page.text).toContain('Changed counts documents, not saves: one that was changed in two weeks is in both, so they are not added up.')
     close()
     const lakes = await show('/global?show=lakes')
     expect(trend(lakes, 'acme')).toEqual({

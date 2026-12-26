@@ -55,7 +55,8 @@ class Overview(TenantCommand):
     Numbers, days and lengths of time alone: nothing of a tenant's is named. `levels` is what each
     holds now; `trends` is what was done in each week, and how it was as the week ended, for the
     weeks the level was there in: `job_seconds` is how long the runs in a runtime took, `changed`
-    counts documents and not saves, `meeting_seconds` and `block_seconds` are the hours in meetings
+    counts documents and not saves (one that was changed on five days of a week is one of that week),
+    `meeting_seconds` and `block_seconds` are the hours in meetings
     and in time blocks up to now, and what was open and overdue in a week gone by is worked out from
     what the tasks say now. A level that can't be read is told in `unread`, and what is not known of
     it is null (`-`), never 0."""

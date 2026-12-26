@@ -52,6 +52,24 @@ def test_what_was_done_is_added_and_how_it_stood_is_the_last_day_s():
     }  # fmt: skip
 
 
+def test_what_a_week_counts_by_itself_is_not_the_sum_of_its_days():
+    """A document that was changed on each day of a week is one, and goes by the same name."""
+    span = Span(date(2026, 11, 1), SATURDAY)
+    daily = {
+        "changed": [1] * len(span),
+        "changed_by_week": [int(day.weekday() == 0) for day in span.days],
+        "changed_by_month": [int(day.day == 1) for day in span.days],
+    }
+    assert set(map(str, by_begins("month", daily, span).values())) == {"{'changed': 1}"}
+    assert by_begins("day", daily, span)["2026-12-16"] == {"changed": 1}
+    span = span_of(("week",), SATURDAY)
+    daily = {
+        name: days[-len(span) :] + [0] * (len(span) - len(days)) for name, days in daily.items()
+    }
+    daily["changed_by_week"] = [int(day.weekday() == 0) for day in span.days]
+    assert all(line == {"changed": 1} for line in by_begins("week", daily, span).values())
+
+
 def test_a_day_that_is_not_known_leaves_what_it_is_part_of_unknown():
     span = Span(date(2026, 11, 1), SATURDAY)
     days: list[int | None] = [1] * len(span)

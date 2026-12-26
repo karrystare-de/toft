@@ -235,7 +235,8 @@ text of an error. The report has:
 - **`trends`:** a line for each of the last nine weeks (`--by day`: fifteen days; `--by month`: last month
   and this one) that the level was there in. What was done is added up: `runs`, `failed`, `job_seconds`
   (the time that runs in a runtime took), tasks `done`, documents `created` and `changed` (documents, not
-  saves), and the hours up to now in meetings and in time blocks (`meeting_seconds`, `block_seconds`). How
+  saves: one that was changed on five days of a week is one of that week, and is one of the next again when
+  it is changed then), and the hours up to now in meetings and in time blocks (`meeting_seconds`, `block_seconds`). How
   it stood is as the week ended: tasks `open` and `overdue`.
 - With **`--sizes`**: what the level's files take (`bytes`, `size`), how much of that the lakes' folders
   are (`lake_bytes`), and by week `lake_size` and `lake_growth`: the bytes of the tables' versions of then,

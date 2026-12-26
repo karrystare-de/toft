@@ -58,6 +58,8 @@ interface Row {
   as?: 'hours' | 'size'
   /** It is how things were as the time ended, so of several it is the last. */
   ends?: true
+  /** One thing may be in several of them, so they are not added up. */
+  apart?: true
   /** More than none is marked. */
   bad?: true
   /** What a bar says of it. */
@@ -73,6 +75,8 @@ export interface Measure {
   /** What the tallest bar is. */
   most: (n: number) => string
   note: string
+  /** How the note goes on, by day or by week. */
+  noteBy?: (by: 'day' | 'week') => string
   /** What `?` is, when it is more than what can't be read. */
   unknown?: string
 }
@@ -114,10 +118,11 @@ export const MEASURES: readonly Measure[] = [
   },
   {
     value: 'documents', label: 'Documents', legend: [['solid', 'created'], ['hatched', 'changed']], parts: (one) => [one.created, one.changed],
-    most: (n) => `${number(n)} ${n === 1 ? 'document' : 'documents'}`, note: 'Changed counts documents, not saves.',
+    most: (n) => `${number(n)} ${n === 1 ? 'document' : 'documents'}`, note: 'Changed counts documents, not saves:',
+    noteBy: (by) => `one that was changed ${by === 'day' ? 'on two days is on' : 'in two weeks is in'} both, so they are not added up.`,
     rows: [
       { of: 'created', name: 'Created', say: (told) => `${told} created` },
-      { of: 'changed', name: 'Changed', say: (told) => `${told} changed` },
+      { of: 'changed', name: 'Changed', apart: true, say: (told) => `${told} changed` },
     ],
   },
   {
@@ -204,7 +209,7 @@ export function drawn(numbers: Numbers, measure: Measure, by: 'day' | 'week'): D
         return {
           name: row.unit.name ? `${row.name}, ${row.unit.name}` : row.name,
           cells: there.map(({ head, one }) => ({ said: one ? said(one[row.of], row.unit) : NOT_THERE, bad: !!row.bad && !!one?.[row.of], weekend: head.weekend })),
-          all: `${said(all, row.unit)}${row.ends && typeof all === 'number' ? ' now' : ''}`,
+          all: row.apart ? '' : `${said(all, row.unit)}${row.ends && typeof all === 'number' ? ' now' : ''}`,
         }
       }),
     }
@@ -224,7 +229,7 @@ export function drawn(numbers: Numbers, measure: Measure, by: 'day' | 'week'): D
     heads, levels,
     scale: most ? `Same scale for every level: the tallest bar is ${measure.most(most)}.` : '',
     notes: [
-      measure.note,
+      measure.note, ...(measure.noteBy ? [measure.noteBy(by)] : []),
       ...(by === 'day' && heads.length > 1 ? [`The last ${heads.length} days.`] : []),
       ...(cells.has(NOT_THERE) ? ['“–” is before a level was made, or after it was archived.'] : []),
       ...(cells.has(UNKNOWN) ? [measure.unknown ?? '“?” is what can’t be read now.'] : []),

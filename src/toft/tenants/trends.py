@@ -14,6 +14,12 @@ By = Literal["week", "day", "month"]
 WEEKS, DAYS, MONTHS = 9, 15, 2  # how many there are of each, the one that goes on with them
 # how it was as a day ended: a week ends as its last day did. Of all others the days are added
 _AS_IT_ENDED = {Daily.OPEN, Daily.OVERDUE, Daily.LAKE_SIZE}
+# what is not the sum of its days: a document that was changed on five days of a week is one of that
+# week. It is told by a number of its own, and goes by the same name
+_ITS_OWN: Mapping[str, Mapping[By, Daily]] = {
+    Daily.CHANGED: {"week": Daily.CHANGED_BY_WEEK, "month": Daily.CHANGED_BY_MONTH},
+}
+_NOT_BY_NAME = {own for each in _ITS_OWN.values() for own in each.values()}
 # what may be on a day before the level was made, as the entries of an imported calendar
 _BEFORE_IT_TOO = {Daily.MEETING_SECONDS, Daily.BLOCK_SECONDS}
 
@@ -66,8 +72,13 @@ def trends(
             if days:
                 all_days = range(first, last + 1)
                 told = {
-                    name: _put_together(name, numbers, all_days if name in _BEFORE_IT_TOO else days)
-                    for name, numbers in daily.items()
+                    name: _put_together(
+                        name,
+                        daily[_ITS_OWN.get(name, {}).get(one, name)],
+                        all_days if name in _BEFORE_IT_TOO else days,
+                    )
+                    for name in daily
+                    if name not in _NOT_BY_NAME
                 }
                 lines.append({"level": level, "by": one, "begins": begin.isoformat(), **told})
     return lines
