@@ -60,7 +60,7 @@ def seen(asked: Action) -> Report:
 
 def tick(asked: Action) -> Report:
     """Tick a line of the plan. The page says how it had the line, and which task a tick closes."""
-    if set(asked.given) != set(TICK):
+    if set(asked.given) != set(TICK) or asked.given["closes"] is None:  # an empty text: none
         raise invalid("a tick says its line as the page has it", "Reload the page.")
     return asked.do("day.tick", from_cli=False, **asked.given)
 

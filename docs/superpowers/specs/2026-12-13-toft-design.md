@@ -9853,8 +9853,9 @@ starts that time again *(owner, ticket 56)*.
   - **A tick in the plan** marks the task that the line links to done, in one change with one Undo: both,
     or neither. It closes no other task than the one that the page showed: the page sends the line as it
     was and the task's id, and a line or a link that changed meanwhile ticks nothing and says so. A line
-    that links to two tasks, to one of Personal's or to one whose state is not known ticks the line
-    alone, and says that. A line that is ticked already is taken back by its Undo, or in the log.
+    that links to two tasks, or to one of Personal's, is ticked alone, and says so. One whose task's
+    state is not known can't be ticked here. A line that is ticked already is taken back by its Undo, or
+    in the log.
   - **A task that repeats** goes to its next day, as anywhere, and its line in the plan stays ticked.
   - **Failures** are those of the last three days, always: also one that was run again well since, which
     says so. After a longer time away they go back to the last visit, and the card says since when. Those

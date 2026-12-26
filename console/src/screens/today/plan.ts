@@ -21,10 +21,12 @@ export const lineOf = (plan: readonly PlanLine[], task: string): PlanLine | unde
   plan.find((line) => !line.ticked && line.closes === task && line.says.every(({ text, to }) => to?.id === task || !text.trim()))
 
 const isOver = ({ status }: { status: string }) => status === 'done' || status === 'dropped'
+/** Why the line can't be ticked now: what the tick would mark done is not known. */
+export const unknown = ({ ticked, tasks }: PlanLine): string | null =>
+  (tasks === null && !ticked ? 'What its task is at is not known now, so it can’t be ticked here.' : null)
 /** Why a tick of the line leaves the tasks that it links to as they are; '' when it leaves none open. */
 export function alone({ ticked, closes, more, tasks }: PlanLine): string {
-  if (ticked || closes) return ''
-  if (tasks === null) return 'What its tasks are at is not known now: the tick is for the line alone.'
+  if (ticked || closes || tasks === null) return ''
   const open = tasks.filter((task) => !isOver(task))
   if (!open.length) return ''
   if (tasks.length > 1) return `It links to ${tasks.length} tasks: the tick is for the line alone.`

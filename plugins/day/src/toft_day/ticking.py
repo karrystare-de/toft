@@ -149,14 +149,18 @@ class Tick(DayHandler):
         return list(found)
 
     def close(self, task: str, line_run: str | None) -> Any:
-        """Mark the task done. When it can't be, the line has its box back."""
+        """Mark the task done. When it can't be, the line has its box back, or it is told that
+        the line stays ticked: somebody wrote in it meanwhile."""
         try:
             return self.context.dispatch("work.set_status", status="done", tasks=[task])
         except HandlerError as exc:
-            if line_run is not None:
-                self.context.dispatch("docs.undo", run_id=line_run)
-            message = f"nothing was ticked: {exc.message}"
-            raise HandlerError(exc.category, exc.code, message, exc.hint) from exc
+            is_back = line_run is None or (
+                self.context.dispatch("docs.undo", check=False, run_id=line_run).ok
+            )
+            said = (
+                "nothing was ticked" if is_back else "the line is ticked, and its task is not done"
+            )
+            raise HandlerError(exc.category, exc.code, f"{said}: {exc.message}", exc.hint) from exc
 
 
 def _task_changed() -> HandlerError:

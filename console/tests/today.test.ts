@@ -31,7 +31,7 @@ function served(more: Answers = {}): Answers {
     ...Object.fromEntries((Object.keys(day) as Part[]).map((part) => [`${AT}/today/${part}`, () => day[part]])),
     [`POST ${AT}/today/visit`]: {},
     [`POST ${AT}/today/tick`]: ({ body }: Asked) => {
-      const { line, key, closes } = body as { line: number; key: string; closes: string | null }
+      const { line, key, closes } = body as { line: number; key: string; closes: string }
       const its = day.log.log.plan.find((one) => one.line === line && one.key === key)
       if (!its) return refused(409, 'LINE_CHANGED', REAL.today.changed.error.message, REAL.today.changed.error.hint ?? '')
       const before = copy(day)
@@ -277,17 +277,22 @@ describe('a tick', () => {
     expect(posted(again, '/today/tick')).toHaveLength(1)
     expect(posted(again, '/tasks/status')).toEqual([])
   })
-  it('of a line that links to two tasks, or whose tasks are not known, is for the line alone, and says so', async () => {
-    nth(day.log.log.plan, 3).tasks = null
+  it('of a line that links to two tasks is for the line alone, and says so', async () => {
     const page = await show()
-    const [, two, coffee, unknown] = rows(page, LOG)
+    const [, two, coffee] = rows(page, LOG)
     expect(two).toContain('It links to 2 tasks: the tick is for the line alone.')
     expect(coffee).not.toContain('alone')
-    expect(unknown).toContain('What its tasks are at is not known now')
     await page.click(boxOf(page, 'Tick it: Send the figures, then Later'))
-    expect(posted(page, '/today/tick')).toEqual([expect.objectContaining({ closes: null })])
+    expect(posted(page, '/today/tick')).toEqual([expect.objectContaining({ closes: '' })] /* none: a null would be "not said" */)
     expect(rows(page, TASKS)).toHaveLength(4)
     expect(page.text).toContain('Ticked “Send the figures, then Later” in the plan (day.tick).')
+  })
+  it('of a line whose task is not known now can’t be made here, and says why', async () => {
+    Object.assign(nth(day.log.log.plan), { tasks: null, closes: null })
+    const page = await show()
+    expect(rows(page, LOG)[0]).toContain('What its task is at is not known now, so it can’t be ticked here.')
+    const box = nth(page.all('[data-rows=plan] input')) as HTMLInputElement
+    expect(box.disabled).toBe(true)
   })
   it('of a line that was changed meanwhile ticks nothing, and shows the plan as it is', async () => {
     const page = await show()
