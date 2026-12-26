@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from toft.core.redact import Scrubber
 from toft.core.search import has_words, wanted_words
 from toft.core.tenant import TenantContext
 from toft.dispatch import RunLog
@@ -154,9 +155,6 @@ def test_a_position_past_the_end_finds_nothing_and_is_no_error(s, running_job):
 # -- a long log ---------------------------------------------------------------------------------
 
 
-OVER = -1.0  # a time that is over at once: a clock may stand still for some milliseconds
-
-
 @pytest.fixture(params=["whole", "in small parts", "a part at a time"])
 def in_parts(request, monkeypatch) -> None:
     """How much is looked through at once, and in one answer: neither may change what is found."""
@@ -166,7 +164,7 @@ def in_parts(request, monkeypatch) -> None:
         monkeypatch.setattr(log_finding, "MOST", 1024)
         monkeypatch.setattr(log_finding, "REST", 40)
     if request.param == "a part at a time":
-        monkeypatch.setattr(log_finding, "TAKES_S", OVER)
+        monkeypatch.setattr(log_finding, "AT_ONCE", 1)
 
 
 def searched(log: bytes, text: str, *, back: bool = False) -> list[int]:
@@ -219,6 +217,26 @@ def test_one_very_long_line_is_looked_through_in_stretches_and_none_is_cut(s, ru
         assert any(hit["at"] - 7 <= at < hit["end"] for hit in found), at
 
 
+@pytest.mark.parametrize("letter", ["ộ", "."])
+def test_next_and_previous_find_the_same_in_a_long_line(monkeypatch, letter):
+    """Whether a word that stands a while behind a stretch belongs to it is told in one way,
+    however far the look got: also where a letter takes three bytes, and where a mark is shorter
+    than the secret it stands for."""
+    monkeypatch.setattr(log_finding, "LONG", 256)
+    monkeypatch.setattr(log_finding, "REST", 64)
+    for size in (600, 2000):  # bytes looked through at once: one stretch, or some
+        monkeypatch.setattr(log_finding, "FIRST", size)
+        for gap in range(0, 90, 3):
+            secret = f" PGPASSWORD={MARKER} " if gap % 2 else " "
+            line = f"alpha{letter * 90}".encode()[:250].ljust(250, b".")
+            log = line + secret.encode() + b"." * gap + b"beta" + b"." * 900 + b"\n"
+            held = Held(lambda start, stop, log=log: log[start:stop], len(log))
+            search = log_finding._Search(held, wanted_words("alpha beta"))
+            on, back = search.on_from(0)[0], search.back_from(len(log))[0]
+            assert on == back, (size, gap)
+            assert (on is not None) == (len(line + secret.encode()) + gap + 4 <= 256 + 64), gap
+
+
 @pytest.mark.usefixtures("in_parts")
 @pytest.mark.parametrize("before", range(3))
 def test_a_stretch_begins_with_a_whole_letter(s, running_job, before):
@@ -255,8 +273,8 @@ def test_a_log_of_200_mb_is_looked_through_in_parts_that_can_be_stopped(s, runni
     assert longest < 3.0, f"one of {asked} answers took {longest:.2f} s"
 
 
-def test_an_answer_says_how_far_it_got_once_its_time_is_over(s, running_job, monkeypatch):
-    monkeypatch.setattr(log_finding, "TAKES_S", OVER)
+def test_an_answer_says_how_far_it_got_once_it_looked_through_enough(s, running_job, monkeypatch):
+    monkeypatch.setattr(log_finding, "AT_ONCE", 1)
     monkeypatch.setattr(log_finding, "FIRST", 256)
     write(running_job, "needle\n" + "row\n" * 1000 + "needle\n")
     on = look(s, running_job.run_id, "needle", after=7)
@@ -307,6 +325,42 @@ def test_a_secret_that_begins_just_before_a_part_does_not_show_by_its_pieces(s, 
         inside = len(lead) + len("PGPASSWORD=hunter")
         said = look(s, running_job.run_id, "marker", after=inside)
         assert said["found"] is None, shift
+
+
+@pytest.mark.usefixtures("in_parts")
+def test_no_answer_tells_one_secret_from_another(s, running_job):
+    """Neither what is found, nor how far the look got: for the letters of the one and the other,
+    in two logs that differ in nothing else."""
+    one, other = "Qz7Kp2mV9xRbW4tY", "Lw3Nd8sJ5cGh1fUe"
+    lines = "".join(f"row {i} of PGPASSWORD=SECRET ok\n" for i in range(300))
+    said = []
+    for secret in (one, other):
+        write(running_job, lines.replace("SECRET", secret))
+        found = []
+        for text in (*pieces(one), *pieces(other), "ok nowhere", "password ok"):
+            for way in ({"after": 0}, {"before": 1 << 40}, {"after": 3000}):
+                found.append((text, way, look(s, running_job.run_id, text, **way)))
+        said.append(found)
+    assert said[0] == said[1]
+
+
+def test_little_is_scrubbed_for_a_word_that_stands_in_a_secret(monkeypatch):
+    """So that the time of an answer tells next to nothing of one: 8 KB on both sides of it."""
+    scrubbed = []
+
+    class Counted(Scrubber):
+        def scrub_parts(self, text, cuts):
+            scrubbed.append(len(text))
+            return super().scrub_parts(text, cuts)
+
+    monkeypatch.setattr(log_finding, "Scrubber", Counted)
+    line = "2026-12-22 INFO loaded a row of sales.orders\n"
+    log = line * 20_000 + f"PGPASSWORD={MARKER}\n" + line * 20_000
+    assert searched(log.encode(), MARKER[:8]) == []
+    assert len(scrubbed) == 1 and scrubbed[0] < 20_000
+    scrubbed.clear()
+    assert len(searched((line * 200).encode(), "loaded", back=True)) == 200
+    assert sum(scrubbed) < 200 * 20_000
 
 
 @pytest.mark.usefixtures("in_parts")

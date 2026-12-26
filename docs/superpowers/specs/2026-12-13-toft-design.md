@@ -1758,18 +1758,23 @@ after it.
   `RunsConfig.max_log_bytes` (1 MiB *(owner)*; the end is kept, and the log says what was cut).
   Logs older than `RunsConfig.keep_log_days` (30 *(owner)*) are pruned; the run record stays.
   A running job's log is read as it is written. `runs.log` gives a log whole or a part at a
-  time, so a long one is followed and read back quickly *(ticket 46)*.
+  time, so a long one is followed and read back quickly *(ticket 46)*. A part is scrubbed with
+  8 KB on both sides, so that one that ends inside a secret shows no half of it *(ticket 127)*.
   - **Finding in a log *(ticket 127, call)*.** `runs.log_find` gives the next line that has each
     word, in any order, any case and with or without accents, or the one before. It looks through
-    the whole log, by bytes, and what it looks through is what a reader is shown: scrubbed with
-    8 KB before and after each part, so that a secret is not found by its letters nor by a piece of
-    it. An answer takes about half a second at most and says how far it got, so that who asks can
-    stop, and 200 MB take under a second when a word is rare. A line longer than 32 KB is looked
-    through in stretches, so that a hit in a line of 10 MB is shown where it is. A last line that
-    is still being written is looked through once it is whole. The words are in no address, no run,
-    no error and no answer. On a page the find bar is the one that rows have; it goes round the
-    ends and says so, pauses a log that is followed, and has Ctrl+F only while the log has the
-    focus.
+    the whole log, by bytes, and finds what a reader is shown: a line has the words only when it
+    has them once it is scrubbed, with 8 KB before and after it, so that a secret is not found by
+    its letters nor by a piece of it. The bytes are looked through before that, as scrubbing them
+    all takes some twenty times as long; so an answer takes some milliseconds longer where a word
+    stands in a secret that the first scrub missed, for the text round it. That is what is left:
+    what is found and how far an answer got tell nothing, as an answer ends after 4 MB and not
+    after a time. It takes some 10 ms, half a second where many lines must be scrubbed, and says
+    how far it got, so that who asks can stop; 200 MB take half a second when a word is rare. A
+    line longer than 32 KB is looked through in stretches, so that a hit in a line of 10 MB is
+    shown where it is. A last line that is still being written is looked through once it is whole.
+    The words are in no address, no run, no error and no answer. On a page the find bar is the one
+    that rows have; it goes round the ends and says so, pauses a log that is followed, and has
+    Ctrl+F only while the log has the focus.
   - **The piece of a secret *(call)*** that a text shows beside its `...` is hidden too. pytest
     shortens a failure's line to the terminal's width, and showed up to 42 of a secret's 43
     characters. Hiding them costs a look at each `...`, only in a call that was given a secret. At

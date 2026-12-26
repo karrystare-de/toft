@@ -195,7 +195,8 @@ time to close them: they show as open until they expire, or until **Finish now**
   follows it; **Earlier** goes back through a long one. **Find** (`Ctrl`+`F` in the log; elsewhere on
   the page that is the browser's own) looks through the whole log, also what does not show here: type
   words of a line, in any order. `Enter` goes to the next one and `Shift`+`Enter` back, round the
-  ends, and it says which line it is and how many there are. A log that is followed is paused at the
+  ends, and it says which line it is and how many there are. The code of a colour shows as `^[[31m`,
+  and its `^[` is not found: type the words beside it. A log that is followed is paused at the
   line; a long search says how far it is, and `Esc` stops it. **Cancel job** is `toft runs cancel`,
   whichever session started the job. A call that this console started and that waits for a program,
   such as a project's tests, has its log and **Cancel run** there too. The notice says how the run

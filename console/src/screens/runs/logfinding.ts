@@ -1,5 +1,5 @@
 // What the find field of a run's log looks for, and the line that its reader is at. The server looks,
-// over the whole log and as a reader is shown it, half a second at a time: so a page can stop it, and a
+// over the whole log and as a reader is shown it, a few MB at a time: so a page can stop it, and a
 // log of any size is never here. The words are sent in no address and kept nowhere.
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { failureOf, type Issue, post } from '../../api'

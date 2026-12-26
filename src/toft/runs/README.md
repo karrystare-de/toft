@@ -206,14 +206,17 @@ newer = s.runs.log(run_id=job, after=part["end"], limit=65536)  # what was writt
 A part holds whole lines, unless one line is longer than `limit`, and reads no more of the file
 than it shows, however long the log: this is how the console follows a job. When `live` turns
 false the kept log takes the file's place, and its positions are its own: read it from its end
-again. A secret longer than 8 KB that begins before a part is not seen from inside it (its
-worker scrubbed it whole).
+again. A part is scrubbed with 8 KB before and after it, so it shows no half of a secret that its
+worker missed. A secret longer than that is not seen from inside it (its worker scrubbed it
+whole), and what is not written yet nobody can tell: a part that ends in a line still being
+written shows it as it is, and the next one leaves out the rest of a secret begun there.
 
 **Finding in it.** `runs.log_find`, for modules and the console, gives the next line that has each
 word of `text`, in any order, any case and with or without accents: `at` and `end` in bytes, its
 number (`line`) and how many `lines` there are. `after=` a hit's `end` goes on from it, `before=`
-its `at` goes back. It looks through the log as a reader is shown it, so what was redacted is not
-found. One answer takes about half a second at most: with `found` null and `done` false, ask again
+its `at` goes back. It finds what a reader is shown, so nothing that was redacted, nor a secret
+that the first scrub missed: that takes the answer some milliseconds longer, and nothing else
+tells of it. One answer looks through 4 MB at most: with `found` null and `done` false, ask again
 from `reached`. In a terminal, `toft runs log RUN_ID` can be searched as any text can.
 
 - **Redacted, then capped.** Before anything is cut, a log has each secret of the call
