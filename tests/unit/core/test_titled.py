@@ -200,8 +200,7 @@ def test_several_that_nothing_tells_apart_are_listed_those_to_read_first(books):
     assert (error.category, error.message) == (
         ErrorCategory.INVALID_INPUT, "3 books have that title",
     )  # fmt: skip
-    first, last = f"{EMMA}, {ATLAS}, {DUNE} (read)", f"{ATLAS}, {EMMA}, {DUNE} (read)"
-    assert error.hint in {f"Pass the id of the one you mean: {ids}" for ids in (first, last)}
+    assert error.hint == f"Pass the id of the one you mean: {EMMA}, {ATLAS}, {DUNE} (read)"
 
 
 def test_a_hint_lists_ten_of_many(books):
