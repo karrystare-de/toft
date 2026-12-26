@@ -203,7 +203,8 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   latest SQL. What has the marks as you typed them comes first; then a name, then what you say of
   the query, then the SQL that says it most.
 - **The search index** lives in the catalog and is made from the files, so nothing is lost with
-  it. When it is missing or damaged, `search` is `SEARCH_INDEX_STALE`, and everything else
+  it. When it is missing or damaged, `search` is `SEARCH_INDEX_STALE`, never an empty answer
+  (personal's, from a tenant, is left out with that warning), and everything else
   goes on: a save keeps the query and warns that a search does not find the new text yet. The index
   of a level from before toft found words without their marks is made again once, when the level is
   first opened: 5,000 queries take about a second. An older toft can't open the level's queries

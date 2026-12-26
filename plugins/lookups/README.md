@@ -61,7 +61,8 @@ Plugin `toft-lookups` (import `toft_lookups`), module `lookups`.
   is a few words around the matched ones (`**VND**`), never a whole value. The search index of a level
   from before toft found words without their marks is made again once, when the level is first
   opened: 5,000 lookups take a third of a second. An older toft can't open the level's lookups
-  afterwards.
+  afterwards. When the index is damaged, a search says so (`SEARCH_INDEX_STALE`) and never that there
+  is nothing; from a tenant, personal's lookups are left out then, with that warning.
 - **Names** follow the row name rule: lower-case letters, digits, `_`, `.` and `-`, starting
   with a letter or digit, at most 100 characters (`INVALID_NAME`, whose hint states it). A
   name is no file, so Windows' file rules don't apply: `aux.codes` and `x.` are names. An unknown name is `LOOKUP_NOT_FOUND`, with the closest name. Names complete on Tab, and

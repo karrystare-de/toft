@@ -209,7 +209,10 @@ What matches what:
 The index lives in the catalog beside the rows, and each change to an artifact rewrites its
 entry in the same statement, so the two never disagree. If the index is damaged anyway (a
 disk fault, a hand edit), the artifacts are not: `toft artifacts doctor` finds it
-(`SEARCH_INDEX_STALE`) and `--repair` makes it again from them. A catalog made before search came
+(`SEARCH_INDEX_STALE`) and `--repair` makes it again from them. A search that finds nothing looks
+first whether the pages it read were overwritten, and says that instead of "nothing"; one that finds
+something may still lack what stood on such a page, which only the doctor tells. A catalog made
+before search came
 gains the index, built from its rows, the first time its own level opens it (personal's
 in a personal session: see `personal:` above), and so does one whose index did not find a word
 without its marks: 100,000 artifacts take 4 s. An older toft can't open the catalog afterwards.
@@ -501,5 +504,5 @@ archived tenant (`TENANT_ARCHIVED`) and on personal read from a tenant
 | `INVALID_PARAMS` | A type, stage, status, tag, column or filter it does not take; the hint has the closest. A name, tag or description with a character that shows nothing (a zero-width space). |
 | `GRAPH_CUT` | A warning: `graph` found more artifacts than `--limit` keeps. |
 | `GRAPH_LINKS_CUT`, `GRAPH_RUNS_CUT` | A warning: more links between those artifacts, or to runs, than `--link-limit` keeps. |
-| `SEARCH_INDEX_STALE` | The search index is damaged or gone, and the artifacts are whole: a search (or a change, when the index is gone) fails, its hint `toft artifacts doctor --repair`, which makes it again. From a tenant, personal's broken index is a warning, and personal is left out of the search. |
+| `SEARCH_INDEX_STALE` | The search index is damaged or gone, and the artifacts are whole: a search (or a change, when the index can't be written) fails, its hint `toft artifacts doctor --repair`, which makes it again. From a tenant, personal's broken index is a warning, and personal is left out of the search. |
 | `CATALOG_OUTDATED` | Personal's catalog waits for a personal session to bring it up to date (`toft --tenant personal artifacts doctor`): a warning (and a doctor finding) where a tenant's read leaves personal out, an error from a read that names a personal artifact. |

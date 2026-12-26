@@ -506,8 +506,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     `LIBRARY_FILE_TRASH_STALE`: adding or deleting a file stopped halfway. Repair does the rest: a stored
     file is listed again, and one that is there twice goes;
   - `SEARCH_INDEX_STALE`: the search index is damaged, gone, or holds other text than the documents.
-    A search then fails, and a save goes on with a warning. Repair makes it again from the
-    documents;
+    A search then fails (it never says "nothing found" of pages that were overwritten), and a save
+    goes on with a warning. Repair makes it again from the documents;
   - in an archived tenant, which takes no change, each of these says to bring it back first;
   - from a tenant, why personal's documents can't be read (`CATALOG_OUTDATED`: its catalog is older
     than this toft).

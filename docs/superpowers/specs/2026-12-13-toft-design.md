@@ -1656,6 +1656,13 @@ after it.
   ranked matches with highlighted snippets and filters (type, kind, tag, level, stage, date), by
   the one rule for finding words (see "What the screen review settled").
   Document text has its own index in `docs` (see "Knowledge base"); the console merges both.
+  - **"Nothing found" is true** *(call, 2026-12-26)*, in the search of artifacts, documents,
+    queries and lookups. FTS5 takes many a page that was overwritten for one without the word. So a
+    search that found nothing reads the pages its words are looked up in, and is
+    `SEARCH_INDEX_STALE` when they are not as FTS5 writes them. Options: A, FTS5's own check, which
+    reads the whole index and every row (2 s for 100,000 artifacts); B, a look at the head of every
+    page (0.1 s, and a page that is wrong further on passes); C, this (about 25 ms, only when
+    nothing was found). **C.** What a search leaves out of its hits is the doctor's to find.
 - **Link types *(owner)*, one fixed list:** `explains`, `supports`, `references`,
   `derived_from`, `produced_by`, `depends_on`, `part_of`, `supersedes`, `related_to`,
   `implements`, `used_by`, `alternative_to`, `solves`, `validates` and `mentions`. A new type
