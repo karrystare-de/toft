@@ -717,8 +717,9 @@ describe('the contract', () => {
     expect(page.link('Open the run').getAttribute('href')).toBe(`/l/acme/runs/${said.checked.run_id}`)
   })
   it('shows what a refused write broke, and what the write of the rows did, and which it is', async () => {
-    const last = (contract_id: string | null) => ({ [`${AT}/lakes/last`]: lastOf(ORDERS, write({ contract_id, broken: '1:7' })), [`${AT}/runs/W`]: { result: { errors: [] } } })
+    const last = (contract_id: string | null) => ({ [`${AT}/lakes/last`]: lastOf(ORDERS, write({ contract_id, broken: '1:7' })), [`${AT}/runs/W`]: said.broken.refused })
     let page = await show(ORDERS, last(ORDERS.contract.id ?? ''), '?tab=contract')
+    expect(textOf(page.the('section', 'Trust'))).toContain('How to fix: Nothing was written. Check the table as it is now: toft dataset check sales.customers.') // and nothing of a report
     expect([page.all('table[aria-label=Rules] th').map(textOf).at(-1), rowsOf(page, 'Rules')[0]]).toEqual(['The refused write', expect.stringMatching(/error7 violations$/)])
     close()
     page = await show(ORDERS, last('of other rules'), '?tab=contract')

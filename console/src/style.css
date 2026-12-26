@@ -222,9 +222,9 @@ td a:hover { color: var(--accent); text-decoration: underline; }
 td { color: var(--ink-2); overflow-wrap: anywhere; }
 .runs { min-width: 760px; table-layout: fixed; }
 .runs th:nth-child(1) { width: 11%; }
-.runs th:nth-child(2) { width: 34%; }
+.runs th:nth-child(2) { width: 32%; }
 .runs th:nth-child(3) { width: 10%; }
-.runs th:nth-child(4) { width: 7%; }
+.runs th:nth-child(4) { width: 9%; }
 .runs th:nth-child(5) { width: 12%; }
 .runs th:nth-child(7) { width: 17%; }
 .runs th:nth-child(6) { width: 11%; }
@@ -976,7 +976,7 @@ label.stack { gap: 4px; font-size: 12px; color: var(--ink-2); }
 .notice.failed { border-left: 4px solid #f97066; }
 .notice-hint { color: #c9cbd1; }
 
-.broken-rule { scroll-margin-top: calc(var(--header, 55px) + 14px); }
+.broken-rule { margin: 0; font-size: 13px; scroll-margin-top: calc(var(--header, 55px) + 14px); }
 /* a log */
 .log-card { padding: 0; gap: 0; overflow: clip; }
 .log-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line-soft); }
@@ -984,6 +984,7 @@ label.stack { gap: 4px; font-size: 12px; color: var(--ink-2); }
 .log { min-height: 120px; max-height: 62vh; padding: 10px 14px; overflow: auto; background: #17181b; color: #d9dadd; font: 12px/1.65 var(--mono); }
 .log:focus-visible { outline-offset: -2px; }
 .log pre { margin: 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; content-visibility: auto; }
+.log:has(.log-hit) pre { content-visibility: visible; } /* a part that is not drawn has no height, and the line no place to go to */
 .log-find { padding: 8px 12px; border-bottom: 1px solid var(--line-soft); }
 .log-find + .error { padding: 10px 12px; }
 .log-hit { background: #34363c; box-shadow: 0 0 0 2px #34363c; -webkit-box-decoration-break: clone; box-decoration-break: clone; }

@@ -4,6 +4,7 @@
 import { computed, shallowRef } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { get, inLevel, type Issue } from '../../api'
+import { besidesReport } from '../../brokenrows'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import { ACTS } from '../../acts'
@@ -110,6 +111,6 @@ usePoll({
       <RouterLink v-if="address" class="button small" :to="address" :aria-keyshortcuts="has ? ariaKeys(ACTS.openRun) : undefined">Open the run<KeyHint v-if="has" act="openRun" /></RouterLink>
       <slot />
     </div>
-    <template v-if="wrong && errors.of === wrong"><ErrorBox v-for="(issue, at) in errors.errors" :key="at" :issue="issue" /></template>
+    <template v-if="wrong && errors.of === wrong"><ErrorBox v-for="(issue, at) in errors.errors" :key="at" :issue="besidesReport(issue)" /></template>
   </section>
 </template>
