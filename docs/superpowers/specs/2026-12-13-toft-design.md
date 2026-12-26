@@ -9760,10 +9760,11 @@ starts that time again *(owner, ticket 56)*.
     each day that stays so (`stays`).
   - **A new day for every one takes all of them as far,** and the rule and its end with them: Thursdays
     put on a Friday are Fridays. In a month the typed day is the one of each month from then on: the
-    31st put on the 28th is each 28th. Where nobody typed a day and another clock makes the move, or the
-    first day is none of the rule's, each goes exactly as many days: two at night on the 1st here is the
-    evening of each month's last day in New York, and not of its 31st. When no rule of toft's has those
-    days the change is refused, as some would be lost; with a new rule beside it, it is made.
+    31st put on the 28th is each 28th. Where nobody typed a day and another clock makes the move, or
+    that day or the first one is none of the rule's, each goes exactly as many days: two at night on the
+    1st here is the evening of each month's last day in New York, and not of its 31st. When no rule of
+    toft's has those days the change is refused, as some would be lost; with a new rule beside it, it is
+    made.
   - **Which one is always said** *(owner, ticket 56)*: `--on DAY` or `--every`. A call that says neither
     of a series is refused (`ENTRY_REPEATS`). `on` is a day as it is shown here, or that day's exact
     name, its date and time in the series (`2026-12-24T14:30`), for a day that two of it are on; of
