@@ -2,6 +2,7 @@
 // the server is asked.
 import nodes from 'node:console' // the one that happy-dom writes to
 import { createApp, nextTick, type App as VueApp } from 'vue'
+import type { Router } from 'vue-router'
 import { vi } from 'vitest'
 import { forgetSent, forgetToft, type Issue } from '../src/api'
 import App from '../src/App.vue'
@@ -29,7 +30,9 @@ import { forgetCalls as forgetStarted } from '../src/screens/calls/calls'
 import '../src/screens/vault/pages'
 import { forgetPromotes } from '../src/screens/promote/store'
 import { awaited } from '../src/screens/search/started'
+import { forgetSecond } from '../src/moment'
 import { forgetCapture } from '../src/screens/inbox/capturing'
+import { forgetUnderWay } from '../src/screens/inbox/underway'
 import { forgetHeld } from '../src/screens/vault/clipboard'
 import { foundIn } from '../src/shell/findings'
 import { forgetUnsent } from '../src/unsent'
@@ -177,6 +180,7 @@ function takenBack({ method, path, body }: Asked): unknown {
 }
 
 let app: VueApp | undefined
+let router: Router | undefined
 
 /** What a browser hands over with a paste or a drop: happy-dom's own tells nothing of its files. */
 export const carrying = (files: readonly File[], folders: readonly string[] = [], words = ''): DataTransfer => ({
@@ -338,13 +342,14 @@ export class ShownPage {
     await settled()
   }
 
-  async press(keys: string, on: Element = document.activeElement ?? document.body): Promise<void> {
+  /** `repeat`: the key is held since before, and its system sends it again. */
+  async press(keys: string, on: Element = document.activeElement ?? document.body, repeat = false): Promise<void> {
     const parts = keys.split('+')
     const key = parts.pop() ?? ''
     const code = /^[A-Z]$/.test(key) ? `Key${key}` : /^\d$/.test(key) ? `Digit${key}` : key
     on.dispatchEvent(new KeyboardEvent('keydown', {
       key: key.length === 1 ? key.toLowerCase() : key, code, bubbles: true, cancelable: true, composed: true,
-      altKey: parts.includes('Alt'), ctrlKey: parts.includes('Ctrl'), shiftKey: parts.includes('Shift'),
+      altKey: parts.includes('Alt'), ctrlKey: parts.includes('Ctrl'), shiftKey: parts.includes('Shift'), repeat,
     }))
     await settled()
   }
@@ -442,7 +447,8 @@ export async function open(address: string, answers: Answers = {}, typed: Record
   app.config.warnHandler = (message) => {
     throw new Error(message)
   }
-  await opened(app, newRouter())
+  router = newRouter()
+  await opened(app, router)
   await settled()
   return page
 }
@@ -451,15 +457,19 @@ export async function open(address: string, answers: Answers = {}, typed: Record
 export function close(): void {
   forgetDrafts() // nothing is sent as the page goes
   app?.unmount()
+  router?.options.history.destroy() // or it hears of each step that a later page takes, and stays for good
   const error = broken.value
   broken.value = null
   app = undefined
+  router = undefined
   start.value = null
   foundIn.clear()
   forgetPromotes()
   forgetStarted()
   forgetHeld()
   forgetCapture()
+  forgetUnderWay()
+  forgetSecond()
   awaited.clear()
   hide()
   forgetChanges()

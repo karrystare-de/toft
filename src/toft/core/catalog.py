@@ -33,7 +33,7 @@ from typing import IO, Any, Protocol, Self, overload
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.interrupts import unbroken
-from toft.core.locks import MAKE_TRIES, drop, try_lock, unlock
+from toft.core.locks import MAKE_TRIES, NoLocks, drop, lock_or_say, try_lock, unlock
 from toft.core.paths import while_held
 from toft.core.scoped_paths import ReadOnlyPath, move_new_file
 
@@ -50,6 +50,7 @@ SYNCHRONOUS = "FULL"
 # free is what a dead one left (`_remove_abandoned`).
 _NEW = ".new-"
 _LOCK = ".lock"
+_BEGIN_WAIT_S = 5  # how long a maker tries to lock a file that others look at each time
 _FILES = ("", "-journal", "-wal", "-shm")  # a catalog's file, and what SQLite makes beside it
 _BY_ANOTHER = "another toft is bringing it up to date, which takes a while in a large level"
 _MIGRATED_ELSEWHERE = f"It may be that {_BY_ANOTHER}: try again when that is done."
@@ -736,22 +737,31 @@ def held_to_write(path: Path) -> Iterator[None]:
 def _new_file(beside: Path) -> Iterator[Path]:
     """A new private file in `beside` to make a catalog in, gone when the block ends unless it
     was moved. Its lock is held from before it is there until after it is gone (`_NEW`)."""
-    for _ in range(MAKE_TRIES):
-        made = beside / f"{_NEW}{os.urandom(4).hex()}"
-        lock = try_lock(_lock_of(made), denied_s=0)
-        if lock is not None:
-            break
-        # Another process looks for leftovers and has the new file just then, or no file in
-        # this folder can be locked.
-        with contextlib.suppress(OSError):
-            os.unlink(_lock_of(made))
-    else:
-        raise OSError(errno.ENOLCK, _NO_LOCKS)
+    made, lock = _begin(beside)
     try:
         _make_private_file(made)
         yield made
     finally:
         _remove(made, lock)
+
+
+def _begin(beside: Path) -> tuple[Path, IO[bytes]]:
+    """A new name in `beside` to make a catalog under, and the lock on it. Between a maker's open
+    of the lock's file and its lock, another process may look whether that file is a leftover
+    (`_remove_abandoned`): it has the lock for a moment, and takes the file away. So the maker
+    tries again under another name. With many opens at once that happens several times in a
+    row, and it says nothing of the folder: only a system that refuses the lock itself does."""
+    refused, deadline = 0, time.monotonic() + _BEGIN_WAIT_S
+    while refused < MAKE_TRIES and time.monotonic() < deadline:
+        made = beside / f"{_NEW}{os.urandom(4).hex()}"
+        try:
+            if (lock := lock_or_say(_lock_of(made), denied_s=0)) is not None:
+                return made, lock
+        except NoLocks:
+            refused += 1
+        with contextlib.suppress(OSError):
+            os.unlink(_lock_of(made))
+    raise OSError(errno.ENOLCK, _NO_LOCKS)
 
 
 def _lock_of(made: Path) -> Path:

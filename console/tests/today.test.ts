@@ -222,13 +222,14 @@ describe('the day', () => {
 
 describe('a tick', () => {
   const FIGURES = 'Send the figures'
+  const ID = nth(WHOLE.tasks.tasks.due.filter(({ title }) => title === FIGURES)).id
   it('marks the task done, with an Undo, and the task leaves the list only once its notice is there', async () => {
     const page = await show()
     let answer: (value: object) => void = () => undefined
     const real = page.answers[`POST ${AT}/tasks/status`] as (asked: Asked) => object
     page.answers[`POST ${AT}/tasks/status`] = (asked: Asked) => new Promise((done) => { answer = () => done(real(asked)) })
     await page.click(boxOf(page, `Mark done: ${FIGURES}`))
-    expect(posted(page, '/tasks/status')).toEqual([{ status: 'done', tasks: ['01K00000000000000000000323'] }])
+    expect(posted(page, '/tasks/status')).toEqual([{ status: 'done', tasks: [ID] }])
     expect(rows(page, TASKS)).toHaveLength(4)
     answer({})
     await settled()
@@ -296,7 +297,7 @@ describe('a tick', () => {
     expect(posted(page, '/tasks/status')).toHaveLength(1)
   })
   it('moves a task to tomorrow by the key of its row', async () => {
-    const page = await show({ [`POST ${AT}/tasks/01K00000000000000000000323/update`]: { title: FIGURES, due: '2026-12-23', repeats: null, ...undoneBy() } })
+    const page = await show({ [`POST ${AT}/tasks/${ID}/update`]: { title: FIGURES, due: '2026-12-23', repeats: null, ...undoneBy() } })
     nth(page.all('[data-rows=due] a').filter((one) => one.textContent === FIGURES)).focus()
     await page.press('Alt+O')
     expect(posted(page, '/update')).toEqual([{ due: '2026-12-23' }])

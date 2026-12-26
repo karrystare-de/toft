@@ -1,7 +1,10 @@
 // The moment before a box that asks takes a yes: the second of two quick presses was made before
 // anybody read what it says. Both boxes have it (`ConfirmBox`, `FormBox`), and `KeyButton` keeps to it,
 // for its key and for a click.
-import { inject, type InjectionKey, provide, watch } from 'vue'
+//
+// And the moment after quick capture closed (`useSecond`): what was under it has the focus again, and
+// the second of two quick presses was meant for the box.
+import { inject, type InjectionKey, onBeforeUnmount, provide, watch } from 'vue'
 import type { Act } from './acts'
 
 export const MOMENT = 500 // ms
@@ -27,3 +30,27 @@ export function useRead(act: () => Act | undefined, can: () => boolean): () => b
   watch([act, can, box.asked], () => { since = performance.now() }, { flush: 'sync' })
   return () => !ANSWERS.includes(act()) || (act() !== 'yes' && box.typed()) || performance.now() - since >= MOMENT
 }
+
+// -- after a box that closes by the key that sends what is in it
+let closedAt = -Infinity
+let waits = false // for that key to be let go
+
+/** This box closes by Ctrl+Enter, over anything: a form that is half filled in, a question, a query. */
+export function useSecond(): void {
+  waits = false
+  onBeforeUnmount(() => { [closedAt, waits] = [performance.now(), true] })
+}
+const isSoon = () => performance.now() - closedAt < MOMENT
+/** Whether `event` is that second press: an Enter that comes too soon after, or is held since before. In
+ * a text Enter alone sends nothing, and breaks its line. */
+export function isSecond(event: KeyboardEvent): boolean {
+  if (!waits || event.key !== 'Enter') return false
+  const [at] = event.composedPath()
+  if (!event.ctrlKey && at instanceof HTMLElement && (at.isContentEditable || at.matches('textarea'))) return false
+  waits = event.repeat || isSoon()
+  return waits
+}
+/** The same of a click: the second one of a double click. */
+export const isSecondClick = (event: MouseEvent): boolean => event.detail > 1 && isSoon()
+/** For a test: a page that starts anew has closed none. */
+export const forgetSecond = (): void => { [closedAt, waits] = [-Infinity, false] }

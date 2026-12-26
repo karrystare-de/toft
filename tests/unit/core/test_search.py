@@ -3,8 +3,10 @@ matches, the limit check, and a search index found out of step and made again.""
 
 from __future__ import annotations
 
+import contextlib
 import itertools
 import json
+import shutil
 import sqlite3
 import sys
 import time
@@ -34,6 +36,7 @@ from toft.core.search import (
     search_words,
     snippet_of,
 )
+from toft.core.search import pages as index_pages
 from toft.testing import damage_page
 
 
@@ -402,6 +405,218 @@ def test_a_read_only_catalog_checks_its_index_without_writing(tmp_path):
         catalog.execute("DELETE FROM notes_search")
     with Notes(path, read_only=True) as catalog:
         assert "holds other text than the notes" in (catalog.index_problem() or "")
+
+
+# -- an index whose data was overwritten -------------------------------------------------------
+
+
+def _other_word(number: int) -> str:
+    """A word that no other number has, of letters alone."""
+    return "".join(chr(ord("a") + int(digit)) for digit in f"{number * 7919 % 100_000:05}")
+
+
+@pytest.fixture(scope="module")
+def of_many_pages(tmp_path_factory):
+    """A catalog whose index has some twenty pages in several parts, which each test copies."""
+    path = tmp_path_factory.mktemp("pages") / "notes.sqlite"
+    with Notes(path) as catalog:
+        for start in range(0, 4000, 500):  # each transaction leaves a part of its own
+            with catalog.transaction():
+                for n in range(start, start + 500):
+                    text = " ".join(_other_word(n * 5 + i) for i in range(5))
+                    catalog.execute("INSERT INTO notes (body) VALUES (?)", (f"plum {text}",))
+        catalog.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    return path
+
+
+@pytest.fixture
+def pages(of_many_pages, tmp_path):
+    return Path(shutil.copyfile(of_many_pages, tmp_path / "notes.sqlite"))
+
+
+DATA = "notes_search_data"
+A_PART = "id > 1 << 37 AND length(block) > 2000"  # its leaves; 10 names the parts, 1 counts
+OVERWRITTEN = {
+    "every page zero": f"UPDATE {DATA} SET block = zeroblob(length(block)) WHERE id > 10",
+    "a sector of each page zero": f"UPDATE {DATA} SET block = CAST(substr(block, 1, 1024) || "
+    f"zeroblob(512) || substr(block, 1537) AS BLOB) WHERE {A_PART}",
+    "pages in each other's place": f"UPDATE {DATA} SET block = (SELECT d.block FROM {DATA} d "
+    f"WHERE d.id > {DATA}.id AND {A_PART.replace('id', 'd.id').replace('(block', '(d.block')} "
+    f"ORDER BY d.id LIMIT 1) WHERE {A_PART} AND id < (SELECT max(id) FROM {DATA} WHERE {A_PART})",
+    "letters of each page": f"UPDATE {DATA} SET block = CAST(substr(block, 1, 600) || "
+    f"'{'j' * 16}' || substr(block, 617) AS BLOB) WHERE {A_PART}",
+    "pages of text": f"UPDATE {DATA} SET block = 'overwritten' WHERE id > 10",
+    "the list of its parts zero": f"UPDATE {DATA} SET block = zeroblob(length(block)) "
+    "WHERE id = 10",
+    "the list of its parts empty": f"UPDATE {DATA} SET block = x'00000000000000' WHERE id = 10",
+    "where each word is gone": "DELETE FROM notes_search_idx",
+    "where some words are gone": "DELETE FROM notes_search_idx WHERE pgno % 4 = 0",
+}
+
+
+def _found(catalog: Notes, text: str) -> int:
+    """How many notes a search finds, as each module's catalog asks."""
+    query = "SELECT rowid FROM notes_search WHERE notes_search MATCH ?"
+    return len(catalog.sure(catalog.query(query, (fts_query(text, "example"),)), Typed([text])))
+
+
+@pytest.mark.parametrize("how", OVERWRITTEN)
+def test_a_search_of_overwritten_pages_never_says_that_there_is_nothing(pages, how):
+    """FTS5 says nothing of these: it takes such a page for one without the word."""
+    with contextlib.closing(sqlite3.connect(pages)) as con, con:
+        con.execute(OVERWRITTEN[how])
+    told = 0
+    with Notes(pages) as catalog:
+        for n in range(0, 20_000, 400):
+            try:
+                assert _found(catalog, _other_word(n)) == 1
+            except HandlerError as exc:
+                assert exc.code == INDEX_STALE and "is damaged; the notes are whole" in exc.message
+                assert exc.hint == "Make it again from the notes: toft notes doctor --repair"
+                told += 1
+        assert told
+        assert catalog.index_problem() == "the search index is damaged"
+        catalog.rebuild_index()
+        assert catalog.index_problem() is None
+        assert all(_found(catalog, _other_word(n)) == 1 for n in range(0, 20_000, 400))
+        assert catalog.one("SELECT count(*) AS n FROM notes") == {"n": 4000}
+
+
+def test_the_starts_of_words_that_an_index_keeps_are_looked_up_too(tmp_path):
+    """An index that is asked as a word is typed has the short ones in pages of their own."""
+
+    class Quick(Notes):
+        INDEX = replace(
+            Notes.INDEX,
+            statements=(
+                "CREATE VIRTUAL TABLE notes_search USING fts5(body, prefix = '1 2 3')",
+                *Notes.INDEX.statements[1:],
+            ),
+        )
+        MIGRATIONS = (";\n".join(("CREATE TABLE notes (body TEXT)", *INDEX.statements)),)
+
+    def found(catalog: Quick, start: str) -> list:
+        rows = catalog.query(
+            "SELECT rowid FROM notes_search WHERE notes_search MATCH ?", (f'"{start}"*',)
+        )
+        return catalog.sure(rows, Typed([start], starts=True))
+
+    path = tmp_path / "notes.sqlite"
+    with Quick(path) as catalog:
+        with catalog.transaction():
+            for n in range(1000):
+                text = " ".join(_other_word(n * 5 + i) for i in range(5))
+                catalog.execute("INSERT INTO notes (body) VALUES (?)", (text,))
+        catalog.execute("INSERT INTO notes_search (notes_search) VALUES ('optimize')")
+        assert all(found(catalog, start) for start in ("e", "ee", "eee"))
+        assert not any(found(catalog, start) for start in ("z", "zz", "zzz", "abz"))
+    with contextlib.closing(sqlite3.connect(path)) as con, con:
+        con.execute(
+            f"UPDATE {DATA} SET block = zeroblob(length(block)) WHERE id IN (SELECT (segid << 37)"
+            " + (pgno >> 1) FROM notes_search_idx WHERE term >= x'31')"
+        )
+    with Quick(path) as catalog:
+        assert _found(catalog, _other_word(3)) == 1  # the pages of whole words are as they were
+        for start in ("e", "ee", "eee"):
+            with pytest.raises(HandlerError, match="is damaged"):
+                found(catalog, start)
+
+
+def test_a_search_that_finds_something_reads_no_page_itself(pages, monkeypatch):
+    """What most searches do costs what it did."""
+    monkeypatch.setattr(index_pages, "misleads", lambda *_: pytest.fail("it read the pages"))
+    with Notes(pages) as catalog:
+        assert _found(catalog, _other_word(3)) == 1
+
+
+def test_a_search_between_two_steps_of_a_merge_believes_the_index(tmp_path):
+    """Until a merge is over the parts it takes from are still listed, each without the pages that
+    were merged, or with none."""
+    with Notes(tmp_path / "notes.sqlite") as catalog:
+        for letter, numbers in (("a", range(300)), ("k", range(300, 1200))):
+            with catalog.transaction():
+                for n in numbers:
+                    text = " ".join(letter + _other_word(n * 5 + i) for i in range(5))
+                    catalog.execute("INSERT INTO notes (body) VALUES (?)", (text,))
+        merge = "INSERT INTO notes_search (notes_search, rank) VALUES ('merge', ?)"
+        for pages_at_a_time in (-1, *[1] * 8):
+            catalog.execute(merge, (pages_at_a_time,))
+            for word in ("0", "aa", "ab", "al", "k", "kc", "kz", "zz"):
+                assert _found(catalog, word) == 0
+
+
+def test_a_sound_index_is_believed_that_there_is_nothing(pages):
+    with Notes(pages) as catalog:
+        for word in ("plumb", "a", "zzz", "0", "\u4e00", _other_word(3) + "x"):
+            assert _found(catalog, word) == 0
+    with Notes(pages, read_only=True) as catalog:
+        assert _found(catalog, "plumb") == 0
+
+
+def test_an_empty_index_is_believed_too(tmp_path):
+    with Notes(tmp_path / "notes.sqlite") as catalog:
+        assert _found(catalog, "plum") == 0
+        catalog.execute("INSERT INTO notes (body) VALUES ('plum')")
+        catalog.execute("DELETE FROM notes_search")
+        catalog.execute("INSERT INTO notes_search (notes_search) VALUES ('optimize')")
+        assert _found(catalog, "plum") == 0
+
+
+def test_a_read_only_catalog_says_so_too_and_how_its_owner_mends_it(pages):
+    with contextlib.closing(sqlite3.connect(pages)) as con, con:
+        con.execute(OVERWRITTEN["every page zero"])
+    with Notes(pages, read_only=True) as catalog, pytest.raises(HandlerError) as raised:
+        _found(catalog, "plum")
+    assert raised.value.code == INDEX_STALE
+    assert "toft --tenant personal notes doctor --repair" in (raised.value.hint or "")
+
+
+def test_a_search_while_another_merges_the_index_believes_it(pages):
+    """The pages are read at one moment: a merge replaces those that were named a moment before."""
+    read = Notes.one
+
+    def merged_meanwhile(self, sql, args=(), **kind):
+        found = read(self, sql, args, **kind)
+        if "id = 10" in sql:
+            with Notes(pages) as other:
+                other.execute("INSERT INTO notes_search (notes_search) VALUES ('optimize')")
+        return found
+
+    with Notes(pages) as catalog, pytest.MonkeyPatch.context() as patched:
+        patched.setattr(Notes, "one", merged_meanwhile)
+        assert _found(catalog, "plumb") == 0
+
+
+@pytest.mark.parametrize("how", ["the list of its parts zero", "the list of its parts empty"])
+def test_a_write_that_overwritten_data_refuses_names_the_index_and_its_repair(pages, how):
+    """FTS5 gives a new part the number of one that is there, and SQLite says only that a rule of
+    some table was broken."""
+    with contextlib.closing(sqlite3.connect(pages)) as con, con:
+        con.execute(OVERWRITTEN[how])
+    with Notes(pages) as catalog:
+        for write in (catalog.transaction, contextlib.nullcontext):
+            with pytest.raises(HandlerError) as raised, write():
+                catalog.execute("INSERT INTO notes (body) VALUES ('pear')")
+            assert raised.value.code == INDEX_STALE
+            assert raised.value.hint == "Make it again from the notes: toft notes doctor --repair"
+        assert catalog.one("SELECT count(*) AS n FROM notes") == {"n": 4000}
+        catalog.rebuild_index()
+        catalog.execute("INSERT INTO notes (body) VALUES ('pear')")
+        assert _found(catalog, "pear") == 1
+
+
+def test_a_rule_of_the_rows_that_a_write_breaks_is_not_the_index(tmp_path):
+    class Checked(Notes):
+        MIGRATIONS = (*Notes.MIGRATIONS, "CREATE TABLE more (n INTEGER CHECK (n > 0) UNIQUE)")
+
+    with Checked(tmp_path / "notes.sqlite") as catalog:
+        for number, code in ((0, "CATALOG_CONSTRAINT"), (1, None), (1, "CATALOG_DUPLICATE")):
+            try:
+                catalog.execute("INSERT INTO more VALUES (?)", (number,))
+            except HandlerError as exc:
+                assert exc.code == code
+            else:
+                assert code is None
 
 
 # -- one rule for finding words ----------------------------------------------------------------

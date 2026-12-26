@@ -100,12 +100,7 @@ class Record:
     def did(self, artifact: str | None, **step: Any) -> None:
         self.first = self.first or artifact
         self.steps.append(step | {"of": self.of or artifact})
-        self._keep()
-
-    def back_to(self, many: int) -> None:
-        """Forget what was done after the first `many` steps: it is taken back."""
-        del self.steps[many:]
-        self._keep()
+        self.keep()
 
     def end(self) -> None:
         """Note when each was last changed now, and how what was made is, to tell a later change."""
@@ -115,9 +110,10 @@ class Record:
             times[1] = now.get(id_, times[1])
         for step in made:
             step["left"] = as_it_is(self.context, step["type"], step["id"])
-        self._keep()
+        self.keep()
 
-    def _keep(self) -> None:
+    def keep(self) -> None:
+        """Write down what was done so far."""
         with InboxCatalog.for_tenant(self.context.tenant) as catalog:  # type: ignore[arg-type]
             catalog.keep(
                 self.request.run_id, self.request.operation, self.first, self.steps, self.times

@@ -36,7 +36,7 @@ async function to(address: string): Promise<void> {
 }
 const text = (page: ShownPage) => (page.the('textarea', 'What to capture') as HTMLTextAreaElement).value
 const says = (page: ShownPage) => page.all<HTMLInputElement>('.capture-about input').map((one) => `${one.checked ? 'x' : '-'} ${one.closest('label')?.querySelector('span')?.textContent}`)
-const sent = (page: ShownPage) => page.of('/inbox/capture', 'POST').map(({ body }) => { return Object.fromEntries(Object.entries(body as object).filter(([name]) => name !== 'draft')) as Record<string, unknown> })
+const sent = (page: ShownPage) => page.of('/inbox/capture', 'POST').map(({ body }) => { return Object.fromEntries(Object.entries(body as object).filter(([name]) => !['draft', 'once'].includes(name))) as Record<string, unknown> })
 const boxes = (page: ShownPage) => page.all('dialog.capture-box').length
 
 describe('what is captured over a run', () => {
@@ -211,10 +211,11 @@ describe('“Make a task”', () => {
     ['a query', 'queries/:name', `About: this query ${query.name}`],
     ['a document', 'documents/:id', `About: this document ${paper.title}`],
     ['a design', 'design/:id', `About: this design ${DESIGN.title}`],
+    ['a file', 'library/:id', `About: this file ${REAL.library.page.pdf.title}`],
   ])('is on the page of %s, whose captures are about it', async (_what, path, about) => {
     const { at, answers } = SAMPLES[path] ?? { at: '', answers: {} }
     const page = await go(`/l/acme/${at}`, answers)
-    if (path === 'design/:id') await page.click(page.button('Make a task…')) // its key is another act's there
+    if (['design/:id', 'library/:id'].includes(path)) await page.click(page.button('Make a task…')) // its key is another act's there
     else await page.press('Alt+F')
     expect([boxes(page), says(page)]).toEqual([1, [`x ${about}`]])
     await page.fill('What to capture', 'Ask Bo')

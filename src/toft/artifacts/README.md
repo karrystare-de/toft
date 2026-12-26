@@ -206,15 +206,17 @@ What matches what:
   beside a word it asks for nothing (`launch 🚀 – 12` finds `launch plan 12`), and alone it finds
   nothing.
 
-The index lives in the catalog beside the rows, and each change to an artifact rewrites its
-entry in the same statement, so the two never disagree. If the index is damaged anyway (a
-disk fault, a hand edit), the artifacts are not: `toft artifacts doctor` finds it
-(`SEARCH_INDEX_STALE`) and `--repair` makes it again from them. A catalog made before search came
-gains the index, built from its rows, the first time its own level opens it (personal's
-in a personal session: see `personal:` above), and so does one whose index did not find a word
-without its marks: 100,000 artifacts take 4 s. An older toft can't open the catalog afterwards.
-A damaged page in the index from before stops none of it: that index stays in the file, unread, and
-`toft backup create` refuses such a file, as it does any damaged one.
+The index lives in the catalog beside the rows, and each change to an artifact rewrites its entry
+in the same statement, so the two never disagree. If the index is damaged anyway (a disk fault, a
+hand edit), the artifacts are not: `toft artifacts doctor` finds it (`SEARCH_INDEX_STALE`) and
+`--repair` makes it again from them. A search that finds nothing looks first whether the pages it
+read were overwritten, and says that instead of "nothing"; one that finds something may still lack
+what stood on such a page, which only the doctor tells. A catalog made before search came gains
+the index, built from its rows, the first time its own level opens it (personal's in a personal
+session: see `personal:` above), and so does one whose index did not find a word without its
+marks: 100,000 artifacts take 4 s. An older toft can't open the catalog afterwards. A damaged page
+in the index from before stops none of it: that index stays in the file, unread, and `toft backup
+create` refuses such a file, as it does any damaged one.
 Search is a read (S0): it works in an
 archived tenant and on personal from a tenant, and moves no `@last`. Run history keeps the
 search text as its length and the tags filter as how many tags it holds, and never a
@@ -256,6 +258,23 @@ as `personal:LINK_ID`, and is read-only there like personal's artifacts (`unlink
 one: each sets the other, `set_status ID active` drops the link, and unlinking it makes the artifact
 it superseded active again.
 
+**What is in the trash is not made active here.** A scope, a lake table, a document or a library file
+in the trash has an artifact still, which is archived. Making that active would bring nothing back, so
+`set_status`, `set_stage`, `link`, `unlink` and `undo` refuse it, and the hint has the command that
+does:
+
+```text
+$ toft --tenant acme artifacts set-status 01MAN active
+ARTIFACT_TRASHED: that scope is in the trash
+  Bring it back first: toft storage restore 01MAP
+```
+
+Its module says where the thing is (`ModuleSpec.whereabouts`), and `artifacts.whereabouts ID`
+reads it for a page: `there`, in the `trash` (and until when), `gone`, or `away`, when the module
+has no trash to ask and archived it as its file went. The artifact of a profile that was archived
+in the vault is `gone` too: its secret was deleted, and nothing takes that back. One you archived
+yourself is `there`, and is made active as ever. One of personal's is asked about in personal.
+
 **`[[Name]]` in a text** is a `mentions` link that the text's module writes, a document's today
 (`plugins/docs/README.md` says what may stand between the brackets). Two hidden operations are for
 such a module. `artifacts.mentioned` says what each target names, for the artifact whose text it is
@@ -272,8 +291,8 @@ links, as the work plugin's initiatives do. `artifacts.linked` gives the links o
 list of artifacts in one read, each with what its other end is (`trashed` for one in the trash,
 `missing` for one that is gone, `run` for a run, which `runs.named` names), and with the `revision`
 that a copy was made of, on the link that Use here wrote. `artifacts.relink` makes
-some links and takes others away, and takes things out of the inbox or puts them back, all of it or
-none. Those links are the owner's (`written_by`), and `artifacts.undo` has nothing to do with them:
+some links and takes others away, takes things out of the inbox or puts them back, and gives a thing
+other tags when it has those that its caller saw, all of it or none. Those links are the owner's (`written_by`), and `artifacts.undo` has nothing to do with them:
 the report holds what they replaced, and the module's own undo gives it back (`restore`, `unsort`,
 and `takes_back`, with which a thing that nobody changed since was last changed when it was before).
 
@@ -405,6 +424,9 @@ A table goes by its own id, as another lake may have its name tomorrow. `was` ha
 `artifacts.typed` with a name finds the last draft of a table which was called so, and says in `of`
 which one that is.
 
+`artifacts.drafts` (hidden too) lists every draft of one operation. So a page can have several of one
+form at once, each `of` a name that it makes up: what was sent from quick capture and is not saved yet.
+
 - **`texts`** has what was typed, by param, and **`was`** what each said when it was begun. A text that
   is what it was is none, and a draft of none is gone; so is one that is sent without `texts`.
 - **Two that type at once** never replace each other's text (`DRAFT_STALE`): a page sends the `edit` it
@@ -493,6 +515,8 @@ archived tenant (`TENANT_ARCHIVED`) and on personal read from a tenant
 | `NO_ARTIFACTS` | `@last` with no artifact of that type touched yet. |
 | `SECRET_IN_TEXT` | A name, description, tag or view that looks like it holds a secret. |
 | `SELF_LINK`, `SUPERSEDES_CYCLE` | A link to itself; a supersedes chain that would loop. |
+| `ARTIFACT_TRASHED` | `set_status`, `set_stage`, `link`, `unlink` or `undo` would make an artifact active, or superseded, whose thing is in the trash; the hint has the command that restores it. |
+| `ARTIFACT_GONE` | The same for one whose thing is gone for good, or whose module archived it as it is not there. |
 | `LINK_NOT_FOUND`, `LINK_ID_AMBIGUOUS` | `unlink` of no link, or of a first part several share. |
 | `CHANGE_NOT_FOUND`, `CHANGED_SINCE` | `undo` of a run whose change is not kept (it changed nothing, was undone, older than an hour or than the last 100), or of one a later change went over. |
 | `DESCRIPTION_CHANGED` | `describe` with `was`, and it says something else by now. |
@@ -502,5 +526,5 @@ archived tenant (`TENANT_ARCHIVED`) and on personal read from a tenant
 | `INVALID_PARAMS` | A type, stage, status, tag, column or filter it does not take; the hint has the closest. A name, tag or description with a character that shows nothing (a zero-width space). |
 | `GRAPH_CUT` | A warning: `graph` found more artifacts than `--limit` keeps. |
 | `GRAPH_LINKS_CUT`, `GRAPH_RUNS_CUT` | A warning: more links between those artifacts, or to runs, than `--link-limit` keeps. |
-| `SEARCH_INDEX_STALE` | The search index is damaged or gone, and the artifacts are whole: a search (or a change, when the index is gone) fails, its hint `toft artifacts doctor --repair`, which makes it again. From a tenant, personal's broken index is a warning, and personal is left out of the search. |
+| `SEARCH_INDEX_STALE` | The search index is damaged or gone, and the artifacts are whole: a search (or a change, when the index can't be written) fails, its hint `toft artifacts doctor --repair`, which makes it again. From a tenant, personal's broken index is a warning, and personal is left out of the search. |
 | `CATALOG_OUTDATED` | Personal's catalog waits for a personal session to bring it up to date (`toft --tenant personal artifacts doctor`): a warning (and a doctor finding) where a tenant's read leaves personal out, an error from a read that names a personal artifact. |

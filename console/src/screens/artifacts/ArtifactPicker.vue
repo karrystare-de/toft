@@ -15,6 +15,7 @@ import { visible } from '../../text'
 interface One { id: string; name: string; type: string; read_only: boolean }
 const props = defineProps<{ level: string; label: string; type?: string; own?: boolean; except: string; without?: string }>()
 const picked = defineModel<One | null>({ required: true })
+const emit = defineEmits<{ /** What the field has now, before one is picked. */ typed: [text: string] }>()
 
 const SHOWN = 9
 const typed = ref('')
@@ -23,6 +24,7 @@ let pause: number | undefined
 watch(typed, (text) => {
   clearTimeout(pause)
   picked.value = null
+  emit('typed', text.trim())
   chosen.value = null
   pause = window.setTimeout(() => { asked.value = text.trim() }, 80)
 })

@@ -92,6 +92,7 @@ class CreateParams(Params):
         "The initiative it belongs to (toft work initiatives): its name or its id."
     )
     description: str | None = _words(DESCRIPTION_HELP, piped=True)
+    tags: list[str] | None = _words("Its tags (comma-separated, or repeated).")
 
 
 Said = Literal["day", "priority", "tag"]  # what a line's end can say of a task
@@ -156,6 +157,7 @@ class LineParams(Params):
             "a task has them."
         },
     )
+    read_on: str | None = _words("The day it is read on: fri is the one after that day (today).")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -176,10 +178,6 @@ class ListParams(Params):
         "Words of the title, in any order and case, with or without their marks. Subtasks are "
         "listed too."
     )
-    ids: list[str] | None = field(
-        default=None,
-        metadata={"help": "Only these, each by its whole id. Subtasks are listed too."},
-    )
     parent: str | None = _words("Only the subtasks of this task.", complete=TASK_NAMES)
     initiative: str | None = named_initiative("Only the tasks that belong to this initiative.")
     subtasks: bool = field(
@@ -192,6 +190,10 @@ class ListParams(Params):
     level: Literal["tenant", "personal"] | None = field(
         default=None,
         metadata={"help": "Only this level's (default: from a tenant, personal's too)."},
+    )
+    ids: list[str] | None = field(
+        default=None,
+        metadata={"help": "Only these, by their whole ids, subtasks too.", "internal": True},
     )
     limit: int = field(default=LISTED, metadata={"help": f"At most this many (default {LISTED})."})
 

@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import time
+from typing import Any
 
 import pytest
 
-from .conftest import done, listed, many_more, new, ok, refused, rows, runs, show, titles
+import toft_work
+from toft.testing import inline_session
+
+from .conftest import MAKER, done, listed, many_more, new, ok, refused, rows, runs, show, titles
 
 
 @pytest.fixture
@@ -60,17 +64,22 @@ def test_a_list_by_due_date(week, due, found):
 
 
 def test_a_list_of_these_by_their_ids(s, personal):
-    """What a page that knows of tasks by their links asks: their state, whatever it is."""
+    """What another module asks that knows of tasks by their links: their state, whatever it is."""
+
+    def those(ids: list[str], **more: Any) -> list[dict[str, Any]]:
+        with inline_session(modules=(toft_work.MODULE, MAKER)) as maker:
+            args = {"ids": ids, **more}
+            return ok(maker.dispatch("maker.call", op="work.list", args=args))["tasks"]
+
     a, b, _ = (new(s, title) for title in "abc")
     under = new(s, "under a", parent=a)
     mine = f"personal:{new(personal, 'mine')}"
     done(s, b)
-    assert sorted(titles(s, ids=[a, b, under, mine, "NONE"], status="all")) == [
-        "a", "b", "personal:mine", "under a",
-    ]  # fmt: skip
-    assert titles(s, ids=[a, b]) == ["a"]
-    assert titles(s, ids=[]) == [] == titles(s, ids=["NONE"])
-    assert listed(s, ids=[mine])[0]["read_only"] is True
+    every = those([a, b, under, mine, "NONE"], status="all")
+    assert sorted(one["title"] for one in every) == ["a", "b", "personal:mine", "under a"]
+    assert [one["title"] for one in those([a, b])] == ["a"]
+    assert those([]) == [] == those(["NONE"])
+    assert those([mine])[0]["read_only"] is True
 
 
 @pytest.mark.parametrize("due", ["someday", "..", "2026-12-27..2026-12-21", "a..b"])

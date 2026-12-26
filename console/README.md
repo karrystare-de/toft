@@ -17,6 +17,31 @@ npm run dev                     # builds again at every change: start toft conso
 
 CI builds the page again and fails when it is not what is committed.
 
+## The tests in CI
+
+CI runs the console's front end in three parts, each on a runner of its own. The first one also has
+lint, types and the build. `shards.ts` deals the test files to them, the longest first, each to the
+part with the least so far: a new file goes by its size, and the few that take much longer than their
+size tells stand there with their seconds. To run one part as CI does:
+
+```sh
+npm run test -- --shard=2/3
+```
+
+A part has five minutes, and should stay well under 200 seconds on a slow runner. When one gets slow:
+
+- Look at its log, which has the time of each file (`✓ tests/pressed.test.ts (165 tests) 40000ms`).
+  When one part takes much longer than the others, bring the seconds in `shards.ts` up to date.
+- Runners differ: one takes half as long again as another over the same tests.
+- The time goes into drawing pages, not into waiting: a test's clock is made up (`later(500)` takes no
+  half second). A test file that opens every page takes as long as hundreds of other tests, so put a
+  new thing to look for on every page into one that opens them already.
+- Nothing may hold on to a page that its test closed: at 10 MB each, a file of a hundred pages spent a
+  third of its time on collecting them. `tests/forgotten.test.ts` fails then, and a heap snapshot
+  (`node:v8`, `writeHeapSnapshot`) says who holds it.
+- No file can be split over two parts, so a file that takes a third of all the tests' time is as long
+  as its part.
+
 ## Where things are
 
 | Path | What it has |
@@ -56,7 +81,7 @@ CI builds the page again and fails when it is not what is committed.
 | `src/screens/pipelines/` | `layout.ts`: where each step stands in the diagram, and the lines between them. `words.ts`: what a run and each of its steps is said to have done. `given.ts`: the form of a pipeline's variables. `mine.ts`: `useMine`, a run that the page started, and the rows it alone has. `uses.ts`: `useUses`, which pipelines use a table or a query, and `UsedIn.vue`, which lists them: for the page of anything a pipeline finds by its name. Both are in the console's own file, as other screens show them. |
 | `src/screens/vault/` | `clipboard.ts`: the secret that was copied last and how long it stays there, asked of the server until it is off, wherever the reader is; the secret itself is never in the page. `typed.ts`: what a profile's form holds, and what is sent of it: of a change only what changes. `words.ts`: where a system is, as its settings say it, whatever its platform. |
 | `src/screens/search/HiddenInput.vue` | A secret's field, for every form: it shows nothing, not even how long the secret is, and says beside it that something is typed. |
-| `src/screens/inbox/` | Quick capture and the Inbox. `capturing.ts`: which box is open, of what, and what a text or a file is taken for. The box is there at the press of its key, before the server says anything, so that it has every letter; the shell asks before that what was typed in it the last time (`readTyped`). `CaptureForm.vue` keeps them as the draft of `inbox.capture`. `SortCard.vue`: what the capture with the focus, or all that are ticked, are filed as. `UnsortedLine.vue`: for the page of a thing that waits. |
+| `src/screens/inbox/` | Quick capture and the Inbox. `capturing.ts`: which box is open, of what, and what a text or a file is taken for. The box is there at the press of its key, before the server says anything, so that it has every letter; the shell asks before that what was typed in it the last time (`readTyped`). `CaptureForm.vue` keeps them as the draft of `inbox.capture`. What is sent is `underway.ts`'s until it is captured, and with "Keep it open" the box is empty again at once: each is a draft of its own, they go one after the other, one that got no answer is sent again by the same word (`once`), and one that is refused comes back into the box, or stands below it (`UnderWay.vue`) when something else is typed there. `SortCard.vue`: what the capture with the focus, or all that are ticked, are filed as. `UnsortedLine.vue`: for the page of a thing that waits. |
 | `src/about.ts` | `useAbout`: what a page is about, for a capture that is begun over it. `MakeTask` (`screens/inbox/`) says it and has the button: put one in the head of a page of one thing. `aboutIn`: what the page with the focus says. |
 | `src/screens/initiatives/` | `InitiativeField`: which initiatives a thing belongs to, and putting it in one, for the thing's own page: take it from `load.ts`. `PickOne.vue`: an artifact by part of its name, on the page itself. |
 | `src/screens/calls/` | What a page started about one thing, and what still runs of it: `useCalls` (`begin`, `follow`, `look` for a dry run) keeps them while the reader is elsewhere, and finds those of another page or a terminal in run history (`runs/about`). `CallsCard` shows them, each with its log and its Cancel; `OperationBox` is an operation's form that starts one, `DryRunBox` shows what one would do and then does it. `told` gives words for a call that ended well only: one that was stopped says that. A project's page and a runtime's use them. |
@@ -382,6 +407,11 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   that can is not: its notice has Undo. No box takes a yes for half a second after what it asks can be
   read (`moment.ts`): `ConfirmBox`, and a `FormBox` that nothing was typed in. `DryRunBox` answers by
   itself only the one sentence that its operation asks and its own words say.
+- **The second of two quick presses is for the box that the first one closed.** Quick capture stands
+  over anything and closes by Ctrl+Enter, so what was under it has the focus when that comes again: a
+  form that is half filled in, a query. An Enter there sends, runs and answers nothing until it was let
+  go and half a second has passed, nor does the second click of a double click (`useSecond` in
+  `moment.ts`). Another box that closes by the key that sends what is in it, over a page, calls it too.
 - **Undo.** Every change gives its whole answer to `takenBack`, also one that nothing takes back:
 
   ```ts

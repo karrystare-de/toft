@@ -7,6 +7,7 @@
 import { type ComponentInternalInstance, getCurrentInstance, inject, type InjectionKey, nextTick, onBeforeUnmount, onUnmounted, provide, shallowReactive, watch } from 'vue'
 import { type Act, ACTS, LEVELS } from './acts'
 import { cameTo, clicked, INTO_TEXT, isTyped, mayCome, takesLetters, typing, unheard } from './letters'
+import { isSecond, isSecondClick } from './moment'
 import { broken } from './opened'
 
 type Run = () => void
@@ -74,6 +75,7 @@ export function onKey(act: Act, run: Run, more: Omit<Bound, 'act' | 'run'> = {})
     window.addEventListener('keydown', heard, true) // before what has the focus takes it
     window.addEventListener('focusin', moved)
     window.addEventListener('pointerdown', pointed, true)
+    window.addEventListener('click', clickedTwice, true)
   }
   const one = { act, run, ...more }
   bound.push(one)
@@ -87,6 +89,7 @@ export function onKey(act: Act, run: Run, more: Omit<Bound, 'act' | 'run'> = {})
     window.removeEventListener('keydown', heard, true)
     window.removeEventListener('focusin', moved)
     window.removeEventListener('pointerdown', pointed, true)
+    window.removeEventListener('click', clickedTwice, true)
   }
 }
 
@@ -280,12 +283,13 @@ function endNext(): void {
 }
 function heard(event: KeyboardEvent): void {
   if (/^(Shift|Control|Alt|AltGraph|Meta|CapsLock)$/.test(event.key)) return // not pressed for itself
-  if (!event.repeat) typing(event, matches(event, ACTS.keepVersion))
-  if (isTyped()) endNext()
   const mine = () => {
     event.preventDefault()
     event.stopImmediatePropagation()
   }
+  if (isSecond(event)) return mine()
+  if (!event.repeat) typing(event, matches(event, ACTS.keepVersion))
+  if (isTyped()) endNext()
   // a letter that is held must not go on into the field of the page that it opened
   if (event.repeat) return next || (down && event.code === down) ? mine() : undefined
   down = ''
@@ -298,6 +302,11 @@ function heard(event: KeyboardEvent): void {
   if (was === 'more') return
   endNext()
   if (was === 'none') unheard(event)
+}
+function clickedTwice(event: MouseEvent): void {
+  if (!isSecondClick(event)) return
+  event.preventDefault()
+  event.stopImmediatePropagation()
 }
 const pointed = (event: Event) => { clicked(event.composedPath()[0]) }
 function moved(event: FocusEvent): void {
