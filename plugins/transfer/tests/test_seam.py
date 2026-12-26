@@ -8,11 +8,14 @@ from __future__ import annotations
 import contextlib
 import gc
 import itertools
+import queue
 import socket
 import threading
+import time
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -205,6 +208,28 @@ def _to_no_server(ours: socket.socket) -> None:
         ParamikoSsh(5).connect("sftp.test", 22)
 
 
+class _SlowToLetGo:
+    """A queue whose helper thread loses its turn as it has answered: it still holds the step."""
+
+    def __init__(self) -> None:
+        self._queue: queue.SimpleQueue[Any] = queue.SimpleQueue()
+        self.get = self._queue.get
+
+    def put(self, what: Any) -> None:
+        self._queue.put(what)
+        if threading.current_thread().name == "toft-sftp":
+            time.sleep(0.03)
+
+
+def _to_no_server_slowly(ours: socket.socket) -> None:
+    """The same, with the helper thread at its last step for a moment after the press."""
+    from toft_transfer.types import sftp
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(sftp, "queue", SimpleNamespace(SimpleQueue=_SlowToLetGo, Empty=queue.Empty))
+        _to_no_server(ours)
+
+
 def _closed(ours: socket.socket) -> None:
     """A connection that is closed, as every job ends."""
     _connection(ours).close()
@@ -238,10 +263,12 @@ def _helpers_left() -> list[threading.Thread]:
     def helpers() -> list[threading.Thread]:
         return [thread for thread in threading.enumerate() if thread.name == "toft-sftp"]
 
-    if helpers():
-        gc.collect()  # as above
-    for thread in helpers():
-        thread.join(5)
+    for _ in range(100):  # 5 seconds
+        if not helpers():
+            break
+        gc.collect()  # as above; again, as the thread itself can hold its last step till now
+        for thread in helpers():
+            thread.join(0.05)
     return helpers()
 
 
@@ -256,7 +283,7 @@ def test_a_connection_that_nobody_closes_ends_when_it_is_dropped():
 
 # outside a call Python drops a press that comes as it drops the connection, and says so
 @pytest.mark.filterwarnings("ignore::pytest.PytestUnraisableExceptionWarning")
-@pytest.mark.parametrize("act", [_to_no_server, _closed])
+@pytest.mark.parametrize("act", [_to_no_server, _to_no_server_slowly, _closed])
 def test_ctrl_c_at_any_step_ends_the_helper_thread_and_closes_the_socket(
     monkeypatch, act: Callable[[socket.socket], None]
 ):
