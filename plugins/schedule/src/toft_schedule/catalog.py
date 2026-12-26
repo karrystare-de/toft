@@ -282,6 +282,14 @@ class ScheduleCatalog(Catalog):
         found = self.query(sql, (json.dumps(list(uids)),), row=EntryRow)
         return {row.uid: row for row in found if row.uid is not None}
 
+    def days_alone(self) -> list[tuple[str, str, EntryRow]]:
+        """The entries that a file had as one day of a series and no more: each with the series and
+        the day, as the file names them."""
+        found = self.query("SELECT * FROM entries WHERE instr(uid, char(10)) ORDER BY uid", (),
+                           row=EntryRow)  # fmt: skip
+        parts = [((row.uid or "").partition("\n"), row) for row in found]
+        return [(series, day, row) for (series, _, day), row in parts]
+
     def between(self, start: date, end: date) -> list[EntryRow]:
         """The entries that may be on a day from `start` to `end`, by any clock: a changed day of
         theirs too. `toft_schedule.occurring` says which are."""

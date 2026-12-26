@@ -9886,6 +9886,14 @@ starts that time again *(owner, ticket 56)*.
   - **An event is known by its `UID`,** and stays as it is here *(owner, ticket 56)*, also when it was
     changed or removed here. The answer says what the file has otherwise (a time, a day, a title, a
     text, another address to join it at), and which events it calls off.
+  - **One day of a series that comes by itself** (a mail about a meeting that is moved or cancelled
+    once: the same `UID` with a `RECURRENCE-ID`) is no meeting of its own when that series is here. It
+    is left out, with how the day is in the file and here, and the call that makes the one the other:
+    `toft schedule update ... --on ... --at 13:00`, or `remove ... --on ...` for a cancelled one. A title
+    of the file is in no call. Added beside the series, the meeting stood at both hours. When the
+    series isn't here the day is added by itself, with a note; when the whole calendar comes later, the
+    series is added without that day, and the note says so, with what the file has of it by then. A day
+    is known by its moment, whatever clock a file names it by.
   - **A rule is taken only when one of toft's has the same days,** whatever it was written as. Every
     second week, or the second Tuesday, is left out with that reason, never kept as nearly right. A
     changed or cancelled day of a series is that day's own. A last day given as a time by UTC is read by

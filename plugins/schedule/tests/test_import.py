@@ -12,19 +12,6 @@ from .files import CUSTOM, OSLO, calendar, event, saved
 DAY = "DTSTART;TZID=Europe/Oslo:20261224T143000\nDTEND;TZID=Europe/Oslo:20261224T151500"
 
 
-@pytest.fixture
-def bring(s, tmp_path):
-    """Import a file of these events; its report."""
-
-    def bring(*events: str, head: str = "", **given: Any) -> dict[str, Any]:
-        file = saved(tmp_path, calendar(OSLO, CUSTOM, *events, head=head))
-        result = s.dispatch("schedule.import", file=file, **given)
-        assert result.ok, result.errors
-        return dict(result.report)
-
-    return bring
-
-
 def one(bring, lines: str, **given: Any) -> dict[str, Any]:
     """The line of the only event, which is added."""
     report = bring(event(lines), **given)
@@ -173,7 +160,7 @@ def test_a_clock_that_the_file_turns_on_other_days_than_the_zone_is_told(s, tmp_
         (f"{DAY}\nRDATE:20261231T133000Z", "single days"),
         (f"{DAY}\nEXRULE:FREQ=WEEKLY", "doesn't fall on"),
         (f"{DAY}\nRRULE:FREQ=DAILY\nRRULE:FREQ=WEEKLY", "several"),
-        (f"{DAY}\nSTATUS:CANCELLED", "cancelled in the file"),
+        (f"{DAY}\nSTATUS:CANCELLED", "is cancelled in the file"),
         ("DTSTART:18261224T100000Z", "outside the years 1900 to 2999"),
         (f"{DAY}\nRRULE:FREQ=WEEKLY\nEXDATE:99991231T235959Z", "outside the years 1900 to 2999"),
         ("DTSTART;VALUE=DATE:20261224\nDTEND;VALUE=DATE:20290101", "longer than 366 days"),
@@ -620,7 +607,7 @@ def test_a_terminal_shows_every_reason_whole(cli, tmp_path):
     )  # fmt: skip
     code, out, _ = cli("--tenant", "acme", "schedule", "import", saved(tmp_path, text), "--dry-run")
     assert code == 0
-    assert "Board (Thu 24 Dec 14:30-15:15) is left out: repeats on the 4th Thu of the month; " \
+    assert "Board (Thu 24 Dec 14:30-15:15) is left out: it repeats on the 4th Thu of the month; " \
            "toft repeats a month by its date" in out  # fmt: skip
     assert "Call (Thu 24 Dec 10:00): the file names no time zone for it: its time is taken as " \
            "this computer's" in out  # fmt: skip

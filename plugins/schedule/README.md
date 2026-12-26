@@ -112,7 +112,10 @@ Plugin `toft-schedule` (import `toft_schedule`), module `schedule`.
   ```
 
   An event that is here already stays as it is here, also when the file says another time: the answer
-  names both. An event goes by its own time zone, or, when only the file describes its clock, by a
+  names both. So does a mail about one day of a series that is here, moved or cancelled that once: it
+  adds nothing, and says how that day is in the file and here, with the call that makes it so
+  (`toft schedule update ... --on ... --at 13:00`). When such a day came first, its series is added
+  later without it. An event goes by its own time zone, or, when only the file describes its clock, by a
   zone that keeps the same time. An event that can't be kept as it is, is left out with the reason:
   one every second week, one on the second Tuesday of a month, one that was cancelled. Whatever had to
   be read one way or another is in `notes`. Alarms and guests aren't kept, and no address is opened.

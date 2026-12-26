@@ -13,7 +13,7 @@ from __future__ import annotations
 import hashlib
 import re
 import unicodedata
-from collections.abc import Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from itertools import count
@@ -34,6 +34,7 @@ from toft_schedule.occurring import last_of, rule_of
 from toft_schedule.times import DAY, FIRST, LAST, LONGEST, Time, zone_of
 
 NO_TITLE = "No title"
+AND_THOSE_AFTER = "was changed from one of its days on, and not that day alone"
 A_DAY = timedelta(days=1)
 TEXT_MAX = 100_000  # characters of a description
 UID_MAX = 200  # of an event's own name; a longer one is known by its digest
@@ -78,6 +79,8 @@ class Found:
     description: str = ""
     days: tuple[ChangedDay, ...] = ()
     notes: tuple[str, ...] = ()
+    series: str = ""  # of one day of a series that the file has not got: what names that series
+    day: str = ""  # and which day of it: a date, or its moment by UTC, as iCalendar writes them
 
     @property
     def last(self) -> str | None:
@@ -87,14 +90,16 @@ class Found:
 
 @dataclass(frozen=True, kw_only=True)
 class LeftOut:
-    """An event that is none, or can't be one, and why. `time`: when it was to be, if that is read;
-    `cancelled`: the file calls it off."""
+    """An event that is none, or can't be one, and `why`, in words that go on from "it". `time`:
+    when it was to be, if that is read; `cancelled`: the file calls it off."""
 
     uid: str
     title: str
     why: str
     time: Time | None = None
     cancelled: bool = False
+    series: str = ""
+    day: str = ""
 
 
 @dataclass
@@ -180,11 +185,10 @@ def _digest(block: Block) -> str:
 
 def _known_by(uid: str, day: str = "") -> str:
     """What the catalog keeps for the event `uid`, or for the one `day` of a series the file has not
-    got."""
-    said = f"{uid}\n{day}" if day else uid
-    if len(said) <= UID_MAX and uid.isprintable():
-        return said
-    return "digest:" + hashlib.sha256(said.encode("utf-8", "surrogatepass")).hexdigest()
+    got: that begins with what it keeps for the series."""
+    if len(uid) > UID_MAX or not uid.isprintable():
+        uid = "digest:" + hashlib.sha256(uid.encode("utf-8", "surrogatepass")).hexdigest()
+    return f"{uid}\n{day}" if day else uid
 
 
 # -- the events of one name -----------------------------------------------------------------------
@@ -200,11 +204,20 @@ def _of_one(uid: str, events: list[_Event], found: Read) -> None:
         return
     of_day: dict[str, _Event] = {}
     for event in sorted(of_days, key=lambda one: one.version):
-        line = event.block.one("RECURRENCE-ID")
-        assert line is not None
-        of_day[line.value.strip()] = event
+        of_day[_day_name(event)] = event
     for day, event in of_day.items():
         _one(uid, event, [], found, day)
+
+
+def _day_name(event: _Event) -> str:
+    """Which day of its series an event is: the same name, whatever clock the file writes it by."""
+    line = event.block.one("RECURRENCE-ID")
+    assert line is not None
+    try:
+        at = _moment(event, line, "a changed day")
+    except NotKept:  # it says itself what is wrong with it, or is known by what it says
+        return hashlib.sha256(line.value.encode("utf-8", "surrogatepass")).hexdigest()[:16]
+    return f"{at.wall:%Y%m%d}" if at.day else f"{_to_utc(event, at):%Y%m%dT%H%M%SZ}"
 
 
 def _former(now: _Event, others: list[_Event]) -> Iterator[LeftOut]:
@@ -227,6 +240,7 @@ def _former(now: _Event, others: list[_Event]) -> Iterator[LeftOut]:
 
 def _one(uid: str, event: _Event, of_days: list[_Event], found: Read, day: str = "") -> None:
     known, (title, _) = _known_by(uid, day), _title(event.block)
+    of = {"series": _known_by(uid) if day else "", "day": day}
     time = None
     try:
         if event.method in _NOT_AN_INVITATION:
@@ -236,12 +250,14 @@ def _one(uid: str, event: _Event, of_days: list[_Event], found: Read, day: str =
         timed = _time(event, start, series)
         time = timed.time
         if event.cancelled:
-            found.out.append(LeftOut(uid=known, title=title, why="cancelled in the file",
-                                     time=time, cancelled=True))  # fmt: skip
+            found.out.append(LeftOut(uid=known, title=title, why="is cancelled in the file",
+                                     time=time, cancelled=True, **of))  # fmt: skip
             return
+        if day and any("RANGE" in line.params for line in event.block.all("RECURRENCE-ID")):
+            raise NotKept(AND_THOSE_AFTER)
         entry = _entry(known, event, start, timed, of_days)
         if day:
-            entry = replace(entry, notes=(
+            entry = replace(entry, **of, notes=(
                 "it is one day of a series, and the file has only this day", *entry.notes,
             ))  # fmt: skip
         found.events.append(entry)
@@ -249,7 +265,7 @@ def _one(uid: str, event: _Event, of_days: list[_Event], found: Read, day: str =
         changed = len(of_days)
         also = f" ({changed} of its days were changed by themselves)" if changed else ""
         found.out.append(LeftOut(uid=known, title=title, why=exc.why + also, time=time,
-                                 cancelled=event.cancelled))  # fmt: skip
+                                 cancelled=event.cancelled, **of))  # fmt: skip
 
 
 # -- when it is -----------------------------------------------------------------------------------
@@ -586,7 +602,7 @@ def _changed_days(
         line = one.block.one("RECURRENCE-ID")
         assert line is not None
         if "RANGE" in line.params:
-            raise NotKept("was changed from one of its days on, and not that day alone")
+            raise NotKept(AND_THOSE_AFTER)
         changed[_key(one, line, line.value, found.time)[0]] = one
     for day, one in changed.items():
         try:
@@ -596,12 +612,19 @@ def _changed_days(
             raise NotKept(f"has {day_text(day)} changed by itself, which {exc.why}") from None
     assert found.repeat is not None
     rule = rule_of(found.repeat)
-    gone = {day for day, one in days.items() if one.gone}
-    if len(gone) == len(days) and all(day in gone for day in rule.dates(found.time.day)):
+    if no_day_left(found.repeat, found.time.day, days.values()):
         raise NotKept("has every one of its days taken out")
+    gone = {day for day, one in days.items() if one.gone}
     off = [day for day in days.keys() - gone if not rule.between(found.time.day, day, day)]
     notes += [f"{day_text(day)} is none of its rule's days: it is there too" for day in sorted(off)]
     return tuple(days[day] for day in sorted(days)), notes
+
+
+def no_day_left(repeat: str | None, first: date, days: Collection[ChangedDay]) -> bool:
+    """Whether a series has no day but those that are taken out of it."""
+    gone = {one.day for one in days if one.gone}
+    dates = [first] if repeat is None else rule_of(repeat).dates(first)
+    return len(gone) == len(days) and all(day in gone for day in dates)
 
 
 def _key(event: _Event, line: Line, text: str, time: Time) -> tuple[date, bool]:
