@@ -24,6 +24,14 @@ const field = (page: ShownPage, name: string) => (page.all<HTMLInputElement>('la
 /** Press the entry's own keys, one after another, from where the focus is. */
 const keys = async (page: ShownPage, ...pressed: string[]) => { for (const one of pressed) await page.press(one) }
 
+it('Ctrl+K says of each act of the page what it is of', async () => {
+  const page = await open(WEEK, SCHEDULED)
+  await page.press('Ctrl+K')
+  const group = page.all('.palette [role=group]').find((one) => one.querySelector('.palette-group')?.textContent?.startsWith('On this page'))
+  const lines = [...group?.querySelectorAll('[role=option]') ?? []].map((one) => (one.textContent ?? '').replace(/\s+/g, ' ').trim()).join('\n')
+  for (const line of [/^Join “Grants review”: https:/m, /^Meeting notes/m, /^Import \.ics…/m, /^New entry…/m]) expect(lines).toMatch(line)
+})
+
 describe('the week', () => {
   it('is asked for by its days, and shows each entry on its own, with the tasks that are due', async () => {
     const page = await open(WEEK, SCHEDULED)
@@ -193,7 +201,7 @@ describe('what is on now, and next', () => {
   it('gives its keys to the entry that has the focus, and has them again after', async () => {
     const page = await open(WEEK, { ...SCHEDULED, [`POST ${AT}/${idOf('Copy them')}/notes`]: refused(409, 'X', 'not now', 'Later.') })
     const next = () => page.all('.next-up button').filter((one) => one.getAttribute('aria-keyshortcuts')).map((one) => one.textContent?.trim().slice(0, 4))
-    expect(next()).toEqual(['Join', 'Note'])
+    expect(next()).toEqual(['Join', 'Meet'])
     entry(page, 'Copy them, time block').focus()
     await settled()
     expect(next()).toEqual(['Join']) // that one has no address
@@ -201,7 +209,7 @@ describe('what is on now, and next', () => {
     expect(page.of(`/${idOf('Copy them')}/notes`, 'POST')).toHaveLength(1)
     page.button('New entry…').focus()
     await later(400)
-    expect(next()).toEqual(['Join', 'Note'])
+    expect(next()).toEqual(['Join', 'Meet'])
   })
   it('changes nothing of the page while the focus is on its way from one entry to another', async () => {
     // a press of the mouse takes it off the first before the second has it: what is drawn then gives it back

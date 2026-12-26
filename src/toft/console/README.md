@@ -266,7 +266,7 @@ address for good, stop the console and delete `console.json`.
 - **Schedule** (screen 7, `G` then `C`) shows a week or a month (`Alt`+`B`): meetings, deadlines and time
   blocks, the tasks that are due, and personal's entries, which can only be read in a tenant.
   - *The line at the top* says what is on now and what comes next, with **Join** (`Alt`+`C`) and
-    **Notes** (`Alt`+`E`): that day's meeting notes, which are made when there are none. In the week
+    **Meeting notes** (`Alt`+`E`): that day's, which are made when there are none. In the week
     these two are of the entry that has the focus. Join shows the address before you open it, and only
     your press opens it.
   - *Press an empty hour,* or **New entry…** (`Alt`+`N`), for a new one; press an entry to change it. The form

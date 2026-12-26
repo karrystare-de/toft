@@ -36,8 +36,8 @@ const lines = computed(() => [
         <KeyButton v-if="one.join && taken.join" alike small :label="`Join “${titleOf(one)}”: ${visible(one.join)}`" @press="emit('join', one)">Join</KeyButton>
         <KeyButton v-else-if="one.join" act="join" small :label="`Join “${titleOf(one)}”: ${visible(one.join)}`" @press="emit('join', one)">Join</KeyButton>
         <template v-if="isPersonals(one) && level !== 'personal'" />
-        <KeyButton v-else-if="taken.notes" alike small :unavailable="one.document ? null : stopped" @press="emit('notes', one)">Notes</KeyButton>
-        <KeyButton v-else act="intoNotes" small :unavailable="one.document ? null : stopped" @press="emit('notes', one)">Notes</KeyButton>
+        <KeyButton v-else-if="taken.notes" alike small :unavailable="one.document ? null : stopped" @press="emit('notes', one)">Meeting notes</KeyButton>
+        <KeyButton v-else act="intoNotes" small :unavailable="one.document ? null : stopped" @press="emit('notes', one)">Meeting notes</KeyButton>
       </template>
     </template>
   </div>
