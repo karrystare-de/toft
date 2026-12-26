@@ -60,8 +60,9 @@ class LinesParams(Params):
 
 
 class DailyLines(DocsRead):
-    """What a day's log says, line by line: its plan with what is ticked, and its last entries
-    (screens only)."""
+    """Show a day's log line by line: its plan, with what is ticked, and its last entries.
+
+    For screens, and other modules, which show the day beside other things."""
 
     name = "docs.daily_lines"
     params_cls = LinesParams

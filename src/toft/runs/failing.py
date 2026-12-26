@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
+from datetime import datetime
 from functools import cache
 
 from toft.core.ages import parse_moment, stamp
@@ -38,8 +39,14 @@ _NOT_KEPT = re.compile(r"<redacted>|<\d+ not recorded>")
 @dataclass(frozen=True, kw_only=True)
 class FailuresParams(Params):
     since: str = field(metadata={"help": "The moment, a UTC timestamp: 2026-12-24T08:00:00+00:00"})
+    until: str | None = field(
+        default=None, metadata={"help": "Only those that ended before this moment."}
+    )
     but: list[str] = field(
         default_factory=list, metadata={"help": "Runs to leave out, each by its whole id."}
+    )
+    ids: list[str] | None = field(
+        default=None, metadata={"help": "Only those of these runs, each by its whole id."}
     )
     limit: int = limit_field(50)
 
@@ -69,7 +76,9 @@ class Failures(Read):
         since = stamp(parse_moment(p.since, "since"))
         if cat is None:
             return {"failures": [], "total": 0, "left_out": 0}
-        found = _since(cat, since)
+        found = _since(cat, since, None if p.until is None else parse_moment(p.until, "until"))
+        if p.ids is not None:
+            found = {run_id: found[run_id] for run_id in found if run_id in set(p.ids)}
         but = set(p.but)
         left = [run_id for run_id in found if run_id not in but]
         in_runtime = runtime_operations(self.context.dispatcher)
@@ -88,7 +97,7 @@ class Failures(Read):
         }
 
 
-def _since(cat: RunCatalog, since: str) -> dict[str, str]:
+def _since(cat: RunCatalog, since: str, until: datetime | None) -> dict[str, str]:
     """The ids of the runs that went wrong since then, the last to end first, each with its
     status."""
     rows = cat.query(
@@ -101,6 +110,8 @@ def _since(cat: RunCatalog, since: str) -> dict[str, str]:
     )
     runs = cache(process_runs)
     found = [(row, status) for row in rows if (status := status_of(row, runs)) != RUNNING]
+    if until is not None:
+        found = [one for one in found if (one[0].finished_at or one[0].started_at) < stamp(until)]
     # one whose end is not known may have ended just now
     found.sort(key=lambda one: (one[0].finished_at or "~", one[0].id), reverse=True)
     return {row.id: status for row, status in found}

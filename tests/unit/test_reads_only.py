@@ -63,6 +63,8 @@ CASES: dict[str, dict[str, Any] | str] = {
     "dataset.newest": {"tables": ["sales.orders", "sales.orders@0", "sales.gone"]},
     "dataset.show": {"table": "sales.orders"},
     "dataset.tables": {},
+    "day.show": {"wide": True},
+    "day.undoable": {},
     "db.connector_schema": {"platform": "oracle"},
     "db.screen": {"sql": "SELECT 1", "platform": "oracle"},
     "docs.daily_days": {},
@@ -194,7 +196,8 @@ CASES: dict[str, dict[str, Any] | str] = {
 }
 # where a module keeps what its changes replaced, for the hour that each can be undone in
 KEPT_FOR_UNDO = {
-    "artifacts": "changes", "docs": "design_changes", "inbox": "changes", "work": "changes",
+    "artifacts": "changes", "day": "changes", "docs": "design_changes", "inbox": "changes",
+    "work": "changes",
 }  # fmt: skip
 MARKED = {h.name: h for m in MODULES for h in m.handlers if h.reads_only}
 
@@ -299,6 +302,8 @@ def _filled(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator
         }
         s.dispatch("work.initiative_link", **inside).raise_for_error()
         s.dispatch("inbox.capture", text="Call Anna").raise_for_error()
+        failed = s.dispatch("docs.archive", doc="no such document")
+        s.dispatch("day.seen", runs=[failed.run_id]).raise_for_error()
         s.dispatch("storage.create", scope="old", kind="folder").raise_for_error()
         trashed = s.dispatch("storage.trash", scope="old").raise_for_error().report["trash_id"]
         s.dispatch("backup.create", passphrase="a passphrase").raise_for_error()

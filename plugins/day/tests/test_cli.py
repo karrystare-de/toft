@@ -1,0 +1,71 @@
+"""`toft today`, the day in a terminal."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pytest
+
+from .conftest import Clock
+
+
+def run(cli: Any, *argv: str) -> str:
+    code, out, err = cli(*argv)
+    assert code == 0, (argv, err)
+    return out
+
+
+def test_today_prints_the_same_as_the_page(cli, clock: Clock):
+    run(cli, "work", "add", "Call Anna today")
+    run(cli, "work", "create", "Load the orders", "--due", "18 Dec")
+    run(cli, "work", "create", "Get the grant", "--due", "today")
+    run(cli, "work", "set-status", "waiting", "Get the grant", "--waiting-for", "the DBA team")
+    run(cli, "docs", "daily")
+    text = "## Plan\n\n- [ ] [[Call Anna]] first\n\n## Log\n\n- 08:40 Restarted the slot\n"
+    run(cli, "docs", "save", "Daily log 2026-12-21", "--text", text)
+    run(cli, "capture", "Ask Bo about the lock")
+    assert cli("docs", "archive", "no such document")[0] == 3
+    out = run(cli, "today")
+    for said in (
+        "day: 2026-12-21", "Load the orders", "2026-12-18", "Chase: the DBA team",
+        "Call Anna first", "08:40  Restarted the slot", "docs.archive", "Ask Bo about the lock",
+        "Nothing runs now", "no backup",
+    ):  # fmt: skip
+        assert said in out, said
+    assert "{" not in out  # never a raw dict
+    result = json.loads(run(cli, "today", "--json"))
+    assert (result["operation"], result["status"]) == ("day.show", "success")
+    assert [one["title"] for one in result["report"]["tasks"]["due"]] == [
+        "Load the orders", "Call Anna", "Get the grant",
+    ]  # fmt: skip
+    assert result["report"]["failures"]["runs"][0]["operation"] == "docs.archive"
+
+
+def test_a_part_that_is_not_known_ends_it_with_an_error_and_is_never_empty(cli, breaks):
+    breaks("toft_work.listing.List")
+    code, out, err = cli("today")
+    assert code == 5 and "not_known: tasks" in out.replace("not known", "not_known")
+    assert "tasks not known: it can't be read" in err and "hint: Mend it" in err
+    assert "Nothing is due" not in out
+
+
+def test_only_the_parts_that_were_asked_for(cli):
+    out = run(cli, "today", "tasks", "failures")
+    assert "tasks:" in out and "failures:" in out and "inbox" not in out
+
+
+def test_what_was_seen_is_said_by_id_and_taken_back(cli):
+    assert cli("docs", "archive", "no such document")[0] == 3
+    report = json.loads(run(cli, "today", "--json"))["report"]
+    run_id = report["failures"]["runs"][0]["run_id"]
+    out = run(cli, "day", "seen", run_id)
+    assert "seen: 1" in out and "undo: " in out
+    assert "undone: day.seen" in run(cli, "day", "undo", "@last-run")
+
+
+def test_the_help_says_what_it_shows(cli, capsys):
+    with pytest.raises(SystemExit):
+        cli("today", "--help")
+    out = " ".join(capsys.readouterr().out.split())
+    assert "the tasks due or carried over" in out and "tasks, log, running" in out

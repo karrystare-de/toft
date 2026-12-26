@@ -1,0 +1,76 @@
+"""The day's log: its plan with what is ticked and the state of each task a line links to, and its
+last entries. It is only read: the log is made when its owner asks for it."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from toft_day.asked import Asked, Report
+from toft_day.tasks import states
+
+LEFT_OUT = ("day",)  # the answer says it
+
+
+def log(asked: Asked) -> Report:
+    read = asked.read("docs.daily_lines", day=str(asked.day))
+    named = {
+        part["to"]["id"]
+        for one in read["plan"]
+        for part in one["says"]
+        if (part["to"] or {}).get("type") == "task"
+    }
+    now = states(asked, sorted(named))
+    hint = _hint(read)
+    if asked.wide:
+        plan = [one | {"tasks": _tasks(one, now)} for one in read["plan"]]
+        report = {key: value for key, value in read.items() if key not in LEFT_OUT}
+        report |= {"plan": plan, "entries": report.pop("log")}
+    else:
+        report = {
+            "title": read["title"],
+            "id": read["id"],
+            "plan": [_line(one, _tasks(one, now)) for one in read["plan"]],
+            "plan_after": read["plan_after"],
+            "unticked": read["unticked"],
+            "unticked_elsewhere": read["unticked_elsewhere"],
+            "entries": [{"at": one["at"], "text": words(one)} for one in read["log"]],
+            "entries_before": read["log_before"],
+        }
+        if offer := read["offer"]:
+            report["offer"] = offer
+    return report if hint is None else report | {"hint": hint}
+
+
+def words(line: Mapping[str, Any]) -> str:
+    return "".join(part["text"] for part in line["says"])
+
+
+def _tasks(line: Mapping[str, Any], now: Mapping[str, Report] | None) -> list[Report] | None:
+    """The tasks a line of the plan links to, as they are now; None when that is not known."""
+    ids = [part["to"]["id"] for part in line["says"] if (part["to"] or {}).get("type") == "task"]
+    if now is None and ids:
+        return None
+    return [now[id_] for id_ in dict.fromkeys(ids) if now and id_ in now]
+
+
+def _line(line: Mapping[str, Any], tasks: Sequence[Report] | None) -> Report:
+    state = "not known" if tasks is None else ", ".join(one["status"] for one in tasks)
+    text = "  " * line["deep"] + words(line)
+    return {"line": line["line"], "ticked": line["ticked"], "text": text, "task": state or None}
+
+
+def _hint(read: Mapping[str, Any]) -> str | None:
+    if read["id"] is None:
+        return "There is no log of today yet. Make it from its template: toft docs daily"
+    if read["status"] != "active":
+        return f"Today's log is in the trash. Bring it back: toft docs restore {read['id']}"
+    if offer := read["offer"]:
+        many = "1 line" if offer["lines"] == 1 else f"{offer['lines']} lines"
+        return (
+            f"The log of {offer['day']} has {many} that are not ticked. Carry them over: "
+            "toft docs daily-carry (--dry-run shows them, --leave leaves them there)"
+        )
+    if not read["plan"] and not read["log"]:
+        return "The log is empty. Write in it: toft log 'Restarted the slot'"
+    return None

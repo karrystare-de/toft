@@ -168,3 +168,23 @@ def test_a_limit_never_hides_how_many_there_are(s, limit):
         s.dispatch("probe.fail", token="x")
     report = failures(s, limit=limit)
     assert report["total"] == 3 and len(report["failures"]) == min(limit, 3)
+
+
+def test_those_that_ended_before_a_moment_alone(s, home):
+    """What somebody who was away has not seen, beside those of the last days. One whose end is
+    not known counts from when it began."""
+    old, killed, new = (s.dispatch("probe.fail", token="x").run_id for _ in range(3))
+    change(home, old, started_at=ago(days=9), finished_at=ago(days=8))
+    change(
+        home, killed, status="running", finished_at=None, pid=2**30, started_at=ago(days=5)
+    )  # fmt: skip
+    assert set(ids(failures(s, until=ago(days=3)))) == {old, killed} != {new}
+    assert ids(failures(s, since=ago(days=7), until=ago(days=6))) == []
+
+
+def test_which_of_some_runs_are_among_them(s):
+    one, two = (s.dispatch("probe.fail", token="x").run_id for _ in range(2))
+    fine = s.dispatch("probe.ok").run_id
+    report = failures(s, ids=[one, fine, "NO SUCH RUN"])
+    assert ids(report) == [one] != [two] and report["total"] == 1
+    assert ids(failures(s, ids=[])) == []
