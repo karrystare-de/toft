@@ -50,6 +50,7 @@ class Reading(ScheduleRead):
         p, its, here, today = request.params, self.entries, clock.zone(), clock.today()
         entry = None if p.entry is None else its.named(p.entry)
         left: list[str] = []
+        counted: tuple[str, ...] = ()
         try:
             if entry is None:
                 row, whole = self.new(p, here, today), True
@@ -57,7 +58,7 @@ class Reading(ScheduleRead):
                 one = occurrence(row, row.time.day, here)
             else:
                 asks = UpdateParams(**{name: getattr(p, name) for name in _BOTH})
-                at = which(entry, p.on, p.every, here, today)
+                at = which(entry, p.on, p.every, here, today, p)
                 whole = not at.one and (p.repeat is not None or p.day is not None)
                 if at.one:
                     refuse_whole(asks)
@@ -67,6 +68,7 @@ class Reading(ScheduleRead):
                 else:
                     change = every_one(asks, entry, at.found, None, here, today)
                     row, days = replace(entry.whole, **change.columns), change.days
+                    counted = change.notes
                     left = stays(row, change.days, here, today)
                 own = next((d for d in days if d.day == str(change.shown) and not d.gone), None)
                 its_own = own if at.one or not is_series(entry.whole, entry.days) else None
@@ -78,6 +80,7 @@ class Reading(ScheduleRead):
                 "param": exc.param, "message": exc.message, "hint": exc.hint,
             }})  # fmt: skip
         when = when_of(one.time, one.span, here)
+        when["notes"] += counted
         if whole:
             when["notes"] += rule_notes(row)
         many = one.time.reach + COMING  # of days that last into each other, those before it too

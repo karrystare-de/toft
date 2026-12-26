@@ -146,6 +146,97 @@ def test_every_one_goes_as_far_as_the_one_it_is_seen_from(s, weekly):
     ]
 
 
+@pytest.mark.parametrize(
+    ("today", "to", "first", "said"),
+    [
+        ("2026-12-21", "fri", "2026-12-04", "Thu 24 Dec, and every one, 1 day on"),
+        ("2026-12-21", "tue", "2026-12-01", "Thu 24 Dec, and every one, 2 days back"),
+        ("2026-12-21", "thu", "2026-12-03", "Thu 24 Dec, and every one, stays on its day"),
+        # on a Thursday `thu` is the next one, and the one of today isn't over
+        ("2026-12-24", "thu", "2026-12-03", "Thu 31 Dec, and every one, stays on its day"),
+        ("2026-12-24", "fri", "2026-12-04", "Thu 24 Dec, and every one, 1 day on"),
+        ("2026-12-25", "fri", "2026-12-04", "Thu 31 Dec, and every one, 1 day on"),
+        # a date: the one before it goes there, and none is passed
+        ("2026-12-21", "8 Jan", "2026-12-04", "Thu 7 Jan 2027, and every one, 1 day on"),
+        ("2026-12-21", "2026-12-04", "2026-12-04", "Thu 3 Dec, and every one, 1 day on"),
+        ("2026-12-21", "2026-12-01", "2026-12-01", "Thu 3 Dec, and every one, 2 days back"),
+        ("2027-01-30", "sun", "2026-12-06", "Thu 28 Jan, and every one, 3 days on"),
+    ],
+)
+def test_without_a_day_every_one_is_counted_from_the_next(s, clock, weekly, today, to, first, said):
+    """From the first one of the series, three weeks were lost, and nothing said so."""
+    clock.on(today)
+    asks = {"entry": weekly, "every": True, "day": to}
+    form = ok(s.dispatch("schedule.read", **asks))
+    changed = update(s, weekly, every=True, day=to)
+    assert (changed["notes"], form["notes"], form["when"]) == ([said], [said], changed["when"])
+    assert rows("SELECT start FROM entries") == [(f"{first}T14:30",)]
+    assert len(listed(s, "2026-12-01..2027-02-28")) == 9
+    # from a day it was said already
+    assert update(s, weekly, on=changed["day"], every=True, day="2027-02-01")["notes"] == []
+
+
+def test_the_next_day_counts_whatever_became_of_it_by_itself(s, weekly):
+    update(s, weekly, on="24 Dec", at="15:00")
+    update(s, weekly, every=True, day="fri")
+    assert days(s, "2026-12-01..2027-01-31") == [
+        "12-04 14:30", "12-11 14:30", "12-18 14:30", "12-24 15:00", "01-01 14:30", "01-08 14:30",
+        "01-15 14:30", "01-22 14:30", "01-29 14:30",
+    ]  # fmt: skip
+
+
+def test_a_day_that_was_removed_stays_so_when_every_one_gets_another_time(s, weekly):
+    remove(s, weekly, on="24 Dec")
+    remove(s, weekly, on="31 Dec")
+    before = [day[:5] for day in days(s, "2026-12-01..2027-01-31")]
+    changed = update(s, weekly, every=True, day="thu", at="9:00")
+    assert days(s, "2026-12-01..2027-01-31") == [f"{day} 09:00" for day in before]
+    assert changed["changed"] and len(before) == 7
+
+
+@pytest.mark.parametrize(
+    ("rule", "first", "to", "then", "said"),
+    [
+        ("monthly", "2026-10-10", "12 Jan", "2026-10-12",
+         "Sun 10 Jan 2027, and every one, 2 days on"),
+        ("monthly", "2026-10-28", "3 Feb", "2026-11-03",
+         "Thu 28 Jan 2027 goes to Wed 3 Feb 2027, and every one with it"),
+        ("daily", "2026-12-01", "fri", "2026-12-01", "Fri 25 Dec, and every one, stays on its day"),
+    ],
+)  # fmt: skip
+def test_a_month_s_days_are_counted_so_too(s, rule, first, to, then, said):
+    id_ = new(s, "It", first, repeat=rule)
+    assert update(s, id_, every=True, day=to)["notes"] == [said]
+    assert rows("SELECT start FROM entries") == [(f"{then}T14:30",)]
+
+
+def test_a_new_rule_with_a_new_day_says_where_its_first_one_goes(s, weekly):
+    changed = update(s, weekly, every=True, day="fri", repeat="daily")
+    assert changed["notes"] == ["Thu 24 Dec, and its first one with it, 1 day on"]
+    assert (changed["day"], changed["repeats"]) == ("2026-12-04", "every day")
+
+
+def test_one_that_lasts_into_another_day_is_counted_from_the_one_before(s, clock):
+    """On call from Friday to Monday: said on Monday, `fri` is the one that comes."""
+    id_ = new(s, "On call", "2026-12-04", at="17:00", length="63 h", repeat="weekly")
+    assert update(s, id_, every=True, day="fri")["notes"] == [
+        "Fri 25 Dec, and every one, stays on its day"
+    ]
+    night = new(s, "Load", "2026-12-03", at="22:00", length="8 h", repeat="weekly")
+    clock.on("2026-12-25", "05:00")
+    assert update(s, night, every=True, day="fri")["notes"] == [
+        "Thu 31 Dec, and every one, 1 day on"
+    ]
+
+
+def test_a_new_day_by_another_clock_is_counted_by_that_one(s):
+    """Two at night on Thursdays here is Wednesday evening in New York."""
+    id_ = new(s, "Load", "2026-12-03", at="02:00", repeat="weekly")
+    changed = update(s, id_, every=True, day="30 Dec", clock=NEW_YORK)
+    assert changed["notes"] == ["Thu 31 Dec, and every one, stays on its day"]
+    assert days(s, "2026-12-01..2026-12-31")[0] == "12-03 02:00"
+
+
 def test_a_series_that_moves_back_gets_no_day_more(s):
     id_ = new(s, "Review", "2026-12-03", repeat="FREQ=WEEKLY;BYDAY=TH;UNTIL=20261230")
     update(s, id_, on="24 Dec", every=True, day="23 Dec")
