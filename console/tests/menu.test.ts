@@ -143,7 +143,7 @@ describe('in a table', () => {
     expect(await offered('| a ¦|\n|---|', '/')).toEqual(['Row below', 'Row above', 'Column after', 'Column before', 'Link'])
   })
   it.each([
-    ['/row b', '| a | b |\n|---|---|\n| 1 | 2 |\n| ¦ |  |'], ['/column a', '| a | ¦  | b |\n|---| --- |---|\n| 1 |   | 2 |'], ['/delete', '| a | b |\n|---|---|¦'], ['/link', '| a | b |\n|---|---|\n| 1 [[¦| 2 |'],
+    ['/row b', '| a | b |\n|---|---|\n| 1 | 2 |\n| ¦ |  |'], ['/column a', '| a | ¦ | b |\n|---| --- |---|\n| 1 |  | 2 |'], ['/delete', '| a | b |\n|---|---|¦'], ['/link', '| a | b |\n|---|---|\n| 1 [[¦| 2 |'],
   ])('%s and Enter: one step to take back', async (typed, after) => {
     const view = opened(TABLE)
     await typeIn(view, `${typed}\n`)

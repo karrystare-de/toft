@@ -10,7 +10,7 @@ templates' daily-use helpers listed in the design's "The editor" all work on the
 111 The Knowledge home and the document page, 113 One set of keys, and F1 shows them, 119
 Nothing typed is lost: tasks, Ctrl+S and the console's address
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "The editor", "Documents", "Console QoL", "Artifacts (module `artifacts`)"
 (saved views, tags)
@@ -19,22 +19,22 @@ Nothing typed is lost: tasks, Ctrl+S and the console's address
 
 ## Acceptance criteria
 
-- [ ] Live preview: text shows formatted as it is typed and the line under the cursor shows
+- [x] Live preview: text shows formatted as it is typed and the line under the cursor shows
       its Markdown. A front-end test types a document and finds the stored Markdown identical
       to what was typed, so a diff of two versions shows only real changes.
-- [ ] The `/` menu inserts a heading, a table, a checklist, code, a Mermaid diagram, a
+- [x] The `/` menu inserts a heading, a table, a checklist, code, a Mermaid diagram, a
       callout, a file and a link. Code blocks are highlighted and have a copy button, Mermaid
       is drawn live, and the browser marks misspelt words.
-- [ ] Tables: Tab moves between cells, rows and columns can be added, and a range pasted from
+- [x] Tables: Tab moves between cells, rows and columns can be added, and a range pasted from
       Excel becomes a Markdown table.
-- [ ] The kind's fields show as a small form at the top of the document, never as raw YAML,
+- [x] The kind's fields show as a small form at the top of the document, never as raw YAML,
       and changing one is a recorded change.
-- [ ] Enter in a checklist, a list or a quote starts the next line of it, and ends it on an
+- [x] Enter in a checklist, a list or a quote starts the next line of it, and ends it on an
       empty one; one key, or a click on the box, ticks a line; Ctrl+B and Ctrl+I make the picked
       words bold and italic. The marks stay in the text as typed.
-- [ ] A document opens where the cursor last was in it, today's log at the end of its Log
+- [x] A document opens where the cursor last was in it, today's log at the end of its Log
       section, a new document under its first heading, each with the cursor in the text.
-- [ ] The README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
+- [x] The README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
 
 ## Comments
 

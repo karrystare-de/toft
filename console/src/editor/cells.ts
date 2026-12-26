@@ -66,7 +66,7 @@ const column = (after: boolean): Edit => (state) => {
     const line = state.doc.line(no)
     const cell = cellsIn(table, line)[at]
     if (!cell) continue // a row that ends before: what it has not is empty anyway
-    const words = no === ruleOf(table) ? '---' : ' '
+    const words = no === ruleOf(table) ? '---' : ''
     const [from, insert] = after
       ? [cell.to, line.text[cell.to] === '|' ? `| ${words} ` : `${/\s$/.test(line.text) ? '' : ' '}| ${words} |`]
       : [line.text[cell.start] === '|' ? cell.start : cell.from, line.text[cell.start] === '|' ? `| ${words} ` : `| ${words} | `]

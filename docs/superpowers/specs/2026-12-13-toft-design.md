@@ -9288,12 +9288,14 @@ built and measured in Edge:
 | What is below moves as the cursor enters | 0 px | 17 px |
 | Up and down | go through every row | jump over the table |
 | A click | puts the cursor at that letter | puts it at the table's start |
-| A letter in 40 columns | 3.3 ms | 2.9 ms |
+| A letter in 40 columns, the bare trial | 3.3 ms | 2.9 ms |
 | Tab, and an input method | the browser's own | to be written anew |
 
 A drawn table also is a block in the text, for which CodeMirror 6.44.5 forgets a line break when several lines
 are composed. The cost of the other: columns are 3 to 44 letters wide, by the longest cell, and a cell
-that is longer wraps.
+that is longer wraps. As it is built, with all of the look, a letter in a table of 40 columns and 30 rows takes
+16 ms, one in a text of 1 MB with 300 tables 5 to 10, and one in a single line of 60 kB 20. A paragraph, or a
+table, of over 100,000 letters is shown as it is written.
 
 **Where a document opens** *(calls, ticket 58)*: at the line and letter where its cursor last was, with the cursor in
 the text. A heading that a link names comes before that, then the place this visit left (Back). Today's

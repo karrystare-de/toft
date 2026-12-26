@@ -84,9 +84,9 @@ describe('a row or a column', () => {
   it.each([
     ['a row under the cursor', rowBelow, ROWS.replace('1', '1¦'), '| a | b |\n|---|:-:|\n| 1 | 2 |\n| ¦ |  |\n| 3 |'], ['one over it', rowAbove, ROWS.replace('1', '1¦'), '| a | b |\n|---|:-:|\n| ¦ |  |\n| 1 | 2 |\n| 3 |'],
     ['the first under the head', rowBelow, ROWS.replace('a', 'a¦'), '| a | b |\n|---|:-:|\n| ¦ |  |\n| 1 | 2 |\n| 3 |'], ['also when it is asked for over it', rowAbove, ROWS.replace('a', 'a¦'), '| a | b |\n|---|:-:|\n| ¦ |  |\n| 1 | 2 |\n| 3 |'],
-    ['a column after the cursor', columnAfter, ROWS.replace('1', '1¦'), '| a | ¦  | b |\n|---| --- |:-:|\n| 1 |   | 2 |\n| 3 |   |'], ['one after the last', columnAfter, ROWS.replace('2', '2¦'), '| a | b | ¦  |\n|---|:-:| --- |\n| 1 | 2 |   |\n| 3 |'],
-    ['one before the first', columnBefore, ROWS.replace('3', '3¦'), '| ¦  | a | b |\n| --- |---|:-:|\n|   | 1 | 2 |\n|   | 3 |'],
-    ['one in a table with no outer signs', columnAfter, 'a | b¦\n--|--\n1 | 2', 'a | b | ¦  |\n--|-- | --- |\n1 | 2 |   |'], ['before its first', columnBefore, 'a¦ | b\n--|--\n1 | 2', '| ¦  | a | b\n| --- | --|--\n|   | 1 | 2'],
+    ['a column after the cursor', columnAfter, ROWS.replace('1', '1¦'), '| a | ¦ | b |\n|---| --- |:-:|\n| 1 |  | 2 |\n| 3 |  |'], ['one after the last', columnAfter, ROWS.replace('2', '2¦'), '| a | b | ¦ |\n|---|:-:| --- |\n| 1 | 2 |  |\n| 3 |'],
+    ['one before the first', columnBefore, ROWS.replace('3', '3¦'), '| ¦ | a | b |\n| --- |---|:-:|\n|  | 1 | 2 |\n|  | 3 |'],
+    ['one in a table with no outer signs', columnAfter, 'a | b¦\n--|--\n1 | 2', 'a | b | ¦ |\n--|-- | --- |\n1 | 2 |  |'], ['before its first', columnBefore, 'a¦ | b\n--|--\n1 | 2', '| ¦ | a | b\n| --- | --|--\n|  | 1 | 2'],
     ['a row that goes', takeRow, ROWS.replace('1', '1¦'), '| a | b |\n|---|:-:|¦\n| 3 |'], ['a column that goes', takeColumn, ROWS.replace('1', '1¦'), '| b |\n|:-:|\n¦| 2 |\n|'], ['the last one', takeColumn, ROWS.replace('b', '¦b'), '| a ¦|\n|---|\n| 1 |\n| 3 |'],
     ['one with no outer signs', takeColumn, '¦a | b\n--|--\n1 | 2', '¦ b\n--\n 2'],
   ])('%s: nothing else is written anew', (_what, edit, before, after) => {
