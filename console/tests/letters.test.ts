@@ -1,8 +1,9 @@
 // Words that somebody types while no field has them yet, or while none has them any more: no letter of
 // them is one of the page's.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createApp, h } from 'vue'
 import type { Act } from '../src/acts'
-import { hearNext, onKey } from '../src/keys'
+import { hearNext, onKey, useOwnKeys } from '../src/keys'
 import { isTextAwaited, meant, toText } from '../src/letters'
 
 const offs: (() => void)[] = []
@@ -96,12 +97,12 @@ describe('a letter that follows a letter is typed', () => {
     type('xgq')
     expect(heard).toEqual(['g', 'Q'])
   })
-  it('of a word that an input method makes too, or with a letter that AltGr types', () => {
-    key('g', { isComposing: true }) // as a keyboard says it that has the letter already
-    key('Process', { isComposing: true })
-    key('g')
+  it.each<[string, KeyboardEventInit]>([
+    ['Process', { isComposing: true, keyCode: 229 }], ['g', { isComposing: true, keyCode: 229 }], ['g', { isComposing: true, keyCode: 71 }], ['Dead', {}],
+    ['ą', { ctrlKey: true, altKey: true }],
+  ])('of a word that an input method makes too, or AltGr: %s %o', (name, how) => {
+    key(name, how)
     wait(500)
-    key('ą', { ctrlKey: true, altKey: true })
     key('g')
     expect(heard).toEqual([])
   })
@@ -285,6 +286,22 @@ describe('the field is gone', () => {
       heard.length = 0
       wait(1001)
     }
+  })
+  it('nor as a form closes and nothing has the focus then, which no event says', () => {
+    const form = createApp({ setup: () => { useOwnKeys(true); return () => h('input') } })
+    form.mount(put('div'))
+    document.querySelector('input')?.focus()
+    type('red')
+    key('Enter', { ctrlKey: true })
+    wait(3000)
+    form.unmount()
+    expect(document.activeElement).toBe(document.body)
+    wait(900)
+    type('gold, great')
+    expect(heard).toEqual([])
+    wait(1001)
+    type('gq')
+    expect(heard).toEqual(['g', 'Q'])
   })
   it('Enter is one more line in a text of several, and Ctrl+S or a copy leaves no field', () => {
     for (const act of [() => key('\n'), () => key('s', { ctrlKey: true }), () => key('ArrowLeft')]) {
