@@ -8412,8 +8412,8 @@ criteria of the tickets that were still open.
     loses its marks, `đ` is `d` and `ß` is `ss`; every other letter is itself, as SQLite's
     tokenizer has it (`й` is no `и`, a dotless `ı` is no `i`). A Latin letter whose marks are
     characters of their own reads the same. In another alphabet a filter reads it so too, and the search
-    of documents and lookups does not find it: SQLite's tokenizer parts `ガ` or `한` that is written as
-    two or three characters.
+    of documents, lookups and queries' SQL does not find it: SQLite's tokenizer parts `ガ` or `한` that is
+    written as two or three characters.
   - **A word without a letter or a digit asks for nothing,** so a title that is pasted, "Kế hoạch – tháng
     12", finds what is called so. When nothing else was typed, a filter looks for the sign, and a search
     finds nothing.
