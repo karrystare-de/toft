@@ -239,6 +239,16 @@ describe('several of them', () => {
     await page.press('Alt+C')
     expect(card(page)).toContain('Sort this capture')
   })
+  it('many that take their time are said to be on their way', async () => {
+    let answer: (all: object) => void = () => undefined
+    const lots = Array.from({ length: 30 }, (_, n) => capture(`N${n}`, { suggested: 'task', why: 'x' }))
+    const page = await show({ ...server(lots), [`POST ${INBOX}/sort`]: () => new Promise<object>((done) => { answer = done }) })
+    await page.press('Alt+G')
+    expect(page.text).toContain('30 are on their way: that takes some seconds')
+    answer({ ...REAL.inbox.sorted, ...undoneBy() })
+    await later(600)
+    expect(page.text).not.toContain('on their way')
+  })
   it('all that have a suggestion are filed by one button, at most a hundred', async () => {
     const lots = Array.from({ length: 130 }, (_, n) => capture(`N${n}`, n % 13 ? { suggested: 'task', why: 'x' } : {}))
     const page = await show(server(lots))

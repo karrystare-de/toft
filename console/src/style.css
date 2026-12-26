@@ -1303,6 +1303,12 @@ aside.sort-card { position: sticky; top: calc(var(--header, 53px) + 12px); width
 .sort-card h2 { font-size: 14px; }
 .sort-name { overflow-wrap: anywhere; }
 .sort-ends { padding-top: 10px; border-top: 1px solid var(--line); gap: 8px; }
+@container (max-width: 760px) { /* over the list, or 500 rows would stand before it */
+  .with-aside > aside.sort-card { display: flex; order: -1; width: auto; max-height: 44vh; padding: 14px; overflow: auto; }
+  .sort-card .sort-ends { position: sticky; bottom: -15px; margin-bottom: -15px; padding-bottom: 12px; background: var(--white); }
+  .captures > li { scroll-margin-top: calc(var(--header, 53px) + 44vh + 24px); }
+  .captures > li a { scroll-margin-top: inherit; }
+}
 
 /* the row that has the focus */
 /* clear of the header, of its list's own head where that stays (`--list-head`), and of a notice; so is

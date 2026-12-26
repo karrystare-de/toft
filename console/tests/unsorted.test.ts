@@ -38,6 +38,10 @@ it('is on no page of one that is sorted, or of Personal’s in a tenant', async 
   const theirs = { ...TASK, id: 'personal:T', level: 'personal', read_only: true, unsorted: false }
   const shown = await page('/l/acme/tasks/personal%3AT', { [`${AT}/tasks/personal%3AT`]: theirs })
   expect(shown.text).not.toContain(LINE)
+  close()
+  const its = { ...ARTIFACT, artifact: { ...ARTIFACT.artifact, id: 'personal:A', unsorted: true } }
+  const artifact = await page('/l/acme/artifacts/personal%3AA', { [`${AT}/artifacts/personal%3AA`]: its })
+  expect([artifact.text.includes('Change it at the Personal level'), artifact.text.includes(LINE)]).toEqual([true, false])
 })
 it('is a mark in the lists, and a filter of artifacts and of the search', async () => {
   const [line] = REAL.artifacts.artifacts

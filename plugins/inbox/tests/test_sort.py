@@ -104,16 +104,16 @@ def test_a_capture_may_be_named_by_its_title_and_filed_as_it_is(s):
 
 def test_a_note_filed_as_a_task_goes_along_whole(s, clock, initiative):
     about = ok(s.dispatch("docs.new", title="Orders load", text="x"))["id"]
-    note = capture(s, "Call Anna mon !high #oracle\nHer number is in the book", about=about)
-    clock.later(days=2)  # its day was said on the Monday it was captured
+    note = capture(s, "Call Anna mon !high #oracle\nAs [[Orders load]] says", about=about)
+    clock.later(days=8)  # its day was said on the Monday it was captured
     before = picture(s)
     done = sort(s, note["id"], as_="task", initiative="oracle move")
     (task,) = ok(s.dispatch("work.list"))["tasks"]
     shown = ok(s.dispatch("work.show", task=task["id"]))
     assert (shown["title"], shown["due"], shown["priority"]) == ("Call Anna", "2026-12-28", "high")
-    assert shown["description"] == "Her number is in the book" and shown["tags"] == ["oracle"]
-    links = {(one["type"], one["id"]) for one in shown["links"]}
-    assert ("related_to", about) in links
+    assert shown["description"] == "As [[Orders load]] says" and shown["tags"] == ["oracle"]
+    links = [one["type"] for one in shown["links"] if one["id"] == about]
+    assert links == ["related_to"]  # the owner's; the one of its text stays with the note
     assert initiative in str(shown)
     assert waiting(s) == [] and show(s, note["id"])["status"] == "trashed"
     undo(s, done)
@@ -289,5 +289,6 @@ def test_one_that_is_refused_midway_is_put_back_and_told(s, monkeypatch):
 def test_no_run_says_a_title(s):
     capture(s, "Bo has the flu")
     sort(s, "Bo has the flu", as_="task")
-    refused(s.dispatch("inbox.sort", captures=["Bo has teh flu"]), "CAPTURE_NOT_FOUND")
-    assert "flu" not in str(rows("runs", "SELECT * FROM runs"))
+    capture(s, "Bo has the flu")  # which the hint names
+    said = refused(s.dispatch("inbox.sort", captures=["Bo has teh flu"]), "CAPTURE_NOT_FOUND")
+    assert "flu" not in str(rows("runs", "SELECT * FROM runs")) and "flu" in said.hint

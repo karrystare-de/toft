@@ -275,6 +275,14 @@ describe('what it is', () => {
 
 describe('a file', () => {
   const picture = () => new File(['png'], 'image.png', { type: 'image/png' })
+  it('is not what cells of a spreadsheet are: they come with a picture of them, and are a text', async () => {
+    const page = await begin()
+    const data = carrying([picture()], [], 'id\tname')
+    Object.assign(data, { types: [...data.types, 'text/plain', 'text/html'] })
+    hand('paste', field(page), data)
+    await settled()
+    expect(kind(page)).toBe('Note')
+  })
   it('that is pasted is taken: a picture by its time, with what is typed beside it', async () => {
     const page = await begin()
     await type(page, 'The plan of the slot')

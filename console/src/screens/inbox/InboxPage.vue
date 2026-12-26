@@ -133,9 +133,11 @@ const allWords = computed(() => (rows.value.length > AT_ONCE ? `Select the first
 // -- what is done
 const { change, making } = useChanges(() => props.level, now)
 const those = computed(() => (several.value ? chosen.value : current.value ? [current.value] : []))
+const lately = ref(0) // of how many the last change is
 /** Do it to `captures`, and go to the next one. */
 async function make(what: 'sort' | 'delete', captures: readonly Capture[], body: object, says: (answer: Sorted) => string): Promise<void> {
   const ids = captures.map(({ id }) => id)
+  if (!making.value) lately.value = ids.length
   if (!ids.length || !await change<Sorted>(['inbox', what], { captures: ids, ...body }, says)) return
   const left = new Map(picks.value)
   for (const id of ids) left.delete(id)
@@ -169,6 +171,7 @@ const cannotAll = computed(() => fixed.value ?? making.value ?? (guessed.value.l
 const meta = (each: Capture) => [each.due && `due ${shortDay(each.due, midnight())}`, ...each.tags.split(', ').filter(Boolean).map((tag) => `#${visible(tag)}`)].filter(Boolean).join(' · ')
 const line = computed(() => {
   const waiting = found.value?.waiting ?? 0
+  if (making.value && lately.value > 10) return `${lately.value} are on their way: that takes some seconds, and goes on when you leave this page.`
   if (!waiting) return `What you capture in ${name.value} waits here until you sort it.`
   return `${many(waiting, 'unsorted capture')} in ${name.value}. Give each a kind, a link or an initiative, or delete it.`
 })
@@ -179,7 +182,7 @@ const line = computed(() => {
     <div class="row">
       <div class="grow">
         <h1>Inbox</h1>
-        <div class="muted">{{ found ? line : `Asking for the captures of ${name}…` }}</div>
+        <div class="muted" role="status">{{ found ? line : `Asking for the captures of ${name}…` }}</div>
       </div>
       <KeyButton v-if="all.length" act="sortAll" :unavailable="cannotAll" @press="file(guessed, FOR_MANY)">Sort all by their suggestions</KeyButton>
     </div>
