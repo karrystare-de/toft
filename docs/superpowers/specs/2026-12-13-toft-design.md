@@ -8514,6 +8514,14 @@ once the owner has turned to something else.
   shows after a reload too. No value is in an address, in the
   browser's storage or in a log. The rows of the table come from a cursor, as a query's do, and only
   when the owner asks for them: a fetch is a run, and opening the page is none.
+- **The way to the rows that break a rule *(ticket 127)*.** The error of a contract, a check or a rule
+  tells a terminal and a notebook that the report's `verdicts` hold the rows. A page that has them says
+  "The rows that break it are below" in its place, with a link: a table's contract, a pipeline's run, an
+  operation's own page. A page that has none says how to get them, and the run's page is one, also
+  after a reload: a check is made again there, a pipeline has its dry run, and a refused write is made
+  again by the code that has its rows. An answer gives them apart from its report (`broken`), as the
+  texts of a grid, so an id of more than 15 digits stays right, and each has its secrets hidden before
+  it is cut.
 - **The history** says who made each version, by its run: the pipeline by its name, the operation that
   the write was a part of, the notebook, or the CLI (`runs.makers`, one read for all). Its number of
   rows is what the operation wrote: a merge's counts the rows it changed as well as those it added.

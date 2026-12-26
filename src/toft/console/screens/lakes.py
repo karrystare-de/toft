@@ -31,7 +31,7 @@ from toft.console.screens.base import (
 from toft.console.screens.commands import begun, once_of
 from toft.console.screens.commands import started as how_it_goes
 from toft.console.screens.fields import invalid
-from toft.console.screens.verdicts import COLUMNS, cell_shown, verdict_shown
+from toft.console.screens.verdicts import COLUMNS, cell_shown, verdicts_shown
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import PERSONAL, PREFIX
@@ -378,7 +378,7 @@ def answer(asked: Asked) -> Report:
     each rule went. The console holds the last answers alone: STARTED_NOT_FOUND for another. What
     a job sends back has its secrets hidden already."""
     said = how_it_goes(asked)
-    said = {key: value for key, value in said.items() if key not in ("report", "cut")}
+    said = {key: value for key, value in said.items() if key not in ("report", "cut", "broken")}
     # none of one that ended since: what it says is of one moment
     result = asked.started(asked.path["started_id"]).result if said["ended"] else None
     report = {} if result is None else result.own_report()
@@ -388,7 +388,7 @@ def answer(asked: Asked) -> Report:
     if "columns" in report:
         found["columns"] = [_summary(row) for row in report["columns"][:COLUMNS]]
     if "verdicts" in report:
-        found["verdicts"] = [verdict_shown(n, row) for n, row in enumerate(report["verdicts"], 1)]
+        found["verdicts"] = verdicts_shown(report["verdicts"])
     return {**said, **found}
 
 

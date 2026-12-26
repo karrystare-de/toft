@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import type { Router } from 'vue-router'
 import { failureOf } from '../../api'
+import { besidesReport } from '../../brokenrows'
 import { copyText } from '../../copy'
 import { pageIn } from '../../levels'
 import { changed, tell, tellFailure } from '../../notices'
@@ -65,7 +66,7 @@ export async function sayRun(level: string, startedId: string, operation: string
   const { run_id: run } = now
   const act = run ? { label: 'Open', run: () => router.push(pageIn(level, 'runs', run)) } : undefined
   const error = now.ended && failureIn(now)
-  if (error) return tellFailure({ code: error.code, hint: error.hint, message: `The re-run of ${operation} failed: ${error.message}` }, act)
+  if (error) return tellFailure({ code: error.code, hint: besidesReport(error).hint, message: `The re-run of ${operation} failed: ${error.message}` }, act)
   const went = now.ended ? 'ended' : 'started' // the run of a restore is known only then
   if (run) return tell(`Re-run of ${operation} ${went} as run ${shortId(run)} (runs.rerun).`, { act, hint: besides(now, dry) })
   tell(`Re-run of ${operation} ended (runs.rerun).`, { hint: besides(now, dry) })

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The steps of a revision, as one run left them: which run, how it went, the diagram, and beside it
 // every step or the one that is picked.
-import { computed } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { Issue } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
@@ -15,7 +15,7 @@ import type { Answer, Pipeline, Run } from './shapes'
 import StepCard from './StepCard.vue'
 import StepDiagram from './StepDiagram.vue'
 import ToldCard from './ToldCard.vue'
-import { isRunning, seconds, stepsOf, type Told } from './words'
+import { brokenIn, isRunning, seconds, stepsOf, type Told } from './words'
 
 const props = defineProps<{
   level: string
@@ -60,6 +60,23 @@ const found = (id: string) => visible(shown.value.get(id)?.found || (shown.value
 const went = (id: string) => props.run?.steps?.find((step) => step.id === id)
 const rows = (id: string) => (went(id)?.error ? 'none' : went(id)?.rows?.toLocaleString('en') ?? '')
 const took = (id: string) => { const of = went(id)?.seconds; return of == null ? '' : seconds(of) }
+
+/** The rows that break a rule are those of a step: of the one that is picked, or else of the first
+ * that has some. Its card shows them once the address says that it is picked. */
+const broken = computed(() => brokenIn(props.answer))
+const card = useTemplateRef('card')
+const seeks = ref(false)
+function toBroken(): void {
+  const of = broken.value.find(({ step }) => step === props.step) ?? broken.value[0]
+  if (!of) return
+  if (of.step === props.step) return card.value?.toBroken()
+  seeks.value = true
+  emit('pick', of.step)
+}
+watch(() => props.step, () => {
+  if (seeks.value) card.value?.toBroken()
+  seeks.value = false
+}, { flush: 'post' })
 </script>
 
 <template>
@@ -70,7 +87,7 @@ const took = (id: string) => { const of = went(id)?.seconds; return of == null ?
       </KeyButton>
       <RouterLink v-if="older || runs.length > chips.length" class="small" :to="toRuns">Older runs</RouterLink>
     </div>
-    <ToldCard :level="level" :told="told" :opens="!!run?.run_id" :runs="canRun" @open="emit('open')" @more="emit('dry')" />
+    <ToldCard :level="level" :told="told" :opens="!!run?.run_id" :runs="canRun" :broken="broken.length" @open="emit('open')" @more="emit('dry')" @rows="toBroken" />
     <div class="steps-side">
       <section class="card" aria-label="Steps">
         <div class="row tight"><h2>Steps</h2><span class="muted small">rev {{ pipeline.rev }}, as saved</span></div>
@@ -79,7 +96,7 @@ const took = (id: string) => { const of = went(id)?.seconds; return of == null ?
       </section>
       <section class="card step-card" :aria-label="one ? `Step ${visible(one.id)}` : 'Every step'">
         <StepCard
-          v-if="one" :level="level" :name="pipeline.name" :rev="pipeline.rev" :step="one" :shown="shown.get(one.id) ?? { state: 'waiting', says: '', more: '', found: '' }" :run="run" :told="answer" :issue="one.id === failed ? issue : null"
+          v-if="one" ref="card" :level="level" :name="pipeline.name" :rev="pipeline.rev" :step="one" :shown="shown.get(one.id) ?? { state: 'waiting', says: '', more: '', found: '' }" :run="run" :told="answer" :issue="one.id === failed ? issue : null"
           @pick="emit('pick', idOf($event))" @all="emit('pick', null)"
         />
         <template v-else>

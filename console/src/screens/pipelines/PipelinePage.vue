@@ -154,7 +154,7 @@ const failedWith = computed(() => errors.value[0] ?? null)
 const warnings = computed(() => answer.value?.warnings ?? inHistory.value?.result?.warnings ?? (run.value ? warningsOf(run.value) : []))
 const usual = useUsual(() => runsIn.value, () => (run.value && isRunning(run.value) ? run.value.run_id : null))
 const told = computed(() => toldOf(run.value, { steps: page.value?.steps ?? [], rev: filters.value.rev ? page.value?.rev ?? 0 : 0, level: ranIn.value }, {
-  errors: errors.value, warnings: warnings.value, failed: failedIn.value, rows: !!answer.value?.verdicts.some(({ passed, sample }) => !passed && sample.rows.length), usual: usual.value,
+  errors: errors.value, warnings: warnings.value, failed: failedIn.value, rows: !!answer.value?.verdicts.length, usual: usual.value,
 }))
 const step = computed(() => {
   const picked = filters.value.step || failedIn.value

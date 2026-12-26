@@ -2,7 +2,8 @@
 // One run: what it was given, what came of it, what it touched, and its log.
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { failureOf, get, inLevel } from '../../api'
+import { failureOf, get, inLevel, type Issue } from '../../api'
+import { besidesReport, hadRows } from '../../brokenrows'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import StatusPill from '../../components/StatusPill.vue'
@@ -17,11 +18,14 @@ import { wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { undoRun } from '../../undoing'
 import { useKept } from '../../visits'
+import { useAnswer } from '../search/answer'
+import CallResult from '../search/CallResult.vue'
 import { cannotRerun, copyCommand, nameFor, saidSaved, shortId, useRerun } from './again'
 import { cancelRun } from './cancel'
 import CancelBox from './CancelBox.vue'
 import { ranIn } from './filters'
 import RerunRun from './RerunRun.vue'
+import RowsAgain from './RowsAgain.vue'
 import RunLog from './RunLog.vue'
 import SavePreset from './SavePreset.vue'
 import StartedFrom from './StartedFrom.vue'
@@ -44,6 +48,11 @@ useClaims(() => [runKey(props.runId)]) // the page says how it ended
 const running = computed(() => run.value?.status === 'running')
 const report = computed(() => run.value?.result?.report ?? {})
 const errors = computed(() => run.value?.result?.errors ?? [])
+const warnings = computed(() => run.value?.result?.warnings ?? [])
+const lostRows = computed(() => [...errors.value, ...warnings.value].some(hadRows))
+/** The page says how to see the rows, but of a write: the report of the code that made it has them. */
+const said = (issue: Issue): Issue => (run.value?.operation === 'dataset.write' ? issue : besidesReport(issue))
+const { call: checking, now: checked, lost: notChecked, begin: checks } = useAnswer(() => props.level)
 const summary = computed(() => {
   const of = run.value
   if (!of) return []
@@ -172,14 +181,16 @@ async function copy(): Promise<void> {
             <p class="small">So far:</p>
             <ValueTable :values="run.progress" />
           </template>
-          <ErrorBox v-for="(issue, at) in errors" :key="at" :issue="issue" />
+          <ErrorBox v-for="(issue, at) in errors" :key="at" :issue="said(issue)" />
           <ValueTable v-if="Object.keys(report).length" :values="report" />
           <span v-else-if="!running && !errors.length" class="muted">
             {{ run.result ? 'It reported nothing.' : 'It ended without a result.' }}
           </span>
-          <WarningList :warnings="run.result?.warnings ?? []" />
+          <WarningList :warnings="warnings.map(said)" />
+          <RowsAgain v-if="lostRows" :level="level" :run="run" @started="checks" />
         </section>
       </div>
+      <CallResult v-if="checking" :level="level" :operation="run.operation" :started="checked" :lost="notChecked" title="Checked again" />
       <div class="cards">
         <section class="card double" aria-label="Child runs">
           <h2>Child runs</h2>

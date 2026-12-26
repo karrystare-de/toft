@@ -816,6 +816,24 @@ describe('running it', () => {
     expect(rowsOf(page, 'Runs')[0]).toContain('failed in sane')
     expect(rowsOf(page, 'Runs')[0]).not.toContain('wrote')
   })
+  it('says above the diagram that the rows are below, and takes the reader to the step that has them', async () => {
+    const page = await show(NIGHTLY, running({ [ANSWER]: said.dry.failed }))
+    await page.press('Alt+W')
+    await later(500)
+    await page.press('Ctrl+Enter')
+    expect(toldOf(page)).toContain('The rows that break them are below')
+    expect(toldOf(page)).toMatch(/How to fix: Fix the rows, or take them out in a step before this one\..*How to fix: It stops no run\.$/)
+    const goes = async () => {
+      await page.click(page.button('The rows that break them are below'))
+      await settled()
+      return textOf(document.activeElement)
+    }
+    expect(await goes()).toBe('Rows that break rule 1 1')
+    await page.click(page.the('.diagram-step', 'copy'))
+    expect(cardOf(page)).not.toContain('Rows that break rule')
+    expect(await goes()).toBe('Rows that break rule 1 1')
+    expect(location.search).toContain('step=sane')
+  })
   it('says how many rows broke a rule when it shows the first of them', async () => {
     const [verdict, ...others] = said.dry.failed.verdicts
     const page = await show(NIGHTLY, running({ [ANSWER]: { ...said.dry.failed, verdicts: [{ ...verdict, violations: 1200 }, ...others] } }))

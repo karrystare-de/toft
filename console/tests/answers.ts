@@ -219,6 +219,7 @@ interface Real {
     facts: { tables: Fact[]; left: string[] } & Warned
     last: Last & Warned
     count: { lakes: number; tables: number } & Warned
+    broken: { refused: Run; check: Run; form: Told<Omit<Made, 'fields' | 'values'>> & { fields: object[]; values: object }; again: Started }
     table: Record<keyof typeof answers.lakes.table, Table & Warned>
     history: TableVersions & Warned
     links: { links: Link[]; level: string } & Warned

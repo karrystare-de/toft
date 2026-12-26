@@ -20,6 +20,8 @@ const props = defineProps<{
   changed?: boolean
   /** Called once history has the new run, also when this is gone by then. */
   went?: () => void
+  /** For a page that shows itself what comes of the call. */
+  takes?: (startedId: string) => void
 }>()
 const emit = defineEmits<{ done: [] }>()
 const router = useRouter()
@@ -64,9 +66,10 @@ function refused(error: unknown): void {
 function started(id: string): void {
   wasStarted(props.level, props.runId)
   const dry = !inForm.value && isDry(form.value) // in the form it may have been made a real one
-  const { went } = props
-  void sayRun(props.level, id, form.value?.name ?? '', router, dry).then(() => went?.())
+  const { went, takes } = props
   emit('done')
+  if (takes) return takes(id)
+  void sayRun(props.level, id, form.value?.name ?? '', router, dry).then(() => went?.())
 }
 </script>
 

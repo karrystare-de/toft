@@ -683,6 +683,33 @@ def test_a_long_value_of_a_summary_is_cut_and_a_secret_is_hidden(page):
     assert token not in json.dumps(said) and key["min"]
 
 
+def test_the_rows_that_break_a_rule_are_with_the_answer_of_the_form_that_tested_them(page):
+    """A check that is started from its own form, or a run of one made again: the rows come once, as
+    a grid's text, and a check that is kept has none for the page."""
+    with inline_session("acme") as s:
+        token = "ghp_" + "a1B2" * 9
+        ids = pa.table({"id": [9007199254740993, 2], "name": ["x" * 279 + " " + token, None]})
+        ok(s.dispatch("dataset.write", ids, table="sales.big"))
+    given = {"table": "sales.big", "rules": json.dumps([
+        {"type": "unique", "columns": ["name"]}, {"type": "not_null", "column": "name"},
+        {"type": "accepted_values", "column": "id", "values": [2], "level": "warn"},
+    ])}  # fmt: skip
+    begun = page.post(f"{ACME}commands/dataset.check/start", {"params": given, "once": "1"}).json()
+    said = ended(page, begun, "started")
+    assert said["errors"][0]["code"] == "RULE_FAILED"
+    assert [(one["place"], one["violations"]) for one in said["broken"]] == [(2, 1), (3, 1)]
+    sample = said["broken"][1]["sample"]
+    assert sample["columns"] == ["id", "name"] and sample["rows"][0][0] == "9007199254740993"
+    assert "ghp_" not in json.dumps(said)  # a long value is cut after its secret is hidden
+    assert [row["passed"] for row in said["report"]["verdicts"]] == [True, False, False]
+    assert not any("sample" in row for row in said["report"]["verdicts"])
+    given = {"rules": given["rules"]}  # which history never keeps
+    again = page.post(f"{ACME}runs/{said['run_id']}/rerun", {"params": given, "once": "2"}).json()
+    assert ended(page, again, "started")["broken"] == said["broken"]
+    kept = page.get(f"{ACME}runs/{said['run_id']}").text
+    assert "9007199254740993" not in kept and "sample" not in json.loads(kept)["result"]["report"]
+
+
 def test_a_check_says_how_each_rule_went_with_the_rows_that_break_it(page):
     rules = [{"type": "row_count", "min": 1}, {"type": "not_null", "column": "name"},
              {"type": "accepted_values", "column": "name", "values": ["name 0"]}]  # fmt: skip
