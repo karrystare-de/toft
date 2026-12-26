@@ -722,7 +722,7 @@ class SetFields(DocsChange):
     """Set the fields a document's kind has: a decision's status, an idea's or design's stage.
 
     One that the level's own template added is set in the same way; with no value (outcome=), the
-    document has it not set. So goes one that the template has no more."""
+    document has it not set. One that the template has no more can only be cleared so."""
 
     name = "docs.set_fields"
     params_cls = FieldsParams

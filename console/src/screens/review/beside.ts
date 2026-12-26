@@ -26,10 +26,9 @@ export function useBeside(level: () => string, placeOf: (id: string) => Place | 
   const isMine = () => mine !== null && beside.value === mine.shown
   function pressed(event: KeyboardEvent): void {
     const row = event.target instanceof Element ? rowOf(event.target) : null
-    // from the page beside, the row opens in place of the list, as every row does
-    if (!row?.dataset.row || !matches(event, ACTS.openBeside) || row.closest('.beside-page')) return
+    if (!row?.dataset.row || !matches(event, ACTS.openBeside)) return
     event.preventDefault()
-    if (!event.repeat) show(row.dataset.row)
+    show(row.dataset.row)
   }
   function moved(id: string): void {
     clearTimeout(timer)

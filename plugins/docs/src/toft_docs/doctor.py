@@ -255,7 +255,9 @@ def finish(documents: Documents, id_: str, its: Mapping[str, Any]) -> None:
 
 
 def take_off(documents: Documents, id_: str) -> None:
-    documents.context.dispatch("artifacts.remove", id=id_)
+    """Take a template that has no text off the list, unless another call saved it just now."""
+    if id_ in without_text(documents):
+        documents.context.dispatch("artifacts.remove", id=id_)
 
 
 def recover(documents: Documents, id_: str, *, trashed: bool) -> None:
