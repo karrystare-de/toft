@@ -152,7 +152,7 @@ describe('it says', () => {
     expect(group?.lines.length, name).toBeGreaterThan(0)
     const missed: string[] = []
     // what goes elsewhere comes last; Enter and Tab are the browser's own on a link and in a text, and a sign is typed
-    const all = (group?.lines ?? []).flatMap(({ keys }) => keys.split(' | ')).filter((one) => !['Tab', '>'].includes(one) && !(one === 'Enter' && at?.matches('a, button')))
+    const all = (group?.lines ?? []).flatMap(({ keys }) => keys.split(' | ')).filter((one) => !['Tab', 'Shift+Tab', '>', '/'].includes(one) && !(one === 'Enter' && at?.matches('a, button')))
     const last = (one: string) => (/^Ctrl\+Enter$/.test(one) ? 2 : /^(Escape|Enter)$/.test(one) ? 1 : 0)
     for (const one of all.sort((a, b) => last(a) - last(b))) {
       const parts = one.split(/(?<=.)\+/)

@@ -93,6 +93,7 @@ const BUILT: [part: RegExp, way: Way, times: number, why: string][] = [
   [/^index-.*js$/, 'BroadcastChannel', 1, '`othertabs.ts`'],
   [/^index-.*js$/, 'XMLHttpRequest', 1, '`library/sending.ts`, which quick capture is ready with'],
   [/^editor-.*js$/, 'new Worker', 1, '`diagrams/draw.ts`'],
+  [/^editor-.*js$/, 'import(', 8, '`fromConsole`, each a language of `editor/code.ts`'],
   [/^draw-.*js$/, 'new Image', 1, 'Cytoscape draws a picture in a node, when its style names one: ours names none'],
 ]
 describe('in the built page', () => {
