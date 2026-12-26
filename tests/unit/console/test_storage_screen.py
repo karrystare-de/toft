@@ -209,7 +209,9 @@ def test_a_console_that_stops_drops_the_size_it_counts(start):
 def test_the_trash_says_what_it_takes_and_its_oldest_entry(real):
     make(raw="folder", old="folder")
     write("old", "a.csv", b"x" * 100)
-    assert got(real, "storage/scopes")["trash"] == {"entries": 0, "bytes": 0, "oldest": None}
+    assert got(real, "storage/scopes")["trash"] == {
+        "entries": 0, "bytes": 0, "oldest": None, "trash_days": 7,
+    }  # fmt: skip
     with Session("acme", record=False) as session:
         session.dispatch("storage.trash", scope="old").raise_for_error()
     trash = got(real, "storage/scopes")["trash"]
@@ -258,7 +260,8 @@ def test_global_gets_counts_and_bytes_and_no_name_and_opens_nothing(start):
     rows = [{"id": "a", "name": MARK, "purpose": MARK}]
     up = start({"storage.list": lambda _, kind=None: {"scopes": [] if kind else rows},
                 "storage.show": {"bytes": 40, "unread": 0},
-                "storage.trash_list": {"trash": [{"bytes": 2, "deleted_at": "x"}]}},
+                "storage.trash_list": {"trash_days": 7,
+                                       "trash": [{"bytes": 2, "deleted_at": "x"}]}},
                open_session=None)  # fmt: skip
     said = until(lambda: s if not (s := got(up.browser, "storage/used"))["left"] else None)
     assert said == {"scopes": 1, "bytes": 42, "left": 0, "warnings": []}

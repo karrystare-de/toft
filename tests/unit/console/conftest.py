@@ -79,7 +79,7 @@ NOTHING: Mapping[str, Answer] = {
     "runs.counts": {"counts": [{"filter": "total", "value": None, "runs": 0}]},
     "sessions.list": {"sessions": []},
     "storage.list": {"scopes": []},
-    "storage.trash_list": {"trash": []},
+    "storage.trash_list": {"trash": [], "trash_days": 7},
     "vault.list": {"profiles": []},
     "runs.ended": {"runs": []},
     "artifacts.saved": {"views": [], "pins": [], "recent": []},

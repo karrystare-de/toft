@@ -4,10 +4,10 @@ folder as `tenants/acme`, and a link is followed to where it leads (`locate`,
 `refuse_other_tenant`). Also `TOFT_HOME`'s layout names, `make_private_folder`,
 `write_atomic`, `path_too_long` / `held_open` for Windows' errors, `while_held` to try again
 what one of them refuses for a moment, `seen` to tell whether a file was written to since it was
-read, and `shown_home` for a path in a message. Two real paths are compared by `real_path` or
-`resolved` and `is_within` or `same_path`, never by `os.path.realpath` or `Path.resolve`, which
-on Windows can be wrong while a file changes. The kinds of path a handler holds are in
-`toft.core.scoped_paths`."""
+read, `disks_of` for the disks a folder is on, and `shown_home` for a path in a message. Two real
+paths are compared by `real_path` or `resolved` and `is_within` or `same_path`, never by
+`os.path.realpath` or `Path.resolve`, which on Windows can be wrong while a file changes. The
+kinds of path a handler holds are in `toft.core.scoped_paths`."""
 
 from __future__ import annotations
 
@@ -349,6 +349,137 @@ def really_within(path: str | os.PathLike[str], folder: str | os.PathLike[str]) 
 
 def _compared(path: str | os.PathLike[str]) -> str:
     return os.path.normcase(plain_spelling(os.fspath(path)))
+
+
+# -- which physical disk ---------------------------------------------------------------------------
+
+
+def disks_of(
+    path: str | os.PathLike[str], *, root: str | os.PathLike[str] = "/"
+) -> frozenset[str] | None:
+    """The physical disks that `path`, which is there, lies on: two folders that have one in common
+    are lost with it. None where the system does not tell: a share, a folder in memory, a
+    container's, a drive that a program makes up. It asks what anybody may ask, and starts no
+    program. A disk that is itself a file (a virtual disk) is a disk of its own here. `root`: where
+    `/sys`, `/proc` and `/dev` are, for a test."""
+    try:
+        if _is_share(os.fspath(path)):  # one that is gone takes seconds to say so
+            return None
+        device = os.stat(path).st_dev
+        if _WINDOWS:
+            return _windows_disks(real_path(path))
+        if sys.platform == "darwin":
+            return _mac_disk(device, os.path.join(root, "dev"))
+        return _linux_disks(os.path.realpath(path), device, os.fspath(root))
+    except (OSError, ValueError):  # it went, or no right to it; a name with a null
+        return None
+
+
+def _is_share(path: str) -> bool:
+    return _WINDOWS and plain_spelling(path).startswith("\\\\")
+
+
+def _windows_disks(real: str) -> frozenset[str] | None:
+    """Of the volume that is mounted there, at a letter or in a folder, each disk with a part of it.
+    Opened with no right at all, a volume still says this to everybody, BitLocker's too."""
+    if sys.platform != "win32" or _is_share(real):  # a letter that stands for a share
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    most = 64  # disks of one volume; Windows says so when there are more
+
+    class Part(ctypes.Structure):
+        _fields_ = [("disk", wintypes.DWORD), ("start", ctypes.c_longlong),
+                    ("length", ctypes.c_longlong)]  # fmt: skip
+
+    class Parts(ctypes.Structure):
+        _fields_ = [("count", wintypes.DWORD), ("each", Part * most)]
+
+    k32 = ctypes.WinDLL("kernel32")
+    k32.GetVolumePathNameW.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD]
+    k32.GetVolumeNameForVolumeMountPointW.argtypes = k32.GetVolumePathNameW.argtypes
+    k32.CreateFileW.restype = wintypes.HANDLE
+    k32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
+        wintypes.DWORD, wintypes.HANDLE,
+    ]  # fmt: skip
+    k32.DeviceIoControl.argtypes = [
+        wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p,
+        wintypes.DWORD, ctypes.c_void_p, ctypes.c_void_p,
+    ]  # fmt: skip
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+    asked = _long(plain_spelling(real))
+    mount, volume = ctypes.create_unicode_buffer(len(asked) + 2), ctypes.create_unicode_buffer(64)
+    if not k32.GetVolumePathNameW(asked, mount, len(mount)):
+        return None
+    if not k32.GetVolumeNameForVolumeMountPointW(mount.value, volume, len(volume)):
+        return None
+    share_all, open_existing, volume_disk_extents = 1 | 2 | 4, 3, 0x560000
+    handle = k32.CreateFileW(volume.value.rstrip("\\"), 0, share_all, None, open_existing, 0, None)
+    if handle in (None, wintypes.HANDLE(-1).value):
+        return None
+    parts, told = Parts(), wintypes.DWORD()
+    try:
+        if not k32.DeviceIoControl(
+            handle, volume_disk_extents, None, 0, ctypes.byref(parts), ctypes.sizeof(parts),
+            ctypes.byref(told), None,
+        ):  # fmt: skip
+            return None
+    finally:
+        k32.CloseHandle(handle)
+    return frozenset(str(part.disk) for part in parts.each[: parts.count]) or None
+
+
+def _mac_disk(device: int, dev: str) -> frozenset[str] | None:
+    """Of the volume with this number, `disk3s5`, the disk it is a slice of. All volumes of an APFS
+    container are of one such disk; that two containers share a drive it does not tell."""
+    with os.scandir(dev) as found:
+        for one in found:
+            disk = re.match(r"disk\d+", one.name)
+            if disk and one.stat(follow_symlinks=False).st_rdev == device:
+                return frozenset({disk[0]})
+    return None
+
+
+def _linux_disks(real: str, device: int, root: str) -> frozenset[str] | None:
+    """Of the block device with this number, the disks under it. The files of btrfs have a number
+    that no device has: there the mount says which device it is made of."""
+    node = _block_device(device, root)
+    if node is None and (source := _mounted(real, root)) is not None:
+        node = _block_device(os.stat(os.path.join(root, source.lstrip("/"))).st_rdev, root)
+    return None if node is None else frozenset(_disks_under(node))
+
+
+def _block_device(device: int, root: str) -> str | None:
+    """Where the kernel's tree has the block device with this number."""
+    link = os.path.join(root, "sys/dev/block", f"{os.major(device)}:{os.minor(device)}")
+    return os.path.realpath(link) if os.path.exists(link) else None
+
+
+def _disks_under(node: str) -> set[str]:
+    """The disk of a partition, and those that an encrypted, a joined or a mirrored one lies on."""
+    if os.path.exists(os.path.join(node, "partition")):
+        node = os.path.dirname(node)
+    slaves = os.path.join(node, "slaves")
+    under = os.listdir(slaves) if os.path.isdir(slaves) else []
+    if not under:
+        return {os.path.basename(node)}
+    return set().union(*(_disks_under(os.path.realpath(os.path.join(slaves, n))) for n in under))
+
+
+def _mounted(real: str, root: str) -> str | None:
+    """The device in `/dev` that the file system `real` is on was mounted from; None for one that
+    was mounted from no device."""
+    at, source = "", None
+    with open(os.path.join(root, "proc/self/mountinfo"), encoding="utf-8") as lines:
+        for line in lines:
+            mount, _, of = line.partition(" - ")
+            point = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), mount.split()[4])
+            if is_within(real, point) and len(point) >= len(at):
+                at, source = point, of.split()[1]  # of two at one place, the last lies on top
+    return source if source is not None and source.startswith("/dev/") else None
 
 
 @dataclass(frozen=True)

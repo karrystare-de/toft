@@ -1,4 +1,4 @@
-"""Where backups go and how many `prune` keeps."""
+"""Where backups go, how many `prune` keeps, and when Doctor asks for a new one."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ def default_dir() -> str:
 
 @dataclass(frozen=True, kw_only=True)
 class BackupConfig(ModuleConfig):
-    """Where backups go and how many `prune` keeps."""
+    """Where backups go, how many `prune` keeps, and when Doctor asks for a new one."""
 
     dir: OutsidePath = field(
         default_factory=default_dir,  # type: ignore[arg-type]
@@ -34,10 +34,18 @@ class BackupConfig(ModuleConfig):
     keep_last: int = field(
         default=10, metadata={"help": "How many of a level's backups prune keeps (default 10)."}
     )
+    old_days: int = field(
+        default=7,
+        metadata={
+            "help": "Doctor asks for a backup when no whole one was made in as many days "
+            "(default 7)."
+        },
+    )
 
     def __post_init__(self) -> None:
         super().__post_init__()
         at_least(self, "keep_last", 1)
+        at_least(self, "old_days", 1)
 
     @property
     def is_chosen(self) -> bool:

@@ -1,19 +1,18 @@
 <script setup lang="ts">
 // Screen 33, storage usage: what each kind of scope takes, the trash, and the biggest scopes. The
 // size of each scope is on the scopes' own page.
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
-import KeyButton from '../../components/KeyButton.vue'
 import { labelOf, notActive, pageIn, start } from '../../levels'
 import { humanSize } from '../../size'
 import { visible } from '../../text'
 import { ago, wholeMoment } from '../../time'
-import CallBox from '../search/CallBox.vue'
 import CommandLine from './CommandLine.vue'
 import { useLook } from './doctor'
-import { countAgain, KINDS, oldestOf, touch, useScopes } from './scopes'
+import { countAgain, KINDS, oldestOf, useScopes } from './scopes'
 import SizesNote from './SizesNote.vue'
 import StorageHead from './StorageHead.vue'
+import { days } from './trash'
 
 const props = defineProps<{ level: string }>()
 const name = computed(() => visible(labelOf(props.level)))
@@ -37,15 +36,12 @@ const bars = computed(() => {
 const biggest = computed(() =>
   [...found.value?.scopes ?? []].filter(({ bytes }) => bytes).sort((a, b) => (b.bytes ?? 0) - (a.bytes ?? 0)).slice(0, 5))
 const problems = computed(() => found.value?.scopes.filter(({ size_problem: problem }) => problem).length ?? 0)
-const emptying = ref(false)
-const cannotEmpty = computed(() => notActive(props.level) ?? (found.value?.trash.entries ? null : 'It is empty'))
 const gc = computed(() => `${start.value?.toft ?? 'toft'} --tenant ${props.level} storage gc`)
 </script>
 
 <template>
   <section class="page">
     <StorageHead :level="level" :storage="storage" :doctor="doctor" />
-    <CallBox v-if="emptying" :level="level" operation="storage.gc" :filled="{ older_than: '0d' }" :then="touch" @done="emptying = false" />
     <div v-if="found" class="cards">
       <section class="card double" aria-label="Storage used, by kind">
         <div class="row"><b class="total">{{ humanSize(used ?? 0) }}</b><span class="muted">used by {{ name }}{{ found.left ? ' so far' : '' }}, by scope kind</span></div>
@@ -86,10 +82,10 @@ const gc = computed(() => `${start.value?.toft ?? 'toft'} --tenant ${props.level
           </p>
           <p v-else class="muted">Nothing is in the trash. What <code>toft storage trash</code> takes away waits here until it is emptied.</p>
           <template v-if="!notActive(level)">
-            <p class="muted">This empties it of what is older than 7 days:</p>
+            <p class="muted">This empties it of what is older than {{ days(found.trash.trash_days) }}:</p>
             <CommandLine :command="gc" />
           </template>
-          <div><KeyButton alike look="danger" :unavailable="cannotEmpty" @press="emptying = true">Empty trash…</KeyButton></div>
+          <div><RouterLink class="button" :to="pageIn(level, 'storage', 'trash')">Open the trash</RouterLink></div>
         </section>
       </div>
     </div>
