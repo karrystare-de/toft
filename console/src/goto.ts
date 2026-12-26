@@ -56,7 +56,7 @@ export function screensLike(typed: string, level: string | null): { first: Way[]
   for (const spot of spots(level)) {
     const { screen, label, to, tab } = spot
     const name = folded(label)
-    const by = text ? spot.words.find((word) => single(word) === single(text)) ?? spot.words.find((word) => starts(word, text)) : undefined
+    const by = text ? spot.words.find((word) => starts(word, text)) : undefined
     const far = !text ? Infinity : Math.min(
       by && single(by) === single(text) ? 0 : by ? 2000 + (screen.number ?? 0) : Infinity,
       starts(name, text) ? (tab ? 1000 : 0) + name.replace(/ .*/, '').length : Infinity,

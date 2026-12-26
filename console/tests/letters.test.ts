@@ -97,6 +97,7 @@ describe('a letter that follows a letter is typed', () => {
     expect(heard).toEqual(['g', 'Q'])
   })
   it('of a word that an input method makes too, or with a letter that AltGr types', () => {
+    key('g', { isComposing: true }) // as a keyboard says it that has the letter already
     key('Process', { isComposing: true })
     key('g')
     wait(500)
@@ -171,6 +172,12 @@ describe('a text is on its way', () => {
     wait(3001)
     type('gq')
     expect([heard, isTextAwaited('intoText')]).toEqual([['g', 'Q'], false])
+  })
+  it('and a word that is typed after those does not have it come once more', () => {
+    key('e', { altKey: true })
+    wait(3001)
+    type('x') // of no use here, so the next letters are not heard for a second
+    expect(isTextAwaited('intoText')).toBe(false)
   })
   it.each<[Act, KeyboardEventInit & { key: string }]>([
     ['rename', { key: 'F2', code: 'F2' }], ['filter', { key: 'q', altKey: true }], ['add', { key: 'n', altKey: true }], ['tag', { key: 'g', altKey: true }], ['rowsAndBack', { key: 'F6', code: 'F6' }],
