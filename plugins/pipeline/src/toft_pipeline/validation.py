@@ -39,6 +39,7 @@ from toft_pipeline._common import (
     too_big,
     views,
 )
+from toft_pipeline.dates import refuse_slip
 from toft_pipeline.names import Names, expressions, own_sql
 from toft_pipeline.ops import BANNED_ARGS, OPS, OVERRIDES, Columns, Op, OpKind, names_given
 from toft_pipeline.sql_names import loose_lists, variables
@@ -245,6 +246,7 @@ def variable_kinds(vars: Mapping[str, object], who: str = "") -> dict[str, Varia
                 "secret needs another name.",
                 who,
             )
+        refuse_slip(value, f"the variable `{name}`", who)
         if isinstance(value, tuple) and list_column(value) is None:
             raise refused(
                 f"the variable `{name}` holds values that are not of one type", OF_ONE_TYPE, who
@@ -362,9 +364,10 @@ class _StepValidator:
 
     def _refuse_two_of_one_name(self) -> None:
         """Refuse a bind called as a variable is: a run gives both a value by its name, and no
-        variable reaches what a source is asked."""
+        variable reaches what a source is asked. And one with a slip of a date word."""
         taken = {name.lower(): name for name in (*self.kinds, *self.names.tables)}
-        for n, name in enumerate(source_binds([self.step]), 1):
+        for n, (name, values) in enumerate(source_binds([self.step]).items(), 1):
+            refuse_slip(values, bind_label(name, n), self.who)
             other = taken.get(name.lower())
             if other is not None:
                 what = "variable" if other in self.kinds else "temporary table"

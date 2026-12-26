@@ -320,7 +320,7 @@ class Run(PipelineHandler):
     ends_with = RECORD_RUN
     # never `samples`, `variable_values` or `verdicts`, which hold what is in rows; the run index
     # has `steps` and `writes`
-    history_keys = ("id", "name", "rev", "sha256", "dry_run", "failed")
+    history_keys = ("id", "name", "rev", "sha256", "dry_run", "failed", "dates")
     result_names = report.NAMES
     tables = report.TABLES
 
@@ -346,7 +346,8 @@ class Run(PipelineHandler):
 
         config = self.context.config
         assert isinstance(config, PipelineConfig)
-        what = asked(request.params, ask, config)
+        assert request.planned is not None  # main plans every run of a pipeline
+        what = asked(request.params, ask, config, request.planned.at)
         run = ready(what, ask)
         self.context.mark_open(*run.constants)  # as the plan did, which a job's runtime never saw
         revision = {"id": what.id, "rev": what.rev, "sha256": what.sha256}
@@ -364,7 +365,9 @@ class Run(PipelineHandler):
 @unbroken  # so a run that Ctrl-C stops as its document is loaded is in the run index as well
 def _begun(params: RunParams, planner: Planner, config: PipelineConfig) -> Asked:
     """What the call asks for, and that a real run of it began, as soon as that is known."""
-    what = asked(params, planner.ask, config, features_only=planner.features_only)
+    what = asked(
+        params, planner.ask, config, planner.planned_at, features_only=planner.features_only
+    )
     if what.id is not None:
         planner.at_end(pipeline=what.id, rev=what.rev)
     return what

@@ -89,6 +89,8 @@ def _refuse_binds(binds: Mapping[str, Any]) -> None:
 
 # -- file ------------------------------------------------------------------------------------
 
+_OF_A_WRITE = ("{time}", "{run_id}")  # what a file that is written may be named after
+
 
 @dataclass(frozen=True, kw_only=True)
 class _FilePlace(Params):
@@ -98,7 +100,8 @@ class _FilePlace(Params):
     path: str = field(
         metadata={
             "help": "The file, by its path in the scope: 2026/rates.csv. Its name may be a "
-            "pattern, 2026/rates_*.csv, for every file that matches."
+            "pattern, 2026/rates_*.csv, for every file that matches. {date} in it is the day of "
+            "the run: rates_{date}.csv."
         }
     )
 
@@ -119,6 +122,11 @@ class FileArgs(ReadOptions, _FilePlace):
                 "backslash",
                 "Write it from the scope's own folder down, with / between: 2026/rates.csv. A "
                 "file outside toft is put in a scope first (toft files --help).",
+            )
+        if any(other in self.path for other in _OF_A_WRITE):
+            raise bad_args(
+                "`path` takes {date} alone, the day of the run",
+                "{time} and {run_id} are of a file that a run writes, and this one is there.",
             )
         folder, name = split_dir_name(self.path)
         if not name:
@@ -437,7 +445,16 @@ def _api(args: ApiArgs) -> Call:
 
 
 register(
-    Op("file", OpKind.SOURCE, FileArgs, min_inputs=0, max_inputs=0, call=_file, in_runtime=True)
+    Op(
+        "file",
+        OpKind.SOURCE,
+        FileArgs,
+        min_inputs=0,
+        max_inputs=0,
+        call=_file,
+        in_runtime=True,
+        dated="path",
+    )
 )
 register(
     Op(

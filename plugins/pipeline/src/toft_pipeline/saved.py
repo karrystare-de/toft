@@ -33,7 +33,6 @@ from datetime import UTC, datetime
 from typing import Any, cast
 
 from toft.contracts import Issue, json_value
-from toft.contracts.schema import refuse_other_version
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import (
     PERSONAL,
@@ -49,7 +48,7 @@ from toft.core.tenant import TenantContext
 from toft.dispatch import HandlerContext
 from toft.dispatch.named import NamedArtifact, NamedArtifacts, ranges
 from toft_pipeline import report
-from toft_pipeline._common import WHERE, is_name, refused
+from toft_pipeline._common import is_name, refused
 from toft_pipeline.catalog import (
     INTERRUPTED,
     RUNNING,
@@ -60,11 +59,11 @@ from toft_pipeline.catalog import (
 )
 from toft_pipeline.diff import Change, changes
 from toft_pipeline.document import (
-    PIPELINE_SCHEMA_VERSION,
     PipelineDocument,
     Step,
     digest,
     read_json,
+    refuse_version,
     unknown_fields,
 )
 from toft_pipeline.inputs import IN_PERSONAL, UNREAD, Inputs, in_words, inputs_of
@@ -698,8 +697,7 @@ def _refuse_by_columns(row: RevisionRow, pipeline: NamedArtifact) -> None:
     """Refuse a revision this toft can't load, as far as its columns tell: one of another
     schema version, or with an op this toft does not have."""
     with about(pipeline.name.shown, row.rev):
-        version = {"schema_version": row.schema_version}
-        refuse_other_version(version, PIPELINE_SCHEMA_VERSION, WHERE)
+        refuse_version({"schema_version": row.schema_version})
         unknown = [op for op in row.ops if op not in OPS]
         if unknown:
             named = ", ".join(f"`{op}`" for op in unknown if is_name(op))
