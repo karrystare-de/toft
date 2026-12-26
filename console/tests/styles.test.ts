@@ -43,6 +43,10 @@ it('what shows with the focus takes no place: a press takes the focus away, and 
   expect(shown.filter((name) => !apart(name))).toEqual([])
 })
 
+it('the choices of a filter go on in a second line where they have no room, and none breaks inside its words', () => {
+  expect(css).toMatch(/\n\.choices\.chips \{[^}]*flex-wrap: wrap;/)
+})
+
 it('a log is laid out as a whole while a line of it is found: a part that is not drawn has no height, so there is no place to go to', () => {
   expect(css).toMatch(/\n\.log pre \{[^}]*content-visibility: auto; \}/)
   expect(css).toMatch(/\n\.log:has\(\.log-hit\) pre \{ content-visibility: visible; \}/)

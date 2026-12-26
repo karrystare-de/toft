@@ -8,6 +8,7 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import type { Editor } from '../../editor/editor'
 import { openWhenLoaded, UNTAKEN } from '../../editor/load'
+import type { Focusable } from '../../focus'
 import { useKey, usePartKeys } from '../../keys'
 import { isTextAwaited, toText } from '../../letters'
 import { changed } from '../../notices'
@@ -19,6 +20,8 @@ const props = defineProps<{ working: Working; name: string }>()
 const fixed = computed(() => props.working.fixed)
 const text = defineModel<string>({ required: true })
 const box = useTemplateRef('box')
+const list = useTemplateRef('list')
+const addButton = useTemplateRef<Focusable>('addButton')
 const failure = shallowRef<Failure | null>(null)
 const open = ref(false)
 const missed = ref(false)
@@ -57,6 +60,17 @@ function move(at: number, by: -1 | 1): boolean {
   if (change) editor?.put(change.insert, change)
   return at >= 0
 }
+/** The focus goes to the button `which` of the line `at`, once that is drawn. */
+async function goOn(at: number, which: number): Promise<void> {
+  await nextTick()
+  const line = list.value?.children[at]
+  ;(line?.querySelectorAll('button')[which] ?? addButton.value)?.focus()
+}
+/** By its button, which goes along: a second press moves it on. */
+function moveBy(at: number, by: -1 | 1): void {
+  move(at, by)
+  void goOn(at + by, by < 0 ? 1 : 2)
+}
 /** Alt with an arrow, on a heading of the text. */
 function moveHere(by: -1 | 1): boolean {
   return !fixed.value && !!editor && move(headingAt(editor.text(), editor.place().cursor), by)
@@ -65,6 +79,7 @@ function takeOut(at: number): void {
   const [section, change, before] = [sections.value[at], without(text.value, at), text.value]
   if (!section || !change || !editor) return
   editor.put(change.insert, change)
+  void goOn(Math.min(at, sections.value.length - 2), 0) // what is typed is drawn after this
   const after = changedBy(before, change)
   const { working } = props
   changed(`Took out “${nameOf(section)}”. Save to keep it so.`, working.undoing(() => {
@@ -112,13 +127,13 @@ defineExpose({ put, focus })
       <template v-if="fixed">Read-only here. Ctrl+F finds in the text.</template>
       <template v-else>Markdown, and / puts in what you pick. A line that begins with ## is a section. Tab leaves the text (in a table press Esc first), Alt+E goes to it, and F1 shows its keys. On a ## line, Alt with ↑ or ↓ moves its section.</template>
     </p>
-    <div class="row"><h2 class="grow">Its sections</h2><KeyButton v-if="!fixed" act="addSection" small :unavailable="cannot" @press="put(withOneMore(text))">Add a section</KeyButton></div>
-    <ol v-if="sections.length" class="template-parts" aria-label="Its sections">
+    <div class="row"><h2 class="grow">Its sections</h2><KeyButton v-if="!fixed" ref="addButton" act="addSection" small :unavailable="cannot" @press="put(withOneMore(text))">Add a section</KeyButton></div>
+    <ol v-if="sections.length" ref="list" class="template-parts" aria-label="Its sections">
       <li v-for="(section, at) in sections" :key="`${at} ${section.title}`">
         <KeyButton alike look="bare" class="line-link grow" :unavailable="open ? null : cannot" @press="goTo(section)">{{ nameOf(section) }}</KeyButton>
         <template v-if="!fixed">
-          <KeyButton alike small look="icon" :label="`Move ${nameOf(section)} up`" :unavailable="cannot ?? (at ? null : 'It is the first')" @press="move(at, -1)">↑</KeyButton>
-          <KeyButton alike small look="icon" :label="`Move ${nameOf(section)} down`" :unavailable="cannot ?? (at < sections.length - 1 ? null : 'It is the last')" @press="move(at, 1)">↓</KeyButton>
+          <KeyButton alike small look="icon" :label="`Move ${nameOf(section)} up`" :unavailable="cannot ?? (at ? null : 'It is the first')" @press="moveBy(at, -1)">↑</KeyButton>
+          <KeyButton alike small look="icon" :label="`Move ${nameOf(section)} down`" :unavailable="cannot ?? (at < sections.length - 1 ? null : 'It is the last')" @press="moveBy(at, 1)">↓</KeyButton>
           <KeyButton alike small look="icon" :label="`Take out ${nameOf(section)}`" :unavailable="cannot" @press="takeOut(at)">×</KeyButton>
         </template>
       </li>

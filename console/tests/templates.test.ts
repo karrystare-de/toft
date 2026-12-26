@@ -308,6 +308,32 @@ describe('its sections', () => {
     expect(await heads(page)).toEqual(['What then', 'Why', 'Later'])
     expect([unavailable(page, 'Move What then up'), unavailable(page, 'Move Later down')]).toEqual([true, true])
   })
+  it('keep the focus on their button as they move, so that a second press moves them on', async () => {
+    const page = await show()
+    const press = async (name: string) => { page.button(name).focus(); await click(page, name) }
+    const at = () => document.activeElement?.getAttribute('aria-label')
+    await press('Move Why down')
+    expect(at()).toBe('Move Why down')
+    await page.click(document.activeElement as HTMLElement)
+    expect([await heads(page), at()]).toEqual([['What then', 'Later', 'Why'], 'Move Why down'])
+    await press('Move Why up')
+    expect([await heads(page), at()]).toEqual([['What then', 'Why', 'Later'], 'Move Why up'])
+  })
+  it('that say the same are told apart as one of them moves', async () => {
+    const page = await show({ [`${AT}/decision`]: { ...SAID.page, text: '## A\n\n1\n\n## A\n\n2\n\n## B\n' } })
+    const [first] = page.all('button').filter((one) => one.getAttribute('aria-label') === 'Move A down')
+    first?.focus()
+    await page.click(first as HTMLElement)
+    await page.click(document.activeElement as HTMLElement)
+    expect(await textOf(page)).toBe('## A\n\n2\n\n## B\n\n## A\n\n1\n')
+  })
+  it('give the focus to the next one, or to the button that adds one, when they are taken out', async () => {
+    const page = await show()
+    const focusAfter = async (name: string) => { page.button(`Take out ${name}`).focus(); await click(page, `Take out ${name}`); return document.activeElement?.textContent }
+    expect(await focusAfter('Why')).toMatch(/^What then/)
+    expect(await focusAfter('Later')).toMatch(/^What then/)
+    expect(await focusAfter('What then')).toContain('Add a section')
+  })
   it('go with an Undo, that puts one back where it stood, also when more was typed since', async () => {
     const page = await show()
     await click(page, 'Take out What then')

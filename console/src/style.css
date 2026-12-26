@@ -191,9 +191,8 @@ aside { flex: none; width: 184px; display: flex; flex-direction: column; gap: 14
 .choice:hover { background: #ecece7; }
 .choice:has(input:checked) { background: #e3e9fb; color: var(--accent-dark); font-weight: 600; }
 .choice:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
-.choices.chips { display: flex; align-items: center; gap: 4px; }
+.choices.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .chips .choices-name { padding: 0 2px 0 0; order: 1; }
-.choices.chips.named { flex-wrap: wrap; }
 .named .choices-name { order: 0; gap: 6px; }
 .chips .choice { height: 26px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 13px; background: var(--white); font-size: 12px; }
 .chips .choice:has(input:checked) { background: var(--ink); border-color: var(--ink); color: #fff; font-weight: 400; }
