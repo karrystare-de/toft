@@ -24,9 +24,8 @@ describe('the editor', () => {
       if (view.state.sliceDoc(at, at + 1) === ' ') tick(view)
       boxes[n] = view.state.doc.toString()
     }
-    const more = Object.entries(MORE).find(([start]) => text.startsWith(start))?.[1] ?? []
-    expect(Object.keys(boxes).filter((line) => !(line in ticked))).toEqual(more)
-    for (const line of more) delete boxes[line]
-    expect(boxes).toEqual(ticked)
+    const more = Object.keys(boxes).filter((line) => !(line in ticked))
+    expect(more).toEqual(Object.entries(MORE).find(([start]) => text.startsWith(start))?.[1] ?? [])
+    expect(Object.fromEntries(Object.entries(boxes).filter(([line]) => !more.includes(line)))).toEqual(ticked)
   })
 })
