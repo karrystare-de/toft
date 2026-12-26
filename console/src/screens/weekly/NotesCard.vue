@@ -59,15 +59,17 @@ const finish = () => alone(async () => {
     return done
   }, (failure) => { why = failure })
   if (done) changed(`Finished week ${numberOf(week)}: its review is “${visible(done.title)}” (day.week_finish).`, takenBack(done, look), { warnings: warningsIn(done) })
-  if (why) {
-    void saves?.over(isNotRun(why) ? null : false)
-    refused.value = why
-  }
+  const failure = why as Failure | null
+  refused.value = failure
+  // a browser sends a request again whose answer was lost, and the second one finds the week finished: the
+  // console knows whether this very text is saved
+  const isTwice = failure?.code === 'WEEK_FINISHED'
+  const isSaved = failure && saves?.over(isTwice || isNotRun(failure) ? null : false)
   const isFinished = await look()
   finishing.value = false
-  if (!why) return
-  if (isFinished && isNotRun(why)) tell(`Week ${numberOf(week)} is finished, though the answer that said so was lost.`)
-  else if (left) tellFailure({ ...(why as Failure), message: `Week ${numberOf(week)} was not finished by that: ${(why as Failure).message}` })
+  if (!failure) return
+  if (isFinished && (saves ? await isSaved : isNotRun(failure))) tell(`Week ${numberOf(week)} is finished, though the answer that said so was lost.`)
+  else if (left) tellFailure(isTwice ? failure : { ...failure, message: `Week ${numberOf(week)} was not finished by that: ${failure.message}` })
 })
 </script>
 

@@ -443,6 +443,21 @@ describe('its finish', () => {
     expect(page.text).toContain('Week 52 is finished, though the answer that said so was lost.')
     expect(card(page, 'Week 52 is finished')).toBeTruthy()
   })
+  it('that the browser sent twice, as the answer was lost, is this page’s own: its notes are saved', async () => {
+    decided()
+    const drafts = new DraftServer()
+    const page = await show({ [`POST ${AT}/review/2026-W52/finish`]: ({ body }: Asked) => {
+      finishes(FINISHED.there)
+      drafts.saved('day.week_finish', (body as { draft: object }).draft)
+      return refused(409, 'WEEK_FINISHED', 'week 2026-W52 was finished already', 'Its review: toft docs show D1')
+    } }, undefined, drafts)
+    await page.fill('Notes for next week', 'Mine')
+    await page.click(finish(page))
+    await later(3000)
+    expect(page.text).toContain('Week 52 is finished, though the answer that said so was lost.')
+    expect(page.text).not.toMatch(/not saved|was not finished/)
+    expect(drafts.texts(NOTES)).toBeNull()
+  })
   it('that another window did is told, and what was typed here is still there', async () => {
     decided()
     const page = await show({ [`POST ${AT}/review/2026-W52/finish`]: () => {
@@ -452,7 +467,8 @@ describe('its finish', () => {
     await page.fill('Notes for next week', 'Mine')
     await page.click(finish(page))
     await later(ENOUGH)
-    expect(page.text).toContain('Week 52 was not finished by that: week 2026-W52 was finished already')
+    expect(page.text).toContain('week 2026-W52 was finished already')
+    expect(page.text).not.toContain('the answer that said so')
     expect(said(page, 'Week 52 is finished')).toContain('What you typed for the notes of week 52 is not saved: “Mine”')
   })
   it('is of the week that shows, not of the one that began since', async () => {
