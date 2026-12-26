@@ -230,7 +230,8 @@ CASES: dict[str, tuple[Callable[[Session], str], Call, Call | None]] = {
 # What makes a new thing, which was in no initiative before.
 MAKES = {
     "docs.add", "docs.library_add", "docs.library_put", "docs.new", "docs.start_project",
-    "storage.create", "work.add", "work.create", "work.create_for", "work.initiative_create",
+    "pipeline.new", "storage.create", "work.add", "work.create", "work.create_for",
+    "work.initiative_create",
 }  # fmt: skip
 # What only another module calls, once it has changed something: a pipeline's run, for a table its
 # job wrote (`tests/unit/runtimes/test_pipeline_jobs.py`).
@@ -382,3 +383,15 @@ def test_a_table_that_is_emptied_or_dropped(s):
     assert moves(s)[0][0] == "sales.orders was written"
     dropped = s.dispatch("dataset.drop", table="sales.orders")  # to the trash, as any thing goes
     assert dropped.ok and dropped.run_id not in [run for _, run in moves(s)]
+
+
+def test_the_notebook_of_a_new_pipeline_was_made_for_it(s):
+    start(s, "Billing")
+    ok(s.dispatch("storage.create", scope="raw"))
+    ok(s.dispatch("storage.create", scope="sales", kind="lake"))
+    ok(s.dispatch("storage.write_file", b"code\nEUR\n", scope="raw", path="rates.csv"))
+    its = {"scope": "raw", "file": "rates.csv", "table": "sales.rates"}
+    (notebook,) = s.dispatch("pipeline.new", name="rates", **its).artifacts
+    link(s, "Billing", notebook)
+    said = [what for what, _ in moves(s)][:2]
+    assert said == ["rates.ipynb belongs to it now", "rates.ipynb was made"]

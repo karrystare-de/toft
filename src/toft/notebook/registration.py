@@ -79,12 +79,18 @@ def notebooks(folder: ScopedPath, prefix: str = "") -> tuple[list[str], list[Iss
                 more, worse = notebooks(entry, f"{prefix}{name}/")
                 found += more
                 refused += worse
-            elif name.casefold().endswith(SUFFIX) and entry.is_file():
+            elif is_notebook(name) and entry.is_file():
                 found.append(prefix + name)
         except HandlerError as exc:  # a link out of the folder, a name toft can't serve
             message = f"{prefix}{name}: left out of the notebooks: {exc.message}"
             refused.append(Issue(exc.code, message, exc.hint))
     return sorted(found), refused
+
+
+def is_notebook(path: str) -> bool:
+    """Whether a path in the folder is a notebook's, by its name: `orders.ipynb`."""
+    name = path.rpartition("/")[2]
+    return name.casefold().endswith(SUFFIX) and not name.startswith(".")
 
 
 def key(name: str) -> str:
@@ -106,6 +112,16 @@ def sync(context: HandlerContext, folder: ScopedPath) -> Synced:
         for a in held:
             if k not in on_disk and a["status"] == "active":
                 _step(context, done, Step(a["name"], a["id"], _archive, done.archived))
+    return done
+
+
+def keep(context: HandlerContext, name: str) -> Synced:
+    """Bring the artifact of one notebook in step, which was just written."""
+    done = Synced()
+    found = context.dispatch(
+        "artifacts.find", type=TYPE, name=name, exact=True, status="all", limit=FOUND_AT_MOST
+    )
+    _keep(context, name, found.report["artifacts"], done)
     return done
 
 

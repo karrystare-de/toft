@@ -13891,6 +13891,144 @@
         "message": "the console no longer holds that call's answer",
         "hint": "Its run is in Runs and jobs."
       }
+    },
+    "new": {
+      "nothing": {
+        "problems": [],
+        "level": null,
+        "about": null,
+        "platform": null,
+        "environment": null,
+        "bytes": null,
+        "follows": null,
+        "there": null,
+        "rows": null,
+        "written_by": [],
+        "production": false,
+        "binds": [],
+        "command": "toft --tenant quarry pipeline new --query <query> --profile <profile> --table <table> <name>",
+        "warnings": []
+      },
+      "query": {
+        "problems": [],
+        "level": "internal",
+        "about": "The orders of each <b>day</b>.",
+        "platform": "sqlite",
+        "environment": "prod",
+        "bytes": null,
+        "follows": "sales.orders_month",
+        "there": false,
+        "rows": null,
+        "written_by": [],
+        "production": true,
+        "binds": [],
+        "command": "toft --tenant quarry pipeline new --query orders --profile erp --table sales.orders_month orders_month",
+        "warnings": []
+      },
+      "file": {
+        "problems": [],
+        "level": "internal",
+        "about": null,
+        "platform": null,
+        "environment": null,
+        "bytes": 5,
+        "follows": "sales.rates",
+        "there": true,
+        "rows": 2,
+        "written_by": [
+          "by_region"
+        ],
+        "production": false,
+        "binds": [],
+        "command": "toft --tenant quarry pipeline new --scope raw --file 2026/rates.csv --table sales.by_region rates",
+        "warnings": []
+      },
+      "wrong": {
+        "problems": [
+          {
+            "code": "PIPELINE_EXISTS",
+            "message": "there is a pipeline `nightly` here already",
+            "hint": "Pick another name, or rename that one first: toft pipeline rename nightly NAME",
+            "category": "CONFLICT",
+            "param": "name",
+            "use": [
+              "nightly_2"
+            ]
+          },
+          {
+            "code": "FILE_NOT_FOUND",
+            "message": "no such file or folder in scope 'raw'",
+            "hint": "See what it holds in its folder: toft storage show raw",
+            "category": "NOT_FOUND",
+            "param": "file",
+            "use": []
+          },
+          {
+            "code": "LAKE_NOT_FOUND",
+            "message": "no lake has the alias 'nowhere'",
+            "hint": "See the lakes and their aliases with: toft storage list --kind lake",
+            "category": "INVALID_INPUT",
+            "param": "table",
+            "use": [
+              "sales.rates"
+            ]
+          }
+        ],
+        "level": null,
+        "about": null,
+        "platform": null,
+        "environment": null,
+        "bytes": null,
+        "follows": "sales.nightly",
+        "there": null,
+        "rows": null,
+        "written_by": [],
+        "production": false,
+        "binds": [],
+        "command": "toft --tenant quarry pipeline new --scope raw --file rates.csv --table nowhere.rates nightly",
+        "warnings": []
+      },
+      "missing": {
+        "problems": [
+          {
+            "code": "VALUE_REQUIRED",
+            "message": "it needs a name",
+            "hint": "Give `name`.",
+            "category": "INVALID_INPUT",
+            "param": "name",
+            "use": []
+          },
+          {
+            "code": "VALUE_REQUIRED",
+            "message": "it needs a source",
+            "hint": "Give a saved query and a profile, or a scope and a file.",
+            "category": "INVALID_INPUT",
+            "param": "query",
+            "use": []
+          },
+          {
+            "code": "VALUE_REQUIRED",
+            "message": "it needs a table to write to",
+            "hint": "Give `table`.",
+            "category": "INVALID_INPUT",
+            "param": "table",
+            "use": []
+          }
+        ],
+        "level": null,
+        "about": null,
+        "platform": null,
+        "environment": null,
+        "bytes": null,
+        "follows": null,
+        "there": null,
+        "rows": null,
+        "written_by": [],
+        "production": false,
+        "binds": [],
+        "command": "toft --tenant quarry pipeline new --query <query> --profile <profile> --table <table> <name>",
+        "warnings": []
+      }
     }
   },
   "vault": {

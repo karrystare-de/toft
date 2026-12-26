@@ -23,6 +23,10 @@ interface Lab {
   notebook: string | null
   /** What is open and has changes that are not saved. */
   unsaved: string[]
+  /** Whether JupyterLab's own page is there, and hears what it is told. */
+  isUp: boolean
+  /** A notebook that it was to open and did not. */
+  notOpened: string | null
 }
 /** Where a screen keeps a place for its level's. */
 interface Place {
@@ -58,7 +62,7 @@ export function follow(level: string, server: Server | null, through: string): v
   if (lab && lab.of === of && !lab.isCut) return
   if (lab?.unsaved.length) {
     if (of) lab.of = of
-  } else if (of) labs.set(level, { of, through, isCut: false, frame: (made += 1), notebook: null, unsaved: [] })
+  } else if (of) labs.set(level, { of, through, isCut: false, frame: (made += 1), notebook: null, unsaved: [], isUp: false, notOpened: null })
   else labs.delete(level)
 }
 
@@ -98,6 +102,23 @@ async function press(level: string, key: KeyboardEventInit): Promise<void> {
   if (document.activeElement === box) enter(level)
 }
 
+/** The notebook that a page has made for its reader, by level: JupyterLab opens it as soon as there is
+ * one. It is here until that says it did, as the page in the frame may load anew meanwhile. */
+export const wanted = reactive(new Map<string, string>())
+/** Have `notebook` in front in the level's JupyterLab. */
+export function show(level: string, notebook: string): void {
+  wanted.set(level, notebook)
+  const lab = labs.get(level)
+  if (!lab) return
+  lab.notOpened = null
+  if (lab.isUp) tell(level, { open: notebook })
+}
+/** It is gone: close it there, when nothing was written in it since. */
+export function closed(level: string, notebook: string): void {
+  if (wanted.get(level) === notebook) wanted.delete(level)
+  if (labs.get(level)?.isUp) tell(level, { close: notebook })
+}
+
 const saves = new Map<number, (left: string[]) => void>()
 let asked = 0
 /** Have JupyterLab save what is not saved, and give what still is not. */
@@ -134,6 +155,13 @@ export function heard({ data, origin, source }: MessageEvent): void {
   if ('unsaved' in data) {
     lab.unsaved = namesIn(data.unsaved)
     lab.notebook = namesIn([data.notebook])[0] ?? null
+    lab.isUp = true
+    if (wanted.has(level)) tell(level, { open: wanted.get(level) })
+  }
+  const answered = data.opened ?? data.notOpened
+  if (answered !== undefined && answered === wanted.get(level)) {
+    wanted.delete(level)
+    lab.notOpened = 'notOpened' in data ? answered : null
   }
   if ('saved' in data) saves.get(data.saved)?.(namesIn(data.left))
 }
@@ -143,4 +171,5 @@ export function forget(): void {
   labs.clear()
   places.clear()
   frames.clear()
+  wanted.clear()
 }

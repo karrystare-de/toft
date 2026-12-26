@@ -36,6 +36,7 @@ from toft_pipeline.catalog import RUNNING, PipelineCatalog, RevisionRow
 from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.dates import run_day
 from toft_pipeline.document import PipelineDocument, digest, read_json
+from toft_pipeline.new import New, NewLook
 from toft_pipeline.ops import OPS
 from toft_pipeline.overview import NamesProfileOfPipelines, Overview
 from toft_pipeline.own_runtime import made_for, needs_runtime, plan_runtime
@@ -621,6 +622,8 @@ def _ended_by(result: Mapping[str, Any]) -> Mapping[str, Any] | None:
 
 
 HANDLERS: tuple[type[Handler], ...] = (
+    New,
+    NewLook,
     Save,
     Load,
     NamedIn,

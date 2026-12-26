@@ -51,6 +51,7 @@ MANY = {"artifacts.counts": 5, "artifacts.find": 5, "artifacts.search": 5, "docs
 OTHERS = {
     "artifacts.get.name", "artifacts.views.name", "pipeline.dates.name", "pipeline.uses.query",
     "runs.kept.name", "runtimes.doctor.name", "runtimes.overview.name",
+    "pipeline.new_look.name", "pipeline.new_look.query",  # an answer to say what is wrong with
     "tenant.personal_things.typed",  # of names that have small letters and digits alone
     "storage.entries.typed",  # the start of a path, for the shell to complete
     "db.list.pattern", "db.sqlite.pattern", "files.fetch_all.name", "files.fetch_many.name",

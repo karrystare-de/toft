@@ -90,6 +90,7 @@ _SAID = {
     "docs.library_put": _ADDED,
     "docs.start_project": _MADE,  # it names the project
     "storage.create": _MADE,
+    "pipeline.new": _MADE,  # the notebook it begins in
     "pipeline.run": ("ran", "ran"),
 }
 

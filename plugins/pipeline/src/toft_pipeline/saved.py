@@ -264,7 +264,7 @@ class SavedPipelines:
             taken = new_only and was is not None
             kept = None if taken else catalog.keep(pipeline.id, document)
         if kept is None:  # after the block, whose hint is for a name not completed
-            raise _exists(name)
+            raise exists(name)
         row, new = kept
         return SavedRevision(
             id=row.pipeline_id,
@@ -290,7 +290,7 @@ class SavedPipelines:
             if catalog is not None:
                 with catalog:
                     if new_only and catalog.latest(found.id) is not None:
-                        raise _exists(name)
+                        raise exists(name)
                     rev, kept = catalog.next_rev(found.id), catalog.holding(found.id, sha256)
         return {
             "id": found.id if found is not None else None,
@@ -607,7 +607,7 @@ class SavedPipelines:
 # -- one pipeline ----------------------------------------------------------------------------
 
 
-def _exists(name: LevelName) -> HandlerError:
+def exists(name: LevelName) -> HandlerError:
     return HandlerError(
         ErrorCategory.CONFLICT,
         "PIPELINE_EXISTS",

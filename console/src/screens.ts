@@ -217,6 +217,7 @@ const PIPELINES: Screen = {
   label: 'Pipelines',
   path: 'pipelines',
   go: 'P',
+  also: ['new pipeline'],
   about: 'Pipelines, their steps, and the runs of each step.',
   pages: [
     { path: 'pipelines', view: PipelinesPage, title: 'Pipelines' },

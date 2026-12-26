@@ -11,7 +11,7 @@ import pytest
 
 from toft.core.tenant import toft_home
 from toft.runtimes.configs import RuntimesConfig
-from toft.testing import TenantCli, answer_prompts, inline_session, tenant_cli
+from toft.testing import TenantCli, add_profile, answer_prompts, inline_session, tenant_cli
 
 from .conftest import ok, real_session
 from .running import chain, ids, orders
@@ -302,6 +302,7 @@ def test_names_revisions_and_variables_complete(cli):
         "diff",
         "list",
         "load",
+        "new",
         "prepare",
         "rename",
         "run",
@@ -396,3 +397,54 @@ def test_a_pipeline_runs_in_another_session_with_only_what_is_saved(lakes):
         report = ok(s.dispatch("pipeline.run", name="nightly"))
         assert report["writes"] == [{"step": "s3", "table": "sales.b", "version": 0, "rows": 3}]
         assert sorted(ids(s, "sales.b")) == [3, 4, 5]
+
+
+# -- a new pipeline ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def source(cli, tmp_path) -> None:
+    """Saved query `orders_by_day`, profile `app` and `raw`'s file `2026/rates.csv`."""
+    with inline_session("acme") as s:
+        ok(s.dispatch("query.save", name="orders_by_day", sql="SELECT 1", engine="sqlite"))
+        add_profile(s, "app", "sqlite", settings={"path": str(tmp_path / "app.db")})
+        ok(s.dispatch("storage.create", scope="raw"))
+    path = toft_home() / "tenants/acme/files/raw/2026/rates.csv"
+    path.parent.mkdir(parents=True)
+    path.write_text("id\n1\n", encoding="utf-8")
+
+
+ASKED = ("--query", "orders_by_day", "--profile", "app", "--table", "sales.orders_month")
+
+
+def test_a_new_one_is_a_notebook_and_how_to_open_it(cli, source):
+    code, out, err = cli("pipeline", "new", "orders_month", *ASKED)
+    assert code == 0, err
+    assert "toft --tenant acme notebook open orders_month.ipynb" in out
+    made = report(cli, "pipeline", "new", "rates", "--scope", "raw", "--file", "2026/rates.csv",
+                  "--table", "sales.rates")  # fmt: skip
+    assert made["notebook"] == "rates.ipynb" and made["new_table"] is True
+    assert report(cli, "pipeline", "list")["pipelines"] == []
+    assert refusal(cli, "pipeline", "new", "rates", *ASKED)["code"] == "FILE_EXISTS"
+
+
+def test_what_is_missing_is_asked_for_in_a_terminal(cli, source, monkeypatch):
+    asked = answer_prompts(monkeypatch, "rates", "", "", "raw", "2026/rates.csv", "sales.rates")
+    code, out, err = cli("pipeline", "new", tty=True)
+    assert code == 0, err
+    assert [one.split(" ")[0] for one in asked] == [
+        "name", "query", "profile", "scope", "file", "table",
+    ]  # fmt: skip
+    asked = answer_prompts(monkeypatch, "days", "orders_by_day", "app", "sales.days")
+    code, out, err = cli("pipeline", "new", tty=True)
+    assert code == 0 and len(asked) == 4, err
+
+
+def test_a_new_one_completes_what_is_there(cli, source):
+    new = ("pipeline", "new", "x")
+    assert complete(cli, *new, "--query", "ord") == ["orders_by_day"]
+    assert complete(cli, *new, "--profile", "a") == ["app"]
+    assert complete(cli, *new, "--scope", "r") == ["raw"]
+    assert complete(cli, *new, "--scope", "raw", "--file", "2026/r") == ["2026/rates.csv"]
+    assert complete(cli, *new, "--table", "sales.") == ["sales.orders"]
+    assert "new_look" not in complete(cli, "pipeline", "new")

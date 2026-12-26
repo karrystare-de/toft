@@ -47,7 +47,8 @@ const ofLibrary: Answers = Object.fromEntries(FILES.flatMap((file) => [
 const PIPE = '/api/levels/acme/pipelines/pipeline/nightly'
 const nightly = REAL.pipelines.one.nightly
 const PIPELINES: Answers = {
-  '/api/levels/acme/pipelines': REAL.pipelines.list,
+  '/api/levels/acme/pipelines': REAL.pipelines.list, '/api/levels/acme/pipelines/new': REAL.pipelines.new.nothing,
+  '/api/levels/acme/commands/pipeline.new/names': { names: ['rates.csv'], more: false },
   [PIPE]: { ...nightly, count: 40 },
   [`${PIPE}/revisions`]: { count: 40, revisions: Array.from({ length: 21 }, (_, at) => ({ ...REAL.pipelines.revisions.revisions[0], rev: 40 - at })) },
   [`${PIPE}/runs`]: { ...REAL.pipelines.runs.nightly, more: true },

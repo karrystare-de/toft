@@ -40,7 +40,11 @@
 
   const shell = () => window.jupyterapp?.shell
   /** What is in front. JupyterLab knows of none until the keyboard was in there. */
-  const front = () => shell()?.currentWidget ?? [...shell()?.widgets('main') ?? []].find(({ isVisible }) => isVisible)
+  const front = () => {
+    const now = shell()?.currentWidget
+    if (now && now.isVisible !== false) return now // one the console opened is in front without the keyboard
+    return [...shell()?.widgets('main') ?? []].find(({ isVisible }) => isVisible) ?? now
+  }
   /** Every document that is open, once, however many tabs show it. */
   const documents = () => [...new Set([...shell()?.widgets('main') ?? []].flatMap(({ context }) => (context?.model ? [context] : [])))]
   const notSaved = () => documents().filter(({ model }) => model.dirty)
@@ -63,6 +67,25 @@
   async function save(saved) {
     await Promise.allSettled(notSaved().filter(canBeSaved).map((one) => one.save()))
     tell({ saved, left: names(notSaved()) })
+  }
+
+  /** Have a notebook in front, once JupyterLab is all there. */
+  async function bring(path) {
+    try {
+      await window.jupyterapp.restored
+      await window.jupyterapp.commands.execute('docmanager:open', { path })
+      tell({ opened: path })
+    } catch {
+      tell({ notOpened: path })
+    }
+  }
+  /** Close one that the console took back, with the kernel that JupyterLab started for it: unless
+   * something was written in it since, which only the reader closes. */
+  async function close(path) {
+    const its = [...shell()?.widgets('main') ?? []].filter(({ context }) => context?.path === path)
+    if (!its.length || its.some(({ context }) => context.model.dirty)) return
+    await its[0].context.sessionContext?.shutdown().catch(() => undefined) // it may have none
+    for (const one of its) one.close()
   }
 
   // -- the keyboard
@@ -102,6 +125,8 @@
     if (origin !== CONSOLE || source !== around || data?.toft !== 'console') return
     if (data.focus) take()
     if (typeof data.save === 'number') void save(data.save)
+    if (typeof data.open === 'string') void bring(data.open)
+    if (typeof data.close === 'string') void close(data.close)
   })
 
   // The browser gives a frame of the console no window that it could fill later (the console's page

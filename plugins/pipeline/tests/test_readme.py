@@ -81,7 +81,7 @@ def test_the_readme_s_commands_run(lakes, monkeypatch, capsys):
     document = blocks("json")[0]
     for text in (document, document.replace("amount >= 3", "amount > 3")):
         assert main(["pipeline", "save", "--document", text]) == 0
-    (commands,) = blocks("sh")
+    (commands,) = [block for block in blocks("sh") if "pipeline new" not in block]
     lines = [shlex.split(line, comments=True) for line in commands.splitlines()]
     assert len(lines) == 11 and all(line[0] == "toft" for line in lines)
     for line in lines:

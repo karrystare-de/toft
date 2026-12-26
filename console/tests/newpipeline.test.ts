@@ -1,0 +1,322 @@
+// New pipeline, the form on screen 22 (ticket 141): what is known of its answers as they are typed,
+// what is wrong at its field, and one notebook made of them, which is said with an Undo.
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { copyText } from '../src/copy'
+import { REAL } from './answers'
+import { type Answers, type Asked, close, focused, later, open, refused, type ShownPage, START, undoneBy } from './page'
+import type { DraftServer } from './typing'
+
+vi.mock('../src/copy', () => ({ copyText: vi.fn(() => Promise.resolve()) }))
+afterEach(() => { close(); vi.mocked(copyText).mockClear() })
+const AT = '/api/levels/acme'
+const LOOKS = REAL.pipelines.new
+const NAMES: Record<string, string[]> = { query: ['orders', 'orders_by_day', 'personal:orders'], profile: ['erp'], scope: ['raw'], file: ['2026/', 'rates.csv', 'notes.txt'], table: ['sales.by_region', 'sales.orders'] }
+/** What the server knows of what was asked: the file's or the query's answers, and nothing before. */
+const known = ({ query }: Asked) => {
+  if (query.whole && !query.name) return LOOKS.missing
+  if (query.file) return LOOKS.file
+  return query.query ? { ...LOOKS.query, follows: `sales.${query.name ?? 'orders'}` } : LOOKS.nothing
+}
+const MADE = { name: 'orders_month', notebook: 'orders_month.ipynb', table: 'sales.orders_month' }
+const answers = (more: Answers = {}): Answers => ({
+  [`${AT}/pipelines`]: { pipelines: [], more: 0 }, [`${AT}/pipelines/new`]: known,
+  [`${AT}/commands/pipeline.new/names`]: ({ query }: Asked) => ({ names: (NAMES[query.field ?? ''] ?? []).filter((one) => one.startsWith(query.typed ?? '')), more: false }),
+  [`POST ${AT}/pipelines/new`]: () => ({ ...MADE, ...undoneBy() }),
+  ...more,
+})
+async function show(more: Answers = {}, drafts?: DraftServer): Promise<ShownPage> {
+  const page = await open('/l/acme/pipelines', answers(more), {}, drafts)
+  await page.press('Alt+N')
+  await later(500) // its first look, and no yes for half a second
+  return page
+}
+const field = (page: ShownPage, param: string) => page.all<HTMLInputElement>(`dialog input[data-param=${param}]`)[0] as HTMLInputElement
+async function type(page: ShownPage, param: string, text: string): Promise<void> {
+  const input = field(page, param)
+  input.focus()
+  input.value = text
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  await later(500)
+}
+async function fill(page: ShownPage): Promise<void> {
+  await type(page, 'name', 'orders_month')
+  await type(page, 'query', 'orders')
+  await type(page, 'profile', 'erp')
+}
+const said = (page: ShownPage, param: string) => (page.all(`#${CSS.escape(field(page, param).getAttribute('aria-describedby') ?? '')}`)[0]?.textContent ?? '').replace(/\s+/g, ' ').trim()
+const box = (page: ShownPage) => page.the('dialog', '').textContent?.replace(/\s+/g, ' ') ?? ''
+const sent = (page: ShownPage) => page.of('/pipelines/new', 'POST').map(({ body }) => {
+  const { draft, ...given } = body as Record<string, unknown>
+  expect(draft).toBeTruthy()
+  return given
+})
+const sentDraft = (page: ShownPage) => (page.of('/pipelines/new', 'POST').at(-1)?.body as { draft: Parameters<DraftServer['saved']>[1] }).draft
+const looked = (page: ShownPage) => page.of('/pipelines/new').at(-1)?.query
+const noticed = (page: ShownPage) => page.all('.notice').map((one) => one.textContent).join()
+const archived = { ...START, levels: START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived' } : one)) }
+
+describe('the form', () => {
+  it('opens on its name, says what it makes, and asks for nothing that is not there yet as wrong', async () => {
+    const page = await show()
+    expect(focused()).toBeNull()
+    expect(document.activeElement).toBe(field(page, 'name'))
+    expect(box(page)).toContain('toft makes a notebook with these steps in it. It saves no pipeline and runs nothing')
+    expect(page.all('dialog .error')).toEqual([])
+    expect(page.all('dialog code').at(-1)?.textContent).toBe(LOOKS.nothing.command)
+    expect(page.all('dialog input').map((one) => [one.getAttribute('autocomplete'), one.getAttribute('form')])).toEqual(Array.from({ length: 4 }, () => ['one-time-code', 'nowhere']))
+  })
+  it('offers none of Personal’s in a tenant, which would be refused', async () => {
+    const page = await show()
+    expect([...field(page, 'query').list?.options ?? []].map((one) => one.value)).toEqual(['orders', 'orders_by_day'])
+  })
+  it('offers what there is, and says what is known of each answer', async () => {
+    const page = await show()
+    await fill(page)
+    const listed = [...field(page, 'query').list?.options ?? []].map((one) => one.value)
+    expect(listed).toEqual(['orders', 'orders_by_day'])
+    expect(said(page, 'name')).toBe('Free. Its notebook will be notebooks/orders_month.ipynb.')
+    expect(said(page, 'query')).toBe('The orders of each <b>day</b>.')
+    expect(said(page, 'profile')).toBe('sqlite, prod')
+    expect(page.the('dialog [role=status]', 'prod').textContent).toContain('opens a prod session for it. Its dry run reads prod too.')
+    expect(said(page, 'table')).toContain('New: its first run makes it')
+    expect(looked(page)).toEqual({ name: 'orders_month', query: 'orders', profile: 'erp', reads: 'query' })
+  })
+  it('has the table follow the name until it is changed, and again when it is emptied and the name changes', async () => {
+    const page = await show()
+    await fill(page)
+    expect(field(page, 'table').value).toBe('sales.orders_month')
+    await type(page, 'name', 'orders_year')
+    expect(field(page, 'table').value).toBe('sales.orders_year')
+    await type(page, 'table', 'sales.mine')
+    await type(page, 'name', 'orders_day')
+    expect(field(page, 'table').value).toBe('sales.mine')
+    await type(page, 'table', '')
+    expect(field(page, 'table').value).toBe('') // who empties it to type another is not typed over
+    await type(page, 'name', 'orders_days')
+    expect(field(page, 'table').value).toBe('sales.orders_days')
+  })
+  it('says of a table that is there how many rows it has and who writes it, which is no mistake', async () => {
+    const page = await show()
+    await page.press('Alt+F')
+    await type(page, 'scope', 'raw')
+    expect(page.all('.new-pipeline-files button').map((one) => one.textContent?.replace('Enter', '').trim())).toEqual(['rates.csv', 'notes.txt'])
+    await type(page, 'file', '2026/rates.csv')
+    await type(page, 'table', 'sales.by_region')
+    expect(said(page, 'file')).toBe('It is there: 5 B.')
+    expect(said(page, 'table')).toBe('sales.by_region is there already: 2 rows, written by by_region. The notebook adds rows to it: change mode in its cell if you want another way.')
+    expect(page.all('dialog .error')).toEqual([])
+    expect(looked(page)).toMatchObject({ reads: 'file', scope: 'raw', file: '2026/rates.csv' })
+  })
+  it('keeps the answers of one source for who goes back to it, and sends those of one alone', async () => {
+    const page = await show()
+    await fill(page)
+    await page.press('Alt+F')
+    expect(document.activeElement).toBe(field(page, 'scope'))
+    await later(500)
+    expect(looked(page)).toEqual({ name: 'orders_month', reads: 'file' })
+    await page.press('Alt+S')
+    expect([field(page, 'query').value, field(page, 'profile').value]).toEqual(['orders', 'erp'])
+  })
+  it('says that there is no query and no profile yet', async () => {
+    const page = await show({ [`${AT}/commands/pipeline.new/names`]: { names: [], more: false } })
+    expect(box(page)).toContain('acme has no saved query and no profile yet. Save one on the Queries screen, or take a file.')
+  })
+  it('tells the binds of a query', async () => {
+    const page = await show({ [`${AT}/pipelines/new`]: { ...LOOKS.query, binds: ['since', 'low'] } })
+    await fill(page)
+    expect(box(page)).toContain('It asks for since, low: give the values in the notebook’s source cell.')
+  })
+  it('says what is wrong at its field, with a button for each name that would do', async () => {
+    const page = await show({ [`${AT}/pipelines/new`]: ({ query }: Asked) => (query.name === 'nightly' ? LOOKS.wrong : known({ query } as Asked)) })
+    await page.press('Alt+F')
+    await type(page, 'scope', 'raw')
+    await type(page, 'file', 'rates.csv')
+    await type(page, 'name', 'nightly')
+    expect(field(page, 'name').getAttribute('aria-invalid')).toBe('true')
+    expect(said(page, 'name')).toContain('PIPELINE_EXISTS')
+    expect(said(page, 'file')).toContain('no such file or folder')
+    expect(said(page, 'table')).toContain('LAKE_NOT_FOUND')
+    await page.click(page.the('dialog button', 'Use nightly_2'))
+    expect(field(page, 'name').value).toBe('nightly_2')
+    expect(said(page, 'name')).not.toContain('PIPELINE_EXISTS') // it was said of the other name
+    await later(500)
+    expect(page.all('dialog .error')).toEqual([])
+  })
+  it('says nothing of an answer that changed since it was looked at', async () => {
+    const page = await show()
+    await fill(page)
+    const input = field(page, 'name')
+    input.value = 'orders'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await later(50)
+    expect(said(page, 'name')).toBe('The pipeline and its notebook are both called so.')
+  })
+  it('copies the command that does the same, of what is typed now', async () => {
+    const page = await show()
+    await fill(page)
+    await page.press('Alt+G')
+    expect(vi.mocked(copyText).mock.calls[0]?.[0]).toBe(LOOKS.query.command)
+  })
+})
+
+describe('making it', () => {
+  it('sends the answers once, with the table that follows, and goes to the notebook', async () => {
+    const page = await show()
+    await fill(page)
+    await later(2500)
+    expect(page.drafts.texts('pipeline.new')).toMatchObject({ name: 'orders_month' })
+    await page.press('Ctrl+Enter')
+    await page.press('Ctrl+Enter')
+    await later(100)
+    expect(sent(page)).toEqual([{ name: 'orders_month', query: 'orders', profile: 'erp', table: 'sales.orders_month' }])
+    expect(location.pathname).toBe('/l/acme/notebooks')
+    expect(noticed(page)).toContain('Made notebooks/orders_month.ipynb. No pipeline is saved, and nothing ran.')
+    expect(page.drafts.texts('pipeline.new')).toBeNull()
+  })
+  it('makes nothing while an answer is missing or wrong, and goes to the first of them', async () => {
+    const page = await show()
+    await page.press('Ctrl+Enter')
+    await later(400)
+    expect(sent(page)).toEqual([])
+    expect(['name', 'query', 'table'].map((param) => said(page, param).includes('VALUE_REQUIRED'))).toEqual([true, true, true])
+    expect(document.activeElement).toBe(field(page, 'name'))
+    await fill(page)
+    await type(page, 'table', '')
+    await page.press('Ctrl+Enter')
+    await later(400)
+    expect(sent(page)).toEqual([])
+    expect(said(page, 'table')).toContain('it needs a table to write to')
+    await page.click(page.the('dialog button', 'Use sales.orders_month'))
+    await later(500)
+    await page.press('Ctrl+Enter')
+    await later(100)
+    expect(sent(page)).toHaveLength(1)
+  })
+  it('says why it was refused meanwhile, and keeps what was typed', async () => {
+    let taken = false
+    const page = await show({
+      [`${AT}/pipelines/new`]: (asked: Asked) => (taken ? { ...LOOKS.query, problems: [{ ...LOOKS.wrong.problems[0], code: 'FILE_EXISTS' }] } : known(asked)),
+      [`POST ${AT}/pipelines/new`]: () => { taken = true; return refused(409, 'FILE_EXISTS', 'notebooks/orders_month.ipynb is there already', 'Take another name.') },
+    })
+    await fill(page)
+    await page.press('Ctrl+Enter')
+    await later(200)
+    expect(said(page, 'name')).toContain('FILE_EXISTS')
+    expect(field(page, 'name').value).toBe('orders_month')
+    expect(location.pathname).toBe('/l/acme/pipelines')
+    await later(2500)
+    expect(page.drafts.texts('pipeline.new')).toMatchObject({ name: 'orders_month' })
+  })
+  it('knows by its draft that one was made whose answer was lost, and goes on to it', async () => {
+    let lose = () => undefined as unknown
+    const page = await show({ [`POST ${AT}/pipelines/new`]: () => lose() })
+    await fill(page)
+    await later(2500)
+    expect(page.drafts.texts('pipeline.new')).toMatchObject({ name: 'orders_month' })
+    lose = () => { page.drafts.saved('pipeline.new', sentDraft(page)); throw new TypeError('Failed to fetch') }
+    await page.press('Ctrl+Enter')
+    await later(3000)
+    expect(location.pathname).toBe('/l/acme/notebooks')
+    expect(noticed(page)).toContain('Made notebooks/orders_month.ipynb.')
+  })
+  it('makes none when its answer was lost before it came to anything, and says so', async () => {
+    const page = await show({ [`POST ${AT}/pipelines/new`]: () => { throw new TypeError('Failed to fetch') } })
+    await fill(page)
+    await later(2500)
+    await page.press('Ctrl+Enter')
+    await later(3000)
+    expect(location.pathname).toBe('/l/acme/pipelines')
+    expect(page.the('dialog > .error', '').textContent).toContain('the console does not answer')
+    expect(field(page, 'name').value).toBe('orders_month')
+  })
+  it('says what is wrong with none of the fields under them', async () => {
+    const page = await show({ [`POST ${AT}/pipelines/new`]: () => refused(500, 'STORAGE_FULL', 'the disk is full', 'Make room.') })
+    await fill(page)
+    await page.press('Ctrl+Enter')
+    await later(200)
+    expect(page.the('dialog > .error', '').textContent).toContain('the disk is full')
+  })
+})
+
+describe('what was typed', () => {
+  it('stays with Esc, and the page says so and has it again', async () => {
+    const page = await show()
+    await type(page, 'name', 'orders_month')
+    await page.press('Escape')
+    expect(page.all('dialog')).toEqual([])
+    expect(page.the('.draft-line', '').textContent).toMatch(/What you typed for a new pipeline is not saved: “orders_month”.*“New pipeline” has it/)
+    await later(2500)
+    close()
+    const again = await show({}, page.drafts)
+    expect(field(again, 'name').value).toBe('orders_month')
+  })
+  it('of a file opens on the file’s fields', async () => {
+    const page = await show()
+    await page.press('Alt+F')
+    await type(page, 'scope', 'raw')
+    await page.press('Escape')
+    await page.press('Alt+N')
+    expect(field(page, 'scope').value).toBe('raw')
+  })
+  it('is there again with Undo, which takes the notebook back', async () => {
+    const page = await show()
+    await fill(page)
+    await page.press('Ctrl+Enter')
+    await later(500)
+    await page.press('Ctrl+Z')
+    await later(500)
+    expect(location.pathname).toBe('/l/acme/pipelines')
+    expect(field(page, 'name').value).toBe('orders_month')
+    expect([field(page, 'query').value, field(page, 'profile').value]).toEqual(['orders', 'erp'])
+  })
+})
+
+describe('its notebook in JupyterLab', () => {
+  /** JupyterLab of acme, as its page says it is. */
+  async function made(unsaved: string[] = []) {
+    const { running } = REAL.notebooks
+    const page = await show({ [`${AT}/notebooks`]: running, [`${AT}/notebooks/beside`]: { session: null, jobs: [], others: [] } })
+    await fill(page)
+    await page.press('Ctrl+Enter')
+    await later(500)
+    await vi.dynamicImportSettled()
+    const frame = page.all<HTMLIFrameElement>('iframe.lab')[0] as HTMLIFrameElement
+    const inner = { src: 'http://127.0.0.1:8701/lab', contentWindow: { postMessage: vi.fn() }, blur: vi.fn(), focus: vi.fn() }
+    Object.defineProperty(frame, 'contentDocument', { configurable: true, value: { querySelector: () => inner } })
+    window.dispatchEvent(Object.assign(new Event('message'), { data: { toft: 'lab', unsaved, notebook: null }, origin: 'http://127.0.0.1:8701', source: inner.contentWindow }))
+    await later(100)
+    return { page, told: () => inner.contentWindow.postMessage.mock.calls.map(([said]) => said as object) }
+  }
+  it('is opened there, and closed again with Undo', async () => {
+    const { page, told } = await made()
+    expect(told()).toEqual([{ toft: 'console', open: 'orders_month.ipynb' }])
+    await page.press('Ctrl+Z')
+    await later(300)
+    expect(told().at(-1)).toEqual({ toft: 'console', close: 'orders_month.ipynb' })
+    expect(page.of('/undo', 'POST')).toHaveLength(1)
+  })
+  it('stays with something written in it that is not saved: Undo says so and does nothing', async () => {
+    const { page, told } = await made(['orders_month.ipynb'])
+    await page.press('Ctrl+Z')
+    await later(300)
+    expect(noticed(page)).toContain('has changes in JupyterLab that are not saved, so it stays')
+    expect(page.of('/undo', 'POST')).toEqual([])
+    expect(told().some((said) => 'close' in said)).toBe(false)
+    expect(location.pathname).toBe('/l/acme/notebooks')
+  })
+})
+
+describe('the page', () => {
+  it('of a level without one leads to the form, where the first notebook is made', async () => {
+    const page = await open('/l/acme/pipelines', answers())
+    expect(page.text).toContain('Say what it reads and where it writes, and toft makes a notebook with those steps.')
+    await page.click(page.all('.empty button')[0] as HTMLElement)
+    expect(page.all('dialog')).toHaveLength(1)
+  })
+  it('of an archived tenant makes none', async () => {
+    const page = await open('/l/acme/pipelines', answers({ '/api/start': archived }))
+    expect(page.the('.page > .row button', 'New pipeline').getAttribute('aria-disabled')).toBe('true')
+    await page.press('Alt+N')
+    expect(page.all('dialog')).toEqual([])
+  })
+})
