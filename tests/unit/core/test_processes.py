@@ -57,10 +57,16 @@ def test_another_start_time_with_the_same_pid_is_another_process(sleeper):
 def test_a_start_is_told_the_same_wherever_the_clock_is_set(monkeypatch):
     """macOS keeps the time of day: a laptop that travels, or the end of summer time, must not
     make every process look like another."""
+    set_clock = getattr(time, "tzset", lambda: None)  # not on Windows
     before = processes.started_at(os.getpid())
-    for zone in ("Asia/Tokyo", "America/Lima"):
-        monkeypatch.setenv("TZ", zone)
-        assert processes.started_at(os.getpid()) == before
+    try:
+        for zone in ("Asia/Tokyo", "America/Lima"):
+            with monkeypatch.context() as there:
+                there.setenv("TZ", zone)
+                set_clock()
+                assert processes.started_at(os.getpid()) == before
+    finally:
+        set_clock()  # back to this computer's own
 
 
 def test_this_process_s_start_is_looked_up_once(monkeypatch):
