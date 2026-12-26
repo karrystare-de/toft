@@ -18,7 +18,7 @@ type Report = dict[str, Any]
 class Asked:
     """`at`: when the call began, so a day that ends meanwhile is one day in every part. `wide`:
     all that a page needs of each line, and not only what a person reads in a terminal. `own`: of a
-    tenant's tasks its own alone."""
+    tenant's tasks and entries its own alone."""
 
     context: HandlerContext
     at: datetime

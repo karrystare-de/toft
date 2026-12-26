@@ -35,6 +35,7 @@ import RunPage from './screens/runs/RunPage.vue'
 import RunsPage from './screens/runs/RunsPage.vue'
 import SessionsPage from './screens/runs/SessionsPage.vue'
 import { RuntimePage, RuntimesAcross, RuntimesPage } from './screens/runtimes/load'
+import { ScheduleAcross, SchedulePage } from './screens/schedule/load'
 import SearchAcross from './screens/search/SearchAcross.vue'
 import SearchPage from './screens/search/SearchPage.vue'
 import { ReviewAcross, ReviewPage } from './screens/review/load'
@@ -170,6 +171,20 @@ const INITIATIVES: Screen = {
     { path: 'initiatives/:id', view: InitiativePage, title: 'Initiative' },
   ],
   across: InitiativesAcross,
+}
+
+const SCHEDULE: Screen = {
+  number: 7,
+  label: 'Schedule',
+  path: 'schedule',
+  go: 'C',
+  also: ['calendar', 'meetings', 'week', 'month'],
+  about: 'The week and the month: meetings, deadlines, time blocks, and the tasks that are due.',
+  pages: [
+    { path: 'schedule', view: SchedulePage, title: 'Schedule' },
+    { path: 'schedule/:id', view: SchedulePage, title: 'Schedule' },
+  ],
+  across: ScheduleAcross,
 }
 
 const LIBRARY: Screen = {
@@ -426,7 +441,7 @@ export const GROUPS: Group[] = [
     open: false,
     screens: [
       TASKS,
-      later(7, 'Schedule', 'schedule', 'C', 'The week and the month, and their entries.'),
+      SCHEDULE,
       INITIATIVES,
     ],
   },

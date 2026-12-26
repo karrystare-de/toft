@@ -571,7 +571,8 @@ toft code a module or plugin may import.
   - **`toft.core.days`:** a day as a person types it (`parse_day`: `24 Dec`, `fri`, `tomorrow`,
     `next week`, `2026-12-24`), the same in the CLI and the console. A weekday beside a date must
     be that date's. Its caller says which day today is: the computer's own.
-  - **`toft.core.repeats`:** a repeat rule (`parse_repeat`, `Repeat`; see "Repeat rules").
+  - **`toft.core.repeats`:** a repeat rule (`parse_repeat`, `Repeat`; see "Repeat rules"), with its
+    dates of a span (`between`) and its last one (`last`) *(ticket 65)*.
 - **Shared by dataset and pipeline** *(owner)*, built in Phase 6 and ported from the old code.
   They are pure Python and import no driver. Both plugins import them from core, which the
   import boundary allows; neither imports the other.
@@ -3427,7 +3428,7 @@ to select which package to install")*.
 | pipeline | `pipeline` (pyarrow, duckdb, defusedxml) | run, as one job in its own runtime `pipeline-<name>` | run when every step can, save, load, list, show, runs, diff, rename, prepare, record_run, and the direct functions *(owner)* | PipelineCatalog | pipeline |
 | docs | `docs` (none) | none | new, add, list, search, show, edit, draft, save, name_version, versions, diff, kinds, set_kind, set_fields, rename, archive, unarchive, delete, restore, gc, doctor; the library's add, list, show, rename, set_source, delete, restore and put_back *(ticket 53)*; later context | DocsCatalog; `library` | document, library_file |
 | work | `work` (none) | none | list, search, show, counts, create, update, set_status, undo, doctor; initiatives, initiative_show, _create, _update, _set_status, _link, _unlink, _counts | WorkCatalog | task, initiative |
-| schedule | none | none | entries, `.ics` import | ScheduleCatalog | schedule_entry |
+| schedule | `schedule` (none) | none | list, show, create, update, remove, put_back, notes, import, free, unplanned, undo, doctor; names, read, undoable and import_sent (hidden) | ScheduleCatalog | schedule_entry |
 
 Six plugins (query, backup, lookups, docs, work and schedule) have no execution part of
 their own, so they never
@@ -9848,6 +9849,161 @@ starts that time again *(owner, ticket 56)*.
   ticket 56)*, and says what it left out and why.
 - **Free hours** are the gaps of an hour or more between entries, Monday to Friday from 09:00 to
   17:00; a config field changes the days and hours *(owner, ticket 56)*.
+- **Settled when the schedule was built** *(calls, ticket 65)*:
+  - **An entry keeps the time of day, by the clock of a time zone,** and its length in real minutes:
+    `2026-12-24T14:30`, `Europe/Oslo`, 45. A moment alone would put a weekly meeting an hour off after
+    each change of the clocks, and a time alone would move with the computer that travels. One of whole
+    days is a date and a number of days, with no zone. It is made by this computer's zone, and shown by
+    the zone the computer has when it is read. A series repeats by its own zone's clock: `clock` gives
+    it another, and the answers and the page then say which.
+  - **Where the clocks change,** nothing is guessed in silence. A time that the night has not got is
+    refused when it is typed for that day; a series that falls on it is an hour later on that day alone,
+    with a note, where iCalendar would leave the day out. Of a time that comes twice it is the first,
+    with a note. A length is real time, so an entry over such a night ends an hour earlier or later by
+    the clock, and the form, the week and the answer say so.
+  - **A series is one row and a rule, worked out for the days that are asked for.** Its last day is
+    worked out once, when the rule is kept, so no week counts from the start. A list covers at most 366
+    days.
+  - **One changed day is a row of its own,** by its date in the series: the time, title, kind and text
+    that differ, each empty while it is as the series has it, or that the day is gone. It always shows,
+    also when the rule falls on that date no more or has ended before it: an entry that somebody put
+    somewhere is never lost by a change elsewhere. A day with a time of its own stays where it is. It
+    keeps its kind too, and one with a kind of its own keeps its time, where the series becomes a
+    deadline, which has no length, or is one no more, and where whole days get a time. The answer names
+    each day that stays so (`stays`).
+  - **A new day for every one takes all of them as far,** and the rule and its end with them: Thursdays
+    put on a Friday are Fridays. In a month the typed day is the one of each month from then on: the
+    31st put on the 28th is each 28th. Where nobody typed a day and another clock makes the move, or
+    that day or the first one is none of the rule's, each goes exactly as many days: two at night on the
+    1st here is the evening of each month's last day in New York, and not of its 31st. When no rule of
+    toft's has those days the change is refused, as some would be lost; with a new rule beside it, it is
+    made. A rule on a day that not every month has (each 31st) says so, in the answer and in the form.
+    Without `--on` the new day is counted from the day of the series, by its rule, that is on it or last
+    before it, or from the next one when that is over, whatever became of that one day by itself: `fri`
+    takes Thursdays one day on, and `thu` is no move, on a Thursday too, when it is a week ahead. The
+    answer and the form say from which day it counted (`Thu 24 Dec, and every one, 1 day on`). Counted
+    from the first day of the series, weeks of meetings at its beginning were lost, and nobody was told.
+  - **Which one is always said** *(owner, ticket 56)*: `--on DAY` or `--every`. A call that says neither
+    of a series is refused (`ENTRY_REPEATS`). `on` is a day as it is shown here, or that day's exact
+    name, its date and time in the series (`2026-12-24T14:30`), for a day that two of it are on; of
+    whole days its date alone.
+  - **Two that change one entry:** a change says which state of it was seen (`seen`), and is refused
+    when it is another by now (`ENTRY_CHANGED`). The form keeps what was typed, and shows the rest as it
+    is now.
+  - **Removing archives it:** its artifact, so its links and its notes stay, and `toft artifacts
+    set-status ID active` brings it back, as it does a task. There is no trash. One day of a series is
+    kept as gone, and `toft schedule put-back` brings that back.
+  - **Undo** takes back one change whole, for an hour, by the rules of ticket 118: an entry with all its
+    changed days, or a whole import. It is refused, with nothing changed, when the same thing was
+    changed again since, or when anything was done to an entry that it would take away
+    (`CHANGED_SINCE`). Notes that were just made are taken back by the console, as a day's log is: the
+    document goes to the trash.
+  - **Two catalogs.** An entry's title and its being removed are its artifact's, all else is in
+    `schedule.sqlite`. What a change is about to do in the first is written down in the second before it
+    does it, so what a kill stopped halfway is known, and `schedule.doctor --repair` ends it or takes it
+    back. An entry of the same title that is just being made looks the same for a moment, so repair
+    leaves what is younger than a minute to the next one. A change is made once its rows are written:
+    what can't be done after that, as another program holds a catalog, is a warning, never a failure.
+    An import registers all its entries in one transaction (`artifacts.register_all`, hidden):
+    3,000 events took 67 s one after another, and take 2 s.
+  - **What can't be read is never put at a time that may be wrong.** A damaged rule, or a zone that this
+    computer has not got: the entry is left out of the lists with a warning, and the doctor names it. A
+    computer that says no time zone gets `ZONE_UNKNOWN`, and no guess. The zone is read anew at each
+    call, as a console stays open while its owner travels. Linux and macOS read their own once for each
+    program, so toft asks for it again (`time.tzset`). When the name there is no zone of IANA's, or not
+    the one the clock goes by, toft takes a zone with the clock's time: always the same one, and one
+    that many people live in first.
+  - **Joining a meeting.** The first web address in an entry's text is the one it is joined at, `http`
+    and `https` alone. It is shown whole, its host in the letters that a browser asks for, so none looks
+    like another, and the browser opens it when it is pressed: toft asks no address for anything. A
+    host that Python reads as another one than browsers do (`ß` as `ss`) is no address to join at. A
+    text and its addresses are held to the same test for secrets as everywhere, a token in a path too.
+    Two things are let through by their form, as the address is of no use without them: a meeting's
+    password (`?pwd=`, `?passcode=`, `?p=`), unless that looks like a token itself, and the name of a
+    meeting in Teams' classic address (`/l/meetup-join/19:meeting_...@thread.v2/`), which looks like a
+    login. Meet, Webex and Teams' new address need nothing let through. The text is in no run history.
+  - **Meeting notes** are a document of the kind *meeting notes*, of one day of an entry, titled with
+    both and linked to the entry. The schedule keeps which document it is, so notes with a new title are
+    found, and those of a series go along when it is moved. When it is gone, the next call makes another
+    and says so.
+  - **Tasks that are due** show on their day, and are no entries: they are moved on their own page.
+    **Time is set aside** for one by a time block that is about it and is not over. "Due with no time
+    set aside" lists the tasks of this week and those that are late; not those that wait for someone,
+    nor subtasks. Free hours count the meetings and time blocks of both levels; a deadline takes no
+    time, and an entry of whole days takes its days. **An entry may take no time** (`free`), as a
+    birthday or a holiday: the free hours and "at the same time as" pass over it. It is a tick in the
+    form, `--free` in a terminal, of one day of a series too, and is drawn white. An import takes it
+    from the file: Outlook's own word for it (*Free*, *Working elsewhere*) where there is one, and
+    `TRANSP` else. Most whole days are marked so, and each took its day from the free hours before.
+  - **Personal's entries show in a tenant's week,** to be read, with a tick on the page that hides them.
+    Global asks each level only how many there are this week.
+  - **The plugin's catalog is new**, and no other one gets a new version for it. With 300 entries and 50
+    series without an end, over ten years, a week takes 40 ms, a month 60, and the free hours 30.
+- **A calendar file** *(calls, ticket 65)*:
+  - **toft reads it itself**, with no package. `icalendar` (7.3.3, with `dateutil`) was weighed: it is
+    as fast (3,000 events in 0.9 s both ways), and reads what is right as toft does. But a clock that it
+    does not know becomes a time with no zone, and nothing says so; an event whose repeat rule is on a
+    broken line is on once, which only a list beside it says; and its errors repeat the file's text,
+    which would get into run history. What has to be judged is judged after it in any case: which rules
+    toft has, which zone keeps the clock that a file describes, what is left out and why. So it would
+    save the reading of lines, 140 lines of code of 1,600. It was the second opinion instead: 9,300
+    made-up series, read by toft and by it with `recurring-ical-events`, are on the same days at the
+    same moments.
+  - **A file is read whole or refused.** One that is cut short, or broken between its events, has events
+    that nobody would miss. At most 50 MB (a config field) and 20,000 events. What is wrong in one event
+    leaves out that one.
+  - **Nothing of it is passed over in silence:** each event is added, here already, or left out with the
+    reason, and the dry run says the same of each as the import does. What had to be read one way or
+    another is in the event's notes.
+  - **An event is known by its `UID`,** and stays as it is here *(owner, ticket 56)*, also when it was
+    changed or removed here. The answer says what the file has otherwise (a time, a day, a title, a
+    text, another address to join it at), and which events it calls off.
+  - **One day of a series that comes by itself** (a mail about a meeting that is moved or cancelled
+    once: the same `UID` with a `RECURRENCE-ID`) is no meeting of its own when that series is here. It
+    is left out, with how the day is in the file and here, and the call that makes the one the other:
+    `toft schedule update ... --on ... --at 13:00`, or `remove ... --on ...` for a cancelled one. A title
+    of the file is in no call. Added beside the series, the meeting stood at both hours. When the
+    series isn't here the day is added by itself, with a note; when the whole calendar comes later, the
+    series is added without that day, and the note says so, with what the file has of it by then. A day
+    is known by its moment, whatever clock a file names it by.
+  - **A rule is taken only when one of toft's has the same days,** whatever it was written as. Every
+    second week, or the second Tuesday, is left out with that reason, never kept as nearly right. A
+    changed or cancelled day of a series is that day's own. A last day given as a time by UTC is read by
+    the series' own clock; for whole days, which have no clock, the day that is taken is named.
+  - **A clock** is this computer's by its name, IANA's or the one Windows gives. When only the file
+    describes it, one event is a moment and is kept as that; a series is kept by a zone that has the
+    same time all through its years, and left out when there is none. A time with no clock is read by
+    the calendar's or this computer's, with a note.
+  - **What it brings is somebody else's text.** Control marks are taken out of it, a title or a text
+    with a secret in it is left out with a note, no address is opened and nothing attached is fetched.
+    Alarms and guests are not kept, and the answer says how many there were. The page sends the file
+    itself, and toft keeps none of it.
+- **The page** *(calls, ticket 65; the approved board of ticket 56)*:
+  - **The week** has a column a day, by hours from 08 to 18 and as far as something is on, with whole
+    days and what is due above. Entries at one time stand side by side, never over each other; a day
+    with many is drawn wider and the week scrolls in its card, so no word breaks in the middle in a
+    narrow window. **The month** has the first four of a day, and entries of several days as bars. The
+    address says the week, the month or the entry, so each can be a link, a tab or a bookmark.
+  - **Moving with the keys** *(owner, ticket 56)*: Space picks an entry up, the arrows move it a quarter
+    of an hour or a day, Shift and an arrow makes it longer, Space or Enter sets it down and Esc puts it
+    back. The mouse does the same. A series asks "only that day" (Enter) or "every one" (Alt+Y), and
+    every change leaves its Undo.
+  - **The form says what it understood.** The server reads the day, the time, the length and the rule
+    while they are typed, with the operation that no run records (`schedule.read`), so the page has no
+    reading of its own that could differ. It says when that is, what is on at the same time, the next
+    days of a series and which days stay as they are. What is typed is a draft by the rules of ticket
+    119.
+  - **Beside this week and the next ones** stand the free hours, one press from a time block, and the
+    tasks with no time set aside, with "Find an hour". The line at the top says what is on now and next,
+    with Join and Notes.
+  - **Its own keys:** Alt+S imports a file, Alt+C joins the meeting that is next, Alt+E opens its notes;
+    the week has them for the entry that has the focus. Not Alt+I, which Edge keeps.
+  - **Today** has a card of the day's entries, by the hour, with what is over, on now and next, as the
+    server says it, and Join on each: its key is that of the entry with the focus, as `Alt+C` cancels the
+    running job that has it. `toft today` prints the same, with the address of what is on now and of what
+    is next in full. The tasks that are due stand in their own part, and when they can't be read the
+    schedule is whole without them. A day of which an entry could not be read says so, and never that
+    nothing is on. Of a long day the card leaves out what is over first.
 
 ### Capture, the inbox and the day
 
@@ -9943,7 +10099,7 @@ starts that time again *(owner, ticket 56)*.
   made when there is none. A log whose Log section was renamed or taken out gets a new one at its end.
   Whoever types in the log meanwhile goes on, as with carried lines, and Undo takes out that line
   alone, or says that it was changed since. Two lines of one minute stand in the order they came.
-- **Today:** today's schedule *(ticket 65)*, tasks due or carried over, today's daily log, running
+- **Today:** today's schedule, tasks due or carried over, today's daily log, running
   jobs and recent failures. Beside them stand what waits in the Inbox, the pipelines whose inputs are
   newer, and the last backup once it is over seven days old. `toft today` prints the same. Settled
   when Today was built *(calls, ticket 60)*:
@@ -10000,9 +10156,9 @@ starts that time again *(owner, ticket 56)*.
   - **One part waits for no other.** Each is answered beside the level's session, by a reader of its own
     (8 ms more), so a catalog that is locked is waited for by the parts that read it alone. What could not
     be read, or not all of it, is asked for again after 15 seconds.
-  - **How often it asks:** running jobs every 10 seconds, and every 5 while one runs; tasks, log and
-    failures every 30; the Inbox every minute; the pipelines every 5 and the backup every 10 minutes, so
-    those two may be that old. Nothing is asked while nobody looks at the page.
+  - **How often it asks:** running jobs every 10 seconds, and every 5 while one runs; the schedule, tasks,
+    log and failures every 30; the Inbox every minute; the pipelines every 5 and the backup every 10
+    minutes, so those two may be that old. Nothing is asked while nobody looks at the page.
   - **The console opens on Today.** An address that is typed, a reload and Back stay as they are. Global
     has how many of each every level has, its own tasks alone, and none of their text.
 - **Weekly review:** what got done, what is still open, what was written and what failed.
@@ -10208,8 +10364,8 @@ Writing the tickets raised these questions; the owner accepted each answer.
   the first of them, and going on makes them anew, or `storage.clear_begun` takes them away.
   The kind defaults from the template (system, data pipeline, API: `component`; data model:
   `library`; decision record: the owner picks), and the owner can change it.
-- **`.ics` import** parses with `icalendar`, a pure-Python library in the `schedule` plugin's
-  dependencies (not a driver).
+- **`.ics` import** is read by the `schedule` plugin itself, with no package *(ticket 65; it was to be
+  `icalendar`)*: "A calendar file" under "The schedule" says why.
 - **Runs** keep debox's `runs.gc` and `runs.doctor`; `gc` also prunes run logs older than
   `keep_log_days`.
 - **Use here** is its own ticket (98): copying a personal query, pipeline, preset, template or kit

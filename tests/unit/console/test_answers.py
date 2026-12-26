@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import pyarrow as pa
 import pytest
@@ -123,6 +124,7 @@ DELTA_ID = re.compile(r'(?<="delta_id": ")[0-9a-f-]{36}')  # of a lake table
 TYPED_AT = re.compile(r"(?<=typed meanwhile \(at )[^)]+")  # in the refusal of a draft
 STATE = re.compile(r'(?<="state": ")[0-9a-f]{64}')  # of a graph; a word anywhere else
 SQLITE = re.compile(r"(?<=\bSQLite )\d+(?:\.\d+)+")  # what a test of an sqlite profile says it met
+TIMES = ("at", "until")  # of the schedule, whose days are fixed here: by the clock, as 14:30
 PLANTED = "typed-in-the-vault-8Kq"  # the vault's secret, and a credential typed as a setting
 FORMS = ("storage.create", "storage.trash", "vault.export", "runtimes.explain")
 OF_BACKUPS = ("backup.create", "backup.restore", "backup.prune")
@@ -135,7 +137,8 @@ def settled(value: Any) -> Any:
         if isinstance(value, dict):
             if value.keys() == {"id", "key"}:  # of a page
                 return {"id": "0" * 32, "key": "0" * 64}
-            return {k: same(v, k) for k, v in value.items()}
+            stays = TIMES if {"day", "until"} <= value.keys() else ()
+            return {k: v if k in stays else same(v, k) for k, v in value.items()}
         if isinstance(value, list):
             return [same(v) for v in value]
         # a document's `version` is a number, which stays
@@ -1756,11 +1759,144 @@ def daily_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any
         }
 
 
+ICS = b"""BEGIN:VCALENDAR\r
+VERSION:2.0\r
+BEGIN:VEVENT\r
+UID:new\r
+DTSTART:20270111T080000Z\r
+DTEND:20270111T083000Z\r
+SUMMARY:Kick-off with <b>Contoso</b>\r
+LOCATION:https://meet.example/kick-off\r
+RRULE:FREQ=WEEKLY;COUNT=3\r
+BEGIN:VALARM\r
+ACTION:DISPLAY\r
+TRIGGER:-PT15M\r
+END:VALARM\r
+END:VEVENT\r
+BEGIN:VEVENT\r
+UID:day\r
+DTSTART;VALUE=DATE:20270112\r
+TRANSP:TRANSPARENT\r
+SUMMARY:Office closed\r
+END:VEVENT\r
+%sBEGIN:VEVENT\r
+UID:odd\r
+DTSTART:20270113T120000Z\r
+DURATION:PT1H\r
+RRULE:FREQ=WEEKLY;INTERVAL=2\r
+SUMMARY:Every other week\r
+END:VEVENT\r
+END:VCALENDAR\r
+"""
+HERE = b"""BEGIN:VEVENT\r
+UID:here\r
+DTSTART:20270114T%s0000Z\r
+DURATION:PT1H\r
+SUMMARY:Audit\r
+END:VEVENT\r
+"""
+
+
+def schedule_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """What is said of a schedule, in a tenant of its own, on Thursday 24 December 2026 at 09:12 in
+    Oslo: its week, its month and its day, a week in which the clocks go forward, one with nothing
+    in it, an entry of each kind and one of personal's, what is typed, and a calendar file."""
+    make_tenants("plans")
+    at = "/api/levels/plans"
+
+    def get(path: str) -> Any:
+        return browser.get(f"{at}/{path}").json()
+
+    def post(path: str, **body: Any) -> Any:
+        return browser.post(f"{at}/{path}", body).json()
+
+    def new(title: str, day: str, **body: Any) -> str:
+        return str(post("schedule/create", title=title, day=day, **body)["id"])
+
+    def send(data: bytes, **said: Any) -> Any:
+        body = json.dumps({"name": "invitation.ics"} | said).encode() + b"\n" + data
+        return browser.ask("POST", f"{at}/schedule/sent", body, content_type=SENT).json()
+
+    with monkeypatch.context() as patch:
+        moment = datetime(2026, 12, 24, 8, 12, tzinfo=UTC)
+        for module in ("schedule", "work", "docs"):
+            patch.setattr(f"toft_{module}.clock.now", lambda: moment)
+        patch.setattr("toft_schedule.clock.zone", lambda: ZoneInfo("Europe/Oslo"))
+        patch.setattr("toft_work.clock.today", lambda: moment.date())
+        invoices = post("tasks/create", title="Copy the <b>invoices</b>", due="2026-12-25")["id"]
+        totals = post("tasks/create", title="Hold the totals against last month", due="2026-12-22")
+        call = "Who pays for the lake. https://meet.example/j/845?pwd=a1"
+        review = new("Grants review", "2026-12-17", at="14:30", length="45 min",
+                     repeat="FREQ=WEEKLY;BYDAY=TH", description=call)  # fmt: skip
+        own = {"on": "2026-12-31", "at": "10:00", "title": "Grants review, early"}
+        post(f"schedule/{review}/update", **own)
+        post(f"schedule/{review}/remove", on="2027-01-07")
+        new("Close the quarter", "2026-12-23", at="17:00", kind="deadline")
+        new("Year-end freeze", "2026-12-25", all_day=True, length="3 days", kind="time_block")
+        new("Night watch", "2026-12-22", at="22:00", length="9 h", kind="time_block")
+        new(
+            "Copy them", "2026-12-23", at="10:00", length="2 h", kind="time_block", about=[invoices]
+        )
+        new("Stand-up", "2026-12-23", at="10:15", length="15 min")
+        new("Call the <b>bank</b>", "2027-03-28", at="09:00", length="30 min")
+        with Session("personal", opened_by="script") as mine:
+            dentist = {"title": "Dentist", "day": "2026-12-22", "at": "12:00", "length": "1 h"}
+            mine.dispatch("schedule.create", **dentist).raise_for_error()
+        week = get("schedule?when=2026-12-21..2026-12-27")
+        ids = {one["title"]: one["id"] for one in week["entries"]}
+        near = {"entry": review, "on": "2026-12-24"}
+        send(b"BEGIN:VCALENDAR\r\n%sEND:VCALENDAR\r\n" % (HERE % b"08"))
+        said = {
+            "week": week,
+            "month": get("schedule?when=2026-11-30..2027-01-03"),
+            "today": get("schedule?when=today"),
+            "summer": get("schedule?when=2027-03-22..2027-03-28"),
+            "autumn": get("schedule?when=2027-10-25..2027-10-31"),
+            "empty": get("schedule?when=2026-12-07..2026-12-13"),
+            "plan": get("schedule/plan?when=2026-12-21..2026-12-27"),
+            "free": get("schedule/free?when=2026-12-24..2027-01-06&length=1%20h"),
+            "counts": get("schedule/counts"),
+            "entry": {
+                "series": get(f"schedule/{review}"),
+                "day": get(f"schedule/{review}?on=2026-12-24"),
+                "changed": get(f"schedule/{review}?on=2026-12-31"),
+                "about": get(f"schedule/{ids['Copy them']}"),
+                "whole": get(f"schedule/{ids['Year-end freeze']}"),
+                "personals": get(f"schedule/{ids['personal:Dentist']}"),
+            },
+            "read": {
+                "new": post("schedule/read", kind="meeting", day="fri", at="14:30", length="1 h"),
+                "every": post("schedule/read", every=True, day="wed", **near),
+                "wrong": post("schedule/read", kind="meeting", day="fri", at="25:00"),
+                "day": post("schedule/read", kind="deadline", day="28 mar"),
+            },
+            "brought": send(ICS % (HERE % b"09"), dry_run=True),
+        }
+        made = post("schedule/create", title="Lunch", day="2027-01-05", at="12:00")
+        edit = get(f"schedule/{made['id']}")["edit"]
+        with Session("personal", opened_by="script") as mine:  # it is in no other tenant's day
+            mine.dispatch("schedule.remove", entry="Dentist").raise_for_error()
+        lunch = f"schedule/{made['id']}"
+        moved = post(f"{lunch}/update", at="12:30", seen=edit)
+        return said | {
+            "created": made,
+            "moved": moved,
+            "refused": post(f"{lunch}/update", at="13:00", seen=edit),
+            "missing": post("schedule/create", title="Lunch", day="2027-01-05", length="0 min"),
+            "notes": post(f"schedule/{review}/notes", on="2026-12-24"),
+            "noted": post(f"schedule/{review}/notes", on="2026-12-24"),
+            "removed": post(f"{lunch}/remove", seen=moved["undo"]),
+            "gone": get(lunch),
+            "put_back": post(f"schedule/{review}/put-back", on="2026-12-31"),
+            "of_the_totals": totals["id"],
+        }
+
+
 def today_of(browser: Browser, start_job, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """What is said of a day, 22 December 2026 at noon, in a tenant of its own: before there is
-    anything, and with tasks of each kind, a log whose plan links to some, a job, failures from
-    before a week away, captures, and what a tick and "Seen" answer. The pipelines that are behind
-    are `pipelines_of`'s."""
+    anything, and with entries of the schedule, tasks of each kind, a log whose plan links to
+    some, a job, failures from before a week away, captures, and what a tick and "Seen" answer.
+    The pipelines that are behind are `pipelines_of`'s."""
     at, noon = "/api/levels/depot", datetime(2026, 12, 22, 12).astimezone(UTC)
     parts = tuple(PARTS)  # each has its card: `today.test.ts` holds the page's to these
 
@@ -1775,13 +1911,15 @@ def today_of(browser: Browser, start_job, monkeypatch: pytest.MonkeyPatch) -> di
             return {name: moment(one, name) for name, one in value.items()}
         if isinstance(value, list):
             return [moment(one) for one in value]
+        if key in {"start", "end", "now"} and "T" in str(value):  # noon is `at` everywhere
+            return f"{value[:16]}-02:00"
         when = {"ended_at", "last_at", "since", "back_to"}
         return SAME["started_at"] if key in when and value else value
 
     with TenantCommands() as commands:
         commands.dispatch("tenant.create", name="depot").raise_for_error()
     with monkeypatch.context() as patch, Session("depot", "prod", opened_by="script") as s:
-        for module in ("day", "docs", "inbox"):
+        for module in ("day", "docs", "inbox", "schedule"):
             patch.setattr(f"toft_{module}.clock.now", lambda: noon)
         patch.setattr("toft_work.clock.now", lambda: noon.astimezone())
         empty = day()
@@ -1792,6 +1930,17 @@ def today_of(browser: Browser, start_job, monkeypatch: pytest.MonkeyPatch) -> di
         def task(title: str, due: str, **more: Any) -> str:
             return do("work.create", title=title, due=due, **more)["id"]
 
+        def entry(title: str, at: str | None, **more: Any) -> None:
+            do("schedule.create", title=title, day=more.pop("day", "today"), at=at, **more)
+
+        entry("Stand-up", "09:15", day="2026-12-15", length="15 min", repeat="weekly")
+        call = "Bring <i>the</i> figures. https://meet.example/j/845?pwd=a1"
+        entry("DBA <b>review</b>", "11:45", length="45 min", description=call)
+        entry("Call the bank", "14:00", length="1 h", description="https://meet.example/j/9")
+        entry("Focus", "15:30", length="2 h", kind="time_block")
+        entry("Close the quarter", "17:00", kind="deadline")
+        entry("Fair", None, all_day=True, free=True)
+        entry("Load window", "22:00", length="9 h", kind="time_block")
         do("runs.preset_save", name="scopes", operation="storage.list", params={})
         do("runs.preset_run", name="scopes")
         load = [{"id": "s1", "op": "lake", "inputs": [], "args": {"table": "sales.orders"}}]
@@ -2030,6 +2179,7 @@ def answers(tmp_path, start_job, gone_session, monkeypatch, notebook_machine) ->
                 "changes": numbered(get("levels/acme/changes")["changes"]),
                 "calls": numbered(get("calls")["calls"]),
                 "inbox": inbox_of(browser),
+                "schedule": schedule_of(browser, monkeypatch),
                 "templates": templates_of(browser),
                 "review": review_of(),
                 "today": today_of(browser, start_job, monkeypatch),

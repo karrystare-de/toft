@@ -26,6 +26,7 @@ import '../src/screens/projects/pages'
 import '../src/screens/queries/pages'
 import '../src/screens/review/pages'
 import '../src/screens/runtimes/pages'
+import '../src/screens/schedule/pages'
 import '../src/screens/templates/pages'
 import '../src/screens/today/pages'
 import { forgetCalls as forgetStarted } from '../src/screens/calls/calls'
@@ -73,6 +74,7 @@ export const TODAY = {
 const A_DAY = { day: '2026-12-22', week: 52, at: '2026-12-22T15:00:00.000+00:00', warnings: [] }
 /** A part of a day that holds nothing. */
 const FREE = {
+  schedule: { entries: [], total: 0, now: '2026-12-22T15:00+01:00' },
   tasks: { due: [], total: 0, late: 0 },
   log: { id: null, title: null, status: null, restore_by: null, read_only: false, edit: null, has_plan: false, plan: [], plan_after: 0, plan_says_more: false, unticked: 0, unticked_elsewhere: 0, entries: [], log_before: 0, offer: null },
   running: { runs: [], total: 0 },
@@ -144,6 +146,9 @@ const NOTHING: Record<string, object> = {
   '/search/columns': { artifacts: [], more: false, left: 0, lost: 0, at: null },
   '/search/closest': { artifacts: [] },
   '/graph': { nodes: [], links: [], counts: [{ filter: 'total', value: null, count: 0 }], more_links: false },
+  '/schedule': { from: '', to: '', zone: 'Europe/Oslo', now: '2026-12-22T16:00+01:00', entries: [], total: 0, tasks: [], clock_changes: [] },
+  '/schedule/plan': { free: { free: [], full: [], hours: '09:00-17:00' }, unplanned: [] },
+  '/schedule/counts': { week: 0 },
   '/settings': { promote_words: [], word_count: 0, changed_at: null, edit: 0, undo: null },
   '/api/tenants': { tenants: [], next: { number: 2, colour: 'blue' } },
   '/promote': { things: [], counts: [], words: 1 },
@@ -261,12 +266,15 @@ export class ShownPage {
   readonly drafts: DraftServer
   /** The files that were sent, in order. */
   readonly sent: SentFile[] = []
+  /** The addresses that a button opened a tab at. happy-dom would ask the network for each. */
+  readonly tabs: string[] = []
 
   constructor(answers: Answers, drafts = new DraftServer()) {
     this.answers = { '/api/start': START, ...answers }
     this.drafts = drafts
     vi.stubGlobal('fetch', (path: string, init?: RequestInit) => this.#answer(path, init))
-    const { sent } = this
+    const { sent, tabs } = this
+    vi.stubGlobal('open', (address: string) => { tabs.push(address); return null })
     const answer = (asked: Asked) => this.#say(asked)
     vi.stubGlobal('XMLHttpRequest', class extends SentFile {
       constructor() {

@@ -47,6 +47,7 @@ FIRST_PARTY: tuple[str, ...] = (
     "mail",
     "pipeline",
     "query",
+    "schedule",
     "toolkit",
     "transfer",
     "work",

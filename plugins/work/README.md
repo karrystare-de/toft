@@ -192,11 +192,11 @@ Plugin `toft-work` (import `toft_work`), module `work`.
   it. What is in the trash belongs to none until it is back.
 - **When it moved last** is read from run history and from the links, so it is right whichever
   program did the work: a task done, a document changed, a table written, a pipeline that ran,
-  something linked. Upkeep is no work and moves nothing: a new name, tags, archiving, a restore, a
-  repair, a dry run, a change that was undone, one that changed nothing. An active initiative that
-  has not moved for 7 of your days is marked quiet; a paused one is not, as nothing is expected of
-  it. When a level's run history can't be read, a warning says how to mend it, and the links alone
-  say what moved.
+  something linked. Upkeep is no work and moves nothing: a new name, tags, archiving, a time in the
+  schedule, a restore, a repair, a dry run, a change that was undone, one that changed nothing. An
+  active initiative that has not moved for 7 of your days is marked quiet; a paused one is not, as
+  nothing is expected of it. When a level's run history can't be read, a warning says how to mend
+  it, and the links alone say what moved.
 - **An initiative's status** is `active`, `paused`, `done` or `dropped`. Setting `done` or `dropped`
   with tasks open is allowed, and says how many (`TASKS_OPEN`). A done one stays in the list until
   you archive it (`toft artifacts set-status ID archived`): then it takes no change

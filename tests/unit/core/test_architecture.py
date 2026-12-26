@@ -925,6 +925,7 @@ LISTED = [
     ("docs", "LibraryLookParams", "path"),
     ("docs", "LibraryPutBackParams", "path"),
     ("inbox", "CaptureParams", "file"),
+    ("schedule", "ImportParams", "file"),
     ("toolkit", "Given", "outside"),
     ("toolkit", "VerifyParams", "zip"),
 ]

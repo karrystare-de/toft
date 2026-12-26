@@ -1054,6 +1054,10 @@
         "module": "query"
       },
       {
+        "type": "schedule_entry",
+        "module": "schedule"
+      },
+      {
         "type": "task",
         "module": "work"
       },
@@ -3414,6 +3418,16 @@
           "help": "Remove a runtime into the tenant's trash, from where toft storage gc deletes it.",
           "tier": "S2",
           "does": "loses",
+          "changes_with": [],
+          "in": "main",
+          "kit": null,
+          "no_form": null
+        },
+        {
+          "name": "schedule.create",
+          "help": "Add an entry: a meeting, a deadline or a time block.",
+          "tier": "S1",
+          "does": "changes",
           "changes_with": [],
           "in": "main",
           "kit": null,
@@ -19757,6 +19771,1621 @@
       "warnings": []
     }
   },
+  "schedule": {
+    "week": {
+      "from": "2026-12-21",
+      "to": "2026-12-27",
+      "zone": "Europe/Oslo",
+      "now": "2026-12-24T09:12+01:00",
+      "entries": [
+        {
+          "day": "2026-12-22",
+          "at": "12:00",
+          "until": "13:00",
+          "title": "personal:Dentist",
+          "kind": "meeting",
+          "length": "1 h",
+          "repeats": null,
+          "free": false,
+          "changed": false,
+          "on": "2026-12-22T12:00",
+          "last_day": "2026-12-22",
+          "all_day": false,
+          "minutes": 60,
+          "start": "2026-12-22T12:00+01:00",
+          "end": "2026-12-22T13:00+01:00",
+          "clock": null,
+          "clock_at": null,
+          "notes": [],
+          "join": null,
+          "edit": "01K00000000000000000000337",
+          "id": "personal:01K00000000000000000000338",
+          "series": false,
+          "level": "personal",
+          "read_only": true,
+          "document": null
+        },
+        {
+          "day": "2026-12-22",
+          "at": "22:00",
+          "until": "07:00",
+          "title": "Night watch",
+          "kind": "time_block",
+          "length": "9 h",
+          "repeats": null,
+          "free": false,
+          "changed": false,
+          "on": "2026-12-22T22:00",
+          "last_day": "2026-12-23",
+          "all_day": false,
+          "minutes": 540,
+          "start": "2026-12-22T22:00+01:00",
+          "end": "2026-12-23T07:00+01:00",
+          "clock": null,
+          "clock_at": null,
+          "notes": [],
+          "join": null,
+          "edit": "01K00000000000000000000328",
+          "id": "01K00000000000000000000329",
+          "series": false,
+          "level": "tenant",
+          "read_only": false,
+          "document": null
+        },
+        {
+          "day": "2026-12-23",
+          "at": "10:00",
+          "until": "12:00",
+          "title": "Copy them",
+          "kind": "time_block",
+          "length": "2 h",
+          "repeats": null,
+          "free": false,
+          "changed": false,
+          "on": "2026-12-23T10:00",
+          "last_day": "2026-12-23",
+          "all_day": false,
+          "minutes": 120,
+          "start": "2026-12-23T10:00+01:00",
+          "end": "2026-12-23T12:00+01:00",
+          "clock": null,
+          "clock_at": null,
+          "notes": [],
+          "join": null,
+          "edit": "01K00000000000000000000330",
+          "id": "01K00000000000000000000331",
+          "series": false,
+          "level": "tenant",
+          "read_only": false,
+          "document": null
+        },
+        {
+          "day": "2026-12-23",
+          "at": "10:15",
+          "until": "10:30",
+          "title": "Stand-up",
+          "kind": "meeting",
+          "length": "15 min",
+          "repeats": null,
+          "free": false,
+          "changed": false,
+          "on": "2026-12-23T10:15",
+          "last_day": "2026-12-23",
+          "all_day": false,
+          "minutes": 15,
+          "start": "2026-12-23T10:15+01:00",
+          "end": "2026-12-23T10:30+01:00",
+          "clock": null,
+          "clock_at": null,
+          "notes": [],
+          "join": null,
+          "edit": "01K00000000000000000000333",
+          "id": "01K00000000000000000000334",
+          "series": false,
+          "level": "tenant",
+          "read_only": false,
+          "document": null
+        },
+        {
+          "day": "2026-12-23",
+          "at": "17:00",
+          "until": null,
+          "title": "Close the quarter",
+          "kind": "deadline",
+          "length": null,
+          "repeats": null,
+          "free": false,
+          "changed": false,
+          "on": "2026-12-23T17:00",
+          "last_day": "2026-12-23",
+          "all_day": false,
+          "minutes": 0,
+          "start": "2026-12-23T17:00+01:00",
+          "end": "2026-12-23T17:00+01:00",
+          "clock": null,
+          "clock_at": null,
+          "notes": [],
+          "join": null,
+          "edit": "01K00000000000000000000324",
+          "id": "01K00000000000000000000325",
+          "series": false,
+          "level": "tenant",
+          "read_only": false,
+          "document": null
+        },
+        {
+          "day": "2026-12-24",
+          "at": "14:30",
+          "until": "15:15",
+          "title": "Grants review",
+          "kind": "meeting",
+          "length": "45 min",
+          "repeats": "every Thu",
+          "free": false,
+          "changed": false,
+          "on": "2026-12-24T14:30",
+          "last_day": "2026-12-24",
+          "all_day": false,
+          "minutes": 45,
+          "start": "2026-12-24T14:30+01:00",
+          "end": "2026-12-24T15:15+01:00",
+          "clock": null,
+          "clock_at": null,
+          "notes": [],
+          "join": "https://meet.example/j/845?pwd=a1",
+          "edit": "01K00000000000000000000323",
+          "id": "01K00000000000000000000322",
+          "series": true,
+          "level": "tenant",
+          "read_only": false,
+          "document": null
+        },
+        {
+          "day": "2026-12-25",
+          "at": null,
+          "until": null,
+          "title": "Year-end freeze",
+          "kind": "time_block",
+          "length": "3 days",
+          "repeats": null,
+          "free": false,
+          "changed": false,
+          "on": "2026-12-25",
+          "last_day": "2026-12-27",
+          "all_day": true,
+          "minutes": null,
+          "start": "2026-12-25",
+          "end": "2026-12-27",
+          "clock": null,
+          "clock_at": null,
+          "notes": [],
+          "join": null,
+          "edit": "01K00000000000000000000326",
+          "id": "01K00000000000000000000327",
+          "series": false,
+          "level": "tenant",
+          "read_only": false,
+          "document": null
+        }
+      ],
+      "total": 7,
+      "tasks": [
+        {
+          "title": "Hold the totals against last month",
+          "status": "open",
+          "due": "2026-12-22",
+          "late": true,
+          "priority": "normal",
+          "repeats": null,
+          "waiting_for": null,
+          "subtasks": 0,
+          "subtasks_done": 0,
+          "part_of": null,
+          "parent_id": null,
+          "initiatives": [],
+          "initiative_ids": [],
+          "tags": [],
+          "closed_at": null,
+          "edit": 1,
+          "id": "01K00000000000000000000321",
+          "level": "tenant",
+          "read_only": false
+        },
+        {
+          "title": "Copy the <b>invoices</b>",
+          "status": "open",
+          "due": "2026-12-25",
+          "late": false,
+          "priority": "normal",
+          "repeats": null,
+          "waiting_for": null,
+          "subtasks": 0,
+          "subtasks_done": 0,
+          "part_of": null,
+          "parent_id": null,
+          "initiatives": [],
+          "initiative_ids": [],
+          "tags": [],
+          "closed_at": null,
+          "edit": 1,
+          "id": "01K00000000000000000000320",
+          "level": "tenant",
+          "read_only": false
+        }
+      ],
+      "clock_changes": [],
+      "warnings": []
+    },
+    "month": {
+      "from": "2026-11-30",
+      "to": "2027-01-03",
+      "zone": "Europe/Oslo",
+      "now": "2026-12-24T09:12+01:00",
+      "entries": [
+        {
+          "day": "2026-12-17",
+          "at": "14:30",
+          "until": "15:15",
+          "title": "Grants review",
+          "kind": "meeting",
+          "length": "45 min",
+          "repeats": "every Thu",
+          "free": false,
+          "changed": false,
+          "on": "2026-12-17T14:30",
+          "last_day": "2026-12-17",
+          "all_day": false,
+          "minutes": 45,
+          "start": "2026-12-17T14:30+01:00",
+          "end": "2026-12-17T15:15+01:00",
+          "clock": null,
+          "clock_at": null,
+          "notes": [],
+          "join": "https://meet.example/j/845?pwd=a1",
+          "edit": "01K00000000000000000000323",
+          "id": "01K00000000000000000000322",
+          "series": true,
+          "level": "tenant",
+          "read_only": false,
+          "document": null
+        },
+        {
+          "day": "2026-12-22",
+          "at": "12:00",
+          "until": "13:00",
+          "title": "personal:Dentist",
+          "kind": "meeting",
+          "length": "1 h",
+          "repeats": null,
+          "free": false,
+          "changed": false,
+          "on": "2026-12-22T12:00",
+          "last_day": "2026-12-22",
+          "all_day": false,
+          "minutes": 60,
+          "start": "2026-12-22T12:00+01:00",
+          "end": "2026-12-22T13:00+01:00",
+          "clock": null,
+          "clock_at": null,
+          "notes": [],
+          "join": null,
+          "edit": "01K00000000000000000000337",
+          "id": "personal:01K00000000000000000000338",
+          "series": false,
+          "level": "personal",
+          "read_only": true,
+          "document": null
+        },
+        {
+          "day": "2026-12-22",
+          "at": "22:00",
+          "until": "07:00",
+          "title": "Night watch",
+          "kind": "time_block",
+          "length": "9 h",
+          "repeats": null,
+          "free": false,
+          "changed": false,
+          "on": "2026-12-22T22:00",
+          "last_day": "2026-12-23",
+          "all_day": false,
+          "minutes": 540,
+          "start": "2026-12-22T22:00+01:00",
+          "end": "2026-12-23T07:00+01:00",
+          "clock": null,
+          "clock_at": null,
+          "notes": [],
+          "join": null,
+          "edit": "01K00000000000000000000328",
+          "id": "01K00000000000000000000329",
+          "series": false,
+          "level": "tenant",
+          "read_only": false,
+          "document": null
+        },
+        {
+          "day": "2026-12-23",
+          "at": "10:00",
+          "until": "12:00",
+          "title": "Copy them",
+          "kind": "time_block",
+          "length": "2 h",
+          "repeats": null,
+          "free": false,
+          "changed": false,
+          "on": "2026-12-23T10:00",
+          "last_day": "2026-12-23",
+          "all_day": false,
+          "minutes": 120,
+          "start": "2026-12-23T10:00+01:00",
+          "end": "2026-12-23T12:00+01:00",
+          "clock": null,
+          "clock_at": null,
+          "notes": [],
+          "join": null,
+          "edit": "01K00000000000000000000330",
+          "id": "01K00000000000000000000331",
+          "series": false,
+          "level": "tenant",
+          "read_only": false,
+          "document": null
+        },
+        {
+          "day": "2026-12-23",
+          "at": "10:15",
+          "until": "10:30",
+          "title": "Stand-up",
+          "kind": "meeting",
+          "length": "15 min",
+          "repeats": null,
+          "free": false,
+          "changed": false,
+          "on": "2026-12-23T10:15",
+          "last_day": "2026-12-23",
+          "all_day": false,
+          "minutes": 15,
+          "start": "2026-12-23T10:15+01:00",
+          "end": "2026-12-23T10:30+01:00",
+          "clock": null,
+          "clock_at": null,
+          "notes": [],
+          "join": null,
+          "edit": "01K00000000000000000000333",
+          "id": "01K00000000000000000000334",
+          "series": false,
+          "level": "tenant",
+          "read_only": false,
+          "document": null
+        },
+        {
+          "day": "2026-12-23",
+          "at": "17:00",
+          "until": null,
+          "title": "Close the quarter",
+          "kind": "deadline",
+          "length": null,
+          "repeats": null,
+          "free": false,
+          "changed": false,
+          "on": "2026-12-23T17:00",
+          "last_day": "2026-12-23",
+          "all_day": false,
+          "minutes": 0,
+          "start": "2026-12-23T17:00+01:00",
+          "end": "2026-12-23T17:00+01:00",
+          "clock": null,
+          "clock_at": null,
+          "notes": [],
+          "join": null,
+          "edit": "01K00000000000000000000324",
+          "id": "01K00000000000000000000325",
+          "series": false,
+          "level": "tenant",
+          "read_only": false,
+          "document": null
+        },
+        {
+          "day": "2026-12-24",
+          "at": "14:30",
+          "until": "15:15",
+          "title": "Grants review",
+          "kind": "meeting",
+          "length": "45 min",
+          "repeats": "every Thu",
+          "free": false,
+          "changed": false,
+          "on": "2026-12-24T14:30",
+          "last_day": "2026-12-24",
+          "all_day": false,
+          "minutes": 45,
+          "start": "2026-12-24T14:30+01:00",
+          "end": "2026-12-24T15:15+01:00",
+          "clock": null,
+          "clock_at": null,
+          "notes": [],
+          "join": "https://meet.example/j/845?pwd=a1",
+          "edit": "01K00000000000000000000323",
+          "id": "01K00000000000000000000322",
+          "series": true,
+          "level": "tenant",
+          "read_only": false,
+          "document": null
+        },
+        {
+          "day": "2026-12-25",
+          "at": null,
+          "until": null,
+          "title": "Year-end freeze",
+          "kind": "time_block",
+          "length": "3 days",
+          "repeats": null,
+          "free": false,
+          "changed": false,
+          "on": "2026-12-25",
+          "last_day": "2026-12-27",
+          "all_day": true,
+          "minutes": null,
+          "start": "2026-12-25",
+          "end": "2026-12-27",
+          "clock": null,
+          "clock_at": null,
+          "notes": [],
+          "join": null,
+          "edit": "01K00000000000000000000326",
+          "id": "01K00000000000000000000327",
+          "series": false,
+          "level": "tenant",
+          "read_only": false,
+          "document": null
+        },
+        {
+          "day": "2026-12-31",
+          "at": "10:00",
+          "until": "10:45",
+          "title": "Grants review, early",
+          "kind": "meeting",
+          "length": "45 min",
+          "repeats": "every Thu",
+          "free": false,
+          "changed": true,
+          "on": "2026-12-31T14:30",
+          "last_day": "2026-12-31",
+          "all_day": false,
+          "minutes": 45,
+          "start": "2026-12-31T10:00+01:00",
+          "end": "2026-12-31T10:45+01:00",
+          "clock": null,
+          "clock_at": null,
+          "notes": [],
+          "join": "https://meet.example/j/845?pwd=a1",
+          "edit": "01K00000000000000000000323",
+          "id": "01K00000000000000000000322",
+          "series": true,
+          "level": "tenant",
+          "read_only": false,
+          "document": null
+        }
+      ],
+      "total": 9,
+      "tasks": [
+        {
+          "title": "Hold the totals against last month",
+          "status": "open",
+          "due": "2026-12-22",
+          "late": true,
+          "priority": "normal",
+          "repeats": null,
+          "waiting_for": null,
+          "subtasks": 0,
+          "subtasks_done": 0,
+          "part_of": null,
+          "parent_id": null,
+          "initiatives": [],
+          "initiative_ids": [],
+          "tags": [],
+          "closed_at": null,
+          "edit": 1,
+          "id": "01K00000000000000000000321",
+          "level": "tenant",
+          "read_only": false
+        },
+        {
+          "title": "Copy the <b>invoices</b>",
+          "status": "open",
+          "due": "2026-12-25",
+          "late": false,
+          "priority": "normal",
+          "repeats": null,
+          "waiting_for": null,
+          "subtasks": 0,
+          "subtasks_done": 0,
+          "part_of": null,
+          "parent_id": null,
+          "initiatives": [],
+          "initiative_ids": [],
+          "tags": [],
+          "closed_at": null,
+          "edit": 1,
+          "id": "01K00000000000000000000320",
+          "level": "tenant",
+          "read_only": false
+        }
+      ],
+      "clock_changes": [],
+      "warnings": []
+    },
+    "today": {
+      "from": "2026-12-24",
+      "to": "2026-12-24",
+      "zone": "Europe/Oslo",
+      "now": "2026-12-24T09:12+01:00",
+      "entries": [
+        {
+          "day": "2026-12-24",
+          "at": "14:30",
+          "until": "15:15",
+          "title": "Grants review",
+          "kind": "meeting",
+          "length": "45 min",
+          "repeats": "every Thu",
+          "free": false,
+          "changed": false,
+          "on": "2026-12-24T14:30",
+          "last_day": "2026-12-24",
+          "all_day": false,
+          "minutes": 45,
+          "start": "2026-12-24T14:30+01:00",
+          "end": "2026-12-24T15:15+01:00",
+          "clock": null,
+          "clock_at": null,
+          "notes": [],
+          "join": "https://meet.example/j/845?pwd=a1",
+          "edit": "01K00000000000000000000323",
+          "id": "01K00000000000000000000322",
+          "series": true,
+          "level": "tenant",
+          "read_only": false,
+          "document": null
+        }
+      ],
+      "total": 1,
+      "tasks": [],
+      "clock_changes": [],
+      "warnings": []
+    },
+    "summer": {
+      "from": "2027-03-22",
+      "to": "2027-03-28",
+      "zone": "Europe/Oslo",
+      "now": "2026-12-24T09:12+01:00",
+      "entries": [
+        {
+          "day": "2027-03-25",
+          "at": "14:30",
+          "until": "15:15",
+          "title": "Grants review",
+          "kind": "meeting",
+          "length": "45 min",
+          "repeats": "every Thu",
+          "free": false,
+          "changed": false,
+          "on": "2027-03-25T14:30",
+          "last_day": "2027-03-25",
+          "all_day": false,
+          "minutes": 45,
+          "start": "2027-03-25T14:30+01:00",
+          "end": "2027-03-25T15:15+01:00",
+          "clock": null,
+          "clock_at": null,
+          "notes": [],
+          "join": "https://meet.example/j/845?pwd=a1",
+          "edit": "01K00000000000000000000323",
+          "id": "01K00000000000000000000322",
+          "series": true,
+          "level": "tenant",
+          "read_only": false,
+          "document": null
+        },
+        {
+          "day": "2027-03-28",
+          "at": "09:00",
+          "until": "09:30",
+          "title": "Call the <b>bank</b>",
+          "kind": "meeting",
+          "length": "30 min",
+          "repeats": null,
+          "free": false,
+          "changed": false,
+          "on": "2027-03-28T09:00",
+          "last_day": "2027-03-28",
+          "all_day": false,
+          "minutes": 30,
+          "start": "2027-03-28T09:00+02:00",
+          "end": "2027-03-28T09:30+02:00",
+          "clock": null,
+          "clock_at": null,
+          "notes": [],
+          "join": null,
+          "edit": "01K00000000000000000000335",
+          "id": "01K00000000000000000000336",
+          "series": false,
+          "level": "tenant",
+          "read_only": false,
+          "document": null
+        }
+      ],
+      "total": 2,
+      "tasks": [],
+      "clock_changes": [
+        {
+          "day": "2027-03-28",
+          "turn": "forward",
+          "from": "02:00",
+          "until": "03:00"
+        }
+      ],
+      "warnings": []
+    },
+    "autumn": {
+      "from": "2027-10-25",
+      "to": "2027-10-31",
+      "zone": "Europe/Oslo",
+      "now": "2026-12-24T09:12+01:00",
+      "entries": [
+        {
+          "day": "2027-10-28",
+          "at": "14:30",
+          "until": "15:15",
+          "title": "Grants review",
+          "kind": "meeting",
+          "length": "45 min",
+          "repeats": "every Thu",
+          "free": false,
+          "changed": false,
+          "on": "2027-10-28T14:30",
+          "last_day": "2027-10-28",
+          "all_day": false,
+          "minutes": 45,
+          "start": "2027-10-28T14:30+02:00",
+          "end": "2027-10-28T15:15+02:00",
+          "clock": null,
+          "clock_at": null,
+          "notes": [],
+          "join": "https://meet.example/j/845?pwd=a1",
+          "edit": "01K00000000000000000000323",
+          "id": "01K00000000000000000000322",
+          "series": true,
+          "level": "tenant",
+          "read_only": false,
+          "document": null
+        }
+      ],
+      "total": 1,
+      "tasks": [],
+      "clock_changes": [
+        {
+          "day": "2027-10-31",
+          "turn": "back",
+          "from": "02:00",
+          "until": "03:00"
+        }
+      ],
+      "warnings": []
+    },
+    "empty": {
+      "from": "2026-12-07",
+      "to": "2026-12-13",
+      "zone": "Europe/Oslo",
+      "now": "2026-12-24T09:12+01:00",
+      "entries": [],
+      "total": 0,
+      "tasks": [],
+      "clock_changes": [],
+      "warnings": []
+    },
+    "plan": {
+      "free": {
+        "from": "2026-12-21",
+        "to": "2026-12-27",
+        "zone": "Europe/Oslo",
+        "length": "1 h",
+        "free": [
+          {
+            "day": "2026-12-24",
+            "at": "09:15",
+            "until": "14:30",
+            "length": "5 h 15",
+            "minutes": 315
+          },
+          {
+            "day": "2026-12-24",
+            "at": "15:15",
+            "until": "17:00",
+            "length": "1 h 45",
+            "minutes": 105
+          }
+        ],
+        "full": [
+          {
+            "day": "2026-12-25",
+            "why": "Year-end freeze"
+          }
+        ],
+        "days": [
+          "Mon",
+          "Tue",
+          "Wed",
+          "Thu",
+          "Fri"
+        ],
+        "hours": "09:00-17:00"
+      },
+      "unplanned": [
+        {
+          "title": "Hold the totals against last month",
+          "status": "open",
+          "due": "2026-12-22",
+          "late": true,
+          "priority": "normal",
+          "repeats": null,
+          "waiting_for": null,
+          "subtasks": 0,
+          "subtasks_done": 0,
+          "part_of": null,
+          "parent_id": null,
+          "initiatives": [],
+          "initiative_ids": [],
+          "tags": [],
+          "closed_at": null,
+          "edit": 1,
+          "id": "01K00000000000000000000321",
+          "level": "tenant",
+          "read_only": false
+        },
+        {
+          "title": "Copy the <b>invoices</b>",
+          "status": "open",
+          "due": "2026-12-25",
+          "late": false,
+          "priority": "normal",
+          "repeats": null,
+          "waiting_for": null,
+          "subtasks": 0,
+          "subtasks_done": 0,
+          "part_of": null,
+          "parent_id": null,
+          "initiatives": [],
+          "initiative_ids": [],
+          "tags": [],
+          "closed_at": null,
+          "edit": 1,
+          "id": "01K00000000000000000000320",
+          "level": "tenant",
+          "read_only": false
+        }
+      ],
+      "warnings": []
+    },
+    "free": {
+      "from": "2026-12-24",
+      "to": "2027-01-06",
+      "zone": "Europe/Oslo",
+      "length": "1 h",
+      "free": [
+        {
+          "day": "2026-12-24",
+          "at": "09:15",
+          "until": "14:30",
+          "length": "5 h 15",
+          "minutes": 315
+        },
+        {
+          "day": "2026-12-24",
+          "at": "15:15",
+          "until": "17:00",
+          "length": "1 h 45",
+          "minutes": 105
+        },
+        {
+          "day": "2026-12-28",
+          "at": "09:00",
+          "until": "17:00",
+          "length": "8 h",
+          "minutes": 480
+        },
+        {
+          "day": "2026-12-29",
+          "at": "09:00",
+          "until": "17:00",
+          "length": "8 h",
+          "minutes": 480
+        },
+        {
+          "day": "2026-12-30",
+          "at": "09:00",
+          "until": "17:00",
+          "length": "8 h",
+          "minutes": 480
+        },
+        {
+          "day": "2026-12-31",
+          "at": "09:00",
+          "until": "10:00",
+          "length": "1 h",
+          "minutes": 60
+        },
+        {
+          "day": "2026-12-31",
+          "at": "10:45",
+          "until": "17:00",
+          "length": "6 h 15",
+          "minutes": 375
+        },
+        {
+          "day": "2027-01-01",
+          "at": "09:00",
+          "until": "17:00",
+          "length": "8 h",
+          "minutes": 480
+        },
+        {
+          "day": "2027-01-04",
+          "at": "09:00",
+          "until": "17:00",
+          "length": "8 h",
+          "minutes": 480
+        },
+        {
+          "day": "2027-01-05",
+          "at": "09:00",
+          "until": "17:00",
+          "length": "8 h",
+          "minutes": 480
+        },
+        {
+          "day": "2027-01-06",
+          "at": "09:00",
+          "until": "17:00",
+          "length": "8 h",
+          "minutes": 480
+        }
+      ],
+      "full": [
+        {
+          "day": "2026-12-25",
+          "why": "Year-end freeze"
+        }
+      ],
+      "days": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri"
+      ],
+      "hours": "09:00-17:00",
+      "warnings": []
+    },
+    "counts": {
+      "week": 6,
+      "warnings": []
+    },
+    "entry": {
+      "series": {
+        "id": "01K00000000000000000000322",
+        "title": "Grants review",
+        "kind": "meeting",
+        "free": false,
+        "on": null,
+        "changed": false,
+        "when": "Thu 17 Dec 14:30-15:15",
+        "day": "2026-12-17",
+        "at": "14:30",
+        "until": "15:15",
+        "last_day": "2026-12-17",
+        "all_day": false,
+        "length": "45 min",
+        "minutes": 45,
+        "start": "2026-12-17T14:30+01:00",
+        "end": "2026-12-17T15:15+01:00",
+        "clock": null,
+        "clock_at": null,
+        "notes": [],
+        "repeat": "FREQ=WEEKLY;BYDAY=TH",
+        "repeats": "every Thu",
+        "series": true,
+        "last": null,
+        "coming": [
+          "Thu 24 Dec 14:30-15:15",
+          "Thu 31 Dec 10:00-10:45",
+          "Thu 14 Jan 2027 14:30-15:15",
+          "Thu 21 Jan 2027 14:30-15:15",
+          "Thu 28 Jan 2027 14:30-15:15"
+        ],
+        "next": {
+          "on": "2026-12-24T14:30",
+          "day": "2026-12-24"
+        },
+        "days": [
+          {
+            "on": "2026-12-31T14:30",
+            "day": "2026-12-31",
+            "what": "changed",
+            "when": "Thu 31 Dec 10:00-10:45",
+            "title": "Grants review, early",
+            "in_series": true
+          },
+          {
+            "on": "2027-01-07T14:30",
+            "day": "2027-01-07",
+            "what": "removed",
+            "when": "Thu 7 Jan 2027 14:30-15:15",
+            "title": null,
+            "in_series": true
+          }
+        ],
+        "join": "https://meet.example/j/845?pwd=a1",
+        "document": null,
+        "links": [],
+        "tags": [],
+        "imported": false,
+        "removed": false,
+        "level": "tenant",
+        "read_only": false,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "edit": "01K00000000000000000000323",
+        "description": "Who pays for the lake. https://meet.example/j/845?pwd=a1",
+        "warnings": []
+      },
+      "day": {
+        "id": "01K00000000000000000000322",
+        "title": "Grants review",
+        "kind": "meeting",
+        "free": false,
+        "on": "2026-12-24T14:30",
+        "changed": false,
+        "when": "Thu 24 Dec 14:30-15:15",
+        "day": "2026-12-24",
+        "at": "14:30",
+        "until": "15:15",
+        "last_day": "2026-12-24",
+        "all_day": false,
+        "length": "45 min",
+        "minutes": 45,
+        "start": "2026-12-24T14:30+01:00",
+        "end": "2026-12-24T15:15+01:00",
+        "clock": null,
+        "clock_at": null,
+        "notes": [],
+        "repeat": "FREQ=WEEKLY;BYDAY=TH",
+        "repeats": "every Thu",
+        "series": true,
+        "last": null,
+        "coming": [
+          "Thu 24 Dec 14:30-15:15",
+          "Thu 31 Dec 10:00-10:45",
+          "Thu 14 Jan 2027 14:30-15:15",
+          "Thu 21 Jan 2027 14:30-15:15",
+          "Thu 28 Jan 2027 14:30-15:15"
+        ],
+        "next": {
+          "on": "2026-12-24T14:30",
+          "day": "2026-12-24"
+        },
+        "days": [
+          {
+            "on": "2026-12-31T14:30",
+            "day": "2026-12-31",
+            "what": "changed",
+            "when": "Thu 31 Dec 10:00-10:45",
+            "title": "Grants review, early",
+            "in_series": true
+          },
+          {
+            "on": "2027-01-07T14:30",
+            "day": "2027-01-07",
+            "what": "removed",
+            "when": "Thu 7 Jan 2027 14:30-15:15",
+            "title": null,
+            "in_series": true
+          }
+        ],
+        "join": "https://meet.example/j/845?pwd=a1",
+        "document": null,
+        "links": [],
+        "tags": [],
+        "imported": false,
+        "removed": false,
+        "level": "tenant",
+        "read_only": false,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "edit": "01K00000000000000000000323",
+        "description": "Who pays for the lake. https://meet.example/j/845?pwd=a1",
+        "warnings": []
+      },
+      "changed": {
+        "id": "01K00000000000000000000322",
+        "title": "Grants review, early",
+        "kind": "meeting",
+        "free": false,
+        "on": "2026-12-31T14:30",
+        "changed": true,
+        "when": "Thu 31 Dec 10:00-10:45",
+        "day": "2026-12-31",
+        "at": "10:00",
+        "until": "10:45",
+        "last_day": "2026-12-31",
+        "all_day": false,
+        "length": "45 min",
+        "minutes": 45,
+        "start": "2026-12-31T10:00+01:00",
+        "end": "2026-12-31T10:45+01:00",
+        "clock": null,
+        "clock_at": null,
+        "notes": [],
+        "repeat": "FREQ=WEEKLY;BYDAY=TH",
+        "repeats": "every Thu",
+        "series": true,
+        "last": null,
+        "coming": [
+          "Thu 24 Dec 14:30-15:15",
+          "Thu 31 Dec 10:00-10:45",
+          "Thu 14 Jan 2027 14:30-15:15",
+          "Thu 21 Jan 2027 14:30-15:15",
+          "Thu 28 Jan 2027 14:30-15:15"
+        ],
+        "next": {
+          "on": "2026-12-24T14:30",
+          "day": "2026-12-24"
+        },
+        "days": [
+          {
+            "on": "2026-12-31T14:30",
+            "day": "2026-12-31",
+            "what": "changed",
+            "when": "Thu 31 Dec 10:00-10:45",
+            "title": "Grants review, early",
+            "in_series": true
+          },
+          {
+            "on": "2027-01-07T14:30",
+            "day": "2027-01-07",
+            "what": "removed",
+            "when": "Thu 7 Jan 2027 14:30-15:15",
+            "title": null,
+            "in_series": true
+          }
+        ],
+        "join": "https://meet.example/j/845?pwd=a1",
+        "document": null,
+        "links": [],
+        "tags": [],
+        "imported": false,
+        "removed": false,
+        "level": "tenant",
+        "read_only": false,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "edit": "01K00000000000000000000323",
+        "description": "Who pays for the lake. https://meet.example/j/845?pwd=a1",
+        "warnings": []
+      },
+      "about": {
+        "id": "01K00000000000000000000331",
+        "title": "Copy them",
+        "kind": "time_block",
+        "free": false,
+        "on": null,
+        "changed": false,
+        "when": "Wed 23 Dec 10:00-12:00",
+        "day": "2026-12-23",
+        "at": "10:00",
+        "until": "12:00",
+        "last_day": "2026-12-23",
+        "all_day": false,
+        "length": "2 h",
+        "minutes": 120,
+        "start": "2026-12-23T10:00+01:00",
+        "end": "2026-12-23T12:00+01:00",
+        "clock": null,
+        "clock_at": null,
+        "notes": [],
+        "repeat": null,
+        "repeats": null,
+        "series": false,
+        "last": null,
+        "coming": [],
+        "next": null,
+        "days": [],
+        "join": null,
+        "document": null,
+        "links": [
+          {
+            "link": "-> related_to",
+            "direction": "->",
+            "type": "related_to",
+            "id": "01K00000000000000000000320",
+            "end_type": "task",
+            "kind": null,
+            "name": "Copy the <b>invoices</b>",
+            "status": "active",
+            "link_id": "01K00000000000000000000332",
+            "written_by": "owner",
+            "created_at": "2026-12-22T14:00:00.000+00:00",
+            "revision": null
+          }
+        ],
+        "tags": [],
+        "imported": false,
+        "removed": false,
+        "level": "tenant",
+        "read_only": false,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "edit": "01K00000000000000000000330",
+        "description": "",
+        "warnings": []
+      },
+      "whole": {
+        "id": "01K00000000000000000000327",
+        "title": "Year-end freeze",
+        "kind": "time_block",
+        "free": false,
+        "on": null,
+        "changed": false,
+        "when": "Fri 25 Dec to Sun 27 Dec",
+        "day": "2026-12-25",
+        "at": null,
+        "until": null,
+        "last_day": "2026-12-27",
+        "all_day": true,
+        "length": "3 days",
+        "minutes": null,
+        "start": "2026-12-25",
+        "end": "2026-12-27",
+        "clock": null,
+        "clock_at": null,
+        "notes": [],
+        "repeat": null,
+        "repeats": null,
+        "series": false,
+        "last": null,
+        "coming": [
+          "Fri 25 Dec to Sun 27 Dec"
+        ],
+        "next": null,
+        "days": [],
+        "join": null,
+        "document": null,
+        "links": [],
+        "tags": [],
+        "imported": false,
+        "removed": false,
+        "level": "tenant",
+        "read_only": false,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "edit": "01K00000000000000000000326",
+        "description": "",
+        "warnings": []
+      },
+      "personals": {
+        "id": "personal:01K00000000000000000000338",
+        "title": "personal:Dentist",
+        "kind": "meeting",
+        "free": false,
+        "on": null,
+        "changed": false,
+        "when": "Tue 22 Dec 12:00-13:00",
+        "day": "2026-12-22",
+        "at": "12:00",
+        "until": "13:00",
+        "last_day": "2026-12-22",
+        "all_day": false,
+        "length": "1 h",
+        "minutes": 60,
+        "start": "2026-12-22T12:00+01:00",
+        "end": "2026-12-22T13:00+01:00",
+        "clock": null,
+        "clock_at": null,
+        "notes": [],
+        "repeat": null,
+        "repeats": null,
+        "series": false,
+        "last": null,
+        "coming": [],
+        "next": null,
+        "days": [],
+        "join": null,
+        "document": null,
+        "links": [],
+        "tags": [],
+        "imported": false,
+        "removed": false,
+        "level": "personal",
+        "read_only": true,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "edit": "01K00000000000000000000337",
+        "description": "",
+        "warnings": []
+      }
+    },
+    "read": {
+      "new": {
+        "wrong": null,
+        "when": "Fri 25 Dec 14:30-15:30",
+        "day": "2026-12-25",
+        "at": "14:30",
+        "until": "15:30",
+        "last_day": "2026-12-25",
+        "all_day": false,
+        "length": "1 h",
+        "minutes": 60,
+        "start": "2026-12-25T14:30+01:00",
+        "end": "2026-12-25T15:30+01:00",
+        "clock": null,
+        "clock_at": null,
+        "notes": [],
+        "repeat": null,
+        "repeats": null,
+        "coming": [],
+        "beside": [],
+        "stays": [],
+        "warnings": []
+      },
+      "every": {
+        "wrong": null,
+        "when": "Wed 30 Dec 14:30-15:15",
+        "day": "2026-12-30",
+        "at": "14:30",
+        "until": "15:15",
+        "last_day": "2026-12-30",
+        "all_day": false,
+        "length": "45 min",
+        "minutes": 45,
+        "start": "2026-12-30T14:30+01:00",
+        "end": "2026-12-30T15:15+01:00",
+        "clock": null,
+        "clock_at": null,
+        "notes": [],
+        "repeat": "FREQ=WEEKLY;BYDAY=WE",
+        "repeats": "every Wed",
+        "coming": [
+          "2026-12-31",
+          "2027-01-20",
+          "2027-01-27"
+        ],
+        "beside": [],
+        "stays": [
+          "Thu 31 Dec 10:00-10:45 was changed by itself, and stays there"
+        ],
+        "warnings": []
+      },
+      "wrong": {
+        "wrong": {
+          "param": "at",
+          "message": "`at` is no time of day",
+          "hint": "Write it as 14:30: a day goes from 00:00 to 23:59."
+        },
+        "warnings": []
+      },
+      "day": {
+        "wrong": null,
+        "when": "Sun 28 Mar 2027, all day",
+        "day": "2027-03-28",
+        "at": null,
+        "until": null,
+        "last_day": "2027-03-28",
+        "all_day": true,
+        "length": "1 day",
+        "minutes": null,
+        "start": "2027-03-28",
+        "end": "2027-03-28",
+        "clock": null,
+        "clock_at": null,
+        "notes": [],
+        "repeat": null,
+        "repeats": null,
+        "coming": [],
+        "beside": [],
+        "stays": [],
+        "warnings": []
+      }
+    },
+    "brought": {
+      "dry_run": true,
+      "events": 4,
+      "new": 2,
+      "already": 1,
+      "out": 1,
+      "earlier": 0,
+      "added": [
+        {
+          "title": "Kick-off with <b>Contoso</b>",
+          "kind": "meeting",
+          "when": "Mon 11 Jan 2027 09:00-09:30",
+          "repeats": "every Mon, 3 times",
+          "free": false,
+          "changed_days": 0,
+          "notes": [
+            "the file repeats it by UTC, so here it moves by an hour when the clocks change"
+          ],
+          "join": "https://meet.example/kick-off",
+          "key": "11507a0e2f",
+          "id": null,
+          "day": "2027-01-11",
+          "at": "09:00",
+          "until": "09:30",
+          "last_day": "2027-01-11",
+          "all_day": false,
+          "length": "30 min",
+          "minutes": 30,
+          "start": "2027-01-11T09:00+01:00",
+          "end": "2027-01-11T09:30+01:00",
+          "clock": "UTC",
+          "clock_at": "08:00"
+        },
+        {
+          "title": "Office closed",
+          "kind": "time_block",
+          "when": "Tue 12 Jan 2027, all day",
+          "repeats": null,
+          "free": true,
+          "changed_days": 0,
+          "notes": [],
+          "join": null,
+          "key": "944c27e5b9",
+          "id": null,
+          "day": "2027-01-12",
+          "at": null,
+          "until": null,
+          "last_day": "2027-01-12",
+          "all_day": true,
+          "length": "1 day",
+          "minutes": null,
+          "start": "2027-01-12",
+          "end": "2027-01-12",
+          "clock": null,
+          "clock_at": null
+        }
+      ],
+      "here": [
+        {
+          "title": "Audit",
+          "when": "Thu 14 Jan 2027 09:00-10:00",
+          "repeats": null,
+          "file": "the file says Thu 14 Jan 2027 10:00-11:00",
+          "id": "01K00000000000000000000339",
+          "removed": false,
+          "differs": true
+        }
+      ],
+      "left_out": [
+        {
+          "title": "Every other week",
+          "when": "Wed 13 Jan 2027 13:00-14:00",
+          "why": "repeats every second week; toft repeats every one"
+        }
+      ],
+      "not_kept": "1 alarm",
+      "notes": "Kick-off with <b>Contoso</b> (Mon 11 Jan 2027 09:00-09:30): the file repeats it by UTC, so here it moves by an hour when the clocks change\nAudit (Thu 14 Jan 2027 09:00-10:00) is here already, and the file says Thu 14 Jan 2027 10:00-11:00\nEvery other week (Wed 13 Jan 2027 13:00-14:00) is left out: it repeats every second week; toft repeats every one\n1 of them takes no time, as the file marks it as free: the free hours pass over it",
+      "zone": "Europe/Oslo",
+      "seen": "2ce5ea0340db4088",
+      "warnings": [
+        {
+          "code": "EVENTS_DIFFER",
+          "message": "1 event(s) of the file are here already, and not as the file has them: they stay as they are here",
+          "hint": "See `notes`, and change here what is to be as in the file."
+        },
+        {
+          "code": "EVENTS_LEFT_OUT",
+          "message": "1 event(s) of the file are left out",
+          "hint": "See `notes` for why, and what to do. Add what you need by hand: toft schedule create TITLE --day DAY --at TIME."
+        }
+      ]
+    },
+    "created": {
+      "id": "01K00000000000000000000341",
+      "title": "Lunch",
+      "kind": "meeting",
+      "free": false,
+      "when": "Tue 5 Jan 2027 12:00-13:00",
+      "day": "2027-01-05",
+      "at": "12:00",
+      "until": "13:00",
+      "last_day": "2027-01-05",
+      "all_day": false,
+      "length": "1 h",
+      "minutes": 60,
+      "start": "2027-01-05T12:00+01:00",
+      "end": "2027-01-05T13:00+01:00",
+      "clock": null,
+      "clock_at": null,
+      "notes": [],
+      "repeats": null,
+      "undo": "01K00000000000000000000340",
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000340",
+          "level": "plans",
+          "operation": "schedule.create",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": true
+        }
+      ],
+      "warnings": []
+    },
+    "moved": {
+      "id": "01K00000000000000000000341",
+      "title": "Lunch",
+      "kind": "meeting",
+      "free": false,
+      "when": "Tue 5 Jan 2027 12:30-13:30",
+      "day": "2027-01-05",
+      "at": "12:30",
+      "until": "13:30",
+      "last_day": "2027-01-05",
+      "all_day": false,
+      "length": "1 h",
+      "minutes": 60,
+      "start": "2027-01-05T12:30+01:00",
+      "end": "2027-01-05T13:30+01:00",
+      "clock": null,
+      "clock_at": null,
+      "notes": [],
+      "repeats": null,
+      "changed": true,
+      "one_day": false,
+      "stays": [],
+      "undo": "01K00000000000000000000342",
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000342",
+          "level": "plans",
+          "operation": "schedule.update",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": true
+        }
+      ],
+      "warnings": []
+    },
+    "refused": {
+      "error": {
+        "code": "ENTRY_CHANGED",
+        "message": "the entry was changed since you read it, so nothing was changed now",
+        "hint": "See what it says now, then change that: toft schedule show 01K00000000000000000000341"
+      }
+    },
+    "missing": {
+      "error": {
+        "code": "INVALID_PARAMS",
+        "message": "`length`: an entry with a length lasts at least 5 min",
+        "hint": "A moment with no length is a deadline: --kind deadline."
+      }
+    },
+    "notes": {
+      "id": "01K00000000000000000000322",
+      "day": "2026-12-24",
+      "when": "Thu 24 Dec 14:30-15:15",
+      "document": "01K00000000000000000000344",
+      "title": "Grants review, 24 Dec 2026",
+      "made": true,
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000343",
+          "level": "plans",
+          "operation": "schedule.notes",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": true
+        }
+      ],
+      "warnings": []
+    },
+    "noted": {
+      "id": "01K00000000000000000000322",
+      "day": "2026-12-24",
+      "when": "Thu 24 Dec 14:30-15:15",
+      "document": "01K00000000000000000000344",
+      "title": "Grants review, 24 Dec 2026",
+      "made": false,
+      "warnings": []
+    },
+    "removed": {
+      "id": "01K00000000000000000000341",
+      "title": "Lunch",
+      "one_day": false,
+      "day": "2027-01-05",
+      "when": "Tue 5 Jan 2027 12:30-13:30",
+      "on": null,
+      "undo": "01K00000000000000000000345",
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000345",
+          "level": "plans",
+          "operation": "schedule.remove",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": true
+        }
+      ],
+      "warnings": []
+    },
+    "gone": {
+      "id": "01K00000000000000000000341",
+      "title": "Lunch",
+      "kind": "meeting",
+      "free": false,
+      "on": null,
+      "changed": false,
+      "when": "Tue 5 Jan 2027 12:30-13:30",
+      "day": "2027-01-05",
+      "at": "12:30",
+      "until": "13:30",
+      "last_day": "2027-01-05",
+      "all_day": false,
+      "length": "1 h",
+      "minutes": 60,
+      "start": "2027-01-05T12:30+01:00",
+      "end": "2027-01-05T13:30+01:00",
+      "clock": null,
+      "clock_at": null,
+      "notes": [],
+      "repeat": null,
+      "repeats": null,
+      "series": false,
+      "last": null,
+      "coming": [
+        "Tue 5 Jan 2027 12:30-13:30"
+      ],
+      "next": null,
+      "days": [],
+      "join": null,
+      "document": null,
+      "links": [],
+      "tags": [],
+      "imported": false,
+      "removed": true,
+      "level": "tenant",
+      "read_only": false,
+      "created_at": "2026-12-22T14:00:00.000+00:00",
+      "updated_at": "2026-12-22T14:00:00.000+00:00",
+      "edit": "01K00000000000000000000345",
+      "description": "",
+      "warnings": []
+    },
+    "put_back": {
+      "id": "01K00000000000000000000322",
+      "title": "Grants review",
+      "kind": "meeting",
+      "when": "Thu 31 Dec 14:30-15:15",
+      "day": "2026-12-31",
+      "at": "14:30",
+      "until": "15:15",
+      "last_day": "2026-12-31",
+      "all_day": false,
+      "length": "45 min",
+      "minutes": 45,
+      "start": "2026-12-31T14:30+01:00",
+      "end": "2026-12-31T15:15+01:00",
+      "clock": null,
+      "clock_at": null,
+      "notes": [],
+      "undo": "01K00000000000000000000346",
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000346",
+          "level": "plans",
+          "operation": "schedule.put_back",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": true
+        }
+      ],
+      "warnings": []
+    },
+    "of_the_totals": "01K00000000000000000000321"
+  },
   "templates": {
     "builtin": {
       "list": {
@@ -20617,7 +22246,7 @@
       }
     },
     "first": {
-      "id": "01K00000000000000000000323",
+      "id": "01K00000000000000000000350",
       "template": "decision",
       "kind": "decision",
       "version": 1,
@@ -20626,10 +22255,10 @@
       "bytes": 71,
       "fields": 1,
       "dry_run": false,
-      "undo": "01K00000000000000000000322",
+      "undo": "01K00000000000000000000349",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000322",
+          "run_id": "01K00000000000000000000349",
           "level": "acme",
           "operation": "docs.template_save",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -20639,7 +22268,7 @@
       "warnings": []
     },
     "saved": {
-      "id": "01K00000000000000000000323",
+      "id": "01K00000000000000000000350",
       "template": "decision",
       "kind": "decision",
       "version": 2,
@@ -20648,10 +22277,10 @@
       "bytes": 81,
       "fields": 1,
       "dry_run": false,
-      "undo": "01K00000000000000000000324",
+      "undo": "01K00000000000000000000351",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000324",
+          "run_id": "01K00000000000000000000351",
           "level": "acme",
           "operation": "docs.template_save",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -20661,7 +22290,7 @@
       "warnings": []
     },
     "same": {
-      "id": "01K00000000000000000000323",
+      "id": "01K00000000000000000000350",
       "template": "decision",
       "kind": "decision",
       "version": 2,
@@ -21114,7 +22743,7 @@
           "own": true,
           "version": 2,
           "saved_at": "2026-12-22T14:00:00.000+00:00",
-          "id": "01K00000000000000000000323",
+          "id": "01K00000000000000000000350",
           "sections": [
             {
               "title": "Why",
@@ -21356,7 +22985,7 @@
           "own": true,
           "version": 1,
           "saved_at": "2026-12-22T14:00:00.000+00:00",
-          "id": "01K00000000000000000000326",
+          "id": "01K00000000000000000000353",
           "sections": [
             {
               "title": "Of runbook",
@@ -21472,7 +23101,7 @@
           "own": true,
           "version": 1,
           "saved_at": "2026-12-22T14:00:00.000+00:00",
-          "id": "personal:01K00000000000000000000320",
+          "id": "personal:01K00000000000000000000347",
           "sections": [
             {
               "title": "Of decision",
@@ -21509,7 +23138,7 @@
           "own": true,
           "version": 1,
           "saved_at": "2026-12-22T14:00:00.000+00:00",
-          "id": "personal:01K00000000000000000000321",
+          "id": "personal:01K00000000000000000000348",
           "sections": [
             {
               "title": "Of runbook",
@@ -22100,7 +23729,7 @@
           "own": true,
           "version": 1,
           "saved_at": "2026-12-22T14:00:00.000+00:00",
-          "id": "01K00000000000000000000320",
+          "id": "01K00000000000000000000347",
           "sections": [
             {
               "title": "Of decision",
@@ -22165,7 +23794,7 @@
           "own": true,
           "version": 1,
           "saved_at": "2026-12-22T14:00:00.000+00:00",
-          "id": "01K00000000000000000000321",
+          "id": "01K00000000000000000000348",
           "sections": [
             {
               "title": "Of runbook",
@@ -22314,7 +23943,7 @@
       "own": true,
       "version": 2,
       "saved_at": "2026-12-22T14:00:00.000+00:00",
-      "id": "01K00000000000000000000323",
+      "id": "01K00000000000000000000350",
       "sections": [
         {
           "title": "Why",
@@ -22382,7 +24011,7 @@
       "own": true,
       "version": 1,
       "saved_at": "2026-12-22T14:00:00.000+00:00",
-      "id": "01K00000000000000000000323",
+      "id": "01K00000000000000000000350",
       "sections": [
         {
           "title": "Why",
@@ -22446,7 +24075,7 @@
       "own": true,
       "version": 1,
       "saved_at": "2026-12-22T14:00:00.000+00:00",
-      "id": "personal:01K00000000000000000000321",
+      "id": "personal:01K00000000000000000000348",
       "sections": [
         {
           "title": "Of runbook",
@@ -22482,7 +24111,7 @@
       "own": true,
       "version": 1,
       "saved_at": "2026-12-22T14:00:00.000+00:00",
-      "id": "01K00000000000000000000326",
+      "id": "01K00000000000000000000353",
       "sections": [
         {
           "title": "Of runbook",
@@ -22518,7 +24147,7 @@
       "own": true,
       "version": 1,
       "saved_at": "2026-12-22T14:00:00.000+00:00",
-      "id": "personal:01K00000000000000000000321",
+      "id": "personal:01K00000000000000000000348",
       "sections": [
         {
           "title": "Of runbook",
@@ -22553,9 +24182,9 @@
     "copy": {
       "type": "template",
       "name": "runbook template",
-      "id": "01K00000000000000000000326",
+      "id": "01K00000000000000000000353",
       "original": "personal:runbook template",
-      "from": "personal:01K00000000000000000000321",
+      "from": "personal:01K00000000000000000000348",
       "revision": "1",
       "names": [],
       "pins": [],
@@ -22563,7 +24192,7 @@
       "earlier": [],
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000325",
+          "run_id": "01K00000000000000000000352",
           "level": "acme",
           "operation": "tenant.use_here",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -22613,7 +24242,7 @@
       }
     },
     "warned": {
-      "id": "01K00000000000000000000328",
+      "id": "01K00000000000000000000355",
       "template": "daily log",
       "kind": "daily log",
       "version": 1,
@@ -22622,10 +24251,10 @@
       "bytes": 8,
       "fields": 0,
       "dry_run": false,
-      "undo": "01K00000000000000000000327",
+      "undo": "01K00000000000000000000354",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000327",
+          "run_id": "01K00000000000000000000354",
           "level": "acme",
           "operation": "docs.template_save",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -22641,16 +24270,16 @@
       ]
     },
     "reset": {
-      "id": "01K00000000000000000000323",
+      "id": "01K00000000000000000000350",
       "template": "decision",
       "kind": "decision",
       "was": 2,
       "changed": true,
       "dry_run": false,
-      "undo": "01K00000000000000000000329",
+      "undo": "01K00000000000000000000356",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000329",
+          "run_id": "01K00000000000000000000356",
           "level": "acme",
           "operation": "docs.template_reset",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -22701,7 +24330,7 @@
           "suggested": "problem",
           "initiative": null,
           "why": "it says that something failed",
-          "id": "01K00000000000000000000330",
+          "id": "01K00000000000000000000357",
           "type": "document",
           "initiative_id": null
         }
@@ -22713,7 +24342,7 @@
           "ticked": 1,
           "kind": "decision",
           "updated_at": "2026-12-22T14:00:00.000+00:00",
-          "id": "01K00000000000000000000331",
+          "id": "01K00000000000000000000358",
           "questions": [
             {
               "line": 5,
@@ -22738,7 +24367,7 @@
           "updated_at": "2026-12-22T14:00:00.000+00:00",
           "said_at": null,
           "links": 0,
-          "id": "01K00000000000000000000333"
+          "id": "01K00000000000000000000360"
         },
         {
           "title": "How rates are loaded",
@@ -22747,7 +24376,7 @@
           "updated_at": "2026-12-22T14:00:00.000+00:00",
           "said_at": null,
           "links": 0,
-          "id": "01K00000000000000000000332"
+          "id": "01K00000000000000000000359"
         }
       ],
       "counts": {
@@ -22779,15 +24408,15 @@
       "warnings": []
     },
     "right": {
-      "id": "01K00000000000000000000332",
+      "id": "01K00000000000000000000359",
       "title": "How rates are loaded",
       "type": "document",
       "said_at": "2026-12-22T14:00:00.000+00:00",
       "again": "2027-03-22",
-      "undo": "01K00000000000000000000334",
+      "undo": "01K00000000000000000000361",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000334",
+          "run_id": "01K00000000000000000000361",
           "level": "queue",
           "operation": "docs.still_right",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -22797,16 +24426,16 @@
       "warnings": []
     },
     "ticked": {
-      "id": "01K00000000000000000000331",
+      "id": "01K00000000000000000000358",
       "title": "Lake",
       "question": "Who <b>owns</b> it?",
       "left": 1,
       "version": 2,
       "edit": 2,
-      "undo": "01K00000000000000000000335",
+      "undo": "01K00000000000000000000362",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000335",
+          "run_id": "01K00000000000000000000362",
           "level": "queue",
           "operation": "docs.tick_question",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -22825,6 +24454,18 @@
   },
   "today": {
     "empty": {
+      "schedule": {
+        "day": "2026-12-22",
+        "week": 52,
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "schedule": {
+          "entries": [],
+          "now": "2026-12-22T12:00-02:00",
+          "total": 0,
+          "hint": "Nothing is on today. Add something: toft schedule create 'DBA review' --day today --at 14:30"
+        },
+        "warnings": []
+      },
       "tasks": {
         "day": "2026-12-22",
         "week": 52,
@@ -22930,6 +24571,221 @@
       }
     },
     "whole": {
+      "schedule": {
+        "day": "2026-12-22",
+        "week": 52,
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "schedule": {
+          "entries": [
+            {
+              "day": "2026-12-22",
+              "at": null,
+              "until": null,
+              "title": "Fair",
+              "kind": "meeting",
+              "length": "1 day",
+              "repeats": null,
+              "free": true,
+              "changed": false,
+              "on": "2026-12-22",
+              "last_day": "2026-12-22",
+              "all_day": true,
+              "minutes": null,
+              "start": "2026-12-22",
+              "end": "2026-12-22",
+              "clock": null,
+              "clock_at": null,
+              "notes": [],
+              "join": null,
+              "edit": "01K00000000000000000000373",
+              "id": "01K00000000000000000000374",
+              "series": false,
+              "level": "tenant",
+              "read_only": false,
+              "document": null,
+              "when": "all day",
+              "state": null
+            },
+            {
+              "day": "2026-12-22",
+              "at": "09:15",
+              "until": "09:30",
+              "title": "Stand-up",
+              "kind": "meeting",
+              "length": "15 min",
+              "repeats": "every Tue",
+              "free": false,
+              "changed": false,
+              "on": "2026-12-22T09:15",
+              "last_day": "2026-12-22",
+              "all_day": false,
+              "minutes": 15,
+              "start": "2026-12-22T09:15-02:00",
+              "end": "2026-12-22T09:30-02:00",
+              "clock": null,
+              "clock_at": null,
+              "notes": [],
+              "join": null,
+              "edit": "01K00000000000000000000363",
+              "id": "01K00000000000000000000364",
+              "series": true,
+              "level": "tenant",
+              "read_only": false,
+              "document": null,
+              "when": "09:15-09:30",
+              "state": "over"
+            },
+            {
+              "day": "2026-12-22",
+              "at": "11:45",
+              "until": "12:30",
+              "title": "DBA <b>review</b>",
+              "kind": "meeting",
+              "length": "45 min",
+              "repeats": null,
+              "free": false,
+              "changed": false,
+              "on": "2026-12-22T11:45",
+              "last_day": "2026-12-22",
+              "all_day": false,
+              "minutes": 45,
+              "start": "2026-12-22T11:45-02:00",
+              "end": "2026-12-22T12:30-02:00",
+              "clock": null,
+              "clock_at": null,
+              "notes": [],
+              "join": "https://meet.example/j/845?pwd=a1",
+              "edit": "01K00000000000000000000365",
+              "id": "01K00000000000000000000366",
+              "series": false,
+              "level": "tenant",
+              "read_only": false,
+              "document": null,
+              "when": "11:45-12:30",
+              "state": "on now"
+            },
+            {
+              "day": "2026-12-22",
+              "at": "14:00",
+              "until": "15:00",
+              "title": "Call the bank",
+              "kind": "meeting",
+              "length": "1 h",
+              "repeats": null,
+              "free": false,
+              "changed": false,
+              "on": "2026-12-22T14:00",
+              "last_day": "2026-12-22",
+              "all_day": false,
+              "minutes": 60,
+              "start": "2026-12-22T14:00-02:00",
+              "end": "2026-12-22T15:00-02:00",
+              "clock": null,
+              "clock_at": null,
+              "notes": [],
+              "join": "https://meet.example/j/9",
+              "edit": "01K00000000000000000000367",
+              "id": "01K00000000000000000000368",
+              "series": false,
+              "level": "tenant",
+              "read_only": false,
+              "document": null,
+              "when": "14:00-15:00",
+              "state": "next"
+            },
+            {
+              "day": "2026-12-22",
+              "at": "15:30",
+              "until": "17:30",
+              "title": "Focus",
+              "kind": "time_block",
+              "length": "2 h",
+              "repeats": null,
+              "free": false,
+              "changed": false,
+              "on": "2026-12-22T15:30",
+              "last_day": "2026-12-22",
+              "all_day": false,
+              "minutes": 120,
+              "start": "2026-12-22T15:30-02:00",
+              "end": "2026-12-22T17:30-02:00",
+              "clock": null,
+              "clock_at": null,
+              "notes": [],
+              "join": null,
+              "edit": "01K00000000000000000000369",
+              "id": "01K00000000000000000000370",
+              "series": false,
+              "level": "tenant",
+              "read_only": false,
+              "document": null,
+              "when": "15:30-17:30",
+              "state": null
+            },
+            {
+              "day": "2026-12-22",
+              "at": "17:00",
+              "until": null,
+              "title": "Close the quarter",
+              "kind": "deadline",
+              "length": null,
+              "repeats": null,
+              "free": false,
+              "changed": false,
+              "on": "2026-12-22T17:00",
+              "last_day": "2026-12-22",
+              "all_day": false,
+              "minutes": 0,
+              "start": "2026-12-22T17:00-02:00",
+              "end": "2026-12-22T17:00-02:00",
+              "clock": null,
+              "clock_at": null,
+              "notes": [],
+              "join": null,
+              "edit": "01K00000000000000000000371",
+              "id": "01K00000000000000000000372",
+              "series": false,
+              "level": "tenant",
+              "read_only": false,
+              "document": null,
+              "when": "17:00",
+              "state": null
+            },
+            {
+              "day": "2026-12-22",
+              "at": "22:00",
+              "until": "07:00",
+              "title": "Load window",
+              "kind": "time_block",
+              "length": "9 h",
+              "repeats": null,
+              "free": false,
+              "changed": false,
+              "on": "2026-12-22T22:00",
+              "last_day": "2026-12-23",
+              "all_day": false,
+              "minutes": 540,
+              "start": "2026-12-22T22:00-02:00",
+              "end": "2026-12-23T07:00-02:00",
+              "clock": null,
+              "clock_at": null,
+              "notes": [],
+              "join": null,
+              "edit": "01K00000000000000000000375",
+              "id": "01K00000000000000000000376",
+              "series": false,
+              "level": "tenant",
+              "read_only": false,
+              "document": null,
+              "when": "from 22:00",
+              "state": null
+            }
+          ],
+          "now": "2026-12-22T12:00-02:00",
+          "total": 7
+        },
+        "warnings": []
+      },
       "tasks": {
         "day": "2026-12-22",
         "week": 52,
@@ -22953,14 +24809,14 @@
               "tags": [],
               "closed_at": null,
               "edit": 1,
-              "id": "01K00000000000000000000339",
+              "id": "01K00000000000000000000380",
               "level": "tenant",
               "read_only": false,
               "note": null,
               "runs": [
                 {
                   "type": "pipeline",
-                  "id": "01K00000000000000000000338",
+                  "id": "01K00000000000000000000379",
                   "name": "load",
                   "known": true,
                   "last_status": null,
@@ -22986,7 +24842,7 @@
               "tags": [],
               "closed_at": null,
               "edit": 1,
-              "id": "01K00000000000000000000340",
+              "id": "01K00000000000000000000381",
               "level": "tenant",
               "read_only": false,
               "note": null,
@@ -23009,7 +24865,7 @@
               "tags": [],
               "closed_at": null,
               "edit": 2,
-              "id": "01K00000000000000000000341",
+              "id": "01K00000000000000000000382",
               "level": "tenant",
               "read_only": false,
               "note": "Chase: the <i>DBA</i> team",
@@ -23032,18 +24888,18 @@
               "tags": [],
               "closed_at": null,
               "edit": 1,
-              "id": "01K00000000000000000000342",
+              "id": "01K00000000000000000000383",
               "level": "tenant",
               "read_only": false,
               "note": null,
               "runs": [
                 {
                   "type": "preset",
-                  "id": "01K00000000000000000000336",
+                  "id": "01K00000000000000000000377",
                   "name": "scopes",
                   "known": true,
                   "last_status": "success",
-                  "last_run": "01K00000000000000000000337",
+                  "last_run": "01K00000000000000000000378",
                   "last_at": "2026-12-22T14:00:00.000+00:00"
                 }
               ]
@@ -23060,7 +24916,7 @@
         "week": 52,
         "at": "2026-12-22T14:00:00.000+00:00",
         "log": {
-          "id": "01K00000000000000000000344",
+          "id": "01K00000000000000000000385",
           "title": "Daily log 2026-12-22",
           "status": "active",
           "restore_by": null,
@@ -23077,7 +24933,7 @@
                 {
                   "text": "Load the <b>ledger</b>",
                   "to": {
-                    "id": "01K00000000000000000000339",
+                    "id": "01K00000000000000000000380",
                     "type": "task",
                     "kind": null,
                     "name": "Load the <b>ledger</b>",
@@ -23109,13 +24965,13 @@
                   "tags": [],
                   "closed_at": null,
                   "edit": 1,
-                  "id": "01K00000000000000000000339",
+                  "id": "01K00000000000000000000380",
                   "level": "tenant",
                   "read_only": false
                 }
               ],
               "alike": 0,
-              "closes": "01K00000000000000000000339"
+              "closes": "01K00000000000000000000380"
             },
             {
               "line": 4,
@@ -23126,7 +24982,7 @@
                 {
                   "text": "Send the figures",
                   "to": {
-                    "id": "01K00000000000000000000340",
+                    "id": "01K00000000000000000000381",
                     "type": "task",
                     "kind": null,
                     "name": "Send the figures",
@@ -23140,7 +24996,7 @@
                 {
                   "text": "Later",
                   "to": {
-                    "id": "01K00000000000000000000343",
+                    "id": "01K00000000000000000000384",
                     "type": "task",
                     "kind": null,
                     "name": "Later",
@@ -23168,7 +25024,7 @@
                   "tags": [],
                   "closed_at": null,
                   "edit": 1,
-                  "id": "01K00000000000000000000340",
+                  "id": "01K00000000000000000000381",
                   "level": "tenant",
                   "read_only": false
                 },
@@ -23189,7 +25045,7 @@
                   "tags": [],
                   "closed_at": null,
                   "edit": 1,
-                  "id": "01K00000000000000000000343",
+                  "id": "01K00000000000000000000384",
                   "level": "tenant",
                   "read_only": false
                 }
@@ -23278,7 +25134,7 @@
                 {
                   "text": "See the scopes",
                   "to": {
-                    "id": "01K00000000000000000000342",
+                    "id": "01K00000000000000000000383",
                     "type": "task",
                     "kind": null,
                     "name": "See the scopes",
@@ -23300,7 +25156,7 @@
         "running": {
           "runs": [
             {
-              "run_id": "01K00000000000000000000351",
+              "run_id": "01K00000000000000000000392",
               "operation": "echo.register",
               "level": "tenant",
               "status": "running",
@@ -23335,7 +25191,7 @@
         "failures": {
           "runs": [
             {
-              "run_id": "01K00000000000000000000347",
+              "run_id": "01K00000000000000000000388",
               "operation": "storage.show",
               "level": "tenant",
               "status": "failed",
@@ -23355,7 +25211,7 @@
               "older": false
             },
             {
-              "run_id": "01K00000000000000000000346",
+              "run_id": "01K00000000000000000000387",
               "operation": "storage.show",
               "level": "tenant",
               "status": "failed",
@@ -23372,13 +25228,13 @@
               "error": "no scope 'raw'",
               "ended_at": "2026-12-22T14:00:07.000+00:00",
               "ran_well": {
-                "run_id": "01K00000000000000000000348",
+                "run_id": "01K00000000000000000000389",
                 "at": "2026-12-22T14:00:00.000+00:00"
               },
               "older": false
             },
             {
-              "run_id": "01K00000000000000000000345",
+              "run_id": "01K00000000000000000000386",
               "operation": "storage.show",
               "level": "tenant",
               "status": "failed",
@@ -23424,7 +25280,7 @@
               "suggested": "idea",
               "initiative": null,
               "why": "it was captured as one",
-              "id": "01K00000000000000000000350",
+              "id": "01K00000000000000000000391",
               "type": "document",
               "initiative_id": null
             },
@@ -23438,7 +25294,7 @@
               "suggested": "task",
               "initiative": null,
               "why": "it is a task",
-              "id": "01K00000000000000000000349",
+              "id": "01K00000000000000000000390",
               "type": "task",
               "initiative_id": null
             }
@@ -23486,19 +25342,19 @@
       "warnings": []
     },
     "ticked": {
-      "id": "01K00000000000000000000344",
+      "id": "01K00000000000000000000385",
       "day": "2026-12-22",
       "line": 3,
       "text": "Load the <b>ledger</b> before ten",
-      "task": "01K00000000000000000000339",
+      "task": "01K00000000000000000000380",
       "title": "Load the <b>ledger</b>",
       "next_due": null,
       "subtasks_open": 0,
       "already": false,
-      "undo": "01K00000000000000000000352",
+      "undo": "01K00000000000000000000393",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000352",
+          "run_id": "01K00000000000000000000393",
           "level": "depot",
           "operation": "day.tick",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -23515,7 +25371,7 @@
       }
     },
     "line": {
-      "id": "01K00000000000000000000344",
+      "id": "01K00000000000000000000385",
       "title": "Daily log 2026-12-22",
       "day": "2026-12-22",
       "at": "2026-12-22T14:00:00.000+00:00",
@@ -23523,10 +25379,10 @@
       "made": false,
       "version": 4,
       "edit": 4,
-      "undo": "01K00000000000000000000353",
+      "undo": "01K00000000000000000000394",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000353",
+          "run_id": "01K00000000000000000000394",
           "level": "depot",
           "operation": "docs.daily_line",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -23539,10 +25395,10 @@
       "seen": 1,
       "left": 0,
       "since": "2026-12-22T14:00:00.000+00:00",
-      "undo": "01K00000000000000000000354",
+      "undo": "01K00000000000000000000395",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000354",
+          "run_id": "01K00000000000000000000395",
           "level": "depot",
           "operation": "day.seen",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -23558,7 +25414,7 @@
       "failures": {
         "runs": [
           {
-            "run_id": "01K00000000000000000000347",
+            "run_id": "01K00000000000000000000388",
             "operation": "storage.show",
             "level": "tenant",
             "status": "failed",
@@ -23578,7 +25434,7 @@
             "older": false
           },
           {
-            "run_id": "01K00000000000000000000346",
+            "run_id": "01K00000000000000000000387",
             "operation": "storage.show",
             "level": "tenant",
             "status": "failed",
@@ -23595,7 +25451,7 @@
             "error": "no scope 'raw'",
             "ended_at": "2026-12-22T14:00:07.000+00:00",
             "ran_well": {
-              "run_id": "01K00000000000000000000348",
+              "run_id": "01K00000000000000000000389",
               "at": "2026-12-22T14:00:00.000+00:00"
             },
             "older": false
@@ -23615,7 +25471,7 @@
       "week": 52,
       "at": "2026-12-22T14:00:00.000+00:00",
       "log": {
-        "id": "01K00000000000000000000344",
+        "id": "01K00000000000000000000385",
         "title": "Daily log 2026-12-22",
         "status": "active",
         "restore_by": null,
@@ -23632,7 +25488,7 @@
               {
                 "text": "Load the <b>ledger</b>",
                 "to": {
-                  "id": "01K00000000000000000000339",
+                  "id": "01K00000000000000000000380",
                   "type": "task",
                   "kind": null,
                   "name": "Load the <b>ledger</b>",
@@ -23664,7 +25520,7 @@
                 "tags": [],
                 "closed_at": "2026-12-22T14:00:00.000+00:00",
                 "edit": 2,
-                "id": "01K00000000000000000000339",
+                "id": "01K00000000000000000000380",
                 "level": "tenant",
                 "read_only": false
               }
@@ -23681,7 +25537,7 @@
               {
                 "text": "Send the figures",
                 "to": {
-                  "id": "01K00000000000000000000340",
+                  "id": "01K00000000000000000000381",
                   "type": "task",
                   "kind": null,
                   "name": "Send the figures",
@@ -23695,7 +25551,7 @@
               {
                 "text": "Later",
                 "to": {
-                  "id": "01K00000000000000000000343",
+                  "id": "01K00000000000000000000384",
                   "type": "task",
                   "kind": null,
                   "name": "Later",
@@ -23723,7 +25579,7 @@
                 "tags": [],
                 "closed_at": null,
                 "edit": 1,
-                "id": "01K00000000000000000000340",
+                "id": "01K00000000000000000000381",
                 "level": "tenant",
                 "read_only": false
               },
@@ -23744,7 +25600,7 @@
                 "tags": [],
                 "closed_at": null,
                 "edit": 1,
-                "id": "01K00000000000000000000343",
+                "id": "01K00000000000000000000384",
                 "level": "tenant",
                 "read_only": false
               }
@@ -23833,7 +25689,7 @@
               {
                 "text": "See the scopes",
                 "to": {
-                  "id": "01K00000000000000000000342",
+                  "id": "01K00000000000000000000383",
                   "type": "task",
                   "kind": null,
                   "name": "See the scopes",
