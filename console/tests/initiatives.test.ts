@@ -203,6 +203,12 @@ const nexts = (page: Page) => page.all('section[aria-label=Next] .next').map((e)
 const chip = (page: Page, name: string) => page.the('[role=group][aria-label=Status] button', name)
 
 describe('the page of one', () => {
+  it('says of a task that waits since when it is to chase', async () => {
+    const [, keys] = billing.tasks as [unknown, Whole['tasks'][number]]
+    const page = await show({ ...billing, tasks: [{ ...keys, due: '2026-12-18' }], tasks_open: 1 })
+    expect(nexts(page)).toEqual([expect.stringMatching(/^Ask for the keys ?waits for Ana ?to chase since Fri 18 Dec$/)])
+    expect(page.all('.due-late')).toEqual([])
+  })
   it('has its goal, what comes next, what moved, and what belongs to it by type', async () => {
     const page = await show()
     expect(page.the('h1', '').textContent).toBe('Move <b>billing</b>')

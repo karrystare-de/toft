@@ -65,10 +65,11 @@ describe('a task’s page', () => {
     expect(page.the('section[aria-label=Description]', '').textContent).toContain('Waiting for the DBA team')
     expect([on(page, 'Status'), on(page, 'Priority'), on(page, 'Repeats')]).toEqual([['Waiting'], ['high'], ['does not repeat']])
     expect([field(page, 'Due').value, field(page, 'Waiting for').value]).toEqual(['1 Dec', 'the DBA team'])
-    expect(page.the('main .row .due-late', '').textContent).toBe('21 days late')
+    expect(page.the('main .row .due-today', '').textContent).toBe('to chase since Tue 1 Dec')
+    expect(page.all('.due-late')).toEqual([])
   })
   it('of one that is due today is late once the day is over', async () => {
-    const page = await show({ ...waiting, due: '2026-12-22' })
+    const page = await show({ ...waiting, status: 'open', waiting_for: null, due: '2026-12-22' })
     expect(page.all('.due-late')).toEqual([])
     vi.setSystemTime(new Date('2026-12-23T15:00:00Z'))
     await later(10_000)
@@ -93,6 +94,14 @@ describe('a task’s page', () => {
     expect(next.all('.done-note')).toEqual([])
     close()
     expect((await show({ ...task, status: 'dropped' })).the('.done-note', '').textContent).toContain('It was done once.')
+  })
+  it('says of a subtask that waits since when it is to chase, and of one’s own how late it is', async () => {
+    const [one] = parent.subtasks as [typeof parent.subtasks[number]]
+    const past = { ...one, due: '2026-12-18', repeats: null }
+    const page = await show({ ...parent, subtasks: [{ ...past, id: 'A', status: 'waiting' }, { ...past, id: 'B', status: 'open' }] })
+    expect(page.all('section[aria-label=Subtasks] .sub .small').map((e) => [e.textContent, e.className])).toEqual([
+      ['waiting, to chase since Fri 18 Dec', 'small muted'], ['due 4 days late', 'small high'],
+    ])
   })
   it('shows its subtasks, and a subtask the task it is part of', async () => {
     const page = await show(parent)

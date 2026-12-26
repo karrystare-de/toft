@@ -1,10 +1,11 @@
 <script setup lang="ts">
-// The tasks that are late or due today: the level's and, in a tenant, personal's too.
+// The tasks that are late, due today or to chase: the level's and, in a tenant, personal's too. Tasks
+// begins with all of them, so the link to the others is to that page as it is.
 import { computed, shallowRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import LevelDot from '../../components/LevelDot.vue'
-import { pageIn, withQuery } from '../../levels'
+import { pageIn } from '../../levels'
 import { usePoll } from '../../poll'
 import { openIn } from '../artifacts/address'
 import DuePill from '../tasks/DuePill.vue'
@@ -29,7 +30,7 @@ const first = computed(() => [...said.value?.tasks ?? []].sort(inOrder).slice(0,
       <RouterLink class="grow" :to="openIn(level, { id: task.id, type: 'task' })">{{ titleOf(task) }}</RouterLink>
       <DuePill :task="task" :today="today" />
     </div>
-    <RouterLink v-if="said && said.total > first.length" class="small" :to="withQuery(pageIn(level, 'tasks'), { due: 'late' })">And {{ said.total - first.length }} more</RouterLink>
+    <RouterLink v-if="said && said.total > first.length" class="small" :to="pageIn(level, 'tasks')">And {{ said.total - first.length }} more</RouterLink>
     <p v-if="!first.length" class="muted small">{{ said ? 'Nothing is late or due today.' : 'Asking for the tasks…' }}</p>
   </section>
 </template>

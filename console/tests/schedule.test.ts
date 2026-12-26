@@ -24,6 +24,15 @@ const field = (page: ShownPage, name: string) => (page.all<HTMLInputElement>('la
 /** Press the entry's own keys, one after another, from where the focus is. */
 const keys = async (page: ShownPage, ...pressed: string[]) => { for (const one of pressed) await page.press(one) }
 
+it('says of a task that waits since when it is to chase, and not that it is late', async () => {
+  const [task] = week.tasks
+  const waits = { ...task, status: 'waiting', due: '2026-12-22', late: false }
+  const page = await open(WEEK, { ...SCHEDULED, [AT]: (asked: Asked) => ({ ...daysAsked(asked), tasks: [waits] }) })
+  const link = page.the('.entry-link.is-task', '')
+  expect(link.getAttribute('aria-label')).toMatch(/, a task, to chase since Tue 22 Dec$/)
+  expect(link.className).not.toContain('is-late')
+})
+
 it('Ctrl+K says of each act of the page what it is of', async () => {
   const page = await open(WEEK, SCHEDULED)
   await page.press('Ctrl+K')

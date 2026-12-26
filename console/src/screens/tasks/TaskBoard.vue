@@ -12,7 +12,7 @@ import { tell } from '../../notices'
 import { toRow } from '../../rows'
 import { visible } from '../../text'
 import DuePill from './DuePill.vue'
-import { closedDay, dueText, inInitiatives, inOrder, isClosed, isLately, isPersonals, lower, NAMES, partOf, type Status, STATUSES, type Task, titleOf } from './tasks'
+import { closedDay, dueWords, inInitiatives, inOrder, isClosed, isLately, isPersonals, lower, NAMES, partOf, type Status, STATUSES, type Task, titleOf } from './tasks'
 
 const props = defineProps<{
   level: string; tasks: Task[]; today: string
@@ -181,7 +181,7 @@ const isTarget = (status: Status) =>
   held.value?.to === status && (byId(held.value.id)?.status !== status || !held.value.drag)
 
 const said = (task: Task) => [
-  titleOf(task), ...(task.unsorted ? ['unsorted'] : []), lower(where(task)), ...(isClosed(task) ? [] : [task.due ? `due ${dueText(task, props.today)}` : 'no date']),
+  titleOf(task), ...(task.unsorted ? ['unsorted'] : []), lower(where(task)), ...(isClosed(task) ? [] : [task.due ? dueWords(task, props.today) : 'no date']),
   ...(props.fixed(task) ? ['can’t be moved here'] : []), ...(byKeys.value?.id === task.id ? ['picked up'] : []),
 ].join(', ')
 /** Closed, and staying so: its card says when, and no more. */

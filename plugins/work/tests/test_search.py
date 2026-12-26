@@ -39,6 +39,7 @@ def test_a_hit_says_what_it_is_and_shows_the_words_in_the_description(s):
         "status": "open",
         "due": "2026-12-18",
         "late": True,
+        "to_chase": False,
         "priority": "normal",
         "snippet": "Ask about the big **ledger**",
         "tags": [],
@@ -51,13 +52,17 @@ def test_a_hit_says_what_it_is_and_shows_the_words_in_the_description(s):
     assert hit["snippet"] is None
 
 
-def test_only_an_open_task_whose_day_is_over_is_late(s):
+def test_only_a_task_of_ones_own_whose_day_is_over_is_late(s):
     for title, due in (("a", "18 Dec"), ("b", "today"), ("c", "28 Dec"), ("d", "18 Dec")):
         new(s, f"ledger {title}", due=due)
     new(s, "ledger e")
+    waits = new(s, "ledger f", due="18 Dec")
+    ok(s.dispatch("work.set_status", status="waiting", tasks=[waits]))
     done(s, "ledger d")
-    late = {one["title"][-1]: one["late"] for one in search(s, "ledger")}
-    assert late == {"a": True, "b": False, "c": False, "d": False, "e": False}
+    found = {one["title"][-1]: one for one in search(s, "ledger")}
+    assert sorted(found) == list("abcdef")
+    assert [title for title, one in found.items() if one["late"]] == ["a"]
+    assert [title for title, one in found.items() if one["to_chase"]] == ["f"]
 
 
 def test_what_is_left_to_do_comes_before_what_is_done(s):

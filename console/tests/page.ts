@@ -114,7 +114,7 @@ const NOTHING: Record<string, object> = {
   '/daily/today': TODAY,
   '/daily/due': { tasks: [], total: 0 },
   '/tasks': { tasks: [], total: 0, counts: {} },
-  '/tasks/counts': { open: 0, in_progress: 0, waiting: 0, done: 0, dropped: 0, late: 0, today: 0 },
+  '/tasks/counts': { open: 0, in_progress: 0, waiting: 0, done: 0, dropped: 0, late: 0, today: 0, to_chase: 0 },
   '/initiatives': { initiatives: [], total: 0, counts: { active: 0, paused: 0, done: 0, dropped: 0, archived: 0 } },
   '/initiatives/names': { initiatives: [] },
   '/initiatives/counts': { active: 0, paused: 0, done: 0, dropped: 0, archived: 0 },
