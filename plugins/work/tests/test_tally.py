@@ -118,6 +118,18 @@ def test_what_is_told_of_now_is_what_the_tasks_say(s):
     assert found["held"]["open_tasks"] == 2
 
 
+def test_as_much_is_late_as_is_counted_and_listed(s, add):
+    """The clock of `work` stands on Monday 21 December, the last of these days."""
+    whole = add(at(1), due="2026-12-18")
+    add(at(1), "in_progress", due="2026-12-20", parent=whole)
+    add(at(1), "waiting", due="2026-12-18")
+    add(at(1), "done", at(20), due="2026-12-18")
+    add(at(1), due="2026-12-21")
+    late = tally_of(s, "work", *DAYS)["daily"]["late"][-1]
+    counted = ok(s.dispatch("work.counts")).report["late"]
+    assert late == counted == ok(s.dispatch("work.list", due="late")).report["total"] == 2
+
+
 def test_the_session_s_level_alone_is_asked(s, personal: Session):
     new(personal, "mine")
     assert tally_of(s, "work", *DAYS)["held"]["tasks"] == 0

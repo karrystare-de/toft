@@ -37,7 +37,8 @@ from toft.core.search.words import WORD
 from toft.dispatch import Outcome, Request
 from toft_work import clock
 from toft_work.base import WorkRead
-from toft_work.listing import Line, is_late, order, refuse_no_level
+from toft_work.lateness import TOLD, lateness
+from toft_work.listing import Line, order, refuse_no_level
 from toft_work.tasks import Tasks
 
 EXAMPLE = 'toft work search "customer ledger"'
@@ -45,7 +46,7 @@ HIT = {
     "title": str,
     "status": str,
     "due": str,
-    "late": bool,
+    **TOLD,
     "priority": str,
     "snippet": str,
     "tags": list,
@@ -212,7 +213,7 @@ def level_hits(
             "title": artifact["name"],
             "status": row.status,
             "due": row.due,
-            "late": is_late(row, today),
+            **lateness(row, today),
             "priority": row.priority,
             "snippet": snippet_of(one.text, words, starts=p.part),
             "tags": artifact["tags"].split(", ") if artifact["tags"] else [],

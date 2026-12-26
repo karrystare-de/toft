@@ -287,6 +287,12 @@ it('lists the tasks that are due as the board does', async () => {
   expect(page.all('aside a').map((one) => one.textContent).filter((one) => one?.startsWith('Task'))).toEqual(['Task 2', 'Task 1', 'Task 0'])
 })
 
+it('leads to the others at the head of Tasks, whether they are late, due today or to chase', async () => {
+  const page = await show(undefined, { [`${AT}/daily/due`]: { ...REAL.due, total: 5 } })
+  expect(page.link('And 4 more').getAttribute('href')).toBe('/l/acme/tasks')
+  expect(page.the('aside .due-today', '').textContent).toBe('to chase since Tue 1 Dec')
+})
+
 it('keeps what was typed as the page is left, and nothing goes on after that', async () => {
   const page = await show()
   await type(page, 'Typed\n')

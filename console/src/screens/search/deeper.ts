@@ -199,7 +199,7 @@ export function lineOf(hit: DeepHit, words: readonly string[]): Piece[] {
   const pieces = piecesOf(hit.snippet)
   return hit.line ? [plain(`Line ${hit.line}: `), ...pieces] : pieces
 }
-/** How far a task is: `3 days late`, `waiting`, `done`; '' for one that is open and has no day. */
+/** How far a task is: `3 days late`, `waiting · to chase since yesterday`, `done`; '' for one that is open and has no day. */
 export function howFar({ task }: DeepHit): string {
   if (!task) return ''
   const { status, due } = task

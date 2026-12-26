@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 import pytest
 
 from toft.contracts import Status
@@ -88,6 +90,20 @@ def test_who_waits_is_not_late_when_the_day_has_passed(s):
         waits: (False, "Chase: Bo"), late: (True, None),
     }  # fmt: skip
     assert (said["total"], said["late"], said["to_chase"]) == (2, 1, 1)
+
+
+def test_nothing_is_late_when_midnight_falls_into_the_call(s, clock, monkeypatch):
+    """What is late is so on the day that the page is of, also when `work` is asked after it."""
+    clock.later(hours=14, minutes=59)
+    for title in ("Call Anna", "Call Bo"):
+        new(s, title, due="today")
+    after = clock.at + timedelta(minutes=5)
+    monkeypatch.setattr("toft_work.clock.now", lambda: after)
+    for shown in (200, 1):
+        monkeypatch.setattr("toft_day.tasks.TASKS", shown)
+        report = show(s, "tasks")
+        assert (report["day"], report["tasks"]["total"]) == ("2026-12-21", 2)
+        assert report["tasks"]["late"] == 0 and not report["tasks"]["due"][0]["late"]
 
 
 def test_the_rest_of_a_long_list_is_counted(s, monkeypatch):

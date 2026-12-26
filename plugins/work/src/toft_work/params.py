@@ -169,7 +169,8 @@ class ListParams(Params):
     due: str | None = field(
         default=None,
         metadata={
-            "help": "overdue, today, week (today to Sunday), none, a day, or days from..to "
+            "help": "late (its day has passed and it waits for nobody), overdue (one that waits "
+            "too), today, week (today to Sunday), none, a day, or days from..to "
             "(2026-12-01..2026-12-24; either end may be left out). Subtasks are listed too."
         },
     )
@@ -200,6 +201,14 @@ class ListParams(Params):
     )
     put_away: bool = field(
         default=False, metadata={"help": "Those that were archived too.", "internal": True}
+    )
+    today: str | None = field(
+        default=None,
+        metadata={
+            "help": "The day that is today (default: this computer's), of a call that began "
+            "before midnight.",
+            "internal": True,
+        },
     )
     limit: int = field(default=LISTED, metadata={"help": f"At most this many (default {LISTED})."})
 

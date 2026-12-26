@@ -25,6 +25,7 @@ from toft_work import clock
 from toft_work.base import WorkRead
 from toft_work.belonging import In, gather, initiatives_of
 from toft_work.catalog import CLOSED, PRIORITIES, STATUSES, ListedTask, TaskRow, Wanted
+from toft_work.lateness import OWN, TOLD, late, lateness, to_chase
 from toft_work.params import TASK, CountsParams, ListParams, NamesParams, TaskParams, invalid
 from toft_work.repeating import rule_of
 from toft_work.tasks import Tasks
@@ -41,7 +42,7 @@ LINE = {
     "title": str,
     "status": str,
     "due": str,
-    "late": bool,
+    **TOLD,
     "priority": str,
     "repeats": str,
     "waiting_for": str,
@@ -65,15 +66,15 @@ def words_of(row: TaskRow, today: date) -> str | None:
     return None if rule is None else rule.words
 
 
-def is_late(row: TaskRow, today: date) -> bool:
-    """Whether the task was due before today and is still to do."""
-    return row.due is not None and row.due < str(today) and not row.closed
-
-
 def due_days(text: str, today: date) -> dict[str, Any]:
-    """The `Wanted` fields for `--due`: overdue, today, week, none, a day or two days."""
+    """The `Wanted` fields for `--due`: late, overdue, today, week, none, a day or two days.
+
+    `overdue` is all that was due before today, whoever has it to do; `late` alone also says of
+    which statuses."""
     word = text.strip().casefold()
     match word:
+        case "late":
+            return late(today)
         case "overdue":
             return {"before": today - timedelta(days=1)}
         case "week":
@@ -147,9 +148,13 @@ class List(WorkRead):
 
     def on_handle(self, request: Request[ListParams]) -> Outcome:
         p, tasks, today = request.params, self.tasks, clock.today()
+        if p.today is not None:
+            today = parse_day(p.today, "today", today)
         check_limit(p.limit)
         in_tenant = refuse_no_level(tasks, p.level)
         statuses = LEFT if p.status is None else STATUSES if p.status == "all" else (p.status,)
+        days = due_days(p.due, today) if p.due is not None else {}
+        of_days = days.pop("statuses", statuses)
         parent = tasks.named(p.parent) if p.parent else None
         within = self.initiatives.named(p.initiative) if p.initiative else None
         only: set[str] | None = None if p.ids is None else {id_.strip() for id_ in p.ids}
@@ -163,11 +168,11 @@ class List(WorkRead):
         for id_ in only or ():
             its[tasks.is_personal(id_)].append(own_part(id_).upper())
         wanted = Wanted(
-            statuses=statuses,
+            statuses=tuple(status for status in statuses if status in of_days),
             priority=p.priority,
             subtasks=p.subtasks or not (p.due is p.title is p.initiative is p.ids is None),
             parent=parent.id if parent is not None else None,
-            **(due_days(p.due, today) if p.due is not None else {}),
+            **days,
             **(closed_days(p.closed, today) if p.closed is not None else {}),
         )
         report: dict[str, Any] = {"tasks": [], "total": 0, "lost": 0}  # `lost`: by artifacts
@@ -181,7 +186,7 @@ class List(WorkRead):
                     continue
                 wanted = replace(wanted, among=its[personal])
             try:
-                level_tasks(tasks, p, wanted, personal, report, warnings)
+                level_tasks(tasks, p, wanted, personal, today, report, warnings)
             except HandlerError as exc:
                 if not personal or p.level == "personal":
                     raise
@@ -210,6 +215,7 @@ def level_tasks(
     p: ListParams,
     wanted: Wanted,
     personal: bool,
+    today: date,
     report: dict[str, Any],
     warnings: list[Issue],
 ) -> None:
@@ -230,8 +236,7 @@ def level_tasks(
     ids = {one.row.id for one in found} | {one.row.parent_id for one in found}
     about = tasks.about([id_ for id_ in ids if id_ is not None], personal=personal)
     belong = initiatives_of(tasks.context, [one["id"] for one in about.values()])
-    today, level = clock.today(), tasks.level(personal)
-    read_only = tasks.read_only(personal)
+    level, read_only = tasks.level(personal), tasks.read_only(personal)
     lost = 0
     for one in found:
         if one.row.id not in about:
@@ -266,7 +271,7 @@ def line(
         "title": artifact["name"],
         "status": row.status,
         "due": row.due,
-        "late": is_late(row, today),
+        **lateness(row, today),
         "priority": row.priority,
         "repeats": words_of(row, today),
         "waiting_for": row.waiting_for,
@@ -320,7 +325,7 @@ class Show(WorkRead):
             "title": found.title,
             "status": row.status,
             "due": row.due,
-            "late": is_late(row, today),
+            **lateness(row, today),
             "priority": row.priority,
             "repeat": row.repeat,
             "repeats": words_of(row, today),
@@ -365,9 +370,11 @@ def coming(row: TaskRow, today: date) -> list[date]:
 
 
 class Counts(WorkRead):
-    """Count the level's tasks by status, and those late or due today.
+    """Count the level's tasks by status, and those that are late, due today or to chase.
 
-    A subtask is in no count: it is a part of its task."""
+    By status a subtask is in no count: it is a part of its task. With a day of its own it counts
+    among the late, those due today and those to chase, as `--due` lists it. A task that waits for
+    somebody is to chase from its day on, and neither late nor due today."""
 
     name = "work.counts"
     params_cls = CountsParams
@@ -376,19 +383,19 @@ class Counts(WorkRead):
         tasks, today, level = self.tasks, clock.today(), request.params.level
         personal = refuse_no_level(tasks, level) and level == "personal"
         catalog = tasks.catalog(personal=personal)
-        none = dict.fromkeys((*STATUSES, "late", "today"), 0)
+        none = dict.fromkeys((*STATUSES, "late", "today", "to_chase"), 0)
         if catalog is None:
             return Outcome(report=none)
         with catalog:
             every = Wanted(but=tasks.put_away(personal=personal))
-            left = replace(every, statuses=LEFT)
 
             def due(**days: Any) -> int:
-                return sum(catalog.count(replace(left, **days)).values())
+                return sum(catalog.count(replace(every, subtasks=True, **days)).values())
 
             report = catalog.count(every) | {
-                "late": due(**due_days("overdue", today)),
-                "today": due(after=today, before=today),
+                "late": due(**late(today)),
+                "today": due(statuses=OWN, after=today, before=today),
+                "to_chase": due(**to_chase(today)),
             }
         return Outcome(report=report)
 

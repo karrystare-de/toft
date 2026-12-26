@@ -147,7 +147,7 @@ describe('looks into more than names', () => {
     expect(heads(page)).toEqual(['Results', 'In the SQL of queries', 'Tasks', 'Tables with such a column'].map((name) => expect.stringContaining(name)))
     expect(names(page)).toEqual(['sales', 'rates', 'invoices', 'refunds', ...tasks.artifacts.map(({ name }) => name), ...columns.artifacts.map(({ name }) => name)])
     expect(page.all('.result').map((e) => e.querySelector('.snippet')?.textContent)).toContain('Line 1: SELECT 1')
-    expect(page.the('.result', 'Reply about').textContent).toContain('days late')
+    expect(page.the('.result', 'Reply about').textContent).toContain('to chase since Tue 1 Dec')
     expect(page.the('.result', 'personal:diary.days').textContent).toContain('id int64')
     expect(page.link('personal:diary.days').getAttribute('href')).toBe('/l/acme/lakes/personal%3Adiary.days')
     expect(said(page)).toContain('10 of 10 results')

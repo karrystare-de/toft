@@ -179,7 +179,7 @@ address for good, stop the console and delete `console.json`.
     the entry with the focus. Of a long day what is over is left out first, behind **Show more**.
   - `Alt`+`F` goes to the first task. On one, `Space` marks it done, `Alt`+`O` moves it to tomorrow and
     `Enter` opens it. **Chase** in front of a task: it waits for somebody, and the day to ask them has
-    come. It is counted as one to chase and never as late, here and in Tasks. Each change has an **Undo**.
+    come. It is never counted as late, on any page. Each change has an **Undo**.
   - *A task about a pipeline or a preset* shows how that ran last; `Alt`+`R` opens the form to run it.
     Once that run ended well, its notice asks whether the task is done, if it is still to do: `Alt`+`D`
     says yes.
@@ -233,15 +233,15 @@ address for good, stop the console and delete `console.json`.
     takes it out of the Inbox. **Unsorted** is a filter of Artifacts and of the search. Personal's
     captures are sorted at Personal. Global shows how many wait in each level.
 - **Tasks** (screen 6) starts with what is late or due today, beside what waits on others, sorted by the
-  day to ask for it again. Once that day has come, the task stands in Next too, as **Chase: WHO**. Under it
+  day to ask for it again. Once that day has come, the task stands in Next too, as **Chase: WHO**, and once
+  it has passed the task says since when it is **to chase**, wherever another says how late it is. Under it
   is every task, on a board with a column for each status, or in a list (`Alt`+`B`). Drag a card to
   change its status; by keyboard `Space` picks it up, the arrows move it, `Space` sets it down and
   `Esc` puts it back. A card set down on Waiting asks what it waits for. In the list, tick several
   tasks and give them one status, day or priority, and see what would change first. One that somebody
   changed since you ticked it is left as it is: the notice names it, and it stays ticked. **All late
-  to**, under Next, moves what is late to one day, but not what waits on others. A task that repeats
-  goes to its rule's first day from then on. What is closed shows for 7 days,
-  and longer when you ask. A page shows 2,000 tasks at most, what is to do first; then find one by
+  to**, under Next, moves what is late to one day. A task that repeats goes to its rule's first day
+  from then on. What is closed shows for 7 days, and longer when you ask. A page shows 2,000 tasks at most, what is to do first; then find one by
   its title in the terminal, as the page says.
   By keyboard, `Alt`+`F` goes to the first of what is late or due today. There `Space` marks a task done,
   **Tomorrow** (`Alt`+`O`) moves it and **Day…** (`Alt`+`G`) asks for another day. Each leaves an
@@ -440,8 +440,8 @@ address for good, stop the console and delete `console.json`.
   - **trends** of the last nine weeks or fifteen days (`Alt`+`Y`): runs, tasks, documents, lakes or hours
     (`Alt`+`K`), as bars on one scale for all levels, over the numbers that they are drawn from. `–` is
     before a level was made or after it was archived, `?` is what can't be read now, and `≥` a job time
-    without the jobs that were killed or still run: nobody knows how long they worked. A task is late when
-    Today says so, and a failed run counts also when it ran well later, which Today leaves out.
+    without the jobs that were killed or still run: nobody knows how long they worked. A failed run
+    counts also when it ran well later, which Today leaves out.
 
   What you picked is in the address. The numbers are those of `toft tenant overview`, and the tenants' part
   of the week that of `toft tenant week` ([tenants](../tenants/README.md)): each level counts its own,

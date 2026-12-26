@@ -191,3 +191,15 @@ def test_hours_are_in_the_trends_up_to_now(levels):
     hours = [(one["meeting_seconds"], one["block_seconds"]) for one in report["trends"]]
     assert sum(meetings for meetings, _ in hours) == 3600 and (3600, 7200) in hours
     assert report["levels"][0]["entries"] == 3
+
+
+def test_a_level_that_can_t_be_asked_at_all_is_said_and_not_free(levels):
+    """Its folder is away: nobody knows when its owner is busy, and the others are still told."""
+    enter("acme", {"day": day(1)})
+    enter("globex", {"day": day(2)})
+    folder = toft_home() / "tenants" / "globex"
+    folder.rename(folder.with_name("moved-away"))
+    done = week(levels)
+    assert done.report["unread"] == [{"level": "globex", "module": None, "code": "LEVEL_MISSING"}]
+    assert lines(done.report) == [f"acme {day(1)[8:]} 10:00-11:00"]
+    assert [issue.code for issue in done.warnings] == ["LEVEL_NOT_COUNTED"]

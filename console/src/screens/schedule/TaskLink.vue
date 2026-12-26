@@ -3,10 +3,10 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { openIn } from '../artifacts/address'
-import { dueText, isPersonals, type Task, titleOf } from '../tasks/tasks'
+import { dueWords, isPersonals, type Task, titleOf } from '../tasks/tasks'
 
 const props = defineProps<{ level: string; task: Task; today: string }>()
-const said = computed(() => [titleOf(props.task), 'a task', `due ${dueText(props.task, props.today)}`, ...(isPersonals(props.task) ? ['Personal’s'] : [])].join(', '))
+const said = computed(() => [titleOf(props.task), 'a task', dueWords(props.task, props.today), ...(isPersonals(props.task) ? ['Personal’s'] : [])].join(', '))
 </script>
 
 <template>

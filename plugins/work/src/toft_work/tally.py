@@ -9,6 +9,7 @@ from toft.core.ages import stamp
 from toft.core.ids import made_at
 from toft.dispatch import Daily, Held, Span, Tallied, Tally, TallyHandler
 from toft_work.catalog import CLOSED, WorkCatalog
+from toft_work.lateness import WAITS
 from toft_work.params import TASK
 
 
@@ -18,8 +19,8 @@ class TallyTasks(TallyHandler):
     What is open and late is told of each day as it ended. They are the tasks that Tasks counts:
     a subtask is a part of its task, and one that is archived is told nowhere.
 
-    Late is what Today says is late (`toft_day.tasks`): a subtask with a day of its own too, and no
-    task that waits for somebody, who is to be chased.
+    Late is what `toft_work.lateness` says: a subtask with a day of its own too, and no task that
+    waits for somebody. One that is closed was late until then.
 
     How a day gone by ended is worked out from what a task holds now: when it was made and when it
     was closed. One that was closed and opened again was open all along, one that waits now waited
@@ -53,7 +54,7 @@ class TallyTasks(TallyHandler):
             if row["parent_id"] is None:
                 opened[begins] += 1
                 opened[ends] -= 1
-            if row["due"] is None or row["status"] == "waiting":
+            if row["due"] is None or row["status"] == WAITS:
                 continue
             since = max(begins, after[row["due"]])
             if since < ends:

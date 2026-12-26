@@ -1009,7 +1009,7 @@ Promote copies something the owner wrote from a tenant to personal.
 For each tenant and for personal, side by side *(owner)*:
 - **Facts:** when it was created, when it was last active, its status (active or archived),
   storage used, and how many documents, tasks, projects, lake tables and runtimes it holds.
-- **Trends**, by day or week: runs, failed runs and job time; tasks done, open and overdue;
+- **Trends**, by day or week: runs, failed runs and job time; tasks done, open and late;
   documents created and changed; lake size and its growth; hours in meetings and in time
   blocks.
 - **The global schedule:** personal's entries in full and each tenant's entries as busy-only
@@ -1065,9 +1065,8 @@ How it is built *(call, ticket 96)*:
   however often it was saved: so weeks are not added up.
 - **A level is told from** the day it was made on, or from the first thing in it: one that was restored on
   another computer keeps its weeks.
-- **Late** is what Today says is late, so no screen has a third number: a subtask with a day of its own
-  too, and no task that waits for somebody, who is to be chased. **Failed** is another number than Today's:
-  every run that failed in that week, also one that ran well later. The page says so.
+- **Late** is what `work` says is late, as everywhere (see "Late and to chase"). **Failed** is another
+  number than Today's: every run that failed in that week, also one that ran well later. The page says so.
 - **What is worked out:** toft keeps no history of the tasks, so what was open and late on a day gone
   by comes from when each was made and closed, and the day it is due now. A lake's size comes from its
   tables' own versions: a dropped table is in none of the days, and a day before the oldest version
@@ -9794,9 +9793,16 @@ starts that time again *(owner, ticket 56)*.
   - **Titles may repeat.** A task is named by its id, by `@last`, or by its title where one task
     has it, or one of those still to do; else `TASK_AMBIGUOUS` lists the ids. Its title, tags and
     links are its artifact's; the rest is a row of `WorkCatalog`.
-  - **Days** are the owner's: today is the day at the computer, in its time zone. A task is late
-    from the day after it was due. Lists show what is to do first, by due date (none goes last)
-    and then priority; after it what is closed, the last closed first.
+  - **Days** are the owner's: today is the day at the computer, in its time zone. Lists show what is
+    to do first, by due date (none goes last) and then priority; after it what is closed, the last
+    closed first.
+  - **Late and to chase are one rule, in `work`** (`lateness.py`) *(call, 2026-12-27)*. A task is late
+    from the day after it was due while it is its owner's to do. One that waits for somebody is never
+    late, as somebody else has it: it is to chase, from its day on. A subtask with a day of its own can
+    be either. Every list and count of the server takes `late` and `to_chase` from there. A page says
+    them by the same rule and its own day, as midnight comes while it is open (`kindOf` in `tasks.ts`; a
+    test holds the two together). `work list --due late` lists what `work counts` counts as late; `--due
+    overdue` lists all whose day has passed, also those that wait.
   - **A repeating task that is set `done`** makes the next one in the same write, once however
     often it is set done. That one is due on the rule's first day after both the day this one was
     due and today, so what was left for three weeks comes back once. It takes along the title,
@@ -9847,8 +9853,7 @@ starts that time again *(owner, ticket 56)*.
   - **A repeating task that gets a day with others** goes to its rule's first day from then on, and
     the days passed over use a `COUNT` up, as when it is done late. When its rule ends before, it is
     left and told. Alone (`work.update`) it takes any day, and its rule stays.
-  - One that is done or dropped takes no day and no priority. **"All late to"** takes what was due
-    before today at this computer and is to do, but not what waits on others.
+  - One that is done or dropped takes no day and no priority. **"All late to"** takes what is late.
 - **An initiative** is a piece of work with a goal (a migration, a report series): a goal,
   status, dates and level. Its page gathers the tasks, documents, designs, projects, lake
   tables and runs linked to it. No milestones, timelines or risk registers in v1. "Project"
@@ -10203,8 +10208,8 @@ starts that time again *(owner, ticket 56)*.
   - **Looking makes nothing.** Today's log is made when its reader opens it, from its template and with
     the offer of what was left. The text of the log is edited on its own page alone, so no text has two
     editors; Today adds a line to it and ticks its plan.
-  - **A task that waits** stands here and in Next from the day it was given, as "Chase: the DBA team". It
-    is one to chase and never late, as somebody else has it; the line under the title counts both.
+  - **A task that waits** stands here and in Next from the day it was given, as "Chase: the DBA team". The
+    line under the title counts those to chase beside the late.
     The card of what waits is sorted by that day.
   - **A tick in the plan** marks the task that the line links to done, in one change with one Undo: both,
     or neither. What the Undo needs is kept first: when it can't be, nothing is ticked. When the task

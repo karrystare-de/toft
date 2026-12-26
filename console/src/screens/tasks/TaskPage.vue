@@ -150,7 +150,7 @@ const facts = computed(() => {
           <h1 v-else>{{ title }}</h1>
           <span class="pill is-quiet">{{ task.part_of ? 'subtask' : 'task' }}</span>
           <TaskPill :status="task.status" />
-          <DuePill v-if="kindOf(task, today) === 'late'" :task="task" :today="today" />
+          <DuePill v-if="['late', 'chase'].includes(kindOf(task, today))" :task="task" :today="today" />
         </div>
         <KeyButton act="finish" look="main" :unavailable="fixed ?? making" @press="finish">{{ over ? 'Open it again' : 'Mark done' }}</KeyButton>
         <KeyButton v-if="!renaming" ref="renameButton" act="rename" :unavailable="fixed" @press="renaming = true">Rename</KeyButton>
