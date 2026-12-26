@@ -382,6 +382,11 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   that can is not: its notice has Undo. No box takes a yes for half a second after what it asks can be
   read (`moment.ts`): `ConfirmBox`, and a `FormBox` that nothing was typed in. `DryRunBox` answers by
   itself only the one sentence that its operation asks and its own words say.
+- **The second of two quick presses is for the box that the first one closed.** Quick capture stands
+  over anything and closes by Ctrl+Enter, so what was under it has the focus when that comes again: a
+  form that is half filled in, a query. An Enter there sends, runs and answers nothing until it was let
+  go and half a second has passed, nor does the second click of a double click (`useSecond` in
+  `moment.ts`). Another box that closes by the key that sends what is in it, over a page, calls it too.
 - **Undo.** Every change gives its whole answer to `takenBack`, also one that nothing takes back:
 
   ```ts

@@ -4,12 +4,14 @@
 import { computed, onMounted, ref, useTemplateRef } from 'vue'
 import FormBox from '../../components/FormBox.vue'
 import { labelOf, levelNamed } from '../../levels'
+import { useSecond } from '../../moment'
 import { visible } from '../../text'
 import { toneOf } from '../../tones'
 import CaptureForm from './CaptureForm.vue'
 import { capturing, type Capturing } from './capturing'
 
 const props = defineProps<{ to: Capturing }>()
+useSecond()
 const label = computed(() => visible(labelOf(props.to.level)))
 const isLog = ref(false)
 const form = useTemplateRef('form')
