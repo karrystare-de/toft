@@ -166,6 +166,7 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`:
 The global view shows every level side by side, and only counts, dates and lengths of time may leave a
 tenant for it. So a module that keeps records tells how much, by an operation made for that alone: a
 `TallyHandler`, which is hidden, child-only and not recorded, only reads, and answers with a `Tally`.
+A new plugin `notes`, once `Held.NOTES` and `Daily.WRITTEN` stand in `tally.py`:
 
 ```python
 class TallyNotes(TallyHandler):
@@ -177,13 +178,25 @@ class TallyNotes(TallyHandler):
     def tally(self, span: Span, *, sizes: bool) -> Tally:
         rows = ...  # from the module's own catalog
         return Tally(
-            {Held.DOCUMENTS: len(rows)}, {Daily.CREATED: span.counted(r["made_at"] for r in rows)}
+            {Held.NOTES: len(rows)}, {Daily.WRITTEN: span.counted(r["made_at"] for r in rows)}
         )
+
+
+MODULE = ModuleSpec(
+    "notes",
+    NotesConfig,
+    (TallyNotes, ...),
+    tally=Tallied("notes.tally", (Held.NOTES,), (Daily.WRITTEN,)),
+)
 ```
 
 - **What it may tell stands in `tally.py`:** `Held` is what a level holds now, `Daily` what is told of each
-  day. The module's `Tallied` says which of them are its own; each has one module that tells it. A new
-  number is a new name there.
+  day. The module's `Tallied` says which of them are its own; each has one module that tells it, and a
+  second is refused (`INVALID_TALLY`: documents and what is created are docs').
+- **A new number** is a new name there, and has a place on the page: of `Held`, a name in `Kind`
+  (`console/src/screens/global/shapes.ts`) and its words in `PARTS` (`words.ts`); of `Daily`, a name in
+  `Counted` (`shapes.ts`) and a row in `MEASURES` (`trends.ts`). `console/tests/global.test.ts` fails for one
+  that has none, once `console/tests/answers.json` is written again. The tenants README says what it counts.
 - `Span` is the days that are asked for, by this computer's clock: `counted` puts a catalog's times on
   their days, `seconds` a stretch of time (past midnight it falls on both), `day_of` one time.
 - A level that has nothing yet has 0 of it. A day that can't be known is `None` in its list, never 0.
@@ -195,7 +208,8 @@ class TallyNotes(TallyHandler):
   until, whole days, and how many more there may be whose time nobody can say. Not what any of it is.
 
 The tenants module asks for them (`tenant.overview`, `tenant.week`):
-`context.tally_level(level, since=, until=, sizes=)`, or with `busy=True` for the second question, goes through the gateway to that level and gets the answer of every module there that has a `tally`, and
+`context.tally_level(level, since=, until=, sizes=)`, or with `busy=True` for the second question, goes
+through the gateway to that level and gets the answer of every module there that has a `tally`, and
 nothing else can be asked this way. The level's catalogs are opened to be read alone, no run is recorded
 there, and one that is being restored is said to be (`LEVEL_BEING_RESTORED`) without a wait. Any other
 module is `GATEWAY_OWNED`, and in a tenant's session it is `LEVEL_OUT_OF_REACH`.

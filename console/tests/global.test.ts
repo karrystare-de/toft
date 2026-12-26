@@ -1,7 +1,10 @@
 // Screen 34: every level side by side, in numbers alone.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Held, Numbers, Stretch } from '../src/screens/global/shapes'
+import { MEASURES } from '../src/screens/global/trends'
+import { holds } from '../src/screens/global/words'
 import { monday, monthDay, plus } from '../src/days'
+import { REAL } from './answers'
 import { type Answers, close, later, level, open, refused, settled, type ShownPage, START } from './page'
 
 afterEach(close)
@@ -92,6 +95,17 @@ const heads = (page: ShownPage) => page.all('.every-trends thead th').map(said)
 const card = (page: ShownPage) => page.the('.every-storage', '')
 
 describe('Global', () => {
+  it('has a place for every number that the server tells of a level', () => {
+    const { levels, trends } = REAL.global.acme
+    const facts = ['bytes', 'lake_bytes', 'unread_folders', 'open_tasks'] // in "Storage used" and in "Tasks"
+    const kinds = levels.flatMap((told) => Object.entries(told)).filter(([name, n]) => typeof n === 'number' && !facts.includes(name)).map(([name]) => name)
+    expect(kinds.length).toBeGreaterThan(9)
+    const none = Object.fromEntries(kinds.map((name) => [name, 0]))
+    const only = (kind: string): Numbers => ({ ...REAL.global.acme, unread: [], levels: levels.map((told) => ({ ...told, ...none, size: null, [kind]: 7 })) })
+    expect(kinds.filter((kind) => !holds(only(kind), 'acme').includes('7 '))).toEqual([])
+    const shown = ['level', 'by', 'begins', ...MEASURES.flatMap(({ rows }) => rows.flatMap(({ of, lacks }) => [of, lacks]))]
+    expect(Object.keys(trends[0] ?? {}).filter((name) => !shown.includes(name))).toEqual([])
+  })
   it('says of a level that can’t be read what is wrong once, and folds what more than three say', async () => {
     const of = world()
     const about = (level: string, code: string) => ({ code: 'LEVEL_NOT_COUNTED', message: `not all of ${level} could be read (${code})`, hint: `toft --tenant ${level} doctor` })

@@ -43,8 +43,9 @@ class OverviewParams(Params):
     sizes: bool = field(
         default=False,
         metadata={
-            "help": "Tell too what the files take and how much the lakes grew: it reads every "
-            "folder, which takes longer the more a level holds."
+            "help": "Tell too what the files take (without the `unread_folders`, which could not "
+            "be read) and how much the lakes grew: it reads every folder, which takes longer the "
+            "more a level holds."
         },
     )
 
