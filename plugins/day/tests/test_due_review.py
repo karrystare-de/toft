@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from toft.contracts import Status
+from toft.contracts import Issue, Status
 from toft.testing import inline_session, tenant_command
+from toft_day.asked import Asked
 
 from .conftest import MODULES, damage, new, ok, refused, runs, show
 from .test_week import LAST, THIS, at, capture, set_status
@@ -34,6 +35,21 @@ def test_last_weeks_waits_until_it_is_finished(s):
     assert report["left"] == 0 and f"toft day week-finish {LAST}" in report["hint"]
     finish(s, "last")
     assert due(s) == (None, None)
+
+
+def test_nothing_is_left_only_when_all_was_read(s, clock, monkeypatch):
+    at(clock, "2026-12-25T09:00")
+    read = Asked.read
+
+    def leaves_out(self, asked, **params):
+        if asked == "inbox.list":
+            self.lacks(Issue("LEFT_OUT", "2 of them are left out"))
+        return read(self, asked, **params)
+
+    monkeypatch.setattr(Asked, "read", leaves_out)
+    report = s.dispatch("day.show", parts=["review"]).report
+    assert report["not_whole"] == ["review"] and report["review"]["left"] == 0
+    assert report["review"]["hint"].startswith("There may be more")
 
 
 def test_of_a_level_that_held_nothing_then_none_waits(s):

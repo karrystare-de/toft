@@ -98,8 +98,8 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   A week's Done is that week's, and its Next is until the end of next week. It is of the level's own tasks
   alone: Personal's never go out with a tenant's. A subtask goes with its task when both stand under the
   same head. `toft today update`, and `toft day week last --parts update`, give the lines of each head.
-- **Which review waits** (`review`). From Monday it is last week's, until that is finished; one of a week
-  before which the level held nothing is none. This week's waits from Friday, or as soon as notes are
+- **Which review waits** (`review`). From Monday it is last week's, until that is finished; none, when
+  the level held nothing before this week. This week's waits from Friday, or as soon as notes are
   typed for it. Finishing this week's ends both, as all that is open was decided then.
 - **The weekly review**, in a terminal as on the console's screen 5:
 
@@ -154,8 +154,8 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   tick made. It goes with a backup, and after a restore the weeks that it knew are finished and can't be
   undone. Without it, failures show again that you have seen and no week is finished; the reviews are
   among the documents all the same.
-- **Another part of the day** is one line in `PARTS` (`show.py`; in `NAMED`, when only who names it gets it): its name, and a function that reads what
-  another module has by child dispatch (`Asked.read`, which leaves no run) and gives a report, with lists
+- **Another part of the day** is one line in `PARTS` (`show.py`), or in `NAMED` when it is only for who
+  asks for it by name. The line has its name, and a function that reads what another module has by child dispatch (`Asked.read`, which leaves no run) and gives a report, with lists
   of records for what a terminal prints as tables and a `hint` when there is none. It needs no care for
   failures or for a missing plugin: `day.show` has that. `Asked.wide` asks for all that a page needs of a
   line. On the page, all in `console/src/screens/today/`, it is: its shape in `Parts` (`shapes.ts`), how

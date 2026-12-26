@@ -1110,6 +1110,13 @@ describe('the weekly review that waits', () => {
     expect(said(other, 'Last week’s review')).toContain('Week 51 is not finished: nothing is left to plan or drop.')
     expect(said(other, 'Last week’s review')).toContain('Finish it')
   })
+  it('doesn’t say that nothing is left when not all could be read', async () => {
+    day.review = { ...day.review, review: { week: '2026-W52', over: false, left: 0 }, not_whole: ['review'] }
+    const page = await show()
+    expect(said(page, 'This week’s review')).toContain('Not all of it could be read: there may be more.')
+    expect(said(page, 'This week’s review')).toContain('Week 52 is not finished.')
+    expect(said(page, 'This week’s review')).not.toMatch(/nothing is left|Finish it/)
+  })
   it('has no card while none waits, nor in a level that takes no changes, and is never told as none when it can’t be read', async () => {
     const cards = (page: ShownPage) => page.all('section.day-card h2').map((one) => one.textContent).filter((title) => title?.includes('eview'))
     day = copy(EMPTY)
@@ -1187,6 +1194,13 @@ describe('what is told to others', () => {
     const page = await show({ [`${AT}/today/update`]: { ...UPDATE, not_whole: ['update'], warnings: [issue] } })
     expect((await ask(page)).textContent).toContain('1 task(s) are left out')
     expect(told(page).textContent).toContain('Not all of it could be read: there may be more.')
+    close()
+    const nothing = { ...UPDATE.update, waiting: [], next: [] }
+    const none = await show({ [`${AT}/today/update`]: { ...UPDATE, update: nothing, not_whole: ['update'], warnings: [issue] } })
+    expect((await ask(none)).textContent).not.toContain('Nothing got done')
+    close()
+    const clear = await show({ [`${AT}/today/update`]: { ...UPDATE, update: nothing } })
+    expect((await ask(clear)).textContent).toContain('Nothing got done since Mon 21 Dec')
     close()
     const other = await show({ [`${AT}/today/update`]: gone() })
     expect((await ask(other)).textContent).toContain('its catalog can’t be read')

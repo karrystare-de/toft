@@ -56,7 +56,7 @@ async function copy(): Promise<void> {
       <WarningList :warnings="warnings" />
       <p v-if="told.not_whole" class="day-old small">Not all of it could be read: there may be more.</p>
       <p v-if="heads.length" class="muted small">What got done {{ days.done }}, and what is due {{ days.next }}. Untick what they need not know.</p>
-      <p v-else class="muted">Nothing got done {{ days.done }}, and nothing is in progress, waits for somebody or is due {{ days.next }}.</p>
+      <p v-else-if="!told.not_whole" class="muted">Nothing got done {{ days.done }}, and nothing is in progress, waits for somebody or is due {{ days.next }}.</p>
       <div v-for="{ key, title, lines } in heads" :key="key" class="choices" role="group" :aria-label="title">
         <div class="choices-name">{{ title }}</div>
         <label v-for="{ id, title: said } in lines" :key="id" class="choice ticked">

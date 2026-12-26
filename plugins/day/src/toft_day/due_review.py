@@ -24,7 +24,7 @@ def review(asked: Asked) -> Report:
         "week": week.name,
         "over": asked.day > week.sunday,
         "left": left,
-        "hint": decide if left else f"Finish it: toft day week-finish {week.name}",
+        "hint": decide if left else asked.none(f"Finish it: toft day week-finish {week.name}"),
     }
 
 
