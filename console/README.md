@@ -21,7 +21,7 @@ CI builds the page again and fails when it is not what is committed.
 
 | Path | What it has |
 | --- | --- |
-| `src/screens.ts` | Every screen, in the navigation's order: its number, name, address and pages, and what it shows in Global (`across`). |
+| `src/screens.ts` | Every screen, in the navigation's order: its number, name, address and pages, the letters that open it after G (`go`, the one place for them), the other words that find it (`also`), and what it shows in Global (`across`). |
 | `src/screens/<name>/` | A screen's pages, and what only they use. |
 | `src/shell/` | What is around every page: the navigation, the header, Ctrl+K, the tabs, the page beside, Global. |
 | `src/tabs.ts` | The pages that are open, by level: in the page's memory only. The page beside has a router of its own (`shell/SidePane.vue`), so a page asks `useRoute` and `useRouter`, never `window.location`. |
@@ -67,7 +67,10 @@ CI builds the page again and fails when it is not what is committed.
 | `src/filters.ts` | `useFilters(picked, typed)`: a list screen's filters. Those picked from a list are in the address; those typed are in none (`looking.ts`), and `typing` waits for a pause. |
 | `src/looking.ts` | What is typed on a page to look for something: never in an address, but in the state of the page's step in the browser's history. `lookingFor(pageIn(level, 'search'), text)` and `filteredBy` lead to a page with it; `placeOf` is where a page is, with it, for a tab and the page beside. `tests/everykey.test.ts` types in every field of every screen, and looks for it in the addresses. |
 | `src/list.ts` | `useList`: the rows of a list screen, the newest asked again and again, older ones a page at a time. Never a gap, nor a row of other filters. For a list that is newest first. `useSortedList`: one its reader sorts, which asks again for all it shows (`own`: the page shows its failure itself; `now` asks at once). |
-| `src/goto.ts` | The screens, and the levels, by part of their name. |
+| `src/goto.ts` | The screens, and the levels, by part of their name: `screensLike` says which come first. `screenIn(level, screen)`: a screen's address. |
+| `src/shell/going.ts`, `GoTo.vue`, `GoList.vue` | G and a letter: what waits, what it opens, and the list, which F1 shows too. The keys themselves are heard in `src/keys.ts` (`hearNext`), as all are. |
+| `src/screens/artifacts/address.ts` | Where an artifact opens, by its type: `openIn(level, it)`, and `endOf` for the other end of a link. The one table for all links, so none is built from a type by hand. Give it the `status` and `kind` that the server says: one that is archived opens on its artifact page, and a design on its own. A new type gets its line in `PAGES`, or in `NO_PAGE` with why; `tests/opens.test.ts` goes through the types of the server. |
+| `src/unsent.ts` | `useUnsent(name)`: a line that is typed and not sent yet, there again for who comes back to the page. In the page's memory only. |
 | `src/picker.ts`, `src/marks.ts` | One of a list that the arrows pick from a text field; the words that were looked for, marked as text. |
 | `src/visits.ts` | `useKept`: what the browser's back and forward give a page at once, so the reader's place in it holds. A value that no filter in the address changes is given with `always`, or going back after a change of filters loses it. A list's rows are kept by `useList`. |
 | `src/title.ts` | `useTitle`: the page's name, once it is known, for the browser's title and its tab. |
@@ -210,8 +213,10 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   again), `Ctrl+Z` (undo), `Alt+D` and `Alt+H` (a notice), `F1` (the sheet of keys). `?` opens that sheet
   too, and `Alt+Z` undoes too, which the sheet says and no button: it switches a Vietnamese keyboard. While there are
   tabs it has `Alt+PgUp`, `Alt+PgDn` and `Alt+End` too, and `Alt+V` with a page beside. A letter alone is
-  `F`, which follows a log, and those of a menu that is open. It does nothing while a field is typed
-  in.
+  `G`, which waits for the letters of a screen (`go` in `src/screens.ts`), `F`, which follows a log, and
+  those of a menu that is open. It does nothing in a field, an editor or the rows of a result (`isKept` in
+  `src/keys.ts`), and G does nothing either while there is something that Esc closes: a new part of a page
+  that takes letters needs `role="grid"` or a field in it, or its own keys (`useOwnKeys`).
   A key for two things in one view is an error the page shows, and `tests/everykey.test.ts` opens
   every address to find one, and any other letter alone. A form's keys, such as its Enter and Esc,
   are its own (`useOwnKeys()`), and a dialog over the page takes them all (`useOwnKeys(true)`;

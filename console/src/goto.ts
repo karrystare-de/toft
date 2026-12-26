@@ -45,7 +45,7 @@ export function screensLike(typed: string, level: string | null): { first: Way[]
     const other = by && screen.also?.includes(by) ? ` (${by})` : ''
     const way = {
       key: `screen ${to}`, label: marked(`Go to ${label}${other}`, words), to,
-      hint: isBuilt(screen) || screen === GLOBAL ? [`screen ${screen.number}`, tab || !screen.go ? '' : `G ${screen.go}`].filter(Boolean).join(' · ') : 'not built yet',
+      hint: isBuilt(screen) ? [`screen ${screen.number}`, tab || !screen.go ? '' : `G ${screen.go}`].filter(Boolean).join(' · ') : 'not built yet',
     }
     if (text && isBuilt(screen) && (by || name.startsWith(text))) first.push({ way, far: by === text ? 0 : by ? 2000 + (screen.number ?? 0) : (tab ? 1000 : 0) + name.replace(/ .*/, '').length })
     else if (by || words.every((word) => name.includes(word))) others.push(way)

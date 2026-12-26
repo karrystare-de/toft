@@ -59,6 +59,14 @@ time to close them: they show as open until they expire, or until **Finish now**
   Before you type it has the level's pinned views and artifacts and those opened last. The arrows
   move, `Enter` opens, `Ctrl`+`Enter` opens in a tab, `Alt`+`Enter` beside the page, `Esc` closes.
   Start with `>` for operations only. In Global it says how many match in each level, never which.
+  - *A screen comes first* when what you type begins its name, its number, one of its tabs or another
+    word for it: `que` and `Enter` opens Queries, and so do `21` and `sql`; `password` is Vault, `log` is
+    Runs and jobs, `trash` the trash. One that is not built yet is found, but not first.
+  - *Everything opens on the screen it belongs to*, here, from a link in a document and from what a run
+    touched: a query in Queries, a preset in Presets, a scope with its files, a project, a runtime, a
+    profile. One that is archived opens on its artifact page, which says so, as another may have its
+    name by now. Personal's opens in the tenant, read-only; its projects, runtimes and profiles open in
+    Personal, and the line says so before you press `Enter`.
 - **Search and commands** (screen 4) is the same on a page of its own, with filters. It shows the
   best 200 matches, and its filters count those. What you type to look for something is in
   no address, here and on every other screen, as it may be words of a text that is yours alone. It
@@ -671,6 +679,10 @@ time to close them: they show as open until they expire, or until **Finish now**
     the filter, `Alt`+`X` clears the filters, `Alt`+`M` shows more, `Alt`+`N` makes a new one, `Alt`+`E`
     edits and `Alt`+`U` is **More**. `Alt`+`1`…`9` picks a level by its number, `Alt`+`0` Global, and
     `Alt`+`←` and `Alt`+`→` go back and forward.
+  - `G`, then a letter, goes to a screen: `G` `Q` is Queries, `G` `D` `L` the design library. The menu shows
+    the letters, and a list of them opens when you wait a third of a second. `Esc`, a click or a letter of
+    no screen ends it. In a field, a text, the rows of a result or an open box `G` is a letter like any
+    other. What you typed and did not send stays for when you come back.
   - `Del` asks first or leaves an **Undo**. It takes what the page is about, and only while nothing or that
     thing's own title and buttons have the focus: in a list, a card, a panel or a text it does nothing, so
     it never takes the whole for a part. F1 says there that it waits. The yes to a question is
