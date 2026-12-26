@@ -70,7 +70,8 @@ export interface Screen {
   /** The letters after G that open it, `Q` or `D L`, as the design's table has them ("One set of
    * keys"): the menu, F1 and Ctrl+K say them from here. */
   go?: string
-  /** Other words that Ctrl+K finds it by. The name of a tab of it is one without this. */
+  /** Other words that Ctrl+K finds it by, the first of which says why its letter is that one when its
+   * name has it nowhere. The name of a tab of it is one without this. */
   also?: readonly string[]
   /** What it is for, in a sentence. */
   about: string
@@ -111,6 +112,7 @@ const SEARCH: Screen = {
   label: 'Search and commands',
   path: 'search',
   go: 'F',
+  also: ['find'],
   about: 'Open any artifact or operation by part of its name.',
   pages: [{ path: 'search', view: SearchPage, title: 'Search and commands' }],
   across: SearchAcross,
@@ -392,7 +394,7 @@ export const GROUPS: Group[] = [
       LIBRARY,
       GRAPH,
       later(14, 'Templates', 'templates', 'M', 'What a new document of each kind starts from.'),
-      later(15, 'Review queue', 'review-queue', 'X', 'Documents to sort, finish or read again.'),
+      { ...later(15, 'Review queue', 'review-queue', 'X', 'Documents to sort, finish or read again.'), also: ['cross them off'] },
     ],
   },
   {

@@ -1,0 +1,351 @@
+// G, then the letter of a screen. What must never happen is that a letter somebody types into a field,
+// an editor, rows or a box takes them to another screen, or that a jump loses what was typed.
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { keysNow } from '../src/keys'
+import { going } from '../src/shell/going'
+import { SCREENS } from '../src/screens'
+import { addresses, SAMPLES } from './addresses'
+import { later, open, settled, type ShownPage, START } from './page'
+import { FURTHER, leave, type State } from './states'
+
+afterEach(leave)
+const RUNS = '/l/acme/runs'
+const at = () => location.pathname
+const PANEL = '.go-panel'
+/** One key as a keyboard sends it; whether the page took it. */
+async function key(name: string, { on = document.activeElement ?? document.body, ...more }: KeyboardEventInit & { on?: Element } = {}): Promise<boolean> {
+  const code = /^[a-z]$/i.test(name) ? `Key${name.toUpperCase()}` : /^\d$/.test(name) ? `Digit${name}` : name
+  const event = new KeyboardEvent('keydown', { key: name, code, bubbles: true, cancelable: true, composed: true, ...more })
+  on.dispatchEvent(event)
+  await settled()
+  return event.defaultPrevented
+}
+const keys = async (...all: string[]) => { for (const one of all) await key(one) }
+/** Where the focus can be typed in: its own tree too, as an editor's text is. */
+const fields = (page: ShownPage): HTMLElement[] => [document.body, ...page.all('*')].flatMap((one) => (one.shadowRoot ? [...one.shadowRoot.querySelectorAll<HTMLElement>('*')] : [one]))
+  .filter((one) => one.matches('textarea, select, input:not([type=radio], [type=checkbox])') || one.getAttribute('contenteditable') === 'true' || one.getAttribute('role') === 'grid')
+
+describe('G and a letter', () => {
+  it.each(SCREENS.flatMap(({ go, path, label }) => (go ? [[go, label, path === 'global' ? '/global' : `/l/acme/${path}`] as const] : [])))('%s opens %s', async (go, _label, address) => {
+    const page = await open(path(address))
+    await keys('g', ...go.toLowerCase().split(' '))
+    expect(at()).toBe(address)
+    expect(page.all('main')).toContain(document.activeElement?.closest('main'))
+    expect(going.value).toBeNull()
+  })
+  /** A page that is not the one that the letter opens. */
+  const path = (address: string) => (address === RUNS ? '/l/acme/artifacts' : RUNS)
+
+  it('opens the page that says a screen is not built yet, as the menu does', async () => {
+    const page = await open(RUNS)
+    await keys('g', 'c')
+    expect(page.the('main', '').textContent).toContain('This screen is not built yet.')
+  })
+  it('goes to the level’s screen from any page of it, and in Global to what Global shows of it', async () => {
+    await open('/l/borealis/artifacts')
+    await keys('g', 'q')
+    expect(at()).toBe('/l/borealis/queries')
+    await keys('g', '0')
+    expect(at()).toBe('/global')
+    await keys('g', 'q')
+    expect(at()).toBe('/global/queries')
+  })
+  it('changes the side that has the focus, as Ctrl+K does', async () => {
+    const page = await open(RUNS)
+    await page.press('Alt+J')
+    const side = page.the('.beside-page', '')
+    side.focus()
+    await keys('g', 'q')
+    expect(at()).toBe(RUNS)
+    expect(page.the('.beside-page', 'Queries')).toBeTruthy()
+    page.the('main', '').focus()
+    await keys('g', 'a')
+    expect(at()).toBe('/l/acme/artifacts')
+    expect(page.the('.beside-page', 'Queries')).toBeTruthy()
+  })
+  it('leaves the focus to a page that takes it, and puts it at the start of any other', async () => {
+    const page = await open(RUNS)
+    page.link('Artifacts').focus() // in the menu
+    await keys('g', 'f')
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Search everything')
+    leave()
+    const other = await open(RUNS)
+    other.link('Artifacts').focus()
+    await keys('g', 'q')
+    expect(document.activeElement?.id).toBe('main')
+  })
+  it('does nothing without a letter: Esc, a click, another window, another page and a letter of no screen end it', async () => {
+    const page = await open(RUNS)
+    const ends: [string, () => unknown][] = [
+      ['Esc', () => key('Escape')],
+      ['a click', () => document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))],
+      ['another window', () => window.dispatchEvent(new Event('blur'))],
+      ['a letter of no screen', () => key('z')],
+      ['a number of no screen', () => key('7')],
+      ['a second letter of no screen', () => keys('d', 'z')],
+      ['a space', () => key(' ', { code: 'Space' })],
+      ['a field that takes the focus', () => page.all('main input[type=search]')[0]?.focus()],
+    ]
+    for (const [name, end] of ends) {
+      ;(document.activeElement as HTMLElement).blur()
+      expect(await key('g'), name).toBe(true)
+      expect(going.value, name).toBe('')
+      await end()
+      await settled()
+      expect(going.value, name).toBeNull()
+      ;(document.activeElement as HTMLElement).blur()
+      await key('q') // a letter by itself
+      expect(at(), name).toBe(RUNS)
+    }
+    await keys('g')
+    await page.click(page.link('Artifacts'))
+    expect(going.value).toBeNull()
+  })
+  it('waits as long as it takes, and through a Shift that is let go of', async () => {
+    await open(RUNS)
+    await keys('g')
+    await later(60_000)
+    await key('Shift', { shiftKey: true })
+    expect(going.value).toBe('')
+    await key('Q', { shiftKey: true })
+    expect(at()).toBe('/l/acme/queries')
+  })
+  it('lets a key that is no letter do what it does: Ctrl+K, F1, Enter', async () => {
+    const page = await open(RUNS)
+    await keys('g')
+    await page.press('Ctrl+K')
+    expect(page.all('dialog.palette')).toHaveLength(1)
+    await page.press('Escape')
+    await keys('g')
+    await page.press('F1')
+    expect(page.all('.key-sheet')).toHaveLength(1)
+    await page.press('F1')
+    await keys('g')
+    expect(await key('Enter', { on: page.link('Open sessions') })).toBe(false) // the link's own
+    expect(going.value).toBeNull()
+    await keys('g')
+    await page.press('Alt+2')
+    expect([at(), going.value]).toEqual([RUNS, null])
+  })
+  it('hears one G of a key that is held down, and nothing of a letter that still is as the page has come', async () => {
+    const page = await open(RUNS)
+    await key('g')
+    for (let i = 0; i < 5; i += 1) expect(await key('g', { repeat: true })).toBe(true)
+    expect([at(), going.value]).toEqual([RUNS, ''])
+    await key('f')
+    const field = document.activeElement as HTMLInputElement
+    expect(field.getAttribute('aria-label')).toBe('Search everything')
+    expect(await key('f', { repeat: true })).toBe(true) // or the field would fill with it
+    expect(await key('f')).toBe(false)
+    expect(await key('f', { repeat: true })).toBe(false)
+    expect(page.all('main')).toContain(field.closest('main'))
+  })
+  it('goes by what is typed, wherever the key is, and by its place where another alphabet is typed', async () => {
+    await open(RUNS)
+    expect(await key('i', { code: 'KeyG' })).toBe(false) // Dvorak has an i there
+    await key('g', { code: 'KeyU' })
+    await key('q', { code: 'KeyX' })
+    expect(at()).toBe('/l/acme/queries')
+    await key('п', { code: 'KeyG' })
+    await key('к', { code: 'KeyR' })
+    expect(at()).toBe(RUNS)
+    await key('G') // Caps Lock
+    await key('Q')
+    expect(at()).toBe('/l/acme/queries')
+    await key('g')
+    expect(await key('Process', { code: 'KeyR', isComposing: true })).toBe(false)
+    expect([at(), going.value]).toEqual(['/l/acme/queries', null])
+  })
+  it('is not Ctrl+G, Alt+G, AltGr+G or Shift+G', async () => {
+    await open(RUNS)
+    for (const more of [{ ctrlKey: true }, { altKey: true }, { ctrlKey: true, altKey: true }, { metaKey: true }, { shiftKey: true }]) await key('g', more)
+    expect(going.value).toBeNull()
+  })
+  it('never meets the page’s own F: G then F is Search, on a run whose log F follows', async () => {
+    const run = FURTHER.find(({ name }) => name === 'a run that goes on, and its log scrolled up') as State
+    const page = await there(run)
+    const follows = () => page.all('button').find((one) => one.textContent?.includes('Follow'))?.getAttribute('aria-pressed')
+    const before = follows()
+    expect(before).toBeTruthy()
+    await keys('g', 'd', 'f') // no screen
+    expect([at(), follows()]).toEqual(['/l/acme/runs/A', before])
+    await keys('g', 'f')
+    expect(at()).toBe('/l/acme/search')
+  })
+})
+
+async function there({ address, answers, typed, go }: State): Promise<ShownPage> {
+  const page = await open(address, typeof answers === 'function' ? answers() : answers, typed)
+  await vi.dynamicImportSettled()
+  await settled()
+  await go(page)
+  await later(500)
+  return page
+}
+
+describe('a letter that is typed stays where it is typed', () => {
+  it.each([...addresses.map((one) => ({ ...one, name: one.address, go: () => undefined })), ...FURTHER])('in each field, editor and rows of $name', async (state) => {
+    const page = await there(state)
+    const was = location.href
+    for (const field of fields(page)) {
+      field.focus()
+      const name = `${field.tagName} ${field.className} ${field.getAttribute('aria-label')}`
+      expect(await key('g', { on: field }), name).toBe(false)
+      expect(await key('q', { on: field }), name).toBe(false)
+      expect([location.href, going.value], name).toEqual([was, null])
+    }
+    // and nowhere while Esc closes something: a question, a box, an open menu, a form in the page
+    ;(document.activeElement as HTMLElement).blur()
+    const esc = keysNow().flatMap(({ lines }) => lines).some((line) => line.keys.split(' | ').includes('Escape'))
+    await key('g')
+    expect(going.value === null, state.name).toBe(esc)
+  })
+  it('also after a G that was pressed before the field had the focus', async () => {
+    const page = await open(RUNS)
+    await key('g')
+    const field = page.all('main input[type=search]')[0] as HTMLInputElement
+    expect(await key('q', { on: field })).toBe(false) // the focus came without a word
+    expect([at(), going.value]).toEqual([RUNS, null])
+  })
+  it('and a menu’s letters are its own', async () => {
+    const page = await open('/l/acme/projects/scn-extract', SAMPLES['projects/:name']?.answers)
+    await page.press('Alt+U')
+    expect(await key('g')).toBe(false)
+    expect(going.value).toBeNull()
+    await page.press('Escape')
+    await key('g')
+    expect(going.value).toBe('')
+  })
+})
+
+describe('a jump loses nothing that was typed', () => {
+  const ID = SAMPLES['design/:id']?.at ?? ''
+  it.each([
+    ['a subtask’s line', SAMPLES['tasks/:id'], 'Add a subtask'], ['an initiative’s next task', SAMPLES['initiatives/:id'], 'Add a task to it'],
+    ['a line of a design’s checklist', { ...SAMPLES['design/:id'], at: ID }, 'Add a line for this design'], ['the title of a new design', SAMPLES['designs/new'], 'Title'],
+  ])('%s is there again, by whatever way one comes back', async (_, sample, label) => {
+    const address = `/l/acme/${sample?.at}`
+    const page = await open(address, { ...SAMPLES['designs/new']?.answers, ...sample?.answers })
+    const field = () => page.all<HTMLInputElement>('main input').find((one) => (one.getAttribute('aria-label') ?? one.labels?.[0]?.textContent ?? '').startsWith(label))
+    await page.fill(label, 'ask the DBA tomorrow')
+    field()?.blur()
+    await keys('g', 'q')
+    expect([at(), field()]).toEqual(['/l/acme/queries', undefined])
+    window.history.back()
+    await later(300)
+    expect(field()?.value).toBe('ask the DBA tomorrow')
+    await page.fill(label, '')
+    field()?.blur()
+    await keys('g', 'q')
+    window.history.back()
+    await later(300)
+    expect(field()?.value).toBe('')
+  })
+  it('nor is it on the page of another thing', async () => {
+    const page = await open('/l/acme/designs/new', SAMPLES['designs/new']?.answers)
+    await page.fill('Title', 'Orders')
+    ;(document.activeElement as HTMLElement).blur()
+    await page.press('Alt+3')
+    expect([at(), page.all<HTMLInputElement>('main input[type=text]').map(({ value }) => value).join('')]).toEqual(['/l/borealis/designs/new', ''])
+    await page.press('Alt+2')
+    expect(page.all<HTMLInputElement>('main input[type=text]').map(({ value }) => value)).toContain('Orders')
+  })
+})
+
+describe('the list', () => {
+  const lines = (page: ShownPage) => page.all(`${PANEL} a`).map((one) => (one.textContent ?? '').replace(/\s+/g, ' ').trim())
+  it('opens a third of a second after G, with every screen and its letters, and says which are not built', async () => {
+    const page = await open(RUNS)
+    await key('g')
+    await later(300)
+    expect(page.all(PANEL)).toEqual([])
+    await later(60)
+    expect(lines(page)).toHaveLength(33) // Quick capture has a key of its own
+    expect(lines(page)).toEqual(expect.arrayContaining(['Q Queries', 'D L Design library', 'F Search and commands (find)', 'X Review queue (cross them off) not built yet', '0 Global schedule and metrics']))
+    expect(page.all(`${PANEL} a b`).map((one) => one.textContent).join('')).toMatch(/^TIW/)
+    expect(page.the(PANEL, '').textContent).toContain('G …')
+    await key('Escape')
+    expect(page.all(PANEL)).toEqual([])
+  })
+  it('never shows for who knows the letter', async () => {
+    const page = await open(RUNS)
+    await keys('g', 'q')
+    await later(1000)
+    expect(page.all(PANEL)).toEqual([])
+  })
+  it('shows at once what a second letter opens, after D and after S', async () => {
+    const page = await open(RUNS)
+    await keys('g', 'd')
+    expect(lines(page)).toEqual(['D L Design library', 'D N New design', 'D P Design page', 'D S Sources not built yet', 'D I Dictionaries not built yet'])
+    expect(page.the(PANEL, '').textContent).toContain('now the second letter')
+    await key('Escape')
+    await keys('g', 's')
+    expect(lines(page)).toEqual(['S V Vault', 'S P Promote', 'S T Tenants and settings', 'S D Storage, Doctor and backups'])
+  })
+  it('opens what is clicked in it', async () => {
+    const page = await open(RUNS)
+    await key('g')
+    await later(400)
+    const queries = page.the(`${PANEL} a`, 'Queries')
+    queries.dispatchEvent(new Event('pointerdown', { bubbles: true })) // no click elsewhere
+    await settled()
+    await page.click(queries)
+    expect(at()).toBe('/l/acme/queries')
+    expect(page.all(PANEL)).toEqual([])
+  })
+  it('says to a screen reader what it waits for', async () => {
+    const page = await open(RUNS)
+    const said = () => page.all('[role=status].go-said').map((one) => one.textContent?.trim()).join()
+    expect(said()).toBe('')
+    await key('g')
+    await later(400)
+    expect(said()).toBe('Go to a screen: now its letter. F1 has them all.')
+    await key('d')
+    expect(said()).toBe('G D: now the second letter.')
+    await key('Escape')
+    expect(said()).toBe('')
+  })
+})
+
+describe('the letters are said', () => {
+  it('in the menu, at each screen, and lit while one is waited for', async () => {
+    const page = await open(RUNS)
+    const nav = page.the('nav', 'toft')
+    expect([...nav.querySelectorAll('.go-key')].map((one) => one.textContent)).toEqual(SCREENS.map(({ go }) => go ?? '').filter(Boolean))
+    expect(page.the('nav a', 'Design library').title).toBe('G, then D, then L')
+    expect(page.the('nav a', 'Queries').title).toBe('G, then Q')
+    expect(nav.textContent).toContain('Press G, then the letter.')
+    expect(nav.matches('.lit')).toBe(false)
+    await key('g')
+    expect(nav.matches('.lit')).toBe(true)
+  })
+  it('on the sheet of keys, where G does it now, and that it waits while one is in a field', async () => {
+    const page = await open(RUNS)
+    await page.press('F1')
+    const letters = () => page.all('.key-sheet .go-list a')
+    const heading = () => page.all('.key-sheet h3').map((one) => one.textContent).find((text) => text?.startsWith('Go to a screen'))
+    expect(letters()).toHaveLength(33)
+    expect(heading()).toBe('Go to a screen: G, then the letter')
+    await page.click(letters().find((one) => one.textContent?.includes('Queries')) as HTMLElement)
+    expect(at()).toBe('/l/acme/queries')
+    expect(page.all('.key-sheet')).toEqual([])
+    await page.press('Alt+Q')
+    await page.press('F1')
+    expect(heading()).toBe('Go to a screen: G, then the letter, once you are out of here')
+    await page.press('F1')
+    await page.press('Ctrl+K')
+    await page.press('F1')
+    expect([letters(), heading()]).toEqual([[], undefined]) // under a box no key of the page does anything
+  })
+})
+
+it('goes from an archived level and from one that is gone, as the menu does', async () => {
+  await open(RUNS, { '/api/start': { ...START, levels: START.levels.map((one) => ({ ...one, status: one.name === 'acme' ? 'archived' : one.status })) } })
+  await keys('g', 'a')
+  expect(at()).toBe('/l/acme/artifacts')
+  leave()
+  const gone = await open('/l/gone/runs')
+  await keys('g', 'a')
+  expect(at()).toBe('/l/gone/artifacts')
+  expect(gone.text).toContain('There is no level gone')
+})

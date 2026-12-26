@@ -25,12 +25,12 @@ const once = <T>(all: T[]) => [...new Set(all)]
 /** Each row of the owner's table, with the acts that it is for; none: a later ticket has it, and its
  * keys are kept free (`FREE`). */
 const OWNERS: Record<string, readonly (keyof typeof TABLE)[]> = {
-  'Find or do anything': ['search'], 'Quick capture': ['capture'], 'Go to a screen': [], 'Change the level': [...LEVELS], 'All keys of this page': ['keys', 'keysToo'],
+  'Find or do anything': ['search'], 'Quick capture': ['capture'], 'Go to a screen': ['goTo'], 'Change the level': [...LEVELS], 'All keys of this page': ['keys', 'keysToo'],
   'To the filter of a list': ['filter'], 'Walk a list': [], 'Open a row; in a tab; beside': ['open', 'openInTab', 'openBeside'], 'Tick a row': [], 'Find inside this page': [],
   'Do it: run, save a form': ['doIt'], 'Run or run again, from a page': ['run'], 'Keep a version': ['keepVersion'], Rename: ['rename'], 'Trash, archive, delete': ['remove'],
   'Clear the filters': ['clearFilters'], 'Show more rows': ['showMore'], Undo: ['undo', 'undoToo'], 'Fold or open the menu': [],
 }
-const FREE = ['G', 'ArrowDown', 'ArrowUp', 'Space', 'Ctrl+F', 'Ctrl+\\']
+const FREE = ['ArrowDown', 'ArrowUp', 'Space', 'Ctrl+F', 'Ctrl+\\']
 /** Each row of the second table: its first words, and its acts. */
 const OTHERS: [row: string, ...acts: (keyof typeof SHARED)[]][] = [
   ['The yes of a question', 'confirm', 'cancel'], ['The yes that Enter must not give', 'yes'], ['New;', 'add', 'useHere'], ['Edit the text', 'edit', 'intoText', 'intoLab'],
@@ -70,8 +70,8 @@ describe('the keys', () => {
   it('are none that the browser keeps', () => {
     expect(Object.entries(ACTS).filter(([, keys]) => BROWSERS.includes(keys))).toEqual([])
   })
-  it('are a letter alone only in an open menu, and to follow a log', () => {
-    expect(Object.entries(ACTS).filter(([act, keys]) => /^[A-Z]$/.test(keys) && !(act in MENU))).toEqual([['follow', 'F']])
+  it('are a letter alone only in an open menu, before a screen’s letter, and to follow a log', () => {
+    expect(Object.entries(ACTS).filter(([act, keys]) => /^[A-Z]$/.test(keys) && !(act in MENU))).toEqual([['goTo', 'G'], ['follow', 'F']])
   })
   it('that JupyterLab hands over are those that the console says it does', () => {
     const [, names = ''] = /function nameOf\([\s\S]*?\{([\s\S]*?)\n {2}\}/.exec(lab) ?? []

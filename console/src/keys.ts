@@ -64,14 +64,22 @@ export const ariaKeys = (keys: string): string => keys.replace('Ctrl', 'Control'
 
 /** Run `run` on the key of `act` until the function this gives is called. */
 export function onKey(act: Act, run: Run, more: Omit<Bound, 'act' | 'run'> = {}): () => void {
-  if (!bound.length) window.addEventListener('keydown', pressed)
+  if (!bound.length) {
+    window.addEventListener('keydown', pressed)
+    window.addEventListener('keydown', heard, true) // before what has the focus takes it
+    window.addEventListener('focusin', moved)
+  }
   const one = { act, run, ...more }
   bound.push(one)
   void nextTick(refuseTwice) // once the page is as it will be: a key may pass from one to another
   return () => {
     const at = bound.indexOf(one)
     if (at >= 0) bound.splice(at, 1)
-    if (!bound.length) window.removeEventListener('keydown', pressed)
+    if (next?.by === one) endNext()
+    if (bound.length) return
+    window.removeEventListener('keydown', pressed)
+    window.removeEventListener('keydown', heard, true)
+    window.removeEventListener('focusin', moved)
   }
 }
 
@@ -221,12 +229,65 @@ export function keysNow(named?: string): KeyGroup[] {
   return groups.filter(({ lines, later: how }) => lines.length || how)
 }
 
+// -- a letter after a key, as after G
+/** What waits for it: `by` is the key that it came with. */
+interface Next { by: Bound; take: (letter: string) => boolean; end: () => void }
+let next: Next | undefined
+let down = '' // where the last letter was, which may still be held
+
+/** After the key of `act`, give the next letter or number to `take` before anything else has it: a row, a
+ * picture, the page's own F. `take` says whether one more is to come. It is over, and `end` is told, with
+ * the last letter, Esc, any other key, and as soon as the focus is where the key itself does nothing:
+ * what is typed there is no letter of this. What this gives ends it too. */
+export function hearNext(act: Act, take: Next['take'], end: Next['end']): () => void {
+  endNext()
+  const by = bound.find((one) => one.act === act)
+  if (by) next = { by, take, end }
+  else end()
+  return endNext
+}
+function endNext(): void {
+  const was = next
+  next = undefined
+  was?.end()
+}
+function heard(event: KeyboardEvent): void {
+  if (/^(Shift|Control|Alt|AltGraph|Meta|CapsLock)$/.test(event.key)) return // not pressed for itself
+  const mine = () => {
+    event.preventDefault()
+    event.stopImmediatePropagation()
+  }
+  // a letter that is held must not go on into the field of the page that it opened
+  if (event.repeat) return next || (down && event.code === down) ? mine() : undefined
+  down = ''
+  if (!next) return
+  const letter = event.ctrlKey || event.altKey || event.metaKey || event.isComposing ? null : letterOf(event)
+  if (!isAble(next.by) || isKept(next.by, event.composedPath()[0]) || (!letter && event.key !== 'Escape')) return endNext()
+  mine()
+  down = event.code
+  if (!letter || !next.take(letter)) endNext()
+}
+function moved(event: FocusEvent): void {
+  if (next && (!isAble(next.by) || isKept(next.by, event.composedPath()[0]))) endNext()
+}
+/** The letter or the number that a key types, in capitals: by what is typed, as a Dvorak keyboard has it
+ * elsewhere, and by its place where another alphabet is typed. */
+function letterOf({ key, code }: KeyboardEvent): string | null {
+  if (/^[a-z\d]$/i.test(key)) return key.toUpperCase()
+  return /^\p{L}$/u.test(key) ? /^(?:Key|Digit)([A-Z\d])$/.exec(code)?.[1] ?? null : null
+}
+
+/** Whether Esc closes something in the page now, or lets go of it: an open menu, a form, a question, a
+ * card that is carried. The letters are that one's then. */
+export const isBusy = (): boolean =>
+  bound.some((one) => keysOf(one) === 'Escape' && !viewOf(one).anywhere && isAble(one))
+const isAble = (one: Bound): boolean =>
+  viewOf(one).above >= (modals.at(-1)?.above ?? 0) && (one.enabled?.() ?? true) && (one.view?.here?.() ?? true)
+
 function pressed(event: KeyboardEvent): void {
   if (event.isComposing || event.defaultPrevented) return // what has the focus took it
   const above = (one: Bound) => viewOf(one).above
-  const under = modals.at(-1)?.above ?? 0
-  const able = bound.filter((one) =>
-    matches(event, keysOf(one)) && above(one) >= under && (one.enabled?.() ?? true) && (one.view?.here?.() ?? true))
+  const able = bound.filter((one) => matches(event, keysOf(one)) && isAble(one))
   const [first, ...others] = able
   if (!first) return
   const found = others.reduce((top, one) => (above(one) >= above(top) ? one : top), first)
@@ -268,21 +329,22 @@ function matches(event: KeyboardEvent, keys: string): boolean {
   if (event.altKey !== wants('Alt') || event.metaKey) return false
   if (event.ctrlKey !== wants('Ctrl') || (event.shiftKey && !wants('Shift'))) return false
   if (wants('Shift') && !event.shiftKey) return false
+  if (/^[A-Z]$/.test(keys)) return letterOf(event) === keys
   // by its place too: with Alt, a Mac types another letter
   if (/^[A-Z]$/.test(key)) return event.code === `Key${key}` || event.key.toUpperCase() === key
   if (/^\d$/.test(key)) return event.code === `Digit${key}` || event.key === key
   return event.key === key || event.code === key
 }
 
-/** Whether a plain key of a page belongs to what has the focus: a letter to the field it is typed in,
- * Enter to another button or link, Del to nearly all. A field may be in a tree of its own, as the
- * editor is. */
+/** Whether a plain key of a page belongs to what has the focus: a letter to the field it is typed in, or
+ * to the rows of a result, Enter to another button or link, Del to nearly all. A field may be in a tree
+ * of its own, as the editor is. */
 function isKept(found: Bound, target: EventTarget | null | undefined): boolean {
   const keys = keysOf(found)
   if (/[^+]\+|^F\d+$/.test(keys) || keys === 'Escape' || !(target instanceof HTMLElement)) return false
   if (keys === 'Enter') return target !== found.button?.() && !!target.closest('button, a, summary')
   if (keys === 'Delete' && !isOfPage(target, found.button?.())) return true
-  return target.isContentEditable || !!target.closest('input:not([type=radio], [type=checkbox]), textarea, select')
+  return target.isContentEditable || !!target.closest('input:not([type=radio], [type=checkbox]), textarea, select, [role=grid]')
 }
 /** Whether Del there means the thing that the page is about, whose button is `button`: only while no
  * more than the page itself has the focus, or what is marked `data-del`, the thing's own title and

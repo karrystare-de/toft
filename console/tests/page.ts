@@ -25,6 +25,7 @@ import { forgetPromotes } from '../src/screens/promote/store'
 import { awaited } from '../src/screens/search/started'
 import { forgetHeld } from '../src/screens/vault/clipboard'
 import { foundIn } from '../src/shell/findings'
+import { forgetUnsent } from '../src/unsent'
 
 export interface Asked {
   method: string
@@ -428,6 +429,7 @@ export function close(): void {
   forgetPresses()
   forgetSent()
   backs.clear()
+  forgetUnsent()
   forgetCalls()
   document.body.replaceChildren()
   vi.useRealTimers()

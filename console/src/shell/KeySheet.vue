@@ -6,8 +6,10 @@ import KeyButton from '../components/KeyButton.vue'
 import KeyHint from '../components/KeyHint.vue'
 import { focusedNow, type KeyGroup, useOwnKeys } from '../keys'
 import { closeBox, openOver } from '../modal'
+import GoList from './GoList.vue'
 
-defineProps<{ of: string; groups: KeyGroup[] }>()
+/** `letters`: when G does something, `''` for now; null under a box, where it does nothing. */
+defineProps<{ of: string; groups: KeyGroup[]; letters: string | null; level: string | null }>()
 const emit = defineEmits<{ close: [] }>()
 useOwnKeys(true)
 const box = useTemplateRef('box')
@@ -48,6 +50,10 @@ onBeforeUnmount(() => {
           <p v-if="group.later" class="muted small">{{ group.later }}</p>
         </section>
       </div>
+      <section v-if="letters !== null" aria-label="Go to a screen">
+        <h3>Go to a screen: G, then the letter{{ letters }}</h3>
+        <GoList :level="level" @go="emit('close')" />
+      </section>
     </div>
   </dialog>
 </template>

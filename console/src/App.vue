@@ -15,6 +15,7 @@ import { FIRST } from './screens'
 import { labs } from './screens/notebooks/frames'
 import { LabFrames } from './screens/notebooks/load'
 import { LEFT } from './screens/search/left'
+import GoTo from './shell/GoTo.vue'
 import KeysHelp from './shell/KeysHelp.vue'
 import LeftOut from './shell/LeftOut.vue'
 import NotAnswered from './shell/NotAnswered.vue'
@@ -104,7 +105,7 @@ async function openPicked(place: Place, where: 'here' | 'tab' | 'beside'): Promi
   if (where === 'tab') openTab(router, place)
   else await router.push(place)
   await nextTick()
-  toOther(false)
+  if (!main.value?.contains(document.activeElement)) toOther(false) // a page may take the focus itself
 }
 </script>
 
@@ -141,7 +142,8 @@ async function openPicked(place: Place, where: 'here' | 'tab' | 'beside'): Promi
   </div>
   <LabFrames v-if="labs.size" />
   <SearchPalette v-if="searching && start" :level="known ? level : null" @close="searching = false" @keys="showKeys" @open="openPicked" />
-  <KeysHelp ref="help" :of="() => (inSide() ? side?.name : visible(shownName() ?? '')) || 'This page'" />
+  <GoTo v-if="start" :level="level" @open="(place) => { fromSide = inSide(); void openPicked(place, 'here') }" />
+  <KeysHelp ref="help" :level="level" :of="() => (inSide() ? side?.name : visible(shownName() ?? '')) || 'This page'" />
   <NoticeBar :level="known ? level : null" />
   <!-- of which every field is, so that the browser keeps nothing typed in one: tests/fields.test.ts -->
   <form id="nowhere" hidden novalidate autocomplete="off" @submit.prevent />

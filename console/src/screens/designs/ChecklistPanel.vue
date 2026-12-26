@@ -5,6 +5,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import { focusedNow } from '../../keys'
 import { visible } from '../../text'
 import { ago, wholeMoment } from '../../time'
+import { useUnsent } from '../../unsent'
 import type { DesignActs } from './design'
 import { aOf, byTopic, type ChecklistLine } from './shapes'
 
@@ -14,7 +15,7 @@ const design = computed(() => props.acts.design.value)
 const topics = computed(() => byTopic(design.value?.checklist ?? []))
 const done = (lines: ChecklistLine[]) => lines.filter((one) => props.acts.isTicked(one)).length
 
-const text = ref('')
+const text = useUnsent('a line of the checklist')
 const topic = ref('')
 const field = useTemplateRef('field')
 const heads = useTemplateRef('heads')

@@ -3,12 +3,13 @@
 // asks while one types: what it read shows as chips, and one press puts it back into the title. The
 // line itself is never changed, so the cursor stays where it is. What the chips say is what is saved:
 // a line that was read before midnight means the same after it.
-import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef } from 'vue'
 import { inLevel, post } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import { focusedNow } from '../../keys'
 import { visible } from '../../text'
+import { useUnsent } from '../../unsent'
 import { type LineRead, type Read, saidOfRead, type Typed } from './tasks'
 
 const props = defineProps<{
@@ -18,7 +19,7 @@ const props = defineProps<{
 const PAUSE = 120 // ms without a letter: then it is asked what the line says
 const MOST = 400 // characters: a title takes 200, and its words at the end come on top
 
-const typed = ref('')
+const typed = useUnsent(props.label)
 const keep = ref<string[]>([])
 const read = shallowRef<Read[]>([])
 const said = computed(() => read.value.map((one) => saidOfRead(one, props.today)).join(', '))
@@ -80,6 +81,7 @@ async function send(): Promise<void> {
   keep.value = [...kept, ...keep.value]
   changed()
 }
+onMounted(() => { if (typed.value) changed() })
 onBeforeUnmount(stop)
 defineExpose({ field })
 </script>

@@ -15,6 +15,7 @@ import { changed, tellFailure } from '../../notices'
 import type { Told } from '../../undos'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
+import { useUnsent } from '../../unsent'
 import { unmake } from '../documents/changes'
 import { madeNow } from '../documents/fresh'
 import { type Document, type Found, type Line, titleOf } from '../documents/shapes'
@@ -68,7 +69,7 @@ const offers = useInitiatives(() => props.level, () => null)
 const initiatives = computed(() => (offers.value ?? []).filter(({ level, status }) => (props.level === 'personal' || level !== 'personal') && ['active', 'paused'].includes(status)))
 const initiative = ref('')
 
-const title = ref('')
+const title = useUnsent('its title')
 const titleBox = useTemplateRef('titleBox')
 useKey(() => 'title', () => titleBox.value?.focus(), { does: () => 'To its title' })
 const making = ref(false)
