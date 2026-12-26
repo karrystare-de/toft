@@ -9,7 +9,7 @@ sorted or archived.
 **Blocked by:** 52 Document search and mentions, 56 Mockups: tasks, schedule, initiatives,
 templates, review queue, 59 Quick capture and the inbox, 114 Walk every list by keyboard
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Documents" (kinds), "The editor" (templates and daily use), "Review queue",
 "Personal, tenant and global" (copy to use), "Screens"
