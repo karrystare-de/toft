@@ -576,8 +576,9 @@ toft code a module or plugin may import.
   import boundary allows; neither imports the other.
   - **`toft.core.sql`** (Task 19, built for `dataset.fetch_*(sql=...)`), from the old
     `src/debox/lake/` statement check, `_sql_error` and sandbox:
-    - `single_select(con, sql, *, code="READ_ONLY_SQL")`: anything but exactly one `SELECT`
-      is refused with `code` (the `sql` rule passes `INVALID_RULES`); blank SQL before it is
+    - `single_select(con, sql, *, code="READ_ONLY_SQL", instead="")`: anything but exactly one
+      `SELECT` is refused with `code` (the `sql` rule passes `INVALID_RULES`); `instead` ends the
+      hint, with what changes the caller's data; blank SQL before it is
       parsed. `con` is the caller's DuckDB connection, typed by the `Statements` protocol
       (`extract_statements`, each statement's `.type.name`).
     - `sql_error(exc, sql, bound=())`: the DuckDB error of `sql`, run with the values `bound`,
@@ -5772,6 +5773,7 @@ Ported from `git show dc3289409f21:src/debox/modules/database/`.
 | Operation | Runs in | Tier | Plans | Was |
 |---|---|---|---|---|
 | `db.connector_schema(platform)` | main | S0 | none | |
+| `db.screen(sql, platform)`: hidden, reads only | main | S0 | none | |
 | `db.probe(profile)` | runtime | S0 | profile | `connection_test`, `permissions` |
 | `db.list(profile, schema=None, pattern=None)` | runtime | S0 | profile | `catalog` |
 | `db.show(profile, object)` | runtime | S0 | profile | `catalog` for one object, and `ddl` as text |
@@ -5840,7 +5842,9 @@ Ported from `git show dc3289409f21:src/debox/modules/database/`.
     and the `WITH_PLSQL` hint, in the SQL or in a comment (inline PL/SQL may declare
     `PRAGMA AUTONOMOUS_TRANSACTION` and commit a write of its own, which no read-only
     transaction stops); `NEXTVAL` outside strings and comments, which advances a sequence;
-    and a quote or a comment that never ends, which would hide what follows.
+    and a quote or a comment that never ends, which would hide what follows. `db.screen` tells the
+    console so before a question about production is asked, and refuses by the text what is left to
+    the database here (`refuse_changes`: see "The Scratch page") *(ticket 123)*.
   - **The session refuses writes.** PostgreSQL runs the SQL only as the query of a
     server-side cursor, `DECLARE <name> CURSOR FOR <sql>`, inside `BEGIN READ ONLY`, which
     psycopg sends by the extended protocol: DECLARE takes one SELECT or VALUES (no data-
@@ -5974,9 +5978,10 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
     unopened, which needs a way for a handler to hold a cursor it can't step; and no
     `query.fetch_many`, which would leave each caller to join `text` and `db.fetch_many`
     itself, past the bind and platform refusals.
-- **Drafts** *(ticket 120)*. What is typed and not saved is one row for each query, by its id, and one
-  for the new query of the level (`new`): `query.draft`, which is not recorded, changes that row in
-  place. `query.drafts` lists them and `query.typed` gives one's text.
+- **Drafts** *(ticket 120)*. What is typed and not saved is one row for each query, by its id, one for
+  the new query of the level (`new`), and one for the text of the console's Scratch page (`scratch`,
+  ticket 123): `query.draft`, which is not recorded, changes that row in place. `query.drafts` lists
+  them and `query.typed` gives one's text.
   - It is no revision. `show`, `text`, `search`, a fetch and so a pipeline, promote and "Use here"
     never see one. It holds half a statement as well: nothing reads its binds before a run or a save.
   - The rule of the two writers is docs' ("Knowledge base"), in `toft.dispatch.writing` for both. A save
@@ -8126,7 +8131,8 @@ CLI stays for small lookups, record changes and triggers.
   *(owner, ticket 93)*. It is so wherever a page uses one, a saved query, a run form or a preset:
   the call runs in a session of its profile's environment, and one of `prod` asks first, each time
   *(call, ticket 101)*. The Scratch page alone, which can only read, asks once for a profile, and
-  again when the page was left or 30 minutes have passed *(owner, ticket 123)*. A run is made again only in its own environment, as in a terminal, and asks
+  again when the page was left or 30 minutes have passed *(owner, ticket 123)*: who holds that yes is
+  under "The Scratch page". A run is made again only in its own environment, as in a terminal, and asks
   in the same way. A word that stands for a name (`@last`) is looked up before the question, which
   says what it is; the call gets that name, and is asked about again when the word names another by
   the time of the yes.
@@ -8185,7 +8191,9 @@ counts by itself:
 - *What asks for something without a word typed in it*, up to a tenth of a second after the last proof:
   the cookie, which opens nothing any more.
 - *A tab that is closed.* It has no time to ask, so a proof of the last second does: what it holds that is
-  typed and not kept goes out, once for each text. A tab with nothing of that kind sends nothing.
+  typed and not kept goes out, once for each text. So does that its cursor can be closed, and that its
+  yes to production is over *(ticket 123)*. While a tab has something of that kind, the console proves
+  itself every 0.7 s. A tab with nothing of it sends nothing.
 - *A PDF that is open.* The browser's viewer may ask for more of the file by itself: with the cookie, and
   without anything typed.
 - *JupyterLab's page.* It runs at an address of its own (below), and saves a notebook there by itself. It
@@ -8683,7 +8691,8 @@ once the owner has turned to something else.
   - the page is left: another screen, query or level, a closed tab or browser, a
     reload. The page says so as it goes (`keepalive`, so that the request outlives it), at
     `beforeunload` already when nothing makes the browser ask first: Edge ends a page that goes to
-    another site without a `pagehide` now and then;
+    another site without a `pagehide` now and then. A page that shows another screen has the time to
+    ask first who is at the console's address, and then says it;
   - its page asks nothing any more, after a browser that crashed or lost the last word. An open
     page asks how its cursor goes every 15 seconds, and once a minute at least in a tab that is
     not looked at, so 150 seconds of silence close a cursor that waits. One that has a batch on
@@ -8741,9 +8750,81 @@ once the owner has turned to something else.
 - **The page keeps at most 5,000 rows:** the oldest go as more come, and it says which it shows.
 - **A production profile** *(owner, ticket 93)*: a profile of an environment is used in a session
   of that environment, which is the cursor's own, so the rest of the console stays where it is.
-  One of `prod` asks first, each time.
+  One of `prod` asks first, each time; the Scratch page has a rule of its own, below.
+- **A profile that is changed as a run begins** *(call)*. The console reads the vault to ask, or to
+  let the run begin, and the call reads it again when its session is open: 0.15 to 0.24 s later. In
+  that moment the profile may get another file, or become production's. So the cursor looks at it in its
+  own session (`production.unchanged`): right before the call, and once more before the first row is
+  shown. When anything of the profile is another by then, the run ends as `PROFILE_CHANGED`, and no row
+  of it is shown. This is for a saved query and for the Scratch page alike.
+  What is left is the moment between the first look and the call's own read of the vault, 0.02 to
+  0.03 s. A query that falls into it does run, on the profile as it is now, and its rows are thrown
+  away. It is let be: to close it, the mark of the profile would go with the call, as a param of the
+  fetches of two plugins that each caller sees, and be compared where the planner reads the vault; and
+  what could happen there reads only.
 - **What history has of a run from this page** is what it has of any fetch: the SQL as typed
   *(owner, 2026-12-22)*, never a bound value or a row. The page says so where edited SQL is run.
+
+### The Scratch page *(ticket 123)*
+
+It is the first tab of Queries, and the first page of that screen: `G` `Q` opens it, and so does the
+menu. The saved queries are the second tab, at the address they had. One text for each level is the
+draft `scratch` of the query plugin; what it runs on, the rows at a time and the kind of each value are
+kept with it, never a value.
+
+- **The console's server holds the yes** (`toft.console.yeses`) *(call)*, and never the page. The
+  question has an id, which the server makes; the yes names it, and from then on the server knows when it
+  was said, for which level and for which profile. A page that only says that it was told yes is asked.
+  Rejected: a mark in the page or a token that a page keeps, as either opens production for as long as
+  the page likes; and a yes for the browser, as a second tab would run with no question that its reader
+  saw.
+- **It ends** at whichever comes first:
+  - 30 minutes after the yes, however often it was used. Two clocks count, that of the time since the
+    computer was started and that of the day, and the one that says more: neither a sleep nor a change of
+    the time makes it longer. A second yes does not either;
+  - the page is left (the menu, a tab, another level, a reload, a closed browser tab) or its reader
+    presses "Ask again from now on". The page says so to the server, as a cursor's page does. When that
+    word is lost, nobody has the id any more, and the 30 minutes end it;
+  - the run that it was said with could not begin (eight cursors are open, say): the next one asks;
+  - anything of the profile's row in the vault is another: it was edited, archived, or is of another
+    environment. A test of it changes nothing of it *(call)*;
+  - the console stops, as it is in memory only.
+
+  An answer that was on its way while its page ended the yes does not open it again on the page. The id
+  of a yes is sent in a request's body and stands in no address, as an address is kept in more places.
+- **It is one page's and one profile's** *(call)*. Two tabs are asked each for itself. A page that turns
+  to another profile and back is not asked again: it was not left.
+- **It is looked at as a run begins.** One that began goes on after the 30 minutes, and so do its next
+  batches: they are of the statement that was asked about, from a cursor that is open already.
+  "Save all rows" is a call of its own, and asks each time.
+- **What changes data is refused before the question** *(call)*, or a yes would be asked for what can't
+  run. `db.screen` reads the text alone, with no server. It refuses what a fetch refuses, and what a
+  fetch leaves to the server though the text shows it: a WITH that inserts, updates, deletes or merges,
+  `SELECT ... INTO`, `FOR UPDATE`, a second statement. A word that may be a name is let through.
+- **What gets past the text, and what stops it then.** A function that writes is seen by no text.
+  PostgreSQL and Oracle run every fetch in a transaction that is read only, SQLite opens the file for
+  reading only, and DuckDB takes one SELECT over views of the level's own lakes. What is left is a
+  function that opens a transaction or a connection of its own (an autonomous one of Oracle, `dblink`),
+  or that works on the server's files. Only a login that may only read stops that: the db plugin's
+  README says how to make one, and a superuser of PostgreSQL is refused.
+- **The environment is always seen** beside the name, in words and not by colour alone, also on a narrow
+  screen. A page that nobody used before begins with the first profile that is not production's, else with
+  the lakes. A profile that turns production while the page is open is seen as that within 15 seconds; its
+  next run asks at once, as the server looks at the vault for each. The answer to a run says what the
+  profile is now, and the page goes by that: the pill, the band, the question and the line over the rows.
+- **The page names what runs.** The button and the line over the rows say which statement it is. In a
+  text of more than 100,000 letters the box does not read the statements at each step of the cursor. The
+  button says "Run" alone then, until the cursor has stood still for 0.3 s; what runs is read as it is
+  pressed, and the rows have its name.
+- **The last texts that ran** come from run history (`runs.latest`): the newest six of the level, each
+  once, whoever ran them, but for those that ran last as a saved query. History leaves passwords out, so
+  a text that held one is another text now: it stands there, and can't be put back in the box *(call)*.
+  They are walked as every list is, but Enter puts the text in the box where it opens a link elsewhere: a
+  row here has no link *(call)*.
+- **The lakes** ask no question: they are the level's own files, and nothing on this page changes them.
+- **Its own keys:** Alt+P goes to what it runs on, Alt+W asks about production again from now on, and
+  Alt+G opens the form of the operation that changes a lake. The approved board had Alt+T for the second,
+  which is "try again" on every page *(call)*.
 
 ### The Lakes screen *(ticket 69)*
 

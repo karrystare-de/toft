@@ -18,19 +18,19 @@ Plugin `toft-query` (import `toft_query`), module `query`.
 | `query.compare` | main | S0 | Compare a text that is not saved with a revision of a query: what the edit changes. |
 | `query.diff` | main | S0 | Compare two revisions of a query: what changed in its SQL from revision A to B. |
 | `query.doctor` | main | S0 | List what is out of step in the level's queries, each with its fix; --repair fixes it. |
-| `query.draft` | main | S1 | Keep what was typed for a query, or for the new one, as its one draft, or throw it away. |
-| `query.drafts` | main | S0 | List what was typed and is not saved: a draft of a query, archived ones too, or of new. |
+| `query.draft` | main | S1 | Keep what was typed for a query, the new one or Scratch as its one draft, or throw it away. |
+| `query.drafts` | main | S0 | List what was typed and is not saved: a draft of a query, archived ones too, or of no query. |
 | `query.fetch_all` | main | S0 | Run a saved query and get every row, up to max_rows, or write them all to a lake table. |
 | `query.fetch_many` | main | S0 | Run a saved query and read its rows in batches, with a cursor to step and close. |
 | `query.fetch_one` | main | S0 | Run a saved query and get its first row, as a one-row table. |
 | `query.list` | main | S0 | List the queries by name: the tenant's, then, from a tenant, personal's (personal:NAME). |
-| `query.remember` | main | S1 | Keep what a query's runs were given, for its page to have it again: all of it, each time. |
+| `query.remember` | main | S1 | Keep what the runs of a query, or of Scratch, were given last, for its page to have again. |
 | `query.rename` | main | S1 | Give a query another name; its revisions, tags and links stay with it. |
 | `query.save` | main | S1 | Keep SQL under a name: a new query, or a new revision of one when the text changed. |
 | `query.search` | main | S0 | Search the queries' names, descriptions, tags and latest SQL for words, the best first. |
 | `query.show` | main | S0 | Show a query: its SQL, its binds, its engine, and its revisions, the newest first. |
 | `query.text` | main | S0 | The SQL of a query's revision, for an operation or a job's plan that asks for it. |
-| `query.typed` | main | S0 | Show the draft of a query, or of new: its text, and the revision it was made from. |
+| `query.typed` | main | S0 | Show the draft of a query, of new or of scratch: its text, and the revision it is from. |
 
 ## Features
 
@@ -107,12 +107,14 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   toft query save orders --file orders.sql --engine postgres --after 3
   ```
 - **What was typed and is not saved.** The console keeps SQL as it is typed, as the query's one
-  **draft**, and one more for the new query. It is no revision: `show`, `search`, a fetch, a pipeline
+  **draft**, one more for the new query, and one for the Scratch page (`scratch`), where SQL runs
+  that has no name. It is no revision: `show`, `search`, a fetch, a pipeline
   and promote never see it. Saving it or throwing it away drops it, and no draft makes a run.
 
   ```sh
   toft query drafts                 # each with its query's id; new is the query that is not there yet
   toft query typed new              # its text and its `edit` (a query's: toft query typed ID)
+  toft query typed scratch          # what stands on the Scratch page, which no save drops
   toft query draft new --discard --base 1    # throw it away: the text that is edit 1, and no later one
   ```
 

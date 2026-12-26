@@ -158,6 +158,13 @@ export const SAMPLES: Record<string, { at: string; typed?: Record<string, string
     at: 'promote?type=preset', // its dry run has no address of its own: promote.test.ts opens it
     answers: { '/api/levels/acme/promote': { things: [], counts: [{ type: 'preset', things: 0 }], words: 0 } },
   },
+  scratch: {
+    at: 'scratch',
+    answers: {
+      '/api/levels/acme/scratch': REAL.scratch.page, '/api/levels/acme/scratch/ran': REAL.scratch.ran, 'POST /api/levels/acme/scratch/binds': REAL.scratch.binds,
+      '/api/levels/acme/queries/scratch/typed': { typed: { ...REAL.queries.typed.none.typed, of: 'scratch', name: null, status: null, engine: null, sql: 'select 1;\nselect :day', edit: 1, run: { profile: 'erp-prod', size: 50, kinds: {} } } },
+    },
+  },
   queries: {
     at: 'queries?tag=sales',
     answers: { '/api/levels/acme/queries': { ...REAL.queries.library, found: 120 } },

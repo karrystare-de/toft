@@ -104,6 +104,16 @@ class SourceParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class ScreenParams(Params):
+    """`db.screen`'s: a text, and the platform it is read as."""
+
+    sql: str = field(metadata={"help": SQL_HELP, "positional": True})
+    platform: Literal["oracle", "postgres", "sqlite"] = field(
+        metadata={"help": "The platform whose SQL it is."}
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
 class DownloadParams(SourceParams, DownloadInto):
     """`db.download`'s: the rows of a query, or the DDL of objects, as files in a scope (a
     query's params with `sql` optional, and a `DownloadInto`)."""

@@ -16,13 +16,14 @@ from typing import Any, Literal
 from toft import modules
 from toft.cli.complete import LazyRunner, NameFinder
 from toft.console.backs import Backs, reads_in
-from toft.console.cursors import Cursor, Cursors
+from toft.console.cursors import Cursor, Cursors, Still
 from toft.console.doctors import Doctors, Look, Tell
 from toft.console.leaving import Leaving
 from toft.console.levels import LevelSession, OpenSession, Worker
 from toft.console.sizes import Sizes
 from toft.console.starts import Saves, Started, Starts
 from toft.console.transfers import Coming
+from toft.console.yeses import Yeses
 from toft.contracts import ExecutionResult, Issue
 from toft.core.errors import HandlerError
 from toft.core.params import FieldInfo
@@ -51,6 +52,7 @@ class Place:
     leaving: Leaving
     held: Callable[[], AbstractContextManager[None]]  # nothing of the console's opens it meanwhile
     backs: Backs  # what takes back the changes it made
+    yeses: Yeses  # those to production that hold for a while
     of_tenants: bool = False  # what is asked is about the tenants themselves, in no level
     untidied: Issue | None = None  # why `docs.gc` failed here as the console started
 
@@ -169,6 +171,11 @@ class Asked:
     def leaving(self) -> Leaving:
         """What pages left as they closed, and the console could not keep at once."""
         return self._place.leaving
+
+    @property
+    def yeses(self) -> Yeses:
+        """The yeses to production that hold for a while: the Scratch page's."""
+        return self._place.yeses
 
     @property
     def untidied(self) -> Issue | None:
@@ -312,13 +319,15 @@ class Action(Asked):
         environment: str | None,
         *,
         personal: bool = False,
+        still: Still | None = None,
     ) -> str:
         """Open a cursor (a `fetch_many`) in a session of its own, in `environment`, and wait for
         nothing: its id, for `cursors/ID`. The same `once` again opens no other. `personal`: it
-        reads personal, and is a run of the level's."""
+        reads personal, and is a run of the level's. `still`: whether what it reads is what the
+        page was asked about (`production.unchanged`)."""
         environment = environment or self.environment
         return self._place.cursors.start(
-            self._place.level, environment, operation, params, once, personal=personal
+            self._place.level, environment, operation, params, once, personal=personal, still=still
         )
 
     def look(self, ops: Sequence[OperationInfo], once: str, tell: Tell) -> Look:

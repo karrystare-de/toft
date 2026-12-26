@@ -126,9 +126,12 @@ _CHANGES_NOTHING = (
 )
 
 
-def single_select(con: Statements, sql: str, *, code: str = READ_ONLY_SQL) -> None:
+def single_select(
+    con: Statements, sql: str, *, code: str = READ_ONLY_SQL, instead: str = ""
+) -> None:
     """Refuse anything but exactly one SELECT, with `code` (the caller's: READ_ONLY_SQL for
-    a fetch, INVALID_RULES for a rule). Blank SQL is refused before it is parsed; a parse
+    a fetch, INVALID_RULES for a rule). `instead` ends the hint: how the caller's data is
+    changed. Blank SQL is refused before it is parsed; a parse
     error comes back through `sql_error`, but an AttributeError or TypeError (a connection
     without extract_statements, or one called wrongly) is the caller's bug and propagates.
     Messages name statement types, never the SQL."""
@@ -142,7 +145,7 @@ def single_select(con: Statements, sql: str, *, code: str = READ_ONLY_SQL) -> No
         raise sql_error(exc, sql) from None
     types = [s.type.name for s in statements]
     if types == ["SELECT"]:
-        _refuse_changes(con, sql, code)
+        _refuse_changes(con, sql, code, instead)
         return
     if not types:
         why = "the SQL holds no statement"
@@ -151,7 +154,7 @@ def single_select(con: Statements, sql: str, *, code: str = READ_ONLY_SQL) -> No
         why = f"{article} {types[0]} statement cannot run here: only one SELECT may"
     else:
         why = f"the SQL holds {len(types)} statements ({', '.join(types)}): only one SELECT may run"
-    hint = (_LIST_THE_VALUES if "MULTI" in types else "") + _ONE_SELECT
+    hint = (_LIST_THE_VALUES if "MULTI" in types else "") + _ONE_SELECT + instead
     raise HandlerError(ErrorCategory.INVALID_INPUT, code, why, hint)
 
 
@@ -208,7 +211,7 @@ def _serialized(con: Statements, sql: str) -> dict[str, Any]:
         ) from None
 
 
-def _refuse_changes(con: Statements, sql: str, code: str) -> None:
+def _refuse_changes(con: Statements, sql: str, code: str, instead: str) -> None:
     """Refuse a SELECT that holds a part no SELECT is made of (a WITH whose body inserts,
     updates or deletes), from the query as DuckDB serializes it; and one DuckDB cannot
     serialize, as nothing then shows it changes nothing."""
@@ -228,7 +231,7 @@ def _refuse_changes(con: Statements, sql: str, code: str) -> None:
             ErrorCategory.INVALID_INPUT,
             code,
             f"a WITH that holds {article} {word} cannot run here: only one SELECT may",
-            _CHANGES_NOTHING + _ONE_SELECT,
+            _CHANGES_NOTHING + _ONE_SELECT + instead,
         )
 
 

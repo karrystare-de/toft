@@ -1,5 +1,6 @@
 """What was typed and is not saved: the draft of a query, or of the new one (`NEW`), one of each at
-a level.
+a level; and the text of the console's Scratch page (`SCRATCH`), which is of no query and is never
+saved as one: a save takes a statement along and leaves it as it is.
 
 **Nothing typed is lost, and nothing replaced unnoticed.** A text that takes the place of another
 was made from it, or is a newer one of the same writer (`toft.dispatch.writing`); any other is
@@ -34,6 +35,8 @@ from toft_query.catalog import DraftRow, QueryCatalog, Typed, digest
 from toft_query.credentials import credential_lines, holds_credential, with_credentials
 
 NEW = "new"  # what a query that is not there yet is called: no id is a word
+SCRATCH = "scratch"  # the text of the Scratch page
+OF_NO_QUERY = (NEW, SCRATCH)
 SAID_MAX = 10_000  # bytes of a new query's name, and of its description
 A_SECRET = "what looks like a password or a token"
 TAKE_IT_OUT = (
@@ -175,8 +178,8 @@ def _put(catalog: QueryCatalog, row: DraftRow, typed: Typed | None, sent: Writin
 
 def _is_nothing_new(catalog: QueryCatalog, of: str, typed: Typed) -> bool:
     """Whether the text is what is saved: the query's latest revision's, or that of the one it was
-    made from. Of a new query, whether nothing was typed."""
-    if of == NEW:
+    made from. Of no query, whether nothing was typed."""
+    if of in OF_NO_QUERY:
         said = (typed.sql, typed.name, typed.description)
         return not any(text and text.strip() for text in said)
     query = catalog.entry(of)
