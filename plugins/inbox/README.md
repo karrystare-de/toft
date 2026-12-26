@@ -67,6 +67,9 @@ Plugin `toft-inbox` (import `toft_inbox`), module `inbox`.
   `--tenant personal` keeps one in personal. Without `--tenant` the CLI goes by `TOFT_TENANT`, then by
   your only employer tenant; with none of these it keeps nothing and says what to name
   (`TENANT_REQUIRED`), rather than guess.
+- **Sent twice, kept once.** A program that got no answer can't know whether the capture was made. Let
+  it give each a word of its own (`--once`, a UUID say) and send it again: the same word finds the
+  first capture (`already` in the report) and makes no second one. toft knows the last 1,000 words.
 - **What it is about** (`--about`) is linked with `related_to`. When that is gone, the capture is kept
   all the same, with the warning `NOT_LINKED`.
 - **Sorting** gives a capture its place and takes it out of the Inbox, one or a hundred at once:
@@ -75,6 +78,7 @@ Plugin `toft-inbox` (import `toft_inbox`), module `inbox`.
   toft inbox list                                          # what waits, and what each may be
   toft inbox sort "Load failed" --as problem --initiative "Oracle move"
   toft inbox sort "Call Anna" --as task
+  toft inbox sort ID --as task --title "Mend the load" --due fri --tags oracle
   toft inbox sort ID ID ID --suggested --dry-run           # what would change
   toft inbox delete "Call Bo"                              # into the trash
   toft inbox undo RUN_ID                                   # `undo` in the report, for an hour
@@ -91,24 +95,42 @@ Plugin `toft-inbox` (import `toft_inbox`), module `inbox`.
   the title is read as a task's line, with its day as it was meant when you captured it; the text, the
   tags and the links you made go along; the note goes to the trash. A task stays a task and a file a
   file. What can't be filed as you asked is left in the Inbox, and the report says why.
-- **Deleting** moves a document or a file to the trash. A task has no trash: it is dropped.
-- **Undo** takes back one capture, sorting or deleting whole, for an hour. It is refused
-  (`CHANGED_SINCE`), and changes nothing, when what it would take away was worked on since.
+  `--dry-run` asks the same as the sorting does, also whether the text fits a task. When another
+  program holds a catalog, it stops at the first that is refused for that, and says how many are left.
+- **Of one alone** you can say more as you sort it: `--title` (a document, or the task it becomes),
+  `--due` (that task's day; `none`: no day) and `--tags`, which take the place of those it has (`''`:
+  none). What you say is taken as it is, and the rest is read as before. A task and a file keep their
+  title and their day here: their own operations change them.
+- **Deleting** moves a document or a file to the trash. A task has no trash: it is dropped. One that is
+  done or dropped already stays that, and only leaves the Inbox.
+- **Undo** takes back one capture, sorting or deleting for an hour, **all of it or nothing**. Each step
+  is asked for before the first is taken back, so when one of ten was changed since, it is refused
+  (`CHANGED_SINCE`) and all ten stay as they are. What another program does in that moment can still
+  stop it halfway: `UNDONE_IN_PART` says how many are as they were, and the same undo takes back the
+  rest, as it does after a power cut.
 - **How a suggestion is made** (`words.py`). By rules, on your computer, from the capture's kind and
-  its first line; the first that fits, and nothing is filed by it unless you say so:
+  its first line; the first that fits, and nothing is filed by it unless you say so. Where a line
+  could be several things there is no suggestion, rather than a wrong one:
 
   | The capture | Suggested |
   |---|---|
   | is a link | reference |
   | is a task or a file | what it is |
-  | ends in a day or a priority (`fri`, `!high`) | task |
-  | begins with `How to` or `Steps to` | runbook |
-  | begins with `We decided` or `Decision` | decision |
   | begins with `What if` or `Idea`; or was captured as an idea | idea |
-  | begins with something to do (`Ask`, `Call`, `Check`, `Fix` ...) | task |
-  | says `failed`, `error`, `broken` or an error's number (`ORA-01555`) | problem |
   | ends in a question mark | research |
+  | begins with `How to` or `Steps to` | runbook |
+  | begins with `We decided` or `Decision:` | decision |
+  | begins with something to do (`Ask`, `Fix`, `Send`, `Buy` ...) | task |
+  | begins with a word that may be a thing (`Call`, `Check`, `Test`, `Review` ...) and says of what | task |
+  | ends in a day by its name or in a priority (`fri`, `tomorrow`, `!high`) | task |
+  | says `failed`, `broken`, `error on`, or begins with an error's number (`ORA-01555`) | problem |
   | anything else | nothing: it is yours to say |
+
+  `Test the restore`, `Call Anna` and `Review budget fri` say of what, `Test results`, `Call from the
+  bank` and `Report of the week` don't. A line that says how something is (`Bo is back fri`, `The load
+  was slow today`) is nothing to do, and one that says it is over (`failed, fixed by a restart`) no
+  problem. The words are English: a line in another language is only read for its question mark, its
+  day and its priority.
 
   An initiative that the line names whole, and that is not over, is suggested too.
 - The plugin keeps nothing but its undo (`catalogs/inbox.sqlite`, ids only): what waits is a document,

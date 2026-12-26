@@ -16,6 +16,10 @@ export interface Pick {
   initiative: Named | null
   /** What it is linked to besides. */
   about: Named | null
+  /** What is said of one in place of what it says itself: as it is typed, `none` for no day. */
+  title?: string
+  due?: string
+  tags?: string[]
 }
 export const pickOf = (one: Capture): Pick => ({
   as: one.suggested ?? one.kind, about: null,
@@ -24,10 +28,11 @@ export const pickOf = (one: Capture): Pick => ({
 export const FOR_MANY: Pick = { as: SUGGESTED, initiative: null, about: null }
 
 /** What a pick asks of `inbox.sort`. */
-export function asked({ as, initiative, about }: Pick): Record<string, unknown> {
+export function asked({ as, initiative, about, title, due, tags }: Pick): Record<string, unknown> {
   return {
     ...(as === SUGGESTED ? { suggested: true } : as === AS_IT_IS ? {} : { as_: as }),
     ...(initiative ? { initiative: initiative.id } : {}), ...(about ? { about: about.id } : {}),
+    ...(title === undefined ? {} : { title }), ...(due === undefined || as !== 'task' ? {} : { due }), ...(tags ? { tags: tags.length ? tags : [''] } : {}),
   }
 }
 
@@ -60,10 +65,10 @@ export function filed({ captures, changed }: Sorted, about: Named | null): strin
 export function deleted({ captures, changed }: Sorted): string {
   const done = captures.filter((one) => one.changes)
   const [first] = done
-  const dropped = done.filter((one) => one.now === 'dropped').length
-  if (changed === 1 && first) return `${dropped ? 'Dropped' : 'Moved to the trash:'} ${dropped ? 'the task: ' : ''}${shortly(first.name)} (inbox.delete)`
-  const trashed = changed - dropped
-  return `Deleted ${many(changed, 'capture')}: ${[trashed && `${trashed} in the trash`, dropped && `${many(dropped, 'task')} dropped`].filter(Boolean).join(', ')} (inbox.delete)`
+  const [dropped = 0, over = 0] = ['dropped', 'done'].map((what) => done.filter((one) => one.now === what).length)
+  if (changed === 1 && first) return `${dropped ? 'Dropped the task' : over ? 'Out of the Inbox, and still done' : 'Moved to the trash'}: ${shortly(first.name)} (inbox.delete)`
+  const trashed = changed - dropped - over
+  return `Deleted ${many(changed, 'capture')}: ${[trashed && `${trashed} in the trash`, dropped && `${many(dropped, 'task')} dropped`, over && `${many(over, 'task')} still done, only out of the Inbox`].filter(Boolean).join(', ')} (inbox.delete)`
 }
 /** What a dry run says of one. */
 export function would({ was, now, initiative, why }: Sorted['captures'][number]): string {

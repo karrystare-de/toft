@@ -18,6 +18,7 @@ from toft.artifacts.search import HANDLERS as _SEARCH
 from toft.artifacts.stages import HANDLERS as _STAGES
 from toft.artifacts.undo import HANDLERS as _UNDO
 from toft.artifacts.views import HANDLERS as _VIEWS
+from toft.artifacts.whereabouts import HANDLERS as _WHEREABOUTS
 from toft.contracts import ExecutionResult
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
@@ -26,7 +27,7 @@ from toft.dispatch.fetch import LAKE_TABLE
 
 HANDLERS = (
     *_OWNERS, *_READS, *_SEARCH, *_GRAPH, *_CHANGES, *_STAGES, *_LINKED, *_MENTIONS, *_UNDO,
-    *_VIEWS, *_DRAFTS, Doctor,
+    *_VIEWS, *_DRAFTS, *_WHEREABOUTS, Doctor,
 )  # fmt: skip
 
 # the field types @last fills: `artifact` (any artifact, by id), `scope` (a scope, project or

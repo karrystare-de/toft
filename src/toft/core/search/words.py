@@ -144,6 +144,7 @@ class Typed:
 
     def __init__(self, words: Iterable[str], *, starts: bool = False) -> None:
         words = tuple(words)
+        self.words = words
         self.asked = json.dumps({"words": words, "starts": starts})  # as `has_marks` takes it
         self._starts = starts
         self._words = [
@@ -164,6 +165,15 @@ class Typed:
         """Whether `text` has each word that was typed with marks, with those marks."""
         low = unicodedata.normalize("NFC", text).lower()
         return all(pattern.search(low) for pattern in self._patterns)
+
+    @property
+    def terms(self) -> list[bytes]:
+        """What a search for the words, marks or none, looks up in the pages of an index
+        (`pages.misleads`): FTS5 writes `0` before a word; and, in an index of the starts of words
+        (`prefix = '1 2 3'`), a start's own length."""
+        words = [word for typed in self.words for word in WORD.findall(folded(typed))]
+        short = [word for word in words if len(word) <= 3] if self._starts else []
+        return [f"0{word}".encode() for word in words] + [f"{len(w)}{w}".encode() for w in short]
 
     @property
     def query(self) -> str:

@@ -29,10 +29,14 @@ it.each([
   const shown = await page(address, answers(true))
   expect(shown.text).toContain(LINE)
   Object.assign(shown.answers, answers(false))
-  await shown.click(shown.button('File it as it is'))
+  const it = shown.button('File it as it is')
+  it.focus()
+  await shown.click(it)
   expect(shown.of('/inbox/sort', 'POST').map(({ body }) => body)).toEqual([{ captures: [id] }])
   expect(notice.value?.text).toContain('is sorted: it is in the Inbox no more (inbox.sort)')
   expect([!!notice.value?.undo, shown.text.includes(LINE)]).toEqual([true, false])
+  // the button is gone: the focus is on what comes after it, so that Tab goes on from there
+  expect(window.document.activeElement?.matches('main :is(a, button, input, textarea, select, [tabindex])')).toBe(true)
 })
 it('is on no page of one that is sorted, or of Personal’s in a tenant', async () => {
   const theirs = { ...TASK, id: 'personal:T', level: 'personal', read_only: true, unsorted: false }

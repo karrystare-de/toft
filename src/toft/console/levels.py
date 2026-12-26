@@ -140,6 +140,14 @@ def passing(level: str, environment: str | None) -> Session:
 
 
 type OpenSession = Callable[[str], LevelSession]
+
+
+class OpenReader(Protocol):
+    """Opens a `reader` of a level: in the environment that is given, else in the console's own."""
+
+    def __call__(self, level: str, environment: str | None = None, /) -> LevelSession: ...
+
+
 type OpenCommands = Callable[[], Calls]
 
 
@@ -309,7 +317,7 @@ class Levels:
     def __init__(
         self,
         open_session: OpenSession,
-        open_reader: OpenSession,
+        open_reader: OpenReader,
         open_passing: OpenSession,
         open_commands: OpenCommands,
         *,

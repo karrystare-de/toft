@@ -1,14 +1,16 @@
 <script setup lang="ts">
 // What becomes of the capture that the reader is at, or of all that are ticked: its kind, the
 // initiative it belongs to and one link, with what is suggested picked. Nothing is filed before its key.
-import { computed, nextTick, ref, useTemplateRef } from 'vue'
+import { computed, ref } from 'vue'
 import ChoiceRow from '../../components/ChoiceRow.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import { visible } from '../../text'
 import { ago } from '../../time'
-import PickOne from '../initiatives/PickOne.vue'
 import type { Capture, Sorted } from './shapes'
-import { a, AS_IT_IS, AT_ONCE, canBeOther, many, type Named, type Pick, placeOf, SUGGESTED, would } from './sorting'
+import SortPart from './SortPart.vue'
+import SortWords from './SortWords.vue'
+import { a, AS_IT_IS, AT_ONCE, canBeOther, many, type Pick, placeOf, SUGGESTED, would } from './sorting'
+import { useWords } from './saying'
 
 const props = defineProps<{
   level: string
@@ -32,22 +34,19 @@ const choices = computed(() => {
   return [...new Set([...props.several ? own : [], 'task', ...props.kinds, ...own])].map((kind) => ({ value: kind, label: kind }))
 })
 const suggestion = computed(() => (one.value?.suggested && one.value.why ? `Suggested: ${a(one.value.suggested)}, as ${one.value.why}.` : null))
-const stays = computed(() => (one.value && !canBeOther(one.value) ? `${one.value.type === 'task' ? 'A task stays a task' : 'A file stays a file'}: its own page changes it.` : null))
+const stays = computed(() => (one.value && !canBeOther(one.value) ? `${one.value.type === 'task' ? 'A task stays a task' : 'A file stays a file'}: its own page changes it.${one.value.status ? ` This one is ${one.value.status}: Delete only takes it out of the Inbox.` : ''}` : null))
 
-type Part = 'initiative' | 'about'
-const picking = ref<Part | null>(null)
-const buttons = { initiative: useTemplateRef('toInitiative'), about: useTemplateRef('toAbout') }
-async function put(part: Part, named: Named | null): Promise<void> {
-  pick.value = { ...pick.value, [part]: named }
-  await close(part)
-}
-async function close(part: Part): Promise<void> {
-  picking.value = null
-  await nextTick()
-  buttons[part].value?.focus()
-}
+const words = useWords(() => props.level, one, () => pick.value)
+const part = (name: 'initiative' | 'about') => computed({ get: () => pick.value[name], set: (named) => { pick.value = { ...pick.value, [name]: named } } })
+const [initiative, about] = [part('initiative'), part('about')]
+// what is typed in their fields, while none is picked there
+const [asInitiative, asAbout] = [ref(''), ref('')]
+const unpicked = computed(() => {
+  const [text, what] = asInitiative.value ? [asInitiative.value, 'initiative'] : [asAbout.value, 'link']
+  return text ? `“${visible(text)}” is typed as the ${what}, and none is picked. Pick one, or Esc leaves it.` : null
+})
 const stopped = computed(() => props.fixed ?? props.making ?? (props.captures.length > AT_ONCE ? `At most ${AT_ONCE} at once` : null))
-const ending = computed(() => [pick.value.initiative && `in ${visible(pick.value.initiative.name)}`, pick.value.about && `linked to ${visible(pick.value.about.name)}`].filter(Boolean).map((words) => `, ${words as string}`).join(''))
+const ending = computed(() => [...words.ending.value, pick.value.initiative && `in ${visible(pick.value.initiative.name)}`, pick.value.about && `linked to ${visible(pick.value.about.name)}`].filter(Boolean).map((words) => `, ${words as string}`).join(''))
 </script>
 
 <template>
@@ -63,30 +62,16 @@ const ending = computed(() => [pick.value.initiative && `in ${visible(pick.value
     </div>
     <span v-if="stays" class="muted small">{{ stays }}</span>
     <ChoiceRow v-else v-model="as" name="Kind" act="kind" chips named :choices="choices" />
-    <div class="stack part" role="group" aria-label="Initiative">
-      <span class="choices-name bare">Initiative</span>
-      <div v-if="pick.initiative" class="belongs">
-        <span class="grow">{{ visible(pick.initiative.name) }}</span>
-        <KeyButton alike look="bare" :label="`Not in ${visible(pick.initiative.name)}`" @press="put('initiative', null)">×</KeyButton>
-      </div>
-      <PickOne v-if="picking === 'initiative'" :level="level" :making="null" label="Part of its name" does="Put it in" none="Pick an initiative" type="initiative" own @pick="put('initiative', $event)" @cancel="close('initiative')" />
-      <div v-else><KeyButton ref="toInitiative" act="initiative" small :unavailable="fixed" @press="picking = 'initiative'">{{ pick.initiative ? 'Another one…' : 'Put it in one…' }}</KeyButton></div>
-    </div>
-    <div class="stack part" role="group" aria-label="Link">
-      <span class="choices-name bare">Link</span>
-      <div v-if="pick.about" class="belongs">
-        <span class="grow">{{ visible(pick.about.name) }}</span>
-        <KeyButton alike look="bare" :label="`No link to ${visible(pick.about.name)}`" @press="put('about', null)">×</KeyButton>
-      </div>
-      <PickOne v-if="picking === 'about'" :level="level" :making="null" label="What it is about" does="Link it" none="Pick what it is about" :except="one?.id" @pick="put('about', $event)" @cancel="close('about')" />
-      <div v-else><KeyButton ref="toAbout" act="addLink" small :unavailable="fixed" @press="picking = 'about'">Add link</KeyButton></div>
-    </div>
+    <SortWords v-if="one" :key="one.id" v-model="pick" :read-day="words.readDay.value" :is-document="words.isDocument.value" :is-task="words.isTask.value" :title="words.title.value" :due="words.due.value" :tags="words.tags.value" :fixed="fixed" />
+    <SortPart v-model="initiative" v-model:typed="asInitiative" :level="level" :of="one?.id ?? ''" name="Initiative" label="Part of its name" act="initiative" :opens="initiative ? 'Another one…' : 'Put it in one…'" leaves="Not in" type="initiative" own :fixed="fixed" />
+    <SortPart v-model="about" v-model:typed="asAbout" :level="level" :of="one?.id ?? ''" name="Link" label="What it is about" act="addLink" opens="Add link" leaves="No link to" :except="one?.id" :fixed="fixed" />
     <div class="stack sort-ends">
-      <span v-if="one" class="small">Files it as <b>{{ a(as) }}</b> in {{ placeOf(as) }}{{ ending }}.</span>
+      <span v-if="unpicked" class="small warnings" role="status">{{ unpicked }}</span>
+      <span v-else-if="one" class="small">Files it as <b>{{ a(as) }}</b> in {{ placeOf(as) }}{{ ending }}.</span>
       <span v-else class="small">Files each <b>{{ as === SUGGESTED || as === AS_IT_IS ? as : `as ${a(as)}` }}</b>{{ ending }}.</span>
       <div class="row">
-        <KeyButton act="fileIt" look="main" :unavailable="stopped" @press="emit('file')">{{ several ? 'File them' : 'File it' }}</KeyButton>
-        <KeyButton v-if="several" act="dryRun" :unavailable="stopped" @press="emit('dry')">See what would change</KeyButton>
+        <KeyButton act="fileIt" look="main" :unavailable="stopped ?? unpicked" @press="emit('file')">{{ several ? 'File them' : 'File it' }}</KeyButton>
+        <KeyButton v-if="several" act="dryRun" :unavailable="stopped ?? unpicked" @press="emit('dry')">See what would change</KeyButton>
         <KeyButton v-else act="next" @press="emit('skip')">Skip</KeyButton>
         <KeyButton act="remove" look="danger" :unavailable="stopped" @press="emit('remove')">{{ several ? 'Delete them' : 'Delete' }}</KeyButton>
         <KeyButton v-if="several" act="pickNone" @press="emit('none')">Select none</KeyButton>

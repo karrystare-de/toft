@@ -13,14 +13,16 @@ from toft.artifacts.catalog import (
     OWNER,
     ArchivedBecause,
     ArtifactCatalog,
+    ArtifactRow,
     ArtifactStatus,
     LinkRow,
     LinkType,
     Stage,
     now,
 )
-from toft.artifacts.levels import RUN, Levels
+from toft.artifacts.levels import RUN, Found, Levels
 from toft.artifacts.stages import Open, is_ahead, refuse_no_stage, still_open
+from toft.artifacts.whereabouts import refuse_away
 from toft.core.descriptions import checked_tags, description
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
@@ -200,6 +202,14 @@ class SetStatus(Change):
     name = "artifacts.set_status"
     params_cls = StatusParams
 
+    def looked_up(self, levels: Levels, r: Request) -> StatusParams:
+        """ARTIFACT_TRASHED or ARTIFACT_GONE for one whose thing is not there, unless it stays
+        archived."""
+        p: StatusParams = r.params
+        if p.status != "archived":
+            refuse_away(self.context, self.changeable(levels, p.id), r.caller)
+        return p
+
     def run(self, levels: Levels, p: StatusParams, r: Request) -> Report:
         row = self.changeable(levels, p.id).row
         by = None
@@ -239,10 +249,14 @@ class SetStage(Change):
     history_keys = ("id", "stage", "changed")
     tables = {"unfinished": {"code": str, "name": str}}
 
-    def looked_up(self, levels: Levels, params: StageParams) -> StageLookedUp:
-        """With what is still open of one that is moved ahead; NO_STAGE for what has none."""
+    def looked_up(self, levels: Levels, r: Request) -> StageLookedUp:
+        """With what is still open of one that is moved ahead; NO_STAGE for what has none, and as
+        `set_status` for one whose thing is not there."""
+        params: StageParams = r.params
         found = self.changeable(levels, params.id)
         refuse_no_stage(self.context.dispatcher.modules(), found.row)
+        if params.stage != "archived" and found.row.status == "archived":
+            refuse_away(self.context, found, r.caller)
         ahead = is_ahead(found.row, params.stage)
         open_ = still_open(self.context, found) if ahead else ()
         return StageLookedUp(id=params.id, stage=params.stage, unfinished=open_)
@@ -291,13 +305,20 @@ class Link(Change):
     params_cls = LinkParams
     history_keys = ("id", "link_id")
 
-    def looked_up(self, levels: Levels, params: LinkParams) -> LinkParams:
+    def looked_up(self, levels: Levels, r: Request) -> LinkParams:
         """A run's whole id, from run history; RUN_NOT_FOUND. One that goes before the link is
-        written leaves it broken, as one that goes later does."""
-        if not params.target.startswith(RUN) or params.type == "supersedes":
+        written leaves it broken, as one that goes later does. Of one to be superseded, whether
+        its thing is there: as `set_status`."""
+        params: LinkParams = r.params
+        runs, supersedes = params.target.startswith(RUN), params.type == "supersedes"
+        if runs == supersedes:
             return params
         # the source is refused before the target is
         self.changeable(levels, params.source, params.source_type)
+        if supersedes:
+            self.target(levels, params)  # it refuses personal's
+            refuse_away(self.context, levels.resolve(params.target), r.caller)
+            return params
         run = self.context.dispatch("runs.show", run_id=params.target[len(RUN) :])
         return replace(params, target=RUN + str(run.report["run_id"]))
 
@@ -350,19 +371,34 @@ class Unlink(Change):
     params_cls = UnlinkParams
     history_keys = ("id", "link_id")
 
+    def looked_up(self, levels: Levels, r: Request) -> UnlinkParams:
+        """As `set_status`, for one that would be active again and whose thing is not there."""
+        p: UnlinkParams = r.params
+        row = self.superseded(self.catalog(levels), self.link(levels, p))
+        if row is not None:
+            refuse_away(self.context, Found(row), r.caller)
+        return p
+
     def run(self, levels: Levels, p: UnlinkParams, r: Request) -> Report:
+        cat, link = self.catalog(levels), self.link(levels, p)
+        cat.drop_link(link.id)
+        row = self.superseded(cat, link)
+        if row is not None:
+            move(cat, row, writer(r), status="active")
+        return {"id": link.source_id, "link_id": link.id}
+
+    def link(self, levels: Levels, p: UnlinkParams) -> LinkRow:
         given = p.link_id.strip()
         part = personal_part(given)
         if part is not None and levels.from_tenant:  # one of personal's links
             raise personal_read_only(PERSONAL, self.name)
-        cat = self.catalog(levels)
-        link = self.find(cat, given if part is None else part)
-        cat.drop_link(link.id)
-        if link.type == "supersedes":  # the target is no longer superseded
-            row = cat.artifact(link.target)
-            if row is not None and row.superseded_by == link.source_id:
-                move(cat, row, writer(r), status="active")
-        return {"id": link.source_id, "link_id": link.id}
+        return self.find(self.catalog(levels), given if part is None else part)
+
+    @staticmethod
+    def superseded(cat: ArtifactCatalog, link: LinkRow) -> ArtifactRow | None:
+        """The artifact that is superseded by this link, and no longer without it."""
+        row = cat.artifact(link.target) if link.type == "supersedes" else None
+        return row if row is not None and row.superseded_by == link.source_id else None
 
     @staticmethod
     def find(cat: ArtifactCatalog, ref: str) -> LinkRow:

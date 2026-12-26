@@ -44,7 +44,7 @@ const HEADS: Record<string, string[]> = {
   'screens/documents/MoreMenu.vue': ['Archive', 'Copy link', 'Make a task…', 'More', 'Move to trash', 'Rename…', 'Save version', 'Start a project from this design'],
   'screens/initiatives/InitiativePage.vue': ['Archive', 'Copy link', 'Edit…'],
   'screens/lakes/ContractTab.vue': ['Check now', 'Clear it', 'Set other rules…'],
-  'screens/library/FileMenu.vue': ['Archive', 'Copy ![[…]]', 'Copy the link to this page', 'Download', 'More', 'Move to the trash', 'Rename', 'its title'],
+  'screens/library/FileMenu.vue': ['Archive', 'Copy ![[…]]', 'Copy the link to this page', 'Download', 'Make a task…', 'More', 'Move to the trash', 'Rename', 'its title'],
   'screens/runtimes/RuntimePage.vue': ['Doctor', 'Install…', 'Remove…', 'Reset…', 'Test a plugin…', 'Uninstall…'],
   'screens/storage/ScopePage.vue': ['Copy in…', 'Mark…', 'New folder…', 'Trash scope…'],
   'screens/tenants/TenantPage.vue': ['Archive'],
@@ -60,7 +60,8 @@ it.each(STATES)('$name: Del is the page’s only where the page’s own thing ha
   const press = () => {
     meant() // who gets there with Tab did it on purpose
     const works = pressing(DEL).acts.length > 0
-    const [said, waits] = [keysNow().some(({ lines }) => lines.some(({ keys }) => keys === 'Delete')), keysNow().some(({ later: how }) => how?.includes('Del, '))]
+    const now = keysNow() // once for both: it takes most of this file's time
+    const [said, waits] = [now.some(({ lines }) => lines.some(({ keys }) => keys === 'Delete')), now.some(({ later: how }) => how?.includes('Del, '))]
     if (said !== works || waits === works) wrong.push(`the sheet says it ${said ? 'works' : waits ? 'waits' : 'is not there'}`)
     return works
   }

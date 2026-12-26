@@ -179,3 +179,21 @@ def test_links_of_personal_s_that_can_t_be_read_are_an_error_not_none(home):
     rows("PRAGMA user_version = 1", level="personal")
     with Session("acme") as s:
         err(s.read("artifacts.linked", ids=[f"personal:{one}"]), "CATALOG_OUTDATED")
+
+
+def test_tags_are_changed_with_the_links_and_not_when_they_are_others_by_now(s):
+    a, b = reg(s, "a"), reg(s, "b")
+    ok(s.dispatch("artifacts.tag", id=a, tags=["oracle"]))
+
+    def tags():
+        return ok(s.dispatch("artifacts.get", id=a))["tags"]
+
+    to_dwh = {a: {"was": ["oracle"], "now": ["dwh"]}}
+    ok(relink(s, tags=to_dwh, look=True))
+    assert tags() == ["oracle"]
+    ok(relink(s, tags=to_dwh))
+    assert tags() == ["dwh"]
+    err(relink(s, tags=to_dwh, add=[part(a, b)]), "TAGS_CHANGED")
+    assert linked(s, a) == []
+    ok(relink(s, tags={a: {"was": ["dwh"], "now": []}}))
+    assert tags() == []

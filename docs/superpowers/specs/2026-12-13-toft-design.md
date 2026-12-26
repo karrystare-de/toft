@@ -1156,7 +1156,7 @@ to one tenant, an environment, and the jobs it started.
     different modules; and ending the job only once all is told, as then a cancel could still win
     while its effects are applied.
   - **What is told of a worker *(call, ticket 30)*:** running, gone, or unknown (its start
-    time can't be read: access denied, `ps` too slow). Unknown is never gone: such a job is
+    time can't be read: the system refuses). Unknown is never gone: such a job is
     reported, never collected or ended. A job's worker that main's Windows job object keeps
     from breaking away (a launcher's) ends with main too: its run warns `JOB_ENDS_WITH_MAIN`
     as it starts.
@@ -1659,6 +1659,29 @@ after it.
   ranked matches with highlighted snippets and filters (type, kind, tag, level, stage, date), by
   the one rule for finding words (see "What the screen review settled").
   Document text has its own index in `docs` (see "Knowledge base"); the console merges both.
+  - **What is in the trash is restored by its module, and by nothing else** *(call, 2026-12-26)*.
+    The artifact of a scope, a lake table, a document or a library file stays while its thing is in
+    the trash, archived. Making it active there gave an artifact of nothing: its page said "active",
+    the scope's page `SCOPE_NOT_FOUND`. So `set_status`, `set_stage`, a `supersedes` link and its
+    end, and `undo` are `ARTIFACT_TRASHED` for it, with the module's own command as the hint
+    (`toft storage restore ID`), and `ARTIFACT_GONE` once the trash was emptied, or for a profile that was
+    archived in the vault, which has no way back; only the module, which brings the thing back too,
+    makes it active. The page of the artifact says that it is in the trash and until when, and leads
+    to Restore. A module says where a thing is by a hidden read (`ModuleSpec.whereabouts`, by type),
+    and artifacts asks it before the catalog is locked. Three ways were looked at. To go by
+    `archived_because = gone` alone needs no read, but misses each one that was archived by hand or
+    superseded before it went to the trash, and a dropped table, and has no date and no command. To
+    let Unarchive restore it would make one key do two things, and a restore may have to ask (a
+    taken name, a scope that is in the trash too). The read costs one call for each page. A runtime
+    needs none: its artifact goes with it. One of personal's, seen from a tenant, goes by its own
+    row, as a tenant reads no trash of personal's.
+  - **"Nothing found" is true** *(call, 2026-12-26)*, in the search of artifacts, documents,
+    queries and lookups. FTS5 takes many a page that was overwritten for one without the word. So a
+    search that found nothing reads the pages its words are looked up in, and is
+    `SEARCH_INDEX_STALE` when they are not as FTS5 writes them. Options: A, FTS5's own check, which
+    reads the whole index and every row (2 s for 100,000 artifacts); B, a look at the head of every
+    page (0.1 s, and a page that is wrong further on passes); C, this (about 25 ms, only when
+    nothing was found). **C.** What a search leaves out of its hits is the doctor's to find.
 - **Link types *(owner)*, one fixed list:** `explains`, `supports`, `references`,
   `derived_from`, `produced_by`, `depends_on`, `part_of`, `supersedes`, `related_to`,
   `implements`, `used_by`, `alternative_to`, `solves`, `validates` and `mentions`. A new type
@@ -4422,7 +4445,8 @@ when it was built (Task 19)").
 through the secret scrubber (`toft.core.redact`): a token, a password or a connection string
 in it is hidden, and so is the password that a statement sets (`ALTER USER a IDENTIFIED BY x`,
 `ALTER ROLE a PASSWORD 'x'`, the login of a database link), in a comment, a string or a statement
-that was refused too *(since 2026-12-26; what history held before stays as it is)*. The half of a
+that was refused too *(since 2026-12-26; what history held before stays as it is)*. A value whose
+quote is never closed (`password='x`) is hidden to the end of its line. The half of a
 statement (`identified by tiger` alone) reads as English, and stays. A value it quotes
 (`WHERE customer = 'ACME'`) is kept with it. What the run keeps of a refusal is toft's own: the
 line, the column and the name that is wrong, and none of DuckDB's words *(ticket 121)*.
@@ -6917,6 +6941,15 @@ recorded run.
     a step has. *Measured:* a million rows of 200 characters take 0.3 s, and took 0.1 s; when each row
     has a number that would lose digits, 2.4 s, and one that is only long, 0.9 s. 16,384 lists of 1,536
     floats take 22 s, and took 3 s, in the same 0.5 GiB.
+  - **`to_json` of what is JSON keeps every digit too** *(call, 2026-12-26)*: DuckDB reads a value of
+    the type JSON again and rounds it, so `to_json(parse_json(body))` lost what `parse_json` had
+    kept. It is written as `parse_json` writes a text. A list, a struct or a map with JSON in it is
+    written part by part, as DuckDB does it, for only its type says where the JSON is; `json_get`
+    and `parse_json` read such a value through the same SQL. A value with no JSON in it has
+    DuckDB's own `to_json`, as before. *Rejected:* an error for JSON in a list or a struct: it would
+    stop pipelines that lose nothing. *Measured:* a million rows of 200 characters take 0.6 s, and
+    took 0.3 s; 5.5 s when each has a number that would lose digits. In lists of ten, 3 s, and took
+    0.8 s; 17 s with such numbers.
   - **Toft's own SQL raises them** with DuckDB's `error('...')`, and `Compiled.raises` lists
     what it may raise, so `sql_error` keeps those words and no others: a query a person wrote can
     raise any text, a row's value too.
@@ -8842,7 +8875,10 @@ once the owner has turned to something else.
   also run, each to its end, as a fetch only reads *(call)*. They need a runtime with the driver of
   the profile's database, and an archived tenant makes none. So there the page asks first
   (`runtimes.explain`, which refuses with `TENANT_ARCHIVED` what such a tenant refuses), and Run
-  says why it can't.
+  says why it can't. It asks in the environment of the picked profile, as the run is made there
+  *(call, 2026-12-26)*: the vault gives a profile with an environment to no session of another, so
+  a look from the level's own session refused every such profile, and only untagged ones ran. The look
+  is a session that keeps no record, so nothing of the archived tenant changes by it.
 - **Cancel** stops a batch that is on its way, the first one too, as Ctrl-C in a terminal does:
   `Session.interrupt()` makes the wait for the worker end in another thread, the worker is
   killed, and the run is recorded as cancelled. It is for a session that has no other use, as
@@ -9678,7 +9714,7 @@ starts that time again *(owner, ticket 56)*.
     that back. A picture that was pasted is named after its time (`2026-12-26 14.32.png`). One file at
     a time, up to the Library's own limit; one that the Library has already is not kept twice, and the
     notice says so.
-  - **Over a run, a table, a query, a document or a design** it is about that: "About: this run",
+  - **Over a run, a table, a query, a document, a design or a file** it is about that: "About: this run",
     ticked; Alt+B takes it off. What was begun over another page stays about that one, by its name.
     "Make a task" on these pages opens the same box, and says what to look at when the run failed.
   - An archived tenant has no box; a notice says why. At Global it is Personal's, and says so. "Keep
@@ -9691,6 +9727,12 @@ starts that time again *(owner, ticket 56)*.
   - **A note that is filed as a task** is a new task, with an id of its own. Its title is read as a
     task's line is, and a day in it as it was meant on the day of the capture; its text, tags and the
     links the owner made go along, and the note goes to the trash.
+  - **The card fills in the title, the day and the tags** of the one that is sorted, with what the
+    capture says; what its reader changes there is filed as it is said, and the rest is read as ever.
+    The day is a task's, so it shows once the kind is task. A task and a file have only their tags
+    there: their own pages change the rest. Of several at once none of the three can be said.
+  - **Picking is all there is:** an initiative or a link that is picked in its field is filed with it.
+    A name that is typed while none is picked is said, and nothing is filed before that.
   - **One change, one Undo,** also for a hundred. What can't be filed as was asked is left in the
     Inbox and told, and the others go through; a call of one alone is refused. `dry_run` says the same
     of each. Undo is there for an hour, takes back all or nothing (`CHANGED_SINCE`), and gives links,

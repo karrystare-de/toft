@@ -10,7 +10,7 @@ import { type Answers, type Asked, close, later, level, open, refused, settled, 
 afterEach(close)
 const INBOX = '/api/levels/acme/inbox'
 const capture = (id: string, more: Partial<Capture> = {}): Capture => ({
-  id, name: `Thought ${id}`, type: 'document', kind: 'note', captured: '2026-12-22T01:00:00.000+00:00', due: null, tags: '', suggested: null, initiative: null, initiative_id: null, why: null, ...more,
+  id, name: `Thought ${id}`, type: 'document', kind: 'note', status: null, captured: '2026-12-22T01:00:00.000+00:00', due: null, tags: '', suggested: null, initiative: null, initiative_id: null, why: null, ...more,
 })
 const SOME = [
   capture('A', { name: 'Load failed', suggested: 'problem', why: 'it says that something failed' }),
@@ -75,7 +75,7 @@ describe('the list', () => {
     const page = await show(server([]))
     expect(page.text).toContain('Inbox zero in acme')
     await page.click(page.button('Capture something'))
-    expect(page.all('dialog.capture-box')).toHaveLength(1)
+    expect(page.all('dialog.capture-box').map((one) => one.textContent)).toEqual([expect.stringContaining('Quick capture to acme’s Inbox')])
   })
   it('is narrowed by a kind and by words, and one that is hidden is not filed', async () => {
     const page = await show()
@@ -165,13 +165,51 @@ describe('one of them', () => {
     expect(card(page)).toContain('Files it as a task in Tasks.')
     for (const key of ['Alt+N', 'Alt+L']) { // the capture itself is not among them
       await page.press(key)
-      await page.press('Enter') // the one that is marked
-      await page.press('Enter')
+      await page.press('Enter') // the one that is marked: what the field shows is picked
+      expect(document.activeElement?.textContent).toContain(key.replace('+', '')) // back on the button that opened it
     }
     expect(card(page)).toContain('Files it as a task in Tasks, in Oracle move, linked to Oracle move.')
     await page.press('Alt+S')
     expect(sent(page)).toEqual([{ captures: ['B'], as_: 'task', initiative: 'I2', about: 'I2' }])
     expect(page.of('/artifacts').map(({ query }) => query.type ?? '')).toEqual(['initiative', ''])
+  })
+  it('is not filed while a name is typed that is not picked: it says so, and files it once that is picked or left', async () => {
+    const found = [{ id: 'I2', name: 'Oracle move', type: 'initiative', read_only: false }]
+    const page = await show({ ...server(), '/api/levels/acme/artifacts': { artifacts: found }, '/api/levels/acme/search': ({ query }: Asked) => ({ artifacts: query.text === 'Ora' ? found : [] }) })
+    for (const [key, what, said] of [['Alt+N', 'Part of its name', 'initiative'], ['Alt+L', 'What it is about', 'link']] as const) {
+      await page.press(key)
+      await page.fill(what, 'Orx')
+      await later(200)
+      await page.press('Alt+S')
+      expect(sent(page)).toEqual([])
+      expect(card(page)).toContain(`“Orx” is typed as the ${said}, and none is picked. Pick one, or Esc leaves it.`)
+      await page.fill(what, '')
+      expect(card(page)).not.toContain('is typed as')
+      await page.fill(what, 'Orx')
+      await page.press('Escape')
+      expect(card(page)).not.toContain('is typed as')
+    }
+    await page.press('Alt+N')
+    await page.fill('Part of its name', 'Ora')
+    await later(200)
+    await page.press('Enter')
+    await page.press('Alt+S')
+    expect(sent(page)).toEqual([{ captures: ['A'], as_: 'problem', initiative: 'I2' }])
+  })
+  it('that an Undo brings back is as it is suggested again, and no more what it was filed as', async () => {
+    const page = await show()
+    await page.click(page.the('.sort-card .choice', 'idea'))
+    await page.press('Alt+S')
+    expect(names(page)).not.toContain('Load failed')
+    await page.click(page.button('Undo'))
+    expect([at(page), picked(page)]).toEqual(['Load failed', 'problem'])
+  })
+  it('that is a task that is over says so, and Delete only takes it out of the Inbox', async () => {
+    const page = await show({ ...server([capture('D', { type: 'task', kind: 'task', status: 'done' })]), [`POST ${INBOX}/delete`]: () => ({ changed: 1, left: 0, dry_run: false, captures: [{ id: 'D', name: 'Pay the bill', was: 'task', now: 'done', initiative: null, changes: true, why: null }], ...undoneBy() }) })
+    expect(page.all('.captures > li')[0]?.textContent).toContain(' · done')
+    expect(card(page)).toContain('This one is done: Delete only takes it out of the Inbox.')
+    await page.press('Delete')
+    expect(notice.value?.text).toBe('Out of the Inbox, and still done: Pay the bill (inbox.delete)')
   })
   it('that is refused stays, with what was picked', async () => {
     const page = await show({ ...server(), [`POST ${INBOX}/sort`]: () => refused(409, 'CAPTURE_LEFT', 'it stays in the Inbox', 'Pick another kind.') })
@@ -191,6 +229,68 @@ describe('one of them', () => {
     const page = await show()
     await page.click(page.all('.captures > li')[1]?.querySelector('button') as HTMLElement)
     expect(sent(page)).toEqual([{ captures: ['B'], as_: 'task', initiative: 'I1' }])
+  })
+})
+
+describe('what one is called, when it is due and its tags', () => {
+  const LINE = { title: 'Call Anna', read: [{ what: 'day', words: 'fri', value: '2026-12-25' }, { what: 'priority', words: '!high', value: 'high' }, { what: 'tag', words: '#oracle', value: 'oracle' }], left: [], read_on: '2026-12-22' }
+  const NOTE = capture('B', { name: 'Call Anna fri !high #oracle', tags: 'dwh', suggested: 'task', why: 'it ends in a day or a priority' })
+  const one = (more: Answers = {}) => show({ ...server([NOTE, capture('C')]), [`POST ${INBOX}/line`]: LINE, ...more })
+  const field = (page: ShownPage, label: string) => page.the('.sort-card label', label).querySelector('input') as HTMLInputElement
+  const day = (page: ShownPage) => page.all('.sort-card input.day')[0] as HTMLInputElement | undefined
+  const type = async (input: HTMLInputElement | undefined, text: string) => {
+    if (!input) throw new Error('no such field')
+    input.value = text
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await settled()
+  }
+  it('are filled in with what the capture says, by the day it was captured, and nothing of it is asked for', async () => {
+    const page = await one()
+    expect(page.of('/inbox/line', 'POST').map(({ body }) => body)).toEqual([{ text: NOTE.name, kind: 'task', read_on: '2026-12-22' }])
+    expect([field(page, 'Title').value, day(page)?.value, field(page, 'Tags').value]).toEqual(['Call Anna', '2026-12-25', 'dwh, oracle'])
+    expect(card(page)).toContain('Files it as a task in Tasks, due Fri 25 Dec, of high priority, with #dwh #oracle.')
+    await page.press('Alt+S')
+    expect(sent(page)).toEqual([{ captures: ['B'], as_: 'task' }])
+  })
+  it('are filed as they are said, and only what was said is', async () => {
+    const page = await one()
+    await type(field(page, 'Title'), 'Ring Anna fri')
+    expect(field(page, 'Title').value).toBe('Ring Anna fri')
+    await page.click(page.the('.sort-card button', 'Tomorrow'))
+    await type(field(page, 'Tags'), 'dwh, #exit,')
+    expect(field(page, 'Tags').value).toBe('dwh, #exit,')
+    expect(card(page)).toContain('Files it as a task in Tasks, due tomorrow, of high priority, with #dwh #exit.')
+    await page.press('ArrowDown', page.all('.captures a')[0]) // what is said of one stays with it
+    expect([field(page, 'Title').value, field(page, 'Tags').value, day(page)]).toEqual(['Thought C', '', undefined])
+    await page.press('ArrowUp', page.all('.captures a')[1])
+    expect([field(page, 'Title').value, field(page, 'Tags').value]).toEqual(['Ring Anna fri', 'dwh, exit'])
+    await page.press('Alt+S')
+    expect(sent(page)).toEqual([{ captures: ['B'], as_: 'task', title: 'Ring Anna fri', due: 'tomorrow', tags: ['dwh', 'exit'] }])
+  })
+  it('are never those of the one before, while what a title says is asked for', async () => {
+    const page = await one({ ...server([NOTE, capture('C', { name: 'Reply to Bo mon', suggested: 'task', why: 'it begins with something to do' })]), [`POST ${INBOX}/line`]: ({ body }: Asked) => ((body as { text: string }).text === NOTE.name ? LINE : new Promise(() => undefined)) })
+    await page.press('ArrowDown')
+    expect([field(page, 'Title').value, field(page, 'Tags').value, day(page)?.value]).toEqual(['Reply to Bo mon', '', ''])
+  })
+  it('a day is typed or taken away, and is of a task alone; no tag is said as that', async () => {
+    const page = await one()
+    await type(day(page), '4 Jan')
+    expect(card(page)).toContain('due 4 Jan')
+    await type(day(page), '')
+    expect(card(page)).toContain('Files it as a task in Tasks, of high priority')
+    await type(field(page, 'Tags'), '')
+    await page.click(page.the('.sort-card .choice', 'idea'))
+    expect([day(page), field(page, 'Title').value]).toEqual([undefined, NOTE.name])
+    expect(card(page)).toContain('Files it as an idea in the knowledge base.')
+    await page.press('Alt+S')
+    expect(sent(page)).toEqual([{ captures: ['B'], as_: 'idea', tags: [''] }])
+  })
+  it('a task and a file have only their tags here', async () => {
+    const page = await show({ ...server([capture('D', { type: 'task', kind: 'task', tags: 'oracle' })]) })
+    expect(page.all('.sort-card label').map((label) => label.textContent?.trim())).toEqual(['Tags'])
+    await type(field(page, 'Tags'), 'oracle, dwh')
+    await page.press('Alt+S')
+    expect(sent(page)).toEqual([{ captures: ['D'], as_: 'task', tags: ['oracle', 'dwh'] }])
   })
 })
 
@@ -296,6 +396,7 @@ it('what is said of a change is of what became of it', () => {
   expect(filed(of(one('Bo', 'idea', { initiative: 'DWH' })), { id: 'X', name: 'Run 5' })).toBe('Filed as an idea in DWH, linked to Run 5: Bo (inbox.sort)')
   expect(filed(of(one('A', 'case study'), one('B', 'case study'), one('C', 'meeting notes'), one('D', null)), null)).toBe('Filed 3 captures: 2 as case studies, 1 as meeting notes (inbox.sort)')
   expect(deleted(of(one('Call', 'dropped')))).toBe('Dropped the task: Call (inbox.delete)')
+  expect(deleted(of(one('A', 'dropped'), one('B', 'done'), one('C', 'trash')))).toBe('Deleted 3 captures: 1 in the trash, 1 task dropped, 1 task still done, only out of the Inbox (inbox.delete)')
   expect([would(one('A', 'note')), would(one('A', 'task', { initiative: 'DWH' })), would(one('A', null))]).toEqual(['stays a note', 'note → task, in DWH', 'stays: gone'])
   expect([a('idea'), a('task'), a('meeting notes')]).toEqual(['an idea', 'a task', 'meeting notes'])
   expect(REAL.inbox.found.kinds).toContain('runbook')

@@ -30,14 +30,14 @@ def test_the_commands_run(cli, tmp_path, monkeypatch):
         code, out, _ = cli("capture", line)
         made[name] = re.findall(r"undo: (\w+)", out)[0]
         assert code == 0
-    ids = [re.findall(r"id: (\w+)", cli("capture", f"Load {n} failed")[1])[0] for n in range(3)]
+    ids = [re.findall(r"id: (\w+)", cli("capture", f"Load {n} failed")[1])[0] for n in range(4)]
     goal = ("work", "initiative-create", "Oracle move", "--goal", "Off 11g")
     assert cli(*goal)[0] == 0, cli(*goal)
     lines = [
         line for block in re.findall(r"(?s)```sh\n(.*?)```", README) for line in block.split("\n")
     ]
     commands = [shlex.split(line, comments=True) for line in lines if line.strip()]
-    assert len(commands) == 13
+    assert len(commands) == 14
     given = iter(ids)
     last = made["task"]
     for _, *argv in commands:
@@ -55,11 +55,13 @@ def test_each_suggestion_of_the_table_is_what_the_rules_say(s):
     for what, as_ in said:
         begins = re.findall(r"`([^`]+)`", what)
         for word in begins:
-            line = f"The load {word}" if what.startswith(("ends", "says")) else f"{word} the load"
+            line = f"{word} the load"
+            if what.startswith(("ends", "says")) and not word.startswith("ORA"):
+                line = f"The load {word}"
             found = suggested("document", "note", line, monday)
             assert found is not None and found.kind == as_, (line, found)
         if what.startswith("ends in a question"):
             found = suggested("document", "note", "Does it run?", monday)
             assert found is not None and found.kind == as_
-    assert len(said) == 10 and suggested("document", "note", "Bo sits here", monday) is None
+    assert len(said) == 11 and suggested("document", "note", "Bo sits here", monday) is None
     assert capture(s, "x")["kind"] == "note" and ok(s.dispatch("inbox.list"))["captures"]

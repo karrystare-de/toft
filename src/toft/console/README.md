@@ -134,7 +134,10 @@ address for good, stop the console and delete `console.json`.
   **Undo** takes back that one change, or says that it was changed again since. `Ctrl`+`Z` and the run's
   page have it for an hour (see **Undo** below), as `toft artifacts undo RUN_ID` does. Until then what the change
   replaced, such as a description, is in the level's catalog; after it, in no file of toft's (see
-  "Undo" in [artifacts](../artifacts/README.md)).
+  "Undo" in [artifacts](../artifacts/README.md)). Of one whose scope, table, document or library file
+  is in the trash the page says so, and until when it is kept, and leads to where it is restored: the
+  level's Trash, with its name looked for, or the document's own page. **Unarchive** and the stage wait
+  until it is back, as they would bring nothing back.
 - **Quick capture** (screen 3): `Ctrl`+`Shift`+`Space`, on any page and also over a form or from a text,
   or **Capture** in the header. Type the thought and press `Ctrl`+`Enter`: nothing else is asked. It
   goes to the level you are in, which the box names; from Global to Personal.
@@ -148,17 +151,19 @@ address for good, stop the console and delete `console.json`.
   - *What you typed stays* when you close the box, when saving is refused, after a reload and when the
     console stopped: the box begins with it the next time and says so. A file is on that page alone
     until it is captured, and the browser asks before you lose it.
-  - *Over a run, a table, a query, a document or a design* it is about that, and is linked to it:
+  - *Over a run, a table, a query, a document, a design or a file* it is about that, and is linked to it:
     "About: this run" (`Alt`+`B` takes it off). **Make a task…** (`Alt`+`F`) on those pages opens the
-    box for a task about it; on a run that failed the task says what to look at. A design has it under
-    **More**.
+    box for a task about it; on a run that failed the task says what to look at. A design and a file
+    have it under **More**, without the key.
   - *Keep it open for the next one* (`Alt`+`K`) is for several thoughts in a row.
 - **Inbox** (screen 2) lists what you captured in this level and have not sorted, the last one first.
   Beside the list is what the capture could be, with the reason: a suggestion is made by rules on this
   computer ([how](../../../plugins/inbox/README.md)), and nothing is filed by one until you press.
   - `Alt`+`Q` or `↓` goes to the rows. On one, `Alt`+`S` files it as the card beside says and goes to
     the next, `Alt`+`F` skips it, `Del` deletes it, `Alt`+`K` picks another kind, `Alt`+`N` an
-    initiative and `Alt`+`L` a link. `Enter` opens its page, for its title and tags.
+    initiative and `Alt`+`L` a link: `Enter` takes the one that is marked. The card has its title, its
+    tags and, for a task, its day, filled in with what the capture says; change what is wrong before
+    you file it. `Enter` on the row opens its page.
   - `Space` ticks rows, and the card is then for all of them: `Alt`+`W` says what would change. **Sort
     all by their suggestions** (`Alt`+`G`) files up to 100 that have one.
   - Nothing asks first: each change, of one or of a hundred, has one **Undo**. A deleted note or file is
@@ -1194,9 +1199,10 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/artifacts/words` | `artifacts.types`, and the stages and link types there are |
 | `GET …/inbox`, `…/inbox/counts` | `inbox.list`, 500 at most, and `docs.kinds`; how many wait, for Global. No run |
 | `POST …/inbox/line` | `inbox.read`: what a text says while it is typed. No run |
-| `POST …/inbox/capture`, `…/inbox/file` | `inbox.capture`, with the `draft` it saves; `inbox.capture_file`, with the file as the body |
+| `POST …/inbox/capture`, `…/inbox/file` | `inbox.capture`, with the `draft` it saves; `inbox.capture_file`, with the file as the body. `once`: the word of its page for it, so that it is there once when it is sent again |
+| `GET …/inbox/left` | `artifacts.drafts`: what was sent from a page that is gone, and is not captured. No run |
 | `POST …/inbox/sort`, `…/inbox/delete` | `inbox.sort`, `inbox.delete`: of one or several, and their dry run |
-| `GET …/artifacts/ID`, `…/artifacts/ID/runs` | `artifacts.get` and `artifacts.related`; `runs.list`, the last 10 |
+| `GET …/artifacts/ID`, `…/artifacts/ID/runs` | `artifacts.get`, `artifacts.related` and `artifacts.whereabouts`; `runs.list`, the last 10 |
 | `POST …/artifacts/ID/WHAT` | `visit`, `tag`, `untag`, `describe`, `stage`, `status`, `link`: the operation of `artifacts` |
 | `POST …/links/LINK_ID/unlink` | `artifacts.unlink` |
 | `GET …/drafts/SAVE:OF/typed` | `artifacts.typed`: what is typed and not saved for the operation SAVE (`work.update`) on the artifact or table OF (a table by its `delta_id`; by its name of then, the last one typed for such a table); without `:OF`, for what SAVE would make. `is_saved`: the run that was to save it did, so there is none |
@@ -1263,7 +1269,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/storage/doctor`, `POST` the same | none: what the last look found; every `<module>.doctor`, once |
 | `GET …/queries`, `…/queries/count` | `query.list` and `query.search`, with `query.drafts`; how many, for Global |
 | `GET …/queries/last` | `runs.latest`: when each query last ran, asked as its page opens or is shown again |
-| `GET …/queries/ready` | `runtimes.explain`: whether an archived tenant has the runtime that a run with this profile needs |
+| `GET …/queries/ready` | `runtimes.explain`: whether an archived tenant has the runtime that a run with this profile needs, asked in the profile's own environment, as the run is made there |
 | `GET …/notebooks` | `notebook.reach`: the JupyterLab that runs, without its token, and whether it answers; when none runs `runs.list`, for whether it was stopped since the console began |
 | `GET …/notebooks/beside` | `sessions.list`, `sessions.jobs` and `runs.named`: the session of the open `notebook`, its newest 20 jobs, and the level's other open sessions |
 | `GET /lab/LEVEL` | `notebook.reach`: the page around that JupyterLab's own address |

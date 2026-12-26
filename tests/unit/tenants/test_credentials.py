@@ -85,12 +85,25 @@ def covered(text: str, *, code: bool = False) -> str:
         ("Server=db01;Database=dwh;", "[connection string]"),
         (f"ALTER USER etl IDENTIFIED BY {PW}", "ALTER USER etl IDENTIFIED BY [password]"),
         (f'create user etl identified by "{PW}";', 'create user etl identified by "[password]";'),
+        # what goes on after a command's password is no part of it
+        (
+            f"alter user etl identified by {PW} account unlock",
+            "alter user etl identified by [password] account unlock",
+        ),
+        (f"sshpass -p {PW} ssh etl", "sshpass -p [password] ssh etl"),
         # each that a run's history hides: the shapes are core's (`toft.core.redact`)
         (f"ALTER ROLE etl PASSWORD '{PW}'", "ALTER ROLE etl PASSWORD '[password]'"),
         ("ALTER ROLE etl PASSWORD $$sunshine$$", "ALTER ROLE etl PASSWORD [password]"),
         ("ALTER USER etl\nIDENTIFIED BY\nsunshine", "ALTER USER etl\nIDENTIFIED BY\n[password]"),
         (f"CREATE LOGIN x WITH PASSWORD = N'{PW}'", "CREATE LOGIN x WITH PASSWORD = N'[password]'"),
         ("SET PASSWORD FOR etl = 'sunshine'", "SET PASSWORD FOR etl = '[password]'"),
+        # a quote that is never closed, one behind a backslash, and one in the value
+        (f"password='{PW}", "password='[password]"),
+        (f"WHERE password='{PW} x\nAND a", "WHERE password='[password]\nAND a"),
+        (f'{{"client_secret": "{PW}', '{"client_secret": "[secret]'),
+        (rf"{{\"password\": \"{PW}\"}}", r"{\"password\": \"[password]\"}"),
+        (f"password='{PW}''{PW}' AND a", "password='[password]' AND a"),
+        (f"password=''{PW}'' AND a", "password=''[password]'' AND a"),
         (f"a\n{KEY}\nb", "a\n[private key]\nb"),
         # two in one line, each with its own place
         (f"password={PW}, token={PW}!", "password=[password], token=[access token]"),

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -144,6 +145,47 @@ def test_drop_and_restore(s):
     assert ok(read(s, "sales.orders")).value.num_rows == 3
     assert ok(read(s, "sales.orders@0")).value.num_rows == 2  # every version came back
     assert [t["registered"] for t in tables(s)] == [True]
+
+
+def test_only_its_restore_makes_the_artifact_of_a_dropped_table_active(s):
+    ok(write(s, "sales.orders", orders()))
+    artifact = artifact_ids(s)["sales.orders"]
+    asked = {"id": artifact, "status": "active"}
+
+    def where() -> dict:
+        return dict(ok(s.dispatch("artifacts.whereabouts", id=artifact)).report)
+
+    ok(s.dispatch("artifacts.set_status", id=artifact, status="archived"))  # by hand, no drop
+    assert where() == {"id": artifact, "state": "there", "until": None, "restore": None}
+    ok(s.dispatch("artifacts.set_status", **asked))
+
+    dropped = ok(s.dispatch("dataset.drop", table="sales.orders")).report
+    entry = ok(s.dispatch("storage.trash_list")).report
+    until = datetime.fromisoformat(entry["trash"][0]["deleted_at"])
+    until += timedelta(days=entry["trash_days"])
+    said = where()
+    assert datetime.fromisoformat(said["until"]) == until
+    assert (said["state"], said["restore"]) == ("trash", dropped["restore"])
+    e = error(s.dispatch("artifacts.set_status", **asked))
+    assert e.code == "ARTIFACT_TRASHED" and dropped["restore"] in e.hint
+    ok(s.dispatch("dataset.restore", trash_id=dropped["trash_id"]))
+    assert artifact_ids(s) == {"sales.orders": artifact} and where()["state"] == "there"
+
+    ok(s.dispatch("dataset.drop", table="sales.orders"))
+    ok(s.dispatch("storage.gc", older_than="0s"))
+    assert where() == {"id": artifact, "state": "gone", "until": None, "restore": None}
+    assert error(s.dispatch("artifacts.set_status", **asked)).code == "ARTIFACT_GONE"
+    assert artifact_ids(s) == {}
+
+
+def test_each_of_several_dropped_tables_has_its_own_restore(s):
+    said = {}
+    for name in ("sales.orders", "sales.lines", "sales.notes"):
+        ok(write(s, name, orders()))
+        dropped = ok(s.dispatch("dataset.drop", table=name)).report
+        said[dropped["artifact_id"]] = dropped["restore"]
+    for artifact, restore in said.items():
+        assert ok(s.dispatch("artifacts.whereabouts", id=artifact)).report["restore"] == restore
 
 
 def test_restore_registers_a_table_whose_artifact_is_gone(s):

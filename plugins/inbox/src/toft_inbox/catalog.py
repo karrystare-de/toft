@@ -3,7 +3,8 @@
 What was captured is not here: a note is a document, a task is a task and a file is a library
 file, each in its own module's catalog, and `unsorted` is its artifact's. So a level whose inbox
 catalog is gone has lost its undo and nothing else. A change is kept as steps that hold ids alone,
-no word of the owner's."""
+no word of the owner's. Beside them is what each capture made that a program may send again, by the
+word that program gave it (`once`)."""
 
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from toft.core.catalog import Catalog
 from toft_inbox import clock
 
 CHANGES_KEPT = 100  # the last changes a level keeps, to undo
+ONCE_KEPT = 1000  # the last captures that are found again by their caller's word
 
 MIGRATIONS = (
     """
@@ -27,6 +29,13 @@ MIGRATIONS = (
         artifact TEXT,
         steps TEXT NOT NULL,
         times TEXT NOT NULL
+    )
+    """,
+    # 2: the captures that a program may send again, each by the word it gave (`once`)
+    """
+    CREATE TABLE once (
+        word TEXT NOT NULL UNIQUE,
+        made TEXT NOT NULL
     )
     """,
 )
@@ -85,6 +94,21 @@ class InboxCatalog(Catalog):
                 "(SELECT run_id FROM changes ORDER BY run_id DESC LIMIT ?)",  # in time's order
                 (_after(), CHANGES_KEPT),
             )
+
+    def remember(self, word: str, made: Mapping[str, Any]) -> None:
+        """Keep what the capture made that its caller calls `word`; the oldest go."""
+        with self.transaction():
+            self.execute(
+                "INSERT OR IGNORE INTO once (word, made) VALUES (?, ?)", (word, json.dumps(made))
+            )
+            self.execute(
+                "DELETE FROM once WHERE rowid <= (SELECT max(rowid) FROM once) - ?", (ONCE_KEPT,)
+            )
+
+    def made_by(self, word: str) -> dict[str, Any] | None:
+        """What the capture made that was called `word`; None when there was none."""
+        found = self.query("SELECT made FROM once WHERE word = ?", (word,))
+        return dict(json.loads(found[0]["made"])) if found else None
 
     def forget(self, run_id: str) -> None:
         self.execute("DELETE FROM changes WHERE run_id = ?", (run_id,))

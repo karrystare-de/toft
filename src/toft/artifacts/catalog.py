@@ -709,7 +709,8 @@ class ArtifactCatalog(IndexedCatalog):
             "ORDER BY as_typed DESC, search_rank, a.updated_at DESC, a.id DESC LIMIT ?",
             (*asked, query, *values, limit),
         )
-        return [SearchHit(_row(r), bool(r["as_typed"]), r["search_rank"]) for r in rows]
+        found = [SearchHit(_row(r), bool(r["as_typed"]), r["search_rank"]) for r in rows]
+        return self.sure(found, typed)
 
     def of_module(self, module: str) -> list[ArtifactRow]:
         return self._rows("module = ?", (module,))
@@ -994,6 +995,14 @@ class ArtifactCatalog(IndexedCatalog):
             (save, name),
         )
         return None if found is None else self._draft(found)
+
+    def drafts(self, save: str) -> list[DraftRow]:
+        """Every draft there is for `save`, the first typed first."""
+        rows = self.query(
+            "SELECT * FROM drafts WHERE save = ? AND texts IS NOT NULL ORDER BY typed_at, rowid",
+            (save,),
+        )
+        return [self._draft(row) for row in rows]
 
     def _draft(self, found: Row) -> DraftRow:
         texts, was = (None if found[k] is None else json.loads(found[k]) for k in ("texts", "was"))

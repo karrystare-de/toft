@@ -26,12 +26,12 @@ from toft.core.errors import ErrorCategory, HandlerError, about
 from toft.core.repeats import Repeat, parse_repeat
 from toft.dispatch import Outcome, Request
 from toft_work import clock
-from toft_work.base import WorkChange
+from toft_work.base import WorkChange, WorkRead
 from toft_work.belonging import link_of
 from toft_work.catalog import CLOSED, TaskRow
 from toft_work.halfway import Making
 from toft_work.initiative_params import refuse_changed
-from toft_work.lines import lines_after, read_line
+from toft_work.lines import Line, lines_after, read_line, read_on
 from toft_work.params import (
     CLEARED,
     AddParams,
@@ -194,10 +194,14 @@ class Create(MakesTask):
             due, rule = scheduled(today, due, p.repeat or None)
         with about("description"):
             description = checked_description(self.tasks, p.description or "")
+        with about("tags"):
+            tags = checked_tags(p.tags) if p.tags else []
         id_, report = self.make(
             request,
-            Asked(p.title, due, p.priority, rule, description, (), p.parent, p.initiative),
+            Asked(p.title, due, p.priority, rule, description, tags, p.parent, p.initiative),
         )
+        if tags:
+            report["tags"] = tags
         return Outcome(report=report, artifacts=(id_,))
 
 
@@ -211,25 +215,48 @@ class Add(MakesTask):
     params_cls = AddParams
 
     def on_handle(self, request: Request[AddParams]) -> Outcome:
-        p, today = request.params, clock.today()
-        if p.read_on:  # it means the same after midnight as it did when it was shown
-            today = parse_day(p.read_on, "read_on", today)
-        line = read_line(p.line, today, p.keep)
-        day, priority = line.of("day"), line.of("priority")
-        tags = [*(p.tags or ()), *line.of("tag")]
-        with about("tags"):
-            tags = checked_tags(tags) if tags else []
-        due = date.fromisoformat(day[0]) if day else None
-        with about("description"):
-            description = checked_description(self.tasks, p.description or "")
-        asked = Asked(
-            line.title, due, priority[0] if priority else "normal", description=description,
-            tags=tags, parent=p.parent, initiative=p.initiative, unsorted=p.unsorted,
-        )  # fmt: skip
+        p = request.params
+        asked, line = in_line(self.tasks, p)
         id_, report = self.make(request, asked)
-        report |= {"tags": tags, "read": [asdict(one) for one in line.read]}
+        report |= {"tags": list(asked.tags), "read": [asdict(one) for one in line.read]}
         warnings = _no_task(lines_after(p.line), id_)
         return Outcome(report=report, warnings=warnings, artifacts=(id_,))
+
+
+def in_line(tasks: Tasks, p: AddParams) -> tuple[Asked, Line]:
+    """The task that a line asks for, and how the line was read; refused for what no task holds."""
+    line = read_line(p.line, read_on(p), p.keep)
+    day, priority = line.of("day"), line.of("priority")
+    tags = [*(p.tags or ()), *line.of("tag")]
+    with about("tags"):
+        tags = checked_tags(tags) if tags else []
+    due = date.fromisoformat(day[0]) if day else None
+    with about("description"):
+        description = checked_description(tasks, p.description or "")
+    asked = Asked(
+        line.title, due, priority[0] if priority else "normal", description=description,
+        tags=tags, parent=p.parent, initiative=p.initiative, unsorted=p.unsorted,
+    )  # fmt: skip
+    return asked, line
+
+
+class AddRefused(WorkRead):
+    """Why `work.add` would refuse a line and what else is said of the task (modules only).
+
+    For a module that is to make many, and looks at each before the first: `toft_inbox.sorting`."""
+
+    name = "work.add_refused"
+    params_cls = AddParams
+    hidden = True
+
+    def on_handle(self, request: Request[AddParams]) -> Outcome:
+        try:
+            asked, _ = in_line(self.tasks, request.params)
+            with about("title"):
+                self.tasks.new_title(asked.title, Add.name)
+        except HandlerError as exc:
+            return Outcome(report={"code": exc.code, "why": exc.message})
+        return Outcome(report={"code": None, "why": None})
 
 
 def _no_task(lines: int, id_: str) -> tuple[Issue, ...]:
@@ -482,4 +509,4 @@ class Update(WorkChange):
         return new
 
 
-HANDLERS = (Add, Create, SetStatus, Update)
+HANDLERS = (Add, AddRefused, Create, SetStatus, Update)
