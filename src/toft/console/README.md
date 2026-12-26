@@ -401,8 +401,10 @@ time to close them: they show as open until they expire, or until **Finish now**
   it or press **Discard it** (`Alt`+`L`). A query that is archived or superseded is among the artifacts
   only; the list names one that still has an edit.
 - **A query's page** has its SQL in an editor, with colours, kept to the letter as a document's is.
-  Its keys stand under it: `Ctrl`+`/` comments lines in and out, `Ctrl`+`]` and `Ctrl`+`[` move lines
-  in and out, `Enter` keeps the indent, brackets and quotes close themselves, and `Tab` leaves the box.
+  It names the pipelines that run it, with the steps. So does the question before you rename, archive
+  or supersede it: a pipeline finds a query by its name. The editor's keys stand under it:
+  `Ctrl`+`/` comments lines in and out, `Ctrl`+`]` and `Ctrl`+`[` move lines in and out, `Enter`
+  keeps the indent, brackets and quotes close themselves, and `Tab` leaves the box.
   **Save** (`Ctrl`+`S`) makes a new revision, and **Revisions** lists them with what each changed
   and shows what differs between any two, or in your edit (`Alt`+`W`). An earlier one can be made
   the latest again, with **Undo**. When another revision is the latest since your edit began, a new
@@ -514,11 +516,14 @@ time to close them: they show as open until they expire, or until **Finish now**
   note or of a column's name. What the lakes hold shows a moment after their names. A lake shows 50
   tables at first, and more with **More tables**.
 - **A table's page** has its note, its columns, its contract, its history and its rows, and what it is
-  linked to. Nothing on it shows a file's own smallest and largest values, or what an operation was
-  given. **Edit the note** (`Alt`+`E`) and **Set other rules** (`Alt`+`S`) change only the note or the
-  contract that you saw: when it was changed meanwhile, what you typed stays and the page says so.
-  Each has an **Undo**, which is a run of its own. A contract that is refused says why in its form, and
-  nothing changes.
+  linked to. **What uses it** names the pipelines that read or write it, with the steps, and the
+  tables whose contract looks at it: a write to one of those is refused once this table is gone. The
+  question before a drop in **Commands** says the same, and the one before a lake goes to the trash or
+  gets another alias names the pipelines that use a table of it. Nothing on the page shows a file's
+  own smallest and largest values, or what an operation was given. **Edit the note** (`Alt`+`E`) and
+  **Set other rules** (`Alt`+`S`) change only the note or the contract that you saw: when it was
+  changed meanwhile, what you typed stays and the page says so. Each has an **Undo**, which is a run
+  of its own. A contract that is refused says why in its form, and nothing changes.
 - **Jobs of a table.** **Summarize columns** (`Alt`+`S`) finds the nulls, the distinct values (about),
   the smallest and the largest of each column, and **Check now** (`Alt`+`K`) tests the rows by the
   contract and shows some that break it, with a link to them above the rules. Each reads the whole table in a job, whose log shows while it
@@ -532,7 +537,11 @@ time to close them: they show as open until they expire, or until **Finish now**
 - **Pipelines** (screen 22) lists the level's pipelines, and personal's beside them, read-only in a
   tenant: the latest revision, how the last run went and the ones before it, and the tables each writes.
   What failed is first, and the newest of those stands above the list with why. The filter
-  (`Alt`+`Q`) finds part of a name, a description, a table or a saved query.
+  (`Alt`+`Q`) finds part of a name, a description, a table or a saved query. **Inputs** says what is
+  newer than the last good run read, as `Inputs newer: sales.orders, 09:02`, and **Inputs newer**
+  shows those alone. toft can't tell it of a database, an address or a file: the list says so, and the
+  filter says how many it leaves out ([pipeline](../../../plugins/pipeline/README.md) has every case).
+  Nothing is started.
 - **A pipeline's page** draws the steps of a revision as a diagram, as the last run left them: the rows
   of each step, how long it took, and the rules that rows broke. Pick another run above it, or a step in
   it for all there is to say of that step; the arrows go through the diagram. A run that failed opens
@@ -953,7 +962,9 @@ that it changes nothing ([dispatch](../dispatch/README.md) says when it may). An
 `NOT_A_READ`. A `POST` can `do` (a recorded run), or `start` one that the page does not wait for.
 One that uses a profile asks `screens/production.py` first (`weighed`): its params with what each
 `@last` stands for, in which environment, and what to ask. An operation whose profiles are in what it
-is given, as a pipeline's are in its document, has a line in `NAMED_IN` there.
+is given, as a pipeline's are in its document, has a line in `NAMED_IN` there. One that takes away
+what a pipeline finds by its name, as `dataset.drop` and `storage.trash` do, has a line in `_BEFORE` of
+`screens/uses.py`: its question then names those pipelines.
 `start(..., alone=True)` makes it in the level's own session, for an operation that needs the
 level to itself; what a page must still be told meanwhile is its route's `beside`, answered
 without that session.
@@ -1095,6 +1106,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/runtimes/runtime/NAME` | `runtimes.show`, with what Doctor finds wrong with it (`runtimes.overview`) |
 | `GET …/runs/about` | `runs.list`: the last 20 of a `module` about the thing called `name`, or without one about none: what a project's or a runtime's page finds again |
 | `GET …/pipelines`, `…/pipelines/count` | `pipeline.overview`: each pipeline with its last runs, personal's too; `pipeline.list`: how many, and how many failed, for Global |
+| `GET …/pipelines/uses` | `pipeline.uses`: the pipelines that use the `table` or the `query`, those that may, and the same in sentences (`said`) |
 | `GET …/pipelines/pipeline/NAME` | `pipeline.show`, at the revision `rev`: `REVISION_NOT_FOUND` when the pipeline has no such one. Personal's is `personal:NAME` |
 | `GET …/pipelines/pipeline/NAME/revisions` | its newest revisions, `limit` of them |
 | `GET …/pipelines/pipeline/NAME/runs` | `pipeline.runs`, and `runs.list` for the dry ones, the newest first: `limit` of them |

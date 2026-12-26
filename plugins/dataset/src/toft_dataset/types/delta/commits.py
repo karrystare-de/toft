@@ -13,7 +13,9 @@ This module opens tables by their folder, and raises what deltalake and the file
 from __future__ import annotations
 
 import contextlib
+import functools
 import hashlib
+import io
 import json
 import os
 import re
@@ -21,12 +23,12 @@ import time
 import unicodedata
 from collections.abc import Iterable, Iterator
 from pathlib import PurePath
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 from urllib.parse import unquote
 
 from toft.core.errors import HandlerError
 from toft.core.ids import new_id
-from toft.core.scoped_paths import ScopedPath
+from toft.core.scoped_paths import ReadOnlyPath, ScopedPath
 from toft_dataset.refs import DELTA_LOG
 
 if TYPE_CHECKING:
@@ -78,12 +80,56 @@ def info(folder: ScopedPath, version: int) -> tuple[dict[str, Any], str] | None:
         (entry,) = log.glob(f"{version:020}.json")  # not by a path of its own: see `made_by`
     except ValueError:
         return None
-    with entry.open("rb") as lines:
-        told = hashlib.sha256(lines.read(ENTRY_HEAD))
-        told.update(str(lines.seek(0, os.SEEK_END)).encode())
-        lines.seek(0)
+    return _entry_told(entry)
+
+
+def _entry_told(entry: ReadOnlyPath) -> tuple[dict[str, Any], str]:
+    """`info`'s answer from an entry's file, opened once: nearly each is a few KB."""
+    with entry.open("rb", buffering=0) as raw:
+        size = os.fstat(raw.fileno()).st_size
+        head = raw.read(min(size, ENTRY_HEAD))
+        lines: Iterable[bytes] = head.splitlines()
+        if size > len(head):
+            raw.seek(0)
+            lines = io.BufferedReader(raw)
         found = next(filter(None, map(_commit_info, lines)), {})
+    told = hashlib.sha256(head)
+    told.update(str(size).encode())
     return found, told.hexdigest()[:16]
+
+
+class Told(NamedTuple):
+    """A version as its log entry tells of it: its number, the time its commit gives, as it gives
+    it, and `info`'s id."""
+
+    version: int
+    timestamp: Any
+    id: str
+
+
+def told(log: ReadOnlyPath, version: int | None = None) -> Told | None:
+    """The table's newest version, or `version`, by one look at the log's folder and at that entry:
+    for who asks of hundreds of tables. `log` is the table's own folder, and no link
+    (`refs.log_of`). None when it has no such entry. One that says nothing, as it was cut short, is
+    a ValueError."""
+    entries = {entry.name: entry for entry in log.glob("*.json") if _COMMIT.fullmatch(entry.name)}
+    name = max(entries, default="") if version is None else f"{version:020}.json"
+    if name not in entries:
+        return None
+    written = entries[name].stat(follow_symlinks=False)
+    return Told(int(name[:20]), *_read_once(entries[name], written.st_mtime_ns, written.st_size))
+
+
+@functools.lru_cache(maxsize=4096)
+def _read_once(entry: ReadOnlyPath, mtime_ns: int, size: int) -> tuple[Any, str]:
+    """When an entry says it was committed, and its id. An entry is written once, so a list that is
+    asked for again opens only those that are new since: `mtime_ns` and `size` tell another file in
+    its place."""
+    said, id_ = _entry_told(entry)
+    if not said:  # another tool may leave its commitInfo out, and never all of it
+        with entry.open("rb") as lines:
+            json.loads(lines.readline())
+    return said.get("timestamp"), id_
 
 
 def _commit_info(line: bytes) -> dict[str, Any] | None:

@@ -23,6 +23,7 @@ from toft.console.screens.fields import (
     usage,
 )
 from toft.console.screens.production import weighed
+from toft.console.screens.uses import before
 from toft.console.screens.verdicts import broken_of
 from toft.console.starts import Started, can_cancel, progress_of
 from toft.contracts import ExecutionResult, Issue
@@ -210,15 +211,17 @@ def _object(text: Any) -> dict[str, Any]:
 
 def start(asked: Action) -> Report:
     """Start the call, or say what keeps it from starting: `problems`, each on its field, or
-    `asks`, what it deletes or replaces. The page starts it again with those sentences in
-    `confirmed`, so what the owner confirmed is what this call does."""
+    `asks`, what it deletes or replaces, and which pipelines use that (`uses`). The page starts it
+    again with those sentences in `confirmed`, so what the owner confirmed is what this call
+    does."""
     info = offered(asked, asked.path["operation"])
     fields, params, once = filled_in(asked, info, asked.given.get("params", {}))
     if problems := problems_in(info.params_cls, params, from_cli=True):
         found = [problem_said(p, fields[p.field], params.get(p.field)) for p in problems]
         return begun(problems=found)
     call = weighed(asked, info, params)
-    asks = call.asks(asked_first(info, parse(info.params_cls, call.params, from_cli=True)))
+    typed = parse(info.params_cls, call.params, from_cli=True)
+    asks = call.asks([*asked_first(info, typed), *before(asked, info.name, typed)])
     if asks := still_asked(info, asks, asked.given.get("confirmed")):
         return begun(asks=asks)
     alone = info.needs_level_alone

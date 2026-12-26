@@ -1,9 +1,10 @@
 """`pipeline.overview`: what a page that lists pipelines says of each: how its last run went and
-where it stopped, how the runs before it did, and which tables and queries it reads and writes.
+where it stopped, how the runs before it did, which tables and queries it reads and writes, and
+whether one of those is newer than that run read.
 
-`pipeline.list` tells a person where to look, and reads no document. A page shows more of each at
-once, and what it is looked for by, so this reads the latest revision's too. One it can't read
-hides no other: that line has its `problem`, and names nothing.
+`pipeline.list` tells a person where to look. A page shows more of each at once, and what it is
+looked for by. A pipeline whose latest revision can't be read hides no other: that line has its
+`problem`, and names nothing.
 
 It holds names, numbers and a run's own error: no value of a variable, a bind or a rule, and no
 row. From a tenant the tables and queries of personal's pipelines have `personal:` before them,
@@ -12,7 +13,7 @@ as those of the tenant's own lakes are others (light: no driver)."""
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -22,8 +23,8 @@ from toft.core.params import Params
 from toft.core.personal import PREFIX, personal_part, read_levels
 from toft.dispatch import Handler, Outcome, Request
 from toft.dispatch.profiles import NamesProfile, Naming, Unread
-from toft_pipeline.catalog import LastRun, PipelineCatalog, RevisionRow, RunRow
-from toft_pipeline.document import PipelineDocument, Step, digest, read_json
+from toft_pipeline.catalog import LastRun, PipelineCatalog, RunRow
+from toft_pipeline.inputs import IN_PERSONAL, UNREAD, Inputs, inputs_of
 from toft_pipeline.saved import UPGRADE, PipelineLine, SavedPipelines
 from toft_pipeline.touches import connects_with, touched
 
@@ -67,7 +68,8 @@ class LastRunLine:
 @dataclass(frozen=True, kw_only=True)
 class OverviewLine:
     """A pipeline: what `pipeline.list` says of it, how many `steps` its latest revision has (None
-    when it can't be read) and what they read and write, each once, and its runs."""
+    when it can't be read) and what they read and write, each once, its runs, and whether its
+    `inputs` are newer than its last good run (`toft_pipeline.inputs`)."""
 
     id: str
     name: str
@@ -80,6 +82,7 @@ class OverviewLine:
     writes: tuple[str, ...] = ()
     last: LastRunLine | None = None
     before: tuple[RunBefore, ...] = ()
+    inputs: Inputs = UNREAD
 
 
 class Overview(Handler):
@@ -132,9 +135,9 @@ class NamesProfileOfPipelines(NamesProfile):
             yield from (Unread("pipeline", one.name.name) for one in listed)
             return
         with catalog:
-            of, latest = _Level(saved, catalog, personal=False), catalog.every_latest()
+            latest = catalog.every_latest()
             for one in listed:
-                steps = of.steps(latest.get(one.id, (None, None))[1])
+                steps = catalog.steps(latest.get(one.id, (None, None))[1])
                 told = [None] if steps is None else [connects_with(s, profile) for s in steps]
                 if any(told):
                     yield Naming("pipeline", one.name.name)
@@ -159,10 +162,14 @@ class _Level:
 
     def lines(self, listed: Iterable[PipelineLine], before: int) -> dict[str, OverviewLine]:
         latest, runs = self.catalog.every_latest(), self.catalog.every_recent_run(before + 1)
-        found = {}
+        read = []
         for line in listed:
+            row = latest.get(personal_part(line.id) or line.id, (None, None))[1]
+            read.append((line, self.catalog.steps(row)))
+        inputs = {} if self.personal else inputs_of(self.saved.context, self.catalog, read)
+        found = {}
+        for line, steps in read:
             id_ = personal_part(line.id) or line.id
-            steps = self.steps(latest.get(id_, (None, None))[1])
             met = [touched(step) for step in steps or ()]
             last, *others = runs.get(id_) or [None]
             found[line.id] = _line(
@@ -172,21 +179,9 @@ class _Level:
                 writes=self._named(one.writes for one in met),
                 last=None if last is None else self._last(last),
                 before=tuple(self._before(run) for run in others if run is not None),
+                inputs=inputs.get(line.id, IN_PERSONAL),
             )
         return found
-
-    def steps(self, row: RevisionRow | None) -> Sequence[Step] | None:
-        """The steps of a revision; None of one that is gone or can't be read, or that is not the
-        text that was saved."""
-        if row is None:
-            return None
-        stored = self.catalog.document(row)
-        if digest(stored) != row.sha256:
-            return None
-        try:
-            return PipelineDocument.from_dict(read_json(stored.decode("utf-8"))).steps
-        except (HandlerError, UnicodeDecodeError):
-            return None
 
     def _named(self, names: Iterable[str | None]) -> tuple[str, ...]:
         prefix = PREFIX if self.personal else ""

@@ -17,7 +17,7 @@ import pytest
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import MAX_NESTING
-from toft_pipeline.document import MAX_DOCUMENT_BYTES, PipelineDocument, Step
+from toft_pipeline.document import MAX_DOCUMENT_BYTES, PipelineDocument, Step, stored_steps
 from toft_pipeline.ops import register
 
 from .fakes import FAKES
@@ -867,3 +867,58 @@ def test_a_document_over_the_limit_is_refused_before_it_is_read():
 
 def test_the_sha256_is_of_the_utf_8_bytes():
     assert EXAMPLE.sha256() == hashlib.sha256(EXAMPLE.to_json().encode("utf-8")).hexdigest()
+
+
+# -- the steps of what is stored --------------------------------------------------------------
+
+
+def test_the_steps_of_a_stored_text_are_those_its_document_has():
+    given = {
+        "schema_version": 1,
+        "name": "p",
+        "steps": [
+            {"op": "lake", "args": {"table": "sales.orders"}},
+            {
+                "op": "group_by",
+                "args": {"keys": ["day"], "agg": {"n": "count(*)"}},
+                "inputs": ["s1"],
+            },
+            {"op": "write", "args": {"table": "sales.a", "mode": "merge", "keys": ["day"]}},
+        ],
+    }
+    document = PipelineDocument.from_dict(given)
+    steps = stored_steps(document.to_json())
+    assert steps == document.steps
+    assert [step.read for step in steps] == [step.read for step in document.steps]
+    assert [(step.id, step.inputs) for step in steps] == [("s1", ()), ("s2", ("s1",)), ("s3", ())]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "x",
+        "[]",
+        '{"name":"p","steps":[]}',
+        '{"name":"p","schema_version":1}',
+        '{"name":"p","schema_version":2,"steps":[]}',
+        '{"name":"p","schema_version":true,"steps":[]}',
+        '{"name":"p","schema_version":1,"steps":{}}',
+        '{"name":"p","schema_version":1,"steps":[3]}',
+        '{"name":"p","schema_version":1,"steps":[{"id":"s1","inputs":[],"args":{}}]}',
+        '{"name":"p","schema_version":1,"steps":[{"id":"s1","op":3,"inputs":[],"args":{}}]}',
+        '{"name":"p","schema_version":1,"steps":[{"id":"s1","op":"lake","inputs":[2],"args":{}}]}',
+        '{"name":"p","schema_version":1,"steps":[{"id":"s1","op":"lake","inputs":[],"args":[]}]}',
+        '{"name":"p","schema_version":1,"steps":[{"id":7,"op":"lake","inputs":[],"args":{}}]}',
+    ],
+)
+def test_a_stored_text_that_is_no_document_is_refused_as_loading_it_is(text):
+    with pytest.raises(HandlerError) as loaded:
+        PipelineDocument.from_json(text)
+    with pytest.raises(HandlerError) as stored:
+        stored_steps(text)
+    assert (stored.value.code, stored.value.message) == (loaded.value.code, loaded.value.message)
+
+
+def test_a_step_that_a_hand_left_an_id_out_of_is_named_by_its_place():
+    text = '{"name":"p","schema_version":1,"steps":[{"op":"lake","args":{"table":"sales.a"}}]}'
+    assert [step.id for step in stored_steps(text)] == ["s1"]

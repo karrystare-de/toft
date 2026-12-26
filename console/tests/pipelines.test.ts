@@ -116,6 +116,23 @@ describe('the list', () => {
     await page.click(page.the('button.chip', 'Running'))
     expect(page.text).toContain('No pipelines match these filters')
   })
+  it('says which inputs are newer than the last good run read, and filters by that', async () => {
+    const page = await open('/l/acme/pipelines', LIST)
+    const inputsOf = (name: string) => textOf(page.the('table[aria-label="Pipelines"] tbody tr', `${name}rev`).children[2])
+    expect(inputsOf('by_region')).toMatch(/^Inputs newer: sales\.orders, \d\d:00$/)
+    expect(['new_one', 'nightly', 'personal:year'].map(inputsOf)).toEqual(['Never ran', 'No run ended well', 'Shown in Personal'])
+    const chip = page.the('button.chip', 'Inputs newer')
+    expect(textOf(chip)).toBe('Inputs newer1')
+    await page.click(chip)
+    expect(location.search).toBe('?show=newer')
+    expect(rowsOf(page, 'Pipelines')).toHaveLength(1)
+    expect(page.text).toContain('Not among these: 3 that never ran well.')
+    page.answers[`${AT}/pipelines`] = { pipelines: [lineOf('by_region', { inputs: { state: 'not_known', last_good_at: null, last_good_rev: null, newer: [], not_known: [{ kind: 'database', name: 'erp', version: null }], after: [] } })], more: 0 }
+    await later(16_000)
+    expect(page.text).toContain('No pipelines match these filters') // which is no word on this one
+    expect(page.text).toContain('Not among these: 1 with an input that is not known.')
+    expect(page.asked.every(({ method }) => method === 'GET')).toBe(true)
+  })
   it('asks again soon while a run goes on, and shows how it goes', async () => {
     const last = lineOf('by_region').last
     const going = lineOf('by_region', { last: last && { ...last, status: 'running', finished_at: null, done: 2, warned: [], writes: [] } })

@@ -26,6 +26,7 @@ from toft.console.screens.base import (
     reached,
 )
 from toft.console.screens.commands import started as how_it_goes
+from toft.console.screens.uses import uses
 from toft.console.screens.verdicts import COLUMNS, rows_shown, verdicts_shown
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import PREFIX
@@ -42,7 +43,8 @@ _OF_HISTORY = ("status", "started_at", "finished_at", "duration", "opened_by", "
 
 
 def pipelines(asked: Asked) -> Report:
-    """Every pipeline of the level with its last run, and personal's beside a tenant's."""
+    """Every pipeline of the level with its last run and what is newer than it, and personal's
+    beside a tenant's."""
     found = asked.read("pipeline.overview")["pipelines"]
     return {"pipelines": found[:MOST], "more": max(0, len(found) - MOST)}
 
@@ -50,7 +52,7 @@ def pipelines(asked: Asked) -> Report:
 def count(asked: Asked) -> Report:
     """How many pipelines the level has of its own, and of how many the last run failed: all that
     Global shows of them."""
-    listed = asked.read("pipeline.list")["pipelines"]
+    listed = asked.read("pipeline.list", inputs=False)["pipelines"]
     asked.warnings.clear()  # they may name a pipeline
     own = [line["last_status"] for line in listed if not line["name"].startswith(PREFIX)]
     return {"pipelines": len(own), "failed": own.count("failed")}
@@ -263,6 +265,7 @@ PIPELINE = "pipelines/pipeline/{name}"
 ROUTES: Sequence[Route] = (
     Route("GET", "pipelines", pipelines, apart=True),
     Route("GET", "pipelines/count", count, apart=True),
+    Route("GET", "pipelines/uses", uses, takes=("table", "query"), apart=True),
     # apart: a call that the level makes, such as a run's own cancel, holds nothing back
     Route("GET", "pipelines/answer/{started_id}", answer, apart=True),
     Route("GET", PIPELINE, pipeline, takes=("rev",), apart=True, exact=True),

@@ -12,8 +12,10 @@ it says what is wrong (light: no driver)."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping
+import functools
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
+from enum import StrEnum
 from typing import Any
 
 from toft.core.dsl import ExpressionError, outer_call, parse, rename_lookups
@@ -24,6 +26,7 @@ from toft.dispatch.fetch import LAKE_TABLE
 from toft.dispatch.given_names import LOOKUP, GivenName, named_by, own_names
 from toft_pipeline._common import entries, is_text
 from toft_pipeline.document import Step
+from toft_pipeline.names import expressions
 from toft_pipeline.ops import OPS, Op, OpKind
 
 
@@ -49,6 +52,70 @@ def touched(step: Step) -> Touched:
     return Touched(reads=table, query=query)
 
 
+class SourceKind(StrEnum):
+    """What a pipeline's rows and values come from outside it."""
+
+    TABLE = "table"  # of a lake
+    DATABASE = "database"  # by its profile
+    ADDRESS = "address"  # of an API, by its profile
+    FILES = "files"  # by their scope
+    LOOKUP = "lookup"
+    CONTRACT = "contract"  # of a table it writes, which can't be tested: the write is refused
+    OTHER = "other"  # another source, by its step
+    STEP = "step"  # a step this toft can't read, which may read anything
+    STEPS = "steps"  # a pipeline whose steps can't be read
+    NOT_KEPT = "not_kept"  # a lake table of which a run doesn't say what it read
+
+
+@dataclass(frozen=True)
+class Source:
+    """One thing that a step reads from outside its pipeline, by its name as the step has it;
+    `version`: the one of a lake table that it reads alone (`@N`)."""
+
+    kind: SourceKind
+    name: str
+    version: int | None = None
+
+
+_SOURCE_OPS = {
+    "source": (SourceKind.DATABASE, "profile"),
+    "api": (SourceKind.ADDRESS, "profile"),
+    "file": (SourceKind.FILES, "scope"),
+}
+
+
+def sources(step: Step) -> list[Source]:
+    """What `step` reads from outside its pipeline, each once: the table, the database, the
+    address or the files its rows come from, and each lookup its texts and its expressions read.
+    One that this toft can't read may read anything, and says so."""
+    op, named = OPS.get(step.op), _named(step)
+    if op is None or named is None:
+        return [Source(SourceKind.STEP, step.id or "")]
+    if op.kind is OpKind.WRITE:
+        return []
+    found: dict[Source, None] = {}
+    tables = [one for one in named if one.type == LAKE_TABLE]
+    for one in tables:
+        found[_table(one)] = None
+    if op.kind is OpKind.SOURCE and not tables:
+        kind, by = _SOURCE_OPS.get(op.name, (SourceKind.OTHER, ""))
+        name = next((one.name for one in named if one.type == by), None)
+        found[Source(kind, name or step.id or "")] = None
+    lookups = [one.name for one in named if one.type == LOOKUP]
+    read = _lookups_read(op, step.args)
+    if read is None:
+        found[Source(SourceKind.STEP, step.id or "")] = None
+    lookups += read or ()
+    return [*found, *(Source(SourceKind.LOOKUP, name) for name in dict.fromkeys(lookups))]
+
+
+def _table(named: GivenName) -> Source:
+    version = named.revision
+    if version is None or (version.isascii() and version.isdigit()):
+        return Source(SourceKind.TABLE, named.name, None if version is None else int(version))
+    return Source(SourceKind.TABLE, named.written)  # no version: nothing is called so
+
+
 def connects_with(step: Step, profile: str) -> bool | None:
     """Whether a step reads through the vault profile `profile`, given in lower case; None when
     nobody can tell: its op or an arg is none of this toft's, and its args say the name."""
@@ -61,16 +128,21 @@ def connects_with(step: Step, profile: str) -> bool | None:
     return any(one.type == "profile" and one.name.lower() == profile for one in named)
 
 
-def _named(step: Step) -> list[GivenName] | None:
-    """What the args of `step` name; None for an op this toft lacks, or args it can't read."""
+def can_be_read(step: Step) -> bool:
+    """Whether this toft has the op of `step`, and can read its args and each expression in them."""
     op = OPS.get(step.op)
-    if op is None:
+    return op is not None and _named(step) is not None and _lookups_read(op, step.args) is not None
+
+
+def _named(step: Step) -> Sequence[GivenName] | None:
+    """What the args of `step` name; None for an op this toft lacks, or args it can't read: an arg
+    of a later toft may name anything, in an op whose own args name nothing too."""
+    if step.op not in OPS:
         return None
     try:
-        _ = step.read
+        return step.named
     except HandlerError:
         return None
-    return named_by(op.args, step.args)
 
 
 # -- of a document, for a copy in another level --------------------------------------------------
@@ -188,6 +260,21 @@ def _lookups(expression: str) -> tuple[str, ...]:
     if not is_text(expression):
         return ()
     try:
-        return parse(expression, lookups=True, stored=True).lookups
+        return _parsed_lookups(expression)
     except ExpressionError:
         return ()
+
+
+def _lookups_read(op: Op, args: Mapping[str, Any]) -> list[str] | None:
+    """The lookups that the expressions in an op's args read; None when one of them can't be read:
+    it may be a later toft's, and read anything."""
+    try:
+        return [name for _, text in expressions(op, args) for name in _parsed_lookups(text)]
+    except HandlerError:
+        return None
+
+
+@functools.lru_cache(maxsize=4096)
+def _parsed_lookups(expression: str) -> tuple[str, ...]:
+    """The lookups of an expression, once: a list of pipelines asks for those of every step."""
+    return parse(expression, lookups=True, stored=True).lookups

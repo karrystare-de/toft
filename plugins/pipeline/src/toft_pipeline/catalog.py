@@ -24,12 +24,14 @@ from typing import Any, Self
 
 from toft.core.ages import stamp
 from toft.core.catalog import Catalog
+from toft.core.errors import HandlerError
 from toft.core.level_copy import caught_running
 from toft.dispatch.named import RevNumbers, next_rev
-from toft_pipeline.document import PipelineDocument, digest
+from toft_pipeline.document import PipelineDocument, Step, digest, stored_steps
 
 DESCRIPTION_CHARS = 200  # of a description, in a listing; the document has all of it
 RUNNING = "running"  # the status of a run that has not ended
+ENDED_WELL = "success"  # of one whose every step did its work
 INTERRUPTED = "interrupted"  # of one that was cut short, as run history shows it
 
 # STRICT: SQLite otherwise keeps a text in an INTEGER column, or bytes in a TEXT one, and one
@@ -264,6 +266,17 @@ class PipelineCatalog(Catalog):
         )
         return b"" if found is None else found["document"]
 
+    def steps(self, row: RevisionRow | None) -> tuple[Step, ...] | None:
+        """The steps of a revision; None of one that is gone or can't be read, or that is not the
+        text that was saved."""
+        stored = b"" if row is None else self.document(row)
+        if row is None or digest(stored) != row.sha256:
+            return None
+        try:
+            return stored_steps(stored.decode("utf-8"))
+        except (HandlerError, UnicodeDecodeError):
+            return None
+
     # -- the run index -----------------------------------------------------------------------
 
     def start_run(self, run_id: str, pipeline_id: str, rev: int) -> None:
@@ -313,6 +326,15 @@ class PipelineCatalog(Catalog):
             args,
             row=RunRow.read,
         )
+
+    def every_last_good_run(self) -> dict[str, RunRow]:
+        """Each pipeline's newest run that ended well, by the pipeline's id."""
+        rows = self._runs(
+            "run_id IN (SELECT (SELECT run_id FROM runs WHERE pipeline_id = p.id AND status = ?"
+            " ORDER BY started_at DESC, run_id DESC LIMIT 1) FROM pipelines p)",
+            ENDED_WELL,
+        )
+        return {row.pipeline_id: row for row in rows}
 
     def every_recent_run(self, limit: int) -> dict[str, list[LastRun]]:
         """Each pipeline's newest runs, by the pipeline's id, the newest first and up to `limit` of

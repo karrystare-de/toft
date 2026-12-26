@@ -74,6 +74,7 @@ SAME = {
     "version": "1.2.3",
     "at": "2026-12-22T14:00:00.000+00:00",
     "created_at": "2026-12-22T14:00:00.000+00:00",
+    "last_good_at": "2026-12-22T14:00:00.000+00:00",
     "updated_at": "2026-12-22T14:00:00.000+00:00",
     "closed_at": "2026-12-22T14:00:00.000+00:00",
     "saved_at": "2026-12-22T14:00:00.000+00:00",
@@ -1090,8 +1091,8 @@ def initiatives_of(browser: Browser) -> dict[str, Any]:
 
 def pipelines_of() -> dict[str, Any]:
     """What is said of pipelines: one whose last run a check stopped after a write, one that went
-    well with a warning, one that never ran, one that can't be read, and personal's; in a tenant of
-    its own, whose runs are made in this process."""
+    well with a warning before a table it reads was written again, one that never ran, one that
+    can't be read, and personal's; in a tenant of its own, whose runs are made in this process."""
     at = "/api/levels/quarry/pipelines"
 
     def session(level: str, environment: str | None = None) -> Session:
@@ -1136,6 +1137,9 @@ def pipelines_of() -> dict[str, Any]:
         assert not s.dispatch("pipeline.run", name="nightly").ok
         save(s, "new_one", orders, step("store", "write", ["orders"], table="sales.new"))
         save(s, "spoilt", orders, step("store", "write", ["orders"], table="sales.new2"))
+        s.dispatch(
+            "dataset.write", rows, table="sales.orders", mode="overwrite"
+        ).raise_for_error()  # so an input is newer than the last run that read it
     catalog = TenantContext.at(toft_home(), "quarry").catalog_path("pipeline")
     with closing(sqlite3.connect(catalog)) as con, con:  # as a newer toft would have saved it
         [text] = con.execute("SELECT document FROM revisions WHERE document LIKE '%sales.new2%'")
@@ -1167,6 +1171,7 @@ def pipelines_of() -> dict[str, Any]:
         return {
             "list": get(),
             "count": get("/count"),
+            "uses": get("/uses?table=sales.orders"),
             "one": {name: get(f"/pipeline/{name}") for name in names},
             "earlier": get("/pipeline/by_region?rev=1"),
             "gone": get("/pipeline/by_regio"),
