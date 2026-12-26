@@ -143,6 +143,48 @@ describe('the global week', () => {
     expect(title(page)).toContain('this week')
   })
 
+  it.each([['the tenants’', '/api/global/week'], ['Personal’s', '/api/levels/personal/week']])('shows no entry of the week before while %s of this one are on their way', async (_, slow) => {
+    let tell: (() => void) | undefined
+    const answer = (asked: Asked) => (slow.includes('global') ? { from: within(asked), to: plus(within(asked), 6), now: '2026-12-22T16:00+01:00', unread: [], busy: [] } : { entries: [] })
+    let waits = false
+    const first = slow.includes('global') ? { from: WEEK, to: plus(WEEK, 6), now: '2026-12-22T16:00+01:00', unread: [], busy: THEIRS } : { entries: MINE }
+    const page = await show('/global', { more: { [slow]: (asked: Asked) => (waits ? new Promise((told) => { tell = () => told(answer(asked)) }) : first) } })
+    expect(page.all('.every-busy').length).toBeGreaterThan(3)
+    waits = true
+    await page.press('Alt+F')
+    await later(100)
+    expect(page.all('.every-busy')).toEqual([])
+    expect(page.text).toContain('Asking every level for 28 Dec 2026 – 3 Jan 2027…')
+    tell?.()
+    await later(100)
+    expect(said(page.the('.every-overlaps', ''))).toBe('No overlaps in this week.')
+  })
+
+  it('claims nothing of a day’s free hours while they are on their way, nor those of the day before', async () => {
+    let tell: (() => void) | undefined
+    const page = await show('/global?day=2026-12-29', { more: {
+      '/api/levels/personal/week/free': ({ query }: Asked) => {
+        const told = { ...FREE, free: [slot(query['when'] ?? '', '09:00', '12:00')] }
+        return query['when'] === '2026-12-29' ? told : new Promise((answer) => { tell = () => answer(told) })
+      },
+    } })
+    expect(page.text).toContain('Free between 09:00 and 17:00: 09:00 to 12:00.')
+    await page.press('Alt+F')
+    await later(100)
+    expect(at()).toBe('/global?day=2026-12-30')
+    expect(page.text).not.toMatch(/[Ff]ree between/)
+    tell?.()
+    await later(100)
+    expect(page.text).toContain('Free between 09:00 and 17:00: 09:00 to 12:00.')
+  })
+
+  it('calls half an hour free, and less than that not', async () => {
+    const from = (at: string, minutes: number) => show('/global?day=2026-12-23', { mine: [], theirs: [busy('acme', { day: WED, at, minutes })] })
+    expect((await from('09:29', 451)).text).toContain('No half hour is free between 09:00 and 17:00.')
+    close()
+    expect((await from('09:30', 450)).text).toContain('Free between 09:00 and 17:00: 09:00 to 09:30.')
+  })
+
   it('finds no overlap of what ends as the other begins, nor of what takes no time', async () => {
     const page = await show('/global', {
       theirs: [busy('acme', { day: WED, at: '10:00', minutes: 60 }), busy('dunmore', { day: WED, at: '11:00', minutes: 30 }), busy('acme', { day: WED })],

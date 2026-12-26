@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Held, Numbers, Stretch } from '../src/screens/global/shapes'
 import { monday, monthDay, plus } from '../src/days'
-import { type Answers, close, later, level, open, settled, type ShownPage, START } from './page'
+import { type Answers, close, later, level, open, refused, settled, type ShownPage, START } from './page'
 
 afterEach(close)
 const TODAY = '2026-12-22' // as `open` has it: a Tuesday
@@ -136,6 +136,7 @@ describe('Global', () => {
     expect(height(bars?.[8])).toEqual([2]) // one of forty is still seen
     expect(height(bars?.[0])).toEqual([])
     const theirs = [...page.all('.every-trends tbody')[2]?.querySelectorAll('td') ?? []]
+    expect(page.all('.every-trends .every-bars th').map(said)).toEqual(['Personal', 'acme', 'borealisarchived 30 Nov'])
     expect(theirs[4]?.title).toBe('borealis, week 48, 23 Nov to 29 Nov: 10 runs, 0 failed, 0 h of job time')
     expect(theirs[7]?.title).toBe('borealis, week 51, 14 Dec to 20 Dec: archived')
   })
@@ -188,6 +189,32 @@ describe('Global', () => {
     long.quick.trends = long.quick.trends.filter((line) => line.level !== 'borealis')
     const again = await show('/global', long)
     expect(said(again.all('.every-trends tbody')[2])).toBe('borealisArchived 30 Nov, before these weeks.')
+  })
+
+  it('says of a level made today only what it was told of it', async () => {
+    const of = world()
+    const answers = answersOf(of)
+    const page = await opened('/global?show=lakes', { ...answers, '/api/global/levels/dunmore': () => new Promise(() => undefined) })
+    expect(trend(page, 'dunmore')['Size, GiB']?.at(-1)).toBe('…') // its lakes are still being looked at
+    close()
+    of.quick.trends = of.quick.trends.map((one) => (one.level === 'dunmore' ? { ...one, runs: null, failed: null, job_seconds: null, jobs_untimed: null } : one))
+    const unread = await show('/global', of)
+    expect(trend(unread, 'dunmore')['Runs']?.at(-1)).toBe('?')
+  })
+
+  it('draws no bar of a size that nobody knows the growth in', async () => {
+    const of = world()
+    const told = of.one
+    of.one = (name) => ({ ...told(name), trends: told(name).trends.map((one) => (one.begins === '2026-12-14' ? { ...one, lake_growth: null } : one)) }) as never
+    const page = await show('/global?show=lakes', of)
+    const bars = [...page.all('.every-trends tbody')[1]?.querySelectorAll('td') ?? []]
+    expect(bars[7]?.title).toBe('acme, week 51, 14 Dec to 20 Dec: 2.0 GiB, growth not known')
+    expect([bars[7], bars[8]].map((bar) => bar?.querySelectorAll('rect').length)).toEqual([0, 1])
+  })
+
+  it('has the sizes of the others when those of one could not be told', async () => {
+    const page = await opened('/global', { ...answersOf(), '/api/global/levels/personal': () => refused(500, 'INTERNAL', 'it broke', 'Report it.') })
+    expect(cells(page, '.every-facts')[4]).toEqual(['Storage used', '…', '3.0 GiB', 'nothing yet', 'nothing yet'])
   })
 
   it('counts documents, and tells the size of the lakes and how it changed', async () => {
@@ -266,6 +293,7 @@ describe('Global', () => {
     expect(cells(page, '.every-storage')[2]).toEqual(['acme', '… being counted'])
     expect(cells(page, '.every-facts')[4]).toEqual(['Storage used', '1.0 GiB', '…', '…', '…'])
     expect(trend(page, 'acme')['Size, MiB']).toEqual(Array.from({ length: 10 }, () => '…'))
+    expect(trend(page, 'acme')['Growth, MiB']).toEqual(Array.from({ length: 10 }, () => '…'))
     tell?.()
     await later(100)
     expect(said(card(page))).toMatch(/^4\.0 GiB used now by all levels/)

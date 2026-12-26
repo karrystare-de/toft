@@ -143,7 +143,7 @@ export const MEASURES: readonly Measure[] = [
     unknown: '“?” is what can’t be read now, or what a table’s log doesn’t tell any more: old entries of it are cleaned up.',
     rows: [
       { of: 'lake_size', name: 'Size', as: 'size', ends: true, say: (told) => told },
-      { of: 'lake_growth', name: 'Growth', as: 'size', say: (told, n) => `${told.replace('−', '')} ${n && n < 0 ? 'less' : 'more'}` },
+      { of: 'lake_growth', name: 'Growth', as: 'size', say: (told, n) => (n === null ? 'growth not known' : `${told.replace('−', '')} ${n && n < 0 ? 'less' : 'more'}`) },
     ],
   },
 ]
@@ -236,7 +236,7 @@ export function drawn(numbers: Numbers, measure: Measure, by: 'day' | 'week'): D
       const before = archived ? `Archived ${monthDay(archived, today)}, before these ${by}s.` : `Nothing is told of it for these ${by}s.`
       return by === 'day' && numbers.trends.some((one) => one.level === level.name && one.by === 'week') ? `${before} By week shows it.` : before
     }
-    const isNew = dayOf(level.created_at) === today && mine.every((one) => measure.rows.every(({ of }) => !one[of] && one[of] !== null))
+    const isNew = dayOf(level.created_at) === today && mine.every((one) => measure.rows.every(({ of }) => one[of] === 0))
     return isNew ? 'Made today: nothing to count yet.' : ''
   }
 
