@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // A run's call made again, from the press of a button: at once when all of it was kept, else in
-// a form for what history dropped. What it deletes or replaces is asked about first.
+// a form for what history dropped. One with date words has a form too: the days they are stand there
+// before it starts. What it deletes or replaces is asked about first.
 import { onMounted, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { failureOf, get, inLevel, post } from '../../api'
@@ -40,7 +41,7 @@ async function start(confirmed?: string[]): Promise<void> {
   try {
     const begun = await post<Begun>(inLevel(props.level, ...at), { params: {}, once, confirmed })
     found.value = begun.problems
-    if (begun.problems.length) inForm.value = true
+    if (begun.problems.length || begun.days) inForm.value = true
     else if (begun.started) started(begun.started)
     else {
       more.value = !!confirmed
@@ -71,6 +72,7 @@ function started(id: string): void {
     <p class="muted">
       The saved params are filled in.
       <template v-if="form.again.length">The record dropped what is marked below, so it is asked for again.</template>
+      <template v-else-if="!found.length">Its date words are the days they were in that run, as it says below.</template>
       <template v-else>The operation takes something else now than it did then: put right what is marked.</template>
     </p>
     <RunForm :level="level" :form="form" :at="at" :found="found" in-box @started="started" @cancel="emit('done')" />

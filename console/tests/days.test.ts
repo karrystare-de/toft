@@ -26,6 +26,13 @@ const run = (page: Page) => page.button('RunCtrlEnter')
 /** Over the wait until a word is asked about once it is typed. */
 const typed = () => later(300)
 
+let hidden = false
+Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
+afterEach(() => { hidden = false })
+/** A server that starts a call with the days that are so, and gives them in place of a start else. */
+const strict = (day: () => object) => ({ body }: Asked) =>
+  (JSON.stringify((body as { days?: object }).days) === JSON.stringify(day()) ? BEGUN : { problems: [], asks: [], started: null, days: day() })
+
 describe('the days above Run', () => {
   it('say what each word is, and go with the start', async () => {
     const page = await show(once(() => on(25)))
@@ -61,14 +68,13 @@ describe('the days above Run', () => {
   })
   it('are asked for once more by the server: at a press that comes before the page knew, nothing starts', async () => {
     let day = 25
-    const start = ({ body }: Asked) => (JSON.stringify((body as { days: object }).days) === JSON.stringify(on(day)) ? BEGUN : { problems: [], asks: [], started: null, days: on(day) })
-    const page = await show(once(() => on(day)), { [START]: start })
+    const page = await show(once(() => on(day)), { [START]: strict(() => on(day)) })
     await page.fill('scope', '@yesterday')
     await typed()
     day = 26
     await page.click(run(page))
     expect(said(page)).toBe('@yesterday is 25 Dec.')
-    expect(page.the('[role=alert]', 'Nothing was started').textContent).toContain('The days above have just changed: read them, then press Run again.')
+    expect(page.the('[role=alert]', 'Nothing was started').textContent).toContain('The days above are new: read them, then press Run again.')
     expect(page.of('/started/S1')).toEqual([])
     await page.click(run(page)) // the second click of two: nobody has read them yet
     expect(starts(page)).toHaveLength(1)
@@ -77,6 +83,41 @@ describe('the days above Run', () => {
     expect(starts(page).at(-1)?.days).toEqual(on(26))
     expect(page.text).not.toContain('Nothing was started')
     expect(page.of('/started/S1')).not.toEqual([])
+  })
+  it('are said to be new until something else is typed', async () => {
+    let day = 25
+    const page = await show(once(() => on(day)), { [START]: strict(() => on(day)) })
+    await page.fill('scope', '@yesterday')
+    await typed()
+    day = 26
+    await page.click(run(page))
+    expect(page.text).toContain('Nothing was started')
+    await page.fill('scope', 'x@yesterday')
+    expect(page.text).not.toContain('Nothing was started')
+  })
+  it('are asked for once more as the page is shown again, which may be on another day', async () => {
+    let day = 25
+    const page = await show(once(() => on(day)))
+    await page.fill('scope', '@yesterday')
+    await typed()
+    hidden = true
+    day = 26
+    await later(65_000)
+    expect(said(page)).toBe('@yesterday is 24 Dec.') // nobody looks
+    hidden = false
+    document.dispatchEvent(new Event('visibilitychange'))
+    await typed()
+    expect(said(page)).toBe('@yesterday is 25 Dec.')
+  })
+  it('are asked for at once when the page is shown again before it was time', async () => {
+    let day = 25
+    const page = await show(once(() => on(day)))
+    await page.fill('scope', '@yesterday')
+    await typed()
+    day = 26
+    document.dispatchEvent(new Event('visibilitychange'))
+    await typed()
+    expect(said(page)).toBe('@yesterday is 25 Dec.')
   })
   it('make another call of a press on another day, also when the answer to the one before got lost', async () => {
     let day = 25
@@ -119,12 +160,32 @@ describe('the days above Run', () => {
     const page = await show({ today: '2026-01-02', now: '2026-01-02', dates: dates.map(([name, word, day]) => ({ name, word, day })) })
     expect(said(page)).toBe('@today is 2 Jan, @last-month is 1 Dec 2025, {date} is 2 Jan.')
   })
-  it('that could not be had are left to the start', async () => {
-    const page = await show(refused(500, 'LEVEL_BUSY', 'It is busy.', ''))
+  it('that can not be read are said to be so, and a press starts nothing with a day that nobody saw', async () => {
+    let busy = true
+    const page = await show((asked: Asked) => (busy ? refused(500, 'LEVEL_BUSY', 'the level is busy', 'Try again.') : once(() => on(25))(asked)), { [START]: strict(() => on(25)) })
     await page.fill('scope', '@yesterday')
+    await typed()
+    expect(said(page)).toBe('The days of its date words can’t be read now: the level is busy. Try again. It starts once they stand here.')
+    expect(page.all('.not-answered')).toEqual([]) // said once, where the reader is
     await page.press('Ctrl+Enter')
-    expect(said(page)).toBe('')
     expect(starts(page).map(({ days }) => days)).toEqual([undefined])
+    expect(page.of('/started/S1')).toEqual([])
+    expect(said(page)).toBe('@yesterday is 24 Dec.')
+    expect(page.the('[role=alert]', 'Nothing was started').textContent).toContain('The days above are new: read them, then press Run again.')
+    busy = false
+    await later(800)
+    await page.press('Ctrl+Enter')
+    expect(starts(page).at(-1)?.days).toEqual(on(25))
+    expect(page.of('/started/S1')).not.toEqual([])
+  })
+  it('are asked for again a while after they could not be read', async () => {
+    let busy = true
+    const page = await show((asked: Asked) => (busy ? refused(500, 'LEVEL_BUSY', 'the level is busy', '') : once(() => on(25))(asked)))
+    await page.fill('scope', '@yesterday')
+    await typed()
+    busy = false
+    await later(6000)
+    expect(said(page)).toBe('@yesterday is 24 Dec.')
   })
   it('leave what is typed in a draft as it is typed, and the draft there when nothing started', async () => {
     let [day, wait] = [25, Promise.resolve()]
@@ -142,7 +203,7 @@ describe('the days above Run', () => {
     expect(page.drafts.texts(NAME)).toEqual({ title: '@yesterday' })
     day = 26
     await page.press('Ctrl+Enter')
-    expect(page.the('[role=alert]', 'Nothing was started')).toBeTruthy()
+    expect(page.the('[role=alert]', 'Nothing was started').textContent).toContain('then press Make it again.') // the button as it is called here
     await later(2000)
     expect(page.drafts.texts(NAME)).toEqual({ title: '@yesterday' })
     // what is typed while a press asks for the days is none of what it saves

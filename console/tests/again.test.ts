@@ -39,6 +39,25 @@ describe('a run again', () => {
     expect(page.the('section.card', 'Summary').textContent).toContain('re-run of')
     expect(page.link(`${REAL.reran.rerun_of?.slice(0, 10)}…`).getAttribute('href')).toBe(`/l/acme/runs/${REAL.reran.rerun_of}`)
   })
+  it('whose call has date words says the days of the run, and starts once they were there to read', async () => {
+    const days = { today: '2026-12-24', now: '2026-12-25', dates: [{ name: 'day', word: '@yesterday', day: '2026-12-23' }] }
+    const page = await show({
+      [`${AT}/rerun`]: { ...whole, dated: true }, [`POST ${AT}/rerun/days`]: days,
+      [`POST ${AT}/rerun`]: ({ body }: Asked) => ((body as { days?: object }).days ? BEGUN : { problems: [], asks: [], started: null, days }),
+    })
+    await page.press('Alt+R')
+    await later(500)
+    expect(sent(page)).toHaveLength(1)
+    expect(page.of('/started/S1')).toEqual([])
+    const [box] = inBox(page)
+    expect(box?.textContent).toContain('Its date words are the days they were in that run')
+    expect(box?.querySelector('.days-said')?.textContent).toContain('@yesterday is 23 Dec. Counted from 24 Dec')
+    await page.press('Ctrl+Enter')
+    await later(500)
+    expect((sent(page).at(-1) as { days?: object }).days).toEqual(days)
+    expect(inBox(page)).toEqual([])
+    expect(notice(page)).toContain(`Re-run of ${whole.name} started`)
+  })
   it('of a restore is what the pages of its level wait for, until it has ended', async () => {
     let now: object = { run_id: null, progress: { done: 1024, total: 4096 } }
     const page = await show({ [`${AT}/rerun`]: { ...whole, name: 'backup.restore' }, [`${LEVEL}/started/S1`]: () => ({ ...STARTED, ...now }) })
@@ -362,6 +381,12 @@ describe('the presets', () => {
     await settled()
     expect(sent(page, '/run')).toEqual([{ params: { text: 'Because.' }, once: expect.any(String), saved_at }])
     expect(page.the('[aria-label=Result]', '').textContent).toContain('succeeded')
+  })
+  it('ask for the days of the one whose form it is', async () => {
+    const days = { today: '2026-12-25', now: '2026-12-25', dates: [] }
+    const page = await open('/l/acme/presets/say-why', { ...PRESETS, [`${own}/run`]: { ...asks, saved_at, dated: true }, [`POST ${own}/run/days`]: days })
+    await settled()
+    expect(page.of('/run/days', 'POST').map(({ body }) => body)).toEqual([{ params: expect.any(Object), saved_at }])
   })
   it('are not run when they were saved again since, and say so', async () => {
     const again = refused(409, 'PRESET_CHANGED', 'the preset `say-why` was saved again since then', 'Reload the page.')

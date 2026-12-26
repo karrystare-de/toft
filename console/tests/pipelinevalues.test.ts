@@ -52,6 +52,8 @@ it('a date word goes as the text it is, also blanks and all, and the field of a 
   expect(helps[0]).toBe('A day, such as 2026-12-20, or a date word: @today, @yesterday, @today-7 (any number of days), @month (its first day) or @last-month.')
   expect(helps.slice(1, 3).join()).not.toContain('@')
   expect(helps[3]).toContain('@yesterday and the other date words are days')
+  const days = line('["2026-12-20"]', { kind: 'list', is_date: true })
+  expect(formOf(of(days), false, '').fields[0]?.help).toBe('A list of days or date words: ["2026-12-20", "@yesterday"].')
 })
 it('a list goes as one, with its numbers as the numbers they are', () => {
   expect(['["a", "2.50"]', '[1, 2.50, 1e3]', '[]', 'null', '["a\\"1.0,", 0.10]'].map((typed) => sent(typed, LIST))).toEqual([

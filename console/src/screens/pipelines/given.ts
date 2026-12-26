@@ -24,12 +24,13 @@ const HOW: Record<Kind, string> = {
   any: 'Typed as in the command line: 12, 2.5 and true are those, 2026-12-20 and 2.50 are texts, and so is "12". @yesterday and the other date words are days.',
 }
 const DAY = 'A day, such as 2026-12-20, or a date word: @today, @yesterday, @today-7 (any number of days), @month (its first day) or @last-month.'
+const DAYS = 'A list of days or date words: ["2026-12-20", "@yesterday"].'
 const EACH_RUN = 'The document has no value for it, so each run gives one. '
 const CUT = 'A slice of the pipeline cuts it; one given here is used instead. '
 function helpOf({ kind: of, is_date: day }: Variable, required: boolean, values: string[], kind: Kind): string {
   const what = of === BIND ? 'A bind of its sources. ' : ''
   const has = values.length > 1 ? `The document gives it several values (${visible(values.slice(0, 3).join(', '))}); one given here is for all of them. ` : ''
-  return `${what}${values.length ? has : required ? EACH_RUN : CUT}${day && kind === 'text' ? DAY : HOW[kind]}`.trim()
+  return `${what}${values.length ? has : required ? EACH_RUN : CUT}${day && kind === 'text' ? DAY : day && kind === 'list' ? DAYS : HOW[kind]}`.trim()
 }
 /** The fields of a run of `pipeline`; a dry one may say how many rows it reads. */
 export function formOf(pipeline: Pipeline, dry: boolean, usage: string): Form {
