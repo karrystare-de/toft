@@ -6,6 +6,7 @@ tests/unit/core/test_ci_split.py)."""
 
 from __future__ import annotations
 
+import gc
 import importlib.util
 import json
 import sys
@@ -187,6 +188,16 @@ def test_the_stored_times_split_the_repo_evenly(count):
 
 
 # The hooks themselves, on a small suite with the repository's own conftest.py.
+
+
+def test_what_was_there_before_the_tests_is_left_out_of_every_collection(pytester):
+    """A suite run inside a test leaves this one's as it is, and nothing of its own there."""
+    before = gc.get_freeze_count()
+    assert before > 10_000
+    _suite(pytester)
+    assert _run(pytester).ret == pytest.ExitCode.OK
+    assert 0 < gc.get_freeze_count() <= before
+
 
 TWO_TESTS = "def test_a():\n    pass\n\n\ndef test_b():\n    pass\n"
 FILES = [f"test_f{i}.py" for i in range(6)]

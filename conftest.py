@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import atexit
 import functools
+import gc
 import json
 import os
 import re
@@ -47,6 +48,15 @@ CHECKS = 0.01
 # The same of the SFTP and Exchange integration tests, which Linux's last part runs besides: about
 # 18 s of its four workers' time, against 3,200 s.
 INTEGRATION = 0.02
+
+
+def pytest_collection_finish() -> None:
+    """What is there before the first test (toft, the drivers, the tests themselves) stays until
+    the last, so no garbage collection goes through it again: that was 7% of the tests' time.
+    What a test makes is collected as ever, a suite that it runs in this process too."""
+    if "PYTEST_CURRENT_TEST" not in os.environ:
+        gc.collect()
+        gc.freeze()
 
 
 @pytest.fixture(autouse=True, scope="session")
