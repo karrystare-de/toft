@@ -13,9 +13,9 @@ toft = { workspace = true }
 
 [tool.toft]
 title = "Day"
-summary = "What the day holds: the tasks that are due or carried over, today's daily log, what runs, what failed since you last looked, what waits in the Inbox, the pipelines to run again and how old the last backup is."
+summary = "What the day holds: the tasks that are due or carried over, today's daily log, what runs, what failed since you last looked, what waits in the Inbox, the pipelines to run again and how old the last backup is; and the weekly review, which looks back at a week and plans or drops what it left open."
 module = "day"
-tags = ["today", "tasks", "daily log", "failures", "jobs"]
+tags = ["today", "tasks", "daily log", "failures", "jobs", "weekly review"]
 
 [tool.toft.features]
 run = "nothing: every operation runs in main"

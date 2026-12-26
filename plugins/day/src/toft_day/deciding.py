@@ -10,16 +10,19 @@ be finished with.
 
 It is always as things are now, whichever week it is asked for, and of the level's own alone:
 personal's are reviewed in personal. One read has every open task, so none can move from one list
-to another between two of them. What can't be read is no empty list: it fails."""
+to another between two of them; and the Inbox is read before it, so a capture that is made a task
+meanwhile is in one of the two, or in both. What can't be read is no empty list: it fails."""
 
 from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import timedelta
 
 from toft.core.errors import HandlerError
 from toft_day.asked import Asked, Report
+from toft_day.weeks import week_of
 
 EVERY = 100_000  # there is no level with so many
 TASK = "task"
@@ -29,21 +32,29 @@ TASK = "task"
 class Open:
     """The open tasks that are to decide, each with its open `steps` (their id and edit), the
     captures to sort, and the tasks that have a day to come, the soonest first. `unlisted`: tasks
-    that artifacts lost, so nobody can say which they are."""
+    that artifacts lost, so nobody can say which they are. `last`: the Sunday of the week after
+    this one."""
 
     tasks: Sequence[Report]
     captures: Sequence[Report]
     planned: Sequence[Report]
     unlisted: int
+    last: str
 
     @property
     def to_decide(self) -> int:
-        return len(self.tasks) + len(self.captures)
+        """How many. One that nobody can show counts: it is not known to be planned."""
+        return len(self.tasks) + len(self.captures) + self.unlisted
+
+    @property
+    def soon(self) -> list[Report]:
+        """What is planned until the end of next week."""
+        return [one for one in self.planned if one["due"] <= self.last]
 
 
 def still_open(asked: Asked) -> Open:
-    found = _read(asked, "work.list", subtasks=True, level=asked.own_level, limit=EVERY)
     waiting = _read(asked, "inbox.list", limit=EVERY)
+    found = _read(asked, "work.list", subtasks=True, level=asked.own_level, limit=EVERY)
     lines = [] if found is None else found["tasks"]
     today, ids = str(asked.day), {one["id"] for one in lines}
     steps: dict[str, list[Report]] = defaultdict(list)
@@ -61,6 +72,7 @@ def still_open(asked: Asked) -> Open:
         captures=[one for one in (waiting or {"captures": []})["captures"] if one["type"] != TASK],
         planned=planned,
         unlisted=0 if found is None else found["total"] - len(lines),
+        last=str(week_of(asked.day + timedelta(days=7)).sunday),
     )
 
 

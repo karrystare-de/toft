@@ -33,6 +33,9 @@ LISTED = 500
 class WrittenParams(Params):
     first: str = field(metadata={"help": "The first day: 2026-12-14."})
     last: str = field(metadata={"help": "The last day: 2026-12-20."})
+    but: list[str] = field(
+        default_factory=list, metadata={"help": "None of these documents, each by its id."}
+    )
     limit: int = field(default=LISTED, metadata={"help": f"At most this many (default {LISTED})."})
 
 
@@ -57,7 +60,8 @@ class Written(DocsRead):
         since, until = clock.begins(first), clock.begins(last + timedelta(days=1))
         with catalog:
             logs = catalog.logs_between(str(first), str(last))
-            found = list(_written(catalog, stamp(since), stamp(until)))
+            written = _written(catalog, stamp(since), stamp(until))
+            found = [one for one in written if one.id not in p.but]
         about = self.about([one.id for one in found])
         lines = [_line(one, about[one.id]) for one in found if one.id in about]
         return Outcome(

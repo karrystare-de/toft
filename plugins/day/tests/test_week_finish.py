@@ -1,0 +1,596 @@
+"""`day.week_finish`: a week is finished once nothing of it is left to decide, and its review is
+kept as a document. What must never happen: that it says so while something is left, that one week
+has two reviews, that an undo takes back a half, or that notes are lost."""
+
+from __future__ import annotations
+
+import json
+import threading
+from datetime import datetime
+
+import pytest
+
+from toft.contracts import Status
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.locks import LockFolder, unlock
+from toft.core.tenant import resolve_tenant, toft_home
+from toft.runs.failing import Failures
+from toft.testing import inline_session, tenant_command
+from toft_day import finishing
+from toft_day.asked import Asked
+
+from .conftest import MODULES, new, ok, ran, refused, rows, runs, save_log
+
+THIS, LAST = "2026-W52", "2026-W51"  # Monday 21 December 2026 is today
+
+
+def finish(s, week: str = "this", **params):
+    return ok(s.dispatch("day.week_finish", week=week, **params))
+
+
+def finished(s, week: str = "this"):
+    """What `day.week` says of the week."""
+    return ok(s.dispatch("day.week", week=week))["finished"]
+
+
+def show(s, id_: str):
+    return ok(s.dispatch("docs.show", doc=id_))
+
+
+def documents(level: str = "t") -> list[str]:
+    """The titles of the documents that are in no trash."""
+    sql = "SELECT name FROM artifacts WHERE type = 'document' AND status = 'active' ORDER BY name"
+    return [name for (name,) in rows("artifacts", sql, level=level)]
+
+
+def weeks(level: str = "t"):
+    return rows("day", "SELECT monday, document_id, run_id FROM weeks", level=level)
+
+
+def typed(s, week: str = THIS):
+    return ok(s.dispatch("artifacts.typed", save="day.week_finish", of=week))
+
+
+def type_(s, notes: str, week: str = THIS) -> None:
+    base = typed(s, week)["edit"]
+    ok(s.dispatch(
+        "artifacts.draft", save="day.week_finish", of=week, texts={"notes": notes}, base=base,
+    ))  # fmt: skip
+
+
+def at(clock, day: str) -> None:
+    clock.at = datetime.fromisoformat(day).astimezone()
+
+
+# -- it is finished only when all is decided -------------------------------------------------------
+
+
+def test_a_finished_week_is_kept_as_a_document_and_says_so(s, clock):
+    report = finish(s, notes="A good week.")
+    assert report["week"] == THIS and report["title"] == "Weekly review 2026-W52"
+    kept = show(s, report["id"])
+    assert kept["title"] == report["title"] and "A good week." in kept["text"]
+    assert finished(s) == {
+        "at": "2026-12-21 09:00:00", "document": report["title"], "state": "there",
+        "id": report["id"], "hint": f"Read it: toft docs show {report['id']}",
+    }  # fmt: skip
+    assert finished(s, "last") is None
+    ((monday, id_, run_id),) = weeks()
+    assert (monday, id_, run_id) == ("2026-12-21", report["id"], report["undo"])
+
+
+def test_it_is_one_run_with_the_document_made_under_it(s):
+    finish(s, notes="x")
+    assert [name for name, by in runs() if by in (None, "day")] == ["day.week_finish", "docs.new"]
+    (keys,) = rows("runs", "SELECT params_json, result_json FROM runs"
+                   " WHERE operation = 'day.week_finish'")  # fmt: skip
+    assert "Weekly review" not in str(keys) and THIS in str(keys)
+
+
+@pytest.mark.parametrize(
+    ("left", "how"),
+    [
+        ("a task with no day", "toft work set-due"),
+        ("one whose day went by", "toft work set-status dropped"),
+        ("one that waits", "toft work set-due"),
+        ("a capture", "toft inbox sort"),
+        ("a step of a task that is done", "toft work set-due"),
+        ("a task that artifacts lost", "toft work doctor"),
+    ],
+)
+def test_it_is_refused_while_anything_is_left(s, left, how):
+    if left == "a capture":
+        ok(s.dispatch("inbox.capture", text="A thought"))
+    elif left == "a step of a task that is done":
+        whole = new(s, "whole")
+        new(s, "step", parent=whole)
+        ok(s.dispatch("work.set_status", status="done", tasks=[whole]))
+    else:
+        id_ = new(s, "Call Anna", **({"due": "18 Dec"} if "went by" in left else {}))
+        if "waits" in left:
+            ok(s.dispatch("work.set_status", status="waiting", tasks=[id_], waiting_for="Bo"))
+        if "lost" in left:
+            rows("artifacts", "DELETE FROM artifacts WHERE id = ?", id_)
+    before = runs()
+    error = refused(s.dispatch("day.week_finish"), "WEEK_NOT_DECIDED")
+    assert runs()[len(before) :] == [("day.week_finish", None)]
+    assert "1 open entry is" in error.message and how in (error.hint or "")
+    assert "Call Anna" not in error.message + (error.hint or "")
+    assert weeks() == [] and "Weekly review 2026-W52" not in documents()
+
+
+def test_a_capture_that_is_made_a_task_as_it_is_read_is_seen_in_one_of_the_two(s, monkeypatch):
+    """The Inbox is read first, so what leaves it for the tasks meanwhile is among them."""
+    one = ok(s.dispatch("inbox.capture", text="A thought"))["id"]
+    read, sorted_ = Asked.read, []
+
+    def filed_between(self, operation, **params):
+        if operation in ("inbox.list", "work.list"):
+            sorted_.append(operation)
+            if len(sorted_) == 2:
+                ok(s.dispatch("inbox.sort", captures=[one], as_="task"))
+        return read(self, operation, **params)
+
+    monkeypatch.setattr(Asked, "read", filed_between)
+    refused(s.dispatch("day.week_finish"), "WEEK_NOT_DECIDED")
+
+
+def test_it_says_how_many_are_left(s):
+    for title in "abc":
+        new(s, title)
+    ok(s.dispatch("inbox.capture", text="A thought"))
+    error = refused(s.dispatch("day.week_finish"), "WEEK_NOT_DECIDED")
+    assert "4 open entries are neither planned nor dropped" in error.message
+    assert "toft work set-due" in error.hint and "toft inbox sort" in error.hint
+
+
+def test_what_is_planned_or_dropped_or_done_lets_it_finish(s):
+    planned, dropped, done = (new(s, title) for title in ("plan", "drop", "do"))
+    refused(s.dispatch("day.week_finish"), "WEEK_NOT_DECIDED")
+    ok(s.dispatch("work.set_due", due="mon", tasks=[planned]))
+    ok(s.dispatch("work.set_status", status="dropped", tasks=[dropped]))
+    refused(s.dispatch("day.week_finish"), "WEEK_NOT_DECIDED")
+    ok(s.dispatch("work.set_status", status="done", tasks=[done]))
+    report = finish(s)
+    assert (report["planned"], report["dropped"], report["done"]) == (1, 1, 1)
+
+
+@pytest.mark.parametrize(
+    "handler",
+    [
+        "toft_work.listing.List", "toft_inbox.listing.List", "toft_docs.written.Written",
+        Failures,
+    ],
+)  # fmt: skip
+def test_what_cant_be_read_refuses_it(s, breaks, handler):
+    breaks(handler)
+    error = refused(s.dispatch("day.week_finish"), "BROKEN")
+    assert "not finished" in error.message and "it can't be read" in error.message
+    assert weeks() == []
+
+
+def test_a_level_finishes_its_own_weeks(s, personal):
+    new(personal, "Personal's")
+    finish(s)
+    assert finished(personal) is None
+    refused(personal.dispatch("day.week_finish"), "WEEK_NOT_DECIDED")
+    ok(personal.dispatch("work.set_due", due="fri", tasks=["Personal's"]))
+    id_ = finish(personal)["id"]
+    assert show(personal, id_)["level"] == "personal"
+    assert len(weeks()) == len(weeks("personal")) == 1
+
+
+def test_what_the_owner_wrote_is_in_no_history_and_not_in_the_weeks_row(s):
+    ok(s.dispatch("work.create", title="Marker of a task", due="fri"))
+    report = finish(s, notes="Marker of the notes")
+    ok(s.dispatch("day.undo", run_id=report["undo"]))
+    finish(s)
+    kept = str(rows("runs", "SELECT * FROM runs")) + str(rows("day", "SELECT * FROM weeks"))
+    assert "Marker" not in kept and "Weekly review" not in kept
+
+
+def test_an_archived_level_finishes_nothing_and_shows_what_was(s):
+    id_ = finish(s)["id"]
+    tenant_command("tenant.archive", name="t")
+    with inline_session(modules=MODULES) as archived:
+        refused(archived.dispatch("day.week_finish", week="last"), "TENANT_ARCHIVED")
+        assert finished(archived)["id"] == id_
+
+
+# -- which week ------------------------------------------------------------------------------------
+
+
+def test_an_earlier_week_and_the_one_before_a_week(s):
+    assert finish(s, "last")["week"] == LAST
+    report = ok(s.dispatch("day.week"))
+    assert report["finished"] is None
+    assert report["before"] == {
+        "week": LAST, "finished": True, "hint": "Look at it: toft day week 2026-W51",
+    }  # fmt: skip
+    assert ok(s.dispatch("day.week", week="last"))["before"] == {
+        "week": "2026-W50", "finished": False, "hint": "Finish it: toft day week-finish 2026-W50",
+    }  # fmt: skip
+
+
+def test_a_week_that_has_not_begun_is_not_finished(s):
+    refused(s.dispatch("day.week_finish", week="2026-W53"), "WEEK_NOT_BEGUN")
+
+
+def test_a_week_is_finished_once(s, clock):
+    first = finish(s)
+    clock.later(hours=3)
+    error = refused(s.dispatch("day.week_finish", notes="again"), "WEEK_FINISHED")
+    assert first["id"] in error.hint and THIS in error.message
+    assert documents() == ["Weekly review 2026-W52"]
+
+
+def test_a_finished_week_has_nothing_left_to_decide(s):
+    finish(s)
+    new(s, "Of the next week")
+    report = ok(s.dispatch("day.week"))
+    assert "open" not in report and "done" in report
+    assert ok(s.dispatch("day.week", parts=["open"]))["open"]["to_decide"] == 1
+
+
+# -- its document is not what says that it is finished ---------------------------------------------
+
+
+def test_a_week_is_finished_whatever_becomes_of_its_document(s, clock):
+    id_ = finish(s)["id"]
+    ok(s.dispatch("docs.delete", doc=id_))
+    said = finished(s)
+    assert (said["state"], said["restore"]) == ("trash", f"toft docs restore {id_}")
+    assert said["until"] == "2027-01-20 09:00:00" and said["document"] == "Weekly review 2026-W52"
+    refused(s.dispatch("day.week_finish"), "WEEK_FINISHED")
+    ok(s.dispatch("docs.restore", doc=id_))
+    assert finished(s)["state"] == "there"
+    ok(s.dispatch("docs.delete", doc=id_))
+    clock.later(days=40)
+    ok(s.dispatch("docs.gc"))
+    said = finished(s, THIS)
+    assert (said["state"], said["id"], "restore" in said) == ("gone", id_, False)
+    refused(s.dispatch("day.week_finish", week=THIS), "WEEK_FINISHED")
+
+
+def test_what_is_not_known_of_the_document_is_said_and_the_week_is_finished(s, breaks):
+    finish(s)
+    breaks("toft_docs.whereabouts.WhereIs")
+    result = s.dispatch("day.week")
+    assert result.report["finished"]["state"] is None
+    assert [one.code for one in result.warnings] == ["BROKEN"]
+    assert "where its document is" in result.warnings[0].message
+
+
+def test_a_review_is_no_document_of_the_week(s):
+    ok(s.dispatch("docs.new", title="Note", text="x\n"))
+    finish(s, "last")
+    finish(s)
+    written = ok(s.dispatch("day.week"))["written"]
+    assert [one["title"] for one in written["documents"]] == ["Note"]
+
+
+def test_a_document_of_the_owners_with_that_title_is_never_taken(s):
+    own = ok(s.dispatch("docs.new", title="Weekly review 2026-W52", text="mine\n"))["id"]
+    report = finish(s)
+    assert report["title"] == "Weekly review 2026-W52 (2)" and report["id"] != own
+    assert show(s, own)["text"] == "mine\n"
+
+
+# -- the notes -------------------------------------------------------------------------------------
+
+
+def test_what_is_typed_as_notes_is_in_the_document_and_no_draft_any_more(s):
+    type_(s, "Asked Bo about the *lock*.\n\n- one\n- two")
+    type_(s, "of another week", LAST)
+    id_ = finish(s)["id"]
+    assert (
+        "## Notes\n\nAsked Bo about the *lock*.\n\n- one\n- two\n\n## Done" in show(s, id_)["text"]
+    )
+    assert typed(s)["texts"] is None and typed(s, LAST)["texts"] == {"notes": "of another week"}
+
+
+def test_what_was_typed_stays_when_other_notes_are_given(s):
+    type_(s, "typed")
+    text = show(s, finish(s, notes="given")["id"])["text"]
+    assert "given" in text and "typed" not in text
+    assert typed(s)["texts"] == {"notes": "typed"}
+
+
+def test_a_refused_finish_keeps_the_notes(s):
+    type_(s, "typed")
+    new(s, "left")
+    refused(s.dispatch("day.week_finish"), "WEEK_NOT_DECIDED")
+    assert typed(s)["texts"] == {"notes": "typed"}
+
+
+# -- one at a time, and a call that ends halfway ---------------------------------------------------
+
+
+def test_two_windows_that_finish_one_week_at_once_make_one_review(s, monkeypatch):
+    """Each thread has a session of its own, as two windows have."""
+    said, keep = [], finishing.FinishWeek.keep
+    begun = threading.Barrier(2, timeout=30)
+
+    def slow(self, *given):
+        threading.Event().wait(0.3)  # the other one waits at the lock meanwhile
+        return keep(self, *given)
+
+    monkeypatch.setattr(finishing.FinishWeek, "keep", slow)
+
+    def window() -> None:
+        with inline_session(modules=MODULES) as own:
+            begun.wait()
+            said.append(own.dispatch("day.week_finish"))
+
+    both = [threading.Thread(target=window) for _ in range(2)]
+    for one in both:
+        one.start()
+    for one in both:
+        one.join(60)
+    assert sorted(one.status for one in said) == [Status.FAILED, Status.SUCCESS]
+    (lost,) = [one for one in said if not one.ok]
+    assert lost.errors[0].code == "WEEK_FINISHED"
+    assert documents() == ["Weekly review 2026-W52"] and len(weeks()) == 1
+
+
+def test_a_call_that_waits_too_long_says_so(s, monkeypatch):
+    monkeypatch.setattr(finishing, "WAIT_S", 0.0)
+    held = LockFolder.of(resolve_tenant(toft_home(), "t"), "day", "weeks").take_gate()
+    assert held is not None
+    try:
+        refused(s.dispatch("day.week_finish"), "WEEK_BUSY")
+    finally:
+        unlock(held)
+    finish(s)
+
+
+def test_a_lock_that_cant_be_taken_is_said(s, monkeypatch):
+    def denied(self):
+        raise PermissionError(13, "Permission denied", "C:/somewhere/of/theirs")
+
+    monkeypatch.setattr(LockFolder, "take_gate", denied)
+    error = refused(s.dispatch("day.week_finish"), "WEEK_LOCK_FAILED")
+    assert "PermissionError" in error.message and "somewhere" not in error.message
+    assert finished(s) is None
+
+
+def dies(monkeypatch, method: str) -> None:
+    """The next call of this method of the catalog's ends the call, as a kill there would."""
+    real = getattr(finishing.DayCatalog, method)
+
+    def once(self, *given):
+        monkeypatch.setattr(finishing.DayCatalog, method, real)
+        raise HandlerError(ErrorCategory.INTERNAL, "KILLED", "ended there", "Try again.")
+
+    monkeypatch.setattr(finishing.DayCatalog, method, once)
+
+
+def test_a_finish_that_ends_before_the_row_leaves_no_second_review(s, clock, monkeypatch):
+    dies(monkeypatch, "finish_week")
+    type_(s, "first")
+    refused(s.dispatch("day.week_finish"), "KILLED")
+    assert finished(s) is None and typed(s)["texts"] == {"notes": "first"}
+    clock.later(minutes=5)
+    type_(s, "first and second")
+    report = finish(s)
+    assert documents() == ["Weekly review 2026-W52"] == [report["title"]]
+    assert "first and second" in show(s, report["id"])["text"]
+    ok(s.dispatch("day.undo", run_id=report["undo"]))
+    assert documents() == []
+
+
+def test_a_finish_that_is_cut_short_again_and_again_leaves_one_document(s, clock, monkeypatch):
+    for notes in ("one", "two", "three"):
+        dies(monkeypatch, "finish_week")
+        refused(s.dispatch("day.week_finish", notes=notes), "KILLED")
+        clock.later(minutes=1)
+        assert documents() == ["Weekly review 2026-W52"]
+    assert "four" in show(s, finish(s, notes="four")["id"])["text"]
+    assert documents() == ["Weekly review 2026-W52"]
+
+
+def test_what_a_cut_finish_left_is_the_owners_once_they_wrote_in_it(s, clock, monkeypatch):
+    dies(monkeypatch, "finish_week")
+    refused(s.dispatch("day.week_finish"), "KILLED")
+    (one,) = ok(s.dispatch("artifacts.find", type="document"))["artifacts"]
+    ok(s.dispatch("docs.save", doc=one["id"], text="mine\n"))
+    assert finish(s)["title"] == "Weekly review 2026-W52 (2)"
+    assert show(s, one["id"])["text"] == "mine\n"
+
+
+# -- taking it back --------------------------------------------------------------------------------
+
+
+def undo(s, run_id: str):
+    return s.dispatch("day.undo", run_id=run_id)
+
+
+def undoable(s):
+    return ok(s.dispatch("day.undoable"))["changes"]
+
+
+def test_an_undo_opens_the_week_and_the_notes_are_typed_again(s, clock):
+    report = finish(s, notes="A good week.\n\n## Done\n\nmy own heading")
+    (one,) = undoable(s)
+    assert (one["operation"], one["artifact"]) == ("day.week_finish", report["id"])
+    clock.later(minutes=30)
+    said = ok(undo(s, report["undo"]))
+    assert said == {
+        "undone": "day.week_finish", "run_id": report["undo"], "week": THIS, "id": report["id"],
+    }  # fmt: skip
+    assert finished(s) is None and weeks() == [] and undoable(s) == []
+    assert show(s, report["id"])["status"] == "trashed"
+    assert typed(s)["texts"] == {"notes": "A good week.\n\n## Done\n\nmy own heading"}
+    refused(undo(s, report["undo"]), "CHANGE_NOT_FOUND")
+    assert finish(s)["title"] == report["title"]
+
+
+def test_notes_that_were_typed_since_stay_the_draft(s):
+    report = finish(s, notes="saved")
+    type_(s, "typed since")
+    ok(undo(s, report["undo"]))
+    assert typed(s)["texts"] == {"notes": "typed since"}
+    assert "saved" in show(s, report["id"])["text"]
+
+
+@pytest.mark.parametrize("how", ["saved", "typed"])
+def test_an_undo_takes_back_neither_once_somebody_wrote_in_the_document(s, clock, how):
+    report = finish(s)
+    clock.later(minutes=1)
+    if how == "saved":
+        ok(s.dispatch("docs.save", doc=report["id"], text="mine\n"))
+    else:
+        ok(s.dispatch("docs.draft", id=report["id"], text="mine\n", base=1))
+    error = refused(undo(s, report["undo"]), "CHANGED_SINCE")
+    assert f"toft docs delete {report['id']}" in error.hint
+    assert finished(s)["state"] == "there" and show(s, report["id"])["text"] == "mine\n"
+    ok(s.dispatch("docs.delete", doc=report["id"]))
+    ok(undo(s, report["undo"]))
+    assert finished(s) is None
+
+
+def test_an_undo_works_when_the_document_is_away_already(s, clock):
+    report = finish(s, notes="kept")
+    ok(s.dispatch("docs.delete", doc=report["id"]))
+    ok(undo(s, report["undo"]))
+    assert finished(s) is None and typed(s)["texts"] == {"notes": "kept"}
+    again = finish(s)
+    rows("docs", "PRAGMA foreign_keys = OFF")
+    rows("docs", "DELETE FROM documents WHERE id = ?", again["id"])  # its trash was emptied
+    ok(undo(s, again["undo"]))
+    assert finished(s) is None
+
+
+def test_an_undo_that_cant_open_the_week_brings_the_document_back(s, monkeypatch):
+    report = finish(s)
+    dies(monkeypatch, "open_week")
+    refused(undo(s, report["undo"]), "KILLED")
+    assert finished(s)["state"] == "there" and documents() == [report["title"]]
+    ok(undo(s, report["undo"]))
+    assert finished(s) is None and documents() == []
+
+
+def test_an_undo_is_there_for_an_hour(s, clock):
+    report = finish(s)
+    clock.later(minutes=61)
+    assert undoable(s) == []
+    refused(undo(s, report["undo"]), "CHANGE_NOT_FOUND")
+    assert finished(s)["id"] == report["id"]
+
+
+# -- the document ----------------------------------------------------------------------------------
+
+
+def test_the_document_says_what_the_week_held(s, clock):
+    at(clock, "2026-12-15T10:00")
+    ok(s.dispatch("docs.new", title="Runbook [draft]", text="x\n", kind="runbook"))
+    save_log(s, "## Plan\n\n- [ ] Read\n")
+    whole = new(s, "Load the *orders*")
+    done, dropped = new(s, "1. Get the grant", parent=whole), new(s, "# Not after all")
+    ok(s.dispatch("work.set_status", status="done", tasks=[done]))
+    ok(s.dispatch("work.set_status", status="dropped", tasks=[dropped]))
+    ran(s, clock)
+    at(clock, "2026-12-21T09:00")
+    ok(s.dispatch("work.set_due", due="wed", tasks=[whole]))
+    new(s, "Next year", due="2027-06-01")
+    text = show(s, finish(s, "last", notes="Mine.")["id"])["text"]
+    assert (
+        text
+        == """\
+The weekly review of Mon 14 Dec 2026 to Sun 20 Dec 2026, finished on Mon 21 Dec 2026.
+
+## Notes
+
+Mine.
+
+## Done
+
+- 1\\. Get the grant, of Load the \\*orders\\*
+
+## Dropped
+
+- \\# Not after all
+
+## Planned
+
+- Load the \\*orders\\*: Wed 23 Dec
+
+With a later day: 1.
+
+## Written
+
+- Runbook \\[draft\\] (runbook, new)
+
+The daily logs of Tue 15 Dec.
+
+## Failed
+
+- docs.archive
+"""
+    )
+
+
+def test_an_empty_week_says_so_in_each_part(s):
+    text = show(s, finish(s)["id"])["text"]
+    for said in ("No task was marked done.", "No task has a day soon.", "No run failed.",
+                 "No document was made or changed."):  # fmt: skip
+        assert said in text
+    assert "## Notes" not in text and "## Dropped" not in text
+
+
+# -- in a terminal ---------------------------------------------------------------------------------
+
+
+def test_the_cli_finishes_a_week_and_takes_it_back(cli):
+    assert cli("work", "create", "Call Anna")[0] == 0
+    code, out, err = cli("day", "week-finish")
+    assert code != 0 and "1 open entry is neither planned nor dropped" in err
+    assert "hint: Plan a task (toft work set-due mon TASK)" in err
+    assert cli("work", "set-due", "mon", "Call Anna")[0] == 0
+    code, out, err = cli("--json", "day", "week-finish", "--notes", "Mine.")
+    assert code == 0, err
+    result = json.loads(out)
+    assert (result["operation"], result["status"]) == ("day.week_finish", "success")
+    report = result["report"]
+    assert report["week"] == THIS and report["planned"] == 1
+    code, out, err = cli("day", "week")
+    assert code == 0 and "Weekly review 2026-W52" in out and "{" not in out, out
+    assert cli("day", "week-finish", "last")[0] == 0
+    assert "Look at it: toft day week 2026-W51" in cli("day", "week")[1]
+    assert "{" not in cli("day", "week")[1]
+    assert cli("day", "undo", report["undo"])[0] == 0
+    assert json.loads(cli("--json", "day", "week")[1])["report"]["finished"] is None
+
+
+def test_notes_come_from_a_pipe_too(cli, monkeypatch):
+    import io
+
+    monkeypatch.setattr("sys.stdin", io.StringIO("From a pipe.\n"))
+    code, out, err = cli("--json", "day", "week-finish", "--notes", "-")
+    assert code == 0, err
+    id_ = json.loads(out)["report"]["id"]
+    assert "From a pipe." in cli("docs", "show", id_)[1]
+
+
+def test_a_week_that_holds_nothing_is_no_raw_dict_either(cli):
+    for argv in (("day", "week"), ("day", "week", "--parts", "open")):
+        code, out, err = cli(*argv)
+        assert code == 0 and "{" not in out, out
+    assert "No task has a day until then" in out and "unlisted" not in out
+
+
+def test_the_commands_of_the_hint_let_it_finish(cli):
+    """As it says them: to plan, to drop, to file, and which are left."""
+    for title in ("Plan me", "Drop me"):
+        assert cli("work", "create", title)[0] == 0
+    assert cli("capture", "File me")[0] == 0
+    hint = cli("day", "week-finish")[2]
+    for said, thing in (
+        ("toft work set-due mon TASK", "Plan me"), ("toft work set-status dropped TASK", "Drop me"),
+        ("toft inbox sort CAPTURE", "File me"), ("toft day week --parts open", ""),
+    ):  # fmt: skip
+        assert said in hint
+        argv = [thing if word in ("TASK", "CAPTURE") else word for word in said.split()[1:]]
+        code, _, err = cli(*argv)
+        assert code == 0, (argv, err)
+    assert cli("day", "week-finish")[0] == 0

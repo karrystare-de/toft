@@ -1,14 +1,20 @@
-"""`DayCatalog`: when the owner last looked at the day, and which failures they said they had seen,
-`catalogs/day.sqlite`. Nothing else of the day is here: it is all another module's.
+"""`DayCatalog`: when the owner last looked at the day, which failures they said they had seen, and
+which weeks they finished, `catalogs/day.sqlite`. Nothing else of the day or the week is here: it is
+all another module's.
 
 So a level that lost this catalog, or has an older one back from a backup, shows failures again that
-were seen, and never the other way round."""
+were seen, and never the other way round.
+
+**A week is finished when it has a row in `weeks`**, and by nothing else: not by its document, which
+may be in the trash or gone, and is none the less the review that was made. The row has ids and
+times alone. What the notes of a week said stands in its draft until then, and in its document
+afterwards."""
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any, Self
 
 from toft.core.ages import stamp
@@ -19,7 +25,7 @@ SPAN = timedelta(days=3)  # failures of so long always show
 MARGIN = timedelta(minutes=1)  # one that ended as the list was read may have been written after it
 SEEN_KEPT = timedelta(days=365)
 # what these refuse is told where it is asked for, and changes nothing: no failure to look at
-OWN = ["day.seen", "day.tick", "day.undo"]
+OWN = ["day.seen", "day.tick", "day.undo", "day.week_finish"]
 
 MIGRATIONS = (
     """
@@ -48,6 +54,14 @@ MIGRATIONS = (
         line_run TEXT,
         task_id TEXT,
         task_run TEXT
+    );
+    """,
+    """
+    CREATE TABLE weeks (
+        monday TEXT NOT NULL PRIMARY KEY,
+        finished_at TEXT NOT NULL,
+        document_id TEXT NOT NULL,
+        run_id TEXT
     );
     """,
 )
@@ -86,6 +100,17 @@ class TickRow:
 
 
 @dataclass(frozen=True, kw_only=True)
+class WeekRow:
+    """A week that was finished, by its Monday: when, the document its review is kept as, and the
+    run that finished it, which its undo is asked for by; None once a restore ended that."""
+
+    monday: str
+    finished_at: str
+    document_id: str
+    run_id: str | None
+
+
+@dataclass(frozen=True, kw_only=True)
 class Window:
     """Which failures show at a moment: those that ended after `since`, which is `back_to` when
     that is longer ago than `SPAN`; but for `but`, which were seen. `early`: where `SPAN` begins."""
@@ -116,9 +141,11 @@ class DayCatalog(Catalog):
     MIGRATIONS = MIGRATIONS
 
     def carry_over(self, today: Self | None) -> None:
-        """No change made before a restore can be undone after it."""
+        """No change made before a restore can be undone after it. A week that was finished stays
+        so."""
         self.execute("DELETE FROM changes")
         self.execute("DELETE FROM ticks")
+        self.execute("UPDATE weeks SET run_id = NULL")
 
     def looked(self) -> Looked | None:
         return self.one("SELECT at, back_to FROM looked", row=Looked)
@@ -195,6 +222,34 @@ class DayCatalog(Catalog):
 
     def drop_tick(self, run_id: str) -> None:
         self.execute("DELETE FROM ticks WHERE run_id = ?", (run_id,))
+
+    def finish_week(self, monday: date, document_id: str, run_id: str, now: datetime) -> None:
+        self.execute(
+            "INSERT INTO weeks (monday, finished_at, document_id, run_id) VALUES (?, ?, ?, ?)",
+            (str(monday), stamp(now), document_id, run_id),
+        )
+
+    def week(self, monday: date) -> WeekRow | None:
+        return self.one("SELECT * FROM weeks WHERE monday = ?", (str(monday),), row=WeekRow)
+
+    def week_by(self, run_id: str, now: datetime) -> WeekRow | None:
+        """The week that the run `run_id` finished, while that can still be undone."""
+        sql = "SELECT * FROM weeks WHERE run_id = ? AND finished_at > ?"
+        return self.one(sql, (run_id, _after(now)), row=WeekRow)
+
+    def weeks_to_undo(self, now: datetime) -> list[WeekRow]:
+        """Those that can still be taken back, the newest first."""
+        sql = (
+            "SELECT * FROM weeks WHERE run_id IS NOT NULL AND finished_at > ? ORDER BY run_id DESC"
+        )
+        return self.query(sql, (_after(now),), row=WeekRow)
+
+    def reviews(self) -> list[str]:
+        """The documents that the reviews of the weeks are kept as."""
+        return [row["document_id"] for row in self.query("SELECT document_id FROM weeks")]
+
+    def open_week(self, monday: str) -> None:
+        self.execute("DELETE FROM weeks WHERE monday = ?", (monday,))
 
 
 def _after(now: datetime) -> str:

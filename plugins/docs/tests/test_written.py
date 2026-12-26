@@ -114,6 +114,14 @@ def test_there_are_more_than_it_lists(s, on):
     assert (len(report["documents"]), report["total"]) == (2, 3)
 
 
+def test_those_that_are_left_out_are_not_counted_either(s, on):
+    on(MONDAY, time(9, 0))
+    review = new(s, "A review")
+    new(s, "Kept")
+    report = written(s, but=[review])
+    assert [one["title"] for one in report["documents"]] == ["Kept"] and report["total"] == 1
+
+
 @pytest.mark.parametrize(
     "params", [{"first": "soon"}, {"last": "2026-12-13"}, {"limit": 0}, {"last": "x"}]
 )

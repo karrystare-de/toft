@@ -49,7 +49,7 @@ def test_this_week_is_shown_unless_another_is_asked_for(s):
     assert said == {
         "week": THIS, "first": "2026-12-21", "last": "2026-12-27", "over": False,
     }  # fmt: skip
-    assert list(report)[4:] == ["done", "open", "written", "failed"]
+    assert list(report)[4:] == ["finished", "before", "done", "open", "written", "failed"]
     assert week(s, week="this") == report
 
 
@@ -172,6 +172,15 @@ def test_one_that_is_done_or_dropped_or_archived_is_not_open(s):
     set_status(s, "dropped", new(s, "dropped"))
     ok(s.dispatch("artifacts.set_status", id=new(s, "archived"), status="archived"))
     assert to_decide(s) == []
+
+
+def test_a_task_that_artifacts_lost_is_to_decide_though_nobody_can_say_which(s):
+    rows("artifacts", "DELETE FROM artifacts WHERE id = ?", new(s, "x"))
+    result = s.dispatch("day.week", parts=["open"])
+    report = result.report["open"]
+    assert (report["to_decide"], report["unlisted"], report["tasks"]) == (1, 1, [])
+    assert "toft work doctor --repair" in report["hint"] and "more" not in report["hint"]
+    assert [one.code for one in result.warnings] == ["TASK_UNREGISTERED"]
 
 
 def test_a_step_with_no_day_goes_with_its_task_while_that_is_open(s):

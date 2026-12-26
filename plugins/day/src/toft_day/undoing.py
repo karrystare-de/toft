@@ -1,6 +1,6 @@
-"""`day.undo`: take back what was said of failures (`day.seen`) or a tick in the plan (`day.tick`),
-once, for an hour. `day.undoable` says which there are, for the page of a run and for Ctrl+Z in the
-console."""
+"""`day.undo`: take back what was said of failures (`day.seen`), a tick in the plan (`day.tick`) or
+the finish of a week (`day.week_finish`), once, for an hour. `day.undoable` says which there are,
+for the page of a run and for Ctrl+Z in the console."""
 
 from __future__ import annotations
 
@@ -10,9 +10,9 @@ from typing import Any
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.dispatch import Outcome, Request
-from toft_day import clock
+from toft_day import clock, finishing
 from toft_day.base import DayHandler
-from toft_day.catalog import ChangeRow, DayCatalog, TickRow
+from toft_day.catalog import DayCatalog
 from toft_day.seeing import Seen
 from toft_day.ticking import Tick, take_back
 
@@ -29,19 +29,28 @@ class UndoParams(Params):
 
 
 class Undo(DayHandler):
-    """Undo a `toft day seen` or a `toft day tick`, for an hour.
+    """Undo a `toft day seen`, a `toft day tick` or a `toft day week-finish`, for an hour.
 
-    Those failures show again; or the line has its box back, and the task is as it was before."""
+    Those failures show again; or the line has its box back, and the task is as it was before; or
+    the week is open again, its document is in the trash, and its notes are typed again."""
 
     name = "day.undo"
     params_cls = UndoParams
-    history_keys = ("undone", "run_id")
+    history_keys = ("undone", "run_id", "week", "id")
 
     def on_handle(self, request: Request[UndoParams]) -> Outcome:
         run_id, now = request.params.run_id.strip().upper(), clock.now()
         catalog = DayCatalog.existing(self.tenant)
         if catalog is None:
             raise _no_change()
+        with catalog:
+            is_week = catalog.week_by(run_id, now) is not None
+        if is_week:
+            opened = finishing.take_back(self.context, self.tenant, run_id)
+            if opened is None:  # another window took it back as this one waited
+                raise _no_change()
+            report = {"undone": finishing.FinishWeek.name, "run_id": run_id, **opened}
+            return Outcome(report=report, artifacts=(opened["id"],))
         with catalog:
             if (tick := catalog.tick(run_id, now)) is not None:
                 take_back(self.context, catalog, tick)
@@ -62,8 +71,8 @@ def _no_change() -> HandlerError:
         ErrorCategory.NOT_FOUND,
         "CHANGE_NOT_FOUND",
         "no change to take back by that run here",
-        "A toft day seen or toft day tick can be undone once, for an hour. Every run: toft runs "
-        "list",
+        "A toft day seen, toft day tick or toft day week-finish can be undone once, for an hour. "
+        "Every run: toft runs list",
     )
 
 
@@ -83,23 +92,24 @@ class Undoable(DayHandler):
             return Outcome(report={"changes": []})
         with catalog:
             changes = [
-                *(_told(one, Seen.name, None) for one in catalog.changes(now)),
+                *(_told(one.run_id, one.made_at, Seen.name, None) for one in catalog.changes(now)),
                 *(
-                    _told(one, Tick.name, one.task_id or one.document_id)
+                    _told(one.run_id, one.made_at, Tick.name, one.task_id or one.document_id)
                     for one in catalog.ticks(now)
+                ),
+                *(
+                    _told(
+                        str(one.run_id), one.finished_at, finishing.FinishWeek.name, one.document_id
+                    )
+                    for one in catalog.weeks_to_undo(now)
                 ),
             ]
         changes.sort(key=lambda one: str(one["run_id"]), reverse=True)  # ids are in time's order
         return Outcome(report={"changes": changes})
 
 
-def _told(change: ChangeRow | TickRow, operation: str, artifact: str | None) -> dict[str, Any]:
-    return {
-        "run_id": change.run_id,
-        "operation": operation,
-        "artifact": artifact,
-        "made_at": change.made_at,
-    }
+def _told(run_id: str, at: str, operation: str, artifact: str | None) -> dict[str, Any]:
+    return {"run_id": run_id, "operation": operation, "artifact": artifact, "made_at": at}
 
 
 HANDLERS = (Undo, Undoable)

@@ -8,6 +8,7 @@ from datetime import date, datetime
 from typing import Any
 
 from toft.contracts import Issue
+from toft.core.errors import HandlerError
 from toft.core.personal import from_tenant
 from toft.dispatch import HandlerContext
 
@@ -50,10 +51,16 @@ class Asked:
         self.warnings.extend(result.warnings)
         if result.ok:
             return dict(result.report)
-        issue = result.errors[0]
-        message = f"{what} is not known: {issue.message}"
-        self.warnings.append(Issue(issue.code, message, issue.hint, issue.category))
+        self._not_known(what, result.errors[0])
         return None
+
+    def warn(self, what: str, error: HandlerError) -> None:
+        """A warning that `what` is not known, and why."""
+        self._not_known(what, Issue.from_error(error))
+
+    def _not_known(self, what: str, why: Issue) -> None:
+        message = f"{what} is not known: {why.message}"
+        self.warnings.append(Issue(why.code, message, why.hint, why.category))
 
 
 def local_time(at: str) -> str:

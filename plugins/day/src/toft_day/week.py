@@ -19,9 +19,10 @@ from toft.dispatch import Handler, Outcome, Request
 from toft_day import clock
 from toft_day.asked import Asked, Report, local_time
 from toft_day.catalog import OWN
-from toft_day.deciding import EVERY, still_open
+from toft_day.deciding import EVERY, Open, still_open
+from toft_day.finished import reviews, told
 from toft_day.show import gathered, parts_wanted
-from toft_day.weeks import WEEK_HELP, Week, week_named, week_of
+from toft_day.weeks import WEEK_HELP, Week, week_named
 
 LINES = 50  # of each list in a terminal; each says how many there are
 WIDE = 500  # and for a page, but for what is to decide, of which it has every one
@@ -29,7 +30,7 @@ JUST_BEFORE = timedelta(milliseconds=1)  # `runs.failures` has what ended after 
 
 
 def done(asked: Asked, week: Week) -> Report:
-    tasks, dropped = _closed(asked, week, "done"), _closed(asked, week, "dropped")
+    tasks, dropped = closed(asked, week, "done"), closed(asked, week, "dropped")
     report: Report = {
         "tasks": _lines(asked, tasks, _task_done),
         "total": len(tasks),
@@ -41,7 +42,7 @@ def done(asked: Asked, week: Week) -> Report:
                  f"{week.monday}..{week.sunday} --subtasks")  # fmt: skip
 
 
-def _closed(asked: Asked, week: Week, status: str) -> list[Report]:
+def closed(asked: Asked, week: Week, status: str) -> list[Report]:
     """The level's own tasks that were closed in the week. A step is told with its task when that
     was closed in the same week."""
     found = asked.read(
@@ -64,31 +65,46 @@ def _task_done(one: Mapping[str, Any]) -> Report:
 
 def open_(asked: Asked, week: Week) -> Report:
     left = still_open(asked)
-    last = str(week_of(asked.day + timedelta(days=7)).sunday)
-    soon = [one for one in left.planned if one["due"] <= last]
     most = EVERY if asked.wide else LINES
+    planned: Report = {
+        "last": left.last,
+        "total": len(left.planned),
+        "tasks": _lines(asked, left.soon, _task_planned),
+    }
+    if not left.soon:
+        planned["hint"] = "No task has a day until then. Give one: toft work set-due mon TASK"
     report: Report = {
         "to_decide": left.to_decide,
         "tasks": _lines(asked, left.tasks, _task_open, most),
         "captures": _lines(asked, left.captures, _capture, most),
-        "planned": {
-            "last": last,
-            "total": len(left.planned),
-            "tasks": _lines(asked, soon, _task_planned),
-        },
+        "planned": planned,
     }
+    if left.unlisted:
+        report["unlisted"] = left.unlisted
     if not left.to_decide:
         report["hint"] = "Nothing is left to plan or to drop. What is planned: toft day show tasks"
         return report
-    hidden = left.to_decide - len(report["tasks"]) - len(report["captures"])
-    report["hint"] = (f"{hidden} more. " if hidden else "") + PLAN_OR_DROP
+    hidden = left.to_decide - left.unlisted - len(report["tasks"]) - len(report["captures"])
+    report["hint"] = (f"{hidden} more. " if hidden else "") + how_to_decide(left)
     return report
 
 
-PLAN_OR_DROP = (
-    "Plan a task (toft work set-due mon TASK) or drop it (toft work set-status dropped TASK); "
-    "file a capture (toft inbox sort CAPTURE)."
-)
+def how_to_decide(left: Open) -> str:
+    """What to do about what is left, of each kind there is."""
+    how = []
+    if left.tasks:
+        how.append(
+            "Plan a task (toft work set-due mon TASK) or drop it (toft work set-status dropped "
+            "TASK)."
+        )
+    if left.captures:
+        how.append("File a capture (toft inbox sort CAPTURE).")
+    if left.unlisted:
+        how.append(
+            f"Bring back {left.unlisted} task(s) that toft's artifacts lost (toft work doctor "
+            "--repair)."
+        )
+    return " ".join(how)
 
 
 def _task_open(one: Mapping[str, Any]) -> Report:
@@ -116,8 +132,9 @@ def _capture(one: Mapping[str, Any]) -> Report:
 
 
 def written(asked: Asked, week: Week) -> Report:
+    """The documents of the week, but for the reviews: they are of the weeks, not of the work."""
     said = asked.read(
-        "docs.written", first=str(week.monday), last=str(week.sunday),
+        "docs.written", first=str(week.monday), last=str(week.sunday), but=reviews(asked),
         limit=WIDE if asked.wide else LINES,
     )  # fmt: skip
     report: Report = {
@@ -213,8 +230,9 @@ class ShowWeek(Handler):
     """Show a week: what got done, what is still open, what was written and what failed.
 
     What is still open is as it is now, and says how many of it have no day to come: those are to
-    plan or to drop. Only this level's own things are here; personal's are in personal. A part that
-    can't be read is named under `not_known`, with why."""
+    plan or to drop before the week can be finished. A week that was finished has nothing left to
+    decide, and shows it only when it is asked for. Only this level's own things are here;
+    personal's are in personal. A part that can't be read is named under `not_known`, with why."""
 
     name = "day.week"
     module = "day"
@@ -225,7 +243,6 @@ class ShowWeek(Handler):
 
     def on_handle(self, request: Request[WeekParams]) -> Outcome:
         p = request.params
-        wanted = parts_wanted(p.parts, PARTS, "week")
         asked = Asked(context=self.context, at=clock.now(), wide=p.wide, own=True)
         week = week_named(p.week, asked.day)
         report: Report = {
@@ -236,6 +253,10 @@ class ShowWeek(Handler):
         }
         if p.wide:
             report |= {"day": str(asked.day), "at": stamp(asked.at)}
+        wanted = parts_wanted(p.parts, PARTS, "week")
+        report |= told(asked, week)
+        if report.get("finished") and not p.parts:
+            wanted.remove("open")
         reads = {name: lambda read=PARTS[name]: read(asked, week) for name in wanted}
         return gathered(asked, report, reads)
 

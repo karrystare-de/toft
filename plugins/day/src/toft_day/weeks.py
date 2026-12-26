@@ -33,6 +33,10 @@ class Week:
         return f"{self.monday.isocalendar().year}-W{self.number:02}"
 
     @property
+    def before(self) -> Week:
+        return Week(self.monday - timedelta(days=7))
+
+    @property
     def begins(self) -> datetime:
         return _begins(self.monday)
 
@@ -58,7 +62,7 @@ def week_named(text: str, today: date) -> Week:
     if word == "this":
         return this
     if word == "last":
-        return week_of(this.monday - timedelta(days=7))
+        return this.before
     if (numbered := _NUMBERED.fullmatch(word)) is not None:
         year, number = numbered[1], int(numbered[2])
         found = _numbered(int(year), number) if year else _last_numbered(number, this)

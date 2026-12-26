@@ -88,13 +88,19 @@ def cli(capsys, monkeypatch) -> TenantCli:
 
 @pytest.fixture
 def breaks(monkeypatch) -> Callable[..., None]:
-    """`breaks("toft_work.listing.List")`: every call of that handler fails."""
+    """`breaks("toft_work.listing.List")`: every call of that handler fails. One of toft's own is
+    given itself: a session has other names there."""
 
-    def breaks(handler: str, code: str = "BROKEN", message: str = "it can't be read") -> None:
+    def breaks(
+        handler: str | type, code: str = "BROKEN", message: str = "it can't be read"
+    ) -> None:
         def broken(self: Any, request: Any) -> Any:
             raise HandlerError(ErrorCategory.CONFLICT, code, message, "Mend it: toft doctor")
 
-        monkeypatch.setattr(f"{handler}.on_handle", broken)
+        if isinstance(handler, str):
+            monkeypatch.setattr(f"{handler}.on_handle", broken)
+        else:
+            monkeypatch.setattr(handler, "on_handle", broken)
 
     return breaks
 

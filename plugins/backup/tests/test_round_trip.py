@@ -102,6 +102,27 @@ def test_tasks_come_back_as_they_were_and_no_later_change_can_be_undone(filled):
     assert len(tasks()) == 2
 
 
+def test_a_week_that_was_finished_comes_back_with_its_document_and_no_undo(filled):
+    def finish(week: str) -> tuple[str, str]:
+        said = ok(filled.dispatch("day.week_finish", week=week))
+        return said["id"], said["undo"]
+
+    def finished(week: str) -> dict | None:
+        return ok(filled.dispatch("day.week", week=week))["finished"]
+
+    then, undo = finish("last")
+    name = back_up(filled)
+    ok(filled.dispatch("day.undo", run_id=undo))
+    since, _ = finish("this")
+    ok(restore(filled, name))
+    assert finished("this") is None  # finished after the backup, and its document is gone too
+    failed(filled.dispatch("docs.show", doc=since), "DOCUMENT_NOT_FOUND")
+    assert (finished("last")["id"], finished("last")["state"]) == (then, "there")
+    failed(filled.dispatch("day.undo", run_id=undo), "CHANGE_NOT_FOUND")
+    failed(filled.dispatch("day.week_finish", week="last"), "WEEK_FINISHED")
+    ok(filled.dispatch("day.week_finish"))
+
+
 def new(s, title: str, text: str = "") -> str:
     """A document; its id."""
     (id_,) = s.dispatch("docs.new", title=title, text=text).raise_for_error().artifacts
@@ -257,7 +278,7 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
     name, and its artifacts no former names: those came with ticket 52. Nor has it daily logs,
     which came with ticket 55, nor what is kept of a design beside its text (ticket 62), nor a
     library, which came with ticket 53, nor projects started from a design (ticket 63), nor
-    the place of the cursor in a document (ticket 58), nor
+    the place of the cursor in a document (ticket 58), nor weeks that were finished (ticket 66), nor
     drafts of queries (ticket 120) or of what is typed for an artifact (ticket 119). Nor do its
     links say which revision they mean (ticket 98), and one that the owner made is there afterwards
     all the same. And its search indexes have the words as they were written (ticket 117)."""
@@ -266,6 +287,7 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
     query = {"name": "orders", "engine": "sqlite"}
     saved = ok(filled.dispatch("query.save", sql="SELECT 1", **query))
     ok(filled.dispatch("artifacts.link", source=saved["id"], type="supports", target=orders))
+    ok(filled.dispatch("day.visit", at="2026-12-01T09:00:00+00:00"))
     name = back_up(filled)
     ok(filled.dispatch("query.save", sql="SELECT 2", **query))
     older = {
@@ -288,6 +310,7 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
             "INSERT INTO query_search (rowid, sql) SELECT num, text FROM texts",
         ],
         "lookups": ["UPDATE lookups_words SET description = 'as it was written'"],
+        "day": ["DROP TABLE weeks"],
         "docs": [
             "DROP TABLE places",
             "DROP TABLE starts",

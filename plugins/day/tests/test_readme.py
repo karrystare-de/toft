@@ -8,7 +8,10 @@ import shlex
 import textwrap
 from pathlib import Path
 
-from toft_day.show import PARTS
+import pytest
+
+from toft_day.show import PARTS as DAY
+from toft_day.week import PARTS as WEEK
 
 from .conftest import new
 
@@ -30,15 +33,25 @@ def test_the_commands_run(cli):
     log = json.loads(cli("docs", "daily", "--json")[1])["report"]["id"]
     text = "# Today\n\n## Plan\n\n- [ ] Read\n- [x] Call Anna\n- [ ] Write\n"
     assert cli("docs", "save", log, "--text", text)[0] == 0
-    (block,) = re.findall(r"(?s)```sh\n(.*?)```", README)
+    of_day, of_week = re.findall(r"(?s)```sh\n(.*?)```", README)
+    assert run_all(cli, of_day, run_id) == 6
+    assert cli("capture", "Not sorted")[0] == 0
+    left = cli("day", "week-finish")[2]
+    assert "WEEK_NOT_DECIDED" in left
+    assert cli("inbox", "delete", "Not sorted")[0] == 0
+    assert run_all(cli, of_week, run_id) == 5
+
+
+def run_all(cli, block: str, run_id: str) -> int:
     commands = [shlex.split(line, comments=True) for line in block.splitlines() if line.strip()]
-    assert len(commands) == 6
     for _, *argv in commands:
         code, out, err = cli(*(word.replace("RUN_ID", run_id) for word in argv))
         assert code == 0, (argv, err)
         run_id = (re.findall(r"undo: (\w+)", out) or [run_id])[0]
+    return len(commands)
 
 
-def test_it_names_each_part():
-    table = README.split("| Part | What it holds")[1].split("\n\n")[0]
-    assert re.findall(r"(?m)^  \| `(\w+)`", table) == list(PARTS)
+@pytest.mark.parametrize(("nth", "parts"), [(1, DAY), (2, WEEK)])
+def test_it_names_each_part(nth, parts):
+    table = README.split("| Part | What it holds")[nth].split("\n\n")[0]
+    assert re.findall(r"(?m)^  \| `(\w+)`", table) == list(parts)
