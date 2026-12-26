@@ -6,12 +6,15 @@ import { reactive } from 'vue'
 import { type Failure, failureOf, inLevel, post } from '../../api'
 import { useInTurn } from '../../changes'
 import { type BindKind, KINDS, type Typed } from './binds'
+import { SCRATCH } from './keeper'
 import type { Remembered } from './shapes'
 
 export const SIZES = [50, 200, 500] // rows at a time
+/** In the place of a profile on the Scratch page: the lakes of its level. No profile's name has an `@`. */
+export const LAKES = '@lakes'
 
 export interface Given {
-  /** Empty while none was picked. */
+  /** Empty while none was picked. On the Scratch page it may be `LAKES`. */
   profile: string
   size: number
   values: Record<string, Typed>
@@ -30,7 +33,7 @@ function find(level: string, id: string, run: Remembered | null): One {
   const key = `${level} ${id}`
   const found = all.get(key) ?? {
     given: reactive<Given>({
-      profile: run?.profile ?? '', size: SIZES.find((size) => size === run?.size) ?? 200, values: {}, failure: null,
+      profile: run?.profile ?? (run && id === SCRATCH ? LAKES : ''), size: SIZES.find((size) => size === run?.size) ?? 200, values: {}, failure: null,
     }),
     kinds: { ...run?.kinds }, said: run ? wordsOf(run) : '', inTurn: useInTurn(),
   }
@@ -55,7 +58,7 @@ export async function remember(level: string, id: string, binds: string[]): Prom
   const { given, kinds } = one
   for (const name of binds) if (isKind(given.values[name]?.kind)) kinds[name] = given.values[name].kind
   const now: Remembered = {
-    profile: given.profile || null, size: given.size,
+    profile: given.profile === LAKES ? null : given.profile || null, size: given.size,
     kinds: Object.fromEntries(Object.entries(kinds).filter(([name, kind]) => binds.includes(name) || kind !== 'text')),
   }
   await one.inTurn(async () => { // so an older one never comes after a newer one
@@ -70,5 +73,21 @@ export async function remember(level: string, id: string, binds: string[]): Prom
   })
 }
 
+const showing = new Map<string, number>()
+/** A page of it shows. With the last one that is left (what this gives) the values go. */
+export function holdValues(level: string, id: string): () => void {
+  const key = `${level} ${id}`
+  showing.set(key, (showing.get(key) ?? 0) + 1)
+  return () => {
+    const others = (showing.get(key) ?? 1) - 1
+    showing.set(key, others)
+    const values = others ? {} : all.get(key)?.given.values ?? {}
+    for (const name of Object.keys(values)) Reflect.deleteProperty(values, name)
+  }
+}
+
 /** For a test: a page that starts anew has none. */
-export const forgetGiven = (): void => { all.clear() }
+export function forgetGiven(): void {
+  all.clear()
+  showing.clear()
+}

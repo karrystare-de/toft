@@ -154,6 +154,33 @@ export interface BegunRows {
   problems: { field: string; message: string; hint: string }[]
   asks: string[]
   started: string | null
+  /** On the Scratch page, of a profile of production: the yes that the run began with, or the question
+   * (`asks`) that waits for one. */
+  yes?: Yes | null
+}
+
+/** A yes to a profile of production, which the console's server holds for one Scratch page. */
+export interface Yes {
+  /** What the page names it by. */
+  id: string
+  /** For how many seconds more it holds; none before it is said. */
+  left_s: number | null
+  /** For how many it holds once it is said. */
+  holds_s: number
+}
+/** What a statement can run on, and for how long more the page's own yes holds for the one it named. */
+export interface OnWhat { profiles: (Profile & { engine: string })[]; left_s: number | null }
+/** A text that ran last, once, with how its newest run went. */
+export interface LastText {
+  sql: string
+  /** False for one that a password was left out of: it can't run again as it was. */
+  whole: boolean
+  /** None of one that ran over the lakes. */
+  profile: string | null
+  environment: string | null
+  run_id: string
+  status: string
+  started_at: string
 }
 
 export const ENGINES = ['oracle', 'postgres', 'sqlite'] as const

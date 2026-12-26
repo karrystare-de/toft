@@ -73,13 +73,13 @@ export function useRows(level: () => string, left: () => void) {
   const at = (...more: string[]) => inLevel(there, 'cursors', shown.value?.cursor ?? '', ...more)
 
   /** Start a run: what keeps it from starting, or nothing. The rows of the one before go. */
-  async function start(path: string[], body: object, ran: Ran): Promise<Pick<BegunRows, 'problems' | 'asks'>> {
+  async function start(path: string[], body: object, ran: Ran): Promise<Pick<BegunRows, 'problems' | 'asks' | 'yes'>> {
     const mine = ++turn
     const begun = await post<BegunRows>(inLevel(there, ...path), body)
     if (!begun.started) return begun
     if (gone || mine !== turn) {
       sayLast(inLevel(there, 'cursors', begun.started, 'end'), { why: 'left' })
-      return { problems: [], asks: [] }
+      return { problems: [], asks: [], yes: begun.yes }
     }
     leave()
     shown.value = {

@@ -4,7 +4,7 @@ import { expect, it } from 'vitest'
 import css from '../src/style.css?raw'
 
 /** The part of the styles (its comment), and the folder of the screen that it is for. */
-const OWN = { 'the design space': 'designs', 'the pipelines': 'pipelines', initiatives: 'initiatives', 'the library': 'library', 'the calls of a page': 'calls', 'the projects': 'projects', 'the runtimes': 'runtimes', 'the notebooks': 'notebooks', 'the vault': 'vault', 'the trash': 'storage' }
+const OWN = { 'the Scratch page': 'queries', 'the design space': 'designs', 'the pipelines': 'pipelines', initiatives: 'initiatives', 'the library': 'library', 'the calls of a page': 'calls', 'the projects': 'projects', 'the runtimes': 'runtimes', 'the notebooks': 'notebooks', 'the vault': 'vault', 'the trash': 'storage' }
 const pages = Object.entries(import.meta.glob<string>('../src/**/*.vue', { query: '?raw', import: 'default', eager: true }))
 
 /** Every name in a `class` of the pages that are not in `folder`, also the ones it is made of. */
