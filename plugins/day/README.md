@@ -72,7 +72,7 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   (`back_to`), and stay until each of those older ones was seen: `toft day seen`, or "Seen" on the
   page, which means the failures that stood there as you pressed it, and no other. Only opening or using the
   console's Today counts as a look; a page left open does not, nor does `toft today`. A run that you cancelled is no
-  failure.
+  failure, nor is what `day` itself refused (`OWN` in `catalog.py`): that was told where it was asked for.
 - **A tick in the plan** (`toft day tick`, or the box on the page) marks the task that the line links to
   done, both or neither, and one undo takes both back. It closes a task only when the line links to
   that one alone, it is still to do, and it is the level's own: a line that links to two is ticked by
@@ -85,6 +85,7 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   what another module has by child dispatch (`Asked.read`, which leaves no run) and gives a report, with
   lists of records for what a terminal prints as tables and a `hint` when there is none. It needs no
   care for failures or for a missing plugin: `day.show` has that. `Asked.wide` asks for all that a page
-  needs of a line. Its card is a component in `console/src/screens/today/`, which asks for that part
-  alone.
+  needs of a line. On the page a part is its name in `EVERY` and `WORDS` (`console/src/screens/today/parts.ts`)
+  and a card in `TodayPage.vue`, made of `PartCard.vue`, which says what is asked for, not known or old.
+  An operation of this plugin that a page asks for, and that tells there what it refuses, belongs in `OWN`.
 <!-- notes: end -->

@@ -28,6 +28,9 @@ let open = false // whether the last line may go on
 </script>
 
 <template>
-  <pre v-if="tail" class="day-tail" :aria-label="`The end of its log`" role="log" aria-live="off">{{ visible(tail) }}</pre>
+  <template v-if="tail">
+    <pre class="day-tail" aria-label="The end of its log" role="log" aria-live="off">{{ visible(tail) }}</pre>
+    <p v-if="failure" class="muted small">Its log can’t be read now: this is what it said before.</p>
+  </template>
   <p v-else class="muted small">{{ failure ? 'Its log can’t be read now.' : visible(note) || 'It wrote nothing yet.' }}</p>
 </template>

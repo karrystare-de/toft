@@ -9831,8 +9831,46 @@ starts that time again *(owner, ticket 56)*.
   made when there is none. A log whose Log section was renamed or taken out gets a new one at its end.
   Whoever types in the log meanwhile goes on, as with carried lines, and Undo takes out that line
   alone, or says that it was changed since. Two lines of one minute stand in the order they came.
-- **Today:** today's schedule, tasks due or carried over, today's daily log, running jobs and
-  recent failures.
+- **Today:** today's schedule *(ticket 65)*, tasks due or carried over, today's daily log, running
+  jobs and recent failures. Beside them stand what waits in the Inbox, the pipelines whose inputs are
+  newer, and the last backup once it is over seven days old. `toft today` prints the same. Settled
+  when Today was built *(calls, ticket 60)*:
+  - **The day never looks clear when it isn't.** Each part is read by itself. One that is slow says that
+    it is asked for, and one that can't be read says why in its place; the other parts stand. "Nothing is
+    due" is said only when that was the answer. What a part said before stays, with the time it was so,
+    and is in no count. The line under the title names what is not known. A list that is cut says how
+    many there are and where the rest is.
+  - **`day` is a plugin of its own,** as what it shows is six other modules'. It asks them by child
+    dispatch and imports none. `day.show` reads and leaves no run; a terminal asks for all parts in
+    one call, the console for each by itself. A part of a plugin that is not there is named as that.
+  - **Today is this computer's day,** one for all parts, also when midnight falls into the call. A page
+    that is open at midnight asks every part again once one of them has the new day.
+  - **Looking makes nothing.** Today's log is made when its reader opens it, from its template and with
+    the offer of what was left. The text of the log is edited on its own page alone, so no text has two
+    editors; Today adds a line to it and ticks its plan.
+  - **A task that waits** stands here and in Next on the day it was given, as "Chase: the DBA team".
+    The card of what waits is sorted by that day.
+  - **A tick in the plan** marks the task that the line links to done, in one change with one Undo: both,
+    or neither. It closes no other task than the one that the page showed: the page sends the line as it
+    was and the task's id, and a line or a link that changed meanwhile ticks nothing and says so. A line
+    that links to two tasks, to one of Personal's or to one whose state is not known ticks the line
+    alone, and says that. A line that is ticked already is taken back by its Undo, or in the log.
+  - **A task that repeats** goes to its next day, as anywhere, and its line in the plan stays ticked.
+  - **Failures** are those of the last three days, always: also one that was run again well since, which
+    says so. After a longer time away they go back to the last visit, and the card says since when. Those
+    older ones stay until "Seen", which means the ones that stood there as it was pressed. A visit is the
+    page being opened, come back to or used: never a page that was left open, a poll or `toft today`.
+    When that was and what was seen is in the level's `day` catalog, in no run, and goes with a backup;
+    a level that lost it shows too much, never too little. What Today itself refused, such as a tick of
+    a line that changed, was told as it was pressed, so it is none.
+  - **A task about a pipeline or a preset** shows how that ran last, and Run opens its form. When the run
+    ended well, its notice asks whether the task is done, also after the page was left. Nothing is
+    ticked by that alone.
+  - **How often it asks:** running jobs every 10 seconds, and every 5 while one runs; tasks, log and
+    failures every 30; the Inbox every minute; the pipelines every 5 and the backup every 10 minutes, so
+    those two may be that old. Nothing is asked while nobody looks at the page.
+  - **The console opens on Today.** An address that is typed, a reload and Back stay as they are. Global
+    has how many of each every level has, its own tasks alone, and none of their text.
 - **Weekly review:** what got done, what is still open, what was written and what failed.
   It can be marked finished only once every open item is planned or dropped *(owner)*.
 

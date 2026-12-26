@@ -1,0 +1,23 @@
+[
+{"text": "# Saturday 26 December 2026\n\n## Plan\n\n- [ ] Load the [[ledger]]\n  - [ ] find the number\n  - [x] ask Anna\n- [ ]\n- [ ] a line that goes on\n  below it\n* [ ] with a star\n1. [ ] and a number\n2) [X] done with a big letter\n\n## Log\n\n- 09:10 Restarted the slot, see [[Grants]]\n- 09:12 - [ ] is no box here\n", "ticked": {"5": "# Saturday 26 December 2026\n\n## Plan\n\n- [x] Load the [[ledger]]\n  - [ ] find the number\n  - [x] ask Anna\n- [ ]\n- [ ] a line that goes on\n  below it\n* [ ] with a star\n1. [ ] and a number\n2) [X] done with a big letter\n\n## Log\n\n- 09:10 Restarted the slot, see [[Grants]]\n- 09:12 - [ ] is no box here\n", "6": "# Saturday 26 December 2026\n\n## Plan\n\n- [ ] Load the [[ledger]]\n  - [x] find the number\n  - [x] ask Anna\n- [ ]\n- [ ] a line that goes on\n  below it\n* [ ] with a star\n1. [ ] and a number\n2) [X] done with a big letter\n\n## Log\n\n- 09:10 Restarted the slot, see [[Grants]]\n- 09:12 - [ ] is no box here\n", "7": "# Saturday 26 December 2026\n\n## Plan\n\n- [ ] Load the [[ledger]]\n  - [ ] find the number\n  - [x] ask Anna\n- [ ]\n- [ ] a line that goes on\n  below it\n* [ ] with a star\n1. [ ] and a number\n2) [X] done with a big letter\n\n## Log\n\n- 09:10 Restarted the slot, see [[Grants]]\n- 09:12 - [ ] is no box here\n", "8": "# Saturday 26 December 2026\n\n## Plan\n\n- [ ] Load the [[ledger]]\n  - [ ] find the number\n  - [x] ask Anna\n- [x]\n- [ ] a line that goes on\n  below it\n* [ ] with a star\n1. [ ] and a number\n2) [X] done with a big letter\n\n## Log\n\n- 09:10 Restarted the slot, see [[Grants]]\n- 09:12 - [ ] is no box here\n", "9": "# Saturday 26 December 2026\n\n## Plan\n\n- [ ] Load the [[ledger]]\n  - [ ] find the number\n  - [x] ask Anna\n- [ ]\n- [x] a line that goes on\n  below it\n* [ ] with a star\n1. [ ] and a number\n2) [X] done with a big letter\n\n## Log\n\n- 09:10 Restarted the slot, see [[Grants]]\n- 09:12 - [ ] is no box here\n", "11": "# Saturday 26 December 2026\n\n## Plan\n\n- [ ] Load the [[ledger]]\n  - [ ] find the number\n  - [x] ask Anna\n- [ ]\n- [ ] a line that goes on\n  below it\n* [x] with a star\n1. [ ] and a number\n2) [X] done with a big letter\n\n## Log\n\n- 09:10 Restarted the slot, see [[Grants]]\n- 09:12 - [ ] is no box here\n", "12": "# Saturday 26 December 2026\n\n## Plan\n\n- [ ] Load the [[ledger]]\n  - [ ] find the number\n  - [x] ask Anna\n- [ ]\n- [ ] a line that goes on\n  below it\n* [ ] with a star\n1. [x] and a number\n2) [X] done with a big letter\n\n## Log\n\n- 09:10 Restarted the slot, see [[Grants]]\n- 09:12 - [ ] is no box here\n", "13": "# Saturday 26 December 2026\n\n## Plan\n\n- [ ] Load the [[ledger]]\n  - [ ] find the number\n  - [x] ask Anna\n- [ ]\n- [ ] a line that goes on\n  below it\n* [ ] with a star\n1. [ ] and a number\n2) [X] done with a big letter\n\n## Log\n\n- 09:10 Restarted the slot, see [[Grants]]\n- 09:12 - [ ] is no box here\n"}},
+{"text": "- [ ]", "ticked": {"1": "- [x]"}},
+{"text": "- [ ]no gap", "ticked": {}},
+{"text": "- [  ] two", "ticked": {}},
+{"text": "[ ] no mark", "ticked": {}},
+{"text": "- [ ]\ttabbed", "ticked": {"1": "- [x]\ttabbed"}},
+{"text": "-   [ ] wide", "ticked": {"1": "-   [x] wide"}},
+{"text": "> - [ ] said\n> - [x] by somebody", "ticked": {}},
+{"text": "> > 1. [ ] twice", "ticked": {}},
+{"text": "- - [ ] in one line", "ticked": {"1": "- - [x] in one line"}},
+{"text": "- a\n\n  - [ ] after a gap\n\n- [ ] b", "ticked": {"3": "- a\n\n  - [x] after a gap\n\n- [ ] b", "5": "- a\n\n  - [ ] after a gap\n\n- [x] b"}},
+{"text": "```\n- [ ] code\n```\n- [ ] not code", "ticked": {"4": "```\n- [ ] code\n```\n- [x] not code"}},
+{"text": "~~~~md\n- [ ] code\n```\n- [ ] still\n~~~~\n- [ ] not", "ticked": {"6": "~~~~md\n- [ ] code\n```\n- [ ] still\n~~~~\n- [x] not"}},
+{"text": "words\n\n    - [ ] four in is code", "ticked": {}},
+{"text": "- a\n\n      - [ ] code in a point", "ticked": {}},
+{"text": "- [ ] `[ ]` twice [ ]", "ticked": {"1": "- [x] `[ ]` twice [ ]"}},
+{"text": "- [ ] Vi\u1ec7t \ud83d\ude00 [ ] after it\n- [ ] next", "ticked": {"1": "- [x] Vi\u1ec7t \ud83d\ude00 [ ] after it\n- [ ] next", "2": "- [ ] Vi\u1ec7t \ud83d\ude00 [ ] after it\n- [x] next"}},
+{"text": "+ [ ] plus\n+ [x] plus", "ticked": {"1": "+ [x] plus\n+ [x] plus", "2": "+ [ ] plus\n+ [x] plus"}},
+{"text": "- \\[ ] no box", "ticked": {}},
+{"text": "<!--\n- [ ] in a comment\n-->\n- [ ] after it", "ticked": {"4": "<!--\n- [ ] in a comment\n-->\n- [x] after it"}},
+{"text": "- [ ] last line without an end\n", "ticked": {"1": "- [x] last line without an end\n"}}
+]

@@ -105,6 +105,11 @@ describe('what the day holds', () => {
     expect(said(page, 'Running jobs')).toContain('Nothing is running.')
     expect(said(page, 'Recent failures')).toContain('Nothing failed in the last 3 days.')
     expect(said(page, 'Inbox')).toContain('Nothing waits to be sorted. Capture a thought')
+    expect(said(page, 'Pipelines to run again')).toContain('No table is known to be newer')
+  })
+  it('says where the first pipeline is made', async () => {
+    day.pipelines.pipelines = { ...copy(EMPTY).pipelines.pipelines, total: 0 }
+    expect(said(await show(), 'Pipelines to run again')).toContain('There are no pipelines here. Make the first in Pipelines.')
   })
   it('draws what a person wrote as text', async () => {
     const page = await show()
@@ -368,6 +373,20 @@ describe('what runs', () => {
     expect(posted(page, '/cancel')).toHaveLength(1)
     expect(page.text).toContain('Cancelled echo.register.')
     expect(said(page, 'Running jobs')).toContain('Nothing is running.')
+  })
+  it('whose log can’t be read any more says so beside the lines that it has', async () => {
+    let broken = false
+    const log = { log: 'reading page 1\n', live: true, note: null, start: 0, end: 15, size: 15 }
+    const page = await show({ [`${AT}/runs/${RUN.run_id}/log`]: () => (broken ? refused(503, 'LOG_UNREADABLE', 'the log can’t be read', 'Try again.') : log) })
+    expect(said(page, 'Running jobs')).toContain('reading page 1')
+    expect(said(page, 'Running jobs')).not.toContain('can’t be read')
+    broken = true
+    await later(2500)
+    expect(said(page, 'Running jobs')).toContain('reading page 1')
+    expect(said(page, 'Running jobs')).toContain('Its log can’t be read now: this is what it said before.')
+    broken = false
+    await later(12_000)
+    expect(said(page, 'Running jobs')).not.toContain('can’t be read')
   })
   it('that can’t be cancelled here says where it is stopped, and nothing when that is not known', async () => {
     day.running.running = { runs: [{ ...RUN, can_cancel: false }, { ...RUN, run_id: 'OTHER', can_cancel: null }], total: 2 }
