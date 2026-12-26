@@ -23847,6 +23847,255 @@
         "hint": "What happened: toft runs show RUN_ID, and toft runs log RUN_ID"
       },
       "warnings": []
+    },
+    "nested": {
+      "day": "2026-12-22",
+      "week": 52,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "log": {
+        "id": "01K00000000000000000000344",
+        "title": "Daily log 2026-12-22",
+        "status": "active",
+        "restore_by": null,
+        "read_only": false,
+        "edit": 5,
+        "has_plan": true,
+        "plan": [
+          {
+            "line": 3,
+            "key": "335299344f4f5bb2321f7ca124917648",
+            "ticked": true,
+            "deep": 0,
+            "says": [
+              {
+                "text": "Load the <b>ledger</b>",
+                "to": {
+                  "id": "01K00000000000000000000339",
+                  "type": "task",
+                  "kind": null,
+                  "name": "Load the <b>ledger</b>",
+                  "status": "active"
+                }
+              },
+              {
+                "text": " before ten",
+                "to": null
+              }
+            ],
+            "more": false,
+            "links": 1,
+            "tasks": [
+              {
+                "title": "Load the <b>ledger</b>",
+                "status": "done",
+                "due": "2026-12-20",
+                "late": false,
+                "priority": "high",
+                "repeats": null,
+                "waiting_for": null,
+                "subtasks": 0,
+                "subtasks_done": 0,
+                "part_of": null,
+                "parent_id": null,
+                "initiatives": [],
+                "initiative_ids": [],
+                "tags": [],
+                "closed_at": "2026-12-22T14:00:00.000+00:00",
+                "edit": 2,
+                "id": "01K00000000000000000000339",
+                "level": "tenant",
+                "read_only": false
+              }
+            ],
+            "alike": 0,
+            "closes": null
+          },
+          {
+            "line": 4,
+            "key": "18267be095b95c9d538a0290f9cba141",
+            "ticked": false,
+            "deep": 0,
+            "says": [
+              {
+                "text": "Send the figures",
+                "to": {
+                  "id": "01K00000000000000000000340",
+                  "type": "task",
+                  "kind": null,
+                  "name": "Send the figures",
+                  "status": "active"
+                }
+              },
+              {
+                "text": ", then ",
+                "to": null
+              },
+              {
+                "text": "Later",
+                "to": {
+                  "id": "01K00000000000000000000343",
+                  "type": "task",
+                  "kind": null,
+                  "name": "Later",
+                  "status": "active"
+                }
+              }
+            ],
+            "more": false,
+            "links": 2,
+            "tasks": [
+              {
+                "title": "Send the figures",
+                "status": "open",
+                "due": "2026-12-22",
+                "late": false,
+                "priority": "normal",
+                "repeats": "every Tue",
+                "waiting_for": null,
+                "subtasks": 0,
+                "subtasks_done": 0,
+                "part_of": null,
+                "parent_id": null,
+                "initiatives": [],
+                "initiative_ids": [],
+                "tags": [],
+                "closed_at": null,
+                "edit": 1,
+                "id": "01K00000000000000000000340",
+                "level": "tenant",
+                "read_only": false
+              },
+              {
+                "title": "Later",
+                "status": "open",
+                "due": "2026-12-28",
+                "late": false,
+                "priority": "normal",
+                "repeats": null,
+                "waiting_for": null,
+                "subtasks": 0,
+                "subtasks_done": 0,
+                "part_of": null,
+                "parent_id": null,
+                "initiatives": [],
+                "initiative_ids": [],
+                "tags": [],
+                "closed_at": null,
+                "edit": 1,
+                "id": "01K00000000000000000000343",
+                "level": "tenant",
+                "read_only": false
+              }
+            ],
+            "alike": 0,
+            "closes": null
+          },
+          {
+            "line": 5,
+            "key": "46c77bf89eb50ef560ebb180ff9d7f8e",
+            "ticked": true,
+            "deep": 0,
+            "says": [
+              {
+                "text": "Coffee",
+                "to": null
+              }
+            ],
+            "more": false,
+            "links": 0,
+            "tasks": [],
+            "alike": 0,
+            "closes": null
+          },
+          {
+            "line": 6,
+            "key": "794db46d70b96a2f851542be0785950b",
+            "ticked": false,
+            "deep": 0,
+            "says": [
+              {
+                "text": "Read <i>the</i> mail",
+                "to": null
+              }
+            ],
+            "more": false,
+            "links": 0,
+            "tasks": [],
+            "alike": 0,
+            "closes": null
+          },
+          {
+            "line": 7,
+            "key": "d33284316750e5bb0994933548cefd20",
+            "ticked": true,
+            "deep": 1,
+            "says": [
+              {
+                "text": "and answer Ana",
+                "to": null
+              }
+            ],
+            "more": false,
+            "links": 0,
+            "tasks": [],
+            "alike": 0,
+            "closes": null
+          }
+        ],
+        "plan_after": 0,
+        "plan_says_more": false,
+        "unticked": 2,
+        "unticked_elsewhere": 0,
+        "log_before": 0,
+        "offer": null,
+        "entries": [
+          {
+            "line": 11,
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "says": [
+              {
+                "text": "Restarted the slot",
+                "to": null
+              }
+            ],
+            "more": false
+          },
+          {
+            "line": 12,
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "says": [
+              {
+                "text": "Saw ",
+                "to": null
+              },
+              {
+                "text": "See the scopes",
+                "to": {
+                  "id": "01K00000000000000000000342",
+                  "type": "task",
+                  "kind": null,
+                  "name": "See the scopes",
+                  "status": "active"
+                }
+              }
+            ],
+            "more": false
+          },
+          {
+            "line": 13,
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "says": [
+              {
+                "text": "Called the <b>DBA</b>",
+                "to": null
+              }
+            ],
+            "more": false
+          }
+        ],
+        "hint": "Tick a line by its number and key: toft day tick 4 18267b"
+      },
+      "warnings": []
     }
   },
   "weekly": {

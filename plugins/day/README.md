@@ -88,10 +88,10 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   when several are, it is ticked by itself and says how many are called so (`plan.py` has the rule). When
   the task can't be closed and somebody wrote in the line meanwhile, the line stays ticked, and the error
   says so. In a terminal, `toft today` gives each line's number and a key: with both, no other line is
-  ticked than the one that was listed, also when lines were written above it since. A number alone is the
-  line that has it now. What is printed says which line and which task it was; the history of runs keeps
-  no word of them. The page sends the line as it was and the task that it said, so a plan or a title that
-  changed meanwhile ticks nothing (`LINE_CHANGED`, `TASK_CHANGED`).
+  ticked than the one that was listed, also when lines were written above it since, or others ticked. A
+  number alone is the line that has it now. What is printed says which line and which task it was; the
+  history of runs keeps no word of them. The page sends the line as it was and the task that it said, so
+  a plan or a title that changed meanwhile ticks nothing (`LINE_CHANGED`, `TASK_CHANGED`).
 - **What to tell others** (`toft today --standup`, and "Copy as update" on Today and in the review): titles
   as they are written, under Done, In progress, Waiting and Next. Today's Done is since the last working
   day, so on a Monday since Friday, and its Next is what is late or due until the working day after this one.
@@ -137,8 +137,9 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   week held, as text, so it reads the same in a year. Notes that would take in what follows them, such as
   a code block with no end, stand last. With a template of your own (`toft docs template-save review`) it
   has your sections, and each list stands under the one of its name: Done, Dropped, Planned, Written,
-  Failed. A list whose section you took out is left out; notes never are. Without `--notes`, what is typed as notes in the console is taken; with them,
-  other notes that are typed there stay a draft, and it says so (`NOTES_STAY_A_DRAFT`).
+  Failed. A list whose section you took out is left out; notes never are. Without `--notes`, what is typed
+  as notes in the console is taken; with them, other notes that are typed there stay a draft, and it says
+  so (`NOTES_STAY_A_DRAFT`).
 - **That it was finished is kept apart from its document.** A week whose review was moved to the trash,
   or deleted for good, stays finished, and `toft day week` says what became of it. Undo, within the hour,
   moves the document to the trash, opens the week and has the notes typed again; it does neither once
@@ -157,13 +158,14 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   undone. Without it, failures show again that you have seen and no week is finished; the reviews are
   among the documents all the same.
 - **Another part of the day** is one line in `PARTS` (`show.py`), or in `NAMED` when it is only for who
-  asks for it by name. The line has its name, and a function that reads what another module has by child dispatch (`Asked.read`, which leaves no run) and gives a report, with lists
-  of records for what a terminal prints as tables and a `hint` when there is none. It needs no care for
-  failures or for a missing plugin: `day.show` has that. `Asked.wide` asks for all that a page needs of a
-  line. On the page, all in `console/src/screens/today/`, it is: its shape in `Parts` (`shapes.ts`), how
-  often it is asked and its name in a sentence in `EVERY` and `WORDS` and a line in `useDay` (`parts.ts`),
-  and a card in `TodayPage.vue`, made of `PartCard.vue`, which says what is asked for, not known or old.
-  `today.test.ts` fails for a part that the server has and the page hasn't, once `answers.json` is written
-  again. An operation of this plugin that a page asks for, and that tells there what it refuses, belongs
-  in `OWN`.
+  asks for it by name. The line has its name, and a function that reads what another module has by child
+  dispatch (`Asked.read`, which leaves no run) and gives a report, with lists of records for what a
+  terminal prints as tables and a `hint` when there is none. It needs no care for failures or for a
+  missing plugin: `day.show` has that. `Asked.wide` asks for all that a page needs of a line. On the
+  page, all in `console/src/screens/today/`, it is: its shape in `Parts` (`shapes.ts`), how often it is
+  asked and its name in a sentence in `EVERY` and `WORDS` and a line in `useDay` (`parts.ts`), and a
+  card in `TodayPage.vue`, made of `PartCard.vue`, which says what is asked for, not known or old.
+  `today.test.ts` fails for a part that the server has and the page hasn't, once `answers.json` is
+  written again. An operation of this plugin that a page asks for, and that tells there what it refuses,
+  belongs in `OWN`.
 <!-- notes: end -->
