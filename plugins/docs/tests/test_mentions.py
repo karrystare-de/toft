@@ -388,9 +388,10 @@ def made_before(s, texts: dict[str, list[str]]) -> None:
 
 
 def damage(word: str) -> None:
-    """Empty the page of the docs catalog that `word` is on."""
+    """Empty the page of the docs catalog that `word` is on in a text: the search index has it too,
+    without the spaces."""
     data = bytearray(catalog_file().read_bytes())
-    at = data.index(word.encode()) // 4096 * 4096
+    at = data.index(f" {word} ".encode()) // 4096 * 4096
     data[at : at + 4096] = bytes(4096)
     catalog_file().write_bytes(data)
 

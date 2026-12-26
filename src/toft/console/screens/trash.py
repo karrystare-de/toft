@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from toft.console.screens.base import Asked, Report, Route, limit_of, limited
-from toft.core.search import without_accents
+from toft.core.search import folded_words, holds_words
 
 PAST, KEPT, ALL = "past", "kept", "all"  # which entries: past their days, still kept, or both
 NAMED = 6  # entries that the question before the trash is emptied says by their names
@@ -74,11 +74,8 @@ def _name(row: Report) -> str:
 
 
 def _found(rows: Sequence[Report], text: str) -> list[Report]:
-    words = without_accents(text).split()
-    if not words:
-        return list(rows)
-    said = ((row, without_accents(f"{row['name']} {row['kind']}")) for row in rows)
-    return [row for row, its in said if all(word in its for word in words)]
+    words = folded_words(text)
+    return [row for row in rows if holds_words(f"{row['name']} {row['kind']}", words)]
 
 
 def _by_days(rows: Sequence[Report]) -> dict[str, list[Report]]:

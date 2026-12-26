@@ -1,0 +1,92 @@
+// One rule for finding words (`marks.ts`) in every list that a page filters by itself: typed without
+// marks, in another order and in any case.
+import { afterEach, expect, it, vi } from 'vitest'
+import type { GraphAnswer } from '../src/graph/shapes'
+import { screensLike } from '../src/goto'
+import { matching as operationsLike } from '../src/screens/search/operations'
+import { matching as toolsLike, type Tool } from '../src/screens/tools/tools'
+import { REAL, TASKS, VAULT } from './answers'
+import { type Answers, close, level, open, settled, type ShownPage, START } from './page'
+
+afterEach(() => {
+  close()
+  vi.restoreAllMocks()
+})
+const AT = '/api/levels/acme'
+const SAID = 'Đối soát đơn hàng'
+const first = <One>(all: readonly One[], change: Partial<One>): One[] => all.map((one, at) => (at ? one : { ...one, ...change }))
+const lakes = (change: Partial<(typeof REAL.lakes.facts.tables)[number]>): Answers => ({
+  [`${AT}/lakes`]: REAL.lakes.list, [`POST ${AT}/lakes/facts`]: { ...REAL.lakes.facts, tables: first(REAL.lakes.facts.tables, change) }, [`${AT}/lakes/last`]: REAL.lakes.last,
+})
+const rows = (page: ShownPage) => page.all('main tbody tr').filter((row) => row.checkVisibility?.() !== false).length
+
+const LISTS: [string, string, Answers, string, (page: ShownPage) => number][] = [
+  ['tasks', '/l/acme/tasks', { [`${AT}/tasks`]: { ...TASKS, tasks: first(TASKS.tasks.filter((one) => one.status === 'open'), { title: SAID }) } }, 'Find a task', (page) =>
+    page.all('.task-card').length],
+  ['scopes', '/l/acme/storage', { [`${AT}/storage/scopes`]: { ...REAL.storage.scopes, scopes: first(REAL.storage.scopes.scopes, { purpose: SAID }) } }, 'Filter scopes', rows],
+  ['projects', '/l/acme/projects', { [`${AT}/projects`]: { projects: first(REAL.projects.list.projects, { purpose: SAID }), more: 0 } }, 'Filter projects', rows],
+  ['pipelines', '/l/acme/pipelines', { [`${AT}/pipelines`]: { pipelines: first(REAL.pipelines.list.pipelines, { description: SAID }), more: 0 } }, 'Filter pipelines', rows],
+  ['tables', '/l/acme/lakes', lakes({ note: SAID }), 'Find a table or a column', (page) => page.all('.lake-tables tbody tr').length],
+  ['tables by a column', '/l/acme/lakes', lakes({ columns: ['id', SAID] }), 'Find a table or a column', (page) => page.all('.lake-tables tbody tr').length],
+  ['profiles', '/l/acme/vault', { [`${AT}/vault`]: { profiles: first(VAULT.profiles, { settings: { host: SAID } }) }, [`${AT}/vault/forms`]: VAULT.forms }, 'Find a profile', rows],
+  ['the library', '/l/acme/library', { [`${AT}/library`]: { ...REAL.library.list, files: first(REAL.library.list.files, { title: SAID }) } }, 'Find a file', rows],
+  ['the library by a tag', '/l/acme/library', { [`${AT}/library`]: { ...REAL.library.list, files: first(REAL.library.list.files, { tags: [SAID] }) } }, 'Find a file', rows],
+  ['levels', '/global/runs', { '/api/start': { ...START, levels: [...START.levels, level('kho', 4, 'brown', { display_name: SAID })] } }, '', (page) =>
+    page.all('.palette [role=option]').filter((one) => one.textContent?.includes('Go to kho')).length],
+]
+it.each(LISTS)('%s', async (_, address, answers, field, count) => {
+  const page = await open(address, answers)
+  await settled()
+  const find = async (text: string): Promise<number> => {
+    if (field) await page.type(field, text)
+    else {
+      if (!page.all('.palette').length) await page.press('Ctrl+K')
+      await page.fill('Search and commands', text)
+      await vi.waitFor(() => { if (page.all('.palette .is-waiting').length) throw new Error('waits') })
+    }
+    await settled()
+    return count(page)
+  }
+  const found: number[] = []
+  for (const typed of ['hang DOI', 'Đo\u0302\u0301i  soát', 'đồi hàng', 'doi xe']) found.push(await find(typed))
+  expect(found).toEqual([1, 1, 1, 0])
+})
+it('operations and what they do', () => {
+  const [one] = REAL.operations
+  if (!one) throw new Error('none')
+  const all = [one, { ...one, name: 'kho.xem', help: `Xem ${SAID}.` }]
+  expect(operationsLike(all, ['hang', 'doi']).map(({ name }) => name)).toEqual(['kho.xem'])
+  const [tool] = REAL.tools.list.operations as Tool[]
+  if (!tool) throw new Error('none')
+  expect(toolsLike([tool, { ...tool, name: 'kho.xem', help: `Xem ${SAID}.` }], ['hang', 'doi']).map(({ name }) => name)).toEqual(['kho.xem'])
+  expect(toolsLike([tool, { ...tool, name: 'kho.đợt' }], ['dot']).map(({ name }) => name)).toEqual(['kho.đợt'])
+})
+it('screens', () => {
+  expect(screensLike(['home', 'know'], 'acme').map(({ label }) => label.map(({ text }) => text).join(''))).toEqual(['Go to Knowledge home'])
+})
+it('columns of a wide table, and names of the graph', async () => {
+  const table = { ...REAL.lakes.table['sales.orders'], level: 'acme' }
+  const columns = [...Array.from({ length: 80 }, (_, at) => ({ name: `c${at}`, type: 'string' })), { name: SAID, type: 'string' }]
+  const page = await open(`/l/acme/lakes/${encodeURIComponent(table.table)}`, { [`${AT}/lakes/table/${encodeURIComponent(table.table)}`]: { ...table, columns }, [`${AT}/lakes/last`]: REAL.lakes.last })
+  await page.fill('Filter columns', 'hang doi')
+  expect(page.all('.column-names li').map((one) => one.textContent?.includes(SAID))).toEqual([true])
+  close()
+  const graph: GraphAnswer = REAL.graph.level
+  const lit = await open('/l/acme/graph', { [`${AT}/graph`]: { ...graph, nodes: first(graph.nodes, { name: SAID }) } })
+  await lit.type('Light up by name', 'hang doi')
+  lit.the('main [role=status]', 'is in 1 name here')
+})
+const SOURCES = import.meta.glob<string>('../src/**/*.{ts,vue}', { query: '?raw', import: 'default', eager: true })
+// what the server finds: `tests/unit/test_finding.py` has its operations, and `test_trash_screen.py` the trash
+const ASKED = ['Filter artifacts', 'Filter designs', 'Filter documents', 'Find what you wrote', 'Search queries', 'Filter runs', 'Filter this folder', 'Filter by name or kind',
+  'Search everything', 'Search every level', 'Search and commands']
+const HERE = ['Filter columns', 'Light up by name', 'Find an operation or a kit'] // by the tests above
+it('every field that looks for words is one of these', () => {
+  const fields = Object.values(SOURCES).flatMap((text) => [...text.matchAll(/<input[^>]*type="search"[^>]*>/g)].map(([tag]) => /aria-label="([^"]+)"/.exec(tag)?.[1] ?? tag))
+  expect(new Set(fields)).toEqual(new Set([...LISTS.map(([,,, field]) => field).filter(Boolean), ...HERE, ...ASKED]))
+})
+it('no page compares what was typed in its own way', () => { // `đ` would hide: `folded` and `holds` do it
+  const own = /\.to(?:Locale)?LowerCase\(\)\s*\)?\s*\.(?:includes|indexOf|startsWith|search|match)\(|\.(?:includes|indexOf|startsWith)\((?:[^()]|\([^()]*\))*\.to(?:Locale)?LowerCase\(\)/
+  expect(['a.toLowerCase().includes(b)', 'names.includes(typed.trim().toLowerCase())'].map((text) => own.test(text))).toEqual([true, true])
+  expect(Object.entries(SOURCES).filter(([, text]) => own.test(text)).map(([file]) => file)).toEqual([])
+})

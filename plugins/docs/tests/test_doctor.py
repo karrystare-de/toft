@@ -26,7 +26,8 @@ def sql(module: str, statement: str, *args: object, checks: bool = True) -> None
 def without_text(id_: str, table: str = "documents", column: str = "id") -> None:
     """Leave the document as one that never got its text: nor has the search index its words."""
     sql("docs", f"DELETE FROM {table} WHERE {column} = ?", id_)
-    sql("docs", "INSERT INTO documents_search (documents_search) VALUES ('rebuild')")
+    for index in ("documents_words", "documents_marks"):
+        sql("docs", f"INSERT INTO {index} ({index}) VALUES ('rebuild')")
 
 
 @pytest.fixture
@@ -45,6 +46,16 @@ def mended(s) -> None:
     done = s.dispatch("docs.doctor", repair=True)
     assert [one["outcome"] for one in done.report["repaired"]] == ["fixed"] * done.report["found"]
     assert codes(s.dispatch("docs.doctor")) == []
+
+
+def test_an_index_that_only_lacks_the_marks_of_a_text_is_a_finding(s):
+    """No search fails for it: what has them is then not the first."""
+    new(s, "One", "Đối soát")
+    drop = "INSERT INTO documents_marks (documents_marks, rowid, text) VALUES ('delete', 1, ?)"
+    sql("docs", drop, "Đối soát")
+    assert titles(s.dispatch("docs.search", text="đối")) == ["One"]
+    assert codes(s.dispatch("docs.doctor")) == ["SEARCH_INDEX_STALE"]
+    mended(s)
 
 
 def test_a_healthy_level_has_nothing_out_of_step(s, personal):

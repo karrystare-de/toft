@@ -237,6 +237,31 @@ def test_a_search_folds_accents_in_what_the_owner_says_as_in_the_sql(s, text):
     assert set(names(s.dispatch("query.search", text=text))) == {"said", "tagged", "written"}
 
 
+@pytest.mark.parametrize("typed", ["doi soat don hang", "HANG don soat doi", "đối soát đơn hàng"])
+def test_words_are_found_without_their_marks_in_any_order(s, typed):
+    save(s, name="said", sql="SELECT 1", description="Đối soát đơn hàng")
+    save(s, name="written", sql="SELECT 1 -- Đối soát, Đơn hàng")
+    save(s, name="both", sql="SELECT 1 -- đơn hàng", description="Đối soát")
+    save(s, name="other", sql="SELECT 'Đối soát'")
+    said = {q["name"]: q["snippet"] for q in ok(s.dispatch("query.search", text=typed))["queries"]}
+    assert said == {
+        "said": None,
+        "written": "SELECT 1 -- **Đối** **soát**, **Đơn** **hàng**",
+        "both": "SELECT 1 -- **đơn** **hàng**",
+    }
+
+
+def test_what_has_the_marks_as_they_were_typed_comes_first(s, personal):
+    save(s, name="doi-doi", sql="SELECT 1", description="doi doi")
+    save(s, name="hill", sql="SELECT 'đồi, doi'")
+    save(s, name="written", sql="SELECT 1 -- đối")
+    save(personal, name="mine", sql="SELECT 1", description="đối tác")
+    first = ["written", "personal:mine"]
+    assert names(s.dispatch("query.search", text="đối")) == [*first, "doi-doi", "hill"]
+    assert names(s.dispatch("query.search", text="đối", limit=2)) == first
+    assert names(s.dispatch("query.search", text="doi"))[0] == "doi-doi"  # no mark typed
+
+
 # -- diff ------------------------------------------------------------------------------------
 
 

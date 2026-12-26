@@ -26,7 +26,7 @@ from toft.artifacts.levels import (
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.params import Params
 from toft.core.personal import PREFIX
-from toft.core.search import check_limit
+from toft.core.search import check_limit, folded_words
 from toft.dispatch import Level, Request
 
 RECENT_RUNS = 500  # `recent` reads this many of the latest runs
@@ -56,14 +56,17 @@ class FindFilters(FilterParams):
     name: str | None = field(
         default=None,
         metadata={
-            "help": "Part of the name, any case (--exact: the whole name); personal:NAME looks "
-            "in personal from a tenant."
+            "help": "Words of the name, or parts of them, in any order and case, with or without "
+            "their marks (--exact: the whole name); personal:NAME looks in personal from a tenant."
         },
     )
     exact: bool = field(default=False, metadata={"help": "Match --name whole, in any case."})
     text: str | None = field(
         default=None,
-        metadata={"help": "Text in the name, description or tags, any case."},
+        metadata={
+            "help": "Words in the name, description or tags, in any order and case, with or "
+            "without their marks."
+        },
     )
     status: ArtifactStatus | Literal["all"] = field(
         default="active", metadata={"help": "Only this status (default active), or all."}
@@ -243,8 +246,8 @@ class Finding(Read):
         wanted = replace(
             narrow.filter,
             name_key=name if p.exact else None,
-            name_parts=(name,) if name and not p.exact else (),
-            text=fields.name_key(p.text) if p.text else None,
+            name_words=tuple(folded_words(at.key)) if name and not p.exact else (),
+            words=tuple(folded_words(p.text or "")),
             status=None if p.status == "all" else p.status,
             unsorted=p.unsorted,
         )

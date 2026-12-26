@@ -306,8 +306,9 @@ toft storage search --text widget --scope work/q3
 toft storage search --name orders --newer-than 2d --min-bytes 1024 --limit 50
 ```
 
-`--name` is a glob (`*.csv`) or a part of the name, in any case. `--text` matches in any
-case and shows up to 5 lines of each file, with their numbers; a file over 10 MiB is not
+`--name` is a glob (`*.csv`), or words of the name in any order. `--text` is one text, its spaces
+too, as a line of code has them. Both match in any case and with or without marks (`doi soat`
+finds `Đối soát`). It shows up to 5 lines of each file, with their numbers; a file over 10 MiB is not
 searched for text (`skipped_large`), nor a binary one (`skipped_binary`). `--newer-than`,
 `--older-than`, `--min-bytes` and `--max-bytes` narrow it; `--limit` (200) caps the matches
 and `truncated` says when it did. A search never enters a folder link or junction, and reads
