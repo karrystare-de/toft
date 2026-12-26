@@ -3,6 +3,7 @@ filed as (`toft_inbox.words`). A suggestion is only said: nothing is filed witho
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 from toft.core.personal import from_tenant
@@ -14,10 +15,10 @@ from toft_inbox.params import ListParams
 from toft_inbox.words import named_in, suggested
 
 LINE = {
-    "name": str, "kind": str, "captured": str, "due": str, "tags": str, "suggested": str,
-    "initiative": str, "why": str, "id": str,
+    "name": str, "kind": str, "status": str, "captured": str, "due": str, "tags": str,
+    "suggested": str, "initiative": str, "why": str, "id": str,
 }  # fmt: skip
-OPEN = 2_000  # tasks that are asked for their day
+OVER = ("done", "dropped")
 
 
 class List(InboxRead):
@@ -34,19 +35,13 @@ class List(InboxRead):
         check_limit(limit)
         waiting = self.waiting(limit=limit)
         initiatives = initiatives_of(self) if waiting else []
-        due = self.due() if any(one.type == TASK for one in waiting) else {}
-        lines = [self.line(one, initiatives, due) for one in waiting]
+        tasks = tasks_of(self, waiting)
+        lines = [self.line(one, initiatives, tasks.get(one.id, {})) for one in waiting]
         return Outcome(report={"captures": lines}, metrics={"captures": len(lines)})
-
-    def due(self) -> dict[str, Any]:
-        """The day of each task that is to be done, by its id."""
-        level = "tenant" if from_tenant(self.tenant) else "personal"
-        found = self.context.read("work.list", subtasks=True, level=level, limit=OPEN).report
-        return {str(one["id"]): one["due"] for one in found["tasks"]}
 
     @staticmethod
     def line(
-        one: Waiting, initiatives: list[dict[str, str]], due: dict[str, Any]
+        one: Waiting, initiatives: list[dict[str, str]], task: dict[str, Any]
     ) -> dict[str, Any]:
         at = str(one.about["created_at"])
         says = suggested(one.type, one.kind, one.name, clock.day_of(at))
@@ -54,8 +49,9 @@ class List(InboxRead):
         return {
             "name": one.name,
             "kind": one.is_now,
+            "status": task.get("over"),
             "captured": at,
-            "due": due.get(one.id),
+            "due": task.get("due"),
             "tags": one.about["tags"],
             "suggested": None if says is None else says.kind,
             "initiative": None if within is None else within["name"],
@@ -66,13 +62,31 @@ class List(InboxRead):
         }
 
 
+def tasks_of(handler: InboxHandler, waiting: Sequence[Waiting]) -> dict[str, dict[str, Any]]:
+    """Of each task among them, by its id: the day it is due while it is to be done, and `over`,
+    what it is when it is done or dropped."""
+    ids = [one.id for one in waiting if one.type == TASK]
+    if not ids:
+        return {}
+    level = "tenant" if from_tenant(handler.tenant) else "personal"
+    found = handler.context.read(
+        "work.list", ids=ids, status="all", subtasks=True, level=level, limit=len(ids)
+    ).report
+    return {
+        str(one["id"]): {"due": None, "over": one["status"]}
+        if one["status"] in OVER
+        else {"due": one["due"], "over": None}
+        for one in found["tasks"]
+    }
+
+
 def initiatives_of(handler: InboxHandler) -> list[dict[str, str]]:
     """The level's own initiatives that are not over, by name and id."""
     level = "tenant" if from_tenant(handler.tenant) else "personal"
     return [
         {"id": str(one["id"]), "name": str(one["name"])}
         for one in handler.context.read("work.initiative_names").report["initiatives"]
-        if one["level"] == level and one["status"] not in ("done", "dropped")
+        if one["level"] == level and one["status"] not in OVER
     ]
 
 

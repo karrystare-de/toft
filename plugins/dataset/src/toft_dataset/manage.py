@@ -10,12 +10,14 @@ from __future__ import annotations
 import contextlib
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any, NamedTuple
 
 from toft.contracts import Issue
+from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
-from toft.dispatch import Handler, Outcome, Request
+from toft.dispatch import Handler, Outcome, Request, Where, Whereabouts, WhereaboutsParams
 from toft.dispatch.fetch import LAKE_TABLE, Ask
 from toft_dataset import locking, refs
 from toft_dataset.catalog import DatasetCatalog, Key, key_of
@@ -376,6 +378,36 @@ class Restore(DatasetHandler):
         return ArtifactBack(artifact, how, (left,))
 
 
+class WhereIs(DatasetHandler):
+    """Where the table of an artifact is: there, in the trash, or gone from it.
+
+    What dropped it tagged the artifact with the id of its trash item."""
+
+    name = "dataset.whereabouts"
+    params_cls = WhereaboutsParams
+    reads_only = True
+    recorded = False
+    hidden = True
+
+    def on_handle(self, request: Request) -> Outcome:
+        id_ = request.params.id
+        tags = self.context.dispatch("artifacts.get", id=id_).report["tags"]
+        return Outcome(report={"id": id_, **self._of(tags).report()})
+
+    def _of(self, tags: Sequence[str]) -> Whereabouts:
+        drops = {tag.removeprefix(TRASH_TAG) for tag in tags if tag.startswith(TRASH_TAG)}
+        if not drops:  # no drop put it away
+            return Whereabouts(Where.THERE)
+        said = self.context.dispatch("storage.trash_list").report
+        for item in said["trash"]:
+            if str(item["trash_id"]) in drops:
+                until = datetime.fromisoformat(item["deleted_at"])
+                until += timedelta(days=said["trash_days"])
+                restore = f"toft dataset restore {item['trash_id']}"
+                return Whereabouts(Where.TRASH, stamp(until), restore)
+        return Whereabouts(Where.GONE)
+
+
 def _missing(ref: refs.TableRef, what: str, code: str, fix: str) -> Issue:
     return Issue(
         "ARTIFACT_MISSING",
@@ -423,4 +455,4 @@ def _refused(problem: Issue, tid: str, table: str) -> HandlerError:
     return HandlerError(problem.category, problem.code, problem.message, hint)
 
 
-HANDLERS: tuple[type[Handler], ...] = (Tables, Drop, Restore)
+HANDLERS: tuple[type[Handler], ...] = (Tables, Drop, Restore, WhereIs)

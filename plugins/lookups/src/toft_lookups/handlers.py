@@ -262,7 +262,15 @@ class Search(LookupHandler):
         hits: list[tuple[bool, LookupRow, bool]] = []
         warnings: list[Issue] = []
         for personal, cat in self.readable(warnings):
-            hits += [(h.as_typed, h.row, personal) for h in cat.matching(query, typed, p.limit)]
+            try:
+                found = cat.matching(query, typed, p.limit)
+            except HandlerError as exc:
+                if not personal or exc.code != INDEX_STALE:
+                    raise
+                what = f"personal's lookups are left out: {exc.message}"
+                warnings.append(Issue(exc.code, what, exc.hint))
+                continue
+            hits += [(hit.as_typed, hit.row, personal) for hit in found]
         hits.sort(key=lambda hit: not hit[0])
         rows = [
             {**line(row, personal), "snippet": around(row, words)}

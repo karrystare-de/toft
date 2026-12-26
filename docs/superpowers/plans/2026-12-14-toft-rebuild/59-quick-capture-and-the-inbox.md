@@ -82,3 +82,9 @@ Tasks: words at a line's end, and many at once
   "Make a task" is Alt+F, as Alt+T is "Try again" on every page. For 60, 61 and 140: `inbox.capture`
   and `docs.daily_line` do the whole of it, and `artifacts.find unsorted=True` is what waits; the
   console's box is `capturing.value = { level }` (`console/src/screens/inbox/capturing.ts`).
+- 2026-12-26, after two reviews. Undo asks each step before it takes back the first (`work.undo_refused`,
+  `docs.undo_refused`, `artifacts.relink look=True`). What is sent from the box is a draft of its own
+  until it is captured (`underway.ts`), sent again by one word (`once`). A box over a page that closes by
+  the key that sends it calls `useSecond` (`moment.ts`), so that a second press reaches nothing below.
+  The card of the Inbox fills in the title, the day and the tags (`inbox.sort title, due, tags`). A
+  library file has "Make a task" under More, without a key: Alt+F picks files there.

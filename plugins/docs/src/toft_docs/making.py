@@ -147,9 +147,17 @@ def in_place_of(documents: Documents, new: NewDocument) -> str:
         id_ = register(documents, new)
         add_text(documents, id_, new)
         return id_
-    if row is not None or not add_text(documents, holder, new):
+    if row is not None:
         raise exists_error(holder, ANOTHER)
-    dispatch = documents.context.dispatch
+    dispatch, read = documents.context.dispatch, documents.context.read
+    # before the text: a call that is killed after that would leave a text that waits nowhere
+    marks = new.unsorted and not read("artifacts.get", id=holder).report["unsorted"]
+    if marks:
+        dispatch("artifacts.relink", unsort=[holder])
+    if not add_text(documents, holder, new):  # its own call was quicker: it is that one's
+        if marks:
+            dispatch("artifacts.relink", sort=[holder])
+        raise exists_error(holder, ANOTHER)
     dispatch("artifacts.update", id=holder, kind=new.kind.name)
     if new.stage is not None:
         dispatch("artifacts.set_stage", id=holder, stage=new.stage)
@@ -157,8 +165,6 @@ def in_place_of(documents: Documents, new: NewDocument) -> str:
         dispatch("artifacts.tag", id=holder, tags=new.tags)
     if new.description is not None:
         dispatch("artifacts.describe", id=holder, text=new.description)
-    if new.unsorted:
-        dispatch("artifacts.relink", unsort=[holder])
     return holder
 
 

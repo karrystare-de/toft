@@ -31,6 +31,8 @@ BREAKS = {
     "texts": "DROP TABLE query_words_content",
     "settings": "DROP TABLE query_words_config",
     "other-version": "UPDATE query_words_config SET v = 99",
+    "a-block-zero": "UPDATE query_words_data SET block = zeroblob(length(block)) WHERE id > 10",
+    "segments-zero": "UPDATE query_words_data SET block = zeroblob(length(block)) WHERE id = 10",
 }
 
 
@@ -101,7 +103,7 @@ def test_a_broken_search_index_stops_no_save_and_repair_makes_it_again(two, how)
     fresh = two.dispatch("query.save", name="fresh", sql="SELECT 7 AS seven", engine="sqlite")
     assert fresh.ok, fresh.errors
     for saved in (res, fresh):
-        if how == "a-block":  # a save reads no old block, so only the doctor meets it
+        if how in ("a-block", "a-block-zero"):  # a save reads no old block, so it meets none
             assert saved.warnings == ()
             continue
         (w,) = saved.warnings
@@ -198,12 +200,27 @@ def test_a_disk_that_fails_for_a_moment_stops_the_step_and_costs_no_text(two, mo
     assert names(two.dispatch("query.search", text="amount")) == ["orders"]
 
 
-@pytest.mark.parametrize("how", ["table", "blocks", "segments", "texts", "settings"])
+@pytest.mark.parametrize(
+    "how",
+    ["table", "blocks", "segments", "texts", "settings", "a-block-zero", "segments-zero"],
+)
 def test_a_search_of_a_broken_index_says_the_queries_are_whole_and_how_to_mend_it(two, how):
     damage(BREAKS[how])
     e = refused(two.dispatch("query.search", text="amount"), STALE)
     assert "are whole" in e.message and REPAIR in e.hint
     assert "backup" not in e.hint and "bug" not in e.hint
+
+
+@pytest.mark.parametrize("how", ["table", "a-block-zero"])
+def test_personals_broken_index_leaves_personal_out_of_a_search_with_a_warning(two, personal, how):
+    save(personal, "mine", "SELECT amount FROM budget")
+    damage(BREAKS[how], "personal")
+    for text, found_here in (("amount", ["orders"]), ("budget", [])):
+        res = two.dispatch("query.search", text=text)
+        assert res.ok and [q["name"] for q in res.report["queries"]] == found_here
+        (w,) = res.warnings
+        assert w.code == STALE and "personal's queries are left out" in w.message
+        assert "toft --tenant personal query doctor --repair" in w.hint
 
 
 def test_an_index_that_holds_other_text_is_a_finding(two):

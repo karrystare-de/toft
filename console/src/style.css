@@ -1318,6 +1318,8 @@ div.to-add { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px
 .capture-sign.is-picture { background: #dfe7fb; color: var(--accent-dark); }
 .capture-took { padding: 5px 5px 5px 10px; border-radius: 6px; background: #e8eefc; color: var(--accent-dark); font-size: 12.5px; }
 .capture-title { overflow-wrap: anywhere; }
+.capture-sent { gap: 4px; padding: 6px 10px; border-radius: 6px; background: var(--soft); overflow-wrap: anywhere; }
+.capture-sent.is-stuck { background: #fdf3e2; }
 .captures { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .captures > li { display: flex; align-items: flex-start; gap: 10px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--white); }
 .captures > li > input { flex: none; margin: 4px 0 0; }

@@ -18,12 +18,17 @@ from .test_levels import UPGRADE, outdate
 REPAIR = "toft lookups doctor --repair"
 
 
+# as a disk that fails overwrites it: every page of the search index, and the list of its parts
+PAGES_ZERO = "UPDATE lookups_words_data SET block = zeroblob(length(block)) WHERE id > 10"
+PARTS_ZERO = PAGES_ZERO.replace("id > 10", "id = 10")
+
+
 def catalog_file(tenant: str = "t"):
     return TenantContext.at(toft_home(), tenant).catalog_path("lookups")
 
 
-def damage(sql: str) -> None:
-    con = sqlite3.connect(catalog_file(), autocommit=True)
+def damage(sql: str, tenant: str = "t") -> None:
+    con = sqlite3.connect(catalog_file(tenant), autocommit=True)
     try:
         con.execute(sql)
     finally:
@@ -46,6 +51,7 @@ def test_a_level_with_no_lookups_or_a_sound_index_has_no_finding(s):
         ("DROP TRIGGER lookups_search_change", "a trigger is missing"),
         ("DROP TABLE lookups_words", "the search index is missing"),
         ("DELETE FROM lookups_words", "holds other text than the lookups"),
+        (PARTS_ZERO, "the search index is damaged"),
     ],
 )
 def test_a_stale_index_is_a_finding_that_repair_makes_again(s, sql, what):
@@ -61,6 +67,34 @@ def test_a_stale_index_is_a_finding_that_repair_makes_again(s, sql, what):
     put(s, "currency", {"978": "EUR"})  # the triggers keep it in step again
     found = ok(s.dispatch("lookups.search", text="EUR")).report["lookups"]
     assert [r["name"] for r in found] == ["currency"]
+
+
+@pytest.mark.parametrize("sql", [PAGES_ZERO, PARTS_ZERO])
+def test_an_overwritten_index_is_no_empty_answer_and_names_its_repair(s, sql):
+    put(s, "currency", CURRENCY)
+    damage(sql)
+    (e,) = refused(s.dispatch("lookups.search", text="currency"), "SEARCH_INDEX_STALE").errors
+    assert REPAIR in e.hint and "the lookups are whole" in e.message
+    if sql == PARTS_ZERO:
+        (e,) = refused(s.dispatch("lookups.set", name="rates", data=1), "SEARCH_INDEX_STALE").errors
+        assert REPAIR in e.hint
+    ok(s.dispatch("lookups.doctor", repair=True))
+    put(s, "rates", 1)
+    (found,) = ok(s.dispatch("lookups.search", text="currency")).report["lookups"]
+    assert found["name"] == "currency"
+
+
+@pytest.mark.parametrize("sql", [PAGES_ZERO, "DROP TABLE lookups_words"])
+def test_personals_broken_index_leaves_personal_out_of_a_search_with_a_warning(s, personal, sql):
+    put(personal, "rates", CURRENCY)
+    put(s, "currency", CURRENCY)
+    damage(sql, "personal")
+    for text, names in (("currency", ["currency"]), ("rates", [])):
+        found = ok(s.dispatch("lookups.search", text=text))
+        assert [r["name"] for r in found.report["lookups"]] == names
+        (w,) = found.warnings
+        assert w.code == "SEARCH_INDEX_STALE" and "personal's lookups are left out" in w.message
+        assert "toft --tenant personal lookups doctor --repair" in w.hint
 
 
 def test_an_outdated_personal_is_a_finding_only_a_personal_session_fixes(s, personal, monkeypatch):

@@ -19,7 +19,7 @@ from toft.console.backs import Backs, reads_in
 from toft.console.cursors import Cursor, Cursors, Still
 from toft.console.doctors import Doctors, Look, Tell
 from toft.console.leaving import Leaving
-from toft.console.levels import LevelSession, OpenSession, Worker
+from toft.console.levels import LevelSession, OpenReader, Worker
 from toft.console.sizes import Sizes
 from toft.console.starts import Saves, Started, Starts
 from toft.console.transfers import Coming
@@ -41,7 +41,7 @@ class Place:
     """The level a request asks, and what the console has for it beside its session."""
 
     level: str
-    open_reader: OpenSession
+    open_reader: OpenReader
     worker: Callable[[], Worker[LevelSession]]  # the level's own, once it has a session
     starts: Starts
     cursors: Cursors
@@ -79,6 +79,17 @@ class Asked:
         page to show. Text is read as the CLI reads it, unless `from_cli` is off: then every
         param is just what the page gave."""
         return self._report(self._session.read(operation, from_cli=from_cli, **params))
+
+    def read_in(self, environment: str | None, operation: str, /, **params: Any) -> Report:
+        """`read` in `environment`, as a run with a profile of it is made there: the vault gives
+        such a profile to no session of another. None is the console's own environment."""
+        if environment is None or environment == self.environment:
+            return self.read(operation, **params)
+        session = self._place.open_reader(self._place.level, environment)
+        try:
+            return self._report(session.read(operation, from_cli=True, **params))
+        finally:
+            session.close()
 
     def opened(self, operation: str, /, **params: Any) -> tuple[Report, Any]:
         """The report of a read, and its value: a file to read. It is recorded as no run either."""

@@ -15,6 +15,7 @@ Plugin `toft-work` (import `toft_work`), module `work`.
 | Operation | Runs in | Tier | Help |
 |---|---|---|---|
 | `work.add` | main | S1 | Add a task in one line, with a day, a priority and tags at its end if you like. |
+| `work.add_refused` | main | S0 | Why `work.add` would refuse a line and what else is said of the task (modules only). |
 | `work.counts` | main | S0 | Count the level's tasks by status, and those late or due today. |
 | `work.create` | main | S1 | Add a task: what is to be done, and if you like by when and how it repeats. |
 | `work.create_for` | main | S1 | Make the first tasks of a new thing, all of them or none, once (modules only). |
@@ -63,7 +64,7 @@ Plugin `toft-work` (import `toft_work`), module `work`.
   ```sh
   toft work add "Ask the DBA for 48 h fri !high #oracle"       # a day, a priority and tags at its end
   toft work create "Reply to the DBA team"                     # a title is enough
-  toft work create "Read the alerts" --due mon --repeat weekly --priority high
+  toft work create "Read the alerts" --due mon --repeat weekly --priority high --tags dba
   toft work create "Agree the columns" --parent "Build customer billing"
   toft work list                                               # what is left to do, the soonest first
   toft work list --due overdue                                 # today, week, none, 24 Dec, 2026-12-01..2026-12-24

@@ -19,6 +19,8 @@ from toft.console import cursors as cursors_module
 from toft.console.screens import queries
 from toft.core.errors import ErrorCategory
 from toft.core.tenant import toft_home
+from toft.runtimes import explain
+from toft.runtimes.ensure import Foreseen
 from toft.session import Session
 from toft.testing import add_profile, inline_session
 
@@ -648,12 +650,15 @@ def test_an_archived_tenants_query_runs_to_its_end_and_leaves_nothing(page, why)
     assert save(page, sql="SELECT 2", after=1).status == 200
 
 
-def test_an_archived_tenant_with_no_runtime_for_a_profile_says_so_before_a_run(orders):
+@pytest.mark.parametrize("profile", ["local", "shop-prod", "SHOP-PROD"])
+def test_an_archived_tenant_with_no_runtime_for_a_profile_says_so_before_a_run(orders, profile):
     make_tenants("acme")
     with over_own_sessions() as browser:
         with Session("acme") as s:
             add_profile(s, "local", "sqlite", settings={"path": str(orders)})
-        ready = f"{ACME}queries/ready?profile=local"
+            add_profile(s, "shop-prod", "sqlite", settings={"path": str(orders)},
+                        environment="prod")  # fmt: skip
+        ready = f"{ACME}queries/ready?profile={profile}"
         said = browser.get(ready).json()
         assert (said["refused"], said["warnings"]) == (None, [])  # a run makes one
         archive(browser)
@@ -664,6 +669,41 @@ def test_an_archived_tenant_with_no_runtime_for_a_profile_says_so_before_a_run(o
         assert said["refused"]["hint"] == "toft tenant unarchive acme"
         assert said["warnings"] == []  # the button says it
         assert browser.get(ACME + "runs?all=1").json()["runs"] == before
+
+
+def test_an_archived_tenants_query_runs_with_a_profile_of_an_environment(page, monkeypatch):
+    """As the page does it: it asks whether the run can start, in the environment of the profile,
+    then what the run of production asks, and the rows come."""
+    save(page)
+    archive(page)
+    monkeypatch.setattr(explain, "foresee", lambda *_, **__: Foreseen(runtime="default"))
+    assert page.get(f"{ACME}query/orders").status == 200  # in the level's new session
+    before = {name: everything_of(name) for name in ("runs", "sessions")}
+    said = page.get(f"{ACME}queries/ready?profile=shop-prod").json()
+    assert said == {"refused": None, "warnings": []}
+    assert {name: everything_of(name) for name in before} == before  # it was a look, and no run
+    asks = run(page, values=EU, profile="shop-prod")["asks"]
+    given = {"values": EU, "profile": "shop-prod", "size": 500, "confirmed": asks}
+    now = when(page, run(page, **given)["started"], "ended")
+    assert (now["how"], now["error"], now["rows"]) == ("done", None, 300)
+    (ran, *_) = page.get(ACME + "runs?all=1").json()["runs"]
+    assert (ran["status"], ran["environment"]) == ("success", "prod")
+
+
+def test_a_profile_that_is_gone_is_said_so_and_not_as_one_of_another_environment(page):
+    archive(page)
+    said = page.get(f"{ACME}queries/ready?profile=nothing")
+    assert (said.status, said.error["code"]) == (404, "PROFILE_NOT_FOUND")
+
+
+def everything_of(module: str) -> list[tuple[Any, ...]]:
+    """The rows of each table of a module's catalog in tenant acme."""
+    path = toft_home() / "tenants" / "acme" / "catalogs" / f"{module}.sqlite"
+    if not path.is_file():
+        return []
+    with closing(sqlite3.connect(path)) as db:
+        tables = db.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
+        return [(name, *row) for (name,) in tables for row in db.execute(f"SELECT * FROM {name}")]
 
 
 # -- what is kept, and where -----------------------------------------------------------------------

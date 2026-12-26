@@ -15,13 +15,13 @@ import ShapeIcon from '../../components/ShapeIcon.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { shortDay } from '../../days'
 import { useFilters } from '../../filters'
-import { focusFrom, focusIfLost } from '../../focus'
+import { focusFrom, focusIfLost, isNobodys } from '../../focus'
 import { useFilterKey } from '../../keys'
 import { labelOf, notActive } from '../../levels'
 import { holds, wordsOf } from '../../marks'
 import { attempt } from '../../notices'
 import { usePoll } from '../../poll'
-import { toRow } from '../../rows'
+import { goOn, toRow } from '../../rows'
 import { visible } from '../../text'
 import { ago, midnight, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
@@ -39,6 +39,7 @@ const { filtered, clear, one, typing } = useFilters(['kind'], ['text'])
 const text = typing('text')
 const kind = one('kind')
 const textBox = useTemplateRef('textBox')
+const another = useTemplateRef<{ $el: HTMLElement }>('another')
 useFilterKey(() => textBox.value)
 
 const found = shallowRef<Found | null>(null)
@@ -146,7 +147,8 @@ async function make(what: 'sort' | 'delete', captures: readonly Capture[], body:
   went = ids
   await nextTick()
   // from what was picked in the card, back to the list: an arrow would pick for the next one there
-  if (document.activeElement?.matches('.sort-card :not(.sort-ends *)')) await toRow(list.value, at.value ?? undefined)
+  if (isNobodys() || document.activeElement?.matches('.sort-card :not(.sort-ends *)')) await toRow(list.value, at.value ?? undefined)
+  if (!rows.value.length) goOn(all.value.length ? textBox.value : another.value?.$el)
 }
 function file(captures: readonly Capture[], picked: Pick): Promise<void> {
   return make('sort', captures, asked(picked), (answer) => filed(answer, picked.about))
@@ -168,7 +170,7 @@ async function skip(): Promise<void> {
 const guessed = computed(() => rows.value.filter((each) => each.suggested).slice(0, AT_ONCE))
 const cannotAll = computed(() => fixed.value ?? making.value ?? (guessed.value.length ? null : 'Nothing is suggested for any of them'))
 
-const meta = (each: Capture) => [each.due && `due ${shortDay(each.due, midnight())}`, ...each.tags.split(', ').filter(Boolean).map((tag) => `#${visible(tag)}`)].filter(Boolean).join(' · ')
+const meta = (each: Capture) => [each.status, each.due && `due ${shortDay(each.due, midnight())}`, ...each.tags.split(', ').filter(Boolean).map((tag) => `#${visible(tag)}`)].filter(Boolean).join(' · ')
 const line = computed(() => {
   const waiting = found.value?.waiting ?? 0
   if (making.value && lately.value > 10) return `${lately.value} are on their way: that takes some seconds, and goes on when you leave this page.`
@@ -189,7 +191,7 @@ const line = computed(() => {
     <div v-if="fixed" class="personal-note">{{ fixed }}</div>
     <EmptyState v-if="found && !all.length" :title="`Inbox zero in ${name}`">
       <span>Everything you captured here has its place. Keep the next thought with <KeyHint act="capture" />, or with <TypedCommand :command="`--tenant ${level} capture &quot;Call Anna fri&quot;`" />.</span>
-      <KeyButton alike :unavailable="fixed" @press="capturing = { level }">Capture something</KeyButton>
+      <KeyButton ref="another" alike :unavailable="fixed" @press="capturing = { level }">Capture something</KeyButton>
     </EmptyState>
     <template v-else-if="found">
       <div class="row">

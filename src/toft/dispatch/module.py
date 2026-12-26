@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, field
+from enum import StrEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from toft.contracts import ExecutionResult
 from toft.core.config import ConnectorConfig, ModuleConfig
+from toft.core.params import Params
 from toft.dispatch.handler import Handler, HandlerContext
 
 if TYPE_CHECKING:
@@ -80,6 +82,34 @@ class Staged:
     unfinished: str | None = None
 
 
+class Where(StrEnum):
+    """Where the thing is that an artifact stands for."""
+
+    THERE = "there"
+    TRASH = "trash"  # in its module's trash
+    GONE = "gone"  # for good
+    AWAY = "away"  # not there; its module, which put the artifact away for it, says no more
+
+
+@dataclass(frozen=True)
+class Whereabouts:
+    """What a module's read of `ModuleSpec.whereabouts` reports of an artifact's thing."""
+
+    state: Where
+    until: str | None = None  # of one in the trash: till when it is kept there for sure
+    restore: str | None = None  # the command that brings it back; None: none does any more
+
+    def report(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True, kw_only=True)
+class WhereaboutsParams(Params):
+    """What a read of `ModuleSpec.whereabouts` takes: an artifact of the call's own level."""
+
+    id: str = field(metadata={"help": "The artifact, by its whole id."})
+
+
 @dataclass(frozen=True)
 class ModuleSpec:
     name: str
@@ -93,6 +123,10 @@ class ModuleSpec:
     shared_names: tuple[str, ...] = ()
     # those of them whose artifacts have a stage; one of any other type or kind has none
     stages: Mapping[str, Staged] = MappingProxyType({})
+    # those of them whose thing goes to a trash while its artifact stays, each to the module's
+    # hidden read-only operation that says where it is now (`WhereaboutsParams`, `Whereabouts`).
+    # While that is not `there`, only the module makes the artifact active
+    whereabouts: Mapping[str, str] = MappingProxyType({})
     # platform -> its engine's config; the plugin that holds a platform owns its feature
     connector_configs: Mapping[str, type[ConnectorConfig]] = MappingProxyType({})
     # the class of the module's catalog, when it keeps one: a restore migrates and settles the
@@ -121,5 +155,6 @@ class ModuleSpec:
             self, "connector_configs", MappingProxyType(dict(self.connector_configs))
         )
         object.__setattr__(self, "stages", MappingProxyType(dict(self.stages)))
+        object.__setattr__(self, "whereabouts", MappingProxyType(dict(self.whereabouts)))
         object.__setattr__(self, "names", MappingProxyType(dict(self.names)))
         object.__setattr__(self, "shortcuts", MappingProxyType(dict(self.shortcuts)))

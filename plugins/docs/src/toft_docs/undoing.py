@@ -23,6 +23,7 @@ from toft_docs.catalog import CarriedRow, DocsCatalog
 from toft_docs.checklist import is_entry
 from toft_docs.designs import take_back_change
 from toft_docs.entries import DailyLine
+from toft_docs.handlers import Rename, refuse_taken
 from toft_docs.library import LibraryRead
 from toft_docs.meanwhile import added_by
 from toft_docs.own_templates import take_back_template
@@ -116,6 +117,10 @@ class RefusedParams(Params):
         default_factory=dict,
         metadata={"help": "The kind that each document was given, which is to be taken back."},
     )
+    titles: dict[str, dict[str, str]] = field(
+        default_factory=dict,
+        metadata={"help": "The title that each was given (`now`), and the one it had (`was`)."},
+    )
 
 
 class UndoRefused(LibraryRead):
@@ -134,6 +139,7 @@ class UndoRefused(LibraryRead):
             *((id_, self.document) for id_ in p.restore),
             *((id_, self.file) for id_ in p.restore_files),
             *((id_, partial(self.kind, p.kinds[id_])) for id_ in p.kinds),
+            *((id_, partial(self.title, p.titles[id_])) for id_ in p.titles),
         ]
         for id_, refuse in asked:
             try:
@@ -154,6 +160,17 @@ class UndoRefused(LibraryRead):
         library_trash.in_trash(found)
         titles = library_trash.LibraryTitles(self.library, self.documents)
         library_trash.refuse_title(titles, found, found.title)
+
+    def title(self, given: dict[str, str], id_: str) -> None:
+        found = self.documents.to_change(id_, Rename.name)
+        if found.title != given["now"]:
+            raise HandlerError(
+                ErrorCategory.CONFLICT,
+                "TITLE_CHANGED",
+                "one that was filed has another title by now",
+                f"See it: toft docs show {id_}",
+            )
+        refuse_taken(self.documents, found, given["was"])
 
     def kind(self, given: str, id_: str) -> None:
         if self.documents.to_change(id_, "docs.set_kind").kind.name != given:

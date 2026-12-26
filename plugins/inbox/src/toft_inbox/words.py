@@ -67,31 +67,62 @@ def without_scheme(address: str) -> str:
 
 # -- what it may be filed as -----------------------------------------------------------------------
 
-_TO_DO = frozenset(
+# **Rather nothing than a wrong one**: every suggestion of a list is filed at one press. The words
+# are English ones.
+#
+# A line begins with something to do when its first word is a deed and nothing after it says that it
+# is a thing (`Reply from Bo`). Of the words that are as often a thing (`Test results`, `Order 7`),
+# only what follows can say it: an object (`Test the restore`), or a day or a priority at the end.
+_DEEDS = frozenset(
     word
     for line in (
-        "add answer arrange ask book bring buy call cancel change check clean close compare",
-        "confirm create delete email file fill find finish fix follow get give install invite",
-        "look mail make measure merge message migrate move order organise organize pay phone",
-        "pick plan prepare print put read remind remove rename renew repair replace reply",
-        "report request restart return review run schedule send set sign sort split start stop",
-        "submit switch talk tell test tidy todo try update upgrade upload verify wait write",
+        "add arrange ask bring buy cancel confirm create delete fill find finish fix follow",
+        "get give invite make migrate organise organize pay pick prepare put remind remove",
+        "rename renew replace reply send submit tell tidy todo try upload verify",
     )
     for word in line.split()
 )
-_FIRST = re.compile(r"[^\W\d_]+")
-# the first that fits is what is suggested: how a line looks, what it is filed as, and why
-_LOOKS: tuple[tuple[re.Pattern[str], str, str], ...] = (
-    (re.compile(r"how to\b|steps to\b"), "runbook", "it says how something is done"),
-    (re.compile(r"(?:we |i )?decided\b|decision\b"), "decision", "it says what was decided"),
-    (re.compile(r"what if\b|idea\b"), "idea", "it begins as an idea does"),
-    (
-        re.compile(r".*\b(?:ora-\d+|errors?|fails?|failed|failing|broken|crash(?:es|ed)?)\b"),
-        "problem",
-        "it says that something failed",
-    ),
-    (re.compile(r".*\?\Z"), "research", "it is a question"),
+_EITHER = frozenset(
+    word
+    for line in (
+        "answer backup book call change check clean clear close compare copy email file",
+        "install load look mail measure merge message move open order phone plan print read",
+        "release repair report request restart return review run schedule set sign sort split",
+        "start stop switch talk test update upgrade wait write",
+    )
+    for word in line.split()
 )
+_REACH = r"(?:call|email|mail|message|phone)"  # somebody: `Call Anna`, never `Order Books`
+_THING = re.compile(
+    r"\w+(?:\s*[:,;.]| (?:of|from|is|are|was|were|went|has|had)\b)|(?:fix|get) for\b"
+)
+_OBJECT = re.compile(
+    r"\w+ (?:up )?(?:the|a|an|this|that|these|those|my|our|your|his|her|their|its|it|him|them|all|"
+    r"every|each|some|if|whether)\b"
+    r"|look (?:at|into|for|up)\b|(?:talk|write|reply) to\b|talk with\b|wait (?:for|until)\b"
+    r"|call back\b"
+)
+_NAMED = re.compile(rf"(?i:{_REACH}) [^\W\d_a-z]")
+# a line that says how something is, not what to do
+_STATES = re.compile(
+    r"\b(?:is|are|was|were|went|has|had|will|may|might|can|could|would|looks?|seems?)\b"
+)
+_FIRST = re.compile(r"[^\W\d_]+")
+_WHEN = re.compile(r"\b(?:on|of|at|in|for|from|since|until|till|before|after|last|every|each|to)\Z")
+_LABEL = re.compile(r"[a-z ]+\Z")  # a day by its name: `fri`, `next week`, and no `28 Dec`
+
+_OVER = re.compile(
+    r"\b(?:no|not|none|nothing|never|without|fixed|solved|resolved|gone|works?|worked|fine|ok|okay|"
+    r"over|again now|handled|budget|if .* fails)\b"
+)
+_FAILED = re.compile(
+    r".*(?:\bora-\d+|\b(?:fails|failed|failing|broken|crash(?:es|ed))\b"
+    r"|\berrors?(?=:| (?:in|on|at|when|while|after|during|with|since|from)\b|\Z))"
+)
+_ERROR = re.compile(r"error:|ora-\d+")  # it begins with one
+_HOW = re.compile(r"how to\b|steps to\b")
+_DECIDED = re.compile(r"(?:(?:we|i) )?decided\b|decision(?::| to\b)")
+_IDEA = re.compile(r"what if\b|idea\b")
 _PRIORITY = re.compile(r"(?:^|\s)!(?:high|normal|low)\b", re.IGNORECASE)
 
 
@@ -117,18 +148,45 @@ def suggested(type_: str, kind: str | None, title: str, today: date) -> Suggesti
     if kind not in (None, "note"):
         return Suggestion(str(kind), "it was captured as one")
     line = " ".join(title.casefold().split())
-    if _PRIORITY.search(title) or day_at_end(title, today) is not None:
-        return Suggestion("task", "it ends in a day or a priority")
-    for looks, as_, why in _LOOKS[:3]:
-        if looks.match(line):
-            return Suggestion(as_, why)
-    first = _FIRST.match(line)
-    if first is not None and first[0] in _TO_DO and len(line) > first.end():
+    if _IDEA.match(line):
+        return Suggestion("idea", "it begins as an idea does")
+    if line.endswith("?"):
+        return Suggestion("research", "it is a question")
+    if _HOW.match(line):
+        return Suggestion("runbook", "it says how something is done")
+    if _DECIDED.match(line):
+        return Suggestion("decision", "it says what was decided")
+    ends = _PRIORITY.search(title) is not None or _is_due(title, line, today)
+    if _is_to_do(title, line, ends):
         return Suggestion("task", "it begins with something to do")
-    for looks, as_, why in _LOOKS[3:]:
-        if looks.match(line):
-            return Suggestion(as_, why)
+    if ends:
+        return Suggestion("task", "it ends in a day or a priority")
+    if _ERROR.match(line) or (line.isascii() and _FAILED.match(line) and not _OVER.search(line)):
+        return Suggestion("problem", "it says that something failed")
     return None
+
+
+def _is_to_do(title: str, line: str, ends: bool) -> bool:
+    first = _FIRST.match(line)
+    if first is None or len(line) == first.end() or _THING.match(line):
+        return False
+    if first[0] in _DEEDS:
+        return True
+    if first[0] not in _EITHER or _STATES.search(line, first.end()):
+        return False
+    return ends or _OBJECT.match(line) is not None or _NAMED.match(title) is not None
+
+
+def _is_due(title: str, line: str, today: date) -> bool:
+    """Whether a day at the line's end is one to do it by: `Numbers for Bo fri`. Of a date (`Meeting
+    notes 28 Dec`), and of `today`, only a line that begins with something to do says that."""
+    day = day_at_end(title, today)
+    if day is None or day[1] < today or _STATES.search(line, line.find(" ")):
+        return False
+    before, words = title[: day[0]].rstrip().casefold(), title[day[0] :].strip()
+    if (first := _FIRST.match(line)) is not None and first[0] in _DEEDS | _EITHER:
+        return _THING.match(line) is None
+    return words != "today" and _LABEL.match(words) is not None and _WHEN.search(before) is None
 
 
 def named_in(text: str, names: Iterable[Mapping[str, str]]) -> Mapping[str, str] | None:

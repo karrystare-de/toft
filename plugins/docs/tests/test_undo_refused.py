@@ -79,3 +79,13 @@ def test_a_kind_is_as_it_was_given_or_not(s):
         b: "KIND_CHANGED", c: "DOCUMENT_TRASHED",
     }  # fmt: skip
     refused(s.dispatch("docs.set_kind", doc=c, kind="note"), "DOCUMENT_TRASHED")
+
+
+def test_a_title_is_given_back_unless_it_has_another_or_another_has_it(s):
+    id_ = new(s, "Plan")
+    back = {id_: {"now": "Plan", "was": "Old plan"}}
+    assert said(s, titles=back) == {}
+    assert said(s, titles={id_: {"now": "Other", "was": "Old plan"}})[id_][0] == "TITLE_CHANGED"
+    new(s, "Old plan")
+    ((code, _),) = said(s, titles=back).values()
+    refused(s.dispatch("docs.rename", doc=id_, to="Old plan"), code)

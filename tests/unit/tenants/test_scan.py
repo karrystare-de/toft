@@ -443,6 +443,11 @@ def test_code_that_names_a_password_holds_none(text: str) -> None:
     assert found(text, code=True) == []
 
 
+def test_a_password_in_a_statement_is_covered_elsewhere_whatever_goes_on_after_it() -> None:
+    got = scan(f"ALTER USER etl IDENTIFIED BY {PW} ACCOUNT UNLOCK;\nthe new one is {PW}, says Ann")
+    assert PW not in got.text and "ACCOUNT UNLOCK" in got.text
+
+
 def test_a_credential_that_stands_elsewhere_too_is_covered_there() -> None:
     """In another text as well, also URL-encoded, and out of a connection string."""
     texts = [

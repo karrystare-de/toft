@@ -155,6 +155,7 @@ export const FURTHER: State[] = [
   { name: 'an entry of the trash whose scope is there too', address: '/l/acme/storage/trash', answers: notBack({ free: null, scope_trash_id: 'T1' }), go: (page) => page.click(page.all('.trash-entry button')[0] as HTMLElement) },
   { name: 'the question before the trash is emptied', address: '/l/acme/storage/trash', answers: SAMPLES['storage/trash']?.answers ?? {}, go: (page) => click(page, 'Empty the trash…') },
   { name: 'an artifact that is archived', address: '/l/acme/artifacts/A', answers: anArtifact({ status: 'archived' }), go: () => undefined },
+  { name: 'an artifact in the trash', address: '/l/acme/artifacts/A', answers: { ...anArtifact({ status: 'archived' }), [`${AT}/artifacts/A`]: REAL.storage.trashed }, go: () => undefined },
   { name: 'another stage picked for an artifact', address: '/l/acme/artifacts/A', answers: { ...anArtifact({ status: 'active', type: 'project' }), [`${AT}/artifacts/words`]: REAL.words }, go: async (page) => {
     const [stages] = page.all<HTMLSelectElement>('.row select')
     await page.fill('Stage', [...stages?.options ?? []].map(({ value }) => value).find((value) => value && value !== stages?.value) ?? '')
@@ -265,6 +266,15 @@ export const FURTHER: State[] = [
   { name: 'a search that found some of a kind', address: '/l/acme/search?type=document', typed: { text: 'sales' }, answers: { [`${AT}/commands`]: { operations: REAL.operations }, [`${AT}/search`]: { ...REAL.search, artifacts: REAL.search.artifacts.map((hit, at) => ({ ...hit, kind: at ? 'runbook' : 'design' })) } }, go: () => undefined },
   { name: 'Ctrl+K', address: '/l/acme/runs', answers: { [`${AT}/commands`]: { operations: REAL.operations }, [`${AT}/views`]: REAL.views }, go: async (page) => { await page.press('Ctrl+K'); await page.fill('Search and commands', 'sto'); await later(300) } },
   { name: 'quick capture', address: '/l/acme/runs', answers: CAPTURE, go: async (page) => { await page.press('Ctrl+Shift+Space'); await page.fill('What to capture', 'Call Anna fri'); await later(200) } },
+  { name: 'a capture that was refused, beside another text', address: '/l/acme/runs', answers: { ...CAPTURE, [`POST ${AT}/inbox/capture`]: async () => { await later(600); return refused(409, 'SECRET_IN_TEXT', 'the title holds a password', 'Leave it out.') } }, go: async (page) => {
+    await page.press('Ctrl+Shift+Space')
+    await page.press('Alt+K')
+    await page.fill('What to capture', 'One')
+    await page.press('Ctrl+Enter')
+    await page.fill('What to capture', 'Two')
+    await later(1200)
+    page.button('Put it in the box') // it throws when that is not there
+  } },
   { name: 'a file in quick capture', address: '/l/acme/runs', answers: CAPTURE, go: async (page) => {
     await page.press('Ctrl+Shift+Space')
     hand('paste', page.the('textarea', 'What to capture'), carrying([new File(['png'], 'image.png', { type: 'image/png' })]))

@@ -72,6 +72,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.undoable` | main | S0 | The changes that `docs.undo` can still take back, the newest first (screens only). |
 | `docs.unfinished` | main | S0 | What is still open of a design; of any other document there is nothing. |
 | `docs.versions` | main | S0 | List a document's versions, the newest first: when each was kept, its name, its size. |
+| `docs.whereabouts` | main | S0 | Where a document or a library file is: there, in the trash, or gone. |
 
 ## Features
 
@@ -427,8 +428,9 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   without it nothing does, and `toft doctor` says in a note how many wait for it. `archive` only
   hides a document; `unarchive` shows it again.
 - **What `toft artifacts` does to a document.** Tags, links, the description, the stage, the review
-  date and `superseded` are yours to change there. A document in the trash is archived there, and
-  making it active there does not bring it back: `docs.restore` does (`docs.doctor` finds it).
+  date and `superseded` are yours to change there. A document or a library file in the trash is
+  archived there, and nothing there makes it active (`ARTIFACT_TRASHED`): `docs.restore` and
+  `docs.library_restore` bring it back. One that an earlier toft made active so, `docs.doctor` finds.
   Its artifact can be renamed, given another kind or removed only by `docs`.
 - **Levels.** From a tenant, `personal:TITLE` is one of personal's documents: `list`, `show`,
   `versions` and `diff` read it, and any change is `PERSONAL_READ_ONLY`. A personal session sees no
@@ -556,8 +558,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     `LIBRARY_FILE_TRASH_STALE`: adding or deleting a file stopped halfway. Repair does the rest: a stored
     file is listed again, and one that is there twice goes;
   - `SEARCH_INDEX_STALE`: the search index is damaged, gone, or holds other text than the documents.
-    A search then fails, and a save goes on with a warning. Repair makes it again from the
-    documents;
+    A search then fails (it never says "nothing found" of pages that were overwritten), and a save
+    goes on with a warning. Repair makes it again from the documents;
   - in an archived tenant, which takes no change, each of these says to bring it back first;
   - from a tenant, why personal's documents can't be read (`CATALOG_OUTDATED`: its catalog is older
     than this toft).

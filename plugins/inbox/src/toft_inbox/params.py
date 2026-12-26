@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -14,6 +15,9 @@ WAITING = "waiting"  # what completes a capture: its title in the level's Inbox
 KIND = "document_kind"  # and a kind of document, as docs lists them
 
 Captured = Literal["note", "task", "idea", "link", "file", "log"]
+
+
+_ONCE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
 def invalid(message: str, hint: str) -> HandlerError:
@@ -38,6 +42,20 @@ class DetailsParams(Params):
         default=False,
         metadata={"help": "Copy a file without asking, however large."},
     )
+    once: str | None = field(
+        default=None,
+        metadata={
+            "help": "A word of your own for this one capture, for a program that may send it "
+            "again: the same word finds the capture that it made, and makes no second one."
+        },
+    )
+
+    def __post_init__(self) -> None:
+        if self.once is not None and not _ONCE.fullmatch(self.once):
+            raise invalid(
+                "`once` is a word of 1 to 64 letters, digits, - and _",
+                "Make a new one for each capture, a UUID say.",
+            )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -86,6 +104,7 @@ class ReadParams(Params):
     keep: tuple[str, ...] = field(
         default=(), metadata={"help": "Words that stay in the title.", "unrecorded": True}
     )
+    read_on: str | None = _words("The day it is read on: that of its capture (today).")
 
 
 def _captures(what: str) -> Any:
@@ -119,6 +138,14 @@ class SortParams(Params):
         "The initiative they belong to from now on: its name or its id.", complete="initiative"
     )
     about: str | None = _words("Link them to this too: a run (run:ID) or an artifact's id.")
+    title: str | None = _words("What to call it from now on: a document, or the task it becomes.")
+    due: str | None = _words(
+        "The day it is due, when it becomes a task: fri, 24 Dec or 2026-12-24; none: no day. "
+        "Default: the day its title ends in, as it was meant when it was captured."
+    )
+    tags: list[str] | None = _words(
+        "Its tags from now on, in place of those it has (comma-separated, or repeated; '': none)."
+    )
     suggested: bool = field(
         default=False,
         metadata={
@@ -131,6 +158,11 @@ class SortParams(Params):
     def __post_init__(self) -> None:
         if self.suggested and self.as_ is not None:
             raise invalid("`suggested` does not go with `as_`", "Pass one or the other.")
+        said = (self.title, self.due, self.tags)
+        if len(self.captures) > 1 and any(one is not None for one in said):
+            raise invalid(
+                "a title, a day and tags are said of one capture at a time", "Sort them one by one."
+            )
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -12,7 +12,7 @@ it is taken back (`begun`), so the next try after a kill knows the one that may 
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
 from toft.core.errors import ErrorCategory, HandlerError
@@ -40,7 +40,7 @@ AGAIN = "it can't be undone any more: "
 # what a step's owner answers when the step is taken back already
 IS_BACK = {
     "CHANGE_NOT_FOUND", "DOCUMENT_NOT_TRASHED", "LIBRARY_FILE_NOT_TRASHED", "KIND_CHANGED",
-    "LINK_GONE", "MADE",
+    "TITLE_CHANGED", "TAGS_CHANGED", "LINK_GONE", "MADE",
 }  # fmt: skip
 
 
@@ -84,17 +84,38 @@ def take_back(context: HandlerContext, step: Step) -> None:
         dispatch(operation, **{name: step["id"]})
     elif did == "kind":
         dispatch("docs.set_kind", doc=step["id"], kind=step["was"])
+    elif did == "title":
+        dispatch("docs.rename", doc=step["id"], to=step["was"])
     else:
         dispatch("artifacts.relink", **relinked([step]))
 
 
-def relinked(steps: Iterable[Step]) -> dict[str, list[Any]]:
-    """What takes back the links and the flags of `steps`, as `artifacts.relink` is asked."""
+def go_back(context: HandlerContext, steps: list[Step], to: int, keep: Callable[[], None]) -> None:
+    """Take back the steps after the first `to`, the last first. `keep` writes down what is left of
+    them after each, and before each that it is begun: a kill leaves no step that nobody knows of.
+    One that is refused is refused as a whole, and stays with those before it."""
+    while len(steps) > to:
+        steps[-1]["begun"] = True
+        keep()
+        try:
+            take_back(context, steps[-1])
+        except HandlerError:
+            del steps[-1]["begun"]
+            keep()
+            raise
+        steps.pop()
+
+
+def relinked(steps: Iterable[Step]) -> dict[str, Any]:
+    """What takes back the links, the flags and the tags of `steps`, as `artifacts.relink` is
+    asked."""
     filed = [step for step in steps if step["did"] == "filed"]
-    return {
+    tags = [one for step in filed for one in step.get("tags", {}).items()]
+    lists = {
         name: [one for step in filed for one in step.get(did, [])]
         for name, did in (("drop", "added"), ("restore", "dropped"), ("unsort", "sorted"))
     }
+    return lists | {"tags": {id_: {"was": one["now"], "now": one["was"]} for id_, one in tags}}
 
 
 class Undo(InboxHandler):
@@ -118,21 +139,16 @@ class Undo(InboxHandler):
             raise changed_since([why for _, why in refused.values()], len(captures))
         left = changed_at(self.context, kept.changed)
         as_left = {id_: at for id_, (_, at) in kept.changed.items() if left.get(id_) == at}
-        while steps:
-            steps[-1]["begun"] = True
-            self.keep(kept, steps)
-            try:
-                take_back(self.context, steps[-1])
-            except HandlerError as exc:
-                del steps[-1]["begun"]  # it is refused as a whole, so it is not done
-                self.keep(kept, steps)
-                if len(steps) == len(kept.did):
-                    raise
-                still = {step["of"] for step in steps}
-                raise in_part(kept, len(captures - still), len(captures), exc) from exc
-            steps.pop()
+        try:
+            go_back(self.context, steps, 0, lambda: self.keep(kept, steps))
+        except HandlerError as exc:
+            if len(steps) == len(kept.did):
+                raise
+            still = {step["of"] for step in steps}
+            raise in_part(kept, len(captures - still), len(captures), exc) from exc
         self.times_back(kept, as_left)
-        self.keep(kept, steps)
+        with InboxCatalog.for_tenant(self.tenant) as catalog:
+            catalog.forget(run_id)
         report = {"undone": kept.operation, "run_id": run_id, "steps": len(kept.did)}
         touched = (kept.artifact,) if kept.artifact else ()
         return Outcome(report=report, artifacts=touched)
@@ -149,10 +165,7 @@ class Undo(InboxHandler):
 
     def keep(self, kept: ChangeRow, steps: Sequence[Step]) -> None:
         with InboxCatalog.for_tenant(self.tenant) as catalog:
-            if steps:
-                catalog.keep(kept.run_id, kept.operation, kept.artifact, steps, kept.changed)
-            else:
-                catalog.forget(kept.run_id)
+            catalog.keep(kept.run_id, kept.operation, kept.artifact, steps, kept.changed)
 
     def finish_begun(self, steps: list[Step]) -> None:
         """Let go of the step that an undo before this one was at when it was killed, if it was
@@ -173,12 +186,14 @@ class Undo(InboxHandler):
             said = self.context.read("work.undo_refused", run_ids=list(of), but=links["drop"])
             for one in said.report["refused"]:
                 refused[of[one["run_id"]]] = one["code"], one["why"]
-        docs: dict[str, Any] = {"restore": [], "restore_files": [], "kinds": {}}
+        docs: dict[str, Any] = {"restore": [], "restore_files": [], "kinds": {}, "titles": {}}
         for step in steps:
             if step["did"] == "trashed":
                 docs["restore" if step["type"] == DOCUMENT else "restore_files"].append(step["id"])
             elif step["did"] == "kind":
                 docs["kinds"][step["id"]] = step["now"]
+            elif step["did"] == "title":
+                docs["titles"][step["id"]] = {"now": step["now"], "was": step["was"]}
             elif step["did"] == "made" and not self.is_as_made(step):
                 refused[step["of"]] = "MADE", "what was captured was changed since, or is gone"
         if any(docs.values()):
@@ -188,10 +203,8 @@ class Undo(InboxHandler):
             refused |= self.links_refused(steps, links)
         return refused
 
-    def links_refused(
-        self, steps: Sequence[Step], links: dict[str, list[Any]]
-    ) -> dict[str, Refused]:
-        def why(asked: dict[str, list[Any]]) -> Refused | None:
+    def links_refused(self, steps: Sequence[Step], links: dict[str, Any]) -> dict[str, Refused]:
+        def why(asked: dict[str, Any]) -> Refused | None:
             seen = self.context.dispatch("artifacts.relink", check=False, look=True, **asked)
             if seen.ok:
                 return None
