@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import vue from '@vitejs/plugin-vue'
 import type { Plugin } from 'vite'
 import { defineConfig } from 'vitest/config'
+import { ByTime } from './shards.ts'
 
 const LICENCES = 'licences.md'
 
@@ -57,5 +58,5 @@ export default defineConfig({
     license: { fileName: LICENCES },
   },
   // a test gets the text of a stylesheet that it asks for (`?raw`), and an empty one of any other
-  test: { environment: 'happy-dom', include: ['tests/**/*.test.ts'], restoreMocks: true, css: { include: /\.css\?raw$/ } },
+  test: { environment: 'happy-dom', include: ['tests/**/*.test.ts'], restoreMocks: true, css: { include: /\.css\?raw$/ }, sequence: { sequencer: ByTime } },
 })

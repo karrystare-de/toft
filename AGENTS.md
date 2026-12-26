@@ -216,6 +216,10 @@ QoL as a finding.**
   run. A new test file is dealt by its size until it has a stored time, so don't add one by
   hand; refresh the times when the parts drift apart (README.md, "Set up, lint and test"). To
   run one part as CI does, see Checks.
+- CI runs the console's front end in three parts, and `console/shards.ts` deals the test files to
+  them: a new one by its size. A test there that opens every page of the console takes 20 to 70
+  seconds, so put a new thing to look for on every page into one that opens them already
+  (console/README.md, "The tests in CI").
 
 ## Docs
 
@@ -307,6 +311,7 @@ uv run pytest -m e2e                       # end to end, on its own: needs the n
 # front end changes, from console/ (Node 22.18 or later); commit what the build writes:
 npm ci --ignore-scripts
 npm run check                              # lint, types and tests
+npm run test -- --shard=2/3                # one CI part of the tests
 npm run build                              # src/toft/console/web, which CI builds again and compares
 # toolkit changes, from toolkit/ (all its tests, or only the kits you changed):
 uv sync --locked
