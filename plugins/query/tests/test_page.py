@@ -121,6 +121,7 @@ def test_a_wide_list_and_search_say_the_last_change(s):
     (listed,) = ok(s.dispatch("query.list", wide=True))["queries"]
     (hit,) = ok(s.dispatch("query.search", text="amount", wide=True))["queries"]
     assert hit.pop("snippet")
+    assert (hit.pop("line"), hit.pop("in_line")) == (1, "SELECT id, **amount**")
     assert listed == hit == {**plain, "added": 2, "removed": 2, "changed": "SELECT id, amount"}
 
 

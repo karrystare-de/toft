@@ -82,7 +82,7 @@ export interface Measure {
   /** What `?` is, when it is more than what can't be read. */
   unknown?: string
   /** What `≥` is. */
-  atLeast?: string
+  least?: string
 }
 const inHours = (seconds: number) => (seconds / 3600).toLocaleString('en', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 /** `1.5 h`. */
@@ -102,7 +102,7 @@ export const MEASURES: readonly Measure[] = [
     value: 'runs', label: 'Runs', legend: [['solid', 'did not fail'], ['failed', 'failed']],
     parts: (one) => apart(one.runs, one.failed, (all, failed) => [all - failed, failed]),
     most: (n) => runs(number(n), n), note: 'Job time is how long the runs took, added up.',
-    atLeast: '“≥” leaves out jobs that were killed or still run: nobody knows how long they worked.',
+    least: '“≥” leaves out jobs that were killed or still run: nobody knows how long they worked.',
     unknown: '“?” is what can’t be read now, or the time of such jobs alone.',
     rows: [
       { of: 'runs', name: 'Runs', say: runs },
@@ -249,7 +249,7 @@ export function drawn(numbers: Numbers, measure: Measure, by: 'day' | 'week'): D
       measure.note, ...(measure.noteBy ? [measure.noteBy(by)] : []),
       ...(by === 'day' && heads.length > 1 ? [`The last ${heads.length} days.`] : []),
       ...(cells.has(NOT_THERE) ? ['“–” is before a level was made, or after it was archived.'] : []),
-      ...(measure.atLeast && [...cells].some((one) => one.startsWith(AT_LEAST)) ? [measure.atLeast] : []),
+      ...(measure.least && [...cells].some((one) => one.startsWith(AT_LEAST)) ? [measure.least] : []),
       ...(cells.has(UNKNOWN) ? [measure.unknown ?? '“?” is what can’t be read now.'] : []),
     ].join(' '),
   }

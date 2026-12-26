@@ -16,6 +16,7 @@ from typing import Any, Literal
 from toft import modules
 from toft.cli.complete import LazyRunner, NameFinder
 from toft.console.backs import Backs, reads_in
+from toft.console.columns import Columns
 from toft.console.cursors import Cursor, Cursors, Still
 from toft.console.doctors import Doctors, Look, Tell
 from toft.console.leaving import Leaving
@@ -46,6 +47,7 @@ class Place:
     starts: Starts
     cursors: Cursors
     sizes: Sizes
+    columns: Columns
     doctors: Doctors
     environment: str | None
     began: str  # when the console did
@@ -138,6 +140,11 @@ class Asked:
     def sizes(self) -> Sizes:
         """What scopes take, counted beside the page: asking for it is no run."""
         return self._place.sizes
+
+    @property
+    def columns(self) -> Columns:
+        """What is known of the columns of the levels' tables: asking for it is no run."""
+        return self._place.columns
 
     def looked(self) -> Look | None:
         """The last look of Doctor at the level."""
@@ -311,6 +318,7 @@ class Action(Asked):
             )
         own = self._place.worker()
         self._place.sizes.give_way(self.level)
+        self._place.columns.forget(self.level)
         return starts.start(
             self.level,
             operation,

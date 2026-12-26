@@ -11,7 +11,7 @@ import CaptureForm from './CaptureForm.vue'
 import { capturing, type Capturing } from './capturing'
 
 const props = defineProps<{ to: Capturing }>()
-useSecond()
+useSecond({ isInto: props.to.text !== undefined }) // as Ctrl+K gives it
 const label = computed(() => visible(labelOf(props.to.level)))
 const isLog = ref(false)
 const form = useTemplateRef('form')

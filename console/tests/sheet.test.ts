@@ -1,7 +1,8 @@
 // The sheet of keys (F1, and ? where nothing is typed): what it says is what works where the focus
 // is, in the buttons' own words, and it goes away and gives the focus back.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { keysNow, shownKeys } from '../src/keys'
+import { HARMS } from '../src/acts'
+import { keysNow, pageActs, shownKeys } from '../src/keys'
 import { onTop } from '../src/modal'
 import { addresses } from './addresses'
 import { saysOf } from './buttons'
@@ -181,7 +182,7 @@ describe('it says', () => {
     expect(right[1]).not.toEqual(left[1])
   })
 
-  it.each([...addresses.map((one) => ({ ...one, name: one.address, go: () => undefined })), ...FURTHER])('the key of each button that can be pressed, and of none that can’t: $name', async (state) => {
+  it.each([...addresses.map((one) => ({ ...one, name: one.address, go: () => undefined })), ...FURTHER])('the key of each button that can be pressed, and of none that can’t, and Ctrl+K has the same: $name', async (state) => {
     const page = await there(state)
     const shows = (one: Element | null): boolean => !one || (one as HTMLElement).style.display !== 'none' && shows(one.parentElement)
     const buttons = page.all<HTMLButtonElement>('button').filter((one) => (!onTop.value || onTop.value.contains(one)) && shows(one))
@@ -189,6 +190,13 @@ describe('it says', () => {
     const linesNow = () => keysNow().flatMap(({ lines }) => lines.flatMap(({ does, keys }) => keys.split(' | ').map((one) => `${shownKeys(one).join('+')}, ${does}`)))
     const [lines, waits] = [linesNow(), keysNow().map(({ later: how = '' }) => how).join()]
     expect(lines.filter((line) => line.endsWith(', '))).toEqual([])
+    const [acts, off] = [pageActs(), buttons.filter((one) => one.getAttribute('aria-disabled') === 'true').map(saysOf)]
+    for (const { does, act, goes } of acts) {
+      expect(lines.some((line) => line.endsWith(`, ${does}`)) || waits.includes(`, ${does}`), does).toBe(true) // the keys of some wait while one is in a field
+      expect(off.includes(does) && buttons.filter((one) => saysOf(one) === does).length === 1, does).toBe(false)
+      expect(goes, does).toBe([...HARMS, 'doIt', 'run'].includes(act))
+    }
+    expect(new Set(acts.map(({ does }) => does)).size, acts.map(({ does }) => does).join()).toBe(acts.length)
     const all = buttons.map((button) => ({ button, line: `${hintOf(button)}, ${saysOf(button)}`, isOff: button.getAttribute('aria-disabled') === 'true' }))
     for (const { button, line, isOff } of all) {
       const [keys] = line.split(', ')

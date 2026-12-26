@@ -36,6 +36,7 @@ from tornado.web import Application, RequestHandler, stream_request_body
 from toft import __version__
 from toft.console.address import ASKS, PROVES, Address
 from toft.console.backs import Backs
+from toft.console.columns import Columns
 from toft.console.cursors import Cursors, OpenIn
 from toft.console.doctors import Doctors
 from toft.console.guard import NO_TOKEN, PASSED_ON, Guard, Refusal
@@ -212,6 +213,7 @@ class Console:
         self.cursors = Cursors(open_in)
         self.yeses = Yeses()
         self.sizes = Sizes(open_reader)
+        self.columns = Columns()
         self.doctors = Doctors(open_passing, open_commands)
         self.began = stamp(datetime.now(UTC))
         self.environment = environment  # what every session of it was given, else None
@@ -339,6 +341,7 @@ class Console:
             self.starts,
             self.cursors,
             self.sizes,
+            self.columns,
             self.doctors,
             self.environment,
             self.began,

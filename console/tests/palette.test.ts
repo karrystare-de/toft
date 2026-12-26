@@ -10,7 +10,8 @@ const ANSWERS: Answers = {
 }
 const hit = (name: string, more = {}) => ({ ...REAL.search.artifacts[0], id: `ID-${name}`, name, snippet: '', ...more })
 type Page = Awaited<ReturnType<typeof open>>
-const picks = (page: Page) => page.all('.palette [role=option]').map((e) => e.textContent?.replace(/\s+/g, ' ').trim())
+/** All but the last line, which is always a new note (`begins.test.ts`). */
+const picks = (page: Page) => page.all('.palette-list [role=option]').map((e) => e.textContent?.replace(/\s+/g, ' ').trim())
 const marked = (page: Page) => page.all('.palette [aria-selected=true]').map((e) => e.textContent ?? '').join()
 async function look(page: Page, text: string, ms = 100): Promise<void> {
   await page.fill('Search and commands', text)
@@ -23,13 +24,15 @@ describe('Ctrl+K', () => {
     const page = await open('/l/acme/runs', ANSWERS)
     await page.press('Ctrl+K')
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Search and commands')
-    expect(page.all('.palette-group').map((e) => e.textContent)).toEqual(['Pinned', 'Recent'])
-    expect(picks(page)).toEqual(['minesaved view', 'rawscope', 'salesscope'])
+    expect(page.all('.palette-group').map((e) => e.textContent)).toEqual(['Pinned', 'Recent', 'On this page'])
+    expect(picks(page).slice(0, 3)).toEqual(['minesaved view', 'rawscope', 'salesscope'])
     expect(marked(page)).toContain('mine')
     await page.press('ArrowDown')
     expect(marked(page)).toContain('raw')
     await page.press('ArrowUp')
     await page.press('ArrowUp') // around the end
+    expect(marked(page)).toContain('New note')
+    while (!marked(page).startsWith('sales')) await page.press('ArrowDown')
     expect(marked(page)).toContain('sales')
     const field = document.activeElement
     expect(document.getElementById(field?.getAttribute('aria-activedescendant') ?? '')?.textContent).toContain('sales')
@@ -47,7 +50,7 @@ describe('Ctrl+K', () => {
       await look(page, text)
       expect(picks(page), text).toContain('Keys of this pageF1')
     }
-    await page.press('ArrowUp') // the last one
+    while (!marked(page).startsWith('Keys of this page')) await page.press('ArrowDown')
     await page.press('Enter')
     expect(page.all('dialog.palette')).toEqual([])
     expect(page.the('.key-sheet', '').textContent).toContain('To the filter')
@@ -107,7 +110,7 @@ describe('Ctrl+K', () => {
   it('goes to a screen by its name', async () => {
     const page = await open('/l/acme/runs', { ...ANSWERS, [`${LEVEL}/search`]: { artifacts: [], more: false } })
     await page.press('Ctrl+K')
-    await look(page, 'open vault')
+    await look(page, 'open vault', 1000)
     expect(page.text).toContain('Nothing matches “open vault”')
     await look(page, 'vaul')
     await page.press('Enter')
@@ -263,7 +266,7 @@ it('shows what is not written in the open for what it is', async () => {
   expect(picks(page)).toHaveLength(1)
   expect(page.shown).not.toContain('\u202E')
   page.answers[`${LEVEL}/search`] = { artifacts: [], more: false }
-  await look(page, `${bad}z`)
+  await look(page, `${bad}z`, 1000)
   expect(page.shown).toContain('Nothing matches')
   expect(page.shown).not.toContain('\u202E')
 })
@@ -271,7 +274,7 @@ it('shows what is not written in the open for what it is', async () => {
 it('says that nothing matches, and what to try', async () => {
   const page = await open('/l/acme/runs', { ...ANSWERS, [`${LEVEL}/search`]: { artifacts: [], more: false } })
   await page.press('Ctrl+K')
-  await look(page, 'zzz')
+  await look(page, 'zzz', 1000)
   expect(page.the('.palette', '').textContent).toContain('Nothing matches “zzz”. Try part of a name')
 })
 
@@ -339,4 +342,35 @@ it('in Global, opens a level’s page there also when it was asked for beside', 
   await page.press('Alt+Enter')
   expect(at()).toBe('/l/acme/artifacts')
   expect(page.all('.beside-page')).toEqual([])
+})
+
+// Written on the box as it was before it looked into SQL, tasks and columns, began things and listed what
+// the page can do: who types a name and presses Enter gets what they always got. What is begun in plain words
+// (“new document”, “back up”) opened an operation's page until then, and is in `begins.test.ts`. One letter
+// finds the screen whose name it begins: “g” is Global since that has a page, and was the graph before.
+describe('Enter opens what it did', () => {
+  const CALLED = ['orders', 'order notes', 'customer ledger', 'personal:diary', 'new prices', 'today']
+  const called = ({ query }: Asked) => ({ artifacts: CALLED.filter((name) => name.includes(String(query.text))).map((name) => hit(name, { id: name.startsWith('personal:') ? `personal:${name}` : name })), more: false })
+  const operation = (name: string, help: string) => ({ name, help, tier: 'S1', in: 'main' })
+  const operations = [
+    ...REAL.operations, operation('artifacts.link', 'Link an artifact to another one.'), operation('backup.create', 'Back up the level: its catalogs, its files and its secrets.'),
+    operation('docs.add', 'Make a document of a text file from outside toft.'), operation('docs.archive', 'Hide a document from lists.'),
+    operation('docs.daily', 'Open today’s daily log.'), operation('docs.new', 'Write a new document.'), operation('work.create', 'Add a task: what is to be done.'),
+  ]
+  it.each([
+    ['orders', '/storage/scopes/orders'], ['order', '/storage/scopes/orders'], ['customer led', '/storage/scopes/customer ledger'],
+    ['diary', '/storage/scopes/personal:diary'], ['notes', '/storage/scopes/order notes'], ['new p', '/storage/scopes/new prices'], ['today', '/storage/scopes/today'],
+    ['queries', '/scratch'], ['query', '/scratch'], ['run', '/runs'], ['tasks', '/tasks'], ['task', '/tasks'], ['daily', '/daily'], ['new', '/designs/new'], ['new design', '/designs/new'],
+    ['backup', '/storage/backups'], ['back', '/storage/backups'], ['vault', '/vault'], ['profile', '/vault'], ['graph', '/graph'], ['gr', '/graph'], ['g', '/global'], ['7', '/schedule'], ['trash', '/storage/trash'],
+    ['doctor', '/storage/doctor'], ['save', '/queries'], ['design', '/designs'], ['tenant', '/tenants'],
+    ['storage.create', '/commands/storage.create'], ['age.cre', '/commands/storage.create'], ['docs.new', '/commands/docs.new'], ['work.create', '/commands/work.create'],
+    ['> trash', '/commands/storage.trash'], ['link', '/commands/artifacts.link'], ['archive', '/commands/docs.archive'], ['add', '/commands/docs.add'],
+    ['create', '/commands/storage.create'], ['files', '/commands/storage.create'], ['boreal', '/l/borealis/runs'], ['zzz', '/tasks'],
+  ])('for “%s”', async (typed, there) => {
+    const page = await open('/l/acme/tasks', { ...ANSWERS, [`${LEVEL}/commands`]: { operations }, [`${LEVEL}/search`]: called })
+    await page.press('Ctrl+K')
+    await look(page, typed, 1000)
+    await page.press('Enter')
+    expect(decodeURIComponent(at())).toBe(/^\/(l\/|global)/.test(there) ? there : `/l/acme${there}`)
+  })
 })
