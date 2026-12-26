@@ -8,7 +8,7 @@ and keeps no copy of the answers.
 
 **Blocked by:** 65 The schedule, 95 Promote, 134 Tenants told apart at a glance
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "The global view", "Personal, tenant and global", "The schedule (`schedule`
 plugin)", "What it is", "Screens", "Console QoL"
