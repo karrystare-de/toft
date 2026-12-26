@@ -1,7 +1,7 @@
 // Files that are pasted or dropped into a text. The editor keeps none and changes nothing: its page
 // takes them, with the spot they came to, which moves along while the text is written.
 import { isolateHistory } from '@codemirror/commands'
-import type { Extension } from '@codemirror/state'
+import { type Extension, StateEffect } from '@codemirror/state'
 import { dropCursor, EditorView, ViewPlugin } from '@codemirror/view'
 import { bringsFiles, filesOf } from '../drops'
 
@@ -19,10 +19,13 @@ export interface Put {
 }
 export interface Brought { files: File[]; folders: string[] }
 export type Takes = (brought: Brought, spot: Spot, how: 'pasted' | 'dropped') => void
+/** Asks for files for the place that is said: the `/` menu's way (`menu.ts`). */
+export type Asks = (spot: Spot) => void
+export const asksFiles = StateEffect.define<number>()
 
 interface Range { from: number; to: number }
 
-export function files(takes: Takes): Extension {
+export function files(takes: Takes, asks?: Asks): Extension {
   const ranges = new Set<Range>()
   let closed = false
   const spotAt = (view: EditorView, at: number): Spot => {
@@ -68,12 +71,14 @@ export function files(takes: Takes): Extension {
   }
   return [
     dropCursor(),
-    EditorView.updateListener.of(({ docChanged, changes }) => {
-      if (!docChanged) return
-      for (const range of ranges) {
-        range.from = changes.mapPos(range.from, 1)
-        range.to = changes.mapPos(range.to, -1)
+    EditorView.updateListener.of(({ docChanged, changes, transactions, view }) => {
+      if (docChanged) {
+        for (const range of ranges) {
+          range.from = changes.mapPos(range.from, 1)
+          range.to = changes.mapPos(range.to, -1)
+        }
       }
+      for (const { effects } of transactions) for (const effect of effects) if (effect.is(asksFiles)) asks?.(spotAt(view, effect.value))
     }),
     EditorView.domEventHandlers({
       dragover(event) {

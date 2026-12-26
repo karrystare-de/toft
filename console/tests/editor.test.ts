@@ -9,6 +9,7 @@ import type { Drawn } from '../src/editor/embeds'
 import type { Spot } from '../src/editor/files'
 import { carrying, hand } from './page'
 import { sectionAt } from '../src/editor/sections'
+import './selection'
 
 let editor: Editor | undefined
 let typed = 0
@@ -116,6 +117,8 @@ describe('the [[links]] of a text', () => {
   const ENTER = { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }
   it('show as links, but for those Markdown shows as they are typed', () => {
     const view = opened('a [[One]] and ![[Two#x|y]] [[T\\]hree]] `[[code]]` \\[[no]]\n[[]] [[[Four]] [[a [[Five]]\n\n```\n[[block]]\n```\n')
+    view.focus()
+    view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } }) // so all lines show their signs
     expect(marks(view)).toEqual(['[[One]]', '![[Two#x|y]]', '[[T\\]hree]]', '[[Four]]', '[[Five]]'])
     view.dispatch({ changes: { from: 0, insert: '[[Six]] ' } })
     expect(marks(view)[0]).toBe('[[Six]]')
@@ -313,7 +316,7 @@ it('colours the signs of a text of any size, with paragraphs as people write the
 
 it.each([['line', 'word '.repeat(30_000)], ['paragraph', LINE.repeat(3000)], ['table', '| a | b |\n|---|---|\n' + '| 1 | 2 |\n'.repeat(12_000)]])('and none of a text with a very long %s, and says so', (_what, long) => {
   const view = opened(TITLED + long)
-  expect([editor?.leftOut(), coloured(view)]).toEqual([expect.stringMatching(/very long.*not coloured/), false])
+  expect([editor?.leftOut(), coloured(view)]).toEqual([expect.stringMatching(/very long.*neither shown formatted nor helped with/), false])
   expect(editor?.text()).toBe(TITLED + long)
 })
 

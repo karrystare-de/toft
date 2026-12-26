@@ -60,7 +60,7 @@ const SAYS: [asked: RegExp, answer: Answers[string]][] = [
 ]
 /** What was sent and taken, but for what only looks or keeps what is typed. */
 const taken: string[] = []
-const LOOKS = /\/(visit|seen|draft|aside|binds|look|plan|facts|remember|left|command|days|scan|next|end)$/
+const LOOKS = /\/(visit|seen|draft|place|aside|binds|look|plan|facts|remember|left|command|days|scan|next|end)$/
 
 afterEach(() => { live.clear(); leave() })
 
