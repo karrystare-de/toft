@@ -169,6 +169,11 @@ describe('a range from Excel', () => {
     paste(view, RANGE)
     expect(now(view)).toBe('a¦')
   })
+  it('of one cell in sight is its text too, with rows that a filter hides', () => {
+    const view = opened('¦')
+    paste(view, excel(`${row('<span style="mso-spacerun:yes">\u00a0\u00a0 </span>007')}<tr style='display:none'><td>1</td></tr>`, '   007\r\n'))
+    expect(now(view)).toBe('   007¦')
+  })
   it.each([
     ['a sign of a table', row('one | two'), 'one | two\r\n', 'one | two'], ['two blanks', row('a<span style="mso-spacerun:yes">\u00a0 </span>b'), 'a  b\r\n', 'a  b'],
     ['blanks before it', row('<span style="mso-spacerun:yes">\u00a0\u00a0 </span>007'), '   007\r\n', '   007'],
@@ -286,13 +291,12 @@ describe('what is pasted into a cell', () => {
       view.contentDOM.dispatchEvent(event)
       return words
     }
-    const TEXT = '| a | b |\n|---|---|\n| «x\\|y» | 2 |\n| 3 | 4 |'
-    for (const what of ['copy', 'cut'] as const) {
-      const view = opened(TEXT)
+    for (const [what, cell] of [['copy', 'x\\|y'], ['cut', 'z\\|']] as const) { // two texts: the last one is remembered
+      const view = opened(`| a | b |\n|---|---|\n| «${cell}» | 2 |\n| 3 | 4 |`)
       const words = copied(view, what)
       view.dispatch({ selection: { anchor: view.state.doc.toString().indexOf('3') + 1 } })
       paste(view, text(words.replace(/\n/g, '\r\n')))
-      expect(now(view)).toBe(`| a | b |\n|---|---|\n| ${what === 'cut' ? '' : 'x\\|y'} | 2 |\n| 3x\\|y¦ | 4 |`)
+      expect(now(view)).toBe(`| a | b |\n|---|---|\n| ${what === 'cut' ? '' : cell} | 2 |\n| 3${cell}¦ | 4 |`)
       editorNow()?.close()
     }
     const rows = opened('| a | b |\n|---|---|\n| 1¦ | 2 |')
@@ -305,14 +309,23 @@ describe('what is pasted into a cell', () => {
     paste(words, text(bar))
     expect(now(words)).toBe('x|y\n\n| a | x\\|y¦b |\n|---|---|')
   })
+  const dropIn = (view: EditorView) => (words: string, at: number) => {
+    vi.spyOn(view, 'posAtCoords').mockReturnValue(at)
+    const event = new Event('drop', { bubbles: true, cancelable: true })
+    Object.assign(event, { dataTransfer: { types: ['text/plain'], files: [], getData: () => words }, clientX: 1, clientY: 1 })
+    view.contentDOM.dispatchEvent(event)
+  }
+  it('and when it is dragged out of a table here', () => {
+    const view = opened('| a | b |\n|---|---|\n| «p\\|q» | 2 |')
+    const drags = new Event('dragstart', { bubbles: true, cancelable: true })
+    Object.assign(drags, { dataTransfer: { setData: () => undefined, setDragImage: () => undefined } })
+    view.contentDOM.dispatchEvent(drags)
+    dropIn(view)('p\\|q', view.state.doc.toString().indexOf('2') + 1)
+    expect(view.state.doc.line(3).text).toContain('2p\\|q |')
+  })
   it('so is what is dropped there, wherever the cursor is', () => {
     const view = opened('¦one\n\n| a | b |\n|---|---|\n| 1 | 2 |')
-    const drop = (words: string, at: number) => {
-      vi.spyOn(view, 'posAtCoords').mockReturnValue(at)
-      const event = new Event('drop', { bubbles: true, cancelable: true })
-      Object.assign(event, { dataTransfer: { types: ['text/plain'], files: [], getData: () => words }, clientX: 1, clientY: 1 })
-      view.contentDOM.dispatchEvent(event)
-    }
+    const drop = dropIn(view)
     drop('x|y', view.state.doc.toString().indexOf('1') + 1)
     expect(view.state.doc.line(5).text).toBe('| 1x\\|y | 2 |')
     drop('x|y', 0)

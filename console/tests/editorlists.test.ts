@@ -210,6 +210,13 @@ describe('Ctrl+B and Ctrl+I pressed twice', () => {
     pressIn(view, 'Ctrl+I')
     expect(now(view)).toBe(after)
   })
+  it('mark other words when others are picked in between', () => {
+    const view = opened('one «two» three')
+    pressIn(view, 'Ctrl+B')
+    view.dispatch({ selection: { anchor: view.state.doc.length - 'three'.length, head: view.state.doc.length } })
+    pressIn(view, 'Ctrl+B')
+    expect(now(view)).toBe('one **two** **«three»**')
+  })
   it('take back nothing of a text that has changed since', () => {
     const view = opened('one «two» three')
     pressIn(view, 'Ctrl+B')

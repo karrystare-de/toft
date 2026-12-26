@@ -33,6 +33,11 @@ describe('what is picked over several lines', () => {
     pressIn(view, 'Ctrl+Z') // one step to take back
     expect(now(view)).toBe(TABLE.replace('c | d |\n| ', '«c | d |\n| »'))
   })
+  it('stays as it is when a word is offered in place of another', () => {
+    const view = opened(TABLE.replace('c | d |\n| ', '«c | d |\n| »'))
+    expect(says(view, 'insertReplacementText', { pasted: 'two', over: [2, 3] })).toBe(false) // one line: the browser's own
+    expect(now(view)).toBe(TABLE.replace('c | d |\n| ', '«c | d |\n| »'))
+  })
   it('stays as it is when the browser would only underline it, or the text can’t be changed', () => {
     const view = opened(TABLE.replace('c | d |\n| ', '«c | d |\n| »'))
     expect(says(view, 'formatUnderline')).toBe(true)
