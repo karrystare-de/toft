@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import builtins
 import json
+import keyword
 import re
 import shlex
 import sqlite3
@@ -17,13 +18,14 @@ import pyarrow.csv as pacsv
 import pyarrow.parquet as pq
 import pytest
 
+from toft.api.errors import OperationError
 from toft.cli import main
 from toft.contracts import Status
 from toft.core.tenant import toft_home
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.tenants import MODULE as TENANTS
 from toft.testing import act_before, add_profile, inline_session
-from toft_pipeline.laid_out import as_code, literal
+from toft_pipeline.laid_out import QuerySource, as_code, cells, literal
 
 from .conftest import ok, refused
 from .running import lake_files
@@ -65,6 +67,13 @@ def files() -> Path:
 
 def folder() -> Path:
     return files() / "notebooks"
+
+
+def there(s: Any, *names: str) -> None:
+    """Notebooks of somebody's, in a folder that toft knows: it made one there before."""
+    ok(new(s, name="made_before", **QUERY))
+    for name in names:
+        (folder() / name).write_text("mine", encoding="utf-8")
 
 
 def notebooks() -> list[str]:
@@ -201,6 +210,111 @@ def test_the_query_s_values_are_asked_for_where_they_are_given(jobs, orders):
     assert [step["rows"] for step in dry.steps][-1] == 3
 
 
+def test_each_step_that_stands_there_as_a_comment_runs_once_its_mark_is_off(jobs, raw):
+    raw("orders.csv", "id,amount,order_date\n1,2.5,2026-03-01\n2,-1,2026-03-02\n")
+    made = code(ok(new(jobs, scope="raw", file="orders.csv"))["path"])
+    comments = [line for cell in made for line in cell.splitlines() if line.startswith("#")]
+    assert len(comments) == 2
+    for lines in ([comments[0]], [comments[1]], comments):
+        kernel = Kernel(jobs)
+        for cell in made[:-1]:
+            for line in lines:
+                cell = cell.replace(line, line.removeprefix("# "))
+            dry = kernel.run(cell)
+        assert [step["rows"] for step in dry.steps][-1] == (1 if comments[0] in lines else 2)
+        assert comments[1] not in lines or "day" in str(dry.steps[-1])
+
+
+def test_the_rule_stops_a_run_without_rows_once_its_level_is_out(jobs, orders):
+    report = ok(new(jobs, query="none", profile="local"))
+    assert 'Take `"level": "warn"` out of it' in text(report["path"])
+    kernel = Kernel(jobs)
+    cells = [cell.replace(', "level": "warn"', "") for cell in code(report["path"])]
+    for cell in [*cells[:-2], cells[-1]]:
+        kernel.run(cell)
+    for started in (cells[-2], "p.run()"):
+        with pytest.raises(OperationError, match="CHECK_FAILED"):
+            kernel.run(started)
+    assert not look(jobs, table="sales.orders_month")["there"]
+
+
+def starts(binds: tuple[str, ...]) -> str:
+    """The line that the notebook's text gives for the real run of a query with these binds."""
+    source = QuerySource(query="q", profile="p", binds=binds)
+    *_, last = [c["text"] for c in cells("orders", source, "sales.x", there=False) if "text" in c]
+    (line,) = re.findall(r"`([^`]*\.run\([^`]*)`", last)
+    return line
+
+
+@pytest.mark.parametrize("bind", [*keyword.kwlist, *keyword.softkwlist, "region", "self", "vars"])
+def test_the_line_that_starts_it_is_python_whatever_the_query_asks_for(bind):
+    given: list[dict[str, Any]] = []
+    p = SimpleNamespace(run=lambda **values: given.append(values))
+    eval(starts((bind, "region_2")), {"p": p})
+    assert given == [{bind: ..., "region_2": ...}]
+
+
+def test_a_value_called_as_a_word_of_python_s_or_of_a_run_s_own_is_given(jobs, orders):
+    """`p.run(from=...)` is no Python, and `allow_classification` is a run's own permission."""
+    sql = "SELECT * FROM orders WHERE id BETWEEN :from AND :to AND region <> :allow_classification"
+    ok(jobs.dispatch("query.save", name="between", sql=sql, engine="sqlite"))
+    report = ok(new(jobs, query="between", profile="local"))
+    kernel = Kernel(jobs)
+    for cell in code(report["path"]):
+        kernel.run(cell)
+    (line,) = re.findall(r"`([^`]*\.run\([^`]*)`", text(report["path"]))
+    kernel.names["toft"] = SimpleNamespace(pipeline=jobs.pipeline)
+    for value in ("2", "4", '"US"'):
+        line = line.replace("...", value, 1)
+    kernel.run(line)
+    assert look(jobs, table="sales.orders_month")["rows"] == 2  # 3 and 4, in EU
+
+
+@pytest.mark.parametrize("file", ["@today.csv", "rates_{date}.csv", "{{time}}_{run_id}.csv"])
+def test_a_file_whose_name_reads_as_a_day_is_read_by_its_name(jobs, raw, file):
+    raw(file, CSV)
+    raw("rates_2026-03-01.csv", CSV + CSV)
+    report = ok(new(jobs, scope="raw", file=file))
+    kernel = Kernel(jobs)
+    *_, dry, _saved = [kernel.run(cell) for cell in code(report["path"])]
+    assert [step["rows"] for step in dry.steps][-1] == 2
+    assert f"the file `{file}` of the scope `raw`" in text(report["path"])
+
+
+def test_a_value_that_begins_with_an_at_is_the_text_that_was_written(jobs, orders, app_db):
+    with sqlite3.connect(app_db) as con:
+        con.execute("INSERT INTO orders VALUES (6, '@today', 2.0)")
+        con.execute("INSERT INTO orders VALUES (7, '@bob', 2.0)")
+    con.close()
+    # what is written in the source's cell, and in the dry run's: a word of a date is written
+    # with one @ more where a date could stand
+    given = [("@@today", "@today"), (None, "@@today"), ("@bob", "@bob"), (None, "@@bob")]
+    for n, (kept, tried) in enumerate(given):
+        report = ok(new(jobs, name=f"p{n}", query="of_region", profile="local"))
+        first, source, *more, dry, save = code(report["path"])
+        kernel = Kernel(jobs)
+        for cell in (first, source.replace("None", literal(kept)), *more):
+            kernel.run(cell)
+        steps = kernel.run(dry.replace("None", literal(tried))).steps
+        assert [step["rows"] for step in steps][-1] == 1
+        kernel.run(save)
+        document = ok(jobs.dispatch("pipeline.load", name=f"p{n}"))["document"]
+        assert document["steps"][0]["args"]["binds"] == {"region": kept}
+
+
+def test_the_cell_that_saves_says_what_a_pipeline_of_that_name_gets(jobs, orders):
+    report = ok(new(jobs, **QUERY))
+    said = text(report["path"]).split("## 4. Keep it")[1]
+    assert "If a pipeline called `orders_month` was saved after this notebook was made" in said
+    jobs.pipeline.Pipeline("orders_month").lake("sales.orders").write("sales.theirs").save()
+    kernel = Kernel(jobs)
+    for cell in code(report["path"]):
+        kernel.run(cell)
+    (line,) = re.findall(r"`(toft\.pipeline\.show\([^`]*)`", said)
+    kernel.names["toft"] = SimpleNamespace(pipeline=jobs.pipeline)
+    assert [one["rev"] for one in kernel.run(line)["revisions"]] == [2, 1]
+
+
 def test_a_profile_s_environment_is_named_and_production_is_said(jobs, orders, app_db):
     for name, environment in (("erp-prod", "prod"), ("erp-uat", "uat")):
         settings = {"path": str(app_db)}
@@ -286,7 +400,8 @@ def test_a_wrong_answer_is_refused_at_its_param(jobs, orders, wrong, param, code
         ({"scope": None}, "scope", "VALUE_REQUIRED"),
         ({"file": None}, "file", "VALUE_REQUIRED"),
         ({"file": "2026/rate.csv"}, "file", "FILE_NOT_FOUND"),
-        ({"file": "2026"}, "file", "FORMAT_REQUIRED"),
+        ({"file": "2026"}, "file", "INVALID_PARAMS"),
+        ({"file": "none.tsv"}, "file", "FILE_NOT_FOUND"),
         ({"file": "days.csv"}, "file", "INVALID_PARAMS"),
         ({"file": "2026/*.csv"}, "file", "INVALID_PARAMS"),
         ({"file": "rates.xml"}, "file", "INVALID_PARAMS"),
@@ -301,6 +416,34 @@ def test_a_wrong_file_is_refused_at_its_param(jobs, rates, raw, wrong, param, co
     error = refused(new(jobs, **{**RATES, **wrong}), code)
     assert error.param == param and error.hint
     assert not folder().exists()
+
+
+@pytest.mark.parametrize("file", ["rates.tsv", "rates.txt", "rates", "rates.csv.gz", "2026/a.TSV"])
+def test_a_file_whose_name_does_not_say_its_kind_is_told_what_goes_instead(jobs, raw, file):
+    raw(file, "id\tname\n1\ta\n")
+    raw("rates_2.csv", CSV)
+    error = refused(new(jobs, scope="raw", file=file), "FORMAT_REQUIRED")
+    assert error.param == "file" and error.hint and "Pass format" not in error.hint
+    for ending in (".csv", ".xlsx", ".json", ".jsonl", ".parquet"):
+        assert ending in error.hint
+    assert not folder().exists()
+    # and the line that it names for the notebook reads it
+    (line,) = re.findall(r"p\.file\(.*?\)(?=\.)", error.hint)
+    line = line.replace("SCOPE", '"raw"').replace("FILE", literal(file))
+    if not file.endswith(".gz"):
+        kernel = Kernel(jobs)
+        first, source, *more = code(ok(new(jobs, scope="raw", file="rates_2.csv"))["path"])
+        assert source.startswith("rows = p.file(")
+        for cell in (first, f"rows = {line}", *more[:2]):
+            kernel.run(cell)
+        assert [step["rows"] for step in kernel.run(more[2]).steps][-1] == 1
+
+
+def test_a_folder_is_told_that_it_is_one(jobs, rates, raw):
+    raw("days.csv/one.csv", CSV)
+    for name in ("2026", "days.csv"):
+        error = refused(new(jobs, scope="raw", file=name), "INVALID_PARAMS")
+        assert error.message == "it is a folder" and "a file in it" in error.hint
 
 
 def test_everything_that_is_wrong_is_told_at_once(jobs, orders):
@@ -326,6 +469,45 @@ def test_a_name_that_a_pipeline_has_or_a_notebook_is_taken(jobs, orders):
     assert (problem["code"], problem["use"]) == ("PIPELINE_EXISTS", ["orders_month_3"])
 
 
+@pytest.mark.parametrize(
+    "name", ["daily", "orders", "eu", "y", "daily_orders", "orders-eu", "orders.ipynb", "2026"]
+)
+def test_a_name_that_is_a_part_of_a_notebook_s_is_free(jobs, orders, name):
+    """At its start, in its middle or at its end; and with other marks it is another name."""
+    ones = ["daily_orders_eu.ipynb", "daily.orders-eu.IPYNB", "ördérs.ipynb", "orders [2026].ipynb"]
+    there(jobs, *ones)
+    assert look(jobs, name=name)["problems"] == []
+    assert ok(new(jobs, name=name, **QUERY))["notebook"] == f"{name}.ipynb"
+    assert {(folder() / one).read_text(encoding="utf-8") for one in ones} == {"mine"}
+
+
+@pytest.mark.parametrize("name", ["orders_[0-9]", "orders*", "orders?1", "*"])
+def test_a_mark_of_a_pattern_in_a_name_is_that_mark(jobs, orders, name):
+    there(jobs, "orders_1.ipynb")
+    assert refused(new(jobs, name=name, **QUERY), "INVALID_NAME").param == "name"
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_a_folder_that_has_the_notebook_s_name_is_nothing_to_open(jobs, orders, known):
+    if known:
+        there(jobs)
+    (folder() / "orders_month.ipynb").mkdir(parents=True)
+    error = refused(new(jobs, **QUERY), "FILE_EXISTS")
+    assert error.param == "name" and "notebook open" not in error.hint
+    assert "`orders_month_2`" in error.hint
+
+
+@pytest.mark.parametrize(("last", "use"), [(12, ["orders_13"]), (250, ["orders_251"]), (1300, [])])
+def test_the_name_that_is_offered_is_free(jobs, orders, last, use):
+    """However many notebooks begin with it. A thousand names are looked at, and none is offered
+    that was not."""
+    names = [f"{'Orders' if n % 3 else 'orders'}_{n}.ipynb" for n in range(1, last + 1)]
+    there(jobs, "orders.ipynb", *names)
+    (problem,) = look(jobs, name="orders")["problems"]
+    assert (problem["code"], problem["use"]) == ("FILE_EXISTS", use)
+    assert ("such as `" in problem["hint"]) is bool(use)
+
+
 def test_of_two_at_one_moment_the_second_is_refused(jobs, orders, monkeypatch):
     from toft.notebook.handlers import Write
 
@@ -336,7 +518,9 @@ def test_of_two_at_one_moment_the_second_is_refused(jobs, orders, monkeypatch):
         path.write_text("mine", encoding="utf-8")
 
     act_before(monkeypatch, Write, "on_handle", another)
-    assert refused(new(jobs, **QUERY), "FILE_EXISTS").param == "name"
+    error = refused(new(jobs, **QUERY), "FILE_EXISTS")
+    assert error.param == "name" and "--if-exists" not in error.hint
+    assert "notebook open orders_month.ipynb" in error.hint and "`orders_month_2`" in error.hint
     assert path.read_text(encoding="utf-8") == "mine" and notebooks() == [path.name]
 
 
@@ -351,6 +535,28 @@ def test_a_lake_that_may_not_hold_it_is_refused_as_the_dry_run_would(jobs, order
     report = ok(new(jobs, table="hr.pay", query="all_orders", profile="pay"))
     dry = [kernel.run(cell) for cell in code(report["path"])][-2]
     assert dry.dry_run
+
+
+def test_a_file_s_scope_has_a_level_as_a_profile_has(jobs):
+    ok(jobs.dispatch("storage.create", scope="pay", classification="confidential"))
+    (files() / "pay").mkdir(exist_ok=True)
+    (files() / "pay/a.csv").write_text(CSV, encoding="utf-8")
+    pay = {"scope": "pay", "file": "a.csv"}
+    error = refused(new(jobs, **pay), "CLASSIFICATION_BLOCKED")
+    assert error.param == "table" and "A lake that holds it: hr." in error.hint
+    assert look(jobs, name="pay_month", **pay)["follows"] == "hr.pay_month"
+    ok(new(jobs, table="hr.pay", **pay))
+
+
+def test_who_only_reads_the_table_is_none_that_writes_it(jobs, orders):
+    kernel = Kernel(jobs)
+    for cell in [*code(ok(new(jobs, **QUERY))["path"]), "p.run()"]:
+        kernel.run(cell)
+    pl = jobs.pipeline
+    pl.Pipeline("reads").lake("sales.orders_month").write("sales.other").save()
+    pl.Pipeline("both").lake("sales.other").write("sales.orders_month").save()
+    known = look(jobs, table="sales.orders_month")
+    assert sorted(known["written_by"]) == ["both", "orders_month"]
 
 
 def test_nothing_of_personal_s_goes_into_a_tenant_s(jobs, orders, raw):

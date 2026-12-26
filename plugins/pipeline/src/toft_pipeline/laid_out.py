@@ -8,16 +8,20 @@ into the text as code, so no quote or mark in it means anything there."""
 
 from __future__ import annotations
 
+import keyword
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from toft_pipeline.dates import path_as_letters
+
 PRODUCTION = "prod"  # the environment a person is told of before anything reads it
+_A_PERMISSION = "allow_classification"  # of `Pipeline.run`, beside the values
 STEPS = """\
 rows = rows.trim()
 # rows = rows.filter("amount > 0")
-# rows = rows.map({"day": "cast(order_date as date)"})"""
+# rows = rows.map({"day": "cast(order_date, 'date')"})"""
 RULES = 'rows = rows.check([{"type": "row_count", "min": 1, "level": "warn"}])'
 
 
@@ -58,7 +62,7 @@ class FileSource:
         return f"the file {as_code(self.file)} of the scope {as_code(self.scope)}"
 
     def code(self) -> str:
-        return f"rows = p.file({literal(self.scope)}, {literal(self.file)})"
+        return f"rows = p.file({literal(self.scope)}, {literal(path_as_letters(self.file))})"
 
 
 type Source = QuerySource | FileSource
@@ -103,8 +107,11 @@ def cells(name: str, source: Source, table: str, *, there: bool) -> list[Mapping
             "## 4. Keep it",
             "Run this cell when the dry run looks right. It saves the pipeline, or a new revision "
             "of it, and runs nothing. "
-            f"{_starts_it(source.binds)} starts it, and so does the Pipelines screen: that writes "
-            f"to {as_code(table)}.",
+            f"{_starts_it(name, source.binds)} starts it, and so does the Pipelines screen: that "
+            f"writes to {as_code(table)}.",
+            f"If a pipeline called {as_code(name)} was saved after this notebook was made, this "
+            "cell adds a revision to that one. "
+            f"{as_code(f'toft.pipeline.show(name={literal(name)})')} shows its revisions.",
         ),
         _code("p.save()"),
     ]  # fmt: skip
@@ -146,9 +153,16 @@ def _of_table(table: str, there: bool) -> str:
     return f"{as_code(table)} is new: the first run makes it, with the columns of the rows."
 
 
-def _starts_it(binds: Sequence[str]) -> str:
-    given = ", ".join(f"{one}=..." for one in binds if one.isidentifier())
-    return f"`p.run({given})`"
+def _starts_it(name: str, binds: Sequence[str]) -> str:
+    """The real run, with a place for each value. One that is called as a word of Python's own
+    (`from`) or as the permission `run` takes can't be named as the others are."""
+    if _A_PERMISSION in binds:
+        values = "{" + ", ".join(f"{literal(one)}: ..." for one in binds) + "}"
+        return as_code(f"toft.pipeline.run(name={literal(name)}, vars={values})")
+    plain = [f"{one}=..." for one in binds if not keyword.iskeyword(one)]
+    words = [f"{literal(one)}: ..." for one in binds if keyword.iskeyword(one)]
+    given = [*plain, *(["**{" + ", ".join(words) + "}"] if words else [])]
+    return as_code(f"p.run({', '.join(given)})")
 
 
 def _text(*paragraphs: str) -> dict[str, str]:

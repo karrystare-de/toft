@@ -17,12 +17,13 @@ import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, fields
+from functools import cache
 from typing import Any
 
-from toft.contracts import Issue, Status
+from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.classification import LEVELS, Classification, check_classification, strictest
 from toft.core.errors import ErrorCategory, HandlerError, about, close_names
-from toft.core.names import free_names, slug, validate_segment
+from toft.core.names import free_names, same_name_key, slug, validate_segment
 from toft.core.params import Params
 from toft.core.personal import LevelName, from_tenant, personal_part
 from toft.core.sql_text import refuse_other_platform
@@ -40,6 +41,9 @@ SUFFIX = ".ipynb"
 _LEVEL = "classification"
 LONGEST = 100  # of a pipeline's name, and of a table's
 NEAR = 4  # names offered for one that is not there
+LISTED = 1000  # notebooks looked at in one go: the most `storage.browse` gives
+# what a file is called that is read by its name alone. XML is, but for its records
+ENDINGS = (".csv", ".json", ".jsonl", ".ndjson", ".parquet", ".xlsx", ".xlsm")
 _FROM_QUERY, _FROM_FILE = ("query", "profile"), ("scope", "file")
 _NEEDS = {
     "name": "a name",
@@ -191,33 +195,58 @@ class _Look:
         named = LevelName(name)
         if saved.named.active(named) is not None:
             raise _Instead(exists(named), self._free(name, saved))
-        if there := self._notebooks(f"{name}{SUFFIX}"):
-            free = self._free(name, saved)
-            error = HandlerError(
+        if (there := self._there(name)) is not None:
+            raise self.taken(name, there)
+
+    def taken(self, name: str, there: Mapping[str, Any] | None = None) -> _Instead:
+        """The refusal of `name`, which the entry `there` of the notebooks has: looked for now,
+        when it is not given."""
+        there = there or self._there(name) or {"name": f"{name}{SUFFIX}", "kind": None}
+        free = self._free(name, SavedPipelines(self.context))
+        other = f"ake another name{f', such as `{free[0]}`' if free else ''}."
+        opens = _opens(self.context, there["name"]) if there["kind"] == "file" else None
+        return _Instead(
+            HandlerError(
                 ErrorCategory.CONFLICT,
                 "FILE_EXISTS",
-                f"{NOTEBOOKS}/{there[0]} is there already",
-                f"Open that one: {_opens(self.context, there[0])}. Or take another name"
-                f"{f', such as `{free[0]}`' if free else ''}.",
-            )
-            raise _Instead(error, free)
+                f"{NOTEBOOKS}/{there['name']} is there already",
+                f"Open that one: {opens}. Or t{other}" if opens else f"T{other}",
+            ),
+            free,
+        )
 
-    def _notebooks(self, name: str) -> list[str]:
-        """The notebooks whose name is `name`, a glob, in any case of its letters: a file system
-        may hold two of them as one, and so do the artifacts."""
-        found = self.context.read("storage.browse", check=False, scope=NOTEBOOKS, name=name)
+    def _there(self, name: str) -> Mapping[str, Any] | None:
+        """What has the name of the notebook `name`, in any case of its letters: a file system may
+        hold two of them as one, and so do the artifacts."""
+        found = self._listed(name).get("entries", ())
+        wanted = same_name_key(f"{name}{SUFFIX}")
+        return next((one for one in found if same_name_key(one["name"]) == wanted), None)
+
+    def _listed(self, names: str) -> Mapping[str, Any]:
+        """The notebooks that `names`, a pattern, matches. `storage.browse` takes a text without a
+        mark of a pattern for a part of a name, so the ending is written as one; and it leaves out
+        what marks a letter has."""
+        found = self.context.read(
+            "storage.browse", check=False, scope=NOTEBOOKS, name=f"{names}[.]ipynb", limit=LISTED
+        )
         if not found.ok and found.errors[0].code != "SCOPE_NOT_FOUND":  # the first makes it
             raise found.errors[0].to_error()
-        return [one["name"] for one in found.report.get("entries", ())]
+        return found.report
 
     def _free(self, name: str, saved: SavedPipelines) -> list[str]:
-        """A name like `name` that neither a pipeline nor a notebook has."""
+        """A name like `name` that neither a pipeline nor a notebook has, or none."""
         pipelines = {one.name.name for one in saved.named.every(personal=False)[0]}
-        there = self._notebooks(f"{name[: LONGEST - 4]}*{SUFFIX}")
-        notebooks = {one.casefold() for one in there}
+
+        @cache
+        def notebooks(begins: str, digits: int) -> frozenset[str] | None:
+            listed = self._listed(begins + "[0-9]" * digits)
+            names = frozenset(same_name_key(one["name"]) for one in listed.get("entries", ()))
+            return None if listed.get("more") else names
 
         def taken(one: str) -> bool:
-            return one in pipelines or f"{one}{SUFFIX}" in notebooks
+            number = one.rpartition("_")[2]
+            there = notebooks(one.removesuffix(number), len(number))
+            return one in pipelines or there is None or same_name_key(f"{one}{SUFFIX}") in there
 
         return free_names(name, taken, 1, between="_", longest=LONGEST)
 
@@ -289,15 +318,17 @@ class _Look:
 
     def _size(self, scope: str, file: str) -> int:
         """The size of a file that a pipeline reads by its path alone."""
-        args = FileArgs(scope=scope, path=file)
         name = file.rpartition("/")[2]
+        kind = format_of(name)
+        # one of no known kind may be there or be a folder: that is told first
+        args = FileArgs(scope=scope, path=file, format=None if kind else "csv")
         if is_pattern(name):
             raise bad_args(
                 "it is a pattern, or a file whose name reads as one: `*`, `?` and `[` stand for "
                 "other characters",
                 f"Name one file. The notebook takes a pattern: p.file({scope!r}, '2026/*.csv').",
             )
-        if format_of(name) == "xml":
+        if kind == "xml":
             raise bad_args(
                 "an XML file is read by the elements that are its rows, and none is asked for here",
                 "Make the notebook with another file, and name the elements in it: "
@@ -311,6 +342,8 @@ class _Look:
             raise _Instead(error, near)
         if held.report["kind"] != "file":
             raise bad_args("it is a folder", "Name a file in it: 2026/rates.csv.")
+        if kind is None:
+            raise HandlerError(ErrorCategory.INVALID_INPUT, "FORMAT_REQUIRED", *_NO_KIND)
         return held.report["held"][""][1]
 
     def _files_near(self, scope: str, file: str) -> list[str]:
@@ -391,6 +424,12 @@ _ONE_SOURCE = (
     "a pipeline that begins here reads one source, and this is a second one",
     "Give a query and a profile, or a scope and a file. The notebook takes more sources.",
 )
+_NO_KIND = (
+    "its name does not say what kind of file it is",
+    f"Here goes a file that ends in {', '.join(ENDINGS[:-1])} or {ENDINGS[-1]}. For this one, make "
+    "the notebook with such a file and change the line in it, which can say the kind: "
+    "p.file(SCOPE, FILE, format='csv', csv={'delimiter': '\\t'}).",
+)
 _THEIRS = (
     "a tenant's pipelines read only its own files, and that scope is personal's",
     "Copy the file into a scope of this tenant's first, and name it there.",
@@ -450,8 +489,8 @@ class New(Handler):
             )
         known, source = look.known, look.known.source
         laid_out = cells(p.name, source, p.table, there=bool(known.there))
-        with about("name"):  # another call may have made it since the look
-            made = self.context.dispatch("notebook.write", path=f"{p.name}{SUFFIX}", cells=laid_out)
+        with about("name"):
+            made = self._written(look, laid_out)
         notebook = made.report["notebook"]
         return Outcome(
             report={
@@ -465,6 +504,15 @@ class New(Handler):
             warnings=made.warnings,
             artifacts=made.artifacts,
         )
+
+    def _written(self, look: _Look, cells: Sequence[Mapping[str, str]]) -> ExecutionResult:
+        name = look.p.name
+        try:
+            return self.context.dispatch("notebook.write", path=f"{name}{SUFFIX}", cells=cells)
+        except HandlerError as error:
+            if error.code != "FILE_EXISTS":
+                raise
+        raise look.taken(name).error  # another call made it since the look
 
 
 class NewLook(Handler):

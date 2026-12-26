@@ -680,16 +680,23 @@ nothing and reads no row.
   profile's (`ENGINE_MISMATCH`), and a lake that may not hold what the source gives
   (`CLASSIFICATION_BLOCKED`), which the dry run would refuse. A level without a lake is told how to
   make one (`LAKE_NOT_FOUND`).
-- **The name** is a pipeline's and a file's, so it is none that Windows keeps for itself (`con`).
+- **The name** is a pipeline's and a file's, so it is none that Windows keeps for itself (`con`). It
+  is taken when a pipeline or a notebook has that very name, in any case of its letters, and never
+  when it is a part of another's: `orders` is free beside `daily_orders.ipynb`. A refusal offers one
+  that is free, `orders_2`, and none when 1,000 of them are taken.
 - **The table** may be there: the notebook adds rows to it, `mode="append"`. The first run makes one
   that is not.
 - **A profile of an environment** opens a session of that environment: `toft.init(environment=
   "prod")`. For `prod` the notebook's first text says that its dry run reads production.
 - **A query that asks for values** gets `None` for each, in the source's cell and the dry run's, so
-  the cells run and find no rows until you give them.
+  the cells run and find no rows until you give them. For the real run the text has a place for each,
+  `p.run(region=...)`; a value called as a word of Python's own goes in as `p.run(**{"from": ...})`.
 - **The rule** warns when there are no rows, and stops nothing until you take its level out.
-- **A file** is read by its name alone: CSV, Excel, JSON, JSON Lines or Parquet. A pattern, or an XML
-  file, which is read by the elements that are its rows, goes into a notebook by hand.
+- **A file** is read by its name alone: CSV, Excel, JSON, JSON Lines or Parquet. One whose name does
+  not say its kind (`rates.tsv`), a pattern, or an XML file, which is read by the elements that are
+  its rows, goes into a notebook by hand; the refusal names the line.
+- **`p.save()` saves under the name.** When somebody saved a pipeline of that name after the notebook
+  was made, the cell adds a revision to that one, and the text above it says so.
 - **Personal's** queries, profiles, scopes and lakes are refused in a tenant (`PERSONAL_NOT_COPIED`):
   take a copy first.
 - **Without JupyterLab** the notebook is made all the same, with a `NOT_INSTALLED` warning. VS Code
