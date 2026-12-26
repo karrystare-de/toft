@@ -183,6 +183,62 @@ def test_a_changed_day_after_an_earlier_end_is_told_of_too(s, weekly):
     assert len(changed["stays"]) == 1
 
 
+@pytest.mark.parametrize(
+    ("series", "own", "to", "stays"),
+    [
+        ("meeting", {"at": "10:00"}, {"kind": "deadline"}, "meeting 10:00-10:45"),
+        ("meeting", {"kind": "time_block"}, {"kind": "deadline"}, "time_block 14:30-15:15"),
+        ("meeting", {"kind": "time_block"}, {"kind": "deadline", "at": "9:00"},
+         "time_block 14:30-15:15"),
+        ("meeting", {"kind": "deadline"}, {"kind": "deadline"}, "deadline 14:30-None"),
+        ("meeting", {"title": "Alone"}, {"kind": "deadline"}, "deadline 14:30-None"),
+        ("meeting", {"at": "10:00"}, {"kind": "time_block"}, "time_block 10:00-10:45"),
+        ("deadline", {"at": "10:00"}, {"kind": "meeting"}, "deadline 10:00-None"),
+        ("deadline", {"kind": "meeting", "length": "2 h"}, {"kind": "meeting"},
+         "meeting 14:30-16:30"),
+    ],
+)  # fmt: skip
+def test_a_changed_day_stays_what_it_is_when_its_series_becomes_a_deadline_or_none(
+    s, series, own, to, stays
+):
+    """A deadline has no length, and all else has one: a day that kept its time and not its kind
+    was neither, and the next change of its title gave it another time."""
+
+    def on_24() -> str:
+        (one,) = (one for one in listed(s, "month") if one["day"] == "2026-12-24")
+        return f"{one['kind']} {one['at']}-{one['until']}"
+
+    id_ = new(s, day="3 Dec", kind=series, at="14:30", repeat="weekly",
+              length=None if series == "deadline" else "45 min")  # fmt: skip
+    update(s, id_, on="24 Dec", **own)
+    before = on_24()
+    changed = update(s, id_, every=True, **to)
+    assert on_24() == stays
+    assert update(s, id_, on="24 Dec", title="Another")["changed"] and on_24() == stays
+    undo(s, {"undo": s.dispatch("schedule.undoable").report["changes"][0]["run_id"]})
+    undo(s, changed)
+    assert on_24() == before
+
+
+@pytest.mark.parametrize(
+    ("series", "own", "stays"),
+    [("deadline", "meeting", "meeting None"), ("meeting", "deadline", "deadline None"),
+     ("deadline", None, "deadline 09:00"), ("meeting", "time_block", "time_block 09:00")],
+)  # fmt: skip
+def test_a_whole_day_of_another_kind_stays_one_when_its_series_gets_a_time(s, series, own, stays):
+    """The series' new time has a length, or none, and that does not go with the day's own kind."""
+    id_ = new(s, day="3 Dec", kind=series, all_day=True, repeat="weekly")
+    update(s, id_, on="24 Dec", **({"title": "Alone"} if own is None else {"kind": own}))
+    before = listed(s, "month")
+    changed = update(s, id_, every=True, all_day=False, at="9:00")
+    (one,) = (one for one in listed(s, "month") if one["day"] == "2026-12-24")
+    assert f"{one['kind']} {one['at']}" == stays
+    assert (one["minutes"] or 0) == (60 if stays == "time_block 09:00" else 0)
+    assert len(changed["stays"]) == stays.endswith("None")
+    undo(s, changed)
+    assert listed(s, "month") == before
+
+
 @pytest.mark.parametrize("own", [{"title": "The big one"}, {"kind": "deadline"}, {"at": "10:00"}])
 def test_a_changed_day_that_its_series_no_longer_reaches_is_not_lost(s, weekly, own):
     """Whatever it has of its own: its time may be the series', which has ended before it, or
@@ -280,6 +336,28 @@ def test_two_on_one_day_are_told_apart(s):
                     "ENTRY_AMBIGUOUS")  # fmt: skip
     assert "--on 2026-12-23T09:30 or --on 2026-12-22T09:30" in error.hint
     assert update(s, id_, on="2026-12-22T09:30", at="17:00")["when"] == "Wed 23 Dec 17:00-17:45"
+
+
+def test_two_whole_days_on_one_day_are_told_apart(s):
+    """A whole day has no time that says which one is meant: its date in the series is its name."""
+    id_ = new(s, "Leave", "21 Dec", all_day=True, repeat="daily")
+    update(s, id_, on="23 Dec", day="22 Dec", title="Moved here")
+    error = refused(s.dispatch("schedule.update", entry=id_, on="22 Dec", title="Which?"),
+                    "ENTRY_AMBIGUOUS")  # fmt: skip
+    assert "--on 2026-12-22 or --on 2026-12-23" in error.hint
+
+    def on_22() -> list[str]:
+        return sorted(one["title"] for one in listed(s) if one["day"] == "2026-12-22")
+
+    update(s, id_, on="2026-12-22", title="Its own")
+    assert on_22() == ["Its own", "Moved here"]
+    update(s, id_, on="2026-12-23", title="Moved")
+    assert on_22() == ["Its own", "Moved"]
+    remove(s, id_, on="2026-12-22")
+    assert on_22() == ["Moved"]
+    # the date of the one that is gone is never taken for the other's
+    error = refused(s.dispatch("schedule.remove", entry=id_, on="2026-12-22"), "NOT_ON_THAT_DAY")
+    assert "--on 2026-12-23" in error.hint and "put-back" in error.hint
 
 
 def test_a_day_by_the_time_its_series_had_before_is_refused(s, weekly):

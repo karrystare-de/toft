@@ -163,10 +163,13 @@ def found_on(entry: Entry, on: str, here: ZoneInfo, today: date) -> Occurrence:
         if text not in changed:
             raise _no_exact_day()
     day = parse_day(text, "on", today)
-    begins = [o for o in occurrences(row, entry.days, day, day, here) if o.span.first == day]
+    begins = _begin_on(entry, day, here)
     if len(begins) == 1:
         return begins[0]
     if begins:
+        # a whole day's exact name is its date alone
+        if named := next((one for one in begins if one.ref == text), None):
+            return named
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "ENTRY_AMBIGUOUS",
@@ -175,6 +178,11 @@ def found_on(entry: Entry, on: str, here: ZoneInfo, today: date) -> Occurrence:
             + " or ".join(f"--on {one.ref}" for one in begins),
         )
     raise _not_on(entry, day, here, today)
+
+
+def _begin_on(entry: Entry, day: date, here: ZoneInfo) -> list[Occurrence]:
+    found = occurrences(entry.whole, entry.days, day, day, here)
+    return [one for one in found if one.span.first == day]
 
 
 def exact_day(text: str) -> date | None:
@@ -203,6 +211,8 @@ def _not_on(entry: Entry, day: date, here: ZoneInfo, today: date) -> HandlerErro
     went = by_day.get(day)
     if went is not None and went.gone:
         hint = f"That day was removed. Bring it back: toft schedule put-back {entry.ref} {day}"
+        if there := _begin_on(entry, day, here):
+            hint += f". Another day of it was moved there: --on {there[0].ref}"
     elif went is not None:
         now = occurrence(row, date.fromisoformat(went.day), here, went)
         hint = f"That day's is on {when_said(now.span, today)} now: --on {now.span.first}"
@@ -427,10 +437,11 @@ def every_one(
     row = entry.whole
     kind = p.kind or row.kind
     base = row.time.on(found.key)
-    to = time_of(p, kind, base, here, today)
-    after = Moved(replace(row.time, length=to.length), rule_of_row(row), entry.days)
+    to, days = time_of(p, kind, base, here, today), entry.days
+    days = tuple(as_it_was(day, row, kind, to) for day in days)
+    after = Moved(replace(row.time, length=to.length), rule_of_row(row), days)
     if to != base:
-        after = moved(row, entry.days, found.key, to)
+        after = moved(row, days, found.key, to)
     first, rule = after.first, after.rule
     if p.repeat is not None:
         with about("repeat"):
@@ -451,6 +462,26 @@ def every_one(
     shift = to.day - found.key
     shown = first.day if p.repeat is not None else found.key + shift
     return Change(columns, after.days, shown, after.goes)
+
+
+def as_it_was(day: DayRow, row: EntryRow, kind: str, to: Time) -> DayRow:
+    """A changed day of the series `row`, which gets this kind and time: one with a time or a kind
+    of its own keeps both where its length would not go with its kind else. A deadline has none,
+    and all else has one: that is so when the series becomes a deadline, or none any more, and
+    when whole days, which any kind may have, get a time."""
+    if day.gone or day.kind is None and day.time is None:
+        return day
+    its = day.kind or row.kind
+    timed_now = row.time.all_day and not to.all_day
+    if _alike(kind, row.kind) and (_alike(its, kind) or not timed_now):
+        return day
+    time = day.time or row.time.on(date.fromisoformat(day.day))
+    return replace(day, kind=None if its == kind else its, **timed(time))
+
+
+def _alike(one: str, other: str) -> bool:
+    """Whether both are deadlines, or neither is."""
+    return (one == "deadline") == (other == "deadline")
 
 
 def moves_of(notes: Iterable[NotesRow], goes: Moves) -> dict[str, list[str]]:

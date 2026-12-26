@@ -235,6 +235,27 @@ address for good, stop the console and delete `console.json`.
   takes it out, and neither changes the thing itself. **Edit** (`Alt`+`E`) sends only what you changed;
   a day that you empty is none. `Del` archives it, and `Alt`+`W` brings it back. On a task's page and an
   artifact's, **Put it in one…** (`Alt`+`N`) puts the thing in one, in place of the one it was in.
+- **Schedule** (screen 7, `G` then `C`) shows a week or a month (`Alt`+`B`): meetings, deadlines and time
+  blocks, the tasks that are due, and personal's entries, which can only be read in a tenant.
+  - *The line at the top* says what is on now and what comes next, with **Join** (`Alt`+`C`) and
+    **Notes** (`Alt`+`E`): that day's meeting notes, which are made when there are none. In the week
+    these two are of the entry that has the focus. Join shows the address before you open it, and only
+    your press opens it.
+  - *Press an empty hour,* or **New entry…** (`Alt`+`N`), for a new one; press an entry to change it. The form
+    says below the fields what it read (`Fri 25 Dec 14:30-15:30`), what else is on then, and the next
+    days of one that repeats. What you type is kept, as everywhere.
+  - *To move an entry,* drag it, or press `Space` on it, then the arrows: a quarter of an hour, or a day.
+    `Shift` with them makes it longer or shorter, `Space` or `Enter` sets it down, `Esc` puts it back.
+  - *One that repeats* asks whether you mean that day alone (`Enter`) or **Every one** (`Alt`+`Y`). A day that
+    was changed by itself stays when the others change, and the answer names it. The form lists them
+    under *Days of their own*, each with **Make it like the others**.
+  - *Times are this computer's.* An entry of another time zone says which, and one that lasts through a
+    change of the clocks says so in its box.
+  - *Beside this week and the next ones* stand your **free hours**, each one press from a time block, and what is
+    **due with no time set aside**, with **Find an hour**.
+  - **Import .ics…** (`Alt`+`S`) takes an `.ics` file, picked, dropped or by its path. It shows first
+    what it would add, what is here already and what it leaves out, and why. Nothing here is changed by it, and
+    toft keeps no tie to the calendar.
 - **Tabs, and two pages side by side.** `Alt`+`A` opens the page in a new tab, `Alt`+`J` beside
   itself, and `Alt`+`V` goes to the other side. Each side has its own back, and the keys work on
   the side you are in. The tabs of a level show in that level only. They are in the page's memory:
@@ -892,7 +913,7 @@ address for good, stop the console and delete `console.json`.
     **Undoing…**; a press meanwhile waits its turn. It also waits for what a page is still saving, but
     not for a file that is being sent nor for a call that a form started and that still runs.
   - *After the console was started again* it still undoes what toft itself keeps: changes of artifacts,
-    tasks, initiatives and designs, a project started from a design, a daily log's carried lines, promote
+    tasks, initiatives, designs and the schedule, a project started from a design, a daily log's carried lines, promote
     words, and what went to the trash.
     The others (a document's title or place, a query's name or text, a saved view, a note, a contract, a preset,
     a tenant that was archived or got another colour, a backup) it names, and says that they can't be undone.
@@ -1331,6 +1352,13 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/initiatives/names` | `work.initiative_names`: the level's, and personal's beside them, to pick one |
 | `GET …/initiatives/ID`, `…/initiatives/of/ID` | `work.initiative_show`; `work.initiatives_of` a task, an artifact or a run |
 | `POST …/initiatives/ID/status`, `…/link`, `…/unlink` | `work.initiative_set_status`, `work.initiative_link` (`instead`: out of the others), `work.initiative_unlink` |
+| `GET …/schedule` | `schedule.list`: the entries of the days `when` names, personal's beside them, the tasks due then and the clock changes |
+| `GET …/schedule/counts` | `schedule.list` of this week, for Global: only how many |
+| `GET …/schedule/plan`, `…/schedule/free` | `schedule.free` and `schedule.unplanned`; `schedule.free` alone |
+| `GET …/schedule/ID` | `schedule.show`; `on`: one day of it. Personal's is `personal:ID` |
+| `POST …/schedule/read` | `schedule.read`: when it is, by what is typed in the form so far. No run |
+| `POST …/schedule/create`, `…/schedule/ID/WHAT` | `schedule.create`; `update` and `remove` (`on` or `every`, and `seen`), `put-back`, `notes`: the operation of `schedule` |
+| `POST …/schedule/import`, `…/schedule/sent` | `schedule.import`, of a path that was typed; `schedule.import_sent`, of the file the request brings, which toft doesn't keep; each with its dry run |
 | `GET …/documents`, `…/documents/words` | `docs.list`; `docs.kinds` and `docs.settings` |
 | `GET …/documents/ID` | `docs.show`; with `unless_edit=N`, no text while it is still that one |
 | `GET …/documents/ID/versions`, `…/diff` | `docs.versions`, `docs.diff` |

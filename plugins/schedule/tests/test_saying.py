@@ -36,6 +36,14 @@ def test_what_is_wrong_is_said_of_its_param_with_how_to_write_it(s, given, param
     assert wrong["param"] == param and wrong["message"] and wrong["hint"]
 
 
+def test_what_comes_next_is_not_the_one_that_is_typed(s):
+    """Also where it lasts into the next day, or into the next one of its series."""
+    said = read(s, day="24 Dec", at="22:00", length="26 h", repeat="weekly")
+    assert said["coming"] == ["2026-12-31", "2027-01-07", "2027-01-14"]
+    said = read(s, day="24 Dec", all_day=True, length="3 days", repeat="daily")
+    assert said["coming"] == ["2026-12-25", "2026-12-26", "2026-12-27"]
+
+
 def test_a_rule_is_said_with_the_days_it_falls_on_next(s):
     said = read(s, day="24 Dec", at="10:00", repeat="weekly")
     assert (said["repeat"], said["repeats"]) == ("FREQ=WEEKLY;BYDAY=TH", "every Thu")

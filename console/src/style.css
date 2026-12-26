@@ -1465,6 +1465,7 @@ aside.sort-card { position: sticky; top: calc(var(--header, 53px) + 12px); width
 .entry-time { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .entry-more { overflow: hidden; font-size: 11px; text-overflow: ellipsis; }
 .timetable-day:not(:last-child) > .is-thin:is(:hover, :focus-within) { min-width: 140px; }
+.entry-last > .grow { flex-basis: 0; } /* so that Save stays beside Close */
 .entry-acts { position: absolute; left: 0; top: calc(100% - 3px); display: flex; gap: 10px; padding: 2px 8px; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--white); box-shadow: 0 4px 12px rgb(0 0 0 / .12); font-size: 11.5px; opacity: 0; pointer-events: none; }
 .entry-box:is(:hover, :focus-within) .entry-acts { opacity: 1; pointer-events: auto; }
 .has-room:not(:focus-within) > .entry-acts { left: 8px; top: auto; bottom: 2px; padding: 0; border: 0; background: none; box-shadow: none; opacity: 1; pointer-events: auto; }

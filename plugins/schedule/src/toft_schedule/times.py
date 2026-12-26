@@ -194,8 +194,9 @@ class Time:
             )  # fmt: skip
         wall = datetime.fromisoformat(self.start).replace(tzinfo=zone_of(self.zone))
         early, late = (_offset(wall.replace(fold=fold)) for fold in (0, 1))
-        # in the hour that is missing, what the clock was before it puts the time after it
-        moment = wall.replace(fold=self.fold if early > late else 0).astimezone(UTC)
+        # in the hour that is missing, what the clock was before it puts the time after it (fold 0:
+        # only one of an hour that comes twice has a 1)
+        moment = wall.replace(fold=self.fold).astimezone(UTC)
         start = moment.astimezone(here)
         end = (moment + timedelta(minutes=self.length)).astimezone(here)
         last = end - timedelta(microseconds=1) if self.length else end

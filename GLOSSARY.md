@@ -286,6 +286,15 @@ _Avoid_: autosave, temporary copy, unsaved changes
 The calendar of meetings, deadlines, time blocks and task due dates. It never runs anything.
 _Avoid_: scheduler, cron, job
 
+**Entry**:
+A meeting, a deadline or a time block in the schedule. A task's due date shows there and is no entry.
+_Avoid_: event (what a calendar file holds), appointment
+
+**Series**:
+An entry that repeats. One day of it can be changed or removed by itself, and stays so when the
+others change.
+_Avoid_: recurring event, instance
+
 ### Safety
 
 **Backup**:

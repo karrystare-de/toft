@@ -36,6 +36,7 @@ import { aboutOf, type Fields, fieldsOf, paramsOf, textsOf, typedDay, whenOf, wi
 import { fixedAt, MEANS, NAMES } from './schedule'
 import { type Changed, KINDS, type Reading, type Whole } from './shapes'
 import WhichOnes from './WhichOnes.vue'
+import { askWhole, isSameDay } from './whole'
 
 const props = defineProps<{
   level: string; today: string
@@ -57,7 +58,7 @@ const emit = defineEmits<{ done: []; join: [address: string]; notes: [one: Whole
 const day = ref(props.on ?? null) // of the series, that the form is about
 const found = shallowRef<Whole | null>(null)
 const { failure, now: look } = usePoll<Whole | null>({
-  ask: async (signal) => (props.id ? get<Whole>(inLevel(props.level, 'schedule', props.id), { on: day.value }, signal) : null),
+  ask: async (signal) => (props.id ? askWhole(props.level, props.id, day.value, signal) : null),
   got: (answer) => {
     if (!answer || (found.value && found.value.edit === answer.edit && found.value.on === answer.on && isOpen.value)) return
     // it was changed under the form: what is typed stays, and the rest says what there is
@@ -108,7 +109,7 @@ const typedHere = ref(false) // since it was opened, and not only before
 function show(text: Typing | null): void {
   if (!opened.value) return
   const { on, every } = text?.texts ?? {}
-  if (isSeries.value && typeof on === 'string' && on !== found.value?.on && on !== day.value) return void (day.value = on)
+  if (isSeries.value && typeof on === 'string' && !isSameDay(on, found.value?.on ?? '') && on !== day.value) return void (day.value = on)
   mine = text
   Object.assign(form, text ? withTexts(opened.value, text.texts) : opened.value)
   if (text) chosen.value = every ? 'every' : 'one'
@@ -131,7 +132,7 @@ const inOrder = (texts: Texts) => JSON.stringify(Object.entries(texts).sort(([a]
 const sameTexts = (one: Texts, other: Texts) => inOrder(one) === inOrder(other)
 /** Nothing is asked and nothing can be typed before the server said what there is, and what was typed. */
 const isOpen = computed(() => (isNew || !!found.value) && (!!fixed.value || draft.isKnown))
-const ofOtherDay = computed(() => !!props.on && !!found.value?.on && found.value.on !== props.on)
+const ofOtherDay = computed(() => !!props.on && !!found.value?.on && !isSameDay(found.value.on, props.on))
 /** A new one was typed before, for another time than the one that was picked now. */
 const ofOtherTime = computed(() => isNew && props.timed && !!draft.text && (['day', 'at'] as const).some((name) => props.begins?.[name] !== undefined && draft.text?.texts[name] !== undefined && !typedHere.value && draft.text.texts[name] !== props.begins[name]))
 
@@ -397,7 +398,7 @@ const own = computed(() => found.value?.days ?? [])
       <KeyButton v-if="found && hasNotes" act="intoNotes" :unavailable="found.document ? null : fixed" @press="emit('notes', found)">{{ found.document ? 'Open its notes' : 'Make notes' }}</KeyButton>
     </div>
     <div v-if="isOpen && !fixed" class="muted small"><KeptLine v-if="draft.keeper && draft.text" :state="draft.keeper.state" esc /><template v-else>Esc keeps what you typed, and closes this.</template></div>
-    <div class="row">
+    <div class="row entry-last">
       <KeyButton v-if="found && !fixed" act="remove" look="danger" :unavailable="making" @press="isSeries && found.on ? (removing = true) : take(isSeries ? 'every' : null)">Remove</KeyButton>
       <span class="grow" />
       <KeyButton v-if="draft.text && isOpen && !fixed" act="discard" @press="discard">Discard</KeyButton>

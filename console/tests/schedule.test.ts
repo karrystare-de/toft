@@ -431,6 +431,47 @@ describe('the form of an entry', () => {
     expect(bodies(page, '/update')[1]).toMatchObject({ at: '15:00', seen: 'NEW' })
     expect(page.all('dialog')).toEqual([])
   })
+  describe('of a series that gets another time meanwhile', () => {
+    // a day is named by its date in the series and the time the series has: the server knows the old one no more
+    const as = { at: '15:00', until: '15:45', edit: 'NEW' }
+    let isLater = false
+    const answers: Answers = {
+      ...SCHEDULED, [`POST ${AT}/${REVIEW}/update`]: ({ body }: Asked) => ((body as { seen: string }).seen === 'NEW' ? { ...REAL.schedule.moved, ...undoneBy() } : Response.json(REAL.schedule.refused, { status: 409 })),
+      [AT]: (asked: Asked) => ({ ...daysAsked(asked), entries: week.entries.filter((one) => one.id === REVIEW).map((one) => (isLater ? { ...one, ...as, on: '2026-12-24T15:00' } : one)) }),
+      [`${AT}/${REVIEW}`]: ({ query: { on } }: Asked) => {
+        if (!isLater) return entryOf('day')
+        if (on === '2026-12-24T14:30') return refused(409, 'NOT_ON_THAT_DAY', 'the entry has no such day and time in its series by now', 'Read it again.')
+        return on === '2026-12-24T15:00' ? { ...entryOf('day'), ...as, on } : { ...entryOf('series'), ...as, next: { on: '2026-12-31T15:00', day: '2026-12-31' } }
+      },
+    }
+    const isSavedOfThatDay = async (page: ShownPage) => {
+      expect([field(page, 'What'), field(page, 'At')]).toEqual(['Grants, all of them', '15:00'])
+      expect(page.text).not.toContain('This is what you typed for')
+      await later(500) // no form takes a yes before it could be read
+      await page.press('Ctrl+Enter')
+      expect(bodies(page, '/update').at(-1)).toEqual({ title: 'Grants, all of them', on: '2026-12-24T15:00', seen: 'NEW' })
+    }
+    it('goes on with that day when it is open', async () => {
+      isLater = false
+      const page = await open(ENTRY, answers)
+      await page.fill('What', 'Grants, all of them')
+      isLater = true
+      await page.press('Ctrl+Enter')
+      expect(page.text).toContain('The form shows it as it is now, with what you typed.')
+      await isSavedOfThatDay(page)
+    })
+    it('has what was typed for that day before', async () => {
+      isLater = false
+      const page = await open(ENTRY, answers)
+      await page.fill('What', 'Grants, all of them')
+      await later(2000)
+      await page.press('Escape')
+      isLater = true
+      await later(20_000)
+      await page.click(entry(page, 'Grants review'))
+      await isSavedOfThatDay(page)
+    })
+  })
   it('has the day that the server read, not the word, in what is saved', async () => {
     const page = await open(WEEK, SCHEDULED)
     await page.click(page.button('New entry…'))
