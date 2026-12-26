@@ -126,6 +126,12 @@ describe('a part that has no answer', () => {
     expect(headline(page)).toContain('asking…')
     expect(rows(page, 'Recent failures').length).toBe(3) // it holds up no other
   })
+  it.each(['tasks', 'failures', 'running'])('that is still asked for (%s) is no reason to say that all is well', async (name) => {
+    day = copy(EMPTY)
+    const page = await show({ [`${AT}/today/${name}`]: () => new Promise(() => undefined) })
+    expect(headline(page)).toContain('asking…')
+    expect(headline(page)).not.toContain('nothing')
+  })
   it('says why it can’t be read in its own place, once for one reason', async () => {
     const page = await show({ [`${AT}/today/tasks`]: gone, [`${AT}/today/failures`]: gone })
     expect(card(page, TASKS).querySelectorAll('.error')).toHaveLength(1)
@@ -137,8 +143,10 @@ describe('a part that has no answer', () => {
   })
   it('keeps what it said before, with when that was so', async () => {
     const page = await show()
+    expect(headline(page)).toMatch(/\d tasks? late/)
     page.answers[`${AT}/today/tasks`] = gone
     await later(30_000)
+    expect(headline(page)).not.toMatch(/ late/) // that count is not of now
     expect(rows(page, TASKS)).toHaveLength(4)
     expect(said(page, TASKS)).toContain('As it was at')
     expect(card(page, TASKS).querySelectorAll('.error')).toHaveLength(1)
@@ -374,6 +382,14 @@ describe('what runs', () => {
     expect(page.text).toContain('Cancelled echo.register.')
     expect(said(page, 'Running jobs')).toContain('Nothing is running.')
   })
+  it('goes on in the line of its log that was not ended yet', async () => {
+    const part = { note: null, live: true }
+    const page = await show({
+      [`${AT}/runs/${RUN.run_id}/log`]: ({ query }: Asked) => (query.after ? { ...part, log: '% done\n', start: 2, end: 9, size: 9 } : { ...part, log: '42', start: 0, end: 2, size: 2 }),
+    })
+    await later(2000)
+    expect(page.all('.day-tail')[0]?.textContent).toBe('42% done')
+  })
   it('whose log can’t be read any more says so beside the lines that it has', async () => {
     let broken = false
     const log = { log: 'reading page 1\n', live: true, note: null, start: 0, end: 15, size: 15 }
@@ -453,6 +469,17 @@ describe('what failed', () => {
     nth(page.all('.day-card a')).focus()
     await settled()
     expect(visits()).toEqual([WHOLE.failures.at, '2026-12-22T15:01:00.000+00:00'])
+  })
+  it('is no visit while nobody sees the page, and one as its reader is back', async () => {
+    let hidden = true
+    vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden)
+    const page = await show()
+    expect(posted(page, '/today/visit')).toEqual([])
+    hidden = false
+    day.failures = { ...day.failures, at: '2026-12-22T15:01:00.000+00:00' }
+    document.dispatchEvent(new Event('visibilitychange'))
+    await later(60_000)
+    expect(posted(page, '/today/visit')).toEqual([{ at: '2026-12-22T15:01:00.000+00:00' }])
   })
   it('is no visit when it could not be read', async () => {
     const page = await show({ [`${AT}/today/failures`]: gone })
