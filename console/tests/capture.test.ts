@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { pageIn } from '../src/levels'
 import { notice } from '../src/notices'
-import { takeNote } from '../src/screens/inbox/capturing'
+import { capturing, takeNote } from '../src/screens/inbox/capturing'
 import { beside } from '../src/tabs'
 import { unsavedNow } from '../src/unsaved'
 import { REAL } from './answers'
@@ -149,6 +149,16 @@ describe('the level it goes to', () => {
     await page.press(KEY)
     expect((page.the('input', 'Its name') as HTMLInputElement).value).toBe('rows.csv')
   })
+  it('is the only one that shows what is on its way there', async () => {
+    const slow = slowly()
+    const page = await begin(slow.answers)
+    await type(page, 'Of acme alone')
+    await page.press('Ctrl+Enter')
+    await page.press('Escape')
+    capturing.value = { level: 'borealis' }
+    await settled()
+    expect([box(page).length, going(page), page.all('dialog.capture-box')[0]?.textContent?.includes('Of acme alone')]).toEqual([1, [], false])
+  })
   it('stays when its key is pressed again, with all that is in it', async () => {
     const page = await begin()
     await type(page, 'Of acme')
@@ -227,6 +237,7 @@ describe('what is typed is not lost', () => {
     await page.press('Ctrl+Enter')
     expect([field(page).readOnly, box(page).length]).toEqual([true, 1])
     await page.press('Ctrl+Enter')
+    await page.press('Alt+T') // it is a note by now, and no second text begins here
     answer({ ...REAL.inbox.made.note, ...undoneBy() })
     await settled()
     expect([saved(page).length, box(page).length]).toEqual([1, 0])
@@ -636,6 +647,23 @@ describe('a save that takes long', () => {
     await page.press('Ctrl+Enter')
     await slow.say(0)
     expect([words(page), box(page).length, slow.now()]).toEqual([['One'], 0, 1])
+  })
+  it.each([
+    ['typed over another page', ['run:A', 'run:B'], ['Alt+N', 'Alt+N']], ['to be a task', ['run:A', 'run:A'], ['Alt+N', 'Alt+T']],
+  ])('is not what the same words are that are %s: both are captured', async (_, abouts, kinds) => {
+    const slow = slowly()
+    const page = await show(slow.answers)
+    for (const [n, id] of abouts.entries()) {
+      capturing.value = { level: 'acme', about: { id, what: 'run', name: 'orders' } }
+      await settled()
+      await page.press(kinds[n] ?? '')
+      await type(page, 'Look into this')
+      await page.press('Ctrl+Enter')
+      await page.press('Escape')
+      await later(500)
+    }
+    await slow.say(0)
+    expect(saved(page)).toEqual(abouts.map((about, n) => expect.objectContaining({ about, kind: kinds[n] === 'Alt+T' ? 'task' : 'note' })))
   })
   it('is still that once the console has it as a draft: it is of this page, and of none that is gone', async () => {
     const slow = slowly()

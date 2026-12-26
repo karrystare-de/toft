@@ -285,9 +285,10 @@ describe('what one is called, when it is due and its tags', () => {
     expect(sent(page)).toEqual([{ captures: ['B'], as_: 'task', title: 'Ring Anna fri', due: 'tomorrow', tags: ['dwh', 'exit'] }])
   })
   it('are never those of the one before, while what a title says is asked for', async () => {
-    const page = await one({ ...server([NOTE, capture('C', { name: 'Reply to Bo mon', suggested: 'task', why: 'it begins with something to do' })]), [`POST ${INBOX}/line`]: ({ body }: Asked) => ((body as { text: string }).text === NOTE.name ? LINE : new Promise(() => undefined)) })
+    const page = await one({ ...server([NOTE, capture('C', { name: 'Reply to Bo mon', captured: '2026-12-17T12:00:00.000+00:00', suggested: 'task', why: 'it begins with something to do' })]), [`POST ${INBOX}/line`]: ({ body }: Asked) => ((body as { text: string }).text === NOTE.name ? LINE : new Promise(() => undefined)) })
     await page.press('ArrowDown')
     expect([field(page, 'Title').value, field(page, 'Tags').value, day(page)?.value]).toEqual(['Reply to Bo mon', '', ''])
+    expect(page.of('/inbox/line', 'POST').at(-1)?.body).toEqual({ text: 'Reply to Bo mon', kind: 'task', read_on: '2026-12-17' }) // the Monday that was meant then
   })
   it('a day is typed or taken away, and is of a task alone; no tag is said as that', async () => {
     const page = await one()

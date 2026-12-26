@@ -2,9 +2,10 @@
 
 What was captured is not here: a note is a document, a task is a task and a file is a library
 file, each in its own module's catalog, and `unsorted` is its artifact's. So a level whose inbox
-catalog is gone has lost its undo and nothing else. A change is kept as steps that hold ids alone,
-no word of the owner's. Beside them is what each capture made that a program may send again, by the
-word that program gave it (`once`)."""
+catalog is gone has lost its undo and nothing else. A change is kept as steps of ids, and of the
+title, the kind and the tags that sorting took away; after the hour it goes with the next change.
+Beside them is what each capture made that a program may send again, by the word that program gave
+it (`once`): no word of the owner's."""
 
 from __future__ import annotations
 
