@@ -32,7 +32,7 @@ class Server {
   shown = (): Document => ({
     id: 'D', title: 'Plan', kind: 'note', fields: {}, tags: [], description: null, level: 'tenant', read_only: false,
     status: 'active', restore_by: null, created_at: '', updated_at: '', version: this.draft ? null : this.versions.length,
-    latest: this.versions.length, versions: this.versions.length, draft: this.draft, draft_at: null, edit: this.edit, text: this.text, renamed: this.own.at(-1)?.edit === this.edit && !!this.own.at(-1)?.renamed,
+    latest: this.versions.length, versions: this.versions.length, draft: this.draft, draft_at: null, edit: this.edit, place: null, text: this.text, renamed: this.own.at(-1)?.edit === this.edit && !!this.own.at(-1)?.renamed,
   })
   /** Someone else's text: a notebook's, another page's. */
   elsewhere(text: string, writer: string | null = null) {

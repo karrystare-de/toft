@@ -225,7 +225,8 @@ def test_an_older_level_gets_its_library_and_keeps_all_it_had(s):
         put(later, "paper.pdf", PDF)
         assert ok(later.dispatch("docs.design_show", doc=design)) == was
     after = kept()
-    assert len(after.pop("library_files")) == 1 and after.pop("starts") == []
+    assert len(after.pop("library_files")) == 1
+    assert after.pop("starts") == after.pop("places") == []
     assert after == before
 
 

@@ -128,10 +128,10 @@ export function hearing(): Map<string, string[]> {
     return [file, [...new Set(bare.match(/access-?key|\bon-?key\w*|\w*key(down|up|press|map)\b/gi) ?? [])]]
   }).filter(([, found]) => found.length))
 }
-/** The lines that listen to keys in all of a window or a document, by their file. */
+/** The lines that listen to keys in all of a window or a document, by their file: not to those of a text alone. */
 export const listeners = (): Record<string, string[]> => Object.fromEntries(Object.entries(ALL).map(([path, source]): [string, string[]] => [
   path.replace(/^\.\.\/(src\/)?/, ''),
-  source.split('\n').filter((line) => line.includes('addEventListener(') && /['"]key(down|up|press)['"]/.test(line)).map((line) => line.trim().replace(/ \/\/ .*/, '')),
+  source.split('\n').filter((line) => /(?<!contentDOM\.)addEventListener\(/.test(line) && /['"]key(down|up|press)['"]/.test(line)).map((line) => line.trim().replace(/ \/\/ .*/, '')),
 ]).filter(([file, found]) => found.length && !file.startsWith('public/'))) // JupyterLab’s page is another window
 /** The names of the parts that take keys themselves (`usePartKeys`). */
 export const partsWritten = (): string[] => Object.entries(ALL).filter(([path]) => path !== '../src/keys.ts')
