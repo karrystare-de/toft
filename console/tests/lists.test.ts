@@ -60,6 +60,7 @@ const LISTS: Record<string, List> = {
   'The files of a scope': { at: 'storage/scopes/sales', answers: of('storage/scopes/:scope'), rows: 'table.files tbody tr', filter: 'Filter this folder', rest: '3 of 3 shown' },
   Backups: { at: 'storage/backups', answers: of('storage/backups'), rows: 'table.backups tbody tr', on: 'row', rest: '50 of 60 shown' },
   Presets: { at: 'presets', answers: of('presets'), rows: 'table.presets tbody tr' },
+  Trash: { at: 'storage/trash', answers: of('storage/trash'), rows: 'table.trash-list .trash-entry', filter: 'Filter by name or kind', on: 'row', rest: '60 of 3 shown' },
   Sessions: { at: 'sessions', answers: { [`${AT}/sessions`]: { sessions: ['T', 'U'].map((token) => ({ token, jobs: [], expires_at: null })) } }, rows: 'table.sessions tbody tr', on: 'row' },
   Tenants: { at: 'tenants', answers: of('tenants'), rows: 'table.tenants tbody tr' },
   'What one wrote': { at: 'promote', answers: { [`${AT}/promote`]: REAL.promote.list }, rows: 'table.written tbody tr', filter: 'Find what you wrote', on: 'checkbox' },
@@ -196,11 +197,10 @@ it.each(LONGER)('back in %s has the row again that showed once more were asked f
 }, 20_000) // 205 rows
 
 /** The filters that no row stands under: of a picture, of what opens nothing, and of a sample that holds
- * nothing (its lists are above). The trash is not walked yet: after a Restore the page itself gives the
- * focus to the next Restore button, and with rows that are walked the row would have it. */
-const NO_ROWS = ['graph', 'lakes/:name', 'promote', 'storage/trash']
-/** The tables of a page beside its list, or without one: nobody walks through sizes. And the trash. */
-const NO_LIST = ['storage/usage', 'storage/trash']
+ * nothing (its lists are above). */
+const NO_ROWS = ['graph', 'lakes/:name', 'promote']
+/** The tables of a page beside its list, or without one: nobody walks through sizes. */
+const NO_LIST = ['storage/usage']
 /** Where the things that a page lists have their pages, as in `runs` and `runs/:runId`: what the page's
  * data holds is linked there, whatever the page looks like and whether or not it marks its rows. */
 const ELSE: Record<string, string> = {

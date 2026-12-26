@@ -8249,8 +8249,9 @@ link. *(call: a list that is one stop, and says which of its rows is meant, woul
   leads there stays there within that time, as the focus took that step already. A key that is held does
   one thing.
 - Space ticks a row in the lists of tasks, the subtasks and Promote. Elsewhere it scrolls.
-- The trash of Storage *(ticket 130)* is not walked yet. After a Restore its page gives the focus to the
-  next Restore button, which a list that is walked would give to the row.
+- In the trash of Storage *(ticket 130)* the next Restore button has the focus after a Restore, and not its
+  row, so that several are restored one after the other. The half second holds there too: neither a second
+  press nor a key that is held restores the next entry.
 - In what is late or due today Space marks a task done, Alt+O moves it to tomorrow and Alt+G asks for a day,
   each with an Undo; Alt+F goes there *(call)*. These keys show at the row that has the focus.
 
