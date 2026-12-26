@@ -164,7 +164,7 @@ function dress(node: SyntaxNodeRef, seen: Part, on: Dressing): boolean | undefin
     case 'Task': {
       const isDone = doc.sliceString(from + 1, from + 2) !== ' '
       const words = Math.min(from + 4, to)
-      if (!isBare(bare, from)) add(Decoration.replace({ hides: true, widget: new Box(isDone, visible(doc.sliceString(words, to)).trim() || 'A line') }).range(from, from + 3))
+      if (!isBare(bare, from)) add(Decoration.replace({ hides: true, widget: new Box(isDone, visible(doc.sliceString(words, to)).trim() || 'A line', state.readOnly) }).range(from, from + 3))
       if (isDone && words < to) add(mark('cm-done').range(words, to))
       return
     }
@@ -218,7 +218,7 @@ const shown = ViewPlugin.fromClass(class {
   outer: DecorationSet = Decoration.none
   constructor(view: EditorView) { this.look(view) }
   update({ view, state, startState, docChanged, viewportChanged }: ViewUpdate) {
-    if (docChanged || viewportChanged || syntaxTree(state) !== syntaxTree(startState) || nearChanged(startState, state)) this.look(view)
+    if (docChanged || viewportChanged || syntaxTree(state) !== syntaxTree(startState) || state.readOnly !== startState.readOnly || nearChanged(startState, state)) this.look(view)
   }
   look(view: EditorView): void {
     const { state, visibleRanges } = view

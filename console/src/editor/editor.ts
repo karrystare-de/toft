@@ -17,12 +17,15 @@ import { type At, box as sqlBox, type Chosen, chosenNow, markWrong, type Part, p
 import { diagrams } from './diagrams'
 import { type Known, draws, embeds } from './embeds'
 import { exact, opening, showing, textOf } from './exact'
+import { bold, italic } from './emphasis'
 import { files, type Takes } from './files'
 import { links } from './links'
+import { goOn } from './lists'
 import { look, marked } from './look'
 import { preview } from './preview'
 import { sectionAt } from './sections'
 import { sql, writtenFor } from './sql'
+import { tick } from './ticks'
 import { untaken } from './untaken'
 
 /** Where the reader was in a text: the cursor, and the first line in sight. */
@@ -91,7 +94,7 @@ function tooLong(doc: Text): string | null {
   let letters = 0
   for (const line of doc.iterLines()) {
     letters = /\S/.test(line) ? letters + line.length : 0
-    if (letters > LONG) return 'One of its paragraphs is very long, so its Markdown is not coloured here. It is kept as it is.'
+    if (letters > LONG) return 'One of its paragraphs is very long, so its Markdown is neither shown formatted nor helped with here. It is kept as it is.'
   }
   return null
 }
@@ -101,7 +104,9 @@ const leftOut = StateField.define<string | null>({
   update: (was, { effects }) => effects.reduce((said, effect) => (effect.is(says) ? effect.value : said), was),
 })
 const marks = new Compartment()
-const marksFor = (without: string | null) => (without === null ? [marked(), preview()] : [])
+/** What helps with Markdown. Shift+Enter is a new line and nothing more, wherever it is pressed. */
+const helpers = keymap.of([{ key: 'Enter', run: goOn, shift: insertNewline }, { key: 'Mod-.', run: tick }, { key: 'Mod-b', run: bold }, { key: 'Mod-i', run: italic }])
+const marksFor = (without: string | null) => (without === null ? [marked(), preview(), helpers] : [])
 /** Colours the Markdown, or not: from the change on that makes a paragraph too long, not after. */
 const colours = (doc: Text): Extension => [leftOut, marks.of(marksFor(tooLong(doc))), EditorState.transactionExtender.of(({ changes, newDoc, startState }) => {
   let much = false
@@ -117,7 +122,7 @@ const ours = (all: readonly KeyBinding[]) => all.filter(({ key, mac }) => !NOT_O
 // Tab leaves the editor, as it does any other field. Alt with an arrow to the side is the
 // browser's way back, so the editor doesn't take it.
 const keys = keymap.of([
-  { key: 'Enter', run: insertNewline, shift: insertNewline }, // and not a letter more
+  { key: 'Enter', run: insertNewline, shift: insertNewline }, // and not a letter more, but for `helpers`
   { key: 'Mod-]', run: indentMore },
   { key: 'Mod-[', run: indentLess },
   { key: 'Alt-ArrowUp', run: moveLineUp, shift: copyLineUp },

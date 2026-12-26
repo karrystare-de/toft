@@ -1,10 +1,11 @@
 // Hands that write in the editor as a person does in a browser: a key is an event first, and a letter
 // that no part of the editor took is put into the page, where the editor reads it back.
 import type { EditorView } from '@codemirror/view'
+import { vi } from 'vitest'
 import './selection'
 
-const CODES: Record<string, number> = { Enter: 13, Tab: 9, Escape: 27, Backspace: 8, Delete: 46, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Home: 36, End: 35, ' ': 32 }
-const turn = () => new Promise((ok) => { setTimeout(ok) })
+const CODES: Record<string, number> = { Enter: 13, Tab: 9, Escape: 27, Backspace: 8, Delete: 46, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Home: 36, End: 35, ' ': 32, '.': 190, '/': 191, '[': 219, ']': 221 }
+const turn = () => (vi.isFakeTimers() ? vi.advanceTimersByTimeAsync(0) : new Promise((ok) => { setTimeout(ok) }))
 
 /** Press `keys`, such as `Ctrl+B`; false when the editor left it to the browser. */
 export function pressIn(view: EditorView, keys: string, more: KeyboardEventInit = {}): boolean {
@@ -36,10 +37,10 @@ export async function putIn(view: EditorView, letters: string): Promise<void> {
   if (view.state.selection.main.head !== from + letters.length) view.dispatch({ selection: { anchor: from + letters.length } })
 }
 
-/** Type `text`, each letter by its key. */
-export async function typeIn(view: EditorView, text: string): Promise<void> {
+/** Type `text`, each letter by its key, and a line end with `enter`. */
+export async function typeIn(view: EditorView, text: string, enter = 'Enter'): Promise<void> {
   for (const letter of text) {
-    if (pressIn(view, letter === '\n' ? 'Enter' : letter === ' ' ? 'Space' : letter)) continue
+    if (pressIn(view, letter === '\n' ? enter : letter === ' ' ? 'Space' : letter)) continue
     if (letter === '\n') throw new Error('the editor left Enter to the browser')
     await putIn(view, letter)
   }

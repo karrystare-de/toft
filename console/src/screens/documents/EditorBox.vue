@@ -79,6 +79,8 @@ usePartKeys({
   lines: () => [
     ['Open the [[link]] the cursor is in', 'Ctrl+Enter'], ['Find in it', 'Ctrl+F'],
     ...(props.readOnly ? [] : [
+      ['Go on with a list, a checklist or a quote; on an empty line of it, end it', 'Enter'], ['A new line, and nothing more', 'Shift+Enter'],
+      ['Tick the line, or take the tick off', 'Ctrl+.'], ['Bold, and not', 'Ctrl+B'], ['Italics, and not', 'Ctrl+I'],
       ['Move the line', 'Alt+ArrowUp | Alt+ArrowDown'], ['Copy the line', 'Shift+Alt+ArrowUp | Shift+Alt+ArrowDown'], ['Take the line out', 'Ctrl+Shift+K'],
       ['Line in, line out', 'Ctrl+] | Ctrl+['], ['Pick the next same word', 'Ctrl+D'], ['Undo what was typed', 'Ctrl+Z'], ['Type it again', 'Ctrl+Y'],
     ] as const),

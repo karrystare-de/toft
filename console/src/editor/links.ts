@@ -32,7 +32,7 @@ function isCode(state: EditorState, at: number): boolean | null {
   return false
 }
 /** The links that touch what is from `from` to `to`, which are in one line. */
-function* linksIn(state: EditorState, from: number, to: number): Generator<Link> {
+export function* linksIn(state: EditorState, from: number, to: number): Generator<Link> {
   const line = state.doc.lineAt(from)
   const start = Math.max(line.from, from - LONGEST - 5) // of a very long line no more than this
   const text = state.doc.sliceString(start, Math.min(line.to, to + LONGEST + 4))

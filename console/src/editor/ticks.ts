@@ -21,7 +21,8 @@ const isOpen = (state: EditorState, at: number) => state.sliceDoc(at, at + 1) ==
 /** Tick the boxes at `boxes`, or take the ticks off when all are done. */
 function turn(view: EditorView, boxes: readonly number[]): boolean {
   const { state } = view
-  if (state.readOnly || !boxes.length) return false
+  if (state.readOnly) return false
+  if (!boxes.length) return true
   const done = boxes.some((at) => isOpen(state, at))
   const changes: ChangeSpec[] = boxes.filter((at) => isOpen(state, at) === done).map((at) => ({ from: at, to: at + 1, insert: done ? 'x' : ' ' }))
   view.dispatch({ changes, annotations: isolateHistory.of('full'), userEvent: 'input.tick' })
@@ -46,12 +47,14 @@ export const tick: Command = (view) => {
 export class Box extends WidgetType {
   readonly done: boolean
   readonly of: string
-  constructor(done: boolean, of: string) {
+  readonly fixed: boolean
+  constructor(done: boolean, of: string, fixed: boolean) {
     super()
     this.done = done
     this.of = of
+    this.fixed = fixed
   }
-  override eq({ done, of }: Box): boolean { return done === this.done && of === this.of }
+  override eq({ done, of, fixed }: Box): boolean { return done === this.done && of === this.of && fixed === this.fixed }
   override toDOM(view: EditorView): HTMLElement {
     const box = document.createElement('input')
     box.type = 'checkbox'
@@ -59,7 +62,7 @@ export class Box extends WidgetType {
     box.checked = this.done
     box.tabIndex = -1 // the key ticks the line of the cursor (`EditorBox.vue`)
     box.setAttribute('aria-label', this.of)
-    box.disabled = view.state.readOnly
+    box.disabled = this.fixed
     box.addEventListener('mousedown', (event) => { event.preventDefault() })
     box.addEventListener('click', (event) => {
       event.preventDefault() // the text says what it shows
