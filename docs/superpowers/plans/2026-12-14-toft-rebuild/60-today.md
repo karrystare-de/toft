@@ -9,7 +9,7 @@ the daily log, finish a task or follow a job without leaving the screen.
 hour, and a job that ended says so, 129 What reads a table, and which pipelines are behind, 130
 Doctor warns of old backups, and the trash can be looked into
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Capture, the inbox and the day", "Screens", "The CLI", "Runs (module `runs`)",
 "Console QoL", "What it is" (what is recorded)
