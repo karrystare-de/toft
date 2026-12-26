@@ -405,6 +405,40 @@ def test_the_others_can_t_all_go_as_far(s):
     assert every_day(s)[:3] == ["2027-01-12", "2027-02-12", "2027-03-12"]
 
 
+@pytest.mark.parametrize(
+    ("rule", "first", "on", "to"),
+    [
+        # 31 days on, the first day would pass the next one, which goes 28
+        ("FREQ=MONTHLY;BYMONTHDAY=10", "2027-02-09", "2027-03-10", "2027-04-10"),
+        # 28 days on, the first day would be before one that there never was
+        ("FREQ=MONTHLY;BYMONTHDAY=10", "2027-01-11", "2027-02-10", "2027-03-10"),
+        # 366 days on, both would be on one day
+        ("FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=10", "2026-03-09", "2027-03-10", "2028-03-10"),
+    ],
+)
+def test_a_first_day_outside_the_rule_never_passes_the_others(s, rule, first, on, to):
+    id_ = new(s, "It", first, repeat=rule)
+    before = every_day(s)
+    error = refused(s.dispatch("schedule.update", entry=id_, on=on, every=True, day=to),
+                    "INVALID_PARAMS")  # fmt: skip
+    assert (error.param, every_day(s)) == ("day", before)
+    near = f"{on[:8]}12"
+    update(s, id_, on=on, every=True, day=near)
+    assert rows("SELECT start FROM entries")[0][0][:10] == f"{first[:8]}{int(first[8:]) + 2:02}"
+    assert len(every_day(s)) == len(before) and near in every_day(s)
+
+
+def test_every_one_moved_from_a_day_the_series_falls_on_no_more(s):
+    id_ = new(s, "It", "2027-01-10", repeat="monthly")
+    update(s, id_, on="2027-03-10", at="16:00")
+    update(s, id_, every=True, repeat="FREQ=MONTHLY;BYMONTHDAY=15")
+    assert every_day(s)[:4] == ["2027-01-15", "2027-02-15", "2027-03-10", "2027-03-15"]
+    changed = update(s, id_, on="2027-03-10", every=True, day="2027-03-12")
+    assert changed["repeats"] == "every month on the 17th"
+    # the one with a time of its own stays where it is
+    assert every_day(s)[:4] == ["2027-01-17", "2027-02-17", "2027-03-10", "2027-03-17"]
+
+
 def test_a_day_that_is_another_one_by_the_entry_s_own_clock(s):
     # eight in the evening of the 9th in New York is two at night of the 10th here
     id_ = new(s, "Late call", "2027-01-09", at="20:00", repeat="monthly", clock=NEW_YORK)

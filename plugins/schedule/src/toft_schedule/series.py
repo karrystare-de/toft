@@ -51,7 +51,7 @@ def moved(
     if rule is None:
         goes: Moves = _by_days(to.day - key)
         return Moved(_first(to, key, goes(time.day)), None, _keyed(days, goes), goes)
-    found = _rule(rule, key, to.day, typed)
+    found = _rule(rule, time.day, key, to.day, typed)
     if found is None and not renewed:
         raise invalid(
             "not all of them can go as far as that one: no repeat rule of toft's has the days they "
@@ -74,16 +74,19 @@ def _by_days(by: timedelta) -> Moves:
     return lambda day: day + by
 
 
-def _rule(rule: Repeat, key: date, to: date, typed: date | None) -> tuple[Repeat, Moves] | None:
-    """`rule` when its day `key` is on `to`, and where each other day of it goes; None when no rule
-    says that."""
+def _rule(
+    rule: Repeat, first: date, key: date, to: date, typed: date | None
+) -> tuple[Repeat, Moves] | None:
+    """`rule`, of a series from `first` on, when its day `key` is on `to`, and where each other day
+    of it goes; None when no rule says that."""
     by = _by_days(to - key)
     if rule.frequency == "DAILY":
         return rule, by
     if rule.frequency == "WEEKLY":
         weekdays = sorted({(day + (to - key).days) % 7 for day in rule.weekdays})
         return replace(rule, weekdays=tuple(weekdays)), by
-    if typed is None or not _fits(rule, key):  # or its first day, which the rule never fell on
+    # one that the rule doesn't fall on, as the first may be, would pass those that go by months
+    if typed is None or not (_fits(rule, first) and _fits(rule, key)):
         far = _as_far(rule, key, to)
         return None if far is None else (far, by)
     if typed != to and max(typed.day, to.day) > EVERY_MONTH:
