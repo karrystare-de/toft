@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import os
 import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from toft.api import cell
@@ -26,6 +26,7 @@ from toft.cli.escaped import BATCH
 from toft.console.run_script import RUN_SCRIPT, as_typed, toft_here
 from toft.console.screens.base import Action, Asked, Report, Route
 from toft.console.screens.commands import (
+    STARTS,
     begun,
     filled_in,
     for_later,
@@ -33,12 +34,25 @@ from toft.console.screens.commands import (
     offered,
     still_asked,
     why_not,
+    words_of,
 )
+from toft.console.screens.days import NONE, settled, shown
 from toft.console.screens.fields import choices_of, invalid, kind_of, problem_said
 from toft.console.screens.production import weighed
+from toft.core.days import TODAY
 from toft.core.errors import HandlerError
-from toft.core.kept import Why, marks
-from toft.core.params import FieldInfo, Wrong, describe, parse, parse_part, problems_in
+from toft.core.kept import Why, marks, with_words
+from toft.core.params import (
+    FieldInfo,
+    Problem,
+    Wrong,
+    date_words_in,
+    day_fields,
+    describe,
+    parse,
+    parse_part,
+    problems_in,
+)
 from toft.core.redact import REDACTED
 from toft.dispatch import OperationInfo, Returns, asked_first
 
@@ -61,6 +75,7 @@ BADGES = {  # what stands beside a param to give again; its form says why in ful
     Why.CHANGED: "a secret was taken out",
     Why.FOLDER: "folder not recorded",
     Why.NEW: "new",
+    Why.DAY: "the day of its date words · not recorded",
 }
 
 # -- the form of a call that was kept --------------------------------------------------------------
@@ -191,31 +206,25 @@ def _start(asked: Action, kept: Report, operation: str, of: Report) -> Report:
     operation's default."""
     info = _offered(asked, kept)
     cls = info.params_cls
-    given = asked.given.get("params", {})
-    if not isinstance(given, dict):
-        raise invalid("a start needs `params` and `once`", "Reload the page.")
-    cleared = [name for name, value in given.items() if value is None]
-    filled = {name: value for name, value in given.items() if value is not None}
-    fields, words, once = filled_in(asked, info, filled)
-    if not set(cleared) <= fields.keys():
-        raise invalid("the form has a param the operation does not take", "Reload the page.")
+    fields, words, cleared = _filled(asked, info)
+    _, _, once = filled_in(asked, info, {})
 
-    typed = [p for p in problems_in(cls, words, from_cli=True) if p.kind is not Wrong.MISSING]
+    typed = _wrongly_typed(info, words)
     problems = [problem_said(p, fields[p.field], words.get(p.field)) for p in typed]
     problems += [_unfilled(each) for each in kept["asks_for"] if each["field"] not in words]
     problems += [_still_marked(name) for name in marks(cls, words, typed=True)]
     if problems:
         return begun(problems=problems)
-    part = parse_part(cls, words, fields, from_cli=True)
-    changed = {name: getattr(part, name) for name in words}
-    changed |= {n: fields[n].default for n in cleared if not fields[n].required}
-    whole = {**kept["params"], **changed}
-    for name in cleared:
-        if fields[name].required:
-            whole.pop(name, None)
+    changed, whole = _with_kept(info, kept, words, cleared)
+    if taken := _words_taken_out(kept, changed):
+        return begun(problems=taken)
     # what the operation takes may have changed since the call was kept
     if wrong := problems_in(cls, whole):
         return begun(problems=[problem_said(p, fields[p.field], None) for p in wrong])
+    day, instead = settled(asked, info, whole, typed=False)
+    if instead is not None:
+        return begun(**instead)
+    changed, whole = changed | day, whole | day
     made = weighed(asked, info, whole)
     asks = asked_first(info, parse(cls, made.params))
     if left := still_asked(info, made.asks(asks), asked.given.get("confirmed")):
@@ -228,8 +237,85 @@ def _start(asked: Action, kept: Report, operation: str, of: Report) -> Report:
     return begun(started=asked.start(operation, call, once, environment, alone=alone).id)
 
 
+def _filled(
+    asked: Asked, info: OperationInfo
+) -> tuple[dict[str, FieldInfo], dict[str, Any], list[str]]:
+    """The operation's fields, the words of those a page changed, and those it cleared (null)."""
+    given = asked.given.get("params", {})
+    if not isinstance(given, dict):
+        raise invalid("a start needs `params` and `once`", "Reload the page.")
+    cleared = [name for name, value in given.items() if value is None]
+    fields, words = words_of(info, {n: value for n, value in given.items() if value is not None})
+    if not set(cleared) <= fields.keys():
+        raise invalid("the form has a param the operation does not take", "Reload the page.")
+    return fields, words, cleared
+
+
+def _wrongly_typed(info: OperationInfo, words: Mapping[str, Any]) -> list[Problem]:
+    found = problems_in(info.params_cls, words, from_cli=True)
+    return [p for p in found if p.kind is not Wrong.MISSING]
+
+
+def _with_kept(
+    info: OperationInfo, kept: Report, words: Mapping[str, Any], cleared: Sequence[str]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """What is changed in the call, and the whole call: with what was kept of it, and with the date
+    words that were kept beside a value given now, as the call itself has them (`with_words`)."""
+    cls, fields = info.params_cls, {f.name: f for f in describe(info.params_cls)}
+    part = parse_part(cls, words, fields, from_cli=True)
+    changed = {name: getattr(part, name) for name in words}
+    changed |= {n: fields[n].default for n in cleared if not fields[n].required}
+    whole = {**kept["params"], **with_words(info.params_cls, _held(kept), changed)}
+    for name in cleared:
+        if fields[name].required:
+            whole.pop(name, None)
+    return changed, whole
+
+
+def _held(kept: Report) -> Report:
+    """All that is left of the call's params (`toft.core.kept.Kept.held`)."""
+    return {each["field"]: each["kept"] for each in kept["asks_for"]} | kept["params"]
+
+
+def _words_taken_out(kept: Report, changed: Mapping[str, Any]) -> list[Report]:
+    """A problem for each param that was filled in with a date word which is gone from it now: the
+    call would have it all the same, so the form can't say that it has not."""
+    problems = []
+    for name, value in changed.items():
+        words = date_words_in(kept["params"].get(name))
+        if gone := [f"`{one}`" for one in words if one not in (value or {})]:
+            hint = "Give each a date word or a day here, or make a new call without it."
+            message = f"The call was given a date word for {', '.join(gone)}, and has it still"
+            problems.append({"field": name, "message": message, "hint": hint})
+    return problems
+
+
+def _days(asked: Asked, kept: Report) -> Report:
+    """What the date words of the call are, as the form has it now: nothing while the day that they
+    count from has to be given still, as what they are now is a guess."""
+    info = _offered(asked, kept)
+    _, words, cleared = _filled(asked, info)
+    if _wrongly_typed(info, words):  # it is being typed
+        words, cleared = {}, []
+    if any(each["why"] == Why.DAY and each["field"] not in words for each in kept["asks_for"]):
+        return dict(NONE)
+    whole = _with_kept(info, kept, words, cleared)[1]
+    # of what has to be given again the call has the words, whatever is given beside them
+    left = {name: words for name, held in _held(kept).items() if (words := date_words_in(held))}
+    return shown(asked, info, left | whole, typed=False)
+
+
+def rerun_days(asked: Asked) -> Report:
+    return _days(asked, _kept_run(asked))
+
+
+def preset_days(asked: Asked) -> Report:
+    return _days(asked, _kept_preset(asked))
+
+
 def _unfilled(each: Mapping[str, Any]) -> Report:
-    return {"field": each["field"], "message": f"Give it again: {each['why']}", "hint": None}
+    hint = "The day the run was made on, such as 2026-12-24." if each["why"] == Why.DAY else None
+    return {"field": each["field"], "message": f"Give it again: {each['why']}", "hint": hint}
 
 
 def _still_marked(name: str) -> Report:
@@ -323,14 +409,20 @@ def form_command(asked: Asked) -> Report:
 
 def _command(info: OperationInfo, kept: Report, at: str, environment: str | None) -> Report:
     lacks = [each["field"] for each in kept["asks_for"]]
+    words = {each["field"]: date_words_in(each["kept"]) for each in kept["asks_for"]}
+    params = {**kept["params"], **{name: found for name, found in words.items() if found}}
+    for day in day_fields(info.params_cls).values():
+        if params.get(day) == TODAY:  # as it is when nothing says so
+            del params[day]
     start, hard = started_by()
-    line = spell.command(info, kept["params"], lacks, tenant=at, environment=environment, hard=hard)
+    line = spell.command(info, params, lacks, tenant=at, environment=environment, hard=hard)
     return {"command": f"{start} {line}", "lacks": lacks, "folder": start != "toft"}
 
 
 ROUTES = (
     Route("GET", "runs/{run_id}/rerun", rerun_form),
-    Route("POST", "runs/{run_id}/rerun", rerun, takes=("params", "once", "confirmed")),
+    Route("POST", "runs/{run_id}/rerun", rerun, takes=STARTS),
+    Route("POST", "runs/{run_id}/rerun/days", rerun_days, takes=("params",)),
     Route("GET", "runs/{run_id}/command", command),
     Route("POST", "commands/{operation}/command", form_command, takes=("params",)),
     Route("GET", "presets", presets),
@@ -342,7 +434,6 @@ ROUTES = (
     ),
     Route("GET", "presets/{name}", preset),
     Route("GET", "presets/{name}/run", preset_form),
-    Route(
-        "POST", "presets/{name}/run", preset_run, takes=("params", "once", "confirmed", "saved_at")
-    ),
+    Route("POST", "presets/{name}/run", preset_run, takes=(*STARTS, "saved_at")),
+    Route("POST", "presets/{name}/run/days", preset_days, takes=("params", "saved_at")),
 )

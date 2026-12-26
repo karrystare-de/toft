@@ -476,6 +476,17 @@ class RunHistory:
         if making is not None:
             making.run_id = run.run_id
 
+    def param_dropped(self, run_id: str, param: str) -> None:
+        """Make null a param of run `run_id` that it has no use for (`Planner.day_unused`)."""
+        with self._catalog() as cat, cat.transaction():
+            row = cat.one("SELECT params_json FROM runs WHERE id = ?", (run_id,))
+            params = json.loads(row["params_json"]) if row is not None else {}
+            if param in params:  # not those that were too long to keep
+                cat.execute(
+                    "UPDATE runs SET params_json = ? WHERE id = ?",
+                    (json.dumps({**params, param: None}), run_id),
+                )
+
     def finished(
         self, result: ExecutionResult, *, log: RunLog | None = None, at: datetime | None = None
     ) -> None:
