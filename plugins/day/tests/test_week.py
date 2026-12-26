@@ -313,9 +313,11 @@ def test_a_schedule_that_cant_be_read_plans_nothing_and_that_is_told(s, how):
         "whether a time block plans more of the open tasks is not known: "
     )
     assert said.hint
-    set_status(s, "dropped", bare)
-    ok(s.dispatch("work.set_due", due="fri", tasks=[sure]))
-    assert still_open(s)["to_decide"] == 0  # nothing is asked of it any more
+    if how == "one rule":  # it can't be read still, and all are planned
+        time_block(s, bare, day="24 Dec", title="Another")
+    else:
+        ok(s.dispatch("work.set_due", due="fri", tasks=[bare, sure]))
+    assert still_open(s)["to_decide"] == 0
 
 
 def test_a_capture_is_to_decide_until_it_is_sorted(s):

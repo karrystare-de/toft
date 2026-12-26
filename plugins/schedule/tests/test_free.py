@@ -272,6 +272,16 @@ def test_a_block_that_nobody_can_say_the_days_of_plans_nothing_and_that_is_told(
     assert [one["title"] for one in report["tasks"]] == ["Load"]
 
 
+def test_only_a_time_block_that_is_about_it_matters(full):
+    """Not one that is linked to it another way, nor a meeting, also one that can't be read."""
+    id_ = task(full, "Load")
+    new(full, "Talk", repeat="weekly", about=[id_])
+    rows("UPDATE entries SET repeat = 'FREQ=SOMETIMES'")
+    other = new(full, "Other work", kind="time_block")
+    ok(full.dispatch("artifacts.link", source=other, type="references", target=id_))
+    assert planned(full, id_) == {}
+
+
 def test_a_block_that_artifacts_lost_plans_nothing_and_that_is_told(full):
     id_ = task(full, "Load")
     block = new(full, "Load", kind="time_block", about=[id_])
