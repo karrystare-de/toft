@@ -7,6 +7,7 @@ import sqlite3
 import pytest
 
 from .conftest import everything, listed, new, ok, refused, remove, rows, seen, show, undo, update
+from .files import event
 
 NEXT = "2026-12-28..2027-01-10"
 NEW_YORK, KOLKATA = "America/New_York", "Asia/Kolkata"
@@ -69,9 +70,11 @@ def test_a_new_length_moves_no_start_where_the_night_has_no_such_hour(s):
     id_ = new(s, "Backup", "2027-03-27", at="02:30", repeat="daily")
     longer = update(s, id_, on="2027-03-28T02:30", length="1 h")
     assert longer["when"] == "Sun 28 Mar 2027 03:30-04:30"
-    longer = update(s, id_, on="2027-03-28", every=True, length="30 min")
+    longer = update(s, id_, every=True, length="30 min")
     assert rows("SELECT start, length FROM entries") == [("2027-03-27T02:30", 30)]
     assert longer["stays"] == ["Sun 28 Mar 2027 03:30-04:30 was changed by itself, and stays there"]
+    longer = update(s, id_, on="2027-03-28", every=True, length="30 min")
+    assert (longer["when"], longer["stays"]) == ("Sun 28 Mar 2027 03:30-04:00", [])
 
 
 def test_it_is_changed_only_as_it_was_seen(s):
@@ -214,6 +217,162 @@ def test_the_next_day_counts_whatever_became_of_it_by_itself(s, weekly):
     ]  # fmt: skip
 
 
+def test_every_one_takes_along_the_day_it_is_seen_from(s, weekly):
+    """The very one that was picked up stayed on Thursday, and the answer named a Friday on which
+    nothing was."""
+    update(s, weekly, on="24 Dec", at="15:00")
+    update(s, weekly, on="31 Dec", at="16:00")
+    remove(s, weekly, on="17 Dec")
+    before = everything()
+    asks = {"on": "24 Dec", "every": True, "day": "fri"}
+    form = ok(s.dispatch("schedule.read", entry=weekly, **asks))
+    changed = update(s, weekly, **asks)
+    assert changed["when"] == form["when"] == "Fri 25 Dec 15:00-15:45"
+    assert (
+        changed["notes"]
+        == form["notes"]
+        == ["it keeps a time of its own: as the others it would be Fri 25 Dec 14:30-15:15"]
+    )
+    assert (
+        changed["stays"]
+        == form["stays"]
+        == ["Thu 31 Dec 16:00-16:45 was changed by itself, and stays there"]
+    )
+    assert days(s, "2026-12-10..2027-01-08") == [
+        "12-11 14:30", "12-25 15:00", "12-31 16:00", "01-08 14:30",
+    ]  # fmt: skip
+    undo(s, changed)
+    assert everything() == before
+
+
+@pytest.mark.parametrize(
+    ("own", "asks", "when", "left"),
+    [
+        # a new time is that one's too: it is as the others again
+        ({"at": "15:00"}, {"at": "16:00"}, "Thu 24 Dec 16:00-16:45", 0),
+        ({"at": "15:00"}, {"day": "fri", "at": "14:30"}, "Fri 25 Dec 14:30-15:15", 0),
+        ({"at": "15:00"}, {"length": "2 h"}, "Thu 24 Dec 15:00-17:00", 1),
+        ({"at": "15:00"}, {"all_day": True}, "Thu 24 Dec, all day", 0),
+        # it was on another day by itself, and is where it is put
+        ({"day": "23 Dec", "at": "10:00"}, {"day": "22 Dec"}, "Tue 22 Dec 10:00-10:45", 1),
+        ({"day": "23 Dec"}, {"day": "24 Dec"}, "Thu 24 Dec 14:30-15:15", 0),
+        ({"day": "23 Dec"}, {"at": "9:00"}, "Wed 23 Dec 09:00-09:45", 1),
+        ({"all_day": True}, {"day": "fri"}, "Fri 25 Dec, all day", 1),
+        # hours are no length of a whole day or of a deadline
+        ({"all_day": True}, {"length": "2 h"}, "Thu 24 Dec, all day", 1),
+        ({"all_day": True}, {"clock": NEW_YORK}, "Thu 24 Dec, all day", 1),
+        ({"all_day": True, "length": "2 days"}, {"all_day": True}, "Thu 24 Dec to Fri 25 Dec", 1),
+        # a time makes it one that has a time, and as long as the others
+        ({"all_day": True}, {"at": "16:00"}, "Thu 24 Dec 16:00-16:45", 0),
+        ({"all_day": True}, {"all_day": False}, "Thu 24 Dec 14:30-15:15", 0),
+        ({"at": "23:00", "length": "2 h"}, {"all_day": True}, "Thu 24 Dec, all day", 0),
+        ({"kind": "deadline", "at": "17:00"}, {"length": "2 h"}, "Thu 24 Dec 17:00", 1),
+        ({"kind": "deadline", "all_day": True}, {"all_day": False}, "Thu 24 Dec 14:30", 1),
+        ({"kind": "deadline", "at": "17:00"}, {"day": "fri"}, "Fri 25 Dec 17:00", 1),
+        ({"at": "15:00"}, {"kind": "deadline"}, "Thu 24 Dec 15:00", 1),
+        # nothing is said of when it is
+        ({"at": "15:00"}, {"title": "Grants"}, "Thu 24 Dec 15:00-15:45", 1),
+    ],
+)
+def test_what_every_one_gets_the_day_it_is_seen_from_gets_too(s, weekly, own, asks, when, left):
+    picked = update(s, weekly, on="24 Dec", **own)["day"]
+    form = {"when": when}
+    if "title" not in asks:
+        form = ok(s.dispatch("schedule.read", entry=weekly, on=picked, every=True, **asks))
+    changed = update(s, weekly, on=picked, every=True, **asks)
+    assert (changed["when"], form["when"], changed["stays"]) == (when, when, [])
+    assert rows("SELECT count(*) FROM days") == [(left,)] and len(changed["notes"]) == left
+    of_day = seen(s, changed["day"])
+    assert len(of_day) == 1 and (changed["at"] or "all day") in of_day[0]
+
+
+def test_a_day_that_every_one_makes_as_the_others_is_as_short_as_a_file_s_are(s, bring):
+    """Typed, a length is at least 5 minutes; a calendar has shorter ones."""
+    bring(event("DTSTART:20261224T133000Z\nDURATION:PT3M\nRRULE:FREQ=WEEKLY"))
+    ((id_,),) = rows("SELECT id FROM entries")
+    update(s, id_, on="24 Dec", all_day=True)
+    changed = update(s, id_, on="24 Dec", every=True, at="16:00")
+    assert (changed["when"], rows("SELECT * FROM days")) == ("Thu 24 Dec 16:00-16:03", [])
+
+
+def test_a_day_that_every_one_makes_as_the_others_goes_by_their_clock(s):
+    # 23:00 in New York is five in the morning of the next day here
+    late = new(s, "Batch", "2026-12-17", at="23:00", clock=NEW_YORK, repeat="weekly")
+    for asks in ({"all_day": False}, {"at": "06:00"}, {"day": "26 Dec", "at": "05:00"}):
+        update(s, late, on="25 Dec", all_day=True)
+        changed = update(s, late, on="25 Dec", every=True, **asks)
+        assert rows("SELECT * FROM days") == []
+        undo(s, changed)
+
+
+def test_a_time_of_its_own_that_reads_as_the_others_is_no_news(s, weekly):
+    update(s, weekly, on="24 Dec", at="14:30", clock="Europe/Copenhagen")
+    changed = update(s, weekly, on="24 Dec", every=True, title="Grants")
+    assert (changed["when"], changed["notes"]) == ("Thu 24 Dec 14:30-15:15", [])
+
+
+def test_the_words_every_one_gets_are_those_of_the_day_it_is_seen_from(s, weekly):
+    for day in ("24 Dec", "31 Dec"):
+        update(s, weekly, on=day, title="Late one", description="Room 4", free=True)
+    changed = update(s, weekly, on="24 Dec", every=True, title="Board", description="Room 5",
+                     free=False)  # fmt: skip
+    assert (changed["title"], changed["free"], changed["stays"]) == ("Board", False, [])
+    one, other = (show(s, weekly, on=day) for day in ("24 Dec", "31 Dec"))
+    assert (one["title"], one["description"], one["free"]) == ("Board", "Room 5", False)
+    assert (other["title"], other["description"], other["free"]) == ("Late one", "Room 4", True)
+
+
+@pytest.mark.parametrize(
+    ("asks", "when"),
+    [
+        ({"kind": "time_block"}, "Thu 10 Dec 14:30-15:15"),
+        ({"at": "9:00"}, "Thu 10 Dec 09:00-09:45"),
+        ({"repeat": "FREQ=WEEKLY;BYDAY=TH"}, "Thu 10 Dec 14:30-15:15"),
+    ],
+)
+def test_the_answer_names_no_day_that_was_taken_out(s, clock, weekly, asks, when):
+    clock.on("2026-12-01")
+    remove(s, weekly, on="3 Dec")
+    form = ok(s.dispatch("schedule.read", entry=weekly, every=True, **asks))
+    assert (update(s, weekly, every=True, **asks)["when"], form["when"]) == (when, when)
+
+
+def test_what_every_one_is_told_of_is_the_series_own(s, weekly):
+    update(s, weekly, on="24 Dec", at="15:00", title="Late one", kind="deadline", free=True)
+    changed = update(s, weekly, on="24 Dec", every=True, day="fri")
+    assert (changed["when"], changed["title"], changed["kind"], changed["free"]) == (
+        "Fri 25 Dec 15:00", "Grants review", "meeting", False,
+    )  # fmt: skip
+
+
+def test_the_answer_names_a_day_that_is_there(s, clock, weekly):
+    # the next one is elsewhere by itself, and stays: the one after it is as every one is now
+    update(s, weekly, on="24 Dec", at="15:00")
+    changed = update(s, weekly, every=True, day="fri")
+    assert changed["when"] == "Fri 1 Jan 2027 14:30-15:15"
+    assert changed["notes"] == ["Thu 24 Dec, and every one, 1 day on"]
+    # also when that is a year ahead
+    yearly = new(s, "Party", "30 Dec", repeat="yearly")
+    remove(s, yearly, on="30 Dec")
+    assert update(s, yearly, every=True, at="9:00")["when"] == "Thu 30 Dec 2027 09:00-09:45"
+    # none after it is: the last before it
+    clock.on("2026-12-23")
+    once = new(s, "Short", "21 Dec", repeat="FREQ=DAILY;COUNT=3")
+    remove(s, once, on="23 Dec")
+    assert update(s, once, every=True, at="8:00")["when"] == "Tue 22 Dec 08:00-08:45"
+    remove(s, once, on="22 Dec")
+    assert update(s, once, every=True, at="9:00")["when"] == "Mon 21 Dec 09:00-09:45"
+    # none at all: one that was changed by itself
+    update(s, once, on="21 Dec", at="17:00")
+    changed = update(s, once, every=True, at="10:00")
+    assert (changed["when"], changed["notes"]) == ("Mon 21 Dec 17:00-17:45", [])
+    assert changed["stays"] == ["Mon 21 Dec 17:00-17:45 was changed by itself, and stays there"]
+    remove(s, once, on="21 Dec")
+    assert update(s, once, every=True, at="11:00")["notes"] == [
+        "it is on no day: each one was removed by itself"
+    ]
+
+
 def test_a_day_that_was_removed_stays_so_when_every_one_gets_another_time(s, weekly):
     remove(s, weekly, on="24 Dec")
     remove(s, weekly, on="31 Dec")
@@ -295,6 +454,29 @@ def test_a_changed_day_is_told_of_when_the_new_rule_falls_on_it_no_more(s, weekl
         "Thu 31 Dec 14:30-15:15 was removed, and the series falls on that day no more",
     ]
     assert days(s) == ["12-08 14:30", "12-15 14:30", "12-22 14:30", "12-24 10:00", "12-29 14:30"]
+
+
+@pytest.mark.parametrize("every", [False, True])
+def test_a_day_the_series_falls_on_no_more_keeps_the_time_that_is_the_series_too(s, weekly, every):
+    update(s, weekly, on="24 Dec", at="10:00")
+    update(s, weekly, every=True, repeat="FREQ=WEEKLY;BYDAY=TU")
+    changed = update(s, weekly, on="24 Dec", every=every, at="14:30")
+    assert changed["when"] == "Thu 24 Dec 14:30-15:15"
+    alone = "it is there by itself: the series doesn't fall on that day"
+    assert changed["notes"] == ([alone] if every else [])
+    assert days(s) == ["12-08 14:30", "12-15 14:30", "12-22 14:30", "12-24 14:30", "12-29 14:30"]
+
+
+def test_a_day_that_was_taken_out_is_told_of_when_a_new_rule_falls_on_it_too(s, weekly):
+    for day in ("17 Dec", "7 Jan"):
+        remove(s, weekly, on=day)
+    asks = {"every": True, "repeat": "FREQ=DAILY;UNTIL=20270115"}
+    away = ["Thu 7 Jan 2027 14:30-15:15 was removed by itself, and stays away"]  # the other is over
+    assert ok(s.dispatch("schedule.read", entry=weekly, **asks))["stays"] == away
+    assert update(s, weekly, **asks)["stays"] == away
+    assert "01-07 14:30" not in days(s, "2027-01-01..2027-01-31")
+    # what is no news is not said
+    assert update(s, weekly, every=True, at="15:00")["stays"] == []
 
 
 def test_a_changed_day_after_an_earlier_end_is_told_of_too(s, weekly):
@@ -585,8 +767,9 @@ def test_every_one_moved_from_a_day_the_series_falls_on_no_more(s):
     assert every_day(s)[:4] == ["2027-01-15", "2027-02-15", "2027-03-10", "2027-03-15"]
     changed = update(s, id_, on="2027-03-10", every=True, day="2027-03-12")
     assert changed["repeats"] == "every month on the 17th"
-    # the one with a time of its own stays where it is
-    assert every_day(s)[:4] == ["2027-01-17", "2027-02-17", "2027-03-10", "2027-03-17"]
+    # the one that was picked up goes where it is put, and the others as far
+    assert changed["when"] == "Fri 12 Mar 2027 16:00-16:45"
+    assert every_day(s)[:4] == ["2027-01-17", "2027-02-17", "2027-03-12", "2027-03-17"]
 
 
 def test_a_day_that_is_another_one_by_the_entry_s_own_clock(s):

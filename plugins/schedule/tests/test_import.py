@@ -2,15 +2,21 @@
 
 from __future__ import annotations
 
+import re
+from contextlib import contextmanager
 from time import perf_counter
 from typing import Any
 
 import pytest
 
+from toft.core.repeats import Repeat
 from toft.core.scoped_paths import OutsidePath
 from toft.testing import act_before, inline_session
+from toft_schedule.catalog import ScheduleCatalog
 from toft_schedule.configs import ScheduleConfig
 from toft_schedule.entries import Entries
+from toft_schedule.file_clocks import FileClock
+from toft_schedule.zones import WINDOWS
 
 from .conftest import (
     MODULES,
@@ -182,7 +188,10 @@ def test_a_clock_that_the_file_turns_on_other_days_than_the_zone_is_told(s, tmp_
         ("DTSTART;TZID=Moon Base:20261224T100000", "“Moon Base”"),
         ("DTSTART;TZID=Europe/Oslo 20261224T100000", "no start time"),
         (f"{DAY}\nRRULE FREQ=WEEKLY", "a line RRULE"),
-        (f"{DAY}\nRDATE:20261231T133000Z", "single days"),
+        (
+            f"{DAY}\nRDATE:20261231T133000Z",
+            "is on more days, which the file names one by one; toft repeats only by a rule",
+        ),
         (f"{DAY}\nEXRULE:FREQ=WEEKLY", "doesn't fall on"),
         (f"{DAY}\nRRULE:FREQ=DAILY\nRRULE:FREQ=WEEKLY", "several"),
         (f"{DAY}\nSTATUS:CANCELLED", "is cancelled in the file"),
@@ -220,6 +229,7 @@ def test_what_is_no_event_is_named(bring):
         ("personal:@Mine", "Mine", None),
         ("x" * 300, "x" * 199 + "…", "its title was cut"),
         ("password=Hunter22secret", "No title", "password"),
+        ("\u202eevil\u200e da\u200ey\u2069", "evil day", None),
     ],
 )
 def test_a_title_is_made_one(s, bring, title, kept, note):
@@ -238,6 +248,12 @@ def test_a_title_is_made_one(s, bring, title, kept, note):
         ("DESCRIPTION:password=Hunter22secret", "", "password"),
         ("DESCRIPTION:First\nand a line that is none", "First", "can't be read"),
         ("DESCRIPTION:" + "x" * 100_001, "x" * 100_000, "cut"),
+        # marks that no one sees, and that turn the text around; an ending and a word keep theirs
+        ("DESCRIPTION:One\x07 \u202etwo\u2069\\n\tthree\u2028\u061cfour",
+         "One two\n\tthree\nfour", None),
+        ("DESCRIPTION:\ufeff\u0646\u200c\u0627\u200d", "\u0646\u200c\u0627\u200d", None),
+        ("LOCATION:Room\u200f 4\u202e\x1b[31m\x85B", "Where: Room 4[31m B", None),
+        ("DESCRIPTION:pass\u200eword=Hunter22secret", "", "password"),
     ],
 )  # fmt: skip
 def test_what_it_says_is_kept(s, bring, lines, text, note):
@@ -281,14 +297,33 @@ def test_a_rule_toft_has(bring, rule, says):
         ("FREQ=WEEKLY;INTERVAL=2", "every second week"),
         ("FREQ=MONTHLY;BYDAY=4TH", "on the 4th Thu of the month; toft repeats a month by its date"),
         ("FREQ=MONTHLY;BYDAY=-1TH", "on the last Thu of the month"),
-        ("FREQ=MONTHLY;BYDAY=TH;BYSETPOS=4", "BYSETPOS"),
+        ("FREQ=MONTHLY;BYDAY=-3TH", "on the 3rd last Thu of the month"),
+        ("FREQ=MONTHLY;BYDAY=TH", "on weekdays of a month; toft repeats a month by its date"),
+        (
+            "FREQ=MONTHLY;BYDAY=TH;BYSETPOS=4",
+            "on the 4th Thu of the month; toft repeats a month by",
+        ),
+        (
+            "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1",
+            "on the last of Mon, Tue, Wed, Thu and Fri of the month; toft repeats a month by",
+        ),
+        ("FREQ=MONTHLY;BYDAY=TH;BYSETPOS=1,3", "on some of the days that its rule names"),
+        ("FREQ=WEEKLY;BYDAY=MO,TH;BYSETPOS=2", "on some of the days that its rule names"),
+        ("FREQ=MONTHLY;BYDAY=2MO,3TU;BYSETPOS=1", "on some of the days that its rule names"),
+        ("FREQ=YEARLY;BYWEEKNO=20;BYDAY=MO", "in weeks known by their number"),
+        ("FREQ=YEARLY;BYYEARDAY=359", "on days known by their number in the year"),
+        ("FREQ=YEARLY;BYDAY=4TH;BYMONTH=12", "on the 4th Thu of the month; toft repeats a year by"),
+        ("FREQ=YEARLY;BYDAY=21MO", "on the 21st Mon of the year"),
         ("FREQ=MONTHLY;BYMONTHDAY=1,24", "several days of a month"),
         ("FREQ=MONTHLY;BYMONTHDAY=-2", "end of the month"),
         ("FREQ=YEARLY;BYMONTH=6,12", "several months"),
-        ("FREQ=YEARLY;BYMONTHDAY=24", "toft has not got"),
+        ("FREQ=YEARLY;BYMONTHDAY=24", "every year on a day of each month"),
         ("FREQ=YEARLY;BYDAY=20MO", "of the year"),
         ("FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=31", "falls on no day"),
-        ("FREQ=WEEKLY;BYMONTH=12", "toft has not got"),
+        ("FREQ=WEEKLY;BYMONTH=12", "in some months only; toft repeats in every one"),
+        ("FREQ=WEEKLY;BYDAY=TH;BYMONTH=12", "in some months only"),
+        ("FREQ=MONTHLY;BYMONTH=12;BYMONTHDAY=24", "in some months only"),
+        ("FREQ=DAILY;BYMONTHDAY=24", "on some days of the month only"),
         ("FREQ=HOURLY", "repeats by the hour"),
         ("FREQ=DAILY;BYHOUR=9,14", "several times of a day"),
         ("FREQ=DAILY;COUNT=2;UNTIL=20270101", "ends twice"),
@@ -296,14 +331,16 @@ def test_a_rule_toft_has(bring, rule, says):
         ("FREQ=DAILY;UNTIL=tomorrow", "can't be read"),
         ("FREQ=DAILY;INTERVAL=0", "can't be read"),
         ("FREQ=DAILY;FREQ=WEEKLY", "can't be read"),
-        ("FREQ=DAILY;X-MADE-UP=1", "a part of its own"),
+        ("FREQ=DAILY;X-MADE-UP=1", "has a repeat rule with a part that toft doesn't know"),
         ("COUNT=3", "doesn't say how often"),
         ("FREQ=WEEKLY;UNTIL=20261201", "ends before it begins"),
         ("FREQ=WEEKLY;BYDAY=TU;COUNT=3", "begins on a day that its repeat rule doesn't fall on"),
     ],
 )
 def test_a_rule_toft_has_not_got_is_left_out_and_never_read_almost_right(bring, rule, says):
-    assert says in why(bring, f"{DAY}\nRRULE:{rule}")
+    reason = why(bring, f"{DAY}\nRRULE:{rule}")
+    assert says in reason
+    assert not re.search("BY[A-Z]|X-", reason)  # the file's words tell its owner nothing
 
 
 def test_a_rule_that_ends_on_a_day_and_gives_no_time_is_told(s, bring):
@@ -356,6 +393,123 @@ def test_a_series_by_a_clock_only_the_file_describes(s, bring, tmp_path):
     file = saved(tmp_path, calendar(odd, event(text, uid="odd")))
     (left,) = s.dispatch("schedule.import", file=file).report["left_out"]
     assert "no time zone this computer knows has the same time" in left["why"]
+
+
+def its_own_clock(name: str, turned: str) -> tuple[str, str]:
+    """A clock that only the file has, and a series by it."""
+    lines = f"DTSTART;TZID={name}:20261224T143000\nDURATION:PT45M\nRRULE:FREQ=WEEKLY"
+    return f"BEGIN:VTIMEZONE\nTZID:{name}\n{turned}\nEND:VTIMEZONE", event(lines, uid=name)
+
+
+def test_many_clocks_of_a_file_s_own_are_not_each_held_against_every_zone(bring, monkeypatch):
+    """2,000 of them, half a megabyte, took 37 seconds."""
+    calls = []
+    was = FileClock.like
+    monkeypatch.setattr(FileClock, "like", lambda *of: calls.append(of) or was(*of))
+    turned = (
+        "BEGIN:STANDARD\nDTSTART:19700101T000000\nTZOFFSETFROM:+01{0:02}\nTZOFFSETTO:+01{0:02}\n"
+        "END:STANDARD"
+    )
+    parts = [its_own_clock(f"M{at}", turned.format(at)) for at in range(1, 41)]
+    report = bring(*(clock for clock, _ in parts), *(series for _, series in parts))
+    assert (report["new"], report["out"]) == (0, 40)
+    assert "no time zone this computer knows has the same time" in report["left_out"][0]["why"]
+    assert len(calls) <= 80
+
+
+FROM_1601 = """BEGIN:STANDARD
+DTSTART:16010101T020000
+TZOFFSETFROM:-0400
+TZOFFSETTO:-0500
+RRULE:FREQ=YEARLY;BYDAY=1SU;BYMONTH=11
+END:STANDARD"""
+
+
+def test_a_file_that_turns_its_clocks_more_often_than_any_calendar_is_told_why(bring):
+    """1,000 lines of 600 years each, a tenth of a megabyte, took 23 seconds."""
+    mad, by_it = its_own_clock("Mad", "\n".join([FROM_1601] * 1000))
+    report = bring(mad, by_it, event(DAY, uid="other"))
+    assert report["left_out"][0]["why"] == (
+        "has its start by the clock “Mad”, which isn't read: the file turns its clocks more than "
+        "200,000 times, and no calendar does"
+    )
+    assert report["new"] == 1
+    dated = FROM_1601.replace("RRULE:FREQ=YEARLY;BYDAY=1SU;BYMONTH=11", "RDATE:" + ",".join(
+        ["19700101T020000"] * 200_001))  # fmt: skip
+    assert "isn't read" in bring(*its_own_clock("Mad", dated))["left_out"][0]["why"]
+
+
+def test_the_turns_of_all_the_calendars_of_a_file_count_together(s, tmp_path):
+    text = "".join(calendar(*its_own_clock(f"C{at}", "\n".join([FROM_1601] * 200)))
+                   for at in range(3))  # fmt: skip
+    report = s.dispatch("schedule.import", file=saved(tmp_path, text), dry_run=True).report
+    assert (report["new"], report["out"]) == (1, 2)
+
+
+def test_a_clock_the_file_describes_is_this_computer_s_where_it_keeps_its_time(clock, bring):
+    """Half of Europe has the same time: its owner knows the one the computer is set to."""
+    clock.travel("Europe/Copenhagen")
+    lines = "DTSTART;TZID=Ours:20261224T143000\nDURATION:PT45M\nRRULE:FREQ=WEEKLY"
+    report = bring(OSLO.replace("Europe/Oslo", "Ours"), event(lines))
+    assert "keeps the time of Europe/Copenhagen" in report["added"][0]["notes"][0]
+
+
+@pytest.mark.parametrize("turned", ["BYMONTH=4;BYDAY=1SU", "BYMONTH=3;BYDAY=4SU"])
+def test_a_clock_turned_a_week_beside_every_zone_s_is_none_of_theirs(bring, turned):
+    """It has their time in the middle of each month, and not in the week between."""
+    ours = OSLO.replace("Europe/Oslo", "Ours").replace("BYMONTH=3;BYDAY=-1SU", turned)
+    assert turned in ours
+    lines = "DTSTART;TZID=Ours:20261224T143000\nDURATION:PT45M\nRRULE:FREQ=WEEKLY"
+    assert "no time zone this computer knows" in bring(ours, event(lines))["left_out"][0]["why"]
+
+
+@pytest.mark.parametrize("day", ["-5SU", "5SU", "-7SU"])
+def test_a_clock_turned_on_a_fifth_sunday_of_a_month_with_four_is_not_read(bring, day):
+    """It was turned on the first one then."""
+    odd = CUSTOM.replace("BYDAY=2SU;BYMONTH=3", f"BYDAY={day};BYMONTH=2")
+    line = "DTSTART;TZID=Customized Time Zone:20270301T100000\nDURATION:PT1H"
+    assert "the file doesn't describe" in bring(odd, event(line))["left_out"][0]["why"]
+
+
+def test_a_clock_that_is_turned_before_there_are_years_is_not_read(bring):
+    odd = CUSTOM.replace("DTSTART:16010101T020000", "DTSTART:00010101T000000")
+    odd = re.sub(r"TZOFFSETFROM:-0[45]00", "TZOFFSETFROM:+0500", odd)
+    line = "DTSTART;TZID=Customized Time Zone:20270301T100000\nDURATION:PT1H"
+    assert "the file doesn't describe" in bring(odd, event(line))["left_out"][0]["why"]
+
+
+def test_a_clock_for_every_zone_that_windows_has_is_read(bring):
+    """As Exchange writes them: from 1601 on, with summer time."""
+    parts = [CUSTOM.replace("Customized Time Zone", f"Zone {at}") for at in range(len(WINDOWS))]
+    line = "DTSTART;TZID=Zone {}:20270301T100000\nDURATION:PT1H\nRRULE:FREQ=WEEKLY"
+    asked = [event(line.format(at), uid=str(at)) for at in (0, len(WINDOWS) - 1)]
+    report = bring(*parts, *asked, dry_run=True)
+    assert (report["new"], report["out"]) == (2, 0)
+
+
+def test_what_a_file_brings_is_worked_out_before_the_catalog_is_held(s, bring, monkeypatch):
+    """1,000 series that end after 9,999 times held it for 16 seconds: every other change of the
+    level waited, or failed."""
+    held: list[bool] = []
+    transaction, last = ScheduleCatalog.transaction, Repeat.last
+
+    @contextmanager
+    def watched(self, *of: Any, **given: Any):
+        with transaction(self, *of, **given) as it:
+            held.append(True)
+            try:
+                yield it
+            finally:
+                held.clear()
+
+    def of_a_rule(self, first):
+        assert not held, "a rule's last day is worked out while the catalog is held"
+        return last(self, first)
+
+    monkeypatch.setattr(ScheduleCatalog, "transaction", watched)
+    monkeypatch.setattr(Repeat, "last", of_a_rule)
+    one(bring, f"{DAY}\nRRULE:FREQ=DAILY;COUNT=9999")
+    assert rows("SELECT last FROM entries") == [("2054-05-09",)]
 
 
 BUSY = "X-MICROSOFT-CDO-BUSYSTATUS"

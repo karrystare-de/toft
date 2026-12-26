@@ -9942,7 +9942,13 @@ starts that time again *(owner, ticket 56)*.
     somewhere is never lost by a change elsewhere. A day with a time of its own stays where it is. It
     keeps its kind too, and one with a kind of its own keeps its time, where the series becomes a
     deadline, which has no length, or is one no more, and where whole days get a time. The answer names
-    each day that stays so (`stays`).
+    each day that stays so, and after a new rule each one to come that was taken out (`stays`).
+  - **The day that every one is changed from goes along,** also when it was changed by itself *(call,
+    ticket 65)*. This week's meeting is at 15:00 in the place of 14:30; put on Friday "for every one", it
+    is on Friday at 15:00, and all the others on Fridays at 14:30. What every one gets it gets too: a
+    new time, a length, a kind, a title. It stayed on its Thursday, and the answer named a Friday on which
+    nothing was. The answer (`when`) is always of a day that is there: that one, else the next one that
+    is as they all are now, never one that was taken out.
   - **A new day for every one takes all of them as far,** and the rule and its end with them: Thursdays
     put on a Friday are Fridays. In a month the typed day is the one of each month from then on: the
     31st put on the 28th is each 28th. Where nobody typed a day and another clock makes the move, or
@@ -10024,6 +10030,12 @@ starts that time again *(owner, ticket 56)*.
   - **A file is read whole or refused.** One that is cut short, or broken between its events, has events
     that nobody would miss. At most 50 MB (a config field) and 20,000 events. What is wrong in one event
     leaves out that one.
+  - **No file takes minutes, and none makes others wait.** The clocks that a file describes are read up to
+    200,000 turns in all; what goes by one beyond that is left out with that reason. A clock for each
+    zone that Windows has, turned twice a year from 1601 on as Exchange writes them, takes 170,000. All
+    that a file brings is worked out before the catalog is held, as every other change of the level waits
+    for that: of the 9 s that 20,000 events take, 0.7. The page says that it adds them, and that its
+    reader can go on meanwhile.
   - **Nothing of it is passed over in silence:** each event is added, here already, or left out with the
     reason, and the dry run says the same of each as the import does. What had to be read one way or
     another is in the event's notes.
@@ -10046,8 +10058,11 @@ starts that time again *(owner, ticket 56)*.
     describes it, one event is a moment and is kept as that; a series is kept by a zone that has the
     same time all through its years, and left out when there is none. A time with no clock is read by
     the calendar's or this computer's, with a note.
-  - **What it brings is somebody else's text.** Control marks are taken out of it, a title or a text
-    with a secret in it is left out with a note, no address is opened and nothing attached is fetched.
+  - **What it brings is somebody else's text.** Control and direction marks are taken out of it, as they
+    hide a part of it or turn it around; its lines, its tabs and the joiners that letters need stay. A
+    title or a text with a secret in it is left out with a note, no address is opened and nothing
+    attached is fetched. Why something is left out is said in words, never in those of the file
+    (`BYSETPOS`).
     Alarms and guests are not kept, and the answer says how many there were. The page sends the file
     itself, and toft keeps none of it.
 - **The page** *(calls, ticket 65; the approved board of ticket 56)*:
@@ -10066,7 +10081,8 @@ starts that time again *(owner, ticket 56)*.
     days of a series and which days stay as they are. What is typed is a draft by the rules of ticket
     119.
   - **Beside this week and the next ones** stand the free hours, one press from a time block, and the
-    tasks with no time set aside, with "Find an hour". The line at the top says what is on now and next,
+    tasks with no time set aside, with "Find an hour"; the next one has the focus once a task has its
+    hour, and "New entry…" after the last. The line at the top says what is on now and next,
     with Join and Notes.
   - **Its own keys:** Alt+S imports a file, Alt+C joins the meeting that is next, Alt+E opens its notes;
     the week has them for the entry that has the focus. Not Alt+I, which Edge keeps.

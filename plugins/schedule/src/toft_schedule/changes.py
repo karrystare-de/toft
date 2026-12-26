@@ -4,7 +4,8 @@
 was given for its own, or as a whole (`every`). Neither is assumed: a change of one that repeats
 without either is refused, as a series that is moved by mistake is found out by a meeting missed.
 A day that was changed or removed by itself stays as it is when its series is changed, and the
-answer names it (`stays`).
+answer names it (`stays`). Only the one that every one is changed from (`on` with `every`) gets what
+they all get: who puts it on Friday has it on Friday, at its own time unless a new one is given.
 
 **Two catalogs.** An entry's title and whether it was removed are its artifact's; everything else
 is in the schedule catalog. An operation works out the change, does what it needs in artifacts'
@@ -17,7 +18,7 @@ the owner's words: no run, log or error message holds one."""
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -29,7 +30,7 @@ from toft.core.repeats import Repeat, parse_repeat
 from toft.dispatch import Outcome, Request
 from toft_schedule import clock
 from toft_schedule.addresses import refuse_secrets
-from toft_schedule.asking import Asks, read_clock, time_of
+from toft_schedule.asking import WHEN, Asks, read_clock, time_of
 from toft_schedule.base import ScheduleChange
 from toft_schedule.catalog import DayRow, EntryRow, NotesRow, ScheduleCatalog, timed
 from toft_schedule.entries import Entries, Entry, changed_meanwhile
@@ -44,6 +45,7 @@ from toft_schedule.occurring import (
     last_of,
     occurrence,
     occurrences,
+    one_there,
     rule_of,
 )
 from toft_schedule.params import (
@@ -345,15 +347,41 @@ class Change:
     columns: dict[str, Any]
     days: tuple[DayRow, ...]
     shown: date  # the day in the series to tell of
+    picked: date | None  # the one that was named, by its new date in the series
     goes: Moves | None = None  # where each date of the series goes, when it is moved
     notes: tuple[str, ...] = ()  # from which day every one is counted, where nobody said which
+    renewed: bool = False  # it has a new rule
+
+
+def told(
+    row: EntryRow, days: Collection[DayRow], change: Change, here: ZoneInfo, today: date
+) -> tuple[Occurrence, list[str], list[str]]:
+    """What an answer tells of when every one was changed: a day of the entry that is there, what is
+    to be said of it, and what `stays`. It is the day that was named, wherever it is now; else one
+    as they all are, and not the next one if that was moved or removed by itself."""
+    named = change.picked == change.shown
+    one = one_there(row, days, change.shown, here, own=named)
+    named = named and one.key == change.picked
+    left = stays(row, days, here, today, but=one.key if named else None, renewed=change.renewed)
+    if named and one.change is not None and one.change.time is not None and row.repeat:
+        if not falls_on(row, one.key):
+            return one, ["it is there by itself: the series doesn't fall on that day"], left
+        others = when_said(occurrence(row, one.key, here).span, today)
+        if others == when_said(one.span, today):  # it goes by another clock, to the same time
+            return one, [], left
+        return one, [f"it keeps a time of its own: as the others it would be {others}"], left
+    gone = {day.day for day in days if day.gone}
+    if one.change is None and (str(one.key) in gone or not falls_on(row, one.key)):
+        return one, ["it is on no day: each one was removed by itself"], left
+    return one, [], left
 
 
 class Update(ScheduleChange):
     """Change an entry: its title, time, length, rule, text or what it is about.
 
     One that repeats needs --on DAY, for that day alone, or --every: then the days that were
-    changed by themselves stay as they are, and the answer names them."""
+    changed by themselves stay as they are, and the answer names them. The one that --on names goes
+    along with the others."""
 
     name = "schedule.update"
     params_cls = UpdateParams
@@ -415,24 +443,25 @@ class Update(ScheduleChange):
             making.take_back()
             raise
         warnings = its.tell([entry.id], request.run_id) if changed else ()
-        own = next((day for day in days if day.day == str(change.shown) and not day.gone), None)
-        alone = at.one or not is_series(row, entry.days)
-        found = occurrence(now, change.shown, here, own if alone else None)
+        found, notes, left = told(now, days, change, here, today)
+        own = found.change if at.one else None  # what every one is told of is the series'
         report = {
             "id": entry.id,
-            "title": (own.title if at.one and own else None) or title or entry.title,
-            "kind": found.kind,
-            "free": found.free,
+            "title": (own and own.title) or title or entry.title,
+            "kind": found.kind if at.one else now.kind,
+            "free": found.free if at.one else bool(now.free),
             **said(found, here, today),
             "repeats": words_of(now.repeat),
             "changed": changed,
             "one_day": at.one,
-            "stays": [] if at.one else stays(now, days, here, today),
+            "stays": [] if at.one else left,
             **undo_id(journal, request),
         }
         report["notes"] += change.notes
-        if not at.one and (p.repeat is not None or p.day is not None):
-            report["notes"] += rule_notes(now)
+        if not at.one:
+            report["notes"] += notes
+            if p.repeat is not None or p.day is not None:
+                report["notes"] += rule_notes(now)
         return Outcome(report=report, warnings=warnings, artifacts=(entry.id,))
 
 
@@ -454,34 +483,44 @@ def one_day(
     """That day of the series with what is its own from now on. What is as the series says is not
     its own, and follows the series."""
     row, was = entry.whole, found.change or DayRow(entry=entry.id, day=str(found.key))
-    kind, free = p.kind or found.kind, found.free if p.free is None else p.free
-    time = time_of(p, kind, found.time, here, today)
-    series = row.time.on(found.key)
     title = was.title if title is None else title if title != entry.title else None
     if p.description is None:
         text = was.description
     elif text == row.description:
         text = None
-    # a day that the series falls on no more stands by itself, so its time is its own
-    follows = time == series and falls_on(row, found.key)
-    own: dict[str, Any] = {} if follows else timed(time)
-    new = DayRow(entry=entry.id, day=str(found.key), title=title, description=text,
-                 kind=None if kind == row.kind else kind,
-                 free=None if free == row.free else int(free), **own)  # fmt: skip
+    new = replace(was, title=title, description=text)
+    new = with_when(p, row, new, found, here, today)
     others = tuple(day for day in entry.days if day.day != new.day)
-    return Change({}, (*others, new) if new.own else others, found.key)
+    return Change({}, (*others, new) if new.own else others, found.key, found.key)
+
+
+def with_when(
+    p: UpdateParams, row: EntryRow, day: DayRow, found: Occurrence, here: ZoneInfo, today: date
+) -> DayRow:
+    """The changed `day` of the series `row`, with the kind and the time it was `found` with and
+    what is new of both: each its own only where it isn't the series'."""
+    kind, free = p.kind or found.kind, found.free if p.free is None else p.free
+    time, key = time_of(p, kind, found.time, here, today), date.fromisoformat(day.day)
+    # a day that the series falls on no more stands by itself, so its time is its own
+    follows = time == row.time.on(key) and falls_on(row, key)
+    own = _NO_TIME if follows else timed(time)
+    return replace(day, kind=None if kind == row.kind else kind,
+                   free=None if free == row.free else int(free), **own)  # fmt: skip
+
+
+_NO_TIME: dict[str, Any] = {"start": None, "zone": None, "fold": 0, "length": None}
 
 
 def every_one(
     p: UpdateParams, entry: Entry, found: Occurrence, text: str | None, here: ZoneInfo, today: date
 ) -> Change:
     """The whole entry with what is new. A new day is that of the one it is seen from (`found`),
-    and all the others go as far."""
+    and all the others go as far. That one gets what is new too, where it was changed by itself."""
     row = entry.whole
     kind = p.kind or row.kind
     base = row.time.on(found.key)
-    to, days = time_of(p, kind, base, here, today), entry.days
-    days = tuple(as_it_was(day, row, kind, to) for day in days)
+    to = time_of(p, kind, base, here, today)
+    days = tuple(as_it_was(day, row, kind, to) for day in entry.days)
     after = Moved(replace(row.time, length=to.length), rule_of_row(row), days)
     if to != base:
         typed = None if p.day is None else parse_day(p.day, "day", today)
@@ -507,11 +546,38 @@ def every_one(
         columns["description"] = text
     if p.free is not None:
         columns["free"] = int(p.free)
-    shift = to.day - found.key
-    shown = first.day if p.repeat is not None else found.key + shift
+    days = after.days
+    if p.on and found.change and any(getattr(p, name) is not None for name in _OWN):
+        own = replace(found.change, day=str(to.day))
+        new = as_all_get(p, replace(row, **columns), own, found, to, here, today)
+        days = (*(day for day in days if day.day != new.day), *([new] if new.own else []))
+    shown = first.day if p.repeat is not None else to.day
     said = p.day is not None and p.on is None and is_series(row, entry.days)
     notes = (counted_note(p, found, to, after.goes, here, today),) if said else ()
-    return Change(columns, after.days, shown, after.goes, notes)
+    picked = None if p.on is None else to.day
+    return Change(columns, days, shown, picked, after.goes, notes, p.repeat is not None)
+
+
+_OWN = (*WHEN, "kind", "free", "title", "description")  # what a day of a series may have for itself
+
+
+def as_all_get(
+    p: UpdateParams, row: EntryRow, day: DayRow, found: Occurrence, to: Time, here: ZoneInfo,
+    today: date,
+) -> DayRow:  # fmt: skip
+    """The changed `day` that every one of the series `row` is changed from, with what they all get,
+    as `to` has it: it was `found` with a time of its own, and keeps what is not given."""
+    whole = found.time.all_day if p.all_day is p.at is None else to.all_day
+    length, by = p.length, None if whole else p.clock  # whole days go by no clock
+    if whole != to.all_day or (p.kind or found.kind) == "deadline":
+        length = None  # hours are none of a whole day's, and a deadline has none
+    if whole != found.time.all_day:  # it becomes what they are, on its day: by their clock, as long
+        away = to.span(here).first - to.day
+        found = replace(found, time=to.on(found.span.first - away))
+    p = replace(p, length=length, clock=by)
+    day = replace(day, title=day.title if p.title is None else None,
+                  description=day.description if p.description is None else None)  # fmt: skip
+    return with_when(p, row, day, found, here, today)
 
 
 def counted_note(

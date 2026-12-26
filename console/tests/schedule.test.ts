@@ -771,6 +771,27 @@ describe('time for a task', () => {
     expect(bodies(page, '/create')).toEqual([{ title: task?.title, kind: 'time_block', day: '2026-12-24', at: '09:15', length: '1 h', about: [task?.id] }])
     expect(page.all('.set-aside')).toEqual([])
   })
+  it('leaves its reader at the next task that needs one, or at what makes a new entry', async () => {
+    // the hour is set aside, and the plan has the task no more
+    let left = [...REAL.schedule.plan.unplanned]
+    const page = await open(WEEK, { ...SCHEDULED, [`${AT}/plan`]: () => ({ ...REAL.schedule.plan, unplanned: left }) })
+    const aside = async (title: string, unplanned: typeof left) => {
+      const button = page.the('button', `Find an hour for ${title}`)
+      button.focus() // as a browser does with what is pressed
+      await page.click(button)
+      await later(500)
+      left = unplanned
+      await page.press('Enter')
+      await later(100)
+      expect(page.all('.set-aside')).toEqual([])
+      const { activeElement: at } = document
+      return `${at?.tagName} ${at?.textContent?.trim()}`
+    }
+    expect(left.length).toBeGreaterThan(1)
+    const [first, second] = left.map(({ title }) => title)
+    expect(await aside(first ?? '', left.slice(1))).toBe(`A ${second}`)
+    expect(await aside(second ?? '', [])).toMatch(/^BUTTON New entry…/)
+  })
   it('says when nothing is free, and when what is comes after the task is due', async () => {
     const page = await open(WEEK, { ...SCHEDULED, [`${AT}/free`]: ({ query }: Asked) => ({ ...REAL.schedule.free, free: query.length === '1 h' ? [] : [{ day: '2026-12-28', at: '09:00', until: '10:00', length: '1 h', minutes: 60 }] }) })
     await page.click(page.the('button', 'Find an hour for Copy'))
@@ -826,6 +847,22 @@ describe('a calendar file', () => {
     expect(page.the('.notice', '').textContent).toContain('from invitation.ics (schedule.import).')
     expect(page.the('.notice', '').textContent).toContain('Undo')
     expect(page.all('dialog')).toEqual([])
+  })
+  it('that is being added says so, and is added also when its reader goes on', async () => {
+    let answer: (said: object) => void = () => undefined
+    const page = await open(WEEK, { ...SCHEDULED, [`POST ${AT}/import`]: ({ body }: Asked) => ((body as { dry_run?: boolean }).dry_run ? REAL.schedule.brought : new Promise((then) => { answer = then })) })
+    await look(page)
+    expect(page.text).not.toContain('They are being added.')
+    await page.press('Ctrl+Enter')
+    // above the list, where it stays in sight: the list may be long, and Ctrl+Enter is pressed at its top
+    expect(page.the('dialog .entry-scope.import-adding', '').textContent).toBe('They are being added. You can close this: it goes on, and a notice says when it is done.')
+    expect(page.all('dialog [role=status]')[0]?.textContent).toContain('They are being added.')
+    expect(page.text).not.toContain('Nothing is added yet.')
+    await page.click(page.button('Close'))
+    expect([page.all('dialog'), page.all('.notice')]).toEqual([[], []])
+    answer({ ...REAL.schedule.brought, dry_run: false, ...undoneBy() })
+    await later(100)
+    expect(page.the('.notice', '').textContent).toContain('Added 2 entries from invitation.ics (schedule.import).')
   })
   it('is shown again when it was changed since, and nothing is added', async () => {
     let changed = false

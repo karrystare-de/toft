@@ -27,7 +27,7 @@ from toft.core.repeats import Repeat
 from toft.core.titles import TITLE_MAX
 from toft_schedule import clock
 from toft_schedule.addresses import addresses, refuse_secrets
-from toft_schedule.file_clocks import Clocks, Unreadable, wall_time
+from toft_schedule.file_clocks import TURNS_MAX, Clocks, Room, Unreadable, wall_time
 from toft_schedule.file_rules import NotKept, rule_in
 from toft_schedule.ics import Block, Line
 from toft_schedule.occurring import last_of, rule_of
@@ -155,10 +155,10 @@ class _Event:
 
 def read(files: Iterable[Block], here: ZoneInfo) -> Read:
     """The events of a file's calendars, for a computer whose zone is `here`."""
-    found, places = Read(), count()
+    found, places, room = Read(), count(), Room()
     of_uid: dict[str, list[_Event]] = {}
     for calendar in files:
-        clocks = Clocks.of(calendar, here)
+        clocks = Clocks.of(calendar, here, room)
         method = calendar.word("METHOD")
         zone = calendar.one("X-WR-TIMEZONE")
         for block in calendar.blocks:
@@ -228,11 +228,11 @@ def _day_name(event: _Event) -> str:
 def _former(now: _Event, others: list[_Event]) -> Iterator[LeftOut]:
     """Those of the same name that say another time or title: an older version, or another event
     that a careless program gave the same name."""
-    says = [_digest(now.block)]
+    says = {_digest(now.block)}
     for event in sorted(others, key=lambda one: one.at):
         if (digest := _digest(event.block)) in says:
             continue
-        says.append(digest)
+        says.add(digest)
         try:
             when = _time(event, _start(event), event.block.one("RRULE") is not None).time
         except (NotKept, HandlerError):
@@ -347,10 +347,11 @@ def _by_clock(event: _Event, wall: datetime, name: str, what: str) -> _Moment:
                     f"{there:%H:%M}: toft goes by {zone.key}")  # fmt: skip
         return _Moment(wall, zone=zone, note=note)
     if own is None:
-        raise NotKept(
-            f"has {what} by the clock “{name[:60]}”, which this computer doesn't know and the file "
-            "doesn't describe"
-        )
+        raise NotKept(f"has {what} by the clock “{name[:60]}”, which " + (
+            f"isn't read: the file turns its clocks more than {TURNS_MAX:,} times, and no calendar "
+            "does" if name in event.clocks.too_many
+            else "this computer doesn't know and the file doesn't describe"
+        ))  # fmt: skip
     return _Moment(wall, clock=name)
 
 
@@ -494,7 +495,9 @@ def _entry(uid: str, event: _Event, start: _Moment, timed: _Timed, of_days: list
     kind = "time_block" if time.all_day else "meeting" if time.length else "deadline"
     repeat, days = None, tuple[ChangedDay, ...]()
     if block.one("RDATE") is not None:
-        raise NotKept("falls on single days besides its first one, or its rule's")
+        raise NotKept(
+            "is on more days, which the file names one by one; toft repeats only by a rule"
+        )
     if block.one("EXRULE") is not None:
         raise NotKept("has a rule for the days it doesn't fall on")
     if line is not None:
@@ -701,17 +704,26 @@ def _title(block: Block) -> tuple[str, list[str]]:
     return title, []
 
 
+# Ends of a line that a text may have; and what no one sees in one, though it may hide a part of it
+# or turn it around: control and direction marks. A tab stays, and so do the joiners that letters
+# need.
+_ENDS = re.compile("\r\n|[\r\v\f\x85\u2028\u2029]")
+_MARKS = re.compile(
+    "[\x00-\x08\x0e-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u206f\ufeff\ufff9-\ufffb]"
+)
+
+
 def _text(line: Line | None) -> str:
     """What a line says, no longer than a description may be: it is cut before anything looks
     through it, as a file may have megabytes in one line."""
     if line is None:
         return ""
-    return unicodedata.normalize("NFC", line.text[:TEXT_MAX]).replace("\x00", "")
+    return _MARKS.sub("", _ENDS.sub("\n", unicodedata.normalize("NFC", line.text[:TEXT_MAX])))
 
 
 def _description(block: Block) -> tuple[str, list[str]]:
     """Its text: the address it is joined at first, where it is, and what it says."""
-    said = _text(block.one("DESCRIPTION")).replace("\r", "\n").strip()
+    said = _text(block.one("DESCRIPTION")).strip()
     where = " ".join(_text(block.one("LOCATION")).split())
     parts = [f"Where: {where[:PLACE_MAX]}"] if where else []
     parts += [said] if said else []

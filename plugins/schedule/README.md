@@ -84,9 +84,11 @@ Plugin `toft-schedule` (import `toft_schedule`), module `schedule`.
   on the new day or last before it, or from the next one when that is over: `--day fri` takes
   Thursdays one day on, and `--day thu` none. The answer says so:
   `Thu 24 Dec, and every one, 1 day on`. When no repeat rule has the days they would be on, the change is refused, as
-  some would be lost: say the new rule with it (`--repeat`). A day that was changed or
-  removed by itself stays so when the series changes; the answer names each one that stays, also when
-  the series falls on it no more (`stays`).
+  some would be lost: say the new rule with it (`--repeat`). The day that `--on` names goes along with
+  them also when it was changed by itself: it gets what they all get, and keeps its own time unless
+  you give a new one. Every other day that was changed or removed by itself stays so when the series
+  changes. The answer names each one that has a time of its own or that the series falls on no more,
+  and after a new rule each one to come that stays away (`stays`).
 - **Times are this computer's own.** An entry also keeps the time zone it was made in, so it stays at
   the same moment when you travel, and a series keeps its time of day when the clocks change. One that
   goes by another clock says so: `--clock America/New_York` keeps ten in the morning there, whatever

@@ -126,6 +126,36 @@ def counted_from(
     return next((key for key in keys if not is_over(key)), last)
 
 
+def one_there(
+    row: EntryRow, days: Iterable[DayRow], key: date, here: ZoneInfo, own: bool
+) -> Occurrence:
+    """The day `key` of a series if it is there and as every one is, else the next that is, else the
+    last before it, else one that was changed by itself. `own`: `key` also with a time of its own.
+    With none there at all it is `key`'s, as the series would have it."""
+    changed = {date.fromisoformat(one.day): one for one in days}
+
+    def is_plain(day: date) -> bool:
+        its = changed.get(day)
+        return its is None or not its.gone and its.time is None
+
+    its = changed.get(key)
+    if is_plain(key) or own and its is not None and not its.gone:
+        return occurrence(row, key, here, its)
+    ahead, end = 60, key
+    found = None
+    while found is None and end < LAST:  # a few weeks say it nearly always
+        end = key + timedelta(days=min(ahead, (LAST - key).days))
+        found = next(filter(is_plain, keys_of(row, key + timedelta(days=1), end)), None)
+        ahead *= 8
+    if found is None:
+        found = next(filter(is_plain, reversed(keys_of(row, row.time.day, key))), None)
+    if found is None:
+        there = sorted(day for day, one in changed.items() if not one.gone)
+        found = next((day for day in there if day >= key), there[-1] if there else key)
+    its = changed.get(found)
+    return occurrence(row, found, here, None if its is None or its.gone else its)
+
+
 def next_ones(
     row: EntryRow, days: Collection[DayRow], start: date, here: ZoneInfo, many: int
 ) -> list[Occurrence]:

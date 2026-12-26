@@ -15,7 +15,7 @@ from toft.core.repeats import BYDAY, COUNT_MAX, EACH, LAST, Repeat
 
 _NTH = re.compile(r"([+-]?\d{1,2})(MO|TU|WE|TH|FR|SA|SU)", re.ASCII)
 _WHOLE = re.compile(r"\+?(\d{1,6})", re.ASCII)
-_ORDINALS = {1: "first", 2: "2nd", 3: "3rd", -1: "last", -2: "last but one"}
+_PLACE = re.compile(r"[+-]?[1-9]\d{0,2}", re.ASCII)
 
 
 class NotKept(Exception):
@@ -103,8 +103,8 @@ def _same_time(parts: dict[str, str], first: datetime | date) -> None:
 def _dates(frequency: str, parts: Mapping[str, str], first: date) -> Repeat:
     """What days it falls on: by what a part of the rule says, or by its first day."""
     given = parts.keys()
-    if other := given - {"BYDAY", "BYMONTH", "BYMONTHDAY"}:
-        raise NotKept(f"repeats by a rule toft has not got ({_said(sorted(other))})")
+    if given - {"BYDAY", "BYMONTH", "BYMONTHDAY"}:
+        raise NotKept(_counted_out(parts, frequency))
     if frequency in ("DAILY", "WEEKLY") and given <= {"BYDAY"}:
         weekdays = _weekdays(parts["BYDAY"], frequency) if given else ()
         if weekdays:  # every day, but only on Mondays: every Monday
@@ -117,15 +117,47 @@ def _dates(frequency: str, parts: Mapping[str, str], first: date) -> Repeat:
         if month is None or not 1 <= month <= 12:
             raise NotKept("repeats in several months of a year; toft repeats in one, or in all")
         return Repeat(frequency=frequency, month=month, month_day=_month_day(parts, first))
-    if "BYDAY" in given:
-        raise NotKept(f"repeats on {_nth_weekday(parts['BYDAY'], frequency)}")
-    raise NotKept(f"repeats by a rule toft has not got ({_said(sorted(given))} of a "
-                  f"{EACH[frequency]})")  # fmt: skip
+    if "BYDAY" in given and frequency in ("MONTHLY", "YEARLY"):
+        raise NotKept(f"repeats on {_nth_weekday(parts, frequency)}")
+    if frequency == "YEARLY":
+        raise NotKept("repeats every year on a day of each month; toft repeats a month by itself")
+    if "BYMONTH" in given:
+        raise NotKept("repeats in some months only; toft repeats in every one")
+    raise NotKept("repeats on some days of the month only; toft repeats on one of them")
 
 
-def _said(names: list[str]) -> str:
-    known = {"BYSETPOS", "BYWEEKNO", "BYYEARDAY", "BYDAY", "BYMONTH", "BYMONTHDAY"}
-    return ", ".join(name if name in known else "a part of its own" for name in names)
+def _counted_out(parts: Mapping[str, str], frequency: str) -> str:
+    """What a rule does that has a part none of toft's has, in words that tell the owner of the
+    calendar which of its events it is."""
+    if "BYSETPOS" in parts:
+        nth, days = parts["BYSETPOS"], parts.get("BYDAY", "").split(",")
+        if (frequency == "MONTHLY" and _PLACE.fullmatch(nth) and all(day in BYDAY for day in days)
+                and parts.keys() == {"BYDAY", "BYSETPOS"}):  # fmt: skip
+            *others, last = [WEEKDAYS[BYDAY.index(day)] for day in days]
+            of = f"of {', '.join(others)} and {last}" if others else last
+            return f"repeats on the {_ordinal(int(nth))} {of} of the month; {_BY_DATE['MONTHLY']}"
+        return "repeats on some of the days that its rule names; toft repeats on all of them"
+    if "BYWEEKNO" in parts:
+        return "repeats in weeks known by their number; toft has no rule for that"
+    if "BYYEARDAY" in parts:
+        return f"repeats on days known by their number in the year; {_BY_DATE['YEARLY']}"
+    return "has a repeat rule with a part that toft doesn't know"
+
+
+_BY_DATE = {
+    "MONTHLY": "toft repeats a month by its date",
+    "YEARLY": "toft repeats a year by its date",
+}
+
+
+def _ordinal(number: int) -> str:
+    """`first`, `2nd`, `21st`, `last`, `3rd last`."""
+    if number < 0:
+        return {-1: "last", -2: "last but one"}.get(number, f"{_ordinal(-number)} last")
+    if number == 1:
+        return "first"
+    ends = {1: "st", 2: "nd", 3: "rd"}
+    return f"{number}{'th' if 10 < number % 100 < 20 else ends.get(number % 10, 'th')}"
 
 
 def _weekdays(text: str, frequency: str) -> tuple[int, ...]:
@@ -151,13 +183,11 @@ def _month_day(parts: Mapping[str, str], first: date) -> int:
     return day
 
 
-def _nth_weekday(text: str, frequency: str) -> str:
+def _nth_weekday(parts: Mapping[str, str], frequency: str) -> str:
     """`the 2nd Tue of the month; toft repeats a month by its date`."""
-    found = _NTH.fullmatch(text)
-    of = EACH[frequency]
+    found = _NTH.fullmatch(parts["BYDAY"])
+    of = "month" if "BYMONTH" in parts else EACH[frequency]  # in that month, also of a year
     if found is None:
-        return f"weekdays of a {of}; toft repeats a {of} by its date"
-    nth = _ORDINALS.get(int(found[1]), f"{found[1]}th")
-    return (
-        f"the {nth} {WEEKDAYS[BYDAY.index(found[2])]} of the {of}; toft repeats a {of} by its date"
-    )
+        return f"weekdays of a {of}; {_BY_DATE[frequency]}"
+    weekday = WEEKDAYS[BYDAY.index(found[2])]
+    return f"the {_ordinal(int(found[1]))} {weekday} of the {of}; {_BY_DATE[frequency]}"

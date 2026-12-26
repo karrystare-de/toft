@@ -83,8 +83,8 @@ plugins at a glance", "Non-goals" (not in v1), "Personal, tenant and global", "S
 - 2026-12-27, when the schedule was built: every criterion is met. What was settled is in the
   design under "Settled when the schedule was built". No package reads the `.ics` file: the design
   says why.
-- 2026-12-27: a pull request of its own follows, with no change of the schedule's catalog. It moves to
-  core what `docs`, `work` and the schedule share (the changes that Undo takes back, and finding a
-  thing by its name or id), and mends what the reviews found last: a day with a date of its own goes
-  along when every one is moved, control and direction marks in a file's text are taken out, a file made
-  to be slow is refused sooner, and a few words are put right.
+- 2026-12-27: what the reviews found last is mended, with no change of the schedule's catalog: a day
+  with a time of its own goes along when every one is changed from it, control and direction marks in a
+  file's text are taken out, a file made to be slow takes a second, and a few words are put right.
+- 2026-12-27: a pull request of its own follows. It moves to core what `docs`, `work` and the schedule
+  share: the changes that Undo takes back, and finding a thing by its name or id.

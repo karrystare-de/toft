@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import random
 import sqlite3
+from collections import Counter
 from contextlib import closing
 
 import pytest
@@ -80,6 +81,9 @@ def test_each_change_is_taken_back_whole_one_after_the_other(s, clock):
         if result.report.get("undo"):
             before.append(held)
             made.append(result.report)
+            if change != "remove":  # the answer names one that is there
+                of_day = listed(s, result.report["day"])
+                assert result.report["start"] in [one["start"] for one in of_day]
         if show(s, entry)["removed"]:
             undo(s, made.pop())
             assert everything() == before.pop()
@@ -87,6 +91,42 @@ def test_each_change_is_taken_back_whole_one_after_the_other(s, clock):
     while made:
         undo(s, made.pop())
         assert everything() == before.pop()
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_every_one_takes_the_named_day_along_and_moves_no_other_by_itself(s, clock, seed):
+    """Whatever became of a series and its days before: the day that every one is changed from is
+    where it was put, and each other day with a time of its own is where it was."""
+    chance = random.Random(seed)
+    entry = new(s, "It", "21 Dec", repeat=chance.choice(RULES[:-1]))
+    own_times = "SELECT start, zone, length FROM days WHERE start IS NOT NULL"
+    done = 0
+    for _ in range(30):
+        clock.later(seconds=2)
+        line = [one for one in listed(s, "2026-12-14..2027-02-28") if one["id"] == entry]
+        if not line:
+            break
+        one = chance.choice(line)
+        day, at = f"2026-12-{chance.randrange(20, 31)}", f"{chance.randrange(10, 20)}:15"
+        if chance.random() < 0.5:
+            change = chance.choice([{"day": day}, {"at": at}, {"day": day, "at": at},
+                                    {"kind": "deadline"}, {"all_day": True}])  # fmt: skip
+            s.dispatch("schedule.update", entry=entry, on=one["on"], **change)
+            continue
+        change = chance.choice([{"day": day}, {"at": at}, {"day": day, "at": at}])
+        was = one["start"] if one["changed"] else None
+        before = Counter(start for start, *_ in rows(own_times))
+        result = s.dispatch("schedule.update", entry=entry, on=one["on"], every=True, **change)
+        if not result.ok:  # no rule has the days they would be on
+            continue
+        done += 1
+        assert (result.report["day"], result.report["at"]) == (
+            change.get("day", one["day"]), change.get("at", one["at"]),
+        )  # fmt: skip
+        assert result.report["start"] in [each["start"] for each in listed(s, result.report["day"])]
+        kept = before - Counter([was[:16]] if was else [])
+        assert kept <= Counter(start for start, *_ in rows(own_times))
+    assert done > 3
 
 
 def test_a_change_of_something_else_stays(s):

@@ -185,12 +185,14 @@ class Importing(ScheduleChange):
             making.begin(titles)
             ids = dict(zip((one.uid for one in found), making.all(titles), strict=True))
             marks = its.marks(list(ids.values()))
+            # before the catalog is held: every other change of the level waits for that
+            rows = [(row_of(one, ids[one.uid], request.run_id), days_of(ids[one.uid], one.days))
+                    for one in found]  # fmt: skip
             with its.to_write() as catalog, changing(catalog, request, making) as journal:
                 if catalog.of_events(ids):
                     raise busy()  # the same file is imported in another window
-                for one in found:
-                    row = row_of(one, ids[one.uid], request.run_id)
-                    catalog.add(row, days_of(row.id, one.days))
+                for row, days in rows:
+                    catalog.add(row, days)
                 journal.made = marks
         except BaseException:
             making.take_back()

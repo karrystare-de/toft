@@ -144,14 +144,50 @@ class Repeat:
     def last(self, first: date) -> date | None:
         """The last of its `dates(first)`; None when it has no end."""
         if self.count is not None:
-            *_, day = self.dates(first)
-            return day
+            return self.on(first)._last_counted(first, self.count - 1)
         if self.until is None:
             return None
         for back in _LOOK_BACK:
             if found := self.between(first, self.until - timedelta(days=back), self.until):
                 return found[-1]
         return first
+
+    def _last_counted(self, first: date, more: int) -> date:
+        """The last date of a rule with so many `more` after `first`, or the calendar's last one,
+        without going through all of them: up to 9,999 take 6 to 27 ms, and a calendar file may
+        have a thousand such rules."""
+        if more == 0:
+            return first
+        endless, end = replace(self, count=None), date(date.max.year - _LEAP_GAP, 1, 1)
+        if first >= end:  # nothing is far there
+            *_, day = self.dates(first)
+            return day
+        if self.frequency in ("DAILY", "WEEKLY"):
+            weeks, at = divmod(more - 1, len(self.weekdays) or 7)
+            begins, ends = first.toordinal() + 7 * weeks + 1, date.max.toordinal()
+            if begins <= ends:
+                week = (date.fromordinal(day) for day in (begins, min(begins + 6, ends)))
+                if at < len(days := endless.between(first, *week)):
+                    return days[at]
+        else:
+            here = endless.between(first, first + timedelta(days=1), date(first.year, 12, 31))
+            plain, leap = (self._dates_in(year) for year in (2027, 2028))
+            year, many = first.year, len(here)
+            while more > many and year < end.year - 1:
+                more, year = more - many, year + 1
+                many = leap if calendar.isleap(year) else plain
+            if more > many:
+                more, here = more - many, endless.between(first, end, date.max)
+            elif year > first.year:
+                here = endless.between(first, date(year, 1, 1), date(year, 12, 31))
+            if more <= len(here):
+                return here[more - 1]
+        return endless.between(first, end, date.max)[-1]
+
+    def _dates_in(self, year: int) -> int:
+        """How many dates a monthly or a yearly rule has in a year."""
+        months = range(1, 13) if self.month is None else (self.month,)
+        return sum(_in_month(year, month, self.month_day) is not None for month in months)
 
     def left(self, dates: int) -> Repeat:
         """The rule from its date number `dates` on (0: the first): a counted one has as many
