@@ -95,6 +95,31 @@ def occurrences(
     return sorted(shown, key=lambda one: (one.span.start.astimezone(UTC), one.key))
 
 
+def counted_from(
+    row: EntryRow, day: date | None, today: date, here: ZoneInfo, reads: ZoneInfo
+) -> date:
+    """The day of a series, by its rule, from which a change of every one is counted when nobody
+    says which, whatever became of it by itself: the next one that isn't over, or its last.
+
+    A new `day` (by the clock `reads`) is counted from the one that is on it or last before it, so
+    it passes none: `thu` said on a Thursday is a week on, and is the next one of a series on
+    Thursdays. When that one is over the next one is meant, if the new day is still to come."""
+    far = timedelta(days=AHEAD)
+
+    def is_over(key: date) -> bool:
+        return row.time.on(key).span(here).last < today
+
+    if day is not None:
+        keys = reversed(keys_of(row, max(day, FIRST + far) - far, day + timedelta(days=2)))
+        before = next((k for k in keys if row.time.on(k).span(reads).first <= day), row.time.day)
+        if day < today or not is_over(before):
+            return before
+    begins = max(today - timedelta(days=row.time.reach), FIRST)
+    keys = keys_of(row, begins, min(begins, LAST - far) + far)
+    last = row.time.day if row.last is None else date.fromisoformat(row.last)
+    return next((key for key in keys if not is_over(key)), last)
+
+
 def next_ones(
     row: EntryRow, days: Collection[DayRow], start: date, here: ZoneInfo, many: int
 ) -> list[Occurrence]:

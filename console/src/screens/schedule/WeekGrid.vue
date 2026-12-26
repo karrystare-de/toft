@@ -209,7 +209,7 @@ function addAt(event: MouseEvent, day: string): void {
 
 // -- what is drawn
 
-const bars = computed(() => barsOf(shown.value, props.from))
+const bars = computed(() => barsOf(shown.value.filter((one) => one.all_day), props.from))
 const MOST = 4 // tasks of a day, until their reader asks for the others
 const everyTask = ref(false)
 const duesOf = (day: string) => {

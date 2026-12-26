@@ -78,8 +78,11 @@ Plugin `toft-schedule` (import `toft_schedule`), module `schedule`.
   ```
 
   *Every one* is also those before today. With `--on`, a new `--day` is that one's, and the others go
-  as far: a Thursday meeting put on Friday is on Fridays from then on, and one on the 10th put on the
-  12th is on each 12th. When no repeat rule has the days they would be on, the change is refused, as
+  as far: a Thursday meeting put on Friday is on Fridays from its first one to its last, and one on the
+  10th put on the 12th is on each 12th. Without `--on` it is counted from the day of the series that is
+  on the new day or last before it, or from the next one when that is over: `--day fri` takes
+  Thursdays one day on, and `--day thu` none. The answer says so:
+  `Thu 24 Dec, and every one, 1 day on`. When no repeat rule has the days they would be on, the change is refused, as
   some would be lost: say the new rule with it (`--repeat`). A day that was changed or
   removed by itself stays so when the series changes; the answer names each one that stays, also when
   the series falls on it no more (`stays`).

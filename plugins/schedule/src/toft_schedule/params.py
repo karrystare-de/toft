@@ -100,7 +100,10 @@ class UpdateParams(EntryParams):
     on: str | None = _on(WHICH_HELP)
     every: bool = field(
         default=False,
-        metadata={"help": f"{EVERY_HELP} With --on, its new --day is that one's."},
+        metadata={
+            "help": f"{EVERY_HELP} With --on, its new --day is that one's; without, that of the "
+            "one before it, and the answer says which."
+        },
     )
     title: str | None = _words("Its new title.")
     kind: Kind | None = _given(KIND_HELP)

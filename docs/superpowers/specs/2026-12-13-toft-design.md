@@ -9877,6 +9877,11 @@ starts that time again *(owner, ticket 56)*.
     1st here is the evening of each month's last day in New York, and not of its 31st. When no rule of
     toft's has those days the change is refused, as some would be lost; with a new rule beside it, it is
     made. A rule on a day that not every month has (each 31st) says so, in the answer and in the form.
+    Without `--on` the new day is counted from the day of the series, by its rule, that is on it or last
+    before it, or from the next one when that is over, whatever became of that one day by itself: `fri`
+    takes Thursdays one day on, and `thu` is no move, on a Thursday too, when it is a week ahead. The
+    answer and the form say from which day it counted (`Thu 24 Dec, and every one, 1 day on`). Counted
+    from the first day of the series, weeks of meetings at its beginning were lost, and nobody was told.
   - **Which one is always said** *(owner, ticket 56)*: `--on DAY` or `--every`. A call that says neither
     of a series is refused (`ENTRY_REPEATS`). `on` is a day as it is shown here, or that day's exact
     name, its date and time in the series (`2026-12-24T14:30`), for a day that two of it are on; of

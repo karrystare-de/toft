@@ -29,15 +29,18 @@ from toft.core.repeats import Repeat, parse_repeat
 from toft.dispatch import Outcome, Request
 from toft_schedule import clock
 from toft_schedule.addresses import refuse_secrets
-from toft_schedule.asking import time_of
+from toft_schedule.asking import Asks, read_clock, time_of
 from toft_schedule.base import ScheduleChange
 from toft_schedule.catalog import DayRow, EntryRow, NotesRow, ScheduleCatalog, timed
 from toft_schedule.entries import Entries, Entry, changed_meanwhile
 from toft_schedule.halfway import LinkRow, Making
 from toft_schedule.occurring import (
+    AHEAD,
     Occurrence,
+    counted_from,
     falls_on,
     is_series,
+    keys_of,
     last_of,
     occurrence,
     occurrences,
@@ -93,6 +96,18 @@ def checked_rule(text: str, first: date, today: date) -> Repeat:
     return rule.on(first)
 
 
+def first_after(rule: Repeat, day: date) -> date:
+    """The first day the rule falls on after `day`; INVALID_PARAMS when it has ended by then."""
+    ahead = day + timedelta(days=AHEAD)
+    found = replace(rule, count=None, until=None).between(day, day + timedelta(days=1), ahead)[0]
+    if rule.until is not None and rule.until < found:
+        raise invalid(
+            "`repeat` ends before the first day it falls on",
+            f"That is {day_text(found)}: give a later UNTIL, or leave it out.",
+        )
+    return found
+
+
 def things(its: Entries, given: Sequence[str] | None) -> list[str]:
     """What an entry is to be about, each by its id; [] for `none`."""
     refs = [ref.strip() for ref in given or () if ref.strip()]
@@ -117,8 +132,11 @@ class Which:
     one: bool
 
 
-def which(entry: Entry, on: str | None, every: bool, here: ZoneInfo, today: date) -> Which:
-    """What `on` and `every` say of `entry`; ENTRY_REPEATS when they say nothing of a series."""
+def which(
+    entry: Entry, on: str | None, every: bool, here: ZoneInfo, today: date, asks: Asks | None = None
+) -> Which:
+    """What `on` and `every` say of `entry`; ENTRY_REPEATS when they say nothing of a series.
+    `asks`: when it is to be, as every one is counted from the one before its new day."""
     row = entry.whole
     series = is_series(row, entry.days)
     if series and on is None and not every:
@@ -134,9 +152,16 @@ def which(entry: Entry, on: str | None, every: bool, here: ZoneInfo, today: date
     if on is not None:
         with about("on"):
             return Which(found_on(entry, on, here, today), one=series and not every)
+    if series:
+        with about("clock"):
+            reads = (asks and read_clock(asks.clock, here)) or here
+        with about("day"):
+            to = parse_day(asks.day, "day", today) if asks and asks.day is not None else None
+        key = counted_from(row, to, today, here, reads)
+        return Which(occurrence(row, key, here), one=False)
     first = row.time.day
     changed = {day.day: day for day in entry.days if not day.gone}.get(str(first))
-    return Which(occurrence(row, first, here, None if series else changed), one=False)
+    return Which(occurrence(row, first, here, changed), one=False)
 
 
 def _next(entry: Entry, here: ZoneInfo, today: date) -> Occurrence | None:
@@ -320,6 +345,7 @@ class Change:
     days: tuple[DayRow, ...]
     shown: date  # the day in the series to tell of
     goes: Moves | None = None  # where each date of the series goes, when it is moved
+    notes: tuple[str, ...] = ()  # from which day every one is counted, where nobody said which
 
 
 class Update(ScheduleChange):
@@ -347,7 +373,7 @@ class Update(ScheduleChange):
         with about("description"):
             text = None if p.description is None else checked_description(its, p.description)
         entry = its.to_change(p.entry, self.name, p.seen)
-        at = which(entry, p.on, p.every, here, today)
+        at = which(entry, p.on, p.every, here, today, p)
         if at.one:
             refuse_whole(p)
             change = one_day(p, entry, at.found, title, text, here, today)
@@ -402,6 +428,7 @@ class Update(ScheduleChange):
             "stays": [] if at.one else stays(now, days, here, today),
             **undo_id(journal, request),
         }
+        report["notes"] += change.notes
         if not at.one and (p.repeat is not None or p.day is not None):
             report["notes"] += rule_notes(now)
         return Outcome(report=report, warnings=warnings, artifacts=(entry.id,))
@@ -471,14 +498,32 @@ def every_one(
                 if row.repeat is not None and p.day is None and not falls_alone(rule, first.day):
                     # Fridays do not begin on a Thursday. One that did not repeat stays where it
                     # is, and repeats from there: it would be gone from its day else
-                    first = first.on(rule.between(first.day, *_from(first.day))[1])
-                    rule = rule.on(first.day)
+                    first = first.on(first_after(rule, first.day))
     columns = {"kind": kind, **row_of(first, rule)}
     if text is not None:
         columns["description"] = text
     shift = to.day - found.key
     shown = first.day if p.repeat is not None else found.key + shift
-    return Change(columns, after.days, shown, after.goes)
+    said = p.day is not None and p.on is None and is_series(row, entry.days)
+    notes = (counted_note(p, found, to, after.goes, here, today),) if said else ()
+    return Change(columns, after.days, shown, after.goes, notes)
+
+
+def counted_note(
+    p: UpdateParams, found: Occurrence, to: Time, goes: Moves | None, here: ZoneInfo, today: date
+) -> str:
+    """From which day of the series the new one is counted, and what that makes of the others:
+    who types `fri` for every one sees which Thursday it is the day after."""
+    was, now = found.span.first, to.span(here).first
+    others = "every one" if p.repeat is None else "its first one with it"
+    by = (now - was).days
+    if not by:
+        return f"{day_said(was, today)}, and {others}, stays on its day"
+    a_year = keys_of(found.row, found.key, found.key + timedelta(days=366))
+    if goes is not None and len({goes(key) - key for key in a_year}) > 1:  # months differ
+        return f"{day_said(was, today)} goes to {day_said(now, today)}, and every one with it"
+    days = f"{abs(by)} day{'s' * (abs(by) != 1)}"
+    return f"{day_said(was, today)}, and {others}, {days} {'on' if by > 0 else 'back'}"
 
 
 def as_it_was(day: DayRow, row: EntryRow, kind: str, to: Time) -> DayRow:
@@ -505,11 +550,6 @@ def moves_of(notes: Iterable[NotesRow], goes: Moves) -> dict[str, list[str]]:
     """The date by which each day's notes are known, before and after the series is moved."""
     now = {one: str(goes(date.fromisoformat(one.day))) for one in notes}
     return {one.document: [one.day, day] for one, day in now.items() if day != one.day}
-
-
-def _from(day: date) -> tuple[date, date]:
-    """The days in which every rule falls on a day: 29 February comes within eight years."""
-    return day, day + timedelta(days=366 * 9)
 
 
 def rule_of_row(row: EntryRow) -> Repeat | None:

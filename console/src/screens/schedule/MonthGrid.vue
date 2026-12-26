@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// A month by its weeks: what is on each day, four to a day, and whole days as bars over those they last.
+// A month by its weeks: what is on each day, four to a day, and what lasts several days, whole ones or
+// not, as a bar over those.
 // Nothing is moved here: the number of a day opens its week.
 import { computed, useTemplateRef } from 'vue'
 import KeyButton from '../../components/KeyButton.vue'
@@ -33,7 +34,7 @@ const weeks = computed(() => props.weeks.map((from) => {
   return {
     from, bars, lines: Math.max(0, ...bars.map((bar) => bar.row + 1)),
     days: weekOf(from).map((day) => {
-      const on = props.entries.filter((one) => one.day === day && !(one.all_day && one.last_day !== day)).sort((a, b) => (a.at ?? '').localeCompare(b.at ?? ''))
+      const on = props.entries.filter((one) => one.day === day && one.last_day === day).sort((a, b) => (a.at ?? '').localeCompare(b.at ?? ''))
       const all: Thing[] = [
         ...on.filter((one) => one.all_day).map((one) => ({ id: keyOf(one), one })),
         ...dueOn(props.tasks, day).map((task) => ({ id: task.id, task })),
@@ -73,7 +74,8 @@ usePartKeys({
   lines: () => [['Walk the entries', 'ArrowUp | ArrowDown | ArrowLeft | ArrowRight'], ['Open it', 'Enter'], ['Open it in a tab', 'Ctrl+Enter'], ['Open it beside', 'Alt+Enter']],
 })
 const numberOf = (day: string) => (day.endsWith('-01') ? monthDay(day, day) : String(Number(day.slice(8))))
-const textOf = ({ one, more, goesOn }: Bar) => `${more ? '‹ ' : ''}${one.at && !more ? `${one.at} ` : ''}${titleOf(one)}${goesOn ? ' ›' : ''}`
+/** With the hour it begins at, and where it goes on from another week, the one it ends at. */
+const textOf = ({ one, more, goesOn }: Bar) => `${more ? '‹ ' : ''}${one.at && !more ? `${one.at} ` : ''}${titleOf(one)}${goesOn ? ' ›' : more && one.until ? `, until ${one.until}` : ''}`
 </script>
 
 <template>
