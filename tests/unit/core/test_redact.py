@@ -26,7 +26,7 @@ from toft.core.redact import (
     redact,
 )
 
-from .conftest import is_quicker
+from ..conftest import is_done_in, is_quicker
 
 # -- a secret's name ------------------------------------------------------------------------
 
@@ -215,11 +215,8 @@ def test_the_empty_values_of_a_mapping_take_nothing_that_stands_between_them():
 
 @pytest.mark.parametrize("piece", ["password='", "password=' x ", 'password=\\"a ', "password=',"])
 def test_a_text_full_of_opened_quotes_is_read_in_time_that_grows_with_its_length(piece):
-    """The bound is far above what a slow machine needs."""
     text = piece * (1_000_000 // len(piece))
-    started = time.perf_counter()
-    redact(text)
-    assert time.perf_counter() - started < 5
+    assert is_done_in(lambda: redact(text), 5)
 
 
 def test_backticks_after_a_name_in_code_take_no_more_than_before():
@@ -881,11 +878,8 @@ def test_no_password_that_sql_sets_is_told_by_more_than_a_cut_keeps():
     ],
 )
 def test_a_text_full_of_the_words_of_sql_is_read_in_time_that_grows_with_its_length(piece):
-    """The bound is far above what a slow machine needs."""
     text = piece * (1_000_000 // len(piece))
-    started = time.perf_counter()
-    redact(text)
-    assert time.perf_counter() - started < 5
+    assert is_done_in(lambda: redact(text), 5)
 
 
 # -- values the call was given ----------------------------------------------------------------
