@@ -26,18 +26,20 @@ from toft.contracts import Issue, json_value
 from toft.core.errors import HandlerError
 from toft.core.interrupts import unbroken
 from toft.core.search import check_limit
-from toft.dispatch import Handler, HandlerContext, Outcome, Planner, Request
+from toft.dispatch import Handler, HandlerContext, Outcome, Planner, Request, local_now
 from toft.dispatch.dispatcher import refuse_unless_caller
 from toft.dispatch.named import to_run
 from toft.dispatch.progress import write_progress
 from toft_pipeline import report
 from toft_pipeline.catalog import RUNNING, PipelineCatalog, RevisionRow
 from toft_pipeline.configs import PipelineConfig
+from toft_pipeline.dates import run_day
 from toft_pipeline.document import PipelineDocument, digest, read_json
 from toft_pipeline.ops import OPS
 from toft_pipeline.overview import NamesProfileOfPipelines, Overview
 from toft_pipeline.own_runtime import made_for, needs_runtime, plan_runtime
 from toft_pipeline.params import (
+    DatesParams,
     DiffParams,
     ListParams,
     LoadParams,
@@ -54,6 +56,7 @@ from toft_pipeline.plan import (
     Asked,
     Ready,
     asked,
+    dates_of,
     lake_tables,
     plan_steps,
     produced_by,
@@ -66,6 +69,7 @@ from toft_pipeline.touches import as_own, named_in
 from toft_pipeline.uses import Uses
 
 RECORD_RUN = "pipeline.record_run"
+DATES = "pipeline.dates"
 LINE = {
     "id": str,
     "name": str,
@@ -303,6 +307,29 @@ class Prepare(PipelineHandler):
         )
 
 
+class Dates(PipelineHandler):
+    """Say what each date word would be in a run that starts now (hidden)."""
+
+    name = DATES
+    params_cls = DatesParams
+    reads_only = True
+    recorded = False  # a page that shows it asks again as long as it is open
+    hidden = True
+    tables = {"dates": report.TABLES["dates"]}
+
+    def on_handle(self, request: Request[DatesParams]) -> Outcome:
+        p, now = request.params, local_now()
+        if p.document is not None:
+            document = PipelineDocument.from_dict(p.document, strict=True)
+        else:
+            assert p.name is not None  # its params say so
+            document = self.saved.load(p.name, p.rev).document
+        today = run_day(p.today, now)
+        dates = [dated.to_dict() for dated in dates_of(document, p.vars, today)]
+        says = {"today": today.isoformat(), "now": now.date().isoformat(), "dates": dates}
+        return Outcome(report=says)
+
+
 class Run(PipelineHandler):
     """Run a saved pipeline: each step in order, as one recorded run.
 
@@ -318,6 +345,7 @@ class Run(PipelineHandler):
     planned_in_main = True
     may_be_job = True
     ends_with = RECORD_RUN
+    days_by = DATES
     # never `samples`, `variable_values` or `verdicts`, which hold what is in rows; the run index
     # has `steps` and `writes`
     history_keys = ("id", "name", "rev", "sha256", "dry_run", "failed")
@@ -594,6 +622,7 @@ HANDLERS: tuple[type[Handler], ...] = (
     Diff,
     Rename,
     Prepare,
+    Dates,
     Run,
     RecordRun,
 )

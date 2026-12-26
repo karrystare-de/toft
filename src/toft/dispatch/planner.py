@@ -162,6 +162,12 @@ def _local_now() -> datetime:
     return datetime.now().astimezone()
 
 
+def local_now() -> datetime:
+    """What `Planner.planned_at` would be of a plan that starts now: for an operation that says
+    beforehand what a call will have."""
+    return _local_now()
+
+
 @dataclass(frozen=True, kw_only=True)
 class Plan:
     """What one call was planned to need and be allowed. Its answers can hold secrets, so its

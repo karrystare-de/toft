@@ -464,6 +464,11 @@ class Handler(ABC):
     # an S0 operation that changes something only when it is asked to: by which params, as the
     # command line has them (`--repair`). Its tier says that it reads, so a screen says this too
     changes_with: ClassVar[tuple[str, ...]] = ()
+    # a hidden read of its own module, with params of the same names, that says which day each date
+    # word of a call is (`dates`: its `word` and `day`), and the day they count from (`today`;
+    # `now`: this computer's). The console shows them above the button that runs the call, and
+    # gives the call that day as its `today`
+    days_by: ClassVar[str | None] = None
 
     def __init__(self) -> None:
         self.state = HandlerState.CREATED

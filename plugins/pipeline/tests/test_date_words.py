@@ -4,6 +4,7 @@ whatever the clock says by the time a step runs: in main, in a job, over midnigh
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 from collections.abc import Callable
 from typing import Any
@@ -11,6 +12,7 @@ from typing import Any
 import pytest
 
 from toft.dispatch import planner as planner_module
+from toft.session import operations
 from toft_pipeline.document import PipelineDocument
 
 from .conftest import ok
@@ -237,6 +239,60 @@ def test_a_run_may_be_given_its_day(lakes, clock):
 def test_the_day_of_a_run_is_a_day(lakes, today):
     error = refused(lakes.dispatch("pipeline.run", name="p", today=today))
     assert error.code == "INVALID_PARAMS" and "`today`" in error.message
+
+
+# -- what is said before a run ---------------------------------------------------------------------
+
+
+def said(s: Any, **params: Any) -> dict[str, Any]:
+    return ok(s.dispatch("pipeline.dates", **{"name": "p", **params}))
+
+
+def test_the_days_that_are_said_beforehand_are_those_of_the_run(lakes, clock):
+    """Whatever in the document has a word, and whatever is given."""
+    query = {"profile": "p", "query": "select :d", "binds": {"d": "@month"}}
+    steps = (("source", query), ("file", {"scope": "raw", "path": "a_{date}.csv"}), ("stack", {}))
+    document = chain(*steps, vars={"day": "@yesterday", "note": "@bob", "days": ["2026-03-01"]})
+    document["steps"][1]["inputs"], document["steps"][2]["inputs"] = [], ["s1", "s2"]
+    ok(lakes.dispatch("pipeline.save", document=document))
+    given = {"days": ["@last-month", "2026-03-01"], "note": "@today"}
+    told = said(lakes, vars=given)
+    assert (told["today"], told["now"]) == ("2026-03-03", "2026-03-03")
+    assert {(one["name"], one["word"], one["day"]) for one in told["dates"]} == {
+        ("day", "@yesterday", "2026-03-02"),
+        ("days", "@last-month", "2026-02-01"),
+        ("d", "@month", "2026-03-01"),
+        ("s2", "{date}", "2026-03-03"),
+    }
+    told = said(lakes, today="2026-03-06", vars={"day": "2026-03-01"})
+    assert (told["today"], told["now"]) == ("2026-03-06", "2026-03-03")
+    assert {one["day"] for one in told["dates"]} == {"2026-03-01", "2026-03-06"}
+    ran = lakes.dispatch("pipeline.run", document=document, dry_run=True, vars=given)
+    assert ran.errors[0].code == "PROFILE_NOT_FOUND"  # the plan had its days by then
+
+
+def test_what_is_said_beforehand_judges_the_words_alone(lakes, clock):
+    """The rest is not typed yet, or the run refuses it."""
+    saved(lakes, LAKE, OF_DAY, vars={"day": None, "top": 5})
+    assert said(lakes)["dates"] == []
+    assert said(lakes, vars={"gone": "@today"})["dates"] == []
+    assert len(said(lakes, vars={"gone": "x", "day": "@today"})["dates"]) == 1
+    wrong = lakes.dispatch("pipeline.dates", name="p", vars={"day": "@yesterdy"})
+    assert refused(wrong).code == "INVALID_VARIABLE"
+    assert ok(lakes.dispatch("runs.list", limit=5))["runs"][0]["operation"] == "pipeline.save"
+
+
+def test_what_says_the_days_of_a_call_is_a_hidden_read_of_its_module():
+    ops = {info.name: info for info in operations()}
+    declared = [info for info in ops.values() if info.handler.days_by is not None]
+    assert [info.name for info in declared] == ["pipeline.run"]
+    says = ops["pipeline.dates"]
+    assert says.hidden and says.handler.reads_only and says.handler.module == "pipeline"
+    assert set(names_of(says)) <= set(names_of(ops["pipeline.run"]))
+
+
+def names_of(info: Any) -> list[str]:
+    return [f.name for f in dataclasses.fields(info.params_cls)]
 
 
 # -- what sources are asked ------------------------------------------------------------------------

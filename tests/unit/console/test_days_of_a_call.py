@@ -1,0 +1,251 @@
+"""The date words of a pipeline's run in a form (ticket 128): the page says which day each is above
+Run, and that day is the one the run has, or nothing starts. The clock is set for each test."""
+
+from __future__ import annotations
+
+import datetime as dt
+from collections.abc import Callable, Iterator
+from typing import Any
+
+import pyarrow as pa
+import pytest
+
+from toft.dispatch import planner as planner_module
+from toft.testing import inline_session, ok
+
+from .conftest import Browser, over_own_sessions
+from .test_commands import ended
+
+ACME = "/api/levels/acme/"
+RUN = f"{ACME}commands/pipeline.run/start"
+MARKER = "zq-marker-value-zq"
+YESTERDAY = {"name": "day", "word": "@yesterday"}
+
+
+def day(of_march: int) -> str:
+    return f"2026-03-{of_march:02}"
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> Callable[[int], None]:
+    """Makes it that day of March 2026, in the console and in what it runs."""
+
+    def on(of_march: int) -> None:
+        now = dt.datetime(2026, 3, of_march, 9, tzinfo=dt.UTC)
+        monkeypatch.setattr(planner_module, "_local_now", lambda: now)
+
+    on(3)
+    return on
+
+
+def document(name: str = "daily", **vars: Any) -> dict[str, Any]:
+    steps = [
+        {"id": "s1", "op": "lake", "args": {"table": "sales.orders"}, "inputs": []},
+        {"id": "s2", "op": "filter", "args": {"expr": "day == :day"}, "inputs": ["s1"]},
+        {"id": "s3", "op": "write", "args": {"table": "sales.kept", "mode": "overwrite"},
+         "inputs": ["s2"]},
+    ]  # fmt: skip
+    if "note" in vars:
+        steps[1]["args"]["expr"] += " and :note != 'x'"
+    return {"schema_version": 1, "name": name, "vars": vars, "steps": steps}
+
+
+@pytest.fixture
+def page(clock) -> Iterator[Browser]:
+    """A browser in a console over tenant acme, whose pipeline `daily` keeps the row of one day, by
+    default yesterday, and whose `noted` takes a text besides."""
+    with inline_session("acme") as s:
+        ok(s.dispatch("storage.create", scope="work/sales", kind="lake", alias="sales"))
+        rows = pa.table({"day": [day(n) for n in range(1, 10)]})
+        ok(s.dispatch("dataset.write", rows, table="sales.orders"))
+        ok(s.dispatch("pipeline.save", document=document(day="@yesterday")))
+        ok(s.dispatch("pipeline.save", document=document("noted", day=day(9), note="a")))
+    with over_own_sessions(inline_session, open_in=inline_session) as browser:
+        yield browser
+
+
+def says(page: Browser, at: str = RUN, **params: Any) -> dict[str, Any]:
+    """What the page is told to say above Run."""
+    said = page.post(f"{at}/days", {"params": params}).json()
+    assert "error" not in said, said
+    return {name: said[name] for name in ("today", "now", "dates")}
+
+
+def press(page: Browser, at: str = RUN, seen: Any = None, **params: Any) -> dict[str, Any]:
+    more = {} if seen is None else {"days": seen}
+    begun = page.post(at, {"params": params, "once": "k" + str(id(params)), **more}).json()
+    assert "error" not in begun, begun
+    return begun
+
+
+def kept(page: Browser, begun: dict[str, Any]) -> tuple[list[str], dict[str, Any]]:
+    """The days in the table once the call that began has ended, and the run's params."""
+    done = ended(page, begun["started"])
+    assert done["status"] == "success", done
+    with inline_session("acme") as s:
+        table = s.dispatch("dataset.fetch_all", table="sales.kept").value
+        params = ok(s.dispatch("runs.show", run_id=done["run_id"])).report["params"]
+        return table.column("day").to_pylist(), params
+
+
+def runs_of(operation: str = "pipeline.run") -> int:
+    with inline_session("acme") as s:
+        return len(s.read("runs.list", operation=operation, limit=50).report["runs"])
+
+
+# -- a run -----------------------------------------------------------------------------------------
+
+
+def test_the_day_that_is_said_above_run_is_the_one_it_has(page, clock):
+    seen = says(page, name="daily")
+    assert seen == {"today": day(3), "now": day(3), "dates": [{**YESTERDAY, "day": day(2)}]}
+    began = press(page, seen=seen, name="daily")
+    days, params = kept(page, began)
+    assert days == [day(2)] and params["today"] == day(3)
+
+
+def test_over_midnight_the_run_has_the_day_that_was_said_or_does_not_start(page, clock):
+    """The page asks again and again; a press before it did starts nothing, and says the new day."""
+    seen = says(page, name="daily")
+    clock(4)
+    begun = press(page, seen=seen, name="daily")
+    assert begun["started"] is None and begun["problems"] == [] == begun["asks"]
+    new = {"today": day(4), "now": day(4), "dates": [{**YESTERDAY, "day": day(3)}]}
+    assert {name: begun["days"][name] for name in new} == new == says(page, name="daily")
+    assert runs_of() == 0
+    assert kept(page, press(page, seen=begun["days"], name="daily"))[0] == [day(3)]
+
+
+def test_a_run_that_starts_after_midnight_has_the_day_it_was_pressed_on(page, clock, monkeypatch):
+    """It may wait for its turn: the call is given its day, and asks no clock."""
+    from toft.console.starts import Starts
+
+    start = Starts.start
+
+    def late(self: Starts, *args: Any, **more: Any) -> Any:
+        clock(4)
+        return start(self, *args, **more)
+
+    monkeypatch.setattr(Starts, "start", late)
+    assert kept(page, press(page, seen=says(page, name="daily"), name="daily"))[0] == [day(2)]
+
+
+def test_a_pipeline_that_was_saved_again_meanwhile_starts_nothing_either(page):
+    seen = says(page, name="daily")
+    with inline_session("acme") as s:
+        ok(s.dispatch("pipeline.save", document=document(day="@month")))
+    begun = press(page, seen=seen, name="daily")
+    assert begun["started"] is None
+    assert begun["days"]["dates"] == [{"name": "day", "word": "@month", "day": day(1)}]
+
+
+def test_a_day_that_is_given_is_the_run_s(page):
+    seen = says(page, name="daily", today=day(6), vars=["day=@today"])
+    assert (seen["today"], seen["now"]) == (day(6), day(3))
+    assert seen["dates"] == [{"name": "day", "word": "@today", "day": day(6)}]
+    begun = press(page, seen=seen, name="daily", today=day(6), vars=["day=@today"])
+    assert kept(page, begun)[0] == [day(6)]
+
+
+def test_a_word_that_is_misspelt_is_a_problem_of_the_form_and_no_run(page):
+    assert says(page, name="daily", vars=["day=@yes"])["dates"] == []  # it is being typed
+    (problem,) = press(page, name="daily", vars=["day=@yesterdy"])["problems"]
+    assert problem["field"] == "vars" and "`day` is a date" in problem["message"]
+    assert problem["hint"].startswith("The date words are @yesterday")
+    (problem,) = press(page, name="daily", vars=["day=@last"])["problems"]
+    assert "stands for a name" in problem["message"]
+    assert runs_of() == 0
+
+
+def test_a_call_without_a_word_is_as_it_was(page):
+    none = {"today": day(3), "now": day(3), "dates": []}
+    assert says(page, name="daily", vars=[f"day={day(5)}"]) == none
+    days, params = kept(page, press(page, seen=none, name="daily", vars=[f"day={day(5)}"]))
+    assert days == [day(5)] and params["today"] is None
+    assert page.get(f"{ACME}commands/pipeline.run").json()["dated"] is True
+    assert page.get(f"{ACME}commands/storage.list").json()["dated"] is False
+    nothing = {"today": None, "now": None, "dates": []}
+    assert says(page, f"{ACME}commands/storage.list/start") == nothing
+    assert says(page, name="gone") == nothing  # the run itself refuses it
+    gone = page.post(RUN, {"params": {"name": "gone"}, "once": "gone", "days": nothing}).json()
+    assert gone["error"]["code"] == "PIPELINE_NOT_FOUND"
+
+
+def test_a_word_is_said_and_no_value_beside_it(page):
+    note = f"note={MARKER}"
+    reply = page.post(f"{RUN}/days", {"params": {"name": "noted", "vars": ["day=@today", note]}})
+    assert MARKER not in reply.text and reply.json()["dates"][0]["day"] == day(3)
+
+
+# -- made again ------------------------------------------------------------------------------------
+
+
+def first(page: Browser, name: str = "daily", **params: Any) -> str:
+    begun = press(page, name=name, **params)
+    return ended(page, begun["started"])["run_id"]
+
+
+def test_a_re_run_says_and_has_the_day_that_the_run_had(page, clock):
+    at = f"{ACME}runs/{first(page)}/rerun"
+    clock(6)
+    seen = says(page, at)
+    assert seen == {"today": day(3), "now": day(6), "dates": [{**YESTERDAY, "day": day(2)}]}
+    for shown in (seen, None):  # in its form, or at once
+        days, params = kept(page, press(page, at, seen=shown))
+        assert days == [day(2)] and params["today"] == day(3)
+    assert page.get(at).json()["values"]["today"] == day(3)
+    today = {"today": None}  # its field was emptied: it is of this day then
+    assert says(page, at, **today)["dates"] == [{**YESTERDAY, "day": day(5)}]
+    assert kept(page, press(page, at, **today))[0] == [day(5)]
+
+
+def test_a_re_run_that_is_asked_for_the_other_values_has_its_word_still(page, clock):
+    at = f"{ACME}runs/{first(page, 'noted', vars=['day=@yesterday', f'note={MARKER}'])}/rerun"
+    clock(6)
+    form = page.get(at)
+    (again,) = form.json()["again"]
+    assert again["field"] == "vars" and "@yesterday" in again["left"] and MARKER not in form.text
+    assert says(page, at)["dates"] == says(page, at, vars=["note=b"])["dates"]
+    assert says(page, at)["dates"] == [{**YESTERDAY, "day": day(2)}]
+    assert kept(page, press(page, at, vars=["note=b"]))[0] == [day(2)]
+
+
+def test_a_word_that_is_taken_out_of_a_form_is_said_to_stay(page):
+    """The call would have it all the same: a form that shows none of it would not be true."""
+    at = f"{ACME}runs/{first(page, 'noted', vars=['day=@yesterday'])}/rerun"
+    assert page.get(at).json()["values"]["vars"] == ["day=@yesterday"]
+    for vars in (["note=b"], None):
+        (problem,) = press(page, at, vars=vars)["problems"]
+        assert problem["field"] == "vars" and "`day`" in problem["message"]
+    assert kept(page, press(page, at, vars=["day=@month"]))[0] == [day(1)]
+
+
+def test_a_preset_says_and_has_the_day_it_runs_on(page, clock):
+    run = first(page, "noted", vars=["day=@yesterday"])
+    saved = page.post(f"{ACME}presets", {"run_id": run, "name": "morning"}).json()
+    assert saved["asks_for"] == [] and saved["warnings"] == []
+    at = f"{ACME}presets/morning/run"
+    seen_at = page.get(at).json()["saved_at"]
+    for of_march in (3, 6):
+        clock(of_march)
+        said = page.post(f"{at}/days", {"params": {}, "saved_at": seen_at}).json()
+        assert said["dates"] == [{**YESTERDAY, "day": day(of_march - 1)}]
+        clock(of_march + 1)
+        sent = {"params": {}, "once": f"p{of_march}", "saved_at": seen_at, "days": said}
+        begun = page.post(at, sent).json()
+        assert begun["started"] is None and begun["days"]["today"] == day(of_march + 1)
+        begun = page.post(at, sent | {"days": begun["days"]}).json()
+        days, params = kept(page, begun)
+        assert days == [day(of_march)] and params["today"] == day(of_march + 1)
+
+
+def test_a_command_that_is_copied_has_the_words_and_the_day_of_its_run(page, clock):
+    run = first(page, "noted", vars=["day=@yesterday", f"note={MARKER}"])
+    clock(6)
+    said = page.get(f"{ACME}runs/{run}/command").json()
+    assert said["lacks"] == ["vars"]
+    words = f"pipeline run --var 'day=@yesterday' --today {day(3)} noted --var <vars>"
+    assert said["command"].endswith(words)
+    form = {"params": {"name": "noted", "vars": ["day=@yesterday"]}}
+    said = page.post(f"{ACME}commands/pipeline.run/command", form).json()
+    assert said["command"].endswith("pipeline run --var 'day=@yesterday' noted")

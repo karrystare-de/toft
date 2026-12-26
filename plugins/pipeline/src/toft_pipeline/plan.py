@@ -337,28 +337,18 @@ def _values(
     comparison with null is never true: the run would keep no rows, and say nothing. A slice's
     variable that is not given has its value once its step has run."""
     names, held = document.names, source_binds(document.steps)
-    kinds, constants = names.kinds, dict(names.constants)
-    dates: dict[str, list[Dated]] = {}
-    for name, value in constants.items():
-        constants[name], dates[name] = own_days(name, value, today)
-    for name, values in held.items():
-        dates[name] = own_days(name, values, today)[1]
-    given = dict(given)
+    kinds = names.kinds
     for place, name in enumerate(given, 1):
-        if name in kinds:
-            own = names.constants.get(name)
-            value = _said(name, given[name], own)
-            owns = own if isinstance(own, list | tuple) else (own,)
-            given[name], dates[name] = given_days(name, value, owns, today)
-            _refuse_kind(name, given[name], kinds[name])
-        elif name in held:
-            value = _said(name, given[name], None, held[name])
-            given[name], dates[name] = given_days(name, value, held[name], today, "bind")
-            _refuse_unbound(name, given[name])
-        elif name in names.tables:
+        if name in names.tables:
             raise _no_table_given(name)
-        else:
+        if name not in kinds and name not in held:
             raise _unknown(place, name, sorted(kinds), sorted(held))
+    constants, given, dates = _with_days(document, given, today)
+    for name, value in given.items():
+        if name in kinds:
+            _refuse_kind(name, value, kinds[name])
+        else:
+            _refuse_unbound(name, value)
     known = {**constants, **{name: value for name, value in given.items() if name in kinds}}
     variables = {name: known[name] for name in kinds if name in known}
     missing = [name for name, value in variables.items() if value is None and name not in given]
@@ -368,10 +358,42 @@ def _values(
     warnings = [_null(name) for name in kinds if name in given and given[name] is None]
     warnings += [_null_in(name) for name, v in variables.items() if _has_null(kinds[name], v)]
     warnings += [_null_bind(name) for name in held if name in given and given[name] is None]
-    found = [dated for name in (*kinds, *held) for dated in dates.get(name, ())]
-    found += file_days(document.steps, today)
     binds = {name: given[name] for name in held if name in given}
-    return _Values(variables, binds, tuple(dict.fromkeys(found)), warnings)
+    return _Values(variables, binds, dates, warnings)
+
+
+def dates_of(
+    document: PipelineDocument, given: Mapping[str, Any], today: date
+) -> tuple[Dated, ...]:
+    """What each date word is in a run of `document` on the day `today`, `given` these values: what
+    the run has (`Asked.dates`), for who asks before it. What else is wrong, the run refuses."""
+    return _with_days(document, given, today)[2]
+
+
+def _with_days(
+    document: PipelineDocument, given: Mapping[str, Any], today: date
+) -> tuple[dict[str, Any], dict[str, Any], tuple[Dated, ...]]:
+    """The values of the document's constants, and those `given` for its variables and its sources'
+    binds, each as what its value in the document is, with the day of each date word; and what those
+    are. A bind's own value keeps its word: the step it is of has its day (`_resolved`)."""
+    constants, held = dict(document.names.constants), source_binds(document.steps)
+    kinds, out = document.names.kinds, dict(given)
+    dates: dict[str, list[Dated]] = {}
+    for name, value in document.names.constants.items():
+        constants[name], dates[name] = own_days(name, value, today)
+    for name, values in held.items():
+        dates[name] = own_days(name, values, today)[1]
+    for name in given:
+        if name in kinds:
+            own = document.names.constants.get(name)
+            value = _said(name, given[name], own)
+            owns = own if isinstance(own, list | tuple) else (own,)
+            out[name], dates[name] = given_days(name, value, owns, today)
+        elif name in held:
+            value = _said(name, given[name], None, held[name])
+            out[name], dates[name] = given_days(name, value, held[name], today, "bind")
+    found = [dated for name in (*kinds, *held) for dated in dates.get(name, ())]
+    return constants, out, tuple(dict.fromkeys([*found, *file_days(document.steps, today)]))
 
 
 def _unknown(place: int, name: str, known: Sequence[str], binds: Sequence[str]) -> HandlerError:

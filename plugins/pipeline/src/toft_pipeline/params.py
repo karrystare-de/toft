@@ -138,6 +138,33 @@ class PrepareParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class DatesParams(Params):
+    """What says the day of a run (`RunParams`)."""
+
+    name: str | None = field(default=None, metadata={"help": NAME_HELP, "complete": PIPELINE})
+    rev: int | None = _rev()
+    vars: Mapping[str, Any] = field(
+        default_factory=dict,
+        metadata={
+            "help": "The values the run would be given.",
+            "unrecorded": True,
+            "bound": True,
+            "day_words": "today",
+        },
+    )
+    document: Mapping[str, Any] | None = field(
+        default=None,
+        metadata={"help": "The document of one that is not saved.", "unrecorded": True},
+    )
+    today: str | None = field(default=None, metadata={"help": "The day of the run."})
+
+    def __post_init__(self) -> None:
+        refuse_today(self.today)
+        if (self.name is None) == (self.document is None):
+            raise _invalid("give one of `name` and `document`", "Name a saved pipeline.")
+
+
+@dataclass(frozen=True, kw_only=True)
 class RunParams(Params):
     name: str | None = field(
         default=None,

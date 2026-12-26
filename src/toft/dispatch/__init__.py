@@ -79,7 +79,7 @@ from toft.dispatch.module import (
     Shortcut,
     Staged,
 )
-from toft.dispatch.planner import Plan, Planner, call_of, ticket_params
+from toft.dispatch.planner import Plan, Planner, call_of, local_now, ticket_params
 from toft.dispatch.runlog import RunLog, scrubbed
 from toft.dispatch.shortcuts import RemoteFile
 
@@ -153,6 +153,7 @@ __all__ = [
     "cursor_not_found",
     "failed_result",
     "is_doctor",
+    "local_now",
     "notes_of",
     "planned_dir",
     "planned_name",
