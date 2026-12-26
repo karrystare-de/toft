@@ -63,6 +63,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "dataset.show": {"table": "sales.orders"},
     "dataset.tables": {},
     "db.connector_schema": {"platform": "oracle"},
+    "db.screen": {"sql": "SELECT 1", "platform": "oracle"},
     "docs.daily_days": {},
     "docs.daily_show": {},
     "docs.design_list": {"stages": ["captured", "archived"], "sort": "checklist"},

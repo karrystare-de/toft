@@ -1,5 +1,5 @@
-"""The operations of what was typed and is not saved: a query's draft, kept as it is typed
-(`toft_query.drafts`), and read again after a reload, a crash or a restart."""
+"""The operations of what was typed and is not saved: a query's draft, or the Scratch page's text,
+kept as it is typed (`toft_query.drafts`), and read again after a reload, a crash or a restart."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from toft.dispatch import Handler, Outcome, Request
 from toft.dispatch.named import NamedArtifact
 from toft_query.catalog import DraftRow, Given, QueryCatalog, QueryRow, Typed
 from toft_query.configs import QueriesConfig
-from toft_query.drafts import NEW, SAID_MAX, keep, late
+from toft_query.drafts import NEW, OF_NO_QUERY, SAID_MAX, SCRATCH, keep, late
 from toft_query.handlers import QueryHandler, Report
 from toft_query.params import DraftParams, DraftsParams, RememberParams, TypedParams
 from toft_query.saved import LIST, NOT_FOUND, as_bytes, too_large
@@ -26,7 +26,12 @@ LINE = {
     "bytes": int,
     "typed_at": str,
 }
-OF_A_QUERY, OF_THE_NEW = ("after", "rev"), ("name", "engine", "description")
+# what goes with the text of a query, of the new one, and of the Scratch page
+WITH_A_QUERY, WITH_THE_NEW, WITH_SCRATCH = (
+    ("after", "rev"),
+    ("name", "engine", "description"),
+    ("engine",),
+)
 
 
 class Change(QueryHandler):
@@ -44,7 +49,7 @@ class Change(QueryHandler):
 
 
 class Draft(Change):
-    """Keep what was typed for a query, or for the new one, as its one draft, or throw it away.
+    """Keep what was typed for a query, the new one or Scratch as its one draft, or throw it away.
 
     It is made to be called every few seconds: it takes the id alone, adds nothing to run
     history, and changes one row. query save keeps the text as a revision and drops the draft. A
@@ -94,9 +99,10 @@ class Draft(Change):
         draft away."""
         config = self.context.config
         assert isinstance(config, QueriesConfig)  # the spec's config_cls
-        others = OF_A_QUERY if of == NEW else OF_THE_NEW
-        if odd := [name for name in others if getattr(p, name) is not None]:
-            which = "a query that is there" if of == NEW else "the new query"
+        takes = {NEW: WITH_THE_NEW, SCRATCH: WITH_SCRATCH}.get(of, WITH_A_QUERY)
+        every = dict.fromkeys((*WITH_A_QUERY, *WITH_THE_NEW))
+        if odd := [n for n in every if n not in takes and getattr(p, n) is not None]:
+            which = "a query that is there" if odd[0] in WITH_A_QUERY else "the new query"
             raise invalid(f"only {which} has `{odd[0]}`", "Leave it out.")
         if p.sql is None:
             return None
@@ -109,7 +115,8 @@ class Draft(Change):
 
 
 class Remember(Change):
-    """Keep what a query's runs were given, for its page to have it again: all of it, each time.
+    """Keep what the runs of a query, or of Scratch, were given, for the page to have it again: all
+    of it, each time.
 
     The profile, the rows at a time and how each value was typed are the query's, and no revision
     of it. A value is in none of them."""
@@ -123,14 +130,17 @@ class Remember(Change):
         of = self.changed(p.of)
         given = Given(profile=p.profile, size=p.size, kinds=p.kinds)
         with QueryCatalog.for_tenant(self.saved.tenant) as catalog:
-            if of_query(catalog, of) is None:
+            if of_query(catalog, of) is None and of == NEW:
                 raise not_found("a query that is not there yet has no run")
             catalog.remember(of, given)
         return Outcome(report={"of": of, "run": dataclasses.asdict(given)})
 
 
 class Drafts(QueryHandler):
-    """List what was typed and is not saved: a draft of a query, archived ones too, or of new."""
+    """List what was typed and is not saved: a draft of a query, archived ones too, or of no query.
+
+    `of` is the query's id, `new` for the one that is not there yet, and `scratch` for the text of
+    the console's Scratch page."""
 
     name = "query.drafts"
     params_cls = DraftsParams
@@ -155,7 +165,7 @@ class Drafts(QueryHandler):
 
 
 class TypedText(Drafts):
-    """Show the draft of a query, or of new: its text, and the revision it was made from.
+    """Show the draft of a query, of new or of scratch: its text, and the revision it is from.
 
     With it comes what the query's runs were last given in the console (`run`)."""
 
@@ -176,7 +186,7 @@ class TypedText(Drafts):
             with catalog:
                 query, row = of_query(catalog, of), catalog.draft(of)
                 run = catalog.remembered(of)
-        elif of != NEW:
+        elif of not in OF_NO_QUERY:
             raise not_found()
         about = line(row, query, self.artifacts().get(of) if query is not None else None)
         typed = row.typed
@@ -202,8 +212,8 @@ def line(row: DraftRow, query: QueryRow | None, artifact: NamedArtifact | None) 
 
 
 def of_query(catalog: QueryCatalog, of: str) -> QueryRow | None:
-    """The query `of` names by its id, whatever its status; None for the new one."""
-    if of == NEW:
+    """The query `of` names by its id, whatever its status; None for what is of none."""
+    if of in OF_NO_QUERY:
         return None
     query = catalog.entry(of)
     if query is None:
@@ -217,7 +227,7 @@ def not_found(message: str = "no query of this level has that id") -> HandlerErr
         ErrorCategory.NOT_FOUND,
         NOT_FOUND,
         message,
-        f"Pass the `id` of {LIST}, or new. The drafts there are: {drafts}.",
+        f"Pass the `id` of {LIST}, new or scratch. The drafts there are: {drafts}.",
     )
 
 

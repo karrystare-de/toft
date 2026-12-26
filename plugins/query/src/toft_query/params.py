@@ -123,8 +123,8 @@ class SaveParams(Writing):
 def _of() -> Any:
     return field(
         metadata={
-            "help": "The query's id, as show and drafts give it, or new: a query that is not "
-            "there yet.",
+            "help": "The query's id, as show and drafts give it; new, a query that is not there "
+            "yet; or scratch, the text of the console's Scratch page.",
             "positional": True,
             "unrecorded": True,  # an id is checked by nothing yet: it may be anything
         }
@@ -160,7 +160,8 @@ class DraftParams(Writing):
         metadata={"help": "Of the new query: the name typed for it.", "unrecorded": True},
     )
     engine: Engine | None = field(
-        default=None, metadata={"help": "Of the new query: the platform it is written for."}
+        default=None,
+        metadata={"help": "Of new and of scratch: the platform it is written for."},
     )
     description: str | None = field(
         default=None, metadata={"help": "Of the new query: what it is for.", "unrecorded": True}
