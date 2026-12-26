@@ -321,7 +321,7 @@ describe('Global', () => {
     const page = await show('/global', of)
     const asked = (path: string) => page.asked.filter((one) => one.path === path).length
     expect(cells(page, '.every-facts')[4]?.[2]).toBe('not known')
-    of.one = told
+    of.one = (name) => ({ ...told(name), unread: [] })
     of.quick = { ...of.quick, unread: [] }
     await later(15_000)
     expect(cells(page, '.every-facts')[4]?.[2]).toBe('3.0 GiB')
