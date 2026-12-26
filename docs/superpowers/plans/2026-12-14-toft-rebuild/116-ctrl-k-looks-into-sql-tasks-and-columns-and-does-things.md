@@ -38,7 +38,8 @@ finding words, with or without marks
   taken: 300 tables take 4.4 s once after a start, while the box is open and says how far it is, and a look for
   what changed takes a millisecond a table.
 - 2026-12-26, how a task is found by its description: A, a search index with a step of the catalog; B, the
-  descriptions are read. B is taken: 25 to 60 ms for 2,000 tasks, 116 to 690 ms for 20,000. No catalog has a step.
+  descriptions are read. B is taken: 25 to 60 ms for 2,000 tasks, about 0.7 s for 20,000, and 2 s for a word with
+  its marks that nearly all of them have. No catalog has a step.
 - 2026-12-26, measured in Edge on a level with 5,000 artifacts, 500 queries, 2,000 tasks and 300 tables: from the
   last letter to the names 157 and 175 ms before, 153 and 160 ms after (the middle of 24 texts, twice). The rest is
   asked after that, and only of a text that stands.

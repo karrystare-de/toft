@@ -8532,16 +8532,25 @@ marked line says, and who types a name gets what they got before.
 - **Late answers.** SQL, tasks and columns are asked once the names have answered and the typed text stood
   for a quarter of a second, each on its own, so the names come as fast as they did. What answers within 0.3 s
   stands in one order; what comes later goes under it. No line moves for a late one, a click on a line that
-  came under the pointer less than 0.3 s ago only marks it, and an Enter from before the answer opens none of them. A
-  source that fails is named, and the rest shows.
+  came under the pointer less than 0.3 s ago only marks it. An Enter from before any answer waits, and opens the
+  first line that comes, as the box says meanwhile; what is called nearly so, New note and what the page can do
+  are never opened by it. A source that fails is named, and the rest shows.
 - **The line** of the SQL is told without the secrets in it, as a run's log is, by `query.search` itself and
   before it is cut or marked: `password = '<redacted>'`. Who looks for the secret finds the query, with nothing
-  marked in it. Drafts are not looked into, as an edit that nobody saved is no saved query. Tasks need no index: 2,000 are read in 25 to
-  60 ms, 20,000 in under 0.7 s.
+  marked in it. Drafts are not looked into, as an edit that nobody saved is no saved query. Tasks need no index:
+  2,000 are read in 25 to 60 ms, 20,000 in about 0.7 s, or 2 s for a word with its marks that nearly all have.
+- **A word is looked for as it was copied**: the quotes, brackets and commas around it are left out for tasks and
+  columns, as the index of the SQL does by itself; a sign that belongs to it stays for a title (`C#`, `50%`).
+- **Screen 4's filters** are asked of artifacts first, and the SQL and the tasks are looked through among those
+  alone: a filter over the best thousand left out the one that was looked for. A number at a filter is what it
+  shows when it is picked, with a + where it was counted in the first of more. A table that toft did not write
+  has no artifact, so no tag and no day: the page says that it is left out by such a filter.
 - **Columns** are read from a table's own files, not from a copy in the catalog, which a write from elsewhere
   would leave behind. The console keeps them in its memory, looks for what changed once that is 30 s old, and
   the heading says as of when it is. The first look after a start reads every table, some 15 ms each; it begins
-  as the box opens, and the box says how far it is.
+  as the box opens, and the box says how far it is. At most 500,000 columns are kept, some 80 MB: a level that nobody
+  asked of for a minute gives its room to the one that is looked at, and of one that is larger by itself the box
+  says how many tables were not looked into.
 - **Called nearly so** is offered only when nothing at all matches, at most two, and never marked by itself.
 - **The acts** are one table (`console/src/begins.ts`). Each goes to its page's address and presses that page's own
   button as soon as it can be pressed, so a form is the same from here as from there, and nothing is made by the
@@ -8549,7 +8558,9 @@ marked line says, and who types a name gets what they got before.
   archived level a line says why it can't be done; Global has New tenant and New note alone. New note goes to no
   page: it opens quick capture.
 - **On this page** has the buttons that F1 lists for the side with the focus, in their own words, and leaves out
-  one that can't be pressed now, as F1 does. Before anything is typed only the arrows mark one, and
+  one that can't be pressed now, as F1 does. One that is called just what was typed (`versions`, `move to trash`)
+  stands before the operations that have the word in their name; what comes to a page that still loads stands
+  under the others. Before anything is typed only the arrows mark one, and
   an Enter from before they were seen does none. What ends or replaces something, and Run, gets the focus and
   is not pressed. Ctrl+Enter and Alt+Enter do nothing there, as another tab is another page.
 - **A document that was found** opens as from anywhere else: where its cursor last was, not at the words that
@@ -8557,7 +8568,7 @@ marked line says, and who types a name gets what they got before.
 - **New note** is always there and never marked by itself, and no arrow reaches it while anything is still looked
   for: a mark on it would stay there as the hits come above. It opens quick capture over the page, with what was
   typed as if it was typed there: a draft on the server like every other, in no address and in nothing the browser
-  keeps. A second quick Enter breaks no line of it.
+  keeps. A second quick Enter breaks no line of it. The box takes 500 letters, and the line says so when it is full.
 - **The second of two quick presses** does nothing, by the key and by the mouse, as after quick capture: an act that
   only gets the focus would be pressed by it, before anybody read what it says.
 

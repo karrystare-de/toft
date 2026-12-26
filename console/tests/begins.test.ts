@@ -349,6 +349,69 @@ describe('on this page', () => {
     await settled()
     expect(side.contains(document.activeElement)).toBe(true)
   })
+  it('gets what comes to the page while the box is open, under what stands there', async () => {
+    let come = () => undefined as unknown
+    const [path, answer] = Object.entries(DOC.answers ?? {}).find(([one]) => one.endsWith(`/documents/${DOC.at.split('/')[1]}`)) ?? []
+    const page = await open(`/l/acme/${DOC.at}`, { ...DOC.answers, [String(path)]: () => new Promise((done) => { come = () => done(typeof answer === 'function' ? (answer as () => unknown)() : answer) }) })
+    await vi.dynamicImportSettled()
+    await settled()
+    await page.press('Ctrl+K')
+    expect(inGroup(page, 'On this page').join()).not.toContain('Versions')
+    await page.press('ArrowDown')
+    const [stood, mark] = [lines(page).slice(0, -1), marked(page)]
+    come()
+    await later(600)
+    expect(inGroup(page, 'On this page').join()).toContain('Versions')
+    expect([lines(page).slice(0, stood.length), marked(page)]).toEqual([stood, mark])
+    expect(new Set(inGroup(page, 'On this page')).size).toBe(inGroup(page, 'On this page').length)
+    await look(page, 'versions')
+    await page.press('Enter')
+    expect(page.all('dialog.palette')).toEqual([])
+  })
+  it('gets them under those that it had', async () => {
+    let come = () => undefined as unknown
+    const [path, answer] = Object.entries(SAMPLES.artifacts?.answers ?? {}).find(([one]) => one.endsWith('/artifacts')) ?? []
+    const page = await open('/l/acme/artifacts', { ...SAMPLES.artifacts?.answers, [String(path)]: (asked: Asked) => new Promise((done) => { come = () => done(typeof answer === 'function' ? answer(asked) : answer) }) })
+    await vi.dynamicImportSettled()
+    await settled()
+    await page.press('Ctrl+K')
+    const stood = inGroup(page, 'On this page')
+    come()
+    await later(600)
+    const now = inGroup(page, 'On this page')
+    expect(stood.length).toBeGreaterThan(0)
+    expect(now.length).toBeGreaterThan(stood.length)
+    expect(now.slice(0, stood.length)).toEqual(stood)
+  })
+  it('gets nothing of the other page while it is of the one beside', async () => {
+    const page = await box(`/l/acme/${DOC.at}`, { ...DOC.answers, ...SAMPLES.tasks?.answers })
+    await look(page, 'tasks')
+    await page.press('Alt+Enter')
+    await arrive()
+    page.the('.beside-page', '').focus()
+    await page.press('Ctrl+K')
+    await later(600)
+    expect(inGroup(page, 'On this page').join()).toContain('New task')
+    await look(page, 'versions')
+    expect(inGroup(page, 'On this page')).toEqual([])
+  })
+  it('puts one that is called just what was typed before an operation of that word, and no other', async () => {
+    const operations = ['docs.versions', 'pipeline.move_to_trash', 'query.save'].map((name) => ({ ...REAL.operations[0], name, help: 'x' }))
+    const page = await box(`/l/acme/${DOC.at}`, { ...DOC.answers, [`${LEVEL}/views`]: REAL.views, [`${LEVEL}/commands`]: { operations } })
+    for (const text of ['versions', 'VERSIONS ']) {
+      await look(page, text)
+      expect(inGroup(page, 'Operations').join()).toContain('docs.versions')
+      expect(marked(page)).toMatch(/^Versions/)
+      expect(inGroup(page, 'On this page').filter((one) => one.startsWith('Versions'))).toHaveLength(1)
+    }
+    await look(page, 'docs.versions') // its own name stays the operation's
+    expect(marked(page)).toContain('docs.versions')
+    await look(page, 'move to') // `Move to trash` only begins so
+    expect(inGroup(page, 'On this page').join()).toContain('Move to trash')
+    expect(marked(page)).toContain('pipeline.move_to_trash')
+    await look(page, 'move to trash')
+    expect(marked(page)).toMatch(/^Move to trash ?goes to its button/)
+  })
   it('leaves out what can’t be done now', async () => {
     const page = await box('/l/old/tasks', { '/api/start': { ...START, levels: [...START.levels, level('old', 4, 'red', { status: 'archived' })] } })
     expect(inGroup(page, 'On this page').join()).not.toContain('New task')
@@ -423,6 +486,14 @@ describe('the last line', () => {
     expect(page.the('dialog.capture-box', '').textContent).toContain('“Left here”')
     await page.press('Escape')
     expect(document.activeElement).toBe(button)
+  })
+  it('says that it may be cut, when the field is full', async () => {
+    const page = await box('/l/acme/runs', HELD)
+    await look(page, 'a'.repeat(499))
+    expect(lines(page).at(-1)).not.toContain('Its first 500 letters')
+    await look(page, 'a'.repeat(500))
+    expect(lines(page).at(-1)).toContain('Its first 500 letters: this field takes no more')
+    expect((field() as HTMLInputElement).maxLength).toBe(500)
   })
   it('is Personal’s in Global, which the line and the box say', async () => {
     const page = await box('/global')

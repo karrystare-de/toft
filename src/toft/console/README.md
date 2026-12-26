@@ -71,11 +71,13 @@ address for good, stop the console and delete `console.json`.
   Start with `>` for operations only. In Global it says how many match in each level, never which.
   - *It looks deeper than names*, a moment after you stop typing (from two letters on): into the SQL of
     saved queries, into tasks (title and description, those left to do first) and into the columns of lake tables,
-    with a table's name before a column too (`orders.customer_id`). Each match shows where it was found: the
+    with a table's name before a column too (`orders.customer_id`), and as you copy it out of SQL (`"customer_id",`).
+    Each match shows where it was found: the
     line of the SQL with its number, the words of the task, the column with its type. These stand under all the
     rest, up to four of each, and one that comes late goes under what is there, so no line moves
     under your hand. A place that can't be looked into, as when its search index was damaged, is named with how
-    to mend it, and the others show. An edit of a query that you did not save is not looked into.
+    to mend it, and the others show. An edit of a query that you did not save is not looked into. At most 500,000
+    columns are kept: past that it says how many tables were not looked into.
   - *When nothing matches*, what is called nearly so is offered, for three letters or more. Only the arrows
     pick one, never `Enter` by itself.
   - *It begins things in plain words*: New task, New note, New document, New design, New query, New initiative,
@@ -86,7 +88,8 @@ address for good, stop the console and delete `console.json`.
     quick capture), and nothing is made or run before you say so there. In an archived level the line says why it
     can't be.
   - *On this page* has the buttons of the page you are on, or of the side that has the focus: the same that
-    F1 lists, by their words (`versions`, `copy link`). `Enter` presses one. What ends or replaces something,
+    F1 lists, by their words (`versions`, `copy link`). One that is called just what you type comes before the
+    operations of that word. `Enter` presses one. What ends or replaces something,
     and Run, only gets the focus on its button, so that you see it before you press it.
   - *The last line is a new note* with what you typed. Once everything was looked into, the arrow up gets
     there at once, and `Enter` opens quick capture over the page with your words in it: it is captured when
@@ -108,7 +111,8 @@ address for good, stop the console and delete `console.json`.
   asks for nothing.
 - **Search and commands** (screen 4) is the same on a page of its own, with filters. It shows the
   best 200 matches, then as many each of the SQL, the tasks and the columns with the line that matched, and
-  its filters count what it shows. A query, a task and a table have no kind and no stage, so none of them
+  its filters say how many each leaves (`35+`: that many or more, when there are more than were counted). A table
+  that toft did not write has no tags and no day here, so such a filter leaves it out, and the page says so. A query, a task and a table have no kind and no stage, so none of them
   stands there while one of those is picked; the page says so. What you type to look for something is in
   no address, here and on every other screen, as it may be words of a text that is yours alone. It
   is kept with the page's step in the browser's history, so back, forward and a reload find it
@@ -258,7 +262,7 @@ address for good, stop the console and delete `console.json`.
   all that belongs to it by type. **Link something** (`Alt`+`L`) finds it by part of its name, `×`
   takes it out, and neither changes the thing itself. **Edit** (`Alt`+`E`) sends only what you changed;
   a day that you empty is none. `Del` archives it, and `Alt`+`W` brings it back. On a task's page and an
-  artifact's, **Put it in one…** (`Alt`+`N`) puts the thing in one, in place of the one it was in.
+  artifact's, **Put it in an initiative…** (`Alt`+`N`) puts the thing in one, in place of the one it was in.
 - **Tabs, and two pages side by side.** `Alt`+`A` opens the page in a new tab, `Alt`+`J` beside
   itself, and `Alt`+`V` goes to the other side. Each side has its own back, and the keys work on
   the side you are in. The tabs of a level show in that level only. They are in the page's memory:
@@ -1283,7 +1287,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/sessions` | `sessions.list` |
 | `POST …/sessions/TOKEN/finish` | `sessions.finish` |
 | `GET …/search`, `…/search/matches` | `artifacts.search` and `docs.search`: the matches of both, each once; how many, up to 100, with those of SQL and tasks |
-| `GET …/search/sql`, `…/search/tasks`, `…/search/columns` | `query.search`, `work.search` and `dataset.columns`: each match with its line. The console keeps the tables' columns in its memory only, and looks for what changed after 30 s. Each is asked on its own, so a slow one holds nobody up. They record no run |
+| `GET …/search/sql`, `…/search/tasks`, `…/search/columns` | `query.search`, `work.search` and `dataset.columns`: each match with its line. The filters are asked of `artifacts.find` first. The console keeps the tables' columns in its memory only, 500,000 at most (`COLUMNS_NOT_KEPT` says what is not looked into), and looks for what changed after 30 s. Each is asked on its own, so a slow one holds nobody up. They record no run |
 | `GET …/search/closest` | `artifacts.names`: up to two that are called nearly so |
 | `GET …/artifacts`, `…/artifacts/counts` | `artifacts.find`, `artifacts.counts` |
 | `GET …/artifacts/words` | `artifacts.types`, and the stages and link types there are |
@@ -1425,6 +1429,7 @@ It is for the console's own page, which is built with it, and changes with it.
 | `LAST_TEXT_WAITS` | A restore was not made, as what was typed last on a closed page is not kept yet, and the reason stands beside it. The console goes on trying: restore again a moment later. |
 | `OPERATION_NOT_OFFERED` | It takes or gives rows for code, or opens a program in your terminal (`docs edit`): run it in a notebook or a terminal, as the hint says. A re-run or a preset is no way around it. |
 | `UNKNOWN_OPERATION` | Pick one in Tools, or with Ctrl+K; `toft --help` lists every command. The hint has the closest name. |
+| `COLUMNS_NOT_KEPT` | A search looked for a column in only a part of the tables, as their columns are more than the console keeps. Look for the table by its name, or on the Lakes page. |
 | `TOO_MANY_STARTED` | 20 calls started here still run. Start it again when one has ended. |
 | `CONSOLE_BUSY` | Other large texts are being read. The page sends its own again by itself. |
 | `HOLDS_LINK` | The document holds a link that lets a browser in here. Open that link, which uses it up, and then the document. |

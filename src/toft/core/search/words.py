@@ -25,7 +25,7 @@ _MARKS = ("\u0300", "\u036f")  # what a letter's marks lie between
 _OTHER_LENGTH = re.compile(
     rf"[{_MARKS[0]}-{_MARKS[1]}{''.join(k for k, v in _LETTERS.items() if len(v) > 1)}]"
 )
-_AROUND = "\"'`“”‘’«»()[]{}<>.,;:=*?!"  # signs that stand beside a word and are no part of it
+_AROUND = "\"'`“”‘’«»()[]{}<>.,;:=*?!…"  # signs that stand beside a word and are no part of it
 _TONES = "\u0300\u0301\u0303\u0309\u0323"  # of Vietnamese: grave, acute, tilde, hook, dot below
 _TWO_WAYS = ("oa", "oe", "uy")  # where a tone stands on either letter: `hoà` or `hòa`
 # what FTS5's tokenizer reads as one word, marks and all: any other mark parts two, as the dots of

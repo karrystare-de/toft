@@ -58,6 +58,7 @@
   ["`customer_id`;", "customer_id"],
   ["“Đơn", "Đơn"],
   ["quokka*", "quokka"],
+  ["Rename…", "Rename"],
   ["SUM(o.amount)", "SUM(o.amount"],
   ["_id", "_id"],
   ["C#", "C#"],

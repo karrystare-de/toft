@@ -13,11 +13,11 @@ import { dueText, isClosed, lower, many, type Status } from '../tasks/tasks'
 
 export const FROM = ['sql', 'tasks', 'columns'] as const
 export type From = (typeof FROM)[number]
-/** `type`: of all that it finds. `name`: of its lines. `what`: is looked into. */
-export const SOURCES: Record<From, { type: string; name: string; what: string }> = {
-  sql: { type: 'query', name: 'In the SQL of queries', what: 'the SQL of the queries' },
-  tasks: { type: 'task', name: 'Tasks', what: 'the tasks' },
-  columns: { type: 'lake_table', name: 'Tables with such a column', what: 'the tables’ columns' },
+/** `name`: of its lines. `what`: is looked into. */
+const SOURCES: Record<From, { name: string; what: string }> = {
+  sql: { name: 'In the SQL of queries', what: 'the SQL of the queries' },
+  tasks: { name: 'Tasks', what: 'the tasks' },
+  columns: { name: 'Tables with such a column', what: 'the tables’ columns' },
 }
 /** `id` is null for a table that toft did not write, and `updated_at` for every table. */
 export interface DeepHit extends Omit<Hit, 'id' | 'updated_at'> {

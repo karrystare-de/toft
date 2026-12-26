@@ -272,9 +272,12 @@ export interface PageAct {
 const NONE: readonly Act[] = ['cancel', 'confirm', 'yes', ...LEVELS]
 /** What ends or replaces something, or runs something. */
 const SEEN: readonly Act[] = [...HARMS, 'doIt', 'run']
-/** The buttons of the page with the focus that can be pressed now, in the order of `acts.ts`. */
-export function pageActs(): PageAct[] {
+/** The buttons of the page with the focus that can be pressed now, in the order of `acts.ts`. `isUnder`: of
+ * the page under the box that is on top. */
+export function pageActs(isUnder = false): PageAct[] {
+  const over = isUnder ? modals.pop() : undefined
   const able = bound.filter((one) => one.button && !NONE.includes(one.act) && !everywhere(one) && isAble(one) && words(one))
+  if (over) modals.push(over)
   return onTopOf(able).sort((a, b) => ORDER.indexOf(a.act) - ORDER.indexOf(b.act)).map((one) => {
     const goes = SEEN.includes(one.act)
     const does = words(one)

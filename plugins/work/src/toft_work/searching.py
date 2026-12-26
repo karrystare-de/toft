@@ -7,8 +7,9 @@ without its marks, and without the signs around it (`"customer_id",`). What is l
 first; then what has the marks as they were typed, then what is called so, then the order of a
 list.
 
-The descriptions are read as they are, with no search index: 2,000 of them take about 40 ms and
-20,000 about 300 ms, and the done ones are read only when those left to do are too few.
+The descriptions are read as they are, with no search index: 2,000 of them take about 40 ms
+and 20,000 about 0.7 s, or 2 s for a word that was typed with its marks and stands in nearly all of
+them. The done ones are read only when those left to do are too few.
 
 A description is the owner's text: it is in the answer and nowhere else, and a search is no run."""
 

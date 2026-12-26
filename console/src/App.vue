@@ -199,7 +199,7 @@ provide(ELSEWHERE, (place, where) => void openPicked(place, where))
     </div>
   </div>
   <LabFrames v-if="labs.size" />
-  <SearchPalette v-if="searching && start" :level="known ? level : null" @close="searching = false" @keys="showKeys" @do="doHere" @open="openPicked" />
+  <SearchPalette v-if="searching && start" :level="known ? level : null" :aside="fromSide" @close="searching = false" @keys="showKeys" @do="doHere" @open="openPicked" />
   <GoTo v-if="start" :level="level" @open="(place) => { fromSide = inSide(); void openPicked(place, 'here') }" />
   <KeysHelp ref="help" :level="level" :of="() => (inSide() ? side?.name : visible(shownName() ?? '')) || 'This page'" />
   <CaptureBox v-if="capturing" :key="boxOf(capturing)" :to="capturing" />

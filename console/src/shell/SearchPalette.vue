@@ -31,7 +31,8 @@ import { placeOfView } from '../screens/artifacts/views'
 import { besidesOf, FROM, headOf, howFar, inWords, isOnlyName, keyOf, lineOf, placeOfHit, toldOf, useClosest, useDeeper, useStanding } from '../screens/search/deeper'
 import { askOperations, lookedFor, matching, onlyOperations, type Operation } from '../screens/search/operations'
 
-const props = defineProps<{ level: string | null }>()
+/** `aside`: it was opened from the page beside. */
+const props = defineProps<{ level: string | null; aside?: boolean }>()
 type Where = 'here' | 'tab' | 'beside'
 const emit = defineEmits<{ close: []; keys: []; do: [does: () => void]; open: [place: Place, where: Where, press?: Wanted] }>()
 
@@ -41,6 +42,8 @@ const FEW = 4 // of each that is looked into deeper
 const STOOD = 250 // ms without typing, before anything is looked into deeper: nobody waits for what they type on from
 const GRACE = 300 // ms for those to answer, before they show as they come
 const LONG = 1000 // ms that the names may take, before the rest is looked for all the same
+const LETTERS = 500 // that the field takes: the server looks for no longer text
+const AGAIN = 250 // ms between two looks at what else the page can do, as it may still be loading
 const SEEN = 300 // ms in which nobody can have seen that another line stands there now
 /** One with no `to` is the sheet of keys, or what the page can do (`act`). `used`: an artifact whose page
  * does not say itself that it was opened, by its id. `press`: what is pressed on the page that opens.
@@ -48,7 +51,7 @@ const SEEN = 300 // ms in which nobody can have seen that another line stands th
 interface Pick extends Omit<Way, 'to'> { under?: Piece[]; to?: Place; used?: string; quiet?: boolean; act?: PageAct; press?: Wanted; begin?: () => void; why?: string | null }
 interface Group { name: string; picks: Pick[]; old?: boolean; besides?: string }
 
-const here = pageActs() // before this is over the page
+const here = shallowRef(pageActs()) // before this is over the page
 useOwnKeys(true)
 let isTaken = false // by an Enter or a click, which may come twice
 useSecond({ isBy: () => isTaken })
@@ -70,6 +73,16 @@ const looked = computed(() => lookedFor(typed.value))
 const words = computed(() => wordsOf(looked.value))
 /** As the server looks for them in a name. */
 const inNames = computed(() => words.value.map(bare))
+/** What came to the page since stands under what it had: while nothing is typed that is the end of the list,
+ * and with another letter the list is another. The page beside has no keys while the focus is in here. */
+function takeLater(): void {
+  if (props.aside) return
+  const more = pageActs(true).filter(({ act }) => !here.value.some((one) => one.act === act))
+  if (more.length) here.value = [...here.value, ...more]
+}
+watch(typed, takeLater, { flush: 'sync' })
+const looks = window.setInterval(() => { if (!typed.value) takeLater() }, AGAIN)
+onBeforeUnmount(() => clearInterval(looks))
 /** The text the artifacts are asked for; '' for none. */
 const wanted = computed(() => (props.level === null || onlyOperations(typed.value) ? '' : looked.value))
 
@@ -190,11 +203,13 @@ const begins = computed(() => (onlyOperations(typed.value) ? [] : beginsLike(wor
 })))
 /** What the page can do, but for what is begun above: all of it while nothing is typed, when only the
  * arrows mark one. */
-const actPicks = computed<Pick[]>(() => (onlyOperations(typed.value) ? [] : here.filter(({ act, does }) => holds(does, words.value)
+const actPicks = computed<Pick[]>(() => (onlyOperations(typed.value) ? [] : here.value.filter(({ act, does }) => holds(does, words.value)
   && !begins.value.some(({ press }) => press?.act === act && press.does === does))).map((act) => ({
   key: `act ${act.act} ${act.does}`, label: marked(act.does, words.value), act, quiet: !looked.value,
   hint: [act.goes ? 'goes to its button' : '', shownKeys(ACTS[act.act]).join('+')].filter(Boolean).join(' · '),
 })))
+/** Those that are called just what was typed: they come before an operation that only has the word. */
+const calledSo = computed(() => (some.value.length ? actPicks.value.filter(({ act }) => !!act && !!looked.value && wordsOf(act.does).map(bare).join(' ') === inNames.value.join(' ')) : []))
 const screens = computed(() => screensLike(onlyOperations(typed.value) ? '' : looked.value, props.level))
 /** What there is, but for what is only called nearly so. */
 const there = computed<Group[]>(() => {
@@ -229,6 +244,7 @@ const there = computed<Group[]>(() => {
     })
   }
   if (isBefore) all.push(doIt)
+  all.push({ name: 'On this page', picks: calledSo.value })
   if (level === null) {
     all.push({
       name: 'Levels',
@@ -250,14 +266,15 @@ const there = computed<Group[]>(() => {
       all.push({ name: 'Keys', picks: [{ key: 'keys', label: marked('Keys of this page', words.value), hint: ACTS.keys }] })
     }
   }
-  all.push({ name: 'On this page', picks: actPicks.value })
+  all.push({ name: 'On this page', picks: actPicks.value.filter((pick) => !calledSo.value.includes(pick)) })
   if (level !== null) all.push(...deepGroups(level))
   return all.filter(({ name, picks }) => picks.length || (name === 'Artifacts' && old.value))
 })
 /** The last line, whatever else there is. */
 const note = computed<Pick>(() => {
   const text = typed.value.trim()
-  return { key: 'new note', label: plain(text ? `New note: “${text}”` : 'New note'), hint: noteHint(props.level), quiet: true, ...newNote(text, props.level) }
+  const under = typed.value.length < LETTERS ? undefined : plain(`Its first ${LETTERS} letters: this field takes no more, so paste a longer text there`)
+  return { key: 'new note', label: plain(text ? `New note: “${text}”` : 'New note'), under, hint: noteHint(props.level), quiet: true, ...newNote(text, props.level) }
 })
 const shown = computed(() => groups.value.flatMap((group) => (group.old ? [] : group.picks)))
 const picks = computed(() => [...shown.value, note.value].filter(({ why }) => !why))
@@ -331,7 +348,7 @@ const said = computed(() => {
       <ShapeIcon shape="search" />
       <input
         ref="field" v-model="typed" type="search" role="combobox" aria-label="Search and commands" aria-expanded="true"
-        aria-autocomplete="list" :aria-controls="`${id}-list`" :aria-activedescendant="optionId(active)" maxlength="500"
+        aria-autocomplete="list" :aria-controls="`${id}-list`" :aria-activedescendant="optionId(active)" :maxlength="LETTERS"
         autocomplete="one-time-code" form="nowhere" spellcheck="false"
         :placeholder="level === null ? 'Count what matches in each level, or go to a screen' : 'Open anything by part of its name, a document by its text, or type an operation'"
         @keydown.down.exact.prevent="move(1)" @keydown.up.exact.prevent="move(-1)"
@@ -365,7 +382,7 @@ const said = computed(() => {
         :id="optionId(note)" class="palette-pick palette-last" :class="{ 'is-old': note.why }" role="option"
         :aria-selected="note === active" :aria-disabled="note.why ? 'true' : undefined" @click="openAt($event, note)"
       >
-        <span class="palette-label"><MarkedText :pieces="note.label" /><span v-if="note.why" class="palette-under">{{ note.why }}</span></span>
+        <span class="palette-label"><MarkedText :pieces="note.label" /><span v-if="note.why" class="palette-under">{{ note.why }}</span><span v-else-if="note.under" class="palette-under"><MarkedText :pieces="note.under" /></span></span>
         <span class="palette-hint">{{ note.hint }}</span>
       </div>
     </div>
