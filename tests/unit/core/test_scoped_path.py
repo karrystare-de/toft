@@ -643,7 +643,8 @@ def left_open(folder: Path, before: int) -> bool:
     """Whether this process still holds `folder` or a file in it. Windows says so when they are
     to be moved (a scanner may hold a new file for a moment); elsewhere more is open than
     `before`."""
-    for _ in range(20):
+    for wait_s in (0, 0, *[0.05] * 19):  # at once again after the first collection: it was that
+        time.sleep(wait_s)
         if sys.platform != "win32":
             if files_open() <= before:
                 return False
@@ -654,7 +655,6 @@ def left_open(folder: Path, before: int) -> bool:
                 os.rename(folder, folder.with_name(f"{folder.name}-moved"))
                 return False
         gc.collect()  # what the press raised can hold it in a cycle
-        time.sleep(0.05)
     return True
 
 
