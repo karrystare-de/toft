@@ -309,6 +309,10 @@ def test_the_terminal_says_which_document_it_was_and_not_what_it_said(capsys):
     _unkept("acme", "\x1b[2J", Issue("DOCUMENT_NOT_FOUND", "no document has that id", ""))
     _unkept("\x1b[2J", D, Issue("LEVEL_NOT_FOUND", "no level has that name", ""))
     assert "\x1b" not in capsys.readouterr().err
+    _unkept("acme", f"work.update:{D}", Issue("CATALOG_BUSY", "it is locked", ""))
+    assert f"in the form of artifact {D} of acme" in capsys.readouterr().err
+    _unkept("acme", "work.create", Issue("CATALOG_BUSY", "it is locked", ""))
+    assert "in a document, a query or a form of acme" in capsys.readouterr().err
 
 
 # -- a query's draft goes the same way -------------------------------------------------------------

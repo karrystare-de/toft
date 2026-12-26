@@ -16,6 +16,8 @@ export interface State {
   server: Server | null
   /** Somebody stopped it since the console began: it is started when the reader says so. */
   stopped: boolean
+  /** When the console began: JupyterLab's page of one before it is at an address that is gone. */
+  console: string
 }
 export interface Job {
   run_id: string

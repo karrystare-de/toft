@@ -145,10 +145,17 @@ def opened(catalog: ArtifactCatalog) -> ArtifactCatalog:
             time.sleep(0.05)
 
 
-def test_a_step_that_is_killed_leaves_the_catalog_as_it_was_and_begins_again(home):
-    """A real process, ended in the middle of making the index again."""
+@pytest.mark.parametrize("version", [WITHOUT_MARKS - 2, WITHOUT_MARKS - 1])
+def test_a_step_that_is_killed_leaves_the_catalog_as_it_was_and_begins_again(home, version):
+    """A real process, ended in the middle of making the index again. The step before, which has a
+    place for what is typed and not saved, is done by then, also when both are due at once: what is
+    typed into it before the next try stays, and is in no index."""
+
+    class Before(ArtifactCatalog):
+        MIGRATIONS = MIGRATIONS[:version]
+
     path = catalog_path(home)
-    with WithMarks(path) as old, old.transaction():
+    with Before(path) as old, old.transaction():
         for n in range(1500):
             old.execute(
                 "INSERT INTO artifacts (id, type, module, name, name_key, tags, created_at, "
@@ -167,8 +174,13 @@ def test_a_step_that_is_killed_leaves_the_catalog_as_it_was_and_begins_again(hom
         matching = "SELECT count(*) AS n FROM artifacts_search WHERE artifacts_search MATCH ?"
         assert before.one(matching, ("đơn",)) == {"n": 1500}
         assert before.one(matching, ("don",)) == {"n": 0}
+        typed = {"text": "giá vốn"}
+        before.put_draft(before.draft("artifacts.describe", "01OLD0000"), typed, None, None, None)
     with Session("acme") as s:
         assert len(found(s, "doi don", limit=2000)) == 1500
+        assert found(s, "gia") == found(s, "giá vốn") == []
+        with ArtifactCatalog(path) as after:
+            assert after.draft("artifacts.describe", "01OLD0000").texts == typed
         assert ok(s.dispatch("artifacts.doctor"))["findings"] == []
     assert in_step(path)
 

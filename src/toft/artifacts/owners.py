@@ -344,7 +344,7 @@ class Rename(ArtifactsHandler):
 
 class Marks(Read):
     """What tells whether anyone did anything to each artifact: when it was last changed, the ids
-    of its links both ways, and whether it is pinned.
+    of its links both ways, whether it is pinned, and whether something typed for it is not saved.
 
     A module that made an artifact and is asked to take it back holds this against what it was
     when it was made: tags, a description, a stage, a link, are its owner's. One that is gone is
@@ -367,6 +367,7 @@ class Marks(Read):
                     "changed": row.updated_at,
                     "links": sorted(k.id for k in cat.links_from(row.id) + cat.links_to(row.id)),
                     "pinned": cat.view("pin", row.id) is not None,
+                    **({"typed": True} if cat.has_draft(row.id) else {}),
                 }
                 for row in rows
             ]

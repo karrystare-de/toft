@@ -49,6 +49,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.library_text` | main | S0 | Give the start of a library file that is a text, line by line. |
 | `docs.library_uses` | main | S0 | Say which documents show or name each of these library files, for a page. |
 | `docs.list` | main | S0 | List the documents, the last changed first: the tenant's and, from a tenant, personal's. |
+| `docs.name_version` | main | S1 | Give one of a document's versions a name, or another one than it has. |
 | `docs.new` | main | S1 | Write a new document: a note from its template, or any other kind, or your own text. |
 | `docs.rename` | main | S1 | Give a document another title, and write it in the other documents that name this one. |
 | `docs.restore` | main | S1 | Bring a document back from the trash, its text and every version, within 30 days. |
@@ -93,6 +94,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   toft docs search "reload hours"               # each word is in the text; --kind, --since 7d
   toft docs rename "Kafka naming" "Topic names" --dry-run   # which texts would say the new title
   toft docs versions "Kafka naming"
+  toft docs name-version "Kafka naming" 2 "as sent"
   toft docs diff "Kafka naming"                 # its last change; `... 1 3` for any two
   toft docs save "Kafka naming" --from-version 1   # that text again, as a new version
   toft docs set-fields "Kafka naming" --fields status=accepted
@@ -133,8 +135,9 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   `--file` then.
 - **Drafts and versions.** `docs.draft` keeps what is being typed: one row, written over each
   time, in no run. `docs.save` keeps it as a version, in a run, with a name or without; what
-  changes nothing makes none, and a name given then goes to the last version. `show` gives the
-  draft when there is one. `restore`, `delete` and `archive` leave it as it is.
+  changes nothing makes none, and a name given then goes to the last version. `docs.name_version`
+  names any version, or gives it another name: `toft docs name-version "Kafka naming" 2 "as sent"`.
+  What was typed since stays a draft. `show` gives the draft when there is one. `restore`, `delete` and `archive` leave it as it is.
 - **Two writers never replace each other's text in silence.** `show`, `draft` and `save` give the
   document's `edit`, a number that goes up with each change of its text. A caller sends it back as
   `base`: when someone else wrote since, its text is refused (`DRAFT_STALE`) and nothing changes.

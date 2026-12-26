@@ -1,9 +1,9 @@
 """The artifacts catalog (`catalogs/artifacts.sqlite`): one row per artifact, the typed links
 between artifacts (and from an artifact to a run or a personal artifact), the saved views,
 pins and recent artifacts of the level it belongs to, the owner's last changes with what they
-replaced (`artifacts.undo`), the names an artifact had before (a text may say one still), and the
-search index over the artifacts' names, descriptions and tags. Every statement on its tables is a
-method here.
+replaced (`artifacts.undo`), the names an artifact had before (a text may say one still), what was
+typed and is not saved (`toft.artifacts.drafts`), and the search index over the artifacts' names,
+descriptions and tags. Every statement on its tables is a method here.
 
 A name is kept in NFC, and compared by `name_key` (its NFC form, casefolded): `Report` and
 `report` are one name, unique per type among active artifacts, but for a type whose module lets
@@ -22,6 +22,7 @@ from typing import Any, Literal, NamedTuple, Self, get_args
 
 from toft.artifacts.fields import has_tags
 from toft.core.ages import stamp
+from toft.core.catalog import Row
 from toft.core.search import (
     INDEX_STALE,
     IndexedCatalog,
@@ -125,7 +126,7 @@ INDEX_BROKEN = INDEX_STALE  # the search index is out of step, damaged or gone
 # how a person rebuilds the index of their level, and of personal from a tenant
 REPAIR = "toft artifacts doctor --repair"
 PERSONAL_REPAIR = "toft --tenant personal artifacts doctor --repair"
-WITHOUT_MARKS = 7  # the migration that made it find a word without its marks
+WITHOUT_MARKS = 8  # the migration that made it find a word without its marks
 INDEX = SearchIndex(
     name=SEARCH,
     before=_BEFORE,
@@ -246,10 +247,26 @@ MIGRATIONS = (
     """,
     # 6: which revision of its target a link means, for a copy that was made of it
     "ALTER TABLE links ADD COLUMN revision TEXT NOT NULL DEFAULT ''",
-    # 7: a search index that finds a word without its marks (`index_text`):
+    # 7: what was typed for an artifact, or for one that is not there yet, and is not saved
+    """
+    CREATE TABLE drafts (
+        save TEXT NOT NULL,
+        of TEXT NOT NULL,
+        edit INTEGER NOT NULL DEFAULT 0,
+        writer TEXT,
+        number INTEGER,
+        typed_at TEXT,
+        texts TEXT,
+        was TEXT,
+        run_id TEXT,
+        PRIMARY KEY (save, of)
+    ) STRICT
+    """,
+    # 8: a search index that finds a word without its marks (`index_text`):
     # `IndexedCatalog.migrated` makes it from the rows
     "",
 )
+type Texts = dict[str, str | list[str]]  # what was typed for an operation's params, by their names
 
 
 def now() -> str:
@@ -390,6 +407,24 @@ class ChangeRow:
     @property
     def journal(self) -> Journal:
         return Journal(**json.loads(self.what))
+
+
+@dataclass(frozen=True, kw_only=True)
+class DraftRow:
+    """What was typed for the operation `save` on the artifact `of` ("" for one it would make), and
+    what that said when it was begun (`was`); None for both when there is no draft now. `edit` goes
+    up with each change, and `writer` and `number` say who wrote last (`toft.dispatch.writing`).
+    `run_id`: the run that was started to save this very text."""
+
+    save: str
+    of: str
+    edit: int = 0
+    writer: str | None = None
+    number: int | None = None
+    typed_at: str | None = None
+    texts: Texts | None = None
+    was: Texts | None = None
+    run_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -752,12 +787,13 @@ class ArtifactCatalog(IndexedCatalog):
         self.execute("UPDATE artifacts SET updated_at = ? WHERE id = ?", (at, artifact_id))
 
     def delete(self, artifact_id: str) -> None:
-        """Remove the artifact, the links it makes, the names it had, its pin and recent rows, and
-        what its last changes replaced."""
+        """Remove the artifact, the links it makes, the names it had, its pin and recent rows, its
+        drafts, and what its last changes replaced."""
         self.execute("DELETE FROM changes WHERE instr(what, ?)", (json.dumps(artifact_id),))
         self.execute("DELETE FROM links WHERE source_id = ?", (artifact_id,))
         self.execute("DELETE FROM former_names WHERE artifact_id = ?", (artifact_id,))
         self.execute("DELETE FROM views WHERE artifact = ?", (artifact_id,))
+        self.execute("DELETE FROM drafts WHERE of = ?", (artifact_id,))
         self.execute("DELETE FROM artifacts WHERE id = ?", (artifact_id,))
 
     def had_name(self, artifact_id: str, name_key: str) -> None:
@@ -942,12 +978,73 @@ class ArtifactCatalog(IndexedCatalog):
             (kind, kind, keep),
         )
 
+    # -- what was typed and is not saved --------------------------------------------------------
+
+    def draft(self, save: str, of: str) -> DraftRow:
+        """The draft for `save` of an artifact, or of none yet; one that was never typed is as one
+        that was dropped."""
+        found = self.one("SELECT * FROM drafts WHERE save = ? AND of = ?", (save, of))
+        return DraftRow(save=save, of=of) if found is None else self._draft(found)
+
+    def draft_named(self, save: str, name: str) -> DraftRow | None:
+        """The last draft for `save` whose `was` says `name`: what its thing was called then."""
+        found = self.one(
+            "SELECT * FROM drafts WHERE save = ? AND texts IS NOT NULL "
+            "AND EXISTS (SELECT 1 FROM json_each(was) WHERE value = ?) ORDER BY typed_at DESC",
+            (save, name),
+        )
+        return None if found is None else self._draft(found)
+
+    def _draft(self, found: Row) -> DraftRow:
+        texts, was = (None if found[k] is None else json.loads(found[k]) for k in ("texts", "was"))
+        return DraftRow(**{**found, "texts": texts, "was": was})
+
+    def put_draft(
+        self,
+        row: DraftRow,
+        texts: Texts | None,
+        was: Texts | None,
+        writer: str | None,
+        number: int | None,
+        run_id: str | None = None,
+    ) -> None:
+        """Make `texts` the draft in the place of `row`, or drop it (None); `run_id` is saving
+        them. Run it in the transaction that read `row`. When one who names no writer drops it, the
+        last one stays known: an older text of its may still come."""
+        if texts is None and writer is None:
+            writer, number = row.writer, row.number
+        changed = texts != row.texts
+        at = row.typed_at if not changed else None if texts is None else now()
+        told = [None if one is None else json.dumps(one) for one in (texts, was)]
+        self.execute(
+            "INSERT OR REPLACE INTO drafts "
+            "(save, of, edit, writer, number, typed_at, texts, was, run_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (row.save, row.of, row.edit + changed, writer, number, at, *told, run_id),
+        )
+
+    def has_draft(self, artifact_id: str) -> bool:
+        sql = "SELECT 1 FROM drafts WHERE of = ? AND texts IS NOT NULL"
+        return self.one(sql, (artifact_id,)) is not None
+
     # -- the owner's last changes, for undo -----------------------------------------------------
 
     def carry_over(self, today: Self | None) -> None:
         """No change made before a restore can be undone after it: what one replaced is kept for
-        an hour, and not for as long as a backup."""
-        self.execute("DELETE FROM changes")
+        an hour, and not for as long as a backup. The drafts are the backup's: a page may still
+        have a text of today's, and none of them follows the restored one, whoever typed it
+        (`writer`), nor was made from it (`edit` counts on from the higher one)."""
+        with self.transaction():
+            self.execute("DELETE FROM changes")
+            self.execute("UPDATE drafts SET writer = NULL, number = NULL")
+            theirs = today.query("SELECT save, of, edit FROM drafts") if today is not None else ()
+            for row in theirs:
+                self.execute(
+                    "INSERT INTO drafts (save, of, edit) VALUES (?, ?, ?) ON CONFLICT (save, of) "
+                    "DO UPDATE SET edit = max(edit, excluded.edit)",
+                    (row["save"], row["of"], row["edit"]),
+                )
+            self.execute("UPDATE drafts SET edit = edit + 1")
 
     def keep_change(self, run_id: str, operation: str, artifact: str, what: Journal) -> None:
         """Keep what a change replaced, and drop the oldest past `CHANGES_KEPT`."""

@@ -24,7 +24,7 @@ export interface Notice extends Words {
   ends?: readonly Call[]
   /** It is not read out: it was before, and comes back, or another follows at once. */
   quiet?: boolean
-  /** It waits for what it tells of, and does not go by itself. */
+  /** It waits for what it tells of, or for its reader, and does not go by itself. */
   stays?: boolean
 }
 
@@ -92,8 +92,10 @@ export function changed(text: string, undo: Undo | undefined, { hint, act, warni
   show({ ...words, on: change && wordsOf(change, words, never), undo: change?.undoable ? change : undefined, act })
 }
 
-/** Say what another page changed in what shows here, with an `undo` for as long as the notice is there. */
-export const heard = (text: string, undo: Undo): void => show({ text, undo: once(text, undo) })
+/** Say what another page changed in what shows here, with an `undo` for as long as the notice is there:
+ * no later press comes to it, so the notice waits for its reader. */
+export const heard = (text: string, undo: Undo): void =>
+  show({ text, hint: 'Undo has back what was here, for as long as this shows.', undo: once(text, undo), stays: true })
 
 /** What came of several changes when some were not made (`warnings` say why): it stays until it is
  * read. Its Undo takes back those that were. */
@@ -120,6 +122,10 @@ export async function attempt(change: () => Promise<unknown>, refused?: (failure
   }
 }
 
+/** Offer `act` no more, as what it would act on is gone from the page; what was said stays. */
+export function withdraw(act: Notice['act']): void {
+  if (act && notice.value?.act === act) notice.value = { ...notice.value, act: undefined, quiet: true }
+}
 export function actNow(): void {
   const act = notice.value?.act
   hide()

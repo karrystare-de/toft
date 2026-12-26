@@ -12,7 +12,7 @@ from typing import Any, Literal
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft_work.catalog import Priority, TaskStatus
-from toft_work.initiative_params import named_initiative
+from toft_work.initiative_params import named_initiative, text_read
 
 TASK = "task"  # the artifact type
 TASK_NAMES = "work_task"  # the `complete` type `work.names` lists: `task` is a project's folder
@@ -252,6 +252,7 @@ class UpdateParams(TaskParams):
     )
     waiting_for: str | None = _words(f"{WAITING_HELP} '' clears it. Only a waiting task has one.")
     description: str | None = _words(f"{DESCRIPTION_HELP} '' clears it.", piped=True)
+    was: str | None = text_read("description", "DESCRIPTION_CHANGED")
     parent: str | None = _words(
         "Make it a subtask of this task; none makes it a task of its own.", complete=TASK_NAMES
     )

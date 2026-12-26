@@ -5,17 +5,21 @@
 // reader is by then: after the call, with how it ended, and after an Undo. What a page shows
 // above the form, such as what the call would do, is in the slot; `waits` holds the form back until
 // that is there. What it says of the values as they are typed, under them, is in the slot `typed`.
-import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { failureOf, get, inLevel } from '../../api'
+import DraftLine from '../../components/DraftLine.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import FormBox from '../../components/FormBox.vue'
+import KeptLine from '../../components/KeptLine.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import { type Draft, savedUndo, type Saving, type Typing } from '../../drafts'
+import { focusIfLost } from '../../focus'
 import { pageIn } from '../../levels'
 import { changed, tell, tellFailure } from '../../notices'
 import { visible } from '../../text'
-import { takenBack } from '../../undos'
-import type { Form, Started, Values } from './form'
+import { takenBack, type Undo } from '../../undos'
+import { type Form, nothing, type Problem, type Started, type Values } from './form'
 import type { Left } from './left'
 import RunForm from './RunForm.vue'
 import { failureIn, follow } from './started'
@@ -33,6 +37,9 @@ const props = defineProps<{
   waits?: boolean
   /** Where what is typed is kept, for who opens the box again. */
   keeps?: Left
+  /** What is typed is this draft, which the server keeps until the call ended well. The page shows it
+   * while the box is closed (`DraftLine.vue`). */
+  draft?: Draft
   /** The box stays until the call ended: what was typed is still there when it was refused. */
   stays?: boolean
   /** What its button says, for `Run`. */
@@ -61,20 +68,75 @@ onMounted(async () => {
   }
 })
 const box = useTemplateRef('box')
+const first = () => box.value?.querySelector<HTMLElement>('.run-form :is(input, textarea, select):not([disabled])')
+  ?? box.value?.querySelector<HTMLElement>('.run-form button')
 watch(() => props.waits, async () => { // the form came: its first field has the keyboard
   await nextTick()
-  const all = box.value?.querySelector<HTMLElement>('.run-form :is(input, textarea, select):not([disabled])')
-  ;(all ?? box.value?.querySelector<HTMLElement>('.run-form button'))?.focus()
+  first()?.focus()
 })
+
+// -- its draft: what is typed that is not what was filled in ---------------------------------------
+
+const opened = shallowRef<Values>({ ...props.filled }) // what there is may change under the form
+const which = ref(0) // a text that was typed elsewhere has a form of its own
+let mine: Typing | null = props.draft?.text ?? null // what the form shows
+const keeping: Left | undefined = props.draft ? {
+  isDraft: true,
+  now: () => ({ ...(mine?.texts as Values | undefined) }),
+  keep(values) {
+    const [was, fields] = [mine?.was ?? {}, form.value?.fields ?? []]
+    const other = Object.entries(values).flatMap(([name, value]) => {
+      const field = fields.find((one) => one.name === name)
+      const before = opened.value[name] ?? (field ? nothing(field) : '')
+      return JSON.stringify(value) === JSON.stringify(before) ? [] : [[name, value, was[name] ?? before] as const]
+    })
+    mine = { texts: Object.fromEntries(other.map(([name, value]) => [name, value])), was: Object.fromEntries(other.map(([name, , before]) => [name, before])) }
+    props.draft?.keeper?.typed(mine)
+  },
+  drop() {
+    mine = null
+    props.draft?.keeper?.typed({ texts: {}, was: {} }, true)
+  },
+  saves() {
+    const save = props.draft?.saves() ?? null
+    return save && { ...save, over: (isWell) => (isWell === null ? unsure(save) : save.over(isWell)) }
+  },
+} : props.keeps
+watch(() => props.draft?.text ?? null, async (now) => {
+  if (!props.draft || now === mine) return
+  mine = now
+  opened.value = { ...props.filled }
+  which.value += 1
+  await nextTick()
+  focusIfLost(first())
+}, { flush: 'sync' })
+async function discard(): Promise<void> {
+  if (await props.draft?.discard()) emit('done')
+}
 
 const going = ref(false) // the call of a box that stays
 const refused = shallowRef<Started['errors']>([])
 let left = false
 onBeforeUnmount(() => { left = true })
 
+/** What it said of one of the form's fields shows there; the rest beside the form. */
+const wrong = computed(() => (refused.value ?? []).flatMap(({ field, message, hint }): Problem[] => (isShown(field) ? [{ field, message, hint: hint ?? null }] : [])))
+const isShown = (name: string | null): name is string => !!form.value?.fields.some((field) => field.name === name) && !(name && name in (props.sent ?? {}))
+const besides = computed(() => (refused.value ?? []).filter(({ field }) => !isShown(field)))
+
+/** Nobody said how the call of `save` ended. When it was made after all, there is no form to go on with. */
+async function unsure(save: Saving): Promise<boolean> {
+  const { operation, then } = props
+  if (!await save.over(null)) return false
+  if (!left) emit('done')
+  tell(`${operation} ended well after all.`)
+  await then?.()
+  return true
+}
 const ended = ({ ended: over }: Started) => over
-async function started(id: string): Promise<void> {
+async function started(id: string, save: Saving | null): Promise<void> {
   const { level, operation, then, said, see, stays } = props // the box is gone when it ends
+  const keeper = props.draft?.keeper ?? null
   emit('begun')
   if (stays) {
     going.value = true
@@ -91,22 +153,24 @@ async function started(id: string): Promise<void> {
     if (stays && !left && why) refused.value = now.errors?.length ? now.errors : [{ ...why, message: why.message, field: null }]
     if (!refused.value?.length) {
       if (stays) emit('done')
-      say(now, { level, operation, then, said })
+      if (!why) void save?.over(true)
+      say(now, { level, operation, then, said, undo: !why && save && keeper ? savedUndo(keeper, save.text, now, () => then?.()) : undefined })
     }
+    if (why) void save?.over(false)
   } catch (error) {
     tellFailure(failureOf(error))
+    void save?.over(null)
   }
   going.value = false
   see?.(null)
   await then?.(now)
 }
-type Of = Pick<typeof props, 'level' | 'operation' | 'then' | 'said'>
-function say(now: Started, { level, operation, then, said }: Of): void {
+type Of = Pick<typeof props, 'level' | 'operation' | 'then' | 'said'> & { undo?: Undo }
+function say(now: Started, { level, operation, then, said, undo = takenBack(now, () => { void then?.() }) }: Of): void {
   const { run_id: run, report } = now
   const act = run ? { label: 'Open its run', run: () => router.push(pageIn(level, 'runs', run)) } : undefined
   const error = failureIn(now)
   if (error) return tellFailure({ code: error.code, hint: error.hint, message: error.code === 'CALL_STOPPED' ? error.message : `${operation} failed: ${error.message}` }, act)
-  const undo = takenBack(now, () => { void then?.() })
   const well = report && said ? said(report) : `${operation} ended well.`
   if (undo.undoable) return changed(operation === 'storage.trash' ? `Moved it to the trash (${operation}).` : well, undo, { act, warnings: now.warnings })
   const [warning, ...more] = now.warnings
@@ -116,18 +180,23 @@ function say(now: Started, { level, operation, then, said }: Of): void {
 </script>
 
 <template>
-  <FormBox v-if="form" :title="visible(title ?? form.name)" @cancel="emit('done')">
+  <FormBox v-if="form && (!draft || draft.isKnown)" :title="visible(title ?? form.name)" @cancel="emit('done')">
     <p>{{ visible(form.help) }}</p>
     <slot />
+    <DraftLine v-if="draft" :draft="draft" opens="" open alone @gone="first()?.focus()" />
     <div v-if="waits" class="row ends"><KeyButton act="cancel" @press="emit('done')">Cancel</KeyButton></div>
     <div v-else ref="box">
       <RunForm
-        :level="level" :form="form" :at="['commands', operation, 'start']" :filled="filled" :sent="sent" :undone="undone" :shown="shown" :does="does" :fixed="fixed" :edits="edits" :follows="follows" :keeps="keeps" in-box :waits="going"
+        :key="which" :level="level" :form="form" :at="['commands', operation, 'start']" :filled="draft ? opened : filled" :sent="sent" :undone="undone" :shown="shown" :does="does" :fixed="fixed" :edits="edits" :follows="follows" :keeps="keeping" :wrong="wrong" in-box :waits="going"
         @started="started" @cancel="emit('done')"
       >
         <template v-if="$slots.typed" #command="{ typed }"><slot name="typed" :typed="typed()" /></template>
       </RunForm>
     </div>
-    <ErrorBox v-for="(issue, at) in refused" :key="at" :issue="issue" />
+    <div v-if="draft?.keeper" class="row">
+      <span class="muted small grow"><KeptLine v-if="draft.text" :state="draft.keeper.state" esc /><template v-else>Esc keeps what you typed, and closes this.</template></span>
+      <KeyButton v-if="draft.text" act="discard" small @press="discard">Discard</KeyButton>
+    </div>
+    <ErrorBox v-for="(issue, at) in besides" :key="at" :issue="issue" />
   </FormBox>
 </template>

@@ -53,6 +53,14 @@ class DescribeParams(Params):
     text: str = field(
         metadata={"help": "The description ('' clears it).", "positional": True, "unrecorded": True}
     )
+    was: str | None = field(
+        default=None,
+        metadata={
+            "help": 'The description you replace, as you read it ("" for none): when there is '
+            "another by now, nothing changes (DESCRIPTION_CHANGED).",
+            "unrecorded": True,
+        },
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -175,6 +183,13 @@ class Describe(Change):
     def run(self, levels: Levels, p: DescribeParams, r: Request) -> Report:
         row = self.changeable(levels, p.id).row
         text = description(p.text)
+        if p.was is not None and p.was != (row.description or ""):
+            raise HandlerError(
+                ErrorCategory.CONFLICT,
+                "DESCRIPTION_CHANGED",
+                "it has another description by now than the one you read: nothing was changed",
+                f"Read it again (toft artifacts get {row.id}), then change what is there now.",
+            )
         change(self.catalog(levels), row, description=text)
         return {"id": row.id, "description": text}
 

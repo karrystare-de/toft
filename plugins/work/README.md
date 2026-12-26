@@ -141,6 +141,11 @@ Plugin `toft-work` (import `toft_work`), module `work`.
   not come back.
 - **Every change is made whole or not at all**, also when it fails or you press Ctrl-C. After a
   kill, `toft work doctor --repair` takes back what was not made, and ends an undo.
+- **A program that shows a text before it changes it** gives what it read as `was`: `work.update` of a
+  description that says something else by now is `DESCRIPTION_CHANGED`, and `work.initiative_update` of
+  a goal `GOAL_CHANGED`. Nothing changes then. Without `was`, as you type it, it always goes through.
+  What is typed on a page and not saved is kept by `artifacts.draft`, and the undo of `create` is
+  refused while there is some.
 - **Subtasks** go one level deep: a subtask of a subtask is `SUBTASK_DEPTH`. `work list` shows them
   with their task (`2` of `5`), and as lines of their own when you ask for a due date, a title or
   `--subtasks`. `work update ID --parent none` makes one a task of its own.

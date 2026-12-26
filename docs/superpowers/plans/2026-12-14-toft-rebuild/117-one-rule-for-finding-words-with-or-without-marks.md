@@ -48,8 +48,8 @@ tenant
   5,000 queries 1 s, 16 to 26 MB; 5,000 lookups 0.3 s. A terminal hears how far it is once a second. In the
   console the first search of such a level says "Looking…" until then. A second toft waits a minute, says
   for what, and is then told to try again.
-- 2026-12-26: the artifacts catalog's step is number 7 here. Ticket 119 has a step 7 of its own: who
-  comes second takes 8.
+- 2026-12-26: the artifacts catalog's step is number 8, after ticket 119's, which has a place for what is
+  typed and not saved. Those texts are in no search index.
 - 2026-12-26: `toft runs find` is ticket 127's: its branch has the same rule under other names, and who
   comes second leaves one of the two. The editor's own find is not touched, as it replaces too.
 - 2026-12-26, after the review: the new indexes have names of their own (`artifacts_words`,

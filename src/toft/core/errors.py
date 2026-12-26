@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import difflib
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
@@ -38,7 +39,7 @@ class Place:
 class HandlerError(Exception):
     """An expected failure: a category, a stable upper-case code, a message that never holds a
     given value, and a `hint` that says how to fix it. `at` is the place in the text it is
-    about, for a page to mark; the message says it too."""
+    about, and `param` the param of the call, for a page to mark; the message says both too."""
 
     def __init__(
         self,
@@ -48,6 +49,7 @@ class HandlerError(Exception):
         hint: str | None = None,
         *,
         at: Place | None = None,
+        param: str | None = None,
     ) -> None:
         if not isinstance(category, ErrorCategory):
             raise TypeError(f"category is an ErrorCategory: one of {', '.join(ErrorCategory)}")
@@ -59,6 +61,7 @@ class HandlerError(Exception):
         self.message = message
         self.hint = hint
         self.at = at
+        self.param = param
 
     def __str__(self) -> str:
         return f"{self.code}: {self.message}"
@@ -68,7 +71,17 @@ class HandlerError(Exception):
 
     def __reduce__(self) -> tuple[Any, ...]:
         parts = (self.category, self.code, self.message, self.hint)
-        return (type(self), parts, {"at": self.at})
+        return (type(self), parts, {"at": self.at, "param": self.param})
+
+
+@contextmanager
+def about(param: str) -> Iterator[None]:
+    """What is refused within is about this param of the call, for a form to say it there."""
+    try:
+        yield
+    except HandlerError as error:
+        error.param = error.param or param
+        raise
 
 
 def add_hint(exc: BaseException, more: str) -> None:
