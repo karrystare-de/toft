@@ -1,7 +1,7 @@
 // Which test files each part of CI runs (`vitest run --shard=2/3`; ci.yml says how many parts there are),
-// and in which order. Vitest deals them by a hash of their names, and the two longest files came
-// together: one of three parts took twice as long as the others. Here the longest goes first, each to
-// the part with the least so far.
+// and in which order. Vitest deals them by a hash of their names, which put the two longest files
+// together: one of three parts would take twice as long as the others. Here the longest goes first, each
+// to the part with the least so far.
 import { statSync } from 'node:fs'
 import { basename } from 'node:path'
 import { BaseSequencer, type TestSpecification } from 'vitest/node'
