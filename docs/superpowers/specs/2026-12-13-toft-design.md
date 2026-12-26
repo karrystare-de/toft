@@ -6894,6 +6894,15 @@ recorded run.
     a step has. *Measured:* a million rows of 200 characters take 0.3 s, and took 0.1 s; when each row
     has a number that would lose digits, 2.4 s, and one that is only long, 0.9 s. 16,384 lists of 1,536
     floats take 22 s, and took 3 s, in the same 0.5 GiB.
+  - **`to_json` of what is JSON keeps every digit too** *(call, 2026-12-26)*: DuckDB reads a value of
+    the type JSON again and rounds it, so `to_json(parse_json(body))` lost what `parse_json` had
+    kept. It is written as `parse_json` writes a text. A list, a struct or a map with JSON in it is
+    written part by part, as DuckDB does it, for only its type says where the JSON is; `json_get`
+    and `parse_json` read such a value through the same SQL. A value with no JSON in it has
+    DuckDB's own `to_json`, as before. *Rejected:* an error for JSON in a list or a struct: it would
+    stop pipelines that lose nothing. *Measured:* a million rows of 200 characters take 0.6 s, and
+    took 0.3 s; 5.5 s when each has a number that would lose digits. In lists of ten, 3 s, and took
+    0.8 s; 17 s with such numbers.
   - **Toft's own SQL raises them** with DuckDB's `error('...')`, and `Compiled.raises` lists
     what it may raise, so `sql_error` keeps those words and no others: a query a person wrote can
     raise any text, a row's value too.
