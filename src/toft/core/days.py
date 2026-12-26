@@ -39,6 +39,7 @@ _WORDS_SAID = {
     "@last-month": "@last-month (the first of last month)",
 }
 DATE_WORDS = tuple(_WORDS_SAID)
+TODAY = DATE_WORDS[0]
 _STEMS = ("@today", "@yesterday", "@month", "@last-month")
 _AGO = re.compile(r"@today-([0-9]{1,6})")
 _WORD_MAX = 30  # no date word takes more to type, blanks and all

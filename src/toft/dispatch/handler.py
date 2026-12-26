@@ -19,10 +19,10 @@ import dataclasses
 import inspect
 import re
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import datetime
 from enum import StrEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol
@@ -193,13 +193,20 @@ class HandlerContext:
         return child_result(self.dispatcher.read_child(self, operation, **params), check)
 
     def dispatch_as_called(
-        self, operation: str, /, check: bool = True, **params: Any
+        self,
+        operation: str,
+        /,
+        check: bool = True,
+        kept_days: Collection[str] = (),
+        **params: Any,
     ) -> ExecutionResult:
         """Like `dispatch`, but for whoever called this handler: the owner's own call when the
         owner did (no caller), that module's when a module or a job did. For the runs module,
         which makes a call again (`runs.rerun`, `runs.preset_run`); any other module is
-        RUNS_MODULE_ONLY."""
-        return child_result(self.dispatcher.dispatch_as_called(self, operation, **params), check)
+        RUNS_MODULE_ONLY. `kept_days` names those of `params` that have the day the call had then,
+        which nobody gives it now: so nobody is told when it has no use for one."""
+        done = self.dispatcher.dispatch_as_called(self, operation, kept_days=kept_days, **params)
+        return child_result(done, check)
 
     def dispatch_for(
         self,
@@ -263,10 +270,17 @@ class HandlerContext:
         secret."""
         self.dispatcher.mark_open(self, values)
 
-    def keep_day(self, run_id: str, param: str, day: date) -> None:
-        """Keep `day` in run history as the `param` that run `run_id`, the call this context acts
-        in, was given: what `Planner.keep_day` says once the plan knows it."""
-        self.dispatcher.keep_day(self, run_id, param, day)
+    @property
+    def called_at(self) -> datetime:
+        """The one time of the call this handler runs in: this computer's local time as it was made,
+        with its UTC offset, and its plan's where main planned it. The day of it is the day that the
+        call's date words count from, when it is given no other."""
+        return self.dispatcher.call_time()
+
+    def drop_day(self, param: str) -> bool:
+        """What `Planner.day_unused` says of the call this context acts in: False when the day in
+        `param` was given, and is not toft's own to forget."""
+        return self.dispatcher.drop_day(self, param)
 
 
 class AtLevel:

@@ -29,8 +29,17 @@ from typing import Any, NoReturn
 
 from toft.contracts import ExecutionResult, Issue
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.kept import CONFIRM, Dropped, Kept, as_text, marks, read_back, with_words
-from toft.core.params import Params, describe, parse, secret_values
+from toft.core.kept import (
+    CONFIRM,
+    Dropped,
+    Kept,
+    Why,
+    as_text,
+    marks,
+    read_back,
+    with_words,
+)
+from toft.core.params import Params, day_fields, describe, parse, secret_values
 from toft.core.personal import PERSONAL
 from toft.core.redact import Scrubber
 from toft.core.terminal import ask, interactive
@@ -215,7 +224,7 @@ class Again(Handler):
         run `rerun_of`, or as one of the `preset` with that artifact."""
         info = refuse_operation(self.context, source.operation, source.what)
         kept = kept_params(info, source)
-        given = with_words(kept.held, self._meant(info, p.params))
+        given = with_words(info.params_cls, kept.held, self._meant(info, p.params))
         marked: dict[str, Dropped | None] = dict.fromkeys(marks(info.params_cls, given))
         missing = {n: d for n, d in kept.dropped.items() if n not in given or n in marked}
         if missing or marked:
@@ -230,10 +239,13 @@ class Again(Handler):
             self.context.mark_secret(secret)
         if not (p.confirm or given.get(CONFIRM) is True):
             self._confirmed(source, asked_first(info, params))
+        days = set(day_fields(info.params_cls).values())
         making = MadeAgain(source.operation, rerun_of, preset)
         token = MAKING.set(making)
         try:
-            done = self.context.dispatch_as_called(source.operation, check=False, **raw)
+            done = self.context.dispatch_as_called(
+                source.operation, check=False, kept_days=days - given.keys(), **raw
+            )
         finally:
             MAKING.reset(token)
         return _outcome(
@@ -300,13 +312,15 @@ def _missing(source: Source, dropped: Mapping[str, Dropped | None]) -> HandlerEr
         for name, d in dropped.items()
     )
     example = ", ".join(f"{name}=..." for name in dropped)
+    days = [name for name, d in dropped.items() if d is not None and d.why is Why.DAY]
+    day = "".join(f" The day it was of: --{name.replace('_', '-')} 2026-12-24." for name in days)
     return HandlerError(
         ErrorCategory.INVALID_INPUT,
         "MISSING_PARAMS",
         f"{source.what} has to be given again: {why}",
         f"Give each: `{source.again}` asks for them in a terminal, and takes "
         f"{command_of(source.operation)}'s own flags; in Python, by name or as params "
-        f"({example}).",
+        f"({example}).{day}",
     )
 
 

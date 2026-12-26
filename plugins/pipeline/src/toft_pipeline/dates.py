@@ -2,9 +2,10 @@
 document or given for a run, and `{date}` in the path of a file it reads.
 
 **A run has one day** (`Asked.today`), and everything in it is worked out from that: what its SQL is
-bound to, what its sources are asked, the file it reads. It is the day the call was planned on by
-this computer (`Planner.planned_at`, which the run and a job's ticket carry too), or the one the
-call gives as `today`. Nothing here reads a clock.
+bound to, what its sources are asked, the file it reads. It is its param `today`: the day the call
+gives, or else the day it was made on, which the Dispatcher puts there before anything else is done
+(`toft.core.params.on_day`), so its plan, its job and run history all have it. Nothing here reads a
+clock.
 
 **What is a word.** A document has no type for a date: one is a text, `"2026-12-24"`. So a word in
 the document stands for a day, as no other text there does (`own_day`), and a word given for a run
@@ -19,10 +20,11 @@ import dataclasses
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date
 from typing import TYPE_CHECKING, Any
 
 from toft.core.days import (
+    TODAY,
     YEARS,
     almost_date_word,
     date_word,
@@ -38,7 +40,6 @@ from toft_pipeline.ops import OPS, Op
 if TYPE_CHECKING:
     from toft_pipeline.document import PipelineDocument, Step
 
-TODAY = "@today"
 IN_PATH = "{date}"  # as `to_dir` and `to_name` have it, for the day of the run
 _DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _MOMENT = re.compile(rf"{_DAY.pattern}[T ][0-9]{{2}}:.*", re.DOTALL)
@@ -60,10 +61,9 @@ class Dated:
 # -- the day of a run ------------------------------------------------------------------------
 
 
-def run_day(today: str | None, planned_at: datetime) -> date:
-    """The day of a run that was planned at `planned_at` and given `today`."""
-    if today is None or date_word(today) == TODAY:
-        return planned_at.date()
+def run_day(today: str | None) -> date:
+    """The day of a run, of its param `today`."""
+    assert today is not None  # the Dispatcher gives each call its day
     return date.fromisoformat(today)
 
 

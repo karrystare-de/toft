@@ -190,31 +190,33 @@ def test_a_bind_that_is_a_slip_of_a_word_is_refused_as_it_is_saved(lakes):
 
 # -- one day ---------------------------------------------------------------------------------------
 
-SECOND = dt.timedelta(seconds=1)
+ONE_DAY = dt.timedelta(days=1)
+
+
+def before(day: str, days: int = 1) -> str:
+    return (dt.date.fromisoformat(day) - dt.timedelta(days=days)).isoformat()
 
 
 @pytest.mark.parametrize("source", ["numbers", "far"])
 @pytest.mark.parametrize("dry_run", [False, True])
-def test_over_midnight_a_run_has_the_day_it_was_planned_on(jobs, clock, tickets, source, dry_run):
+def test_over_midnight_a_run_has_the_one_day_it_was_made_on(jobs, clock, tickets, source, dry_run):
     """The clock passes midnight between any two looks at it."""
     from .running import Numbers
 
-    clock(2026, 3, 3, 23, 59, 59, step=SECOND)
-    Numbers.held = (orders(6),)
+    Numbers.held = (orders(20),)
     saved(jobs, (source, {"n": 1}), ("filter", {"expr": "day >= :day and day <= :last"}),
           ("look", {}), vars={"day": "@yesterday", "last": "@today"})  # fmt: skip
-    clock(2026, 3, 3, 23, 59, 59, step=SECOND)
+    clock(2026, 3, 3, 23, 59, step=ONE_DAY)
     done = jobs.dispatch("pipeline.run", name="p", dry_run=dry_run)
     report = ok(done)
-    kept = ok(jobs.dispatch("runs.show", run_id=done.run_id))
-    assert kept["params"]["today"] == "2026-03-03"
+    today = ok(jobs.dispatch("runs.show", run_id=done.run_id))["params"]["today"]
     assert len(tickets) == (source == "far")
     if not dry_run:
-        assert seen() == [1, 2]
+        assert [str(row["day"]) for row in Look.seen[-1].rows] == [before(today), today]
     else:
         values = {one["name"]: one["value"] for one in report["variable_values"]}
-        assert values == {"day": "2026-03-02", "last": "2026-03-03"}
-    assert [one["day"] for one in report["dates"]] == ["2026-03-02", "2026-03-03"]
+        assert values == {"day": before(today), "last": today}
+    assert [one["day"] for one in report["dates"]] == [before(today), today]
 
 
 @pytest.mark.parametrize("hours", [-11, 14])
@@ -330,18 +332,19 @@ def test_a_bind_of_a_source_takes_words_in_the_document_and_in_a_run(jobs, local
 
 def test_the_path_of_a_file_takes_the_day_of_the_run(jobs, raw, clock):
     """The same day as the words beside it, over midnight too; and in its folder, and a pattern."""
-    for day in (2, 3, 4):
-        raw(f"in/2026-03-0{day}/orders_2026-03-0{day}.csv", f"day\n2026-03-0{day}\n")
+    for day in range(2, 29):
+        raw(f"in/2026-03-{day:02}/orders_2026-03-{day:02}.csv", f"day\n2026-03-{day:02}\n")
     for path in ("in/{date}/orders_{date}.csv", "in/{date}/orders_*.csv"):
         saved(jobs, ("file", {"scope": "raw", "path": path}),
               ("map", {"columns": {"read": "cast(day, 'varchar')", "last": ":last"}}), ("look", {}),
               vars={"last": "@yesterday"})  # fmt: skip
-        clock(2026, 3, 3, 23, 59, 59, step=SECOND)
-        report = ok(jobs.dispatch("pipeline.run", name="p"))
-        assert Look.seen[-1].rows == [{"read": "2026-03-03", "last": "2026-03-02"}]
-        assert report["dates"] == [
-            {"name": "last", "word": "@yesterday", "day": "2026-03-02"},
-            {"name": "s1", "word": "{date}", "day": "2026-03-03"},
+        clock(2026, 3, 3, 23, 59, step=ONE_DAY)
+        done = jobs.dispatch("pipeline.run", name="p")
+        today = ok(jobs.dispatch("runs.show", run_id=done.run_id))["params"]["today"]
+        assert Look.seen[-1].rows == [{"read": today, "last": before(today)}]
+        assert ok(done)["dates"] == [
+            {"name": "last", "word": "@yesterday", "day": before(today)},
+            {"name": "s1", "word": "{date}", "day": today},
         ]
     ok(jobs.dispatch("pipeline.run", name="p", today="2026-03-04"))
     assert Look.seen[-1].rows == [{"read": "2026-03-04", "last": "2026-03-03"}]

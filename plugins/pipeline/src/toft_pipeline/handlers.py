@@ -25,8 +25,9 @@ from typing import Any
 from toft.contracts import Issue, json_value
 from toft.core.errors import HandlerError
 from toft.core.interrupts import unbroken
+from toft.core.params import date_words_in
 from toft.core.search import check_limit
-from toft.dispatch import Handler, HandlerContext, Outcome, Planner, Request, local_now
+from toft.dispatch import Handler, HandlerContext, Outcome, Planner, Request
 from toft.dispatch.dispatcher import refuse_unless_caller
 from toft.dispatch.named import to_run
 from toft.dispatch.progress import write_progress
@@ -323,17 +324,17 @@ class Dates(PipelineHandler):
     }
 
     def on_handle(self, request: Request[DatesParams]) -> Outcome:
-        p, now = request.params, local_now()
+        p = request.params
         if p.document is not None:
             document = PipelineDocument.from_dict(p.document, strict=True)
         else:
             assert p.name is not None  # its params say so
             document = self.saved.load(p.name, p.rev).document
-        today = run_day(p.today, now)
+        today = run_day(p.today)
         dates, wrong = dates_of(document, p.vars, today)
         says = {
             "today": today.isoformat(),
-            "now": now.date().isoformat(),
+            "now": self.context.called_at.date().isoformat(),
             "dates": [dated.to_dict() for dated in dates],
             "wrong": [
                 {"name": name, "param": why.param, "message": why.message, "hint": why.hint}
@@ -387,8 +388,7 @@ class Run(PipelineHandler):
 
         config = self.context.config
         assert isinstance(config, PipelineConfig)
-        assert request.planned is not None  # main plans every run of a pipeline
-        what = asked(request.params, ask, config, request.planned.at)
+        what = asked(request.params, ask, config)
         run = ready(what, ask)
         self.context.mark_open(*run.constants)  # as the plan did, which a job's runtime never saw
         revision = {"id": what.id, "rev": what.rev, "sha256": what.sha256}
@@ -406,11 +406,9 @@ class Run(PipelineHandler):
 @unbroken  # so a run that Ctrl-C stops as its document is loaded is in the run index as well
 def _begun(params: RunParams, planner: Planner, config: PipelineConfig) -> Asked:
     """What the call asks for, and that a real run of it began, as soon as that is known."""
-    what = asked(
-        params, planner.ask, config, planner.planned_at, features_only=planner.features_only
-    )
-    if what.dates:
-        planner.keep_day("today", what.today)
+    what = asked(params, planner.ask, config, features_only=planner.features_only)
+    if not what.dates and not date_words_in(params.vars):  # a text may look like one
+        planner.day_unused("today")
     if what.id is not None:
         planner.at_end(pipeline=what.id, rev=what.rev)
     return what

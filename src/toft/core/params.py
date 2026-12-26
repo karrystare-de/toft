@@ -14,6 +14,7 @@ import typing
 from collections import Counter
 from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import date
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Literal
@@ -33,7 +34,7 @@ from toft.core.config import (
     type_text,
     union_members,
 )
-from toft.core.days import date_word
+from toft.core.days import TODAY, date_word
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.paths import home_hidden
 from toft.core.redact import REDACTED, is_secret_name, redact
@@ -78,7 +79,7 @@ class Params:
     or a list under each, bound into what the call runs, so what each holds is redacted wherever
     a run writes it, and a date, a time or a decimal crosses to a runtime as one), day_words (beside
     bound: a value may be a date word, `@yesterday`, which is no secret, so it is kept; it names the
-    field that has the day such words count from, `toft.core.kept.of_no_day`), complete (what
+    field that has the day such words count from, which each call is given one for, `on_day`), complete (what
     the shell completes: "profile", "scope", "operation"), internal (child dispatch only),
     positional, ask (the CLI asks for the
     optional field in a terminal when it is not given, hidden when it is secret; Enter leaves
@@ -737,7 +738,8 @@ OTHERS = "..."  # the values beside the date words that are kept of a mapping: h
 
 def date_words_in(value: Any) -> dict[str, Any]:
     """The date words that a mapping of values has, by their names: each one, or a list of them
-    alone. One under what is no name is not among them: that may be a value, typed in its place."""
+    alone, as it was typed: what it stands for is worked out where it is used. One under what is
+    no name is not among them: that may be a value, typed in its place."""
     if not isinstance(value, Mapping):
         return {}
     found = {k: _words(v) for k, v in value.items() if isinstance(k, str) and _name_only(k) == k}
@@ -748,7 +750,25 @@ def _words(value: Any) -> Any:
     if isinstance(value, list | tuple):
         words = [_words(one) for one in value]
         return words if all(isinstance(word, str) for word in words) else None
-    return date_word(value) if isinstance(value, str) else None
+    return value if isinstance(value, str) and date_word(value) is not None else None
+
+
+def on_day[P: Params](params: P, day: date) -> tuple[P, frozenset[str]]:
+    """`params` with `day` for their date words to count from (the field that `day_words` names),
+    when they say none or `@today`; and the names of the fields that have it from here. The
+    Dispatcher does so before anything else is done for a call, so all of it has one day, and run
+    history keeps that day with the words."""
+    given = {name: getattr(params, name) for name in day_fields(type(params)).values()}
+    said = {n for n, v in given.items() if v is None or (type(v) is str and date_word(v) == TODAY)}
+    if not said:
+        return params, frozenset()
+    return dataclasses.replace(params, **dict.fromkeys(said, day.isoformat())), frozenset(said)
+
+
+def day_fields(cls: type[Params]) -> dict[str, str]:
+    """The fields of `cls` whose values may be date words, each with the one that has their day."""
+    fields = dataclasses.fields(cls)
+    return {f.name: day for f in fields if (day := f.metadata.get("day_words")) is not None}
 
 
 def _bound_counted(value: Any, keys: frozenset[str]) -> Any:

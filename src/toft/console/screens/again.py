@@ -248,7 +248,7 @@ def _with_kept(
     part = parse_part(cls, words, fields, from_cli=True)
     changed = {name: getattr(part, name) for name in words}
     changed |= {n: fields[n].default for n in cleared if not fields[n].required}
-    whole = {**kept["params"], **with_words(_held(kept), changed)}
+    whole = {**kept["params"], **with_words(info.params_cls, _held(kept), changed)}
     for name in cleared:
         if fields[name].required:
             whole.pop(name, None)

@@ -9,11 +9,11 @@ import functools
 import json
 import sqlite3
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, datetime, timedelta
 from typing import Any, ClassVar
 
 import pytest
@@ -35,6 +35,7 @@ from toft.dispatch import (
     Planner,
     Request,
 )
+from toft.dispatch import planner as planner_module
 from toft.runs.catalog import RunCatalog, RunHistory
 from toft.testing import inline_session
 
@@ -50,6 +51,9 @@ class NameParams(Params):
 @dataclass(frozen=True, kw_only=True)
 class ChainParams(Params):
     name: str = "a"
+    values: Mapping[str, Any] = field(
+        default_factory=dict, metadata={"unrecorded": True, "bound": True, "day_words": "on"}
+    )
     on: str | None = None
     dry_run: bool = False
 
@@ -76,6 +80,21 @@ class Look(_Shop):
 
     name = "shop.look"
     params_cls = NameParams
+
+
+@dataclass(frozen=True, kw_only=True)
+class SaysParams(Params):
+    name: str = "a"
+    on: str | None = None
+
+
+class Says(_Shop):
+    """A read that no history has."""
+
+    name = "shop.says"
+    params_cls = SaysParams
+    reads_only = True
+    recorded = False
 
 
 class Read(_Shop):
@@ -127,6 +146,22 @@ def from_a_thread(context: HandlerContext, name: str, told: bool) -> str:
     with ThreadPoolExecutor(1) as pool:
         run = functools.partial(contextvars.copy_context().run, look) if told else look
         return pool.submit(run).result(30)
+
+
+class Dated(_Shop):
+    """A read with a day of its own."""
+
+    name = "shop.dated"
+    params_cls = ChainParams
+    planned: ClassVar[Callable[[Planner], None] | None] = None
+
+    @classmethod
+    def plan(cls, params: ChainParams, planner: Planner) -> None:
+        if cls.planned is not None:
+            cls.planned(planner)
+
+    def on_handle(self, request: Request) -> Outcome:
+        return Outcome(report={"on": request.params.on})
 
 
 class Ended(_Shop):
@@ -193,13 +228,13 @@ class Rows(FetchHandler):
 
 
 ROWS = ModuleSpec("rows", FetchConfig, Rows.verbs())
-SHOP = ModuleSpec("shop", ModuleConfig, (Look, Read, Keep, Free, Ended, Chain))
+SHOP = ModuleSpec("shop", ModuleConfig, (Look, Read, Keep, Free, Dated, Ended, Chain))
 
 
 @pytest.fixture
 def s() -> Iterator[Any]:
     _Shop.done.clear()
-    Ended.refuses, Chain.planned, Read.first = (), None, None
+    Ended.refuses, Chain.planned, Dated.planned, Read.first = (), None, None, None
     Chain.act = staticmethod(lambda context, request: None)
     with inline_session(modules=(SHOP, ROWS)) as session:
         yield session
@@ -563,59 +598,145 @@ def test_what_its_end_is_told_holds_no_secret_of_the_call(s):
 
 # -- the day it has --------------------------------------------------------------------------------
 
-DAY = date(2026, 3, 1)
+DAY = datetime(2026, 3, 1, 23, 59, tzinfo=UTC)
 
 
-def days_kept() -> list[str | None]:
-    """The day that history has of each run of the chain."""
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
+    """Makes it 1 March, and `step` later at each look at the clock."""
+
+    def at(step: timedelta = timedelta()) -> None:
+        now = [DAY - step]
+
+        def look() -> datetime:
+            now[0] += step
+            return now[0]
+
+        monkeypatch.setattr(planner_module, "_local_now", look)
+
+    at()
+    return at
+
+
+def kept_params() -> list[dict[str, Any]]:
+    """What history has of the params of each run of the chain."""
     (history,) = toft_home().glob("tenants/*/catalogs/runs.sqlite")
     with closing(sqlite3.connect(history)) as catalog:
         rows = catalog.execute("SELECT params_json FROM runs WHERE operation = 'shop.chain'")
-        return [json.loads(params)["on"] for (params,) in rows]
+        return [json.loads(params) for (params,) in rows]
 
 
-def test_the_day_its_plan_worked_out_is_kept_as_its_param_however_it_ends(s):
+def days_kept() -> list[str | None]:
+    return [params["on"] for params in kept_params()]
+
+
+def plans(plan: Callable[[Planner], None]) -> None:
+    Chain.planned = staticmethod(plan)
+
+
+def test_a_call_has_its_day_before_anything_of_it_is_done(s, clock):
+    """In the one write that keeps its date words: so whatever refuses it, or ends it, a call that
+    is made again has the day that it had."""
     seen = []
 
-    def act(context: HandlerContext, request: Request) -> None:
-        seen.extend(days_kept())  # before it did anything
-        raise KeyboardInterrupt
-
-    acts(act)
-    Chain.planned = staticmethod(lambda planner: planner.keep_day("on", DAY))
-    with pytest.raises(KeyboardInterrupt):
-        s.dispatch("shop.chain")
-    assert seen == days_kept() == ["2026-03-01"]
-
-    def refuse(planner: Planner) -> None:
-        planner.keep_day("on", DAY)
-        planner.keep_day("gone", DAY)  # no param of it
+    def look_and_refuse(planner: Planner) -> None:
+        seen.extend(kept_params())
         raise HandlerError(ErrorCategory.NOT_FOUND, "GONE", "it is gone", "Look for it.")
 
-    Chain.planned = staticmethod(refuse)
-    refused(s.dispatch("shop.chain", on="2026-02-02"), "GONE")
-    assert days_kept() == ["2026-03-01", "2026-03-01"]
+    plans(look_and_refuse)
+    refused(s.dispatch("shop.chain", values={"day": "@Yesterday", "n": 1}), "GONE")
+    assert seen == kept_params()
+    assert seen[0]["on"] == "2026-03-01"
+    assert seen[0]["values"] == {"day": "@Yesterday", "...": "<1 value>"}
 
 
-def test_no_day_is_kept_of_a_plan_that_only_explains(s):
-    Chain.planned = staticmethod(lambda planner: planner.keep_day("on", DAY))
-    s.dispatch("runtimes.explain", operation="shop.chain").raise_for_error()
-    assert days_kept() == []
+@pytest.mark.parametrize(
+    ("given", "day"),
+    [(None, "2026-03-01"), (" @Today ", "2026-03-01"), ("2026-02-02", "2026-02-02")],
+)
+def test_a_call_that_says_no_day_has_the_one_it_was_made_on(s, clock, given, day):
+    acts(lambda context, request: request.params.on)
+    assert s.dispatch("shop.chain", on=given).report["made"] == day
+    assert days_kept() == [day]
+
+
+def test_a_call_has_one_day_though_each_look_at_the_clock_finds_another(s, clock):
+    """Its param, its plan, its plan's children and its handler's children."""
+    clock(step=timedelta(days=1))
+    seen = []
+
+    def plan(planner: Planner) -> None:
+        planner.child("shop.dated", name="x")
+        seen.append(planner.ask("shop.dated", name="y")["on"])
+        seen.append(planner.planned_at.date().isoformat())
+
+    def act(context: HandlerContext, request: Request) -> None:
+        assert request.planned is not None
+        seen.extend([request.params.on, request.planned.at.date().isoformat()])
+        seen.extend(context.dispatch("shop.dated", name=name).report["on"] for name in "xy")
+
+    plans(plan)
+    acts(act)
+    s.dispatch("shop.chain").raise_for_error()
+    assert len({*seen, *days_kept()}) == 1 and len(seen) == 6
+
+
+def test_a_day_that_a_call_has_no_use_for_is_none_of_its_params(s, clock):
+    """Who makes it again is told of no day that says nothing."""
+    plans(lambda planner: planner.day_unused("on"))
+    done = s.dispatch("shop.chain")
+    assert done.ok and done.warnings == () and days_kept() == [None]
+    assert s.dispatch("shop.chain", on="@today").warnings == ()
+
+
+def test_a_day_that_was_given_for_nothing_is_told_and_stays(s, clock):
+    plans(lambda planner: planner.day_unused("on"))
+    done = s.dispatch("shop.chain", on="2026-02-02")
+    (note,) = done.warnings
+    assert done.ok and note.code == "DAY_NOT_USED" and "`on`" in note.message
+    assert days_kept() == ["2026-02-02"]
+
+
+def test_what_a_child_has_no_use_for_is_its_own_affair(s, clock):
+    Dated.planned = staticmethod(lambda planner: planner.day_unused("on"))
+    plans(lambda planner: planner.child("shop.dated", name="x"))
+    done = s.dispatch("shop.chain", on="2026-02-02")
+    assert done.ok and done.warnings == ()
+    s.dispatch("shop.chain").raise_for_error()
+    assert days_kept() == ["2026-02-02", "2026-03-01"]
+
+
+def test_a_plan_that_only_explains_changes_no_run(s, clock):
+    plans(lambda planner: planner.day_unused("on"))
     s.dispatch("shop.chain", dry_run=True).raise_for_error()
-    assert days_kept() == ["2026-03-01"]
+    s.dispatch("runtimes.explain", operation="shop.chain").raise_for_error()
+    s.dispatch("runtimes.explain", operation="shop.chain", params={"on": "2026-02-02"})
+    assert days_kept() == [None]
 
 
-def test_a_day_that_history_cannot_keep_stops_no_run(s, monkeypatch):
+def test_a_day_that_can_not_be_taken_out_again_stops_no_run(s, clock, monkeypatch):
     def fails(*_: Any) -> None:
         raise OSError(MARKER)
 
-    Chain.planned = staticmethod(lambda planner: planner.keep_day("on", DAY))
+    plans(lambda planner: planner.day_unused("on"))
     with monkeypatch.context() as patched:
-        patched.setattr(RunHistory, "day_kept", fails)
+        patched.setattr(RunHistory, "param_dropped", fails)
         assert s.dispatch("shop.chain").ok
-    assert days_kept() == [None]
-    monkeypatch.delattr(RunHistory, "day_kept")  # a store that has no such thing
+    assert days_kept() == ["2026-03-01"]  # one more than it needs: no harm
+    monkeypatch.delattr(RunHistory, "param_dropped")  # a store that has no such thing
     assert s.dispatch("shop.chain").ok
+
+
+def test_a_call_that_history_can_not_keep_says_so(s, clock, monkeypatch):
+    """There is no run then, so none without its day."""
+
+    def fails(*_: Any) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(RunHistory, "started", fails)
+    done = s.dispatch("shop.chain", values={"day": "@yesterday"})
+    assert done.ok and {w.code for w in done.warnings} == {"RUN_NOT_RECORDED"}
+    assert kept_params() == []
 
 
 # -- what a module may declare --------------------------------------------------------------------
@@ -635,6 +756,10 @@ class _Nothing(Params):
         ({"planned_in_main": True, "ends_with": "shop.endde"}, "INVALID_ENDS_WITH"),
         ({"planned_in_main": True, "ends_with": "shop.look"}, "INVALID_ENDS_WITH"),
         ({"planned_in_main": True, "ends_with": "shop.bad"}, "INVALID_ENDS_WITH"),
+        ({"days_by": "shop.lok"}, "INVALID_DAYS_BY"),
+        ({"days_by": "other.look"}, "INVALID_DAYS_BY"),
+        ({"days_by": "shop.look", "params_cls": NameParams}, "INVALID_DAYS_BY"),  # no read
+        ({"days_by": "shop.says"}, "INVALID_DAYS_BY"),  # which takes a name
     ],
 )
 def test_a_declaration_nothing_can_keep_is_refused(tenant, store, attributes, code):
@@ -651,5 +776,16 @@ def test_a_declaration_nothing_can_keep_is_refused(tenant, store, attributes, co
         },
     )
     with Dispatcher(tenant, {}, store) as d, pytest.raises(HandlerError) as err:
-        d.register(ModuleSpec("shop", ModuleConfig, (bad, Look, Ended)))
+        d.register(ModuleSpec("shop", ModuleConfig, (bad, Look, Says, Ended)))
     assert err.value.code == code
+
+
+def test_who_says_the_days_of_a_call_takes_its_params(tenant, store):
+    class Good(_Shop):
+        name = "shop.good"
+        params_cls = ChainParams
+        days_by = "shop.says"
+
+    with Dispatcher(tenant, {}, store) as d:
+        d.register(ModuleSpec("shop", ModuleConfig, (Good, Says)))
+        assert d.operation("shop.good").handler.days_by == "shop.says"

@@ -29,7 +29,7 @@ import dataclasses
 import math
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date
 from typing import Any
 
 from toft.contracts import Issue
@@ -220,16 +220,13 @@ def asked(
     p: RunParams,
     ask: Ask,
     config: PipelineConfig,
-    planned_at: datetime,
     *,
     features_only: bool = False,
 ) -> Asked:
     """What the call asks for: the saved revision (`pipeline.load`) or the document given, with
-    the values given for its variables. `planned_at` is the one time of its plan, which the run has
-    from there, so that no date word is another day in the one than in the other. With
-    `features_only` (`Planner.features_only`) one that has no value has one that stands in for it
-    (`_stood_in`), and a saved document that does not validate any more is `Asked.unfit`, where a
-    run of it is refused."""
+    the values given for its variables. With `features_only` (`Planner.features_only`) one that has
+    no value has one that stands in for it (`_stood_in`), and a saved document that does not
+    validate any more is `Asked.unfit`, where a run of it is refused."""
     cap = None
     if p.dry_run:
         cap = config.dry_run_rows if p.rows is None else p.rows
@@ -252,7 +249,7 @@ def asked(
     with refused_as(unfit):
         kinds = document.names.kinds
         given = _stood_in(document, p.vars) if features_only else p.vars
-        today = run_day(p.today, planned_at)
+        today = run_day(p.today)
         values = _values(document, given, today, p.dry_run)
     unread = saved.get("ignored")
     return Asked(
