@@ -116,6 +116,16 @@ def test_a_statement_runs_on_a_profile_with_its_values_and_is_recorded_without_t
     assert "3141" not in str(shown) and "EU" not in str(shown["params"]["binds"])
 
 
+def test_the_binds_of_a_statement_are_told_once_it_is_known_to_read(page):
+    at = f"{SCRATCH}/binds"
+    sql = "SELECT id FROM orders WHERE region = :region"
+    assert page.post(at, {"profile": "erp", "sql": sql}).json()["binds"] == ["region"]
+    refused = page.post(at, {"profile": "erp-prod", "sql": "DELETE FROM orders WHERE id = :id"})
+    assert (refused.status, refused.error["code"]) == (400, "READ_ONLY_SQL")
+    assert page.post(at, {"profile": "gone", "sql": sql}).error["code"] == "PROFILE_NOT_FOUND"
+    assert runs() == []
+
+
 def test_a_value_that_is_none_of_its_kind_is_told_on_its_field_before_any_question(page):
     said = run(page, "SELECT :n", binds=[{"name": "n", "kind": "number", "value": "x"}])
     assert [one["field"] for one in said["problems"]] == ["n"]

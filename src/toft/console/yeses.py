@@ -11,8 +11,9 @@ the one that says more time has gone counts. One is the computer's own since it 
 no change of its time moves and which goes on while it sleeps; the other is its time, for a
 machine that stops the first one too (a virtual one that sleeps with its host). So no change of the
 time makes a yes longer. It ends as well when anything of the profile is another than it was (it was
-edited, archived, or is of another environment now), and when its page says so: it was left, another
-profile was picked, or its reader wants to be asked again.
+edited, archived, or is of another environment now), and when its page says so: it was left, or its
+reader wants to be asked again. A page that turns to another profile is asked about that one, and
+the yes to the first stays what it was: for that profile, to its own end.
 
 **A page may go without a word**, as a browser that crashes does. Its yes is of no use to anybody
 then: the id was in that page's memory alone. A console that starts again holds none.

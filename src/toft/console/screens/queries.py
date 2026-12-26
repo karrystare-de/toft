@@ -152,9 +152,10 @@ def save(asked: Action) -> Report:
 
 
 def _typed(asked: Asked, of: str) -> Report:
-    """The draft of a query, by its id, or of `new`; and what its page says of a text that was
-    left as another one closed."""
-    asked.warnings += asked.leaving.told(asked.level, of, "this query")
+    """The draft of a query, by its id, of `new` or of `scratch`; and what its page says of a text
+    that was left as another one closed."""
+    what = "the Scratch page" if of == "scratch" else "this query"
+    asked.warnings += asked.leaving.told(asked.level, of, what)
     return asked.read("query.typed", of=of)
 
 

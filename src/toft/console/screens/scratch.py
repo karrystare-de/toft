@@ -84,6 +84,15 @@ def _row(asked: Asked, name: str) -> Report:
     )
 
 
+def binds(asked: Asked) -> Report:
+    """The binds of a statement that is to run on a profile; and first of all whether it only reads:
+    nobody types a value for one that will be refused."""
+    row, sql = _row(asked, text_of(asked, "profile")), text_of(asked, "sql")
+    _refuse_changes(asked, sql, row)
+    found = asked.read("query.binds", from_cli=False, sql=sql, engine=row["platform"])
+    return {"binds": found["binds"]}
+
+
 # -- a run -----------------------------------------------------------------------------------------
 
 
@@ -98,7 +107,7 @@ def rows(asked: Action) -> Report:
             raise invalid("a query of the lakes has no binds", "Reload the page.")
         return _started(asked.open(ON_THE_LAKES, {"sql": sql, "size": size}, once, None))
     row = _row(asked, text_of(asked, "profile"))
-    asked.read("db.screen", from_cli=False, sql=sql, platform=row["platform"])
+    _refuse_changes(asked, sql, row)
     values, problems = values_of(asked.given.get("binds"))
     if problems:
         return {**begun(problems=problems), "yes": None}
@@ -110,6 +119,10 @@ def rows(asked: Action) -> Report:
             return {**begun(asks=[said_of(row["name"], "reads")]), "yes": asks}
     params = {"profile": row["name"], "sql": sql, "binds": values, "size": size}
     return _started(asked.open(ON_A_PROFILE, params, once, row["environment"]), yes)
+
+
+def _refuse_changes(asked: Asked, sql: str, row: Mapping[str, Any]) -> None:
+    asked.read("db.screen", from_cli=False, sql=sql, platform=row["platform"])
 
 
 def _started(cursor: str, yes: Report | None = None) -> Report:
@@ -172,6 +185,7 @@ def _text(asked: Asked, run: Mapping[str, Any]) -> Report:
 ROUTES: Sequence[Route] = (
     Route("GET", "scratch", scratch, takes=("yes", "profile")),
     Route("GET", "scratch/ran", ran, exact=True),
+    Route("POST", "scratch/binds", binds, takes=("profile", "sql"), body=BODY),
     Route("POST", "scratch/rows", rows,
           takes=("profile", "sql", "binds", "size", "once", "yes", "said"), body=BODY),
     Route("POST", "scratch/ask_again", ask_again, takes=("yes",), beside=True),
