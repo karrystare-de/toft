@@ -82,6 +82,22 @@ describe.each(Object.entries(UNDER))('over %s', (_, under) => {
   })
 })
 
+it('a key that is held comes to no button that has the focus under it, which a browser would press', async () => {
+  const page = await again()
+  const button = page.all('main button')[0] as HTMLElement
+  button.focus()
+  await capture(page)
+  expect(document.activeElement).toBe(button)
+  let came = 0
+  button.addEventListener('keydown', (event) => { came += Number(!event.defaultPrevented) })
+  for (let i = 0; i < 30; i += 1) {
+    await later(30)
+    await page.press('Enter', undefined, true)
+  }
+  expect(came).toBe(0)
+  await page.press('Enter')
+  expect(came).toBe(1)
+})
 it('a line of a text is broken by Enter all the same, and another capture is sent at once', async () => {
   const page = await again()
   await page.press('Ctrl+Shift+Space')
