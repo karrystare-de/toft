@@ -15,7 +15,7 @@ password that stands in a query finds it, and shows nowhere."""
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import dataclass
 from functools import cached_property, partial
 from typing import Any
@@ -160,11 +160,18 @@ def _queries(
 
 
 def found(
-    level: Level, words: Sequence[str], limit: int, *, starts: bool = False, sql_alone: bool = False
+    level: Level,
+    words: Sequence[str],
+    limit: int,
+    *,
+    starts: bool = False,
+    sql_alone: bool = False,
+    ids: Collection[str] | None = None,
 ) -> list[Hit]:
     """The level's queries that hold every one of `words`, the best first, up to `limit`. With
     `starts`, a word of the SQL may only start so; with `sql_alone`, the SQL holds them all, and
-    the queries are not even read when none does."""
+    the queries are not even read when none does; with `ids`, as the call's level names them, it is
+    one of those."""
     catalog = level.catalog
     keys = {folded(word): word for word in words}
     left: list[Listed] | None = None
@@ -185,6 +192,8 @@ def found(
     if in_all is not None:
         left = [q for q in level.queries if q.artifact.id in in_all]
     assert left is not None  # a search is for a word at least
+    if ids is not None:
+        left = [q for q in left if q.artifact.shown_id in ids]
     marked = list(keys.values())[:RANKED_WORDS]
     ranks = catalog.ranked(marked, starts=starts) if catalog is not None else {}
     typed = Typed(words, starts=starts)

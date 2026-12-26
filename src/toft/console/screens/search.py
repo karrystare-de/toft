@@ -23,12 +23,12 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from toft.console.columns import Found, Known
+from toft.console.columns import NAMES, Found, Known
 from toft.console.screens.base import MOST, Asked, Report, Route, limit_of, of_personal
 from toft.contracts import Issue
-from toft.core.errors import HandlerError, close_names
+from toft.core.errors import ErrorCategory, HandlerError, close_names
 from toft.core.personal import PERSONAL, PREFIX, own_part, personal_part
-from toft.core.search import folded, highlighted, search_words
+from toft.core.search import bare, folded, highlighted, search_words
 from toft.core.search.words import WORD
 
 COUNTED = 100  # matches `matches` counts to
@@ -46,6 +46,7 @@ NO_DOCUMENT = "KIND_UNKNOWN"
 # the filters that ask what `artifacts` alone knows of a query, a task or a table
 OF_ARTIFACTS = ("kind", "tags", "stage", "since", "before", "date", "unsorted")
 type Rows = list[Report]
+type Search = Callable[..., Rows]  # of the level, at most so many, among `ids` when given
 
 
 def search(asked: Asked) -> Report:
@@ -61,11 +62,11 @@ def matches(asked: Asked) -> Report:
     few names hold is looked for in all the tasks too, so this holds no call of the level's up."""
     named, said = _both(asked, COUNTED + 1)
     found = {one["id"] for one in [*named, *said]}
-    for what, rows in (("the SQL of the saved queries", _queries), ("the tasks", _tasks)):
+    for what, type_, rows in ELSEWHERE:
         if len(found) > COUNTED:
             break  # that is known without them
         try:
-            found |= {one["id"] for one in rows(asked, COUNTED + 1)}
+            found |= {one["id"] for one in _matching(asked, type_, rows, COUNTED + 1)}
         except HandlerError as exc:
             asked.warnings.append(_without(what, exc))
     count = len(found)
@@ -142,26 +143,29 @@ def in_tasks(asked: Asked) -> Report:
     return _some(asked, TASK, _tasks)
 
 
-def _some(asked: Asked, type_: str, rows: Callable[[Asked, int], Rows]) -> Report:
-    """What `rows` finds of one type of artifact, those that the filters keep."""
-    if asked.given.get("type") not in (None, "", type_):
-        return {"artifacts": [], "more": False}
+def _some(asked: Asked, type_: str, search: Search) -> Report:
     limit = limit_of(asked)
-    found = _kept(asked, type_, rows(asked, MOST if _filters(asked) else limit + 1))
+    found = _matching(asked, type_, search, limit + 1)
     return {"artifacts": found[:limit], "more": len(found) > limit}
 
 
-def _filters(asked: Asked) -> Report:
-    return {name: asked.given[name] for name in OF_ARTIFACTS if asked.given.get(name)}
+def _matching(asked: Asked, type_: str, search: Search, limit: int) -> Rows:
+    """The best `limit` that `search` finds of one type of artifact, among those that the page's
+    filters keep: they are asked first, so that a filter leaves out none of a thousand others."""
+    if asked.given.get("type") not in (None, "", type_):
+        return []
+    if (kept := _kept(asked, type_)) is None:
+        return search(asked, limit)
+    return search(asked, limit, ids=kept) if kept else []
 
 
-def _kept(asked: Asked, type_: str, rows: Rows) -> Rows:
-    """Those of `rows` that the page's filters keep, as `artifacts` reads them."""
-    if not rows or not (filters := _filters(asked)):
-        return rows
+def _kept(asked: Asked, type_: str) -> list[str] | None:
+    """The ids of what the page's filters keep, as `artifacts` reads them; None without one."""
+    filters = {name: asked.given[name] for name in OF_ARTIFACTS if asked.given.get(name)}
+    if not filters:
+        return None
     kept = asked.read("artifacts.find", type=type_, limit=MOST * MOST, **filters)
-    ids = {one["id"] for one in kept["artifacts"]}
-    return [one for one in rows if one["id"] in ids]
+    return [one["id"] for one in kept["artifacts"]]
 
 
 def _words(asked: Asked) -> Report:
@@ -169,21 +173,28 @@ def _words(asked: Asked) -> Report:
     return {name: asked.given[name] for name in ("text", "part", "level") if asked.given.get(name)}
 
 
-def _queries(asked: Asked, limit: int) -> Rows:
-    found = asked.read("query.search", **_words(asked), sql=True, wide=True, limit=limit)
+def _queries(asked: Asked, limit: int, **more: Any) -> Rows:
+    found = asked.read("query.search", **_words(asked), sql=True, wide=True, limit=limit, **more)
     return [
         _line(asked, QUERY, one, one["in_line"] or one["snippet"]) | {"line": one["line"]}
         for one in found.get("queries", ())
     ]
 
 
-def _tasks(asked: Asked, limit: int) -> Rows:
-    found = asked.read("work.search", **_words(asked), limit=limit)
+def _tasks(asked: Asked, limit: int, **more: Any) -> Rows:
+    found = asked.read("work.search", **_words(asked), limit=limit, **more)
     return [
         _line(asked, TASK, {**one, "name": one["title"]}, one["snippet"])
         | {"task": {name: one[name] for name in ("status", "due", "late")}}
         for one in found.get("tasks", ())
     ]
+
+
+# what a count adds to the names and the texts, in words, with its type and its search
+ELSEWHERE: tuple[tuple[str, str, Search], ...] = (
+    ("the SQL of the saved queries", QUERY, _queries),
+    ("the tasks", TASK, _tasks),
+)
 
 
 def _line(asked: Asked, type_: str, one: Mapping[str, Any], snippet: str | None) -> Report:
@@ -220,14 +231,28 @@ def in_columns(asked: Asked) -> Report:
         theirs = of_personal(asked, lambda read: [_look(asked, PERSONAL, read)])
         looks += theirs
         found += _tables(asked, PERSONAL, PREFIX) if theirs else []
-    kept, limit = _kept(asked, TABLE, found), limit_of(asked)
+    if asked.given.get("text") and (over := sum(one.over for one in looks)):
+        asked.warnings.append(_no_room(over))
+    if found and (kept := _kept(asked, TABLE)) is not None:
+        found = [one for one in found if one["id"] in {*kept}]
+    limit = limit_of(asked)
     return {
-        "artifacts": kept[:limit],
-        "more": len(kept) > limit,
+        "artifacts": found[:limit],
+        "more": len(found) > limit,
         "left": _all_of([one.left for one in looks], sum),
         "lost": sum(one.lost for one in looks),
         "at": _all_of([one.at for one in looks], min) if looks else None,
     }
+
+
+def _no_room(over: int) -> Issue:
+    tables = "1 table is" if over == 1 else f"{over:,} tables are"
+    return Issue(
+        "COLUMNS_NOT_KEPT",
+        f"the columns of {tables} not looked into: the console keeps {NAMES:,} at most",
+        "Look for the table by its name, or on the Lakes page: its own page shows its columns.",
+        ErrorCategory.RESOURCE,
+    )
 
 
 def _all_of[T](some: list[T | None], fold: Callable[[list[T]], T]) -> T | None:
@@ -249,8 +274,8 @@ def _tables(asked: Asked, level: str, prefix: str) -> Rows:
     text = str(asked.given.get("text", ""))
     if not text.strip():
         return []
-    words = [part for word in search_words(text, EXAMPLE) for part in folded(word).split(".")]
-    words = [word for word in words if any(map(str.isalnum, word))]
+    parts = [part for word in search_words(text, EXAMPLE) for part in folded(word).split(".")]
+    words = [bare(part) for part in parts if any(map(str.isalnum, part))]
     return [_table(asked, one, words, prefix) for one in asked.columns.find(level, words)]
 
 

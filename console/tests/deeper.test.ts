@@ -88,6 +88,13 @@ it('says when a task is due, that one is over, and what a table has besides', as
   await page.press('Enter')
   expect(at()).toBe('/l/acme/lakes/raw.orders') // no artifact, but a table
 })
+it('marks what was found of a word that was pasted with its signs', async () => {
+  const page = await box({ [`${LEVEL}/search/sql`]: found(query('orders_id by hand', { snippet: '' })) })
+  await look(page, '"orders_id",')
+  expect(said(page.all('.palette mark')).filter((one) => one === 'orders_id')).toHaveLength(2) // the query’s name, and the column
+  await look(page, '"sales"."orders_id"')
+  expect(said(page.all('.palette mark'))).toContain('orders_id')
+})
 it('marks personal’s, which open as personal’s', async () => {
   const theirs = { level: 'personal', read_only: true }
   const page = await box({
@@ -467,6 +474,20 @@ describe('nothing found', () => {
   })
 })
 
+it('takes no click on what is called nearly so, when that only now came to stand there', async () => {
+  const nearly = { artifacts: [{ ...first(REAL.search.artifacts), id: 'Q-n', type: 'query', name: 'late rates' }] }
+  const none = { [`${LEVEL}/search`]: found(), [`${LEVEL}/search/sql`]: found(), [`${LEVEL}/search/tasks`]: found(), [`${LEVEL}/search/columns`]: columns([]) }
+  const { answers, now } = heldOf({ [`${LEVEL}/search/closest`]: nearly }, 'search/closest')
+  const page = await box({ ...none, ...answers })
+  await look(page, 'zzyzx')
+  await now('search/closest')
+  await page.click(page.the('.palette-list [role=option]', 'late rates'))
+  expect([at(), page.all('dialog.palette').length]).toEqual(['/l/acme/runs', 1])
+  expect(marked(page)).toContain('late rates')
+  await later(400)
+  await page.click(page.the('.palette-list [role=option]', 'late rates'))
+  expect(at()).toBe('/l/acme/queries/late rates')
+})
 it('takes no click on a line that only now came to stand there', async () => {
   const { answers, now } = held('search/sql')
   const page = await box({ ...answers, [`${LEVEL}/search/tasks`]: ({ query: { text } }: Asked) => (text ? found(task('Call the shop')) : found()) })

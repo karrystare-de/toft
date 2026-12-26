@@ -340,6 +340,19 @@ def test_a_search_of_one_level_leaves_the_other_out(s, personal):
     assert "no tenant level" in issue.message and "own session" in issue.hint
 
 
+def test_some_of_them_alone_are_looked_among(s, personal):
+    mine = save(personal, "mine", CUSTOMERS)["id"]
+    ids = {name: save(s, name, CUSTOMERS)["id"] for name in ("a", "b", "c")}
+
+    def among(*some: str, **more):
+        return names(s.dispatch("query.search", text="customers", ids=[*some], **more))
+
+    for how in ({}, {"sql": True}):
+        assert among(ids["c"], limit=1, **how) == ["c"]
+        assert among(ids["b"], f"personal:{mine}", **how) == ["b", "personal:mine"]
+        assert among(mine, **how) == [] and among(**how) == []
+
+
 def test_what_has_the_marks_as_they_were_typed_comes_first(s, personal):
     save(s, name="doi-doi", sql="SELECT 1", description="doi doi")
     save(s, name="hill", sql="SELECT 'đồi, doi'")

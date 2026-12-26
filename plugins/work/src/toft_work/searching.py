@@ -3,8 +3,9 @@ the words around them in its description.
 
 A word is looked for as part of a title, as a list's filter does, and as a word of a description,
 or as the start of one while it is typed, as the search of documents does: in any case, with or
-without its marks. What is left to do comes first; then what has the marks as they were typed,
-then what is called so, then the order of a list.
+without its marks, and without the signs around it (`"customer_id",`). What is left to do comes
+first; then what has the marks as they were typed, then what is called so, then the order of a
+list.
 
 The descriptions are read as they are, with no search index: 2,000 of them take about 40 ms and
 20,000 about 300 ms, and the done ones are read only when those left to do are too few.
@@ -21,15 +22,17 @@ from typing import Any, Literal
 from toft.contracts import Issue
 from toft.core.errors import HandlerError
 from toft.core.params import Params
-from toft.core.personal import own_part
+from toft.core.personal import own_part, personal_part
 from toft.core.search import (
     Typed,
+    bare,
     check_limit,
     folded,
     highlighted,
     search_words,
     snippet_of,
 )
+from toft.core.search.words import WORD
 from toft.dispatch import Outcome, Request
 from toft_work import clock
 from toft_work.base import WorkRead
@@ -73,6 +76,10 @@ class SearchParams(Params):
         metadata={"help": "Only this level's (default: from a tenant, personal's too)."},
     )
     limit: int = field(default=20, metadata={"help": "At most this many (default 20)."})
+    ids: list[str] | None = field(
+        default=None,
+        metadata={"help": "Look among these tasks alone, by their ids (default: all of them)."},
+    )
 
 
 class Search(WorkRead):
@@ -127,14 +134,14 @@ class Words:
     def __init__(self, tasks: Tasks, words: Sequence[str], starts: bool, personal: bool) -> None:
         self.tasks, self.words, self.starts, self.personal = tasks, words, starts, personal
         self.typed = Typed(words, starts=starts)
-        # what a description holds, when it holds the word: a word such as `customer_id` is two
-        self.pieces = {word: folded(word).replace("_", " ").split() for word in words}
+        # what a description holds, when it holds the word: `customer_id` is two, `C#` is `c`
+        self.pieces = {word: WORD.findall(folded(word)) for word in words}
         self._called: dict[str, set[str]] = {}
 
     def in_title(self, word: str) -> set[str]:
         """The tasks whose title holds `word`."""
         if word not in self._called:
-            found = self.tasks.find(self.personal, name=word)
+            found = self.tasks.find(self.personal, name=bare(word))
             self._called[word] = {own_part(one["id"]) for one in found}
         return self._called[word]
 
@@ -146,7 +153,7 @@ class Words:
                 named, pieces = self.in_title(word), self.pieces[word]
                 left = [
                     one for one in left
-                    if one[0] in named or all(piece in one[2] for piece in pieces)
+                    if one[0] in named or pieces and all(piece in one[2] for piece in pieces)
                 ]  # fmt: skip
         found = [
             Said(id_, text, sum(id_ in self.in_title(word) for word in self.words))
@@ -174,7 +181,10 @@ def level_hits(
 ) -> list[tuple[Rank, Line]]:
     """The best `p.limit` of one level, each with its rank."""
     catalog = tasks.catalog(personal=personal)
-    if catalog is None:
+    only = None if p.ids is None else {
+        own_part(id_) for id_ in p.ids if (personal_part(id_) is not None) == personal
+    }  # fmt: skip
+    if catalog is None or only is not None and not only:
         return []
     asked = Words(tasks, words, p.part, personal)
     best: list[Said] = []
@@ -182,18 +192,21 @@ def level_hits(
         away = tasks.put_away(personal=personal)
         for closed in (False, True):
             if len(best) < p.limit:
-                said = asked.may_hold(catalog.described(closed=closed, but=away))
+                rows = catalog.described(closed=closed, but=away)
+                if only is not None:
+                    rows = [row for row in rows if row[0] in only]
+                said = asked.may_hold(rows)
                 best += islice(filter(asked.holds, said), p.limit - len(best))
-        rows = catalog.tasks([one.id for one in best])
-    told = tasks.find(personal, ids=list(rows), status="all", wide=True) if rows else []
+        made = catalog.tasks([one.id for one in best])
+    told = tasks.find(personal, ids=list(made), status="all", wide=True) if made else []
     tasks.unsaid(*(own_part(one["name"]) for one in told))
     about = {own_part(one["id"]): one for one in told}
     level, read_only, today = tasks.level(personal), tasks.read_only(personal), clock.today()
     found = []
     for one in best:
-        if one.id not in rows or one.id not in about:
+        if one.id not in made or one.id not in about:
             continue  # it went meanwhile, or artifacts lost it, which a list says
-        row, artifact = rows[one.id], about[one.id]
+        row, artifact = made[one.id], about[one.id]
         line = {
             "title": artifact["name"],
             "status": row.status,

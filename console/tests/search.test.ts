@@ -52,7 +52,8 @@ describe('the search page', () => {
   it('says that there are more than it shows', async () => {
     const page = await search('x', { [`${LEVEL}/search`]: { artifacts: [hit('a'), hit('b', { stage: null })], more: true } })
     expect(said(page)).toContain('The best 2 results at acme')
-    expect(page.the('[aria-label=Filters] [aria-label=Type] label', 'All').textContent).toContain('2')
+    expect(page.the('[aria-label=Filters] [aria-label=Type] label', 'All').textContent).toContain('2+') // a filter may leave more
+    expect(page.the('[aria-label=Filters]', '').textContent).toContain('Counted in the best 2')
   })
   it('has the stages in the order an artifact goes through them', async () => {
     const [first, second] = REAL.words.stages.slice(4) // by name they are the other way round
@@ -163,6 +164,25 @@ describe('looks into more than names', () => {
     const kind = await search('id', DEEP, '?kind=note')
     await later(1000)
     expect(kind.text).toContain('A query, a task and a table have no kind and no stage')
+  })
+  it('says of each number at a filter that it may leave more, when one of the three has more', async () => {
+    const page = await search('id', { ...DEEP, [`${LEVEL}/search/tasks`]: { ...tasks, more: true } }, '?type=task')
+    await later(1000)
+    expect(choices(page, 'Type')).toEqual(['All10+', 'lake_table3+', 'query3+', 'scope1+', 'task3+'])
+    expect(page.the('[aria-label=Filters]', '').textContent).toContain('Counted in the best 10')
+    expect(said(page)).not.toContain(' of 10')
+  })
+  it('says why a table that toft did not write is gone once a tag or a day is picked', async () => {
+    const [one] = columns.artifacts
+    const found = ({ query }: Asked) => ({ ...columns, artifacts: query.since ? [] : [{ ...one, id: null, name: 'lake.orders' }] })
+    const page = await search('id', { ...DEEP, [`${LEVEL}/search/columns`]: found }, '?since=7d')
+    await later(1000)
+    expect(names(page)).not.toContain('lake.orders')
+    expect(page.text).toContain('1 table that toft did not write has no tags and no day here')
+    await page.press('Alt+X')
+    await later(1000)
+    expect(names(page)).toContain('lake.orders')
+    expect(page.text).not.toContain('did not write')
   })
   it('says which it is still looking into, and which it can’t', async () => {
     const page = await search('id', { ...DEEP, [`${LEVEL}/search/sql`]: () => new Promise(() => undefined), [`${LEVEL}/search/tasks`]: refused(500, 'CATALOG_DAMAGED', 'the catalog is damaged', 'Run: toft doctor') })

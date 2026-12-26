@@ -20,7 +20,7 @@ import { useFilters } from '../../filters'
 import { screensLike } from '../../goto'
 import { useFilterKey } from '../../keys'
 import { labelOf, pageIn } from '../../levels'
-import { marked, wordsOf } from '../../marks'
+import { bare, marked, wordsOf } from '../../marks'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { ago, wholeMoment } from '../../time'
@@ -31,6 +31,7 @@ import TagChips from '../artifacts/TagChips.vue'
 import { useTags } from '../artifacts/tags'
 import { useWords } from '../artifacts/words'
 import { besidesOf, type DeepHit, FROM, headOf, howFar, inWords, isOnlyName, keyOf, lineOf, placeOfHit, useClosest, useDeeper, useStanding } from './deeper'
+import { many } from '../tasks/tasks'
 import { askOperations, lookedFor, matching, onlyOperations, type Operation } from './operations'
 
 const props = defineProps<{ level: string }>()
@@ -121,9 +122,20 @@ const shown = computed(() => sections.value.reduce((sum, { rows }) => sum + rows
 /** Whether there are more than show. */
 const isMore = computed(() => found.value.more || standing.value.some(({ from }) => deeper.told[from].value.more))
 
+/** What the filters count, each of the three without them. */
+const counting = computed(() => (filtered.value ? unfiltered : deeper))
+/** Whether it is the first of more, so that a filter may leave others besides. */
+const isCut = computed(() => all.value.more || FROM.some((from) => counting.value.isThere(from) && counting.value.told[from].value.more))
 const everything = computed<DeepHit[]>(() => {
-  const { told, isThere } = filtered.value ? unfiltered : deeper
+  const { told, isThere } = counting.value
   return [...all.value.artifacts, ...besideNamed(FROM.flatMap((from) => (isThere(from) ? told[from].value.artifacts : [])), all.value.artifacts)]
+})
+/** What a filter by tags or by a day leaves out though it holds the words, in words. */
+const leftOut = computed(() => {
+  const { tags, since, unsorted } = filters.value
+  const { length } = everything.value.filter(({ id }) => id === null)
+  if (!length || !(tags || since || unsorted)) return ''
+  return `${many(length, 'table')} that toft did not write ${length === 1 ? 'has' : 'have'} no tags and no day here, so ${length === 1 ? 'it does' : 'they do'} not show with these filters.`
 })
 const isNothing = computed(() => !!wanted.value && !waiting.value && !failure.value && !isSeeking.value && !shown.value)
 const { close } = useClosest(() => props.level, () => (isNothing.value && !everything.value.length ? looked.value : ''))
@@ -135,12 +147,13 @@ const counted = (of: (hit: DeepHit) => string[]) => {
 const some = (value: string | null) => (value ? [value] : [])
 const levelName = (value: string) => (value === 'personal' ? 'Personal' : name.value)
 const total = computed(() => everything.value.length)
+const ofAll = computed(() => ({ total: total.value, atLeast: isCut.value }))
 const menus = useWords(props.level)
 const facets = computed(() => [
-  { name: 'Type', act: 'type' as const, model: type, choices: choicesFrom(type.value, counted((hit) => some(hit.type)), { total: total.value }) },
-  { name: 'Kind', act: 'kind' as const, model: kind, choices: choicesFrom(kind.value, counted((hit) => some(hit.kind)), { total: total.value }) },
-  { name: 'Level', act: 'level' as const, model: ofLevel, choices: choicesFrom(ofLevel.value, counted((hit) => [hit.level]), { label: levelName, order: ['tenant', 'personal'], total: total.value }) },
-  { name: 'Stage', act: 'stage' as const, model: stage, choices: choicesFrom(stage.value, counted((hit) => some(hit.stage)), { order: menus.value.stages, total: total.value }) },
+  { name: 'Type', act: 'type' as const, model: type, choices: choicesFrom(type.value, counted((hit) => some(hit.type)), ofAll.value) },
+  { name: 'Kind', act: 'kind' as const, model: kind, choices: choicesFrom(kind.value, counted((hit) => some(hit.kind)), ofAll.value) },
+  { name: 'Level', act: 'level' as const, model: ofLevel, choices: choicesFrom(ofLevel.value, counted((hit) => [hit.level]), { ...ofAll.value, label: levelName, order: ['tenant', 'personal'] }) },
+  { name: 'Stage', act: 'stage' as const, model: stage, choices: choicesFrom(stage.value, counted((hit) => some(hit.stage)), { ...ofAll.value, order: menus.value.stages }) },
 ].filter(({ choices }) => choices.length > 1))
 const tags = useTags(
   () => filters.value.tags, () => counted((hit) => tagsOf(hit.tags)).map(({ value }) => value), (picked) => pick({ tags: picked }),
@@ -166,7 +179,7 @@ const said = computed(() => {
   if (!looked.value) return `Type to search what ${name.value} keeps.`
   if (waiting.value) return 'Looking…'
   const inPersonal = props.level === 'personal' ? '' : ' (Personal’s are read-only here)'
-  const length = isMore.value ? `The best ${shown.value}` : all.value.more ? String(shown.value) : `${shown.value} of ${total.value}`
+  const length = isMore.value ? `The best ${shown.value}` : isCut.value ? String(shown.value) : `${shown.value} of ${total.value}`
   const still = isSeeking.value ? ` · still looking in ${inWords(FROM.filter((from) => !deeper.isWhole(from)))}` : ''
   return `${length} results at ${name.value}${inPersonal} · ${operationsSaid}${still}`
 })
@@ -191,13 +204,14 @@ const said = computed(() => {
         <ChoiceRow v-model="since" name="Changed" act="when" :choices="CHANGED" />
         <div><KeyButton alike look="chip" small :on="!!filters.unsorted" @press="toggleUnsorted">Unsorted</KeyButton></div>
         <div v-if="filtered"><KeyButton act="clearFilters" small @press="clear">Clear filters</KeyButton></div>
-        <p v-if="all.more" class="muted small">Counted in the best {{ total }}.</p>
+        <p v-if="isCut" class="muted small">Counted in the best {{ total }}: a + may leave more.</p>
       </aside>
       <div class="stack grow">
         <p v-if="only" class="muted">Operations only, because the search starts with “&gt;”.</p>
         <template v-else-if="looked">
           <WarningList :warnings="deeper.failures.value" />
           <p v-if="filters.kind || filters.stage" class="muted small">A query, a task and a table have no kind and no stage: none of them shows while one is picked.</p>
+          <p v-else-if="leftOut" class="muted small">{{ leftOut }}</p>
           <template v-for="section in sections" :key="section.key">
             <div class="row">
               <h2 class="grow">{{ section.name }}<span v-if="section.besides" class="muted small"> {{ section.besides }}</span></h2>
@@ -205,7 +219,7 @@ const said = computed(() => {
             </div>
             <article v-for="{ hit, key, to, far, under } in section.rows" :key="key" :data-row="key" class="card result" :class="{ stale: waiting }">
               <div class="row tight">
-                <RouterLink class="result-name" :to="to"><MarkedText :pieces="marked(hit.name, words)" /></RouterLink>
+                <RouterLink class="result-name" :to="to"><MarkedText :pieces="marked(hit.name, words.map(bare))" /></RouterLink>
                 <span class="pill is-quiet">{{ visible(hit.kind ?? hit.type) }}</span>
                 <StagePill v-if="hit.stage" :stage="hit.stage" />
                 <span v-if="hit.status !== 'active'" class="pill" :class="`is-${hit.status}`">{{ visible(hit.status) }}</span>

@@ -4,7 +4,7 @@
 // so these come as fast as if nothing else was looked for, and one that is slow or broken holds nobody up.
 import { computed, onBeforeUnmount, ref, type ShallowRef, shallowRef, watch } from 'vue'
 import { type Failure, failureOf, get, inLevel, type Issue, type Query, warningsOf } from '../../api'
-import { marked, type Piece, piecesOf } from '../../marks'
+import { bare, marked, type Piece, piecesOf } from '../../marks'
 import { usePoll } from '../../poll'
 import { midnight, startedAt } from '../../time'
 import { isToldBy, openIn, openNamed } from '../artifacts/address'
@@ -190,7 +190,7 @@ export function isOnlyName(name: string, line: readonly Piece[]): boolean {
 export function lineOf(hit: DeepHit, words: readonly string[]): Piece[] {
   const plain = (text: string): Piece => ({ text, hit: false })
   if (hit.columns) { // `orders.customer` is a table's and a column's
-    const parts = words.flatMap((word) => word.split('.')).filter((part) => /[\p{L}\p{N}]/u.test(part))
+    const parts = words.flatMap((word) => word.split('.')).map(bare).filter((part) => /[\p{L}\p{N}]/u.test(part))
     return [
       ...hit.columns.flatMap(({ name, type }, at) => [...(at ? [plain(' · ')] : []), ...marked(name, parts), plain(` ${type}`)]),
       ...(hit.more_columns ? [plain(` and ${hit.more_columns} more`)] : []),

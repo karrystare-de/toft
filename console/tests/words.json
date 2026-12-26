@@ -50,6 +50,21 @@
   ["launch plan", "🚀 launch * |", true],
   ["launch plan", "🚀 lunch", false]
  ],
+ "bare": [
+  ["\"customer_id\"", "customer_id"],
+  ["customer_id,", "customer_id"],
+  ["[customer_id]", "customer_id"],
+  ["(customer_id)", "customer_id"],
+  ["`customer_id`;", "customer_id"],
+  ["“Đơn", "Đơn"],
+  ["quokka*", "quokka"],
+  ["SUM(o.amount)", "SUM(o.amount"],
+  ["_id", "_id"],
+  ["C#", "C#"],
+  ["-50%", "-50%"],
+  ["*", "*"],
+  ["", ""]
+ ],
  "signs": [
   ["a - b", "-", true],
   ["a b", "-", false],

@@ -323,6 +323,10 @@ class SearchParams(Params):
     )
     limit: int = field(default=20, metadata={"help": "At most this many (default 20)."})
     wide: bool = _wide(", and the line of the SQL that holds the words, without a secret in it")
+    ids: list[str] | None = field(
+        default=None,
+        metadata={"help": "Look among these queries alone, by their ids (default: all of them)."},
+    )
 
 
 @dataclass(frozen=True, kw_only=True)

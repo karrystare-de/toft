@@ -108,6 +108,18 @@ def test_personal_s_are_found_from_a_tenant_and_marked(s, personal):
     refused(personal.dispatch("work.search", text="x", level="tenant"), "INVALID_PARAMS")
 
 
+def test_some_of_them_alone_are_looked_among(s, personal):
+    mine = new(personal, "ledger of mine")
+    ids = [new(s, f"ledger {n}", due="today") for n in range(3)]
+    done(s, "ledger 2")
+    assert found(s, "ledger", ids=ids[2:], limit=1) == ["ledger 2"]
+    assert found(s, "ledger", ids=[ids[1], f"personal:{mine}"]) == [
+        "ledger 1", "personal:ledger of mine",
+    ]  # fmt: skip
+    assert found(s, "ledger", ids=[mine, f"personal:{ids[0]}"]) == []  # as this level names them
+    assert found(s, "ledger", ids=[]) == [] and found(personal, "ledger", ids=[mine])
+
+
 def test_an_older_personal_catalog_is_a_warning_and_the_tenant_s_own_are_found(s, personal):
     new(personal, "customer")
     new(s, "customer too")
@@ -129,6 +141,24 @@ def test_a_subtask_is_found_as_itself(s):
     parent = new(s, "Move")
     new(s, "Boxes", parent=parent, description="forty of them")
     assert found(s, "forty") == ["Boxes"]
+
+
+@pytest.mark.parametrize(
+    "typed",
+    ['"customer_id"', "customer_id,", "[customer_id]", "(customer_id)", '"customer_id',
+     "customer_id*", '"customer_id" bank'],
+)  # fmt: skip
+def test_a_word_that_was_copied_with_its_signs_is_found_without_them(s, typed):
+    new(s, "a bank", description="which customer_id is it?")
+    new(s, "bank: the customer_id")
+    new(s, "bank", description="customers, id")
+    assert found(s, typed) == ["bank: the customer_id", "a bank"]
+
+
+def test_a_sign_that_belongs_to_a_word_is_looked_for_in_a_title(s):
+    new(s, "Port the C# job")
+    new(s, "Cut 50% of the cost")
+    assert found(s, "C#") == ["Port the C# job"] and found(s, "50%") == ["Cut 50% of the cost"]
 
 
 @pytest.mark.parametrize("text", ['"', "%", "_", "'", "NEAR(a b)", "a*", "[x]", "\\", ".*"])

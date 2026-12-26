@@ -37,6 +37,10 @@ export function wordsOf(typed: string): string[] {
   return asking.length ? asking : words
 }
 
+/** `word` without the signs of a sentence or of SQL around it, as it is when it is copied out of one
+ * (`"customer_id",`); the server's own is `toft.core.search.bare`. */
+export const bare = (word: string): string => word.replace(/^["'`“”‘’«»()[\]{}<>.,;:=*?!]+|["'`“”‘’«»()[\]{}<>.,;:=*?!]+$/g, '') || word
+
 /** Whether `text` holds each of `words` (`wordsOf`), in any order, with or without their marks. */
 export function holds(text: string, words: readonly string[]): boolean {
   if (!words.length) return true

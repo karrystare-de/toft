@@ -285,13 +285,31 @@ def test_a_filter_by_another_type_asks_nothing_of_it(start, source, type_, opera
 )  # fmt: skip
 def test_the_page_s_filters_hold_for_them_too(start, given):
     """`artifacts` knows what has a kind, a stage, a tag or a day: a query has no kind."""
+    asks = "&".join(["text=q", *(f"{k}={v}" for k, v in given.items())])
     left = {"artifacts": [artifact("B")]}
-    up = start({"query.search": {"queries": [query("A"), query("B"), query("C")]},
-                "artifacts.find": left})  # fmt: skip
-    said = told(up, "sql", "&".join(["text=q", *(f"{k}={v}" for k, v in given.items())]))
-    assert [one["id"] for one in said["artifacts"]] == ["B"] and not said["more"]
-    (_, (operation, params)) = calls(up)
-    assert operation == "artifacts.find" and params.items() >= {**given, "type": "query"}.items()
+    up = start({"query.search": {"queries": [query("B")]}, "artifacts.find": left})
+    assert [one["id"] for one in told(up, "sql", asks)["artifacts"]] == ["B"]
+    ((first, filters), (then, among)) = calls(up)
+    assert first == "artifacts.find" and filters.items() >= {**given, "type": "query"}.items()
+    # it is looked for among those alone: else the best thousand of others would leave it out
+    assert then == "query.search" and among["ids"] == ["B"] and among["limit"] == 51
+    up = start({"artifacts.find": {"artifacts": []}})
+    assert told(up, "sql", asks)["artifacts"] == [] and len(calls(up)) == 1
+
+
+def test_a_filter_finds_the_one_that_many_others_stand_before(real):
+    with Session("acme") as s:
+        for n in range(4):
+            s.dispatch("work.create", title=f"Ask the customer {n}").raise_for_error()
+            sql = "SELECT a FROM customer"
+            s.dispatch("query.save", name=f"q{n}", sql=sql, engine="sqlite").raise_for_error()
+        for name in ("Ask the customer 3", "q3"):
+            s.dispatch("artifacts.tag", id=name, tags=["finance"]).raise_for_error()
+    for source, name in (("tasks", "Ask the customer 3"), ("sql", "q3")):
+        said = real.get(f"{ACME}search/{source}?text=customer&tags=finance&limit=1").json()
+        assert [one["name"] for one in said["artifacts"]] == [name] and not said["more"]
+    said = real.get(f"{ACME}search/matches?text=customer&tags=finance").json()
+    assert said["artifacts"] == 2
 
 
 LAKE = {
@@ -339,6 +357,28 @@ def test_the_columns_are_looked_at_before_anything_is_typed(start):
     assert told(up, "columns", "text=customer")["artifacts"]
     assert len(calls(up)) == asked  # what is known answers
     assert told(up, "columns", "text=.")["artifacts"] == []
+
+
+def test_tables_there_is_no_room_for_are_said_and_not_left_out_in_silence(start, monkeypatch):
+    monkeypatch.setattr("toft.console.columns.NAMES", 5)
+    up = start(LAKE)
+    assert told(up, "columns", "")["warnings"] == []
+    said = told(up, "columns", "text=customer")
+    assert [one["name"] for one in said["artifacts"]] == ["sales.orders"]
+    (warning,) = said["warnings"]
+    assert warning["code"] == "COLUMNS_NOT_KEPT" and "of 1 table is" in warning["message"]
+    assert "Lakes page" in warning["hint"]
+
+
+@pytest.mark.parametrize(
+    "typed",
+    ['"customer_id"', "customer_id,", "[customer_id]", "(customer_id)", "customer_id =",
+     "customer_id*", '"sales"."orders"."customer_id"'],
+)  # fmt: skip
+def test_a_column_that_was_copied_out_of_sql_is_found(start, typed):
+    said = told(start(LAKE), "columns", f"text={quote(typed)}&part=true")
+    assert said["artifacts"][0]["name"] == "sales.orders"
+    assert said["artifacts"][0]["snippet"] == "**customer_id**"
 
 
 def test_what_is_wrong_with_a_lake_is_not_said_to_who_looks_for_a_column(start):

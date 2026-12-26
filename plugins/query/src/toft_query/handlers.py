@@ -213,9 +213,10 @@ class Search(QueryHandler):
         check_limit(p.limit)
         warnings: list[Issue] = []
         hits: list[Hit] = []
+        ids = None if p.ids is None else {*p.ids}
         for level in levels(self.saved, warnings, p.level):
             try:
-                hits += found(level, words, p.limit, starts=p.part, sql_alone=p.sql)
+                hits += found(level, words, p.limit, starts=p.part, sql_alone=p.sql, ids=ids)
             except HandlerError as exc:
                 if not level.personal or exc.code != INDEX_STALE:
                     raise

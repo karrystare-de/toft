@@ -8,7 +8,11 @@ A question brings that up to date by itself: when the last look is over (`AGAIN_
 the tables, and asks what is new of them for a moment (`dataset.columns`). So an answer says how
 many tables are still to be looked into (`left`; None before the first look has listed them) and
 when the look began that it is of (`at`). Only the one that looks knows whether that is all: a
-page asks again until `left` is 0."""
+page asks again until `left` is 0.
+
+At most `NAMES` columns are kept, of all levels. When there are more, the levels that nobody asks
+of now are forgotten first; then a table's columns are not kept at all, and it is counted (`over`),
+so that whoever looks for one is told that it was not looked for in all of them."""
 
 from __future__ import annotations
 
@@ -16,7 +20,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -25,6 +29,8 @@ from toft.core.search import folded
 
 AGAIN_S = 30  # how old a look may be
 ASKED = 500  # tables one call asks of
+IDLE_S = 60  # a level that nobody asked of for so long gives its room to another
+NAMES = 500_000  # columns kept: about 80 MB when no two are called alike
 
 type Read = Callable[..., Mapping[str, Any]]
 
@@ -32,13 +38,14 @@ type Read = Callable[..., Mapping[str, Any]]
 @dataclass(frozen=True)
 class Table:
     """What is known of a table: its columns, each name with its type, as `mark` had them. `lost`:
-    it could not be looked into."""
+    it could not be looked into. `over`: how many it has, when there was no room for them."""
 
     name: str
     artifact_id: str | None = None
     mark: str = ""
     columns: tuple[tuple[str, str], ...] = ()
     lost: bool = False
+    over: int = 0
     plain: str = ""  # the columns' names as words are looked for in them, each on a line
 
 
@@ -53,12 +60,13 @@ class Found:
 @dataclass(frozen=True)
 class Known:
     """How much is known: how many tables are still to be looked into (None: nobody knows yet how
-    many there are), how many could not be, and when the last whole look began; None before the
-    first is over."""
+    many there are), how many could not be, when the last whole look began (None before the first is
+    over), and how many tables there is no room for."""
 
     left: int | None = 0
     lost: int = 0
     at: str | None = None
+    over: int = 0
 
 
 @dataclass(eq=False)
@@ -68,7 +76,12 @@ class _Level:
     at: str | None = None
     began: str = ""
     again: float = 0.0  # when to list the tables again
+    seen: float = 0.0  # when somebody last asked
     turn: threading.Lock = field(default_factory=threading.Lock)  # over a look, not an answer
+
+    @property
+    def names(self) -> int:
+        return sum(len(table.columns) for table in [*self.tables.values()])
 
 
 class Columns:
@@ -83,15 +96,17 @@ class Columns:
         page does so now; what is known then."""
         with self._lock:
             mine = self._levels.setdefault(level, _Level())
+            mine.seen = time.monotonic()
         if mine.turn.acquire(blocking=False):
             try:
                 self._go_on(mine, read)
             finally:
                 mine.turn.release()
-        lost = sum(table.lost for table in [*mine.tables.values()])
+        tables = [*mine.tables.values()]
+        lost, over = sum(table.lost for table in tables), sum(table.over > 0 for table in tables)
         left = len(mine.todo)
         # another page's look, the first, still lists the tables or is about to say that it is over
-        return Known(left if left or mine.at is not None else None, lost, mine.at)
+        return Known(left if left or mine.at is not None else None, lost, mine.at, over)
 
     def _go_on(self, mine: _Level, read: Read) -> None:
         if not mine.todo:
@@ -103,6 +118,7 @@ class Columns:
                 name: _with_id(mine.tables.get(name) or Table(name), id_)
                 for name, id_ in listed.items()
             }
+            self._try_again(mine)
             mine.todo = [*listed]
         if mine.todo:
             some = mine.todo[:ASKED]
@@ -111,12 +127,43 @@ class Columns:
                 tables=some,
                 marks=[mine.tables[name].mark for name in some],
             )
+            room = self._room(mine)
             for row in said["tables"]:
-                if not row.get("same"):
-                    mine.tables[row["table"]] = _told(mine.tables[row["table"]], row)
+                if row.get("same"):
+                    continue
+                before = mine.tables[row["table"]]
+                more = len(row["columns"]) - len(before.columns)
+                if more > room:
+                    room = self._room(mine, wanted=more)
+                now = _told(before, row, keeps=more <= room)
+                room -= len(now.columns) - len(before.columns)
+                mine.tables[now.name] = now
             mine.todo = [*said["left"], *mine.todo[ASKED:]]
         if not mine.todo:
             mine.at, mine.again = mine.began, time.monotonic() + AGAIN_S
+
+    def _room(self, mine: _Level, *, wanted: int = 0) -> int:
+        """How many columns more there is room for. When that is less than `wanted`, the levels that
+        nobody asks of now are forgotten, the one that was asked of longest ago first."""
+        with self._lock:
+            others = {name: one for name, one in self._levels.items() if one is not mine}
+            room = NAMES - mine.names - sum(one.names for one in others.values())
+            for name, one in sorted(others.items(), key=lambda other: other[1].seen):
+                if room >= wanted or one.seen > time.monotonic() - IDLE_S:
+                    break
+                del self._levels[name]
+                room += one.names
+            return room
+
+    def _try_again(self, mine: _Level) -> None:
+        """Ask anew of the tables there was no room for, as far as there is some now."""
+        if not (over := [table for table in mine.tables.values() if table.over]):
+            return
+        room = self._room(mine, wanted=sum(table.over for table in over))
+        for table in over:
+            if table.over <= room:
+                room -= table.over
+                mine.tables[table.name] = replace(table, mark="")
 
     def forget(self, level: str) -> None:
         """Something is about to replace what is in `level`."""
@@ -145,16 +192,19 @@ class Columns:
 def _with_id(table: Table, id_: str | None) -> Table:
     if table.artifact_id == id_:
         return table
-    return Table(table.name, id_, table.mark, table.columns, table.lost, table.plain)
+    return replace(table, artifact_id=id_)
 
 
-def _told(table: Table, row: Mapping[str, Any]) -> Table:
-    """The table with what `dataset.columns` says of it now. The same names and types come again
-    in thousands of tables: each is kept once."""
+def _told(table: Table, row: Mapping[str, Any], *, keeps: bool) -> Table:
+    """The table with what `dataset.columns` says of it now, or with how much that is alone unless
+    it `keeps` that. The same names and types come again in thousands of tables: each is kept
+    once."""
+    mark, lost = row["mark"], row["problem"] is not None
+    if not keeps:
+        return Table(table.name, table.artifact_id, mark, over=len(row["columns"]))
     columns = tuple((sys.intern(name), sys.intern(type_)) for name, type_ in row["columns"])
     plain = "\n".join(folded(name) for name, _ in columns)
-    lost = row["problem"] is not None
-    return Table(table.name, table.artifact_id, row["mark"], columns, lost, plain)
+    return Table(table.name, table.artifact_id, mark, columns, lost, plain=plain)
 
 
 def _best(

@@ -141,6 +141,39 @@ def test_a_look_that_fails_is_told_and_the_next_one_goes_on():
     assert known.look("acme", lakes).left == 0 and found(known, "customer")
 
 
+def test_no_more_is_kept_than_there_is_room_for_and_the_rest_is_counted(monkeypatch):
+    monkeypatch.setattr(columns_module, "NAMES", 5)
+    known, lakes = Columns(), Lakes({**SALES, "sales.last": ["customer"]})
+    said = known.look("acme", lakes)
+    assert (said.left, said.lost, said.over) == (0, 0, 2)  # 3 and 2 fill it
+    assert found(known, "customer") == {"sales.orders": ["customer_id"]}
+
+
+def test_a_table_there_was_no_room_for_is_not_read_again_until_there_is_some(monkeypatch):
+    monkeypatch.setattr(columns_module, "NAMES", 5)
+    known, lakes = Columns(), Lakes(dict(SALES))
+    assert known.look("acme", lakes).over == 1
+    known.look("acme", lakes)
+    assert lakes.asked[-1][1]["marks"] == ["1", "1", "1"]  # it is as it was
+    del lakes.tables["sales.orders"]
+    assert known.look("acme", lakes).over == 0
+    assert list(found(known, "customer")) == ["sales.visits"]
+    lakes.tables["sales.customers"], lakes.marks["sales.customers"] = ["a", "b", "c"], "2"
+    assert known.look("acme", lakes).over == 1  # one that grew has none for what is new of it
+    assert found(known, "name") == {} and "sales.visits" in found(known, "customer")
+
+
+def test_a_level_nobody_asks_of_any_more_gives_its_room_to_the_one_that_is_looked_at(monkeypatch):
+    monkeypatch.setattr(columns_module, "NAMES", 8)
+    known = Columns()
+    assert known.look("acme", Lakes(SALES)).over == 0
+    assert known.look("beta", Lakes(SALES)).over == 3  # acme's page may be open
+    assert found(known, "customer") and known.look("acme", Lakes(SALES)).over == 0
+    monkeypatch.setattr(columns_module, "IDLE_S", 0)
+    assert known.look("beta", Lakes(SALES)).over == 0
+    assert found(known, "customer", level="beta") and found(known, "customer") == {}
+
+
 def test_two_pages_that_ask_at_once_look_once():
     known, lakes = Columns(), Lakes(SALES)
     inside, go = threading.Event(), threading.Event()

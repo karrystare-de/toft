@@ -18,7 +18,7 @@ import { levelsLike, screensLike, type Way } from '../goto'
 import { type PageAct, pageActs, shownKeys, useKey, useOwnKeys, usePartKeys, type Wanted } from '../keys'
 import { labelOf, pageIn, start } from '../levels'
 import { lookingFor, type Place } from '../looking'
-import { holds, marked, type Piece, piecesOf, wordsOf } from '../marks'
+import { bare, holds, marked, type Piece, piecesOf, wordsOf } from '../marks'
 import { closeBox, openOver } from '../modal'
 import { useSecond } from '../moment'
 import { usePicker } from '../picker'
@@ -68,6 +68,8 @@ onBeforeUnmount(() => {
 const typed = ref('')
 const looked = computed(() => lookedFor(typed.value))
 const words = computed(() => wordsOf(looked.value))
+/** As the server looks for them in a name. */
+const inNames = computed(() => words.value.map(bare))
 /** The text the artifacts are asked for; '' for none. */
 const wanted = computed(() => (props.level === null || onlyOperations(typed.value) ? '' : looked.value))
 
@@ -132,8 +134,6 @@ onBeforeUnmount(() => clearTimeout(later))
 const deeper = useDeeper(() => props.level, () => (deep.value ? { text: deep.value, limit: FEW } : null), () => props.level !== null && !typed.value)
 const { standing, isLate } = useStanding(deeper, GRACE)
 const seeking = computed(() => wanted.value.length > 1 && !FROM.every(deeper.isWhole))
-let moved = 0 // when lines came to stand under others, where something else was before
-watch(standing, () => { moved = performance.now() })
 
 const warnings = computed(() => once([...listWarnings.value, ...foundWarnings.value, ...deeper.failures.value]))
 const failure = computed(() => (old.value ? null : found.value.failure) ?? notListed.value)
@@ -148,7 +148,7 @@ const counts = useAcross(
 const KEYS_LIKE = 'keys of this page, keyboard, shortcuts, help, f1'
 const plain = (text: string): Piece[] => [{ text, hit: false }]
 const artifactPick = (group: string, one: { id: string; name: string; type: string; status: string; kind: string | null }): Pick => ({
-  key: `${group} ${one.id}`, label: marked(one.name, words.value),
+  key: `${group} ${one.id}`, label: marked(one.name, inNames.value),
   hint: [one.kind ?? one.type, one.status === 'active' ? '' : one.status, opensInPersonal(props.level, one) ? 'opens in Personal' : ''].filter(Boolean).join(' · '),
   to: openIn(props.level, one), used: isToldBy(props.level, one) ? one.id : undefined,
 })
@@ -160,6 +160,9 @@ const operationPick = ({ name, help, in: runsIn }: Operation): Pick => ({
 // nothing at all: one or two that are called nearly so. Only the arrows mark one of these: nobody typed it
 const isNothing = computed(() => !!looked.value && !waiting.value && !seeking.value && !there.value.length)
 const { close, isAsking } = useClosest(() => props.level, () => (isNothing.value ? wanted.value : ''))
+const LATER = [...FROM, 'close'] // the groups that come after the others
+let moved = 0 // when one of them came to stand where something else was before
+watch([standing, close], () => { moved = performance.now() })
 const groups = computed<Group[]>(() => (close.value.length
   ? [{ name: 'Called nearly so', picks: close.value.map((hit) => ({ ...artifactPick('close', hit), quiet: true })) }]
   : there.value))
@@ -173,7 +176,7 @@ function deepGroups(level: string): Group[] {
     picks: one.hits.filter(({ id }) => id === null || !named.has(id)).slice(0, FEW).map((hit) => {
       const line = lineOf(hit, words.value)
       return {
-        key: `${one.from} ${keyOf(hit)}`, label: marked(hit.name, words.value), under: isOnlyName(hit.name, line) ? undefined : line,
+        key: `${one.from} ${keyOf(hit)}`, label: marked(hit.name, inNames.value), under: isOnlyName(hit.name, line) ? undefined : line,
         hint: [HINTS[one.from], howFar(hit)].filter(Boolean).join(' · '), to: placeOfHit(level, hit), used: toldOf(level, hit),
       }
     }),
@@ -301,7 +304,7 @@ usePartKeys({
 function openAt(event: MouseEvent, pick: Pick): void {
   if (pick.why) return
   chosen.value = pick.key
-  if (moved && performance.now() < moved + SEEN && (pick === note.value || standing.value.some(({ from }) => pick.key.startsWith(`${from} `)))) return // the click was meant for what stood there
+  if (moved && performance.now() < moved + SEEN && (pick === note.value || LATER.some((from) => pick.key.startsWith(`${from} `)))) return // the click was meant for what stood there
   open(event.ctrlKey || event.metaKey ? 'tab' : event.altKey ? 'beside' : 'here', pick)
 }
 const all = computed(() => lookingFor(pageIn(props.level, 'search'), typed.value.trim()))
