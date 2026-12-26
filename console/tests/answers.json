@@ -3215,6 +3215,16 @@
           }
         },
         {
+          "name": "day.seen",
+          "help": "Say that you have seen these failures, so those from before the last three days go.",
+          "tier": "S1",
+          "does": "changes",
+          "changes_with": [],
+          "in": "main",
+          "kit": null,
+          "no_form": null
+        },
+        {
           "name": "db.download",
           "help": "Write the rows of a query, or the DDL of objects, as files into a scope.",
           "tier": "S1",
@@ -19501,6 +19511,794 @@
     },
     "counts": {
       "waiting": 0,
+      "warnings": []
+    }
+  },
+  "today": {
+    "empty": {
+      "tasks": {
+        "day": "2026-12-22",
+        "week": 52,
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "tasks": {
+          "due": [],
+          "total": 0,
+          "late": 0,
+          "to_chase": 0,
+          "hint": "Nothing is due. Plan something: toft work add 'Call Anna today'"
+        },
+        "warnings": []
+      },
+      "log": {
+        "day": "2026-12-22",
+        "week": 52,
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "log": {
+          "id": null,
+          "title": null,
+          "status": null,
+          "restore_by": null,
+          "read_only": false,
+          "edit": null,
+          "has_plan": false,
+          "plan": [],
+          "plan_after": 0,
+          "plan_says_more": false,
+          "unticked": 0,
+          "unticked_elsewhere": 0,
+          "log_before": 0,
+          "offer": null,
+          "entries": [],
+          "hint": "There is no log of today yet. Make it from its template: toft docs daily"
+        },
+        "warnings": []
+      },
+      "running": {
+        "day": "2026-12-22",
+        "week": 52,
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "running": {
+          "runs": [],
+          "total": 0,
+          "hint": "Nothing runs now. What did: toft runs list"
+        },
+        "warnings": []
+      },
+      "failures": {
+        "day": "2026-12-22",
+        "week": 52,
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "failures": {
+          "runs": [],
+          "total": 0,
+          "to_look_at": 0,
+          "since": "2026-12-22T14:00:00.000+00:00",
+          "back_to": null,
+          "older": 0,
+          "hint": "Nothing failed since then. Every run: toft runs list"
+        },
+        "warnings": []
+      },
+      "inbox": {
+        "day": "2026-12-22",
+        "week": 52,
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "inbox": {
+          "total": 0,
+          "captures": [],
+          "hint": "Nothing waits. Keep a thought: toft capture 'Ask Bo about the lock'"
+        },
+        "warnings": []
+      },
+      "pipelines": {
+        "day": "2026-12-22",
+        "week": 52,
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "pipelines": {
+          "behind": [],
+          "total": 1,
+          "not_known": 0,
+          "hint": "No table is known to be newer than what a pipeline read of it last."
+        },
+        "warnings": []
+      },
+      "backup": {
+        "day": "2026-12-22",
+        "week": 52,
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "backup": {
+          "newest": null,
+          "old": true,
+          "problems": [
+            {
+              "code": "BACKUP_OLD",
+              "message": "depot has no backup",
+              "hint": "Make one: toft --tenant depot backup create"
+            }
+          ]
+        },
+        "warnings": []
+      }
+    },
+    "whole": {
+      "tasks": {
+        "day": "2026-12-22",
+        "week": 52,
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "tasks": {
+          "due": [
+            {
+              "title": "Load the <b>ledger</b>",
+              "status": "open",
+              "due": "2026-12-20",
+              "late": true,
+              "priority": "high",
+              "repeats": null,
+              "waiting_for": null,
+              "subtasks": 0,
+              "subtasks_done": 0,
+              "part_of": null,
+              "parent_id": null,
+              "initiatives": [],
+              "initiative_ids": [],
+              "tags": [],
+              "closed_at": null,
+              "edit": 1,
+              "id": "01K00000000000000000000323",
+              "level": "tenant",
+              "read_only": false,
+              "note": null,
+              "runs": [
+                {
+                  "type": "pipeline",
+                  "id": "01K00000000000000000000322",
+                  "name": "load",
+                  "known": true,
+                  "last_status": null,
+                  "last_run": null,
+                  "last_at": null
+                }
+              ]
+            },
+            {
+              "title": "Send the figures",
+              "status": "open",
+              "due": "2026-12-22",
+              "late": false,
+              "priority": "normal",
+              "repeats": "every Tue",
+              "waiting_for": null,
+              "subtasks": 0,
+              "subtasks_done": 0,
+              "part_of": null,
+              "parent_id": null,
+              "initiatives": [],
+              "initiative_ids": [],
+              "tags": [],
+              "closed_at": null,
+              "edit": 1,
+              "id": "01K00000000000000000000324",
+              "level": "tenant",
+              "read_only": false,
+              "note": null,
+              "runs": []
+            },
+            {
+              "title": "Grants on the slot",
+              "status": "waiting",
+              "due": "2026-12-22",
+              "late": false,
+              "priority": "normal",
+              "repeats": null,
+              "waiting_for": "the <i>DBA</i> team",
+              "subtasks": 0,
+              "subtasks_done": 0,
+              "part_of": null,
+              "parent_id": null,
+              "initiatives": [],
+              "initiative_ids": [],
+              "tags": [],
+              "closed_at": null,
+              "edit": 2,
+              "id": "01K00000000000000000000325",
+              "level": "tenant",
+              "read_only": false,
+              "note": "Chase: the <i>DBA</i> team",
+              "runs": []
+            },
+            {
+              "title": "See the scopes",
+              "status": "open",
+              "due": "2026-12-22",
+              "late": false,
+              "priority": "normal",
+              "repeats": null,
+              "waiting_for": null,
+              "subtasks": 0,
+              "subtasks_done": 0,
+              "part_of": null,
+              "parent_id": null,
+              "initiatives": [],
+              "initiative_ids": [],
+              "tags": [],
+              "closed_at": null,
+              "edit": 1,
+              "id": "01K00000000000000000000326",
+              "level": "tenant",
+              "read_only": false,
+              "note": null,
+              "runs": [
+                {
+                  "type": "preset",
+                  "id": "01K00000000000000000000320",
+                  "name": "scopes",
+                  "known": true,
+                  "last_status": "success",
+                  "last_run": "01K00000000000000000000321",
+                  "last_at": "2026-12-22T14:00:00.000+00:00"
+                }
+              ]
+            }
+          ],
+          "total": 4,
+          "late": 1,
+          "to_chase": 1
+        },
+        "warnings": []
+      },
+      "log": {
+        "day": "2026-12-22",
+        "week": 52,
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "log": {
+          "id": "01K00000000000000000000328",
+          "title": "Daily log 2026-12-22",
+          "status": "active",
+          "restore_by": null,
+          "read_only": false,
+          "edit": 2,
+          "has_plan": true,
+          "plan": [
+            {
+              "line": 3,
+              "key": "335299344f4f5bb2321f7ca124917648",
+              "ticked": false,
+              "deep": 0,
+              "says": [
+                {
+                  "text": "Load the <b>ledger</b>",
+                  "to": {
+                    "id": "01K00000000000000000000323",
+                    "type": "task",
+                    "kind": null,
+                    "name": "Load the <b>ledger</b>",
+                    "status": "active"
+                  }
+                },
+                {
+                  "text": " before ten",
+                  "to": null
+                }
+              ],
+              "more": false,
+              "links": 1,
+              "tasks": [
+                {
+                  "title": "Load the <b>ledger</b>",
+                  "status": "open",
+                  "due": "2026-12-20",
+                  "late": true,
+                  "priority": "high",
+                  "repeats": null,
+                  "waiting_for": null,
+                  "subtasks": 0,
+                  "subtasks_done": 0,
+                  "part_of": null,
+                  "parent_id": null,
+                  "initiatives": [],
+                  "initiative_ids": [],
+                  "tags": [],
+                  "closed_at": null,
+                  "edit": 1,
+                  "id": "01K00000000000000000000323",
+                  "level": "tenant",
+                  "read_only": false
+                }
+              ],
+              "alike": 0,
+              "closes": "01K00000000000000000000323"
+            },
+            {
+              "line": 4,
+              "key": "18267be095b95c9d538a0290f9cba141",
+              "ticked": false,
+              "deep": 0,
+              "says": [
+                {
+                  "text": "Send the figures",
+                  "to": {
+                    "id": "01K00000000000000000000324",
+                    "type": "task",
+                    "kind": null,
+                    "name": "Send the figures",
+                    "status": "active"
+                  }
+                },
+                {
+                  "text": ", then ",
+                  "to": null
+                },
+                {
+                  "text": "Later",
+                  "to": {
+                    "id": "01K00000000000000000000327",
+                    "type": "task",
+                    "kind": null,
+                    "name": "Later",
+                    "status": "active"
+                  }
+                }
+              ],
+              "more": false,
+              "links": 2,
+              "tasks": [
+                {
+                  "title": "Send the figures",
+                  "status": "open",
+                  "due": "2026-12-22",
+                  "late": false,
+                  "priority": "normal",
+                  "repeats": "every Tue",
+                  "waiting_for": null,
+                  "subtasks": 0,
+                  "subtasks_done": 0,
+                  "part_of": null,
+                  "parent_id": null,
+                  "initiatives": [],
+                  "initiative_ids": [],
+                  "tags": [],
+                  "closed_at": null,
+                  "edit": 1,
+                  "id": "01K00000000000000000000324",
+                  "level": "tenant",
+                  "read_only": false
+                },
+                {
+                  "title": "Later",
+                  "status": "open",
+                  "due": "2026-12-28",
+                  "late": false,
+                  "priority": "normal",
+                  "repeats": null,
+                  "waiting_for": null,
+                  "subtasks": 0,
+                  "subtasks_done": 0,
+                  "part_of": null,
+                  "parent_id": null,
+                  "initiatives": [],
+                  "initiative_ids": [],
+                  "tags": [],
+                  "closed_at": null,
+                  "edit": 1,
+                  "id": "01K00000000000000000000327",
+                  "level": "tenant",
+                  "read_only": false
+                }
+              ],
+              "alike": 0,
+              "closes": null
+            },
+            {
+              "line": 5,
+              "key": "46c77bf89eb50ef560ebb180ff9d7f8e",
+              "ticked": true,
+              "deep": 0,
+              "says": [
+                {
+                  "text": "Coffee",
+                  "to": null
+                }
+              ],
+              "more": false,
+              "links": 0,
+              "tasks": [],
+              "alike": 0,
+              "closes": null
+            },
+            {
+              "line": 6,
+              "key": "794db46d70b96a2f851542be0785950b",
+              "ticked": false,
+              "deep": 0,
+              "says": [
+                {
+                  "text": "Read <i>the</i> mail",
+                  "to": null
+                }
+              ],
+              "more": false,
+              "links": 0,
+              "tasks": [],
+              "alike": 0,
+              "closes": null
+            },
+            {
+              "line": 7,
+              "key": "d33284316750e5bb0994933548cefd20",
+              "ticked": false,
+              "deep": 1,
+              "says": [
+                {
+                  "text": "and answer Ana",
+                  "to": null
+                }
+              ],
+              "more": false,
+              "links": 0,
+              "tasks": [],
+              "alike": 0,
+              "closes": null
+            }
+          ],
+          "plan_after": 0,
+          "plan_says_more": false,
+          "unticked": 4,
+          "unticked_elsewhere": 0,
+          "log_before": 0,
+          "offer": null,
+          "entries": [
+            {
+              "line": 11,
+              "at": "2026-12-22T14:00:00.000+00:00",
+              "says": [
+                {
+                  "text": "Restarted the slot",
+                  "to": null
+                }
+              ],
+              "more": false
+            },
+            {
+              "line": 12,
+              "at": "2026-12-22T14:00:00.000+00:00",
+              "says": [
+                {
+                  "text": "Saw ",
+                  "to": null
+                },
+                {
+                  "text": "See the scopes",
+                  "to": {
+                    "id": "01K00000000000000000000326",
+                    "type": "task",
+                    "kind": null,
+                    "name": "See the scopes",
+                    "status": "active"
+                  }
+                }
+              ],
+              "more": false
+            }
+          ],
+          "hint": "Tick a line by its number and key: toft day tick 3 335299"
+        },
+        "warnings": []
+      },
+      "running": {
+        "day": "2026-12-22",
+        "week": 52,
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "running": {
+          "runs": [
+            {
+              "run_id": "01K00000000000000000000335",
+              "operation": "echo.register",
+              "level": "tenant",
+              "status": "running",
+              "started": "2026-12-22 14:00:00",
+              "duration": "12ms",
+              "children": 0,
+              "parent": null,
+              "about": null,
+              "module": "echo",
+              "runs_in": "etl",
+              "environment": null,
+              "opened_by": null,
+              "notebook": null,
+              "started_at": "2026-12-22T14:00:00.000+00:00",
+              "error_code": null,
+              "error": null,
+              "parent_operation": null,
+              "can_cancel": true,
+              "progress": null,
+              "usually_takes": null
+            }
+          ],
+          "total": 1,
+          "hint": "What it writes: toft runs log RUN_ID. Stop it: toft runs cancel RUN_ID"
+        },
+        "warnings": []
+      },
+      "failures": {
+        "day": "2026-12-22",
+        "week": 52,
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "failures": {
+          "runs": [
+            {
+              "run_id": "01K00000000000000000000331",
+              "operation": "storage.show",
+              "level": "tenant",
+              "status": "failed",
+              "started": "2026-12-22 14:00:00",
+              "duration": "12ms",
+              "about": "nowhere",
+              "module": "storage",
+              "runs_in": "main",
+              "environment": "prod",
+              "opened_by": "script",
+              "notebook": null,
+              "started_at": "2026-12-22T14:00:00.000+00:00",
+              "error_code": "SCOPE_NOT_FOUND",
+              "error": "no scope 'nowhere'",
+              "ended_at": "2026-12-22T14:00:07.000+00:00",
+              "ran_well": null,
+              "older": false
+            },
+            {
+              "run_id": "01K00000000000000000000330",
+              "operation": "storage.show",
+              "level": "tenant",
+              "status": "failed",
+              "started": "2026-12-22 14:00:00",
+              "duration": "12ms",
+              "about": "raw",
+              "module": "storage",
+              "runs_in": "main",
+              "environment": "prod",
+              "opened_by": "script",
+              "notebook": null,
+              "started_at": "2026-12-22T14:00:00.000+00:00",
+              "error_code": "SCOPE_NOT_FOUND",
+              "error": "no scope 'raw'",
+              "ended_at": "2026-12-22T14:00:07.000+00:00",
+              "ran_well": {
+                "run_id": "01K00000000000000000000332",
+                "at": "2026-12-22T14:00:00.000+00:00"
+              },
+              "older": false
+            },
+            {
+              "run_id": "01K00000000000000000000329",
+              "operation": "storage.show",
+              "level": "tenant",
+              "status": "failed",
+              "started": "2026-12-22 14:00:00",
+              "duration": "12ms",
+              "about": "old",
+              "module": "storage",
+              "runs_in": "main",
+              "environment": "prod",
+              "opened_by": "script",
+              "notebook": null,
+              "started_at": "2026-12-22T14:00:00.000+00:00",
+              "error_code": "SCOPE_NOT_FOUND",
+              "error": "no scope 'old'",
+              "ended_at": "2026-12-22T14:00:07.000+00:00",
+              "ran_well": null,
+              "older": true
+            }
+          ],
+          "total": 3,
+          "to_look_at": 2,
+          "since": "2026-12-22T14:00:00.000+00:00",
+          "back_to": "2026-12-22T14:00:00.000+00:00",
+          "older": 1,
+          "hint": "1 ended more than three days ago, while you were away. Once you have seen them: toft day seen RUN_ID"
+        },
+        "warnings": []
+      },
+      "inbox": {
+        "day": "2026-12-22",
+        "week": 52,
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "inbox": {
+          "total": 2,
+          "captures": [
+            {
+              "name": "What if the load ran by SCN",
+              "kind": "idea",
+              "status": null,
+              "captured": "2026-12-22T14:00:00.000+00:00",
+              "due": null,
+              "tags": "",
+              "suggested": "idea",
+              "initiative": null,
+              "why": "it was captured as one",
+              "id": "01K00000000000000000000334",
+              "type": "document",
+              "initiative_id": null
+            },
+            {
+              "name": "Call <b>Anna</b>",
+              "kind": "task",
+              "status": null,
+              "captured": "2026-12-22T14:00:00.000+00:00",
+              "due": null,
+              "tags": "",
+              "suggested": "task",
+              "initiative": null,
+              "why": "it is a task",
+              "id": "01K00000000000000000000333",
+              "type": "task",
+              "initiative_id": null
+            }
+          ],
+          "hint": "Sort them: toft inbox list"
+        },
+        "warnings": []
+      },
+      "pipelines": {
+        "day": "2026-12-22",
+        "week": 52,
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "pipelines": {
+          "behind": [],
+          "total": 2,
+          "not_known": 0,
+          "hint": "No table is known to be newer than what a pipeline read of it last."
+        },
+        "warnings": []
+      },
+      "backup": {
+        "day": "2026-12-22",
+        "week": 52,
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "backup": {
+          "newest": null,
+          "old": true,
+          "problems": [
+            {
+              "code": "BACKUP_OLD",
+              "message": "depot has no backup",
+              "hint": "Make one: toft --tenant depot backup create"
+            }
+          ]
+        },
+        "warnings": []
+      }
+    },
+    "counts": {
+      "due": 4,
+      "late": 1,
+      "running": 1,
+      "failures": 2,
+      "waiting": 2,
+      "warnings": []
+    },
+    "ticked": {
+      "id": "01K00000000000000000000328",
+      "day": "2026-12-22",
+      "line": 3,
+      "text": "Load the <b>ledger</b> before ten",
+      "task": "01K00000000000000000000323",
+      "title": "Load the <b>ledger</b>",
+      "next_due": null,
+      "subtasks_open": 0,
+      "already": false,
+      "undo": "01K00000000000000000000336",
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000336",
+          "level": "depot",
+          "operation": "day.tick",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": true
+        }
+      ],
+      "warnings": []
+    },
+    "changed": {
+      "error": {
+        "code": "LINE_CHANGED",
+        "message": "the line was changed since it was listed, or is gone, so nothing was ticked",
+        "hint": "Look at the plan as it is now, and tick the line there: toft today log"
+      }
+    },
+    "line": {
+      "id": "01K00000000000000000000328",
+      "title": "Daily log 2026-12-22",
+      "day": "2026-12-22",
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "added": true,
+      "made": false,
+      "version": 4,
+      "edit": 4,
+      "undo": "01K00000000000000000000337",
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000337",
+          "level": "depot",
+          "operation": "docs.daily_line",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": true
+        }
+      ],
+      "warnings": []
+    },
+    "seen": {
+      "seen": 1,
+      "left": 0,
+      "since": "2026-12-22T14:00:00.000+00:00",
+      "undo": "01K00000000000000000000338",
+      "runs_made": [
+        {
+          "run_id": "01K00000000000000000000338",
+          "level": "depot",
+          "operation": "day.seen",
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "undoable": true
+        }
+      ],
+      "warnings": []
+    },
+    "after": {
+      "day": "2026-12-22",
+      "week": 52,
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "failures": {
+        "runs": [
+          {
+            "run_id": "01K00000000000000000000331",
+            "operation": "storage.show",
+            "level": "tenant",
+            "status": "failed",
+            "started": "2026-12-22 14:00:00",
+            "duration": "12ms",
+            "about": "nowhere",
+            "module": "storage",
+            "runs_in": "main",
+            "environment": "prod",
+            "opened_by": "script",
+            "notebook": null,
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "error_code": "SCOPE_NOT_FOUND",
+            "error": "no scope 'nowhere'",
+            "ended_at": "2026-12-22T14:00:07.000+00:00",
+            "ran_well": null,
+            "older": false
+          },
+          {
+            "run_id": "01K00000000000000000000330",
+            "operation": "storage.show",
+            "level": "tenant",
+            "status": "failed",
+            "started": "2026-12-22 14:00:00",
+            "duration": "12ms",
+            "about": "raw",
+            "module": "storage",
+            "runs_in": "main",
+            "environment": "prod",
+            "opened_by": "script",
+            "notebook": null,
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "error_code": "SCOPE_NOT_FOUND",
+            "error": "no scope 'raw'",
+            "ended_at": "2026-12-22T14:00:07.000+00:00",
+            "ran_well": {
+              "run_id": "01K00000000000000000000332",
+              "at": "2026-12-22T14:00:00.000+00:00"
+            },
+            "older": false
+          }
+        ],
+        "total": 2,
+        "to_look_at": 1,
+        "since": "2026-12-22T14:00:00.000+00:00",
+        "back_to": null,
+        "older": 0,
+        "hint": "What happened: toft runs show RUN_ID, and toft runs log RUN_ID"
+      },
       "warnings": []
     }
   }

@@ -346,7 +346,8 @@ it('in Global, opens a level’s page there also when it was asked for beside', 
 
 // Written on the box as it was before it looked into SQL, tasks and columns, began things and listed what
 // the page can do: who types a name and presses Enter gets what they always got. What is begun in plain words
-// (“new document”, “back up”) opened an operation's page until then, and is in `begins.test.ts`.
+// (“new document”, “back up”) opened an operation's page until then, and is in `begins.test.ts`. Today is a
+// page since, the first one of a level: “today” and the name of a level open it.
 describe('Enter opens what it did', () => {
   const CALLED = ['orders', 'order notes', 'customer ledger', 'personal:diary', 'new prices', 'today']
   const called = ({ query }: Asked) => ({ artifacts: CALLED.filter((name) => name.includes(String(query.text))).map((name) => hit(name, { id: name.startsWith('personal:') ? `personal:${name}` : name })), more: false })
@@ -358,13 +359,13 @@ describe('Enter opens what it did', () => {
   ]
   it.each([
     ['orders', '/storage/scopes/orders'], ['order', '/storage/scopes/orders'], ['customer led', '/storage/scopes/customer ledger'],
-    ['diary', '/storage/scopes/personal:diary'], ['notes', '/storage/scopes/order notes'], ['new p', '/storage/scopes/new prices'], ['today', '/storage/scopes/today'],
+    ['diary', '/storage/scopes/personal:diary'], ['notes', '/storage/scopes/order notes'], ['new p', '/storage/scopes/new prices'], ['today', '/today'],
     ['queries', '/scratch'], ['query', '/scratch'], ['run', '/runs'], ['tasks', '/tasks'], ['task', '/tasks'], ['daily', '/daily'], ['new', '/designs/new'], ['new design', '/designs/new'],
     ['backup', '/storage/backups'], ['back', '/storage/backups'], ['vault', '/vault'], ['profile', '/vault'], ['g', '/graph'], ['7', '/schedule'], ['trash', '/storage/trash'],
     ['doctor', '/storage/doctor'], ['save', '/queries'], ['design', '/designs'], ['tenant', '/tenants'],
     ['storage.create', '/commands/storage.create'], ['age.cre', '/commands/storage.create'], ['docs.new', '/commands/docs.new'], ['work.create', '/commands/work.create'],
     ['> trash', '/commands/storage.trash'], ['link', '/commands/artifacts.link'], ['archive', '/commands/docs.archive'], ['add', '/commands/docs.add'],
-    ['create', '/commands/storage.create'], ['files', '/commands/storage.create'], ['boreal', '/l/borealis/runs'], ['zzz', '/tasks'],
+    ['create', '/commands/storage.create'], ['files', '/commands/storage.create'], ['boreal', '/l/borealis/today'], ['zzz', '/tasks'],
   ])('for “%s”', async (typed, there) => {
     const page = await open('/l/acme/tasks', { ...ANSWERS, [`${LEVEL}/commands`]: { operations }, [`${LEVEL}/search`]: called })
     await page.press('Ctrl+K')

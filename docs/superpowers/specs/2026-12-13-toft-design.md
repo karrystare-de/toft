@@ -1874,8 +1874,9 @@ after it.
   `runs.preset_save`, `runs.preset_run`, `runs.presets` and `runs.preset_show`; and for modules,
   hidden, `runs.touching` (the last runs that changed one of each group of artifacts) and
   `runs.named` (what some runs were) *(ticket 64)*, and `runs.ended` (those that ended well since a
-  moment, for what an undo would go back past) *(ticket 118)* and `runs.log_find` (the next line of
-  a log that has some words) *(ticket 127)*. `runs.show` says of a run that goes on how long it
+  moment, for what an undo would go back past) *(ticket 118)*, `runs.failures` (those that need a
+  look since a moment, for Today) *(ticket 60)* and `runs.log_find` (the next line of a log that
+  has some words) *(ticket 127)*. `runs.show` says of a run that goes on how long it
   usually takes: the middle of the last ten of its operation about the same thing, from the third on,
   and nothing when more than a third of them took under half or over twice that *(call, ticket 118)*.
   `runs.list --where KEY=VALUE` filters on a key run history keeps, compared as text; `true` or
@@ -9885,8 +9886,68 @@ starts that time again *(owner, ticket 56)*.
   made when there is none. A log whose Log section was renamed or taken out gets a new one at its end.
   Whoever types in the log meanwhile goes on, as with carried lines, and Undo takes out that line
   alone, or says that it was changed since. Two lines of one minute stand in the order they came.
-- **Today:** today's schedule, tasks due or carried over, today's daily log, running jobs and
-  recent failures.
+- **Today:** today's schedule *(ticket 65)*, tasks due or carried over, today's daily log, running
+  jobs and recent failures. Beside them stand what waits in the Inbox, the pipelines whose inputs are
+  newer, and the last backup once it is over seven days old. `toft today` prints the same. Settled
+  when Today was built *(calls, ticket 60)*:
+  - **The day never looks clear when it isn't.** Each part is read by itself. One that is slow says that
+    it is asked for, and one that can't be read says why in its place; the other parts stand. "Nothing is
+    due" is said only when that was the answer, and all of it: of a part of which something could not be
+    read, such as Personal's tasks, the page and the terminal say that there may be more, and the command
+    ends with code 5. What a part said before a failure stays, with the time it
+    was so, and is in no count. So does what is older than two of its polls, as on a page that comes back
+    from the background, until the new answer is there; one that comes at once needs no such word. The
+    line under the title names the tasks, failures or jobs that are not known, or not all. A list that is
+    cut says how many there are and where the rest is.
+  - **`day` is a plugin of its own,** as what it shows is six other modules'. It asks them by child
+    dispatch and imports none. `day.show` reads and leaves no run; a terminal asks for all parts in
+    one call, the console for each by itself. A part of a plugin that is not there is named as that.
+  - **Today is this computer's day,** one for all parts, also when midnight falls into the call. A page
+    that is open at midnight asks every part again once one of them has the new day.
+  - **Looking makes nothing.** Today's log is made when its reader opens it, from its template and with
+    the offer of what was left. The text of the log is edited on its own page alone, so no text has two
+    editors; Today adds a line to it and ticks its plan.
+  - **A task that waits** stands here and in Next from the day it was given, as "Chase: the DBA team". It
+    is one to chase and never late, as somebody else has it; the line under the title counts both.
+    The card of what waits is sorted by that day.
+  - **A tick in the plan** marks the task that the line links to done, in one change with one Undo: both,
+    or neither. What the Undo needs is kept first: when it can't be, nothing is ticked. When the task
+    can't be closed and somebody wrote in the line meanwhile, the line stays ticked and that is told. It
+    closes no other task than the one that the page showed: the page sends the line as it was and the
+    task's id, and a line or a link that changed meanwhile ticks nothing and says so. A line that links to
+    two tasks, or to one of Personal's, is ticked alone, and says so. One whose task's state is not known
+    can't be ticked here. A line that is ticked already is taken back by its Undo, or in the log. Ticks
+    that are pressed one after the other are made so: none is dropped, and a row says that it is on its
+    way. After one, the next line has the focus, as the next task has it.
+  - **A title that several tasks have** *(decision, 2026-12-26)*. Everywhere else a link leads to the one
+    made first. A line of the plan is about what is to do, on Today and in `toft today`: the one that is
+    open; when several are, the line is ticked alone and says how many are called so; when none is, the
+    one that was done last. But one that was done on the log's day is what the line was about once the
+    line is ticked, or when what is left is for a later day. What the line shows, where its link leads
+    and what a tick closes are always the same task.
+  - **A task that repeats** goes to its next day, as anywhere, and its line in the plan stays ticked and
+    shows as done. The line of the next day is about the next one.
+  - **Failures** are those of the last three days, always: also one that was run again well since, which
+    says so. After a longer time away they go back to the visit before it, and the card says of which day that
+    was. Those older ones stay until "Seen", which means the ones that stood there as it was pressed. When
+    there are none, the next visit ends the time away. A visit is the
+    page being opened, come back to or used: never a page that was left open, a poll or `toft today`.
+    When that was and what was seen is in the level's `day` catalog, in no run, and goes with a backup;
+    a level that lost it shows too much, never too little. Those from a time away show beside the last 50,
+    however many are newer: nobody could say "Seen" to them else. What Today itself refused, such as a tick of
+    a line that changed, was told as it was pressed, so it is none.
+  - **A task about a pipeline or a preset** shows how that ran last, and Run opens its form. When the run
+    ended well, its notice asks whether the task is done, also after the page was left. Nothing is
+    ticked by that alone. It goes by what is then: a task that was closed meanwhile is not asked about,
+    the plan is read anew as the answer is yes, and when that is refused the notice says why and asks again.
+  - **One part waits for no other.** Each is answered beside the level's session, by a reader of its own
+    (8 ms more), so a catalog that is locked is waited for by the parts that read it alone. What could not
+    be read, or not all of it, is asked for again after 15 seconds.
+  - **How often it asks:** running jobs every 10 seconds, and every 5 while one runs; tasks, log and
+    failures every 30; the Inbox every minute; the pipelines every 5 and the backup every 10 minutes, so
+    those two may be that old. Nothing is asked while nobody looks at the page.
+  - **The console opens on Today.** An address that is typed, a reload and Back stay as they are. Global
+    has how many of each every level has, its own tasks alone, and none of their text.
 - **Weekly review:** what got done, what is still open, what was written and what failed.
   It can be marked finished only once every open item is planned or dropped *(owner)*.
 
