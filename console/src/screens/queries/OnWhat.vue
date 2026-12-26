@@ -8,4 +8,4 @@ const props = defineProps<{ lakes: boolean; environment: string | null; producti
 const said = computed(() => (props.lakes ? 'lake tables' : props.environment ? visible(props.environment) : 'no environment'))
 </script>
 
-<template><span class="pill on-what" :class="{ 'is-prod': production, 'is-quiet': lakes || !environment }">{{ said }}</span></template>
+<template><span class="pill on-what" :class="{ 'is-prod': production, 'is-other': environment && !production }">{{ said }}</span></template>

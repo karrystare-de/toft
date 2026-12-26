@@ -2,12 +2,13 @@
 // to production and when it ends, the draft, the values, and the texts that ran last.
 import { EditorView } from '@codemirror/view'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { hide, notice } from '../src/notices'
+import { changed, notice } from '../src/notices'
 import { forgetGiven } from '../src/screens/queries/given'
 import { forgetKeepers } from '../src/screens/queries/keeper'
 import type { LastText, Remembered, Typed } from '../src/screens/queries/shapes'
+import { inPage } from '../src/undos'
 import { REAL } from './answers'
-import { type Answers, type Asked, close, focused, later, level, open, refused, settled, type ShownPage, START, undoneBy } from './page'
+import { type Answers, type Asked, close, later, level, open, refused, settled, type ShownPage, START, undoneBy } from './page'
 
 afterEach(() => {
   forgetKeepers()
@@ -169,6 +170,13 @@ describe('a run', () => {
     await write(page, ' \n ')
     await run(page)
     expect(runs(page)).toEqual([])
+  })
+  it('Ctrl+S is never the browser’s own, also while there is nothing to save', async () => {
+    await show()
+    const event = new KeyboardEvent('keydown', { key: 's', code: 'KeyS', ctrlKey: true, bubbles: true, cancelable: true })
+    document.body.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+    expect(document.querySelectorAll('dialog')).toHaveLength(0)
   })
   it('a statement that changes data is refused before anything is asked, on production too, and the cursor stands behind its word', async () => {
     for (const profile of ['erp', 'erp-prod']) {
@@ -405,6 +413,15 @@ describe('production', () => {
     expect(page.of('/cursors/C/end', 'POST')).toHaveLength(1)
     expect(page.the('.notice', 'You left').textContent).toContain(words)
   })
+  it('and says so beside what can still be taken back', async () => {
+    const page = await show(onProd())
+    await run(page)
+    await yes(page)
+    changed('Saved x as rev 1', inPage('acme', async () => undefined))
+    await page.click(page.the('.tabs a', 'Saved queries'))
+    expect(page.the('.notice', 'Saved x as rev 1').textContent).toContain('You left the Scratch page: its cursor was closed, and erp-prod asks again.')
+    expect(page.the('.notice button', 'Undo')).toBeTruthy()
+  })
   it('a tab that is closed ends them too, and shows closed when it comes back', async () => {
     const page = await show(onProd())
     await run(page)
@@ -605,4 +622,3 @@ describe('the last texts that ran', () => {
     expect(page.of('/scratch/ran').length).toBeGreaterThan(before)
   })
 })
-void [focused, hide]

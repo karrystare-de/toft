@@ -141,14 +141,18 @@ const { shown, start, next, end, whole } = useRows(() => level, () => { cursorWa
 const yeses = useYeses(level, (name, itsTime) => tell(
   itsTime ? `30 minutes have passed: the next run on ${visible(name)} asks again` : `${visible(name)} was changed, or the console started anew: the next run on it asks again`,
 ), (open) => {
-  // what the notice before it says, and its Undo, is worth more
-  if ((!open.length && !cursorWas) || notice.value?.undo || notice.value?.failed) return
-  const said = (page: string, asks: string) => `You left ${page}: ${[cursorWas && 'its cursor was closed', open.length && asks].filter(Boolean).join(', and ')}.`
-  const names = open.map(visible).join(' and ')
-  show({
-    text: said('the Scratch page', `${names} ask${open.length > 1 ? '' : 's'} again`),
-    on: (at) => ({ text: at === level ? said('the Scratch page', `${names} ask${open.length > 1 ? '' : 's'} again`) : said(`the Scratch page of ${levelName}`, 'production asks again there') }),
-  })
+  const was = notice.value?.undo || notice.value?.failed ? notice.value : null
+  if (!open.length && (!cursorWas || was)) return // what the notice before it says is worth more
+  const both = (page: string, asks: string) => `You left ${page}: ${[cursorWas && 'its cursor was closed', open.length && asks].filter(Boolean).join(', and ')}.`
+  // the names of a level are said in that level alone
+  const said = (at: string | null) => (at === level
+    ? both('the Scratch page', `${open.map(visible).join(' and ')} ask${open.length > 1 ? '' : 's'} again`)
+    : both(`the Scratch page of ${levelName}`, 'production asks again there'))
+  if (!was) return show({ text: said(level), on: (at) => ({ text: said(at) }) })
+  show({ ...was, on(at) { // with its Undo
+    const words = was.on?.(at) ?? was
+    return { ...words, hint: [words.hint, said(at)].filter(Boolean).join(' ') }
+  } })
 })
 const openUntil = computed(() => (profile.value?.production ? yeses.until(on.value) : null))
 async function askAgain(): Promise<void> {
@@ -386,7 +390,7 @@ onBeforeUnmount(() => {
     <p v-else-if="!unasked" class="muted">Asking what there is to run on…</p>
     <ErrorBox v-if="failed" :issue="failed" />
     <template v-if="rows && running">
-      <p class="scratch-ran" :title="visible(running.sql.slice(0, 2000))"><b class="small">{{ running.title }} on {{ running.on === LAKES ? 'the lakes' : visible(running.on) }}</b> <OnWhat :lakes="running.on === LAKES" :environment="running.environment" :production="running.production" /> <span class="mono">{{ visible(running.sql.slice(0, 500).replace(/\s+/g, ' ').trim()) }}</span></p>
+      <p class="scratch-ran" :title="visible(running.sql.slice(0, 2000))"><b class="small">{{ running.title }} on {{ running.on === LAKES ? 'the lakes' : visible(running.on) }}</b> <OnWhat v-if="running.on !== LAKES" :lakes="false" :environment="running.environment" :production="running.production" /> <span class="mono">{{ visible(running.sql.slice(0, 500).replace(/\s+/g, ' ').trim()) }}</span></p>
       <ResultCard ref="results" :level="level" name="the Scratch page" :now="rows" :whole="whole" @next="next" @end="end()" />
       <div v-if="changesIt" class="row"><KeyButton act="openForm" @press="router.push(pageIn(level, 'commands', changesIt))">Open the form of {{ changesIt }}</KeyButton></div>
     </template>

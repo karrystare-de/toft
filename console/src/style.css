@@ -814,6 +814,7 @@ label.stack { gap: 4px; font-size: 12px; color: var(--ink-2); }
 .scratch-band.is-open { border-color: var(--bad); background: var(--bad); color: #fff; }
 .scratch-values { gap: 8px; padding-top: 10px; border-top: 1px solid var(--line-soft); }
 .scratch-ran { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.on-what.is-other { background: #e5f4ea; color: #1b6e3d; }
 .on-what.is-prod { background: var(--bad); color: #fff; }
 .last-texts { gap: 6px; }
 .ran-texts { min-width: 640px; table-layout: fixed; }
