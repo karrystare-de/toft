@@ -174,7 +174,7 @@ RUNS_MODULE = "runs"  # the module that makes a call again, as whoever asked for
 # toft's own commands beside the modules' command groups (`toft completion`, `toft doctor`), and
 # its short words for an operation (`toft use`): a module of one of these names would make every
 # command fail to parse
-CLI_COMMANDS = ("completion", "doctor", "console", "use", "capture", "log")
+CLI_COMMANDS = ("completion", "doctor", "console", "use", "today", "capture", "log")
 # the plain folder in a tenant's files that holds the runtimes and the package store, which
 # the runtimes module makes through storage: no scope, and no module's own scope either
 RUNTIMES_FOLDER = "runtimes"

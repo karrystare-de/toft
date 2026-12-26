@@ -1,0 +1,40 @@
+<script setup lang="ts" generic="N extends Name">
+// A part of the day in its card. It says that it is asked for until it answered, and why it can't be
+// said when it failed: only an answer is drawn, by the slot, so no card is empty by mistake. A list has
+// a name of its rows (`rows`), as every list has.
+import { computed, inject, useTemplateRef } from 'vue'
+import ErrorBox from '../../components/ErrorBox.vue'
+import WarningList from '../../components/WarningList.vue'
+import { startedAt, wholeMoment } from '../../time'
+import { DAY, type Part, WORDS } from './parts'
+import type { Name } from './shapes'
+
+const props = defineProps<{
+  part: Part<N>; title: string; count?: string; rows?: string
+}>()
+const day = inject(DAY)
+const box = useTemplateRef('box')
+defineExpose({ box })
+/** The part whose card says the same failure already. */
+const same = computed(() => (props.part.failure ? day?.saidBy(props.part.name) ?? null : null))
+/** Whether what shows is from before now: it can't be asked, or it is of another day. */
+const old = computed(() => !!props.part.is && (!!props.part.failure || props.part.old || (!!day?.today.value && props.part.day !== day.today.value)))
+</script>
+
+<template>
+  <section ref="box" class="card day-card" :tabindex="rows ? -1 : undefined" :aria-label="title" :data-rows="rows">
+    <div class="row tight">
+      <h2 class="grow">{{ title }}</h2>
+      <span v-if="count && part.is" class="muted small">{{ count }}</span>
+      <slot name="head" />
+    </div>
+    <p v-if="same" class="muted small">{{ part.is ? 'Not asked again' : 'Not known' }}, for the same reason as the {{ WORDS[same] }}.</p>
+    <ErrorBox v-else-if="part.failure" :issue="part.failure" />
+    <WarningList :warnings="part.warnings" />
+    <p v-if="old" class="day-old small" :title="wholeMoment(part.at)">As it was at {{ startedAt(part.at) }}.</p>
+    <p v-if="part.is && !part.whole" class="day-old small">Not all of it could be read: there may be more.</p>
+    <slot v-if="part.is" />
+    <p v-else-if="part.notHere" class="muted small">This toft has nothing that knows of it.</p>
+    <p v-else-if="!part.failure" class="muted small">Asking for the {{ WORDS[part.name] }}…</p>
+  </section>
+</template>

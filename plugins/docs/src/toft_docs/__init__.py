@@ -8,6 +8,7 @@ from toft_docs.carrying import HANDLERS as CARRYING
 from toft_docs.catalog import DocsCatalog
 from toft_docs.configs import DocsConfig
 from toft_docs.daily import HANDLERS as DAILY
+from toft_docs.day_lines import HANDLERS as DAY_LINES
 from toft_docs.design_list import DesignList
 from toft_docs.designs import HANDLERS as DESIGNS
 from toft_docs.doctor import Doctor
@@ -47,6 +48,7 @@ MODULE = ModuleSpec(
         *DAILY,
         *CARRYING,
         *ENTRIES,
+        *DAY_LINES,
         *LIBRARY_ADDING,
         *LIBRARY,
         *LIBRARY_PLAN,

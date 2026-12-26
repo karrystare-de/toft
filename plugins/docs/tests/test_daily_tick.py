@@ -1,0 +1,182 @@
+"""Ticking a line of a daily log from outside its editor (`docs.daily_tick`): that line and no
+other, with an undo, and nobody's text is lost by it."""
+
+from __future__ import annotations
+
+from datetime import time
+
+import pytest
+
+from .conftest import FRIDAY, MONDAY, daily, new, ok, refused, rows, show
+from .test_daily_lines import lines, said, save
+
+PLAN = "## Plan\n\n- [ ] Ask Bo\n  - [ ] and Anna\n- [ ] Ask Bo\n- [ ] Load\n\n## Log\n"
+
+
+def text_of(s) -> str:
+    return show(s, daily(s)["id"])["text"]
+
+
+def tick(s, line: int, **params):
+    return ok(s.dispatch("docs.daily_tick", line=line, **params))
+
+
+def key(s, line: int) -> str:
+    return next(one["key"] for one in lines(s)["plan"] if one["line"] == line)
+
+
+def test_that_line_is_ticked_and_nothing_else_changes(s, on):
+    id_ = save(s, PLAN)
+    done = tick(s, 5, key=key(s, 5))
+    assert text_of(s) == PLAN.replace("- [ ] Ask Bo\n- [ ] Load", "- [x] Ask Bo\n- [ ] Load")
+    assert (done["id"], done["line"], done["already"], done["day"]) == (id_, 5, False, "2026-12-14")
+    assert done["undo"] and done["edit"] == lines(s)["edit"]
+
+
+def test_undo_takes_off_that_tick(s, on):
+    save(s, PLAN)
+    one, two = tick(s, 3), tick(s, 6)
+    undone = ok(s.dispatch("docs.undo", run_id=one["undo"]))
+    assert undone["undone"] == "docs.daily_tick"
+    assert text_of(s) == PLAN.replace("[ ] Load", "[x] Load")
+    refused(s.dispatch("docs.undo", run_id=one["undo"]), "CHANGE_NOT_FOUND")
+    (left,) = ok(s.dispatch("docs.undoable"))["changes"]
+    assert (left["run_id"], left["operation"]) == (two["undo"], "docs.daily_tick")
+    ok(s.dispatch("docs.undo", run_id=two["undo"]))
+    assert text_of(s) == PLAN
+
+
+def test_a_line_that_came_before_it_since_moves_it_and_no_more(s, on):
+    """The page listed it as the sixth."""
+    save(s, PLAN)
+    was = key(s, 6)
+    save(s, PLAN.replace("## Plan\n\n", "## Plan\n\n- [ ] New\n"))
+    done = tick(s, 6, key=was)
+    assert done["line"] == 7 and "- [x] Load" in text_of(s) and text_of(s).count("[x]") == 1
+
+
+@pytest.mark.parametrize("now", ["- [ ] Load the orders", "- Load", "", "- [ ] Load\n  - [ ] x"])
+def test_a_line_that_was_changed_since_it_was_listed_is_not_ticked(s, on, now):
+    save(s, PLAN)
+    was = key(s, 6)
+    save(s, PLAN.replace("- [ ] Load", now))
+    before = text_of(s)
+    refused(s.dispatch("docs.daily_tick", line=6, key=was), "LINE_CHANGED")
+    assert text_of(s) == before
+
+
+def test_of_two_that_say_the_same_only_the_one_that_stands_there_is_meant(s, on):
+    text = "## Plan\n\n- [ ] Ask Bo\n- [ ] Ask Bo\n"
+    save(s, text)
+    was = key(s, 4)
+    assert was == key(s, 3)
+    tick(s, 4, key=was)
+    assert text_of(s) == "## Plan\n\n- [ ] Ask Bo\n- [x] Ask Bo\n"
+    save(s, "## Plan\n\n- [ ] first\n\n- [ ] Ask Bo\n- [ ] Ask Bo\n")  # neither is the fourth now
+    refused(s.dispatch("docs.daily_tick", line=4, key=was), "LINE_CHANGED")
+
+
+def test_one_that_is_ticked_stays_so_and_makes_no_version(s, on):
+    save(s, PLAN)
+    tick(s, 6)
+    before = lines(s)["edit"]
+    again = tick(s, 6)
+    assert again["already"] is True and "undo" not in again and lines(s)["edit"] == before
+
+
+@pytest.mark.parametrize("line", [0, 1, 7, 99])
+def test_a_number_that_is_no_checklist_line_is_refused(s, on, line):
+    save(s, PLAN)
+    error = refused(s.dispatch("docs.daily_tick", line=line), "LINE_NOT_FOUND")
+    assert "toft today" in error.hint
+
+
+def test_without_a_log_there_is_nothing_to_tick(s, on):
+    refused(s.dispatch("docs.daily_tick", line=3), "DAILY_LOG_NOT_FOUND")
+    id_ = save(s, PLAN)
+    ok(s.dispatch("docs.delete", doc=id_))
+    refused(s.dispatch("docs.daily_tick", line=3), "DOCUMENT_TRASHED")
+
+
+def test_after_midnight_the_tick_goes_to_the_log_that_the_page_shows(s, on):
+    on(FRIDAY, time(23, 59))
+    id_ = save(s, PLAN)
+    was = key(s, 6)
+    on(MONDAY, time(0, 1))
+    other = save(s, PLAN)
+    done = tick(s, 6, key=was, day="2026-12-11")
+    assert done["id"] == id_ and "- [x] Load" in show(s, id_)["text"]
+    assert "[x]" not in show(s, other)["text"]
+
+
+def test_what_is_typed_in_an_open_editor_is_not_lost_and_gets_the_tick(s, on):
+    id_ = save(s, PLAN)
+    base = show(s, id_)["edit"]
+    done = tick(s, 6)
+    typed = PLAN.replace("## Log\n", "## Log\n\nTyped\n")
+    kept = ok(s.dispatch("docs.draft", id=id_, text=typed, base=base, writer="w", number=1))
+    assert kept["kept"] is True and "- [x] Load" in kept["text"]
+    assert text_of(s) == typed.replace("- [ ] Load", "- [x] Load")
+    ok(s.dispatch("docs.undo", run_id=done["undo"]))
+    assert text_of(s) == typed
+    last = typed.replace("Typed", "Typed more")
+    ok(s.dispatch("docs.draft", id=id_, text=last, base=base, writer="w", number=2))
+    assert text_of(s) == last
+
+
+def test_a_line_that_was_typed_over_meanwhile_is_left_as_it_was_typed(s, on):
+    id_ = save(s, PLAN)
+    base = show(s, id_)["edit"]
+    tick(s, 6)
+    typed = PLAN.replace("- [ ] Load", "- [ ] Load the orders")
+    ok(s.dispatch("docs.draft", id=id_, text=typed, base=base, writer="w", number=1))
+    assert text_of(s) == typed
+
+
+def test_it_can_t_be_undone_once_the_line_was_changed(s, on):
+    save(s, PLAN)
+    done = tick(s, 6)
+    for now in ("- [x] Load the orders", "- [ ] Load"):
+        save(s, PLAN.replace("- [ ] Load", now))
+        refused(s.dispatch("docs.undo", run_id=done["undo"]), "CHANGED_SINCE")
+
+
+def test_a_rename_since_is_no_change_of_the_line(s, on):
+    id_ = new(s, "Slot plan")
+    save(s, "## Plan\n\n- [ ] Read [[Slot plan]]\n")
+    done = tick(s, 3)
+    ok(s.dispatch("docs.rename", doc=id_, to="Slots"))
+    assert "- [x] Read [[Slots]]" in text_of(s)
+    ok(s.dispatch("docs.undo", run_id=done["undo"]))
+    assert "- [ ] Read [[Slots]]" in text_of(s)
+
+
+def test_the_last_log_s_offer_goes_on_beside_it(s, on):
+    on(FRIDAY)
+    save(s, "## Plan\n\n- [ ] Ask Bo\n")
+    on(MONDAY)
+    daily(s)
+    carried = ok(s.dispatch("docs.daily_carry"))
+    line = next(one["line"] for one in lines(s)["plan"])
+    tick(s, line)
+    refused(s.dispatch("docs.undo", run_id=carried["undo"]), "CHANGED_SINCE")
+    assert [said(one) for one in lines(s)["plan"]] == ["Ask Bo"]
+
+
+def test_a_line_carried_twice_is_not_put_in_again_for_a_tick(s, on):
+    """What came into a text after it was offered is looked for there: a tick is no line."""
+    on(FRIDAY)
+    save(s, "## Plan\n\n- [ ] Ask Bo\n- [ ] Ask Anna\n")
+    on(MONDAY)
+    save(s, "## Plan\n\n- [ ] Load\n")
+    offer = ok(s.dispatch("docs.daily_days"))["offer"]
+    tick(s, 3)
+    ok(s.dispatch("docs.daily_carry", lines=[3], of=offer["of"]))
+    assert text_of(s) == "## Plan\n\n- [x] Load\n- [ ] Ask Bo\n"
+
+
+def test_no_run_says_what_the_line_says(s, on):
+    save(s, "## Plan\n\n- [ ] Bo has the flu\n")
+    tick(s, 3)
+    kept = str(rows("SELECT * FROM runs WHERE operation = 'docs.daily_tick'", module="runs"))
+    assert "docs.daily_tick" in kept and "flu" not in kept

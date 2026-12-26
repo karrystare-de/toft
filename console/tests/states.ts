@@ -11,8 +11,8 @@ import { forgetGiven } from '../src/screens/queries/given'
 import { forgetKeepers } from '../src/screens/queries/keeper'
 import { beside } from '../src/tabs'
 import { inPage } from '../src/undos'
-import { FILES_IT, SAMPLES } from './addresses'
-import { artifactOf, formOf, initiativeOf, REAL } from './answers'
+import { A_DAY, FILES_IT, SAMPLES } from './addresses'
+import { artifactOf, DAYS, formOf, initiativeOf, madeOf, REAL } from './answers'
 import { Calls } from './calling'
 import { type Answers, type Asked, carrying, close, hand, later, level, refused, settled, type ShownPage, START, undoneBy } from './page'
 
@@ -54,6 +54,12 @@ const click = (page: ShownPage, name: string) => page.click(page.button(name))
 const CAPTURE: Answers = {
   [`POST ${AT}/inbox/line`]: { title: 'Call Anna fri', read: [], left: [{ what: 'day', words: 'fri', value: '2026-12-25' }], read_on: '2026-12-22' },
   [`POST ${AT}/inbox/capture`]: () => ({ ...REAL.inbox.made.note, ...undoneBy() }), [`POST ${AT}/inbox/file`]: () => ({ ...REAL.inbox.made.file, ...undoneBy() }),
+}
+/** A day whose first task is about a preset; it is run, and ends well. */
+const RUNS_ONE: Answers = {
+  ...A_DAY, [`${AT}/today/tasks`]: { ...DAYS.whole.tasks, tasks: { ...DAYS.whole.tasks.tasks, due: DAYS.whole.tasks.tasks.due.slice(3) } },
+  [`${AT}/presets/scopes/run`]: madeOf('whole'), [`POST ${AT}/presets/scopes/run`]: { started: 'C1', asks: [], problems: [] },
+  [`${AT}/started/C1`]: { operation: 'storage.list', run_id: 'RUN9', progress: null, can_cancel: false, warnings: [], ended: true, status: 'success', report: {}, errors: [] },
 }
 const { documents: DOCS, designs: DESIGNS, queries: QUERIES, promote: PROMOTE } = REAL
 const DOC = `${AT}/documents/${DOCS.document.id}`
@@ -265,6 +271,14 @@ export const FURTHER: State[] = [
   { name: 'a copy of Personal’s to take', address: '/l/acme/presets/personal%3Afetch-rates', answers: { [`${AT}/presets/personal%3Afetch-rates`]: { ...REAL.preset, id: REAL.use.look.from, name: 'personal:fetch-rates' }, [`POST ${AT}/use/look`]: REAL.use.look }, go: (page) => page.press('Alt+N') },
   { name: 'a search that found some of a kind', address: '/l/acme/search?type=document', typed: { text: 'sales' }, answers: { [`${AT}/commands`]: { operations: REAL.operations }, [`${AT}/search`]: { ...REAL.search, artifacts: REAL.search.artifacts.map((hit, at) => ({ ...hit, kind: at ? 'runbook' : 'design' })) } }, go: () => undefined },
   { name: 'Ctrl+K', address: '/l/acme/runs', answers: { [`${AT}/commands`]: { operations: REAL.operations }, [`${AT}/views`]: REAL.views }, go: async (page) => { await page.press('Ctrl+K'); await page.fill('Search and commands', 'sto'); await later(300) } },
+  { name: 'a day with no log and nothing due', address: '/l/acme/today', answers: { ...Object.fromEntries(Object.entries(DAYS.empty).map(([part, answer]) => [`${AT}/today/${part}`, answer])), [`POST ${AT}/daily/start`]: () => ({ ...REAL.daily.started, ...undoneBy() }) }, go: () => undefined },
+  { name: 'a day that can’t be read', address: '/l/acme/today', answers: Object.fromEntries(Object.keys(DAYS.empty).map((part) => [`${AT}/today/${part}`, refused(503, 'LEVEL_UNREADABLE', 'its catalog can’t be read', 'Try again.')])), go: () => undefined },
+  { name: 'the day of an archived tenant', address: '/l/acme/today', answers: { ...A_DAY, '/api/start': { ...START, levels: START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived', archived_at: '2026-12-01T00:00:00+00:00' } : one)) } }, go: () => undefined },
+  { name: 'a task of today that has the focus', address: '/l/acme/today', answers: A_DAY, go: (page) => page.press('Alt+F') },
+  { name: 'a job of today that has the focus', address: '/l/acme/today', answers: A_DAY, go: (page) => { page.all('[data-rows=running] a')[0]?.focus() } },
+  { name: 'a job of today that is to be cancelled', address: '/l/acme/today', answers: A_DAY, go: (page) => click(page, 'Cancel…') },
+  { name: 'a preset that a task of today is about', address: '/l/acme/today', answers: RUNS_ONE, go: (page) => click(page, 'Run…: preset scopes') },
+  { name: 'a task to mark done after its run', address: '/l/acme/today', answers: RUNS_ONE, go: async (page) => { await click(page, 'Run…: preset scopes'); await later(500); await page.click(page.the('.form-box button', 'Run')); await later(1000) } },
   { name: 'quick capture', address: '/l/acme/runs', answers: CAPTURE, go: async (page) => { await page.press('Ctrl+Shift+Space'); await page.fill('What to capture', 'Call Anna fri'); await later(200) } },
   { name: 'a capture that was refused, beside another text', address: '/l/acme/runs', answers: { ...CAPTURE, [`POST ${AT}/inbox/capture`]: async () => { await later(600); return refused(409, 'SECRET_IN_TEXT', 'the title holds a password', 'Leave it out.') } }, go: async (page) => {
     await page.press('Ctrl+Shift+Space')

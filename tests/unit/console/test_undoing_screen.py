@@ -18,7 +18,8 @@ from .test_storage_screen import make
 ACME = "/api/levels/acme/"
 RUN, OTHER, UNDO = (f"01JF3ZK8Q2N4V6W8Y0A2C4E6G{n}" for n in (9, 1, "B"))
 NOW = "2026-12-22T14:00:00.000+00:00"
-NO_CHANGE = {f"{module}.undoable": {"changes": []} for module in ("artifacts", "docs", "inbox")}
+KEEPERS = ("artifacts", "day", "docs", "inbox")
+NO_CHANGE = {f"{module}.undoable": {"changes": []} for module in KEEPERS}
 
 
 def ok(reply) -> dict[str, Any]:
