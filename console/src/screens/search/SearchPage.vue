@@ -30,7 +30,7 @@ import type { Hits } from '../artifacts/shapes'
 import TagChips from '../artifacts/TagChips.vue'
 import { useTags } from '../artifacts/tags'
 import { useWords } from '../artifacts/words'
-import { besides, type DeepHit, FROM, howFar, inWords, isOnlyName, keyOf, lineOf, placeOfHit, SOURCES, useClosest, useDeeper, useStanding } from './deeper'
+import { besidesOf, type DeepHit, FROM, headOf, howFar, inWords, isOnlyName, keyOf, lineOf, placeOfHit, useClosest, useDeeper, useStanding } from './deeper'
 import { askOperations, lookedFor, matching, onlyOperations, type Operation } from './operations'
 
 const props = defineProps<{ level: string }>()
@@ -111,10 +111,10 @@ const rowsOf = (hits: readonly DeepHit[]) => (filters.value.sort === 'newest'
   return { hit, key: keyOf(hit), to: placeOfHit(props.level, hit), far: howFar(hit), under: isOnlyName(hit.name, line) ? [] : line }
 })
 const sections = computed(() => [
-  { from: 'names', name: 'Results', besides: '', rows: rowsOf(found.value.artifacts) },
-  ...standing.value.map(({ from, hits }) => ({
-    from, name: SOURCES[from].name, besides: from === 'columns' ? besides(deeper.told.columns.value) : '',
-    rows: rowsOf(besideNamed(hits, found.value.artifacts)),
+  { key: 'names', from: 'names', name: 'Results', besides: '', rows: rowsOf(found.value.artifacts) },
+  ...standing.value.map((one, place) => ({
+    key: `${one.from} ${place}`, from: one.from, name: headOf(one), besides: besidesOf(one, deeper.told.columns.value),
+    rows: rowsOf(besideNamed(one.hits, found.value.artifacts)),
   })).filter(({ rows }) => rows.length),
 ])
 const shown = computed(() => sections.value.reduce((sum, { rows }) => sum + rows.length, 0))
@@ -198,7 +198,7 @@ const said = computed(() => {
         <template v-else-if="looked">
           <WarningList :warnings="deeper.failures.value" />
           <p v-if="filters.kind || filters.stage" class="muted small">A query, a task and a table have no kind and no stage: none of them shows while one is picked.</p>
-          <template v-for="section in sections" :key="section.from">
+          <template v-for="section in sections" :key="section.key">
             <div class="row">
               <h2 class="grow">{{ section.name }}<span v-if="section.besides" class="muted small"> {{ section.besides }}</span></h2>
               <ChoiceRow v-if="section.from === 'names'" v-model="sort" name="Sort" act="sort" :choices="SORTS" chips />

@@ -27,7 +27,7 @@ import { isToldBy, openIn, opensInPersonal } from '../screens/artifacts/address'
 import type { Hits, Saved } from '../screens/artifacts/shapes'
 import { tellVisit } from '../screens/artifacts/visit'
 import { placeOfView } from '../screens/artifacts/views'
-import { besides, FROM, howFar, inWords, isOnlyName, keyOf, lineOf, placeOfHit, SOURCES, toldOf, useClosest, useDeeper, useStanding } from '../screens/search/deeper'
+import { besidesOf, FROM, headOf, howFar, inWords, isOnlyName, keyOf, lineOf, placeOfHit, toldOf, useClosest, useDeeper, useStanding } from '../screens/search/deeper'
 import { askOperations, lookedFor, matching, onlyOperations, type Operation } from '../screens/search/operations'
 
 const props = defineProps<{ level: string | null }>()
@@ -165,13 +165,13 @@ const stillIn = computed(() => (!seeking.value || waiting.value || (!isLate.valu
 /** What is said elsewhere, but for what was found by its name: that is one line. */
 function deepGroups(level: string): Group[] {
   const named = new Set(found.value.hits.map(({ id }) => id))
-  return standing.value.map(({ from, hits }) => ({
-    name: SOURCES[from].name, besides: from === 'columns' ? besides(deeper.told.columns.value) : '',
-    picks: hits.filter(({ id }) => id === null || !named.has(id)).slice(0, FEW).map((hit) => {
+  return standing.value.map((one) => ({
+    name: headOf(one), besides: besidesOf(one, deeper.told.columns.value),
+    picks: one.hits.filter(({ id }) => id === null || !named.has(id)).slice(0, FEW).map((hit) => {
       const line = lineOf(hit, words.value)
       return {
-        key: `${from} ${keyOf(hit)}`, label: marked(hit.name, words.value), under: isOnlyName(hit.name, line) ? undefined : line,
-        hint: [HINTS[from], howFar(hit)].filter(Boolean).join(' · '), to: placeOfHit(level, hit), used: toldOf(level, hit),
+        key: `${one.from} ${keyOf(hit)}`, label: marked(hit.name, words.value), under: isOnlyName(hit.name, line) ? undefined : line,
+        hint: [HINTS[one.from], howFar(hit)].filter(Boolean).join(' · '), to: placeOfHit(level, hit), used: toldOf(level, hit),
       }
     }),
   }))
@@ -332,7 +332,7 @@ const said = computed(() => {
         <p v-if="isNothing && !failure" class="palette-none">
           Nothing {{ warnings.length ? 'that could be looked into ' : '' }}matches “{{ visible(looked) }}”. Try part of a name, a tag, a word of a document or of a query’s SQL, or an operation such as artifacts.link.
         </p>
-        <div v-for="(group, place) in groups" :key="group.name" role="group" :aria-labelledby="`${id}-group-${place}`">
+        <div v-for="(group, place) in groups" :key="`${group.name} ${place}`" role="group" :aria-labelledby="`${id}-group-${place}`">
           <div :id="`${id}-group-${place}`" class="palette-group">{{ group.name }}<span v-if="group.old && group.picks.length">: looking…</span><span v-if="group.besides" class="palette-as-of">{{ group.besides }}</span></div>
           <div
             v-for="pick in group.picks" :id="optionId(pick)" :key="pick.key" class="palette-pick" :class="{ 'is-old': group.old || pick.why }" role="option"

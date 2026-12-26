@@ -30,8 +30,11 @@ export interface DeepHit extends Omit<Hit, 'id' | 'updated_at'> {
   columns?: { name: string; type: string }[]
   more_columns?: number
 }
-/** Of the tables, `left` are still to be looked into, `lost` can't be, and what is known is as of `at`. */
-export interface Deep { artifacts: DeepHit[]; more: boolean; left?: number; lost?: number; at?: string | null }
+/** Of the tables, `left` are still to be looked into (null: how many is not known yet), `lost` can't be, and
+ * what is known is as of `at`. */
+export interface Deep { artifacts: DeepHit[]; more: boolean; left?: number | null; lost?: number; at?: string | null }
+/** Whether the server has said all of it: only it knows, as another page may be the one that looks. */
+const isAll = ({ left }: Deep): boolean => left === 0 || left === undefined
 
 /** What one of them said, `of` which question; '' for none. `warnings`: what it is without. */
 export interface Told extends Deep { of: string; failure: Failure | null; warnings: Issue[] }
@@ -40,12 +43,11 @@ export const NOTHING: Told = { artifacts: [], more: false, of: '', failure: null
 export type Question = Query & { text: string; limit: number }
 
 export const keyOf = ({ id, type, name }: Pick<DeepHit, 'id' | 'type' | 'name'>): string => id ?? `${type} ${name}`
-/** What is known now, with the lines that were there where they are: more tables only come under them. */
-function grown(before: readonly DeepHit[], now: readonly DeepHit[]): DeepHit[] {
-  const all = new Map(now.map((hit) => [keyOf(hit), hit]))
-  const kept = before.flatMap((hit) => all.get(keyOf(hit)) ?? [])
-  const has = new Set(kept.map(keyOf))
-  return [...kept, ...now.filter((hit) => !has.has(keyOf(hit)))]
+/** What is known now, with the lines that were there where they are: more tables only come under them, up
+ * to `most`, and a better one pushes none away. */
+function grown(before: readonly DeepHit[], now: readonly DeepHit[], most: number): DeepHit[] {
+  const has = new Set(before.map(keyOf))
+  return [...before, ...now.filter((hit) => !has.has(keyOf(hit)))].slice(0, most)
 }
 
 const REST = 100 // ms between two looks at tables, each of which takes the server up to 300
@@ -68,10 +70,8 @@ function useOne(from: From, level: () => string | null, asked: () => Question | 
       try {
         for (;;) {
           const { artifacts, ...more } = await get<Deep>(inLevel(level() ?? '', 'search', from), question, signal)
-          const before = last
-          last = { ...last, ...more, artifacts: grown(before.artifacts, artifacts), warnings: warningsOf(signal) }
-          // as long as each look gets further
-          if (!last.left || last.left === before.left || signal.aborted) return last
+          last = { ...last, ...more, artifacts: grown(last.artifacts, artifacts, Number(question.limit)), warnings: warningsOf(signal) }
+          if (isAll(last) || signal.aborted) return last
           told.value = last
           await rest(signal)
           if (signal.aborted) return last
@@ -99,7 +99,7 @@ export function useDeeper(level: () => string | null, asked: () => Question | nu
   }
   /** Whether it said something of what is asked now, and whether that is all. */
   const isThere = (from: From) => !!of.value && told[from].value.of === of.value
-  const isWhole = (from: From) => isThere(from) && !told[from].value.left
+  const isWhole = (from: From) => isThere(from) && isAll(told[from].value)
   /** What can't be looked into, or not whole, and why: the words that were typed are never in it. */
   const failures = computed<Issue[]>(() => FROM.flatMap((from) => {
     const { failure, warnings } = told[from].value
@@ -110,22 +110,29 @@ export function useDeeper(level: () => string | null, asked: () => Question | nu
 }
 export type Deeper = ReturnType<typeof useDeeper>
 
+/** Some lines of one of them; `isMore`: it has others further up. */
+export interface Standing { from: From; hits: DeepHit[]; isMore: boolean }
 /** The lines of the three as they stand under each other. All that is there within `grace` ms stands in one
- * order, whichever came first; what comes later stands under that. So none ever moves another. */
-export function useStanding({ of, told, isThere }: Deeper, grace: number) {
-  const standing = shallowRef<{ from: From; hits: DeepHit[] }[]>([])
+ * order, whichever came first; what comes later stands under that, also the rest of one that stands further
+ * up. So none ever moves another, and none is left out. */
+export function useStanding({ of, told, isThere, isWhole }: Deeper, grace: number) {
+  const standing = shallowRef<Standing[]>([])
   /** The three have had their time: what is not there now is slow. */
   const isLate = ref(false)
   let timer: number | undefined
   function take(): void {
-    const there = FROM.filter((from) => isThere(from) && (told[from].value.artifacts.length || !told[from].value.left))
+    const there = FROM.filter((from) => isWhole(from) || (isThere(from) && told[from].value.artifacts.length))
     if (!isLate.value && there.length < FROM.length) return
-    const last = standing.value.at(-1)?.from // which grows: nothing is under it yet
-    const hits = (from: From) => told[from].value.artifacts
-    standing.value = [
-      ...standing.value.map((one) => (one.from === last ? { from: last, hits: hits(last) } : one)),
-      ...there.filter((from) => hits(from).length && !standing.value.some((one) => one.from === from)).map((from) => ({ from, hits: hits(from) })),
-    ]
+    let now = standing.value
+    for (const from of there) {
+      const [has, isMore] = [new Set(now.flatMap((one) => (one.from === from ? one.hits.map(keyOf) : []))), now.some((one) => one.from === from)]
+      const hits = told[from].value.artifacts.filter((hit) => !has.has(keyOf(hit)))
+      const last = now.at(-1)
+      if (!hits.length) continue
+      // the last one grows: nothing is under it yet
+      now = last?.from === from ? [...now.slice(0, -1), { ...last, hits: [...last.hits, ...hits] }] : [...now, { from, hits, isMore }]
+    }
+    standing.value = now
   }
   watch(of, (now) => {
     clearTimeout(timer)
@@ -138,6 +145,11 @@ export function useStanding({ of, told, isThere }: Deeper, grace: number) {
   watch(FROM.map((from) => told[from]), take, { flush: 'sync' })
   onBeforeUnmount(() => clearTimeout(timer))
   return { standing, isLate }
+}
+/** What stands over some lines of one of them. */
+export function headOf({ from, isMore }: Standing): string {
+  const { name } = SOURCES[from]
+  return isMore ? `More ${name.charAt(0).toLowerCase()}${name.slice(1)}` : name
 }
 
 /** One or two that are called nearly as `asked` is, for when nothing is found; '' asks for none. That it
@@ -193,9 +205,12 @@ export function inWords(some: readonly From[]): string {
   const names = some.map((from) => SOURCES[from].what)
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names.join()
 }
-/** What is to be said of what one of them knows: how old it is, and what it is without. */
-export const besides = ({ left, lost, at }: Told): string => [
-  at ? `as of ${startedAt(at)}` : '',
-  left ? `${many(left, 'table')} still to look into` : '',
-  lost ? `${many(lost, 'table')} can’t be read` : '',
-].filter(Boolean).join(' · ')
+/** What is to be said beside its head of what is known of the `columns`: how old it is, and what it is without. */
+export function besidesOf({ from, isMore }: Standing, { left, lost, at }: Told): string {
+  if (from !== 'columns' || isMore) return ''
+  return [
+    at ? `as of ${startedAt(at)}` : '',
+    left ? `${many(left, 'table')} still to look into` : '',
+    lost ? `${many(lost, 'table')} can’t be read` : '',
+  ].filter(Boolean).join(' · ')
+}

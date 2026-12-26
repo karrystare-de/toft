@@ -230,6 +230,64 @@ describe('one that is slow', () => {
     await now('search/sql')
     expect(lines(page).map((line) => line.slice(0, 4))).toEqual(['a.la', 'a.fi', 'late'])
   })
+  /** The columns as the server tells of them, look by look: of each, the tables known by then and how many are left. */
+  const looks = (...told: [string[], number | null][]) => {
+    let at = 0
+    return ({ query: { text } }: Asked) => {
+      const [names, left] = told[text ? Math.min(at++, told.length - 1) : told.length - 1] ?? [[], 0]
+      return columns(text ? names.map((name) => table(name)) : [], { left, at: null })
+    }
+  }
+  it('is asked again until the server says that it is done, though another page is the one that looks', async () => {
+    const page = await box({ [`${LEVEL}/search/sql`]: found(), [`${LEVEL}/search/tasks`]: found(), [`${LEVEL}/search/columns`]: looks([[], null], [[], 5], [[], 5], [[], 5], [['a.first'], 2], [['a.first', 'a.last'], 0]) })
+    await look(page, 'orders', 500)
+    expect(page.the('.palette', '').textContent).toContain('Still looking in the tables’ columns')
+    expect(page.the('.palette', '').textContent).not.toMatch(/Nothing matches|Called nearly so/)
+    await page.press('Enter') // which waits for the first that comes
+    await later(1200)
+    expect(at()).toBe('/l/acme/lakes/a.first')
+    close()
+    const again = await box({ [`${LEVEL}/search/columns`]: looks([[], null], [[], 5], [[], 5], [[], 5], [['a.first'], 2], [['a.first', 'a.last'], 0]) })
+    await look(again, 'orders', 2000)
+    expect(lines(again).map((line) => line.slice(0, 6))).toEqual(['late r', 'Call t', 'a.firs', 'a.last'])
+    expect(again.the('.palette', '').textContent).not.toContain('Still looking')
+  })
+  it('says that nothing matches once every table was looked into, and not before they are listed', async () => {
+    const none = { [`${LEVEL}/search`]: found(), [`${LEVEL}/search/sql`]: found(), [`${LEVEL}/search/tasks`]: found() }
+    const all = () => looks(...Array.from({ length: 8 }, (): [string[], null] => [[], null]), [[], 0])
+    for (const isBox of [true, false]) {
+      const answers = { ...none, [`${LEVEL}/search/columns`]: all() }
+      const page = isBox ? await box(answers) : await open('/l/acme/search', { ...ANSWERS, ...answers }, { text: 'zzz' })
+      const where = isBox ? '.palette' : 'main'
+      if (isBox) await page.fill('Search and commands', 'zzz')
+      await later(500)
+      expect(page.the(where, '').textContent).toMatch(/[Ss]till looking in the tables’ columns/)
+      expect(page.the(where, '').textContent).not.toContain('Nothing')
+      await later(1500)
+      expect(page.the(where, '').textContent).toMatch(/Nothing (matches|at acme contains)/)
+      close()
+    }
+  })
+  it('that knew a part of the tables shows the rest under what came meanwhile, and moves no line', async () => {
+    const told: Parameters<typeof looks> = [...[9, 8, 7, 6, 5, 4].map((left): [string[], number] => [['a.1', 'a.2'], left]), [['a.0', 'a.1', 'a.3'], 3], [['a.0', 'a.1', 'a.3', 'a.4'], 0]]
+    for (const isBox of [true, false]) {
+      const { answers: slow, now } = held('search/tasks')
+      const answers = { ...slow, [`${LEVEL}/search/sql`]: found(), [`${LEVEL}/search/columns`]: looks(...told) }
+      const page = isBox ? await box(answers) : await open('/l/acme/search', { ...ANSWERS, ...answers }, { text: 'orders' })
+      const names = () => said(page.all(isBox ? '.palette-list [role=option]' : 'main .result')).map((line) => /^a\.\d|^Call/.exec(line)?.[0]).filter(Boolean)
+      if (isBox) await page.fill('Search and commands', 'orders')
+      for (let i = 0; i < 40 && names().length < 2; i += 1) await later(20)
+      expect(names()).toEqual(['a.1', 'a.2'])
+      await now('search/tasks')
+      expect(names()).toEqual(['a.1', 'a.2', 'Call'])
+      await later(1500)
+      // four of a kind in the box: a better one that comes later pushes none away
+      expect(names()).toEqual(['a.1', 'a.2', 'Call', ...(isBox ? ['a.0', 'a.3'] : ['a.0', 'a.3', 'a.4'])])
+      const heads = said(isBox ? page.all('.palette-group') : page.all('main h2'))
+      expect(heads.filter((head) => /such a column/.test(head))).toEqual([expect.stringMatching(/^Tables with/), expect.stringMatching(/^More tables with/)])
+      close()
+    }
+  })
   it('says what it does while nothing else is there, and Enter then opens the first that comes', async () => {
     const { answers, now } = held('search/sql', 'search/tasks', 'search/columns')
     const page = await box(answers)
