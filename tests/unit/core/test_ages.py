@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from toft.core import ages
 from toft.core.ages import parse_age, parse_moment, stamp
 from toft.core.errors import ErrorCategory, HandlerError
 
@@ -79,3 +80,16 @@ def test_a_stamp_is_utc_to_the_millisecond_so_stamps_compare_as_text():
     assert stamp(east.astimezone()) == "2026-12-01T11:30:00.123+00:00"
     times = [datetime(2026, 1, d, tzinfo=UTC) for d in (9, 10, 1)]
     assert sorted(stamp(t) for t in times) == [stamp(t) for t in sorted(times)]
+
+
+def test_a_unix_names_its_zone_by_a_variable_or_by_its_link(monkeypatch, tmp_path):
+    monkeypatch.setenv("TZ", ":Asia/Tokyo")
+    file = tmp_path / "usr" / "share" / "zoneinfo" / "Europe" / "Oslo"
+    file.parent.mkdir(parents=True)
+    file.touch()
+    monkeypatch.setattr(ages, "LOCALTIME", str(file))
+    assert ages.zone_names() == ["Asia/Tokyo", "Europe/Oslo"]
+    monkeypatch.delenv("TZ")
+    assert ages.zone_names() == ["Europe/Oslo"]
+    monkeypatch.setattr(ages, "LOCALTIME", str(tmp_path / "a copy of its file"))
+    assert ages.zone_names() == []

@@ -34,6 +34,7 @@ main = [
     "toft-mail>=0.1",
     "toft-pipeline>=0.1",
     "toft-query>=0.1",
+    "toft-schedule>=0.1",
     "toft-toolkit>=0.1",
     "toft-transfer>=0.1",
     "toft-work>=0.1",
@@ -61,6 +62,7 @@ all = [
     "toft-mail[ews,owa,run]>=0.1",
     "toft-pipeline[run]>=0.1",
     "toft-query[run]>=0.1",
+    "toft-schedule[run]>=0.1",
     "toft-toolkit[run]>=0.1",
     "toft-transfer[run,sftp]>=0.1",
     "toft-work[run]>=0.1",
@@ -84,6 +86,7 @@ toft-lookups = { workspace = true }
 toft-mail = { workspace = true }
 toft-pipeline = { workspace = true }
 toft-query = { workspace = true }
+toft-schedule = { workspace = true }
 toft-toolkit = { workspace = true }
 toft-transfer = { workspace = true }
 toft-work = { workspace = true }

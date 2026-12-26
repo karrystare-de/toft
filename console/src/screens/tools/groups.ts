@@ -31,6 +31,7 @@ export const ABOUT: Record<string, About> = {
   docs: { about: 'Documents and their versions', words: 'markdown note knowledge', screen: 'knowledge' },
   work: { about: 'Tasks', words: 'task todo due', screen: 'tasks' },
   inbox: { about: 'Quick capture, and what waits to be sorted', words: 'note idea link', screen: 'inbox' },
+  schedule: { about: 'Meetings, deadlines and time blocks', words: 'calendar ics week event', screen: 'schedule' },
   runs: { about: 'What ran, and presets', screen: 'runs' },
   tenant: { about: 'Taking what you wrote to personal', words: 'promote copy', screen: 'promote' },
   notebook: { about: 'JupyterLab', words: 'jupyter', screen: 'notebooks' },

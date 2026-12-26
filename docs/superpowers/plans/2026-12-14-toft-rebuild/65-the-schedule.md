@@ -9,7 +9,7 @@ schedule.
 
 **Blocked by:** 56 Mockups: tasks, schedule, initiatives, templates, review queue, 60 Today
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "The schedule (`schedule` plugin)", "Capture, the inbox and the day", "The
 plugins at a glance", "Non-goals" (not in v1), "Personal, tenant and global", "Screens"
@@ -19,28 +19,28 @@ plugins at a glance", "Non-goals" (not in v1), "Personal, tenant and global", "S
 
 ## Acceptance criteria
 
-- [ ] The `toft-schedule` plugin exists: its `MODULE` keeps `ScheduleCatalog` and registers the
+- [x] The `toft-schedule` plugin exists: its `MODULE` keeps `ScheduleCatalog` and registers the
       `schedule_entry` artifact type, every handler runs in main, its light part imports with
       only `toft` installed, and it is in the `main` extra and `FIRST_PARTY`.
-- [ ] An entry is a meeting, a deadline or a time block, with a time, a length, a repeat rule
+- [x] An entry is a meeting, a deadline or a time block, with a time, a length, a repeat rule
       and links. It can be made by hand from the CLI and the entry editor; an invalid time,
       length or repeat rule is refused with a hint.
-- [ ] A repeating entry shows on every day it falls on in the week and month views.
-- [ ] Open tasks with a due date show on the schedule without being entries, and moving a
+- [x] A repeating entry shows on every day it falls on in the week and month views.
+- [x] Open tasks with a due date show on the schedule without being entries, and moving a
       task's due date moves it there.
-- [ ] Importing an `.ics` file adds its entries; `dry_run=True` lists the entries it would add
+- [x] Importing an `.ics` file adds its entries; `dry_run=True` lists the entries it would add
       and adds nothing. There is no sync, and the schedule never runs anything.
 - [ ] Today (screen 1) shows today's schedule entries.
-- [ ] From a tenant session, personal's entries can be read and changing one is refused with
+- [x] From a tenant session, personal's entries can be read and changing one is refused with
       `PERSONAL_READ_ONLY`; on an archived tenant every change is refused with
       `TENANT_ARCHIVED`.
-- [ ] Every schedule operation takes `--json`, missing params are asked for in a terminal,
+- [x] Every schedule operation takes `--json`, missing params are asked for in a terminal,
       every expected error has a hint, and loading the screen records no run.
 - [ ] An entry has Join, in the week, in the editor and on Today, when its text holds a web
       address: it opens the first one, shown whole, `http` and `https` only. Notes makes that
       day's meeting notes, titled, dated and linked to the entry, or opens them when they are
       there.
-- [ ] Matches the approved mockup (ticket 56).
+- [x] Matches the approved mockup (ticket 56).
 - [ ] The plugin's README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
 
 ## Comments
@@ -80,3 +80,9 @@ plugins at a glance", "Non-goals" (not in v1), "Personal, tenant and global", "S
     ends it; `docs` finishes what it finds.
 - 2026-12-25, from the screen review: point 54 is a criterion now. What an `.ics` import brings
   is somebody else's text: an address in it is shown before it is opened.
+- 2026-12-26, when the schedule was built: all of it is there but what stands on Today, which waits
+  for ticket 60: the card of the day's entries (with Join, the one part of that criterion still open),
+  the lines of `toft today`, and moving to core what `docs`, `work` and the schedule share (the
+  changes that Undo takes back, and finding a thing by its name or id). What was settled is in the
+  design under "Settled when the schedule was built". No package reads the `.ics` file: the design
+  says why.

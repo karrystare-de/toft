@@ -45,7 +45,7 @@ describe('G and a letter', () => {
 
   it('opens the page that says a screen is not built yet, as the menu does', async () => {
     const page = await open(RUNS)
-    await keys('g', 'c')
+    await keys('g', 'w')
     expect(page.the('main', '').textContent).toContain('This screen is not built yet.')
   })
   it('goes to the level’s screen from any page of it, and in Global to what Global shows of it', async () => {

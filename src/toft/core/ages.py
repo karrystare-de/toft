@@ -1,9 +1,10 @@
 """Ages such as `2d`, `12h`, `30m` or `90s` (gc, search, run-history filters, rule
-freshness), moments (an age back from now, or an ISO time), and `stamp`, the one form a
-catalog stores a time in."""
+freshness), moments (an age back from now, or an ISO time), `stamp`, the one form a catalog
+stores a time in, and `zone_names`, what a Linux or a macOS calls its time zone."""
 
 from __future__ import annotations
 
+import os
 import re
 from datetime import UTC, datetime, timedelta
 
@@ -50,3 +51,17 @@ def stamp(moment: datetime) -> str:
     """`moment` as a catalog stores it: in UTC, to the millisecond, one fixed form, so stored
     times compare as text (`2026-12-01T09:30:00.000+00:00`)."""
     return moment.astimezone(UTC).isoformat(timespec="milliseconds")
+
+
+LOCALTIME = "/etc/localtime"  # a link to the file of the computer's zone, on Linux and macOS
+
+
+def zone_names() -> list[str]:
+    """What names the time zone of a Linux or a macOS, as IANA does (`Europe/Oslo`), the first
+    that counts first: the variable `TZ`, then the computer's own setting. None of them may be a
+    zone, and one with a copy of its zone's file, and no link, has no name for it. Windows keeps
+    its zone in the registry, by names of its own."""
+    given = os.environ.get("TZ", "").lstrip(":")
+    leads = os.path.realpath(LOCALTIME).replace(os.sep, "/")
+    _, _, linked = leads.partition("/zoneinfo/")
+    return [name for name in (given, linked.removeprefix("posix/")) if name]

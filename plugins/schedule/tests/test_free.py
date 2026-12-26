@@ -1,0 +1,172 @@
+"""schedule.free and schedule.unplanned: when there is time, and for which tasks none is set aside;
+and the tasks that are due, beside the entries."""
+
+from __future__ import annotations
+
+import pytest
+
+from toft.core.errors import HandlerError
+from toft_schedule.configs import ScheduleConfig
+
+from .conftest import new, ok, refused, remove, runs, update, warned
+
+
+def free(s, when="week", **given):
+    """The free hours a line each, and why there are none on a day."""
+    report = ok(s.dispatch("schedule.free", when=when, **given))
+    return (
+        [f"{one['day'][-2:]} {one['at']}-{one['until']}" for one in report["free"]],
+        [f"{one['day'][-2:]} {one['why']}" for one in report["full"]],
+    )
+
+
+def test_the_gaps_between_entries_on_the_days_one_works(s, clock):
+    clock.on("2026-12-21", "13:10")
+    new(s, "Grants", "22 Dec", at="10:00", length="1 h")
+    new(s, "Beside it", "22 Dec", at="10:30", length="1 h")
+    new(s, "Lunch", "22 Dec", at="12:00", length="30 min")
+    new(s, "Report", "22 Dec", kind="deadline", at="15:00")
+    assert free(s) == (
+        ["21 13:15-17:00", "22 09:00-10:00", "22 12:30-17:00", "23 09:00-17:00", "24 09:00-17:00",
+         "25 09:00-17:00"], [],
+    )  # fmt: skip
+
+
+def test_only_what_is_long_enough_and_why_there_is_none(s):
+    new(s, "Workshop", "22 Dec", at="9:45", length="6 h 45", kind="time_block")
+    new(s, "Offsite", "23 Dec", all_day=True, length="2 days")
+    slots, why = free(s, "2026-12-22..2026-12-24")
+    assert (slots, why) == ([], ["22 nothing long enough", "23 Offsite", "24 Offsite"])
+    assert free(s, "22 Dec", length="30 min")[0] == ["22 09:00-09:45", "22 16:30-17:00"]
+    refused(s.dispatch("schedule.free", length="1 day"), "INVALID_PARAMS")
+
+
+def test_one_that_goes_past_midnight_takes_the_morning_too(s):
+    new(s, "Night load", "21 Dec", at="22:00", length="12 h")
+    assert free(s, "22 Dec")[0] == ["22 10:00-17:00"]
+
+
+def test_personal_s_entries_take_their_time_and_removed_ones_none(s, personal):
+    new(personal, "Dentist", "22 Dec", at="9:00", length="1 h")
+    gone = new(s, "Cancelled", "22 Dec", at="12:00")
+    remove(s, gone)
+    assert free(s, "22 Dec")[0] == ["22 10:00-17:00"]
+
+
+def test_a_day_that_is_over_is_not_free_nor_is_what_is_before_now(s, clock):
+    clock.on("2026-12-23", "16:20")
+    assert free(s) == (["24 09:00-17:00", "25 09:00-17:00"], ["23 nothing long enough"])
+    clock.on("2026-12-23", "18:00")
+    assert free(s)[1] == ["23 over for today"]
+
+
+def test_the_days_and_hours_are_the_config_s():
+    config = ScheduleConfig(free_days=("sunday", "Mon"), free_from="8:30", free_until="24:00")
+    assert (config.free_days, config.free_from) == (("Mon", "Sun"), "08:30")
+    for wrong in (
+        {"free_days": ("someday",)},
+        {"free_days": ()},
+        {"free_from": "18:00"},
+        {"free_until": "25:00"},
+    ):
+        with pytest.raises(HandlerError) as caught:
+            ScheduleConfig(**wrong)
+        assert caught.value.code == "INVALID_CONFIG" and caught.value.hint
+
+
+def test_the_config_says_where_free_hours_are_looked_for(clock):
+    from toft.testing import inline_session
+
+    from .conftest import MODULES
+
+    config = ScheduleConfig(free_days=("Sun",), free_from="00:00", free_until="24:00")
+    with inline_session(modules=MODULES, schedule=config) as s:
+        report = ok(s.dispatch("schedule.free", when="2027-03-22..2027-03-28"))
+    # the night the clocks go forward has an hour less
+    assert [(one["at"], one["until"], one["length"]) for one in report["free"]] == [
+        ("00:00", "24:00", "23 h")
+    ]
+
+
+# -- tasks -------------------------------------------------------------------------------------
+
+
+def task(s, title, due=None, **given):
+    return ok(s.dispatch("work.create", title=title, due=due, **given))["id"]
+
+
+def due(s, when="week", **given):
+    report = ok(s.dispatch("schedule.list", when=when, **given))
+    return [(one["due"], one["title"]) for one in report["tasks"]]
+
+
+def test_open_tasks_with_a_due_date_show_and_move_with_it(full):
+    id_ = task(full, "Load the grants", "24 Dec")
+    task(full, "No date")
+    task(full, "Next year", "12 Jan 2027")
+    assert due(full) == [("2026-12-24", "Load the grants")]
+    assert ok(full.dispatch("schedule.list"))["entries"] == []  # it is no entry
+    ok(full.dispatch("work.set_due", tasks=[id_], due="22 Dec"))
+    assert due(full) == [("2026-12-22", "Load the grants")]
+    assert due(full, title="load") and not due(full, title="other")
+    assert due(full, kind="meeting") == []
+    ok(full.dispatch("work.set_status", tasks=[id_], status="done"))
+    assert due(full) == []
+
+
+def test_a_toft_without_tasks_lists_the_entries_alone(s):
+    new(s)
+    assert ok(s.dispatch("schedule.list"))["tasks"] == []
+    assert ok(s.dispatch("schedule.unplanned"))["tasks"] == []
+
+
+def test_a_list_stands_when_the_tasks_cannot_be_read(full, monkeypatch):
+    from toft.core.errors import ErrorCategory
+
+    def fails(*_, **__):
+        raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "busy", "Try again.")
+
+    new(full)
+    monkeypatch.setattr("toft_work.listing.level_tasks", fails)
+    report = warned(full.dispatch("schedule.list"), "CATALOG_BUSY")
+    assert [one["title"] for one in report["entries"]] == ["Grants review"]
+
+
+def unplanned(s, **given):
+    return [one["title"] for one in ok(s.dispatch("schedule.unplanned", **given))["tasks"]]
+
+
+def test_the_tasks_that_are_due_and_have_no_time_set_aside(full):
+    late = task(full, "Late", "18 Dec")
+    task(full, "This week", "27 Dec")
+    task(full, "Next week", "28 Dec")
+    waits = task(full, "Waits", "23 Dec")
+    ok(full.dispatch("work.set_status", tasks=[waits], status="waiting", waiting_for="Anna"))
+    task(full, "A part", "23 Dec", parent=late)
+    assert unplanned(full) == ["Late", "This week"]
+    assert unplanned(full, when="next week") == ["Late", "This week", "Next week"]
+    block = new(full, "Late", "22 Dec", kind="time_block", about=[late])
+    assert unplanned(full) == ["This week"]
+    update(full, block, kind="meeting")
+    assert unplanned(full) == ["Late", "This week"]
+
+
+def test_time_that_is_over_is_set_aside_no_more(full, clock):
+    id_ = task(full, "Load", "23 Dec")
+    new(full, "Load", "21 Dec", at="10:00", kind="time_block", about=[id_])
+    assert unplanned(full) == []
+    clock.on("2026-12-21", "10:50")
+    assert unplanned(full) == ["Load"]
+    weekly = new(full, "Every week", "14 Dec", at="10:00", kind="time_block", repeat="weekly",
+                 about=[id_])  # fmt: skip
+    assert unplanned(full) == []
+    remove(full, weekly, every=True)
+    assert unplanned(full) == ["Load"]
+
+
+def test_none_of_them_is_a_run(full):
+    task(full, "Load", "23 Dec")
+    before = runs()
+    for operation in ("schedule.free", "schedule.unplanned", "schedule.list"):
+        ok(full.dispatch(operation))
+    assert runs() == before

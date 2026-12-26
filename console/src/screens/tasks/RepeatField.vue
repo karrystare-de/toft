@@ -12,6 +12,8 @@ const props = defineProps<{
   rule: string | null; coming: string[]; due: string | null; today: string; fixed: string | null; making: string | null
   /** Give it a rule; '' takes the one it has away. */
   keep: (rule: string, refused?: (failure: Failure) => void) => Promise<boolean>
+  /** What it means for what repeats; a task's, when it is left out. */
+  note?: string
 }>()
 const FREQUENCIES = [['', 'does not repeat'], ['DAILY', 'every day'], ['WEEKLY', 'every week'], ['MONTHLY', 'every month'], ['YEARLY', 'every year']] as const
 const BYDAY = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU']
@@ -70,7 +72,7 @@ const then = computed(() => props.coming.map((day) => near(day, props.today)).jo
       <QuickField v-if="end === 'UNTIL'" key="until" label="The last day" short :value="parts.UNTIL ? untilDay(parts.UNTIL, today) : ''" placeholder="31 Mar" :fixed="fixed" :keep="keepEnd" />
       <QuickField v-else-if="end === 'COUNT'" key="count" label="How many times" short :value="parts.COUNT ?? ''" placeholder="6" :fixed="fixed" :keep="keepEnd" />
       <span v-if="then" class="muted small">Then {{ then }}{{ parts.UNTIL || parts.COUNT ? '' : ', …' }}</span>
-      <span class="muted small">Marking it done makes the next one; this one stays done.</span>
+      <span v-if="note !== ''" class="muted small">{{ note ?? 'Marking it done makes the next one; this one stays done.' }}</span>
     </template>
   </div>
 </template>
