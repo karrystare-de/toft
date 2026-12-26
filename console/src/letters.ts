@@ -17,7 +17,7 @@ export const INTO_TEXT: readonly Act[] = ['intoText', 'rowsAndBack', 'rename', '
 
 let awaited: { by: Act } | null = null // the text on its way, and the key that leads there
 let field: Element | null = null // where the cursor is, or was when nobody left it
-let sent: Element | null = null // the one whose text was sent with Enter, and which may close for that
+let sent: Element | null = null // the one whose text was sent with Enter or saved, and which may close for that
 let until = 0 // when what is typed is no part of the last word any more
 
 /** The reader is on the way to a text, by the key of `by` or as if by it: what is typed is for that, and
@@ -50,18 +50,19 @@ const isChord = ({ key, ctrlKey, altKey, metaKey }: KeyboardEvent): boolean => m
 const isOfText = (event: KeyboardEvent): boolean => event.isComposing || /^(Process|Dead|Unidentified)$/.test(event.key)
   || !isChord(event) && ([...event.key].length === 1 || /^(Enter|Backspace|Delete)$/.test(event.key))
 /** Whether it leaves a field: what it opens or closes is meant. */
-const leaves = (event: KeyboardEvent): boolean => /^(Escape|Tab)$/.test(event.key) || (event.altKey && isChord(event))
+const leaves = (event: KeyboardEvent): boolean => /^(Escape|Tab|F6)$/.test(event.key) || (event.altKey && isChord(event))
 /** Whether it sends what is in the field `at`: Enter does where a text has one line. */
 const sends = (event: KeyboardEvent, at: HTMLElement): boolean => event.key === 'Enter' && (isChord(event) || at.matches('input, select'))
 
-/** A key was pressed: before anything hears it. */
-export function typing(event: KeyboardEvent): void {
+/** A key was pressed, which `saves` or not: before anything hears it. */
+export function typing(event: KeyboardEvent, saves: boolean): void {
   const at = event.composedPath()[0]
   const isIn = takesText(at)
   if (isIn && sends(event, at)) [awaited, field, sent] = [null, null, at]
   else if (isIn && isOfText(event)) [awaited, field, sent] = [null, at, null]
   else if (isOfText(event)) return
   else if (!isIn || leaves(event)) return meant()
+  else if (saves) sent = at // a text in the page stays, one in a form may close
   until = isIn && isOfText(event) ? performance.now() + NEXT : 0
 }
 /** Nothing had it: a letter of no use, or one that is typed. A space, Enter or Del alone begins no word. */
@@ -80,10 +81,13 @@ export function cameTo(at: EventTarget | null | undefined): void {
   if (takesLetters(at)) {
     meant()
     if (takesText(at)) field = at
-  } else if (field?.isConnected && !field.matches(':disabled')) field = null // it is there still, and was left
-  else if (sent) { // it closes: who did not see that yet types on
-    sent = null
+  } else if (sent) { // it closes: who did not see that yet types on
+    field = sent = null
     until = Math.max(until, performance.now() + NEXT)
+  } else if (field) {
+    const had = field
+    // a form that closes gives the focus back while its field is still there
+    queueMicrotask(() => { if (field === had && had.isConnected && !had.matches(':disabled')) field = null }) // it was left
   }
 }
 /** A click on `at`. */

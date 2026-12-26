@@ -278,7 +278,7 @@ function endNext(): void {
 }
 function heard(event: KeyboardEvent): void {
   if (/^(Shift|Control|Alt|AltGraph|Meta|CapsLock)$/.test(event.key)) return // not pressed for itself
-  if (!event.repeat) typing(event)
+  if (!event.repeat) typing(event, matches(event, ACTS.keepVersion))
   if (isTyped()) endNext()
   const mine = () => {
     event.preventDefault()

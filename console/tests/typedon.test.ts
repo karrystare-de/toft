@@ -1,5 +1,6 @@
 // Who types on without waiting for the cursor, or without seeing that their field is gone, goes nowhere:
 // on the pages where that is. The rule itself is in letters.test.ts.
+import { EditorView } from '@codemirror/view'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { isTextAwaited, isTyped } from '../src/letters'
 import { openAt, openedAt } from '../src/screens/documents/fresh'
@@ -159,6 +160,24 @@ describe('a field that is gone', () => {
     await vi.waitFor(async () => { await settled(); expect(page.all('dialog')).toEqual([]) })
     await later(600)
     await goesNowhere(page)
+    await thenGoes(page)
+  })
+  it.each(['before its form closes', 'after it'])('as a new query was saved, and the SQL is typed on %s', async (when) => {
+    const saved = late({ ...REAL.queries.saved, name: 'trip', rev: 1, ...undoneBy() })
+    const page = await open('/l/acme/queries', { ...SAMPLES.queries?.answers, [`POST ${AT}/query/trip/save`]: saved.answer })
+    await page.press('Alt+N')
+    const box = () => page.all('dialog .sql')[0]?.shadowRoot?.querySelector<HTMLElement>('.cm-content') ?? undefined
+    await vi.waitFor(async () => { await settled(); expect(box()).toBeTruthy() }, { timeout: 5000 })
+    await page.fill('Name', 'trip')
+    box()?.focus()
+    EditorView.findFromDOM(box() as HTMLElement)?.dispatch({ changes: { from: 0, insert: 'SELECT 1' }, userEvent: 'input.type' })
+    await settled()
+    await page.press('Ctrl+S', box())
+    if (when === 'before its form closes') await page.press('A', box())
+    await later(3000)
+    await saved.come()
+    await vi.waitFor(async () => { await settled(); expect(page.all('dialog')).toEqual([]) })
+    await goesNowhere(page, at())
     await thenGoes(page)
   })
   it('as a tag was put on, and the next one is typed', async () => {

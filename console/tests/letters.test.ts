@@ -238,7 +238,18 @@ describe('the field is gone', () => {
     type('gq')
     expect(heard).toEqual([])
   })
-  it('but one that is left is not gone: by Tab, a click, Esc, Enter, a key with Alt, Ctrl+Enter', () => {
+  it('also as its form closes by itself, which gives the focus back while the field is still there', async () => {
+    const field = put('input')
+    field.focus()
+    type('go')
+    put('button').focus()
+    field.remove()
+    await Promise.resolve()
+    wait(5000)
+    type('gq')
+    expect(heard).toEqual([])
+  })
+  it('but one that is left is not gone: by Tab, a click, Esc, Enter, a key with Alt, F6, Ctrl+Enter', async () => {
     const LEFT: [string, (field: HTMLElement) => unknown][] = [
       ['Tab', (field) => { key('Tab'); put('button').focus(); field.remove() }],
       ['a click', (field) => { click(); field.blur() }],
@@ -246,6 +257,7 @@ describe('the field is gone', () => {
       ['Alt+2', (field) => { key('2', { altKey: true }); field.remove() }],
       ['Ctrl+Enter', (field) => { key('Enter', { ctrlKey: true }); wait(3000); field.remove() }],
       ['Enter, and a second', (field) => { key('Enter'); wait(1001); field.remove() }],
+      ['F6 after a save', () => { key('s', { ctrlKey: true }); key('F6'); put('a', { href: '#' }).focus() }],
       ['the page, which goes on from it', () => { key('ArrowDown'); put('a', { href: '#' }).focus() }],
     ]
     for (const [name, leave] of LEFT) {
@@ -253,17 +265,18 @@ describe('the field is gone', () => {
       field.focus()
       type('orders')
       leave(field)
+      await Promise.resolve() // a key is pressed after that, never in the middle of it
       type('gq')
       expect(heard, name).toEqual(['g', 'Q'])
       heard.length = 0
       field.remove()
     }
   })
-  it.each([['Enter', {}], ['Ctrl+Enter', { ctrlKey: true }]])('what is typed on at once after %s is no letter of the page, nor as the field closes for it', (_, more) => {
+  it.each([['Enter', {}], ['Enter', { ctrlKey: true }], ['s', { ctrlKey: true }]])('what is typed on at once after %s %o is no letter of the page, nor as the field closes for it', (sends, more) => {
     const field = put('input')
     field.focus()
     type('red')
-    key('Enter', more)
+    key(sends, more)
     type('gold, great')
     expect(heard).toEqual([])
     const button = put('button')
@@ -274,7 +287,7 @@ describe('the field is gone', () => {
     for (const close of closes) for (const slow of [0, 3000]) {
       const other = put('input')
       other.focus()
-      key('Enter', more)
+      key(sends, more)
       wait(slow)
       close(other)
       wait(900)
