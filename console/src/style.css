@@ -1008,6 +1008,11 @@ label.stack { gap: 4px; font-size: 12px; color: var(--ink-2); }
 .form-box::backdrop { background: rgb(20 21 24 / .32); }
 .form-box h2 { font-size: 15px; }
 .form-box .run-form { display: flex; flex-direction: column; gap: 8px; }
+/* the days of a call, above Run; while there are none its place is kept for a screen reader alone */
+.days-said:empty { position: absolute; }
+.days-said p { margin: 0; }
+.days-said .is-old { visibility: hidden; }
+.day-said { white-space: nowrap; }
 .notice-place { position: fixed; left: 16px; right: 16px; bottom: 24px; z-index: 60; display: flex; justify-content: center; pointer-events: none; }
 .notice-place.up { top: 60px; bottom: auto; }
 .notice { display: flex; align-items: center; gap: 14px; max-width: 760px; padding: 10px 14px; border-radius: 8px; background: var(--ink); color: #fff; box-shadow: 0 8px 24px rgb(0 0 0 / .2); pointer-events: auto; overflow-wrap: anywhere; }

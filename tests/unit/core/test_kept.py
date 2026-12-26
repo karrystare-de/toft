@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from toft.core.config import Config
-from toft.core.kept import Why, read_back
+from toft.core.kept import Why, of_no_day, read_back, with_words
 from toft.core.params import Params, parse, sanitize, secret_values
 from toft.core.redact import Scrubber
 from toft.core.scoped_paths import Outside, OutsidePath
@@ -151,6 +151,93 @@ def test_params_that_changed_since_are_told_apart():
     assert kept.dropped["region"].why is Why.NEW
     assert kept.added == ("mode",)
     assert kept.params == {"name": "orders"}
+
+
+# -- date words ------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class Dated(Params):
+    """A call whose `values` may be date words, which count from its `on`."""
+
+    name: str = "x"
+    values: Mapping[str, Any] = field(
+        default_factory=dict, metadata={"unrecorded": True, "bound": True, "day_words": "on"}
+    )
+    on: str | None = None
+
+
+def dated(**values: Any) -> dict[str, Any]:
+    return json.loads(json.dumps(sanitize(Dated(values=values))))
+
+
+def test_a_date_word_is_kept_as_it_was_typed_and_is_no_secret():
+    """Letter for letter: in a variable that is a text, it is that text again."""
+    words = {"day": " @Today - 007 ", "days": ["@month", "@TODAY"]}
+    record = dated(**words)
+    assert record["values"] == words
+    assert secret_values(Dated(values=words)) == set()
+    assert read_back(Dated, record | {"on": "2026-12-24"}).params["values"] == words
+
+
+@pytest.mark.parametrize("other", ["S3CRET", 7, "@todai", ["@today", "S3CRET"], None, {"a": "b"}])
+def test_the_values_beside_a_date_word_are_counted(other):
+    record = dated(day="@today", other=other, more="S3CRET")
+    assert record["values"] == {"day": "@today", "...": "<2 values>"}
+    dropped = read_back(Dated, record).dropped["values"]
+    assert dropped.why is Why.BOUND and dropped.kept == record["values"]
+    assert "S3CRET" in secret_values(Dated(values={"day": "@today", "other": "S3CRET"}))
+
+
+def test_what_may_be_a_value_typed_for_a_name_is_not_kept_with_its_word():
+    assert dated(**{"S3CRET-pw!": "@today"})["values"] == "<1 not recorded>"
+    assert dated(**{"S3CRET-pw!": "@today", "a": "@today"})["values"] == {
+        "a": "@today",
+        "...": "<1 value>",
+    }
+
+
+def test_without_a_date_word_the_values_are_counted_as_ever():
+    assert dated(day="2026-12-24")["values"] == "<1 not recorded>"
+    assert dated()["values"] == "<0 not recorded>"
+
+
+def test_who_gives_the_other_values_has_the_words_still():
+    kept = read_back(Dated, dated(day="@today", month="@month", other=1))
+    given = {"values": {"other": 2, "month": "2026-01-01"}, "name": "y"}
+    assert with_words(Dated, kept.held, given) == {
+        "values": {"day": "@today", "month": "2026-01-01", "other": 2},
+        "name": "y",
+    }
+    assert with_words(Dated, kept.held, {"name": "y"}) == {"name": "y"}
+
+
+def test_a_word_goes_back_only_into_the_values_that_may_be_one():
+    """In any other mapping `@today` is a text, and what is left out of it stays out."""
+    held = {"notes": {"who": "@today"}, "values": {"day": "@today"}}
+    given = {"notes": {"why": "x"}, "values": {"other": 1}}
+    assert with_words(Dated, held, given) == {
+        "notes": {"why": "x"},
+        "values": {"day": "@today", "other": 1},
+    }
+
+
+def test_a_call_that_is_kept_for_another_day_has_none_of_its_own():
+    assert of_no_day(Dated, dated(day="@today") | {"on": "2026-12-24"})["on"] == "@today"
+    assert of_no_day(Dated, dated(day="2026-12-20") | {"on": "2026-12-24"})["on"] is None
+
+
+@pytest.mark.parametrize("on", [{}, {"on": None}])
+def test_a_word_whose_day_was_not_kept_has_to_be_given_one(on):
+    """Never today's by a guess: it was another day's rows."""
+    record = {name: value for name, value in dated(day="@today").items() if name != "on"} | on
+    kept = read_back(Dated, record)
+    assert kept.dropped["on"].why is Why.DAY and kept.dropped["on"].kept is None
+    assert "on" not in kept.params and "on" not in kept.added
+    assert kept.params["values"] == {"day": "@today"}
+    of_presets = of_no_day(Dated, dated(day="@today"))
+    for whole in (dated(day="@today") | {"on": "2026-12-24"}, of_presets, dated()):
+        assert read_back(Dated, whole).dropped == {}
 
 
 def test_a_record_that_was_too_long_is_no_record_of_the_params():

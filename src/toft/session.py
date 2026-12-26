@@ -75,6 +75,7 @@ from toft import modules
 from toft.api import CursorSteps, Facade, command_groups, facade_result, raise_or_warn
 from toft.contracts import ExecutionResult, Issue
 from toft.core.config import ModuleConfig
+from toft.core.days import date_word, wrong_word
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean, with_names
 from toft.core.ids import new_id
 from toft.core.interrupts import finishes, interruptible
@@ -343,6 +344,23 @@ def not_available(word: str, complete: str, *, filled: bool) -> HandlerError:
     )
 
 
+def refuse_date_word(
+    shortcuts: Mapping[str, Shortcut], word: str, complete: str, field: str
+) -> None:
+    """WRONG_WORD for a date word (`@today`) in the `field` for a name that a shortcut fills: it is
+    no name there, and `@last` is what was meant, or its place is a pipeline's variable."""
+    fills = next((w for w in shortcuts if filling(shortcuts, w, complete) is not None), None)
+    if fills is None:
+        return
+    said = complete.replace("_", " ")
+    raise wrong_word(
+        word,
+        f"`{field}` takes the name of a {said}",
+        f"Give its name, or {fills}. A date word is a value of a pipeline's variable, as in "
+        "toft pipeline run NAME --var 'day=@yesterday'.",
+    )
+
+
 def resolve_shortcuts(
     info: OperationInfo | None,
     params: Mapping[str, Any],
@@ -353,7 +371,8 @@ def resolve_shortcuts(
     """`params` with each shortcut word (`@last`, `@last-run`) in a field marked `complete`,
     alone or among the names of one that takes several, replaced by the name it stands for
     (`shortcuts`, through `dispatch`); NOT_AVAILABLE when nothing fills that word for the
-    field's type, or there is no `dispatch` to ask with (a call without a tenant). Other fields
+    field's type, or there is no `dispatch` to ask with (a call without a tenant), and WRONG_WORD
+    for a date word (`@today`) there. Other fields
     keep the words as they are. A `params_of` field (explain's `params`) holds the params of the
     operation another field names (`ops`): its words resolve as they would in that operation's
     own call."""
@@ -368,8 +387,10 @@ def resolve_shortcuts(
         if target is not None and isinstance(inner, Mapping):
             out[f.name] = resolve_shortcuts(target, inner, dispatch, shortcuts)
 
-    def meant(word: Any, complete: str) -> Any:
+    def meant(word: Any, complete: str, of: str) -> Any:
         if not isinstance(word, str) or word not in SHORTCUT_WORDS:
+            if isinstance(word, str) and date_word(word) is not None:
+                refuse_date_word(shortcuts, word, complete, of)
             return word
         fills = filling(shortcuts, word, complete)
         if fills is None or dispatch is None:
@@ -378,9 +399,9 @@ def resolve_shortcuts(
 
     for key, complete in marked.items():
         if isinstance(value := params.get(key), list | tuple):
-            out[key] = [meant(one, str(complete)) for one in value]
+            out[key] = [meant(one, str(complete), key) for one in value]
         elif key in params:
-            out[key] = meant(value, str(complete))
+            out[key] = meant(value, str(complete), key)
     return out
 
 

@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from functools import cache
 from typing import Any, Literal, cast
@@ -29,7 +29,16 @@ from typing import Any, Literal, cast
 from toft.contracts import Issue
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.kept import CONFIRM, Kept, given_again, left_out, marks, other_types
+from toft.core.kept import (
+    CONFIRM,
+    TODAY,
+    Kept,
+    given_again,
+    left_out,
+    marks,
+    of_no_day,
+    other_types,
+)
 from toft.core.params import (
     Params,
     Problem,
@@ -315,10 +324,13 @@ class Call:
         return json.loads(self.params_json)
 
 
-def call_to_keep(info: OperationInfo, given: Mapping[str, Any], what: str) -> Call:
+def call_to_keep(
+    info: OperationInfo, given: Mapping[str, Any], what: str, *, once: bool = False
+) -> Call:
     """The call of the operation with `given`, refused for what the operation would refuse, but
     for a param that has to be given each time: one with a mark in it, or a required one that
-    history never keeps."""
+    history never keeps. It is of the day it is made on, but for one that is made `once`: that has
+    the day it was given, if it was."""
     marked = marks(info.params_cls, given)
     raw = {name: value for name, value in given.items() if name not in marked}
     lacking = given_again(info.params_cls)
@@ -328,6 +340,7 @@ def call_to_keep(info: OperationInfo, given: Mapping[str, Any], what: str) -> Ca
     hidden = secret_values(part)
     record = {**lacking, **sanitize(part, Scrubber(hidden).scrub), **marked}
     record.pop(CONFIRM, None)
+    of_day, record = record, of_no_day(info.params_cls, record, given=once)
     text = json.dumps(record, default=str)
     if len(text.encode("utf-8")) > MAX_JSON_BYTES:
         raise not_kept(what, info.name)
@@ -340,6 +353,7 @@ def call_to_keep(info: OperationInfo, given: Mapping[str, Any], what: str) -> Ca
         left_out=frozenset(left_out(info.params_cls, part)),
         warnings=(
             *_told(asks),
+            *_told_day(n for n in record if record[n] != of_day[n] not in (None, TODAY)),
             *told_as_text(info, [n for n in other_types(record) if n not in asks], what),
         ),
     )
@@ -419,6 +433,18 @@ class PresetSave(Handler):
         warnings = (*call.warnings, *undescribed)
         kept = () if p.dry_run or id_ is None else (id_,)
         return Outcome(report=report, warnings=warnings, artifacts=kept)
+
+
+def _told_day(days: Iterable[str]) -> tuple[Issue, ...]:
+    return tuple(
+        Issue(
+            "PRESET_DAY",
+            f"`{name}` is not saved: a preset has the day it runs on, and works out each date word "
+            "anew",
+            f"Give a run of it another day: toft runs preset_run NAME --{name} 2026-12-24",
+        )
+        for name in days
+    )
 
 
 def _told(asks: Iterable[str]) -> tuple[Issue, ...]:
@@ -636,12 +662,14 @@ class WhatIsKept(Handler):
             )
         cursor = p.to == "copy" and p.name is None
         if p.operation is not None:
-            of, source = {}, self._of_call(p.operation, p.params, cursor)
+            of, source = {}, self._of_call(p.operation, p.params, cursor, once=p.to == "copy")
         elif p.name is not None:
             of, source = self._of_preset(p.name, p.saved_at)
         else:
             of, source = self._of_run(p.run_id or "", p.to)
         info = refuse_operation(self.context, source.operation, source.what, cursor=cursor)
+        if p.to == "save":
+            source = replace(source, record=of_no_day(info.params_cls, source.record))
         kept = kept_params(info, source)
         report = {
             **of,
@@ -667,11 +695,12 @@ class WhatIsKept(Handler):
         assert at.row is not None
         return {"name": at.artifact.name.shown, "saved_at": at.row.saved_at}, at.source
 
-    def _of_call(self, operation: str, params: Mapping[str, Any], cursor: bool) -> Source:
+    def _of_call(
+        self, operation: str, params: Mapping[str, Any], cursor: bool, *, once: bool
+    ) -> Source:
         what = "the call"
-        call = call_to_keep(
-            refuse_operation(self.context, operation, what, cursor=cursor), params, what
-        )
+        info = refuse_operation(self.context, operation, what, cursor=cursor)
+        call = call_to_keep(info, params, what, once=once)
         for value in call.hidden:
             self.context.mark_secret(value)
         return Source(operation=operation, record=call.params, what=what, again="")

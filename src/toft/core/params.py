@@ -14,6 +14,7 @@ import typing
 from collections import Counter
 from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import date
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Literal
@@ -33,6 +34,7 @@ from toft.core.config import (
     type_text,
     union_members,
 )
+from toft.core.days import TODAY, date_word
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.paths import home_hidden
 from toft.core.redact import REDACTED, is_secret_name, redact
@@ -75,14 +77,15 @@ class Params:
     unrecorded (run history keeps how many items the field holds, never the items: a batch's
     names, or a text's length), bound (beside unrecorded: values the caller gives by name, one
     or a list under each, bound into what the call runs, so what each holds is redacted wherever
-    a run writes it, and a date, a time or a decimal crosses to a runtime as one), complete (what
-    the shell completes: "profile", "scope", "operation"), internal (child dispatch only),
-    positional, ask (the CLI asks for the
-    optional field in a terminal when it is not given, hidden when it is secret; Enter leaves
-    it out), confirm (a terminal asks for the value twice and compares, as for a passphrase
-    whose typo can't be undone), names_only (a mapping whose names run history keeps, never
-    its values, and only what looks like a name: a profile's settings, which a person types
-    and may put a secret in by mistake), bound_keys (keys, at any depth of the field's
+    a run writes it, and a date, a time or a decimal crosses to a runtime as one), day_words (beside
+    bound: a value may be a date word, `@yesterday`, which is no secret, so it is kept; it names the
+    field that has the day such words count from, which a call that is given none gets, `on_day`),
+    complete (what the shell completes: "profile", "scope", "operation"), internal (child dispatch
+    only), positional, ask (the CLI asks for the optional field in a terminal when it is not given,
+    hidden when it is secret; Enter leaves it out), confirm (a terminal asks for the value twice and
+    compares, as for a passphrase whose typo can't be undone), names_only (a mapping whose names run
+    history keeps, never its values, and only what looks like a name: a profile's settings, which a
+    person types and may put a secret in by mistake), bound_keys (keys, at any depth of the field's
     mappings, whose values are bound into a query: run history keeps how many items each
     holds, `<3 values>`, and every other key as given: a quality rule's values and bounds),
     params_of (the field holds the params of the operation another field names), outside (an
@@ -709,7 +712,11 @@ def _walked(params: Params, scrub: Callable[[str], str]) -> tuple[dict[str, Any]
     kept = {}
     for f in dataclasses.fields(params):
         value = getattr(params, f.name)
-        if f.metadata.get("unrecorded") and value is not None:
+        if f.metadata.get("day_words") and (words := date_words_in(value)):
+            left = {k: v for k, v in value.items() if k not in words}
+            kept[f.name] = {**words, **({OTHERS: _count(left)} if left else {})}
+            _walk(left, True, hidden, scrub)
+        elif f.metadata.get("unrecorded") and value is not None:
             count = len(value) if hasattr(value, "__len__") else 1  # a number is one
             kept[f.name] = f"<{count} not recorded>"
             if f.metadata.get("bound"):
@@ -723,6 +730,44 @@ def _walked(params: Params, scrub: Callable[[str], str]) -> tuple[dict[str, Any]
             secret = bool(f.metadata.get("secret")) or f.name in BIND_FIELDS
             kept[f.name] = _walk(value, secret, hidden, scrub)
     return kept, hidden
+
+
+OTHERS = "..."  # the values beside the date words that are kept of a mapping: how many they are
+
+
+def date_words_in(value: Any) -> dict[str, Any]:
+    """The date words that a mapping of values has, by their names: each one, or a list of them
+    alone, as it was typed: what it stands for is worked out where it is used. One under what is
+    no name is not among them: that may be a value, typed in its place."""
+    if not isinstance(value, Mapping):
+        return {}
+    found = {k: _words(v) for k, v in value.items() if isinstance(k, str) and _name_only(k) == k}
+    return {name: words for name, words in found.items() if words}
+
+
+def _words(value: Any) -> Any:
+    if isinstance(value, list | tuple):
+        words = [_words(one) for one in value]
+        return words if all(isinstance(word, str) for word in words) else None
+    return value if isinstance(value, str) and date_word(value) is not None else None
+
+
+def on_day[P: Params](params: P, day: date) -> tuple[P, frozenset[str]]:
+    """`params` with `day` for their date words to count from (the field that `day_words` names),
+    when they say none or `@today`; and the names of the fields that have it from here. The
+    Dispatcher does so before anything else is done for a call, so all of it has one day, and run
+    history keeps that day with the words."""
+    given = {name: getattr(params, name) for name in day_fields(type(params)).values()}
+    said = {n for n, v in given.items() if v is None or (type(v) is str and date_word(v) == TODAY)}
+    if not said:
+        return params, frozenset()
+    return dataclasses.replace(params, **dict.fromkeys(said, day.isoformat())), frozenset(said)
+
+
+def day_fields(cls: type[Params]) -> dict[str, str]:
+    """The fields of `cls` whose values may be date words, each with the one that has their day."""
+    fields = dataclasses.fields(cls)
+    return {f.name: day for f in fields if (day := f.metadata.get("day_words")) is not None}
 
 
 def _bound_counted(value: Any, keys: frozenset[str]) -> Any:
