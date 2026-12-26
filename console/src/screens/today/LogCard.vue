@@ -33,8 +33,8 @@ const cannot = (line: PlanLine) => (line.ticked ? 'It is ticked: take that back 
 const does = (line: PlanLine) => (line.closes ? 'Tick it, and mark its task done' : 'Tick it')
 /** What of the plan is not here. */
 const rest = computed(() => {
-  const { plan_after: after = 0, plan_says_more: says = false, unticked_elsewhere: elsewhere = 0 } = log.value ?? {}
-  return [after ? `${many(after, 'more line')} of the plan` : says ? 'the plan says more besides its lines' : '', elsewhere ? `${many(elsewhere, 'unticked line')} elsewhere in it` : ''].filter(Boolean).join(', and ')
+  const { has_plan: plan = false, plan_after: after = 0, plan_says_more: says = false, unticked_elsewhere: elsewhere = 0 } = log.value ?? {}
+  return [after ? `${many(after, 'more line')}${plan ? ' of the plan' : ''}` : says ? 'the plan says more besides its lines' : '', elsewhere ? `${many(elsewhere, 'unticked line')} elsewhere in it` : ''].filter(Boolean).join(', and ')
 })
 
 const adding = useTemplateRef('adding')
@@ -49,8 +49,9 @@ defineExpose({ note: (text: string) => adding.value?.start(text) })
       <p class="muted">Today’s log is in the trash. <RouterLink :to="page">Restore it, or start another one</RouterLink>.</p>
     </template>
     <template v-else-if="log?.id">
-      <template v-if="log.has_plan">
-        <div class="day-sub">Plan</div>
+      <template v-if="log.has_plan || plan.length">
+        <div v-if="log.has_plan" class="day-sub">Plan</div>
+        <p v-else class="muted small">The log has no part named Plan. These are its lines with a box.</p>
         <div v-for="[id, line] in plan" :key="id" class="day-row is-plan" :class="[`deep-${Math.min(line.deep, 4)}`, { ticked: line.ticked }]" :data-row="id">
           <input
             type="checkbox" :checked="line.ticked" :disabled="!!cannot(line)" :title="cannot(line) ?? does(line)" :aria-label="`${does(line)}: ${visible(wordsOf(line))}`"
@@ -68,7 +69,7 @@ defineExpose({ note: (text: string) => adding.value?.start(text) })
         <p v-if="!plan.length" class="muted">Nothing is planned. Write the plan in <RouterLink :to="page">the log</RouterLink>, a line of “- [ ]” for each thing.</p>
         <p v-if="rest" class="small" :data-rest="plan.length ? '' : undefined">And <RouterLink :to="page">{{ rest }}</RouterLink>.</p>
       </template>
-      <p v-else class="muted">The log has no part named Plan<template v-if="log.unticked_elsewhere">, and {{ many(log.unticked_elsewhere, 'unticked line') }}</template>.</p>
+      <p v-else class="muted">The log has no part named Plan<template v-if="log.unticked_elsewhere">, and <RouterLink :to="page">{{ many(log.unticked_elsewhere, 'unticked line') }}</RouterLink></template>.</p>
       <p v-if="log.offer" class="small"><RouterLink :to="page">{{ many(log.offer.lines, 'unticked line') }} of {{ shortDay(log.offer.day, today) }} to carry over</RouterLink></p>
       <div class="day-sub">Log</div>
       <p v-if="log.log_before" class="small"><RouterLink :to="page">{{ many(log.log_before, 'earlier line') }}</RouterLink></p>

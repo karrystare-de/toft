@@ -355,6 +355,22 @@ describe('a tick', () => {
     expect(rows(page, TASKS)).toHaveLength(4)
     expect(page.text).toContain('Ticked “Send the figures, then Later” in the plan (day.tick).')
   })
+  it('is made of a log without a part named Plan too, which shows all its lines with a box', async () => {
+    const line = nth(day.log.log.plan)
+    day.log.log = { ...day.log.log, has_plan: false, plan: [line, { ...line, line: 9, key: 'other', says: [{ text: 'Ask Bo', to: null }], tasks: [], links: 0, closes: null }], plan_after: 2, unticked: 2, unticked_elsewhere: 0 }
+    const page = await show()
+    expect(rows(page, LOG)).toHaveLength(2)
+    expect(said(page, LOG)).toContain('The log has no part named Plan. These are its lines with a box.')
+    expect(said(page, LOG)).toContain('And 2 more lines.')
+    await page.click(boxOf(page, 'Tick it, and mark its task done: Load the <b>ledger</b>'))
+    expect(posted(page, '/today/tick')).toEqual([expect.objectContaining({ line: line.line, key: line.key })])
+  })
+  it('has nothing to be made of when such a log has no line with a box', async () => {
+    day.log.log = { ...day.log.log, has_plan: false, plan: [], plan_after: 0, plan_says_more: false, unticked: 0, unticked_elsewhere: 0 }
+    const page = await show()
+    expect(said(page, LOG)).toContain('The log has no part named Plan.')
+    expect(said(page, LOG)).not.toContain('Nothing is planned')
+  })
   it('of a line with a title that two open tasks have is for the line alone, and each pill leads to its own', async () => {
     const line = nth(day.log.log.plan)
     const its = nth(line.tasks)
