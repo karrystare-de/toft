@@ -5,7 +5,7 @@ the next day too, and changing the level goes to where the owner was in it.
 
 **Blocked by:** 114 Walk every list by keyboard
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "What the screen review settled", "Console QoL"
 
