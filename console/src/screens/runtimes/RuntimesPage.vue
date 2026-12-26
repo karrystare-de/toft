@@ -136,7 +136,7 @@ const doctor = () => void calls.begin('runtimes.doctor', {}, 'Doctor')
             <table class="runtimes-list" aria-label="Runtimes">
               <thead><tr><th v-for="head in ['Runtime', 'Features', 'Status', 'Size', 'Last used', 'Expires']" :key="head" scope="col">{{ head }}</th></tr></thead>
               <tbody>
-                <tr v-for="line in rows" :key="line.scope">
+                <tr v-for="line in rows" :key="line.scope" :data-row="line.scope">
                   <td><RouterLink class="mono strong" :to="pageIn(level, 'runtimes', line.name)">{{ visible(line.name) }}</RouterLink><div class="muted small">{{ visible(madeOf(line)) }}</div></td>
                   <td>
                     <span class="runtime-features"><span v-for="feature in line.features" :key="feature" class="mono">{{ visible(feature) }}</span><span v-if="line.packages.length" class="muted small">{{ many(line.packages.length, 'package') }} by hand</span><span v-if="!line.features.length && !line.packages.length" class="muted">none</span></span>

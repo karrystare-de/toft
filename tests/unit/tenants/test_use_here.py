@@ -884,14 +884,15 @@ def test_run_history_has_the_ids_and_no_title(s, personal):
 def test_the_closest_title_is_told_and_not_kept(s, personal):
     """The answer names one of personal's documents, whose title may say anything. No file of the
     tenant's holds it after that, its history and its logs included."""
-    title = "Ann Lee's pay"
+    title, typed = "Ann Lee's payslip", "Ann Lee's payslpi"
     note(personal, title)
-    error = failed(use(s, "personal:Ann Lee's pya"), "USE_NOT_FOUND")
+    error = failed(use(s, f"personal:{typed}"), "USE_NOT_FOUND")
     assert f"Did you mean `personal:{title}`?" in error.hint
     s.close()
     folder = toft_home() / "tenants" / TENANT
     assert [path for path in folder.rglob("*") if path.is_file()]  # its history is one of them
-    assert holding(folder, title) == [] and holding(folder, "pya") == []
+    # the word alone, long enough that no random token of a file holds it
+    assert holding(folder, title) == [] and holding(folder, "payslpi") == []
 
 
 def test_a_tag_that_can_not_be_kept_leaves_the_copy_and_says_so(s, personal, monkeypatch):

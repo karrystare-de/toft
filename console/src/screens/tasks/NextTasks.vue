@@ -1,15 +1,20 @@
 <script setup lang="ts">
 // What the page starts with: what is late or due today, and beside it what waits on others.
-import { computed, ref, useTemplateRef } from 'vue'
+import { computed, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
+import type { Failure } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
+import KeyHint from '../../components/KeyHint.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import { near } from '../../days'
+import { useKey } from '../../keys'
 import { notActive, pageIn } from '../../levels'
+import { inRow, toRow } from '../../rows'
 import { visible } from '../../text'
+import { useKept } from '../../visits'
+import DayBox from './DayBox.vue'
 import DayPick from './DayPick.vue'
 import DuePill from './DuePill.vue'
-import { useTaskFocus } from './focus'
 import { inOrder, isClosed, isPersonals, kindOf, MOST, partOf, type Task, titleOf } from './tasks'
 
 const props = defineProps<{
@@ -17,6 +22,8 @@ const props = defineProps<{
   /** Why nothing of it can be changed here. */
   fixed: (task: Task) => string | null
   making: string | null
+  /** Give one a day: whether it was done. Why not goes to `refused`. */
+  give: (task: Task, day: string, refused: (failure: Failure) => void) => Promise<boolean>
 }>()
 const emit = defineEmits<{ done: [task: Task]; later: [task: Task]; all: [tasks: Task[], day: string] }>()
 const FIRST = 8 // rows, until the reader asks for the others
@@ -24,7 +31,8 @@ const FIRST = 8 // rows, until the reader asks for the others
 const left = computed(() => props.tasks.filter((task) => !isClosed(task)).sort(inOrder))
 const next = computed(() => left.value.filter((task) => task.status !== 'waiting' && ['late', 'today'].includes(kindOf(task, props.today))))
 const waits = computed(() => left.value.filter((task) => task.status === 'waiting'))
-const all = ref({ next: false, waits: false })
+const all = shallowRef({ next: false, waits: false })
+useKept('all', all)
 /** What is late and can be changed here: a task that waits on others is not late. */
 const late = computed(() => next.value.filter((task) => kindOf(task, props.today) === 'late'))
 const movable = computed(() => late.value.filter((task) => !props.fixed(task)))
@@ -40,19 +48,24 @@ const line = computed(() => {
 const after = computed(() => left.value.find((task) => task.status !== 'waiting' && !!task.due && task.due > props.today))
 const about = (task: Task) =>
   [partOf(task), task.repeats && `repeats ${task.repeats}`].filter(Boolean).join(' · ')
+// The key of a row's box is Space, as in every list (`rows.ts`).
 const box = useTemplateRef('box')
-useTaskFocus(() => box.value)
+useKey(() => (next.value.length ? 'intoNext' : undefined), () => void toRow(box.value), { does: () => 'To what is late or due today' })
+const [tomorrow, giveDay] = [inRow('tomorrow'), inRow('giveDay')]
+useKey(() => 'tomorrow', tomorrow.press, tomorrow)
+useKey(() => 'giveDay', giveDay.press, giveDay)
+const asked = shallowRef<Task | null>(null) // which day?
 </script>
 
 <template>
   <div class="cards">
-    <section ref="box" class="card double rows" tabindex="-1" aria-label="Next">
-      <div class="row tight"><h2>Next</h2><span class="muted">{{ line }}</span></div>
+    <section ref="box" class="card double rows" tabindex="-1" aria-label="Next" data-rows="next">
+      <div class="row tight"><h2>Next</h2><span class="muted grow">{{ line }}</span><KeyHint v-if="next.length" act="intoNext" said /></div>
       <div v-if="movable.length" class="row tight all-late">
         <span class="muted">{{ allLate }}</span>
         <DayPick :label="allLate" :unavailable="making" @pick="moveAll" @enter="moveAll" />
       </div>
-      <div v-for="task in all.next ? next : next.slice(0, FIRST)" :key="task.id" class="next" :data-task="task.id">
+      <div v-for="task in all.next ? next : next.slice(0, FIRST)" :key="task.id" class="next" :data-row="task.id">
         <input
           type="checkbox" :checked="false" :disabled="!!fixed(task)" :title="fixed(task) ?? 'Mark it done'" :aria-label="`Mark done: ${titleOf(task)}`"
           @click.prevent="emit('done', task)"
@@ -63,25 +76,27 @@ useTaskFocus(() => box.value)
           <div v-if="about(task)" class="muted small">{{ about(task) }}</div>
         </div>
         <DuePill :task="task" :today="today" />
-        <KeyButton alike small :unavailable="fixed(task) ?? making" @press="emit('later', task)">Tomorrow<span class="hidden">: move {{ titleOf(task) }} to tomorrow</span></KeyButton>
+        <KeyButton in-row="tomorrow" small :unavailable="fixed(task) ?? making" @press="emit('later', task)">Tomorrow<span class="hidden">: move {{ titleOf(task) }} to tomorrow</span></KeyButton>
+        <KeyButton in-row="giveDay" small :unavailable="fixed(task) ?? making" @press="asked = task">Day…<span class="hidden">: give {{ titleOf(task) }} a day</span></KeyButton>
       </div>
-      <div v-if="next.length > FIRST"><KeyButton alike small @press="all.next = !all.next">{{ all.next ? 'Show fewer' : `Show ${next.length - FIRST} more` }}</KeyButton></div>
+      <div v-if="next.length > FIRST" :data-rest="all.next ? undefined : ''"><KeyButton alike small @press="all = { ...all, next: !all.next }">{{ all.next ? 'Show fewer' : `Show ${next.length - FIRST} more` }}</KeyButton></div>
       <p v-if="!next.length">
         {{ notActive(level) && !left.length ? 'Nothing is open here.' : 'Nothing is late or due today.' }}
         <RouterLink v-if="after?.due" :to="pageIn(level, 'tasks', after.id)">Next comes “{{ titleOf(after) }}”, due {{ near(after.due, today) }}.</RouterLink>
       </p>
     </section>
-    <section class="card rows" aria-label="Waiting on others">
+    <section class="card rows" tabindex="-1" aria-label="Waiting on others" data-rows="waiting">
       <h2>Waiting on others</h2>
-      <div v-for="task in all.waits ? waits : waits.slice(0, FIRST)" :key="task.id" class="next">
+      <div v-for="task in all.waits ? waits : waits.slice(0, FIRST)" :key="task.id" class="next" :data-row="task.id">
         <div class="grow">
           <RouterLink class="plain strong" :to="pageIn(level, 'tasks', task.id)">{{ titleOf(task) }}</RouterLink>
           <template v-if="isPersonals(task)">{{ ' ' }}<LevelDot personal read-only /></template>
           <div class="muted small">{{ task.waiting_for ? `for ${visible(task.waiting_for)}` : 'It does not say for whom yet.' }}</div>
         </div>
       </div>
-      <div v-if="waits.length > FIRST"><KeyButton alike small @press="all.waits = !all.waits">{{ all.waits ? 'Show fewer' : `Show ${waits.length - FIRST} more` }}</KeyButton></div>
+      <div v-if="waits.length > FIRST" :data-rest="all.waits ? undefined : ''"><KeyButton alike small @press="all = { ...all, waits: !all.waits }">{{ all.waits ? 'Show fewer' : `Show ${waits.length - FIRST} more` }}</KeyButton></div>
       <p v-if="!waits.length">Nothing is waiting on anyone.</p>
     </section>
+    <DayBox v-if="asked" :task="asked" :give="give" @close="asked = null" />
   </div>
 </template>

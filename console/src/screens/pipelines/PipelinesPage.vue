@@ -107,7 +107,7 @@ p.save()              # revision 1, listed here</pre>
         <table class="pipelines" aria-label="Pipelines">
           <thead><tr><th scope="col">Pipeline</th><th scope="col">Last run</th><th scope="col">Inputs</th><th scope="col">Runs before it</th><th scope="col">Writes</th></tr></thead>
           <tbody>
-            <tr v-for="line in rows" :key="line.id">
+            <tr v-for="line in rows" :key="line.id" :data-row="line.id">
               <td>
                 <div class="named">
                   <LevelDot :personal="theirs(line) || level === 'personal'" :read-only="theirs(line)" />

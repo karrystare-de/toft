@@ -28,6 +28,14 @@ export function followLost(what: WatchSource, to: (had: Element) => Focusable | 
   })
 }
 
+let given: WeakRef<Element> | null = null // it keeps no page that was left
+/** Give the focus to `to` in a list whose row is gone (`rows.ts`): a page that is gone back to knows
+ * better, where it was left by a link. */
+export function give(to: HTMLElement): void {
+  given = new WeakRef(to)
+  to.focus({ preventScroll: true })
+}
+
 const LEFT_BY = 'the link it was left by'
 interface LeftBy { address: string | null; at: number } // the which-th of those to that address
 /** After each move of `router` that took away what had the focus: a page that is gone back to has
@@ -38,16 +46,16 @@ export function followFocus(router: Router, box: () => HTMLElement | null, visit
   const offs = [
     router.beforeEach(() => {
       const link = document.activeElement?.closest<HTMLElement>('a[href]')
-      if (!link || !box()?.contains(link)) return
+      if (!link || !box()?.contains(link)) return void visit().delete(LEFT_BY) // of the time before
       const address = link.getAttribute('href')
       visit().set(LEFT_BY, { address, at: linksTo(address).indexOf(link) } satisfies LeftBy)
     }),
     router.afterEach(async (_to, from, failure) => {
       if (failure || from === START_LOCATION) return
       await nextTick()
-      if (!lost() && document.activeElement !== box()) return
       const by = visit().get(LEFT_BY) as LeftBy | undefined
       const link = by && (linksTo(by.address)[by.at] ?? linksTo(by.address)[0])
+      if (!lost() && document.activeElement !== box() && !(link && document.activeElement === given?.deref())) return
       const to = link ?? box()
       to?.focus({ preventScroll: true })
     }),

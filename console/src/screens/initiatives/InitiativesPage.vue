@@ -115,10 +115,10 @@ async function opened(ended?: Started): Promise<void> {
       <section v-for="group in groups" :key="group.name" class="stack" :aria-label="group.name">
         <div class="row tight"><h2>{{ group.name }}</h2><span class="muted">{{ group.note }}</span></div>
         <div class="card rows initiatives">
-          <InitiativeRow v-for="each in group.rows" :key="each.id" :level="level" :one="each" :today="today" :stopped="stopped" />
+          <InitiativeRow v-for="each in group.rows" :key="each.id" :data-row="each.id" :level="level" :one="each" :today="today" :stopped="stopped" />
         </div>
       </section>
-      <p v-if="found.total > found.initiatives.length" class="muted small">
+      <p v-if="found.total > found.initiatives.length" class="muted small" data-rest>
         These are the first {{ found.initiatives.length.toLocaleString('en') }} of {{ found.total.toLocaleString('en') }}. Find any other with
         <TypedCommand :command="`--tenant ${level} work initiatives --name PART`" />.
       </p>

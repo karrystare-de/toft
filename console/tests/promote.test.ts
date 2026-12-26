@@ -144,6 +144,18 @@ describe('what the owner wrote', () => {
     await page.press('Alt+S')
     expect(page.of('/promote/scan', 'POST')).toEqual([])
   })
+  it('is picked with ↓ and Space right after its name was typed, and nothing that the name leaves out', async () => {
+    const { answers } = server()
+    const list = answers[AT] as (asked: Asked) => unknown
+    const page = await open('/l/acme/promote', { ...answers, [AT]: async (asked: Asked) => { await new Promise((ok) => setTimeout(ok, 200)); return list(asked) } })
+    await later(300)
+    await page.fill('Find what you wrote', 'load')
+    await page.press('ArrowDown')
+    expect(document.activeElement).toBe(page.the('input[type=search]', 'Find what you wrote'))
+    await later(1000)
+    await page.click(document.activeElement as HTMLElement) // as Space does on a box
+    expect(page.the('.pick-bar', '').textContent).toMatch(/1 thing picked\s+loader/)
+  })
   it('says how many there are when not all show', async () => {
     const many = Array.from({ length: 60 }, (_, at): Original => ({ thing: thing(`D${at}`, `Doc ${at}`), parts: { text: 'x' } }))
     const page = await open('/l/acme/promote', server(many).answers)
