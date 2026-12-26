@@ -50,6 +50,7 @@ const SAYS: [asked: RegExp, answer: Answers[string]][] = [
   [/^\/api\/.*\/started\/(Z|undefined)?$/, () => ({ ended: true, run_id: 'RZ', status: 'success', report: { cleared: true }, errors: [], warnings: [], ...undoneBy() })],
   [/^\/api\/levels\/acme\/commands\/[\w.]+$/, formOf('storage.trash')],
   [/^POST .*\/commands\/[\w.]+\/command$/, REAL.command],
+  [/^POST .*\/(start|rerun|run)\/days$/, { today: '2026-12-22', now: '2026-12-22', dates: [{ name: 'day', word: '@yesterday', day: '2026-12-21' }] }],
   [/^POST .*\/queries\/.*\/draft$/, REAL.queries.typed.drafted],
   [/^POST .*\/daily\/carry$/, () => ({ ...REAL.daily.carried, ...undoneBy() })],
   [/^POST .*\/tasks\/status$/, () => ({ ...REAL.tasks.done, ...undoneBy() })],
@@ -59,7 +60,7 @@ const SAYS: [asked: RegExp, answer: Answers[string]][] = [
 ]
 /** What was sent and taken, but for what only looks or keeps what is typed. */
 const taken: string[] = []
-const LOOKS = /\/(visit|seen|draft|place|aside|binds|look|plan|facts|remember|left|command|scan|next|end)$/
+const LOOKS = /\/(visit|seen|draft|place|aside|binds|look|plan|facts|remember|left|command|days|scan|next|end)$/
 
 afterEach(() => { live.clear(); leave() })
 

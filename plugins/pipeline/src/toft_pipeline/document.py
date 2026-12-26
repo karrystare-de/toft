@@ -3,9 +3,10 @@
     {"schema_version": 1, "name", "description", "vars": {...},
      "steps": [{"id", "op", "inputs": [ids], "args": {...}}]}
 
-and `runtime`, when it names the one it runs in. `PipelineDocument` holds one and never
-changes. `to_json()` is its canonical text: sorted keys, no spaces, text as it is. The same
-document gives the same bytes on every system, so `sha256()` names a revision. To keep that
+and `runtime`, when it names the one it runs in. One with a date as a word in it is of version 2, as
+a toft that does not know those words would take `@yesterday` for a text. `PipelineDocument` holds
+one and never changes. `to_json()` is its canonical text: sorted keys, no spaces, text as it is. The
+same document gives the same bytes on every system, so `sha256()` names a revision. To keep that
 true, what JSON would not give back as it was is refused when the document is made or read: a
 number that is not finite, a whole number of more than 38 digits, a lone surrogate, a key
 written twice. Nothing is changed to fit: `1` and `1.0` are two values, and so are the two
@@ -27,7 +28,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from functools import cached_property
-from typing import Any, ClassVar, NoReturn, Self
+from typing import Any, NoReturn, Self
 
 from toft.contracts import canonical, json_value, refuse_not_json
 from toft.contracts.schema import frozen, refuse_other_version
@@ -48,11 +49,13 @@ from toft_pipeline._common import (
     refused,
     too_big,
 )
+from toft_pipeline.dates import has_dates, of_version_1
 from toft_pipeline.names import Names, made_by, read_args, variables_read, words_of
 from toft_pipeline.ops import NAME_RULE, OPS, Made
 from toft_pipeline.validation import kinds_made, names_of, validate, variable_kinds
 
-PIPELINE_SCHEMA_VERSION = 1
+PIPELINE_SCHEMA_VERSION = 2  # the newest that this toft reads: with dates as words (ticket 128)
+_WITHOUT_DATES = 1  # any other document is of this one, so it stays the one an older toft reads
 MAX_DIGITS = 38  # a whole number's: DuckDB's widest decimal, so no column holds more
 _SHOWN_STEPS = 5  # of a cycle, in a message
 _SHAPE = (
@@ -196,8 +199,6 @@ class PipelineDocument(_AsJson):
     """A pipeline as it is saved (see the module). `vars` holds each variable's value: one
     value, or a list of them; null is one that is given when the pipeline runs."""
 
-    schema_version: ClassVar[int] = PIPELINE_SCHEMA_VERSION
-
     name: str
     steps: tuple[Step, ...] = ()
     vars: Mapping[str, Any] = field(default_factory=dict, repr=False)
@@ -221,6 +222,11 @@ class PipelineDocument(_AsJson):
 
     # -- written and read --------------------------------------------------------------------
 
+    @property
+    def schema_version(self) -> int:
+        """The version it is written as: the oldest whose readers take it for what it is."""
+        return PIPELINE_SCHEMA_VERSION if has_dates(self) else _WITHOUT_DATES
+
     def to_dict(self) -> dict[str, Any]:
         """The document as JSON values. A field added later is written only when it is set, as
         `runtime` is, so what was saved before it keeps its sha256."""
@@ -241,7 +247,9 @@ class PipelineDocument(_AsJson):
     def from_dict(cls, data: Any, *, strict: bool = False) -> Self:
         """Read a document, ignoring a field it does not know; `strict`, for one given to be
         saved, refuses it (INVALID_PIPELINE, naming the close one): it would be written back
-        without what it was meant to say. Another schema version is
+        without what it was meant to say. One of version 1 has no date words: its texts stay
+        texts, as version 2 writes them (`of_version_1`), and `strict` refuses one that has such a
+        text, naming each, as whoever writes it now may mean a date. Another schema version is
         UNSUPPORTED_SCHEMA_VERSION; a document of another shape is INVALID_PIPELINE. Its steps
         are not validated yet: `validate` does that."""
         if not isinstance(data, Mapping):
@@ -250,7 +258,7 @@ class PipelineDocument(_AsJson):
         if type(version) is not int:
             raise refused("`schema_version` is missing or no whole number", _SHAPE)
         _refuse_unkept(version, "`schema_version`")
-        refuse_other_version(dict(data), PIPELINE_SCHEMA_VERSION, WHERE)
+        refuse_version(dict(data))
         for unknown in unknown_fields(data) if strict else ():
             raise unknown.refusal()
         for name in ("name", "steps"):
@@ -259,7 +267,19 @@ class PipelineDocument(_AsJson):
         given = {f.name: data[f.name] for f in dataclasses.fields(cls) if f.name in data}
         if isinstance(given["steps"], list | tuple):
             given["steps"] = [_step(n, item) for n, item in enumerate(given["steps"], 1)]
-        return cls(**given)
+        document = cls(**given)
+        if version != _WITHOUT_DATES:
+            return document
+        document, changed = of_version_1(document)
+        if strict and changed:
+            raise refused(
+                f"the {WHERE} is of version {_WITHOUT_DATES}, which has no date words, and has "
+                f"what looks like one: {', '.join(changed)}",
+                f'Write "schema_version": {PIPELINE_SCHEMA_VERSION}: a date word is then its day '
+                "in each run, and {date} in a path the day of the run. For the very text, write "
+                "one more @ before it, as in @@today, and two braces, as in {{date}}.",
+            )
+        return document
 
     @classmethod
     def from_json(cls, text: str) -> Self:
@@ -480,12 +500,18 @@ def stored_steps(text: str) -> tuple[Step, ...]:
     return tuple(Step.stored(step) for step in data["steps"])
 
 
+def refuse_version(data: Mapping[str, Any]) -> None:
+    """UNSUPPORTED_SCHEMA_VERSION for a document of a version this toft does not read."""
+    if data.get("schema_version") != _WITHOUT_DATES:
+        refuse_other_version(data, PIPELINE_SCHEMA_VERSION, WHERE)
+
+
 def _as_stored(data: Any) -> bool:
     """Whether a document's JSON has the shape that `PipelineDocument.to_dict` gives it."""
     if not isinstance(data, dict) or not isinstance(data.get("name"), str):
         return False
     version, steps = data.get("schema_version"), data.get("steps")
-    if type(version) is not int or version != PIPELINE_SCHEMA_VERSION:
+    if type(version) is not int or version not in (_WITHOUT_DATES, PIPELINE_SCHEMA_VERSION):
         return False
     return isinstance(steps, list) and all(map(_is_stored_step, steps))
 

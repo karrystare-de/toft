@@ -7,8 +7,10 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from toft.core.classification import Classification
+from toft.core.days import date_words
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
+from toft_pipeline.dates import refuse_today
 from toft_pipeline.saved import SHOWN_REVISIONS
 
 # the `complete` types: a pipeline's name, and, of the one named before it, a revision's number
@@ -136,6 +138,33 @@ class PrepareParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class DatesParams(Params):
+    """What says the day of a run (`RunParams`)."""
+
+    name: str | None = field(default=None, metadata={"help": NAME_HELP, "complete": PIPELINE})
+    rev: int | None = _rev()
+    vars: Mapping[str, Any] = field(
+        default_factory=dict,
+        metadata={
+            "help": "The values the run would be given.",
+            "unrecorded": True,
+            "bound": True,
+            "day_words": "today",
+        },
+    )
+    document: Mapping[str, Any] | None = field(
+        default=None,
+        metadata={"help": "The document of one that is not saved.", "unrecorded": True},
+    )
+    today: str | None = field(default=None, metadata={"help": "The day of the run."})
+
+    def __post_init__(self) -> None:
+        refuse_today(self.today)
+        if (self.name is None) == (self.document is None):
+            raise _invalid("give one of `name` and `document`", "Name a saved pipeline.")
+
+
+@dataclass(frozen=True, kw_only=True)
 class RunParams(Params):
     name: str | None = field(
         default=None,
@@ -154,11 +183,23 @@ class RunParams(Params):
             "help": "A value for one of the pipeline's variables, or for a bind of its sources, "
             "in place of its own: since=2026-03-01. It is JSON when it reads as JSON (12, true, "
             "null, [1,2]), else text; text that reads as JSON goes in quotes of its own: "
-            "'flag=\"true\"'. Run history, logs and errors never keep one.",
+            "'flag=\"true\"'. A date may be a date word, in quotes (a bare @ is PowerShell's): "
+            f"'day=@yesterday'. There are {date_words()}. A variable that is a date takes a day or "
+            "a date word and nothing else. Run history, logs and errors never keep a value; of a "
+            "date word they keep the word and its day.",
             "flag": "var",
+            "day_words": "today",
             "complete": VARIABLE,
             "unrecorded": True,
             "bound": True,
+        },
+    )
+    today: str | None = field(
+        default=None,
+        metadata={
+            "help": "The day of the run, which @today and {date} are, and which the other date "
+            "words count from: 2026-12-24, for a day that was missed (default: this computer's, "
+            "as the run is called)."
         },
     )
     dry_run: bool = field(
@@ -227,6 +268,7 @@ class RunParams(Params):
             )
         if self.rows is not None and self.rows < 1:
             raise _invalid("`rows` must be 1 or more", "Give how many rows to read of each source.")
+        refuse_today(self.today)
 
 
 @dataclass(frozen=True, kw_only=True)

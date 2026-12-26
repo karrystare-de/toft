@@ -45,6 +45,7 @@ TABLES: Mapping[str, Mapping[str, type]] = {
         "read": dict,
     },
     "variables": {"name": str, "kind": str},
+    "dates": {"name": str, "word": str, "day": str},  # of a run with date words alone
     "writes": {"step": str, "table": str, "version": int, "rows": int},
     # a dry run's alone; the values themselves are of any type, and no column's
     "variable_values": {"name": str, "kind": str, "count": int},
@@ -67,6 +68,8 @@ NAMES = (
     "report.steps.*.read.version_id",
     "report.variables.*.name",
     "report.variables.*.kind",
+    "report.dates.*.name",
+    "report.dates.*.word",
     "report.variable_values.*.name",
     "report.variable_values.*.kind",
     "report.writes.*.step",

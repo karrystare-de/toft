@@ -9,6 +9,12 @@ it was taken from. The operation may have changed since the record was made: a p
 longer takes, one it needs now, one it has with a default. Nothing here guesses: a value that
 is not certain to be the one the call was given is dropped, to be given again.
 
+A date word that a call was given (`vars={"day": "@yesterday"}`) is kept as it was typed, beside
+the count of the other values, and with it the day it counted from, in a field of its own
+(`toft.core.params.on_day`). So a run made again has the day it had (`with_words`), and a preset,
+which keeps the words and no day (`of_no_day`), the day of each run. A run's record with a word and
+no day says that the day has to be given (`Why.DAY`): today's would be another day's rows.
+
 One thing can't be seen in a record: a value JSON has no type for (a date in a mapping of
 anything) was kept as its text, and comes back as that text. So whoever keeps a record keeps
 which params had one (`other_types`), and `as_text` says which of them come back changed."""
@@ -34,7 +40,15 @@ from toft.core.config import (
     required,
     union_members,
 )
-from toft.core.params import BIND_FIELDS, Params, sanitize, secret_values
+from toft.core.days import TODAY
+from toft.core.params import (
+    BIND_FIELDS,
+    Params,
+    date_words_in,
+    day_fields,
+    sanitize,
+    secret_values,
+)
 from toft.core.redact import CONNECTION_STRING, REDACTED
 from toft.core.scoped_paths import Outside, OutsidePath, scope_path
 
@@ -60,6 +74,7 @@ class Why(StrEnum):
     CHANGED = "run history took out what looks like a secret"
     FOLDER = "a relative path, and run history does not keep the folder it was taken from"
     NEW = "the operation needs it now, and did not then"
+    DAY = "run history has date words of it, and not the day they count from"
 
 
 @dataclass(frozen=True)
@@ -83,6 +98,11 @@ class Kept:
     gone: tuple[str, ...] = ()
     added: tuple[str, ...] = ()
     inner: tuple[str, ...] = ()
+
+    @property
+    def held(self) -> dict[str, Any]:
+        """All that is left of the params: those kept whole, and what is left of the others."""
+        return {name: dropped.kept for name, dropped in self.dropped.items()} | self.params
 
 
 def read_back(cls: type[Params], record: Mapping[str, Any]) -> Kept | None:
@@ -112,7 +132,40 @@ def read_back(cls: type[Params], record: Mapping[str, Any]) -> Kept | None:
             kept.dropped[name] = dropped
         else:
             kept.params[name] = _whole(hints[name], record[name])
+    for name, day in day_fields(cls).items():
+        if record.get(day) is None and date_words_in(record.get(name)):
+            kept.params.pop(day, None)
+            kept.dropped[day] = Dropped(Why.DAY)
+    added = [name for name in added if name not in kept.dropped]
     return dataclasses.replace(kept, added=tuple(added), inner=tuple(inner))
+
+
+def with_words(
+    cls: type[Params], held: Mapping[str, Any], given: Mapping[str, Any]
+) -> dict[str, Any]:
+    """`given`, what a call of `cls` is given again, with the date words that its values had
+    (`Kept.held`): whoever gives the values that were not kept, or one more, has the words still,
+    but for one that is given anew."""
+    out = dict(given)
+    for name in day_fields(cls):
+        value = given.get(name)
+        if isinstance(value, Mapping) and (words := date_words_in(held.get(name))):
+            out[name] = {**words, **value}
+    return out
+
+
+def of_no_day(
+    cls: type[Params], record: Mapping[str, Any], *, given: bool = False
+) -> dict[str, Any]:
+    """`record`, a call's params as they are kept, for a call that is of the day it is made on: it
+    has no day of its own, but one that it was `given`, where that is to stay. One with a date word
+    in it says so, `@today`: a toft that does not know those words doesn't know that field either,
+    and refuses the call, where it would take the word for a text."""
+    out = dict(record)
+    for name, day in day_fields(cls).items():
+        if day in out and not (given and out[day]):
+            out[day] = TODAY if date_words_in(out.get(name)) else None
+    return out
 
 
 def other_types(record: Mapping[str, Any]) -> list[str]:

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The form of a run, or of a dry one, over the page: the variables of the revision that runs. Which
 // pipeline and which revision that is stands as it opens, whatever is saved, renamed or archived
-// meanwhile. What is typed stays in the page's memory for the next time, and run history keeps none of it.
+// meanwhile. What is typed stays in the page's memory for the next time, and run history keeps none of it but a date word.
 import { computed, ref, shallowRef } from 'vue'
 import { Failure, get, inLevel } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
@@ -14,7 +14,7 @@ import { type Left, useLeft } from '../search/left'
 import RunForm from '../search/RunForm.vue'
 import { number } from '../lakes/words'
 import FormCommand from '../tools/FormCommand.vue'
-import { formOf, varsOf, wrongIn } from './given'
+import { formOf, placed, varsOf, wrongIn } from './given'
 import type { Pipeline } from './shapes'
 
 const props = defineProps<{
@@ -104,10 +104,10 @@ const asCommand = (typed: Record<string, unknown>) =>
     <p v-if="going && !dry" class="small" role="alert"><b>A run of it goes on now.</b> This one would write beside it.</p>
     <RunForm
       v-if="pipeline && form" :level="level" :form="form" :at="['commands', 'pipeline.run', 'start']" :keeps="kept" :filled="filled" :shown="names" :sends="sends"
-      :wrong-in="(typed) => (pipeline ? wrongIn(pipeline, typed) : [])" :does="dry ? 'Start the dry run' : 'Run'" in-box @started="emit('started', $event, rev)" @cancel="emit('cancel')"
+      :wrong-in="(typed) => (pipeline ? wrongIn(pipeline, typed) : [])" :placed="placed" :does="dry ? 'Start the dry run' : 'Run'" in-box @started="emit('started', $event, rev)" @cancel="emit('cancel')"
     >
       <template #command="{ typed, show }">
-        <p class="muted small">{{ form.fields.length ? 'A field left empty has the document’s own value. ' : '' }}Values are used and never recorded: neither run history nor a log has one.</p>
+        <p class="muted small">{{ form.fields.length ? 'A field left empty has the document’s own value. ' : '' }}Values are used and never recorded: neither run history nor a log has one, but for a date word and its day.</p>
         <FormCommand :level="level" operation="pipeline.run" :usage="usage" :typed="() => asCommand(typed())" :show="show" :wrong="() => (pipeline ? wrongIn(pipeline, typed(), false) : [])" />
       </template>
     </RunForm>
