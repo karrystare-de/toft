@@ -301,7 +301,7 @@ describe('drawing', () => {
     FakeWorker.starts = false
     const none = drawing.draw(some(1), forever)
     last().onerror?.({ preventDefault: () => undefined })
-    expect(await none).toMatchObject({ fault: expect.stringMatching(/could not be loaded\. Reload the page/) })
+    expect(await none).toMatchObject({ fault: expect.stringMatching(/could not be loaded\. It is tried again when you type/) })
     FakeWorker.starts = true
     expect(await drawing.draw(some(1), forever)).toMatchObject({ kind: 'flowchart' })
   })

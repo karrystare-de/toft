@@ -4,17 +4,19 @@
 // stops the viewer from that, so the browser asks before the page goes while the focus is in the
 // viewer: a click or a key in it puts it there first.
 import { onBeforeUnmount, onMounted, useTemplateRef } from 'vue'
+import ProvenFrame from '../../components/ProvenFrame.vue'
 
 defineProps<{ address: string; name: string }>()
 const frame = useTemplateRef('frame')
 const ask = (event: BeforeUnloadEvent) => {
-  if (frame.value && document.activeElement === frame.value) event.preventDefault()
+  const shown = frame.value?.frame
+  if (shown && document.activeElement === shown) event.preventDefault()
 }
 onMounted(() => { window.addEventListener('beforeunload', ask) })
 onBeforeUnmount(() => { window.removeEventListener('beforeunload', ask) })
-defineExpose({ focus: () => frame.value?.focus() })
+defineExpose({ focus: () => frame.value?.frame?.focus() })
 </script>
 
 <template>
-  <iframe ref="frame" class="pdf" :src="address" :title="name" referrerpolicy="no-referrer" />
+  <ProvenFrame ref="frame" class="pdf" :address="address" :title="name" />
 </template>

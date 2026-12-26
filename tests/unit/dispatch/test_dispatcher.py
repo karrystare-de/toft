@@ -146,7 +146,31 @@ class Silent(Handler):
         return Outcome(status=Status.FAILED)
 
 
-A = ModuleSpec("a", AConfig, (Echo, Counted, BadInit, RefusesInit, Boom, NotAnOutcome, Silent))
+@dataclass(frozen=True, kw_only=True)
+class AboutParams(Params):
+    name: str
+    title: str | None = None  # of the call that this one makes
+
+
+class About(Handler):
+    """Refuses one of its params, or has another call of its own refuse one."""
+
+    name = "a.about"
+    module = "a"
+    params_cls = AboutParams
+    safety_tier = "S0"
+
+    def on_handle(self, request: Request) -> Outcome:
+        if request.params.title is not None:
+            self.context.dispatch("a.about", name=request.params.title)
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT, "NO", "no", "Do.", param=request.params.name
+        )
+
+
+A = ModuleSpec(
+    "a", AConfig, (Echo, Counted, BadInit, RefusesInit, Boom, NotAnOutcome, Silent, About)
+)
 
 
 @pytest.fixture(autouse=True)
@@ -195,6 +219,15 @@ def test_bad_params_fail_with_invalid_params_and_the_handler_never_runs(tenant, 
     assert err(d.dispatch("a.echo", name=1)).code == "INVALID_PARAMS"
     assert err(d.dispatch("a.echo", name="x", token="t")).code == "INVALID_PARAMS"  # internal
     assert SEEN == [] and store.events == []  # refused before anything ran: not recorded
+
+
+def test_an_error_names_a_param_of_the_call_or_none(tenant):
+    """What a part of the call says of a param of its own may be none of the call's."""
+    d = make(tenant)
+    assert err(d.dispatch("a.about", name="title")).param == "title"
+    assert err(d.dispatch("a.about", name="due")).param is None
+    assert err(d.dispatch("a.about", name="name", title="due")).param is None
+    assert err(d.dispatch("a.about", name="due", title="name")).param == "name"
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -5,7 +5,7 @@ import { humanSize } from '../../size'
 import { statusLabel, wentWell } from '../../status'
 import type { Begun, Started } from './form'
 
-const PASSING = new Set(['CONSOLE_STOPPED', 'LEVEL_BUSY'])
+const PASSING = new Set(['CONSOLE_STOPPED', 'NOT_THE_CONSOLE', 'NO_TOKEN', 'LEVEL_BUSY'])
 const AGAIN = 5000 // ms after one of these
 
 /** `1.0 KiB of 4.0 KiB (25%)`: how much of what it copies is copied. */

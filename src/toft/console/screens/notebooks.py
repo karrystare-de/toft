@@ -24,9 +24,11 @@ FOLDER = f"files/{NOTEBOOK.scope}/"  # a tenant's notebooks, in its own folder
 
 def state(asked: Asked) -> Report:
     """The level's running JupyterLab, or None, and whether that is because it was `stopped`;
-    NOT_INSTALLED when none could run."""
+    NOT_INSTALLED when none could run. `console` is when this console began: JupyterLab's page of
+    one before it is at an address that is gone."""
     found = asked.read("notebook.reach")
-    return {**found, "stopped": found["server"] is None and _stopped(asked)}
+    stopped = found["server"] is None and _stopped(asked)
+    return {**found, "stopped": stopped, "console": asked.began}
 
 
 def _stopped(asked: Asked) -> bool:

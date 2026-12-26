@@ -56,6 +56,16 @@ def test_an_error_about_a_text_says_where_in_it():
     assert Issue.from_dict(issue.to_dict()) == issue
 
 
+def test_an_error_about_a_param_says_which():
+    error = HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", "no day", param="due")
+
+    issue = Issue.from_error(error)
+
+    assert issue.to_dict()["param"] == "due"
+    assert Issue.from_dict(issue.to_dict()) == issue
+    assert issue.to_error().param == "due"
+
+
 def test_an_issue_that_says_no_place_has_none():
     """As every issue that an older toft wrote."""
     assert Issue.from_dict({"code": "X", "message": "m", "at": None}).at is None

@@ -18,6 +18,8 @@ interface Bound {
   does?: () => string
   /** The view it is in: the shell's when none is given. */
   view?: View
+  /** In the middle of a word that an input method makes, too: it takes nothing from what is typed. */
+  inWord?: boolean
 }
 /** Keys that a part of the page takes itself while it has the focus: rows, a picture, a text. */
 export interface PartKeys {
@@ -140,7 +142,7 @@ function useView(): View {
 
 /** `onKey` for as long as a component is on the page; it does something while `enabled` says so. `spare`:
  * another part of the page may have the key too, while this one leaves it. */
-export function useKey(act: () => Act | undefined, run: Run, { enabled = () => true, button, does, spare }: Told & { enabled?: () => boolean; spare?: boolean }): void {
+export function useKey(act: () => Act | undefined, run: Run, { enabled = () => true, button, does, inWord, spare }: Told & Pick<Bound, 'enabled' | 'inWord'> & { spare?: boolean }): void {
   const its = useView()
   const view = spare ? { ...its } : its // a view of its own: in one, a key is for one thing
   let off: (() => void) | undefined
@@ -148,7 +150,7 @@ export function useKey(act: () => Act | undefined, run: Run, { enabled = () => t
     act,
     (now) => {
       off?.()
-      off = now ? onKey(now, run, { enabled, button, does, view }) : undefined
+      off = now ? onKey(now, run, { enabled, button, does, view, inWord }) : undefined
     },
     { immediate: true },
   )
@@ -237,11 +239,12 @@ export function keysNow(named?: string): KeyGroup[] {
 }
 
 function pressed(event: KeyboardEvent): void {
-  if (event.isComposing || event.defaultPrevented) return // what has the focus took it
+  if (event.defaultPrevented) return // what has the focus took it
+  if (event.isComposing && event.keyCode === 229) return // an input method takes it
   const above = (one: Bound) => viewOf(one).above
   const under = modals.at(-1)?.above ?? 0
   const able = bound.filter((one) =>
-    matches(event, keysOf(one)) && above(one) >= under && (one.enabled?.() ?? true) && (one.view?.here?.() ?? true))
+    matches(event, keysOf(one)) && (one.inWord || !event.isComposing) && above(one) >= under && (one.enabled?.() ?? true) && (one.view?.here?.() ?? true))
   const [first, ...others] = able
   if (!first) return
   const found = others.reduce((top, one) => (above(one) >= above(top) ? one : top), first)

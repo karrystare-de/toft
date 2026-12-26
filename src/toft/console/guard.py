@@ -13,7 +13,8 @@ request, a page's, a file's or a web socket's, passes these before anything read
 - **The link** the console opens carries another token, and works once: it gives the browser the
   cookie, leads to an address without a token, and another link takes its place. The one that
   the browser keeps in its history is worth nothing. A browser that has the cookie is let in by
-  any link.
+  any link. One that a page opens, or a service worker, lets nobody in and is used up: the
+  console's page does neither, so it is of another program that had this address before.
 
 Neither token is taken in another place (an address, a query, a body): there it would be kept,
 in the browser's history or a run's params."""
@@ -56,6 +57,13 @@ NOT_HERE = Refusal("NOT_THIS_ADDRESS", "the request names another host than the 
 NOT_OURS = Refusal("ANOTHER_SITE", "the request comes from another site than the console", REOPEN)
 NO_TOKEN = Refusal(
     "NO_TOKEN", "this browser was not let in here, or the link it opened was used before", REOPEN
+)
+PASSED_ON = Refusal(
+    "LINK_PASSED_ON",
+    "the link was opened by a page that another program left at this address, and not by you",
+    "What it left in this browser is removed now. Close its tabs, and open the newest link in the "
+    "terminal toft console runs in. If this shows again, delete what the browser keeps of "
+    "127.0.0.1 in its settings.",
 )
 MISPLACED = Refusal(
     "TOKEN_MISPLACED",
@@ -128,6 +136,12 @@ class Guard:
     def is_link(self, method: str, target: str) -> bool:
         """Whether the request opens a link of a console, used or not."""
         return method == "GET" and LINK.fullmatch(target) is not None
+
+    def passed_on(self, headers: Headers) -> bool:
+        """Whether a link is opened by a page or by a service worker, as the browser says it: the
+        owner's own opening is no site's, and shows a page."""
+        by = headers.get_list("Sec-Fetch-Site"), headers.get_list("Sec-Fetch-Dest")
+        return not ({"none"}.issuperset(by[0]) and {"document"}.issuperset(by[1]))
 
     def use(self, target: str) -> bool:
         """A browser is let in by the link `target`. True when that was the one that works,

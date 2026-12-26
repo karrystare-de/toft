@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Whether what was typed is kept, in a line that is always there.
 import { computed, onBeforeUnmount, ref } from 'vue'
+import { awayIn, isAwayNow } from '../../api'
 import { UNTAKEN } from '../../editor/load'
 import { ago } from '../../time'
 import type { Keeper } from './keeper'
@@ -18,6 +19,7 @@ const line = computed<[look: 'good' | 'busy' | 'bad', text: string]>(() => {
   const { phase, failure, keptAt, latest, draft, untaken } = props.keeper.state
   if (untaken) return ['bad', UNTAKEN]
   if (phase === 'apart') return ['bad', failure ? 'Not saved yet: what you typed last is only on this page' : 'Not in the document: it was changed elsewhere']
+  if (phase === 'failing' && failure && isAwayNow(failure)) return ['bad', `${awayIn(failure)}: what you typed is only on this page`]
   if (phase === 'failing') return ['bad', 'Not saved yet: what you typed is only on this page']
   if (phase === 'sending') return ['busy', 'Saving…']
   if (phase === 'typing') return ['busy', 'Typing: it is saved in a moment']

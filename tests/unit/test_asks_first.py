@@ -59,6 +59,7 @@ NEEDS_NO_QUESTION = {
     "docs.library_rename": PUT_BACK,
     "docs.library_restore": PUT_BACK,
     "docs.library_set_source": PUT_BACK,
+    "docs.name_version": "it changes a name alone, and says which one the version had",
     "docs.new": MAKES,
     "docs.rename": PUT_BACK,
     "docs.restore": PUT_BACK,

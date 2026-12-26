@@ -5,7 +5,7 @@ version without taking the cursor away; and the console has the same address aft
 
 **Blocked by:** 48 Notebooks in the console
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Design:** "What the screen review settled", "Security", "The editor"
 
@@ -13,20 +13,20 @@ version without taking the cursor away; and the console has the same address aft
 
 ## Acceptance criteria
 
-- [ ] A task's description and an initiative's text are drafts on the server two seconds after a
+- [x] A task's description and an initiative's text are drafts on the server two seconds after a
       letter; Esc, leaving, a reload and a killed console lose nothing, and "Discard" has Undo.
-- [ ] A refused day in a new task shows at its field, with the title and the text still there.
-- [ ] Ctrl+S in a document, a daily log and a design keeps a version at once, the cursor stays
+- [x] A refused day in a new task shows at its field, with the title and the text still there.
+- [x] Ctrl+S in a document, a daily log and a design keeps a version at once, the cursor stays
       where it was, and the notice offers "Name it". With nothing new it says so. The button
       still asks for a name.
-- [ ] The console takes the port it had before; when it is busy it takes another, says so in the
+- [x] The console takes the port it had before; when it is busy it takes another, says so in the
       terminal and on the page, and tries the first one again at the next start. Two consoles at
       once each have one.
-- [ ] Tabs that were open before a restart go on once the fresh link was opened, and send what
+- [x] Tabs that were open before a restart go on once the fresh link was opened, and send what
       they still hold. Until then the save line says that the console does not answer.
-- [ ] The one-time link, the token, and the Host and Origin validation are as before, with their
+- [x] The one-time link, the token, and the Host and Origin validation are as before, with their
       tests unchanged.
-- [ ] The README, the help text and this ticket's status are updated (`Status: done`, criteria
+- [x] The README, the help text and this ticket's status are updated (`Status: done`, criteria
       ticked).
 
 ## Comments

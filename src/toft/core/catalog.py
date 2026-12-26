@@ -124,6 +124,10 @@ class _Held(threading.local):
 
 _held = _Held()
 
+# the catalogs whose log holds what may not stay, as another connection was reading (`empty_log`):
+# of the whole process, since most calls open a catalog of their own
+_logs_due: set[Path] = set()
+
 
 def held_catalog() -> str | None:
     """The file name of the catalog this thread has a transaction open on (the outermost one),
@@ -590,11 +594,23 @@ class Catalog:
         found = self._attempt(fetch, self._statement_failed)
         return None if found is None else _typed(found, row)
 
-    def empty_log(self) -> None:
+    def empty_log(self, *, waits: bool = True) -> None:
         """Fold SQLite's write-ahead log into the file and empty it, after a transaction that
         overwrote what may not stay: the log still holds it. While another connection reads,
-        SQLite leaves the log as it is and raises nothing: the next time empties it."""
-        self.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        SQLite waits for it, but not for ever (or not at all: `waits`), then leaves the log as it is
+        and raises nothing: `log_is_due` says so, and the next time empties it."""
+        if not waits:
+            self.execute("PRAGMA busy_timeout = 0")
+        try:
+            (done,) = self.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        finally:
+            self.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
+        (_logs_due.add if done["busy"] else _logs_due.discard)(self.path)
+
+    @property
+    def log_is_due(self) -> bool:
+        """Whether the log still holds what may not stay (`empty_log`)."""
+        return self.path in _logs_due
 
 
 class _Transaction:

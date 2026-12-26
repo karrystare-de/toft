@@ -25,8 +25,9 @@ class OperationError(HandlerError):
         result: ExecutionResult | None = None,
         *,
         at: Place | None = None,
+        param: str | None = None,
     ) -> None:
-        super().__init__(category, code, message, hint, at=at)
+        super().__init__(category, code, message, hint, at=at, param=param)
         self.result = result
 
     @classmethod
@@ -35,7 +36,7 @@ class OperationError(HandlerError):
         try:
             result.raise_for_error()
         except HandlerError as e:
-            return cls(e.category, e.code, e.message, e.hint, result, at=e.at)
+            return cls(e.category, e.code, e.message, e.hint, result, at=e.at, param=e.param)
         raise ValueError(f"{result.operation} did not fail")
 
     def __str__(self) -> str:
