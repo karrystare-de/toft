@@ -72,7 +72,7 @@ from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
 from toft.core.interrupts import finishes, interruptible
-from toft.core.params import Params, parse, secret_values
+from toft.core.params import Params, day_fields, on_day, parse, secret_values
 from toft.core.personal import from_tenant, personal_part, personal_read_only
 from toft.core.scoped_paths import OutsidePath, ScopedPath
 from toft.core.tenant import tenant_required
@@ -160,6 +160,12 @@ def _plugin_versions(*operations: str) -> dict[str, str]:
 def _local_now() -> datetime:
     """Now, in main's local time zone, with its UTC offset (a test stands in for it)."""
     return datetime.now().astimezone()
+
+
+def local_now() -> datetime:
+    """This computer's local time, with its UTC offset: what a call that is made now has for its one
+    time (`Dispatcher.call_time`)."""
+    return _local_now()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -327,6 +333,8 @@ class Planner:
         explain: bool = False,
         features_only: bool = False,
         ending: Ending | None = None,
+        at: datetime | None = None,
+        notes: list[Issue] | None = None,
     ) -> None:
         self._context = context
         self.run_id = run_id
@@ -339,7 +347,8 @@ class Planner:
         self.call_dry_run = dry_run  # the call's own: explaining one names no write
         self._contexts = contexts
         self._ending = Ending() if ending is None else ending
-        self._state = _State(planned_at=_local_now())
+        self._notes = notes  # the warnings of the call that is planned; None when it only explains
+        self._state = _State(planned_at=local_now() if at is None else at)
 
     def __repr__(self) -> str:
         return f"Planner(module={self.module!r}, run_id={self.run_id!r})"
@@ -372,8 +381,8 @@ class Planner:
 
     @property
     def planned_at(self) -> datetime:
-        """The plan's one time: main's local time when planning started, with its UTC
-        offset. The ticket carries it."""
+        """The plan's one time: main's local time when the call was made (`Dispatcher.call_time`),
+        with its UTC offset. The ticket carries it."""
         return self._state.planned_at
 
     # -- planning a call ----------------------------------------------------------------
@@ -475,6 +484,7 @@ class Planner:
         said it is one: it hears again what this one heard, and has the plan's one time."""
         planner, before = copy.copy(self), self._state
         planner.temp_scope = temp_scope
+        planner._notes = None  # this one's said it
         planner._state = _State(
             planned_at=before.planned_at,
             answers=dict(before.answers),
@@ -642,7 +652,8 @@ class Planner:
         """Run `operation` now, as this module, and keep its report as an answer. Returns the
         report and the call's value (storage.path's `ScopedPath`), which stays in main: the
         answer carries a `ScopedPath` as data, so the job's same read gets the same path."""
-        done = self._context.dispatch(operation, **params)
+        days = {day: getattr(parsed, day) for day in day_fields(type(parsed)).values()}
+        done = self._context.dispatch(operation, **{**params, **days})
         report = to_json(done.report, f"the report of {operation}")
         self._keep(operation, parsed, report, _answered(done.value))
         return report, done.value
@@ -693,6 +704,22 @@ class Planner:
         plans them: what `HandlerContext.mark_open` says as the call runs, here for main, where a
         job's handler never runs."""
         self._context.mark_open(*values)
+
+    def day_unused(self, param: str) -> None:
+        """Say that nothing in the call counts from its day, which is in `param` (a field's
+        `day_words`). One that toft gave it (`toft.core.params.on_day`) is then forgotten in run
+        history, so the call made again is given none; one that the caller gave is a warning. A plan
+        that only explains says nothing, nor does a child's."""
+        if self._notes is None or len(self._state.chain) != 1 or self._context.drop_day(param):
+            return
+        self._notes.append(
+            Issue(
+                "DAY_NOT_USED",
+                f"`{param}` changed nothing: no value of this call is a date word",
+                f"Leave `{param}` out, or give a value that is a date as a date word, such as "
+                "@yesterday, which is worked out from that day.",
+            )
+        )
 
     def mark_names(self, *names: str) -> None:
         """What `HandlerContext.mark_names` says of a file's name, before the plan asks or refuses
@@ -1023,12 +1050,14 @@ class Planner:
         self, verb: _Verb, operation: str, raw: Mapping[str, Any]
     ) -> tuple[type[Handler], Params]:
         """The handler and parsed params of a call the plan declares through `verb`, parsed
-        as a child of this module would be, once the operation runs where `verb` needs it."""
+        as a child of this module would be, once the operation runs where `verb` needs it: with
+        the plan's day for their date words (`on_day`), as the call itself then has it."""
         cls = self._handler(operation)
         anywhere = verb is _Verb.CHILD and (cls.child_in_runtime or self._runs_in_main())
         if cls.runs_in != verb.runs_in and not anywhere:
             raise _runs_elsewhere(verb, operation)
-        return cls, parse(cls.params_cls, raw, caller=self._context.module)
+        parsed = parse(cls.params_cls, raw, caller=self._context.module)
+        return cls, on_day(parsed, self.planned_at.date())[0]
 
 
 def _changed(path: OutsidePath, before: os.stat_result, copied: Any) -> bool:

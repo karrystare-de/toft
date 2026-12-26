@@ -39,6 +39,7 @@ from toft_pipeline._common import (
     too_big,
     views,
 )
+from toft_pipeline.dates import path_letters, refuse_name_of_written, refuse_slip
 from toft_pipeline.names import Names, expressions, own_sql
 from toft_pipeline.ops import BANNED_ARGS, OPS, OVERRIDES, Columns, Op, OpKind, names_given
 from toft_pipeline.sql_names import loose_lists, variables
@@ -245,6 +246,7 @@ def variable_kinds(vars: Mapping[str, object], who: str = "") -> dict[str, Varia
                 "secret needs another name.",
                 who,
             )
+        refuse_slip(value, f"the variable `{name}`", who)
         if isinstance(value, tuple) and list_column(value) is None:
             raise refused(
                 f"the variable `{name}` holds values that are not of one type", OF_ONE_TYPE, who
@@ -269,6 +271,8 @@ class _StepValidator:
         self._refuse_hidden_input()
         self._refuse_banned()
         args = self._read_args()
+        if self.op.dated is not None:
+            refuse_name_of_written(self.step.args.get(self.op.dated), self.who)
         self._refuse_credentials()
         self._refuse_two_of_one_name()
         self._refuse_variable_of_source()
@@ -362,9 +366,10 @@ class _StepValidator:
 
     def _refuse_two_of_one_name(self) -> None:
         """Refuse a bind called as a variable is: a run gives both a value by its name, and no
-        variable reaches what a source is asked."""
+        variable reaches what a source is asked. And one with a slip of a date word."""
         taken = {name.lower(): name for name in (*self.kinds, *self.names.tables)}
-        for n, name in enumerate(source_binds([self.step]), 1):
+        for n, (name, values) in enumerate(source_binds([self.step]).items(), 1):
+            refuse_slip(values, bind_label(name, n), self.who)
             other = taken.get(name.lower())
             if other is not None:
                 what = "variable" if other in self.kinds else "temporary table"
@@ -389,6 +394,8 @@ class _StepValidator:
             if arg == self.op.sql:
                 named = certain_binds(value) if isinstance(value, str) else ()
             else:
+                if arg == self.op.dated and isinstance(value, str):
+                    value = path_letters(value)  # {{date}} is no variable
                 texts = (text for pair in inside([value]) for text in pair if isinstance(text, str))
                 named = (found[1] or found[2] for t in texts for found in _AS_VARIABLE.finditer(t))
             for name in (variables[n.lower()] for n in named if n.lower() in variables):

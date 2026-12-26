@@ -16,7 +16,7 @@ import pytest
 from toft.contracts import DeferredGrant, PlannedOutside, Status
 from toft.core.config import ModuleConfig
 from toft.core.errors import HandlerError
-from toft.core.params import Params, parse, required
+from toft.core.params import Params, on_day, parse, required
 from toft.core.scoped_paths import OutsidePath
 from toft.core.tenant import toft_home
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request
@@ -121,11 +121,13 @@ def test_a_value_that_is_a_param_s_name_changes_nothing_of_the_write(make_ticket
     write = WRITES[operation]
     names = [f.name for f in dataclasses.fields(write.params_cls)]
     params = given(write.params_cls)
-    planned = call_of("probe", operation, parse(write.params_cls, params, caller="probe"))
     ticket = make_ticket(
-        "probe.ask", {"binds": {str(n): v for n, v in enumerate(names)}},
-        deferred=(DeferredGrant(planned),), outside=outside(params),
-    )  # fmt: skip
+        "probe.ask", {"binds": {str(n): v for n, v in enumerate(names)}}, outside=outside(params)
+    )
+    parsed = parse(write.params_cls, params, caller="probe")
+    parsed, _ = on_day(parsed, ticket.planned_at.date())  # as the planner has it
+    planned = call_of("probe", operation, parsed)
+    ticket = dataclasses.replace(ticket, deferred=(DeferredGrant(planned),))
     Ask.asks = (operation, params)
     modules = (
         ModuleSpec("probe", ModuleConfig, (Ask,)),

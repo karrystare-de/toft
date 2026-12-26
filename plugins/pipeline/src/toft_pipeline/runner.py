@@ -90,7 +90,9 @@ def run_pipeline(
     The outcome says how it went: its report has the pipeline's `name`, `dry_run`, `steps`
     (`report.StepLine`: each one's id, op, rows, columns with their types, `first_rows`,
     seconds, findings, error and the version it read), `failed` (the id of the first step that
-    failed), `variables` (each one's name and kind, the binds of its sources too), `writes`
+    failed), `variables` (each one's name and kind, the binds of its sources too), `dates` (of a run
+    with date words: each one with the day it was, by its variable, its bind or the step whose
+    file's path has it), `writes`
     (`report.Write`: each one's step, table, version and rows), `variable_values` (in a dry run
     what each variable holds: its name and kind, with its value or the first `SHOWN_VALUES` of a
     list and how many it has), `samples` (in a dry run the first rows of each step, by its id) and
@@ -186,6 +188,7 @@ class _Run:
                         for name in sorted(source_binds(self.asked.document.steps))
                     ),
                 ],
+                **({"dates": dates} if (dates := self._dates()) else {}),
                 "writes": [write.to_dict() for write in self.writes],
                 "variable_values": self._shown_values() if self.dry_run else [],
                 "samples": self.samples,
@@ -200,6 +203,10 @@ class _Run:
             classification=strictest(*self.levels) if self.levels else None,
             artifacts=tuple(dict.fromkeys(self.artifacts)),
         )
+
+    def _dates(self) -> list[dict[str, str]]:
+        """What each date word of the run is in it."""
+        return [dated.to_dict() for dated in self.asked.dates]
 
     def _shown_values(self) -> list[dict[str, Any]]:
         """The value of each variable that has one by the end of the run, a list by its first

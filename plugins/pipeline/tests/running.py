@@ -46,9 +46,12 @@ def orders(n: int, note: str = "x", start: int = 0) -> pa.Table:
     )
 
 
-def chain(*steps: Any, vars: Mapping[str, Any] | None = None, name: str = "p") -> dict[str, Any]:
+def chain(
+    *steps: Any, vars: Mapping[str, Any] | None = None, name: str = "p", version: int = 1
+) -> dict[str, Any]:
     """A document whose steps, each `(op, args)` or a whole step, take the one before them,
-    unless they say what they take. A step without an id is `s` and its place."""
+    unless they say what they take. A step without an id is `s` and its place. `version` 2 has
+    date words."""
     made: list[dict[str, Any]] = []
     for n, given in enumerate(steps, 1):
         step = dict(given) if isinstance(given, Mapping) else {"op": given[0], "args": given[1]}
@@ -57,7 +60,7 @@ def chain(*steps: Any, vars: Mapping[str, Any] | None = None, name: str = "p") -
             starts = step["op"] in ("lake", "numbers", "far")
             step["inputs"] = [] if starts or not made else [made[-1]["id"]]
         made.append(step)
-    return {"schema_version": 1, "name": name, "vars": dict(vars or {}), "steps": made}
+    return {"schema_version": version, "name": name, "vars": dict(vars or {}), "steps": made}
 
 
 def run(
