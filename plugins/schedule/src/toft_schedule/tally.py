@@ -18,11 +18,11 @@ HOURS = {"meeting": Daily.MEETING_SECONDS, "time_block": Daily.BLOCK_SECONDS}
 
 
 class TallySchedule(TallyHandler):
-    """Count the level's entries and the hours of its meetings and its time blocks, and say when its
-    owner is busy, not with what (modules only).
+    """Count the level's entries, and the hours of its meetings and its time blocks (modules only).
 
-    Hours are told up to now. Two that are on at once both count, and one of whole days has no
-    hours. A deadline takes no time, so nobody is busy with one."""
+    When it is asked to, it says instead when the level's owner is busy, and never with what. Hours
+    are told up to now. Two that are on at once both count, and one of whole days has no hours. A
+    deadline takes no time, so nobody is busy with one."""
 
     name = "schedule.tally"
     module = "schedule"
