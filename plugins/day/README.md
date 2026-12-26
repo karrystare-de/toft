@@ -20,6 +20,7 @@ Plugin `toft-day` (import `toft_day`), module `day`.
 | `day.undo` | main | S1 | Undo a `toft day seen` or a `toft day tick`, for an hour. |
 | `day.undoable` | main | S0 | The changes that `day.undo` can still take back, the newest first (screens only). |
 | `day.visit` | main | S0 | Keep when the owner looked at the day (screens only). |
+| `day.week` | main | S0 | Show a week: what got done, what is still open, what was written and what failed. |
 
 ## Features
 

@@ -3,7 +3,7 @@ at 23:30 in Oslo a task due today is not late, whatever day it is in UTC."""
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, time
 
 
 def now() -> datetime:
@@ -18,6 +18,11 @@ def today() -> date:
 def here(at: datetime) -> datetime:
     """A moment in the computer's zone as it was then, with summer time or without (a seam too)."""
     return at.astimezone()
+
+
+def begins(day: date) -> datetime:
+    """The first moment of the owner's day, with summer time or without, as it is then."""
+    return datetime.combine(day, time()).astimezone()
 
 
 def day_of(at: str) -> date:

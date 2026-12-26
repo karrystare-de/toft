@@ -326,6 +326,19 @@ class VersionRow:
 
 
 @dataclass(frozen=True, kw_only=True)
+class WrittenRow:
+    """What was kept of a document between two moments: how many versions, the `first` and the
+    `last` of them (0 for none), whether its draft was typed then, and when the last of it was."""
+
+    id: str
+    versions: int
+    first: int
+    last: int
+    draft: int
+    at: str
+
+
+@dataclass(frozen=True, kw_only=True)
 class DayRow:
     """A day's log: its document, whether the owner said what to carry over into it, and since
     when it is in the trash."""
@@ -688,6 +701,24 @@ class DocsCatalog(LibraryTable, StartsTable, IndexedCatalog):
         """The documents that are the logs of these days, by the day; none in the trash."""
         sql = f"{_LOGS} AND d.trashed_at IS NULL AND l.day BETWEEN ? AND ? ORDER BY l.day"
         return {r.day: r.document_id for r in self.query(sql, (first, last), row=DayRow)}
+
+    def written_between(self, since: str, until: str) -> list[WrittenRow]:
+        """The documents that got a version or whose draft was typed from `since` on and before
+        `until`, the last one first: none that is in the trash, and none that is a day's log."""
+        return self.query(
+            """WITH kept AS (
+                SELECT document_id, version, 0 AS draft, saved_at FROM versions
+                    WHERE saved_at >= ?1 AND saved_at < ?2
+                UNION ALL SELECT document_id, NULL, 1, saved_at FROM drafts
+                    WHERE saved_at >= ?1 AND saved_at < ?2)
+            SELECT d.id, count(k.version) AS versions, ifnull(min(k.version), 0) AS first,
+                ifnull(max(k.version), 0) AS last, max(k.draft) AS draft, max(k.saved_at) AS at
+            FROM kept k JOIN documents d ON d.id = k.document_id
+            WHERE d.trashed_at IS NULL AND d.id NOT IN (SELECT document_id FROM daily_logs)
+            GROUP BY d.id ORDER BY at DESC, d.id DESC""",
+            (since, until),
+            row=WrittenRow,
+        )
 
     def log_beside(self, day: str, *, after: bool) -> DayRow | None:
         """The log of the nearest day after `day`, or before it, that has one; none in the

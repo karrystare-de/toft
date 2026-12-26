@@ -33,6 +33,7 @@ from toft_docs.undoing import Undo, Undoable, UndoRefused
 from toft_docs.unfinished import Unfinished
 from toft_docs.unsaved import LIBRARY as SCOPE
 from toft_docs.whereabouts import WhereIs
+from toft_docs.written import HANDLERS as WRITTEN
 
 MODULE = ModuleSpec(
     "docs",
@@ -49,6 +50,7 @@ MODULE = ModuleSpec(
         *CARRYING,
         *ENTRIES,
         *DAY_LINES,
+        *WRITTEN,
         *LIBRARY_ADDING,
         *LIBRARY,
         *LIBRARY_PLAN,

@@ -1,0 +1,120 @@
+"""`docs.written`: what was written in a level from one day to another, for the page that looks back
+at a week (the day plugin's `day.week`).
+
+**What counts.** A document that got a version on one of those days, or whose draft was typed then.
+Its text as it was before them and as it was after them are compared: one that only had its
+`[[links]]` follow a new title was not written by anybody, and one that was changed and changed
+back says what it said. The daily logs are told by their days alone, whenever a line of one was
+changed. What is in the trash is left out."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from datetime import timedelta
+from typing import Any
+
+from toft.core.ages import stamp
+from toft.core.days import parse_day
+from toft.core.mentions import mentions_in
+from toft.core.params import Params
+from toft.core.personal import from_tenant
+from toft.core.search import check_limit
+from toft.dispatch import Outcome, Request
+from toft_docs import clock
+from toft_docs.base import DocsRead
+from toft_docs.catalog import DocsCatalog, WrittenRow
+from toft_docs.params import DOCUMENT, invalid
+
+LISTED = 500
+
+
+@dataclass(frozen=True, kw_only=True)
+class WrittenParams(Params):
+    first: str = field(metadata={"help": "The first day: 2026-12-14."})
+    last: str = field(metadata={"help": "The last day: 2026-12-20."})
+    limit: int = field(default=LISTED, metadata={"help": f"At most this many (default {LISTED})."})
+
+
+class Written(DocsRead):
+    """The level's own documents that were made or changed on some days, the last one first, and
+    which of those days have a daily log."""
+
+    name = "docs.written"
+    params_cls = WrittenParams
+    hidden = True
+
+    def on_handle(self, request: Request[WrittenParams]) -> Outcome:
+        p, today = request.params, clock.today()
+        check_limit(p.limit)
+        first, last = parse_day(p.first, "first", today), parse_day(p.last, "last", today)
+        if last < first:
+            raise invalid("`last` is before `first`", "Give the first day and then the last.")
+        catalog = self.documents.catalog()
+        if catalog is None:
+            return Outcome(report={"documents": [], "total": 0, "logs": []})
+        since, until = clock.begins(first), clock.begins(last + timedelta(days=1))
+        with catalog:
+            logs = catalog.logs_between(str(first), str(last))
+            found = list(_written(catalog, stamp(since), stamp(until)))
+        about = self.about([one.id for one in found])
+        lines = [_line(one, about[one.id]) for one in found if one.id in about]
+        return Outcome(
+            report={
+                "documents": lines[: p.limit],
+                "total": len(lines),
+                "logs": [{"day": day, "id": id_} for day, id_ in logs.items()],
+            }
+        )
+
+    def about(self, ids: list[str]) -> dict[str, dict[str, Any]]:
+        """What artifacts has of these documents. One that it lost is left out: the lists of
+        documents say so."""
+        if not ids:
+            return {}
+        level = "tenant" if from_tenant(self.documents.tenant) else "personal"
+        found = self.context.read(
+            "artifacts.find",
+            type=DOCUMENT, ids=ids, status="all", level=level, limit=len(ids), wide=True,
+        )  # fmt: skip
+        return {str(one["id"]): dict(one) for one in found.report["artifacts"]}
+
+
+def _written(catalog: DocsCatalog, since: str, until: str) -> Iterator[WrittenRow]:
+    for one in catalog.written_between(since, until):
+        if one.draft or one.first == 1 or _says_another(catalog, one):
+            yield one
+
+
+def _says_another(catalog: DocsCatalog, one: WrittenRow) -> bool:
+    """Whether its text says something else than before those days. A text that can't be compared,
+    as the version before is gone, counts as written."""
+    before, after = catalog.text(one.id, one.first - 1), catalog.text(one.id, one.last)
+    if before is None or after is None:
+        return True
+    return before != after and _but_links(before) != _but_links(after)
+
+
+def _but_links(text: str) -> str:
+    """The text without what its links name."""
+    parts, at = [], 0
+    for one in mentions_in(text):
+        parts.append(text[at : one.start])
+        at = one.end
+    return "".join([*parts, text[at:]])
+
+
+def _line(one: WrittenRow, about: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "title": about["name"],
+        "kind": about["kind"],
+        "new": one.first == 1,
+        "versions": one.versions,
+        "draft": bool(one.draft),
+        "written": one.at,
+        "status": about["status"],
+        "id": one.id,
+    }
+
+
+HANDLERS = (Written,)

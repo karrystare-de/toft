@@ -10,8 +10,9 @@ dispatch, and gives a report with a `hint` when it has nothing to show."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from typing import Any
 
 from toft.contracts import Issue, Status
 from toft.core.ages import stamp
@@ -57,6 +58,45 @@ class ShowParams(Params):
     )
 
 
+def parts_wanted(asked: Sequence[str], parts: Mapping[str, Any], of: str) -> list[str]:
+    """The parts that were asked for, each once: every one when none was named."""
+    if not set(asked) <= parts.keys():
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_PARAMS",
+            f"`parts` names a part the {of} has not",
+            f"The parts are {', '.join(parts)}.",
+        )
+    return list(dict.fromkeys(asked)) or list(parts)
+
+
+def gathered(asked: Asked, report: Report, reads: Mapping[str, Callable[[], Report]]) -> Outcome:
+    """`report` with each of these parts, or with why one is not in it. When only one was asked
+    for, its failure is the call's."""
+    errors: list[Issue] = []
+    not_known, not_here = [], []
+    for name, read in reads.items():
+        try:
+            report[name] = read()
+        except HandlerError as exc:
+            if exc.code == "UNKNOWN_OPERATION":
+                not_here.append(name)
+                continue
+            if len(reads) == 1:
+                raise
+            not_known.append(name)
+            issue = Issue.from_error(exc)
+            errors.append(replace(issue, message=f"{name} not known: {issue.message}"))
+    if not_known:
+        report["not_known"] = not_known
+    if not_here:
+        report["not_here"] = not_here
+    status = Status.PARTIAL if errors else Status.SUCCESS
+    return Outcome(
+        report=report, status=status, errors=tuple(errors), warnings=tuple(asked.warnings)
+    )
+
+
 class Show(Handler):
     """Show the day: the tasks due or carried over, today's log, what runs and what failed.
 
@@ -72,40 +112,13 @@ class Show(Handler):
 
     def on_handle(self, request: Request[ShowParams]) -> Outcome:
         p = request.params
-        wanted = list(dict.fromkeys(p.parts)) or list(PARTS)
-        if not set(wanted) <= PARTS.keys():
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "INVALID_PARAMS",
-                "`parts` names a part the day has not",
-                f"The parts are {NAMES}.",
-            )
+        wanted = parts_wanted(p.parts, PARTS, "day")
         asked = Asked(context=self.context, at=clock.now(), wide=p.wide, own=p.own)
         report: Report = {"day": str(asked.day), "week": asked.day.isocalendar().week}
         if p.wide:
             report["at"] = stamp(asked.at)
-        errors: list[Issue] = []
-        not_known, not_here = [], []
-        for name in wanted:
-            try:
-                report[name] = PARTS[name](asked)
-            except HandlerError as exc:
-                if exc.code == "UNKNOWN_OPERATION":
-                    not_here.append(name)
-                    continue
-                if len(wanted) == 1:
-                    raise
-                not_known.append(name)
-                issue = Issue.from_error(exc)
-                errors.append(replace(issue, message=f"{name} not known: {issue.message}"))
-        if not_known:
-            report["not_known"] = not_known
-        if not_here:
-            report["not_here"] = not_here
-        status = Status.PARTIAL if errors else Status.SUCCESS
-        return Outcome(
-            report=report, status=status, errors=tuple(errors), warnings=tuple(asked.warnings)
-        )
+        reads = {name: lambda read=PARTS[name]: read(asked) for name in wanted}
+        return gathered(asked, report, reads)
 
 
 HANDLERS = (Show,)

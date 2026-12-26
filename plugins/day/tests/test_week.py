@@ -1,0 +1,304 @@
+"""`day.week`: what got done in a week, what is still open, what was written and what failed.
+
+What is still open is what matters most here: the review is finished by it, so a task that is
+neither planned nor dropped must never be missing from it (`toft_day.deciding`)."""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+import pytest
+
+from toft.contracts import Status
+
+from .conftest import new, ok, ran, refused, rows, runs
+
+THIS, LAST = "2026-W52", "2026-W51"  # Monday 21 December 2026 is today
+
+
+def week(s, *parts: str, **params):
+    return ok(s.dispatch("day.week", **({"parts": list(parts)} if parts else {}), **params))
+
+
+def still_open(s, **params):
+    return week(s, "open", **params)["open"]
+
+
+def to_decide(s) -> list[str]:
+    return [one["title"] for one in still_open(s)["tasks"]]
+
+
+def set_status(s, status: str, *tasks: str, **params) -> None:
+    ok(s.dispatch("work.set_status", status=status, tasks=list(tasks), **params))
+
+
+def at(clock, day: str) -> None:
+    clock.at = datetime.fromisoformat(day).astimezone()
+
+
+def capture(s, text: str, **params) -> str:
+    return ok(s.dispatch("inbox.capture", text=text, **params))["id"]
+
+
+# -- which week ------------------------------------------------------------------------------------
+
+
+def test_this_week_is_shown_unless_another_is_asked_for(s):
+    report = week(s)
+    said = {key: report[key] for key in ("week", "first", "last", "over")}
+    assert said == {
+        "week": THIS, "first": "2026-12-21", "last": "2026-12-27", "over": False,
+    }  # fmt: skip
+    assert list(report)[4:] == ["done", "open", "written", "failed"]
+    assert week(s, week="this") == report
+
+
+@pytest.mark.parametrize(
+    "asked", ["last", LAST, "2026-w51", "51", "w51", "2026-12-14", "2026-12-20", " Last "]
+)
+def test_an_earlier_week_is_asked_for_by_its_number_or_a_day_in_it(s, asked):
+    report = week(s, "done", week=asked)
+    assert (report["week"], report["first"], report["last"], report["over"]) == (
+        LAST, "2026-12-14", "2026-12-20", True,
+    )  # fmt: skip
+
+
+def test_a_number_is_the_last_week_that_had_it(s, clock):
+    at(clock, "2027-01-02T10:00")  # still the last week of 2026, which has 53
+    assert week(s, "done")["week"] == "2026-W53"
+    assert week(s, "done", week="53")["first"] == "2026-12-28"
+    assert week(s, "done", week="1")["week"] == "2026-W01"
+    at(clock, "2027-01-04T10:00")
+    assert week(s, "done", week="1")["week"] == "2027-W01"
+    assert week(s, "done", week="53")["week"] == "2026-W53"
+
+
+@pytest.mark.parametrize("asked", ["2026-W53", "2027-W01", "2026-12-28", "2027-01-04"])
+def test_a_week_that_has_not_begun_has_nothing_to_look_back_at(s, asked):
+    error = refused(s.dispatch("day.week", week=asked), "WEEK_NOT_BEGUN")
+    assert "toft day week" in error.hint
+
+
+@pytest.mark.parametrize("asked", ["2025-W53", "0", "54", "2026-W00", "soon", "2026-02-30", ""])
+def test_what_is_no_week_is_refused(s, asked):
+    error = refused(s.dispatch("day.week", week=asked), "INVALID_PARAMS")
+    assert "2026-W51" in error.hint and (not asked or asked not in error.message)
+
+
+def test_a_part_that_the_week_has_not_is_refused(s):
+    assert "done, open" in refused(s.dispatch("day.week", parts=["tasks"]), "INVALID_PARAMS").hint
+
+
+def test_it_is_no_run_and_makes_nothing(s):
+    new(s, "Call Anna")
+    capture(s, "A thought")
+    ok(s.dispatch("docs.new", title="Note", text="x\n"))
+    before = runs()
+    week(s)
+    week(s, wide=True)
+    assert runs() == before
+
+
+# -- what got done ---------------------------------------------------------------------------------
+
+
+def test_what_got_done_is_of_the_weeks_own_days(s, clock):
+    for moment in ("2026-12-13T23:59", "2026-12-14T00:00", "2026-12-20T23:59", "2026-12-21T00:00"):
+        at(clock, moment)
+        set_status(s, "done", new(s, moment))
+    at(clock, "2026-12-21T09:00")
+    done = week(s, "done", week="last")["done"]
+    assert [(one["title"], one["closed"]) for one in done["tasks"]] == [
+        ("2026-12-20T23:59", "2026-12-20 23:59:00"), ("2026-12-14T00:00", "2026-12-14 00:00:00"),
+    ]  # fmt: skip
+    assert (done["total"], done["dropped"]) == (2, 0)
+    assert [one["title"] for one in week(s, "done")["done"]["tasks"]] == ["2026-12-21T00:00"]
+
+
+def test_a_step_is_told_with_its_task_and_alone_when_that_is_still_open(s):
+    whole, left = new(s, "Build it"), new(s, "Move it")
+    set_status(s, "done", new(s, "a step of it", parent=whole), new(s, "one box", parent=left))
+    set_status(s, "done", whole)
+    done = week(s, "done")["done"]
+    assert {(one["title"], one["part_of"]) for one in done["tasks"]} == {
+        ("Build it", None), ("one box", "Move it"),
+    }  # fmt: skip
+    assert done["total"] == 2
+
+
+def test_a_repeating_task_counts_each_time(s, clock):
+    first = new(s, "Read the alerts", due="today", repeat="daily")
+    set_status(s, "done", first)
+    clock.later(days=1)
+    (after,) = ok(s.dispatch("work.list"))["tasks"]
+    set_status(s, "done", after["id"])
+    assert [one["title"] for one in week(s, "done")["done"]["tasks"]] == ["Read the alerts"] * 2
+
+
+def test_what_was_dropped_is_counted_beside_what_got_done(s):
+    set_status(s, "dropped", new(s, "Not after all"))
+    done = week(s, "done")["done"]
+    assert (done["total"], done["dropped"], done["tasks"]) == (0, 1, [])
+
+
+# -- what is still open ----------------------------------------------------------------------------
+
+
+def test_a_task_is_to_decide_until_it_has_a_day_from_today_on(s):
+    for title, due in (
+        ("late", "18 Dec"), ("today", "today"), ("friday", "fri"), ("next year", "2027-06-01"),
+        ("someday", None),
+    ):  # fmt: skip
+        new(s, title, **({"due": due} if due else {}))
+    report = still_open(s)
+    assert [(one["title"], one["due"]) for one in report["tasks"]] == [
+        ("late", "2026-12-18"), ("someday", None),
+    ]  # fmt: skip
+    assert report["to_decide"] == 2
+    assert report["planned"]["total"] == 3
+    assert [one["title"] for one in report["planned"]["tasks"]] == ["today", "friday"]
+    assert report["planned"]["until"] == "2027-01-03"  # the Sunday of the week after this one
+
+
+def test_a_task_that_waits_or_is_begun_is_to_decide_like_any_other(s):
+    set_status(s, "waiting", new(s, "Get the grant"), waiting_for="the DBA team")
+    set_status(s, "in_progress", new(s, "Half done"))
+    set_status(s, "waiting", new(s, "Asked again on Friday", due="fri"), waiting_for="Bo")
+    assert sorted(to_decide(s)) == ["Get the grant", "Half done"]
+
+
+def test_one_that_is_done_or_dropped_or_archived_is_not_open(s):
+    set_status(s, "done", new(s, "done"))
+    set_status(s, "dropped", new(s, "dropped"))
+    ok(s.dispatch("artifacts.set_status", id=new(s, "archived"), status="archived"))
+    assert to_decide(s) == []
+
+
+def test_a_step_with_no_day_goes_with_its_task_while_that_is_open(s):
+    planned, unplanned = new(s, "Planned", due="fri"), new(s, "Not planned")
+    for whole in (planned, unplanned):
+        new(s, "a step", parent=whole)
+    new(s, "a late step", parent=planned, due="18 Dec")
+    over = new(s, "Over")
+    new(s, "left of it", parent=over)
+    set_status(s, "done", over)
+    report = still_open(s, wide=True)
+    assert [(one["title"], one["part_of"]) for one in report["tasks"]] == [
+        ("a late step", "Planned"), ("Not planned", None), ("left of it", "Over"),
+    ]  # fmt: skip
+    (step,) = report["tasks"][1]["steps"]  # what is dropped with it
+    assert set(step) == {"id", "edit"}
+    assert [len(one["steps"]) for one in report["tasks"]] == [0, 1, 0]
+
+
+def test_a_capture_is_to_decide_until_it_is_sorted(s):
+    thought = capture(s, "The lock is held by the night job")
+    capture(s, "Call Anna fri", kind="task")
+    capture(s, "Ask Bo", kind="task")
+    report = still_open(s)
+    assert [(one["name"], one["kind"]) for one in report["captures"]] == [
+        ("The lock is held by the night job", "note"),
+    ]  # fmt: skip
+    assert [one["title"] for one in report["tasks"]] == ["Ask Bo"]  # counted once
+    assert report["to_decide"] == 2 and report["planned"]["total"] == 1
+    ok(s.dispatch("inbox.sort", captures=[thought]))
+    assert still_open(s)["to_decide"] == 1
+
+
+def test_each_level_reviews_its_own(s, personal):
+    new(s, "The tenant's")
+    new(personal, "Personal's")
+    capture(personal, "A thought of my own")
+    assert to_decide(s) == ["The tenant's"] and still_open(s)["to_decide"] == 1
+    assert still_open(personal)["to_decide"] == 2
+
+
+def test_the_rest_of_a_long_list_is_counted_and_a_page_has_every_one(s, monkeypatch):
+    monkeypatch.setattr("toft_day.week.LINES", 2)
+    for title in "abc":
+        new(s, title)
+    report = still_open(s)
+    assert (len(report["tasks"]), report["to_decide"]) == (2, 3)
+    assert "1 more" in report["hint"]
+    assert len(still_open(s, wide=True)["tasks"]) == 3
+
+
+# -- what was written, what failed -----------------------------------------------------------------
+
+
+def test_what_was_written_with_the_days_that_have_a_log(s, clock):
+    at(clock, "2026-12-15T10:00")
+    note = ok(s.dispatch("docs.new", title="Note", text="x\n"))["id"]
+    ok(s.dispatch("docs.daily"))
+    at(clock, "2026-12-21T09:00")
+    written = week(s, "written", week="last")["written"]
+    assert written["documents"] == [
+        {"title": "Note", "kind": "note", "new": True, "versions": 1, "id": note}
+    ]
+    assert (written["total"], written["logs"]) == (1, 1)
+    assert week(s, "written")["written"]["total"] == 0
+
+
+def test_what_failed_and_what_ran_well_since(s, clock):
+    gone = "2026-12-14T00:00", "2026-12-20T23:59"
+    inside = []
+    for moment in ("2026-12-13T23:59", *gone, "2026-12-21T00:00"):
+        at(clock, moment)
+        inside.append(ran(s, clock))
+    at(clock, "2026-12-21T09:00")
+    failed = week(s, "failed", week="last")["failed"]
+    assert [one["run_id"] for one in failed["runs"]] == [inside[2], inside[1]]
+    assert (failed["total"], failed["still"]) == (2, 2)
+    assert failed["runs"][0]["ended"] == "2026-12-20 23:59:00"
+    # each was run again, and that ended well
+    again = s.dispatch("docs.new", title="x", text="x\n").run_id
+    same = "UPDATE runs SET operation = 'docs.new', params_json = '{}' WHERE id = ?"
+    for run_id in (*inside[1:3], again):
+        rows("runs", same, run_id)
+    failed = week(s, "failed", week="last")["failed"]
+    assert (failed["total"], failed["still"]) == (2, 0) and failed["runs"][0]["ran_well"]
+
+
+def test_one_that_was_interrupted_is_told_in_the_week_it_began(s, clock):
+    at(clock, "2026-12-15T10:00")
+    run_id = ran(s, clock)
+    rows("runs", "UPDATE runs SET status = 'running', finished_at = NULL, pid = 1,"
+         " process_started = 'never' WHERE id = ?", run_id)  # fmt: skip
+    at(clock, "2026-12-21T09:00")
+    assert week(s, "failed", week="last")["failed"]["total"] == 1
+    assert week(s, "failed")["failed"]["total"] == 0
+
+
+# -- a part that can't be read ---------------------------------------------------------------------
+
+
+def test_a_part_that_cant_be_read_is_never_an_empty_one(s, breaks):
+    breaks("toft_work.listing.List")
+    result = s.dispatch("day.week")
+    assert result.status is Status.PARTIAL
+    assert result.report["not_known"] == ["done", "open"]
+    assert "open" not in result.report and "written" in result.report
+    assert result.errors[0].message == "done not known: it can't be read"
+    refused(s.dispatch("day.week", parts=["open"]), "BROKEN")
+
+
+@pytest.mark.parametrize("handler", ["toft_inbox.listing.List", "toft_work.listing.List"])
+def test_what_is_open_is_not_known_without_its_captures_or_its_tasks(s, breaks, handler):
+    new(s, "a")
+    breaks(handler)
+    refused(s.dispatch("day.week", parts=["open"]), "BROKEN")
+
+
+def test_a_toft_without_a_module_says_so(without):
+    s = without("docs")
+    report = ok(s.dispatch("day.week"))
+    assert report["not_here"] == ["written"] and report["open"]["to_decide"] == 0
+
+
+def test_an_empty_part_says_what_to_do_next(s):
+    report = week(s)
+    for part, says in (
+        ("done", "toft work"), ("open", "toft day"), ("written", "toft docs new"),
+        ("failed", "toft runs list"),
+    ):  # fmt: skip
+        assert says in report[part]["hint"], part

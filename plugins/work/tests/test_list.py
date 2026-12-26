@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from datetime import datetime
 from typing import Any
 
 import pytest
@@ -114,6 +115,32 @@ def test_a_list_of_closed_ones_can_stop_at_an_age(s, clock):
     report = ok(s.dispatch("work.list", status="all", closed="7d"))
     assert [one["title"] for one in report["tasks"]] == ["left", "2026-12-20"]
     assert report["total"] == 2 and ok(s.dispatch("work.counts"))["done"] == 2
+
+
+def test_a_list_can_be_of_what_was_closed_on_some_days_by_this_computers_clock(s, clock):
+    for at in ("2026-12-13T23:59", "2026-12-14T00:00", "2026-12-20T23:59", "2026-12-21T00:00"):
+        clock.at = datetime.fromisoformat(at).astimezone()
+        done(s, new(s, at))
+    clock.on("2026-12-22")
+    new(s, "left")
+
+    def closed(days: str) -> list[str]:
+        return titles(s, status="done", closed=days)
+
+    week = ["2026-12-20T23:59", "2026-12-14T00:00"]
+    assert closed("2026-12-14..2026-12-20") == week
+    assert closed("14 Dec .. 27 Dec") == ["2026-12-21T00:00", *week]  # it may end after today
+    assert closed("..2026-12-13") == ["2026-12-13T23:59"]
+    assert closed("2026-12-21..") == closed("2026-12-21") == ["2026-12-21T00:00"]
+    report = ok(s.dispatch("work.list", status="all", closed="2026-12-14..2026-12-20", limit=1))
+    assert report["total"] == 3  # as with an age, what is left to do stays
+
+
+@pytest.mark.parametrize("days", ["..", "2026-12-20..2026-12-14", "soon", "fri", "1 Jan 2027.."])
+def test_days_on_which_nothing_can_have_been_closed_are_refused(s, days):
+    error = refused(s.dispatch("work.list", closed=days), "INVALID_PARAMS")
+    assert "`closed`" in error.message and days not in error.message
+    assert "2026-12-14" in error.hint or "2026-12-01" in error.hint
 
 
 def test_subtasks_are_listed_with_their_task_and_alone_when_asked_for(s):

@@ -148,8 +148,9 @@ class ListedTask:
 class Wanted:
     """What a list keeps: tasks of these statuses, due on or `after` a day and on or `before`
     another (`dated` False: those with no due date), of a priority, among some ids, not among
-    others nor part of one, closed since a moment (those not closed always stay), and subtasks
-    too or whole tasks alone; `parent` for one task's subtasks. Each None takes every task."""
+    others nor part of one, closed since a moment and before another (those not closed always
+    stay), and subtasks too or whole tasks alone; `parent` for one task's subtasks. Each None
+    takes every task."""
 
     statuses: tuple[str, ...] = STATUSES
     after: date | None = None
@@ -159,6 +160,7 @@ class Wanted:
     among: Collection[str] | None = None
     but: Collection[str] = ()
     closed_since: str | None = None
+    closed_before: str | None = None
     subtasks: bool = False
     parent: str | None = None
 
@@ -176,6 +178,7 @@ class Wanted:
             ("t.id NOT IN (SELECT value FROM json_each(?))", but),
             ("ifnull(t.parent_id, '') NOT IN (SELECT value FROM json_each(?))", but),
             ("(t.closed_at IS NULL OR t.closed_at >= ?)", self.closed_since),
+            ("(t.closed_at IS NULL OR t.closed_at < ?)", self.closed_before),
             ("t.parent_id = ?", self.parent),
         ]  # fmt: skip
         kept = [(sql, value) for sql, value in parts if value is not None]

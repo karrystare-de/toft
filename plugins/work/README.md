@@ -68,7 +68,7 @@ Plugin `toft-work` (import `toft_work`), module `work`.
   toft work create "Agree the columns" --parent "Build customer billing"
   toft work list                                               # what is left to do, the soonest first
   toft work list --due overdue                                 # today, week, none, 24 Dec, 2026-12-01..2026-12-24
-  toft work list --status done --closed 7d
+  toft work list --status done --closed 7d                     # or days: 2026-12-14..2026-12-20
   toft work set-status waiting "Reply to the DBA team" --waiting-for "the DBA team, since Monday"
   toft work set-status done @last "Agree the columns" --dry-run
   toft work set-due "next week" "Read the alerts" "Agree the columns"

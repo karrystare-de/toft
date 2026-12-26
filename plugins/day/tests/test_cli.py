@@ -69,3 +69,27 @@ def test_the_help_says_what_it_shows(cli, capsys):
         cli("today", "--help")
     out = " ".join(capsys.readouterr().out.split())
     assert "the tasks due or carried over" in out and "tasks, log, running" in out
+
+
+def test_the_week_in_a_terminal(cli, clock: Clock):
+    run(cli, "work", "create", "Load the orders", "--due", "18 Dec")
+    run(cli, "work", "create", "Get the grant", "--due", "fri")
+    run(cli, "work", "add", "Call Anna today")
+    run(cli, "work", "set-status", "done", "Call Anna")
+    run(cli, "capture", "Ask Bo about the lock")
+    run(cli, "docs", "new", "Runbook")
+    out = run(cli, "day", "week")
+    for said in (
+        "week: 2026-W52", "Call Anna", "to_decide: 2", "Load the orders", "2026-12-18",
+        "Get the grant", "Ask Bo about the lock", "Runbook", "Nothing failed", "toft work set-due",
+    ):  # fmt: skip
+        assert said in out.replace("to decide", "to_decide"), said
+    assert "{" not in out  # never a raw dict
+    result = json.loads(run(cli, "day", "week", "last", "--parts", "done", "--json"))
+    assert (result["operation"], result["report"]["week"]) == ("day.week", "2026-W51")
+    assert result["report"]["done"]["total"] == 0
+
+
+def test_a_week_that_is_none_says_how_to_name_one(cli):
+    code, _, err = cli("day", "week", "someday")
+    assert code == 2 and "hint: Give this (default), last, 2026-W51" in err

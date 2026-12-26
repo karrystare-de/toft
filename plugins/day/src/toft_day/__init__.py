@@ -10,8 +10,9 @@ from toft_day.seeing import HANDLERS as SEEING
 from toft_day.show import HANDLERS as SHOWING
 from toft_day.ticking import HANDLERS as TICKING
 from toft_day.undoing import HANDLERS as UNDOING
+from toft_day.week import HANDLERS as WEEK
 
-HANDLERS = (*SHOWING, *SEEING, *TICKING, *UNDOING)
+HANDLERS = (*SHOWING, *WEEK, *SEEING, *TICKING, *UNDOING)
 MODULE = ModuleSpec("day", ModuleConfig, HANDLERS, catalog=DayCatalog)
 
 __all__ = ["MODULE"]
