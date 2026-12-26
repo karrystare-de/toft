@@ -26,6 +26,7 @@ from toft_docs.library_trash import HANDLERS as LIBRARY_TRASH
 from toft_docs.library_uses import HANDLERS as LIBRARY_USES
 from toft_docs.own_templates import HANDLERS as OWN_TEMPLATES
 from toft_docs.params import DOCUMENT, KIND, TEMPLATE
+from toft_docs.reviewing import HANDLERS as REVIEWING
 from toft_docs.search import Search
 from toft_docs.start_project import DESIGN_PERSONAL
 from toft_docs.start_project import HANDLERS as STARTING
@@ -41,6 +42,7 @@ MODULE = ModuleSpec(
     (
         *HANDLERS,
         *OWN_TEMPLATES,
+        *REVIEWING,
         DesignList,
         *DESIGNS,
         *STARTING,
@@ -73,7 +75,7 @@ MODULE = ModuleSpec(
             unfinished=Unfinished.name,
         )
     },
-    whereabouts={DOCUMENT: WhereIs.name, LIBRARY_FILE: WhereIs.name},
+    whereabouts={kind: WhereIs.name for kind in (DOCUMENT, LIBRARY_FILE, TEMPLATE_TYPE)},
     catalog=DocsCatalog,
     names={
         # the titles: the tenant's, then personal:TITLE

@@ -54,6 +54,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.new` | main | S1 | Write a new document: a note from its template, or any other kind, or your own text. |
 | `docs.rename` | main | S1 | Give a document another title, and write it in the other documents that name this one. |
 | `docs.restore` | main | S1 | Bring a document back from the trash, its text and every version, within 30 days. |
+| `docs.review` | main | S0 | List what waits to be put in order: open questions, and what nobody looked at for a while. |
 | `docs.save` | main | S1 | Keep a document's draft as a version, or a text, a file's or an earlier version's. |
 | `docs.search` | main | S0 | Search the text of the documents for words, the best match first, with snippets. |
 | `docs.set_fields` | main | S1 | Set the fields a document's kind has: a decision's status, an idea's or design's stage. |
@@ -61,18 +62,20 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.settings` | main | S0 | What a page that edits a document goes by: when to ask for a version, how much it holds. |
 | `docs.show` | main | S0 | Show a document: its text (the draft, when it has one), its kind, fields and tags. |
 | `docs.start_project` | main | S1 | Start a project from a design: the project, its link to the design, and its first tasks. |
+| `docs.still_right` | main | S1 | Say that something is still right: the Review queue asks about it again in 90 days. |
 | `docs.template_reset` | main | S1 | Go back to the built-in template: new documents of the kind start from that one again. |
 | `docs.template_save` | main | S1 | Save a template of the level's own, which new documents of its kind start from. |
 | `docs.template_show` | main | S0 | Show what a new document of a kind starts from: its text, its sections and its fields. |
 | `docs.template_versions` | main | S0 | List the versions of a template of the level's own, the newest first. |
 | `docs.templates` | main | S0 | List what a new document can start from: each kind's template, and the five of a design. |
+| `docs.tick_question` | main | S1 | Tick an open question of a document: it is answered. The text gets a new version. |
 | `docs.unarchive` | main | S1 | Show an archived document in lists again. |
 | `docs.undo` | main | S1 | Undo one of your last changes to a design, a daily log or a template, or a project's start. |
 | `docs.undo_refused` | main | S0 | Which documents and library files can't be put back as they were, and why (modules only). |
 | `docs.undoable` | main | S0 | The changes that `docs.undo` can still take back, the newest first (screens only). |
 | `docs.unfinished` | main | S0 | What is still open of a design; of any other document there is nothing. |
 | `docs.versions` | main | S0 | List a document's versions, the newest first: when each was kept, its name, its size. |
-| `docs.whereabouts` | main | S0 | Where a document or a library file is: there, in the trash, or gone. |
+| `docs.whereabouts` | main | S0 | Where a document, a library file or a template is: there, in the trash, or gone. |
 
 ## Features
 
