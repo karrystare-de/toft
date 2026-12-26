@@ -7,10 +7,9 @@ filled with `index_text`, whose letters FTS5's tokenizer then folds as `folded` 
 were typed only order the hits (`Typed`).
 
 The words a person typed are `search_words`, the FTS5 query they make `fts_query`, the mark
-around each matched word of a snippet `HIGHLIGHT`, a snippet cut to a few words around its
-matches `snippet_of` (`bounded_snippet` cuts one FTS5 made), the limit a search or a list takes
-`check_limit`, and a catalog's search index, which a doctor checks and makes again,
-`SearchIndex` and `IndexedCatalog`.
+around each matched word of a snippet `HIGHLIGHT`, a text cut to a few words around its matches
+`snippet_of`, the limit a search or a list takes `check_limit`, and a catalog's search index,
+which a doctor checks and makes again, `SearchIndex` and `IndexedCatalog`.
 
 `fts_query` is ported from debox dc3289409f21, `debox.state.sqlite.fts_query`."""
 
@@ -33,8 +32,8 @@ from toft.core.sizes import Progress
 
 HIGHLIGHT = "**"  # around each matched word of a snippet: **revenue**
 INDEX_STALE = "SEARCH_INDEX_STALE"  # a search index out of step, damaged or gone
-# how much of a snippet `bounded_snippet` keeps: of each matched word, and of the text before
-# the first match, between two, and after the last
+# how much a snippet keeps: of each matched word, and of the text before the first match, between
+# two, and after the last
 MATCH_CHARS = 40
 AROUND_CHARS = 60
 CUT = "…"
@@ -122,23 +121,13 @@ def fts_query(text: str, example: str, term: Callable[[str], str] = phrase) -> s
     return " AND ".join(term(word) for word in search_words(text, example))
 
 
-def bounded_snippet(text: str) -> str:
-    """A snippet with each matched word (between `HIGHLIGHT`s) at most `MATCH_CHARS` long and
-    at most `AROUND_CHARS` of text around each, on one line: FTS5's snippet counts words, and
-    one word, or what lies between two, may be a whole value."""
-    parts = " ".join(text.split()).split(HIGHLIGHT)
-    if len(parts) % 2 == 0:  # a mark with no end: the text itself holds one
-        parts.append("")
-    return _bounded(parts)
-
-
 def snippet_of(text: str, words: Iterable[str], *, starts: bool = False) -> str | None:
-    """`text` around those of `words` it holds, each marked, cut as `bounded_snippet` cuts: from
-    the first match that has the most other words near it. None when it holds none. A word is
-    read as the search index reads it (`folded`), and matches whole words only (`orders_daily` is
-    two in a row); with `starts`, also a word that starts so. What is marked is the text's own word,
-    with the marks its letters have, in NFC. A `**` the text has itself (`**bold**`) is left out: it
-    would read as a match.
+    """`text` around those of `words` it holds, each marked and at most `MATCH_CHARS` long, with at
+    most `AROUND_CHARS` of text around each, on one line: from the first match that has the most
+    other words near it. None when it holds none. A word is read as the search index reads it
+    (`folded`), and matches whole words only (`orders_daily` is two in a row); with `starts`, also
+    a word that starts so. What is marked is the text's own word, with the marks its letters have,
+    in NFC. A `**` the text has itself (`**bold**`) is left out: it would read as a match.
 
     For a text of any length: FTS5's own `snippet()` takes a time that grows with the square of
     the matches in one row (40,000 of them: 7 s)."""

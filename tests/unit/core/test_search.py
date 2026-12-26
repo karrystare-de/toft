@@ -22,7 +22,6 @@ from toft.core.search import (
     IndexedCatalog,
     SearchIndex,
     Typed,
-    bounded_snippet,
     check_limit,
     folded,
     folded_words,
@@ -57,14 +56,15 @@ def test_no_word_is_invalid_params_with_the_example():
 
 
 def test_a_snippet_keeps_a_few_words_around_each_match():
-    assert bounded_snippet("a  **VND**\n b") == "a **VND** b"  # short: on one line, whole
-    big = bounded_snippet("x" * 5000 + " **VND** " + "y" * 5000 + " **USD** " + "z" * 5000)
+    words = ["VND", "USD"]
+    assert snippet_of("a  VND\n b", words) == "a **VND** b"  # short: on one line, whole
+    far = "x" * 5000 + " VND " + "y" * 100 + " USD " + "z" * 5000
+    big = snippet_of(far, words)
     assert big.count("**VND**") == 1 and big.count("**USD**") == 1
     assert len(big) <= 3 * AROUND_CHARS + 2 * len("**VND**")
     assert big.startswith("…") and big.endswith("…")
-    word = bounded_snippet("**" + "z" * 5000 + "**")
+    word = snippet_of("z" * 5000, ["z"], starts=True)
     assert word == "**" + "z" * (MATCH_CHARS - 1) + "…**"
-    assert len(bounded_snippet("**open " + "w" * 5000)) <= MATCH_CHARS + AROUND_CHARS + 4
 
 
 @pytest.mark.parametrize("limit", [0, -1])
