@@ -129,7 +129,8 @@ def test_global_says_of_a_count_that_it_is_not_known(start):
 
 def test_global_says_of_a_count_that_may_be_more_that_it_is_not_known(start):
     def said(session, **asked):
-        its = _one_part({"tasks": {"total": 0, "late": 0}, "failures": {"total": 0}}, **asked)
+        known = {"tasks": {"total": 0, "late": 0}, "failures": {"to_look_at": 0}}
+        its = _one_part(known, **asked)
         return its | {"not_whole": ["failures"]} if asked["parts"] == ["failures"] else its
 
     answer = start({"day.show": said}).browser.get(ACME + "today/counts").json()

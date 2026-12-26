@@ -679,6 +679,10 @@ describe('what runs', () => {
     expect(tail().split('\n').at(-1)).toMatch(/^\d$/)
     expect(tail().split('\n')).toHaveLength(4)
   })
+  it('shows the last four of its lines, and the one that goes on is one of them', async () => {
+    const page = await show({ [`${AT}/runs/${RUN.run_id}/log`]: { log: 'one\ntwo\nthree\n\nfour\nfive', live: true, note: null, start: 0, end: 25, size: 25 } })
+    expect(page.all('.day-tail')[0]?.textContent).toBe('two\nthree\nfour\nfive')
+  })
   it('whose log can’t be read any more says so beside the lines that it has', async () => {
     let broken = false
     const log = { log: 'reading page 1\n', live: true, note: null, start: 0, end: 15, size: 15 }

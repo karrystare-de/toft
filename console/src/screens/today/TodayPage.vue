@@ -65,7 +65,7 @@ const line = computed(() => {
   const none = here.map((name) => NONE[name]).join(', ').replace(/, (?=[^,]*$)/, ' or ')
   return [
     ...(today.value ? [longDay(today.value), `week ${week.value}`] : []), ...counts,
-    ...(failed.length ? [`not known now: the ${failed.map((name) => WORDS[name]).join(', the ')}`] : []), 
+    ...(failed.length ? [`not known now: the ${failed.map((name) => WORDS[name]).join(', the ')}`] : []),
     ...(lacks.length ? [`not all known: the ${lacks.map((name) => WORDS[name]).join(', the ')}`] : []), ...(asking ? ['asking…'] : []),
     ...(counts.length || failed.length || lacks.length || asking || !none ? [] : [`nothing ${none}`]),
   ].join(' · ')
