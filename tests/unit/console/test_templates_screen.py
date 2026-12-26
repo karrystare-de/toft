@@ -84,7 +84,7 @@ def test_each_kind_shows_what_a_new_one_starts_with_the_ones_made_most_first(rea
     new(real, "Flow")
     ok(real.post(f"{MINE}documents/new", {"title": "Mine", "kind": "concept"}))
     rows = listed(real)
-    assert next(iter(rows)) == "decision" and len(rows) == 19
+    assert next(iter(rows)) == "decision" and len(rows) == 20
     assert {name: one["documents"] for name, one in rows.items() if one["documents"]} == {
         "decision": 2, "data model": 1, "system": 1,
     }  # fmt: skip
@@ -94,7 +94,7 @@ def test_each_kind_shows_what_a_new_one_starts_with_the_ones_made_most_first(rea
     assert [each["title"] for each in one["sections"]] == ["Why"]
     assert [each["name"] for each in one["fields"]] == ["status", "outcome"]
     assert one["fill_ins"] == ["title", "initiative"]
-    assert "text" not in one  # up to 19 texts that no list shows
+    assert "text" not in one  # up to 20 texts that no list shows
 
 
 def test_one_shows_its_text_its_versions_and_how_many_documents_stay_as_they_are(real):
@@ -162,7 +162,7 @@ def test_an_unknown_fill_in_is_refused_with_those_there_are(real):
 def test_personals_own_are_shown_in_a_tenant_and_taken_with_use_here(real):
     ids = save(real, level="personal")["id"]
     rows = listed(real)
-    assert len(rows) == 20
+    assert len(rows) == 21
     mine = rows["personal:decision"]
     assert (mine["read_only"], mine["here"]) == (True, None)
     assert mine["id"] == f"personal:{ids}"

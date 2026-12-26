@@ -58,6 +58,7 @@ OTHERS = {
     "files.fetch_one.name", "mail.fetch_all.query", "mail.fetch_many.query",
     "mail.fetch_one.query", "mail.list.query", "transfer.list.name",
     "inbox.read.text",  # what is typed to be captured
+    "docs.template_show.title",  # of a document that is not made yet
 }  # fmt: skip
 WORDS = {"text", "title", "find", "typed", "words", "query", "pattern"}
 
