@@ -25,7 +25,7 @@ import toft
 from toft import modules
 from toft.api import command_groups
 from toft.cli.bash_line import read_line
-from toft.cli.commands import SHORT, TOP_COMMANDS, short_for, top_command
+from toft.cli.commands import SHORT, TOP_COMMANDS, meant, short_for, top_command
 from toft.cli.complete import LazyRunner, NameFinder, complete
 from toft.cli.escaped import ESCAPED, unescaped
 from toft.cli.flags import (
@@ -898,6 +898,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if info is None:
             hint = f"Run: toft {args.command} --help"
             return _usage(args.command, hint, as_json=as_json, help_of=args.group_parser)
+        info = meant(info, bool(_under(args, PREFIX)), ops)
         operation = info.name
         return _run(args, info, ops)
     except (KeyboardInterrupt, Terminated) as exc:

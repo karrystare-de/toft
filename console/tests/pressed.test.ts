@@ -35,6 +35,7 @@ const AT_ONCE: Record<string, string> = {
   'screens/projects/ProjectPage.vue openInCode': 'it opens a window',
   'screens/runtimes/RuntimePage.vue run': 'it reads',
   'screens/runtimes/RuntimesPage.vue run': 'it reads',
+  'screens/runs/RunPage.vue run': 'a call that loses something is asked about first',
   'screens/storage/DoctorPage.vue run': 'it reads',
   'screens/search/RunForm.vue dryRun': 'it changes nothing',
   'screens/tasks/TaskTable.vue dryRun': 'it changes nothing',

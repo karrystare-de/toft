@@ -123,8 +123,16 @@ const RUN = `${AT}/runs/A`
 const going = { ...SAMPLES['runs/:runId']?.answers, [RUN]: { ...REAL.run.running, run_id: 'A' }, [`${RUN}/log`]: { ...REAL.log.live, start: 5, end: 9, size: 90, log: 'one\n', live: true } }
 const checkedAgain = { ...SAMPLES['runs/:runId']?.answers, [RUN]: { ...REAL.lakes.broken.check, run_id: 'A' }, [`${RUN}/rerun`]: REAL.lakes.broken.form, [`POST ${RUN}/rerun`]: { problems: [], asks: [], started: 'S1' }, [`${AT}/started/S1`]: REAL.lakes.broken.again }
 const NONE = { initiatives: [], total: 0, counts: { active: 0, paused: 1, done: 0, dropped: 0, archived: 0 } }
+/** The trash, whose first entry is not put back, and what would help. */
+const notBack = (help: object): Answers => ({
+  ...SAMPLES['storage/trash']?.answers, [`${AT}/storage/trash/T0/place`]: { ...REAL.trash.place, ...help },
+  [`POST ${AT}/commands/storage.restore/start`]: { problems: [{ code: 'RESTORE_CONFLICT', message: 'its name is taken', hint: 'Give it another.' }], asks: [], started: null },
+})
 
 export const FURTHER: State[] = [
+  { name: 'an entry of the trash whose name is taken', address: '/l/acme/storage/trash', answers: notBack({ free: 'old-2', scope_trash_id: null }), go: (page) => page.click(page.all('.trash-entry button')[0] as HTMLElement) },
+  { name: 'an entry of the trash whose scope is there too', address: '/l/acme/storage/trash', answers: notBack({ free: null, scope_trash_id: 'T1' }), go: (page) => page.click(page.all('.trash-entry button')[0] as HTMLElement) },
+  { name: 'the question before the trash is emptied', address: '/l/acme/storage/trash', answers: SAMPLES['storage/trash']?.answers ?? {}, go: (page) => click(page, 'Empty the trash…') },
   { name: 'an artifact that is archived', address: '/l/acme/artifacts/A', answers: anArtifact({ status: 'archived' }), go: () => undefined },
   { name: 'another stage picked for an artifact', address: '/l/acme/artifacts/A', answers: { ...anArtifact({ status: 'active', type: 'project' }), [`${AT}/artifacts/words`]: REAL.words }, go: async (page) => {
     const [stages] = page.all<HTMLSelectElement>('.row select')

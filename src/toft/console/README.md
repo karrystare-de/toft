@@ -600,11 +600,24 @@ time to close them: they show as open until they expire, or until **Finish now**
   **Trash** open the operation's form, filled in: a copy goes into the folder that shows. What went
   to the trash comes back with **Undo**; a whole scope takes you back to the list. What is in a temp
   scope does not show: it is its call's own.
-- **Usage** says what the level takes: by kind, the biggest scopes, and the trash, which **Empty
-  trash** empties. Sizes are counted beside the page, one scope after another, and show as they
+- **Usage** says what the level takes: by kind, the biggest scopes, and the trash, whose card opens
+  its own tab. Sizes are counted beside the page, one scope after another, and show as they
   come. A size is kept until you press **Count again**, or change the scope from here, and the page
   says how old it is. One that is not all of it says so: a folder could not be read. On Windows a
   file that a program still writes counts as large as it was when it was last closed.
+- **Trash** lists what is in the level's trash, as `toft storage trash` does: each entry's name, kind,
+  size, when it went there, and the days it is still kept, the oldest first and 50 at a time.
+  Filter by part of a name or a kind, or by whether its 7 days are over. toft empties nothing by
+  itself. **Restore**, on its row, puts an entry back where it was, and **Undo** takes it to the trash
+  again, unless anything in it was changed or came to it since: then it says what. (Of more than 20,000
+  files and folders toft can't tell, and says at once that the restore can't be undone.) When its name is
+  taken meanwhile, the row says by what, with a free name to bring it back under; when its scope is in
+  the trash too, it offers to restore that first, and when its scope has another name by now, it says
+  which. A lake table comes back with its note and contract, under its own name only. A lake whose alias
+  is taken comes back under another, which the message says.
+  **Empty the trash…** asks first how much goes, and names it: what is past its 7 days, or
+  everything. Nothing takes that back, so its yes is `Alt`+`Y`. It deletes what the question counted,
+  and nothing that came to the trash since.
 - **Doctor** runs every module's doctor when you press **Run Doctor** (`Alt`+`R`), as `toft doctor`
   does and with the same code, and shows each finding with its code, what is wrong and the commands
   that fix it. **Copy** gives the command as it shows, for bash and PowerShell alike; **Run…** opens
@@ -675,12 +688,12 @@ time to close them: they show as open until they expire, or until **Finish now**
   - `Del` asks first or leaves an **Undo**. It takes what the page is about, and only while nothing or that
     thing's own title and buttons have the focus: in a list, a card, a panel or a text it does nothing, so
     it never takes the whole for a part. F1 says there that it waits. The yes to a question is
-    `Enter`, and `Alt`+`Y` to one that is asked a second time or that deletes a secret: never the key
-    that asked.
+    `Enter`, and `Alt`+`Y` to one that is asked a second time, that deletes a secret or that empties the
+    trash: never the key that asked.
   - A question, and a form that opens filled in, take no yes for their first half a second, by a key or a
     click: a second press meant for what was there before agrees to nothing. What you have typed in takes
     it at once.
-  - What deletes for good (**Empty trash**, **Prune…**), and what is one of many alike, has no key: `Tab`
+  - What deletes for good (**Empty the trash…**, **Prune…**), and what is one of many alike, has no key: `Tab`
     goes to it and `Enter` presses it.
 - **Screens in grey are not built yet**, and say what they will be for.
 
@@ -903,8 +916,9 @@ There are two ways to have one undone:
   with `whole=True` nothing at all of it may have changed, as for what then goes to the trash. It is kept
   in memory, for an hour and never on disk.
 
-`tests/unit/console/test_backs.py` has one table of all rows, and each is tried with the thing changed
-since, and with another of its name in its place. A refusal that no further try gets past goes in
+`tests/unit/console/test_backs.py` has one table of the rows, and each is tried with the thing changed
+since, and with another of its name in its place (what comes back from the trash and goes there
+again is in `test_trash_screen.py`). A refusal that no further try gets past goes in
 `ENDS` (`changing.py`): it is answered with `over`, and the page then goes on to the change before. After any
 other, such as `CATALOG_BUSY`, the next press tries the same change again.
 
@@ -1054,6 +1068,8 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/storage/scopes/SCOPE`, `…/files` | `storage.show`; `storage.browse`. Personal's scope is `personal:NAME` |
 | `GET …/storage/used` | `storage.list` and `storage.trash_list`: how many scopes and bytes, for Global |
 | `POST …/storage/sizes` | `storage.show --size` of each scope, or of one (`scope`), beside the page |
+| `GET …/storage/trash`, `…/trash/emptying` | `storage.trash_list`: the entries by `text` and `which` (`past` its days, `kept`), `limit` of them; what emptying would take, by its ids and first names |
+| `GET …/storage/trash/ID/place` | `storage.trash_place`: a free name, and the entry of its scope when that is to come back first |
 | `GET …/storage/backups` | `backup.list` |
 | `GET …/storage/doctor`, `POST` the same | none: what the last look found; every `<module>.doctor`, once |
 | `GET …/queries`, `…/queries/count` | `query.list` and `query.search`, with `query.drafts`; how many, for Global |

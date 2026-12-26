@@ -308,6 +308,18 @@ def test_a_dropped_table_whose_lake_is_gone(s):
     assert [t["table"] for t in tables(s)] == ["sales.orders"]
 
 
+def test_a_dropped_table_whose_lake_has_another_name_now(s):
+    ok(write(s, "sales.orders", orders()))
+    tid = ok(s.dispatch("dataset.drop", table="sales.orders")).report["trash_id"]
+    ok(s.dispatch("storage.rename", scope="work/sales", new="shop"))
+    e = error(s.dispatch("dataset.restore", trash_id=tid))
+    assert (e.code, e.message) == (
+        "LAKE_NOT_FOUND",
+        "the lake work/sales it came from is called work/shop now",
+    )
+    assert "toft storage rename work/shop sales" in e.hint
+
+
 def test_restore_when_the_table_was_made_again(s):
     ok(write(s, "sales.orders", orders()))
     tid = ok(s.dispatch("dataset.drop", table="sales.orders")).report["trash_id"]

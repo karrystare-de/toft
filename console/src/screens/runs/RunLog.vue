@@ -131,7 +131,7 @@ usePartKeys({
   name: 'In the log', at: () => part.value, later: 'Tab goes into the log, and there Ctrl+F, Find looks through the whole of it.',
   lines: () => (bar.value?.has(document.activeElement)
     ? [['Next', 'Enter'], ['Previous', 'Shift+Enter'], ['Close', 'Escape'], ['Find', 'Ctrl+F']]
-    : [['Read on', 'ArrowUp | ArrowDown | PageUp | PageDown | Home | End'], ['Find in the whole log', 'Ctrl+F'], ...(wanted.value === null ? [] : [['Close the find field', 'Escape']] as const)]),
+    : [['Find in the whole log', 'Ctrl+F'], ...(wanted.value === null ? [] : [['Close the find field', 'Escape']] as const)]),
 })
 
 const copied = ref(false)

@@ -1038,7 +1038,8 @@ def test_personal_read_from_a_tenant_lists_and_never_repairs(s):
 
 def test_toft_doctor_runs_the_dataset_s_offline(main, capsys, monkeypatch):
     """`toft doctor` runs every doctor with no params, in a real session: the dataset's stays
-    in main, makes no runtime call, and exits 5 when it finds anything."""
+    in main, makes no runtime call, and finds what is to be found. It exits 5 before that too, as
+    nothing backed this level up."""
     calls: list[str] = []
 
     def no_runtime(self, call):
@@ -1051,7 +1052,8 @@ def test_toft_doctor_runs_the_dataset_s_offline(main, capsys, monkeypatch):
     main.close()
     argv = ("--tenant", "t", "doctor")
     code, out, err = run_cli(argv, capsys, monkeypatch)
-    assert code == 0 and "dataset.doctor: ok" in out and "TABLES_NOT_OPENED" in out, out + err
+    assert "dataset.doctor: ok" in out and "TABLES_NOT_OPENED" in out, out + err
+    assert code == 5 and out.count(": found") == 1 and "backup.doctor: found" in out, out
     (lake / "notes.txt").write_text("x", encoding="utf-8")
     code, out, err = run_cli(argv, capsys, monkeypatch)
     assert code == 5 and "dataset.doctor: found" in out and "STRAY_ENTRY" in out, out + err
