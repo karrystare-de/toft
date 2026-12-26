@@ -228,6 +228,7 @@ export const FURTHER: State[] = [
   { name: 'a preset whose name is taken', address: '/l/acme/runs/A', answers: { [RUN]: { ...REAL.run.succeeded, run_id: 'A' }, [`POST ${AT}/presets`]: () => refused(409, 'PRESET_EXISTS', 'there is a preset of this name here already', 'Pick another name.') }, go: async (page) => { await click(page, 'Save as preset'); await later(500); await page.press('Ctrl+Enter') } },
   { name: 'a card that is picked up with the keys', address: '/l/acme/tasks', answers: SAMPLES.tasks?.answers ?? {}, go: async (page) => { page.all('.board a')[0]?.focus(); await page.press(' ') } },
   { name: 'tasks that are picked', address: '/l/acme/tasks?show=list', answers: { ...SAMPLES.tasks?.answers, [`POST ${AT}/tasks/priority`]: () => ({ ...REAL.many.priority, ...undoneBy() }), [`POST ${AT}/tasks/status`]: () => ({ ...REAL.tasks.done, ...undoneBy() }) }, go: async (page) => { for (const box of page.all<HTMLInputElement>('tbody input[type=checkbox]').slice(0, 2)) await page.click(box); await page.fill('Set the priority to', 'high').catch(() => undefined) } },
+  { name: 'a task of what comes next', address: '/l/acme/tasks', answers: SAMPLES.tasks?.answers ?? {}, go: (page) => page.press('Alt+F') },
   { name: 'a tenant that is archived', address: '/l/acme/tenants/dunmore', answers: { '/api/tenants': { tenants: REAL.tenants.tenants.map((one, at) => (at ? one : { ...one, name: 'dunmore', status: 'archived', personal: false, colour: 'teal' })), next: REAL.tenants.next }, '/api/start': { ...REAL.start, levels: [...REAL.start.levels, level('dunmore', 4, 'teal', { status: 'archived' })] } }, go: () => undefined },
   { name: 'the archived tenants under More', address: '/l/acme/runs', answers: { '/api/start': REAL.start }, go: (page) => page.click(page.the('header button', 'More')) },
   { name: 'every tenant archived', address: '/l/personal/runs', answers: { '/api/start': { ...START, levels: [...START.levels.slice(0, 1), ...[2, 3, 4, 5, 6, 7, 8, 9].map((at) => level(`t${at}`, at, 'teal', { status: 'archived' }))] } }, go: () => undefined },
@@ -243,7 +244,8 @@ export const FURTHER: State[] = [
 /** Each part of a page that takes keys itself (`usePartKeys`): its name, a state that has it, and where
  * the focus goes in it; none where it has the focus already. */
 export const PARTS: [name: string, state: string, box: string][] = [
-  ['In the rows', 'the rows of a query', '[role=grid]'], ['In the rows', 'a word that is looked for in the rows', ''], ['In the graph', 'graph', '.graph'], ['On the board', 'tasks', '.board a'], ['On the board', 'a card that is picked up with the keys', ''],
+  ['On a row', 'runs', '[data-row] a'], ['On a row', 'a task of what comes next', ''], ['In the rows', 'the rows of a query', '[role=grid]'], ['In the rows', 'a word that is looked for in the rows', ''],
+  ['In the graph', 'graph', '.graph'], ['On the board', 'tasks', '.board a'], ['On the board', 'a card that is picked up with the keys', ''],
   ['In the diagram', 'pipelines/:name', '.steps-box button[tabindex="0"]'], ['In the SQL', 'queries/:name', '.sql'], ['In the text', 'documents/:id', '.editor'],
   ['In the list', 'what supersedes an artifact', '[role=combobox]'], ['In the list', 'Ctrl+K', ''], ['In the list', 'the archived tenants under More', ''], ['In the list', 'the colours of a tenant', ''],
 ]

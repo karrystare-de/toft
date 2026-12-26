@@ -33,7 +33,7 @@ const isPersonals = (one: PresetLine) => one.name.startsWith('personal:')
       <table class="presets">
         <thead><tr><th scope="col">Preset</th><th scope="col">Operation</th><th scope="col">What it is for</th><th scope="col">Saved</th></tr></thead>
         <tbody>
-          <tr v-for="one in presets" :key="one.id">
+          <tr v-for="one in presets" :key="one.id" :data-row="one.id">
             <td>
               <RouterLink class="mono strong" :to="pageIn(level, 'presets', one.name)">{{ visible(one.name) }}</RouterLink>
               <div v-if="isPersonals(one)" class="muted under">read-only here: open it for Use here</div>

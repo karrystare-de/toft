@@ -2,7 +2,7 @@
 // (`usePageKeys`: of two side by side, the one with the focus), and a dialog before both
 // (`useOwnKeys`), until it goes. In one view a key is for one thing: for two is an error, which
 // the page shows. Which key an act has is in `acts.ts`; what works now, in words, is `keysNow`.
-import { type ComponentInternalInstance, getCurrentInstance, inject, type InjectionKey, nextTick, onBeforeUnmount, provide, watch } from 'vue'
+import { type ComponentInternalInstance, getCurrentInstance, inject, type InjectionKey, nextTick, onBeforeUnmount, provide, shallowReactive, watch } from 'vue'
 import { type Act, ACTS, LEVELS } from './acts'
 import { broken } from './opened'
 
@@ -117,8 +117,12 @@ export function useKeysAnywhere(): void {
 
 /** What is in this component has its keys while `here` says so, before the shell. A page takes
  * none of the shell's. */
-export const usePageKeys = (here: () => boolean, page: boolean): void =>
-  provide(VIEW, { above: 1, here, page })
+export function usePageKeys(here: () => boolean, page: boolean): void {
+  const view = { above: 1, here, page }
+  provide(VIEW, view)
+  const me = getCurrentInstance()
+  if (me) own.set(me, view)
+}
 
 /** What is in this component has its keys only while `here` says so too: a part of a page that is
  * kept and does not show now, such as the tab beside the one that does. */
@@ -134,9 +138,11 @@ function useView(): View {
   return (me && own.get(me)) ?? inject(VIEW, SHELL)
 }
 
-/** `onKey` for as long as a component is on the page; it does something while `enabled` says so. */
-export function useKey(act: () => Act | undefined, run: Run, { enabled = () => true, button, does }: Told & { enabled?: () => boolean }): void {
-  const view = useView()
+/** `onKey` for as long as a component is on the page; it does something while `enabled` says so. `spare`:
+ * another part of the page may have the key too, while this one leaves it. */
+export function useKey(act: () => Act | undefined, run: Run, { enabled = () => true, button, does, spare }: Told & { enabled?: () => boolean; spare?: boolean }): void {
+  const its = useView()
+  const view = spare ? { ...its } : its // a view of its own: in one, a key is for one thing
   let off: (() => void) | undefined
   watch(
     act,
@@ -148,9 +154,18 @@ export function useKey(act: () => Act | undefined, run: Run, { enabled = () => t
   )
   onBeforeUnmount(() => off?.())
 }
-/** The key to a page's list filter (`box`), while there is one. */
-export const useFilterKey = (box: () => HTMLInputElement | null | undefined, when: () => boolean = () => true): void =>
+type Filter = () => HTMLInputElement | null | undefined
+const filters = shallowReactive(new Set<Filter>())
+/** The key to a page's list filter (`box`), while there is one. The arrows go from it to the rows
+ * (`rows.ts`). */
+export function useFilterKey(box: Filter, when: () => boolean = () => true): void {
   useKey(() => (when() ? 'filter' : undefined), () => box()?.focus(), { does: () => (focusedNow() === box() ? '' : 'To the filter') })
+  filters.add(box)
+  onBeforeUnmount(() => filters.delete(box))
+}
+/** The filter of the page in `pane`. */
+export const filterIn = (pane: Element | null | undefined): HTMLInputElement | null =>
+  [...filters].map((box) => box()).find((box) => !!box && !!pane?.contains(box)) ?? null
 
 /** The keys that a part of the page takes itself. Nothing else in the view has one of those with
  * Ctrl or Alt, and the sheet of keys (F1) says them all. */
@@ -264,7 +279,8 @@ export function isTyping(): boolean {
 }
 const TEXT = `textarea, input${['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file'].map((type) => `:not([type=${type}])`).join('')}`
 
-function matches(event: KeyboardEvent, keys: string): boolean {
+/** Whether `event` is a press of `keys`, as `acts.ts` writes them. */
+export function matches(event: KeyboardEvent, keys: string): boolean {
   if (keys === '?') return event.key === '?' && !event.altKey && !event.ctrlKey && !event.metaKey // Shift or not
   const parts = keys.split('+')
   const key = parts.pop() ?? ''

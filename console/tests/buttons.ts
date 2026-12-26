@@ -59,7 +59,8 @@ function elements(): { file: string; node: ElementNode }[] {
 export const written = (...tags: string[]): Written[] => elements().filter(({ node }) => tags.includes(node.tag)).map(({ file, node }) => {
   const props = node.props.map((prop) => (prop.type === NodeTypes.ATTRIBUTE ? `${prop.name}=${prop.value?.content ?? ''}` : prop.loc.source))
   const say = (name: string) => props.find((prop) => prop.startsWith(`${name}=`))?.slice(name.length + 1).replace(/^"([^]*)"$/, '$1')
-  const [plain, computed] = [say('act'), say(':act') ?? say('v-bind')]
+  // the act of a button in each row is one as any other
+  const [plain, computed] = [say('act') ?? say('in-row'), say(':act') ?? say(':in-row') ?? say('v-bind')]
   return {
     file, tag: node.tag, acts: plain ? actsIn(file, `'${plain}'`) : computed ? actsIn(file, computed) : [], alike: say('alike') !== undefined, props,
     words: wordsOf(node.children) || (say('label') ?? say(':label') ?? say('name') ?? say(':name') ?? ''),

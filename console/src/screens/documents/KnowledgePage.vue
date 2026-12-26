@@ -138,7 +138,7 @@ const restore = (line: Line) => change(line.id, ['restore'], () => ({ text: `“
             <input ref="textBox" v-model="text" type="search" aria-label="Filter documents" maxlength="200" autocomplete="one-time-code" form="nowhere" placeholder="Filter by title">
             <KeyHint act="filter" />
           </label>
-          <span v-if="!loading" class="muted small">{{ rows.length }}{{ total === null ? '' : ` of ${total}` }} shown</span>
+          <span v-if="!loading" class="muted small" data-rest>{{ rows.length }}{{ total === null ? '' : ` of ${total}` }} shown</span>
           <KeyButton v-if="filtered" act="clearFilters" @press="clear">Clear filters</KeyButton>
         </div>
         <ChoiceRow v-model="status" name="Status" act="status" :choices="STATUSES" chips />
@@ -156,7 +156,7 @@ const restore = (line: Line) => change(line.id, ['restore'], () => ({ text: `“
               </tr>
             </thead>
             <tbody>
-              <tr v-for="line in rows" :key="line.id">
+              <tr v-for="line in rows" :key="line.id" :data-row="line.id">
                 <td>
                   <div class="named">
                     <LevelDot :personal="line.level === 'personal'" :read-only="inTenant && line.level === 'personal'" />

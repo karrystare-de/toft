@@ -5,6 +5,7 @@
 import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
+import { useAsked } from '../../behind'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
@@ -40,10 +41,15 @@ const text = shallowRef('')
 useKept('text', text)
 const typed = ref(text.value)
 let pause: number | undefined
-watch(typed, (now) => {
+function askNow(): void {
   clearTimeout(pause)
-  pause = window.setTimeout(() => { text.value = now.trim() }, 300)
+  text.value = typed.value.trim()
+}
+watch(typed, () => {
+  clearTimeout(pause)
+  pause = window.setTimeout(askNow, 300)
 })
+useAsked({ behind: () => typed.value.trim() !== text.value, now: askNow })
 onBeforeUnmount(() => clearTimeout(pause))
 const textBox = useTemplateRef('textBox')
 useFilterKey(() => textBox.value)
@@ -113,7 +119,7 @@ const unlisted = computed(() => (library.value?.drafts ?? []).filter(({ of, stat
       <table class="queries">
         <thead><tr><th scope="col">Query</th><th scope="col">Engine</th><th scope="col">Last change</th><th scope="col">Last run</th></tr></thead>
         <tbody>
-          <tr v-for="line in rows" :key="line.name">
+          <tr v-for="line in rows" :key="line.id" :data-row="line.id">
             <td>
               <div class="named">
                 <LevelDot :personal="isPersonals(line) || !inTenant" :read-only="isPersonals(line)" />
@@ -155,7 +161,7 @@ const unlisted = computed(() => (library.value?.drafts ?? []).filter(({ of, stat
     </EmptyState>
     <p v-else-if="!failure" class="muted">Asking for the queries of {{ name }}…</p>
     <div v-if="more && rows.length" class="row">
-      <span class="muted small">{{ rows.length }} of {{ library?.found }} shown</span>
+      <span class="muted small" data-rest>{{ rows.length }} of {{ library?.found }} shown</span>
       <KeyButton v-if="!full" act="showMore" :unavailable="loadingMore ? 'They are on their way' : null" @press="loadMore">More queries</KeyButton>
       <span v-else class="muted">The list stops at {{ MOST }}: a search finds the others.</span>
     </div>
