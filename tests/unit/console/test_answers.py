@@ -24,6 +24,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
+from uuid import UUID
 
 import pyarrow as pa
 import pytest
@@ -72,6 +73,7 @@ SAME = {
     "sha256": "0" * 64,
     "pid": 1234,
     "version": "1.2.3",
+    "built": "0" * 16,
     "at": "2026-12-22T14:00:00.000+00:00",
     "created_at": "2026-12-22T14:00:00.000+00:00",
     "last_good_at": "2026-12-22T14:00:00.000+00:00",
@@ -100,6 +102,7 @@ SAME = {
     "read_on": "2026-12-22",
     "oldest": "2026-12-22T14:00:00.000+00:00",
     "discard_failed": "2026-12-22T14:00:00.000+00:00",
+    "console": "2026-12-22T14:00:00.000+00:00",
     "dir": "/home/me/.toft-backups",
     "seconds": 1.5,
 }  # fmt: skip
@@ -111,6 +114,7 @@ CHECKOUT = Path(__file__).parents[3].as_posix()
 OF_A_KIT = re.compile(rf'(?:\\")?{re.escape(CHECKOUT)}(/[\w/.-]+)(?:\\")?')
 BACKUP = re.compile(r"personal-\d{4}-\d\d-\d\dT\d{4}")  # its name has when it was made
 VERSION_ID = re.compile(r'"version_id": "([0-9a-f]{16})"')  # of a lake table's version
+DELTA_ID = re.compile(r'(?<="delta_id": ")[0-9a-f-]{36}')  # of a lake table
 TYPED_AT = re.compile(r"(?<=typed meanwhile \(at )[^)]+")  # in the refusal of a draft
 STATE = re.compile(r'(?<="state": ")[0-9a-f]{64}')  # of a graph; a word anywhere else
 SQLITE = re.compile(r"(?<=\bSQLite )\d+(?:\.\d+)+")  # what a test of an sqlite profile says it met
@@ -124,6 +128,8 @@ def settled(value: Any) -> Any:
 
     def same(value: Any, key: str = "") -> Any:
         if isinstance(value, dict):
+            if value.keys() == {"id", "key"}:  # of a page
+                return {"id": "0" * 32, "key": "0" * 64}
             return {k: same(v, k) for k, v in value.items()}
         if isinstance(value, list):
             return [same(v) for v in value]
@@ -135,6 +141,8 @@ def settled(value: Any) -> Any:
     text = BACKUP.sub("personal-2026-12-22T1400", text)
     for at, found in enumerate(dict.fromkeys(VERSION_ID.findall(text)), 1):
         text = text.replace(found, f"{at:016x}")  # in what a check was of too
+    tables = {found: str(UUID(int=at)) for at, found in enumerate(DELTA_ID.findall(text), 1)}
+    text = DELTA_ID.sub(lambda m: tables[m[0]], text)
     text = STATE.sub("0" * 64, text)
     text = TYPED_AT.sub("2026-12-22T14:00:00.000+00:00", text)
     text = SQLITE.sub("3.53.1", text)
@@ -476,6 +484,7 @@ def documents(browser: Browser) -> dict[str, Any]:
         "linked": browser.get(f"/api/levels/acme/artifacts/{doc}").json(),
         "followed": post(f"{naming['id']}/follow", target=link[2:-2]),
         "named_nothing": post(f"{naming['id']}/follow", target="Nobody"),
+        "named": post(f"{doc}/name_version", of_version=1, name="as sent"),
     }
     renamed = post(f"{doc}/rename", to="Keep orders")
     writing = {"base": naming["edit"], "writer": "w", "number": 1}
@@ -1001,6 +1010,43 @@ def tasks_of(browser: Browser) -> dict[str, Any]:
         "done": done,
         "renamed": post(f"/{parent}/update", title="Compare both engines"),
         "refused": post(f"/{parent}/update", due="fryday"),
+    }  # fmt: skip
+
+
+def drafts_of(browser: Browser) -> dict[str, Any]:
+    """What is said of what is typed in a form and is not saved: kept, without a line that holds a
+    password, late, one of elsewhere, and thrown away."""
+    at = "/api/levels/acme/drafts/work.create"
+
+    def post(number: int, writer: str = "a", at: str = f"{at}/draft", **body: Any) -> Any:
+        return browser.post(at, {"writer": writer, "number": number, **body}).json()
+
+    one = {"title": "Call the bank", "due": "fryday"}
+    secret = {"title": "Call", "description": "Ask Ana\npassword=hunter2-x9Q"}
+    said = {
+        "none": browser.get(f"{at}/typed").json(),
+        "kept": post(2, texts=one, base=0),
+        "typed": browser.get(f"{at}/typed").json(),
+        "late": post(1, texts={"title": "Call"}),
+        "stale": post(1, "b", texts={"title": "Write"}, base=0),
+        "partly": post(3, texts=secret),
+        "left": post(4, at=f"{at}/left", texts=one),
+        "dropped": post(5),
+    }
+    return {**said, "after": browser.get(f"{at}/typed").json()}
+
+
+def new_task_of(browser: Browser) -> dict[str, Any]:
+    """The form of a new task, and what it is told of a day that is none."""
+    at, name = "/api/levels/acme", "work.create"
+    asked = {"params": {"title": "Call the bank", "due": "fryday"}, "once": "a-day-that-is-none"}
+    begun = browser.post(f"{at}/commands/{name}/start", asked).json()
+    return {
+        "form": browser.get(f"{at}/commands/{name}").json(),
+        "refused": until(
+            lambda: s if (s := browser.get(f"{at}/started/{begun['started']}").json())["ended"]
+            else None
+        ),
     }  # fmt: skip
 
 
@@ -1665,6 +1711,7 @@ def answers(tmp_path, start_job, gone_session, monkeypatch, notebook_machine) ->
                 "queries": queries_of(tmp_path),
                 "lakes": lakes_of(),
                 "tasks": tasks_of(browser),
+                "drafts": drafts_of(browser),
                 "initiatives": initiatives_of(browser),
                 "daily": daily_of(browser, monkeypatch),
                 "due": get("levels/acme/daily/due"),
@@ -1681,6 +1728,7 @@ def answers(tmp_path, start_job, gone_session, monkeypatch, notebook_machine) ->
                 "use": used_here(browser),
                 "projects": projects_of(monkeypatch),
                 "runtimes": runtimes_of(monkeypatch) | {"resetting": resetting(monkeypatch)},
+                "new_task": new_task_of(browser),
                 "trash": trash_of(browser),
                 # the last two, so the other ids stay as they were
                 "changes": numbered(get("levels/acme/changes")["changes"]),

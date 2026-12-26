@@ -43,6 +43,8 @@ def test_what_the_page_reads_is_dispatched_with_recording_off(start, target, cal
         ("tasks/status", {"status": "waiting", "tasks": [A], "waiting_for": "the DBA"},
          "work.set_status", {"status": "waiting", "tasks": [A], "waiting_for": "the DBA"}),
         (f"tasks/{A}/update", {"due": "none"}, "work.update", {"task": A, "due": "none"}),
+        (f"tasks/{A}/update", {"description": "b", "was": "a"}, "work.update",
+         {"task": A, "description": "b", "was": "a"}),
         ("tasks/add", {"line": "Reply fri", "keep": ["fri"], "parent": A,
                        "read_on": "2026-12-24"}, "work.add",
          {"line": "Reply fri", "keep": ["fri"], "parent": A, "read_on": "2026-12-24"}),

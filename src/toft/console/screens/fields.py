@@ -177,9 +177,11 @@ def _said(f: FieldInfo, message: str, hint: str) -> Report:
 
 def error_said(error: Issue, fields: Sequence[FieldInfo]) -> Report:
     """An error of the call as the form shows it: on the field that answers it or puts it right,
-    which its code says (`ask_after`, `mends`), and as it is for any other."""
+    which its code says (`ask_after`, `mends`) or the error itself (`param`), and as it is for any
+    other."""
     f = next((f for f in fields if error.code in (*f.ask_after, *f.mends)), None)
-    said = problem_shown(error) | {"field": None}
+    known = next((each.name for each in fields if each.name == error.param), None)
+    said = problem_shown(error) | {"field": known}
     return said if f is None else said | {"field": f.name, "hint": _takes(f)[1]}
 
 

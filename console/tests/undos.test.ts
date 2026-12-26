@@ -1,6 +1,6 @@
 // Undo for an hour: which change a press takes back, what it says, and what keeps one from going.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { post } from '../src/api'
+import { Failure, post } from '../src/api'
 import { openEditor } from '../src/editor/editor'
 import { attempt, changed, hide, tell } from '../src/notices'
 import { undoRun } from '../src/undoing'
@@ -187,6 +187,26 @@ describe('a press that is refused', () => {
     expect(text(page)).toContain("Not undone: Left it out. It can't be undone any more: it is typed in again")
     await page.press('Ctrl+Z')
     expect(world.back).toEqual(['R1'])
+  })
+  it('passes a text that was thrown away while another one is typed in its place, until that one went too', async () => {
+    await shown()
+    make('One.')
+    await later(10)
+    let isTyped = true
+    changed('Discarded the edit.', inPage('acme', async () => {
+      if (isTyped) throw new Failure({ code: 'EDITED_SINCE', message: 'an edit of it that began since is not saved', hint: 'Discard that edit first, or go on with it.' })
+      world.back.push('the edit')
+    }))
+    await page.press('Ctrl+Z')
+    expect(text(page)).toMatch(/Not undone: Discarded the edit\. An edit of it that began since is not saved\..*Ctrl\+Z again takes back the change before it/)
+    await page.press('Ctrl+Z')
+    expect(world.back).toEqual(['R1'])
+    isTyped = false
+    await later(10)
+    make('Saved the other edit.')
+    await page.press('Ctrl+Z')
+    await page.press('Ctrl+Z')
+    expect(world.back).toEqual(['R1', 'R2', 'the edit'])
   })
   it('names no change before it when there is none', async () => {
     await shown()

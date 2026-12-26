@@ -32,9 +32,9 @@ TEXT_MAX = 500  # characters that are looked for, as the page's field takes them
 LONG = 32 * 1024  # bytes of one line, from which on it is looked through in stretches
 REST = 4 * 1024  # bytes of its line that a stretch is read beyond its end: a word may go on there
 FIRST, MOST = 128 * 1024, 1024 * 1024  # bytes looked through at once: more each time, up to that
-# Bytes after which an answer says how far it got: some 10 ms, half a second where many lines have
+# Bytes after which an answer says how far it got: some 20 ms, up to a second where many lines have
 # to be scrubbed. It goes by no clock, which would tell of a word that stands in a secret.
-AT_ONCE = 4 * 1024 * 1024
+AT_ONCE = 8 * 1024 * 1024
 # what a reader is shown in place of a secret, and so may look for
 _SHOWN = f"{REDACTED} {CONNECTION_STRING}"
 _LINE_END = re.compile(rb"[\r\n]")

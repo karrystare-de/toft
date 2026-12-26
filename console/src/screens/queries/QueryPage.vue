@@ -9,6 +9,8 @@ import { useOneAtATime } from '../../changes'
 import ConfirmBox from '../../components/ConfirmBox.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
+import KeptBox from '../../components/KeptBox.vue'
+import KeptLine from '../../components/KeptLine.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeysWhile from '../../components/KeysWhile.vue'
 import LevelDot from '../../components/LevelDot.vue'
@@ -22,6 +24,7 @@ import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
 import { useTitle } from '../../title'
+import type { Writing } from '../../typed'
 import { inPage, takenBack, type Told } from '../../undos'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
@@ -30,9 +33,7 @@ import { useUses } from '../pipelines/uses'
 import MadeFrom from '../use/MadeFrom.vue'
 import UseHere from '../use/UseHere.vue'
 import { asJson, saidOf, type Sent as Bind } from './binds'
-import { type Edit, editOf, type Keeper, type Left, type Writing } from './keeper'
-import KeptBox from './KeptBox.vue'
-import KeptLine from './KeptLine.vue'
+import { type Edit, editOf, type Keeper, type Left } from './keeper'
 import LeftText from './LeftText.vue'
 import RenameQuery from './RenameQuery.vue'
 import ResultCard from './ResultCard.vue'
@@ -409,7 +410,9 @@ async function copyEdited(): Promise<void> {
         </RouterLink>
       </div>
       <LeftText v-if="left" :level="level" :left="left" :fixed="fixed" />
-      <KeptBox v-if="keeper" :keeper="keeper" what="This query" :name="query.name" :engine="query.engine" :fixed="fixed" @gone="toText" />
+      <KeptBox v-if="keeper" :keeper="keeper" what="This query" :name="query.name" :fixed="fixed" @gone="toText">
+        <template #default="{ text: other }"><SqlEditor :model-value="other.sql" label="The text that was typed elsewhere" :engine="query.engine" read-only /></template>
+      </KeptBox>
       <div v-if="meanwhile && !keeper?.state.other" class="row changed-since" role="alert">
         <span class="grow"><b>Rev {{ meanwhile }} is the latest now, and your edit began from rev {{ draft?.after }}.</b> Your text has none of what changed.</span>
         <RouterLink class="button" :to="withQuery(pageIn(level, 'queries', name), { tab: 'revisions', from: draft?.after, to: meanwhile })">See what it changed</RouterLink>
@@ -428,9 +431,9 @@ async function copyEdited(): Promise<void> {
               <span class="muted small grow">
                 <template v-if="waiting">Asking for rev {{ visible(filters.rev) }}…</template>
                 <template v-else-if="query.sql === null">Its text can’t be read.</template>
-                <template v-else-if="editing">Edited from rev {{ draft?.rev }}, not saved{{ fixed ? ', and read-only here' : '' }}. <KeptLine v-if="keeper" :state="keeper.state" /></template>
+                <template v-else-if="editing">Edited from rev {{ draft?.rev }}, not saved{{ fixed ? ', and read-only here' : '' }}. <KeptLine v-if="keeper" :state="keeper.state">A saved revision has this text.</KeptLine></template>
                 <template v-else-if="fixed">Read-only here.</template>
-                <template v-else-if="draft">There is an edited text too: pick it to go on with it. <KeptLine v-if="keeper" :state="keeper.state" /></template>
+                <template v-else-if="draft">There is an edited text too: pick it to go on with it. <KeptLine v-if="keeper" :state="keeper.state">A saved revision has this text.</KeptLine></template>
                 <template v-else-if="isLatest">Saved <span :title="wholeMoment(query.saved_at)">{{ startedAt(query.saved_at) }}</span>. Click the text to edit it.</template>
                 <template v-else>Not the latest text. Edit it, or make it the latest again as it is.</template>
               </span>

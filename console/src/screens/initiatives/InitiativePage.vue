@@ -5,12 +5,15 @@ import { computed, ref, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import { useChanges } from '../../changes'
+import DraftLine from '../../components/DraftLine.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import TypedForGone from '../../components/TypedForGone.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import SaidWords from '../../components/SaidWords.vue'
 import { monthDay } from '../../days'
+import { useDraft } from '../../drafts'
 import { followLost } from '../../focus'
 import { labelOf, pageIn } from '../../levels'
 import { attempt, tell, tellFailure } from '../../notices'
@@ -80,6 +83,15 @@ const filled = computed(() => {
   const day = (of: string | null | undefined) => (of ? monthDay(of, today.value) : '')
   return { name: one.value?.name ?? '', goal: one.value?.goal ?? '', start: day(one.value?.start), end: day(one.value?.end) }
 })
+const editButton = useTemplateRef('editButton')
+/** Personal's is typed on in Personal alone. */
+const editOf = (of: string) => (props.level !== 'personal' && of.startsWith('personal:')
+  ? null : { level: props.level, save: 'work.initiative_update', of, name: `the edit of ${found.value ? nameOf(found.value) : 'this initiative'}` })
+const draft = useDraft(() => (one.value ? editOf(one.value.id) : null))
+/** The goal that what is typed began from: a save takes the place of that one, and of no other unseen. */
+const began = computed(() => String(draft.text?.was.goal ?? filled.value.goal))
+const meanwhile = computed(() => draft.text?.texts.goal !== undefined && began.value !== filled.value.goal)
+const overIt = () => { if (draft.text) draft.keeper?.typed({ ...draft.text, was: { ...draft.text.was, goal: filled.value.goal } }) }
 const saved = (report: Record<string, unknown>) => (report.changed ? `Saved ${quoted(String(report.name))} (work.initiative_update).` : 'Nothing changed: it was so already.')
 async function copyLink(): Promise<void> {
   const address = window.location.origin + pageIn(props.level, 'initiatives', one.value?.id ?? props.id)
@@ -102,6 +114,7 @@ const facts = computed(() => {
     <EmptyState v-if="gone" title="This initiative is not here any more">
       <span>{{ gone.code === 'NOT_AN_INITIATIVE' ? 'What has this id is no initiative.' : 'Its making was undone, or it is of another level.' }} <SaidWords :text="gone.hint ?? ''" /></span>
       <span class="row">
+        <TypedForGone :place="editOf(id)" />
         <RouterLink class="button" :to="pageIn(level, 'initiatives')">See the initiatives of {{ name }}</RouterLink>
         <RouterLink v-if="gone.code === 'NOT_AN_INITIATIVE'" class="button" :to="pageIn(level, 'artifacts', id)">See what it is</RouterLink>
       </span>
@@ -127,10 +140,11 @@ const facts = computed(() => {
           </div>
           <p class="the-goal">{{ visible(one.goal) }}</p>
         </div>
-        <KeyButton act="edit" :unavailable="fixed" @press="editing = true">Edit…</KeyButton>
+        <KeyButton ref="editButton" act="edit" :unavailable="fixed" @press="editing = true">Edit…</KeyButton>
         <KeyButton act="copyLink" @press="copyLink">Copy link</KeyButton>
         <KeyButton v-if="!one.archived" ref="awayButton" act="remove" :unavailable="stopped ?? making" @press="archive">Archive</KeyButton>
       </div>
+      <DraftLine v-if="!editing" :draft="draft" opens="Edit" :fixed="fixed" @gone="editButton?.focus()" />
       <div class="cards">
         <NextCard :level="level" :one="one" :today="today" :fixed="fixed" :toggle="toggle" :add="add" />
         <MovesCard :level="level" :one="one" />
@@ -157,10 +171,14 @@ const facts = computed(() => {
         </div>
       </div>
       <CallBox
-        v-if="editing" :level="level" operation="work.initiative_update" title="Edit the initiative" :filled="filled" :sent="{ initiative: one.id }" :shown="['name', 'goal', 'start', 'end']"
-        does="Save" edits stays :said="saved" :then="now" @done="editing = false"
+        v-if="editing" :level="level" operation="work.initiative_update" title="Edit the initiative" :filled="filled" :sent="{ initiative: one.id, was: began }" :shown="['name', 'goal', 'start', 'end']"
+        does="Save" edits stays :draft="draft" :said="saved" :then="now" @done="editing = false"
       >
         <p class="muted">What belongs to it stays linked.</p>
+        <div v-if="meanwhile" class="row changed-since" role="alert">
+          <span class="grow"><b>The goal was changed since you began.</b> It says now: {{ visible(one.goal) }}</span>
+          <KeyButton alike @press="overIt">Go on with mine</KeyButton>
+        </div>
       </CallBox>
     </template>
     <p v-else-if="!failure" class="muted">Asking for the initiative…</p>

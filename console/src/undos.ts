@@ -35,6 +35,8 @@ export interface Change extends Undo {
   over: boolean
   /** Its reader was told that it can't be taken back: the next press goes past it. */
   told: boolean
+  /** Something else is typed in its place now: a press goes past it until that went too. */
+  waits: boolean
 }
 
 const MOST = 10
@@ -42,7 +44,7 @@ const HOUR = 3_600_000 // ms, as long as toft keeps what a change replaced
 let known: Change[] = []
 const idsOf = ({ runs }: Undo) => runs.map(({ run_id }) => run_id)
 const has = (change: Undo, run: string) => change.runs.some(({ run_id }) => run_id === run)
-const unsaid = { text: null, about: null, own: true, over: false, told: false }
+const unsaid = { text: null, about: null, own: true, over: false, told: false, waits: false }
 const alone: Undo['back'] = (undo) => undo()
 
 /** What takes back what was made for `answer`, for `changed` to say: every change that a page makes
@@ -62,6 +64,7 @@ export const inPage = (level: string, back: () => Promise<unknown>): Undo => ({ 
 export function keep(text: string, undo: Undo): Change {
   const at = undo.runs.length ? Math.max(...undo.runs.map((run) => Date.parse(run.at))) : Date.now()
   const change = { ...unsaid, ...undo, text, at }
+  for (const one of known) one.waits = false // what is typed may have been saved or thrown away by this
   known = [change, ...known.filter((one) => !idsOf(one).some((run) => has(change, run)))]
   return change
 }
@@ -124,7 +127,7 @@ export function nextOf(changes: readonly Change[]): { next?: Change; newer: Chan
   const newer: Change[] = []
   let passed = 0
   for (const one of changes) {
-    if (one.over) passed += 1
+    if (one.over || one.waits) passed += 1
     else if (one.undoable) return { next: one, newer }
     else if (!one.told) newer.push(one)
     if (passed >= MOST) break
@@ -133,7 +136,7 @@ export function nextOf(changes: readonly Change[]): { next?: Change; newer: Chan
 }
 /** Whether something older than `change` may still be taken back. */
 export const isAnyBefore = (change: Change): boolean =>
-  known.some(({ over, undoable, at }) => !over && undoable && at <= change.at && Date.now() - at < HOUR)
+  known.some(({ over, waits, undoable, at }) => !over && !waits && undoable && at <= change.at && Date.now() - at < HOUR)
 /** These runs were taken back: whatever else was made with one of them goes back without it. */
 export function areBack(runs: readonly Run[]): void {
   const gone = new Set(runs.map(({ run_id }) => run_id))

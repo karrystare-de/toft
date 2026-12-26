@@ -30,6 +30,7 @@ from toft.console.screens.base import (
 )
 from toft.console.screens.commands import begun, once_of
 from toft.console.screens.commands import started as how_it_goes
+from toft.console.screens.drafts import DRAFT, saved
 from toft.console.screens.fields import invalid
 from toft.console.screens.verdicts import COLUMNS, cell_shown, verdicts_shown
 from toft.contracts import Issue
@@ -308,8 +309,8 @@ def annotate(asked: Action) -> Report:
     when it has another by now."""
     _, level, name = reached(asked, asked.path["table"])
     note, was = (_text_of(asked, key) for key in ("note", "was"))
-    return asked.do(
-        "dataset.annotate", personal=level != asked.level, from_cli=False,
+    return saved(
+        asked, "dataset.annotate", personal=level != asked.level, from_cli=False,
         table=name, note=note, was=was,
     )  # fmt: skip
 
@@ -431,7 +432,7 @@ ROUTES: Sequence[Route] = (
     Route("GET", TABLE, table, takes=("mark",), apart=True, exact=True),
     Route("GET", f"{TABLE}/history", history, takes=("limit",), apart=True),
     Route("GET", f"{TABLE}/links", links, takes=("artifact",), apart=True),
-    Route("POST", f"{TABLE}/note", annotate, takes=("note", "was")),
+    Route("POST", f"{TABLE}/note", annotate, takes=("note", "was", DRAFT)),
     Route("POST", f"{TABLE}/contract", contract,
           takes=(*_RULES, "clear", "replaces", "once"), body=BODY),
     Route("POST", f"{TABLE}/rows", rows, takes=("once",)),

@@ -216,7 +216,7 @@ word of `text`, in any order, any case and with or without accents: `at` and `en
 number (`line`) and how many `lines` there are. `after=` a hit's `end` goes on from it, `before=`
 its `at` goes back. It finds what a reader is shown, so nothing that was redacted, nor a secret
 that the first scrub missed: that takes the answer some milliseconds longer, and nothing else
-tells of it. One answer looks through 4 MB at most: with `found` null and `done` false, ask again
+tells of it. One answer looks through 8 MB at most: with `found` null and `done` false, ask again
 from `reached`. In a terminal, `toft runs log RUN_ID` can be searched as any text can.
 
 - **Redacted, then capped.** Before anything is cut, a log has each secret of the call

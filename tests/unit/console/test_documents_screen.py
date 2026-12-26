@@ -75,6 +75,8 @@ def test_what_the_page_reads_is_dispatched_with_recording_off(start, target, cal
         (f"documents/{D}/save", {**WRITES, "name": "first"}, "docs.save",
          {"doc": D, **WRITES, "name": "first"}),
         (f"documents/{D}/save", {"from_version": 2}, "docs.save", {"doc": D, "from_version": 2}),
+        (f"documents/{D}/name_version", {"of_version": 2, "name": "sent"}, "docs.name_version",
+         {"doc": D, "of_version": 2, "name": "sent"}),
         (f"documents/{D}/aside", {"text": "mine"}, "docs.save",
          {"doc": D, "text": "mine", "name": "Kept aside", "aside": True}),
         (f"documents/{D}/rename", {"to": "U"}, "docs.rename", {"doc": D, "to": "U"}),

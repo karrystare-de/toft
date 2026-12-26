@@ -3,7 +3,7 @@
 // can be done with it. Personal's is read-only in a tenant, and so is one in the trash.
 import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { get, inLevel } from '../../api'
+import { beSure, get, inLevel } from '../../api'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
@@ -105,12 +105,13 @@ const copyLink = async () => {
   if (await attempt(() => copyText(window.location.origin + pageIn(props.level, 'library', props.id), 'the link'))) tell('Copied the link to it.')
 }
 /** Have the browser keep a copy: an address that is a download leaves the page where it is. */
-function download(): void {
+const download = () => attempt(async () => {
+  await beSure()
   const link = document.createElement('a')
   link.href = `${inLevel(props.level, 'library', props.id, 'file')}?save=1`
   link.download = file.value?.name ?? ''
   link.click()
-}
+})
 
 const words = useWords(props.level)
 const linking = ref(false)

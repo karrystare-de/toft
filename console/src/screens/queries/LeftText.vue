@@ -6,6 +6,7 @@ import { computed, ref, shallowRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import { useOneAtATime } from '../../changes'
+import KeptLine from '../../components/KeptLine.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import SqlEditor from '../../components/SqlEditor.vue'
 import { pageIn } from '../../levels'
@@ -14,7 +15,6 @@ import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { inPage } from '../../undos'
 import type { Left } from './keeper'
-import KeptLine from './KeptLine.vue'
 import SaveAs from './SaveAs.vue'
 import type { Typed } from './shapes'
 
@@ -47,7 +47,7 @@ const discard = () => alone(async () => {
       <b>{{ visible(left.name) }} is another query now.</b>
       The one you typed in
       <template v-if="now">is called <span class="mono">{{ visible(now) }}</span></template><template v-else>was renamed or archived</template>.
-      Your text is not in what shows below. <KeptLine :state="state" />
+      Your text is not in what shows below. <KeptLine :state="state">A saved revision has this text.</KeptLine>
     </p>
     <SqlEditor :model-value="state.text.sql" label="What you typed for the query of before" :engine="left.engine" read-only />
     <div class="row">

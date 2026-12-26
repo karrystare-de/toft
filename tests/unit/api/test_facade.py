@@ -144,7 +144,9 @@ def test_a_failed_call_raises_an_error_that_carries_code_message_hint_and_result
         operation="kw.say",
         status=Status.FAILED,
         errors=(
-            Issue("NOPE", "it failed", "Do it right.", ErrorCategory.NOT_FOUND, Place(3, 8, 5)),
+            Issue(
+                "NOPE", "it failed", "Do it right.", ErrorCategory.NOT_FOUND, Place(3, 8, 5), "due"
+            ),
         ),
     )
     with pytest.raises(OperationError) as e:
@@ -154,7 +156,7 @@ def test_a_failed_call_raises_an_error_that_carries_code_message_hint_and_result
     assert (error.code, error.message, error.hint) == ("NOPE", "it failed", "Do it right.")
     assert error.category is ErrorCategory.NOT_FOUND and error.result is failed
     assert str(error) == "NOPE: it failed\nhint: Do it right."  # a notebook shows the fix
-    assert error.at == Place(3, 8, 5)
+    assert (error.at, error.param) == (Place(3, 8, 5), "due")
     assert pickle.loads(pickle.dumps(error)).code == "NOPE"
 
 

@@ -1,20 +1,10 @@
-// The note of a table while it is edited: in the page's memory, there when its reader comes back
-// from another screen.
-import { shallowReactive } from 'vue'
-import { askBeforeLosing } from '../../unsaved'
+import type { Place } from '../../drafts'
+import type { Table } from './shapes'
+import { bare } from './words'
 
-export interface Draft {
-  text: string
-  /** The note it was made from: a save says that it takes the place of this one. */
-  was: string
-}
-const drafts = shallowReactive(new Map<string, Draft>())
-const keyOf = (level: string, table: string) => `${level} ${table}`
-export const draftOf = (level: string, table: string): Draft | undefined => drafts.get(keyOf(level, table))
-export function keepDraft(level: string, table: string, draft: Draft | null): void {
-  if (draft) drafts.set(keyOf(level, table), draft)
-  else drafts.delete(keyOf(level, table))
-}
-askBeforeLosing(() => [...drafts.values()].some(({ text, was }) => text.trim() !== was))
-/** For a test: a page that starts anew has none. */
-export const forgetNotes = (): void => drafts.clear()
+/** Where a table's note is typed: by the table's own id, as its name may be another's later. Null for
+ * one of personal's in a tenant, which is read there only. */
+export const noteOf = (level: string, { table, delta_id: of }: Pick<Table, 'table' | 'delta_id'>): Place | null =>
+  (level !== 'personal' && table.startsWith('personal:') ? null : {
+    level, save: 'dataset.annotate', of, name: `the note of ${table}`, named: { table: bare(table) },
+  })

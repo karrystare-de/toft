@@ -6,6 +6,7 @@ import { computed, type ComputedRef, effectScope, ref, type Ref, shallowRef, wat
 import { Failure, failureOf, inLevel, type Issue, post, sayLast } from '../../api'
 import { changed, tell } from '../../notices'
 import { visible } from '../../text'
+import { unsavedNow } from '../../unsaved'
 import { changedSince, inPage } from '../../undos'
 import { followAt } from '../search/started'
 import { fromField, inField } from './lines'
@@ -254,5 +255,6 @@ export function forgetPromotes(): void {
 const stay = (event: Event): void => event.preventDefault()
 function listen(): void {
   const any = [...all.values()].some(({ now }) => unsaved(now.value) > 0)
+  unsavedNow[any ? 'add' : 'delete'](all)
   window[any ? 'addEventListener' : 'removeEventListener']('beforeunload', stay) // only while there is one: it keeps a page out of the browser's memory
 }

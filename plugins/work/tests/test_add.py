@@ -134,3 +134,10 @@ def test_a_person_adds_one_from_the_command_line(cli):
     code, out, err = cli("--json", "work", "add", "Watch the film fri", "--keep", "fri")
     assert code == 0, err
     assert json.loads(out)["report"]["title"] == "Watch the film fri"
+
+
+@pytest.mark.parametrize("line", ["x " * 300, "password=hunter2-hunter2"])
+def test_a_refusal_names_no_param_that_the_call_does_not_have(s, line):
+    """Its title is of the line: a form of this call has no field `title` to say it at."""
+    (error,) = s.dispatch("work.add", line=line).errors
+    assert error.param is None

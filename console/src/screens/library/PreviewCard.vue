@@ -4,6 +4,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 import { inLevel } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
+import { useProven } from '../../proven'
 import { visible } from '../../text'
 import PdfView from './PdfView.vue'
 import type { LibraryFile } from './shapes'
@@ -27,7 +28,7 @@ const looks = [['focusin', document], ['blur', window], ['focus', window]] as co
 onMounted(() => { for (const [what, on] of looks) on.addEventListener(what, look) })
 onBeforeUnmount(() => { for (const [what, on] of looks) on.removeEventListener(what, look) })
 
-const picture = computed(() => inLevel(props.level, 'library', props.file.id, 'file'))
+const { at: picture, came } = useProven(() => (props.file.kind === 'image' ? inLevel(props.level, 'library', props.file.id, 'file') : null))
 const size = ref('')
 const broken = ref(false)
 const real = ref(false)
@@ -35,7 +36,9 @@ function drawn(event: Event): void {
   const { naturalWidth: across, naturalHeight: down } = event.target as HTMLImageElement
   size.value = across ? `${across.toLocaleString('en-US')} × ${down.toLocaleString('en-US')} pixels` : ''
   emit('picture', size.value)
+  void came()
 }
+const failed = async () => { broken.value = await came() } // else it comes once the console is back
 const lines = ref('')
 const kind = computed(() => (props.file.kind === 'image' && broken.value ? 'other' : props.file.kind))
 const words = computed(() => (broken.value
@@ -73,7 +76,7 @@ const words = computed(() => (broken.value
       </div>
     </div>
     <div v-else-if="kind === 'image'" class="picture" :class="{ real }" tabindex="0" role="group" aria-label="The picture">
-      <img :src="picture" :alt="visible(file.title)" @load="drawn" @error="broken = true">
+      <img v-if="picture" :src="picture" :alt="visible(file.title)" @load="drawn" @error="failed">
     </div>
     <TextView v-else-if="kind === 'text'" :id="file.id" :level="level" @said="lines = $event" />
     <div v-else class="no-preview">

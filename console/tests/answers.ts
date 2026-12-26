@@ -115,6 +115,7 @@ interface Real {
   documents: {
     made: { id: string; title: string }
     saved: Kept
+    named: { version: number; name: string }
     drafted: Drafted
     aside: Aside
     fielded: { fields: Record<string, string> }
@@ -247,6 +248,7 @@ interface Real {
     changed: DueSet & Warned
     priority: Told<PrioritySet> & Warned
   }
+  new_task: { form: Told<Form> & Warned; refused: Told<Started> & Warned }
   tasks: {
     found: Told<Tasks> & Warned
     counts: TaskCounts & Warned
