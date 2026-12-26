@@ -11,8 +11,12 @@ import pytest
 
 import toft_docs
 import toft_work
+from toft.artifacts.changes import SetStatus
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.testing import inline_session
 from toft_docs.kinds import KINDS
+from toft_docs.trash import Delete
+from toft_work.initiative_changes import Link
 
 from .conftest import TEXT, daily, new, ok, refused, rows, show, titles
 
@@ -114,17 +118,57 @@ def test_personals_initiative_takes_no_document_of_a_tenants(s):
     assert titles(s.dispatch("docs.list")) == []
 
 
-def test_a_document_that_cannot_be_linked_is_not_there(s, monkeypatch):
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_an_archived_initiative_is_refused_before_anything_is_made(s, dry_run):
+    its = ok(s.dispatch("work.initiative_create", name="Billing", goal="x"))["id"]
+    ok(s.dispatch("artifacts.set_status", id=its, status="archived"))
+    result = s.dispatch("docs.new", title="X", initiative="Billing", dry_run=dry_run)
+    e = refused(result, "INITIATIVE_ARCHIVED")
+    assert "Billing" not in e.message and "toft artifacts set-status" in e.hint
+    assert titles(s.dispatch("docs.list", status="all")) == []
+
+
+@pytest.fixture
+def no_link(monkeypatch):
+    """Nothing can be put in an initiative: another program is writing there."""
+
+    def busy(self, request):
+        raise HandlerError(ErrorCategory.CONFLICT, "CATALOG_BUSY", "it is busy", "Try again.")
+
+    monkeypatch.setattr(Link, "on_handle", busy)
+
+
+def test_a_document_that_cannot_be_linked_is_in_the_trash_and_the_refusal_says_so(s, no_link):
     ok(s.dispatch("work.initiative_create", name="Billing", goal="x"))
-    from toft_work.initiative_changes import Link
-
-    def fails(self, request):
-        raise RuntimeError("no")
-
-    monkeypatch.setattr(Link, "on_handle", fails)
-    result = s.dispatch("docs.new", title="X", initiative="Billing")
-    assert not result.ok and result.errors[0].hint
+    e = refused(s.dispatch("docs.new", title="X", initiative="Billing"), "CATALOG_BUSY")
     assert titles(s.dispatch("docs.list")) == []
+    (one,) = ok(s.dispatch("docs.list", status="trashed"))["documents"]
+    assert "in the trash" in e.message and f"toft docs restore {one['id']}" in e.hint
+
+
+@pytest.mark.parametrize("halfway", [False, True])
+def test_when_the_trash_fails_too_the_refusal_says_that_there_is_a_document(
+    s, no_link, monkeypatch, halfway
+):
+    its = ok(s.dispatch("work.initiative_create", name="Billing", goal="x"))["id"]
+
+    def busy(self, request, real=(Delete if halfway else SetStatus).on_handle):
+        if halfway:
+            monkeypatch.setattr(SetStatus, "on_handle", busy_too)
+            return real(self, request)
+        raise HandlerError(ErrorCategory.CONFLICT, "CATALOG_BUSY", "it is busy", "Try again.")
+
+    def busy_too(self, request):
+        raise HandlerError(ErrorCategory.CONFLICT, "CATALOG_BUSY", "it is busy", "Try again.")
+
+    monkeypatch.setattr(Delete, "on_handle", busy)
+    e = refused(s.dispatch("docs.new", title="X", initiative="Billing"), "CATALOG_BUSY")
+    ((id_,),) = rows("SELECT id FROM documents")
+    assert "the document is made" in e.message
+    if halfway:
+        assert "toft docs doctor --repair" in e.hint and f"toft docs restore {id_}" in e.hint
+    else:
+        assert f"toft work initiative-link {its} {id_}" in e.hint
 
 
 def test_a_dry_run_looks_at_the_initiative_too(s):

@@ -155,7 +155,9 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     and its text is its own from then on.
   - **Fill-ins.** `{{date}}`, `{{title}}` and `{{initiative}}` in a template become the day the document
     is made, its title and the initiative you give with `--initiative`, which the new document is linked
-    to in the same call (without one the text says "no initiative"). Any other is refused
+    to in the same call (without one the text says "no initiative"). When the computer is switched off right between
+    the two, the document names an initiative that it is not linked to. `docs doctor` can't tell that from
+    one that you took out of it, so link it yourself: `toft work initiative-link`. Any other is refused
     (`FILL_IN_UNKNOWN`), with the nearest one and the list of them. `\{{date}}` stays `{{date}}` in the
     document. What is filled in is not looked at again: a document called `{{date}}` keeps that title.
   - **Sections** are the `##` headings. Each needs a name (`SECTION_UNNAMED`). toft reads some of them: a
