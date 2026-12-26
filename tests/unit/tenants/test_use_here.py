@@ -955,7 +955,8 @@ def test_a_copy_says_what_it_was_made_of_and_when_that_changed(s, personal, make
     assert before is not None
     assert before == {
         "id": f"personal:{theirs}", "type": made["type"], "name": f"personal:{name}",
-        "status": "active", "revision": made["revision"], "newest": made["revision"],
+        "kind": "note" if make is note else None, "status": "active",
+        "revision": made["revision"], "newest": made["revision"],
         "changed": False, "why": None,
     }  # fmt: skip
     if make is query:

@@ -16,12 +16,13 @@ import TypedCommand from '../../components/TypedCommand.vue'
 import { choicesFrom } from '../../counts'
 import { useFilters } from '../../filters'
 import { useFilterKey } from '../../keys'
-import { labelOf, notActive, pageIn } from '../../levels'
+import { labelOf, notActive } from '../../levels'
 import { MOST, useSortedList } from '../../list'
 import { usePoll } from '../../poll'
 import { inWords, visible } from '../../text'
 import { ago, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
+import { openIn } from '../artifacts/address'
 import { countIn, scopeOf } from '../artifacts/filters'
 import { askCounts } from '../artifacts/ready'
 import type { ArtifactCount } from '../artifacts/shapes'
@@ -160,7 +161,7 @@ const restore = (line: Line) => change(line.id, ['restore'], () => ({ text: `“
                 <td>
                   <div class="named">
                     <LevelDot :personal="line.level === 'personal'" :read-only="inTenant && line.level === 'personal'" />
-                    <RouterLink class="strong" :title="line.title.length > 60 ? visible(titleOf(line)) : undefined" :to="pageIn(level, 'documents', line.id)">{{ visible(titleOf(line)) }}</RouterLink>
+                    <RouterLink class="strong" :title="line.title.length > 60 ? visible(titleOf(line)) : undefined" :to="openIn(level, { ...line, type: 'document' })">{{ visible(titleOf(line)) }}</RouterLink>
                     <StatusPill v-if="line.status !== 'active' && line.status !== 'trashed'" :status="line.status" />
                   </div>
                 </td>
@@ -202,7 +203,7 @@ const restore = (line: Line) => change(line.id, ['restore'], () => ({ text: `“
           <h2>Recently changed</h2>
           <ul class="recent">
             <li v-for="line in recent" :key="line.id">
-              <RouterLink :to="pageIn(level, 'documents', line.id)">{{ visible(titleOf(line)) }}</RouterLink>
+              <RouterLink :to="openIn(level, { ...line, type: 'document' })">{{ visible(titleOf(line)) }}</RouterLink>
               <span class="muted small">{{ visible(line.kind) }} · {{ ago(line.updated) }}{{ line.draft ? ' · a draft' : '' }}</span>
             </li>
           </ul>

@@ -2,11 +2,12 @@
 // A text that was written elsewhere takes its place while nothing typed here waits, and the page
 // says so.
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
-import { get, inLevel, post } from '../../api'
+import { get, inLevel } from '../../api'
 import { labelOf, notActive } from '../../levels'
 import { tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
+import { useVisit } from '../artifacts/visit'
 import { findKeeper, type Keeper, keepText } from './keeper'
 import { type Document, titleOf } from './shapes'
 import { useDocumentWords } from './words'
@@ -52,10 +53,7 @@ export function useDocument({ level, id, isMine, hasCarried = () => false }: Ope
     tell('Lines were carried over into this log, or taken out of it, elsewhere: what you typed has that too.', { hint: 'Its versions show what changed.' })
   }, { flush: 'sync' })
 
-  // first among the recent ones; a level that can't be changed keeps none, which is no failure
-  watch(() => document.value?.id, (its) => {
-    if (its) post(inLevel(level, 'artifacts', its, 'visit')).catch(() => undefined)
-  }, { immediate: true })
+  useVisit(level, () => document.value?.id)
 
   const personal = computed(() => level !== 'personal' && document.value?.level === 'personal')
   const trashed = computed(() => document.value?.status === 'trashed')

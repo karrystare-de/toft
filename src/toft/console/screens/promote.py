@@ -92,9 +92,8 @@ def before(asked: Asked) -> Report:
     named = asked.read("artifacts.named", ids=[f"personal:{id_}" for _, id_ in found])["artifacts"]
     copies = [
         {
-            "id": copy["id"],
-            "type": copy["type"],
-            "name": copy["name"],  # None for one that is gone since
+            # the type and the name are None for one that is gone since
+            **{key: copy[key] for key in ("id", "type", "name", "status", "kind")},
             "made_at": run["started_at"],
             "run_id": run["parent"],
         }

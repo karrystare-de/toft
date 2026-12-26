@@ -21,8 +21,9 @@ import { closeBox, openOver } from '../modal'
 import { usePicker } from '../picker'
 import { usePoll } from '../poll'
 import { visible } from '../text'
-import { openIn } from '../screens/artifacts/address'
+import { isToldBy, openIn, opensInPersonal } from '../screens/artifacts/address'
 import type { Hits, Saved } from '../screens/artifacts/shapes'
+import { tellVisit } from '../screens/artifacts/visit'
 import { placeOfView } from '../screens/artifacts/views'
 import { askOperations, lookedFor, matching, onlyOperations, type Operation } from '../screens/search/operations'
 
@@ -32,8 +33,9 @@ const emit = defineEmits<{ close: []; keys: []; open: [place: Place, where: Wher
 
 const PAUSE = 80 // ms without typing, before the artifacts are asked for
 const MOST = 8 // artifacts, and operations beside them
-/** One with no `to` is the sheet of keys. */
-interface Pick extends Omit<Way, 'to'> { under?: Piece[]; to?: Place }
+/** One with no `to` is the sheet of keys. `used`: an artifact whose page does not say itself that it was
+ * opened, by its id. */
+interface Pick extends Omit<Way, 'to'> { under?: Piece[]; to?: Place; used?: string }
 interface Group { name: string; picks: Pick[]; old?: boolean }
 
 useOwnKeys(true)
@@ -114,17 +116,19 @@ const counts = useAcross(
 /** What a person may type who looks for the sheet of keys. */
 const KEYS_LIKE = 'keys of this page, keyboard, shortcuts, help, f1'
 const plain = (text: string): Piece[] => [{ text, hit: false }]
-const artifactPick = (group: string, one: { id: string; name: string; type: string }): Pick => ({
-  key: `${group} ${one.id}`, label: marked(one.name, words.value), hint: one.type,
-  to: openIn(props.level, one),
+const artifactPick = (group: string, one: { id: string; name: string; type: string; status: string; kind: string | null }): Pick => ({
+  key: `${group} ${one.id}`, label: marked(one.name, words.value),
+  hint: [one.kind ?? one.type, one.status === 'active' ? '' : one.status, opensInPersonal(props.level, one) ? 'opens in Personal' : ''].filter(Boolean).join(' · '),
+  to: openIn(props.level, one), used: isToldBy(props.level, one) ? one.id : undefined,
 })
 const operationPick = ({ name, help, in: runsIn }: Operation): Pick => ({
   key: `operation ${name}`, label: marked(name, words.value), under: marked(help, words.value),
   hint: runsIn === 'runtime' ? 'starts a job' : 'operation', to: pageIn(props.level, 'commands', name),
 })
 
+const screens = computed(() => screensLike(onlyOperations(typed.value) ? '' : looked.value, props.level))
 const groups = computed<Group[]>(() => {
-  const all: Group[] = []
+  const all: Group[] = [{ name: 'Go to', picks: screens.value.first }]
   const { level } = props
   if (level !== null && !looked.value && !onlyOperations(typed.value)) {
     const { views, pins, recent } = saved.value
@@ -148,7 +152,7 @@ const groups = computed<Group[]>(() => {
         const under = piecesOf(hit.snippet)
         const said = under.map(({ text }) => text).join('')
         return {
-          ...pick, hint: [hit.kind ?? hit.type, hit.status === 'active' ? '' : hit.status].filter(Boolean).join(' · '),
+          ...pick,
           under: said === hit.name || `personal:${said}` === hit.name ? undefined : under,
         }
       }),
@@ -170,7 +174,7 @@ const groups = computed<Group[]>(() => {
   }
   if (looked.value && !onlyOperations(typed.value)) {
     all.push({ name: 'Another level', picks: levelsLike(words.value, level) })
-    all.push({ name: 'Screens', picks: screensLike(words.value, level) })
+    all.push({ name: 'Screens', picks: screens.value.others })
     if (words.value.every((word) => KEYS_LIKE.includes(word))) {
       all.push({ name: 'Do it', picks: [{ key: 'keys', label: marked('Keys of this page', words.value), hint: ACTS.keys }] })
     }
@@ -178,7 +182,8 @@ const groups = computed<Group[]>(() => {
   return all.filter(({ name, picks }) => picks.length || (name === 'Artifacts' && old.value))
 })
 const picks = computed(() => groups.value.flatMap((group) => (group.old ? [] : group.picks)))
-const { id, chosen, active, optionId, move } = usePicker(() => picks.value, () => !waiting.value)
+// nothing comes above a screen that starts with what is typed, so that one needs no waiting for
+const { id, chosen, active, optionId, move } = usePicker(() => picks.value, () => !waiting.value || !!screens.value.first.length)
 
 /** Enter was pressed before all was there: the first opens once it is. */
 const toOpen = ref<Where | null>(null)
@@ -193,6 +198,7 @@ function open(where: Where, pick = active.value): void {
   if (pick) {
     if (!pick.to) return emit('keys')
     picked = true
+    if (pick.used) tellVisit(props.level ?? '', pick.used)
     emit('open', pick.to, where)
   } else if (waiting.value) {
     clearTimeout(pause)

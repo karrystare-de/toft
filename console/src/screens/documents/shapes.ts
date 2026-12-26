@@ -83,5 +83,5 @@ export interface Saved extends Version, Merged { new: boolean; kept: boolean; ed
 /** What renaming one changed: the documents that say its title. */
 export interface Renamed { changed: number }
 /** What a `[[link]]` names. */
-export interface Named { id: string; type: string; name: string; status: string; heading: string | null }
+export interface Named { id: string; type: string; name: string; status: string; kind: string | null; heading: string | null }
 export interface Aside { mine: number; theirs: number; edit: number }

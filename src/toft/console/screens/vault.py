@@ -66,13 +66,14 @@ def profile(asked: Asked) -> Report:
 
 
 def _found(every: Sequence[Report], wanted: str) -> Report:
-    """The active profile of that name, in any case, or the archived one with that id."""
+    """The active profile of that name, in any case, or the one with that id, its own or its
+    artifact's: an archived one has no name any more."""
     active = [one for one in every if one["archived_at"] is None]
     for one in active:
         if one["name"].lower() == wanted.lower():
             return one
     for one in every:
-        if one["id"] == wanted:
+        if wanted in (one["id"], one["artifact_id"]):
             return one
     names = [one["name"] for one in active]
     raise HandlerError(

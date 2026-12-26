@@ -11,6 +11,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import { longDay, monthsOf, shortDay, stripDay } from '../../days'
 import { followLost } from '../../focus'
+import { toText } from '../../letters'
 import { notActive, pageIn } from '../../levels'
 import { attempt, changed, tell } from '../../notices'
 import { usePoll } from '../../poll'
@@ -56,13 +57,14 @@ const { alone, making } = useOneAtATime()
 const start = () => alone(async () => {
   let done: (Started & Told) | undefined
   const { level } = props
+  const notStarted = toText()
   if (await attempt(async () => (done = await post<Started & Told>(inLevel(level, 'daily', 'start'), {}))) && done) {
     const { id, day, made } = done
     madeNow(id)
     shown.value = day // another one when it began just now
     if (made) changed('Started today’s log from the daily log template (docs.daily).', unmake(done, level, id, now))
     else tell('Today’s log was started elsewhere already: this is it.')
-  }
+  } else notStarted()
   await now()
 })
 const { change, making: restoring } = useDocumentChanges(() => props.level, now)

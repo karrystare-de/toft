@@ -377,6 +377,8 @@
           "id": "01K00000000000000000000003",
           "type": "scope",
           "name": "raw",
+          "status": "active",
+          "kind": null,
           "read_only": false
         }
       ],
@@ -639,8 +641,10 @@
       "artifacts": [
         {
           "id": "01K00000000000000000000006",
+          "status": "missing",
           "type": null,
           "name": null,
+          "kind": null,
           "read_only": null
         }
       ],
@@ -719,6 +723,8 @@
           "id": "01K00000000000000000000003",
           "type": "scope",
           "name": "raw",
+          "status": "active",
+          "kind": null,
           "read_only": false
         }
       ],
@@ -1169,6 +1175,8 @@
         "id": "01K00000000000000000000020",
         "type": "scope",
         "name": "sales",
+        "status": "active",
+        "kind": null,
         "read_only": false
       },
       "links": [
@@ -1625,6 +1633,8 @@
         "id": "01K00000000000000000000003",
         "type": "scope",
         "name": "raw",
+        "status": "active",
+        "kind": null,
         "at": "2026-12-22T14:00:00.000+00:00"
       }
     ],
@@ -1633,6 +1643,8 @@
         "id": "01K00000000000000000000020",
         "type": "scope",
         "name": "sales",
+        "status": "active",
+        "kind": null,
         "at": "2026-12-22T14:00:00.000+00:00"
       }
     ],
@@ -3027,6 +3039,7 @@
         "type": "document",
         "name": "Keep <b>orders</b>",
         "status": "active",
+        "kind": "decision",
         "heading": "Keep",
         "start": 0,
         "end": 18
@@ -6125,6 +6138,7 @@
         {
           "id": "01K00000000000000000000091",
           "type": "scope",
+          "kind": null,
           "name": "reports",
           "status": "active",
           "link": "depends_on",
@@ -9160,6 +9174,8 @@
           "id": "personal:01K00000000000000000000160",
           "type": "document",
           "name": "personal:Refunds",
+          "status": "active",
+          "kind": "design",
           "made_at": "2026-12-22T14:00:00.000+00:00",
           "run_id": "01K00000000000000000000159"
         }
@@ -10856,6 +10872,7 @@
           {
             "id": "01K00000000000000000000184",
             "title": "Number types to the lake",
+            "kind": "concept",
             "status": "active",
             "shows": true
           }
@@ -10867,12 +10884,14 @@
           {
             "id": "01K00000000000000000000184",
             "title": "Number types to the lake",
+            "kind": "concept",
             "status": "active",
             "shows": true
           },
           {
             "id": "01K00000000000000000000186",
             "title": "Why numbers",
+            "kind": "note",
             "status": "active",
             "shows": false
           }
@@ -10882,6 +10901,7 @@
           {
             "id": "01K00000000000000000000184",
             "title": "Number types to the lake",
+            "kind": "concept",
             "status": "active",
             "shows": true
           }
@@ -10933,6 +10953,7 @@
           {
             "id": "01K00000000000000000000184",
             "title": "Number types to the lake",
+            "kind": "concept",
             "status": "active",
             "shows": true,
             "places": [
@@ -10948,6 +10969,7 @@
           {
             "id": "01K00000000000000000000186",
             "title": "Why numbers",
+            "kind": "note",
             "status": "active",
             "shows": false,
             "places": [
@@ -11063,6 +11085,7 @@
           {
             "id": "01K00000000000000000000184",
             "title": "Number types to the lake",
+            "kind": "concept",
             "status": "active",
             "shows": true,
             "places": [
@@ -11103,6 +11126,7 @@
           {
             "id": "01K00000000000000000000184",
             "title": "Number types to the lake",
+            "kind": "concept",
             "status": "active",
             "shows": true,
             "places": [
@@ -13445,7 +13469,8 @@
     "list": {
       "profiles": [
         {
-          "id": "01K00000000000000000000218",
+          "id": "01K00000000000000000000224",
+          "artifact_id": "01K00000000000000000000225",
           "name": "api",
           "platform": "http",
           "environment": null,
@@ -13462,7 +13487,8 @@
           "changed": false
         },
         {
-          "id": "01K00000000000000000000208",
+          "id": "01K00000000000000000000209",
+          "artifact_id": "01K00000000000000000000210",
           "name": "dwh",
           "platform": "oracle",
           "environment": "prod",
@@ -13479,7 +13505,7 @@
           "updated_at": "2026-12-22T14:00:00.000+00:00",
           "archived_at": null,
           "last_test": {
-            "run_id": "01K00000000000000000000222",
+            "run_id": "01K00000000000000000000229",
             "status": "failed",
             "started_at": "2026-12-22T14:00:00.000+00:00",
             "finished_at": "2026-12-22T14:00:07.000+00:00",
@@ -13488,7 +13514,8 @@
           "changed": false
         },
         {
-          "id": "01K00000000000000000000214",
+          "id": "01K00000000000000000000218",
+          "artifact_id": "01K00000000000000000000219",
           "name": "lost-file",
           "platform": "sqlite",
           "environment": "dev",
@@ -13502,7 +13529,7 @@
           "updated_at": "2026-12-22T14:00:00.000+00:00",
           "archived_at": null,
           "last_test": {
-            "run_id": "01K00000000000000000000225",
+            "run_id": "01K00000000000000000000232",
             "status": "failed",
             "started_at": "2026-12-22T14:00:00.000+00:00",
             "finished_at": "2026-12-22T14:00:07.000+00:00",
@@ -13512,6 +13539,7 @@
         },
         {
           "id": "01K00000000000000000000205",
+          "artifact_id": "01K00000000000000000000206",
           "name": "old-dwh",
           "platform": "oracle",
           "environment": "prod",
@@ -13529,7 +13557,8 @@
           "changed": false
         },
         {
-          "id": "01K00000000000000000000216",
+          "id": "01K00000000000000000000221",
+          "artifact_id": "01K00000000000000000000222",
           "name": "partner",
           "platform": "sftp",
           "environment": null,
@@ -13548,7 +13577,8 @@
           "changed": false
         },
         {
-          "id": "01K00000000000000000000210",
+          "id": "01K00000000000000000000212",
+          "artifact_id": "01K00000000000000000000213",
           "name": "shop",
           "platform": "sqlite",
           "environment": "prod",
@@ -13562,7 +13592,7 @@
           "updated_at": "2026-12-22T14:00:00.000+00:00",
           "archived_at": null,
           "last_test": {
-            "run_id": "01K00000000000000000000220",
+            "run_id": "01K00000000000000000000227",
             "status": "success",
             "started_at": "2026-12-22T14:00:00.000+00:00",
             "finished_at": "2026-12-22T14:00:07.000+00:00",
@@ -13571,7 +13601,8 @@
           "changed": false
         },
         {
-          "id": "01K00000000000000000000212",
+          "id": "01K00000000000000000000215",
+          "artifact_id": "01K00000000000000000000216",
           "name": "tills",
           "platform": "sqlite",
           "environment": "dev",
@@ -13585,7 +13616,7 @@
           "updated_at": "2026-12-22T14:00:00.000+00:00",
           "archived_at": null,
           "last_test": {
-            "run_id": "01K00000000000000000000221",
+            "run_id": "01K00000000000000000000228",
             "status": "success",
             "started_at": "2026-12-22T14:00:00.000+00:00",
             "finished_at": "2026-12-22T14:00:07.000+00:00",
@@ -13599,7 +13630,8 @@
     "one": {
       "shop": {
         "profile": {
-          "id": "01K00000000000000000000210",
+          "id": "01K00000000000000000000212",
+          "artifact_id": "01K00000000000000000000213",
           "name": "shop",
           "platform": "sqlite",
           "environment": "prod",
@@ -13613,7 +13645,7 @@
           "updated_at": "2026-12-22T14:00:00.000+00:00",
           "archived_at": null,
           "last_test": {
-            "run_id": "01K00000000000000000000220",
+            "run_id": "01K00000000000000000000227",
             "status": "success",
             "started_at": "2026-12-22T14:00:00.000+00:00",
             "finished_at": "2026-12-22T14:00:07.000+00:00",
@@ -13635,59 +13667,7 @@
         "total": 2,
         "runs": [
           {
-            "run_id": "01K00000000000000000000220",
-            "operation": "vault.test",
-            "status": "success",
-            "started_at": "2026-12-22T14:00:00.000+00:00",
-            "opened_by": "script"
-          },
-          {
-            "run_id": "01K00000000000000000000209",
-            "operation": "vault.add",
-            "status": "success",
-            "started_at": "2026-12-22T14:00:00.000+00:00",
-            "opened_by": "script"
-          }
-        ],
-        "warnings": []
-      },
-      "tills": {
-        "profile": {
-          "id": "01K00000000000000000000212",
-          "name": "tills",
-          "platform": "sqlite",
-          "environment": "dev",
-          "classification": "confidential",
-          "settings": {
-            "path": "/data/tills.db"
-          },
-          "connector": {},
-          "secret": "needs_none",
-          "created_at": "2026-12-22T14:00:00.000+00:00",
-          "updated_at": "2026-12-22T14:00:00.000+00:00",
-          "archived_at": null,
-          "last_test": {
-            "run_id": "01K00000000000000000000221",
-            "status": "success",
-            "started_at": "2026-12-22T14:00:00.000+00:00",
-            "finished_at": "2026-12-22T14:00:07.000+00:00",
-            "code": null
-          },
-          "changed": true
-        },
-        "error": null,
-        "named": [],
-        "total": 0,
-        "runs": [
-          {
-            "run_id": "01K00000000000000000000228",
-            "operation": "vault.edit",
-            "status": "success",
-            "started_at": "2026-12-22T14:00:00.000+00:00",
-            "opened_by": "script"
-          },
-          {
-            "run_id": "01K00000000000000000000221",
+            "run_id": "01K00000000000000000000227",
             "operation": "vault.test",
             "status": "success",
             "started_at": "2026-12-22T14:00:00.000+00:00",
@@ -13703,9 +13683,63 @@
         ],
         "warnings": []
       },
+      "tills": {
+        "profile": {
+          "id": "01K00000000000000000000215",
+          "artifact_id": "01K00000000000000000000216",
+          "name": "tills",
+          "platform": "sqlite",
+          "environment": "dev",
+          "classification": "confidential",
+          "settings": {
+            "path": "/data/tills.db"
+          },
+          "connector": {},
+          "secret": "needs_none",
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "archived_at": null,
+          "last_test": {
+            "run_id": "01K00000000000000000000228",
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "finished_at": "2026-12-22T14:00:07.000+00:00",
+            "code": null
+          },
+          "changed": true
+        },
+        "error": null,
+        "named": [],
+        "total": 0,
+        "runs": [
+          {
+            "run_id": "01K00000000000000000000235",
+            "operation": "vault.edit",
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "opened_by": "script"
+          },
+          {
+            "run_id": "01K00000000000000000000228",
+            "operation": "vault.test",
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "opened_by": "script"
+          },
+          {
+            "run_id": "01K00000000000000000000214",
+            "operation": "vault.add",
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "opened_by": "script"
+          }
+        ],
+        "warnings": []
+      },
       "dwh": {
         "profile": {
-          "id": "01K00000000000000000000208",
+          "id": "01K00000000000000000000209",
+          "artifact_id": "01K00000000000000000000210",
           "name": "dwh",
           "platform": "oracle",
           "environment": "prod",
@@ -13722,7 +13756,7 @@
           "updated_at": "2026-12-22T14:00:00.000+00:00",
           "archived_at": null,
           "last_test": {
-            "run_id": "01K00000000000000000000222",
+            "run_id": "01K00000000000000000000229",
             "status": "failed",
             "started_at": "2026-12-22T14:00:00.000+00:00",
             "finished_at": "2026-12-22T14:00:07.000+00:00",
@@ -13733,28 +13767,28 @@
         "error": {
           "code": "SECRET_UNAVAILABLE",
           "message": "profile 'dwh' has a secret, but the OS keyring has no entry for it",
-          "hint": "Set it again: toft vault edit dwh --secret - (child run 01K00000000000000000000223; failed 2 levels down, in run 01K00000000000000000000224)",
+          "hint": "Set it again: toft vault edit dwh --secret - (child run 01K00000000000000000000230; failed 2 levels down, in run 01K00000000000000000000231)",
           "category": "NOT_FOUND"
         },
         "named": [],
         "total": 0,
         "runs": [
           {
-            "run_id": "01K00000000000000000000222",
+            "run_id": "01K00000000000000000000229",
             "operation": "vault.test",
             "status": "failed",
             "started_at": "2026-12-22T14:00:00.000+00:00",
             "opened_by": "script"
           },
           {
-            "run_id": "01K00000000000000000000219",
+            "run_id": "01K00000000000000000000226",
             "operation": "vault.edit",
             "status": "success",
             "started_at": "2026-12-22T14:00:00.000+00:00",
             "opened_by": "script"
           },
           {
-            "run_id": "01K00000000000000000000207",
+            "run_id": "01K00000000000000000000208",
             "operation": "vault.add",
             "status": "success",
             "started_at": "2026-12-22T14:00:00.000+00:00",
@@ -13765,7 +13799,8 @@
       },
       "lost-file": {
         "profile": {
-          "id": "01K00000000000000000000214",
+          "id": "01K00000000000000000000218",
+          "artifact_id": "01K00000000000000000000219",
           "name": "lost-file",
           "platform": "sqlite",
           "environment": "dev",
@@ -13779,7 +13814,7 @@
           "updated_at": "2026-12-22T14:00:00.000+00:00",
           "archived_at": null,
           "last_test": {
-            "run_id": "01K00000000000000000000225",
+            "run_id": "01K00000000000000000000232",
             "status": "failed",
             "started_at": "2026-12-22T14:00:00.000+00:00",
             "finished_at": "2026-12-22T14:00:07.000+00:00",
@@ -13790,21 +13825,21 @@
         "error": {
           "code": "FILE_NOT_FOUND",
           "message": "the database file of profile 'lost-file' is not there",
-          "hint": "Point the profile at its file: toft vault edit lost-file --settings path=FILE (child run 01K00000000000000000000226; failed 2 levels down, in run 01K00000000000000000000227)",
+          "hint": "Point the profile at its file: toft vault edit lost-file --settings path=FILE (child run 01K00000000000000000000233; failed 2 levels down, in run 01K00000000000000000000234)",
           "category": "NOT_FOUND"
         },
         "named": [],
         "total": 0,
         "runs": [
           {
-            "run_id": "01K00000000000000000000225",
+            "run_id": "01K00000000000000000000232",
             "operation": "vault.test",
             "status": "failed",
             "started_at": "2026-12-22T14:00:00.000+00:00",
             "opened_by": "script"
           },
           {
-            "run_id": "01K00000000000000000000213",
+            "run_id": "01K00000000000000000000217",
             "operation": "vault.add",
             "status": "success",
             "started_at": "2026-12-22T14:00:00.000+00:00",
@@ -13815,7 +13850,8 @@
       },
       "partner": {
         "profile": {
-          "id": "01K00000000000000000000216",
+          "id": "01K00000000000000000000221",
+          "artifact_id": "01K00000000000000000000222",
           "name": "partner",
           "platform": "sftp",
           "environment": null,
@@ -13838,14 +13874,14 @@
         "total": 0,
         "runs": [
           {
-            "run_id": "01K00000000000000000000229",
+            "run_id": "01K00000000000000000000236",
             "operation": "vault.copy",
             "status": "success",
             "started_at": "2026-12-22T14:00:00.000+00:00",
             "opened_by": "script"
           },
           {
-            "run_id": "01K00000000000000000000215",
+            "run_id": "01K00000000000000000000220",
             "operation": "vault.add",
             "status": "success",
             "started_at": "2026-12-22T14:00:00.000+00:00",
@@ -13856,7 +13892,8 @@
       },
       "api": {
         "profile": {
-          "id": "01K00000000000000000000218",
+          "id": "01K00000000000000000000224",
+          "artifact_id": "01K00000000000000000000225",
           "name": "api",
           "platform": "http",
           "environment": null,
@@ -13877,7 +13914,7 @@
         "total": 0,
         "runs": [
           {
-            "run_id": "01K00000000000000000000217",
+            "run_id": "01K00000000000000000000223",
             "operation": "vault.add",
             "status": "success",
             "started_at": "2026-12-22T14:00:00.000+00:00",
@@ -13890,6 +13927,7 @@
     "archived": {
       "profile": {
         "id": "01K00000000000000000000205",
+        "artifact_id": "01K00000000000000000000206",
         "name": "old-dwh",
         "platform": "oracle",
         "environment": "prod",
@@ -13911,7 +13949,7 @@
       "total": 0,
       "runs": [
         {
-          "run_id": "01K00000000000000000000206",
+          "run_id": "01K00000000000000000000207",
           "operation": "vault.archive",
           "status": "success",
           "started_at": "2026-12-22T14:00:00.000+00:00",
@@ -14402,15 +14440,15 @@
     },
     "edited": {
       "name": "tills",
-      "id": "01K00000000000000000000212",
+      "id": "01K00000000000000000000215",
       "changed": [
         "classification"
       ],
       "has_secret": false,
-      "run_id": "01K00000000000000000000228",
+      "run_id": "01K00000000000000000000235",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000228",
+          "run_id": "01K00000000000000000000235",
           "level": "lantern",
           "operation": "vault.edit",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -14422,10 +14460,10 @@
     "was_archived": {
       "name": "old-dwh",
       "id": "01K00000000000000000000205",
-      "run_id": "01K00000000000000000000206",
+      "run_id": "01K00000000000000000000207",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000206",
+          "run_id": "01K00000000000000000000207",
           "level": "lantern",
           "operation": "vault.archive",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -14436,12 +14474,12 @@
     },
     "copied": {
       "profile": "partner",
-      "copy": "01K00000000000000000000230",
+      "copy": "01K00000000000000000000237",
       "clears_in_s": 30,
-      "run_id": "01K00000000000000000000229",
+      "run_id": "01K00000000000000000000236",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000229",
+          "run_id": "01K00000000000000000000236",
           "level": "lantern",
           "operation": "vault.copy",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -14451,7 +14489,7 @@
       "warnings": []
     },
     "on": {
-      "copy": "01K00000000000000000000230",
+      "copy": "01K00000000000000000000237",
       "profile": "partner",
       "field": "secret",
       "state": "on",
@@ -14462,7 +14500,7 @@
       "shop": {
         "operation": "vault.test",
         "ended": true,
-        "run_id": "01K00000000000000000000220",
+        "run_id": "01K00000000000000000000227",
         "progress": null,
         "can_cancel": false,
         "status": "success",
@@ -14486,7 +14524,7 @@
       "tills": {
         "operation": "vault.test",
         "ended": true,
-        "run_id": "01K00000000000000000000221",
+        "run_id": "01K00000000000000000000228",
         "progress": null,
         "can_cancel": false,
         "status": "success",
@@ -14510,7 +14548,7 @@
       "dwh": {
         "operation": "vault.test",
         "ended": true,
-        "run_id": "01K00000000000000000000222",
+        "run_id": "01K00000000000000000000229",
         "progress": null,
         "can_cancel": false,
         "status": "failed",
@@ -14520,7 +14558,7 @@
           {
             "code": "SECRET_UNAVAILABLE",
             "message": "profile 'dwh' has a secret, but the OS keyring has no entry for it",
-            "hint": "Set it again: toft vault edit dwh --secret - (child run 01K00000000000000000000223; failed 2 levels down, in run 01K00000000000000000000224)",
+            "hint": "Set it again: toft vault edit dwh --secret - (child run 01K00000000000000000000230; failed 2 levels down, in run 01K00000000000000000000231)",
             "field": null
           }
         ],
@@ -14529,7 +14567,7 @@
       "lost-file": {
         "operation": "vault.test",
         "ended": true,
-        "run_id": "01K00000000000000000000225",
+        "run_id": "01K00000000000000000000232",
         "progress": null,
         "can_cancel": false,
         "status": "failed",
@@ -14539,7 +14577,7 @@
           {
             "code": "FILE_NOT_FOUND",
             "message": "the database file of profile 'lost-file' is not there",
-            "hint": "Point the profile at its file: toft vault edit lost-file --settings path=FILE (child run 01K00000000000000000000226; failed 2 levels down, in run 01K00000000000000000000227)",
+            "hint": "Point the profile at its file: toft vault edit lost-file --settings path=FILE (child run 01K00000000000000000000233; failed 2 levels down, in run 01K00000000000000000000234)",
             "over": true,
             "field": null
           }
@@ -14663,7 +14701,7 @@
     },
     "beside": {
       "session": {
-        "token": "01K00000000000000000000231",
+        "token": "01K00000000000000000000238",
         "tenant": "acme",
         "environment": "dev",
         "notebook": "/home/me/toft/notebooks/q3/orders.ipynb",
@@ -14678,7 +14716,7 @@
         "current": false,
         "jobs": [
           {
-            "run_id": "01K00000000000000000000234",
+            "run_id": "01K00000000000000000000241",
             "operation": "echo.register",
             "worker": "running"
           }
@@ -14686,7 +14724,7 @@
       },
       "jobs": [
         {
-          "run_id": "01K00000000000000000000234",
+          "run_id": "01K00000000000000000000241",
           "operation": "echo.register",
           "about": null,
           "status": "running",
@@ -14695,7 +14733,7 @@
           "opened_by": null
         },
         {
-          "run_id": "01K00000000000000000000233",
+          "run_id": "01K00000000000000000000240",
           "operation": "echo.register",
           "about": null,
           "status": "cancelled",
@@ -14707,7 +14745,7 @@
       "more": false,
       "others": [
         {
-          "token": "01K00000000000000000000232",
+          "token": "01K00000000000000000000239",
           "tenant": "acme",
           "environment": "dev",
           "notebook": "/home/me/toft/notebooks/load <b>2.ipynb",
@@ -14722,7 +14760,7 @@
           "current": false,
           "jobs": [
             {
-              "run_id": "01K00000000000000000000235",
+              "run_id": "01K00000000000000000000242",
               "operation": "echo.register",
               "worker": "running"
             }
@@ -14781,7 +14819,7 @@
       "script"
     ],
     "design": {
-      "id": "01K00000000000000000000236",
+      "id": "01K00000000000000000000243",
       "title": "Refunds feed",
       "template": "api",
       "stage": "captured",
@@ -14924,13 +14962,13 @@
       "unfinished_start": null,
       "personal": [
         {
-          "id": "personal:01K00000000000000000000237",
+          "id": "personal:01K00000000000000000000244",
           "type": "document",
           "title": "What Ana <i>said</i>",
           "name": "What Ana <i>said</i>"
         },
         {
-          "id": "personal:01K00000000000000000000238",
+          "id": "personal:01K00000000000000000000245",
           "type": "task",
           "title": "Ask for a raise",
           "name": "Ask for a raise"
@@ -14940,7 +14978,7 @@
       "warnings": []
     },
     "document": {
-      "id": "01K00000000000000000000236",
+      "id": "01K00000000000000000000243",
       "title": "Refunds feed",
       "kind": "design",
       "fields": {
@@ -14966,7 +15004,7 @@
     },
     "page": {
       "artifact": {
-        "id": "01K00000000000000000000236",
+        "id": "01K00000000000000000000243",
         "type": "document",
         "kind": "design",
         "module": "docs",
@@ -14991,12 +15029,12 @@
           "link": "-> references",
           "direction": "->",
           "type": "references",
-          "id": "personal:01K00000000000000000000237",
+          "id": "personal:01K00000000000000000000244",
           "end_type": "document",
           "kind": "note",
           "name": "personal:What Ana <i>said</i>",
           "status": "active",
-          "link_id": "01K00000000000000000000239",
+          "link_id": "01K00000000000000000000246",
           "written_by": "owner",
           "created_at": "2026-12-22T14:00:00.000+00:00",
           "revision": null
@@ -15005,12 +15043,12 @@
           "link": "-> references",
           "direction": "->",
           "type": "references",
-          "id": "personal:01K00000000000000000000238",
+          "id": "personal:01K00000000000000000000245",
           "end_type": "task",
           "kind": null,
           "name": "personal:Ask for a raise",
           "status": "active",
-          "link_id": "01K00000000000000000000240",
+          "link_id": "01K00000000000000000000247",
           "written_by": "owner",
           "created_at": "2026-12-22T14:00:00.000+00:00",
           "revision": null
@@ -15020,12 +15058,12 @@
         {
           "code": "QUESTIONS_OPEN",
           "message": "2 open questions: “Which <b>schema</b>?”, “UTC?”",
-          "hint": "Answer them in its text, and tick them there: toft docs edit 01K00000000000000000000236"
+          "hint": "Answer them in its text, and tick them there: toft docs edit 01K00000000000000000000243"
         },
         {
           "code": "CHECKLIST_OPEN",
           "message": "10 lines of its review checklist are open: “Every operation asks for permission”, “Errors carry no secrets”, “Input is refused by typed params”, and 7 more",
-          "hint": "See them, and tick those that are done: toft docs design-show 01K00000000000000000000236"
+          "hint": "See them, and tick those that are done: toft docs design-show 01K00000000000000000000243"
         }
       ],
       "warnings": []
@@ -15034,7 +15072,7 @@
       "error": {
         "code": "SCOPE_EXISTS",
         "message": "scope 'orders-lake' exists",
-        "hint": "See it: toft storage show orders-lake, or pick a free name: orders-lake-2, orders-lake-3, orders-lake-4. (child run 01K00000000000000000000241)",
+        "hint": "See it: toft storage show orders-lake, or pick a free name: orders-lake-2, orders-lake-3, orders-lake-4. (child run 01K00000000000000000000248)",
         "over": true
       }
     },
@@ -15042,18 +15080,18 @@
       "error": {
         "code": "INVALID_NAME",
         "message": "a segment of the scope name breaks the name rule",
-        "hint": "Names match ^[a-z0-9][a-z0-9_.-]{0,99}$ (lower-case letters, digits, `_`, `.` and `-`, starting with a letter or digit, at most 100 characters), don't end in a dot, and are not a Windows reserved name: con, prn, aux, nul, com0-9, com¹-³, lpt0-9, lpt¹-³, conin$, conout$ and clock$, in any case and with any extension. (child run 01K00000000000000000000242)"
+        "hint": "Names match ^[a-z0-9][a-z0-9_.-]{0,99}$ (lower-case letters, digits, `_`, `.` and `-`, starting with a letter or digit, at most 100 characters), don't end in a dot, and are not a Windows reserved name: con, prn, aux, nul, com0-9, com¹-³, lpt0-9, lpt¹-³, conin$, conout$ and clock$, in any case and with any extension. (child run 01K00000000000000000000249)"
       }
     },
     "text_changed": {
       "error": {
         "code": "TEXT_CHANGED",
         "message": "the design's text was changed since its open questions were read",
-        "hint": "See the lines they are on now: toft docs design-show 01K00000000000000000000236"
+        "hint": "See the lines they are on now: toft docs design-show 01K00000000000000000000243"
       }
     },
     "started": {
-      "id": "01K00000000000000000000236",
+      "id": "01K00000000000000000000243",
       "title": "Refunds feed",
       "project": "refunds-feed",
       "kind": "component",
@@ -15064,7 +15102,7 @@
         {
           "line": 5,
           "title": "UTC?",
-          "id": "01K00000000000000000000246"
+          "id": "01K00000000000000000000253"
         }
       ],
       "left_out": 1,
@@ -15072,7 +15110,7 @@
       "context": true,
       "personal": [
         {
-          "id": "personal:01K00000000000000000000237",
+          "id": "personal:01K00000000000000000000244",
           "type": "document",
           "title": "What Ana <i>said</i>",
           "name": "What Ana <i>said</i>"
@@ -15080,18 +15118,18 @@
       ],
       "personal_left_out": [
         {
-          "id": "personal:01K00000000000000000000238",
+          "id": "personal:01K00000000000000000000245",
           "type": "task",
           "title": "Ask for a raise",
           "name": "Ask for a raise"
         }
       ],
       "dry_run": false,
-      "project_id": "01K00000000000000000000244",
-      "undo": "01K00000000000000000000243",
+      "project_id": "01K00000000000000000000251",
+      "undo": "01K00000000000000000000250",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000243",
+          "run_id": "01K00000000000000000000250",
           "level": "acme",
           "operation": "docs.start_project",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -15102,7 +15140,7 @@
         {
           "code": "CHECKLIST_OPEN",
           "message": "10 lines of its review checklist are open: “Every operation asks for permission”, “Errors carry no secrets”, “Input is refused by typed params”, and 7 more",
-          "hint": "See them, and tick those that are done: toft docs design-show 01K00000000000000000000236"
+          "hint": "See them, and tick those that are done: toft docs design-show 01K00000000000000000000243"
         },
         {
           "code": "CONTEXT_PERSONAL_LEFT_OUT",
@@ -15113,7 +15151,7 @@
     },
     "started_page": {
       "artifact": {
-        "id": "01K00000000000000000000236",
+        "id": "01K00000000000000000000243",
         "type": "document",
         "kind": "design",
         "module": "docs",
@@ -15138,12 +15176,12 @@
           "link": "-> references",
           "direction": "->",
           "type": "references",
-          "id": "personal:01K00000000000000000000237",
+          "id": "personal:01K00000000000000000000244",
           "end_type": "document",
           "kind": "note",
           "name": "personal:What Ana <i>said</i>",
           "status": "active",
-          "link_id": "01K00000000000000000000239",
+          "link_id": "01K00000000000000000000246",
           "written_by": "owner",
           "created_at": "2026-12-22T14:00:00.000+00:00",
           "revision": null
@@ -15152,12 +15190,12 @@
           "link": "-> references",
           "direction": "->",
           "type": "references",
-          "id": "personal:01K00000000000000000000238",
+          "id": "personal:01K00000000000000000000245",
           "end_type": "task",
           "kind": null,
           "name": "personal:Ask for a raise",
           "status": "active",
-          "link_id": "01K00000000000000000000240",
+          "link_id": "01K00000000000000000000247",
           "written_by": "owner",
           "created_at": "2026-12-22T14:00:00.000+00:00",
           "revision": null
@@ -15166,12 +15204,12 @@
           "link": "<- implements",
           "direction": "<-",
           "type": "implements",
-          "id": "01K00000000000000000000244",
+          "id": "01K00000000000000000000251",
           "end_type": "project",
           "kind": null,
           "name": "refunds-feed",
           "status": "active",
-          "link_id": "01K00000000000000000000245",
+          "link_id": "01K00000000000000000000252",
           "written_by": "owner",
           "created_at": "2026-12-22T14:00:00.000+00:00",
           "revision": null
@@ -15181,18 +15219,18 @@
         {
           "code": "QUESTIONS_OPEN",
           "message": "2 open questions: “Which <b>schema</b>?”, “UTC?”",
-          "hint": "Answer them in its text, and tick them there: toft docs edit 01K00000000000000000000236"
+          "hint": "Answer them in its text, and tick them there: toft docs edit 01K00000000000000000000243"
         },
         {
           "code": "CHECKLIST_OPEN",
           "message": "10 lines of its review checklist are open: “Every operation asks for permission”, “Errors carry no secrets”, “Input is refused by typed params”, and 7 more",
-          "hint": "See them, and tick those that are done: toft docs design-show 01K00000000000000000000236"
+          "hint": "See them, and tick those that are done: toft docs design-show 01K00000000000000000000243"
         }
       ],
       "warnings": []
     },
     "stopped": {
-      "id": "01K00000000000000000000236",
+      "id": "01K00000000000000000000243",
       "title": "Refunds feed",
       "template": "api",
       "stage": "building",
@@ -15334,7 +15372,7 @@
       "project_kind": "component",
       "unfinished_start": {
         "project": "refunds-feed",
-        "run_id": "01K00000000000000000000243",
+        "run_id": "01K00000000000000000000250",
         "back": false,
         "made": [
           "the project refunds-feed",
@@ -15345,13 +15383,13 @@
       },
       "personal": [
         {
-          "id": "personal:01K00000000000000000000237",
+          "id": "personal:01K00000000000000000000244",
           "type": "document",
           "title": "What Ana <i>said</i>",
           "name": "What Ana <i>said</i>"
         },
         {
-          "id": "personal:01K00000000000000000000238",
+          "id": "personal:01K00000000000000000000245",
           "type": "task",
           "title": "Ask for a raise",
           "name": "Ask for a raise"
@@ -15414,7 +15452,7 @@
       "warnings": []
     },
     "added": {
-      "id": "01K00000000000000000000248",
+      "id": "01K00000000000000000000255",
       "title": "Time a full load",
       "status": "open",
       "due": "2031-01-24",
@@ -15422,7 +15460,7 @@
       "repeats": null,
       "part_of": null,
       "initiative": null,
-      "undo": "01K00000000000000000000247",
+      "undo": "01K00000000000000000000254",
       "tags": [
         "oracle"
       ],
@@ -15445,7 +15483,7 @@
       ],
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000247",
+          "run_id": "01K00000000000000000000254",
           "level": "acme",
           "operation": "work.add",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -15462,7 +15500,7 @@
       "dry_run": true,
       "tasks": [
         {
-          "id": "01K00000000000000000000248",
+          "id": "01K00000000000000000000255",
           "title": "Time a full load",
           "was": "2031-01-24",
           "due": "2031-01-28",
@@ -15471,7 +15509,7 @@
           "repeats": null
         },
         {
-          "id": "01K00000000000000000000249",
+          "id": "01K00000000000000000000256",
           "title": "Look at the alerts",
           "was": "2031-01-06",
           "due": "2031-02-03",
@@ -15480,7 +15518,7 @@
           "repeats": "every Mon"
         },
         {
-          "id": "01K00000000000000000000250",
+          "id": "01K00000000000000000000257",
           "title": "Order the disks",
           "was": null,
           "due": null,
@@ -15505,7 +15543,7 @@
       "dry_run": false,
       "tasks": [
         {
-          "id": "01K00000000000000000000248",
+          "id": "01K00000000000000000000255",
           "title": "Time a full load",
           "was": "2031-01-24",
           "due": "2031-01-28",
@@ -15514,7 +15552,7 @@
           "repeats": null
         },
         {
-          "id": "01K00000000000000000000249",
+          "id": "01K00000000000000000000256",
           "title": "Look at the alerts",
           "was": "2031-01-06",
           "due": "2031-02-03",
@@ -15523,7 +15561,7 @@
           "repeats": "every Mon"
         },
         {
-          "id": "01K00000000000000000000250",
+          "id": "01K00000000000000000000257",
           "title": "Order the disks",
           "was": null,
           "due": null,
@@ -15532,10 +15570,10 @@
           "why": "done"
         }
       ],
-      "undo": "01K00000000000000000000251",
+      "undo": "01K00000000000000000000258",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000251",
+          "run_id": "01K00000000000000000000258",
           "level": "acme",
           "operation": "work.set_due",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -15558,7 +15596,7 @@
       "dry_run": false,
       "tasks": [
         {
-          "id": "01K00000000000000000000248",
+          "id": "01K00000000000000000000255",
           "title": "Time a full load",
           "was": "2031-01-28",
           "due": "2031-01-28",
@@ -15567,7 +15605,7 @@
           "why": "changed meanwhile"
         },
         {
-          "id": "01K00000000000000000000249",
+          "id": "01K00000000000000000000256",
           "title": "Look at the alerts",
           "was": "2031-02-03",
           "due": "2031-02-03",
@@ -15576,7 +15614,7 @@
           "why": "changed meanwhile"
         },
         {
-          "id": "01K00000000000000000000250",
+          "id": "01K00000000000000000000257",
           "title": "Order the disks",
           "was": null,
           "due": null,
@@ -15601,7 +15639,7 @@
       "dry_run": false,
       "tasks": [
         {
-          "id": "01K00000000000000000000248",
+          "id": "01K00000000000000000000255",
           "title": "Time a full load",
           "was": "high",
           "priority": "low",
@@ -15609,7 +15647,7 @@
           "why": null
         },
         {
-          "id": "01K00000000000000000000249",
+          "id": "01K00000000000000000000256",
           "title": "Look at the alerts",
           "was": "normal",
           "priority": "low",
@@ -15617,7 +15655,7 @@
           "why": null
         },
         {
-          "id": "01K00000000000000000000250",
+          "id": "01K00000000000000000000257",
           "title": "Order the disks",
           "was": "normal",
           "priority": "normal",
@@ -15625,10 +15663,10 @@
           "why": "done"
         }
       ],
-      "undo": "01K00000000000000000000252",
+      "undo": "01K00000000000000000000259",
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000252",
+          "run_id": "01K00000000000000000000259",
           "level": "acme",
           "operation": "work.set_priority",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -15650,7 +15688,7 @@
       "name": "fetch-rates",
       "id": null,
       "original": "personal:fetch-rates",
-      "from": "personal:01K00000000000000000000254",
+      "from": "personal:01K00000000000000000000261",
       "revision": "2026-12-22T14:00:00.000+00:00",
       "names": [
         {
@@ -15686,9 +15724,9 @@
     "copy": {
       "type": "preset",
       "name": "fetch-rates",
-      "id": "01K00000000000000000000258",
+      "id": "01K00000000000000000000265",
       "original": "personal:fetch-rates",
-      "from": "personal:01K00000000000000000000254",
+      "from": "personal:01K00000000000000000000261",
       "revision": "2026-12-22T14:00:00.000+00:00",
       "names": [
         {
@@ -15709,7 +15747,7 @@
       "earlier": [],
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000257",
+          "run_id": "01K00000000000000000000264",
           "level": "acme",
           "operation": "tenant.use_here",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -15719,7 +15757,7 @@
       "warnings": [
         {
           "code": "PRESET_ASKS",
-          "message": "the copy 01K00000000000000000000258 in acme: `binds`: not saved, as run history would not keep it whole; it is asked for each time the preset runs",
+          "message": "the copy 01K00000000000000000000265 in acme: `binds`: not saved, as run history would not keep it whole; it is asked for each time the preset runs",
           "hint": "Give it with the run, by its flag or by name; a terminal and the console ask."
         },
         {
@@ -15734,7 +15772,7 @@
       "name": "fetch-rates",
       "id": null,
       "original": "personal:fetch-rates",
-      "from": "personal:01K00000000000000000000254",
+      "from": "personal:01K00000000000000000000261",
       "revision": "2026-12-22T14:00:00.000+00:00",
       "names": [
         {
@@ -15754,7 +15792,7 @@
       "notes": [],
       "earlier": [
         {
-          "id": "01K00000000000000000000258",
+          "id": "01K00000000000000000000265",
           "name": "fetch-rates",
           "status": "active",
           "revision": "2026-12-22T14:00:00.000+00:00"
@@ -15772,7 +15810,7 @@
       "name": "days",
       "id": null,
       "original": "personal:days",
-      "from": "personal:01K00000000000000000000255",
+      "from": "personal:01K00000000000000000000262",
       "revision": "2026-12-22T14:00:00.000+00:00",
       "names": [
         {
@@ -15816,9 +15854,9 @@
     "query": {
       "type": "query",
       "name": "rates",
-      "id": "01K00000000000000000000260",
+      "id": "01K00000000000000000000267",
       "original": "personal:rates",
-      "from": "personal:01K00000000000000000000253",
+      "from": "personal:01K00000000000000000000260",
       "revision": "1",
       "names": [],
       "pins": [],
@@ -15826,7 +15864,7 @@
       "earlier": [],
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000259",
+          "run_id": "01K00000000000000000000266",
           "level": "acme",
           "operation": "tenant.use_here",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -15838,9 +15876,9 @@
     "document": {
       "type": "document",
       "name": "House rules",
-      "id": "01K00000000000000000000262",
+      "id": "01K00000000000000000000269",
       "original": "personal:House rules",
-      "from": "personal:01K00000000000000000000256",
+      "from": "personal:01K00000000000000000000263",
       "revision": "1",
       "names": [],
       "pins": [],
@@ -15848,7 +15886,7 @@
       "earlier": [],
       "runs_made": [
         {
-          "run_id": "01K00000000000000000000261",
+          "run_id": "01K00000000000000000000268",
           "level": "acme",
           "operation": "tenant.use_here",
           "at": "2026-12-22T14:00:00.000+00:00",
@@ -15859,8 +15897,9 @@
     },
     "of_unchanged": {
       "original": {
-        "id": "personal:01K00000000000000000000253",
+        "id": "personal:01K00000000000000000000260",
         "type": "query",
+        "kind": null,
         "name": "personal:rates",
         "status": "active",
         "revision": "1",
@@ -15872,8 +15911,9 @@
     },
     "of_query": {
       "original": {
-        "id": "personal:01K00000000000000000000253",
+        "id": "personal:01K00000000000000000000260",
         "type": "query",
+        "kind": null,
         "name": "personal:rates",
         "status": "active",
         "revision": "1",
@@ -15885,8 +15925,9 @@
     },
     "of_document": {
       "original": {
-        "id": "personal:01K00000000000000000000256",
+        "id": "personal:01K00000000000000000000263",
         "type": "document",
+        "kind": "note",
         "name": "personal:House rules",
         "status": "active",
         "revision": "1",
@@ -15898,8 +15939,9 @@
     },
     "of_preset": {
       "original": {
-        "id": "personal:01K00000000000000000000254",
+        "id": "personal:01K00000000000000000000261",
         "type": "preset",
+        "kind": null,
         "name": "personal:fetch-rates",
         "status": "active",
         "revision": "2026-12-22T14:00:00.000+00:00",
@@ -15914,7 +15956,7 @@
     "list": {
       "projects": [
         {
-          "id": "01K00000000000000000000264",
+          "id": "01K00000000000000000000271",
           "scope": "scn-extract",
           "status": "open",
           "purpose": "Tables by SCN, <b>only new</b> rows",
@@ -15923,7 +15965,7 @@
           "last": {
             "lint": {
               "task": "lint",
-              "run_id": "01K00000000000000000000268",
+              "run_id": "01K00000000000000000000275",
               "operation": "storage.lint",
               "exit_code": 0,
               "finished_at": "2026-12-22T14:00:07.000+00:00",
@@ -15931,7 +15973,7 @@
             },
             "test": {
               "task": "test",
-              "run_id": "01K00000000000000000000271",
+              "run_id": "01K00000000000000000000278",
               "operation": "storage.test",
               "exit_code": 1,
               "finished_at": "2026-12-22T14:00:07.000+00:00",
@@ -15939,7 +15981,7 @@
             }
           },
           "outdated": {
-            "run_id": "01K00000000000000000000269",
+            "run_id": "01K00000000000000000000276",
             "asked_at": "2026-12-22T14:00:00+00:00",
             "packages": [
               {
@@ -15959,7 +16001,7 @@
           "stage": null
         },
         {
-          "id": "01K00000000000000000000266",
+          "id": "01K00000000000000000000273",
           "scope": "torn",
           "status": "open",
           "purpose": null,
@@ -15982,7 +16024,7 @@
           "stage": null
         },
         {
-          "id": "01K00000000000000000000265",
+          "id": "01K00000000000000000000272",
           "scope": "work/rates",
           "status": "open",
           "purpose": null,
@@ -16223,7 +16265,7 @@
       }
     },
     "one": {
-      "id": "01K00000000000000000000264",
+      "id": "01K00000000000000000000271",
       "scope": "scn-extract",
       "status": "open",
       "purpose": "Tables by SCN, <b>only new</b> rows",
@@ -16245,7 +16287,7 @@
         }
       ],
       "outdated": {
-        "run_id": "01K00000000000000000000269",
+        "run_id": "01K00000000000000000000276",
         "asked_at": "2026-12-22T14:00:00+00:00",
         "packages": [
           {
@@ -16291,7 +16333,7 @@
       "last": {
         "lint": {
           "task": "lint",
-          "run_id": "01K00000000000000000000268",
+          "run_id": "01K00000000000000000000275",
           "operation": "storage.lint",
           "exit_code": 0,
           "finished_at": "2026-12-22T14:00:07.000+00:00",
@@ -16299,7 +16341,7 @@
         },
         "test": {
           "task": "test",
-          "run_id": "01K00000000000000000000271",
+          "run_id": "01K00000000000000000000278",
           "operation": "storage.test",
           "exit_code": 1,
           "finished_at": "2026-12-22T14:00:07.000+00:00",
@@ -16353,7 +16395,7 @@
       "warnings": []
     },
     "bare": {
-      "id": "01K00000000000000000000265",
+      "id": "01K00000000000000000000272",
       "scope": "work/rates",
       "status": "open",
       "purpose": null,
@@ -16405,7 +16447,7 @@
       ]
     },
     "torn": {
-      "id": "01K00000000000000000000266",
+      "id": "01K00000000000000000000273",
       "scope": "torn",
       "status": "open",
       "purpose": null,
@@ -16596,7 +16638,7 @@
     "runs": {
       "runs": [
         {
-          "run_id": "01K00000000000000000000271",
+          "run_id": "01K00000000000000000000278",
           "operation": "storage.test",
           "level": "tenant",
           "status": "failed",
@@ -16614,7 +16656,7 @@
           "parent_operation": null
         },
         {
-          "run_id": "01K00000000000000000000270",
+          "run_id": "01K00000000000000000000277",
           "operation": "storage.test",
           "level": "tenant",
           "status": "failed",
@@ -16632,7 +16674,7 @@
           "parent_operation": null
         },
         {
-          "run_id": "01K00000000000000000000269",
+          "run_id": "01K00000000000000000000276",
           "operation": "storage.outdated",
           "level": "tenant",
           "status": "success",
@@ -16650,7 +16692,7 @@
           "parent_operation": null
         },
         {
-          "run_id": "01K00000000000000000000268",
+          "run_id": "01K00000000000000000000275",
           "operation": "storage.lint",
           "level": "tenant",
           "status": "success",
@@ -16668,7 +16710,7 @@
           "parent_operation": null
         },
         {
-          "run_id": "01K00000000000000000000267",
+          "run_id": "01K00000000000000000000274",
           "operation": "storage.approve_secrets",
           "level": "tenant",
           "status": "success",
@@ -16686,7 +16728,7 @@
           "parent_operation": null
         },
         {
-          "run_id": "01K00000000000000000000263",
+          "run_id": "01K00000000000000000000270",
           "operation": "storage.create",
           "level": "tenant",
           "status": "success",
@@ -16710,7 +16752,7 @@
     "reset": {
       "operation": "storage.project_reset",
       "ended": true,
-      "run_id": "01K00000000000000000000272",
+      "run_id": "01K00000000000000000000279",
       "progress": null,
       "can_cancel": false,
       "status": "success",
@@ -16728,7 +16770,7 @@
     "update": {
       "operation": "storage.project_update",
       "ended": true,
-      "run_id": "01K00000000000000000000273",
+      "run_id": "01K00000000000000000000280",
       "progress": null,
       "can_cancel": false,
       "status": "success",
@@ -16761,7 +16803,7 @@
     "failed": {
       "operation": "storage.test",
       "ended": true,
-      "run_id": "01K00000000000000000000271",
+      "run_id": "01K00000000000000000000278",
       "progress": null,
       "can_cancel": false,
       "status": "failed",
@@ -16780,7 +16822,7 @@
     "refused": {
       "operation": "storage.test",
       "ended": true,
-      "run_id": "01K00000000000000000000274",
+      "run_id": "01K00000000000000000000281",
       "progress": null,
       "can_cancel": false,
       "status": "failed",
@@ -17108,7 +17150,7 @@
       "now": {
         "operation": "runtimes.reset",
         "ended": false,
-        "run_id": "01K00000000000000000000275",
+        "run_id": "01K00000000000000000000282",
         "progress": null,
         "can_cancel": false,
         "warnings": []
@@ -17116,8 +17158,8 @@
       "cancel": {
         "error": {
           "code": "NOT_CANCELLABLE",
-          "message": "run 01K00000000000000000000275 (runtimes.reset) can't be cancelled: a runtime that is changed only in part is broken.",
-          "hint": "It ends by itself. Follow it: toft runs log 01K00000000000000000000275"
+          "message": "run 01K00000000000000000000282 (runtimes.reset) can't be cancelled: a runtime that is changed only in part is broken.",
+          "hint": "It ends by itself. Follow it: toft runs log 01K00000000000000000000282"
         }
       }
     }
@@ -17249,7 +17291,7 @@
     "refused": {
       "operation": "work.create",
       "ended": true,
-      "run_id": "01K00000000000000000000276",
+      "run_id": "01K00000000000000000000283",
       "progress": null,
       "can_cancel": false,
       "status": "failed",
@@ -17270,7 +17312,7 @@
     "list": {
       "trash": [
         {
-          "trash_id": "01K00000000000000000000277",
+          "trash_id": "01K00000000000000000000284",
           "bytes": 0,
           "deleted_at": "2026-12-22T14:00:00+00:00",
           "days_left": 0,
@@ -17279,7 +17321,7 @@
           "back": "storage.restore"
         },
         {
-          "trash_id": "01K00000000000000000000278",
+          "trash_id": "01K00000000000000000000285",
           "bytes": 3,
           "deleted_at": "2026-12-22T14:00:00+00:00",
           "days_left": 7,
@@ -17288,7 +17330,7 @@
           "back": "storage.restore"
         },
         {
-          "trash_id": "01K00000000000000000000279",
+          "trash_id": "01K00000000000000000000286",
           "bytes": 1234,
           "deleted_at": "2026-12-22T14:00:00+00:00",
           "days_left": 7,
@@ -17312,7 +17354,7 @@
     "emptying": {
       "past": {
         "ids": [
-          "01K00000000000000000000277"
+          "01K00000000000000000000284"
         ],
         "bytes": 0,
         "first": [
@@ -17325,9 +17367,9 @@
       },
       "all": {
         "ids": [
-          "01K00000000000000000000277",
-          "01K00000000000000000000278",
-          "01K00000000000000000000279"
+          "01K00000000000000000000284",
+          "01K00000000000000000000285",
+          "01K00000000000000000000286"
         ],
         "bytes": 1237,
         "first": [
@@ -17484,7 +17526,7 @@
         "message": "a DELETE statement cannot run here: only one SELECT may",
         "hint": "Pass exactly one SELECT statement (a WITH ... SELECT is one): no ;-joined statements, and nothing that changes, sets, loads or attaches anything. A lake table changes by a write: dataset.write puts rows in it (toft dataset write --help)."
       },
-      "run_id": "01K00000000000000000000283",
+      "run_id": "01K00000000000000000000290",
       "batches": 0,
       "rows": 0,
       "batch": null,
@@ -17497,7 +17539,7 @@
           "whole": true,
           "profile": null,
           "environment": null,
-          "run_id": "01K00000000000000000000283",
+          "run_id": "01K00000000000000000000290",
           "status": "failed",
           "started_at": "2026-12-22T14:00:00.000+00:00"
         },
@@ -17506,7 +17548,7 @@
           "whole": true,
           "profile": "erp",
           "environment": "dev",
-          "run_id": "01K00000000000000000000282",
+          "run_id": "01K00000000000000000000289",
           "status": "running",
           "started_at": "2026-12-22T14:00:00.000+00:00"
         },
@@ -17515,7 +17557,7 @@
           "whole": true,
           "profile": "erp-prod",
           "environment": "prod",
-          "run_id": "01K00000000000000000000281",
+          "run_id": "01K00000000000000000000288",
           "status": "success",
           "started_at": "2026-12-22T14:00:00.000+00:00"
         },
@@ -17524,7 +17566,7 @@
           "whole": false,
           "profile": "erp",
           "environment": "dev",
-          "run_id": "01K00000000000000000000280",
+          "run_id": "01K00000000000000000000287",
           "status": "success",
           "started_at": "2026-12-22T14:00:00.000+00:00"
         }
@@ -17606,14 +17648,14 @@
     {
       "run_id": "run_id-10",
       "operation": "artifacts.link",
-      "about": "01K00000000000000000000236",
+      "about": "01K00000000000000000000243",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },
     {
       "run_id": "run_id-11",
       "operation": "artifacts.link",
-      "about": "01K00000000000000000000236",
+      "about": "01K00000000000000000000243",
       "at": "2026-12-22T14:00:00.000+00:00",
       "undoable": true
     },

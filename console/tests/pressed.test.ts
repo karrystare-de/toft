@@ -8,6 +8,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { type Act, ACTS, HARMS } from '../src/acts'
 import type * as Keys from '../src/keys'
 import { shownKeys } from '../src/keys'
+import { meant } from '../src/letters'
 import { onTop } from '../src/modal'
 import { addresses } from './addresses'
 import { formOf, REAL } from './answers'
@@ -140,6 +141,7 @@ it.each(STATES)('$name: a key that ends or replaces something asks, or leaves an
     page = await there(state)
     const opener = buttonsOf(page).find((button) => saysOf(button) === by)
     if (opener) await page.click(opener)
+    meant() // the reader left the field that the state may have typed in
     const how = await pressed(page, () => page.press(ACTS[one.split(' ')[1] as Act], document.body))
     expect(how, `${one}, after “${by}”`).not.toBe('at once')
     came.set(one, (came.get(one) ?? new Set()).add(how))
