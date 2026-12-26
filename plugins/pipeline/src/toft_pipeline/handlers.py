@@ -320,7 +320,7 @@ class Run(PipelineHandler):
     ends_with = RECORD_RUN
     # never `samples`, `variable_values` or `verdicts`, which hold what is in rows; the run index
     # has `steps` and `writes`
-    history_keys = ("id", "name", "rev", "sha256", "dry_run", "failed", "dates")
+    history_keys = ("id", "name", "rev", "sha256", "dry_run", "failed")
     result_names = report.NAMES
     tables = report.TABLES
 
@@ -368,6 +368,8 @@ def _begun(params: RunParams, planner: Planner, config: PipelineConfig) -> Asked
     what = asked(
         params, planner.ask, config, planner.planned_at, features_only=planner.features_only
     )
+    if what.dates:
+        planner.keep_day("today", what.today)
     if what.id is not None:
         planner.at_end(pipeline=what.id, rev=what.rev)
     return what

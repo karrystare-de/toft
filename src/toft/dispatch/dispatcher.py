@@ -86,7 +86,7 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, S
 from contextlib import AbstractContextManager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import PurePosixPath
 from typing import Any, Concatenate, Literal, Protocol, get_args
 
@@ -232,7 +232,9 @@ class RunStore(Protocol):
     history keeps it (`history_keys`, issues redacted), and the outermost recorded run's log
     redacted; in-process values never reach the store. `at` is when the run ended (a run a
     runtime sent back), None for now by the store's own clock. A store may have a `kept_open()`
-    too, a context manager that holds it open for its thread (`history_kept_open`)."""
+    too, a context manager that holds it open for its thread (`history_kept_open`), and a
+    `day_kept(run_id, param, day)`, which writes a param that a run's plan worked out
+    (`Planner.keep_day`)."""
 
     # the most of a log the store keeps, its end; 0 keeps none, and nothing is caught
     max_log_bytes: int
@@ -1036,6 +1038,16 @@ class Dispatcher:
         frame = self._frame.get()
         if frame is not None and frame.capture is not None:
             frame.capture.mark_open({text for value in values for text in texts_of(value)})
+
+    def keep_day(self, context: HandlerContext, run_id: str, param: str, day: date) -> None:
+        """What `HandlerContext.keep_day` calls: only of a run in this call that history has, and
+        in a store that can (`day_kept`). It is a day and no text of the caller's, so nothing is
+        redacted in it."""
+        if not self._gave(context):
+            raise _not_a_handler_context(context.module)
+        frame, kept = self._frame.get(), getattr(self._store, "day_kept", None)
+        if frame is not None and run_id in frame.recorded and kept is not None:
+            self._record("day", lambda: kept(run_id, param, day.isoformat()))
 
     def session_call(self, operation: str, /, **raw: Any) -> ExecutionResult:
         """Run a child-only operation for the session itself (recording it, sweeping its

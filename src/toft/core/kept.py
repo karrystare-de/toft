@@ -9,6 +9,11 @@ it was taken from. The operation may have changed since the record was made: a p
 longer takes, one it needs now, one it has with a default. Nothing here guesses: a value that
 is not certain to be the one the call was given is dropped, to be given again.
 
+A date word that a call was given (`vars={"day": "@yesterday"}`) is kept beside the count of the
+other values, and so is the day it counted from, in a field of its own, once the call was planned
+(`Planner.keep_day`). So a run made again has the day it had (`with_words`), and a preset, which
+keeps the words and no day (`of_no_day`), the day of each run.
+
 One thing can't be seen in a record: a value JSON has no type for (a date in a mapping of
 anything) was kept as its text, and comes back as that text. So whoever keeps a record keeps
 which params had one (`other_types`), and `as_text` says which of them come back changed."""
@@ -34,7 +39,8 @@ from toft.core.config import (
     required,
     union_members,
 )
-from toft.core.params import BIND_FIELDS, Params, sanitize, secret_values
+from toft.core.days import DATE_WORDS
+from toft.core.params import BIND_FIELDS, Params, date_words_in, sanitize, secret_values
 from toft.core.redact import CONNECTION_STRING, REDACTED
 from toft.core.scoped_paths import Outside, OutsidePath, scope_path
 
@@ -48,6 +54,7 @@ _SAID_NOTHING: tuple[Any, ...] = (None, [], {}, "<0 not recorded>")
 GIVE_EACH_TIME = "<1 not recorded>"
 # a yes/no field that says the person confirmed the call: it was for that call alone
 CONFIRM = "confirm"
+TODAY = DATE_WORDS[0]
 
 
 class Why(StrEnum):
@@ -84,6 +91,11 @@ class Kept:
     added: tuple[str, ...] = ()
     inner: tuple[str, ...] = ()
 
+    @property
+    def held(self) -> dict[str, Any]:
+        """All that is left of the params: those kept whole, and what is left of the others."""
+        return {name: dropped.kept for name, dropped in self.dropped.items()} | self.params
+
 
 def read_back(cls: type[Params], record: Mapping[str, Any]) -> Kept | None:
     """What `record`, history's params of a call, gives of `cls`, the params of its operation;
@@ -113,6 +125,29 @@ def read_back(cls: type[Params], record: Mapping[str, Any]) -> Kept | None:
         else:
             kept.params[name] = _whole(hints[name], record[name])
     return dataclasses.replace(kept, added=tuple(added), inner=tuple(inner))
+
+
+def with_words(held: Mapping[str, Any], given: Mapping[str, Any]) -> dict[str, Any]:
+    """`given`, what a call is given again, with the date words that each mapping in it had
+    (`Kept.held`): whoever gives the values that were not kept, or one more, has the words still,
+    but for one that is given anew."""
+    out = dict(given)
+    for name, value in given.items():
+        if isinstance(value, Mapping) and (words := date_words_in(held.get(name))):
+            out[name] = {**words, **value}
+    return out
+
+
+def of_no_day(cls: type[Params], record: Mapping[str, Any]) -> dict[str, Any]:
+    """`record`, a call's params as they are kept, for a call that is of the day it is made on: it
+    has no day of its own. One with a date word in it says so, `@today`: a toft that does not know
+    those words doesn't know that field either, and refuses the call, where it would take the word
+    for a text."""
+    out = dict(record)
+    for f in dataclasses.fields(cls):
+        if (day := f.metadata.get("day_words")) and day in out:
+            out[day] = TODAY if date_words_in(out.get(f.name)) else None
+    return out
 
 
 def other_types(record: Mapping[str, Any]) -> list[str]:

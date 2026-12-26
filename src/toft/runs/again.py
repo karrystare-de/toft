@@ -29,7 +29,7 @@ from typing import Any, NoReturn
 
 from toft.contracts import ExecutionResult, Issue
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.kept import CONFIRM, Dropped, Kept, as_text, marks, read_back
+from toft.core.kept import CONFIRM, Dropped, Kept, as_text, marks, read_back, with_words
 from toft.core.params import Params, describe, parse, secret_values
 from toft.core.personal import PERSONAL
 from toft.core.redact import Scrubber
@@ -215,7 +215,7 @@ class Again(Handler):
         run `rerun_of`, or as one of the `preset` with that artifact."""
         info = refuse_operation(self.context, source.operation, source.what)
         kept = kept_params(info, source)
-        given = self._meant(info, p.params)
+        given = with_words(kept.held, self._meant(info, p.params))
         marked: dict[str, Dropped | None] = dict.fromkeys(marks(info.params_cls, given))
         missing = {n: d for n, d in kept.dropped.items() if n not in given or n in marked}
         if missing or marked:

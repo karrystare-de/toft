@@ -277,5 +277,5 @@ def test_the_date_words_there_are_are_told_nearest_first(typed, first):
 def test_a_typed_day_that_is_a_date_word_is_told_where_those_are_for():
     with pytest.raises(HandlerError) as e:
         parse_day("@today", "due", MONDAY)
-    assert e.value.code == "INVALID_PARAMS" and "`due`" in e.value.message
+    assert e.value.code == "WRONG_WORD" and "`due`" in e.value.message
     assert "date word" in e.value.message and "24 Dec" in e.value.hint

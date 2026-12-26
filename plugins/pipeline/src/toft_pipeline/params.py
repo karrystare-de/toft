@@ -160,6 +160,7 @@ class RunParams(Params):
             f"'day=@yesterday'. There are {date_words()}. Run history, logs and errors never keep "
             "a value; of a date word they keep the word and its day.",
             "flag": "var",
+            "day_words": "today",
             "complete": VARIABLE,
             "unrecorded": True,
             "bound": True,

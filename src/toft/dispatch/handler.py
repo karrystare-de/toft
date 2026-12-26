@@ -22,7 +22,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol
@@ -262,6 +262,11 @@ class HandlerContext:
         is redacted for them, unless the call was given the same value itself, or met it as a
         secret."""
         self.dispatcher.mark_open(self, values)
+
+    def keep_day(self, run_id: str, param: str, day: date) -> None:
+        """Keep `day` in run history as the `param` that run `run_id`, the call this context acts
+        in, was given: what `Planner.keep_day` says once the plan knows it."""
+        self.dispatcher.keep_day(self, run_id, param, day)
 
 
 class AtLevel:

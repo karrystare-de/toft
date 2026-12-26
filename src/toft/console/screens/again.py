@@ -38,7 +38,15 @@ from toft.console.screens.fields import choices_of, invalid, kind_of, problem_sa
 from toft.console.screens.production import weighed
 from toft.core.errors import HandlerError
 from toft.core.kept import Why, marks
-from toft.core.params import FieldInfo, Wrong, describe, parse, parse_part, problems_in
+from toft.core.params import (
+    FieldInfo,
+    Wrong,
+    date_words_in,
+    describe,
+    parse,
+    parse_part,
+    problems_in,
+)
 from toft.core.redact import REDACTED
 from toft.dispatch import OperationInfo, Returns, asked_first
 
@@ -309,8 +317,10 @@ def form_command(asked: Asked) -> Report:
 
 def _command(info: OperationInfo, kept: Report, at: str, environment: str | None) -> Report:
     lacks = [each["field"] for each in kept["asks_for"]]
+    words = {each["field"]: date_words_in(each["kept"]) for each in kept["asks_for"]}
+    params = {**kept["params"], **{name: found for name, found in words.items() if found}}
     start, hard = started_by()
-    line = spell.command(info, kept["params"], lacks, tenant=at, environment=environment, hard=hard)
+    line = spell.command(info, params, lacks, tenant=at, environment=environment, hard=hard)
     return {"command": f"{start} {line}", "lacks": lacks, "folder": start != "toft"}
 
 

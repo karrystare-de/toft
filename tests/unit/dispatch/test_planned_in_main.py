@@ -6,10 +6,14 @@ from __future__ import annotations
 
 import contextvars
 import functools
+import json
+import sqlite3
 import threading
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any, ClassVar
 
 import pytest
@@ -19,6 +23,7 @@ from toft.core.classification import Classification
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
+from toft.core.tenant import toft_home
 from toft.dispatch import (
     Dispatcher,
     FetchConfig,
@@ -30,7 +35,7 @@ from toft.dispatch import (
     Planner,
     Request,
 )
-from toft.runs.catalog import RunCatalog
+from toft.runs.catalog import RunCatalog, RunHistory
 from toft.testing import inline_session
 
 MARKER = "MARKER-VALUE-85"
@@ -45,6 +50,7 @@ class NameParams(Params):
 @dataclass(frozen=True, kw_only=True)
 class ChainParams(Params):
     name: str = "a"
+    on: str | None = None
     dry_run: bool = False
 
 
@@ -553,6 +559,63 @@ def test_what_its_end_is_told_holds_no_secret_of_the_call(s):
     acts(act)
     s.dispatch("shop.chain")
     assert MARKER not in str(ends())
+
+
+# -- the day it has --------------------------------------------------------------------------------
+
+DAY = date(2026, 3, 1)
+
+
+def days_kept() -> list[str | None]:
+    """The day that history has of each run of the chain."""
+    (history,) = toft_home().glob("tenants/*/catalogs/runs.sqlite")
+    with closing(sqlite3.connect(history)) as catalog:
+        rows = catalog.execute("SELECT params_json FROM runs WHERE operation = 'shop.chain'")
+        return [json.loads(params)["on"] for (params,) in rows]
+
+
+def test_the_day_its_plan_worked_out_is_kept_as_its_param_however_it_ends(s):
+    seen = []
+
+    def act(context: HandlerContext, request: Request) -> None:
+        seen.extend(days_kept())  # before it did anything
+        raise KeyboardInterrupt
+
+    acts(act)
+    Chain.planned = staticmethod(lambda planner: planner.keep_day("on", DAY))
+    with pytest.raises(KeyboardInterrupt):
+        s.dispatch("shop.chain")
+    assert seen == days_kept() == ["2026-03-01"]
+
+    def refuse(planner: Planner) -> None:
+        planner.keep_day("on", DAY)
+        planner.keep_day("gone", DAY)  # no param of it
+        raise HandlerError(ErrorCategory.NOT_FOUND, "GONE", "it is gone", "Look for it.")
+
+    Chain.planned = staticmethod(refuse)
+    refused(s.dispatch("shop.chain", on="2026-02-02"), "GONE")
+    assert days_kept() == ["2026-03-01", "2026-03-01"]
+
+
+def test_no_day_is_kept_of_a_plan_that_only_explains(s):
+    Chain.planned = staticmethod(lambda planner: planner.keep_day("on", DAY))
+    s.dispatch("runtimes.explain", operation="shop.chain").raise_for_error()
+    assert days_kept() == []
+    s.dispatch("shop.chain", dry_run=True).raise_for_error()
+    assert days_kept() == ["2026-03-01"]
+
+
+def test_a_day_that_history_cannot_keep_stops_no_run(s, monkeypatch):
+    def fails(*_: Any) -> None:
+        raise OSError(MARKER)
+
+    Chain.planned = staticmethod(lambda planner: planner.keep_day("on", DAY))
+    with monkeypatch.context() as patched:
+        patched.setattr(RunHistory, "day_kept", fails)
+        assert s.dispatch("shop.chain").ok
+    assert days_kept() == [None]
+    monkeypatch.delattr(RunHistory, "day_kept")  # a store that has no such thing
+    assert s.dispatch("shop.chain").ok
 
 
 # -- what a module may declare --------------------------------------------------------------------

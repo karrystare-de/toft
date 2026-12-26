@@ -22,7 +22,14 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Any
 
-from toft.core.days import YEARS, almost_date_word, date_word, date_words, day_of_word
+from toft.core.days import (
+    YEARS,
+    almost_date_word,
+    date_word,
+    date_words,
+    day_of_word,
+    wrong_word,
+)
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import SHORTCUT_WORDS
 from toft_pipeline._common import refused
@@ -170,8 +177,9 @@ def given_days(
     if known and not any(_is_day(one) for one in known):
         if not all(isinstance(one, str) and _MOMENT.fullmatch(one) for one in known):
             return value, []  # a text, or what a number is refused as
-        raise _refused(
-            f"the {what} `{name}` is a moment in the document, and was given a word with an @",
+        raise wrong_word(
+            _known(value) or TODAY,
+            f"the {what} `{name}` is a moment in the document",
             "A date word is a whole day. Give the moment itself, such as 2026-12-24 06:00.",
         )
     word = date_word(value)
@@ -179,15 +187,6 @@ def given_days(
         raise _no_word(name, value, what, unsure=not known)
     dated = _dated(name, word, today)
     return dated.day, [dated]
-
-
-def words_given(value: Any) -> Any:
-    """The date words that a value is, as toft writes them: one, or a list of them; None when it
-    is another value, or has one in it."""
-    if isinstance(value, list | tuple):
-        words = [own_word(one) for one in value]
-        return words if words and all(words) else None
-    return own_word(value)
 
 
 def _is_day(value: Any) -> bool:
@@ -207,16 +206,18 @@ def _dated(name: str, word: str, today: date) -> Dated:
 def _no_word(name: str, given: str, what: str, *, unsure: bool) -> HandlerError:
     """The refusal of a text with an @ that is no date word, with the ones there are: the nearest
     first. It never says what was given, but for a word of toft's own."""
-    word = given.strip().lower()
     takes = f"the {what} `{name}` " + ("takes a date word" if unsure else "is a date")
-    if word in SHORTCUT_WORDS:
-        message = f"{word} stands for a name, and {takes}"
-    else:
-        message = f"{takes}, and was given a text with an @ that is no date word"
     hint = f"The date words are {date_words(given)}; or give the day itself, such as 2026-12-24."
     if unsure:
         hint += " For another text with an @, give it a text as its value in the document."
-    return _refused(message, hint)
+    if (word := _known(given)) is not None:
+        return wrong_word(word, takes, hint)
+    return _refused(f"{takes}, and was given a text with an @ that is no date word", hint)
+
+
+def _known(given: str) -> str | None:
+    """The word of toft's for a name that `given` is."""
+    return word if (word := given.strip().lower()) in SHORTCUT_WORDS else None
 
 
 def _refused(message: str, hint: str) -> HandlerError:

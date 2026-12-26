@@ -51,7 +51,7 @@ def parse_day(text: str, field: str, today: date) -> date:
     case. INVALID_PARAMS for anything else, also for a weekday that is not the date's; the message
     names the field, never what was given."""
     if date_word(text) is not None:
-        raise _invalid(f"`{field}` takes a day, and was given a date word", _NOT_HERE)
+        raise wrong_word(text, f"`{field}` takes a day as one says it", _NOT_HERE)
     words = _words(text[: _TYPED_MAX + 1])
     if words == "today":
         return today
@@ -211,6 +211,15 @@ def day_of_word(word: str, today: date) -> date | None:
     back = timedelta(days=int(ago[1]) if ago else word == "@yesterday")
     earliest = date(YEARS.start, 1, 1)
     return today - back if today - earliest >= back else None
+
+
+def wrong_word(word: str, takes: str, hint: str) -> HandlerError:
+    """The refusal of a word of toft's that begins with @ in the place of the other kind: a date
+    word stands for a day, `@last` and `@last-run` for a name. `takes` says what goes there."""
+    said = "a date word" if date_word(word) is not None else word
+    kind = "day" if date_word(word) is not None else "name"
+    message = f"{said} stands for a {kind}, and {takes}"
+    return HandlerError(ErrorCategory.INVALID_INPUT, "WRONG_WORD", message, hint)
 
 
 def almost_date_word(text: str) -> bool:

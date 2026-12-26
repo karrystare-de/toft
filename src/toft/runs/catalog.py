@@ -470,6 +470,17 @@ class RunHistory:
         if making is not None:
             making.run_id = run.run_id
 
+    def day_kept(self, run_id: str, param: str, day: str) -> None:
+        """Write the `day` that run `run_id` has into its params (`Planner.keep_day`)."""
+        with self._catalog() as cat, cat.transaction():
+            row = cat.one("SELECT params_json FROM runs WHERE id = ?", (run_id,))
+            params = json.loads(row["params_json"]) if row is not None else {}
+            if param in params:  # not those that were too long to keep
+                cat.execute(
+                    "UPDATE runs SET params_json = ? WHERE id = ?",
+                    (json.dumps({**params, param: day}), run_id),
+                )
+
     def finished(
         self, result: ExecutionResult, *, log: RunLog | None = None, at: datetime | None = None
     ) -> None:

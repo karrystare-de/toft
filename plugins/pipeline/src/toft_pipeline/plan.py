@@ -40,7 +40,7 @@ from toft.dispatch import Planner
 from toft.dispatch.fetch import LAKE_TABLE
 from toft_pipeline import report
 from toft_pipeline.configs import PipelineConfig
-from toft_pipeline.dates import Dated, file_days, given_days, on_day, own_days, run_day, words_given
+from toft_pipeline.dates import Dated, file_days, given_days, on_day, own_days, run_day
 from toft_pipeline.document import PipelineDocument, Step
 from toft_pipeline.names import Names, expressions
 from toft_pipeline.ops import (
@@ -74,8 +74,7 @@ class Asked:
     `binds` has the values given for binds of the document's sources; the document's own are in
     the steps' args.
     `today` is the day of the run, which every date in it counts from, and `dates` what each date
-    word of it is on that day; `words` has those that were given for the run, by the variable, and
-    `others` how many of the values given were none.
+    word of it is on that day.
     `cap` is a dry run's rows of each source, None in a real run, and `allow` the level this run
     may write into a lake that holds less strict rows. `is_latest`: no later revision was saved.
     `unfit`: why the document may not run, in a plan for the features alone."""
@@ -87,8 +86,6 @@ class Asked:
     today: date
     cap: int | None
     dates: tuple[Dated, ...] = ()
-    words: Mapping[str, Any] = field(default_factory=dict)
-    others: int = 0
     allow: Classification | None = None
     id: str | None = None
     rev: int | None = None
@@ -265,8 +262,6 @@ def asked(
         today=today,
         cap=cap,
         dates=values.dates,
-        words=values.words,
-        others=len(given) - len(values.words),
         allow=p.allow_classification,
         **{name: saved.get(name) for name in ("id", "rev", "sha256")},
         is_latest=bool(saved) and saved["rev"] == saved["latest"],
@@ -331,7 +326,6 @@ class _Values:
     variables: dict[str, Any]
     binds: dict[str, Any]
     dates: tuple[Dated, ...]
-    words: dict[str, Any]
     warnings: list[Issue]
 
 
@@ -349,7 +343,7 @@ def _values(
         constants[name], dates[name] = own_days(name, value, today)
     for name, values in held.items():
         dates[name] = own_days(name, values, today)[1]
-    given, words = dict(given), {}
+    given = dict(given)
     for place, name in enumerate(given, 1):
         if name in kinds:
             own = names.constants.get(name)
@@ -365,8 +359,6 @@ def _values(
             raise _no_table_given(name)
         else:
             raise _unknown(place, name, sorted(kinds), sorted(held))
-        if dates[name] and (said_as := words_given(value)) is not None:
-            words[name] = said_as
     known = {**constants, **{name: value for name, value in given.items() if name in kinds}}
     variables = {name: known[name] for name in kinds if name in known}
     missing = [name for name, value in variables.items() if value is None and name not in given]
@@ -379,7 +371,7 @@ def _values(
     found = [dated for name in (*kinds, *held) for dated in dates.get(name, ())]
     found += file_days(document.steps, today)
     binds = {name: given[name] for name in held if name in given}
-    return _Values(variables, binds, tuple(dict.fromkeys(found)), words, warnings)
+    return _Values(variables, binds, tuple(dict.fromkeys(found)), warnings)
 
 
 def _unknown(place: int, name: str, known: Sequence[str], binds: Sequence[str]) -> HandlerError:

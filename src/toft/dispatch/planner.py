@@ -52,7 +52,7 @@ import dataclasses
 import os
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from importlib.metadata import PackageNotFoundError, version
 from typing import Any
@@ -693,6 +693,14 @@ class Planner:
         plans them: what `HandlerContext.mark_open` says as the call runs, here for main, where a
         job's handler never runs."""
         self._context.mark_open(*values)
+
+    def keep_day(self, param: str, day: date) -> None:
+        """Keep in run history that the call was given `day` as its `param`: the day that the date
+        words in it count from (`toft.dispatch.Planner.planned_at`), so that the call has that day
+        when it is made again, also one that was killed. Say it before the plan asks anything
+        else. Nothing is kept of a plan that only explains, nor of a child's."""
+        if len(self._state.chain) == 1 and not self.explain:
+            self._context.keep_day(self.run_id, param, day)
 
     def mark_names(self, *names: str) -> None:
         """What `HandlerContext.mark_names` says of a file's name, before the plan asks or refuses

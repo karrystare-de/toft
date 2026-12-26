@@ -150,14 +150,25 @@ def test_a_misspelt_word_is_refused_with_the_ones_there_are(lakes, clock, own, g
 def test_a_word_for_a_name_is_told_from_a_date_word(lakes, clock, word):
     saved(lakes, LAKE, OF_DAY, ("look", {}), vars={"day": "2026-03-06"})
     error = refused(lakes.dispatch("pipeline.run", name="p", vars={"day": word}))
+    assert error.code == "WRONG_WORD"
     assert error.message == f"{word} stands for a name, and the variable `day` is a date"
+    assert "@yesterday" in error.hint
+
+
+def test_a_date_word_for_a_name_is_told_from_the_words_for_one(lakes, clock):
+    error = refused(lakes.dispatch("runs.show", run_id="@yesterday"))
+    assert error.code == "WRONG_WORD"
+    assert error.message == "a date word stands for a day, and `run_id` takes the name of a run"
+    assert "@last-run" in error.hint and "'day=@yesterday'" in error.hint
 
 
 def test_a_moment_takes_no_word_and_a_word_may_not_go_back_before_1900(lakes, clock):
     saved(lakes, LAKE, ("filter", {"expr": "day >= :since"}), ("look", {}),
           vars={"since": "2026-03-01 06:00"})  # fmt: skip
     error = refused(lakes.dispatch("pipeline.run", name="p", vars={"since": "@today"}))
-    assert "is a moment" in error.message and "06:00" in error.hint
+    assert error.code == "WRONG_WORD"
+    assert error.message.endswith("the variable `since` is a moment in the document")
+    assert "06:00" in error.hint
     saved(lakes, LAKE, OF_DAY, ("look", {}), vars={"day": "@today-99999"})
     assert "before 1900" in refused(lakes.dispatch("pipeline.run", name="p")).message
 
@@ -191,7 +202,10 @@ def test_over_midnight_a_run_has_the_day_it_was_planned_on(jobs, clock, tickets,
     saved(jobs, (source, {"n": 1}), ("filter", {"expr": "day >= :day and day <= :last"}),
           ("look", {}), vars={"day": "@yesterday", "last": "@today"})  # fmt: skip
     clock(2026, 3, 3, 23, 59, 59, step=SECOND)
-    report = ok(jobs.dispatch("pipeline.run", name="p", dry_run=dry_run))
+    done = jobs.dispatch("pipeline.run", name="p", dry_run=dry_run)
+    report = ok(done)
+    kept = ok(jobs.dispatch("runs.show", run_id=done.run_id))
+    assert kept["params"]["today"] == "2026-03-03"
     assert len(tickets) == (source == "far")
     if not dry_run:
         assert seen() == [1, 2]
