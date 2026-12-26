@@ -7,7 +7,8 @@ import { screenIn } from '../goto'
 import { type Level, levelNamed, start } from '../levels'
 import { FIRST, screenAt } from '../screens'
 import { placeOf } from '../looking'
-import { beside, openTab } from '../tabs'
+import { fold, folded } from '../menu'
+import { beside, goToLevel, openTab } from '../tabs'
 import { visible } from '../text'
 import { toneOf } from '../tones'
 import ArchivedLevels from './ArchivedLevels.vue'
@@ -33,16 +34,22 @@ const isArchived = ({ status }: Level) => status !== 'active'
 /** Those that stand in the row: an archived one only while it is open. */
 const inRow = computed(() => levels.value.filter((one) => !isArchived(one) || one.name === props.level))
 const archived = computed(() => levels.value.filter(isArchived))
-/** The same screen in another level: its first page, as a run or a filter is of its own level. */
+/** Another level is gone to where it was left, and at the same screen when it was not open yet; the one
+ * the reader is in, at the list of their screen, as a run is one of its own level. */
 function go(level: string | null): void {
   const path = route.path.split('/').slice(level === null || route.path.startsWith('/l/') ? 3 : 2)
-  void router.push(screenIn(level, screenAt(path.join('/')) ?? FIRST))
+  const list = screenIn(level, screenAt(path.join('/')) ?? FIRST)
+  if (level === props.level) void router.push(list)
+  else goToLevel(router, level, list)
 }
 </script>
 
 <template>
   <header :class="toneOf(level === null ? null : levelNamed(level))">
     <div class="row tight">
+      <KeyButton act="foldMenu" look="icon" :label="folded ? 'Open the menu' : 'Fold the menu'" @press="fold(!folded)">
+        <ShapeIcon shape="menu" />
+      </KeyButton>
       <KeyButton act="back" look="icon" label="Back" :unavailable="back ? null : 'Nothing to go back to'" @press="router.back()">
         <ShapeIcon shape="back" />
       </KeyButton>

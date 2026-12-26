@@ -2,6 +2,7 @@
 const SHAPES = {
   back: 'M15 6l-6 6 6 6',
   forward: 'M9 6l6 6-6 6',
+  menu: 'M4 6h16M4 12h16M4 18h16',
   search: 'M4 11a7 7 0 1 0 14 0a7 7 0 1 0 -14 0M20 20l-3.5-3.5',
   plus: 'M12 5v14M5 12h14',
   tab: 'M4 19V6h6l2 3h8v10zM12 11.5v5M9.5 14h5',

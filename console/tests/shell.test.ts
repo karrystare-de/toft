@@ -102,15 +102,15 @@ describe('the level switcher', () => {
   it('says so for a level that does not exist, with the ones that do', async () => {
     const page = await open('/l/nowhere/runs')
     expect(page.the('main', '').textContent).toContain('There is no level nowhere')
-    // how its screen was left is asked for before anybody knows which levels there are, and nothing else is
-    expect(page.asked.map((a) => a.path)).toEqual(['/api/levels/nowhere/screens/runs', '/api/start'])
+    // how its screen and its menu were left is asked for before anybody knows which levels there are, and nothing else is
+    expect(page.asked.map((a) => a.path)).toEqual(['/api/levels/nowhere/screens/menu', '/api/levels/nowhere/screens/runs', '/api/start'])
     await page.click(page.the('main a', 'borealis'))
     expect(at()).toBe('/l/borealis/runs')
   })
   it('marks an archived tenant', async () => { // the others: tests/levels.test.ts
     const levels = [...START.levels, level('old', 4, 'teal', { display_name: 'Old Co', status: 'archived' })]
     const page = await open('/l/old/runs', { '/api/start': { ...START, levels } })
-    expect(page.button('old').textContent).toContain('archived')
+    expect(page.the('[aria-label=Level] button', 'old').textContent).toContain('archived')
   })
 })
 

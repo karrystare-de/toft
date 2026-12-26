@@ -25,15 +25,17 @@ export type Place = string | Looking
 
 const isLooking = (typed: Typed) => Object.values(typed).some(Boolean)
 
+/** The page at `address`, which has no query, at its default: not as it was left (`asleft.ts`). */
+export const asItIs = (address: string): Place => ({ path: address, query: {}, state: { typed: {}, came: [] }, force: true })
+
 /** The page at `address`, which has no query, with these filters: `picked` from a list, and typed. */
-export const filteredBy = (address: string, picked: Record<string, string>, typed: Typed): Place =>
-  (isLooking(typed) ? { path: address, query: picked, state: { typed }, force: true } : withQuery(address, picked))
+export function filteredBy(address: string, picked: Record<string, string>, typed: Typed): Place {
+  if (isLooking(typed)) return { path: address, query: picked, state: { typed }, force: true }
+  return Object.values(picked).some(Boolean) ? withQuery(address, picked) : asItIs(address)
+}
 
 /** The page at `address`, which has no query, looking for `text`. */
 export const lookingFor = (address: string, text: string): Place => filteredBy(address, {}, { text })
-
-/** The page at `address`, which has no query, at its default: not as it was left (`asleft.ts`). */
-export const asItIs = (address: string): Place => ({ path: address, query: {}, state: { typed: {}, came: [] }, force: true })
 
 /** What the step the page is at says of it. */
 export const stepOf = (router: Router): Step => router.options.history.state as Step | null ?? {}

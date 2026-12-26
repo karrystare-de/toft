@@ -1,0 +1,31 @@
+// The menu as it is left, kept on the server as the screens are (`asleft.ts`): the groups that its
+// reader opened or closed, by level, and whether it is folded, for every level at once. It is asked for
+// once a level, with the first page of it, so nothing in the menu moves once it shows.
+import { computed } from 'vue'
+import type { Router } from 'vue-router'
+import { keep, keptOf, knowLeft } from './asleft'
+
+const PERSONAL = 'personal'
+/** What every level shares is Personal's to keep, and so is Global's menu: it is no level. */
+const of = (level: string | null): [level: string, screen: string] => (level === null ? [PERSONAL, 'global-menu'] : [level, 'menu'])
+const EVERYWHERE = [PERSONAL, 'everywhere'] as const
+
+export const folded = computed(() => keptOf(...EVERYWHERE)?.folded === 'yes')
+export const fold = (is: boolean): void => keep(...EVERYWHERE, { folded: is ? 'yes' : '' })
+
+/** Whether its reader left this group open or closed; undefined when it is as it is by default. */
+export const leftOpen = (level: string | null, group: string): boolean | undefined =>
+  ({ open: true, shut: false })[keptOf(...of(level))?.[group] ?? '']
+export const leave = (level: string | null, group: string, open: boolean, byDefault: boolean): void =>
+  keep(...of(level), { [group]: open === byDefault ? '' : open ? 'open' : 'shut' })
+
+/** Have `router` wait with a page for the menu of its level. To be called before `followLeft`: it is
+ * asked for together with how the screen was left. */
+export function followMenu(router: Router): () => void {
+  let asked: Promise<void> | undefined
+  router.beforeEach(({ path, params }) => {
+    const level = path.startsWith('/global') ? null : params.level
+    asked = typeof level === 'string' || level === null ? knowLeft(...of(level)) : undefined
+  })
+  return () => { router.beforeEach(() => asked) }
+}

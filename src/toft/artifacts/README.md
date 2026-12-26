@@ -425,6 +425,18 @@ which one that is.
 A backup has the drafts as it has the rest; a restore gives back the backup's. An older toft can't open
 a catalog that this one has changed (`CATALOG_TOO_NEW`).
 
+## How a screen was left
+
+`artifacts.keep_screen` and `artifacts.screen` (hidden: for a page) keep what a screen of the console
+was left with: the filters that were picked on it, its order and its view, by name. `changed` holds only
+what changed, so two pages never take back each other's; an empty value is the default, and a screen
+that is at its default has no row.
+
+It is no run, and it never holds a word that was typed to find something: the console sends none. A
+value that looks like a password is refused (`SECRET_IN_TEXT`). A backup has it, a promote and a copy
+into another level leave it, and `toft tenant purge` takes it with the level. An archived tenant keeps
+nothing new.
+
 ## Views, pins and recent artifacts
 
 `artifacts.views` keeps, per level, saved views (a `find` filter, the columns and the sort a

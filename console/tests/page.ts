@@ -262,7 +262,8 @@ export class ShownPage {
   #left({ method, path, body }: Asked): object | undefined {
     if (!/^\/api\/levels\/[^/]+\/screens\//.test(path)) return undefined
     const was = this.left.get(path) ?? {}
-    if (method === 'GET') return { kept: was, everywhere: this.left.get('/api/levels/personal/screens/everywhere') ?? {}, names: {}, gone: [] }
+    if (method === 'GET' && path.endsWith('menu')) return { kept: was, everywhere: this.left.get('/api/levels/personal/screens/everywhere') ?? {} }
+    if (method === 'GET') return { kept: was, names: {}, gone: [] }
     const kept = Object.fromEntries(Object.entries({ ...was, ...(body as { changed: Record<string, string> }).changed }).filter(([, value]) => value))
     this.left.set(path, kept)
     return { kept }
@@ -287,9 +288,10 @@ export class ShownPage {
     return said instanceof Response ? said.clone() : new Response(JSON.stringify(said))
   }
 
-  /** What was asked of `path` (its end), in order. */
+  /** What was asked of `path` (its end), in order. How a screen was left is asked for at its name after
+   * `/screens/`, and is in no other's. */
   of(path: string, method = 'GET'): Asked[] {
-    return this.asked.filter((a) => a.method === method && a.path.endsWith(path))
+    return this.asked.filter((a) => a.method === method && a.path.endsWith(path) && a.path.includes('/screens/') === path.includes('/screens/'))
   }
 
   get text(): string {

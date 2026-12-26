@@ -38,7 +38,7 @@ const props = defineProps<{ level: string }>()
 const name = computed(() => visible(labelOf(props.level)))
 const inTenant = computed(() => props.level !== 'personal')
 
-const { filters, pick, one, typing } = useFilters(['priority', 'due', 'initiative', 'personal', 'show'], ['text'])
+const { filters, filtered: narrowed, pick, clear, one, typing } = useFilters(['priority', 'due', 'initiative', 'personal', 'show'], ['text'])
 const text = typing('text')
 const textBox = useTemplateRef('textBox')
 useFilterKey(() => textBox.value)
@@ -48,11 +48,7 @@ const initiative = one('initiative')
 const asList = computed(() => filters.value.show === 'list')
 const show = (as: 'board' | 'list') => pick({ show: as === 'list' ? 'list' : '' })
 useKey(() => 'view', () => void show(asList.value ? 'board' : 'list'), { does: () => (asList.value ? 'Show the board' : 'Show the list') })
-const filtered = computed(() => !!(text.value.trim() || priority.value || due.value || initiative.value))
-function clear(): void {
-  text.value = ''
-  void pick({ text: '', priority: '', due: '', initiative: '' })
-}
+const filtered = computed(() => narrowed.value || !!text.value.trim())
 
 /** The columns whose reader asked for all they have. */
 const whole = shallowRef<Status[]>([])

@@ -23,6 +23,7 @@ export const TABLE = {
   clearFilters: 'Alt+X',
   showMore: 'Alt+M',
   undo: 'Ctrl+Z', undoToo: 'Alt+Z',
+  foldMenu: 'Ctrl+\\', // also inside a text
 } as const
 
 /** The console's own, on every page. No page takes one of them. */

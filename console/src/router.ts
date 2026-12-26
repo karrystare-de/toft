@@ -5,6 +5,7 @@ import OpeningPage from './shell/OpeningPage.vue'
 import { GLOBAL, GROUPS, type Page, type Screen } from './screens'
 import { followLeft } from './asleft'
 import { followAnew } from './looking'
+import { followMenu } from './menu'
 import { followTabs, resumed, startsAt } from './tabs'
 import { followVisits } from './visits'
 
@@ -46,7 +47,9 @@ export function newRouter(): Router {
     routes: routes(),
     scrollBehavior: (_to, _from, saved) => saved ?? { top: startsAt() },
   })
+  const thenMenu = followMenu(router)
   followLeft(router)
+  thenMenu()
   followAnew(router)
   followTabs(router)
   followVisits(router, resumed)

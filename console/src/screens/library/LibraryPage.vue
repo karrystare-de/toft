@@ -15,6 +15,7 @@ import TypedCommand from '../../components/TypedCommand.vue'
 import { useFilters } from '../../filters'
 import { useFilterKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
+import { asItIs } from '../../looking'
 import { tellFailure } from '../../notices'
 import { usePoll } from '../../poll'
 import { humanSize } from '../../size'
@@ -105,7 +106,7 @@ async function restore(line: Line): Promise<void> {
 const place = useTemplateRef('place')
 /** Those that were added show first, whatever was looked for. */
 async function begun(): Promise<void> {
-  if (filtered.value || filters.value.sort) await router.push(pageIn(props.level, 'library'))
+  if (filtered.value || filters.value.sort) await router.push(asItIs(pageIn(props.level, 'library')))
   heading.value?.focus({ preventScroll: true })
 }
 </script>

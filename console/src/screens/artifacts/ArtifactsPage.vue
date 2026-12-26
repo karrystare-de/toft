@@ -120,7 +120,7 @@ const heads = computed(() => [...HEADS, ...columns.value.map((column): [string, 
       </div>
       <RouterLink class="button" :to="withQuery(pageIn(level, 'storage', 'doctor'), { of: 'artifacts' })">Broken links in Doctor</RouterLink>
     </div>
-    <SavedViews :level="level" :filters="filters" :whole="whole" />
+    <SavedViews :level="level" :filters="filters" :whole="whole" @pick="pick" />
     <div class="with-aside">
       <aside aria-label="Filters">
         <ChoiceRow

@@ -72,7 +72,7 @@ describe('what is kept', () => {
     expect(told(page)).toEqual([])
     await later(1000)
     expect(told(page)).toEqual([{ started: '', status: 'failed', runtime: '', module: 'etl', in_environment: '', opened_by: '' }])
-    expect(JSON.stringify(page.of('', 'POST'))).not.toContain('secret plan')
+    expect(JSON.stringify(told(page))).not.toContain('secret plan')
     await pick(page, 'Show child runs')
     await later(1000)
     expect(told(page).at(-1)).toEqual({ children: '1' })
@@ -208,5 +208,136 @@ describe('what is gone since', () => {
   it('says so also when nothing else was kept', async () => {
     const page = await open('/l/acme/runs', kept({}, { gone: [{ filter: 'module', value: 'etl', name: 'etl', why: 'gone' }] }))
     expect(line(page)).toEqual(['Module etl is left out: nothing here has it any more.'])
+  })
+})
+
+describe('every other screen', () => {
+  const tasks = '/api/levels/acme/screens/tasks'
+  it('comes back with its view and its order, which “Clear filters” leaves', async () => {
+    const page = await open('/l/acme/artifacts', {
+      '/api/levels/acme/screens/artifacts': { kept: { type: 'dataset', sort: 'name', columns: 'type' }, names: {}, gone: [] },
+    })
+    expect(Object.fromEntries(new URLSearchParams(location.search))).toEqual({ type: 'dataset', sort: 'name', columns: 'type' })
+    expect(line(page)).toEqual(['Opened as you left it: Type datasetShow all of themEnter'])
+    await page.click(page.button('Clear filters'))
+    expect(Object.fromEntries(new URLSearchParams(location.search))).toEqual({ sort: 'name', columns: 'type' })
+    expect(page.all('main button').map((e) => e.textContent)).not.toContain('Clear filters')
+  })
+  it('keeps the view and the filters that a saved view shows once it is pressed, and what its reader opens from Ctrl+K not', async () => {
+    const view = { name: 'Mine', filter: { type: 'query', text: 'orders' }, columns: ['name', 'type'], sort: 'name', pinned: true, artifacts: 1 }
+    const page = await open('/l/acme/artifacts', { '/api/levels/acme/views': { views: [view], pins: [], recent: [] } })
+    await page.click(page.button('Mine'))
+    await later(1000)
+    expect(told(page, 'artifacts')).toEqual([expect.objectContaining({ type: 'query', level: 'tenant', sort: 'name', columns: 'type' })])
+    expect(JSON.stringify(told(page, 'artifacts'))).not.toContain('orders')
+    await page.click(page.button('All'))
+    expect(location.search).toBe('')
+    await page.press('Ctrl+K')
+    await later(500)
+    await page.click(page.the('[role=option]', 'Mine'))
+    await later(1000)
+    expect(location.search).toContain('type=query')
+    expect(told(page, 'artifacts')).toHaveLength(2)
+  })
+  it('says what an id is the id of, also when the page is reloaded', async () => {
+    const answers = { [tasks]: { kept: { initiative: 'i1', show: 'list' }, names: { initiative: 'Migrate billing' }, gone: [] } }
+    const page = await open('/l/acme/tasks', answers)
+    expect(line(page)).toEqual(['Opened as you left it: Initiative Migrate billingShow all of themEnter'])
+    expect(JSON.stringify(history.state)).not.toContain('billing')
+    const step = history.state as object
+    close()
+    const again = await open('/l/acme/tasks?initiative=i1&show=list', answers, {}, undefined, step)
+    expect(line(again)).toEqual(['Opened as you left it: Initiative Migrate billingShow all of themEnter'])
+  })
+  it('shows all of a library that files were added to, whatever it was left with', async () => {
+    const page = await open('/l/acme/library', { '/api/levels/acme/screens/library': { kept: { type: 'pdf' }, names: {}, gone: [] } })
+    expect(location.search).toBe('?type=pdf')
+    await page.click(page.button('Show all of them'))
+    expect(location.search).toBe('')
+  })
+  it('of one thing keeps nothing: it opens at its first tab', async () => {
+    const page = await open('/l/acme/runs/01K0', {})
+    expect(page.of('/screens/runs')).toEqual([])
+  })
+})
+
+describe('the menu', () => {
+  const group = (page: Page, name: string) => page.all('nav details').find((e) => e.querySelector('summary')?.textContent?.startsWith(name)) as HTMLDetailsElement
+  const turn = (page: Page, name: string) => page.click(group(page, name).querySelector('summary') as HTMLElement)
+  const isOpen = (page: Page, ...names: string[]) => names.map((name) => group(page, name).open)
+  it('comes back with the groups its reader opened and closed, before anything shows', async () => {
+    const page = await open('/l/acme/runs', { '/api/levels/acme/screens/menu': { kept: { Home: 'open', Build: 'shut' }, everywhere: {} } })
+    expect(isOpen(page, 'Home', 'Build')).toEqual([true, false])
+    expect(page.of('/screens/menu')).toHaveLength(1)
+    await turn(page, 'Home')
+    await turn(page, 'Build')
+    expect(isOpen(page, 'Home', 'Build')).toEqual([false, true])
+    await later(1000)
+    expect(told(page, 'menu')).toEqual([{ Home: '', Build: '' }]) // as they are by default
+    await page.click(page.the('nav a', 'Vault'))
+    expect(page.of('/screens/menu')).toHaveLength(1)
+  })
+  it('of a level is its own, and Global’s is another', async () => {
+    const page = await open('/l/acme/runs', {})
+    await turn(page, 'Home')
+    await page.press('Alt+3')
+    expect(isOpen(page, 'Home')).toEqual([false])
+    await turn(page, 'Build')
+    await page.press('Alt+0')
+    expect(isOpen(page, 'Home', 'Build')).toEqual([false, true])
+    await turn(page, 'Build')
+    await later(1000)
+    const sent = page.asked.filter(({ method, path }) => method === 'POST' && path.includes('/screens/')).map(({ path, body }) => [path.replace('/api/levels/', ''), body])
+    expect(sent).toEqual([
+      ['acme/screens/menu', { changed: { Home: 'open' } }], ['borealis/screens/menu', { changed: { Build: 'shut' } }],
+      ['personal/screens/global-menu', { changed: { Build: 'shut' } }],
+    ])
+    await page.press('Alt+2')
+    expect(isOpen(page, 'Home', 'Build')).toEqual([true, true])
+  })
+  it('has the group of the screen one is on open, unless its reader closes it there', async () => {
+    const page = await open('/l/acme/vault', { '/api/levels/acme/screens/menu': { kept: { 'Safety and admin': 'shut' }, everywhere: {} } })
+    const [vaults, tools] = [page.the('nav a', 'Vault').closest('details') as HTMLDetailsElement, page.the('nav a', 'Tools').closest('details') as HTMLDetailsElement]
+    expect(vaults.open).toBe(true)
+    await page.click(vaults.querySelector('summary') as HTMLElement)
+    expect(vaults.open).toBe(false)
+    await page.press('G')
+    await page.press('O') // Tools
+    expect(tools.open).toBe(true)
+    for (const key of ['G', 'S', 'V']) await page.press(key)
+    expect(vaults.open).toBe(true) // the menu says where its reader is
+  })
+  it('of an archived level opens and closes as it is told, and nothing is kept of it', async () => {
+    const page = await open('/l/old/runs', { '/api/start': { ...START, levels: [...START.levels, level('old', 4, null, { status: 'archived' })] } })
+    await turn(page, 'Home')
+    expect(isOpen(page, 'Home')).toEqual([true])
+    await later(1000)
+    expect(page.asked.filter(({ method }) => method === 'POST')).toEqual([])
+  })
+  it('folds by a button and a key, also inside a text, for every level', async () => {
+    const page = await open('/l/acme/runs', {})
+    const field = page.the('input', 'Filter runs')
+    field.focus()
+    await page.press('Ctrl+\\')
+    expect(page.all('nav')).toEqual([])
+    expect(document.activeElement).toBe(field)
+    await page.press('Alt+3')
+    expect(page.all('nav')).toEqual([])
+    await later(1000)
+    expect(page.of('/personal/screens/everywhere', 'POST').map(({ body }) => body)).toEqual([{ changed: { folded: 'yes' } }])
+    await page.click(page.button('Open the menu'))
+    expect(page.all('nav')).toHaveLength(1)
+    page.the('nav a', 'Vault').focus()
+    await page.click(page.button('Fold the menu'))
+    expect(document.activeElement).toBe(page.the('main', ''))
+    await later(1000)
+    expect(page.of('/personal/screens/everywhere', 'POST').at(-1)?.body).toEqual({ changed: { folded: 'yes' } })
+  })
+  it('is folded from the first moment when it was left so', async () => {
+    for (const [address, menu] of [['/l/borealis/runs', 'borealis/screens/menu'], ['/global', 'personal/screens/global-menu']] as const) {
+      const page = await open(address, { [`/api/levels/${menu}`]: { kept: {}, everywhere: { folded: 'yes' } } })
+      expect(page.all('nav')).toEqual([])
+      close()
+    }
   })
 })

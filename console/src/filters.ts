@@ -25,7 +25,9 @@ export function useFilters<Picked extends string, Typed extends string = never>(
     const words = router.currentRoute.value ? typedOn(router) : {} // another with each step
     return Object.fromEntries([...typed.map((name) => [name, words[name] ?? '']), ...picked.map((name) => [name, given(name)])]) as Filters
   })
-  const filtered = computed(() => names.some((name) => filters.value[name]))
+  /** What takes something away: neither an order nor a view does. */
+  const narrow = () => clearedOn(route.path, names) as Name[]
+  const filtered = computed(() => narrow().some((name) => filters.value[name]))
 
   function pick(changed: Partial<Filters>, how: 'push' | 'replace' = 'push') {
     const all = { ...filters.value, ...changed }
@@ -34,10 +36,10 @@ export function useFilters<Picked extends string, Typed extends string = never>(
     return router[how]({ query: set(picked), state: { typed: set(typed), ...pickedOn(router, changed as Record<string, string>, all) }, force: true })
   }
   const drops: (() => void)[] = [] // what is typed and not asked for yet
-  /** Show all there is: what takes something away goes, and an order and a view stay. */
+  /** Show all there is: an order and a view stay. */
   function clear() {
     for (const drop of drops) drop()
-    return pick(Object.fromEntries(clearedOn(route.path, names).map((name) => [name, ''])) as Filters)
+    return pick(Object.fromEntries(narrow().map((name) => [name, ''])) as Filters)
   }
   /** One filter, to read and to set. */
   const one = (name: Name) =>

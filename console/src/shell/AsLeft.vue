@@ -18,7 +18,8 @@ const on = computed(() => {
   const { level, keeps } = at.value
   return Object.keys(keeps.hides).flatMap((filter) => {
     const value = route.query[filter]
-    return typeof value === 'string' && value ? [{ filter, ...saidOf(keeps, filter, value, level, calledSo) }] : []
+    const said = typeof value === 'string' && value ? saidOf(keeps, filter, value, level, calledSo) : null
+    return said?.value ? [{ filter, ...said }] : [] // else it takes nothing away
   })
 })
 watch(() => on.value.some(({ value }) => value === '…'), (unnamed) => {

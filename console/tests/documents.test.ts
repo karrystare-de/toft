@@ -98,8 +98,8 @@ it('lists the documents of the level, and personal’s read-only beside them', a
   await page.type('Filter documents', 'keep')
   expect(page.of('/documents').at(-1)?.query).toMatchObject({ kind: 'decision', tags: 'orders', sort: 'title', title: 'keep' })
   expect(new URLSearchParams(window.location.search).get('kind')).toBe('decision') // back finds it again
-  await page.click(page.button('Clear filters'))
-  expect(page.of('/documents').at(-1)?.query).toEqual({ limit: '50' })
+  await page.click(page.button('Clear filters')) // the order stays
+  expect(page.of('/documents').at(-1)?.query).toEqual({ limit: '50', sort: 'title' })
 })
 
 it('makes a new one of a kind, and opens it with the cursor in its text', async () => {

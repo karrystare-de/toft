@@ -11,6 +11,7 @@ import { goingOn, useFollowing } from './following'
 import { meant } from './letters'
 import { firstLevel, labelOf, levelNamed, loadStart, pageIn, start } from './levels'
 import { type Place, placeOf } from './looking'
+import { folded } from './menu'
 import { show } from './notices'
 import { useOtherTabs } from './othertabs'
 import { usePoll } from './poll'
@@ -103,6 +104,7 @@ async function openBeside(place: Place): Promise<void> {
 function toOther(aside: boolean): void {
   if (!(aside ? side : mainRows).value?.toLast()) (aside ? side : main).value?.focus({ preventScroll: true })
 }
+followLost(folded, () => main.value)
 followLost(beside, () => ({ focus: () => toOther(false) })) // the side was closed by its own button
 function toggleBeside(): void {
   if (!beside.value) return void openBeside(placeOf(route, router))
@@ -139,7 +141,7 @@ provide(ELSEWHERE, (place, where) => void openPicked(place, where))
 
 <template>
   <a class="skip" href="#main" @click.prevent="main?.focus()">Skip to the page</a>
-  <SideNav :level="level" />
+  <SideNav v-if="!folded" :level="level" />
   <div class="beside">
     <TopBar
       v-if="start" :level="level" :known="known" @search="search" @beside="toggleBeside"

@@ -19,7 +19,7 @@ from toft.core.errors import HandlerError
 from toft.core.personal import PERSONAL
 
 EVERYWHERE = "everywhere"  # the screen, in personal, of what every level shares
-MENU = "menu"
+MENUS = ("menu", "global-menu")  # a level's, and Global's, which personal has
 NONE = "none"  # as an initiative: in none
 
 type Went = str | None  # why a thing is gone: `gone`, or `archived`; None while it is there
@@ -29,7 +29,7 @@ def left(asked: Asked) -> Report:
     """What the screen was left with, without what is gone since, and what that was."""
     screen = asked.path["screen"]
     kept = asked.read("artifacts.screen", screen=screen)["kept"]
-    if screen == MENU:
+    if screen in MENUS:
         return {"kept": kept, EVERYWHERE: _shared(asked)}
     gone: list[Report] = []
     names: dict[str, str] = {}

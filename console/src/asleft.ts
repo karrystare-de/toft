@@ -26,7 +26,8 @@ type Values = Record<string, string>
 /** A filter that was kept and names what is not there any more; its name is not known of a thing that
  * went without one. */
 export interface Gone { filter: string; value: string; name: string | null; why: 'gone' | 'archived' }
-interface Left { kept: Values; names: Values; gone: Gone[] }
+/** `everywhere`: with the menu, what every level shares. */
+interface Left { kept: Values; names?: Values; gone?: Gone[]; everywhere?: Values }
 
 /** How long the server has to say how a screen was left, in ms: longer the first time, when the other
  * way is a page without its filters, and a console that has just started takes 0.3 s. */
@@ -35,7 +36,7 @@ const PAUSE = 300 // ms after a pick, for the next one to go with it
 
 // -- what is kept ---------------------------------------------------------------------------------
 
-const known = new Map<string, Values>() // by the address: for a server that is late
+const known = shallowReactive(new Map<string, Values>()) // by the address, as this page has it
 /** What the things are called that filters hold the ids of: in no address and no step, so a page that
  * is reloaded asks for them again. */
 export const names = shallowReactive(new Map<string, string>())
@@ -45,15 +46,16 @@ let timer: number | undefined
 let sent: Promise<unknown> = Promise.resolve() // the last one that went, over when it is answered
 
 const addressOf = (level: string, screen: string): string => inLevel(level, 'screens', screen)
+export const keptOf = (level: string, screen: string): Values | undefined => known.get(addressOf(level, screen))
 const without = (some: Values): Values => Object.fromEntries(Object.entries(some).filter(([, value]) => value))
 
 /** Keep what `changed` on a screen, by its name; '' is the default. Quick picks go in one request, in
  * their order. A level that can't be changed keeps nothing, and that is no error; nor is a console that
  * is away: the page is right as it is, and only the next one is not. */
 export function keep(level: string, screen: string, changed: Values): void {
-  if (notActive(level)) return
   const address = addressOf(level, screen)
   known.set(address, without({ ...known.get(address), ...changed }))
+  if (notActive(level)) return
   waiting.set(address, { ...waiting.get(address), ...changed })
   toSend.value = true
   clearTimeout(timer)
@@ -96,8 +98,16 @@ export async function leftOf(level: string, screen: string): Promise<Left> {
   ])
   clearTimeout(late)
   if (said) known.set(address, said.kept)
+  if (said?.everywhere) known.set(addressOf('personal', 'everywhere'), said.everywhere)
   for (const [filter, name] of Object.entries(said?.names ?? {})) names.set(said?.kept[filter] ?? '', name)
-  return said ?? { kept: known.get(address) ?? {}, names: {}, gone: [] }
+  return said ?? { kept: known.get(address) ?? {} }
+}
+/** Ask how it was left, unless this page knows; when the server can't say, it is as it is by default. */
+export async function knowLeft(level: string, screen: string): Promise<void> {
+  const address = addressOf(level, screen)
+  if (known.has(address)) return
+  await leftOf(level, screen)
+  if (!known.has(address)) known.set(address, {})
 }
 
 // -- what is picked --------------------------------------------------------------------------------
@@ -164,7 +174,7 @@ export function followLeft(router: Router): void {
     left = []
     const said = await leftOf(at.level, at.screen)
     if (mine !== going) return true // the reader went on meanwhile
-    left = said.gone
+    left = said.gone ?? []
     const { hides, looks = [] } = at.keeps
     const query = without(Object.fromEntries([...Object.keys(hides), ...looks].map((name) => [name, said.kept[name] ?? ''])))
     if (left.length) keep(at.level, at.screen, Object.fromEntries(left.map(({ filter }) => [filter, query[filter] ?? ''])))
