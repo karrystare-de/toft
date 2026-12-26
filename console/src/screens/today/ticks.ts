@@ -1,7 +1,7 @@
 // Ticks on the day: one after the other, in the order they were pressed. Pressing again what is on its
 // way is no second one, and neither is the second press of a double one, where the next row has come under
 // the pointer by then. (By keys the page's rows see to that: `rows.ts`.)
-import { nextTick, reactive } from 'vue'
+import { nextTick, shallowReactive } from 'vue'
 import { give } from '../../focus'
 import { goOn } from '../../rows'
 
@@ -18,21 +18,23 @@ export function isSecond({ detail, clientX: x, clientY: y }: MouseEvent): boolea
   return is
 }
 
-export type OnTheWay = ReadonlySet<string>
-/** What is being ticked, by the ids of the rows that it is of. */
+/** Whether the row known by this id is being ticked, or by the id of a task, that is marked done. */
+export type OnTheWay = (id: string) => boolean
 export function useTicks() {
-  const going = reactive(new Set<string>())
-  /** Do `work`, which ticks the rows known by `ids`, unless one of them is being ticked. */
-  async function once(ids: string[], work: () => Promise<boolean>): Promise<boolean> {
-    if (ids.some((id) => going.has(id))) return false
-    for (const id of ids) going.add(id)
+  const going = shallowReactive(new Map<string, string | null>()) // rows, each with the task that its tick closes
+  /** Do `work`, which ticks the row known by `id` and marks `task` done, unless it is on its way. Another
+   * row about the same task is another tick. */
+  async function once(id: string, task: string | null, work: () => Promise<boolean>): Promise<boolean> {
+    if (going.has(id)) return false
+    going.set(id, task)
     try {
       return await work()
     } finally {
-      for (const id of ids) going.delete(id)
+      going.delete(id)
     }
   }
-  return { going: going as OnTheWay, once }
+  const isGoing: OnTheWay = (id) => going.has(id) || [...going.values()].includes(id)
+  return { isGoing, once }
 }
 
 /** Once the box in `row` was ticked, and can be no more: the next one of its list has the focus, else the

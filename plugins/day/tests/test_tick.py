@@ -273,6 +273,7 @@ def test_a_tick_that_came_to_nothing_leaves_none_to_undo(s, one, breaks):
     breaks("toft_docs.day_lines.DailyTick")
     refused(s.dispatch("day.tick", line=plan(s)[0]["line"]), "BROKEN")
     assert ok(s.dispatch("day.undoable"))["changes"] == []
+    assert rows("day", "SELECT run_id FROM ticks") == []
 
 
 def test_a_line_that_stays_ticked_without_its_task_is_told(s, one, breaks):

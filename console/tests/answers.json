@@ -20628,7 +20628,7 @@
               }
             ]
           },
-          "hint": "Plan a task (toft work set-due mon TASK) or drop it (toft work set-status dropped TASK). File a capture (toft inbox sort CAPTURE)."
+          "hint": "Plan a task (toft work set-due mon TASK) or drop it (toft work set-status dropped TASK). File a capture (toft inbox sort CAPTURE) or delete it (toft inbox delete CAPTURE)."
         },
         "warnings": []
       },
@@ -20971,7 +20971,7 @@
               }
             ]
           },
-          "hint": "Plan a task (toft work set-due mon TASK) or drop it (toft work set-status dropped TASK). File a capture (toft inbox sort CAPTURE)."
+          "hint": "Plan a task (toft work set-due mon TASK) or drop it (toft work set-status dropped TASK). File a capture (toft inbox sort CAPTURE) or delete it (toft inbox delete CAPTURE)."
         },
         "warnings": []
       },
@@ -21138,7 +21138,7 @@
       "error": {
         "code": "WEEK_NOT_DECIDED",
         "message": "week 2026-W52 can't be finished: 2 open entries are neither planned nor dropped",
-        "hint": "Plan a task (toft work set-due mon TASK) or drop it (toft work set-status dropped TASK). File a capture (toft inbox sort CAPTURE). Which they are: toft day week --parts open"
+        "hint": "Plan a task (toft work set-due mon TASK) or drop it (toft work set-status dropped TASK). File a capture (toft inbox sort CAPTURE) or delete it (toft inbox delete CAPTURE). Which they are: toft day week --parts open"
       }
     },
     "finish": {

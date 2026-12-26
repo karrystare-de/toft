@@ -57,7 +57,7 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   | `tasks` | the tasks due today and those carried over (due before, still to do), the latest first; with `Chase: WHO` for one that waits for somebody and whose day has come, and how the pipeline or preset that a task links to ran last | `work` |
   | `log` | today's daily log: its plan, line by line, with what is ticked and the state of each task a line links to, and its last entries; before there is one, how many lines the last one left | `docs` |
   | `running` | what runs now | `runs` |
-  | `failures` | what failed and was not seen yet | `runs`, and this plugin |
+  | `failures` | what failed in the last three days, and, after a longer time away, since the visit before it until you have seen it | `runs`, and this plugin |
   | `inbox` | how many captures wait, and the last three | `inbox` |
   | `pipelines` | those that read a table with a newer version than their last good run read | `pipeline` |
   | `backup` | how old the last whole backup is, once that is over seven days | `backup` |
@@ -71,23 +71,24 @@ Plugin `toft-day` (import `toft_day`), module `day`.
 - **It makes nothing and leaves no run.** Today's log is made when you ask for it (`toft docs daily`).
   The day is this computer's, and one for all parts, also at midnight.
 - **Failures.** Those of the last three days always show, also one that was run again well since, which
-  says so (`ran_well`). When you were away for longer, they go back to the visit before that
-  (`back_to`), and stay until each of those older ones was seen: `toft day seen`, or "Seen" on the
-  page, which means the failures that stood there as you pressed it, and no other. Only opening or using the
-  console's Today counts as a look; a page left open does not, nor does `toft today`. A long list shows the
-  last 50, and 50 of those from the time away in any case. `to_look_at` is how many there are without those
-  that show and ran well since: Global and the line under Today's title both say that number. A run that you cancelled is no
-  failure, nor is what `day` itself refused (`OWN` in `catalog.py`): that was told where it was asked for.
+  says so (`ran_well`). When you were away for longer, they go back to the visit before that (`back_to`),
+  and stay until each of those older ones was seen: `toft day seen`, or "Seen" on the page, which means
+  the failures that stood there as you pressed it, and no other. Only opening or using the console's Today
+  counts as a look; a page left open does not, nor does `toft today`. A long list shows the last 50, and
+  50 of those from the time away in any case. `to_look_at` is how many there are without those that show
+  and ran well since: Global and the line under Today's title both say that number. A run that you
+  cancelled is no failure, nor is what `day` itself refused (`OWN` in `catalog.py`): that was told where
+  it was asked for.
 - **A tick in the plan** (`toft day tick`, or the box on the page) marks the task that the line links to
-  done, both or neither, and one undo takes both back. It closes a task only when the line links to
-  that one alone, it is still to do, and it is the level's own: a line that links to two is ticked by
-  itself. Of several tasks with one title, a daily one's for instance, the line is about the one that is to
-  do; when several are, it is ticked by itself and says how many are called so (`plan.py` has the rule).
-  When the task can't be closed and somebody wrote in the line meanwhile, the line stays ticked,
-  and the error says so. In a terminal, `toft today` gives each line's number and a key: with both, no other line is ticked than
-  the one that was listed, also when lines were written above it since. A number alone is the line that
-  has it now. What is printed says which line and which task it was; the history of runs keeps no word
-  of them. The page sends the line as it was and the task that it said, so a plan or a title that
+  done, both or neither, and one undo takes both back. It closes a task only when the line links to that
+  one alone, it is still to do, and it is the level's own: a line that links to two is ticked by itself.
+  Of several tasks with one title, a daily one's for instance, the line is about the one that is to do;
+  when several are, it is ticked by itself and says how many are called so (`plan.py` has the rule). When
+  the task can't be closed and somebody wrote in the line meanwhile, the line stays ticked, and the error
+  says so. In a terminal, `toft today` gives each line's number and a key: with both, no other line is
+  ticked than the one that was listed, also when lines were written above it since. A number alone is the
+  line that has it now. What is printed says which line and which task it was; the history of runs keeps
+  no word of them. The page sends the line as it was and the task that it said, so a plan or a title that
   changed meanwhile ticks nothing (`LINE_CHANGED`, `TASK_CHANGED`).
 - **The weekly review**, in a terminal as on the console's screen 5:
 
@@ -109,43 +110,47 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   | `written` | the documents that got a version or a draft in the week, with their number of versions; not one in which only a link followed a new title, nor the reviews; and the daily logs | in that week |
   | `failed` | the runs that failed in the week, and which of them ran well since | in that week |
 
-- **What is to decide** is a task with no day, or with one that has gone by, whatever its status: one that
-  waits for somebody has no day to ask again. A subtask goes with its task while that is open, unless its own
-  day has gone by. So is each capture that is not sorted; a task among them counts as a task. **Planned** is a
-  task with a day, today or later. A task of which a half is
-  lost, its title or all but that, counts too (`unlisted`): nobody knows that it is planned. A task that you
-  archived is put away, and not to decide.
-- **A week is finished only once nothing is left to decide** (`toft day week-finish`). That is asked as it
-  finishes, whatever a page still shows. When a part can't be read, or something was left out of it, such as a
-  task that artifacts lost, the week is not finished, with why: its review would lack that for good.
-  Any week up to this one can be finished, also before it is over: what is done after that is in `toft day week`
-  and not in the document. A week is finished once (`WEEK_FINISHED`), and of two windows at once, one does it.
-- **The review is a document**, `Weekly review 2026-W51`: your notes first, then what the week held, as text,
-  so it reads the same in a year. Notes that would take in what follows them, such as a code block with no end,
-  stand last. Without `--notes`, what is typed as notes in the console is taken; with them, other notes that are
-  typed there stay a draft, and it says so (`NOTES_STAY_A_DRAFT`).
-- **That it was finished is kept apart from its document.** A week whose review was moved to the trash, or
-  deleted for good, stays finished, and `toft day week` says what became of it. Undo, within the hour, moves the
-  document to the trash, opens the week and has the notes typed again; it does neither once somebody wrote in the
-  document, and when it fails the week is finished as before. Notes that it can't type again, as others are typed
-  by now, are in the document in the trash, and it says so (`NOTES_NOT_TYPED`).
-- **A finish that was killed halfway** has not finished the week, and may leave a document. Do it again: that
-  document goes to the trash, and the answer names it (`REVIEW_PUT_AWAY`). It goes only when run history says that a
-  finish which ended without success made it, and nothing but that changed it since; and never with notes that the
-  new review doesn't have (`REVIEW_STAYS`). Any other document with such a title is yours, and stays: the review
-  gets a number, `Weekly review 2026-W51 (2)`. What such a finish left is not among what was written.
-- **What the plugin keeps** (`catalogs/day.sqlite`, one for each level): when you last looked, which failures
-  you have seen, which weeks you finished and as which document, and for an hour which runs a tick made. It
-  goes with a backup, and after a restore the weeks that it knew are finished and can't be undone. Without it, failures show
-  again that you have seen and no week is finished; the reviews are among the documents all the same.
-- **Another part of the day** is one line in `PARTS` (`show.py`): its name, and a function that reads
-  what another module has by child dispatch (`Asked.read`, which leaves no run) and gives a report, with
-  lists of records for what a terminal prints as tables and a `hint` when there is none. It needs no
-  care for failures or for a missing plugin: `day.show` has that. `Asked.wide` asks for all that a page
-  needs of a line. On the page, all in `console/src/screens/today/`, it is: its shape
-  in `Parts` (`shapes.ts`), how often it is asked and its name in a sentence in `EVERY` and `WORDS` and a line in
-  `useDay` (`parts.ts`), and a card in `TodayPage.vue`, made of `PartCard.vue`, which says what is asked for,
-  not known or old. `today.test.ts` fails for a part that the server has and the page hasn't, once
-  `answers.json` is written again.
-  An operation of this plugin that a page asks for, and that tells there what it refuses, belongs in `OWN`.
+- **What is to decide** is a task with no day, or with one that has gone by, whatever its status: one
+  that waits for somebody has no day to ask again. A subtask goes with its task while that is open,
+  unless its own day has gone by. So is each capture that is not sorted; a task among them counts as a
+  task. **Planned** is a task with a day, today or later. A task of which a half is lost, its title or
+  all but that, counts too (`unlisted`): nobody knows that it is planned. A task that you archived is put
+  away, and not to decide.
+- **A week is finished only once nothing is left to decide** (`toft day week-finish`). That is asked as
+  it finishes, whatever a page still shows. When a part can't be read, or something was left out of it,
+  such as a task that artifacts lost, the week is not finished, with why: its review would lack that for
+  good. Any week up to this one can be finished, also before it is over: what is done after that is in
+  `toft day week` and not in the document. A week is finished once (`WEEK_FINISHED`), and of two windows
+  at once, one does it.
+- **The review is a document**, `Weekly review 2026-W51`: your notes first, then what the week held, as
+  text, so it reads the same in a year. Notes that would take in what follows them, such as a code block
+  with no end, stand last. Without `--notes`, what is typed as notes in the console is taken; with them,
+  other notes that are typed there stay a draft, and it says so (`NOTES_STAY_A_DRAFT`).
+- **That it was finished is kept apart from its document.** A week whose review was moved to the trash,
+  or deleted for good, stays finished, and `toft day week` says what became of it. Undo, within the hour,
+  moves the document to the trash, opens the week and has the notes typed again; it does neither once
+  somebody wrote in the document, and when it fails the week is finished as before. Notes that it can't
+  type again, as others are typed by now, are in the document in the trash, and it says so
+  (`NOTES_NOT_TYPED`).
+- **A finish that was killed halfway** has not finished the week, and may leave a document. Do it
+  again: that document goes to the trash, and the answer names it (`REVIEW_PUT_AWAY`). It goes only when
+  run history says that a finish which ended without success made it, and nothing but that changed it
+  since; and never with notes that the new review doesn't have (`REVIEW_STAYS`). Any other document with
+  such a title is yours, and stays: the review gets a number, `Weekly review 2026-W51 (2)`. What such a
+  finish left is not among what was written.
+- **What the plugin keeps** (`catalogs/day.sqlite`, one for each level): when you last looked, which
+  failures you have seen, which weeks you finished and as which document, and for an hour which runs a
+  tick made. It goes with a backup, and after a restore the weeks that it knew are finished and can't be
+  undone. Without it, failures show again that you have seen and no week is finished; the reviews are
+  among the documents all the same.
+- **Another part of the day** is one line in `PARTS` (`show.py`): its name, and a function that reads what
+  another module has by child dispatch (`Asked.read`, which leaves no run) and gives a report, with lists
+  of records for what a terminal prints as tables and a `hint` when there is none. It needs no care for
+  failures or for a missing plugin: `day.show` has that. `Asked.wide` asks for all that a page needs of a
+  line. On the page, all in `console/src/screens/today/`, it is: its shape in `Parts` (`shapes.ts`), how
+  often it is asked and its name in a sentence in `EVERY` and `WORDS` and a line in `useDay` (`parts.ts`),
+  and a card in `TodayPage.vue`, made of `PartCard.vue`, which says what is asked for, not known or old.
+  `today.test.ts` fails for a part that the server has and the page hasn't, once `answers.json` is written
+  again. An operation of this plugin that a page asks for, and that tells there what it refuses, belongs
+  in `OWN`.
 <!-- notes: end -->

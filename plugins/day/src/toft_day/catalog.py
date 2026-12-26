@@ -1,6 +1,6 @@
 """`DayCatalog`: when the owner last looked at the day, which failures they said they had seen, and
-which weeks they finished, `catalogs/day.sqlite`. Nothing else of the day or the week is here: it is
-all another module's.
+which weeks they finished, and for an hour which runs a tick was made of, `catalogs/day.sqlite`.
+Nothing else of the day or the week is here: it is all another module's.
 
 So a level that lost this catalog, or has an older one back from a backup, shows failures again that
 were seen, and never the other way round.

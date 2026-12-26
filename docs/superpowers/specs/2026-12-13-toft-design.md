@@ -9894,7 +9894,7 @@ starts that time again *(owner, ticket 56)*.
     it is asked for, and one that can't be read says why in its place; the other parts stand. "Nothing is
     due" is said only when that was the answer, and all of it: of a part of which something could not be
     read, such as Personal's tasks, the page and the terminal say that there may be more, and the command
-    ends with the code of a part that failed. What a part said before a failure stays, with the time it
+    ends with code 5. What a part said before a failure stays, with the time it
     was so, and is in no count. So does what is older than two of its polls, as on a page that comes back
     from the background, until the new answer is there; one that comes at once needs no such word. The
     line under the title names the tasks, failures or jobs that are not known, or not all. A list that is
@@ -9911,13 +9911,14 @@ starts that time again *(owner, ticket 56)*.
     is one to chase and never late, as somebody else has it; the line under the title counts both.
     The card of what waits is sorted by that day.
   - **A tick in the plan** marks the task that the line links to done, in one change with one Undo: both,
-    or neither. What the Undo needs is kept first: when it can't be, nothing is ticked. When the task can't be closed and somebody wrote in the line meanwhile, the line stays
-    ticked and that is told. It closes no other task than the one that the page showed: the page sends the
-    line as it was and the task's id, and a line or a link that changed meanwhile ticks nothing and says so. A line
-    that links to two tasks, or to one of Personal's, is ticked alone, and says so. One whose task's
-    state is not known can't be ticked here. A line that is ticked already is taken back by its Undo, or
-    in the log. Ticks that are pressed one after the other are made so: none is dropped, and a row says
-    that it is on its way. After one, the next line has the focus, as the next task has it.
+    or neither. What the Undo needs is kept first: when it can't be, nothing is ticked. When the task
+    can't be closed and somebody wrote in the line meanwhile, the line stays ticked and that is told. It
+    closes no other task than the one that the page showed: the page sends the line as it was and the
+    task's id, and a line or a link that changed meanwhile ticks nothing and says so. A line that links to
+    two tasks, or to one of Personal's, is ticked alone, and says so. One whose task's state is not known
+    can't be ticked here. A line that is ticked already is taken back by its Undo, or in the log. Ticks
+    that are pressed one after the other are made so: none is dropped, and a row says that it is on its
+    way. After one, the next line has the focus, as the next task has it.
   - **A title that several tasks have** *(decision, 2026-12-26)*. Everywhere else a link leads to the one
     made first. A line of the plan is about what is to do, on Today and in `toft today`: the one that is
     open; when several are, the line is ticked alone and says how many are called so; when none is, the

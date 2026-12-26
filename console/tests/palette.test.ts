@@ -346,7 +346,8 @@ it('in Global, opens a level’s page there also when it was asked for beside', 
 
 // Written on the box as it was before it looked into SQL, tasks and columns, began things and listed what
 // the page can do: who types a name and presses Enter gets what they always got. What is begun in plain words
-// (“new document”, “back up”) opened an operation's page until then, and is in `begins.test.ts`.
+// (“new document”, “back up”) opened an operation's page until then, and is in `begins.test.ts`. Today is a
+// page since, the first one of a level: “today” and the name of a level open it.
 describe('Enter opens what it did', () => {
   const CALLED = ['orders', 'order notes', 'customer ledger', 'personal:diary', 'new prices', 'today']
   const called = ({ query }: Asked) => ({ artifacts: CALLED.filter((name) => name.includes(String(query.text))).map((name) => hit(name, { id: name.startsWith('personal:') ? `personal:${name}` : name })), more: false })

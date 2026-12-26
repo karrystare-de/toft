@@ -170,27 +170,29 @@ address for good, stop the console and delete `console.json`.
   what runs and what failed, and beside them the Inbox, the pipelines to run again and the last backup.
   `toft today` prints the same.
   - *A part that is not known says so* in its own place, and the line under the title names the tasks,
-    failures or jobs that are not known. "Nothing" is said only when that was the answer. What stood there before stays, with the time it was so.
-    A part of which only some could be read says that there may be more. One that comes back from the
-    background, or whose answers stopped coming, says **As it was at** until the new answer is there.
+    failures or jobs that are not known. "Nothing" is said only when that was the answer. What stood there
+    before stays, with the time it was so. A part of which only some could be read says that there may be
+    more. One that comes back from the background, or whose answers stopped coming, says **As it was at**
+    until the new answer is there.
   - `Alt`+`F` goes to the first task. On one, `Space` marks it done, `Alt`+`O` moves it to tomorrow and
     `Enter` opens it. **Chase** in front of a task: it waits for somebody, and the day to ask them has
     come. It is counted as one to chase and never as late, here and in Tasks. Each change has an **Undo**.
   - *A task about a pipeline or a preset* shows how that ran last; `Alt`+`R` opens the form to run it.
-    Once that run ended well, its notice asks whether the task is done, if it is still to do: `Alt`+`D` says yes.
-  - *A tick in the plan* marks the task that the line links to done as well, and one Undo takes both
-    back. The focus goes on to the next line. Ticks are made one after the other, in the order they were
-    pressed; until then a row says that it is being ticked. A line that links to two tasks is ticked by itself, and says so. So is one with a title that two
-    open tasks have: their marks lead to each. One whose task's state is not known can't be ticked until
-    it is.
+    Once that run ended well, its notice asks whether the task is done, if it is still to do: `Alt`+`D`
+    says yes.
+  - *A tick in the plan* marks the task that the line links to done as well, and one Undo takes both back.
+    The focus goes on to the next line. Ticks are made one after the other, in the order they were
+    pressed; until then a row says that it is being ticked. A line that links to two tasks is ticked by
+    itself, and says so. So is one with a title that two open tasks have: their marks lead to each. One
+    whose task's state is not known can't be ticked until it is.
   - `Alt`+`N` adds a line to the log, with its time. When there is no log yet, it starts today's and opens
     it. The log is edited on its own page.
   - *A running job* shows the end of its log as it is written; `Alt`+`C` cancels it, after a question.
   - *Failures* are those of the last three days. When you were away for longer, they go back to your last
     visit, until you press **Seen**: that is for the older ones that stand there, and no other.
     `Alt`+`R` runs one again, and **Note in log** begins a line about it.
-  - *What it shows may be a little old:* a task 30 seconds, the pipelines 5 minutes, the backup 10. A part that could not be
-    read, or not all of it, is asked for again after 15 seconds. What
+  - *What it shows may be a little old:* a task 30 seconds, the pipelines 5 minutes, the backup 10. A part
+    that could not be read, or not all of it, is asked for again after 15 seconds. What
     you change yourself shows at once. Global shows how many of each every level has.
 - **Quick capture** (screen 3): `Ctrl`+`Shift`+`Space`, on any page and also over a form or from a text,
   or **Capture** in the header. Type the thought and press `Ctrl`+`Enter`: nothing else is asked. It
@@ -1318,7 +1320,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/search/closest` | `artifacts.names`: up to two that are called nearly so |
 | `GET …/artifacts`, `…/artifacts/counts` | `artifacts.find`, `artifacts.counts` |
 | `GET …/artifacts/words` | `artifacts.types`, and the stages and link types there are |
-| `GET …/today/PART` | `day.show` of one part: `tasks`, `log`, `running`, `failures`, `inbox`, `pipelines` or `backup`. The last two are answered beside the level's session, as they read every pipeline or backup. No run |
+| `GET …/today/PART` | `day.show` of one part: `tasks`, `log`, `running`, `failures`, `inbox`, `pipelines` or `backup`. Each is answered beside the level's session, so that one which waits holds up no other. No run |
 | `GET …/today/counts` | How many of each, for Global; null for what is not known. No run |
 | `POST …/today/visit` | `day.visit`: when the failures that the reader saw were read (`at`). No run |
 | `POST …/today/tick`, `…/today/seen` | `day.tick`, with the `line`, its `day`, its `key` and the task that it `closes`; `day.seen`, with the `runs` that stood there |
