@@ -22,7 +22,7 @@ const over = (id: string, status: Status, closed_at: string, more: Partial<Task>
 const SOME = [
   task('late', { due: '2026-12-18', priority: 'high' }), task('today', { due: TODAY, repeats: 'every Tue' }), task('soon', { due: '2026-12-24' }),
   task('sub', { due: '2026-12-21', part_of: 'Task none', parent_id: 'none' }), task('none', { subtasks: 2, subtasks_done: 1, priority: 'low' }),
-  task('doing', { status: 'in_progress', due: '2027-01-04' }), task('waits', { status: 'waiting', due: '2026-12-01', waiting_for: 'the DBA team' }),
+  task('doing', { status: 'in_progress', due: '2027-01-04' }), task('waits', { status: 'waiting', due: '2026-12-30', waiting_for: 'the DBA team' }),
   mine('gift', { due: '2026-12-21' }), over('ended', 'done', '2026-12-21'),
 ]
 const EACH = ['open', 'in_progress', 'waiting', 'done', 'dropped'] as const
@@ -135,6 +135,16 @@ describe('the start of the page', () => {
     expect(next.textContent).toContain('repeats every Tue')
     expect(page.the('section[aria-label="Waiting on others"]', '').textContent).toContain('Task waitsfor the DBA team')
   })
+  it('has a task that waits only once its day has come, and what waits by its day', async () => {
+    const waiting = (id: string, due: string | null, whom: string | null) => task(id, { status: 'waiting', due, waiting_for: whom })
+    const page = await show([waiting('no day', null, 'Bo'), waiting('later', '2026-12-30', 'Ana'), waiting('soon', '2026-12-23', 'Cy'), waiting('now', TODAY, null), waiting('past', '2026-12-20', 'the <b>DBA</b> team'), task('mine', { due: TODAY })])
+    const next = page.the('section[aria-label=Next]', '')
+    expect([...next.querySelectorAll('.next a')].map((e) => e.textContent)).toEqual(['Chase: the <b>DBA</b> team', 'Chase it', 'Task mine'])
+    expect(next.querySelector('.next')?.textContent).toContain('Task past')
+    expect(next.textContent).toContain('1 due today, 2 to chase')
+    expect(page.all('section[aria-label="Waiting on others"] .next').map((e) => e.textContent)).toEqual([
+      'Task pastfor the <b>DBA</b> team2 days late', 'Task nowIt does not say for whom yet.today', 'Task soonfor Cytomorrow', 'Task laterfor AnaWed 30 Dec', 'Task no dayfor Bo'])
+  })
   it('marks one done, says so, and gives the focus to the one that took its place', async () => {
     const page = await show()
     const box = page.the('input[type=checkbox]', 'Mark done: Task late')
@@ -192,7 +202,7 @@ describe('the start of the page', () => {
     expect(next.querySelectorAll('.next')).toHaveLength(12)
   })
   it('moves all that is late to one day at a press, but not what waits or what can’t be changed here', async () => {
-    const page = await show([...SOME, task('sick', { due: '2026-12-02', edit: 4 })], { [`POST ${TASKS}/due`]: dueTo('2026-12-23', ['late', 'sub', 'sick']) })
+    const page = await show([...SOME, task('sick', { due: '2026-12-02', edit: 4 }), task('waited', { status: 'waiting', due: '2026-12-01' })], { [`POST ${TASKS}/due`]: dueTo('2026-12-23', ['late', 'sub', 'sick']) })
     const row = page.the('.all-late', '')
     expect(row.textContent).toContain('All late but Personal’s to')
     // no press takes the day from all that is late: nobody would look at them again
@@ -278,7 +288,7 @@ describe('Next, with the keys', () => {
     for (const key of ['ArrowDown', 'ArrowDown']) await page.press(key)
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Find a task')
     await page.press('ArrowDown')
-    expect([inList(), row()]).toEqual(['tasks', 'waits'])
+    expect([inList(), row()]).toEqual(['tasks', 'late'])
   })
   it('is one of the lists that a screen on goes through, and Home and End stay in', async () => {
     const page = await show(SOME, {}, '?show=list')
@@ -481,7 +491,7 @@ describe('the board', () => {
     await page.press('ArrowRight')
     await page.press('ArrowRight')
     expect(page.the('.moving', '').textContent).toContain('from Open to Waiting.')
-    expect(inColumn(page, 'Waiting')).toEqual(['waits', 'today'])
+    expect(inColumn(page, 'Waiting')).toEqual(['today', 'waits'])
     expect(card(page, 'today').getAttribute('aria-label')).toBe('Task today, waiting, due today, picked up')
     expect(at()).toBe('today')
     expect(did(page)).toEqual([])
@@ -757,9 +767,9 @@ describe('the filters', () => {
     expect(page.all('.task-card').map((e) => e.dataset.row)).toEqual(['late'])
     await page.press('Alt+X')
     await page.click(page.the('.choice', 'Late').querySelector('input') as HTMLElement)
-    expect(page.all('.task-card').map((e) => e.dataset.row)).toEqual(['late', 'sub', 'personal:gift', 'waits']) // a subtask too
+    expect(page.all('.task-card').map((e) => e.dataset.row)).toEqual(['late', 'sub', 'personal:gift']) // a subtask too
     await page.press('Alt+B')
-    expect(rows(page)).toEqual(['waits', 'late', 'sub', 'personal:gift'])
+    expect(rows(page)).toEqual(['late', 'sub', 'personal:gift'])
     expect(window.location.search).toBe('?due=late&show=list')
     await page.press('Alt+X')
     expect(window.location.search).toBe('?show=list')
@@ -774,7 +784,7 @@ describe('the filters', () => {
   })
   it('say how many each leaves', async () => {
     const page = await show()
-    expect(page.all('.choices .choice').map((e) => (e.textContent ?? '').trim())).toEqual(['All7', 'Late4', 'Today1', 'This week2', 'No date1'])
+    expect(page.all('.choices .choice').map((e) => (e.textContent ?? '').trim())).toEqual(['All7', 'Late3', 'Today1', 'This week2', 'No date1'])
   })
   it('that leave none say so', async () => {
     const page = await show([task('a')], {}, '?due=late')
@@ -822,7 +832,7 @@ describe('the list', () => {
   const list = (tasks = SOME, more: Answers = {}) => show(tasks, more, '?show=list')
   it('has a row for each, what is to do first', async () => {
     const page = await list()
-    expect(rows(page)).toEqual(['waits', 'late', 'personal:gift', 'today', 'soon', 'doing', 'none', 'ended'])
+    expect(rows(page)).toEqual(['late', 'personal:gift', 'today', 'soon', 'waits', 'doing', 'none', 'ended'])
     const cells = [...page.the('table.tasks tbody tr[data-row=today]', '').querySelectorAll('td')].map((e) => e.textContent?.trim())
     expect(cells).toEqual(['', 'Task today', 'open', 'today', 'normal', 'every Tue'])
     expect(page.text).toContain('8 tasks shown.')

@@ -248,7 +248,7 @@ describe('Ctrl+K', () => {
     const { page, picks } = await look(address, 'dune')
     expect(picks).toEqual(['Go to dunearchived · Alt+5'])
     await page.click(page.the('.palette [role=option]', 'Go to dune'))
-    expect(at()).toBe('/l/dune/runs')
+    expect(at()).toBe('/l/dune/today')
     close()
     expect((await look(address, 'juno')).picks).toEqual(['Go to junolevel'])
     close()

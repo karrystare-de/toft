@@ -1,0 +1,580 @@
+// Today (screen 1), with the server's own answers: what the day holds, a part at a time. What must never
+// be: that it looks clear when it isn't, or that a tick, or "Seen", is of something else than was meant.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Failed, Going } from '../src/screens/today/shapes'
+import { type DayTold, DAYS, madeOf, REAL } from './answers'
+import { type Answers, type Asked, callOf, close, later, level, open, refused, settled, type ShownPage, START, undoneBy } from './page'
+
+const AT = '/api/levels/acme'
+const { whole: WHOLE, empty: EMPTY } = DAYS
+const copy = <T>(one: T): T => structuredClone(one)
+/** The one at that place, which there must be. */
+function nth<T>(all: readonly T[] | null | undefined, at = 0): T {
+  const one = all?.at(at)
+  if (one === undefined) throw new Error(`there is no ${at}`)
+  return one
+}
+let day: DayTold
+beforeEach(() => { day = copy(WHOLE) })
+afterEach(close)
+
+type Part = keyof DayTold
+/** A server of that day: what is done on the page is so the next time it is asked. */
+function served(more: Answers = {}): Answers {
+  const close_ = (ids: string[]) => {
+    const { tasks, log } = day
+    const were = tasks.tasks.due
+    tasks.tasks = { ...tasks.tasks, due: were.filter(({ id }) => !ids.includes(id)), total: tasks.tasks.total - were.filter(({ id }) => ids.includes(id)).length }
+    for (const line of log.log.plan) line.tasks = (line.tasks ?? []).map((task) => (ids.includes(task.id) ? { ...task, status: 'done' as const } : task))
+  }
+  return {
+    ...Object.fromEntries((Object.keys(day) as Part[]).map((part) => [`${AT}/today/${part}`, () => day[part]])),
+    [`POST ${AT}/today/visit`]: {},
+    [`POST ${AT}/today/tick`]: ({ body }: Asked) => {
+      const { line, key, closes } = body as { line: number; key: string; closes: string | null }
+      const its = day.log.log.plan.find((one) => one.line === line && one.key === key)
+      if (!its) return refused(409, 'LINE_CHANGED', REAL.today.changed.error.message, REAL.today.changed.error.hint ?? '')
+      const before = copy(day)
+      its.ticked = true
+      if (closes) close_([closes])
+      its.closes = null
+      return { ...REAL.today.ticked, line, task: closes, ...undoneBy(() => { day = before; return {} }) }
+    },
+    [`POST ${AT}/tasks/status`]: ({ body }: Asked) => {
+      const { tasks: ids } = body as { tasks: string[] }
+      const before = copy(day)
+      const its = day.tasks.tasks.due.filter(({ id }) => ids.includes(id))
+      close_(ids)
+      return {
+        status: 'done', changed: its.length, unchanged: 0, left: 0, made: 0,
+        tasks: its.map(({ id, title, status }) => ({ id, title, was: status, status: 'done', next_id: null, next_due: null, subtasks_open: 0, changes: true, why: null })),
+        ...undoneBy(() => { day = before; return {} }),
+      }
+    },
+    [`POST ${AT}/today/line`]: ({ body }: Asked) => {
+      day.log.log.entries.push({ line: 99, at: '15:00', says: [{ text: (body as { text: string }).text, to: null }], more: false })
+      return { ...REAL.today.line, ...undoneBy() }
+    },
+    [`POST ${AT}/today/seen`]: ({ body }: Asked) => {
+      const { runs } = body as { runs: string[] }
+      const now = day.failures.failures
+      day.failures.failures = { ...now, runs: now.runs.filter(({ run_id }) => !runs.includes(run_id)), total: now.total - runs.length, older: 0 }
+      return { ...REAL.today.seen, seen: runs.length, ...undoneBy() }
+    },
+    ...more,
+  }
+}
+const show = async (more?: Answers, at = '/l/acme/today'): Promise<ShownPage> => {
+  const page = await open(at, served(more))
+  await vi.dynamicImportSettled()
+  await settled()
+  return page
+}
+const card = (page: ShownPage, title: string) => page.the('section.day-card', title)
+const said = (page: ShownPage, title: string) => (card(page, title).textContent ?? '').replace(/\s+/g, ' ')
+const boxOf = (page: ShownPage, name: string) => page.the('input[type=checkbox]', name)
+const posted = (page: ShownPage, what: string) => page.of(what, 'POST').map(({ body }) => body)
+const rows = (page: ShownPage, title: string) => [...card(page, title).querySelectorAll('.day-row')].map((one) => (one.textContent ?? '').replace(/\s+/g, ' ').trim())
+const headline = (page: ShownPage) => page.all('main .page .muted')[0]?.textContent
+const TASKS = 'Tasks due or carried over'
+const LOG = 'Today’s daily log'
+const gone = () => refused(503, 'LEVEL_UNREADABLE', 'its catalog can’t be read', 'Try again.')
+
+describe('what the day holds', () => {
+  it('shows with every part of it, and is no change and no more than one visit', async () => {
+    const page = await show()
+    expect(page.all('h1')[0]?.textContent).toBe('Today')
+    expect(headline(page)).toBe('Tuesday 22 December 2026 · week 52 · 1 task late · 2 failures to look at · 1 job running')
+    expect(rows(page, TASKS)).toHaveLength(4)
+    expect(said(page, TASKS)).toContain('1 late, 3 due today')
+    expect(rows(page, TASKS)[0]).toContain('Load the <b>ledger</b>')
+    expect(said(page, 'Running jobs')).toContain('echo.register')
+    expect(said(page, 'Recent failures')).toContain("no scope 'nowhere'")
+    expect(said(page, 'Inbox')).toContain('2 captures wait to be sorted.')
+    expect(said(page, 'Pipelines to run again')).toContain('No table is known to be newer')
+    expect(said(page, 'Last backup')).toContain('depot has no backup')
+    expect(page.asked.filter(({ method }) => method === 'POST').map(({ path }) => path.split('/').at(-1))).toEqual(['visit'])
+    expect(document.title).toBe('Today · acme · toft')
+  })
+  it('says what to do next where there is nothing, and only when that was the answer', async () => {
+    day = copy(EMPTY)
+    const page = await show()
+    expect(headline(page)).toBe('Tuesday 22 December 2026 · week 52 · nothing late, failed or running')
+    expect(said(page, TASKS)).toContain('Nothing is late or due today. Give a task a day in Tasks')
+    expect(said(page, LOG)).toContain('No log for today yet. It starts from the daily log template.')
+    expect(said(page, 'Running jobs')).toContain('Nothing is running.')
+    expect(said(page, 'Recent failures')).toContain('Nothing failed in the last 3 days.')
+    expect(said(page, 'Inbox')).toContain('Nothing waits to be sorted. Capture a thought')
+  })
+  it('draws what a person wrote as text', async () => {
+    const page = await show()
+    expect(page.all('main b, main i')).toEqual([])
+    expect(page.text).toContain('Chase: the <i>DBA</i> team')
+  })
+})
+
+describe('a part that has no answer', () => {
+  it('is asked for, and is not empty', async () => {
+    const page = await show({ [`${AT}/today/tasks`]: () => new Promise(() => undefined) })
+    expect(said(page, TASKS)).toContain('Asking for the tasks…')
+    expect(said(page, TASKS)).not.toContain('Nothing')
+    expect(headline(page)).toContain('asking…')
+    expect(rows(page, 'Recent failures').length).toBe(3) // it holds up no other
+  })
+  it('says why it can’t be read in its own place, once for one reason', async () => {
+    const page = await show({ [`${AT}/today/tasks`]: gone, [`${AT}/today/failures`]: gone })
+    expect(card(page, TASKS).querySelectorAll('.error')).toHaveLength(1)
+    expect(said(page, TASKS)).not.toContain('Nothing')
+    expect(said(page, 'Recent failures')).toContain('Not known, for the same reason as the tasks.')
+    expect(headline(page)).toContain('not known now: the tasks, the failures')
+    expect(headline(page)).not.toContain('nothing late')
+    expect(rows(page, 'Running jobs')).toHaveLength(1)
+  })
+  it('keeps what it said before, with when that was so', async () => {
+    const page = await show()
+    page.answers[`${AT}/today/tasks`] = gone
+    await later(30_000)
+    expect(rows(page, TASKS)).toHaveLength(4)
+    expect(said(page, TASKS)).toContain('As it was at')
+    expect(card(page, TASKS).querySelectorAll('.error')).toHaveLength(1)
+  })
+  it('is not known in the headline either, whatever it said before', async () => {
+    day = copy(EMPTY)
+    const page = await show()
+    expect(headline(page)).toContain('nothing late, failed or running')
+    page.answers[`${AT}/today/tasks`] = gone
+    await later(30_000)
+    expect(headline(page)).toContain('not known now: the tasks')
+    expect(headline(page)).not.toContain('nothing')
+  })
+  it('says how many more there are than it shows', async () => {
+    const one = nth(day.tasks.tasks.due)
+    day.tasks.tasks = { due: Array.from({ length: 12 }, (_, at) => ({ ...one, id: `T${at}` })), total: 40, late: 40 }
+    day.log.log = { ...day.log.log, plan_after: 3, unticked_elsewhere: 2, log_before: 5 }
+    day.running.running = { ...day.running.running, total: 9 }
+    day.failures.failures = { ...day.failures.failures, total: 70 }
+    day.pipelines.pipelines = { behind: [], total: 9, not_known: 4 }
+    const page = await show()
+    expect(rows(page, TASKS)).toHaveLength(8)
+    expect(said(page, TASKS)).toContain('Show 4 more')
+    expect(said(page, TASKS)).toContain('And 28 more in Tasks.')
+    expect(said(page, LOG)).toContain('And 3 more lines of the plan, and 2 unticked lines elsewhere in it.')
+    expect(said(page, LOG)).toContain('5 earlier lines')
+    expect(said(page, 'Running jobs')).toContain('And 8 more.')
+    expect(said(page, 'Recent failures')).toContain('And 67 more among the runs.')
+    expect(headline(page)).toContain('40 tasks late · 69 failures to look at · 9 jobs running')
+    expect(said(page, 'Pipelines to run again')).toContain('Of 4 pipelines nobody can say.')
+  })
+  it('of a toft without it says so, and is no failure', async () => {
+    const page = await show({ [`${AT}/today/inbox`]: { day: '2026-12-22', week: 52, at: WHOLE.inbox.at, not_here: ['inbox'], warnings: [] } })
+    expect(said(page, 'Inbox')).toContain('This toft has nothing that knows of it.')
+  })
+})
+
+describe('the day', () => {
+  it('is one for all parts: once one is of the next day, the others are asked again', async () => {
+    const page = await show()
+    const before = page.of('/today/tasks').length
+    for (const part of Object.keys(day) as Part[]) Object.assign(day[part], { day: '2026-12-23', at: '2026-12-22T17:00:03.000+00:00' })
+    await later(10_000) // the running jobs answer first
+    expect(page.of('/today/tasks').length).toBe(before + 1)
+    expect(headline(page)).toContain('Wednesday 23 December 2026')
+    expect(page.of('/today/backup').length).toBe(2)
+  })
+  it('is there again with the page, with what it said before, also when that was yesterday', async () => {
+    const page = await show()
+    await page.click(page.the('nav a', 'Artifacts'))
+    let answer: () => void = () => undefined
+    page.answers[`${AT}/today/tasks`] = () => new Promise((done) => { answer = () => done({ ...day.tasks, day: '2026-12-23', at: '2026-12-23T00:10:00.000+00:00' }) })
+    await page.press('Alt+ArrowLeft')
+    expect(page.all('h1')[0]?.textContent).toBe('Today')
+    expect(rows(page, TASKS)).toHaveLength(4)
+    expect(headline(page)).toContain('Tuesday 22 December 2026')
+    const before = page.of('/today/log').length
+    answer()
+    await settled()
+    expect(headline(page)).toContain('Wednesday 23 December 2026')
+    expect(page.of('/today/log').length).toBe(before + 1)
+  })
+  it('is not asked for while nobody looks, and is once somebody does', async () => {
+    const page = await show()
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    await later(1000)
+    const before = page.asked.length
+    await later(60_000)
+    // one that was on its way may still have come
+    expect(page.asked.slice(before).filter(({ path }) => path.includes('/today/')).length).toBeLessThanOrEqual(1)
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await settled()
+    expect(page.asked.slice(before).filter(({ path }) => path.endsWith('/today/tasks'))).toHaveLength(1)
+  })
+  it('of an archived tenant shows all the same, and changes nothing', async () => {
+    const archived = { ...START, levels: [nth(START.levels), level('acme', 2, 'blue', { status: 'archived', archived_at: '2026-12-01T00:00:00+00:00' })] }
+    const page = await show({ '/api/start': archived })
+    expect(rows(page, TASKS)).toHaveLength(4)
+    expect(page.all('main input[type=checkbox]:not(:disabled)')).toEqual([])
+    expect(page.all('main input[type=text]')).toEqual([])
+    await page.click(nth(page.all('main button').filter((one) => one.textContent?.includes('Tomorrow'))))
+    expect(page.asked.filter(({ method, path }) => method === 'POST' && !path.endsWith('/visit'))).toEqual([])
+  })
+})
+
+describe('a tick', () => {
+  const FIGURES = 'Send the figures'
+  it('marks the task done, with an Undo, and the task leaves the list only once its notice is there', async () => {
+    const page = await show()
+    let answer: (value: object) => void = () => undefined
+    const real = page.answers[`POST ${AT}/tasks/status`] as (asked: Asked) => object
+    page.answers[`POST ${AT}/tasks/status`] = (asked: Asked) => new Promise((done) => { answer = () => done(real(asked)) })
+    await page.click(boxOf(page, `Mark done: ${FIGURES}`))
+    expect(posted(page, '/tasks/status')).toEqual([{ status: 'done', tasks: ['01K00000000000000000000323'] }])
+    expect(rows(page, TASKS)).toHaveLength(4)
+    answer({})
+    await settled()
+    expect(page.text).toContain(`“${FIGURES}” is done (work.set_status).`)
+    expect(rows(page, TASKS)).toHaveLength(3)
+    await page.press('Ctrl+Z')
+    expect(rows(page, TASKS)).toHaveLength(4)
+  })
+  it('of a line that links to one task marks both, with one Undo', async () => {
+    const page = await show()
+    await page.click(boxOf(page, 'Tick it, and mark its task done: Load the <b>ledger</b>'))
+    const { line, key, closes } = nth(WHOLE.log.log.plan)
+    expect(posted(page, '/today/tick')).toEqual([{ line, day: '2026-12-22', key, closes }])
+    expect(posted(page, '/tasks/status')).toEqual([])
+    expect(page.text).toContain('“Load the <b>ledger</b>” is done, and ticked in the plan (day.tick).')
+    expect(rows(page, TASKS)).toHaveLength(3)
+    await page.press('Ctrl+Z')
+    expect(rows(page, TASKS)).toHaveLength(4)
+    expect((boxOf(page, 'Load the <b>ledger</b> before ten') as HTMLInputElement).checked).toBe(false)
+  })
+  it('of a task ticks the line that says nothing but that task, and no other line', async () => {
+    const page = await show()
+    await page.click(boxOf(page, 'Mark done: Load the <b>ledger</b>')) // its line says more: “before ten”
+    expect(posted(page, '/today/tick')).toEqual([])
+    expect(posted(page, '/tasks/status')).toHaveLength(1)
+    close()
+    day = copy(WHOLE)
+    const line = nth(day.log.log.plan)
+    line.says = line.says.slice(0, 1)
+    const again = await show()
+    await again.click(boxOf(again, 'Mark done: Load the <b>ledger</b>'))
+    expect(posted(again, '/today/tick')).toHaveLength(1)
+    expect(posted(again, '/tasks/status')).toEqual([])
+  })
+  it('of a line that links to two tasks, or whose tasks are not known, is for the line alone, and says so', async () => {
+    nth(day.log.log.plan, 3).tasks = null
+    const page = await show()
+    const [, two, coffee, unknown] = rows(page, LOG)
+    expect(two).toContain('It links to 2 tasks: the tick is for the line alone.')
+    expect(coffee).not.toContain('alone')
+    expect(unknown).toContain('What its tasks are at is not known now')
+    await page.click(boxOf(page, 'Tick it: Send the figures, then Later'))
+    expect(posted(page, '/today/tick')).toEqual([expect.objectContaining({ closes: null })])
+    expect(rows(page, TASKS)).toHaveLength(4)
+    expect(page.text).toContain('Ticked “Send the figures, then Later” in the plan (day.tick).')
+  })
+  it('of a line that was changed meanwhile ticks nothing, and shows the plan as it is', async () => {
+    const page = await show()
+    Object.assign(nth(day.log.log.plan), { key: 'another', says: [{ text: 'Load it tomorrow', to: null }], tasks: [], closes: null })
+    await page.click(boxOf(page, 'Tick it, and mark its task done: Load the <b>ledger</b>'))
+    expect(page.text).toContain('the line was changed since it was listed, or is gone, so nothing was ticked')
+    expect(rows(page, LOG)[0]).toContain('Load it tomorrow')
+    expect(rows(page, TASKS)).toHaveLength(4)
+  })
+  it('twice in a row is one: the next row takes none that was not meant', async () => {
+    const page = await show()
+    boxOf(page, `Mark done: ${FIGURES}`).focus()
+    const second = () => (document.activeElement as HTMLElement).click()
+    second()
+    second()
+    await settled()
+    await later(300)
+    second()
+    await settled()
+    expect(posted(page, '/tasks/status')).toHaveLength(1)
+  })
+  it('moves a task to tomorrow by the key of its row', async () => {
+    const page = await show({ [`POST ${AT}/tasks/01K00000000000000000000323/update`]: { title: FIGURES, due: '2026-12-23', repeats: null, ...undoneBy() } })
+    nth(page.all('[data-rows=due] a').filter((one) => one.textContent === FIGURES)).focus()
+    await page.press('Alt+O')
+    expect(posted(page, '/update')).toEqual([{ due: '2026-12-23' }])
+    expect(page.text).toContain(`“${FIGURES}” is due tomorrow (work.update).`)
+  })
+})
+
+describe('today’s log', () => {
+  it('shows its plan with what the tasks are at, and what was written', async () => {
+    const page = await show()
+    expect(rows(page, LOG)[0]).toContain('Load the <b>ledger</b> before ten open due Sun 20 Dec')
+    expect(said(page, LOG)).toContain('Restarted the slot')
+    expect(page.all('.is-plan.ticked').map((one) => one.textContent?.trim())).toEqual(['Coffee'])
+    expect(page.all('.is-plan.deep-1')).toHaveLength(1)
+  })
+  it('is made when it is opened from here, and offers what the last one left on its own page', async () => {
+    day.log = copy(EMPTY.log)
+    day.log.log.offer = { day: '2026-12-21', lines: 3 }
+    let made = false
+    const page = await show({
+      [`POST ${AT}/daily/start`]: () => { made = true; return { ...REAL.daily.started, ...undoneBy() } },
+      [`${AT}/daily/today`]: () => (made ? REAL.daily.offered : REAL.daily.before),
+    })
+    expect(said(page, LOG)).toContain('and offers the 3 unticked lines of your last log, Mon 21 Dec.')
+    await page.press('Alt+N')
+    expect(posted(page, '/daily/start')).toEqual([{}])
+    expect(location.pathname).toBe('/l/acme/daily')
+    expect(page.text).toContain('Started today’s log from the daily log template (docs.daily).')
+    expect(page.text).toContain('3 unticked lines in your last log, Fri 11 Dec')
+  })
+  it('takes a line, says so, and has one that was refused again', async () => {
+    const page = await show()
+    await page.press('Alt+N')
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('A line for the log')
+    await page.fill('A line for the log', 'Called the <b>DBA</b>')
+    await page.press('Enter')
+    expect(posted(page, '/today/line')).toEqual([{ text: 'Called the <b>DBA</b>' }])
+    expect(said(page, LOG)).toContain('Called the <b>DBA</b>')
+    page.answers[`POST ${AT}/today/line`] = refused(409, 'LEVEL_BUSY', 'it is busy', 'Try again.')
+    await page.fill('A line for the log', 'Second')
+    await page.press('Enter')
+    expect((page.all('.day-add input')[0] as HTMLInputElement).value).toBe('Second')
+  })
+  it('in the trash leads to its page', async () => {
+    day.log.log = { ...day.log.log, status: 'trashed' }
+    const page = await show()
+    expect(said(page, LOG)).toContain('Today’s log is in the trash.')
+    expect(rows(page, LOG)).toEqual([])
+  })
+})
+
+describe('what runs', () => {
+  const RUN = nth(WHOLE.running.running.runs)
+  it('shows its live log, and asks before it is cancelled', async () => {
+    const log = { log: 'reading orders\nreading lines\n', start: 0, end: 30, size: 30, live: true }
+    const page = await show({
+      [`${AT}/runs/${RUN.run_id}/log`]: ({ query }: Asked) => (query.after ? { ...log, log: 'done\n', start: 30, end: 35, size: 35 } : log),
+      [`POST ${AT}/runs/${RUN.run_id}/cancel`]: () => { day.running.running = { runs: [], total: 0 }; return { operation: 'echo.register', status: 'cancelled', ...undoneBy(undefined, { undoable: false }) } },
+    })
+    expect(said(page, 'Running jobs')).toContain('reading orders')
+    await later(2000)
+    expect(page.all('.day-tail')[0]?.textContent).toBe('reading orders\nreading lines\ndone')
+    nth(page.all('[data-rows=running] a')).focus()
+    await page.press('Alt+C')
+    expect(posted(page, '/cancel')).toEqual([])
+    await later(500)
+    await page.press('Enter')
+    expect(posted(page, '/cancel')).toHaveLength(1)
+    expect(page.text).toContain('Cancelled echo.register.')
+    expect(said(page, 'Running jobs')).toContain('Nothing is running.')
+  })
+  it('that ended has the failures asked for at once', async () => {
+    const page = await show()
+    const before = page.of('/today/failures').length
+    day.running.running = { runs: [], total: 0 }
+    await later(5000)
+    expect(page.of('/today/failures').length).toBe(before + 1)
+  })
+  it('says how far it is, and how long it takes', async () => {
+    const run: Going = { ...RUN, progress: { steps: [{}, {}] }, usually_takes: '8m02s' }
+    day.running.running = { runs: [run], total: 1 }
+    expect(said(await show(), 'Running jobs')).toContain('2 steps done. It usually takes 8m02s.')
+  })
+})
+
+describe('what failed', () => {
+  const RUNS = WHOLE.failures.failures.runs
+  /** With the moments that the answers settle: the last of them ended before the last three days. */
+  function dated(): Failed[] {
+    const [last, again, missed] = [nth(RUNS), nth(RUNS, 1), nth(RUNS, 2)]
+    return [{ ...last, ended_at: '2026-12-22T14:00:07.000+00:00' }, again, { ...missed, ended_at: '2026-12-16T12:00:00.000+00:00' }]
+  }
+  beforeEach(() => {
+    day.failures.failures = { runs: dated(), total: 3, since: '2026-12-19T15:00:00.000+00:00', back_to: '2026-12-14T12:00:00.000+00:00', older: 1 }
+  })
+  it('goes back to the last visit, says since when, and one that ran well since stays', async () => {
+    const page = await show()
+    expect(said(page, 'Recent failures')).toContain('since 14 Dec, when you last looked')
+    expect(rows(page, 'Recent failures')[1]).toContain('Ran well since, at')
+    expect(rows(page, 'Recent failures')).toHaveLength(3)
+  })
+  it('goes by “Seen” only for those that stood there, and never for one that came meanwhile', async () => {
+    const page = await show()
+    const late: Failed = { ...nth(dated(), 2), run_id: 'LATE' }
+    day.failures.failures = { ...day.failures.failures, runs: [...dated(), late], total: 4, older: 2 } // the page has not asked since
+    await page.click(page.button('Seen'))
+    expect(posted(page, '/today/seen')).toEqual([{ runs: [nth(RUNS, 2).run_id] }])
+    expect(page.text).toContain('Marked 1 failure as seen (day.seen).')
+    expect(rows(page, 'Recent failures')).toHaveLength(3)
+    expect(page.all('[data-row=LATE]')).toHaveLength(1)
+  })
+  it('marks none as seen that is behind “Show more”', async () => {
+    const old = nth(dated(), 2)
+    day.failures.failures = { ...day.failures.failures, runs: Array.from({ length: 9 }, (_, at) => ({ ...old, run_id: `R${at}` })), total: 9, older: 9 }
+    const page = await show()
+    await page.click(page.button('Seen'))
+    expect(posted(page, '/today/seen')).toEqual([{ runs: [0, 1, 2, 3, 4, 5].map((at) => `R${at}`) }])
+  })
+  it('counts as looked at when the page opens or is used, and not while it is only open', async () => {
+    const page = await show()
+    const visits = () => posted(page, '/today/visit').map((body) => (body as { at: string }).at)
+    expect(visits()).toEqual([WHOLE.failures.at])
+    day.failures = { ...day.failures, at: '2026-12-22T15:01:00.000+00:00' }
+    await later(60_000)
+    expect(visits()).toHaveLength(1)
+    nth(page.all('.day-card a')).focus()
+    await settled()
+    expect(visits()).toEqual([WHOLE.failures.at, '2026-12-22T15:01:00.000+00:00'])
+  })
+  it('is no visit when it could not be read', async () => {
+    const page = await show({ [`${AT}/today/failures`]: gone })
+    expect(posted(page, '/today/visit')).toEqual([])
+  })
+  it('is run again by the key of its row, and noted in the log by hand', async () => {
+    const page = await show({ [`${AT}/runs/${nth(RUNS).run_id}/rerun`]: REAL.again.whole })
+    nth(page.all('[data-rows=failures] a')).focus()
+    await page.press('Alt+R')
+    expect(page.of(`/runs/${nth(RUNS).run_id}/rerun`)).toHaveLength(1)
+    await page.click(nth(page.all('.day-card button').filter((one) => one.textContent?.includes('Note in log'))))
+    expect((page.all('.day-add input')[0] as HTMLInputElement).value).toBe('storage.show nowhere failed: ')
+    expect(posted(page, '/today/line')).toEqual([])
+  })
+})
+
+describe('a task about something that runs', () => {
+  const ABOUT = 'See the scopes'
+  const rowOf = (page: ShownPage, name: string) => nth(page.all('[data-rows=due] .day-row').filter((one) => one.textContent?.includes(name)))
+  /** The console, which starts the preset and says how it went. */
+  function runs(ended: object): Answers {
+    const run_id = 'RUN9'
+    const now = { operation: 'storage.list', run_id, progress: null, can_cancel: false, warnings: [] }
+    return {
+      [`${AT}/presets/scopes/run`]: madeOf('whole'),
+      [`POST ${AT}/presets/scopes/run`]: { started: 'C1', asks: [], problems: [] },
+      [`${AT}/started/C1`]: { ...now, ended: true, status: 'success', report: {}, errors: [], ...ended },
+    }
+  }
+  async function start(page: ShownPage): Promise<void> {
+    rowOf(page, ABOUT).querySelector('a')?.focus()
+    await page.press('Alt+R')
+    await later(500)
+    expect(posted(page, '/presets/scopes/run')).toEqual([]) // the form is open, and nothing runs yet
+    await page.click(page.the('.form-box button', 'Run'))
+    await later(1000)
+  }
+  it('says how that ran last', async () => {
+    const page = await show()
+    expect(rowOf(page, ABOUT).textContent).toContain('preset')
+    expect(rowOf(page, ABOUT).textContent).toContain('succeeded 1 h ago')
+    expect(rowOf(page, 'ledger').textContent).toContain('it never ran here')
+  })
+  it('says so when that is not known, and never that it did not run', async () => {
+    nth(nth(day.tasks.tasks.due).runs).known = false
+    nth(day.tasks.tasks.due, 3).runs = null
+    const page = await show()
+    expect(rowOf(page, 'ledger').textContent).toContain('its last run is not known now')
+    expect(rowOf(page, ABOUT).textContent).toContain('What it links to can’t be told now.')
+  })
+  it('opens the form to run it; once that went well it offers to mark the task done, and marks none by itself', async () => {
+    const page = await show(runs({}))
+    await start(page)
+    expect(posted(page, '/presets/scopes/run')).toHaveLength(1)
+    expect(page.text).toContain('The preset scopes ran well. Is “See the scopes” done?')
+    expect(posted(page, '/tasks/status')).toEqual([])
+    await later(60_000)
+    await page.press('Alt+D')
+    expect(posted(page, '/tasks/status')).toEqual([{ status: 'done', tasks: [nth(WHOLE.tasks.tasks.due, 3).id] }])
+    expect(rows(page, TASKS)).toHaveLength(3)
+  })
+  it('offers it on another page too', async () => {
+    let over = false
+    const answers = runs({})
+    const ended = answers[`${AT}/started/C1`] as object
+    const calls = () => ({ calls: over ? [] : [callOf('C1', { operation: 'storage.list' })] })
+    const page = await show({ ...answers, '/api/calls': calls, [`${AT}/started/C1`]: () => (over ? ended : { operation: 'storage.list', run_id: 'RUN9', ended: false, progress: null, can_cancel: false, warnings: [] }) })
+    await start(page)
+    await page.click(page.the('nav a', 'Tasks'))
+    expect(location.pathname).toBe('/l/acme/tasks')
+    over = true
+    await later(3000)
+    expect(page.text).toContain('Is “See the scopes” done?')
+    await page.press('Alt+D')
+    expect(posted(page, '/tasks/status')).toHaveLength(1)
+  })
+  it.each([
+    ['failed', { status: 'failed', errors: [{ code: 'NO_SUCH_THING', message: 'it is gone', hint: 'Look.' }] }, 'The preset scopes failed: it is gone'],
+    ['was done in part', { status: 'partial' }, 'The preset scopes ended: partial.'],
+  ])('offers nothing after one that %s', async (_, ended, words) => {
+    const page = await show(runs(ended))
+    await start(page)
+    expect(page.text).toContain(words)
+    expect(page.text).not.toContain('done?')
+  })
+  it('has the form of a pipeline from its latest revision', async () => {
+    const page = await show({ [`${AT}/pipelines/pipeline/load`]: { ...REAL.pipelines.one.nightly, name: 'load' } })
+    rowOf(page, 'ledger').querySelector('a')?.focus()
+    await page.press('Alt+R')
+    expect(page.the('.form-box', 'Run load').textContent).toContain('Rev ')
+  })
+})
+
+describe('the pipelines whose inputs are newer', () => {
+  const behind = { id: 'P1', name: 'nightly', rev: 3, last_run: 'R1', last_status: 'success', last_started: '2026-12-21T01:00:00+00:00', problem: null, newer: [{ table: 'sales.orders', at: '2026-12-22T13:00:00+00:00' }], after: ['load'] }
+  it('are named with what is newer, which runs first, and a button', async () => {
+    day.pipelines.pipelines = { behind: [behind, { ...behind, id: 'P2', name: 'torn', problem: 'its document can’t be read', after: [] }], total: 4, not_known: 0 }
+    const page = await show({ [`${AT}/pipelines/pipeline/nightly`]: REAL.pipelines.one.nightly })
+    const [first, torn] = rows(page, 'Pipelines to run again')
+    expect(first).toContain('Newer: sales.orders (2 h ago). Run load first: it writes what this one reads.')
+    expect(torn).toContain('its document can’t be read')
+    await page.click(page.button('Run…: pipeline nightly'))
+    expect(page.the('.form-box', 'Run nightly')).toBeTruthy()
+  })
+})
+
+describe('the last backup', () => {
+  it('is only said when it is old, or can’t be told', async () => {
+    const page = await show()
+    expect(page.link('Back up…').getAttribute('href')).toBe('/l/acme/storage/backups')
+    close()
+    day.backup = copy(EMPTY.backup)
+    day.backup.backup = { newest: '2026-12-21T15:00:00.000+00:00', old: false, problems: [] }
+    expect((await show()).all('.day-side h2').map((one) => one.textContent)).toEqual(['Inbox'])
+    close()
+    const failing = await show({ [`${AT}/today/backup`]: gone })
+    expect(said(failing, 'Last backup')).toContain('its catalog can’t be read')
+  })
+})
+
+describe('Personal’s tasks in a tenant', () => {
+  it('stand with the others, and are read-only', async () => {
+    const one = nth(day.tasks.tasks.due)
+    day.tasks.tasks = { due: [{ ...one, id: 'personal:T1', title: 'personal:Dentist', level: 'personal', read_only: true, runs: [] }], total: 1, late: 1 }
+    const page = await show()
+    expect(page.link('Dentist').textContent).toBe('Dentist')
+    expect((boxOf(page, 'Mark done: Dentist') as HTMLInputElement).disabled).toBe(true)
+    expect(page.button('Tomorrow').getAttribute('aria-disabled')).toBe('true')
+  })
+})
+
+describe('in Global', () => {
+  it('says counts of each level, what is not known, and no word of what is there', async () => {
+    const page = await open('/global/today', {
+      '/api/levels/acme/today/counts': { ...REAL.today.counts, failures: null },
+      '/api/levels/borealis/today/counts': { due: 0, late: 0, running: 0, failures: 0, waiting: 0 },
+      '/api/levels/personal/today/counts': gone(),
+    })
+    await vi.dynamicImportSettled()
+    await settled()
+    expect(page.all('.levels a').map((one) => one.textContent)).toEqual([
+      'Personalits catalog can’t be read', 'acme4 tasks due · 1 late · 1 job running · 2 unsorted · not known: its failures', 'borealisnothing due, running, failed or unsorted',
+    ])
+  })
+})
+
+it('is what the console opens on, and an address that was typed stays', async () => {
+  const page = await open('/', served())
+  await vi.dynamicImportSettled()
+  await settled()
+  expect(location.pathname).toBe('/l/acme/today')
+  expect(page.all('h1')[0]?.textContent).toBe('Today')
+})

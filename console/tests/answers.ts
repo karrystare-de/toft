@@ -25,6 +25,7 @@ import type { Listed as Runtimes, Runtime, Sizes } from '../src/screens/runtimes
 import type { Backups, Emptying, Folder, Help, Look, OneScope, Scopes, TrashFound, Used } from '../src/screens/storage/shapes'
 import type { Added as AddedTask, Counts as TaskCounts, DueSet, Found as Tasks, LineRead, PrioritySet, StatusSet, Task, Updated, Whole } from '../src/screens/tasks/tasks'
 import type { Changed as TenantChanged, Coloured, Coming, Settings, Tenant, WordsChanged } from '../src/screens/tenants/shapes'
+import type { Answer as DayAnswer, Counts as DayCounts, Name as DayPart, Parts as DayParts, Ticked } from '../src/screens/today/shapes'
 import type { Tool } from '../src/screens/tools/tools'
 import type { Copied as UsedHere, Look as UseLook, Original } from '../src/screens/use/shapes'
 import type { Changed as ProfileChanged, Copied, Forms, OnClipboard, OneProfile, Profile } from '../src/screens/vault/shapes'
@@ -320,6 +321,16 @@ interface Real {
     refused: { error: Issue }
     counts: { waiting: number } & Warned
   }
+  today: {
+    empty: { [part in DayPart]: Told<DayAnswer<part>> & Warned }
+    whole: { [part in DayPart]: Told<DayAnswer<part>> & Warned }
+    counts: DayCounts & Warned
+    ticked: Told<Ticked> & Warned
+    changed: { error: Issue }
+    line: Told<{ id: string; at: string; added: boolean }> & Warned
+    seen: Told<{ seen: number; left: number }> & Warned
+    after: Told<DayAnswer<'failures'>> & Warned
+  }
   notebooks: {
     none: NotebooksState & Warned
     running: NotebooksState & Warned
@@ -388,6 +399,9 @@ export const initiativeOf = (name: keyof typeof answers.initiatives.page): Initi
 export const projectOf = (name: 'one' | 'bare' | 'torn'): Project => REAL.projects[name] as Project
 export const RUNTIMES = REAL.runtimes.list as Runtimes
 export const runtimeOf = (name: keyof typeof answers.runtimes.one): Runtime => REAL.runtimes.one[name] as Runtime
+/** A day as each of its parts is told: of a level that holds nothing, and of one with some of everything. */
+export type DayTold = { [part in DayPart]: DayAnswer<part> & { [one in part]: DayParts[one] } }
+export const DAYS = { empty: REAL.today.empty as DayTold, whole: REAL.today.whole as DayTold }
 export const LOOK = REAL.storage.doctor.look as Look
 export const artifactOf = (name: keyof typeof answers.artifact): ArtifactPage => REAL.artifact[name] as ArtifactPage
 const { vault: V } = REAL

@@ -1,0 +1,67 @@
+<script setup lang="ts">
+// What failed in the last three days, and since the day was looked at last when that is longer ago. One
+// that was run again well since says so, and stays. Those from before the three days stay until "Seen"
+// is pressed, which means those that stand here then and no other.
+import { computed, ref } from 'vue'
+import { RouterLink } from 'vue-router'
+import KeyButton from '../../components/KeyButton.vue'
+import SaidWords from '../../components/SaidWords.vue'
+import StatusDot from '../../components/StatusDot.vue'
+import { dayOfMoment } from '../../days'
+import { notActive, pageIn, withQuery } from '../../levels'
+import { statusLabel } from '../../status'
+import { visible } from '../../text'
+import { ago, startedAt, wholeMoment } from '../../time'
+import { useKept } from '../../visits'
+import { many } from '../tasks/tasks'
+import PartCard from './PartCard.vue'
+import type { Part } from './parts'
+import type { Failed } from './shapes'
+
+const props = defineProps<{
+  level: string; part: Part<'failures'>; making: string | null
+  /** Why none can be run again now. */
+  busy: string | null
+  /** Why nothing can be noted in the log. */
+  noLog: string | null
+}>()
+const emit = defineEmits<{ again: [run: string]; note: [text: string]; seen: [runs: string[]] }>()
+const FIRST = 6
+const all = ref(false)
+useKept('the day: all failures', all)
+const runs = computed(() => props.part.is?.runs ?? [])
+const shown = computed(() => (all.value ? runs.value : runs.value.slice(0, FIRST)))
+const cut = computed(() => (props.part.is?.total ?? 0) - runs.value.length)
+const since = computed(() => props.part.is?.since ?? '')
+const isOlder = ({ ended_at, started_at }: Failed) => (ended_at ?? started_at) < since.value
+/** Those from before the last three days that stand here. */
+const older = computed(() => shown.value.filter(isOlder).map(({ run_id }) => run_id))
+const from = computed(() => (props.part.is?.older && props.part.is.back_to ? `since ${dayOfMoment(props.part.is.back_to)}, when you last looked` : 'last 3 days'))
+const called = ({ operation, about }: Failed) => visible(about ? `${operation} ${about}` : operation)
+const noted = (run: Failed) => `${run.operation}${run.about ? ` ${run.about}` : ''} ${statusLabel(run.status)}: `
+</script>
+
+<template>
+  <PartCard :part="part" title="Recent failures" :count="from" rows="failures">
+    <div v-for="run in shown" :key="run.run_id" class="day-row is-run" :class="{ 'is-well': run.ran_well }" :data-row="run.run_id">
+      <div class="row tight">
+        <StatusDot :status="run.status" />
+        <RouterLink class="grow plain strong" :to="pageIn(level, 'runs', run.run_id)">{{ called(run) }}</RouterLink>
+        <span class="muted small" :title="wholeMoment(run.ended_at ?? run.started_at)">{{ ago(run.ended_at ?? run.started_at) }}</span>
+      </div>
+      <p v-if="run.ran_well" class="small">Ran well since, at <RouterLink :to="pageIn(level, 'runs', run.ran_well.run_id)">{{ startedAt(run.ran_well.at) }}</RouterLink>.</p>
+      <p v-if="run.error" class="day-why small"><SaidWords :text="run.error" /></p>
+      <div class="row tight">
+        <KeyButton in-row="run" small :unavailable="busy" @press="emit('again', run.run_id)">Re-run<span class="hidden"> {{ called(run) }}</span></KeyButton>
+        <KeyButton alike small :unavailable="noLog" @press="emit('note', noted(run))">Note in log<span class="hidden">: {{ called(run) }}</span></KeyButton>
+      </div>
+    </div>
+    <div v-if="runs.length > FIRST" :data-rest="all ? undefined : ''"><KeyButton alike small @press="all = !all">{{ all ? 'Show fewer' : `Show ${runs.length - FIRST} more` }}</KeyButton></div>
+    <p v-if="cut > 0" class="small" :data-rest="runs.length > FIRST ? undefined : ''">And <RouterLink :to="withQuery(pageIn(level, 'runs'), { status: 'failed' })">{{ cut }} more among the runs</RouterLink>.</p>
+    <p v-if="!runs.length" class="muted">Nothing failed in the last 3 days. <RouterLink :to="pageIn(level, 'runs')">Every run</RouterLink> is in Runs and jobs.</p>
+    <div v-if="older.length" class="row tight">
+      <span class="muted small grow">{{ many(older.length, 'failure') }} here from before the last 3 days.</span>
+      <KeyButton alike small :unavailable="notActive(level) ?? making" @press="emit('seen', older)">Seen</KeyButton>
+    </div>
+  </PartCard>
+</template>

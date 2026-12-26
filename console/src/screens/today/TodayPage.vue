@@ -1,0 +1,169 @@
+<script setup lang="ts">
+// Screen 1, which the day starts on: the tasks that are due or carried over, today's log, what runs and
+// what failed, and what else needs a look. Looking at it makes nothing and is no run. Each part is asked
+// for by itself (`parts.ts`).
+//
+// Another part is a line in `parts.ts` and a card here: see plugins/day/README.md.
+import { computed, shallowRef, useTemplateRef } from 'vue'
+import { RouterLink, useRouter } from 'vue-router'
+import { inLevel, post } from '../../api'
+import { useChanges, useOneAtATime } from '../../changes'
+import KeyButton from '../../components/KeyButton.vue'
+import { longDay, near, plus } from '../../days'
+import { useKey } from '../../keys'
+import { notActive, pageIn } from '../../levels'
+import { attempt, changed, tell } from '../../notices'
+import { askAgain } from '../../poll'
+import { inRow } from '../../rows'
+import { visible } from '../../text'
+import type { Told } from '../../undos'
+import type { Started } from '../daily/shapes'
+import { unmake } from '../documents/changes'
+import { madeNow } from '../documents/fresh'
+import { useRerun } from '../runs/again'
+import RerunRun from '../runs/RerunRun.vue'
+import { fixedAt, many, saidOfStatus, saidOfUpdate, type StatusSet, type Task, titleOf, type Updated } from '../tasks/tasks'
+import BackupCard from './BackupCard.vue'
+import FailuresCard from './FailuresCard.vue'
+import InboxCard from './InboxCard.vue'
+import LogCard from './LogCard.vue'
+import { type Part, useDay, WORDS } from './parts'
+import PipelinesCard from './PipelinesCard.vue'
+import { lineOf, wordsOf } from './plan'
+import RunAbout from './RunAbout.vue'
+import RunningCard from './RunningCard.vue'
+import type { About, PlanLine, Ticked } from './shapes'
+import { sayEnd } from './started'
+import TasksCard from './TasksCard.vue'
+import { useLooked } from './visit'
+
+const props = defineProps<{ level: string }>()
+const { level } = props // the page is made anew for each
+const router = useRouter()
+const { today, week, parts, ask } = useDay(level)
+const { looks } = useLooked(level, parts.failures)
+const stopped = computed(() => notActive(level))
+
+// -- the line under the title ---------------------------------------------------------------------
+
+/** What a part says now; what it said before it failed is on its card, with when that was. */
+const now = <N extends 'tasks' | 'failures' | 'running'>(name: N): Part<N>['is'] => (parts[name].failure ? null : (parts[name] as Part<N>).is)
+const late = computed(() => now('tasks')?.late ?? 0)
+/** Those that no later run made good, with those that do not show. */
+const toLookAt = computed(() => {
+  const { runs = [], total = 0 } = now('failures') ?? {}
+  return runs.filter((run) => !run.ran_well).length + total - runs.length
+})
+const going = computed(() => now('running')?.total ?? 0)
+const HEAD = ['tasks', 'failures', 'running'] as const
+const line = computed(() => {
+  const counts = [
+    late.value ? `${many(late.value, 'task')} late` : '', toLookAt.value ? `${many(toLookAt.value, 'failure')} to look at` : '', going.value ? `${many(going.value, 'job')} running` : '',
+  ].filter(Boolean)
+  const failed = HEAD.filter((name) => parts[name].failure)
+  const asking = HEAD.some((name) => !parts[name].failure && (!parts[name].is || parts[name].old))
+  return [
+    ...(today.value ? [longDay(today.value), `week ${week.value}`] : []), ...counts,
+    ...(failed.length ? [`not known now: the ${failed.map((name) => WORDS[name]).join(', the ')}`] : []), ...(asking ? ['asking…'] : []),
+    ...(counts.length || failed.length || asking ? [] : ['nothing late, failed or running']),
+  ].join(' · ')
+})
+
+// -- a tick, and a day later ------------------------------------------------------------------------
+
+const { change, making } = useChanges(() => level, () => ask('tasks', 'log'))
+const fixed = (task: Task) => fixedAt(level, task)
+/** Tick a line as it stands here, and with it the one task that it is about: one act, with one Undo. */
+const tick = (one: PlanLine) => {
+  const { line, key, closes } = one
+  const task = one.tasks?.find(({ id }) => id === closes)
+  return change<Ticked>(['today', 'tick'], { line, day: parts.log.day, key, closes }, ({ next_due: next, subtasks_open: open, already }) => {
+    if (already) return ''
+    if (!task) return `Ticked “${visible(wordsOf(one).trim())}” in the plan (day.tick).`
+    const more = [next && `The next one is due ${near(next, today.value)}.`, open && `${many(open, 'subtask is', 'subtasks are')} still open.`].filter(Boolean).join(' ')
+    return `“${titleOf(task)}” is done, and ticked in the plan (day.tick).${more ? ` ${more}` : ''}`
+  })
+}
+/** A task that a line of the plan is all about is ticked there too. */
+function finish(task: Task): Promise<boolean> {
+  const { log } = parts
+  const its = log.failure || stopped.value || log.is?.read_only ? undefined : lineOf(log.is?.plan ?? [], task.id)
+  if (its) return tick(its)
+  return change<StatusSet>(['tasks', 'status'], { status: 'done', tasks: [task.id] }, (answer) => saidOfStatus(answer, today.value))
+}
+const later = (task: Task) => {
+  const asked = { due: plus(today.value, 1) }
+  return change<Updated>(['tasks', task.id, 'update'], asked, (answer) => saidOfUpdate(asked, answer, today.value))
+}
+
+// -- the daily log ------------------------------------------------------------------------------------
+
+const { alone, making: starting } = useOneAtATime()
+/** Open today's log, which makes it the first time, on its own page: that offers what the last one left. */
+const openLog = () => alone(async () => {
+  const log = parts.log.is
+  if (log?.id) return void await router.push(pageIn(level, 'daily'))
+  let done: (Started & Told) | undefined
+  if (!await attempt(async () => (done = await post<Started & Told>(inLevel(level, 'daily', 'start'), {}))) || !done) return void await ask('log')
+  const { id, made } = done
+  madeNow(id)
+  if (made) changed('Started today’s log from the daily log template (docs.daily).', unmake(done, level, id, askAgain))
+  else tell('Today’s log was started elsewhere already: this is it.')
+  await router.push(pageIn(level, 'daily'))
+})
+const { inTurn } = useChanges(() => level, () => ask('log'))
+const addLine = (text: string) => inTurn<{ at: string }>(['today', 'line'], { text }, 'Added the line to today’s log (docs.daily_line).')
+const logCard = useTemplateRef('logCard')
+const noLog = computed(() => stopped.value ?? (parts.log.is?.id && parts.log.is.status === 'active' && !parts.log.is.read_only ? null : 'There is no log for today to write in yet'))
+
+// -- what runs, and what failed -----------------------------------------------------------------------
+
+const about = shallowRef<{ type: About['type']; name: string; task?: Task } | null>(null)
+const isGoing = (name: string) => !!parts.running.is?.runs.some((run) => run.operation === 'pipeline.run' && run.about === name)
+function started(id: string): void {
+  const of = about.value
+  about.value = null
+  if (of) void sayEnd(level, id, of, { router, finish, went: () => void ask('running', 'tasks', 'pipelines', 'failures') })
+}
+const { of: rerun, busy, start: again, done: rerunDone } = useRerun()
+const wentAgain = () => void ask('running', 'failures')
+const { change: say, making: saying } = useChanges(() => level, () => ask('failures'))
+const seen = (runs: string[]) => say<{ seen: number }>(['today', 'seen'], { runs }, ({ seen: n }) => `Marked ${many(n, 'failure')} as seen (day.seen).`)
+
+// three lists have something to run in their rows: one key for all, as it is one thing on a page
+const run = inRow('run')
+useKey(() => 'run', run.press, run)
+
+const backup = computed(() => !parts.backup.is || !!parts.backup.failure || parts.backup.is.problems.length > 0)
+</script>
+
+<template>
+  <section class="page" @pointerdown.capture="looks" @focusin="looks">
+    <div class="row">
+      <div class="grow">
+        <h1>Today</h1>
+        <div class="muted">{{ line }}</div>
+      </div>
+      <RouterLink v-if="!parts.log.is || parts.log.is.id || stopped" class="button" :to="pageIn(level, 'daily')">Open the daily log</RouterLink>
+      <KeyButton v-else alike :unavailable="starting" @press="openLog">Open the daily log</KeyButton>
+    </div>
+    <div v-if="stopped" class="personal-note">{{ stopped }}</div>
+    <RerunRun v-if="rerun" :level="level" :run-id="rerun" :went="wentAgain" @done="rerunDone" />
+    <RunAbout v-if="about" :level="level" :type="about.type" :name="about.name" :going="isGoing(about.name)" @started="started" @cancel="about = null" />
+    <div class="day-parts">
+      <div class="day-main">
+        <TasksCard :level="level" :part="parts.tasks" :today="today" :fixed="fixed" :making="making" @done="finish" @later="later" @run="({ type, name }, task) => { about = { type, name, task } }" />
+        <LogCard ref="logCard" :level="level" :part="parts.log" :today="today" :making="starting" :add="addLine" @tick="tick" @open="openLog" />
+      </div>
+      <div class="day-runs">
+        <RunningCard :level="level" :part="parts.running" />
+        <FailuresCard :level="level" :part="parts.failures" :making="saying" :busy="stopped ?? busy" :no-log="noLog" @again="again" @note="logCard?.note($event)" @seen="seen" />
+        <PipelinesCard :level="level" :part="parts.pipelines" @run="about = { type: 'pipeline', name: $event }" />
+      </div>
+      <div class="day-side">
+        <InboxCard :level="level" :part="parts.inbox" />
+        <BackupCard v-if="backup" :level="level" :part="parts.backup" />
+      </div>
+    </div>
+  </section>
+</template>

@@ -24,6 +24,7 @@ import '../src/screens/pipelines/pages'
 import '../src/screens/projects/pages'
 import '../src/screens/queries/pages'
 import '../src/screens/runtimes/pages'
+import '../src/screens/today/pages'
 import { forgetCalls as forgetStarted } from '../src/screens/calls/calls'
 import '../src/screens/vault/pages'
 import { forgetPromotes } from '../src/screens/promote/store'
@@ -63,6 +64,17 @@ export const TODAY = {
   today: '2026-12-22', day: '2026-12-22', id: null, title: null, status: null, restore_by: null, previous: null, next: null, read_only: false,
   days: [15, 16, 17, 18, 19, 20, 21, 22].map((day) => ({ day: `2026-12-${day}`, id: null })), offer: null,
 }
+const A_DAY = { day: '2026-12-22', week: 52, at: '2026-12-22T15:00:00.000+00:00', warnings: [] }
+/** A part of a day that holds nothing. */
+const FREE = {
+  tasks: { due: [], total: 0, late: 0 },
+  log: { id: null, title: null, status: null, restore_by: null, read_only: false, edit: null, has_plan: false, plan: [], plan_after: 0, plan_says_more: false, unticked: 0, unticked_elsewhere: 0, entries: [], log_before: 0, offer: null },
+  running: { runs: [], total: 0 },
+  failures: { runs: [], total: 0, since: '2026-12-19T15:00:00.000+00:00', back_to: null, older: 0 },
+  inbox: { total: 0, captures: [] },
+  pipelines: { behind: [], total: 0, not_known: 0 },
+  backup: { newest: '2026-12-21T15:00:00.000+00:00', old: false, problems: [] },
+}
 /** What a level with no artifacts and no operations answers. */
 const NOTHING: Record<string, object> = {
   '/artifacts': { artifacts: [], more: false },
@@ -77,6 +89,8 @@ const NOTHING: Record<string, object> = {
   '/storage/backups': { backups: [], dir: '/home/me/.toft-backups', keep_last: 10 },
   '/storage/trash': { trash: [], more: false, counts: { all: 0, past: 0, kept: 0 }, entries: 0, bytes: 0, past: 0, trash_days: 7 },
   '/storage/used': { scopes: 0, bytes: 0, left: 0 },
+  ...Object.fromEntries(Object.entries(FREE).map(([part, says]) => [`/today/${part}`, { ...A_DAY, [part]: says }])),
+  '/today/counts': { due: 0, late: 0, running: 0, failures: 0, waiting: 0 },
   '/daily': TODAY,
   '/daily/today': TODAY,
   '/daily/due': { tasks: [], total: 0 },

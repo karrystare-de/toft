@@ -1,0 +1,102 @@
+// What the console says of a day (src/toft/console/screens/today.py), a part at a time.
+import type { RunRow } from '../runs/shapes'
+import type { Status, Task } from '../tasks/tasks'
+
+/** How the pipeline or the preset that a task links to ran last here. */
+export interface About {
+  type: 'pipeline' | 'preset'
+  id: string
+  name: string
+  /** Whether that could be read; without it nothing is said of its last run. */
+  known: boolean
+  last_status: string | null
+  last_run: string | null
+  last_at: string | null
+}
+/** `note`: whom to chase. `runs`: null when it is not known what it links to. */
+export interface DueTask extends Task { note: string | null; runs: About[] | null }
+/** `total`: how many there are, shown or not. */
+export interface Tasks { due: DueTask[]; total: number; late: number; hint?: string }
+
+/** A piece of a line's words, and what it links to. */
+export interface Said { text: string; to: { id: string; type: string | null; kind: string | null; name: string | null; status: string } | null }
+export interface PlanLine {
+  line: number
+  /** Tells how the line was, so that a tick is of no other one. */
+  key: string
+  ticked: boolean
+  deep: number
+  says: Said[]
+  /** It says more than its first words. */
+  more: boolean
+  /** The tasks it links to, as they are now; null when that is not known. */
+  tasks: (Task & { status: Status })[] | null
+  /** The one task that a tick of it marks done. */
+  closes: string | null
+}
+export interface Entry { line: number; at: string | null; says: Said[]; more: boolean }
+export interface Log {
+  id: string | null
+  title: string | null
+  status: string | null
+  restore_by: string | null
+  read_only: boolean
+  edit: number | null
+  has_plan: boolean
+  plan: PlanLine[]
+  /** How many lines of the plan come after those. */
+  plan_after: number
+  plan_says_more: boolean
+  unticked: number
+  /** Unticked lines in other parts of the log. */
+  unticked_elsewhere: number
+  entries: Entry[]
+  log_before: number
+  /** The day of the last log, and how many of its lines are not ticked. */
+  offer: { day: string; lines: number } | null
+  hint?: string
+}
+
+export interface Going extends RunRow { can_cancel: boolean; progress: Record<string, unknown> | null; usually_takes: string | null }
+export interface Running { runs: Going[]; total: number; hint?: string }
+/** `ran_well`: the same call went well since, and by which run. */
+export interface Failed extends Omit<RunRow, 'parent' | 'parent_operation'> { ended_at: string | null; ran_well: { run_id: string; at: string } | null }
+export interface Failures {
+  runs: Failed[]
+  total: number
+  /** The last three days began then: every failure since then shows. */
+  since: string
+  /** When the day was looked at last, when that is longer ago. */
+  back_to: string | null
+  /** How many of them ended before `since`. */
+  older: number
+  hint?: string
+}
+export interface Waiting { total: number; captures: { id: string; type: string; name: string; kind: string; captured: string }[]; hint?: string }
+export interface Behind {
+  id: string
+  name: string
+  rev: number
+  last_run: string | null
+  last_status: string | null
+  last_started: string | null
+  /** Why it can't run now. */
+  problem: string | null
+  newer: { table: string; at: string | null }[]
+  /** Those that write what this one reads, and are behind too: they run first. */
+  after: string[]
+}
+export interface Pipelines { behind: Behind[]; total: number; not_known: number; hint?: string }
+export interface Backup { newest: string | null; old: boolean; problems: { code: string; message: string; hint: string | null }[] }
+
+export interface Parts {
+  tasks: Tasks; log: Log; running: Running; failures: Failures; inbox: Waiting; pipelines: Pipelines; backup: Backup
+}
+export type Name = keyof Parts
+/** One part of the day, as the server says it. `not_here`: this toft has nothing that knows of it. */
+export type Answer<N extends Name> = { day: string; week: number; at: string; not_here?: string[] } & { [name in N]?: Parts[N] }
+
+/** What a tick of a line came to. */
+export interface Ticked { task: string | null; next_due: string | null; subtasks_open: number; already: boolean }
+/** What Global says of a level: null for what is not known. */
+export interface Counts { due: number | null; late: number | null; running: number | null; failures: number | null; waiting: number | null }

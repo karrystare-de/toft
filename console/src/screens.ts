@@ -49,6 +49,7 @@ import TasksAcross from './screens/tasks/TasksAcross.vue'
 import TasksPage from './screens/tasks/TasksPage.vue'
 import TenantPage from './screens/tenants/TenantPage.vue'
 import TenantsPage from './screens/tenants/TenantsPage.vue'
+import { TodayAcross, TodayPage } from './screens/today/load'
 import OperationPage from './screens/tools/OperationPage.vue'
 import ToolsAcross from './screens/tools/ToolsAcross.vue'
 import ToolsPage from './screens/tools/ToolsPage.vue'
@@ -107,6 +108,16 @@ export const RUNS: Screen = {
     { path: 'runs/:runId', view: RunPage, title: 'Run' },
     { path: 'presets/:name', view: PresetPage, title: 'Preset' },
   ],
+}
+
+const TODAY: Screen = {
+  number: 1,
+  label: 'Today',
+  path: 'today',
+  go: 'T',
+  about: 'What the day holds: tasks, the daily log, and what needs a look.',
+  pages: [{ path: 'today', view: TodayPage, title: 'Today' }],
+  across: TodayAcross,
 }
 
 const SEARCH: Screen = {
@@ -371,7 +382,7 @@ export const GROUPS: Group[] = [
     name: 'Home',
     open: false,
     screens: [
-      later(1, 'Today', 'today', 'T', 'What the day holds: schedule, tasks, and what needs a look.'),
+      TODAY,
       {
         number: 2, label: 'Inbox', path: 'inbox', go: 'I', about: 'What was captured, to be sorted.',
         pages: [{ path: 'inbox', view: InboxPage, title: 'Inbox' }], across: InboxAcross,
@@ -483,8 +494,8 @@ export const GROUPS: Group[] = [
   },
 ]
 
-/** The screen the console opens on, until Today is built. */
-export const FIRST = RUNS
+/** The screen that the console opens on. */
+export const FIRST = TODAY
 
 export const SCREENS: readonly Screen[] = [...GROUPS.flatMap((g) => g.screens), GLOBAL]
 
