@@ -127,7 +127,7 @@ _CODE = re.compile(r"(?:[?&#]|&amp;|\\u0026)code=(?P<code>[\w.~%/+=!*$-]{20,8000
 _SCHEMES = r"bearer|basic|token|digest|negotiate|ntlm"
 _VALUE = re.compile(
     rf"(?P<scheme>(?:{_SCHEMES})[ \t]+)?"
-    r"""(?P<letter>(?:[nebuf]|r?b|b?r)(?=["']))?"""  # `N'x'`, `b'x'`
+    r"""(?P<letter>(?:[nebuf]|r?b|b?r|u&)(?=["']))?"""  # `N'x'`, `b'x'`
     r"""(?P<value>"[^"\n]{0,1024}"|'[^'\n]{0,1024}'|(?<=[ \t*_])`[^`\n]{0,1024}`"""
     r"""|(?:<redacted>|[^\s,;&"'<>]){1,1024})""",
     re.IGNORECASE,
@@ -233,8 +233,8 @@ _QUOTE = re.compile(
 _DOLLARS = re.compile(r"\$(?:[A-Za-z_]\w{0,62})?\$")
 _SET_MAX = 1024  # characters of such a value
 _REST_OF_LINE = re.compile(rf"\s{{0,200}}[^\n]{{0,{_SET_MAX}}}")  # the next one's, when blank
-_NO_QUOTES = re.compile(
-    rf"[^\s;\"'`<|+,=()](?:[^\s;\"'`<]|[\"'`](?=\w)|<(?!/|br\b)){{0,{_SET_MAX}}}"
+_NO_QUOTES = re.compile(  # and no comment, which is where the blanks before it were cut
+    rf"(?!/\*|--)[^\s;\"'`<|+,=()](?:[^\s;\"'`<]|[\"'`](?=\w)|<(?!/|br\b)){{0,{_SET_MAX}}}"
 )
 # The quote ended a string and opened none: it is put together with another, or a list goes on.
 _JOINED_TO = re.compile(r"[\"']{0,3}\s{0,40}(?:\|\||[+&.%]\s)|[\"']{1,3}\s{0,40}[+&.]")
@@ -245,8 +245,8 @@ _STANDS_IN_SQL = re.compile(
     r"|<[^<>\n]{0,200}>|‹[^‹›\n]{0,200}›|\[[^\[\]\n]{0,200}\]|[*.%…-]+)\.?(?=[\s;,)\]}\"'`]|\Z)"
 )
 _NO_PASSWORD = re.compile(  # Oracle's and MySQL's words there, and those of a sentence
-    r"(?:external\s+store|random\s+password|(?:an?|the|its|their|his|her|our|your|my|this|that|these"
-    r"|those|each|one|what|which)\s+\w)",
+    r"external\s+store|random\s+password"
+    r"|(?-i:(?:an?|the|its|their|his|her|our|your)\s+[a-z])",
     re.IGNORECASE,
 )
 
@@ -530,18 +530,24 @@ def _identified(text: str, low: str, begins: _Statements) -> Iterator[tuple[int,
         found = _password_at(text, m.end()) if m is not None else None
         if m is None or found is None or not (found.quote or m["blanks"]):
             continue
-        if not _in_statement(text, at, begins):
-            loud = text.startswith("IDENTIFIED", at)
-            links = "connect" in low[max(0, at - 200) : at] and _CONNECTS_TO.search(
-                text, max(0, at - 200), at
-            )
-            if not (loud and found.quote) and not ((loud or links) and found.looks(text)):
-                continue
+        if not (_in_statement(text, at, begins) or _needs_none(text, low, at, found)):
+            continue
         while found is not None:
             yield found.first, found.last
             done = found.last
             more = _REPLACES.match(text, done, done + _STATEMENT_MAX)
             found = _password_at(text, more.end()) if more is not None else None
+
+
+def _needs_none(text: str, low: str, at: int, found: _Set) -> bool:
+    """Whether `found`, behind the `IDENTIFIED BY` at `at`, is one with no statement before it: the
+    words are in capitals, or `connect to u` stands before them, and it is in quotes or no word."""
+    if text.startswith("IDENTIFIED", at):
+        return bool(found.quote) or found.looks(text)
+    far = max(0, at - 200)
+    if "connect" not in low[far:at] or _CONNECTS_TO.search(text, far, at) is None:
+        return False
+    return found.looks(text)
 
 
 def _after_password(text: str, low: str, begins: _Statements) -> Iterator[tuple[int, int]]:
@@ -632,7 +638,8 @@ def _ends_a_string(text: str, quote: int, after: int) -> bool:
     """Whether the quote ends a string that began on its line: `IN ('a PASSWORD ', 'b')`."""
     if _STRING_ENDED.match(text, after) is None:
         return False
-    line = max(text.rfind("\n", 0, quote) + 1, quote - _STATEMENT_MAX)
+    far = max(0, quote - _STATEMENT_MAX)
+    line = max(far, text.rfind("\n", far, quote) + 1)
     return text.count(text[after - 1], line, quote) % 2 == 1
 
 

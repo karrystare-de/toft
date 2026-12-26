@@ -134,6 +134,7 @@ def test_a_long_name_is_read_in_time_that_grows_with_its_length(piece):
         # a letter before the quote says how the string is read, in SQL and in Python
         ("WHERE password = N'hunter2' AND a", "WHERE password = N'<redacted>' AND a"),
         ("Config(password=b'hunter2')", "Config(password=b'<redacted>')"),
+        ("password = U&'hunter2'", "password = U&'<redacted>'"),
         ("password=n", "password=<redacted>"),
     ],
 )
@@ -616,7 +617,7 @@ PW = "tiger99x"  # made up, as every value here
             "ALTER USER bob WITH PASSWORD '<redacted>' VALID UNTIL '2027-01-01'",
         ),
         (
-            r"CREATE ROLE bob LOGIN ENCRYPTED PASSWORD E'ti\'ger' NOINHERIT",
+            r"CREATE ROLE bob LOGIN ENCRYPTED PASSWORD E'ti\' ger' NOINHERIT",
             "CREATE ROLE bob LOGIN ENCRYPTED PASSWORD E'<redacted>' NOINHERIT",
         ),
         ("ALTER ROLE bob PASSWORD $x$ti'ger$x$;", "ALTER ROLE bob PASSWORD $x$<redacted>$x$;"),
@@ -662,6 +663,11 @@ PW = "tiger99x"  # made up, as every value here
         # it looks like a placeholder, and in quotes it is none
         ("ALTER ROLE a PASSWORD '$ecret99'", "ALTER ROLE a PASSWORD '<redacted>'"),
         ('ALTER USER a IDENTIFIED BY "&ecret99"', 'ALTER USER a IDENTIFIED BY "<redacted>"'),
+        ("alter user a identified by the;", "alter user a identified by <redacted>;"),
+        (
+            "ALTER USER a IDENTIFIED BY HER ACCOUNT UNLOCK",
+            "ALTER USER a IDENTIFIED BY <redacted> ACCOUNT UNLOCK",
+        ),
         # a comment between the words
         (
             f"ALTER USER a IDENTIFIED /* new */ BY -- for Ann\n {PW}",
@@ -682,6 +688,8 @@ def test_a_password_that_sql_sets_is_redacted(text, said):
         "SELECT * FROM t WHERE status = 'PASSWORD' AND kind = 'new'",
         "SELECT * FROM t WHERE status = 'old PASSWORD' AND kind = 'new'",
         "SELECT * FROM t WHERE status IN ('a PASSWORD ', 'b')",
+        "SELECT 'CREATE USER a IDENTIFIED BY ', 'b' FROM t",
+        '{"sql": "ALTER USER a IDENTIFIED BY ", "rows": 1}',
         "ALTER USER scott IDENTIFIED BY :pw",
         "ALTER USER scott IDENTIFIED BY :pw1 ACCOUNT UNLOCK",
         "ALTER USER scott IDENTIFIED BY &pw",
@@ -769,6 +777,8 @@ def test_no_password_that_sql_sets_is_told_by_more_than_a_cut_keeps():
     assert PW not in redact(near)
     far = f"ALTER USER a{' ' * MAX_SPAN}IDENTIFIED BY tiger"
     assert redact(far) == far
+    far = f"ALTER USER a IDENTIFIED BY {('/*' + 'x' * 390 + '*/ ') * 30}tiger"
+    assert redact(far) == far
     long = redact(f"ALTER ROLE a PASSWORD '{'ab c' * 3000}")
     assert len(f"ALTER ROLE a PASSWORD '{'ab c' * 3000}") - len(long) < MAX_SPAN
 
@@ -789,12 +799,13 @@ def test_no_password_that_sql_sets_is_told_by_more_than_a_cut_keeps():
         "identified /*",
         "identified by --",
         "password $a$",
+        "password ',",
         "identified by x replace ",
     ],
 )
 def test_a_text_full_of_the_words_of_sql_is_read_in_time_that_grows_with_its_length(piece):
     """The bound is far above what a slow machine needs."""
-    text = piece * (400_000 // len(piece))
+    text = piece * (1_000_000 // len(piece))
     started = time.perf_counter()
     redact(text)
     assert time.perf_counter() - started < 5
