@@ -46,7 +46,6 @@ from toft_inbox.words import named_in, suggested
 SORTED_ALREADY = "sorted already, or gone"
 BUSY = "CATALOG_BUSY"
 NOT_TRIED = "not tried, as another program holds a catalog: do it again"
-NOT_OFFERED = "daily log"  # a kind that the days give
 MINE = "owner"  # who wrote a link that goes along: a text's own stay with the text
 
 LINE = {
@@ -305,8 +304,11 @@ class Sort(Several[SortParams]):
         name = " ".join(text.replace("-", " ").replace("_", " ").casefold().split())
         if name in ("task", "file"):
             return name
-        kinds = [str(one["name"]) for one in self.context.read("docs.kinds").report["kinds"]]
-        kinds = [one for one in kinds if one != NOT_OFFERED]
+        kinds = [
+            str(one["name"])
+            for one in self.context.read("docs.kinds").report["kinds"]
+            if not one["dated"]  # else a day or a week gives it
+        ]
         if name in kinds:
             return name
         raise HandlerError(

@@ -133,9 +133,11 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   good. Any week up to this one can be finished, also before it is over: what is done after that is in
   `toft day week` and not in the document. A week is finished once (`WEEK_FINISHED`), and of two windows
   at once, one does it.
-- **The review is a document**, `Weekly review 2026-W51`: your notes first, then what the week held, as
-  text, so it reads the same in a year. Notes that would take in what follows them, such as a code block
-  with no end, stand last. Without `--notes`, what is typed as notes in the console is taken; with them,
+- **The review is a document** of kind `review`, `Weekly review 2026-W51`: your notes first, then what the
+  week held, as text, so it reads the same in a year. Notes that would take in what follows them, such as
+  a code block with no end, stand last. With a template of your own (`toft docs template-save review`) it
+  has your sections, and each list stands under the one of its name: Done, Dropped, Planned, Written,
+  Failed. A list whose section you took out is left out; notes never are. Without `--notes`, what is typed as notes in the console is taken; with them,
   other notes that are typed there stay a draft, and it says so (`NOTES_STAY_A_DRAFT`).
 - **That it was finished is kept apart from its document.** A week whose review was moved to the trash,
   or deleted for good, stays finished, and `toft day week` says what became of it. Undo, within the hour,

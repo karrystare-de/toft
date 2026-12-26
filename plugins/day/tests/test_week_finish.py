@@ -378,7 +378,8 @@ def test_what_is_typed_as_notes_is_in_the_document_and_no_draft_any_more(s):
     type_(s, "of another week", LAST)
     id_ = finish(s)["id"]
     assert (
-        "## Notes\n\nAsked Bo about the *lock*.\n\n- one\n- two\n\n## Done" in show(s, id_)["text"]
+        "## Notes\n\n\nAsked Bo about the *lock*.\n\n- one\n- two\n\n\n## Done"
+        in show(s, id_)["text"]
     )
     assert typed(s)["texts"] is None and typed(s, LAST)["texts"] == {"notes": "of another week"}
 
@@ -893,7 +894,9 @@ The weekly review of Mon 14 Dec 2026 to Sun 20 Dec 2026, finished on Mon 21 Dec 
 
 ## Notes
 
+
 Mine.
+
 
 ## Done
 
@@ -925,9 +928,23 @@ The daily logs of Tue 15 Dec.
 def test_an_empty_week_says_so_in_each_part(s):
     text = show(s, finish(s)["id"])["text"]
     for said in ("No task was marked done.", "No task has a day soon.", "No run failed.",
-                 "No document was made or changed."):  # fmt: skip
+                 "No document was made or changed.", "No task was dropped."):  # fmt: skip
         assert said in text
-    assert "## Notes" not in text and "## Dropped" not in text
+    assert "## Notes\n\n## Done" in text
+
+
+def test_it_is_of_the_kind_review_and_starts_from_the_levels_own_template(s, clock):
+    first = finish(s, "last")
+    assert show(s, first["id"])["kind"] == "review"
+    own = "# {{title}}, {{date}}\n\n## Done\n\n## Thanks\n"
+    s.dispatch("docs.template_save", template="review", text=own)
+    report = ok(s.dispatch("day.week_finish", notes="Ask {{title}}\n\n\n\nBo"))
+    text = show(s, report["id"])["text"]
+    assert text.startswith(f"# Weekly review {THIS}, Mon 21 Dec 2026\n\nThe weekly review of")
+    assert "No task was marked done.\n\n## Thanks\n\n## Notes" in text and "Failed" not in text
+    ok(s.dispatch("docs.template_reset", template="review"))
+    undo(s, report["undo"])
+    assert typed(s)["texts"] == {"notes": "Ask {{title}}\n\n\n\nBo"}
 
 
 # -- in a terminal ---------------------------------------------------------------------------------

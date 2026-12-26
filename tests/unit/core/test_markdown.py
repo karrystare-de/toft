@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from toft.core.markdown import code_in, outline_of
+from toft.core.markdown import code_in, outline_of, section_in
 
 from .test_mentions import INLINE, ODD, ODD_STARTS, STARTS, random_text
 
@@ -127,3 +127,11 @@ def test_the_time_grows_with_the_text_alone(text):
     began = time.perf_counter()
     assert outline_of(text).points or outline_of(text).headings
     assert time.perf_counter() - began < 30  # where a line is read again for each other: minutes
+
+
+@pytest.mark.parametrize("line", ["## Done", "# DONE:", "###  done ", "Done\n----"])
+def test_a_section_is_found_by_its_name_however_that_is_typed(line):
+    text = f"a\n\n```\n## Done\n```\n\n{line}\n\n## Done\n"
+    found = section_in(text, "Done")
+    assert found is not None and found.line == 6
+    assert section_in(text, "Don") is None

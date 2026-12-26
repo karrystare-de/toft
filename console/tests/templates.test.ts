@@ -58,11 +58,11 @@ describe('the list', () => {
     expect(row?.textContent).toContain('fields: status, outcome · fills in the date, the title and the initiative')
     expect(row?.textContent).toContain('acme’s own')
     expect(row?.querySelector('a')?.getAttribute('href')).toBe(ONE)
-    expect(page.text).toContain('2 of 19 are acme’s own; the rest are built in.') // the other one is a copy
+    expect(page.text).toContain('2 of 20 are acme’s own; the rest are built in.') // the other one is a copy
   })
   it('says that all are built in, and marks what is typed and not saved', async () => {
     const page = await list({ [AT]: { ...SAID.builtin.list, templates: SAID.builtin.list.templates.map((one, at) => ({ ...one, draft: at === 0 })) } })
-    expect(page.text).toContain('All 19 are built in.')
+    expect(page.text).toContain('All 20 are built in.')
     expect(page.all('.template-unsaved')).toHaveLength(1)
   })
   it('of a tenant has Personal’s own under it, to read, and says which is copied', async () => {

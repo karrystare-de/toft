@@ -60,13 +60,15 @@ class KindField:
 @dataclass(frozen=True)
 class Kind:
     """A kind of document. `template` is the text a new one starts with: its sections, or what
-    is `begun` in them too."""
+    is `begun` in them too. One that is `dated` is of a day or a week, and toft makes it: no
+    capture is filed as one, and nobody is asked whether it is still right, as that time is over."""
 
     name: str
     about: str
     sections: tuple[str, ...]
     fields: tuple[KindField, ...] = ()
     begun: str | None = None
+    dated: bool = False
 
     @property
     def template(self) -> str:
@@ -130,7 +132,7 @@ _STATUS = KindField(
 )
 _ALL = (
     Kind(NOTE, "Anything written down.", ("Notes",)),
-    Kind("daily log", "What a day held.", ("Plan", "Log", QUESTIONS)),
+    Kind("daily log", "What a day held.", ("Plan", "Log", QUESTIONS), dated=True),
     Kind(
         "concept",
         "What something is and how it works.",
@@ -185,6 +187,12 @@ _ALL = (
     ),
     Kind("reference", "Facts to look up.", ("Summary", "Details", "Source")),
     Kind("snippet", "Code to copy.", ("What it does", "Code", "Notes")),
+    Kind(
+        "review",
+        "What a week held, as its review was finished (toft day week-finish).",
+        ("Notes", "Done", "Dropped", "Planned", "Written", "Failed"),
+        dated=True,
+    ),
 )
 KINDS: Mapping[str, Kind] = MappingProxyType({kind.name: kind for kind in _ALL})
 

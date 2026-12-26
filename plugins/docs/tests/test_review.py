@@ -205,6 +205,14 @@ def test_a_daily_log_grows_old_and_nobody_is_asked_about_it(s, on):
     assert stale(s) == []
 
 
+def test_the_review_of_a_week_is_asked_about_for_its_open_questions_alone(s):
+    aged(ok(s.dispatch("docs.new", title="W51", kind="review"))["id"], 200)
+    found = review(s)
+    assert [one["things"] for one in found["counts"]] == [0, 0, 0]
+    ok(s.dispatch("docs.new", title="W52", kind="review", text=ASKED))
+    assert {one["title"] for one in review(s)["questions"]} == {"W52"}
+
+
 # -- still right ----------------------------------------------------------------------------------
 
 

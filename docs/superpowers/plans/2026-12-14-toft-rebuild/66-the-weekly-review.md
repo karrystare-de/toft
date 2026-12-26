@@ -41,6 +41,6 @@ once
   `review`, which is not one of the 15 kinds the docs plugin has. This ticket adds it, and says
   whether it has a template on screen 14.
 - 2026-12-25, from the screen review: points 51 to 53 are criteria now.
-- 2026-12-26: built up to the finish. 2026-12-27: Today's line, "Copy as update" and `toft today
-  --standup`. Left: the kind `review` for when ticket 61 is merged (a review is a `note` until then), and
-  entries of the schedule as a way to be planned, for when 65 is.
+- 2026-12-26: built up to the finish. 2026-12-27: Today's line, "Copy as update", `toft today
+  --standup`, and the kind `review` with a template on screen 14, which a level can replace. Left: entries
+  of the schedule as a way to be planned, for when ticket 65 is merged.

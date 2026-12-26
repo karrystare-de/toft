@@ -9285,8 +9285,8 @@ package's contents.
   one row per version *(owner)*, so it stays readable with any SQLite tool. Adding a file
   copies it in (it moves only when asked).
 - **Kinds.** Every document has a kind: note, daily log, concept, article, idea, problem,
-  research, design, decision, pattern, runbook, case study, meeting notes, reference or
-  snippet. Each kind has a template (its usual sections) and a few fields of its own (a
+  research, design, decision, pattern, runbook, case study, meeting notes, reference,
+  snippet or review (of a week). Each kind has a template (its usual sections) and a few fields of its own (a
   decision has a status; an idea has a stage). A new document is a note until it is given
   another kind.
 - **Code is a project, not a document.** Components, libraries, prototypes, reference
@@ -9625,7 +9625,7 @@ starts that time again *(owner, ticket 56)*.
   the draft where there is one. One in a daily log that the next day's log has too is left out, as it was
   carried there. Ticking it in the list makes a version of the document, and is meant for the question
   itself: one that was changed meanwhile is refused, and no other is ticked in its place.
-- **Not looked at** are documents (no daily logs), library files, queries and pipelines whose last change and
+- **Not looked at** are documents (no daily logs and no weekly reviews, as their time is over), library files, queries and pipelines whose last change and
   last "Still right" are both older than `DocsConfig.stale_after_days`, 90, the longest first. Tables,
   runs and tasks have pages of their own that say how they are. Opening one doesn't count and leaves no run.
 - **"Still right" changes nothing of the thing:** no version, no other `updated_at`, no baseline, and it moves
@@ -10037,6 +10037,12 @@ starts that time again *(owner, ticket 56)*.
   - **The notes** are a draft of the finish, by its week, kept from the first letter. They stand first in
     the document, and what the week held after them, as text: it reads the same in a year, whatever its
     tasks and documents are called by then.
+  - **Its document is of kind `review`,** with a template on screen 14 as every kind has. A level's own one
+    decides what a review has: its sections stay in their order with what is written under them, and each
+    list goes under the section of its name (Done, Dropped, Planned, Written, Failed). A list whose section
+    was taken out is left out, and the save of the template says so. Notes are never left out: without
+    their section they stand last. Like a daily log it is of a time that is over: no capture is filed as
+    one, and the Review queue asks about its open questions and never whether it is still right.
   - **That a week was finished is one row of its own** in the level's `day` catalog, with times and ids and
     no word of what was in it. So it stays finished when its document is in the trash, deleted for good or
     restored, and the page says which. Undo, within the hour, takes back both, and has the notes typed
@@ -10238,8 +10244,8 @@ Writing the tickets raised these questions; the owner accepted each answer.
   item. It is planned when it has a due date or a schedule entry, or is waiting on a date the
   owner sets; it is dropped by `dropped` (a task) or by deleting it (an inbox item). A day that has
   gone by plans nothing, and one that waits with no day is not planned: nothing would ask for it again
-  *(ticket 66)*. Each finished review is kept as a document of kind `review`; until that is a kind, of
-  `note`. Schedule entries count once there are any.
+  *(ticket 66)*. Each finished review is kept as a document of kind `review`. Schedule entries count once
+  there are any.
 - **Starting a project from a design** is `docs.start_project`, which child-dispatches
   `storage.create`, `artifacts.relink`, `artifacts.set_stage`, `work.create_for` (all the tasks, or
   none) and `storage.context` under one run. Going on and Undo ask `storage.since_made` what the

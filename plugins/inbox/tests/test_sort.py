@@ -215,6 +215,11 @@ def test_what_is_not_there_is_said(s):
     gone = "01K0000000000000000000RVN1"
     refused(s.dispatch("inbox.sort", captures=[gone]), "CAPTURE_NOT_FOUND")
     refused(s.dispatch("inbox.sort", captures=["Load failed"], as_="porblem"), "KIND_UNKNOWN")
+    for dated in ("daily log", "review"):  # a day and a week give those
+        error = refused(
+            s.dispatch("inbox.sort", captures=["Load failed"], as_=dated), "KIND_UNKNOWN"
+        )
+        assert "runbook" in error.hint and dated not in error.hint
     refused(s.dispatch("inbox.sort", captures=[]), "INVALID_PARAMS")
     refused(s.dispatch("inbox.sort", captures=["x"] * 101), "INVALID_PARAMS")
     capture(s, "Load failed", kind="task")

@@ -26,11 +26,11 @@ def found(asked: Asked) -> Report:
     them can be filed as beside a task."""
     listed = asked.read("inbox.list", limit=SHOWN)["captures"]
     many = len(listed) if len(listed) < SHOWN else _waiting(asked)
-    kinds = [one["name"] for one in asked.read("docs.kinds").get("kinds", [])]
+    kinds = asked.read("docs.kinds").get("kinds", [])
     return {
         "captures": listed,
         "waiting": many,
-        "kinds": [kind for kind in kinds if kind != "daily log"],  # the days have those
+        "kinds": [one["name"] for one in kinds if not one["dated"]],
     }
 
 

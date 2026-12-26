@@ -71,7 +71,7 @@ export interface Diff {
   diff: string
 }
 export interface KindField { name: string; help: string; choices: string[]; default: string | null }
-export interface Kind { name: string; about: string; fields: KindField[]; template: string }
+export interface Kind { name: string; about: string; fields: KindField[]; template: string; dated: boolean }
 export interface Words {
   kinds: Kind[]
   settings: { version_after_s: number }

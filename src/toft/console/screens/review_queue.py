@@ -22,14 +22,14 @@ def found(asked: Asked) -> Report:
     said = asked.read("docs.review", limit=SHOWN)
     counts = _counts(said)
     unsorted = asked.read("inbox.list", limit=SHOWN)["captures"] if counts["unsorted"] else []
-    kinds = [one["name"] for one in asked.read("docs.kinds")["kinds"]]
+    kinds = asked.read("docs.kinds")["kinds"]
     return {
         "unsorted": unsorted,
         "questions": _by_document(said["questions"]),
         "stale": said["stale"],
         "counts": counts,
         "days": said["stale_after_days"],
-        "kinds": [kind for kind in kinds if kind != "daily log"],  # the days have those
+        "kinds": [one["name"] for one in kinds if not one["dated"]],
     }
 
 

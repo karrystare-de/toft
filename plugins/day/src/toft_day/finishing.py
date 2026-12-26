@@ -42,7 +42,7 @@ from toft_day.week import done, failed, how_to_decide, written
 from toft_day.weeks import WEEK_HELP, Week, week_named
 
 WAIT_S = 10.0  # how long a call waits for another one that finishes a week of the level
-KIND, NOTES = "note", "notes"  # the document's kind, and the param that is typed as a draft
+KIND, NOTES = "review", "notes"  # the document's kind, and the param that is typed as a draft
 NOT_DECIDED, STAYS_A_DRAFT = "WEEK_NOT_DECIDED", "NOTES_STAY_A_DRAFT"
 
 
@@ -110,7 +110,7 @@ class FinishWeek(DayHandler):
             held = _held(asked, week)
             draft = _draft(self.context, week)
             notes = _notes_in(draft) if p.notes is None else p.notes
-            text = text_of(week, asked.day, notes, held)
+            text = text_of(self.begun(week), week, asked.day, notes, held)
             away = self.make_way(asked, week, notes)
             kept = self.keep(week, text, request.run_id, away)
         if draft["texts"] is not None and p.notes is None:
@@ -132,6 +132,11 @@ class FinishWeek(DayHandler):
         if request.caller is None:
             report["undo"] = request.run_id
         return Outcome(report=report, warnings=tuple(asked.warnings), artifacts=(kept["id"],))
+
+    def begun(self, week: Week) -> str:
+        """What a new review of the week begins with, by the level's template."""
+        said = self.context.read("docs.template_show", template=KIND, title=title_of(week))
+        return str(said.report["begins"])
 
     def make_way(self, asked: Asked, week: Week, notes: str) -> list[str]:
         """Have what earlier finishes of this week left in the trash, and say so: the documents that

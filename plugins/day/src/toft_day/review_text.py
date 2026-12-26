@@ -1,10 +1,14 @@
-"""The text of the document that a week's review is kept as: the owner's notes first, and then what
-the week held as it was finished.
+"""The text of the document that a week's review is kept as: the level's template for a review, with
+the owner's notes and what the week held as it was finished, each under the section that is for it.
+
+**The template decides what it has.** Its sections stay, in their order and with what stands under
+them, and a list goes after that. A list whose section it hasn't is left out, as the save of such a
+template says. Notes are never left out: they stand last then, under a heading of their own, and
+also when what they hold would take in what comes after them, as a code block with no end does.
 
 What a person called something is written as text: it is no link, no heading and no HTML there, and
 a document that is renamed later leaves the review as it was. The notes are theirs, and stay as they
-were typed. When what they hold would take in what comes after them, as a code block with no end
-does, they stand last. They are found again in the text for the undo of a finish (`notes_of`)."""
+were typed. They are found again in the text for the undo of a finish (`notes_of`)."""
 
 from __future__ import annotations
 
@@ -12,18 +16,20 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
-from itertools import islice
+from itertools import islice, pairwise
 from typing import Any
 
 from toft.core.days import WEEKDAYS, day_text, month_day
-from toft.core.markdown import outline_of
+from toft.core.markdown import outline_of, section_in
 from toft_day.asked import Report
 from toft_day.weeks import Week
 
 type Line = Mapping[str, Any]
 
 TITLE, ABOUT = "Weekly review", "The weekly review of"
-NOTES, DONE, BLANK = "## Notes", "## Done", "\n\n"
+NOTES, DONE = "Notes", "Done"  # sections that toft fills, as `toft_docs.kinds` names them
+BLANK, GAP = "\n\n", "\n\n\n"  # between two parts; and before the notes, and after them
+_GAPS = re.compile(r"\n{3,}")
 MOST = 500  # lines of a list; it says how many more there are
 
 
@@ -48,57 +54,71 @@ class Held:
     failed: Report
 
 
-def text_of(week: Week, today: date, notes: str, held: Held) -> str:
-    begins = f"{about(week)}, finished on {day_text(today)}."
-    lists, notes = _lists(held), notes.strip("\r\n")
+def text_of(begun: str, week: Week, today: date, notes: str, held: Held) -> str:
+    """The review's text. `begun`: the text that a document of its title begins with."""
+    parts, at = _parts(begun, _lists(held))
+    first = next((n for n, one in enumerate(outline_of(begun).headings, 1) if one.level > 1), 1)
+    parts.insert(first, f"{about(week)}, finished on {day_text(today)}.")
+    notes = notes.strip("\r\n")
     if not notes.strip():
-        return _joined(begins, *lists)
-    text = _joined(begins, NOTES, notes, *lists)
-    ends_there = _headings(_joined(notes, DONE)) > _headings(notes)  # `DONE` is one, after them
-    return text if ends_there else _joined(begins, *lists, NOTES, notes)
+        return _joined(parts) + "\n"
+    if at is not None:
+        at += at >= first
+    if at is None or _takes_in(notes):
+        parts.append(f"## {NOTES}" if at is None else parts.pop(at))
+        at = len(parts) - 1
+    rest = _joined(parts[at + 1 :])
+    return f"{_joined(parts[: at + 1])}{GAP}{notes}{GAP}{rest}" + ("\n" if rest else "")
 
 
-def _headings(text: str) -> int:
-    return len(outline_of(text).headings)
+def _parts(begun: str, lists: Mapping[str, str]) -> tuple[list[str], int | None]:
+    """What stands before the first heading, and each heading with what stands under it, a list
+    too when it is for one; and which of them is for the notes."""
+    lines, headings = begun.split("\n"), outline_of(begun).headings
+    starts = [0, *(one.line for one in headings), len(lines)]
+    parts = ["\n".join(lines[start:end]) for start, end in pairwise(starts)]
+    found = {name: section_in(begun, name) for name in (NOTES, *lists)}
+    places = {name: headings.index(one) + 1 for name, one in found.items() if one is not None}
+    for name, place in places.items():
+        parts[place] = _joined([parts[place], lists.get(name, "")])
+    return parts, places.get(NOTES)
+
+
+def _takes_in(notes: str) -> bool:
+    """Whether what the notes hold would take in what comes after them."""
+    after = f"{notes}{GAP}## {DONE}"
+    return len(outline_of(after).headings) == len(outline_of(notes).headings)
 
 
 def notes_of(text: str) -> str:
-    """The notes in a text that `text_of` made. No line of its lists begins as a heading does, so
-    they are what stands before the last `DONE`, or after the first `NOTES`."""
-    _, _, after = text.partition(BLANK)
-    if after.startswith(NOTES + BLANK):
-        return after.removeprefix(NOTES + BLANK).rpartition(BLANK + DONE + BLANK)[0]
-    return after.partition(BLANK + NOTES + BLANK)[2].rstrip("\n")
+    """The notes in a text that `text_of` made: nothing else there has two blank lines running, but
+    what is before them and after them."""
+    return text.partition(GAP)[2].rpartition(GAP)[0]
 
 
-def _joined(*parts: str) -> str:
-    return BLANK.join(parts) + "\n"
+def _joined(parts: Iterable[str]) -> str:
+    kept = filter(None, (one.strip("\n") for one in parts))
+    return _GAPS.sub(BLANK, BLANK.join(kept))
 
 
-def _lists(held: Held) -> list[str]:
+def _lists(held: Held) -> dict[str, str]:
+    """What stands under each section that toft fills."""
     done, written, failed = held.done, held.written, held.failed
-    parts = [DONE, _list(map(_closed, done["tasks"]), done["total"], "No task was marked done.")]
-    if held.dropped:
-        parts += ["## Dropped", _list(map(_closed, held.dropped), len(held.dropped))]
-    parts += [
-        "## Planned",
-        _list(map(_planned, held.planned), len(held.planned), "No task has a day soon."),
-        *([f"With a later day: {held.later:,}."] if held.later else []),
-        "## Written",
-        _list(map(_document, written["documents"]), written["total"],
-              "No document was made or changed."),
-    ]  # fmt: skip
-    if written["logs"]:
-        days = ", ".join(_day(one["day"]) for one in written["logs"])
-        parts.append(f"The daily logs of {days}.")
-    return [
-        *parts,
-        "## Failed",
-        _list(map(_run, failed["runs"]), failed["total"], "No run failed."),
-    ]
+    planned = _list(map(_planned, held.planned), len(held.planned), "No task has a day soon.")
+    documents = _list(
+        map(_document, written["documents"]), written["total"], "No document was made or changed."
+    )
+    days = ", ".join(_day(one["day"]) for one in written["logs"])
+    return {
+        DONE: _list(map(_closed, done["tasks"]), done["total"], "No task was marked done."),
+        "Dropped": _list(map(_closed, held.dropped), len(held.dropped), "No task was dropped."),
+        "Planned": _joined([planned, f"With a later day: {held.later:,}." if held.later else ""]),
+        "Written": _joined([documents, f"The daily logs of {days}." if days else ""]),
+        "Failed": _list(map(_run, failed["runs"]), failed["total"], "No run failed."),
+    }
 
 
-def _list(lines: Iterable[str], total: int, none: str = "") -> str:
+def _list(lines: Iterable[str], total: int, none: str) -> str:
     """Each line as a point of a list, and how many more there are."""
     kept = [f"- {line}" for line in islice(lines, MOST)]
     if left := total - len(kept):

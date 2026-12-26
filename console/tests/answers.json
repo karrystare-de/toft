@@ -2696,25 +2696,29 @@
           "name": "note",
           "about": "Anything written down.",
           "fields": [],
-          "template": "## Notes\n"
+          "template": "## Notes\n",
+          "dated": false
         },
         {
           "name": "daily log",
           "about": "What a day held.",
           "fields": [],
-          "template": "## Plan\n\n## Log\n\n## Open questions\n"
+          "template": "## Plan\n\n## Log\n\n## Open questions\n",
+          "dated": true
         },
         {
           "name": "concept",
           "about": "What something is and how it works.",
           "fields": [],
-          "template": "## What it is\n\n## How it works\n\n## Example\n\n## See also\n"
+          "template": "## What it is\n\n## How it works\n\n## Example\n\n## See also\n",
+          "dated": false
         },
         {
           "name": "article",
           "about": "A longer text to read.",
           "fields": [],
-          "template": "## Summary\n\n## Text\n\n## Sources\n"
+          "template": "## Summary\n\n## Text\n\n## Sources\n",
+          "dated": false
         },
         {
           "name": "idea",
@@ -2737,19 +2741,22 @@
               "own": false
             }
           ],
-          "template": "## Problem\n\n## Approach\n\n## Next steps\n"
+          "template": "## Problem\n\n## Approach\n\n## Next steps\n",
+          "dated": false
         },
         {
           "name": "problem",
           "about": "Something that went wrong, and why.",
           "fields": [],
-          "template": "## Symptoms\n\n## Cause\n\n## Fix\n\n## Prevention\n"
+          "template": "## Symptoms\n\n## Cause\n\n## Fix\n\n## Prevention\n",
+          "dated": false
         },
         {
           "name": "research",
           "about": "A question looked into.",
           "fields": [],
-          "template": "## Question\n\n## Findings\n\n## Conclusion\n\n## Sources\n"
+          "template": "## Question\n\n## Findings\n\n## Conclusion\n\n## Sources\n",
+          "dated": false
         },
         {
           "name": "design",
@@ -2772,7 +2779,8 @@
               "own": false
             }
           ],
-          "template": "## Context\n\n## Goals and non-goals\n\n## Options\n\n| Criterion | Option A | Option B |\n| --------- | -------- | -------- |\n| Fit       |          |          |\n| Cost      |          |          |\n| Risk      |          |          |\n\n## Decision\n\n## Interfaces and contracts\n\n## Diagrams\n\n### Context\n\n```mermaid\nflowchart LR\n  source[Source system] --> this[This system]\n  this --> reader[Who uses it]\n```\n\n### Component\n\n```mermaid\nflowchart TD\n  entry[Entry point] --> part[Component]\n  part --> store[(Store)]\n```\n\n### Sequence\n\n```mermaid\nsequenceDiagram\n  participant A as Caller\n  participant B as This system\n  A->>B: asks\n  B-->>A: answers\n```\n\n### State\n\n```mermaid\nstateDiagram-v2\n  [*] --> waiting\n  waiting --> running\n  running --> done\n  running --> failed\n  done --> [*]\n```\n\n## Risks and failure modes\n\n## Open questions\n"
+          "template": "## Context\n\n## Goals and non-goals\n\n## Options\n\n| Criterion | Option A | Option B |\n| --------- | -------- | -------- |\n| Fit       |          |          |\n| Cost      |          |          |\n| Risk      |          |          |\n\n## Decision\n\n## Interfaces and contracts\n\n## Diagrams\n\n### Context\n\n```mermaid\nflowchart LR\n  source[Source system] --> this[This system]\n  this --> reader[Who uses it]\n```\n\n### Component\n\n```mermaid\nflowchart TD\n  entry[Entry point] --> part[Component]\n  part --> store[(Store)]\n```\n\n### Sequence\n\n```mermaid\nsequenceDiagram\n  participant A as Caller\n  participant B as This system\n  A->>B: asks\n  B-->>A: answers\n```\n\n### State\n\n```mermaid\nstateDiagram-v2\n  [*] --> waiting\n  waiting --> running\n  running --> done\n  running --> failed\n  done --> [*]\n```\n\n## Risks and failure modes\n\n## Open questions\n",
+          "dated": false
         },
         {
           "name": "decision",
@@ -2791,43 +2799,57 @@
               "own": false
             }
           ],
-          "template": "## Context\n\n## Options\n\n## Decision\n\n## Consequences\n"
+          "template": "## Context\n\n## Options\n\n## Decision\n\n## Consequences\n",
+          "dated": false
         },
         {
           "name": "pattern",
           "about": "A solution to use again.",
           "fields": [],
-          "template": "## Problem\n\n## Solution\n\n## When to use it\n\n## Example\n"
+          "template": "## Problem\n\n## Solution\n\n## When to use it\n\n## Example\n",
+          "dated": false
         },
         {
           "name": "runbook",
           "about": "The steps of a task someone runs.",
           "fields": [],
-          "template": "## When to use it\n\n## Before you start\n\n## Steps\n\n## How to tell it worked\n\n## If it fails\n"
+          "template": "## When to use it\n\n## Before you start\n\n## Steps\n\n## How to tell it worked\n\n## If it fails\n",
+          "dated": false
         },
         {
           "name": "case study",
           "about": "What was done once, and what came of it.",
           "fields": [],
-          "template": "## Situation\n\n## What was done\n\n## Result\n\n## Lessons\n"
+          "template": "## Situation\n\n## What was done\n\n## Result\n\n## Lessons\n",
+          "dated": false
         },
         {
           "name": "meeting notes",
           "about": "What was said and agreed.",
           "fields": [],
-          "template": "## People\n\n## Agenda\n\n## Notes\n\n## Decisions\n\n## Actions\n"
+          "template": "## People\n\n## Agenda\n\n## Notes\n\n## Decisions\n\n## Actions\n",
+          "dated": false
         },
         {
           "name": "reference",
           "about": "Facts to look up.",
           "fields": [],
-          "template": "## Summary\n\n## Details\n\n## Source\n"
+          "template": "## Summary\n\n## Details\n\n## Source\n",
+          "dated": false
         },
         {
           "name": "snippet",
           "about": "Code to copy.",
           "fields": [],
-          "template": "## What it does\n\n## Code\n\n## Notes\n"
+          "template": "## What it does\n\n## Code\n\n## Notes\n",
+          "dated": false
+        },
+        {
+          "name": "review",
+          "about": "What a week held, as its review was finished (toft day week-finish).",
+          "fields": [],
+          "template": "## Notes\n\n## Done\n\n## Dropped\n\n## Planned\n\n## Written\n\n## Failed\n",
+          "dated": true
         }
       ],
       "settings": {
@@ -10882,6 +10904,46 @@
           "diagrams": [],
           "checklist": [],
           "text": "## What it does\n\n## Code\n\n## Notes\n"
+        },
+        {
+          "name": "review",
+          "kind": "review",
+          "about": "What a week held, as its review was finished (toft day week-finish).",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "Notes",
+              "about": ""
+            },
+            {
+              "title": "Done",
+              "about": ""
+            },
+            {
+              "title": "Dropped",
+              "about": ""
+            },
+            {
+              "title": "Planned",
+              "about": ""
+            },
+            {
+              "title": "Written",
+              "about": ""
+            },
+            {
+              "title": "Failed",
+              "about": ""
+            }
+          ],
+          "fields": [],
+          "fill_ins": [],
+          "diagrams": [],
+          "checklist": [],
+          "text": "## Notes\n\n## Done\n\n## Dropped\n\n## Planned\n\n## Written\n\n## Failed\n"
         }
       ],
       "warnings": []
@@ -20555,6 +20617,45 @@
             "fill_ins": [],
             "documents": 0,
             "draft": false
+          },
+          {
+            "name": "review",
+            "kind": "review",
+            "about": "What a week held, as its review was finished (toft day week-finish).",
+            "own": false,
+            "version": null,
+            "saved_at": null,
+            "id": null,
+            "sections": [
+              {
+                "title": "Notes",
+                "about": ""
+              },
+              {
+                "title": "Done",
+                "about": ""
+              },
+              {
+                "title": "Dropped",
+                "about": ""
+              },
+              {
+                "title": "Planned",
+                "about": ""
+              },
+              {
+                "title": "Written",
+                "about": ""
+              },
+              {
+                "title": "Failed",
+                "about": ""
+              }
+            ],
+            "fields": [],
+            "fill_ins": [],
+            "documents": 0,
+            "draft": false
           }
         ],
         "personal": [],
@@ -21465,6 +21566,45 @@
           "fill_ins": [],
           "documents": 0,
           "draft": false
+        },
+        {
+          "name": "review",
+          "kind": "review",
+          "about": "What a week held, as its review was finished (toft day week-finish).",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "Notes",
+              "about": ""
+            },
+            {
+              "title": "Done",
+              "about": ""
+            },
+            {
+              "title": "Dropped",
+              "about": ""
+            },
+            {
+              "title": "Planned",
+              "about": ""
+            },
+            {
+              "title": "Written",
+              "about": ""
+            },
+            {
+              "title": "Failed",
+              "about": ""
+            }
+          ],
+          "fields": [],
+          "fill_ins": [],
+          "documents": 0,
+          "draft": false
         }
       ],
       "personal": [
@@ -22294,6 +22434,45 @@
             },
             {
               "title": "Notes",
+              "about": ""
+            }
+          ],
+          "fields": [],
+          "fill_ins": [],
+          "documents": 0,
+          "draft": false
+        },
+        {
+          "name": "review",
+          "kind": "review",
+          "about": "What a week held, as its review was finished (toft day week-finish).",
+          "own": false,
+          "version": null,
+          "saved_at": null,
+          "id": null,
+          "sections": [
+            {
+              "title": "Notes",
+              "about": ""
+            },
+            {
+              "title": "Done",
+              "about": ""
+            },
+            {
+              "title": "Dropped",
+              "about": ""
+            },
+            {
+              "title": "Planned",
+              "about": ""
+            },
+            {
+              "title": "Written",
+              "about": ""
+            },
+            {
+              "title": "Failed",
               "about": ""
             }
           ],
