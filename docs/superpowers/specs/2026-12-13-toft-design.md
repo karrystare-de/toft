@@ -9937,7 +9937,13 @@ starts that time again *(owner, ticket 56)*.
     somewhere is never lost by a change elsewhere. A day with a time of its own stays where it is. It
     keeps its kind too, and one with a kind of its own keeps its time, where the series becomes a
     deadline, which has no length, or is one no more, and where whole days get a time. The answer names
-    each day that stays so (`stays`).
+    each day that stays so, and after a new rule each one to come that was taken out (`stays`).
+  - **The day that every one is changed from goes along,** also when it was changed by itself *(call,
+    ticket 65)*. This week's meeting is at 15:00 in the place of 14:30; put on Friday "for every one", it
+    is on Friday at 15:00, and all the others on Fridays at 14:30. What every one gets it gets too: a
+    new time, a length, a kind, a title. It stayed on its Thursday, and the answer named a Friday on which
+    nothing was. The answer (`when`) is always of a day that is there: that one, else the next one that
+    is as they all are now, never one that was taken out.
   - **A new day for every one takes all of them as far,** and the rule and its end with them: Thursdays
     put on a Friday are Fridays. In a month the typed day is the one of each month from then on: the
     31st put on the 28th is each 28th. Where nobody typed a day and another clock makes the move, or

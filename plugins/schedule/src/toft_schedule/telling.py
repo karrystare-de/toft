@@ -131,18 +131,28 @@ def changed_days(
     return said
 
 
-def stays(row: EntryRow, days: Collection[DayRow], here: ZoneInfo, today: date) -> list[str]:
+def stays(
+    row: EntryRow, days: Collection[DayRow], here: ZoneInfo, today: date, *,
+    but: date | None = None, renewed: bool = False,
+) -> list[str]:  # fmt: skip
     """What a change of a whole series left as it is, in words: the days with a time of their own,
-    and those the series falls on no more. Nobody finds out by a meeting that is missed."""
+    and those the series falls on no more, `but` for one that is told of by itself. With a new rule
+    (`renewed`) also those to come that were taken out, as nobody looks for a hole in what was just
+    made. Nobody finds out by a meeting that is missed."""
     said = []
     for day in days:
         key = date.fromisoformat(day.day)
+        if key == but:
+            continue
         fits = falls_on(row, key)
-        if day.gone and fits or not day.gone and day.time is None and fits:
+        if not day.gone and day.time is None and fits:
             continue
         one = occurrence(row, key, here, None if day.gone else day)
         when = when_said(one.span, today)
-        if day.gone:
+        if day.gone and fits:
+            if renewed and one.span.last >= today:
+                said.append(f"{when} was removed by itself, and stays away")
+        elif day.gone:
             said.append(f"{when} was removed, and the series falls on that day no more")
         elif fits:
             said.append(f"{when} was changed by itself, and stays there")

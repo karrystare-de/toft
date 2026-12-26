@@ -26,12 +26,13 @@ from toft_schedule.changes import (
     refuse_whole,
     row_of,
     rule_notes,
+    told,
     which,
 )
-from toft_schedule.occurring import Occurrence, is_series, next_ones, occurrence
+from toft_schedule.occurring import Occurrence, next_ones, occurrence
 from toft_schedule.params import ReadParams, UpdateParams
 from toft_schedule.reading import Read
-from toft_schedule.telling import Line, stays, when_of, when_said, words_of
+from toft_schedule.telling import Line, when_of, when_said, words_of
 
 COMING = 3  # of the days it is on next, how many are named
 BESIDE = 3  # of those at the same time
@@ -50,7 +51,7 @@ class Reading(ScheduleRead):
         p, its, here, today = request.params, self.entries, clock.zone(), clock.today()
         entry = None if p.entry is None else its.named(p.entry)
         left: list[str] = []
-        counted: tuple[str, ...] = ()
+        notes: list[str] = []
         try:
             if entry is None:
                 row, whole = self.new(p, here, today), True
@@ -63,16 +64,12 @@ class Reading(ScheduleRead):
                 if at.one:
                     refuse_whole(asks)
                     change = one_day(asks, entry, at.found, None, None, here, today)
-                    days = change.days
-                    row = entry.whole
                 else:
                     change = every_one(asks, entry, at.found, None, here, today)
-                    row, days = replace(entry.whole, **change.columns), change.days
-                    counted = change.notes
-                    left = stays(row, change.days, here, today)
-                own = next((d for d in days if d.day == str(change.shown) and not d.gone), None)
-                its_own = own if at.one or not is_series(entry.whole, entry.days) else None
-                one = occurrence(row, change.shown, here, its_own)
+                row, days = replace(entry.whole, **change.columns), change.days
+                one, told_of, stay = told(row, days, change, here, today)
+                if not at.one:
+                    notes, left = [*change.notes, *told_of], stay
         except HandlerError as exc:
             if exc.param is None:
                 raise
@@ -80,7 +77,7 @@ class Reading(ScheduleRead):
                 "param": exc.param, "message": exc.message, "hint": exc.hint,
             }})  # fmt: skip
         when = when_of(one.time, one.span, here)
-        when["notes"] += counted
+        when["notes"] += notes
         if whole:
             when["notes"] += rule_notes(row)
         many = one.time.reach + COMING  # of days that last into each other, those before it too
