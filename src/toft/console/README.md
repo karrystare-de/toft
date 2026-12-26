@@ -406,11 +406,15 @@ address for good, stop the console and delete `console.json`.
     all be read the page says so, and says no hour to be free;
   - **trends** of the last nine weeks or fifteen days (`Alt`+`Y`): runs, tasks, documents, lakes or hours
     (`Alt`+`K`), as bars on one scale for all levels, over the numbers that they are drawn from. `–` is
-    before a level was made or after it was archived, and `?` is what can't be read now.
+    before a level was made or after it was archived, `?` is what can't be read now, and `≥` a job time
+    without the jobs that were killed or still run: nobody knows how long they worked.
 
   What you picked is in the address. The numbers are those of `toft tenant overview`, and the tenants' part
-  of the week that of `toft tenant week` ([tenants](../tenants/README.md)): each level counts its own, nothing of it is kept, and opening the
-  page records no run.
+  of the week that of `toft tenant week` ([tenants](../tenants/README.md)): each level counts its own,
+  nothing of it is kept, and opening the page records no run. What can't be read is said at the top with
+  what helps, and what only another program holds up is asked for again after 15 seconds. While `TOFT_TENANT`
+  is set to a tenant, that one and Personal's numbers are all there is, and Personal's entries are not in
+  the week: the page says so.
 - **Promote** (screen 31) takes what you wrote in a tenant to personal, as copies. Tick documents,
   queries, pipelines, presets and projects, and **Scan them** (`Alt`+`S`): that is a dry run, and each
   thing shows what gives the tenant away, beside its text. Put something else in its place, edit the

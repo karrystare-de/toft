@@ -1029,8 +1029,9 @@ How it is built *(call, ticket 96)*:
   operation (`TenantGateway.tally`), so nothing else can be asked across levels, and only by the
   commands that run with no tenant: a tenant's session reaches no other level this way.
 - **One gate** (`toft.tenants.gate`) lets an answer out: the numbers and moments it knows, by their
-  type, and nothing else. A module whose answer has more in it has given none. Of a failure only a
-  code goes on, of a short list; its message and its hint, which name files and scopes, stay.
+  type and within what a level may come to, and nothing else. A module whose answer has more in it has
+  given none. Of a failure only a code goes on, of a short list; its message and its hint, which name
+  files and scopes, stay. What a module prints or logs is not held back, so none does while it counts.
 - **A tenant's entry is a time and a length.** The schedule tells its meetings and time blocks in moments,
   to the minute, and its whole days in days; not which of the two an entry is, nor that two are of one
   series. A deadline takes no time and an archived tenant has no week, so neither is in it.
@@ -1039,8 +1040,12 @@ How it is built *(call, ticket 96)*:
 - **A look changes nothing.** The level's catalogs are opened to be read alone, so none is made or
   brought up to date. A level that is being restored is said to be at once, and never settled.
 - **A level that can't be read costs its own numbers alone**, and a module its own: they are not known
-  (null, `–`), never 0, and the reason stands beside them. The numbers of a catalog that an older toft
-  wrote are not known until that level is opened once.
+  (null, `–`), never 0, and the reason stands beside them. So is what a lake holds whose folder is gone,
+  or that can't be looked into whole. The numbers of a catalog that an older toft wrote are not known
+  until that level is opened once. What another program has locked is waited for half a second a level
+  and not known then; the page asks for it again soon.
+- **What helps goes by the reason**, and never opens a level that isn't there: that would begin an empty
+  one in its place.
 - **Screen 34 draws them**: the sizes, the lakes' growth and the hours of a month, a table with a column
   for each level, the week, and bars of the last nine weeks or fifteen days, one scale for all levels,
   with their numbers under them. A part that is on its way, or can't be read, says so in its own place,
@@ -1052,13 +1057,20 @@ How it is built *(call, ticket 96)*:
   so it is told only when it is asked for (`--sizes`).
 - **Days** are this computer's, from midnight to midnight, and a week begins on Monday, as the
   schedule's does. A run counts on the day it began; a job's time on the days it worked; the hours of
-  meetings and time blocks on theirs, up to now, two at once both with their own.
+  meetings and time blocks on theirs, up to now, two at once both with their own. A job that was killed,
+  or still runs, has no time that is known: it is counted beside the time of the others.
+- **A document that was changed** is one of each day, of each week and of each month that it was changed in,
+  however often it was saved: so weeks are not added up.
+- **A level is told from** the day it was made on, or from the first thing in it: one that was restored on
+  another computer keeps its weeks.
 - **What is worked out:** toft keeps no history of the tasks, so what was open and overdue on a day gone
   by comes from when each was made and closed, and the day it is due now. A lake's size comes from its
   tables' own versions: a dropped table is in none of the days, and a day before the oldest version
   kept is not known.
 - **Last active** is the end of the last run in the level, but for a tenant command: to show, archive or
-  colour a tenant is no work in it.
+  colour a tenant is no work in it. Of a run that was killed only its beginning is known.
+- **Held to a tenant** (`TOFT_TENANT`), the console is told so: it asks for none of personal's entries and
+  says that they are not there.
 - **What a list doesn't show isn't counted**: the trash, what is archived, and a subtask by itself.
 
 ## Sessions, tenants and the CLI
