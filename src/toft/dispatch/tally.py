@@ -55,7 +55,7 @@ class Daily(StrEnum):
     JOBS_UNTIMED = "jobs_untimed"  # begun then, and not in `job_seconds`: nobody knows their time
     DONE = "done"
     OPEN = "open"
-    OVERDUE = "overdue"
+    LATE = "late"
     CREATED = "created"
     CHANGED = "changed"  # how many documents: one, however often it was saved on the day
     CHANGED_BY_WEEK = "changed_by_week"  # each on the first day of a week that it was changed on

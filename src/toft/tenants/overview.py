@@ -59,8 +59,10 @@ class Overview(TenantCommand):
     `jobs_untimed`: those were killed or still run, and nobody knows their time. `changed` counts
     documents and not saves: one that was changed on five days of a week is one of that week.
     `meeting_seconds` and `block_seconds` are the hours in meetings and in time blocks up to now.
-    What was open and overdue in a week gone by is worked out from what the tasks say now. A level
-    that can't be read is told in `unread`, and what is not known is null (`-`), never 0."""
+    `failed` is every run that failed, also one that ran well later, which Today leaves out; `late`
+    is what Today says is late. What was open and late in a week gone by is worked out from what
+    the tasks say now. A level that can't be read is told in `unread`, and what is not known is
+    null (`-`), never 0."""
 
     name = "tenant.overview"
     params_cls = OverviewParams

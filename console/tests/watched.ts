@@ -1,6 +1,6 @@
 // What registers a key while a page is there, and from which file; and which act a press would do,
 // without doing it. A test that wants it mocks `src/keys` with `watching`.
-import { getCurrentInstance, onBeforeUnmount } from 'vue'
+import { getCurrentInstance, onBeforeUnmount, onMounted } from 'vue'
 import type { Act } from '../src/acts'
 import type * as Keys from '../src/keys'
 
@@ -14,7 +14,7 @@ export const parts = new Set<Keys.PartKeys & { file: string }>()
 /** While this is a list, a press does nothing: what it would do goes in here. */
 export const instead: { of: Act[] | null } = { of: null }
 
-type Me = { type: { __file?: string }; vnode: { ctx?: Me } }
+type Me = { type: { __file?: string }; props: { inRow?: Act }; vnode: { ctx?: Me } }
 const fileOf = (me: Me | undefined) => (me?.type.__file ?? '').replace(/^.*\/src\//, '')
 
 export function watching(real: typeof Keys): typeof Keys {
@@ -22,6 +22,8 @@ export function watching(real: typeof Keys): typeof Keys {
     const me = getCurrentInstance() as unknown as Me
     // a button is of the page whose template has it
     const file = fileOf(/(KeyButton|ChoiceRow|CheckRow)\.vue$/.test(me.type.__file ?? '') ? me.vnode.ctx : me)
+    const { inRow } = me.props // a button of a row was there with its key: its list has that, or the page has one for several lists
+    if (inRow) onMounted(() => { if ([...live].some(({ act: one }) => one === inRow)) seen.add(`${file} ${inRow}`) })
     let now: Registered | undefined
     const forget = () => { if (now) live.delete(now) }
     real.useKey(() => {

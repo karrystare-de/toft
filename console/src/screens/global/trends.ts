@@ -101,7 +101,7 @@ export const MEASURES: readonly Measure[] = [
   {
     value: 'runs', label: 'Runs', legend: [['solid', 'did not fail'], ['failed', 'failed']],
     parts: (one) => apart(one.runs, one.failed, (all, failed) => [all - failed, failed]),
-    most: (n) => runs(number(n), n), note: 'Job time is how long the runs took, added up.',
+    most: (n) => runs(number(n), n), note: 'Failed is every run that failed, also one that ran well later. Job time is how long the runs took, added up.',
     least: '“≥” leaves out jobs that were killed or still run: nobody knows how long they worked.',
     unknown: '“?” is what can’t be read now, or the time of such jobs alone.',
     rows: [
@@ -112,11 +112,11 @@ export const MEASURES: readonly Measure[] = [
   },
   {
     value: 'tasks', label: 'Tasks', legend: [['solid', 'done']], parts: (one) => [one.done, 0],
-    most: (n) => `${number(n)} done`, note: 'Open and overdue are as they stood at the end.',
+    most: (n) => `${number(n)} done`, note: 'Open and late are as they stood at the end. A task that waits for somebody is not late.',
     rows: [
       { of: 'done', name: 'Done', say: (told) => `${told} done` },
       { of: 'open', name: 'Open', ends: true, say: (told) => `${told} open` },
-      { of: 'overdue', name: 'Overdue', ends: true, bad: true, say: (told) => `${told} overdue` },
+      { of: 'late', name: 'Late', ends: true, bad: true, say: (told) => `${told} late` },
     ],
   },
   {

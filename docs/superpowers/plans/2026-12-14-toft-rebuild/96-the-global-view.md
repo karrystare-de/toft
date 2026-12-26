@@ -57,5 +57,6 @@ plugin)", "What it is", "Screens", "Console QoL"
   - A tenant's entry tells its time and its length, not whether it is a meeting or a time block. It has
     its tenant's colour at its edge, on the mockup's grey.
   - What the files take comes after the rest, one level at a time, as it reads every folder.
-  - What was open and overdue in a week gone by is worked out from what the tasks say now: toft keeps
-    no history of them.
+  - What was open and late in a week gone by is worked out from what the tasks say now: toft keeps
+    no history of them. The screens say late, never overdue (the glossary, since ticket 60), and count as
+    late what Today does: no task that waits for somebody.

@@ -50,7 +50,7 @@ def add(s):
 def test_a_level_with_no_tasks_has_none(s):
     assert tally_of(s, "work", *DAYS) == {
         "held": {"tasks": 0, "open_tasks": 0},
-        "daily": {"done": [0] * 4, "open": [0] * 4, "overdue": [0] * 4},
+        "daily": {"done": [0] * 4, "open": [0] * 4, "late": [0] * 4},
         "first": None,
         "last_active": None,
         "unread": None,
@@ -71,22 +71,40 @@ def test_a_day_ends_with_what_was_made_by_then_and_not_closed(s, add):
     assert found["daily"]["done"] == [0, 0, 2, 0]
 
 
-def test_a_task_is_overdue_from_the_day_after_it_is_due_until_it_is_closed(s, add):
+def test_a_task_is_late_from_the_day_after_it_is_due_until_it_is_closed(s, add):
     add(at(1), due="2026-12-18")
     add(at(1), "done", at(20), due="2026-12-10")
     add(at(20), due="2026-12-01")  # it was late when it was made
     add(at(1), due="2026-12-21")  # due today is not late
-    assert tally_of(s, "work", *DAYS)["daily"]["overdue"] == [1, 2, 2, 2]
+    assert tally_of(s, "work", *DAYS)["daily"]["late"] == [1, 2, 2, 2]
+
+
+def test_a_task_that_waits_for_somebody_is_to_chase_and_never_late(s, add):
+    add(at(1), "waiting", due="2026-12-18")
+    add(at(1), "in_progress", due="2026-12-20")
+    found = tally_of(s, "work", *DAYS)
+    assert found["held"]["open_tasks"] == 2 and found["daily"]["open"] == [2] * 4
+    assert found["daily"]["late"] == [0, 0, 0, 1]
+
+
+def test_a_subtask_with_a_day_of_its_own_can_be_late_as_today_has_it(s, add):
+    whole = add(at(1))
+    add(at(1), parent=whole, due="2026-12-19")
+    add(at(1), "done", at(20), parent=whole)
+    found = tally_of(s, "work", *DAYS)
+    assert found["held"] == {"tasks": 1, "open_tasks": 1} and found["daily"]["done"] == [0] * 4
+    assert found["daily"]["open"] == [1] * 4 and found["daily"]["late"] == [0, 0, 1, 1]
 
 
 def test_a_subtask_and_an_archived_task_are_not_counted(s, add):
     whole = add(at(1))
     add(at(1), parent=whole)
     away = new(s, "to be put away", due="2026-12-01")
+    add(at(1), parent=away, due="2026-12-02")  # Today shows no part of it either
     ok(s.dispatch("artifacts.set_status", id=away, status="archived"))
     found = tally_of(s, "work", *DAYS)
     assert found["held"] == {"tasks": 1, "open_tasks": 1}
-    assert found["daily"]["open"] == [1] * 4 and found["daily"]["overdue"] == [0] * 4
+    assert found["daily"]["open"] == [1] * 4 and found["daily"]["late"] == [0] * 4
 
 
 def test_what_is_told_of_now_is_what_the_tasks_say(s):

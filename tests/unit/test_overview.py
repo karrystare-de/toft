@@ -35,6 +35,7 @@ TELL_NOTHING = {
     "artifacts": "each artifact is a thing of another module's, which counts it",
     "sessions": "what a session did is in its runs",
     "inbox": "what it captures are documents and tasks; its own rows are Undo's",
+    "day": "its page is made of what the others hold; its own rows are what was seen, and Undo's",
 }
 
 
@@ -128,7 +129,7 @@ def test_it_counts_what_each_level_holds(levels):
     (today,) = trend(found.report, "acme")  # it was made today
     assert today["by"] == "day" and today["begins"] == found.report["until"]
     assert today["runs"] > 10 and today["failed"] == 1 and today["job_seconds"] == 0
-    assert (today["done"], today["open"], today["overdue"]) == (1, 1, 1)
+    assert (today["done"], today["open"], today["late"]) == (1, 1, 1)
     assert (today["created"], today["changed"]) == (3, 1)
     assert today["meeting_seconds"] == today["block_seconds"] == 0  # it is not over yet
     assert today["lake_size"] == today["lake_growth"] > 0
@@ -364,6 +365,21 @@ def test_a_level_that_was_restored_in_a_new_home_has_the_weeks_of_what_it_holds(
     first, *_, last = trend(report, "acme")
     assert len(trend(report, "acme")) == 4 and first["runs"] > 10 and last["runs"] == 0
     assert len(trend(report, "globex")) == 1
+
+
+def test_as_much_is_late_as_today_says(levels):
+    """Of a level's own tasks, whose day has passed: those that wait for somebody are to chase."""
+    with Session("acme", opened_by="script") as s:
+        long_ago = {"due": "2026-01-05"}
+        whole = s.dispatch("work.create", title="Whole", **long_ago).raise_for_error().artifacts[0]
+        s.dispatch("work.create", title="Part", parent=whole, **long_ago).raise_for_error()
+        s.dispatch("work.create", title="Asked", **long_ago).raise_for_error()
+        s.dispatch("work.set_status", tasks=["Asked"], status="waiting").raise_for_error()
+        put_away = s.dispatch("work.create", title="Away", **long_ago).raise_for_error()
+        s.dispatch("artifacts.set_status", id=put_away.artifacts[0], status="archived")
+        told = s.dispatch("day.show", parts=["tasks"], own=True).raise_for_error().report["tasks"]
+    now = trend(levels.read("tenant.overview").raise_for_error().report, "acme")[-1]
+    assert (told["late"], told["to_chase"]) == (3, 1) and now["late"] == told["late"]
 
 
 def test_counting_prints_logs_and_warns_of_nothing(levels, capfd, caplog, recwarn):

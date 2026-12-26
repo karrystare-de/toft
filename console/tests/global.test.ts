@@ -10,7 +10,7 @@ import { type Answers, close, later, level, open, refused, settled, type ShownPa
 afterEach(close)
 const TODAY = '2026-12-22' // as `open` has it: a Tuesday
 
-const NONE = { runs: 0, failed: 0, job_seconds: 0, jobs_untimed: 0, done: 0, open: 0, overdue: 0, created: 0, changed: 0, meeting_seconds: 0, block_seconds: 0 }
+const NONE = { runs: 0, failed: 0, job_seconds: 0, jobs_untimed: 0, done: 0, open: 0, late: 0, created: 0, changed: 0, meeting_seconds: 0, block_seconds: 0 }
 const MIB = 2 ** 20
 const GIB = 2 ** 30
 const days = Array.from({ length: 15 }, (_, back) => plus(TODAY, back - 14))
@@ -43,9 +43,9 @@ function world() {
     trends: [
       ...lines('personal', { 'month:2026-12-01': { block_seconds: 1800 }, 'month:2026-11-01': { meeting_seconds: 60 } }),
       ...lines('acme', {
-        'week:2026-12-14': { runs: 40, failed: 2, job_seconds: 5400, done: 3, open: 14, overdue: 5, created: 20, changed: 1 },
-        'week:2026-12-21': { runs: 1, job_seconds: 60, done: 1, open: 12, overdue: 4 },
-        'day:2026-12-22': { runs: 1, job_seconds: 60, done: 1, open: 12, overdue: 4 },
+        'week:2026-12-14': { runs: 40, failed: 2, job_seconds: 5400, done: 3, open: 14, late: 5, created: 20, changed: 1 },
+        'week:2026-12-21': { runs: 1, job_seconds: 60, done: 1, open: 12, late: 4 },
+        'day:2026-12-22': { runs: 1, job_seconds: 60, done: 1, open: 12, late: 4 },
         'week:2026-12-07': { meeting_seconds: 3 * 3600, block_seconds: 5400 }, 'month:2026-12-01': { meeting_seconds: 3 * 3600, block_seconds: 5400 },
       }),
       ...lines('borealis', { to: '2026-11-30', 'week:2026-11-23': { runs: 10, open: 1 }, 'week:2026-11-30': { open: 1 } }),
@@ -166,6 +166,7 @@ describe('Global', () => {
     expect(page.text).toContain('Same scale for every level: the tallest bar is 40 runs.')
     const [bars] = page.all('.every-trends tbody').slice(1).map((body) => [...body.querySelectorAll('td')].slice(0, 9))
     expect(bars?.[7]?.title).toBe('acme, week 51, 14 Dec to 20 Dec: 40 runs, 2 failed, 1.5 h of job time')
+    expect(page.text).toContain('Failed is every run that failed, also one that ran well later.') // Today shows fewer
     expect(bars?.[8]?.title).toBe('acme, week 52, 21 Dec to today: 1 run, 0 failed, <0.1 h of job time')
     const height = (one: Element | undefined) => [...one?.querySelectorAll('rect') ?? []].map((rect) => Number(rect.getAttribute('height')))
     expect(height(bars?.[7])).toEqual([44, 2]) // 46 high, 2 of 40 failed
@@ -200,9 +201,10 @@ describe('Global', () => {
     await settled()
     expect(at()).toBe('/global?show=tasks')
     expect(trend(page, 'acme')).toEqual({
-      Done: ['0', '0', '0', '0', '0', '0', '0', '3', '1', '4'], Open: ['0', '0', '0', '0', '0', '0', '0', '14', '12', '12 now'], Overdue: ['0', '0', '0', '0', '0', '0', '0', '5', '4', '4 now'],
+      Done: ['0', '0', '0', '0', '0', '0', '0', '3', '1', '4'], Open: ['0', '0', '0', '0', '0', '0', '0', '14', '12', '12 now'], Late: ['0', '0', '0', '0', '0', '0', '0', '5', '4', '4 now'],
     })
     expect(trend(page, 'borealis')['Open']?.at(-1)).toBe('1 now') // as it was archived
+    expect(page.text).toContain('A task that waits for somebody is not late.')
     await page.click(page.the('[role=radiogroup] label', 'By day'))
     await settled()
     expect(at()).toBe('/global?show=tasks&by=day')

@@ -44,10 +44,10 @@ def test_asked_for_more_than_one_the_days_go_back_as_far_as_each_needs():
 def test_what_was_done_is_added_and_how_it_stood_is_the_last_day_s():
     span = Span(date(2026, 11, 1), SATURDAY)
     days = list(range(len(span)))
-    daily = {"done": days, "open": days, "overdue": days, "lake_size": days, "lake_growth": days}
+    daily = {"done": days, "open": days, "late": days, "lake_size": days, "lake_growth": days}
     november = by_begins("month", daily, span)["2026-11-01"]
     assert november == {
-        "done": sum(range(30)), "open": 29, "overdue": 29, "lake_size": 29,
+        "done": sum(range(30)), "open": 29, "late": 29, "lake_size": 29,
         "lake_growth": sum(range(30)),
     }  # fmt: skip
 

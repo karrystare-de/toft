@@ -68,9 +68,12 @@ CASES: dict[str, dict[str, Any] | str] = {
     "dataset.show": {"table": "sales.orders"},
     "dataset.tables": {},
     "dataset.whereabouts": {"id": "{artifact}"},
+    "day.show": {"wide": True},
+    "day.undoable": {},
     "db.connector_schema": {"platform": "oracle"},
     "db.screen": {"sql": "SELECT 1", "platform": "oracle"},
     "docs.daily_days": {},
+    "docs.daily_lines": {},
     "docs.daily_show": {},
     "docs.design_list": {"stages": ["captured", "archived"], "sort": "checklist"},
     "docs.design_show": {"doc": "{design}"},
@@ -128,6 +131,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "runs.latest": {"operations": ["query.save"], "key": "id"},
     "runs.list": {"all": True, "wide": True},
     "runs.ended": {"since": "1h"},
+    "runs.failures": {"since": "3d"},
     "runs.log": {"run_id": "{job}"},
     "runs.log_find": {"run_id": "{job}", "text": "a"},
     "runs.names_profile": {"profile": "app"},
@@ -213,7 +217,7 @@ TOLD_FOR = "a child of tenant.overview, for every module at once: tests/unit/tes
 CASES |= {m.tally.operation: TOLD_FOR for m in MODULES if m.tally is not None}
 # where a module keeps what its changes replaced, for the hour that each can be undone in
 KEPT_FOR_UNDO = {
-    "artifacts": "changes", "docs": "design_changes", "inbox": "changes",
+    "artifacts": "changes", "day": "changes", "docs": "design_changes", "inbox": "changes",
     "schedule": "changes", "work": "changes",
 }  # fmt: skip
 MARKED = {h.name: h for m in MODULES for h in m.handlers if h.reads_only}
@@ -323,6 +327,8 @@ def _filled(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator
         entry = s.dispatch("schedule.create", **meeting).raise_for_error().artifacts[0]
         one_day = {"entry": entry, "on": "2026-12-31", "at": "10:00"}
         s.dispatch("schedule.update", **one_day).raise_for_error()
+        failed = s.dispatch("docs.archive", doc="no such document")
+        s.dispatch("day.seen", runs=[failed.run_id]).raise_for_error()
         s.dispatch("storage.create", scope="old", kind="folder").raise_for_error()
         trashed = s.dispatch("storage.trash", scope="old").raise_for_error().report["trash_id"]
         s.dispatch("backup.create", passphrase="a passphrase").raise_for_error()

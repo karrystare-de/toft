@@ -20,7 +20,7 @@ const BAR = 24 // px, of a line of whole days
 const days = computed(() => weekOf(props.from))
 const parts = computed(() => days.value.map((day) => partsOf(props.entries, day)))
 const hours = computed(() => hoursShown(parts.value.flat()))
-const bars = computed(() => barsOf(props.entries, props.from))
+const bars = computed(() => barsOf(props.entries.filter((one) => one.all_day), props.from))
 const lines = computed(() => Math.max(0, ...bars.value.map((bar) => bar.row + 1)))
 const top = (minutes: number) => ((minutes - hours.value[0] * 60) / 60) * HOUR
 const styleOf = (part: Part) => ({

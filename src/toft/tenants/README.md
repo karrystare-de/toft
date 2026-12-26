@@ -239,7 +239,9 @@ text of an error. The report has:
   worked), tasks `done`, documents `created` and `changed` (documents, not
   saves: one that was changed on five days of a week is one of that week, and is one of the next again when
   it is changed then), and the hours up to now in meetings and in time blocks (`meeting_seconds`, `block_seconds`). How
-  it stood is as the week ended: tasks `open` and `overdue`.
+  it stood is as the week ended: tasks `open` and `late`. `failed` is every run that failed, also one that ran well later: Today's page shows what is still to look
+  at, so it can say fewer. `late` is what Today says is late: a subtask with a day of its own too, and no
+  task that waits for somebody (you chase that one).
 - With **`--sizes`**: what the level's files take (`bytes`, `size`), how much of that the lakes' folders
   are (`lake_bytes`), and by week `lake_size` and `lake_growth`: the bytes of the tables' versions of then,
   without the files of older ones. This reads every folder, so it takes longer the more there is.
@@ -250,9 +252,10 @@ text of an error. The report has:
   program has locked is waited for half a second in each level, and is `CATALOG_BUSY` then: Global asks for
   it again after 15 seconds.
 
-**What is worked out, and not kept:** toft keeps no history of your tasks. What was open and overdue in a
+**What is worked out, and not kept:** toft keeps no history of your tasks. What was open and late in a
 week gone by comes from when each task was made and closed and the day it is due *now*: one that was put
-off is counted as late by its new day, and one that was opened again as open all along. A lake's size on a
+off is counted as late by its new day, one that was opened again as open all along, and one that waits for
+somebody now is late in no week. A lake's size on a
 day gone by comes from its tables' own versions, so a table that was dropped is in none of them, and a day
 from before the oldest version that is kept is not known.
 

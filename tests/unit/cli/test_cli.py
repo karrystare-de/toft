@@ -267,6 +267,11 @@ def test_records_inside_a_value_print_as_a_table_below_its_key():
         "  rules:",
         "    type    columns",
     ]
+    # what says what to do next is for a person, also when it has none
+    nothing = {"runs": [], "total": 0, "hint": "Every run: toft runs list"}
+    assert plain({"running": nothing}).splitlines() == [
+        "running:", "  runs: none", "  total: 0", "  hint: Every run: toft runs list",
+    ]  # fmt: skip
     # a value with no records in it stays on one line
     assert plain({"a": {"b": 1}, "c": {"rows": []}}) == 'a: {"b":1}\nc: {"rows":[]}'
 
