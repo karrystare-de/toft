@@ -170,6 +170,17 @@ it('takes a frame away that a stranger could have filled, and has it asked for a
   expect(await theFrame()).not.toBe(was)
   shown.unmount()
 })
+it('asks anew for a frame that was on its way when the console was lost: it may be a stranger’s, though the console is back before it loads', async () => {
+  const shown = framed()
+  const was = await theFrame()
+  here.at = stranger
+  await get('/api/x').catch(() => undefined)
+  await back()
+  was.dispatchEvent(new Event('load'))
+  await onItsWay()
+  expect(await theFrame()).not.toBe(was)
+  shown.unmount()
+})
 it('leaves the console’s own where it is while the console is away: what is open in it is not lost', async () => {
   const shown = framed()
   const was = await theFrame()
@@ -179,5 +190,22 @@ it('leaves the console’s own where it is while the console is away: what is op
   await get('/api/x').catch(() => undefined)
   await onItsWay()
   expect(frame()).toBe(was)
+  await back()
+  expect(frame()).toBe(was)
+  shown.unmount()
+})
+it.each(['is known to be away', 'was there a moment ago'])('takes the console’s own away as well once it loads anew from a stranger: the console %s', async (known) => {
+  const shown = framed()
+  const was = await theFrame()
+  was.dispatchEvent(new Event('load'))
+  await onItsWay()
+  here.at = stranger
+  if (known === 'is known to be away') await get('/api/x').catch(() => undefined)
+  was.dispatchEvent(new Event('load'))
+  await vi.waitFor(() => expect(frame()).toBeNull())
+  await onItsWay()
+  expect(frame()).toBeNull() // and none is asked for before the console is back
+  await back()
+  expect(await theFrame()).not.toBe(was)
   shown.unmount()
 })

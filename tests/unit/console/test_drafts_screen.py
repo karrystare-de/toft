@@ -83,16 +83,18 @@ def test_it_is_there_after_a_restart_and_in_no_run():
 # -- what a save does with the draft it saves (the fix list of ticket 119, point 8) ----------------
 
 NEW = f"{ACME}work.create"
-START = "/api/levels/acme/commands/work.create/start"
+START = "/api/levels/acme/commands/{}/start"
 WRITING = {"base": 0, "writer": "page", "number": 7}
 
 
-def make(browser, title: str, draft: dict[str, Any] | None = None, **params: Any) -> dict[str, Any]:
-    """Start `work.create` as a form does, and wait until it ended."""
+def make(
+    browser, title: str, draft: dict[str, Any] | None = None, by="work.create", **params: Any
+) -> dict[str, Any]:
+    """Start `by` as a form does, and wait until it ended."""
     given = {"params": {"title": title, **params}, "once": f"{title}{params}{draft}"[:64]}
     if draft is not None:
         given["draft"] = {**WRITING, "texts": {"title": title}, "was": {"title": ""}, **draft}
-    started = browser.post(START, given).json()
+    started = browser.post(START.format(by), given).json()
     if not started.get("started"):
         return started
 
@@ -122,6 +124,15 @@ def test_a_call_that_ends_well_drops_the_draft_it_saved_whether_its_page_is_ther
     left = {"texts": {"title": "Call the bank"}, "writer": "page", "number": 6}
     assert browser.post(f"{NEW}/left", left).status == 200
     assert texts(browser) is None
+
+
+def test_a_dry_run_that_ends_well_saved_nothing_so_the_draft_stays(browser):
+    at = f"{ACME}docs.new"
+    browser.post(f"{at}/draft", {"texts": {"title": "A plan"}, "writer": "page", "number": 5})
+    assert make(browser, "A plan", {}, "docs.new", dry_run=True)["status"] == "success"
+    assert browser.get(f"{at}/typed").json()["typed"]["texts"] == {"title": "A plan"}
+    assert make(browser, "A plan", {}, "docs.new")["status"] == "success"
+    assert browser.get(f"{at}/typed").json()["typed"]["texts"] is None
 
 
 def test_a_text_that_was_typed_since_or_elsewhere_stays(browser):
@@ -165,11 +176,28 @@ def test_a_console_that_ends_before_it_drops_the_draft_knows_from_history_that_i
     assert texts(browser) == {"title": "x"}
 
 
+def test_a_draft_is_told_of_the_call_s_own_run_and_of_none_that_the_call_makes(
+    browser, monkeypatch
+):
+    """Another one may end well in a call that fails, and one who discards the text meanwhile does
+    not get it back."""
+    from toft.console.screens import drafts
+
+    told, begun = [], drafts.Saves.begun
+    monkeypatch.setattr(
+        drafts.Saves, "begun", lambda *given: (told.append(given[-1]), begun(*given))
+    )
+    run_id = make(browser, "Call the bank", {})["run_id"]
+    assert browser.get(f"/api/levels/acme/runs/{run_id}").json()["children"]
+    assert told == [run_id]
+
+
 @pytest.mark.parametrize(
     "draft", ["x", {"writer": "page"}, {**WRITING, "save": "work.update"}, {**WRITING, "of": 1}]
 )
 def test_what_says_no_draft_starts_nothing(browser, draft):
-    said = browser.post(START, {"params": {"title": "x"}, "once": "o", "draft": draft})
+    given = {"params": {"title": "x"}, "once": "o", "draft": draft}
+    said = browser.post(START.format("work.create"), given)
     assert (said.status, said.json()["error"]["code"]) == (400, "INVALID_REQUEST")
 
 

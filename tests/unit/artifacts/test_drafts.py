@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from toft.artifacts import drafts
+from toft.artifacts import catalog, drafts
 from toft.artifacts.catalog import ArtifactCatalog
 from toft.cli.main import main
 from toft.core.ids import new_id
@@ -78,6 +78,17 @@ def test_a_thing_that_is_gone_is_found_by_what_it_was_called(s):
     assert typed(s)["texts"] is None
     draft(s, "raw.orders", texts={"text": "Its own"})
     assert typed(s, "raw.orders")["texts"] == {"text": "Its own"}
+
+
+def test_of_two_that_had_the_name_the_one_typed_on_last_is_found(s, monkeypatch):
+    """A table that was dropped, and one of the same name that was made and dropped since."""
+    first, second = (f"1e72355f-8e3a-420a-b7c9-d6220e89e91{n}" for n in "ab")
+    for at, of in enumerate((first, second, first), 1):
+        monkeypatch.setattr(catalog, "now", lambda at=at: f"2026-12-22T15:00:0{at}.000+00:00")
+        was = {"text": "", "id": "raw.orders"}
+        draft(s, of, texts={"text": f"typed {at}"}, was=was, writer="p", number=at)
+        found = typed(s, "raw.orders")
+        assert (found["of"], found["texts"]) == (of, {"text": f"typed {at}"})
 
 
 def test_a_draft_that_is_dropped_is_gone_and_a_late_text_does_not_bring_it_back(s, a):
@@ -223,6 +234,8 @@ def test_a_text_that_is_all_password_leaves_the_others(s, home):
         ({"of": new_id()}, "ARTIFACT_NOT_FOUND"),
         ({"of": "two\nlines"}, "INVALID_PARAMS"),
         ({"of": f"token={MARKER}"}, "INVALID_PARAMS"),
+        ({"run_id": f"token={MARKER}"}, "INVALID_PARAMS"),
+        ({"run_id": new_id(), "texts": None}, "INVALID_PARAMS"),
     ],
 )
 def test_what_can_be_no_draft_is_refused(s, more, code):

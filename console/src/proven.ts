@@ -2,8 +2,8 @@
 // picture, a frame. The browser sends the cookie with it, asks nobody for a proof, and shows what
 // comes; a frame's page even runs beside this one, at the same address. So the address is given only
 // once the console has proved itself, and it has to do so once more when the thing is there. Between
-// the two nobody else was at the address. One without that second proof goes when the console is
-// lost, and is asked for anew when it is back.
+// the two nobody else was at the address. One without that second proof goes as soon as the console is
+// lost, and is asked for anew when it is back; so does a frame that loads again while it is away.
 import { onScopeDispose, shallowRef, watch } from 'vue'
 import { isThere, onceSure, sure } from './recognise'
 
@@ -29,7 +29,8 @@ export function useProven(address: () => string | null) {
     const mine = asked
     const isProven = await Promise.resolve(sure(true)).then(() => true, () => false)
     if (mine !== asked) return false
-    isOurs ||= isProven
+    if (isProven) isOurs = true
+    else void give()
     return isProven
   }
   return { at, came }

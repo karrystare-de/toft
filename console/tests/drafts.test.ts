@@ -106,6 +106,28 @@ describe('a save of it that the console ends', () => {
     await later(5000)
     expect([server.asked, server.texts()]).toEqual([[], null])
   })
+  it('takes the text from no page before that hears how it ended', async () => {
+    const keeper = begin()
+    keeper.typed(typing('the text'))
+    await later(2000)
+    const save = keeper.saves()
+    server.saved('work.update', { of: 'T', ...save?.draft })
+    expect(keeper.seen(server.typed('work.update:T'))).toBeUndefined() // no other text took its place
+    expect(keeper.state.text).toEqual(typing('the text'))
+    void save?.over(true)
+    expect(keeper.state.text).toBeNull()
+  })
+  it.each([['typed back', ['the text, and more', 'the text']], ['typed again', ['', 'the text']]])('that ended well leaves none of the same text that was %s meanwhile', async (_, texts) => {
+    const { keeper, save, saved } = await started()
+    for (const text of texts) {
+      keeper.typed(typing(text), !text)
+      await later(3000)
+    }
+    saved()
+    void save.over(true)
+    await later(5000)
+    expect([keeper.state.text, keeper.state.phase, server.texts()]).toEqual([null, 'kept', null])
+  })
   it('of a page that closes before or after it ended leaves none either', async () => {
     for (const order of ['before', 'after']) {
       server.rows.clear()
