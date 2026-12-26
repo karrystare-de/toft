@@ -188,6 +188,15 @@ describe('a part that has no answer', () => {
     expect(page.text).not.toMatch(/all decided|Nothing is left|No task was|No document|Nothing failed|Nothing has a day/)
     expect(said(page, 'Notes for next week')).toContain('Not all of what is still open could be read')
   })
+  it('does not say that all ran well since when some of what failed is not known', async () => {
+    const { failed } = week.failed
+    Object.assign(failed, { still: 0 })
+    const page = await show()
+    expect(tiles(page)[3]).toEqual(['Failed', String(failed.total), 'all ran well since'])
+    Object.assign(week.failed, { not_whole: ['failed'] })
+    await later(60_000)
+    expect(tiles(page)[3]).toEqual(['Failed', String(failed.total), 'runs'])
+  })
   it('of which something is left out still says what it has', async () => {
     Object.assign(week.open, { not_whole: ['open'] })
     const page = await show()
@@ -224,6 +233,33 @@ describe('what is still open', () => {
     expect(tiles(page)[1]).toEqual(['Still open', '4', 'to plan or drop'])
     await page.click(page.button('Undo'))
     expect(has(page, TASK)).toBe(true)
+  })
+  it('is given the day that its own box asks for, whichever row stands first or has the focus by then', async () => {
+    const page = await show()
+    const { id, edit } = one('owner')
+    await page.click(inRowOf(page, 'owner', 'Plan…'))
+    expect(asked(page)).toBe('Give “The slot’s owner” a day')
+    week.open.open.tasks = [...week.open.open.tasks].reverse()
+    await later(60_000)
+    rowOf(page, TASK).querySelector('a')?.focus()
+    await page.click(inBox(page, 'Tomorrow'))
+    expect(posted(page, 'due')).toEqual([{ due: 'tomorrow', tasks: [id], seen: { [id]: edit } }])
+    expect(has(page, 'owner')).toBe(false)
+    expect(has(page, TASK)).toBe(true)
+  })
+  it('is not decided while another change is made', async () => {
+    let answer: (done: object) => void = () => undefined
+    const page = await show({ [`POST ${AT}/tasks/status`]: () => new Promise((resolve) => { answer = resolve }) })
+    await page.click(inRowOf(page, TASK, 'Drop'))
+    for (const button of ['Plan…', 'Drop']) {
+      expect(inRowOf(page, 'owner', button).getAttribute('aria-disabled')).toBe('true')
+      await page.click(inRowOf(page, 'owner', button))
+    }
+    expect(page.all('.form-box')).toEqual([])
+    expect(posted(page, 'status')).toHaveLength(1)
+    answer({ ...REAL.weekly.dropped, ...undoneBy() })
+    await later(ENOUGH)
+    expect(inRowOf(page, 'owner', 'Drop').getAttribute('aria-disabled')).toBeNull()
   })
   it('is dropped with its subtasks that are still to do, in one change', async () => {
     const page = await show()
@@ -339,6 +375,35 @@ describe('what is still open', () => {
     await page.click(page.the('[aria-label="Several at once"] button', 'Drop it'))
     expect((posted(page, 'status')[0] as { tasks: string[] }).tasks).toEqual([one(TASK).id])
   })
+  it('is dropped at once with the subtasks of each', async () => {
+    const page = await show()
+    const steps = week.open.open.tasks.find(({ id }) => id === one(WHOLE).id)?.steps.map(({ id }) => id) ?? []
+    expect(steps).toHaveLength(1)
+    for (const title of [TASK, WHOLE]) await page.click(tickOf(page, title))
+    await page.click(page.the('[aria-label="Several at once"] button', 'Drop them'))
+    expect(new Set((posted(page, 'status')[0] as { tasks: string[] }).tasks)).toEqual(new Set([one(TASK).id, one(WHOLE).id, ...steps]))
+  })
+  it('is given a day 500 at a time, which is said', async () => {
+    const [first] = week.open.open.tasks
+    if (!first) throw new Error('nothing is open')
+    week.open.open.tasks = Array.from({ length: 503 }, (_, at) => ({ ...first, id: `T${at}`, title: `Task ${at}` }))
+    const page = await show()
+    await page.click(page.button('Give the first 500 a day…'))
+    expect(asked(page)).toBe('Give the first 500 tasks a day')
+    await page.click(inBox(page, 'Tomorrow'))
+    expect(givenTo(page).map(({ size }) => size)).toEqual([500])
+    await later(ENOUGH)
+    await page.click(page.button('Undo'))
+    await later(ENOUGH)
+    await page.click(page.button('Show 493 more'))
+    for (const tick of page.all('[data-rows=open] input[type=checkbox]')) tick.click()
+    await settled()
+    expect(said(page, 'Still open')).toContain('The first 500 ticked to')
+    await page.click(page.the('[aria-label="Several at once"] button', 'Drop them'))
+    expect(posted(page, 'status')).toEqual([]) // at most 500, and which would that be
+    await page.click(page.the('[aria-label="Several at once"] button', 'Tomorrow'))
+    expect(givenTo(page).map(({ size }) => size)).toEqual([500, 500])
+  }, 30_000)
   it('is left as it is where it changed meanwhile, and that is said', async () => {
     const page = await show({ [`POST ${AT}/tasks/status`]: { ...REAL.weekly.dropped, changed: 0, left: 1, tasks: [], undo: undefined, runs_made: undefined, warnings: [{ code: 'CHANGED_SINCE', message: `${TASK} changed since it was shown`, hint: 'Look again.' }] } })
     await page.click(inRowOf(page, TASK, 'Drop'))
@@ -409,6 +474,21 @@ describe('which week', () => {
     await page.press('Alt+P')
     expect(location.pathname).toBe('/l/acme/review/2026-W53')
   })
+  it('is called by that year, too, when it began in the one before', async () => {
+    const second = { week: '2026-W02', first: '2026-01-05', last: '2026-01-11', over: true, day: '2026-01-13' }
+    const page = await show(Object.fromEntries(PARTS.map((part) => [`${AT}/review/2026-W02/${part}`, () => ({ ...WEEKS.last[part], ...second })])), '/l/acme/review/2026-W02')
+    await page.press('Alt+P')
+    expect(location.pathname).toBe('/l/acme/review/2026-W01') // from Monday 29 December 2025
+  })
+  it('is left by no button while it is not known which one shows', async () => {
+    const page = await show(Object.fromEntries(PARTS.map((part) => [`${AT}/review/this/${part}`, () => new Promise(() => undefined)])))
+    for (const name of ['Previous', 'Next']) {
+      const button = page.the('main .page > .row button', name)
+      expect(button.getAttribute('aria-disabled')).toBe('true')
+      await page.click(button)
+    }
+    expect(location.pathname).toBe('/l/acme/review')
+  })
   it('that is not one is refused with what to do', async () => {
     const coming = Object.fromEntries(PARTS.map((part) => [`${AT}/review/2027-W20/${part}`, refused(400, 'WEEK_NOT_BEGUN', REAL.weekly.coming.error.message, REAL.weekly.coming.error.hint ?? '')]))
     const page = await show(coming, '/l/acme/review/2027-W20')
@@ -421,6 +501,17 @@ describe('which week', () => {
     for (const part of PARTS) week[part] = { ...copy(WEEKS.empty[part]), ...next } as never
     await later(60_000)
     expect(page.all('h1')[0]?.textContent).toBe('Weekly review · week 53')
+    expect(tiles(page).map(([, count]) => count)).toEqual(['0', '0', '0', '0'])
+  })
+  it('is the new one in every part as soon as one says so', async () => {
+    const page = await show()
+    const next = { week: '2026-W53', first: '2026-12-28', last: '2027-01-03', over: false, day: '2026-12-28', at: '2026-12-28T00:01:00.000+00:00' }
+    page.answers[`POST ${AT}/tasks/status`] = () => {
+      for (const part of PARTS) week[part] = { ...copy(WEEKS.empty[part]), ...next } as never
+      return { ...REAL.weekly.dropped, ...undoneBy() }
+    }
+    await page.click(inRowOf(page, TASK, 'Drop')) // which asks again for what is open and done alone
+    await settled()
     expect(tiles(page).map(([, count]) => count)).toEqual(['0', '0', '0', '0'])
   })
 })
@@ -509,6 +600,33 @@ describe('its finish', () => {
     await later(3000)
     expect(page.drafts.texts(NOTES)).toEqual({ notes: 'Ask Bo' })
     expect(page.text).not.toContain('Week 52 is finished')
+  })
+  it('has nothing refused any more once all that was left is decided', async () => {
+    decided()
+    const page = await show()
+    week.open = copy(WEEKS.whole.open)
+    await page.click(finish(page))
+    await later(ENOUGH)
+    const error = () => card(page, 'Notes for next week').querySelector('.error')
+    expect(error()).not.toBeNull()
+    decided()
+    await later(60_000)
+    expect(error()).toBeNull()
+    expect(finish(page).getAttribute('aria-disabled')).toBeNull()
+  })
+  it('says what the server warned of', async () => {
+    decided()
+    const page = await show()
+    const warning = { code: 'REVIEW_STAYS', message: '“Weekly review 2026-W52” stays: it has other notes', hint: 'Read it: toft docs show D1' }
+    page.answers[`POST ${AT}/review/2026-W52/finish`] = () => {
+      finishes(FINISHED.there)
+      return { ...REAL.weekly.finish, ...undoneBy(), warnings: [warning] }
+    }
+    await page.click(finish(page))
+    await later(ENOUGH)
+    expect(page.text).toContain('Finished week 52')
+    expect(page.text).toContain(warning.message)
+    expect(page.text).toContain('toft docs show D1')
   })
   it('whose answer was lost is not said to have failed', async () => {
     decided()

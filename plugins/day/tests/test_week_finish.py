@@ -213,6 +213,13 @@ def test_a_document_that_artifacts_lost_refuses_it_until_it_is_back(s):
     assert finish(s)["written"] == 1
 
 
+def test_a_finish_that_was_refused_is_no_failure_of_the_week(s):
+    new(s, "left")
+    refused(s.dispatch("day.week_finish"), "WEEK_NOT_DECIDED")
+    failed = ok(s.dispatch("day.week"))["failed"]
+    assert failed["runs"] == [] and failed["total"] == 0
+
+
 def test_it_says_how_many_are_left(s):
     for title in "abc":
         new(s, title)
@@ -380,6 +387,20 @@ def test_what_was_typed_stays_when_other_notes_are_given(s):
     text = show(s, finish(s, notes="given")["id"])["text"]
     assert "given" in text and "typed" not in text
     assert typed(s)["texts"] == {"notes": "typed"}
+
+
+def test_what_is_typed_while_the_week_is_finished_stays_a_draft(s, monkeypatch):
+    type_(s, "first")
+    keep = finishing.FinishWeek.keep
+
+    def slow(self, *given):
+        type_(s, "first and more")
+        return keep(self, *given)
+
+    monkeypatch.setattr(finishing.FinishWeek, "keep", slow)
+    text = show(s, finish(s)["id"])["text"]
+    assert "first" in text and "first and more" not in text
+    assert typed(s)["texts"] == {"notes": "first and more"}
 
 
 def test_a_refused_finish_keeps_the_notes(s):
@@ -809,6 +830,19 @@ def test_notes_that_cant_be_typed_are_told_and_the_undo_is_done(s, monkeypatch, 
 
 def _broken_run(self, levels, params, request):
     raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "it is busy", "Try again.")
+
+
+def test_an_undo_that_waited_for_the_same_one_finds_nothing_left_to_do(s, monkeypatch):
+    report, back = finish(s, notes="mine"), finishing.take_back
+
+    def late(*given):
+        monkeypatch.setattr(finishing, "take_back", back)
+        ok(undo(s, report["undo"]))  # another window's
+        return back(*given)
+
+    monkeypatch.setattr(finishing, "take_back", late)
+    refused(undo(s, report["undo"]), "CHANGE_NOT_FOUND")
+    assert finished(s) is None and typed(s)["texts"] == {"notes": "mine"}
 
 
 def test_an_undo_is_there_for_an_hour(s, clock):

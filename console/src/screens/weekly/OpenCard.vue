@@ -63,7 +63,9 @@ function tick({ id }: OpenTask): void {
   ticked.value = now
 }
 const those = computed(() => chosen.value.slice(0, MOST))
-const theirs = computed(() => `The ${those.value.length === 1 ? 'one' : those.value.length.toLocaleString('en')} ticked to`)
+const theirs = computed(() => `The ${chosen.value.length > MOST ? `first ${MOST}` : chosen.value.length === 1 ? 'one' : chosen.value.length} ticked to`)
+/** Why they can't be dropped at once: each goes with its subtasks. */
+const tooMany = computed(() => (chosen.value.reduce((n, { steps }) => n + 1 + steps.length, 0) > MOST ? `At most ${MOST} at once` : null))
 const planThose = (day: string) => void (those.value.length && props.plan(those.value, day))
 // The buttons for what is ticked go with the ticks, whoever took those. What was pressed or typed for them is
 // for nothing else: all of it has a button of its own, which asks, and takes no press for a moment then.
@@ -95,7 +97,7 @@ defineExpose({ box: () => card.value?.box })
       <template v-if="chosen.length">
         <span class="muted small" role="status">{{ theirs }}</span>
         <DayPick :label="theirs" :unavailable="making" @pick="planThose" @enter="planThose" />
-        <KeyButton alike small :unavailable="making" @press="emit('drop', chosen)">Drop {{ chosen.length === 1 ? 'it' : 'them' }}</KeyButton>
+        <KeyButton alike small :unavailable="making ?? tooMany" @press="emit('drop', chosen)">Drop {{ chosen.length === 1 ? 'it' : 'them' }}</KeyButton>
       </template>
       <template v-else>
         <span class="muted small" role="status">Tick some to plan or drop them together, or</span>
