@@ -61,6 +61,13 @@ def days_logs(s: Session) -> str:
     return ok(s.dispatch("docs.daily"))["id"]
 
 
+def a_plan(s: Session) -> str:
+    """Today's log, with a line to tick: its id."""
+    log = ok(s.dispatch("docs.daily"))["id"]
+    ok(s.dispatch("docs.save", doc=log, text="- [ ] One\n"))
+    return log
+
+
 def carry(**given) -> Call:
     return lambda s: s.dispatch("docs.daily_carry", **given)
 
@@ -224,6 +231,9 @@ CASES: dict[str, tuple[Callable[[Session], str], Call, Call | None]] = {
         template,
         call("docs.template_reset", template="decision"),
         call("docs.template_reset", template="decision"),
+    ),
+    "docs.daily_tick": (
+        a_plan, call("docs.daily_tick", line=1), call("docs.daily_tick", line=1),
     ),
     "artifacts.set_stage": (
         document("idea"),

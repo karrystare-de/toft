@@ -4,7 +4,7 @@ import { vi } from 'vitest'
 import { changed } from '../src/notices'
 import { inPage } from '../src/undos'
 import { GLOBAL, GROUPS } from '../src/screens'
-import { artifactOf, formOf, initiativeOf, LOOK, madeOf, REAL, taskOf, TASKS } from './answers'
+import { artifactOf, DAYS, formOf, initiativeOf, LOOK, madeOf, REAL, taskOf, TASKS } from './answers'
 import './drawing'
 import { type Answers, type Asked, open, refused, row, settled, undoneBy } from './page'
 
@@ -21,6 +21,16 @@ const aDesign: Answers = {
   [`/api/levels/acme/designs/${DESIGN}`]: { ...DESIGNS.design, ticked: 1 }, [`${DOCS}/${DESIGN}`]: DESIGNS.document, [`${DOCS}/${DESIGN}/versions`]: { ...REAL.documents.versions, more: true },
   [`/api/levels/acme/artifacts/${DESIGN}`]: REAL.starts.page, // no project implements it yet
 }
+const TODAY = DAYS.whole
+const [due] = TODAY.tasks.tasks.due
+const [, , failed] = TODAY.failures.failures.runs
+/** More of each part than it shows at first, some of it older than the last visit, and what only shows then. */
+export const A_DAY: Answers = Object.fromEntries(Object.entries({
+  ...TODAY,
+  tasks: { ...TODAY.tasks, tasks: { due: [...TODAY.tasks.tasks.due, ...Array.from({ length: 8 }, (_, at) => ({ ...due, id: `D${at}`, title: `More ${at}` }))], total: 30, late: 9 } },
+  failures: { ...TODAY.failures, failures: { runs: [...TODAY.failures.failures.runs.slice(0, 2), ...Array.from({ length: 6 }, (_, at) => ({ ...failed, run_id: `F${at}`, ended_at: '2026-12-16T12:00:00.000+00:00', older: true }))], total: 90, since: '2026-12-14T11:59:00.000+00:00', back_to: '2026-12-14T12:00:00.000+00:00', older: 88 } },
+  pipelines: { ...TODAY.pipelines, pipelines: { behind: ['nightly', 'weekly'].map((name) => ({ id: name, name, rev: 3, last_run: 'A', last_status: 'success', last_started: '2026-12-21T01:00:00+00:00', problem: null, newer: [{ table: 'sales.orders', at: '2026-12-22T13:00:00+00:00' }], after: [] })), total: 9, not_known: 1 } },
+}).map(([part, answer]) => [`/api/levels/acme/today/${part}`, answer]))
 let filings = 0
 /** An Inbox that takes each change, and says it of another title, so that each has a notice of its own. */
 export const FILES_IT: Answers = Object.fromEntries([
@@ -219,6 +229,7 @@ export const SAMPLES: Record<string, { at: string; typed?: Record<string, string
   'review-queue': { at: 'review-queue', answers: QUEUE },
   templates: { at: 'templates', answers: { [TEMPLATES]: { ...REAL.templates.list, personal: REAL.templates.list.personal.map((one, at) => ({ ...one, here: at ? null : one.here })) } } },
   'templates/:name': { at: 'templates/decision', answers: typedOver },
+  today: { at: 'today', answers: A_DAY },
   inbox: { at: 'inbox?kind=note', answers: FILES_IT },
   capture: { at: 'capture', answers: FILES_IT },
   tasks: { at: 'tasks?priority=normal', answers: { '/api/levels/acme/tasks': lots } },

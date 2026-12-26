@@ -394,6 +394,87 @@ def test_a_tick_stays_in_a_text_that_was_typed_before_it(s):
     assert show(s, id_)["text"] == "One 2 3\n\n" + ASKED
 
 
+DAY = (
+    "## Plan\n\n- [ ] Load the slot\n\n## Open questions\n\n"
+    "- [ ] Who owns it?\n  - [ ] Is it Bo?\n  - [ ] Is it Ana?\n\n## Log\n"
+)
+
+
+def with_ticks(text, *says):
+    for one in says:
+        text = text.replace(f"[ ] {one}", f"[x] {one}")
+    return text
+
+
+@pytest.mark.parametrize("day_first", [True, False], ids=["the day's first", "the question first"])
+@pytest.mark.parametrize(
+    ("of_the_day", "asked"),
+    [("Load", "Who"), ("Is it Bo", "Who"), ("Is it Bo", "Is it Ana"), ("Who", "Is it Ana")],
+)
+def test_a_line_and_a_question_of_one_log_are_each_ticked_and_unticked_alone(
+    s, of_the_day, asked, day_first
+):
+    """Today ticks a line of the day's log and the Review queue one of its questions, while a page
+    has the log open with something typed: it has both, and each Undo takes back its own."""
+    id_ = daily(s)["id"]
+    ok(s.dispatch("docs.save", doc=id_, text=DAY))
+    base, typed = show(s, id_)["edit"], DAY.replace("## Log\n", "## Log\n\nTyped\n")
+    runs = {}
+    for says in (of_the_day, asked) if day_first else (asked, of_the_day):
+        line = 1 + next(n for n, one in enumerate(DAY.splitlines()) if f"] {says}" in one)
+        operation = "docs.daily_tick" if says == of_the_day else "docs.tick_question"
+        of = {} if says == of_the_day else {"doc": id_}
+        runs[says] = ok(s.dispatch(operation, line=line, **of))["undo"]
+    assert show(s, id_)["text"] == with_ticks(DAY, *runs)
+
+    def typing(number):
+        mine = {"writer": "page", "number": number, "base": base}
+        ok(s.dispatch("docs.draft", id=id_, text=typed, **mine))
+        return show(s, id_)["text"]
+
+    assert typing(1) == with_ticks(typed, *runs)
+    for number, says in enumerate(list(runs), 2):  # the first made is the first to go
+        undone = ok(s.dispatch("docs.undo", run_id=runs.pop(says)))["undone"]
+        assert undone == ("docs.daily_tick" if says == of_the_day else "docs.tick_question")
+        assert show(s, id_)["text"] == with_ticks(typed, *runs) == typing(number)
+
+
+def test_a_question_under_another_can_be_unticked_too(s):
+    """What it is said under changes with it: that has a tick in it then."""
+    id_ = new(s, "Orders", DAY)
+    runs = [ok(tick(s, id_, line=line))["undo"] for line in (8, 7, 9)]
+    ok(s.dispatch("docs.undo", run_id=runs[0]))
+    ok(s.dispatch("docs.undo", run_id=runs[1]))
+    assert show(s, id_)["text"] == with_ticks(DAY, "Is it Ana")
+
+
+def test_two_that_say_the_same_are_two_when_not_the_same_is_ticked_under_them(s):
+    first, bo = TOP + WHO + "  - [x] Is it Bo?\n", "  - [ ] Is it Bo?\n"
+    id_ = new(s, "Orders", first + WHO + bo)
+    ok(tick(s, id_, line=5))
+    assert show(s, id_)["text"] == first + TICKED + bo
+
+
+def test_a_question_that_was_typed_once_more_meanwhile_is_ticked_there_too(s):
+    id_ = new(s, "Orders", TOP + WHO)
+    mine = {"writer": "page", "number": 1, "base": show(s, id_)["edit"]}
+    ok(tick(s, id_, line=3))
+    ok(s.dispatch("docs.draft", id=id_, text=TOP + WHO + WHO, **mine))
+    assert show(s, id_)["text"] == TOP + TICKED + TICKED
+
+
+def test_a_text_typed_before_a_tick_gets_that_one_not_all_that_say_the_same(s):
+    """Of two that say it Today ticked the other, and that was taken back."""
+    id_ = daily(s)["id"]
+    ok(s.dispatch("docs.save", doc=id_, text=TOP + WHO + WHO))
+    mine = {"writer": "page", "number": 1, "base": show(s, id_)["edit"]}
+    todays = ok(s.dispatch("docs.daily_tick", line=4))["undo"]
+    ok(tick(s, id_, line=3))
+    ok(s.dispatch("docs.undo", run_id=todays))
+    ok(s.dispatch("docs.draft", id=id_, text=TOP + WHO + WHO + "\nTyped\n", **mine))
+    assert show(s, id_)["text"] == TOP + TICKED + WHO + "\nTyped\n"
+
+
 # -- looking, history and the command line -------------------------------------------------------
 
 

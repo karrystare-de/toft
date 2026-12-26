@@ -495,6 +495,53 @@ describe('its fields', () => {
     await page.press('Alt+Z')
     expect(names()).toEqual(['status', 'outcome', 'theirs'])
   })
+  const wordsOf = (page: ShownPage, name: string) =>
+    page.all('.template-fields tbody tr').find((one) => one.querySelector('b')?.textContent === name)?.textContent
+  async function haveOutcome(page: ShownPage, words: string): Promise<void> {
+    await page.click(page.button('Edit…: outcome'))
+    await page.fill('One of', words)
+    await page.press('Ctrl+Enter')
+    expect(wordsOf(page, 'outcome')).toContain(words.split(', ').at(-1))
+  }
+  it('go out again by the Undo of the change that added them, and none is said to change that was kept as it was', async () => {
+    const page = await show()
+    await page.click(page.button('Edit…: outcome'))
+    await later(600) // a form that is complete as it opens takes no yes at once
+    await page.press('Ctrl+Enter')
+    expect([notice.value, unavailable(page, 'Save the template')]).toEqual([null, true])
+    await page.press('Alt+F')
+    await page.fill('Its name', 'weight')
+    await page.fill('One of', 'light, heavy')
+    await page.press('Ctrl+Enter')
+    expect(wordsOf(page, 'weight')).toContain('light, heavy')
+    await page.press('Alt+Z')
+    expect(wordsOf(page, 'weight')).toBeUndefined()
+  })
+  it('that were changed again are not taken back over that, by the Undo of the change before', async () => {
+    const page = await show()
+    await haveOutcome(page, 'kept, dropped, moved')
+    const first = notice.value?.undo
+    await haveOutcome(page, 'kept, dropped, sold')
+    await expect(first?.back(() => Promise.resolve({}))).rejects.toMatchObject({ code: 'CHANGED_SINCE' })
+    expect(wordsOf(page, 'outcome')).toContain('sold')
+    await page.press('Alt+Z') // the last one goes, and then the one before it does too
+    expect(wordsOf(page, 'outcome')).toContain('moved')
+    await page.press('Alt+Z')
+    expect(wordsOf(page, 'outcome')).not.toContain('moved')
+  })
+  it.each(['changed', 'taken out'])('that another page changed meanwhile are not taken back over that: %s here', async (how) => {
+    const page = await show()
+    if (how === 'changed') await haveOutcome(page, 'kept, dropped, moved')
+    else await click(page, 'Take out the field outcome')
+    await later(2500)
+    const theirs = [{ name: 'outcome', help: '', choices: ['kept', 'theirs'], default: 'kept' }]
+    page.drafts.other({ fields: JSON.stringify(theirs) }, DRAFT, page.drafts.row(DRAFT).was as Record<string, string>)
+    await later(11_000)
+    hide() // the notice that has the way back to what was here before that
+    await page.press('Alt+Z')
+    expect(notice.value).toMatchObject({ failed: true, hint: expect.stringContaining('the field outcome was changed since') as string })
+    expect(wordsOf(page, 'outcome')).toContain('theirs')
+  })
   it('are refused where they are typed when they could not be kept', async () => {
     const page = await show()
     await page.press('Alt+F')

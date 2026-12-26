@@ -34,7 +34,7 @@ from toft_docs import clock
 from toft_docs.base import DocsChange, DocsRead
 from toft_docs.carrying import KEPT_FOR
 from toft_docs.catalog import Current, DocsCatalog, DocumentRow
-from toft_docs.checklist import Unticked, with_tick, without_tick
+from toft_docs.checklist import Unticked, tick_all, untick_all
 from toft_docs.daily import KIND as DAILY_LOG
 from toft_docs.documents import Documents
 from toft_docs.kinds import kind_of
@@ -389,7 +389,7 @@ class TickQuestion(DocsChange):
                 for one, _ in asked_in(now.text).open
                 if (one.line == p.line if p.key is None else one.key == p.key)
             ][:1]
-            done = with_tick(now.text, ticked[0].key) if ticked else None
+            done = tick_all(now.text, ticked[0].key) if ticked else None
             if done is None:
                 return None
             text, which = done
@@ -429,7 +429,7 @@ def keep_tick(
     run_id: str,
     undoes: str | None = None,
 ) -> int | None:
-    """Make `change` of the document's text, and keep that this `question` (as `with_tick` names
+    """Make `change` of the document's text, and keep that this `question` (as `tick_all` names
     it, once `change` found it) was ticked, or unticked. The edit that did it; None when `change`
     gave no text."""
     edit = 0
@@ -453,7 +453,7 @@ def take_back_tick(documents: Documents, tick: TickRow, run_id: str) -> Report:
     can be told from others that say the same."""
 
     def change(now: Current) -> str | None:
-        return without_tick(now.text, tick.question)
+        return untick_all(now.text, tick.question)
 
     with documents.to_write() as catalog:
         edit = keep_tick(

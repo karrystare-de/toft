@@ -239,6 +239,31 @@ describe('an open question', () => {
     expect(sent(page, '/tick')).toEqual([{ doc: 'Q', key: 'Q-Until when?' }])
     expect((document.activeElement as HTMLElement).dataset.question).toBe('Q-Which reader?')
   })
+  it('goes to the next one also when a tick changes what those beside it are told by', async () => {
+    const answers = server()
+    const [found, tick] = [answers[QUEUE] as () => Found, answers[`POST ${QUEUE}/tick`] as (asked: Asked) => object]
+    let made = 0
+    const page = await show({
+      ...answers,
+      [QUEUE]: () => { // as of questions that stand under one: it has a tick in it then
+        const now = found()
+        return { ...now, questions: now.questions.map((one) => ({ ...one, questions: one.questions.map((each) => ({ ...each, key: `${made}~${each.key}` })) })) }
+      },
+      [`POST ${QUEUE}/tick`]: ({ body, ...asked }: Asked) => {
+        const { doc, key } = body as { doc: string; key: string }
+        made += 1
+        return tick({ ...asked, body: { doc, key: key.slice(2) } })
+      },
+    })
+    const next = () => (document.activeElement as HTMLElement).dataset.question
+    const box = page.all('[data-question]')[1] as HTMLElement
+    box.focus()
+    await page.click(box)
+    expect(next()).toBe('1~Q-Which reader?')
+    await later(600)
+    await tickIt(page)
+    expect(next()).toBe('2~Q-Who owns it?')
+  })
   it('leaves its reader where they went while it was ticked', async () => {
     let say: () => void = () => undefined
     const answers = server()

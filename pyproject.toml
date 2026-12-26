@@ -24,6 +24,7 @@ main = [
     "requests>=2.32,<3",
     "toft-backup>=0.1",  # from the workspace: a lower bound only (plugins/README.md)
     "toft-dataset>=0.1",  # from the workspace: a lower bound only (plugins/README.md)
+    "toft-day>=0.1",
     "toft-db>=0.1",
     "toft-docs>=0.1",
     "toft-files>=0.1",  # from the workspace: a lower bound only (plugins/README.md)
@@ -52,6 +53,7 @@ all = [
     "toft[main,notebook]",
     "toft-backup[run]>=0.1",
     "toft-dataset[run]>=0.1",
+    "toft-day[run]>=0.1",
     "toft-db[oracle,postgres,run,sqlite]>=0.1",
     "toft-docs[run]>=0.1",
     "toft-files[excel,run,xml]>=0.1",
@@ -74,6 +76,7 @@ conflicts = []
 [tool.uv.sources]
 toft-backup = { workspace = true }
 toft-dataset = { workspace = true }
+toft-day = { workspace = true }
 toft-db = { workspace = true }
 toft-docs = { workspace = true }
 toft-files = { workspace = true }

@@ -286,6 +286,19 @@ What of a level waits to be put in order: what is unsorted, documents with open 
 neither changed nor said to be *still right* for 90 days.
 _Avoid_: backlog, stale list, weekly review (the look back at a whole week)
 
+**Carried over**:
+A task that was due before today and is still to do, or a line of an earlier log that was taken into
+today's plan.
+_Avoid_: overdue (say late), rolled over, backlog
+
+**Chase**:
+To ask somebody again for what a task waits for, on the day that the task was given for it.
+_Avoid_: follow-up, reminder, nudge
+
+**Seen**:
+What the owner says of failures from before the last three days, so that Today stops showing them.
+_Avoid_: acknowledged, dismissed, resolved (the failure may still be there)
+
 **Draft**:
 What was typed and not saved yet, kept by toft so that no crash loses it: of a document, a query, a
 description, a note, or the form of a task or an initiative. It is no version, and it goes when it is
