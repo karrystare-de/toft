@@ -280,6 +280,31 @@ def test_a_broken_index_says_so_and_keeps_no_text_from_being_kept(s, personal):
     assert ok(s.dispatch("docs.doctor"))["found"] == 0
 
 
+@pytest.mark.parametrize("table", ["documents_search", "documents_marks"])
+@pytest.mark.parametrize(
+    "how",
+    [
+        "DROP TABLE {0}",
+        "DELETE FROM {0}_data",
+        "UPDATE {0}_data SET block = x'00ff00ff' WHERE id = 10",  # which parts the index has
+        "UPDATE {0}_config SET v = 99",
+    ],
+)
+def test_a_text_is_kept_whichever_part_of_the_index_is_broken(s, table, how):
+    """FTS5 tells some of it only when it writes, which it would do at the commit."""
+    id_ = new(s, "One", "orders")
+    with closing(sqlite3.connect(catalog_file())) as con, con:
+        con.execute(how.format(table))
+    for made in (
+        s.dispatch("docs.new", title="Two", text="stock"),
+        s.dispatch("docs.save", doc=id_, text="stock"),
+    ):
+        assert made.ok and [w.code for w in made.warnings] == ["SEARCH_INDEX_STALE"]
+        assert show(s, made.report["id"])["text"] == "stock"
+    ok(s.dispatch("docs.doctor", repair=True))
+    assert sorted(found(s, "stock")) == ["One", "Two"]
+
+
 def test_a_broken_index_of_an_archived_tenant_says_to_bring_it_back_first(s):
     new(s, "One", "orders")
     s.close()

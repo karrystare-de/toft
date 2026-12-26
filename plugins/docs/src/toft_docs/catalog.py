@@ -798,15 +798,23 @@ class DocsCatalog(LibraryTable, StartsTable, IndexedCatalog):
 
     def _to_index(self, sql: str, args: tuple[str, ...] = ()) -> None:
         """Write to the search index. One that is broken is left so: what it is made from is kept
-        without it."""
+        without it.
+
+        FTS5 holds words in memory until the commit, and one that fails then takes the document
+        with it. So a second savepoint has it write them at once, and the first takes back what
+        failed."""
         if self.left.index_broken:
             return
+        self.execute("SAVEPOINT to_index")
         try:
             self.execute(sql, args)
+            self.execute("SAVEPOINT written")
         except HandlerError as exc:
             if exc.code not in _INDEX_FAILS:
-                raise
+                raise  # a full disk, say, has ended the whole transaction
             self.left.index_broken = True
+            self.execute("ROLLBACK TO to_index")
+        self.execute("RELEASE to_index")
 
     def fill_index(self) -> None:
         if self.one("SELECT 1 AS one FROM documents LIMIT 1") is None:
