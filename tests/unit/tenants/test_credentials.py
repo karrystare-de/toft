@@ -85,6 +85,12 @@ def covered(text: str, *, code: bool = False) -> str:
         ("Server=db01;Database=dwh;", "[connection string]"),
         (f"ALTER USER etl IDENTIFIED BY {PW}", "ALTER USER etl IDENTIFIED BY [password]"),
         (f'create user etl identified by "{PW}";', 'create user etl identified by "[password]";'),
+        # what goes on after a command's password is no part of it
+        (
+            f"alter user etl identified by {PW} account unlock",
+            "alter user etl identified by [password] account unlock",
+        ),
+        (f"sshpass -p {PW} ssh etl", "sshpass -p [password] ssh etl"),
         # each that a run's history hides: the shapes are core's (`toft.core.redact`)
         (f"ALTER ROLE etl PASSWORD '{PW}'", "ALTER ROLE etl PASSWORD '[password]'"),
         ("ALTER ROLE etl PASSWORD $$sunshine$$", "ALTER ROLE etl PASSWORD [password]"),
