@@ -37,7 +37,7 @@ const like = (typed: string, level: string | null = 'acme') => {
 
 describe('a screen is found', () => {
   it.each([
-    ['runs and', 'Go to Runs and jobs'], ['21', 'Go to Queries'], ['sql', 'Go to Queries (sql)'],
+    ['runs and', 'Go to Runs and jobs'], ['21', 'Go to Queries'], ['sql', 'Go to Queries (sql)'], ['new pip', 'Go to Pipelines (new pipeline)'],
     ['password', 'Go to Vault (password)'], ['pass', 'Go to Vault (password)'], ['log', 'Go to Runs and jobs (log)'], ['go tasks', 'Go to Tasks'], ['go to tas', 'Go to Tasks'],
     ['  go   to  new d ', 'Go to New design'], ['trash', 'Go to Trash'], ['scr', 'Go to Queries (scratch)'], ['saved', 'Go to Saved queries'], ['rúnt', 'Go to Runtimes'], // what UniKey makes of quer and runst
   ])('first by the start of its name, its number or another word: %s', (typed, label) => {
