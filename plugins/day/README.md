@@ -126,8 +126,12 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   deleted for good, stays finished, and `toft day week` says what became of it. Undo, within the hour, moves the
   document to the trash, opens the week and has the notes typed again; it does neither once somebody wrote in the
   document. Notes that it can't type again, as others are typed by now, are in the document in the trash, and it
-  says so (`NOTES_NOT_TYPED`). A finish that was killed halfway has not finished the week: do it again, and the document that it left
-  goes to the trash.
+  says so (`NOTES_NOT_TYPED`).
+- **A finish that was killed halfway** has not finished the week, and may leave a document. Do it again: that
+  document goes to the trash, and the answer names it (`REVIEW_PUT_AWAY`). It goes only when run history says that a
+  finish which ended without success made it, and nothing but that changed it since; and never with notes that the
+  new review doesn't have (`REVIEW_STAYS`). Any other document with such a title is yours, and stays: the review
+  gets a number, `Weekly review 2026-W51 (2)`. What such a finish left is not among what was written.
 - **What the plugin keeps** (`catalogs/day.sqlite`, one for each level): when you last looked, which failures
   you have seen, which weeks you finished and as which document, and for an hour which runs a tick made. It
   goes with a backup, and after a restore the weeks that it knew are finished and can't be undone. Without it, failures show

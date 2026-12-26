@@ -5,6 +5,7 @@ has two reviews, that an undo takes back a half, or that notes are lost."""
 from __future__ import annotations
 
 import json
+import os
 import threading
 from datetime import datetime
 
@@ -438,48 +439,221 @@ def test_a_lock_that_cant_be_taken_is_said(s, monkeypatch):
     assert finished(s) is None
 
 
-def dies(monkeypatch, method: str) -> None:
-    """The next call of this method of the catalog's ends the call, as a kill there would."""
+def refuses(monkeypatch, method: str) -> None:
+    """The next call of this method of the catalog's fails."""
+
+    def fails():
+        raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "it is busy", "Try again.")
+
+    _once(monkeypatch, method, fails)
+
+
+def _once(monkeypatch, method: str, does) -> None:
     real = getattr(finishing.DayCatalog, method)
 
     def once(self, *given):
         monkeypatch.setattr(finishing.DayCatalog, method, real)
-        raise HandlerError(ErrorCategory.INTERNAL, "KILLED", "ended there", "Try again.")
+        does()
 
     monkeypatch.setattr(finishing.DayCatalog, method, once)
 
 
-def test_a_finish_that_ends_before_the_row_leaves_no_second_review(s, clock, monkeypatch):
-    dies(monkeypatch, "finish_week")
+@pytest.fixture(params=["killed", "Ctrl+C"])
+def ends(request, monkeypatch):
+    """`ends("finish_week", call)`: `call()` ends at that method of the catalog's. Its run is over,
+    and history has it as cancelled, or as running in a process that is gone."""
+
+    def ended(method: str, call) -> None:
+        def stop():
+            raise KeyboardInterrupt
+
+        _once(monkeypatch, method, stop)
+        with pytest.raises(KeyboardInterrupt):
+            call()
+        if request.param == "killed":
+            goes_on(0)  # the process that nobody has
+
+    return ended
+
+
+def goes_on(pid: int) -> None:
+    """Have history say that the runs which were cancelled go on, in that process."""
+    rows(
+        "runs",
+        "UPDATE runs SET status = 'running', finished_at = NULL, result_json = NULL, pid = ?, "
+        "process_started = NULL WHERE status = 'cancelled'",
+        pid,
+    )
+
+
+def cut_short(s, ends, **params) -> str:
+    """The document that a finish of this week left, which ended before the week had its row."""
+    before = {one["id"] for one in found(s)}
+    ends("finish_week", lambda: s.dispatch("day.week_finish", **params))
+    (left,) = [one for one in found(s) if one["id"] not in before]
+    return left["id"]
+
+
+def found(s, status: str = "active"):
+    return ok(s.dispatch("artifacts.find", type="document", status=status))["artifacts"]
+
+
+def written(s) -> list[str]:
+    return [one["title"] for one in ok(s.dispatch("day.week"))["written"]["documents"]]
+
+
+TITLE = "Weekly review 2026-W52"
+
+
+def test_what_a_finish_left_that_was_cut_short_makes_way_and_that_is_told(s, clock, ends):
     type_(s, "first")
-    refused(s.dispatch("day.week_finish"), "KILLED")
+    left = cut_short(s, ends)
     assert finished(s) is None and typed(s)["texts"] == {"notes": "first"}
     clock.later(minutes=5)
     type_(s, "first and second")
-    report = finish(s)
-    assert documents() == ["Weekly review 2026-W52"] == [report["title"]]
-    assert "first and second" in show(s, report["id"])["text"]
-    ok(s.dispatch("day.undo", run_id=report["undo"]))
+    result = s.dispatch("day.week_finish")
+    (warning,) = result.warnings
+    assert result.ok and warning.code == "REVIEW_PUT_AWAY" and TITLE in warning.message
+    assert f"toft docs restore {left}" in warning.hint
+    assert documents() == [TITLE] == [result.report["title"]]
+    assert "first and second" in show(s, result.report["id"])["text"]
+    ok(s.dispatch("day.undo", run_id=result.report["undo"]))
     assert documents() == []
 
 
-def test_a_finish_that_is_cut_short_again_and_again_leaves_one_document(s, clock, monkeypatch):
-    for notes in ("one", "two", "three"):
-        dies(monkeypatch, "finish_week")
-        refused(s.dispatch("day.week_finish", notes=notes), "KILLED")
+def test_a_finish_that_is_cut_short_again_and_again_leaves_one_document(s, clock, ends):
+    for _ in range(3):
+        cut_short(s, ends, notes="one")
         clock.later(minutes=1)
-        assert documents() == ["Weekly review 2026-W52"]
-    assert "four" in show(s, finish(s, notes="four")["id"])["text"]
-    assert documents() == ["Weekly review 2026-W52"]
+        assert documents() == [TITLE]
+    result = s.dispatch("day.week_finish", notes="one and two")
+    assert result.ok and "one and two" in show(s, result.report["id"])["text"]
+    assert documents() == [TITLE]
 
 
-def test_what_a_cut_finish_left_is_the_owners_once_they_wrote_in_it(s, clock, monkeypatch):
-    dies(monkeypatch, "finish_week")
-    refused(s.dispatch("day.week_finish"), "KILLED")
-    (one,) = ok(s.dispatch("artifacts.find", type="document"))["artifacts"]
-    ok(s.dispatch("docs.save", doc=one["id"], text="mine\n"))
-    assert finish(s)["title"] == "Weekly review 2026-W52 (2)"
-    assert show(s, one["id"])["text"] == "mine\n"
+def test_what_a_cut_finish_left_stays_with_notes_that_the_review_has_not(s, ends):
+    left = cut_short(s, ends, notes="given on the command line")
+    result = s.dispatch("day.week_finish")
+    (warning,) = result.warnings
+    assert result.ok and warning.code == "REVIEW_STAYS" and left in warning.hint
+    assert result.report["title"] == f"{TITLE} (2)" and documents() == [TITLE, f"{TITLE} (2)"]
+    assert "given on the command line" in show(s, left)["text"]
+    assert written(s) == []  # it is no work of the week, though it stays
+
+
+@pytest.mark.parametrize("how", ["wrote", "typed", "described", "deleted and restored"])
+def test_what_a_cut_finish_left_is_the_owners_once_they_did_something_with_it(s, clock, ends, how):
+    left = cut_short(s, ends)
+    clock.later(minutes=1)
+    if how == "wrote":
+        ok(s.dispatch("docs.save", doc=left, text="mine\n"))
+    elif how == "typed":
+        ok(s.dispatch("docs.draft", id=left, text="mine\n", base=1))
+    elif how == "described":
+        ok(s.dispatch("artifacts.tag", id=left, tags=["mine"]))
+    else:
+        ok(s.dispatch("docs.delete", doc=left))
+        ok(s.dispatch("docs.restore", doc=left))
+    assert finish(s)["title"] == f"{TITLE} (2)" and documents() == [TITLE, f"{TITLE} (2)"]
+
+
+def test_a_review_that_the_owner_brought_back_is_theirs(s):
+    """It has the title, the text and the one version that a finish gives, and its notes may be
+    nowhere else."""
+    first = finish(s, notes="saved")
+    type_(s, "typed since")
+    assert undo(s, first["undo"]).ok
+    ok(s.dispatch("docs.restore", doc=first["id"]))
+    again = finish(s)
+    assert again["title"] == f"{TITLE} (2)" and documents() == [TITLE, f"{TITLE} (2)"]
+    assert "saved" in show(s, first["id"])["text"]
+
+
+@pytest.mark.parametrize("lost", ["day", "runs"])
+def test_a_review_stays_when_what_knows_of_it_is_lost(s, ends, lost):
+    """Without the row nobody knows that the week was finished, and without history nobody knows
+    that a finish was cut short: in doubt it is the owner's."""
+    if lost == "day":
+        finish(s)
+        gone("day")
+    else:
+        cut_short(s, ends)
+        rows("runs", "DELETE FROM runs")
+    assert finish(s)["title"] == f"{TITLE} (2)" and documents() == [TITLE, f"{TITLE} (2)"]
+
+
+def test_the_document_of_a_finish_that_may_still_go_on_is_left_alone(s, ends):
+    cut_short(s, ends)
+    rows("runs", "UPDATE runs SET status = 'cancelled' WHERE status = 'running'")
+    goes_on(os.getpid())
+    assert finish(s)["title"] == f"{TITLE} (2)" and documents() == [TITLE, f"{TITLE} (2)"]
+    assert written(s) == []
+
+
+def test_a_review_that_was_promoted_is_no_rest_in_personal(s, personal):
+    id_ = finish(s)["id"]
+    result = s.dispatch("tenant.promote", items=[id_], confirm=True)
+    assert result.ok, result.errors
+    assert ok(personal.dispatch("day.week_finish"))["title"] == f"{TITLE} (2)"
+    assert documents("personal") == [TITLE, f"{TITLE} (2)"]
+
+
+def test_a_finish_that_is_refused_its_row_has_made_no_document(s, monkeypatch):
+    type_(s, "mine")
+    refuses(monkeypatch, "finish_week")
+    refused(s.dispatch("day.week_finish"), "CATALOG_BUSY")
+    assert finished(s) is None and documents() == [] and written(s) == []
+    assert typed(s)["texts"] == {"notes": "mine"}
+    report = finish(s)
+    assert report["title"] == TITLE and report["written"] == 0
+    assert TITLE not in show(s, report["id"])["text"]
+
+
+def test_a_finish_that_is_refused_its_row_brings_back_what_made_way(s, monkeypatch, ends):
+    left = cut_short(s, ends)
+    refuses(monkeypatch, "finish_week")
+    refused(s.dispatch("day.week_finish"), "CATALOG_BUSY")
+    assert [one["id"] for one in found(s)] == [left]
+    assert s.dispatch("day.week_finish").ok and documents() == [TITLE]
+
+
+def test_what_a_cut_finish_left_is_nothing_that_was_written(s, clock, ends):
+    """Also not in the review of the week in which it was made, of an earlier one."""
+    ok(s.dispatch("docs.new", title="Note", text="x\n"))
+    ends("finish_week", lambda: s.dispatch("day.week_finish", week="last"))
+    assert documents() == ["Note", "Weekly review 2026-W51"] and written(s) == ["Note"]
+    report = finish(s)
+    assert report["written"] == 1 and "Weekly review 2026-W51" not in show(s, report["id"])["text"]
+    assert "Weekly review 2026-W51" in documents()  # that week's finish takes it away
+
+
+@pytest.mark.parametrize("notes", ["", "mine"])
+def test_a_finish_that_stopped_as_it_made_the_document_is_made_good(s, monkeypatch, notes):
+    """Its artifact is there, with no text: `docs.new` takes that over."""
+
+    def stop(*given):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patched, pytest.raises(KeyboardInterrupt):
+        patched.setattr("toft_docs.making.add_text", stop)
+        s.dispatch("day.week_finish", notes="before")
+    assert documents() == [TITLE]
+    report = finish(s, notes=notes)
+    assert report["title"] == TITLE and documents() == [TITLE]
+    assert notes in show(s, report["id"])["text"]
+
+
+def test_a_review_whose_delete_stopped_halfway_is_in_nobodys_way(s, monkeypatch):
+    report = finish(s)
+
+    def stop(*given, **more):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patched, pytest.raises(KeyboardInterrupt):
+        patched.setattr("toft_docs.trash.put_away", stop)
+        undo(s, report["undo"])
+    assert undo(s, report["undo"]).ok and documents() == [TITLE]  # of one that is in the trash
+    assert finish(s)["title"] == TITLE and documents() == [TITLE]
 
 
 # -- taking it back --------------------------------------------------------------------------------
@@ -557,8 +731,8 @@ def test_an_undo_works_when_the_document_is_away_already(s, clock):
 
 def test_an_undo_that_cant_open_the_week_brings_the_document_back(s, monkeypatch):
     report = finish(s)
-    dies(monkeypatch, "open_week")
-    refused(undo(s, report["undo"]), "KILLED")
+    refuses(monkeypatch, "open_week")
+    refused(undo(s, report["undo"]), "CATALOG_BUSY")
     assert finished(s)["state"] == "there" and documents() == [report["title"]]
     ok(undo(s, report["undo"]))
     assert finished(s) is None and documents() == []

@@ -7,15 +7,17 @@ read that says it left something out: a week is never finished with a part of it
 
 **One review of a week.** One call at a time finishes a week of a level or takes that back
 (`alone`), so of two windows the second finds the week finished. The document is made first and the
-row after it. A call that ends between them has not finished the week, and leaves a document that
-nobody has written in: the next try moves that to the trash as it makes its own (`_left_behind`).
+row after it. When the row is refused the document goes too. A call that is killed between them has
+not finished the week, and leaves its document: the next try moves that to the trash and says so,
+when it is certain that it is such a one (`toft_day.left_behind`), and never one with notes that
+the new review hasn't.
 
 **Both or neither**, also on the way back (`take_back`): the document goes to the trash and the row
 goes, or, when somebody wrote in the document since, neither does. The notes are the draft again."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date
@@ -33,7 +35,7 @@ from toft_day.asked import Asked, Report, local_time
 from toft_day.base import DayHandler
 from toft_day.catalog import DayCatalog, WeekRow
 from toft_day.deciding import Open, still_open
-from toft_day.finished import DOCUMENT
+from toft_day.left_behind import FINISH, Rest, rests
 from toft_day.review_text import Held, about, notes_of, text_of, title_of
 from toft_day.week import closed, done, failed, how_to_decide, written
 from toft_day.weeks import WEEK_HELP, Week, week_named
@@ -91,7 +93,7 @@ class FinishWeek(DayHandler):
     Refused while an open task has no day to come or a capture is not sorted, with how many are
     left. A week is finished once; toft day undo RUN_ID takes it back within the hour."""
 
-    name = "day.week_finish"
+    name = FINISH
     params_cls = FinishParams
     history_keys = ("week", "id", "done", "dropped", "planned", "written", "failed")
 
@@ -107,9 +109,9 @@ class FinishWeek(DayHandler):
             held = _held(asked, week)
             draft = _draft(self.context, week)
             notes = _notes_in(draft) if p.notes is None else p.notes
-            kept = self.keep(asked, week, text_of(week, asked.day, notes, held))
-            with DayCatalog.for_tenant(self.tenant) as catalog, catalog.transaction():
-                catalog.finish_week(week.monday, kept["id"], request.run_id, clock.now())
+            text = text_of(week, asked.day, notes, held)
+            away = self.make_way(asked, week, notes)
+            kept = self.keep(week, text, request.run_id, away)
         if draft["texts"] is not None and p.notes is None:
             # it is saved, so it is no draft any more; what was typed since then stays one
             self.context.dispatch(
@@ -130,14 +132,41 @@ class FinishWeek(DayHandler):
             report["undo"] = request.run_id
         return Outcome(report=report, warnings=tuple(asked.warnings), artifacts=(kept["id"],))
 
-    def keep(self, asked: Asked, week: Week, text: str) -> Report:
-        """The document with this text; one that a call cut short left goes to the trash."""
-        for id_ in _left_behind(asked, week):
-            self.context.dispatch("docs.delete", doc=id_)
-        made = self.context.dispatch(
-            "docs.new",
-            title=title_of(week), kind=KIND, text=text, description=about(week), numbered=True,
-        ).report  # fmt: skip
+    def make_way(self, asked: Asked, week: Week, notes: str) -> list[str]:
+        """Have what earlier finishes of this week left in the trash, and say so: the documents that
+        went. One whose notes are not all in `notes` stays, and that is said too. One with no text,
+        or whose delete stopped halfway, is in nobody's way: `docs.new` goes on with it."""
+        went = []
+        for one in rests(asked):
+            if not one.is_over or one.about != about(week):
+                continue
+            said = self.context.read("docs.show", check=False, doc=one.id)
+            if not said.ok or not _is_as_made(said.report):
+                continue
+            if notes_of(said.report["text"]) not in notes:
+                asked.warnings.append(_stays(one))
+            elif self.context.dispatch("docs.delete", check=False, doc=one.id).ok:
+                asked.warnings.append(_put_away(one))
+                went.append(one.id)
+        return went
+
+    def keep(self, week: Week, text: str, run_id: str, away: Sequence[str]) -> Report:
+        """The document with this text, and the week's row. When either is refused there is neither,
+        and what went to the trash for it (`away`) is back."""
+        made: Report | None = None
+        try:
+            made = dict(self.context.dispatch(
+                "docs.new",
+                title=title_of(week), kind=KIND, text=text, description=about(week), numbered=True,
+            ).report)  # fmt: skip
+            with DayCatalog.for_tenant(self.tenant) as catalog, catalog.transaction():
+                catalog.finish_week(week.monday, made["id"], run_id, clock.now())
+        except HandlerError:
+            if made is not None:
+                self.context.dispatch("docs.delete", check=False, doc=made["id"])
+            for id_ in away:
+                self.context.dispatch("docs.restore", check=False, doc=id_)
+            raise
         return {"title": made["title"], "id": made["id"]}
 
 
@@ -178,23 +207,27 @@ def _part[T](read: Callable[[], T], none: T) -> T:
         raise
 
 
-def _left_behind(asked: Asked, week: Week) -> list[str]:
-    """The document of a finish of this week that ended before the week had its row, while nobody
-    wrote in it. One that somebody did is theirs."""
-    found = asked.read(
-        "artifacts.find", type=DOCUMENT, name=title_of(week), level=asked.own_level, limit=100
-    )["artifacts"]
-    return [
-        str(one["id"])
-        for one in found
-        if one["description"] == about(week) and _is_as_made(asked.context, one["id"])
-    ]
+def _is_as_made(document: Mapping[str, Any]) -> bool:
+    """Whether nobody wrote in the document since it was made; what `docs.show` says of it."""
+    return document["versions"] == 1 and not document["draft"]
 
 
-def _is_as_made(context: HandlerContext, id_: str) -> bool:
-    """Whether nobody wrote in the document since it was made."""
-    said = context.read("docs.show", doc=id_).report
-    return said["versions"] == 1 and not said["draft"]
+def _put_away(one: Rest) -> Issue:
+    return Issue(
+        "REVIEW_PUT_AWAY",
+        f"“{one.title}” is in the trash: a finish of this week that was cut short had left it, and "
+        "its notes are in this review",
+        f"Bring it back: toft docs restore {one.id}",
+    )
+
+
+def _stays(one: Rest) -> Issue:
+    return Issue(
+        "REVIEW_STAYS",
+        f"“{one.title}” stays: a finish of this week that was cut short left it, with notes that "
+        "this review doesn't have",
+        f"Read it: toft docs show {one.id}. When it may go: toft docs delete {one.id}",
+    )
 
 
 def _draft(context: HandlerContext, week: Week) -> Mapping[str, Any]:
@@ -245,9 +278,10 @@ def take_back(
         id_, notes = row.document_id, ""
         state = context.read("docs.whereabouts", id=id_).report["state"]
         if state != Where.GONE:
-            if state == Where.THERE and not _is_as_made(context, id_):
+            document = context.read("docs.show", doc=id_).report
+            if state == Where.THERE and not _is_as_made(document):
                 raise _written_in(id_)
-            notes = notes_of(context.read("docs.show", doc=id_).report["text"])
+            notes = notes_of(document["text"])
         if state == Where.THERE:
             context.dispatch("docs.delete", doc=id_)
         try:

@@ -22,6 +22,7 @@ from toft_day.asked import Asked, Report, local_time
 from toft_day.catalog import OWN
 from toft_day.deciding import EVERY, Open, still_open
 from toft_day.finished import reviews, told
+from toft_day.left_behind import rests
 from toft_day.show import gathered, parts_wanted
 from toft_day.weeks import WEEK_HELP, Week, week_named
 
@@ -137,9 +138,11 @@ def _capture(one: Mapping[str, Any]) -> Report:
 
 
 def written(asked: Asked, week: Week) -> Report:
-    """The documents of the week, but for the reviews: they are of the weeks, not of the work."""
+    """The documents of the week, but for the reviews: they are of the weeks, not of the work. Nor
+    is what a finish left that was cut short."""
+    but = [*reviews(asked), *(one.id for one in rests(asked))]
     said = asked.read(
-        "docs.written", first=str(week.monday), last=str(week.sunday), but=reviews(asked),
+        "docs.written", first=str(week.monday), last=str(week.sunday), but=but,
         limit=WIDE if asked.wide else LINES,
     )  # fmt: skip
     report: Report = {

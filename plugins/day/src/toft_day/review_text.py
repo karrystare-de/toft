@@ -22,18 +22,18 @@ from toft_day.weeks import Week
 
 type Line = Mapping[str, Any]
 
+TITLE, ABOUT = "Weekly review", "The weekly review of"
 NOTES, DONE, BLANK = "## Notes", "## Done", "\n\n"
 MOST = 500  # lines of a list; it says how many more there are
 
 
 def title_of(week: Week) -> str:
-    return f"Weekly review {week.name}"
+    return f"{TITLE} {week.name}"
 
 
 def about(week: Week) -> str:
-    """The document's description. It says which week it is the review of, so the document of a
-    finish that was cut short is known again."""
-    return f"The weekly review of {day_text(week.monday)} to {day_text(week.sunday)}"
+    """The document's description, which says of which week it is the review."""
+    return f"{ABOUT} {day_text(week.monday)} to {day_text(week.sunday)}"
 
 
 @dataclass(frozen=True, kw_only=True)

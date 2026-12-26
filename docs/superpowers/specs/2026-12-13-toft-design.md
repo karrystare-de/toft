@@ -9974,6 +9974,10 @@ starts that time again *(owner, ticket 56)*.
     no word of what was in it. So it stays finished when its document is in the trash, deleted for good or
     restored, and the page says which. Undo, within the hour, takes back both, and has the notes typed
     again; it does neither once somebody wrote in the document.
+  - **A finish that is refused leaves nothing, and what a killed one left is known by run history,** not by
+    its title and text: a review that the owner brought back for its notes, or promoted, looks the same. The
+    next finish of that week moves it to the trash and says so, when all that ever changed it are finishes
+    that ended without success, and when the new review has its notes. In doubt it stays.
 
 ## Catalogs *(owner)*
 
