@@ -52,8 +52,9 @@ const unfinished = computed(() => (isNow.value && of.value?.before?.finished ===
 
 // -- the four numbers, each the way to its list -----------------------------------------------------
 const cards = { done: useTemplateRef('done'), open: useTemplateRef('open'), finished: useTemplateRef('finished'), written: useTemplateRef('written'), failed: useTemplateRef('failed') }
-/** What a part says now: one that can't be asked again is not known, whatever it said before. */
-const known = <N extends Name>(name: N) => (parts[name].failure ? null : (parts[name] as Part<N>).is)
+/** What a part says now: one that can't be asked again is not known, whatever it said before, and nor is
+ * one that has not answered on this visit. */
+const known = <N extends Name>(name: N) => (parts[name].failure || parts[name].old ? null : (parts[name] as Part<N>).is)
 const tiles = computed((): { name: Name | 'finished'; title: string; many: number | string | null; under: string }[] => {
   const [done, left, written, failed] = [known('done'), known('open'), known('written'), known('failed')]
   return [

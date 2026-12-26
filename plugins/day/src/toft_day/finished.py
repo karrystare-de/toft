@@ -49,11 +49,11 @@ def told(asked: Asked, week: Week) -> Report:
         return {}
     before: Report | None = None
     if was is not None or _held_anything(asked, week):
-        hint = f"{'Look at' if was else 'Finish'} it: toft day week{'' if was else '-finish'} "
+        finish = f"Finish it: toft day week-finish {earlier.name}"
         before = {
             "week": earlier.name,
             "finished": was is not None,
-            "hint": hint + earlier.name,
+            "hint": finish if was is None else f"Look at it: toft day week {earlier.name}",
         }
     return {"finished": row and _finished(asked, row), "before": before}
 

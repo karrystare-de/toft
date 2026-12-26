@@ -166,6 +166,19 @@ describe('a part that has no answer', () => {
     expect(tiles(page)[1]).toEqual(['Still open', '–', 'not known'])
     expect(page.text).not.toMatch(/all decided|Nothing is left/)
   })
+  it('is not said to be decided by what it said on an earlier visit', async () => {
+    week = copy(WEEKS.empty)
+    const page = await show()
+    expect(tiles(page)[1]).toEqual(['Still open', '0', 'all decided'])
+    await page.click(page.the('nav a', 'Inbox'))
+    await settled()
+    page.answers[`${AT}/review/this/open`] = () => new Promise(() => undefined)
+    window.history.back()
+    await later(2000)
+    expect(said(page, 'Still open')).toContain('As it was at')
+    expect(tiles(page)[1]).toEqual(['Still open', '–', 'asking…'])
+    expect(page.text).not.toMatch(/all decided|Nothing is left/)
+  })
   it('says once what every part says besides', async () => {
     const same = { code: 'CATALOG_BUSY', message: 'whether the week is finished is not known: it is busy', hint: null }
     for (const part of PARTS) Object.assign(week[part], { finished: undefined, before: undefined, warnings: [same] })
@@ -369,7 +382,7 @@ describe('its finish', () => {
     expect(sent(page).map(({ path, body }) => [path, (body as { notes: string }).notes])).toEqual([[`${AT}/review/2026-W52/finish`, 'Ask <b>Bo</b>']])
     expect(page.drafts.texts(NOTES)).toBeNull()
     expect(page.text).toContain('Finished week 52: its review is “Weekly review 2026-W52” (day.week_finish).')
-    const its = card(page, 'This week is finished')
+    const its = card(page, 'Week 52 is finished')
     expect(its.querySelector('a')?.getAttribute('href')).toBe(`/l/acme/documents/${REAL.weekly.finish.id}`)
     expect(its.querySelector('.draft-line')).toBeNull()
     expect(document.activeElement).toBe(its) // the button is gone
@@ -382,7 +395,7 @@ describe('its finish', () => {
     expect(page.text).not.toContain('to plan or drop')
     expect(rows(page, 'done')).toHaveLength(2)
     await page.click(page.the('.week-tile', 'Finished'))
-    expect(document.activeElement).toBe(card(page, 'This week is finished'))
+    expect(document.activeElement).toBe(card(page, 'Week 52 is finished'))
   })
   it('is taken back with its notes, which are typed again', async () => {
     decided()
@@ -396,7 +409,7 @@ describe('its finish', () => {
     await later(ENOUGH)
     expect(box(page).value).toBe('Ask Bo')
     expect(finish(page).getAttribute('aria-disabled')).toBeNull()
-    expect(page.text).not.toMatch(/This week is finished|typed since|typed elsewhere/)
+    expect(page.text).not.toMatch(/is finished|typed since|typed elsewhere/)
   })
   it('takes the notes of another window when none are typed here', async () => {
     decided()
@@ -417,7 +430,7 @@ describe('its finish', () => {
     expect(box(page).value).toBe('Ask Bo')
     await later(3000)
     expect(page.drafts.texts(NOTES)).toEqual({ notes: 'Ask Bo' })
-    expect(page.text).not.toContain('This week is finished')
+    expect(page.text).not.toContain('Week 52 is finished')
   })
   it('whose answer was lost is not said to have failed', async () => {
     decided()
@@ -428,7 +441,7 @@ describe('its finish', () => {
     await page.click(finish(page))
     await later(ENOUGH)
     expect(page.text).toContain('Week 52 is finished, though the answer that said so was lost.')
-    expect(card(page, 'This week is finished')).toBeTruthy()
+    expect(card(page, 'Week 52 is finished')).toBeTruthy()
   })
   it('that another window did is told, and what was typed here is still there', async () => {
     decided()
@@ -440,7 +453,7 @@ describe('its finish', () => {
     await page.click(finish(page))
     await later(ENOUGH)
     expect(page.text).toContain('Week 52 was not finished by that: week 2026-W52 was finished already')
-    expect(said(page, 'This week is finished')).toContain('What you typed for the notes of week 52 is not saved: “Mine”')
+    expect(said(page, 'Week 52 is finished')).toContain('What you typed for the notes of week 52 is not saved: “Mine”')
   })
   it('is of the week that shows, not of the one that began since', async () => {
     decided()
@@ -473,12 +486,12 @@ describe('its finish', () => {
   it('stays, whatever became of its document', async () => {
     finishes(FINISHED.trash)
     const page = await show()
-    const its = () => said(page, 'This week is finished')
+    const its = () => said(page, 'Week 52 is finished')
     expect(its()).toMatch(/Weekly review 2026-W52, which is in the trash until \d{4}-\d\d-\d\d: its page has Restore\. The week stays finished\./)
     finishes(FINISHED.gone)
     await later(60_000)
     expect(its()).toContain('was deleted for good, and the week stays finished')
-    expect(card(page, 'This week is finished').querySelector('a')).toBeNull()
+    expect(card(page, 'Week 52 is finished').querySelector('a')).toBeNull()
     finishes({ ...FINISHED.gone, state: null })
     await later(60_000)
     expect(its()).toContain('Its review is a document.')

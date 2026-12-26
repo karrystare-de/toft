@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // That the week was finished, and what became of the document that its review is. It stays finished
 // whatever that is, so nothing here opens it again but Undo, within the hour.
-import { useTemplateRef } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import DraftLine from '../../components/DraftLine.vue'
 import { useDraft } from '../../drafts'
@@ -9,7 +9,7 @@ import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
 import { openIn } from '../artifacts/address'
 import type { Finished } from './shapes'
-import { notesOf } from './week'
+import { notesOf, numberOf } from './week'
 
 const props = defineProps<{
   level: string; week: string; finished: Finished
@@ -18,13 +18,14 @@ const props = defineProps<{
   fixed: string | null
 }>()
 const draft = useDraft(() => notesOf(props.level, props.week))
+const title = computed(() => `Week ${numberOf(props.week)} is finished`)
 const box = useTemplateRef('box')
 defineExpose({ box: () => box.value })
 </script>
 
 <template>
-  <section ref="box" class="card week-card" tabindex="-1" aria-label="This week is finished">
-    <h2>This week is finished</h2>
+  <section ref="box" class="card week-card" tabindex="-1" :aria-label="title">
+    <h2>{{ title }}</h2>
     <p>
       It was finished <span :title="wholeMoment(finished.at)">{{ startedAt(finished.at) }}</span>.
       <template v-if="finished.state === 'gone'">The document of its review was deleted for good, and the week stays finished.</template>
