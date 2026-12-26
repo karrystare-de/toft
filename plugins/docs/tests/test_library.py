@@ -205,12 +205,12 @@ def test_an_older_level_gets_its_library_and_keeps_all_it_had(s):
     assert [one["text"] for one in was["checklist"] if one["own"]] == ["Ask Ana"]
     s.close()
     tables = "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"
-    index = DocsCatalog.INDEX.tables | {"documents_search_content"}  # made again from the texts
+    index = ("documents_search", *DocsCatalog.INDEX.names)  # made again from the texts
 
     def kept() -> dict[str, list]:
         with closing(sqlite3.connect(catalog_file())) as con:
-            return {name: con.execute(f"SELECT * FROM {name}").fetchall()
-                    for (name,) in con.execute(tables).fetchall() if name not in index}  # fmt: skip
+            names = [name for (name,) in con.execute(tables) if not name.startswith(index)]
+            return {name: con.execute(f"SELECT * FROM {name}").fetchall() for name in names}
 
     with closing(sqlite3.connect(catalog_file())) as con, con:
         con.execute("DROP TABLE library_files")

@@ -8434,7 +8434,7 @@ criteria of the tickets that were still open.
     of it goes on. The texts of saved queries are in no
     row: when the old index of them can't be read whole, there is none afterwards rather than half of
     one, and a search says how to make it from the files. A toft that had the catalog open before the
-    step goes on, but can't write to the new index of documents or queries: their columns have other
+    step goes on, but can't write to the new index of documents or queries: those tables have other
     names. What it saves is kept, and the doctor says that the index lacks it.
   - **What a line of a file is looked for by** (`storage search --text`) is one text and not words, as
     a line of code is; the marks don't count there either. Names that toft compares as keys, a

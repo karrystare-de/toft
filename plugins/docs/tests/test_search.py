@@ -124,7 +124,7 @@ def test_a_catalog_from_before_finds_a_word_without_its_marks(s, monkeypatch):
         raise KeyboardInterrupt
 
     with monkeypatch.context() as patched:
-        patched.setattr("toft.core.search.Progress.add", stopped)
+        patched.setattr("toft.core.sizes.Progress.add", stopped)
         with pytest.raises(KeyboardInterrupt):
             s.dispatch("docs.search", text="don")
     assert rows("PRAGMA user_version") == [(WITHOUT_MARKS - 1,)]

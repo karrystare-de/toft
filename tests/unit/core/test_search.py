@@ -284,7 +284,7 @@ def test_a_step_that_stops_halfway_leaves_the_index_there_was(many, monkeypatch,
             raise KeyboardInterrupt
 
     with monkeypatch.context() as patched:
-        patched.setattr("toft.core.search.Progress.add", stop)
+        patched.setattr("toft.core.sizes.Progress.add", stop)
         with pytest.raises(KeyboardInterrupt):
             Later(many).open()
     with Notes(many) as before:  # one of the second version it would refuse
