@@ -5,7 +5,7 @@ import { notice } from '../src/notices'
 import type { Emptying, TrashEntry, TrashFound } from '../src/screens/storage/shapes'
 import type { Run } from '../src/undos'
 import { REAL } from './answers'
-import { type Answers, type Asked, close, focused, later, madeBy, open, refused, type ShownPage, START, undoneBy } from './page'
+import { type Answers, type Asked, close, focused, later, madeBy, open, refused, settled, type ShownPage, START, undoneBy } from './page'
 
 afterEach(close)
 const LEVEL = '/api/levels/acme'
@@ -267,6 +267,57 @@ describe('an entry that is put back', () => {
     expect(notice.value).toMatchObject({ text: gone.message, failed: true })
     expect(names(page)).toEqual([OLD.name])
     expect(page.all('.trash-refused')).toHaveLength(0)
+  })
+})
+
+/** A key on the button that has the focus. As in a browser it presses that, unless somebody says no. */
+async function pressIt(key: string, repeat = false): Promise<void> {
+  const at = document.activeElement as HTMLElement
+  if (at.dispatchEvent(new KeyboardEvent('keydown', { key, repeat, bubbles: true, cancelable: true }))) at.click()
+  await settled()
+}
+describe('the Restore that takes the place of the one that was pressed', () => {
+  const restored = async (one: TrashEntry, all = FOUR) => {
+    const { calls, answers } = consoleWith(all)
+    const page = await open(AT, answers)
+    restoreOf(page, one.name).focus()
+    await pressIt('Enter')
+    expect(calls).toHaveLength(1)
+    return { page, calls }
+  }
+  it.each(['Enter', ' '])('takes no second press for half a second: "%s"', async (key) => {
+    const { page, calls } = await restored(OLD)
+    for (const ms of [100, 320, 50]) { // 470 in all: a change may be made again after 400
+      await later(ms)
+      await pressIt(key)
+    }
+    expect(calls).toHaveLength(1)
+    await later(60)
+    await pressIt(key)
+    expect(calls.map(({ params }) => params.trash_id)).toEqual(['T1', 'T2'])
+    expect(names(page)).toEqual([TABLE.name, LINK.name])
+  })
+  it('takes none of a key that is held', async () => {
+    const { calls } = await restored(OLD)
+    for (let ms = 0; ms < 2000; ms += 100) {
+      await later(100)
+      await pressIt('Enter', true)
+    }
+    expect(calls).toHaveLength(1)
+  })
+  it.each([[SCOPE, 'ArrowDown', TABLE, LINK], [LINK, 'ArrowUp', TABLE, SCOPE]] as const)('is where the arrow leads that comes right after, and is walked on from: %o', async (one, key, beside, further) => {
+    const { page } = await restored(one)
+    await page.press(key)
+    expect(focused()).toContain(`Restore ${beside.name}`)
+    await page.press(key)
+    expect(document.activeElement).toBe(page.the('.trash-entry', further.name))
+  })
+  it('is in a row before it when the next one is a module’s own, and an arrow goes on from there', async () => {
+    const own = entry('T5', 'a runtime', { back: null })
+    const { page } = await restored(SCOPE, [OLD, SCOPE, own, LINK])
+    expect(focused()).toContain(`Restore ${OLD.name}`)
+    await page.press('ArrowDown')
+    expect(document.activeElement).toBe(page.the('.trash-entry', own.name))
   })
 })
 
