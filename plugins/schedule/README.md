@@ -18,7 +18,7 @@ Plugin `toft-schedule` (import `toft_schedule`), module `schedule`.
 | `schedule.doctor` | main | S0 | List what is out of step in the level's schedule, or fix it (--repair). |
 | `schedule.free` | main | S0 | List the hours that are free, between the meetings and the time blocks. |
 | `schedule.import` | main | S1 | Add the events of a calendar file (.ics) to the schedule, once: toft syncs with nothing. |
-| `schedule.import_sent` | main | S1 | Add the events of a calendar file that a page sends (screens only), as `schedule.import` |
+| `schedule.import_sent` | main | S1 | Add the events of a calendar file that a page sends (screens only). |
 | `schedule.list` | main | S0 | List the entries of a week, or of the days you name, in the order they come. |
 | `schedule.names` | main | S0 | List the titles of the entries, for completion: each once, those that are not over first. |
 | `schedule.notes` | main | S1 | Make the meeting notes of an entry, or say which document has them. |
@@ -136,6 +136,7 @@ Plugin `toft-schedule` (import `toft_schedule`), module `schedule`.
   toft schedule free                             # an hour or more, this week from now on
   toft schedule free "next week" --length "2 h"
   toft schedule unplanned                        # tasks due this week, or late, with no time set aside
+  toft work create "Load the grants" --due "fri"
   toft schedule create "Load the grants" --day "fri" --at 9:00 --kind time_block --about "Load the grants"
   ```
 

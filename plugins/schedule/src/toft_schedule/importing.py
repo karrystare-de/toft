@@ -347,8 +347,9 @@ def told(same: Sequence[Line], out: Sequence[Line]) -> tuple[Issue, ...]:
 
 
 class ImportSent(Importing):
-    """Add the events of a calendar file that a page sends (screens only), as `schedule.import`
-    does of one on the disk."""
+    """Add the events of a calendar file that a page sends (screens only).
+
+    `schedule.import` does the same with one on the disk."""
 
     name = "schedule.import_sent"
     params_cls = ImportSentParams
