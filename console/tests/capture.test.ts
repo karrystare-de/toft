@@ -380,6 +380,33 @@ describe('a file', () => {
       'Seen by Anna', 'Note', 'Nothing was captured: rows.csv is in the Library already. What you typed is still in the box.',
     ])
   })
+  it('that is there already leaves no word of what was sent with it, when that was kept while it waited', async () => {
+    const slow = slowly()
+    const page = await begin({ ...slow.answers, [`POST ${at('file')}`]: () => ({ id: 'F', name: 'rows.csv', kind: 'file', added: false, runs_made: [] }) })
+    await page.press('Alt+K')
+    await type(page, 'One')
+    await page.press('Ctrl+Enter')
+    await type(page, 'Seen by Anna')
+    hand('drop', field(page), carrying([new File(['a,b'], 'rows.csv')]))
+    await settled()
+    await page.press('Ctrl+Enter')
+    expect(sentDrafts(page)).toEqual(['Seen by Anna'])
+    await slow.say(0)
+    await later(3000)
+    expect([field(page).value, page.drafts.row('inbox.capture').texts?.text, sentDrafts(page)]).toEqual(['Seen by Anna', 'Seen by Anna', []])
+  })
+  it('that nobody answered for is sent again by the same word, and the browser is told of it for as long', async () => {
+    let times = 0
+    const page = await begin({ [`POST ${at('file')}`]: () => ((times += 1) === 1 ? refused(503, 'CATALOG_BUSY', 'busy', 'Close it.') : { ...REAL.inbox.made.file, name: 'rows.csv', ...undoneBy() }) })
+    hand('drop', field(page), carrying([new File(['a,b'], 'rows.csv')]))
+    await later(500) // a box that just opened takes no yes from who typed nothing
+    await page.press('Ctrl+Enter')
+    await page.press('Escape')
+    expect(unsavedNow.size).toBe(1)
+    await later(1500)
+    const sent = page.of('/inbox/file', 'POST').map(({ body }) => (body as { once?: string }).once)
+    expect([sent.length, new Set(sent).size, typeof sent[0], unsavedNow.size]).toEqual([2, 1, 'string', 0])
+  })
   it('is one: of several, of a folder and of a second one it says so and takes none', async () => {
     const page = await begin()
     const two = [new File(['a'], 'a.csv'), new File(['b'], 'b.csv')]
@@ -608,6 +635,20 @@ describe('a save that takes long', () => {
     await page.press('Ctrl+Enter')
     await slow.say(0)
     expect([words(page), box(page).length, slow.now()]).toEqual([['One'], 0, 1])
+  })
+  it('is still that once the console has it as a draft: it is of this page, and of none that is gone', async () => {
+    const slow = slowly()
+    const page = await begin(slow.answers)
+    await page.press('Alt+K')
+    for (const text of ['One', 'Two']) {
+      await type(page, text)
+      await page.press('Ctrl+Enter')
+    }
+    await page.press('Escape')
+    expect(sentDrafts(page)).toEqual(['Two'])
+    await page.press(KEY)
+    await later(200)
+    expect(going(page)).toEqual([expect.stringContaining('On its way: “One”'), expect.stringContaining('On its way: “Two”')])
   })
   it('is sent again by itself while the level is busy, by the same word, and the next one can be typed', async () => {
     const slow = slowly()

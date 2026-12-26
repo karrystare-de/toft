@@ -9687,7 +9687,7 @@ starts that time again *(owner, ticket 56)*.
   - **It is what it is from the first write.** The module that owns the thing makes it, with
     `unsorted` in the same row of the same change. So a kill leaves all of the capture or none of it,
     or a half that `docs.doctor` or `work.doctor` finds as it always did; nothing is ever there
-    without its mark. The plugin's own catalog holds its Undo alone, in ids.
+    without its mark. The plugin's own catalog holds its Undo and the words of `once`.
   - **No text is refused for its shape.** The first line is the title. What is too long for one is cut
     at a word with `…`, and marks that no title may begin with are left out; the text then keeps the
     whole of it. A document with a title that is taken gets a number, `(2)`; tasks may repeat. What is

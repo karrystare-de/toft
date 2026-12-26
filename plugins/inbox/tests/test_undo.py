@@ -235,7 +235,8 @@ def test_an_undo_that_is_killed_goes_on_with_the_next_try(s, monkeypatch, act, m
     assert len(tasks) == (3 if act is _dropped else 0)
 
 
-def test_an_undo_that_was_killed_does_not_skip_what_was_changed_after_it(s, monkeypatch):
+@pytest.mark.parametrize("changed", [(2,), (0, 1, 2)], ids=["the one it was at", "all"])
+def test_an_undo_that_was_killed_does_not_skip_what_was_changed_after_it(s, monkeypatch, changed):
     done = ok(s.dispatch("inbox.sort", captures=three(s), as_="task"))
     real = HandlerContext.dispatch
 
@@ -248,7 +249,7 @@ def test_an_undo_that_was_killed_does_not_skip_what_was_changed_after_it(s, monk
     with pytest.raises(KeyboardInterrupt):
         s.dispatch("inbox.undo", run_id=done["undo"])
     monkeypatch.setattr(HandlerContext, "dispatch", real)
-    for n in range(3):
+    for n in changed:
         ok(s.dispatch("work.update", task=tasks_named(s, f"Load {n}"), due="2027-02-01"))
     before = everything(s)
     refused(s.dispatch("inbox.undo", run_id=done["undo"]), "CHANGED_SINCE")

@@ -399,6 +399,12 @@ def test_a_capture_can_t_be_about_itself(s):
     ("given", "title", "due", "tags"),
     [
         ({"title": "Call Bo fri"}, "Call Bo fri", "2026-12-28", ["oracle"]),
+        (
+            {"title": "Call Anna mon !high"},  # what it is called already, said as it is
+            "Call Anna mon !high",
+            "2026-12-28",
+            ["oracle"],
+        ),
         ({"due": "24 Dec"}, "Call Anna", "2026-12-24", ["oracle"]),
         ({"due": "none"}, "Call Anna", None, ["oracle"]),
         ({"tags": ["dwh", "exit"]}, "Call Anna", "2026-12-28", ["dwh", "exit"]),

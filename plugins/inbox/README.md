@@ -133,6 +133,7 @@ Plugin `toft-inbox` (import `toft_inbox`), module `inbox`.
   day and its priority.
 
   An initiative that the line names whole, and that is not over, is suggested too.
-- The plugin keeps nothing but its undo (`catalogs/inbox.sqlite`, ids only): what waits is a document,
+- The plugin keeps nothing but its undo and the words of `--once` (`catalogs/inbox.sqlite`, with ids and
+  no text, but the titles and tags that a sorting changed): what waits is a document,
   a task or a library file whose artifact is `unsorted`, so `toft artifacts sort` takes one out as well.
 <!-- notes: end -->

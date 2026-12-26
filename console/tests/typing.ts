@@ -41,9 +41,10 @@ export class DraftServer {
   /** What becomes of the draft that a save is of (`draft`), as `path` answered `said`. */
   after({ path, body }: { path: string; body?: unknown }, said: unknown): void {
     const { draft } = (body ?? {}) as { draft?: Body & { of?: string } }
-    const { started, ended, status = '' } = (said ?? {}) as { started?: string; ended?: boolean; status?: string }
+    // `added`: false of a file that the Library had already, which saves no word of what was typed with it
+    const { started, ended, status = '', added } = (said ?? {}) as { started?: string; ended?: boolean; status?: string; added?: boolean }
     const [, called, id] = /\/(?:commands\/([^/]+)\/start|started\/([^/]+))$/.exec(path) ?? []
-    if (draft && !called && !(said instanceof Response)) this.saved(SAVES[path.split('/').at(-1) ?? ''] ?? '', draft)
+    if (draft && !called && !(said instanceof Response) && added !== false) this.saved(SAVES[path.split('/').at(-1) ?? ''] ?? '', draft)
     if (draft && called && started) {
       const at = draft.of ? `${called}:${draft.of}` : called
       const [row, isMine] = [this.row(at), draft.writer === this.row(at).writer]
