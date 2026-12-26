@@ -9,6 +9,7 @@ import type { Drawn } from '../src/editor/embeds'
 import type { Spot } from '../src/editor/files'
 import { carrying, hand } from './page'
 import { sectionAt } from '../src/editor/sections'
+import './selection'
 
 let editor: Editor | undefined
 let typed = 0
@@ -116,6 +117,8 @@ describe('the [[links]] of a text', () => {
   const ENTER = { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }
   it('show as links, but for those Markdown shows as they are typed', () => {
     const view = opened('a [[One]] and ![[Two#x|y]] [[T\\]hree]] `[[code]]` \\[[no]]\n[[]] [[[Four]] [[a [[Five]]\n\n```\n[[block]]\n```\n')
+    view.focus()
+    view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } }) // so all lines show their signs
     expect(marks(view)).toEqual(['[[One]]', '![[Two#x|y]]', '[[T\\]hree]]', '[[Four]]', '[[Five]]'])
     view.dispatch({ changes: { from: 0, insert: '[[Six]] ' } })
     expect(marks(view)[0]).toBe('[[Six]]')

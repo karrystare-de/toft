@@ -20,6 +20,7 @@ import { exact, opening, showing, textOf } from './exact'
 import { files, type Takes } from './files'
 import { links } from './links'
 import { look, marked } from './look'
+import { preview } from './preview'
 import { sectionAt } from './sections'
 import { sql, writtenFor } from './sql'
 import { untaken } from './untaken'
@@ -100,7 +101,7 @@ const leftOut = StateField.define<string | null>({
   update: (was, { effects }) => effects.reduce((said, effect) => (effect.is(says) ? effect.value : said), was),
 })
 const marks = new Compartment()
-const marksFor = (without: string | null) => (without === null ? marked() : [])
+const marksFor = (without: string | null) => (without === null ? [marked(), preview()] : [])
 /** Colours the Markdown, or not: from the change on that makes a paragraph too long, not after. */
 const colours = (doc: Text): Extension => [leftOut, marks.of(marksFor(tooLong(doc))), EditorState.transactionExtender.of(({ changes, newDoc, startState }) => {
   let much = false

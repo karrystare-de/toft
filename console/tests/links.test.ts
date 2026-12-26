@@ -183,7 +183,7 @@ describe('a [[link]] in the text', () => {
     const [longest, longer] = [1000, 1001].map((many) => 'x'.repeat(many))
     const text = `[[${longest}]] and [[${longer}]]\n`
     const page = await show({ [`${LEVEL}/documents/${ID}`]: document_({ text }), [`POST ${LEVEL}/documents/${ID}/follow`]: DOCS.named_nothing })
-    expect([...editor(page).contentDOM.querySelectorAll('.cm-mention')].map((e) => e.textContent)).toEqual([`[[${longest}]]`])
+    expect([...editor(page).contentDOM.querySelectorAll('.cm-mention')].map((e) => e.textContent)).toEqual([longest]) // its brackets are out of sight
     await follow(page, longest as string)
     await follow(page, longer as string)
     expect(page.of('/follow', 'POST').map(({ body }) => body)).toEqual([{ target: longest }])

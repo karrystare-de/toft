@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Drawn, Picture } from '../src/diagrams/draw'
 import { inOurWords, render } from '../src/diagrams/render'
 import type { Editor } from '../src/editor/editor'
+import './selection'
 
 const picture = async (text: string): Promise<Picture & { svg: string }> => {
   const drawn = await render(text)
@@ -335,6 +336,7 @@ describe('in a text', () => {
   }
   afterEach(() => { editor?.close(); document.body.replaceChildren() })
   const fence = (text: string) => `\`\`\`mermaid\n${text}\n\`\`\``
+  // the line above one is its text's last, whose signs are out of sight while the cursor is elsewhere
   const boxes = (view: EditorView) => [...view.contentDOM.querySelectorAll('.cm-diagram')].map((box) => ({
     alt: box.querySelector('img')?.alt, old: box.querySelector('img')?.className === 'is-old', said: [...box.querySelectorAll('p')].map((p) => p.textContent),
     above: box.closest('.cm-line')?.firstChild?.textContent,
@@ -346,8 +348,8 @@ describe('in a text', () => {
     const view = opened(text)
     await drawnIn(view, 2)
     expect(boxes(view)).toEqual([
-      { alt: 'The parts: a drawing of the flowchart that is written above', old: false, said: [], above: '```' },
-      { alt: 'The parts: a drawing of the ER diagram that is written above', old: false, said: [], above: '```' },
+      { alt: 'The parts: a drawing of the flowchart that is written above', old: false, said: [], above: '' },
+      { alt: 'The parts: a drawing of the ER diagram that is written above', old: false, said: [], above: '' },
     ])
     const image = view.contentDOM.querySelector('.cm-diagram img') as HTMLImageElement
     expect([image.src.startsWith('data:image/svg+xml;'), image.width > 50, image.style.minWidth]).toEqual([true, true, `${Math.round(image.width * 0.6)}px`])
@@ -360,7 +362,7 @@ describe('in a text', () => {
     const at = view.state.doc.toString().indexOf(']')
     view.dispatch({ changes: { from: at, to: at + 1 }, userEvent: 'delete' })
     await vi.waitFor(() => { expect(boxes(view)).toEqual([{
-      alt: 'the last drawing of the flowchart that is written above', old: true, said: [expect.stringMatching(/^Line 2: .*no closing/)], above: '```',
+      alt: 'the last drawing of the flowchart that is written above', old: true, said: [expect.stringMatching(/^Line 2: .*no closing/)], above: '',
     }]) }, 5000)
     view.dispatch({ changes: { from: at, insert: ']' }, userEvent: 'input.type' })
     await vi.waitFor(() => { expect(boxes(view)[0]).toMatchObject({ old: false, said: [] }) }, 5000)
@@ -370,6 +372,7 @@ describe('in a text', () => {
     const view = opened(text)
     await drawnIn(view)
     view.focus()
+    view.dispatch({ selection: { anchor: view.state.doc.line(4).to } })
     const closing = [...view.contentDOM.querySelectorAll('.cm-line')].find((line) => /^```(?!mermaid)/.test(line.textContent ?? '')) as Element
     const words = document.createTreeWalker(closing, NodeFilter.SHOW_TEXT).nextNode() as Text
     for (const more of ['a', 'b']) { // as it does with a letter: into the page, where the editor finds it
