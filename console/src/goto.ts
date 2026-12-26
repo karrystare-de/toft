@@ -42,7 +42,7 @@ const LEAD = /^go( to)?( |$)/ // of the names, which the list shows as "Go to Qu
 
 /** The screens, and their tabs, that `typed` finds: `first` those that it starts to name, by a name or
  * another word for it, in either number, and `others` whose name has each word of it. The nearest comes
- * first: a word or a number that is all of it, then the name whose first word has the fewest letters more
+ * first: a name, a word or a number that is all of it, a screen before its tab, then the name whose first word has the fewest letters more
  * ("run" is Runs and jobs, not Runtimes), a tab, a later name in it, and the start of another word. One
  * that is not built yet is never first, or Enter would open a page that only says so. */
 export function screensLike(typed: string, level: string | null): { first: Way[]; others: Way[] } {
@@ -58,7 +58,7 @@ export function screensLike(typed: string, level: string | null): { first: Way[]
     const by = text ? spot.words.find((word) => starts(word, text)) : undefined
     const far = !text ? Infinity : Math.min(
       by && single(by) === single(text) ? 0 : by ? 2000 + (screen.number ?? 0) : Infinity,
-      starts(name, text) ? (tab ? 1000 : 0) + name.replace(/ .*/, '').length : Infinity,
+      single(name) === single(text) ? 0 : starts(name, text) ? (tab ? 1000 : 0) + name.replace(/ .*/, '').length : Infinity,
       namesIn(label).some((one) => starts(one, text)) ? 1500 : Infinity,
     )
     const other = by && !/\d/.test(by) && !starts(name, text) && !single(name).includes(single(by)) ? ` (${by})` : ''

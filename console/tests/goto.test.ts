@@ -37,11 +37,14 @@ const like = (typed: string, level: string | null = 'acme') => {
 
 describe('a screen is found', () => {
   it.each([
-    ['que', 'Go to Queries'], ['QUEries', 'Go to Queries'], ['runs and', 'Go to Runs and jobs'], ['21', 'Go to Queries'], ['sql', 'Go to Queries (sql)'],
+    ['runs and', 'Go to Runs and jobs'], ['21', 'Go to Queries'], ['sql', 'Go to Queries (sql)'],
     ['password', 'Go to Vault (password)'], ['pass', 'Go to Vault (password)'], ['log', 'Go to Runs and jobs (log)'], ['go tasks', 'Go to Tasks'], ['go to tas', 'Go to Tasks'],
-    ['  go   to  new d ', 'Go to New design'], ['trash', 'Go to Trash'], ['quẻ', 'Go to Queries'], ['rúnt', 'Go to Runtimes'], // what UniKey makes of quer and runst
+    ['  go   to  new d ', 'Go to New design'], ['trash', 'Go to Trash'], ['scr', 'Go to Queries (scratch)'], ['saved', 'Go to Saved queries'], ['rúnt', 'Go to Runtimes'], // what UniKey makes of quer and runst
   ])('first by the start of its name, its number or another word: %s', (typed, label) => {
     expect(like(typed)[0]).toEqual([label])
+  })
+  it.each(['que', 'QUEries', 'quẻ', 'query'])('and right after it a tab that is called so too: %s', (typed) => {
+    expect(like(typed)[0]).toEqual(['Go to Queries', 'Go to Saved queries'])
   })
   // each screen by the first word of its name in both its numbers, by the thing it shows, and by what else its name has
   it.each(Object.entries({
@@ -79,13 +82,13 @@ describe('a screen is found', () => {
     expect(screensLike('today', 'acme').others[0]?.hint).toBe('not built yet')
   })
   it('all of them by “go”, and none by nothing or by the words of “go to” alone', () => {
-    expect(like('go').map((some) => some?.length)).toEqual([0, 40])
+    expect(like('go').map((some) => some?.length)).toEqual([0, 41])
     expect(like('go to')).toEqual(like('go'))
     expect(like('')).toEqual([[], []])
     expect(like('o').flat().join()).not.toContain('Vault')
   })
   it('in Global where Global shows it', () => {
-    expect(screensLike('que', null).first.map(({ to }) => to)).toEqual(['/global/queries'])
+    expect(screensLike('que', null).first.map(({ to }) => to)).toEqual(['/global/scratch'])
     expect(like('trash', null)).toEqual([[], []]) // Global has the screen alone
     expect(screensLike('glo', 'acme').first.map(({ to }) => to)).toEqual([]) // not built
     expect(screensLike('glo', 'acme').others.map(({ to }) => to)).toEqual(['/global'])
@@ -111,12 +114,12 @@ describe('Ctrl+K', () => {
   }
   const marked = (page: ShownPage) => page.all('.palette [aria-selected=true]').map((one) => one.textContent ?? '').join()
 
-  it.each([['que', '/l/acme/queries'], ['query', '/l/acme/queries'], ['job', '/l/acme/runs'], ['21', '/l/acme/queries'], ['password', '/l/acme/vault'], ['log', '/l/acme/runs'], ['go tasks', '/l/acme/tasks']])('%s and Enter opens %s, whatever else has that in its name', async (typed, address) => {
+  it.each([['que', '/l/acme/scratch'], ['query', '/l/acme/scratch'], ['saved', '/l/acme/queries'], ['job', '/l/acme/runs'], ['21', '/l/acme/scratch'], ['password', '/l/acme/vault'], ['log', '/l/acme/runs'], ['go tasks', '/l/acme/tasks']])('%s and Enter opens %s, whatever else has that in its name', async (typed, address) => {
     const page = await open('/l/acme/sessions', ANSWERS)
     await page.press('Ctrl+K')
     await look(page, typed)
     expect(groups(page).slice(0, 2)).toEqual(['Go to', 'Artifacts'])
-    expect(page.the('.palette [aria-selected=true]', '').textContent).toMatch(/^Go to .*screen \d+ · G /)
+    expect(page.the('.palette [aria-selected=true]', '').textContent).toMatch(typed === 'saved' ? /^Go to Saved queriesscreen 21$/ : /^Go to .*screen \d+ · G /)
     await page.press('Enter')
     expect(at()).toBe(address)
     expect(document.activeElement?.id).toBe('main')
@@ -127,7 +130,7 @@ describe('Ctrl+K', () => {
     await look(page, 'que', 0)
     expect(marked(page)).toContain('Go to Queries')
     await page.press('Enter')
-    expect(at()).toBe('/l/acme/queries')
+    expect(at()).toBe('/l/acme/scratch')
   })
   it('has what was used last first while nothing is typed, and an artifact while no screen starts so', async () => {
     const page = await open('/l/acme/sessions', ANSWERS)

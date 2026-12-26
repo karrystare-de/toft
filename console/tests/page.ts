@@ -21,6 +21,7 @@ import '../src/screens/library/pages'
 import '../src/screens/notebooks/pages'
 import '../src/screens/pipelines/pages'
 import '../src/screens/projects/pages'
+import '../src/screens/queries/pages'
 import '../src/screens/runtimes/pages'
 import { forgetCalls as forgetStarted } from '../src/screens/calls/calls'
 import '../src/screens/vault/pages'
@@ -84,6 +85,9 @@ const NOTHING: Record<string, object> = {
   '/initiatives/counts': { active: 0, paused: 0, done: 0, dropped: 0, archived: 0 },
   '/search': { artifacts: [], more: false },
   '/queries': { queries: [], found: 0, own: 0, personal: 0, tags: [], drafts: [] },
+  '/scratch': { profiles: [], left_s: null },
+  '/scratch/ran': { texts: [] },
+  '/queries/scratch/typed': { typed: { of: 'scratch', name: null, status: null, engine: null, after: null, bytes: null, typed_at: null, rev: null, description: null, sql: null, edit: 0, run: null } },
   '/designs': { designs: [], found: 0, open: 0, counts: [], projects: [] },
   '/designs/counts': { found: 0, open: 0, counts: [] },
   '/designs/templates': { templates: [] },

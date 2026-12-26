@@ -5682,6 +5682,7 @@
           "finished_at": "2026-12-22T14:00:07.000+00:00",
           "opened_by": "script",
           "parent_operation": null,
+          "handed_by": null,
           "contract_id": "01K00000000000000000000087",
           "broken": null,
           "refused": false
@@ -5694,6 +5695,7 @@
           "finished_at": "2026-12-22T14:00:07.000+00:00",
           "opened_by": "script",
           "parent_operation": null,
+          "handed_by": null,
           "contract_id": null,
           "broken": null,
           "refused": false
@@ -5706,6 +5708,7 @@
           "finished_at": "2026-12-22T14:00:07.000+00:00",
           "opened_by": "script",
           "parent_operation": null,
+          "handed_by": null,
           "contract_id": null,
           "broken": null,
           "refused": false
@@ -5718,6 +5721,7 @@
           "finished_at": "2026-12-22T14:00:07.000+00:00",
           "opened_by": "script",
           "parent_operation": null,
+          "handed_by": null,
           "contract_id": null,
           "broken": null,
           "refused": false
@@ -5730,6 +5734,7 @@
           "finished_at": "2026-12-22T14:00:07.000+00:00",
           "opened_by": "script",
           "parent_operation": null,
+          "handed_by": null,
           "contract_id": null,
           "broken": null,
           "refused": false
@@ -5742,6 +5747,7 @@
           "finished_at": "2026-12-22T14:00:07.000+00:00",
           "opened_by": "script",
           "parent_operation": null,
+          "handed_by": null,
           "contract_id": null,
           "broken": null,
           "refused": false
@@ -5757,6 +5763,7 @@
           "finished_at": "2026-12-22T14:00:07.000+00:00",
           "opened_by": "script",
           "parent_operation": null,
+          "handed_by": null,
           "broken": "3:1"
         }
       },
@@ -17389,6 +17396,181 @@
     "place": {
       "free": "later (b)-2.csv",
       "scope_trash_id": null,
+      "warnings": []
+    }
+  },
+  "scratch": {
+    "page": {
+      "profiles": [
+        {
+          "name": "erp",
+          "environment": "dev",
+          "classification": "internal",
+          "has_secret": false,
+          "production": false,
+          "engine": "sqlite"
+        },
+        {
+          "name": "erp-prod",
+          "environment": "prod",
+          "classification": "confidential",
+          "has_secret": false,
+          "production": true,
+          "engine": "sqlite"
+        }
+      ],
+      "left_s": null,
+      "warnings": []
+    },
+    "held": {
+      "profiles": [
+        {
+          "name": "erp",
+          "environment": "dev",
+          "classification": "internal",
+          "has_secret": false,
+          "production": false,
+          "engine": "sqlite"
+        },
+        {
+          "name": "erp-prod",
+          "environment": "prod",
+          "classification": "confidential",
+          "has_secret": false,
+          "production": true,
+          "engine": "sqlite"
+        }
+      ],
+      "left_s": 1800.0,
+      "warnings": []
+    },
+    "binds": {
+      "binds": [
+        "day"
+      ],
+      "warnings": []
+    },
+    "asks": {
+      "problems": [],
+      "asks": [
+        "This reads production: `erp-prod` is a profile of prod."
+      ],
+      "started": null,
+      "yes": {
+        "id": "YES",
+        "left_s": null,
+        "holds_s": 1800.0
+      },
+      "profile": {
+        "name": "erp-prod",
+        "environment": "prod",
+        "classification": "confidential",
+        "has_secret": false,
+        "production": true,
+        "engine": "sqlite"
+      },
+      "warnings": []
+    },
+    "open": {
+      "problems": [],
+      "asks": [],
+      "started": "2026-12-22 14:00:00",
+      "yes": {
+        "id": "YES",
+        "left_s": 1800.0,
+        "holds_s": 1800.0
+      },
+      "profile": {
+        "name": "erp-prod",
+        "environment": "prod",
+        "classification": "confidential",
+        "has_secret": false,
+        "production": true,
+        "engine": "sqlite"
+      },
+      "warnings": []
+    },
+    "begun": {
+      "problems": [],
+      "asks": [],
+      "started": "2026-12-22 14:00:00",
+      "yes": null,
+      "profile": {
+        "name": "erp",
+        "environment": "dev",
+        "classification": "internal",
+        "has_secret": false,
+        "production": false,
+        "engine": "sqlite"
+      },
+      "warnings": []
+    },
+    "change": {
+      "error": {
+        "code": "READ_ONLY_SQL",
+        "message": "line 2: the SQL holds more than one statement: a run is of one",
+        "hint": "A fetch or a download runs one query, read-only: SELECT ... or WITH ... SELECT ..., with no PL/SQL, no sequence's NEXTVAL, and nothing that changes, sets or calls anything. Change data with the database's own tools.",
+        "at": {
+          "line": 2,
+          "column": 1,
+          "length": 6
+        }
+      }
+    },
+    "lakes_change": {
+      "state": "ended",
+      "how": "failed",
+      "idle_s": 480.0,
+      "error": {
+        "code": "READ_ONLY_SQL",
+        "message": "a DELETE statement cannot run here: only one SELECT may",
+        "hint": "Pass exactly one SELECT statement (a WITH ... SELECT is one): no ;-joined statements, and nothing that changes, sets, loads or attaches anything. A lake table changes by a write: dataset.write puts rows in it (toft dataset write --help)."
+      },
+      "run_id": "01K00000000000000000000290",
+      "batches": 0,
+      "rows": 0,
+      "batch": null,
+      "warnings": []
+    },
+    "ran": {
+      "texts": [
+        {
+          "sql": "delete from sales.orders",
+          "whole": true,
+          "profile": null,
+          "environment": null,
+          "run_id": "01K00000000000000000000290",
+          "status": "failed",
+          "started_at": "2026-12-22T14:00:00.000+00:00"
+        },
+        {
+          "sql": "select id from orders",
+          "whole": true,
+          "profile": "erp",
+          "environment": "dev",
+          "run_id": "01K00000000000000000000289",
+          "status": "running",
+          "started_at": "2026-12-22T14:00:00.000+00:00"
+        },
+        {
+          "sql": "select count(*) as n\nfrom orders",
+          "whole": true,
+          "profile": "erp-prod",
+          "environment": "prod",
+          "run_id": "01K00000000000000000000288",
+          "status": "success",
+          "started_at": "2026-12-22T14:00:00.000+00:00"
+        },
+        {
+          "sql": "select 'x' as a -- password=<redacted>",
+          "whole": false,
+          "profile": "erp",
+          "environment": "dev",
+          "run_id": "01K00000000000000000000287",
+          "status": "success",
+          "started_at": "2026-12-22T14:00:00.000+00:00"
+        }
+      ],
       "warnings": []
     }
   },

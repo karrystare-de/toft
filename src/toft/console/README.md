@@ -70,8 +70,9 @@ address for good, stop the console and delete `console.json`.
   tab, `Alt`+`Enter` beside the page, `Esc` closes.
   Start with `>` for operations only. In Global it says how many match in each level, never which.
   - *A screen comes first* when what you type begins its name, its number, one of its tabs or another
-    word for it: `que` and `Enter` opens Queries, and so do `query`, `21` and `sql`; `password` is
-    Vault, `log` is Runs and jobs, `trash` the trash. One that is not built yet is found, but not first.
+    word for it: `que` and `Enter` opens Queries, on its Scratch page, and so do `query`, `21` and `sql`;
+    `saved` is the list of saved queries, `password` is Vault, `log` is Runs and jobs, `trash` the trash.
+    One that is not built yet is found, but not first.
   - *Everything opens on the screen it belongs to*, here, from a link in a document and from what a run
     touched: a query in Queries, a preset in Presets, a scope with its files, a project, a runtime, a
     profile. One that is archived opens on its artifact page, which says so, as another may have its
@@ -441,7 +442,35 @@ address for good, stop the console and delete `console.json`.
     typed there again;
   - what was typed in a document that a restore took away, as it was made after the backup. All but
     the last seconds of it is in the level as it was, which the restore keeps.
-- **Queries** (screen 21) lists the level's saved queries, and personal's beside them, read-only in a
+- **The Scratch page** is what Queries (screen 21) opens with: SQL that has no name yet, "how many orders
+  today?" for one. Each level has one, on its first tab. Pick what it runs on (`Alt`+`P`): a profile, or
+  **The lakes**, whose tables are named `LAKE.TABLE`. Type, and press `Ctrl`+`Enter`: the statement at
+  the cursor runs, and its rows stand below. The box has every key of a query's (below).
+  - **It only reads.** Anything else is `READ_ONLY_SQL`, which says what changes data instead. On the
+    lakes that is `dataset.write`, and a button opens its form. A statement that shows that it changes
+    something is refused before anything is asked. What a function does its text does not show: there
+    the database refuses the write. A few get past that too, so give the profile a login that
+    [may only read](../../../plugins/db/README.md).
+  - **Production asks once.** After your yes the page runs on that profile without a question, until 30
+    minutes have passed or you leave the page. A red band over the box says until when, and **Ask again
+    from now on** (`Alt`+`W`) ends it. The time counts from the yes, not from the last run. Another tab,
+    another profile, a profile that was changed since and a console that was started again ask anew.
+    A profile that is changed at the very moment a run begins ends that run with no row
+    (`PROFILE_CHANGED`): look at the profile, then run it again.
+    **Save all rows…** asks each time, as every other page does. The environment of the profile always
+    stands beside its name.
+  - **What you type is kept,** as a query's is (below): it is there the next day. A value for a bind is
+    not: it is on the page until you leave it.
+  - **Save as query…** (`Ctrl`+`S`) asks for a name, and takes the statement at the cursor along. It
+    stays in the box too. One on the lakes can't be saved yet: a saved query runs on a profile.
+  - **The last texts that ran** stand below, the newest six. `Alt`+`Q` goes to the first, the arrows walk
+    them, and `Enter` puts one at the end of the box and leaves the profile as it is; a button offers
+    the one it ran on. **Undo** takes it out again.
+    History keeps a text without the passwords in it, so one that held any stands there but can't be
+    put back: it is another text now.
+  - **When you leave** by the menu, a tab or another level, the cursor closes, and the page says so and
+    that production asks again. The text is there when you come back, the rows are not.
+- **Saved queries** are the second tab: the level's queries, and personal's beside them, read-only in a
   tenant: what each answers, its engine, tags, what its last save changed, and when it last ran,
   from where, and how that went if it did not succeed ("no run since 4 March" when only the newest
   part of a long history was looked at). The search (`Alt`+`Q`) finds words in names, tags and the SQL itself.
@@ -1047,6 +1076,9 @@ of a level that has none.
 A `GET` can only `read`, recorded as no run: an operation whose handler says `reads_only = True`,
 that it changes nothing ([dispatch](../dispatch/README.md) says when it may). Any other is
 `NOT_A_READ`. A `POST` can `do` (a recorded run), or `start` one that the page does not wait for.
+The Scratch page alone has a yes that holds for a while, in `yeses.py`: no other route asks that.
+One that opens a cursor on a profile gives it `still=unchanged([ROW])`, so no row shows of a profile
+that was changed as the run began (`PROFILE_CHANGED`).
 One that uses a profile asks `screens/production.py` first (`weighed`): its params with what each
 `@last` stands for, in which environment, and what to ask. An operation whose profiles are in what it
 is given, as a pipeline's are in its document, has a line in `NAMED_IN` there. One that takes away
@@ -1207,12 +1239,17 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/vault`, `…/vault/profile/NAME/edit`, `…/archive`, `…/copy` | `vault.add`, `vault.edit`, `vault.archive`, `vault.copy`. A secret is in the body of the first two and in no answer |
 | `POST …/vault/command` | the command that does what a form holds. It says that there is a secret (`--secret=-`), and is not given it |
 | `GET …/query/NAME`, `…/query/NAME/diff` | `query.show`, `query.typed`, `artifacts.related` and `vault.list`; `query.diff` |
-| `GET …/queries/ID/typed` | `query.typed`: the draft of the query with this id, or of the new one (`new`), and what its runs were given |
+| `GET …/queries/ID/typed` | `query.typed`: the draft of the query with this id, of the new one (`new`) or of the Scratch page (`scratch`), and what its runs were given |
 | `POST …/queries/ID/draft`, `…/queries/ID/left` | `query.draft`: what was typed, or `discard`; what a closing page had. No run |
 | `POST …/queries/ID/remember` | `query.remember`: the profile, the rows at a time and the kind of each value, never a value. No run |
 | `POST …/queries/binds`, `…/query/NAME/compare` | `query.binds`, `query.compare`: of an edited text, which only a body can hold. They read, and are no runs |
 | `POST …/query/NAME/save`, `…/query/NAME/rename` | `query.save`, `query.rename` |
 | `POST …/query/NAME/rows` | `query.fetch_many`, or `db.fetch_many` for an edited text, in a session and a thread of its own |
+| `GET …/scratch`, `POST …/scratch` | `vault.list`: the profiles the Scratch page can run on. A page that has a `yes` posts it, and hears for how long it holds. No run |
+| `GET …/scratch/ran` | `runs.latest`, `runs.show`: the last texts that ran and have no name |
+| `POST …/scratch/binds` | `db.screen`, which refuses what does more than read, then `query.binds`. No run |
+| `POST …/scratch/rows` | `db.fetch_many`, or `dataset.fetch_many` with no `profile`: the first rows, or the question about production with the id that the yes to it names; and the profile as it is now |
+| `POST …/scratch/ask_again` | none: the console ends the `yes` that it holds |
 | `GET …/cursors/ID`, `POST …/cursors/ID/next`, `…/end`, `…/cells` | none: how those rows go, the next batch, its end, and the whole texts of cells that were cut. They are no runs |
 
 It is for the console's own page, which is built with it, and changes with it.

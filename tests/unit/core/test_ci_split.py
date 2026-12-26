@@ -6,6 +6,7 @@ tests/unit/core/test_ci_split.py)."""
 
 from __future__ import annotations
 
+import gc
 import importlib.util
 import json
 import sys
@@ -139,6 +140,19 @@ def test_part_1_is_dealt_less_for_the_checks_that_it_runs_too():
     assert deal(seconds, 1, checks=0.3) == dict.fromkeys("abcd", 1)
 
 
+def test_the_last_part_is_dealt_less_for_the_step_that_it_runs_too():
+    seconds = {name: 5.0 for name in "abcd"}
+    assert deal(seconds, 2, last=0.3) == {"a": 1, "b": 1, "c": 2, "d": 1}
+    assert deal(seconds, 2, checks=0.3, last=0.3) == deal(seconds, 2)
+
+
+def test_only_linuxs_last_part_has_the_integration_tests():
+    """.github/workflows/ci.yml runs them there: tests/unit/core/test_ci.py holds it to that."""
+    beside = {system: root_conftest.beside(system) for system in ("linux", "darwin", "win32")}
+    assert beside.pop("linux") == (root_conftest.CHECKS, root_conftest.INTEGRATION)
+    assert set(beside.values()) == {(root_conftest.CHECKS, 0.0)}
+
+
 def test_a_file_longer_than_a_parts_share_is_spread_over_every_part():
     """No part could take less than such a file: its tests are dealt one by one instead, and
     each part starts the other files with its share of them."""
@@ -174,6 +188,16 @@ def test_the_stored_times_split_the_repo_evenly(count):
 
 
 # The hooks themselves, on a small suite with the repository's own conftest.py.
+
+
+def test_what_was_there_before_the_tests_is_left_out_of_every_collection(pytester):
+    """A suite run inside a test leaves this one's as it is, and nothing of its own there."""
+    before = gc.get_freeze_count()
+    assert before > 10_000
+    _suite(pytester)
+    assert _run(pytester).ret == pytest.ExitCode.OK
+    assert 0 < gc.get_freeze_count() <= before
+
 
 TWO_TESTS = "def test_a():\n    pass\n\n\ndef test_b():\n    pass\n"
 FILES = [f"test_f{i}.py" for i in range(6)]
@@ -227,7 +251,7 @@ def test_new_files_are_dealt_by_their_size_in_a_run(pytester):
     durations.write_text(json.dumps({"test_old.py": 30.0}), encoding="utf-8")
     parts = [_collected(pytester, "--part", f"{i}/2") for i in (1, 2)]
     files = [sorted({test.split("::")[0] for test in part}) for part in parts]
-    assert files == [[f"{f}.py" for f in new], ["test_old.py"]]
+    assert sorted(files) == [[f"{f}.py" for f in new], ["test_old.py"]]
 
 
 def test_a_long_files_tests_are_shared_by_the_parts_exactly_once(pytester):
@@ -247,10 +271,21 @@ def test_a_long_files_tests_are_shared_by_the_parts_exactly_once(pytester):
         }
 
 
-def test_the_longest_file_and_the_checks_are_in_two_parts(pytester):
-    """Part 1 has the checks, and was the longest part again and again."""
+def test_a_run_deals_as_its_system_does(pytester):
     _suite(pytester)
-    assert "test_f0.py::test_a" in _collected(pytester, "--part", "2/2")
+    sizes = {f.name: f.stat().st_size for f in pytester.path.glob("test_*.py")}
+    stored = root_conftest.read_durations(pytester.path)
+    dealt = deal(with_new(stored, sizes), 2, *root_conftest.beside(sys.platform))
+    for index in (1, 2):
+        files = {test.split("::")[0] for test in _collected(pytester, "--part", f"{index}/2")}
+        assert files == {file for file, part in dealt.items() if part == index}
+
+
+def test_the_longest_file_and_the_checks_are_in_two_parts(pytester):
+    """Part 1 has the checks, and was the longest part again and again. Nor is it in the last one,
+    which has a step of its own on Linux."""
+    _suite(pytester)
+    assert "test_f0.py::test_a" in _collected(pytester, "--part", "2/3")
 
 
 def test_a_part_keeps_whole_files(pytester):
@@ -265,7 +300,7 @@ def test_a_part_does_not_import_another_parts_files(pytester):
     pytester.makepyfile(test_boom="raise RuntimeError('imported')\n")
     sizes = {f.name: f.stat().st_size for f in pytester.path.glob("test_*.py")}
     stored = root_conftest.read_durations(pytester.path)
-    boom = deal(with_new(stored, sizes), 3, root_conftest.CHECKS)["test_boom.py"]
+    boom = deal(with_new(stored, sizes), 3, *root_conftest.beside(sys.platform))["test_boom.py"]
     for index in {1, 2, 3} - {boom}:
         assert len(_collected(pytester, "--part", f"{index}/3")) > 0  # no collection error
     result = _run(pytester, "--collect-only", "-q", "--part", f"{boom}/3")

@@ -20,10 +20,11 @@ one kept before toft wrote it, one after a revision whose file was damaged, and 
 read in.
 
 What was typed and is not saved is a row of `drafts` (`toft_query.drafts`): one for each query, by
-its id, and one for the query that is not there yet. The row stays when its text is dropped, so
-`edit` only goes up and no old text is taken for a newer one. A text that is dropped, or a draft
-that began a password, is overwritten in the file too (`SECURE_DELETE`). `remembered` has what the
-query's runs were last given in the console, but for the values."""
+its id, one for the query that is not there yet, and one for the console's Scratch page. The row
+stays when its text is dropped, so `edit` only goes up and no old text is taken for a newer one. A
+text that is dropped, or a draft that began a password, is overwritten in the file too
+(`SECURE_DELETE`). `remembered` has what the query's runs were last given in the console, but for
+the values."""
 
 from __future__ import annotations
 
@@ -185,9 +186,9 @@ class Typed:
 
 @dataclass(frozen=True, kw_only=True)
 class DraftRow:
-    """The draft `of` a query, by its id, or of the new one. `typed`: None when there is none now.
-    `edit` goes up with each change, and `writer` and `number` say who wrote last
-    (`toft.dispatch.writing`)."""
+    """The draft `of` a query, by its id, or of what is none (`OF_NO_QUERY`). `typed`: None when
+    there is none now. `edit` goes up with each change, and `writer` and `number` say who wrote
+    last (`toft.dispatch.writing`)."""
 
     of: str
     edit: int = 0

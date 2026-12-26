@@ -183,6 +183,54 @@ def test_what_it_is_of_is_an_id_or_new(s, orders):
     refused(s.dispatch("query.draft", of=orders, sql="x", after=0), "INVALID_PARAMS")
 
 
+# -- the Scratch page's text -----------------------------------------------------------------------
+
+
+def test_the_scratch_page_has_a_draft_of_its_own_at_each_level(s, orders):
+    assert (typed(s, "scratch")["sql"], typed(s, "scratch")["edit"]) == (None, 0)
+    text = "SELECT 1;\n\nSELECT 'half"
+    kept = keep(s, "scratch", text, engine="postgres", writer="a", number=1)
+    assert (kept["of"], kept["draft"], kept["edit"]) == ("scratch", True, 1)
+    one = typed(s, "scratch")
+    assert (one["sql"], one["engine"], one["name"], one["after"]) == (text, "postgres", None, None)
+    assert [row["of"] for row in drafts(s)] == ["scratch"] and typed(s, "new")["sql"] is None
+    refused(s.dispatch("query.draft", of="scratch", sql="x", writer="b", number=1), "DRAFT_STALE")
+    # a box with nothing in it is no draft
+    assert keep(s, "scratch", " \n", engine="postgres", writer="a", number=2)["draft"] is False
+
+
+@pytest.mark.parametrize("more", [{"after": 1}, {"rev": 1}, {"name": "x"}, {"description": "x"}])
+def test_the_scratch_page_s_text_is_of_no_query_and_has_no_name(s, more):
+    refused(s.dispatch("query.draft", of="scratch", sql="x", **more), "INVALID_PARAMS")
+    assert drafts(s) == []
+
+
+def test_a_save_leaves_the_scratch_page_s_text(s, orders):
+    keep(s, "scratch", "SELECT 1", engine="sqlite")
+    save(s, "one", "SELECT 1", after=0)
+    assert typed(s, "scratch")["sql"] == "SELECT 1"
+    refused(s.dispatch("query.save", name="two", sql="SELECT 2", engine="sqlite", draft="scratch"),
+            "QUERY_NOT_FOUND")  # fmt: skip
+    assert typed(s, "scratch")["sql"] == "SELECT 1"
+
+
+def test_the_scratch_page_s_text_is_kept_without_a_password(s):
+    text = f"SELECT 1;\nALTER USER scott IDENTIFIED BY {SECRET}"
+    kept = but_for(s.dispatch("query.draft", of="scratch", sql=text, engine="oracle"), [2])
+    assert kept["draft"] and typed(s, "scratch")["sql"] == "SELECT 1;"
+    refused(s.dispatch("query.draft", of="scratch", sql=text.split("\n")[1], base=1),
+            "SECRET_IN_TEXT")  # fmt: skip
+
+
+def test_what_the_scratch_page_was_last_set_to_is_remembered(s):
+    assert typed(s, "scratch")["run"] is None
+    given = {"profile": "erp", "size": 200, "kinds": {"day": "date"}}
+    assert ok(s.dispatch("query.remember", of="scratch", **given))["run"] == given
+    assert typed(s, "scratch")["run"] == given
+    ok(s.dispatch("query.remember", of="scratch", size=50))  # the lakes, which are no profile
+    assert typed(s, "scratch")["run"] == {"profile": None, "size": 50, "kinds": {}}
+
+
 # -- whose text it is ------------------------------------------------------------------------------
 
 

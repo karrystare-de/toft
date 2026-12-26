@@ -51,11 +51,11 @@ describe('G and a letter', () => {
   it('goes to the level’s screen from any page of it, and in Global to what Global shows of it', async () => {
     await open('/l/borealis/artifacts')
     await keys('g', 'q')
-    expect(at()).toBe('/l/borealis/queries')
+    expect(at()).toBe('/l/borealis/scratch')
     await keys('g', '0')
     expect(at()).toBe('/global')
     await keys('g', 'q')
-    expect(at()).toBe('/global/queries')
+    expect(at()).toBe('/global/scratch')
   })
   it('changes the side that has the focus, as Ctrl+K does', async () => {
     const page = await open(RUNS)
@@ -115,7 +115,7 @@ describe('G and a letter', () => {
     await key('Shift', { shiftKey: true })
     expect(going.value).toBe('')
     await key('Q', { shiftKey: true })
-    expect(at()).toBe('/l/acme/queries')
+    expect(at()).toBe('/l/acme/scratch')
   })
   it('lets a key that is no letter do what it does: Ctrl+K, F1, Enter', async () => {
     const page = await open(RUNS)
@@ -153,19 +153,19 @@ describe('G and a letter', () => {
     away()
     await key('g', { code: 'KeyU' })
     await key('q', { code: 'KeyX' })
-    expect(at()).toBe('/l/acme/queries')
+    expect(at()).toBe('/l/acme/scratch')
     await key('п', { code: 'KeyG' })
     await key('к', { code: 'KeyR' })
     expect(at()).toBe(RUNS)
     await key('G') // Caps Lock
     await key('Q')
-    expect(at()).toBe('/l/acme/queries')
+    expect(at()).toBe('/l/acme/scratch')
     await key('g')
     expect(await key('Process', { code: 'KeyR', isComposing: true })).toBe(false)
-    expect([at(), going.value]).toEqual(['/l/acme/queries', null])
+    expect([at(), going.value]).toEqual(['/l/acme/scratch', null])
   })
   it.each([
-    ['Greek', 'γ', ';', 'KeyQ', 'queries'], ['Bulgarian', 'ж', ',', 'KeyQ', 'queries'], ['Hebrew', 'ע', '/', 'KeyQ', 'queries'], ['Hebrew', 'ע', "'", 'KeyW', 'review'],
+    ['Greek', 'γ', ';', 'KeyQ', 'scratch'], ['Bulgarian', 'ж', ',', 'KeyQ', 'scratch'], ['Hebrew', 'ע', '/', 'KeyQ', 'scratch'], ['Hebrew', 'ע', "'", 'KeyW', 'review'],
   ])('and there, if it types no letter at all: %s, %s then %s', async (_, g, sign, code, screen) => {
     await open(RUNS)
     await key(g, { code: 'KeyG' })
@@ -179,7 +179,7 @@ describe('G and a letter', () => {
     link.addEventListener('keydown', (event) => had.push(event.key))
     link.focus()
     await keys('g', 'q')
-    expect([had, at()]).toEqual([['g'], '/l/acme/queries'])
+    expect([had, at()]).toEqual([['g'], '/l/acme/scratch'])
   })
   it.each(['CapsLock', 'Shift', 'AltGraph'])('%s between the two is no letter, and does not end the wait', async (name) => {
     await open(RUNS)
@@ -187,7 +187,7 @@ describe('G and a letter', () => {
     expect(await key(name)).toBe(false)
     expect(going.value).toBe('')
     await key('Q', { code: 'KeyQ' })
-    expect(at()).toBe('/l/acme/queries')
+    expect(at()).toBe('/l/acme/scratch')
   })
   it('but a sign is none where the keyboard has the letter elsewhere', async () => {
     await open(RUNS)
@@ -305,7 +305,7 @@ describe('a jump loses nothing that was typed', () => {
     away()
     await keys('g', 'q')
     await said.come()
-    expect(at()).toBe('/l/acme/queries')
+    expect(at()).toBe('/l/acme/scratch')
     expect(page.all('.notice').map((one) => one.textContent).join()).toContain('“ask the DBA tomorrow” was not added: something else writes')
     await back()
     expect(field(page, label)?.value).toBe('ask the DBA tomorrow')
@@ -400,7 +400,7 @@ describe('a jump loses nothing that was typed', () => {
     await page.fill(label, 'ask the DBA tomorrow')
     away()
     await keys('g', 'q')
-    expect([at(), field()]).toEqual(['/l/acme/queries', undefined])
+    expect([at(), field()]).toEqual(['/l/acme/scratch', undefined])
     window.history.back()
     await later(300)
     expect(field()?.value).toBe('ask the DBA tomorrow')
@@ -460,7 +460,7 @@ describe('the list', () => {
     queries.dispatchEvent(new Event('pointerdown', { bubbles: true })) // no click elsewhere
     await settled()
     await page.click(queries)
-    expect(at()).toBe('/l/acme/queries')
+    expect(at()).toBe('/l/acme/scratch')
     expect(page.all(PANEL)).toEqual([])
   })
   it('says to a screen reader what it waits for', async () => {
@@ -496,8 +496,8 @@ describe('the letters are said', () => {
     const heading = () => page.all('.key-sheet h3').map((one) => one.textContent).find((text) => text?.startsWith('Go to a screen'))
     expect(letters()).toHaveLength(33)
     expect(heading()).toBe('Go to a screen: G, then the letter')
-    await page.click(letters().find((one) => one.textContent?.includes('Queries')) as HTMLElement)
-    expect(at()).toBe('/l/acme/queries')
+    await page.click(letters().find((one) => one.textContent?.includes('Artifacts')) as HTMLElement)
+    expect(at()).toBe('/l/acme/artifacts')
     expect(page.all('.key-sheet')).toEqual([])
     await page.press('Alt+Q')
     await page.press('F1')

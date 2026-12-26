@@ -327,6 +327,8 @@ function pressed(event: KeyboardEvent): void {
   const able = bound.filter((one) => matches(event, keysOf(one)) && (one.inWord || !event.isComposing) && isAble(one))
   const [first, ...others] = able
   if (!first) {
+    // a page that saves with it can't now: the browser would save the page itself as a file
+    if (matches(event, ACTS.keepVersion) && bound.some((one) => one.act === 'keepVersion')) event.preventDefault()
     const into = !takesLetters(event.composedPath()[0]) && INTO_TEXT.find((act) => matches(event, ACTS[act]))
     return into ? mayCome(into) : unheard(event)
   }

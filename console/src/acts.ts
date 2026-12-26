@@ -89,6 +89,7 @@ export const ALONE = {
   // lakes, queries, pipelines
   copyNames: 'Alt+B', saveRows: 'Alt+S', // of the rows that a page shows
   rowsAndBack: 'F6', summarize: 'Alt+S', setContract: 'Alt+S', openBad: 'Alt+O',
+  runOn: 'Alt+P', openForm: 'Alt+G', askAgain: 'Alt+W', // the Scratch page's
   // projects and runtimes
   lint: 'Alt+L', reset: 'Alt+W', approve: 'Alt+K',
   install: 'Alt+P', downloadAhead: 'Alt+L',

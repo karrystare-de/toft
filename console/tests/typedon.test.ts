@@ -39,7 +39,7 @@ async function thenGoes(page: ShownPage): Promise<void> {
   await page.press('Escape')
   await page.press('G')
   await page.press('Q')
-  expect(at()).toBe('/l/acme/queries')
+  expect(at()).toBe('/l/acme/scratch')
 }
 
 describe('a text that is on its way', () => {
@@ -203,7 +203,7 @@ it('who picked a page in Ctrl+K goes on from there at once', async () => {
   await page.press('Enter')
   await page.press('G')
   await page.press('Q')
-  expect(at()).toBe('/l/acme/queries')
+  expect(at()).toBe('/l/acme/scratch')
 })
 it('G is heard on a row that the arrows walked to, and Space and Enter there end the wait and do their own', async () => {
   const page = await open('/l/acme/tasks?show=list', SAMPLES.tasks?.answers as Answers)
@@ -227,5 +227,5 @@ it('G is heard on a row that the arrows walked to, and Space and Enter there end
   expect([going.value, enter.defaultPrevented]).toEqual([null, false]) // the link opens it
   await page.press('G')
   await page.press('Q')
-  expect(at()).toBe('/l/acme/queries')
+  expect(at()).toBe('/l/acme/scratch')
 })

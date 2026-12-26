@@ -2001,6 +2001,12 @@ it('a very long text is what the button and the binds are of, as it is typed and
   await write(page, `${long}SELECT 1;\nSELECT 2`)
   await later(2000)
   expect(page.button('Run statement 1')).toBeTruthy()
+  const editor = await editorOf(page)
+  editor.dispatch({ selection: { anchor: editor.state.doc.length } })
+  await settled()
+  expect(page.button('Run')).toBeTruthy() // it is not read at each step, and says no number until it is
+  await later(300)
+  expect(page.button('Run statement 2')).toBeTruthy()
   drafts.typed = { ...drafts.typed, sql: `${long}SELECT 'x`, edit: 7 }
   page.answers[`POST ${AT}/queries/binds`] = refused(400, 'SQL_UNREADABLE', 'a quote is never closed', 'Close it.')
   await later(10_000)

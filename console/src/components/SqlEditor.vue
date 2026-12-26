@@ -16,8 +16,9 @@ import KeyHint from './KeyHint.vue'
 
 const props = defineProps<{ label: string; engine: string; readOnly?: boolean; runs?: boolean }>()
 const emit = defineEmits<{
-  /** What a run would send now; null when that is nothing, or the text is too long to say. */
-  chooses: [now: Chosen | null]
+  /** What a run would send now; null when that is nothing, or the text is too long to say, and
+   * undefined for a step of the cursor in such a text. */
+  chooses: [now: Chosen | null | undefined]
   /** Its reader wants to go to the rows. */
   toRows: []
 }>()
@@ -30,8 +31,8 @@ const chosen = shallowRef<Chosen | null>(null)
 let editor: Editor | null = null
 
 /** Say what a run would send, once there is an editor to ask for it: it says so first while it is made. */
-function choose(now: Chosen | null): void {
-  chosen.value = now
+function choose(now: Chosen | null | undefined): void {
+  chosen.value = now ?? null
   if (editor) emit('chooses', now)
 }
 onMounted(async () => {
