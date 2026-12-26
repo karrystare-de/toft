@@ -78,11 +78,13 @@ address for good, stop the console and delete `console.json`.
     to mend it, and the others show. An edit of a query that you did not save is not looked into.
   - *When nothing matches*, what is called nearly so is offered, for three letters or more. Only the arrows
     pick one, never `Enter` by itself.
-  - *It begins things in plain words*: New task, New document, New design, New query, New initiative, New
-    project, New scope, New runtime, Add a profile, Add files, Today's log, Back up now and New tenant. `new`
-    shows all that are new, and other words find them too (`todo`, `upload`, `journal`). Each opens the page and
-    the form that its button opens, and nothing is made or run before you say so there. In an archived level
-    the line says why it can't be.
+  - *It begins things in plain words*: New task, New note, New document, New design, New query, New initiative,
+    New project, New scope, New runtime, Add a profile, Add files, Today's log, Back up now and New tenant. `new`
+    shows all that are new, and other words find them too (`upload`, `journal`). What you would say for one marks
+    it, in any order and number: `new tasks`, `tasks new`, `add a document`, `to do`, `notes`; an operation's own
+    name, such as `docs.new`, stays the operation. Each opens the page and the form that its button opens (a note:
+    quick capture), and nothing is made or run before you say so there. In an archived level the line says why it
+    can't be.
   - *On this page* has the buttons of the page you are on, or of the side that has the focus: the same that
     F1 lists, by their words (`versions`, `copy link`). `Enter` presses one. What ends or replaces something,
     and Run, only gets the focus on its button, so that you see it before you press it.

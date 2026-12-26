@@ -8524,8 +8524,11 @@ marked line says, and who types a name gets what they got before.
 
 - **Order.** Screens, what is called so, documents that say it, the acts and operations, other levels, what
   the page can do; under all of it the lines of SQL, tasks and columns; last the new note. An act stands
-  before the operations when Enter opens a screen anyway, or when the act is called what was typed and no
-  operation is: "back up" is the form of Back up now, "docs.new" stays the operation.
+  before the operations when Enter opens a screen anyway, when the act is called what was typed and no
+  operation is, or when what it makes is named, alone where that is said for it (note, to do) or with a word for
+  making it, in any order and number: "back up" is the form of Back up now, "new note", "notes" and "tasks new" are
+  acts, "docs.new" stays the operation. A thing's name comes before an act in any case, and so does a screen's:
+  "note" begins Notebooks, and New note stands under it.
 - **Late answers.** SQL, tasks and columns are asked once the names have answered and the typed text stood
   for a quarter of a second, each on its own, so the names come as fast as they did. What answers within 0.3 s
   stands in one order; what comes later goes under it. No line moves for a late one, a click on a line that
@@ -8543,7 +8546,8 @@ marked line says, and who types a name gets what they got before.
 - **The acts** are one table (`console/src/begins.ts`). Each goes to its page's address and presses that page's own
   button as soon as it can be pressed, so a form is the same from here as from there, and nothing is made by the
   Enter that picked it. Letters typed on the way are for the form; Esc, a click or another key gives it up. In an
-  archived level a line says why it can't be done; Global has New tenant alone.
+  archived level a line says why it can't be done; Global has New tenant and New note alone. New note goes to no
+  page: it opens quick capture.
 - **On this page** has the buttons that F1 lists for the side with the focus, in their own words, and leaves out
   one that can't be pressed now, as F1 does. Before anything is typed only the arrows mark one, and
   an Enter from before they were seen does none. What ends or replaces something, and Run, gets the focus and

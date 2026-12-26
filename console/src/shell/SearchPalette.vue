@@ -7,7 +7,7 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, 
 import { countMatches, useAcross } from '../across'
 import { ACTS } from '../acts'
 import { type Failure, failureOf, get, inLevel, once } from '../api'
-import { beginsLike, newNote } from '../begins'
+import { beginsLike, newNote, noteHint } from '../begins'
 import ErrorBox from '../components/ErrorBox.vue'
 import KeyButton from '../components/KeyButton.vue'
 import KeyHint from '../components/KeyHint.vue'
@@ -197,10 +197,10 @@ const screens = computed(() => screensLike(onlyOperations(typed.value) ? '' : lo
 const there = computed<Group[]>(() => {
   const all: Group[] = [{ name: 'Go to', picks: screens.value.first }]
   const { level } = props
-  // before the operations when Enter opens a screen anyway, or it is called so and none of them is: who types
-  // an operation's name gets that
+  // before the operations when Enter opens a screen anyway, when its thing is named, or it is called so and none
+  // of them is: who types an operation's name gets that
   const doIt = { name: 'Do it', picks: begins.value }
-  const isBefore = screens.value.first.length > 0 || begins.value.some(({ isCalled }) => isCalled) && !some.value.some(({ name }) => holds(name, [words.value.join(' ')]))
+  const isBefore = screens.value.first.length > 0 || begins.value.some(({ isNamed }) => isNamed) || begins.value.some(({ isCalled }) => isCalled) && !some.value.some(({ name }) => holds(name, [words.value.join(' ')]))
   if (level !== null && !looked.value && !onlyOperations(typed.value)) {
     const { views, pins, recent } = saved.value
     all.push({
@@ -254,7 +254,7 @@ const there = computed<Group[]>(() => {
 /** The last line, whatever else there is. */
 const note = computed<Pick>(() => {
   const text = typed.value.trim()
-  return { key: 'new note', label: plain(text ? `New note: “${text}”` : 'New note'), hint: props.level === null ? 'quick capture, to Personal' : 'quick capture', quiet: true, ...newNote(text, props.level) }
+  return { key: 'new note', label: plain(text ? `New note: “${text}”` : 'New note'), hint: noteHint(props.level), quiet: true, ...newNote(text, props.level) }
 })
 const shown = computed(() => groups.value.flatMap((group) => (group.old ? [] : group.picks)))
 const picks = computed(() => [...shown.value, note.value].filter(({ why }) => !why))

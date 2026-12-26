@@ -48,7 +48,7 @@ Object.assign(FORMS, { [`${LEVEL}/projects/form`]: FORMS[`${LEVEL}/commands/stor
 const DOC = SAMPLES['documents/:id'] ?? { at: '', answers: {} }
 
 describe('what is begun', () => {
-  it.each(BEGINS.map((one) => [one.name, one] as const))('%s: Enter opens the form or the page of its screen, and makes nothing', async (name, { path, press }) => {
+  it.each(BEGINS.flatMap((one) => (one.path === undefined ? [] : [[one.name, { ...one, path: one.path }] as const])))('%s: Enter opens the form or the page of its screen, and makes nothing', async (name, { path, press }) => {
     const page = await box('/l/acme/runs', { ...FORMS, ...SAMPLES[path]?.answers })
     await look(page, name)
     expect(inGroup(page, 'Do it')[0]).toContain(name)
@@ -69,8 +69,8 @@ describe('what is begun', () => {
   it('is found by another word too, and “new” shows all that are new', async () => {
     const page = await box('/l/acme/runs')
     await look(page, 'new')
-    expect(inGroup(page, 'Do it').map((line) => line.replace(/ ?(a form|its page|asks first)$/, ''))).toEqual([...BEGINS.map(({ name }) => name).filter((name) => name.startsWith('New')), 'Add a profile', 'Add files'])
-    for (const [typed, name] of [['todo', 'New task'], ['write note', 'New document'], ['add query', 'New query'], ['journal', 'Today’s log'], ['today\'s log', 'Today’s log'], ['backup', 'Back up now'], ['upload', 'Add files'], ['venv', 'New runtime'], ['create folder', 'New scope']] as const) {
+    expect(inGroup(page, 'Do it').map((line) => line.replace(/ ?(a form|its page|asks first|quick capture)$/, ''))).toEqual([...BEGINS.map(({ name }) => name).filter((name) => name.startsWith('New')), 'Add a profile', 'Add files'])
+    for (const [typed, name] of [['todo', 'New task'], ['write note', 'New note'], ['write page', 'New document'], ['capture', 'New note'], ['add query', 'New query'], ['journal', 'Today’s log'], ['today\'s log', 'Today’s log'], ['backup', 'Back up now'], ['upload', 'Add files'], ['venv', 'New runtime'], ['create folder', 'New scope']] as const) {
       await look(page, typed)
       expect(inGroup(page, 'Do it').join(), typed).toContain(name)
     }
@@ -89,6 +89,36 @@ describe('what is begun', () => {
     await look(page, 'new') // a screen is first anyway, and all that are new are seen under it
     expect(said(page.all('.palette-group')).slice(0, 3)).toEqual(['Go to', 'Do it', 'Operations'])
   })
+  it('is what words name that a person types for it, before an operation that has them too', async () => {
+    const operation = (name: string, help: string) => ({ name, help, tier: 'S1', in: 'main' })
+    const page = await box('/l/acme/runs', { [`${LEVEL}/search`]: { artifacts: [], more: false }, [`${LEVEL}/commands`]: { operations: [
+      operation('docs.new', 'Write a new document: a note from its template, to do what you like.'), operation('docs.notes', 'List the notes.'), operation('notebook.save', 'Save a note of a notebook.'), operation('work.create', 'Add a task to do: new tasks, create one.'),
+    ] } })
+    for (const [typed, first] of [
+      ['new note', 'New note'], ['notes', 'New note'], ['new notes', 'New note'], ['add note', 'New note'], ['note new', 'New note'], ['new tasks', 'New task'], ['tasks new', 'New task'], ['create task', 'New task'],
+      ['to do', 'New task'], ['to-do', 'New task'], ['new to do', 'New task'], ['todo', 'New task'], ['new docs', 'New document'], ['add a document', 'New document'], ['make projects', 'New project'], ['new ta', 'New task'],
+      // but not a verb alone, a word that only finds it, or an operation's own name
+      ['create', 'work.create'], ['docs.new', 'docs.new'], ['docs.notes', 'docs.notes'], ['work.create', 'work.create'], ['note list', 'docs.notes'], ['template', 'docs.new'], ['files', 'Add files'],
+      // and a screen that is called so comes before both, as it did
+      ['no', 'Go to Notebooks'], ['save', 'Go to Saved queries'], ['log', 'Go to Runs and jobs'], ['document', 'Go to Document page'], ['task', 'Go to Tasks'], ['note', 'Go to Notebooks'],
+    ] as const) {
+      await look(page, typed)
+      expect(marked(page), typed).toMatch(new RegExp(`^${first}`))
+    }
+    await look(page, 'note') // which begins the name of a screen, and names the act right under it
+    expect(lines(page)[1]).toMatch(/^New note/)
+  })
+  it('has the note of quick capture, with nothing typed in it, also in Global', async () => {
+    for (const [address, to] of [['/l/acme/runs', 'to acme’s Inbox'], ['/global', 'to Personal’s Inbox']] as const) {
+      const page = await box(address)
+      await look(page, 'new note')
+      while (!marked(page).startsWith('New note') || marked(page).includes('“')) await page.press('ArrowDown')
+      await page.press('Enter')
+      expect((page.the('dialog.capture-box textarea', 'What to capture') as HTMLTextAreaElement).value).toBe('')
+      expect([page.the('.capture-to', '').textContent, at()]).toEqual([to, address])
+      close()
+    }
+  })
   it('in an archived level says why not, and Enter passes it by', async () => {
     const page = await box('/l/old/runs', { '/api/start': { ...START, levels: [...START.levels, level('old', 4, 'red', { status: 'archived' })] } })
     await look(page, 'new task')
@@ -103,10 +133,10 @@ describe('what is begun', () => {
     await look(page, 'new tenant')
     expect(marked(page)).toContain('New tenant') // which is no part of this one
   })
-  it('in Global is a tenant alone, at Personal', async () => {
+  it('in Global is a note and a tenant alone, at Personal', async () => {
     const page = await box('/global')
     await look(page, 'new')
-    expect(inGroup(page, 'Do it')).toEqual([expect.stringContaining('New tenant')])
+    expect(inGroup(page, 'Do it')).toEqual(['New notequick capture, to Personal', 'New tenanta form, from Personal'])
     await look(page, 'new tenant')
     while (!marked(page).startsWith('New tenant')) await page.press('ArrowDown')
     await page.press('Enter')
@@ -259,6 +289,15 @@ describe('on this page', () => {
       expect(presses).toHaveBeenCalledTimes(1)
       leave()
     }
+  })
+  it('takes an Enter that comes right after Esc for a new one', async () => {
+    const page = await open('/l/acme/runs', SAMPLES.runs?.answers)
+    page.button('Re-run last failed').focus()
+    await page.press('Ctrl+K')
+    await page.press('Escape')
+    const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, composed: true })
+    document.activeElement?.dispatchEvent(event)
+    expect([focused(), event.defaultPrevented]).toEqual([expect.stringContaining('Re-run last failed'), false]) // the browser presses it
   })
   it('does no other thing when the button says another one by now', async () => {
     const page = await box('/l/acme/artifacts', SAMPLES.artifacts?.answers, { text: 'x' })
