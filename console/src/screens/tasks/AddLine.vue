@@ -19,7 +19,7 @@ const props = defineProps<{
 const PAUSE = 120 // ms without a letter: then it is asked what the line says
 const MOST = 400 // characters: a title takes 200, and its words at the end come on top
 
-const typed = useUnsent(props.label)
+const { text: typed, refused } = useUnsent(props.label, () => changed())
 const keep = ref<string[]>([])
 const read = shallowRef<Read[]>([])
 const said = computed(() => read.value.map((one) => saidOfRead(one, props.today)).join(', '))
@@ -77,9 +77,8 @@ async function send(): Promise<void> {
   typed.value = ''
   keep.value = []
   if (await props.add({ line, keep: kept, read_on: on })) return
-  typed.value = [line, typed.value].filter(Boolean).join(' ')
   keep.value = [...kept, ...keep.value]
-  changed()
+  refused(line)
 }
 onMounted(() => { if (typed.value) changed() })
 onBeforeUnmount(stop)

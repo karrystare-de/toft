@@ -4,7 +4,7 @@
 import { computed, ref, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
-import { useChanges } from '../../changes'
+import { notAdded, useChanges } from '../../changes'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
@@ -12,7 +12,7 @@ import LevelDot from '../../components/LevelDot.vue'
 import { monthDay } from '../../days'
 import { followLost } from '../../focus'
 import { labelOf, pageIn } from '../../levels'
-import { attempt, tell, tellFailure } from '../../notices'
+import { attempt, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { midnight, wholeMoment } from '../../time'
@@ -64,7 +64,7 @@ const toggle = (task: TaskLine) =>
 /** One that is refused is named: its reader may have left the field it would come back to. */
 const add = (typed: Typed) => inTurn<Added>(
   ['tasks', 'add'], { ...typed, initiative: one.value?.id }, (answer) => saidOfAdded(answer, today.value),
-  (failure) => tellFailure({ ...failure, message: `${quoted(typed.line)} was not added: ${failure.message}` }),
+  notAdded(typed.line),
 )
 const link = (thing: { id: string }) => change<Linked>(at('link'), { things: [thing.id] }, saidOfLink)
 const unlink = (thing: { id: string }) => change<Linked>(at('unlink'), { things: [thing.id] }, saidOfUnlink)

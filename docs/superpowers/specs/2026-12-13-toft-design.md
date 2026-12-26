@@ -8304,7 +8304,9 @@ a field, an editor, a grid or a box is never the way to another screen, and a ju
   it is the key at that place.
 - G leaves a page as a click in the menu does: what is a draft is kept as one, and what is typed in a
   line that is not sent yet (a task's step, an initiative's next task, a line of a checklist, the title
-  of a new design) is there again on return, in the page's memory only.
+  of a new design) is there again on return, in the page's memory only. So is a line that is refused once
+  its reader has gone, and the notice says which it was; one that was taken is not, nor the title of a design
+  that was made. With the same page on both sides each has its own line, and neither takes the other's away.
 
 **Ctrl+K** *(calls, ticket 115)*.
 

@@ -4,7 +4,7 @@
 import { computed, nextTick, ref, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { type Failure, get, inLevel } from '../../api'
-import { useChanges } from '../../changes'
+import { notAdded, useChanges } from '../../changes'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
@@ -72,7 +72,7 @@ const update = (asked: Record<string, string>, refused?: (failure: Failure) => v
     ['tasks', task.value?.id ?? props.id, 'update'], asked, (answer) => saidOfUpdate(asked, answer, today.value), refused,
   )
 const addSubtask = (typed: Typed) =>
-  inTurn<Added>(['tasks', 'add'], { ...typed, parent: task.value?.id }, (answer) => saidOfAdded(answer, today.value))
+  inTurn<Added>(['tasks', 'add'], { ...typed, parent: task.value?.id }, (answer) => saidOfAdded(answer, today.value), notAdded(typed.line))
 
 const renaming = ref(false)
 const writing = ref(false)

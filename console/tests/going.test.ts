@@ -5,7 +5,8 @@ import { keysNow } from '../src/keys'
 import { going } from '../src/shell/going'
 import { SCREENS } from '../src/screens'
 import { addresses, SAMPLES } from './addresses'
-import { later, open, settled, type ShownPage, START } from './page'
+import { REAL } from './answers'
+import { later, open, refused, settled, type ShownPage, START } from './page'
 import { FURTHER, leave, type State } from './states'
 
 afterEach(leave)
@@ -227,6 +228,122 @@ describe('a letter that is typed stays where it is typed', () => {
 
 describe('a jump loses nothing that was typed', () => {
   const ID = SAMPLES['design/:id']?.at ?? ''
+  const field = (page: ShownPage, label: string, inside = 'main') => page.all<HTMLInputElement>(`${inside} input`).find((one) => (one.getAttribute('aria-label') ?? one.labels?.[0]?.textContent ?? '').startsWith(label))
+  const back = async () => { window.history.back(); await later(300) }
+  async function typeIn(into: HTMLInputElement | undefined, text: string): Promise<void> {
+    if (!into) throw new Error('no such field')
+    into.focus()
+    into.value = text
+    into.dispatchEvent(new Event('input', { bubbles: true }))
+    await settled()
+  }
+  /** An answer that comes when the test says so. */
+  function late(answer: unknown) {
+    let give = (): void => undefined
+    const until = new Promise<void>((ok) => { give = ok })
+    return { answer: () => until.then(() => answer), come: async () => { give(); await later(300) } }
+  }
+  const BUSY = refused(409, 'LEVEL_BUSY', 'something else writes', 'Try again.')
+  const [TASK, DESIGN, INITIATIVE] = [SAMPLES['tasks/:id'], SAMPLES['design/:id'], SAMPLES['initiatives/:id']]
+  const LINES = [
+    ['a subtask', TASK, 'Add a subtask', '/tasks/add'], ['an initiative’s next task', INITIATIVE, 'Add a task to it', '/tasks/add'],
+    ['a line of a checklist', DESIGN, 'Add a line for this design', '/lines/add'],
+  ] as const
+  it.each(LINES)('%s that is refused after it is there again, and the notice says which it was', async (_, sample, label, path) => {
+    const page = await open(`/l/acme/${sample?.at}`, sample?.answers)
+    const said = late(BUSY)
+    page.answers[`POST /api/levels/acme${path === '/lines/add' ? `/designs/${ID.split('/')[1]}` : ''}${path}`] = said.answer
+    await page.fill(label, 'ask the DBA tomorrow')
+    await page.press('Enter')
+    expect(field(page, label)?.value).toBe('')
+    away()
+    await keys('g', 'q')
+    await said.come()
+    expect(at()).toBe('/l/acme/queries')
+    expect(page.all('.notice').map((one) => one.textContent).join()).toContain('“ask the DBA tomorrow” was not added: something else writes')
+    await back()
+    expect(field(page, label)?.value).toBe('ask the DBA tomorrow')
+  })
+  it.each(LINES)('%s that is refused while one is back already, and has begun another', async (_, sample, label, path) => {
+    const page = await open(`/l/acme/${sample?.at}`, sample?.answers)
+    const said = late(BUSY)
+    page.answers[`POST /api/levels/acme${path === '/lines/add' ? `/designs/${ID.split('/')[1]}` : ''}${path}`] = said.answer
+    await page.fill(label, 'ask the DBA')
+    await page.press('Enter')
+    away()
+    await keys('g', 'q')
+    await back()
+    await page.fill(label, 'and')
+    await said.come()
+    expect(field(page, label)?.value).toBe('ask the DBA and')
+  })
+  it.each(LINES)('%s with the same page on both sides: neither takes the other’s away', async (_, sample, label) => {
+    const page = await open(`/l/acme/${sample?.at}`, sample?.answers)
+    await page.press('Alt+J')
+    await vi.waitFor(async () => { await settled(); expect(field(page, label, '.beside-page')).toBeTruthy() })
+    await typeIn(field(page, label), 'ask the DBA')
+    away()
+    page.the('main', '').focus()
+    await keys('g', 'q')
+    expect(field(page, label, '.beside-page')?.value).toBe('') // each side has its own line
+    await page.press('Alt+J')
+    expect(page.all('.beside-page')).toEqual([])
+    await back()
+    expect(field(page, label)?.value).toBe('ask the DBA')
+  })
+  it('two lines of one page are both there', async () => {
+    const page = await open(`/l/acme/${TASK?.at}`, TASK?.answers)
+    await page.press('Alt+J')
+    await vi.waitFor(async () => { await settled(); expect(field(page, 'Add a subtask', '.beside-page')).toBeTruthy() })
+    await typeIn(field(page, 'Add a subtask'), 'ask the DBA')
+    away()
+    page.the('main', '').focus()
+    await keys('g', 'q')
+    await typeIn(field(page, 'Add a subtask', '.beside-page'), 'write it down')
+    away()
+    await page.press('Alt+J')
+    await back()
+    expect(field(page, 'Add a subtask')?.value).toBe('ask the DBA write it down')
+  })
+  it('a line that is there again is read again: its day and its tags show', async () => {
+    const page = await open(`/l/acme/${TASK?.at}`, { ...TASK?.answers, 'POST /api/levels/acme/tasks/line': { read: [{ what: 'due', value: '2026-12-23', words: 'tomorrow' }], read_on: '2026-12-22' } })
+    await page.fill('Add a subtask', 'ask the DBA tomorrow')
+    away()
+    await keys('g', 'q')
+    await back()
+    await later(200)
+    expect(page.all('.read-chip').length).toBeGreaterThan(0)
+  })
+  it('the title of a design that was made does not come back, wherever its reader is by then', async () => {
+    const NEW = 'POST /api/levels/acme/documents/new'
+    const page = await open('/l/acme/designs/new', { ...SAMPLES['designs/new']?.answers, ...DESIGN?.answers, [NEW]: { ...REAL.documents.made, id: ID.split('/')[1] } })
+    await page.fill('Title', 'Orders extract')
+    await page.press('Ctrl+Enter')
+    await later(300)
+    expect(at()).toBe(`/l/acme/${ID}`)
+    await back()
+    expect(field(page, 'Title')?.value).toBe('')
+    const made = late(page.answers[NEW]) // and again, left before the answer comes
+    page.answers[NEW] = made.answer
+    await page.fill('Title', 'Orders extract')
+    await page.press('Ctrl+Enter')
+    away()
+    await keys('g', 'q')
+    await made.come()
+    await back()
+    expect(field(page, 'Title')?.value).toBe('')
+  })
+  it('a title that was refused after the page was left is there again', async () => {
+    const made = late(BUSY)
+    const page = await open('/l/acme/designs/new', { ...SAMPLES['designs/new']?.answers, 'POST /api/levels/acme/documents/new': made.answer })
+    await page.fill('Title', 'Orders extract')
+    await page.press('Ctrl+Enter')
+    away()
+    await keys('g', 'q')
+    await made.come()
+    await back()
+    expect(field(page, 'Title')?.value).toBe('Orders extract')
+  })
   it.each([
     ['a subtask’s line', SAMPLES['tasks/:id'], 'Add a subtask'], ['an initiative’s next task', SAMPLES['initiatives/:id'], 'Add a task to it'],
     ['a line of a design’s checklist', { ...SAMPLES['design/:id'], at: ID }, 'Add a line for this design'], ['the title of a new design', SAMPLES['designs/new'], 'Title'],

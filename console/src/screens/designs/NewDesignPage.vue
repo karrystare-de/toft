@@ -70,7 +70,7 @@ const offers = useInitiatives(() => props.level, () => null)
 const initiatives = computed(() => (offers.value ?? []).filter(({ level, status }) => (props.level === 'personal' || level !== 'personal') && ['active', 'paused'].includes(status)))
 const initiative = ref('')
 
-const title = useUnsent('its title')
+const { text: title, taken: isMade } = useUnsent('its title')
 const titleBox = useTemplateRef('titleBox')
 useKey(() => 'title', () => titleBox.value?.focus(), { does: () => 'To its title' })
 const making = ref(false)
@@ -96,7 +96,8 @@ async function make(): Promise<void> {
   const asked = { title: title.value.trim(), template: template.value.name, ...(start.value ? { derived_from: start.value.id } : {}) }
   try {
     const made = await post<{ id: string; title: string } & Told>(inLevel(level, 'documents', 'new'), asked)
-    // it is made: what goes wrong from here is said beside that
+    isMade(asked.title)
+    // what goes wrong from here is said beside that
     let runs = made.runs_made ?? []
     const notIn = into && await post<Told>(inLevel(level, 'initiatives', into.id, 'link'), { things: [made.id] }).then(({ runs_made }) => { runs = [...runs, ...runs_made ?? []]; return null }, failureOf)
     const besides = notIn ? [{ ...notIn, message: `It is not in “${into.name}”: ${notIn.message}` }] : []
