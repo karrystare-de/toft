@@ -34,8 +34,8 @@ A part has five minutes, and should stay well under 200 seconds on a slow runner
   When one part takes much longer than the others, bring the seconds in `shards.ts` up to date.
 - Runners differ: one takes half as long again as another over the same tests.
 - The time goes into drawing pages, not into waiting: a test's clock is made up (`later(500)` takes no
-  half second). A test that opens every page takes as long as some hundred others, so put a new thing
-  to look for on every page into one that opens them already.
+  half second). A test file that opens every page takes as long as hundreds of other tests, so put a
+  new thing to look for on every page into one that opens them already.
 - Nothing may hold on to a page that its test closed: at 10 MB each, a file of a hundred pages spent a
   third of its time on collecting them. `tests/forgotten.test.ts` fails then, and a heap snapshot
   (`node:v8`, `writeHeapSnapshot`) says who holds it.
