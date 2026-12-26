@@ -59,6 +59,36 @@ def test_a_refusal_comes_back_as_json_with_its_code_and_hint(run):
     assert error["code"] == "KIND_RESERVED" and "toft runtimes create NAME" in error["hint"]
 
 
+def test_trash_with_no_scope_lists_what_is_there_and_leaves_no_run(run, stored_runs):
+    (code, out, _), tenant = run("storage", "trash"), stored_runs.in_tenant("acme")
+    assert (code, out.split()) == (0, ["trash:", "none", "trash_days:", "7"])
+    for name in ("work", "old"):
+        run("storage", "create", name)
+    run("storage", "mkdir", "work", "raw")
+    folder = json.loads(run("--json", "storage", "trash", "work", "raw")[1])["report"]["trash_id"]
+    scope = json.loads(run("--json", "storage", "trash", "old")[1])["report"]["trash_id"]
+    before = len(tenant())
+    code, out, _ = run("storage", "trash", "--json")
+    result = json.loads(out)
+    assert (code, result["operation"]) == (0, "storage.trash_list")
+    assert [
+        (i["trash_id"], i["scope"], i["path"], i["kind"], i["size"], i["days_left"])
+        for i in result["report"]["trash"]
+    ] == [(folder, "work", "raw", "folder", "0 B", 7), (scope, "old", None, "scope", "0 B", 7)]
+    listed, table = run("storage", "trash-list", "--json"), run("storage", "trash")[1]
+    assert json.loads(listed[1])["report"] == result["report"]
+    assert folder in table and "days_left" in table and "bytes" not in table
+    assert len(tenant()) == before
+    code, out, _ = run("--json", "storage", "trash", "--dry-run")  # a scope left out by mistake
+    assert code != 0 and json.loads(out)["errors"][0]["code"] == "INVALID_PARAMS"
+
+
+def test_the_help_of_trash_says_that_it_lists_too(run, capsys):
+    with pytest.raises(SystemExit):
+        main(["storage", "trash", "--help"])
+    assert "with nothing after it lists what is in it" in " ".join(capsys.readouterr().out.split())
+
+
 def test_the_shell_completes_scope_names(run):
     for name in ("work/q3", "work/q4", "erp"):
         assert run("storage", "create", name)[0] == 0
@@ -75,6 +105,21 @@ def test_the_shell_completes_scope_names(run):
         assert offered("storage", op, "e") == ["erp"]
     assert offered("storage", "list", "--under", "") == ["erp", "work/q3", "work/q4", "@last"]
     assert "create" in offered("storage", "")
+
+
+def test_the_shell_completes_the_ids_of_the_trash(run):
+    def offered(*words: str) -> list[str]:
+        code, out, err = run("_complete", *words)
+        assert code == 0 and err == ""
+        return out.split()
+
+    ids = []
+    for name in ("work", "old"):
+        run("storage", "create", name)
+        ids.append(json.loads(run("--json", "storage", "trash", name)[1])["report"]["trash_id"])
+    assert sorted(offered("storage", "gc", "--only", "")) == sorted(ids)
+    assert offered("storage", "gc", "--only", ids[0], "--only", ids[1][:-1]) == [ids[1]]
+    assert sorted(offered("storage", "restore", "")) == sorted(ids)
 
 
 def test_the_shell_completes_a_path_a_folder_at_a_time(run):
