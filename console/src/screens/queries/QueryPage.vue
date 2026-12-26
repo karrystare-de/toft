@@ -27,6 +27,8 @@ import type { Writing } from '../../typed'
 import { inPage, takenBack, type Told } from '../../undos'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
+import UsedIn from '../pipelines/UsedIn.vue'
+import { useUses } from '../pipelines/uses'
 import MadeFrom from '../use/MadeFrom.vue'
 import UseHere from '../use/UseHere.vue'
 import { asJson, saidOf, type Sent as Bind } from './binds'
@@ -110,6 +112,7 @@ function isAnother({ id, name, engine }: QueryAnswer['query'], its: Keeper<Edit>
 const gone = computed(() => (failure.value?.code === 'QUERY_NOT_FOUND' ? failure.value : null))
 const query = computed(() => page.value?.query)
 useTitle(() => query.value?.name)
+const { uses, failure: noUses } = useUses(props.level, { query: props.name })
 
 const personal = computed(() => props.level !== 'personal' && props.name.startsWith('personal:'))
 const bare = computed(() => props.name.replace(/^personal:/, ''))
@@ -392,6 +395,7 @@ async function copyEdited(): Promise<void> {
             <template v-if="page?.links.length">Used by <template v-for="(link, at) in page.links" :key="link.id">{{ at ? ', ' : '' }}<RouterLink :to="openIn(level, { ...link, type: link.end_type })">{{ visible(link.name) }}</RouterLink></template>. </template>
             <RouterLink :to="pageIn(level, 'artifacts', query.id)">Its artifact page</RouterLink> <span class="muted">has its tags and links, and archives it.</span>
           </p>
+          <UsedIn :level="level" what="query" :uses="uses" :failed="!!noUses" none="No pipeline runs it." />
           <MadeFrom :id="query.id" :level="level" />
         </div>
         <KeyButton ref="renameButton" act="rename" :unavailable="fixed" @press="renaming = true">Rename…</KeyButton>

@@ -1,33 +1,41 @@
-"""`dataset.facts`: what a page that lists tables says of each: the newest version, its rows,
-who wrote it, its columns' names, its note, and whether its contract was tested (light: no
-driver).
+"""What a list says of many tables at once (light: no driver).
+
+`dataset.facts` is what a page that lists tables says of each: the newest version, its rows, who
+wrote it, its columns' names, its note, and whether its contract was tested.
 
 A lake may hold a thousand tables, and each one's log is read to tell this. So a call opens
 only a table that is another than the caller's `mark` for it, stops after `LOOKS_S` with what
 is `left` to ask for, and gives a table it can't tell of its own error: one bad table is no
-reason to know nothing of the others."""
+reason to know nothing of the others. `dataset.newest` tells of the versions alone, which one
+look into a log says, so it answers for every table at once. `dataset.contracts` tells which tables
+look at others, from the catalog alone."""
 
 from __future__ import annotations
 
+import dataclasses
 import time
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, NamedTuple
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.rules import RuleLevel
+from toft.core.scoped_paths import ReadOnlyPath
 from toft.dispatch import Handler, Outcome, Request
 from toft_dataset import refs
 from toft_dataset.catalog import (
     NO_ENTRY,
     DatasetCatalog,
     Entry,
+    Stored,
     key_of,
     mark_of,
     table_id,
 )
 from toft_dataset.handlers import DatasetHandler, Reading, delta_engine
 from toft_dataset.manage import active_artifacts
-from toft_dataset.params import FactsParams
+from toft_dataset.params import ContractsParams, FactsParams, NewestParams
+from toft_dataset.rulesets import named_tables
 
 LOOKS_S = 0.3  # how long a call goes on opening tables, one at least
 NOTE_CHARS = 300  # of a note, which may have 4,000
@@ -76,13 +84,28 @@ class _Lakes:
     def __init__(self, ask: refs.Locator) -> None:
         self._ask = ask
         self._rows: Sequence[Mapping[str, Any]] = refs.lakes(ask)
+        self._aliases = {str(row["id"]): str(row["alias"]) for row in self._rows}
         self._seen: dict[str, refs.VisibleLake] = {}
+        self._roots: dict[str, ReadOnlyPath] = {}
+
+    def alias(self, lake_id: str | None) -> str | None:
+        """The alias that a lake has now; None when the level has no such lake."""
+        return None if lake_id is None else self._aliases.get(lake_id)
+
+    def lake(self, alias: str) -> refs.VisibleLake:
+        if alias not in self._seen:
+            self._seen[alias] = refs.with_folder(self._ask, refs.find_lake(self._rows, alias))
+        return self._seen[alias]
 
     def table(self, ref: refs.TableRef) -> refs.Located:
-        if ref.alias not in self._seen:
-            row = refs.find_lake(self._rows, ref.alias)
-            self._seen[ref.alias] = refs.with_folder(self._ask, row)
-        return self._seen[ref.alias].table(ref.table)
+        return self.lake(ref.alias).table(ref.table)
+
+    def log(self, ref: refs.TableRef) -> ReadOnlyPath | None:
+        """The table's log, a folder to look into; None when there is no such table."""
+        lake = self.lake(ref.alias)
+        if ref.alias not in self._roots:
+            self._roots[ref.alias] = lake.root.os_path_to_read()
+        return refs.log_of(lake, self._roots[ref.alias], ref.table)
 
 
 class _Beside(NamedTuple):
@@ -135,4 +158,104 @@ def _facts(facts: Mapping[str, Any], entry: Entry) -> dict[str, Any]:
     }
 
 
-HANDLERS: tuple[type[Handler], ...] = (Facts,)
+class Newest(DatasetHandler):
+    """Tell which version each of many lake tables is at, and since when.
+
+    It is what a pipeline's list asks, to say whether what a run read is still the newest. It looks
+    into each table's log and opens no table, so it answers for hundreds of them at once."""
+
+    name = "dataset.newest"
+    params_cls = NewestParams
+    reads_only = True
+    hidden = True
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: NewestParams = request.params
+        lakes = _Lakes(Reading(self.context))
+        return Outcome(report={"tables": [_newest(lakes, table) for table in p.tables]})
+
+
+_NOT_TOLD = {"version": None, "version_id": None, "at": None}
+
+
+def _newest(lakes: _Lakes, table: str) -> dict[str, Any]:
+    """The version `table` is at, or why that can't be told: of this table alone."""
+    ref = None
+    try:
+        ref = refs.parse_table(table)
+        log = lakes.log(ref)
+        if log is None:
+            raise HandlerError(
+                ErrorCategory.NOT_FOUND,
+                "TABLE_NOT_FOUND",
+                f"lake {ref.alias!r} has no table {ref.table!r}",
+                f"See the lake's tables with: toft dataset tables --lake {ref.alias}",
+            )
+        return {"table": table, **delta_engine().told(ref, log), "problem": None}
+    except HandlerError as exc:
+        error = exc
+    except (OSError, ValueError) as exc:  # its log can't be looked into, or its entry says nothing
+        if ref is None:
+            raise
+        found = dataclasses.replace(lakes.table(ref), ref=ref)
+        error = delta_engine().damage.why_unopened(found, exc)
+    return {"table": table, **_NOT_TOLD, "problem": Issue.from_error(error).to_dict()}
+
+
+class Contracts(DatasetHandler):
+    """Tell which lake tables have a contract that looks at tables, and at which.
+
+    A write to such a table is refused once the other is gone, so who is about to drop that one
+    asks this. Each table it looks at is told by the name it has now, with whether it is `there`
+    for the contract, which finds it by the alias its lake had, and whether a write `must` have it:
+    a rule of level warn lets the write pass. It may look at its own. One that can't be read is not
+    `readable`, and may look at any table."""
+
+    name = "dataset.contracts"
+    params_cls = ContractsParams
+    reads_only = True
+    hidden = True
+
+    def on_handle(self, request: Request) -> Outcome:
+        catalog = DatasetCatalog.existing(self.context.tenant)
+        if catalog is None:
+            return Outcome(report={"contracts": []})
+        with catalog:
+            stored = [one for one in catalog.entries() if one.trash_id is None]
+        lakes = _Lakes(Reading(self.context))
+        told = (_contract(lakes, one) for one in stored)
+        return Outcome(report={"contracts": [one for one in told if one is not None]})
+
+
+def _contract(lakes: _Lakes, stored: Stored) -> dict[str, Any] | None:
+    """What there is to say of a table's contract; None when it looks at no table, or its own went
+    to the trash with its lake."""
+    entry, alias = stored.entry, lakes.alias(stored.key.lake_id)
+    if alias is None:
+        return None
+    table = f"{alias}.{stored.key.folder}"
+    if entry.unreadable is not None:
+        return {"table": table, "others": [], "readable": False}
+    others = []
+    for to, (_, level) in named_tables(entry.rules or []).items():
+        ref, lake_id = refs.parse_table(to), entry.lakes.get(to)
+        now = lakes.alias(lake_id)
+        itself = to == table and lake_id == stored.key.lake_id  # read as the write leaves it
+        others.append(
+            {
+                "table": f"{now or ref.alias}.{ref.table}",
+                "there": itself or (now == ref.alias and _is_there(lakes, ref)),
+                "must": level != RuleLevel.WARN,
+            }
+        )
+    return {"table": table, "others": others, "readable": True} if others else None
+
+
+def _is_there(lakes: _Lakes, ref: refs.TableRef) -> bool:
+    try:
+        return lakes.log(ref) is not None
+    except (HandlerError, OSError):  # a link, or a folder toft may not look into: no write reads it
+        return False
+
+
+HANDLERS: tuple[type[Handler], ...] = (Facts, Newest, Contracts)

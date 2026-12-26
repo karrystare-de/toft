@@ -91,6 +91,7 @@ const NOTHING: Record<string, object> = {
   '/library': { files: [], uses: {}, more: false },
   '/pipelines': { pipelines: [], more: 0 },
   '/pipelines/count': { pipelines: 0, failed: 0 },
+  '/pipelines/uses': { pipelines: [], may: [], contracts: [], said: [] },
   '/projects': { projects: [], more: 0 },
   '/projects/git': { projects: [] },
   '/projects/count': { projects: 0, failing: 0 },

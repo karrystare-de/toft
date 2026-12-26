@@ -133,16 +133,17 @@ def _key_lines(report: Mapping[str, Any]) -> list[str]:
     return lines
 
 
-SIZE_COLUMNS = ("size", "bytes")  # a readable size, and the same in bytes for programs
+# a column for programs, and the one that says the same readably: `1.2 GiB`, or a sentence
+FOR_PROGRAMS = {"bytes": "size", "inputs_detail": "inputs"}
 
 
 def for_people(rows: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
-    """A table's rows as plain output shows them: a `bytes` column goes where a `size`
-    column says the same number readably (`1.2 GiB`); `--json` and `to_arrow()` keep both."""
-    size, raw = SIZE_COLUMNS
-    if not all(isinstance(r, Mapping) and size in r for r in rows):
+    """A table's rows as plain output shows them: a column for programs goes where a readable one
+    says the same; `--json` and `to_arrow()` keep both."""
+    if not all(isinstance(r, Mapping) for r in rows):
         return list(rows)
-    return [{k: v for k, v in r.items() if k != raw} for r in rows]
+    left_out = {raw for raw, said in FOR_PROGRAMS.items() if all(said in r for r in rows)}
+    return [{k: v for k, v in r.items() if k not in left_out} for r in rows]
 
 
 def json_text(data: Any) -> str:

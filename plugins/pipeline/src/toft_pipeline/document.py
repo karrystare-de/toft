@@ -36,6 +36,7 @@ from toft.core.dsl import VariableKind
 from toft.core.errors import HandlerError, did_you_mean
 from toft.core.names import is_reserved
 from toft.core.params import MAX_NESTING, Params, nested_too_deep
+from toft.dispatch.given_names import GivenName, named_by
 from toft_pipeline._common import (
     MAX_DOCUMENT_BYTES,
     NOT_UNICODE,
@@ -111,12 +112,27 @@ class Step(_AsJson):
         object.__setattr__(self, "inputs", tuple(self.inputs))
         object.__setattr__(self, "args", frozen(self.args, "args"))
 
+    @classmethod
+    def stored(cls, data: Mapping[str, Any]) -> Self:
+        """The step of a document that was saved, from its JSON (`stored_steps`)."""
+        step = cls.__new__(cls)
+        given = {name: data[name] for name in ("id", "op", "args")}
+        step._hold({**given, "inputs": tuple(data["inputs"])})
+        return step
+
     # -- what its args come to (`toft_pipeline.names`): once, as a step never changes ---------
 
     @cached_property
     def read(self) -> Params:
         """Its args as its op takes them. Args it does not take are refused each time."""
         return read_args(OPS[self.op], self.args)
+
+    @cached_property
+    def named(self) -> tuple[GivenName, ...]:
+        """What its args name, by what their fields hold. Args its op does not take are refused, as
+        `read` refuses them: they may name anything."""
+        _ = self.read
+        return tuple(named_by(OPS[self.op].args, self.args))
 
     @cached_property
     def no_id(self) -> str | None:
@@ -451,6 +467,38 @@ def read_json(text: str) -> Any:
         why = f"nests lists or objects deeper than {MAX_NESTING}"
     # outside the handler: a JSONDecodeError holds the whole text
     raise refused(f"the {WHERE} {why}", _SHAPE)
+
+
+def stored_steps(text: str) -> tuple[Step, ...]:
+    """The steps of a document as a revision holds it, for who reads those of every pipeline: what
+    saving it tested is not tested again, which is most of what `PipelineDocument.from_json` does.
+    That a text is the one that was saved is for the caller to know (`digest`), and one that has
+    not the shape toft gives it is read as any other document is, and refused as it is there."""
+    data = read_json(text)
+    if not _as_stored(data):
+        return PipelineDocument.from_dict(data).steps
+    return tuple(Step.stored(step) for step in data["steps"])
+
+
+def _as_stored(data: Any) -> bool:
+    """Whether a document's JSON has the shape that `PipelineDocument.to_dict` gives it."""
+    if not isinstance(data, dict) or not isinstance(data.get("name"), str):
+        return False
+    version, steps = data.get("schema_version"), data.get("steps")
+    if type(version) is not int or version != PIPELINE_SCHEMA_VERSION:
+        return False
+    return isinstance(steps, list) and all(map(_is_stored_step, steps))
+
+
+def _is_stored_step(step: Any) -> bool:
+    return (
+        isinstance(step, dict)
+        and isinstance(step.get("id"), str)
+        and isinstance(step.get("op"), str)
+        and isinstance(step.get("args"), dict)
+        and isinstance(inputs := step.get("inputs"), list)
+        and all(isinstance(one, str) for one in inputs)
+    )
 
 
 @dataclass(frozen=True)

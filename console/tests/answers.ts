@@ -18,6 +18,7 @@ import type { Answer as JobAnswer, Fact, Lakes, Last, Link, Table, Versions as T
 import type { Beside, State as NotebooksState } from '../src/screens/notebooks/shapes'
 import type { Added, Found as LibraryFound, LibraryFile, Lines, Looked, Plan, Shown } from '../src/screens/library/shapes'
 import type { Answer as PipelineAnswer, Diff as PipelineDiff, Listed as Pipelines, Pipeline, Revisions, Runs as PipelineRuns } from '../src/screens/pipelines/shapes'
+import type { Uses } from '../src/screens/pipelines/uses'
 import type { Folder as Files, GitLine, Listed as Projects, Place, Project } from '../src/screens/projects/shapes'
 import type { Listed as Runtimes, Runtime, Sizes } from '../src/screens/runtimes/shapes'
 import type { Backups, Emptying, Folder, Help, Look, OneScope, Scopes, TrashFound, Used } from '../src/screens/storage/shapes'
@@ -308,6 +309,7 @@ interface Real {
   pipelines: {
     list: Pipelines & Warned
     count: { pipelines: number; failed: number } & Warned
+    uses: Uses & Warned
     one: Record<keyof typeof answers.pipelines.one, Pipeline & Warned>
     earlier: Pipeline & Warned
     gone: { error: Issue }

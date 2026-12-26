@@ -33,6 +33,7 @@ from .running import (
     orders,
     run,
     temp_scopes,
+    version_id,
 )
 
 LAKE = ("lake", {"table": "sales.orders"})
@@ -73,15 +74,16 @@ def test_a_lake_s_rows_are_filtered_and_written(lakes):
     columns = {"id": "BIGINT", "amount": "DOUBLE", "day": "DATE", "note": "VARCHAR"}
     line = {"columns": columns, "first_rows": None, "findings": [], "error": None}
     document = PipelineDocument.from_dict(chain(LAKE, BIG, write()))
+    read = {"table": "sales.orders", "version": 0, "version_id": version_id(lakes, "sales.orders")}
     assert timeless(ok(res)) == {
         "name": "p",
         "rev": 1,
         "sha256": document.sha256(),
         "dry_run": False,
         "steps": [
-            {"id": "s1", "op": "lake", "rows": 6, **line},
-            {"id": "s2", "op": "filter", "rows": 3, **line},
-            {"id": "s3", "op": "write", "rows": 3, **line},
+            {"id": "s1", "op": "lake", "rows": 6, **line, "read": read},
+            {"id": "s2", "op": "filter", "rows": 3, **line, "read": None},
+            {"id": "s3", "op": "write", "rows": 3, **line, "read": None},
         ],
         "failed": None,
         "variables": [],
@@ -130,7 +132,7 @@ def test_a_merge_s_contract_and_keys_are_the_step_s_errors(lakes):
 
 
 def test_the_readme_s_document_runs_as_it_is_written(lakes):
-    """And gives the report the README says it does, its seconds aside."""
+    """And gives the report the README says it does, its seconds and the version's id aside."""
     text = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
     section = text.split("**Running a pipeline.**")[1]
     document, report = (json.loads(b.split("```")[0]) for b in section.split("```json")[1:3])
@@ -139,6 +141,7 @@ def test_the_readme_s_document_runs_as_it_is_written(lakes):
     assert PipelineDocument.from_json(json.dumps(document)).to_dict()["name"] == "big_orders"
     ok(lakes.dispatch("pipeline.save", document=document))
     res = lakes.dispatch("pipeline.run", name="big_orders")
+    report["steps"][0]["read"]["version_id"] = version_id(lakes, "sales.orders")
     assert timeless(ok(res)) == timeless(report)
     assert ids(lakes, "sales.big") == [3, 4, 5]
 

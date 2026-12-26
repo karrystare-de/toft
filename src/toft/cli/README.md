@@ -127,7 +127,8 @@ Plain output is a short table (a report that is one list of records) or `key: va
 never a raw dict: `None` is `-`, a bool is `yes`/`no`, a long cell is cut, and text of
 several lines (a run's log) is `key:` with its lines indented below, as is a value that holds
 a list of records (a contract's rules in `dataset show`), which shows as a table. A table whose every row
-has a readable `size` leaves out its `bytes`, which `--json` keeps. Control
+has a readable `size` leaves out its `bytes`, which `--json` keeps, as one with a readable `inputs`
+does its `inputs_detail`. Control
 characters in a value show as escapes, so a value cannot break the table or recolor the
 terminal; a character the output's code page lacks (a Windows pipe) shows as its escape:
 `☃` as `\u2603`.
