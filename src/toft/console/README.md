@@ -138,6 +138,26 @@ address for good, stop the console and delete `console.json`.
   is in the trash the page says so, and until when it is kept, and leads to where it is restored: the
   level's Trash, with its name looked for, or the document's own page. **Unarchive** and the stage wait
   until it is back, as they would bring nothing back.
+- **Today** (screen 1) is where the console opens: the tasks that are due or carried over, today's log,
+  what runs and what failed, and beside them the Inbox, the pipelines to run again and the last backup.
+  `toft today` prints the same.
+  - *A part that is not known says so* in its own place, and the line under the title names it. "Nothing"
+    is said only when that was the answer. What stood there before stays, with the time it was so.
+  - `Alt`+`F` goes to the first task. On one, `Space` marks it done, `Alt`+`O` moves it to tomorrow and
+    `Enter` opens it. **Chase** in front of a task: it waits for somebody, and the day to ask them has
+    come. Each change has an **Undo**.
+  - *A task about a pipeline or a preset* shows how that ran last; `Alt`+`R` opens the form to run it.
+    Once that run ended well, its notice asks whether the task is done: `Alt`+`D` says yes.
+  - *A tick in the plan* marks the task that the line links to done as well, and one Undo takes both
+    back. A line that links to two tasks is ticked by itself, and says so.
+  - `Alt`+`N` adds a line to the log, with its time. When there is no log yet, it starts today's and opens
+    it. The log is edited on its own page.
+  - *A running job* shows the end of its log as it is written; `Alt`+`C` cancels it, after a question.
+  - *Failures* are those of the last three days. When you were away for longer, they go back to your last
+    visit, until you press **Seen**: that is for the older ones that stand there, and no other.
+    `Alt`+`R` runs one again, and **Note in log** begins a line about it.
+  - *What it shows may be a little old:* a task 30 seconds, the pipelines 5 minutes, the backup 10. What
+    you change yourself shows at once. Global shows how many of each every level has.
 - **Quick capture** (screen 3): `Ctrl`+`Shift`+`Space`, on any page and also over a form or from a text,
   or **Capture** in the header. Type the thought and press `Ctrl`+`Enter`: nothing else is asked. It
   goes to the level you are in, which the box names; from Global to Personal.
@@ -173,7 +193,8 @@ address for good, stop the console and delete `console.json`.
   - What waits says **unsorted** in Tasks, in Artifacts and on its own page, where **File it as it is**
     takes it out of the Inbox. **Unsorted** is a filter of Artifacts and of the search. Personal's
     captures are sorted at Personal. Global shows how many wait in each level.
-- **Tasks** (screen 6) starts with what is late or due today, beside what waits on others. Under it
+- **Tasks** (screen 6) starts with what is late or due today, beside what waits on others, sorted by the
+  day to ask for it again. Once that day has come, the task stands in Next too, as **Chase: WHO**. Under it
   is every task, on a board with a column for each status, or in a list (`Alt`+`B`). Drag a card to
   change its status; by keyboard `Space` picks it up, the arrows move it, `Space` sets it down and
   `Esc` puts it back. A card set down on Waiting asks what it waits for. In the list, tick several
@@ -1261,6 +1282,11 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/search`, `…/search/matches` | `artifacts.search` and `docs.search`: the matches of both, each once; how many, up to 100 |
 | `GET …/artifacts`, `…/artifacts/counts` | `artifacts.find`, `artifacts.counts` |
 | `GET …/artifacts/words` | `artifacts.types`, and the stages and link types there are |
+| `GET …/today/PART` | `day.show` of one part: `tasks`, `log`, `running`, `failures`, `inbox`, `pipelines` or `backup`. The last two are answered beside the level's session, as they read every pipeline or backup. No run |
+| `GET …/today/counts` | How many of each, for Global; null for what is not known. No run |
+| `POST …/today/visit` | `day.visit`: when the failures that the reader saw were read (`at`). No run |
+| `POST …/today/tick`, `…/today/seen` | `day.tick`, with the `line`, its `day`, its `key` and the task that it `closes`; `day.seen`, with the `runs` that stood there |
+| `POST …/today/line` | `docs.daily_line` |
 | `GET …/inbox`, `…/inbox/counts` | `inbox.list`, 500 at most, and `docs.kinds`; how many wait, for Global. No run |
 | `POST …/inbox/line` | `inbox.read`: what a text says while it is typed. No run |
 | `POST …/inbox/capture`, `…/inbox/file` | `inbox.capture`, with the `draft` it saves; `inbox.capture_file`, with the file as the body. `once`: the word of its page for it, so that it is there once when it is sent again |

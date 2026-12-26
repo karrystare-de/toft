@@ -275,6 +275,19 @@ Where captures land, at the level the owner is working in, until they are sorted
 a kind, links or an initiative, or deleted.
 _Avoid_: draft (what is typed and not saved), queue
 
+**Carried over**:
+A task that was due before today and is still to do, or a line of an earlier log that was taken into
+today's plan.
+_Avoid_: overdue (say late), rolled over, backlog
+
+**Chase**:
+To ask somebody again for what a task waits for, on the day that the task was given for it.
+_Avoid_: follow-up, reminder, nudge
+
+**Seen**:
+What the owner says of failures from before the last three days, so that Today stops showing them.
+_Avoid_: acknowledged, dismissed, resolved (the failure may still be there)
+
 **Draft**:
 What was typed and not saved yet, kept by toft so that no crash loses it: of a document, a query, a
 description, a note, or the form of a task or an initiative. It is no version, and it goes when it is
