@@ -30,8 +30,8 @@ from toft_docs.writing import checked_text, revise
 class LineParams(Params):
     text: str = field(
         metadata={
-            "help": 'What just happened, in double quotes: "Restarted the slot". The time is put in '
-            "front. Of several lines, the others go under the first.",
+            "help": 'What just happened, in double quotes: "Restarted the slot". The time is put '
+            "in front. Of several lines, the others go under the first.",
             "positional": True,
             "unrecorded": True,
             "piped": True,
@@ -61,6 +61,7 @@ class DailyLine(DocsChange):
             "title": "" if found is None else found.title,
             "day": day,
             "at": at,
+            "added": True,  # the line; `made` is the log
             "made": log.made,
             "version": version.version,
             "edit": edit,

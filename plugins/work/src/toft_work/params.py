@@ -126,6 +126,7 @@ class AddParams(Params):
         "The initiative it belongs to (toft work initiatives): its name or its id."
     )
     description: str | None = _words("What else there is to say of it.")
+    tags: list[str] | None = _words("Tags beside those in the line (comma-separated, or repeated).")
     unsorted: bool = field(
         default=False,
         metadata={"help": "It waits in the inbox to be sorted.", "internal": True},

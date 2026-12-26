@@ -28,6 +28,7 @@ main = [
     "toft-docs>=0.1",
     "toft-files>=0.1",  # from the workspace: a lower bound only (plugins/README.md)
     "toft-httpapi>=0.1",  # from the workspace: a lower bound only (plugins/README.md)
+    "toft-inbox>=0.1",
     "toft-kit>=0.1,<0.2",  # the kit command's own code (toolkit/): the catalog operations'
     "toft-lookups>=0.1",
     "toft-mail>=0.1",
@@ -55,6 +56,7 @@ all = [
     "toft-docs[run]>=0.1",
     "toft-files[excel,run,xml]>=0.1",
     "toft-httpapi[http,run]>=0.1",
+    "toft-inbox[run]>=0.1",
     "toft-lookups[run]>=0.1",
     "toft-mail[ews,owa,run]>=0.1",
     "toft-pipeline[run]>=0.1",
@@ -76,6 +78,7 @@ toft-db = { workspace = true }
 toft-docs = { workspace = true }
 toft-files = { workspace = true }
 toft-httpapi = { workspace = true }
+toft-inbox = { workspace = true }
 toft-kit = { path = "toolkit", editable = true }
 toft-lookups = { workspace = true }
 toft-mail = { workspace = true }

@@ -41,6 +41,7 @@ NO_THING = {
     "task": "a project's, in the scope that is named beside it",
     "tenant": "a level itself",
     "trashed": "an entry of the trash of its level alone, by an id of its own",
+    "waiting": "a capture that waits in the Inbox of its level alone",
 }
 REVISED = frozenset({"query", "pipeline", "document"})
 # numbers beside a thing with revisions that are none of it: how much is shown or read, a line, and

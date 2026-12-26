@@ -3197,6 +3197,16 @@
           "no_form": null
         },
         {
+          "name": "inbox.capture",
+          "help": "Keep a thought, a task, an idea, a link or a file in the Inbox, to be sorted later.",
+          "tier": "S1",
+          "does": "changes",
+          "changes_with": [],
+          "in": "main",
+          "kit": null,
+          "no_form": null
+        },
+        {
           "name": "lookups.copy",
           "help": "Copy one of personal's lookups into this tenant, for its runs and jobs to use.",
           "tier": "S1",

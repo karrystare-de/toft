@@ -12,6 +12,7 @@ members = [
     "toft-echo",
     "toft-files",
     "toft-httpapi",
+    "toft-inbox",
     "toft-lookups",
     "toft-mail",
     "toft-pipeline",
@@ -3229,6 +3230,7 @@ all = [
     { name = "toft-docs" },
     { name = "toft-files", extra = ["excel", "xml"] },
     { name = "toft-httpapi", extra = ["run"] },
+    { name = "toft-inbox" },
     { name = "toft-kit" },
     { name = "toft-lookups" },
     { name = "toft-mail", extra = ["ews", "run"] },
@@ -3253,6 +3255,7 @@ main = [
     { name = "toft-docs" },
     { name = "toft-files" },
     { name = "toft-httpapi" },
+    { name = "toft-inbox" },
     { name = "toft-kit" },
     { name = "toft-lookups" },
     { name = "toft-mail" },
@@ -3305,6 +3308,8 @@ requires-dist = [
     { name = "toft-files", extras = ["excel", "run", "xml"], marker = "extra == 'all'", editable = "plugins/files" },
     { name = "toft-httpapi", marker = "extra == 'main'", editable = "plugins/httpapi" },
     { name = "toft-httpapi", extras = ["http", "run"], marker = "extra == 'all'", editable = "plugins/httpapi" },
+    { name = "toft-inbox", marker = "extra == 'main'", editable = "plugins/inbox" },
+    { name = "toft-inbox", extras = ["run"], marker = "extra == 'all'", editable = "plugins/inbox" },
     { name = "toft-kit", marker = "extra == 'main'", editable = "toolkit" },
     { name = "toft-lookups", marker = "extra == 'main'", editable = "plugins/lookups" },
     { name = "toft-lookups", extras = ["run"], marker = "extra == 'all'", editable = "plugins/lookups" },
@@ -3468,6 +3473,18 @@ requires-dist = [
     { name = "toft", editable = "." },
 ]
 provides-extras = ["run", "http"]
+
+[[package]]
+name = "toft-inbox"
+version = "0.1.0"
+source = { editable = "plugins/inbox" }
+dependencies = [
+    { name = "toft" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "toft", editable = "." }]
+provides-extras = ["run"]
 
 [[package]]
 name = "toft-kit"

@@ -78,7 +78,7 @@ def test_it_is_the_day_and_the_time_of_one_moment(s, monkeypatch):
         ("## Journal\n\ntext", "## Journal\n\ntext\n\n## Log\n\n- 12:00 Hello"),
         ("", "## Log\n\n- 12:00 Hello\n"),
         # in any case, at any level, and with what is under a heading in it
-        ("# LOG:\n\nWords.\n\n## Later\n\nx\n", "# LOG:\n\nWords.\n\n## Later\n\nx\n\n- 12:00 Hello\n"),
+        ("# LOG:\n\nWords.\n\n## A\n\nx\n", "# LOG:\n\nWords.\n\n## A\n\nx\n\n- 12:00 Hello\n"),
         ("## Log\n- 09:00 a\n## Next\n", "## Log\n- 09:00 a\n- 12:00 Hello\n## Next\n"),
         ("## Log\r\n\r\n## Next\r\n", "## Log\r\n\r\n- 12:00 Hello\r\n\r\n## Next\r\n"),
         # code that nothing closes would swallow it

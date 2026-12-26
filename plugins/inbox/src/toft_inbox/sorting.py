@@ -1,0 +1,347 @@
+"""`inbox.sort` and `inbox.delete`: what becomes of what waits in the Inbox, one capture or a
+hundred in one run with one undo.
+
+**What each can be filed as.** A document can be any kind of document, or a task; a task stays a
+task and a file a file, whose own pages change them. Filing takes it out of the Inbox, whatever it
+is filed as: a note may well be a note.
+
+**A note that becomes a task** is a new task: its title is read as a task's line is, with the day
+it says as it was meant when it was captured; its text is the task's description; its tags and the
+links that the owner made, both ways, go along. The note goes to the trash, where it is a note as
+before.
+
+**Deleting** moves a document or a file to the trash. A task has none: it is dropped, which its page
+shows and undoes, and is out of the Inbox.
+
+**Nothing is done before everything was looked at.** What can't be named or filed as was asked
+refuses a call that is of it alone; of several, it is left as it is and told, and the others go
+through. What is done to each is kept as it is done (`toft_inbox.base.Record`), so what stopped in
+between can be undone as well."""
+
+from __future__ import annotations
+
+from abc import abstractmethod
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
+
+from toft.contracts import Issue
+from toft.core.errors import ErrorCategory, HandlerError, with_names
+from toft.core.ids import is_id
+from toft.core.personal import personal_part, refuse_change
+from toft.core.titles import closest
+from toft.dispatch import Outcome, Request
+from toft_inbox import clock
+from toft_inbox.base import DOCUMENT, FILE, RUN, TASK, InboxHandler, Record, Report, Waiting
+from toft_inbox.listing import initiatives_of
+from toft_inbox.params import AT_ONCE, DeleteParams, SortParams, invalid
+from toft_inbox.undo import DELETE, take_back
+from toft_inbox.words import named_in, suggested
+
+SORTED_ALREADY = "sorted already, or gone"
+NOT_OFFERED = "daily log"  # a kind that the days give
+MINE = "owner"  # who wrote a link that goes along: a text's own stay with the text
+
+LINE = {
+    "id": str, "name": str, "was": str, "now": str, "initiative": str, "changes": bool, "why": str,
+}  # fmt: skip
+
+
+@dataclass(frozen=True)
+class Plan:
+    """What is to be done to one capture; or why it is left as it is."""
+
+    id: str
+    one: Waiting | None
+    now: str | None = None
+    initiative: Mapping[str, str] | None = None
+    why: str | None = None
+
+    def line(self) -> Report:
+        return {
+            "id": self.id,
+            "name": "" if self.one is None else self.one.name,
+            "was": None if self.one is None else self.one.is_now,
+            "now": self.now if self.why is None else None,
+            "initiative": None if self.initiative is None else self.initiative["name"],
+            "changes": self.why is None,
+            "why": self.why,
+        }
+
+
+class Several[P: (SortParams, DeleteParams)](InboxHandler):
+    """Base of what is done to several captures in one change."""
+
+    safety_tier = "S1"
+    history_keys = ("changed", "left", "dry_run")
+    tables = {"captures": LINE}
+
+    @abstractmethod
+    def plans(self, p: P, found: Sequence[Waiting]) -> list[Plan]:
+        """What to do to each that waits."""
+
+    @abstractmethod
+    def do(self, record: Record, plan: Plan) -> None:
+        """Do it, and record what was done."""
+
+    def on_handle(self, request: Request[P]) -> Outcome:
+        p = request.params
+        named = self.named(p.captures)
+        there = [one for one in named.values() if one is not None]
+        plans = {plan.id: plan for plan in self.plans(p, there)}
+        plans |= {
+            id_: Plan(id_, None, why=SORTED_ALREADY) for id_, one in named.items() if one is None
+        }
+        in_order = [plans[id_] for id_ in named]
+        self.unsaid(*(one.name for one in there))
+        to_do = [plan for plan in in_order if plan.why is None]
+        if not to_do and len(in_order) == 1:
+            raise self.refused(in_order[0])
+        record = Record(self.context, request)
+        if to_do and not p.dry_run:
+            record.begin([plan.id for plan in to_do])
+            try:
+                for plan in to_do:
+                    if (why := self.done(record, plan, alone=len(in_order) == 1)) is not None:
+                        plans[plan.id] = replace(plan, why=why)
+            finally:  # also when it is stopped: what was done can be undone
+                record.end()
+        in_order = [plans[id_] for id_ in named]
+        to_do = [plan for plan in in_order if plan.why is None]
+        left = [plan for plan in in_order if plan.why is not None]
+        report = {
+            "changed": len(to_do),
+            "left": len(left),
+            "dry_run": p.dry_run,
+            "captures": [plan.line() for plan in in_order],
+        } | record.undo  # fmt: skip
+        touched = () if p.dry_run else tuple(plan.id for plan in to_do)
+        return Outcome(report=report, warnings=told(left), artifacts=touched)
+
+    def done(self, record: Record, plan: Plan, *, alone: bool) -> str | None:
+        """Do it; why not, when it is refused: what was done of it by then is taken back."""
+        before = len(record.steps)
+        try:
+            self.do(record, plan)
+        except HandlerError as exc:
+            for step in reversed(record.steps[before:]):
+                take_back(self.context, step)
+            record.back_to(before)
+            if alone:
+                raise
+            return exc.message
+        return None
+
+    def named(self, given: Sequence[str]) -> dict[str, Waiting | None]:
+        """Each capture that was named, by its id; None for an id that does not wait any more.
+        PERSONAL_READ_ONLY for one of personal's, before anything is looked up."""
+        if not 0 < len(given) <= AT_ONCE:
+            raise invalid(
+                f"1 to {AT_ONCE} captures at once", "Name each by its id: toft inbox list"
+            )
+        self.unsaid(*(one for one in given if not is_id(one)))
+        refuse_change(any(personal_part(one) is not None for one in given), self.name)
+        waiting = self.waiting(given) if all(map(is_id, given)) else self.waiting()
+        ids = {one.id: one for one in waiting}
+        named: dict[str, Waiting | None] = {}
+        for ref in given:
+            if is_id(ref):
+                named[ref] = ids.get(ref)
+                continue
+            titled = [one for one in waiting if one.name.casefold() == ref.strip().casefold()]
+            if len(titled) != 1:
+                near = closest(ref, [one.name for one in waiting])
+                self.unsaid(near)
+                raise not_named(len(titled), near)
+            named[titled[0].id] = titled[0]
+        return named
+
+    @staticmethod
+    def refused(plan: Plan) -> HandlerError:
+        if plan.one is None:
+            return HandlerError(
+                ErrorCategory.NOT_FOUND,
+                "CAPTURE_NOT_FOUND",
+                f"it does not wait in the Inbox: {plan.why}",
+                f"See what waits: toft inbox list. See it: toft artifacts get {plan.id}",
+            )
+        return HandlerError(
+            ErrorCategory.CONFLICT,
+            "CAPTURE_LEFT",
+            f"it stays in the Inbox: {plan.why}",
+            "Pick another kind (--as), or none: then it is filed as what it is.",
+        )
+
+
+def not_named(many: int, near: str) -> HandlerError:
+    if many:
+        return HandlerError(
+            ErrorCategory.CONFLICT,
+            "CAPTURE_AMBIGUOUS",
+            f"{many} captures in the Inbox have that title",
+            "Name it by its id: toft inbox list",
+        )
+    return HandlerError(
+        ErrorCategory.NOT_FOUND,
+        "CAPTURE_NOT_FOUND",
+        "nothing in the Inbox has that title",
+        f"{near} See what waits: toft inbox list".strip(),
+    )
+
+
+def told(left: Sequence[Plan]) -> tuple[Issue, ...]:
+    """That some were left as they are, and why; not which, as a title is the owner's."""
+    if not left:
+        return ()
+    whys = Counter(plan.why for plan in left)
+    why = "; ".join(f"{n} {why}" for why, n in whys.items()) if len(whys) > 1 else left[0].why
+    many = "1 was left as it is" if len(left) == 1 else f"{len(left)} were left as they are"
+    hint = "See what waits: toft inbox list"
+    return (Issue("CAPTURES_LEFT", f"{many}: {why}", hint, ErrorCategory.CONFLICT),)
+
+
+class Sort(Several[SortParams]):
+    """File what waits in the Inbox: as another kind, as a task, in an initiative, or as it is.
+
+    toft inbox sort "Call Anna" --as task. Several at once are one change with one undo. A note that
+    is filed as a task becomes one, and goes to the trash itself."""
+
+    name = "inbox.sort"
+    params_cls = SortParams
+
+    def plans(self, p: SortParams, found: Sequence[Waiting]) -> list[Plan]:
+        as_ = None if p.as_ is None else self.kind(p.as_)
+        initiatives = initiatives_of(self) if p.suggested or p.initiative else []
+        within = None if p.initiative is None else self.initiative(p.initiative, initiatives)
+        self.about = None if p.about is None else self.target(p.about)
+        plans = []
+        for one in found:
+            filed, part_of, why = as_ or one.is_now, within, None
+            if p.suggested:
+                says = suggested(
+                    one.type, one.kind, one.name, clock.day_of(one.about["created_at"])
+                )
+                filed = one.is_now if says is None else says.kind
+                part_of = named_in(one.name, initiatives)
+                why = None if says is not None else "nothing is suggested for it"
+            if why is None and one.type != DOCUMENT and filed != one.is_now:
+                why = f"a {one.is_now} can't be filed as {filed}"
+            plans.append(Plan(one.id, one, filed, part_of, why))
+        return plans
+
+    def kind(self, text: str) -> str:
+        """What `--as` names, as docs has it, refused before anything is filed."""
+        name = " ".join(text.replace("-", " ").replace("_", " ").casefold().split())
+        if name in ("task", "file"):
+            return name
+        kinds = [str(one["name"]) for one in self.context.read("docs.kinds").report["kinds"]]
+        kinds = [one for one in kinds if one != NOT_OFFERED]
+        if name in kinds:
+            return name
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "KIND_UNKNOWN",
+            "a capture can't be filed as that",
+            with_names("", name, ["task", *kinds], kind="Kinds"),
+        )
+
+    def initiative(self, ref: str, there: Sequence[Mapping[str, str]]) -> Mapping[str, str]:
+        refuse_change(personal_part(ref) is not None, self.name)
+        self.unsaid(ref)
+        shown = self.context.read("work.initiative_show", initiative=ref).report
+        return next(
+            (one for one in there if one["id"] == shown["id"]),
+            {"id": str(shown["id"]), "name": str(shown["name"])},
+        )
+
+    def target(self, about: str) -> str:
+        if not about.startswith(RUN):
+            return str(self.context.read("artifacts.get", id=about).report["id"])
+        run = self.context.read("runs.show", run_id=about.removeprefix(RUN)).report
+        return RUN + str(run["run_id"])
+
+    def do(self, record: Record, plan: Plan) -> None:
+        assert plan.one is not None and plan.now is not None
+        one, id_ = plan.one, plan.id
+        if one.type == DOCUMENT and plan.now == "task":
+            id_ = self.as_task(record, one)
+        elif plan.now != one.is_now:
+            self.context.dispatch("docs.set_kind", doc=id_, kind=plan.now)
+            record.did(id_, did="kind", id=id_, was=one.is_now, now=plan.now)
+        add = [
+            {"source": id_, "type": type_, "target": target}
+            for type_, target in (
+                ("part_of", plan.initiative and plan.initiative["id"]),
+                ("related_to", self.about),
+            )
+            if target
+        ]
+        waits = [id_] if id_ == one.id else []
+        if add or waits:
+            done = self.context.dispatch("artifacts.relink", add=add, sort=waits).report
+            record.did(
+                id_, did="filed", added=[link["id"] for link in done["added"]],
+                sorted=done["sorted"],
+            )  # fmt: skip
+
+    def as_task(self, record: Record, one: Waiting) -> str:
+        """Make the task that a note is, and put the note away; the task's id."""
+        note = self.context.read("docs.show", doc=one.id).report
+        links = self.context.read("artifacts.linked", ids=[one.id]).report["links"]
+        read_on = clock.day_of(one.about["created_at"]).isoformat()
+        done = self.context.dispatch(
+            "work.add", line=note["title"], description=note["text"].strip() or None,
+            tags=note["tags"] or None, read_on=read_on,
+        )  # fmt: skip
+        task = str(done.report["id"])
+        record.did(one.id, did="task", id=task, run=done.run_id)
+        # one that takes the place of another document does so as a document
+        mine = [one for one in links if one["written_by"] == MINE and one["type"] != "supersedes"]
+        if mine:
+            moved = self.context.dispatch(
+                "artifacts.relink",
+                add=[
+                    {"source": task, "type": link["type"], "target": link["id"]}
+                    if link["direction"] == "->"
+                    else {"source": link["id"], "type": link["type"], "target": task}
+                    for link in mine
+                ],
+                drop=[link["link_id"] for link in mine],
+            ).report
+            added = [link["id"] for link in moved["added"]]
+            record.did(one.id, did="filed", added=added, dropped=moved["dropped"])
+        self.context.dispatch("docs.delete", doc=one.id)
+        record.did(one.id, did="trashed", type=DOCUMENT, id=one.id)
+        return task
+
+
+class Delete(Several[DeleteParams]):
+    """Delete what waits in the Inbox: a note or a file goes to the trash, a task is dropped.
+
+    Each can be brought back: toft inbox undo RUN_ID within the hour, or from the trash."""
+
+    name = "inbox.delete"
+    params_cls = DeleteParams
+
+    def plans(self, p: DeleteParams, found: Sequence[Waiting]) -> list[Plan]:
+        return [
+            Plan(one.id, one, "dropped" if one.type == TASK else "trash")
+            if one.type in (DOCUMENT, FILE, TASK)
+            else Plan(one.id, one, why=f"the Inbox can't delete a {one.type}")
+            for one in found
+        ]
+
+    def do(self, record: Record, plan: Plan) -> None:
+        assert plan.one is not None
+        if plan.one.type != TASK:
+            operation, name = DELETE[plan.one.type]
+            self.context.dispatch(operation, **{name: plan.id})
+            record.did(plan.id, did="trashed", type=plan.one.type, id=plan.id)
+            return
+        done = self.context.dispatch("work.set_status", status="dropped", tasks=[plan.id])
+        record.did(plan.id, did="dropped", run=done.run_id)
+        moved = self.context.dispatch("artifacts.relink", sort=[plan.id]).report
+        record.did(plan.id, did="filed", sorted=moved["sorted"])
+
+
+HANDLERS = (Sort, Delete)

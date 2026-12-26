@@ -1,0 +1,213 @@
+"""`inbox.capture`: a text becomes what it is, in the Inbox of the level it was typed in, and a
+refusal makes nothing."""
+
+from __future__ import annotations
+
+import pytest
+
+from toft.testing import inline_session, tenant_command
+
+from .conftest import MODULES, capture, ok, refused, rows, show, undo, waiting, warned
+
+SECRET = "password=Hunter2-Zx91!"
+
+
+def test_a_thought_needs_nothing_but_its_text(s):
+    made = capture(s, "Postgres keeps WAL for a dead slot\nSeen on orders.")
+    assert (made["name"], made["kind"], made["level"]) == (
+        "Postgres keeps WAL for a dead slot", "note", "t",
+    )  # fmt: skip
+    doc = show(s, made["id"])
+    assert (doc["kind"], doc["text"]) == ("note", "Seen on orders.")
+    assert waiting(s) == [made["name"]]
+
+
+@pytest.mark.parametrize(
+    ("text", "kind", "type_", "kept_as"),
+    [
+        ("What if the load ran by SCN", "idea", "document", "idea"),
+        ("https://docs.oracle.com/en/database", "link", "document", "reference"),
+        ("Call Anna", "task", "task", None),
+    ],
+)
+def test_each_kind_is_made_as_what_it_is(s, text, kind, type_, kept_as):
+    made = capture(s, text, kind=kind)
+    (one,) = ok(s.dispatch("artifacts.find", unsorted=True, wide=True))["artifacts"]
+    assert (one["id"], one["type"], one["kind"]) == (made["id"], type_, kept_as)
+
+
+def test_a_file_is_copied_into_the_library(s, tmp_path):
+    file = tmp_path / "slot notes.txt"
+    file.write_text("WAL", encoding="utf-8")
+    made = capture(s, "Anna's notes", file=str(file))
+    assert (made["name"], made["kind"], made["added"]) == ("slot notes.txt", "file", True)
+    about = ok(s.dispatch("docs.library_show", file=made["id"]))
+    assert about["description"] == "Anna's notes" and file.exists()
+    assert waiting(s) == ["slot notes.txt"]
+    again = warned(s.dispatch("inbox.capture", file=str(file)), "LIBRARY_FILE_THERE")
+    assert again["id"] == made["id"] and again["added"] is False and "undo" not in again
+
+
+def test_bytes_are_a_file_under_the_name_they_come_with(s):
+    name = "2026-12-21 09.00.png"
+    done = s.dispatch("inbox.capture_file", value=b"\x89PNG\r\n\x1a\n12", name=name, text="A plan")
+    assert ok(done)["name"] == name and waiting(s) == [name]
+    undo(s, ok(done))
+    assert waiting(s) == []
+
+
+def test_a_web_address_alone_is_a_link_and_nothing_is_fetched(s):
+    made = capture(s, "https://www.postgresql.org/docs/18/logicaldecoding.html ")
+    assert made["kind"] == "link"
+    assert made["name"] == "www.postgresql.org/docs/18/logicaldecoding.html"
+    text = show(s, made["id"])["text"]
+    assert text == "https://www.postgresql.org/docs/18/logicaldecoding.html"
+    assert capture(s, "Read https://a.example/x")["kind"] == "note"
+    said = capture(s, "https://a.example/x Slots, in short #postgres", kind="link")
+    assert (said["name"], said["tags"]) == ("Slots, in short", ["postgres"])
+    assert "https://a.example/x" in show(s, said["id"])["text"]
+    error = refused(s.dispatch("inbox.capture", text="a.example", kind="link"), "INVALID_PARAMS")
+    assert "https://" in error.message
+
+
+def test_a_task_s_line_is_read_and_what_is_under_it_is_kept(s):
+    made = capture(s, "Ask the DBA fri !high #oracle\nabout the lock", kind="task")
+    assert (made["name"], made["due"], made["priority"]) == ("Ask the DBA", "2026-12-25", "high")
+    assert made["tags"] == ["oracle"]
+    assert ok(s.dispatch("work.show", task=made["id"]))["description"] == "about the lock"
+    kept = capture(s, "Watch the film fri", kind="task", keep=["fri"])
+    assert (kept["name"], kept["due"]) == ("Watch the film fri", None)
+
+
+def test_a_note_keeps_its_day_in_the_title_and_gives_its_tags(s):
+    made = capture(s, "Lunch with Bo fri !high #people")
+    assert (made["name"], made["tags"]) == ("Lunch with Bo fri !high", ["people"])
+
+
+def test_call_anna_twice_works_without_a_question(s):
+    names = [capture(s, "Call Anna")["name"] for _ in range(3)]
+    assert names == ["Call Anna", "Call Anna (2)", "Call Anna (3)"]
+    assert [capture(s, "Call Anna", kind="task")["name"] for _ in range(2)] == ["Call Anna"] * 2
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["x " * 300, "\u202ea b", "@anna has the key", "personal: a thought", "# Slots",
+     "- [ ] check\tit"],
+)  # fmt: skip
+def test_no_first_line_is_refused_and_no_word_of_it_is_lost(s, text):
+    made = capture(s, text)
+    assert 0 < len(made["name"]) <= 200
+    assert show(s, made["id"])["text"] == text.strip()
+
+
+@pytest.mark.parametrize("kind", ["note", "idea", "task", "link", "log", None])
+@pytest.mark.parametrize("text", ["", " \n\t", None])
+def test_nothing_is_refused_with_how_to_say_something(s, kind, text):
+    error = refused(s.dispatch("inbox.capture", text=text, kind=kind), "INVALID_PARAMS")
+    assert "toft capture" in error.hint
+    assert waiting(s) == [] and ok(s.dispatch("docs.daily_days"))["id"] is None
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [(SECRET, "note"), (SECRET, "task"), (f"Call Anna\n{SECRET}", "task"),
+     ("https://bo:Hunter2-Zx91!@host.example/x", "link"),
+     ("https://host.example/x?token=Hunter2-Zx91-abcdefgh", None)],
+)  # fmt: skip
+def test_a_password_is_refused_and_not_repeated(s, text, kind):
+    error = refused(s.dispatch("inbox.capture", text=text, kind=kind), "SECRET_IN_TEXT")
+    assert "Hunter2" not in f"{error.message} {error.hint}"
+    assert waiting(s) == []
+    assert "Hunter2" not in str(rows("runs", "SELECT * FROM runs"))
+
+
+def test_no_run_says_what_was_captured(s):
+    capture(s, "Bo has the flu\nand Atreyu too", kind="task")
+    capture(s, "Bo has the flu\nand Atreyu too")
+    capture(s, "Bo has the flu", kind="log")
+    kept = str(rows("runs", "SELECT * FROM runs"))
+    assert "inbox.capture" in kept and "flu" not in kept and "Atreyu" not in kept
+
+
+def test_it_lands_in_the_level_it_was_typed_in_and_in_no_other(s, personal):
+    capture(s, "Of the tenant")
+    capture(personal, "Of the owner")
+    assert (waiting(s), waiting(personal)) == (["Of the tenant"], ["Of the owner"])
+
+
+def test_an_archived_tenant_takes_nothing(s, tmp_path):
+    file = tmp_path / "a.txt"
+    file.write_text("a", encoding="utf-8")
+    id_ = capture(s, "Before")["id"]
+    warned(tenant_command("tenant.archive", name="t"), "SECRETS_STAY")
+    with inline_session(modules=MODULES) as again:
+        for asked in ({"text": "x"}, {"text": "x", "kind": "task"}, {"text": "x", "kind": "log"},
+                      {"text": "https://a.example"}, {"file": str(file)}):  # fmt: skip
+            error = refused(again.dispatch("inbox.capture", **asked), "TENANT_ARCHIVED")
+            assert "unarchive" in error.hint
+        refused(again.dispatch("inbox.sort", captures=[id_]), "TENANT_ARCHIVED")
+        refused(again.dispatch("inbox.delete", captures=[id_]), "TENANT_ARCHIVED")
+        assert waiting(again) == ["Before"]
+
+
+def test_a_line_for_the_log_waits_nowhere(s):
+    made = capture(s, "Restarted the slot", kind="log")
+    assert (made["day"], made["at"]) == ("2026-12-21", "09:00")
+    assert "- 09:00 Restarted the slot" in show(s, made["id"])["text"]
+    assert waiting(s) == []
+    undo(s, made)
+    assert "Restarted" not in show(s, made["id"])["text"]
+
+
+@pytest.mark.parametrize("kind", ["note", "task", "link"])
+def test_it_is_linked_to_what_it_is_about(s, kind):
+    about = ok(s.dispatch("docs.new", title="Orders load", text="x"))["id"]
+    text = "https://a.example/x" if kind == "link" else "See why it failed"
+    made = capture(s, text, kind=kind, about=about)
+    related = ok(s.dispatch("artifacts.related", id=about))
+    assert made["id"] in str(related) and made["about"] == about
+    undo(s, made)
+    assert waiting(s) == []
+
+
+def test_it_is_linked_to_a_run_by_the_run_s_whole_id(s):
+    run = s.dispatch("docs.new", title="Orders load", text="x").run_id
+    made = capture(s, "See why", kind="task", about=f"run:{run}")
+    assert made["about"] == f"run:{run}"
+    linked = ok(s.dispatch("work.show", task=made["id"]))["links"]
+    assert [(one["type"], one["id"]) for one in linked] == [("related_to", f"run:{run}")]
+
+
+def test_what_it_is_about_may_be_gone_and_the_thought_is_kept(s):
+    for about in ("run:01K0000000000000000000RVN1", "01K0000000000000000000RVN1"):
+        made = warned(s.dispatch("inbox.capture", text="See why", about=about), "NOT_LINKED")
+        assert "about" not in made
+    assert len(waiting(s)) == 2
+
+
+def test_a_capture_is_undone_once(s):
+    for kind in ("note", "task", "idea"):
+        made = capture(s, "Call Anna", kind=kind)
+        undo(s, made)
+        assert waiting(s) == []
+        refused(s.dispatch("inbox.undo", run_id=made["undo"]), "CHANGE_NOT_FOUND")
+    assert ok(s.dispatch("docs.list", status="trashed"))["documents"]
+
+
+def test_a_capture_that_was_worked_on_is_not_undone(s):
+    made = capture(s, "Call Anna")
+    ok(s.dispatch("docs.save", doc=made["id"], text="She said yes"))
+    refused(s.dispatch("inbox.undo", run_id=made["undo"]), "CHANGED_SINCE")
+    task = capture(s, "Call Bo", kind="task")
+    ok(s.dispatch("work.set_status", status="waiting", tasks=[task["id"]]))
+    refused(s.dispatch("inbox.undo", run_id=task["undo"]), "CHANGED_SINCE")
+    assert waiting(s) == ["Call Bo", "Call Anna"]
+
+
+def test_an_hour_later_it_can_t_be_undone(s, clock):
+    made = capture(s, "Call Anna")
+    assert [one["run_id"] for one in ok(s.dispatch("inbox.undoable"))["changes"]] == [made["undo"]]
+    clock.later(minutes=61)
+    assert ok(s.dispatch("inbox.undoable"))["changes"] == []
+    refused(s.dispatch("inbox.undo", run_id=made["undo"]), "CHANGE_NOT_FOUND")

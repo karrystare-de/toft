@@ -21,7 +21,7 @@ from typing import Any
 from toft.contracts import Issue
 from toft.core.ages import stamp
 from toft.core.days import day_text, parse_day
-from toft.core.descriptions import refuse_secret
+from toft.core.descriptions import checked_tags, refuse_secret
 from toft.core.errors import ErrorCategory, HandlerError, about
 from toft.core.repeats import Repeat, parse_repeat
 from toft.dispatch import Outcome, Request
@@ -215,7 +215,10 @@ class Add(MakesTask):
         if p.read_on:  # it means the same after midnight as it did when it was shown
             today = parse_day(p.read_on, "read_on", today)
         line = read_line(p.line, today, p.keep)
-        day, priority, tags = line.of("day"), line.of("priority"), line.of("tag")
+        day, priority = line.of("day"), line.of("priority")
+        tags = [*(p.tags or ()), *line.of("tag")]
+        with about("tags"):
+            tags = checked_tags(tags) if tags else []
         due = date.fromisoformat(day[0]) if day else None
         with about("description"):
             description = checked_description(self.tasks, p.description or "")

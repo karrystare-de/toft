@@ -157,3 +157,9 @@ def test_a_task_may_wait_in_the_inbox_with_what_else_was_said(s):
     error = refused(s.dispatch("work.add", line="x", description="password=Hunter2-Zx91!"),
                     "SECRET_IN_TEXT")  # fmt: skip
     assert error.param == "description" and "Hunter2" not in error.message
+
+
+def test_tags_may_be_given_beside_those_of_the_line(s):
+    made = ok(s.dispatch("work.add", line="Ask the DBA #oracle", tags=["Oracle", "people"]))
+    assert made["tags"] == ["Oracle", "people"]
+    refused(s.dispatch("work.add", line="x", tags=[" "]), "INVALID_PARAMS")

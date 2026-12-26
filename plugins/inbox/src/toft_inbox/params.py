@@ -1,0 +1,148 @@
+"""What the inbox operations take."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.params import Params
+from toft.core.scoped_paths import Outside, OutsidePath
+
+AT_ONCE = 100  # captures that one call sorts or deletes: what the tasks it makes can be undone of
+WAITING = "waiting"  # what completes a capture: its title in the level's Inbox
+KIND = "document_kind"  # and a kind of document, as docs lists them
+
+Captured = Literal["note", "task", "idea", "link", "file", "log"]
+
+
+def invalid(message: str, hint: str) -> HandlerError:
+    return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", message, hint)
+
+
+def _words(help: str, **more: Any) -> Any:
+    return field(default=None, metadata={"help": help, "unrecorded": True, **more})
+
+
+@dataclass(frozen=True, kw_only=True)
+class DetailsParams(Params):
+    """What a capture may have beside its text."""
+
+    title: str | None = _words(
+        "A file's title (default: its name). Any other has its first line's."
+    )
+    about: str | None = _words(
+        "What it is about: a run (run:ID) or an artifact's id. It is linked to that."
+    )
+    confirm: bool = field(
+        default=False,
+        metadata={"help": "Copy a file without asking, however large."},
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class CaptureParams(DetailsParams):
+    text: str | None = _words(
+        "What to keep, in double quotes: \"Call Anna about the lock\". Its first line is its "
+        "title. For a file: what it is, if you like.",
+        positional=True, piped=True, ask=True, ask_unless=("file",),
+    )  # fmt: skip
+    kind: Captured | None = field(
+        default=None,
+        metadata={
+            "help": "What it is. log: a line for today's log. Default: a web address alone is a "
+            "link, any other text a note, and --file a file."
+        },
+    )
+    file: OutsidePath | None = _words(
+        "A file to keep: it is copied into the Library, and stays where it is.", outside=Outside()
+    )
+    keep: tuple[str, ...] = field(
+        default=(),
+        metadata={
+            "help": "Words at the end of the line that stay in the title, as they are typed "
+            "there: fri, or #oracle.",
+            "unrecorded": True,
+        },
+    )
+    read_on: str | None = _words(
+        "The day a task's line was read on, for a program that showed what it says first."
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class CaptureFileParams(DetailsParams):
+    name: str = field(metadata={"help": "The file's name.", "unrecorded": True})
+    text: str | None = _words("What it is, if you like.")
+    bytes: int | None = field(
+        default=None, metadata={"help": "How many there are, of a value they are read from."}
+    )
+
+
+def _captures(what: str) -> Any:
+    return field(
+        metadata={
+            "help": f"The captures to {what}, up to {AT_ONCE}: each an id, or its title "
+            "(toft inbox list).",
+            "positional": True,
+            "complete": WAITING,
+            "unrecorded": True,
+        }
+    )
+
+
+def _dry_run() -> Any:
+    return field(default=False, metadata={"help": "List what would change, and change nothing."})
+
+
+@dataclass(frozen=True, kw_only=True)
+class SortParams(Params):
+    captures: list[str] = _captures("sort")
+    as_: str | None = field(
+        default=None,
+        metadata={
+            "help": "What to file them as: task, or a kind of document (note, runbook ...: toft "
+            "docs kinds). Default: what each is.",
+            "complete": KIND,
+        },
+    )
+    initiative: str | None = _words(
+        "The initiative they belong to from now on: its name or its id.", complete="initiative"
+    )
+    about: str | None = _words("Link them to this too: a run (run:ID) or an artifact's id.")
+    suggested: bool = field(
+        default=False,
+        metadata={
+            "help": "File each as toft inbox list suggests; one it suggests nothing for is left."
+        },
+    )
+    dry_run: bool = _dry_run()
+
+    def __post_init__(self) -> None:
+        if self.suggested and (self.as_ is not None or self.initiative is not None):
+            raise invalid(
+                "`suggested` goes with neither `as_` nor `initiative`", "Pass one or the other."
+            )
+
+
+@dataclass(frozen=True, kw_only=True)
+class DeleteParams(Params):
+    captures: list[str] = _captures("delete")
+    dry_run: bool = _dry_run()
+
+
+@dataclass(frozen=True, kw_only=True)
+class ListParams(Params):
+    limit: int = field(default=500, metadata={"help": "At most this many (default 500)."})
+
+
+@dataclass(frozen=True, kw_only=True)
+class UndoParams(Params):
+    run_id: str = field(
+        metadata={
+            "help": "The run that made the change: its whole id (`undo` in its report, or toft "
+            "runs list).",
+            "positional": True,
+            "complete": "run",
+        }
+    )

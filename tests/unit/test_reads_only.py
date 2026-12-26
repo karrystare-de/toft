@@ -87,6 +87,8 @@ CASES: dict[str, dict[str, Any] | str] = {
     "docs.unfinished": {"id": "{design}"},
     "docs.versions": {"doc": "{document}"},
     "httpapi.connector_schema": {"platform": "http"},
+    "inbox.list": {},
+    "inbox.undoable": {},
     "mail.connector_schema": {"platform": "owa"},
     "notebook.list": {},
     "notebook.reach": {},
@@ -179,7 +181,9 @@ CASES: dict[str, dict[str, Any] | str] = {
     "work.undoable": {},
 }
 # where a module keeps what its changes replaced, for the hour that each can be undone in
-KEPT_FOR_UNDO = {"artifacts": "changes", "docs": "design_changes", "work": "changes"}
+KEPT_FOR_UNDO = {
+    "artifacts": "changes", "docs": "design_changes", "inbox": "changes", "work": "changes",
+}  # fmt: skip
 MARKED = {h.name: h for m in MODULES for h in m.handlers if h.reads_only}
 
 
@@ -281,6 +285,7 @@ def _filled(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator
             "things": [made_task, made.artifacts[0], f"run:{made.run_id}"],
         }
         s.dispatch("work.initiative_link", **inside).raise_for_error()
+        s.dispatch("inbox.capture", text="Call Anna").raise_for_error()
         s.dispatch("storage.create", scope="old", kind="folder").raise_for_error()
         trashed = s.dispatch("storage.trash", scope="old").raise_for_error().report["trash_id"]
         s.dispatch("backup.create", passphrase="a passphrase").raise_for_error()

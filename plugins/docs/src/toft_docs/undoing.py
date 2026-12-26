@@ -133,7 +133,7 @@ def no_change() -> HandlerError:
         ErrorCategory.NOT_FOUND,
         "CHANGE_NOT_FOUND",
         "no change to take back by that run here",
-        "What docs daily-line, daily-carry, start-project and the design operations did can be undone once, "
-        "for an hour. An earlier text of a document comes back with toft docs save DOC "
-        "--from-version N.",
+        "What docs daily-line, daily-carry, start-project and the design operations did can be "
+        "undone once, for an hour. An earlier text of a document comes back with toft docs save "
+        "DOC --from-version N.",
     )

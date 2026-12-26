@@ -144,6 +144,13 @@ class RelinkParams(Params):
     unsort: list[str] = field(
         default_factory=list, metadata={"help": "Artifacts to put back into it."}
     )
+    takes_back: dict[str, list[str]] = field(
+        default_factory=dict,
+        metadata={
+            "help": "Per artifact when it was last changed before the change that is taken back "
+            "now, and after it: when nothing changed it since, it was last changed before that."
+        },
+    )
 
 
 class Relink(ArtifactsHandler):
@@ -168,6 +175,7 @@ class Relink(ArtifactsHandler):
         added: list[LinkRow] = []
         dropped: list[LinkRow] = []
         with cat.transaction():
+            took = {id_: cat.artifact(id_) for id_ in p.takes_back}
             for id_ in p.drop:
                 link = cat.link(id_)
                 if link is None:
@@ -201,6 +209,9 @@ class Relink(ArtifactsHandler):
             sorted_ = [id_ for id_ in p.sort if self.in_inbox(cat, levels, id_, False)]
             for id_ in p.unsort:
                 self.in_inbox(cat, levels, id_, True)
+            for id_, (before, after) in p.takes_back.items():
+                if (row := took[id_]) is not None and row.updated_at == after:
+                    cat.changed_at(id_, before)
         return {
             "links_added": len(added),
             "links_dropped": len(dropped),

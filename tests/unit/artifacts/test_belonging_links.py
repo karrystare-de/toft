@@ -91,6 +91,23 @@ def test_links_and_the_inbox_change_together_and_go_back(s):
     assert ok(s.dispatch("artifacts.get", id=a))["unsorted"] is True
 
 
+def test_a_change_that_is_taken_back_is_as_if_it_had_not_been(s):
+    a, b = reg(s, "a"), reg(s, "b")
+
+    def changed() -> dict[str, str]:
+        return dict(rows("SELECT id, updated_at FROM artifacts"))
+
+    before = changed()
+    ok(relink(s, unsort=[a, b]))
+    left = changed()
+    assert left[a] > before[a] and left[b] > before[b]
+    times = {id_: [before[id_], left[id_]] for id_ in (a, b)}
+    ok(s.dispatch("artifacts.tag", id=b, tags=["later"]))  # b was changed since
+    later = changed()[b]
+    ok(relink(s, sort=[a], takes_back=times))
+    assert changed() == before | {b: later}
+
+
 def test_a_link_that_is_there_is_not_made_twice(s):
     a, c = reg(s, "a"), reg(s, "c")
     first = ok(relink(s, add=[part(a, c)]))["added"][0]

@@ -19,6 +19,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.daily` | main | S1 | Open today's daily log, made from its template the first time you ask for it. |
 | `docs.daily_carry` | main | S1 | Carry unticked checklist lines of your last daily log over into today's plan. |
 | `docs.daily_days` | main | S0 | List the last days, each with its daily log, and say what there is of one of them. |
+| `docs.daily_line` | main | S1 | Add a line to the end of today's log, with the time in front; the log is made if need be. |
 | `docs.daily_show` | main | S0 | Show the daily log of a day, or the one before or after it; docs daily makes today's. |
 | `docs.delete` | main | S1 | Move a document to the trash; docs restore brings it back within 30 days. |
 | `docs.design_add_line` | main | S1 | Add a line to the review checklist of one design; no other design gets it. |
