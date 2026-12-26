@@ -269,7 +269,7 @@ def relationship_targets(
     it must exist (TABLE_NOT_FOUND, with close names, while planning). Its current version is
     read: a `to` with `@N` is refused by `load_rules`, which runs first. `own`, the table a
     contract is set for, is left out: a rule that names it reads the table being checked."""
-    named = [to for to in _named(rules) if to != own]
+    named = [to for to in named_tables(rules) if to != own]
     return {to: refs.find_table(ask, refs.parse_table(to)) for to in named}
 
 
@@ -290,7 +290,7 @@ def contract_targets(
     its target is None then (`warn_too`: refused as well, for the doctor, which also gives a
     `find` that remembers what it found)."""
     targets: dict[str, refs.Located | None] = {}
-    for to, (place, level) in _named(rules).items():
+    for to, (place, level) in named_tables(rules).items():
         if to == ref.name and lakes.get(to) == lake_id:
             continue  # the table itself: the rule reads it as the write leaves it
         try:
@@ -308,7 +308,7 @@ def contract_targets(
     return targets
 
 
-def _named(rules: Sequence[Mapping[str, Any]]) -> dict[str, tuple[int, str]]:
+def named_tables(rules: Sequence[Mapping[str, Any]]) -> dict[str, tuple[int, str]]:
     """The tables the relationship rules name, in order, each with the place (from 1) and
     level of the first rule that needs it: an error-level one, if any does."""
     named: dict[str, tuple[int, str]] = {}

@@ -26,7 +26,7 @@ MODULE = ModuleSpec(
     catalog=PipelineCatalog,
     names={
         # the names `list` gives: the tenant's, then personal:NAME
-        PIPELINE: NameSource("pipeline.list", key="pipelines"),
+        PIPELINE: NameSource("pipeline.list", key="pipelines", params={"inputs": False}),
         # of the pipeline named on the line
         REVISION: NameSource("pipeline.show", key="revisions", field="rev", given=("name",)),
         VARIABLE: NameSource("pipeline.show", key="variables", given=("name",), suffix="="),

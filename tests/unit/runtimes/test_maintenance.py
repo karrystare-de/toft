@@ -955,6 +955,11 @@ class NameParams(Params):
     name: str
 
 
+@dataclass(frozen=True, kw_only=True)
+class ListParams(Params):
+    inputs: bool = True  # whether it looks at the tables they read, which gc needs none of
+
+
 @pytest.mark.parametrize("unreadable", ["pipeline.list", "pipeline.load"])
 def test_gc_keeps_an_expired_runtime_when_the_pipelines_can_t_be_read(d, storage, unreadable):
     """One of them may name it."""
@@ -964,9 +969,10 @@ def test_gc_keeps_an_expired_runtime_when_the_pipelines_can_t_be_read(d, storage
             raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_CORRUPT", "it is damaged", "mend")
 
     class List(Handler):
-        name, module, params_cls, safety_tier = "pipeline.list", "pipeline", Params, "S0"
+        name, module, params_cls, safety_tier = "pipeline.list", "pipeline", ListParams, "S0"
 
         def on_handle(self, request: Request) -> Outcome:
+            assert request.params.inputs is False
             read(self.name)
             return Outcome(report={"pipelines": [{"name": "sales"}]})
 
