@@ -20,6 +20,6 @@ const is = computed(() => props.part.is)
       <div v-for="one in is.captures" :key="one.id" class="day-capture small"><span class="muted">{{ visible(one.kind) }}</span><span class="day-cut">{{ visible(one.name) }}</span></div>
       <div><RouterLink class="button small" :to="pageIn(level, 'inbox')">{{ notActive(level) ? 'See them' : 'Sort now' }}</RouterLink></div>
     </template>
-    <p v-else class="muted">Nothing waits to be sorted.<template v-if="!notActive(level)"> Capture a thought from anywhere with <KeyHint act="capture" said />.</template></p>
+    <p v-else-if="part.whole" class="muted">Nothing waits to be sorted.<template v-if="!notActive(level)"> Capture a thought from anywhere with <KeyHint act="capture" said />.</template></p>
   </PartCard>
 </template>

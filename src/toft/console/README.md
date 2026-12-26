@@ -143,6 +143,8 @@ address for good, stop the console and delete `console.json`.
   `toft today` prints the same.
   - *A part that is not known says so* in its own place, and the line under the title names the tasks,
     failures or jobs that are not known. "Nothing" is said only when that was the answer. What stood there before stays, with the time it was so.
+    A part of which only some could be read says that there may be more. One that comes back from the
+    background, or whose answers stopped coming, says **As it was at** until the new answer is there.
   - `Alt`+`F` goes to the first task. On one, `Space` marks it done, `Alt`+`O` moves it to tomorrow and
     `Enter` opens it. **Chase** in front of a task: it waits for somebody, and the day to ask them has
     come. Each change has an **Undo**.

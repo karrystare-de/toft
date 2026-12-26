@@ -43,10 +43,12 @@ def counts(asked: Asked) -> Report:
 
 def _part(asked: Asked, name: str) -> Report:
     try:
-        return asked.read("day.show", parts=[name], own=True).get(name) or {}
+        said = asked.read("day.show", parts=[name], own=True)
     except HandlerError as exc:  # the other counts stand
         asked.warnings.append(Issue.from_error(exc))
         return {}
+    # of a part that is not whole there may be more than it counts
+    return {} if name in said.get("not_whole", ()) else said.get(name) or {}
 
 
 def visit(asked: Action) -> Report:

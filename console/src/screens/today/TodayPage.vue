@@ -61,11 +61,13 @@ const line = computed(() => {
     late.value ? `${many(late.value, 'task')} late` : '', toLookAt.value ? `${many(toLookAt.value, 'failure')} to look at` : '', going.value ? `${many(going.value, 'job')} running` : '',
   ].filter(Boolean)
   const failed = HEAD.filter((name) => parts[name].failure)
+  const lacks = HEAD.filter((name) => !parts[name].failure && parts[name].is && !parts[name].whole)
   const asking = HEAD.some((name) => !parts[name].failure && (!parts[name].is || parts[name].old))
   return [
     ...(today.value ? [longDay(today.value), `week ${week.value}`] : []), ...counts,
-    ...(failed.length ? [`not known now: the ${failed.map((name) => WORDS[name]).join(', the ')}`] : []), ...(asking ? ['asking…'] : []),
-    ...(counts.length || failed.length || asking ? [] : ['nothing late, failed or running']),
+    ...(failed.length ? [`not known now: the ${failed.map((name) => WORDS[name]).join(', the ')}`] : []), 
+    ...(lacks.length ? [`not all known: the ${lacks.map((name) => WORDS[name]).join(', the ')}`] : []), ...(asking ? ['asking…'] : []),
+    ...(counts.length || failed.length || lacks.length || asking ? [] : ['nothing late, failed or running']),
   ].join(' · ')
 })
 

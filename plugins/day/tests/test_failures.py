@@ -195,7 +195,7 @@ def test_when_it_is_not_known_when_the_owner_looked_the_last_days_stand_and_it_i
     file = toft_home() / "tenants/t/catalogs/day.sqlite"
     file.write_bytes(b"no catalog at all, and more than sixteen bytes of it")
     result = s.dispatch("day.show", parts=["failures"])
-    assert result.status is Status.SUCCESS
+    assert (result.status, result.report["not_whole"]) == (Status.PARTIAL, ["failures"])
     assert [one["run_id"] for one in result.report["failures"]["runs"]] == [new]
     assert "last three days" in result.warnings[0].message and result.warnings[0].hint
 

@@ -26,7 +26,9 @@ def tasks(asked: Asked) -> Report:
     lines = [line(asked, one, about) for one in due]
     report: Report = {"due": lines, "total": total, "late": late}
     if not total:
-        report["hint"] = "Nothing is due. Plan something: toft work add 'Call Anna today'"
+        report["hint"] = asked.none(
+            "Nothing is due. Plan something: toft work add 'Call Anna today'"
+        )
     elif total > len(due):
         report["hint"] = f"{total - len(due)} more: toft work list --due ..today"
     return report

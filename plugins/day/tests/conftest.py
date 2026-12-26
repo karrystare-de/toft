@@ -137,6 +137,14 @@ def rows(module: str, sql: str, *args: Any, level: str = "t") -> list[tuple[Any,
         return con.execute(sql, args).fetchall()
 
 
+def damage(module: str, level: str = "t") -> None:
+    """Have a level's catalog be no catalog any more."""
+    file = toft_home() / "tenants" / level / "catalogs" / f"{module}.sqlite"
+    for one in file.parent.glob(f"{file.name}*"):
+        one.unlink()
+    file.write_bytes(b"not a catalog at all" * 200)
+
+
 def runs(level: str = "t") -> list[tuple[Any, ...]]:
     return rows("runs", "SELECT operation, caller FROM runs ORDER BY rowid", level=level)
 

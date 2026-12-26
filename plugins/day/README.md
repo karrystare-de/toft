@@ -61,7 +61,9 @@ Plugin `toft-day` (import `toft_day`), module `day`.
   | `backup` | how old the last whole backup is, once that is over seven days | `backup` |
 
 - **A part that can't be read is never an empty one.** It is left out, named under `not_known`, and
-  told as an error with its fix; the others stand, and the command ends with code 5. A part of a
+  told as an error with its fix; the others stand, and the command ends with code 5. So it does when
+  some of a part could not be read, such as Personal's tasks: the part is there, named under `not_whole`
+  with a warning that says what is missing, and never says that there is nothing. A part of a
   plugin that this toft does not have is named under `not_here`. An empty part has a `hint` that says
   what to do next. What a part cuts it counts (`total`, `plan_after`).
 - **It makes nothing and leaves no run.** Today's log is made when you ask for it (`toft docs daily`).

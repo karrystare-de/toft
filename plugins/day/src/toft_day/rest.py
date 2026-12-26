@@ -21,7 +21,7 @@ def inbox(asked: Asked) -> Report:
         counts = asked.read("artifacts.counts", unsorted=True, level=asked.own_level)["counts"]
         total = next((one["artifacts"] for one in counts if one["filter"] == "total"), total)
     report: Report = {"total": total, "captures": lines}
-    hint = "Nothing waits. Keep a thought: toft capture 'Ask Bo about the lock'"
+    hint = asked.none("Nothing waits. Keep a thought: toft capture 'Ask Bo about the lock'")
     return report | {"hint": hint if not total else "Sort them: toft inbox list"}
 
 
@@ -42,9 +42,9 @@ def pipelines(asked: Asked) -> Report:
     if behind:
         hint = "Run one: toft pipeline run NAME"
     elif not every:
-        hint = "There are no pipelines here. Make one: plugins/pipeline/README.md"
+        hint = asked.none("There are no pipelines here. Make one: plugins/pipeline/README.md")
     else:
-        hint = "No table is known to be newer than what a pipeline read of it last."
+        hint = asked.none("No table is known to be newer than what a pipeline read of it last.")
         if not_known:
             hint += f" Of {not_known} that nobody can say: toft pipeline list tells why."
     return {

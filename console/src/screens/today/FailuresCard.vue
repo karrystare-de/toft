@@ -56,7 +56,7 @@ const noted = (run: Failed) => `${run.operation}${run.about ? ` ${run.about}` : 
     </div>
     <div v-if="runs.length > FIRST" :data-rest="all ? undefined : ''"><KeyButton alike small @press="all = !all">{{ all ? 'Show fewer' : `Show ${runs.length - FIRST} more` }}</KeyButton></div>
     <p v-if="cut > 0" class="small" :data-rest="runs.length > FIRST ? undefined : ''">And <RouterLink :to="withQuery(pageIn(level, 'runs'), { status: 'failed' })">{{ cut }} more among the runs</RouterLink>.</p>
-    <p v-if="!runs.length" class="muted">Nothing failed in the last 3 days. <RouterLink :to="pageIn(level, 'runs')">Every run</RouterLink> is in Runs and jobs.</p>
+    <p v-if="!runs.length && part.whole" class="muted">Nothing failed in the last 3 days. <RouterLink :to="pageIn(level, 'runs')">Every run</RouterLink> is in Runs and jobs.</p>
     <div v-if="older.length" class="row tight">
       <span class="muted small grow">{{ many(older.length, 'failure') }} here from before the last 3 days.</span>
       <KeyButton alike small :unavailable="notActive(level) ?? making" @press="emit('seen', older)">Seen</KeyButton>

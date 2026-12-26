@@ -99,8 +99,9 @@ export interface Parts {
   tasks: Tasks; log: Log; running: Running; failures: Failures; inbox: Waiting; pipelines: Pipelines; backup: Backup
 }
 export type Name = keyof Parts
-/** One part of the day, as the server says it. `not_here`: this toft has nothing that knows of it. */
-export type Answer<N extends Name> = { day: string; week: number; at: string; not_here?: string[] } & { [name in N]?: Parts[N] }
+/** One part of the day, as the server says it. `not_here`: this toft has nothing that knows of it.
+ * `not_whole`: something of it could not be read, as a warning says, so there may be more. */
+export type Answer<N extends Name> = { day: string; week: number; at: string; not_here?: string[]; not_whole?: string[] } & { [name in N]?: Parts[N] }
 
 /** What a tick of a line came to. */
 export interface Ticked { task: string | null; next_due: string | null; subtasks_open: number; already: boolean }

@@ -32,6 +32,7 @@ const old = computed(() => !!props.part.is && (!!props.part.failure || props.par
     <ErrorBox v-else-if="part.failure" :issue="part.failure" />
     <WarningList :warnings="part.warnings" />
     <p v-if="old" class="day-old small" :title="wholeMoment(part.at)">As it was at {{ startedAt(part.at) }}.</p>
+    <p v-if="part.is && !part.whole" class="day-old small">Not all of it could be read: there may be more.</p>
     <slot v-if="part.is" />
     <p v-else-if="part.notHere" class="muted small">This toft has nothing that knows of it.</p>
     <p v-else-if="!part.failure" class="muted small">Asking for the {{ WORDS[part.name] }}…</p>
