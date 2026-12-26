@@ -1,9 +1,10 @@
 // Which files each part of CI runs: every one of them in one part, whatever their number, and no part
 // much longer than another.
 import { existsSync, readdirSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { expect, it } from 'vitest'
-import { CHECKS, dealt, LONG, longestFirst, secondsOf } from '../shards'
+import type { TestSpecification, Vitest } from 'vitest/node'
+import { ByTime, CHECKS, dealt, LONG, longestFirst, secondsOf } from '../shards'
 
 const FILES = readdirSync(__dirname).filter((name) => name.endsWith('.test.ts'))
 const REAL = new Map(FILES.map((name) => [name, secondsOf(name, statSync(join(__dirname, name)).size)]))
@@ -14,6 +15,15 @@ it.each([1, 2, 3, 4, 7])('each file is in one of %i parts, and no part has none'
   expect(parts).toHaveLength(count)
   expect(parts.flat().sort()).toEqual([...FILES].sort())
   expect(parts.every((files) => files.length)).toBe(true)
+})
+it('what vitest is given for the parts is every file once, the longest of a part first', async () => {
+  const files = FILES.map((name) => ({ moduleId: join(__dirname, name) }) as TestSpecification)
+  const parts = await Promise.all([1, 2, 3].map(async (index) => {
+    const by = new ByTime({ config: { shard: { index, count: 3 } } } as Vitest)
+    return (await by.sort(await by.shard(files))).map(({ moduleId }) => basename(moduleId))
+  }))
+  expect(parts.flat().sort()).toEqual([...FILES].sort())
+  expect(parts.map((names) => longestFirst(new Map(names.map((name) => [name, REAL.get(name) ?? 0]))))).toEqual(parts)
 })
 it('every part is dealt by each runner alike, in whatever order it finds the files', () => {
   expect(dealt(new Map([...REAL].reverse()), 3)).toEqual(dealt(REAL, 3))
