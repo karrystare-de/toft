@@ -140,7 +140,8 @@ const ofOtherTime = computed(() => isNew && props.timed && !!draft.text && (['da
 const PAUSE = 150 // ms after the last letter
 const read = shallowRef<{ of: string; said: Reading } | null>(null)
 const readFailed = shallowRef<Failure | null>(null)
-const asks = computed(() => (isOpen.value && opened.value && !fixed.value ? JSON.stringify({ ...(isNew ? {} : { entry: found.value?.id, ...which.value }), ...whenOf(typed.value) }) : null))
+/** What is asked, after what the entry is now: `15:00` is on another day once it was moved meanwhile. */
+const asks = computed(() => (isOpen.value && opened.value && !fixed.value ? JSON.stringify([found.value?.edit, { ...(isNew ? {} : { entry: found.value?.id, ...which.value }), ...whenOf(typed.value) }]) : null))
 let pause: number | undefined
 let left = false
 onBeforeUnmount(() => { left = true; clearTimeout(pause) })
@@ -150,7 +151,7 @@ watch(asks, (now) => {
 }, { immediate: true })
 async function ask(now: string): Promise<void> {
   try {
-    const said = await post<Reading>(inLevel(props.level, 'schedule', 'read'), JSON.parse(now))
+    const said = await post<Reading>(inLevel(props.level, 'schedule', 'read'), (JSON.parse(now) as [string, object])[1])
     if (left || now !== asks.value) return // something else is typed by now
     read.value = { of: now, said }
     readFailed.value = null
@@ -395,9 +396,10 @@ const own = computed(() => found.value?.days ?? [])
       <KeyButton v-if="found?.join" act="join" @press="emit('join', found.join)">Join</KeyButton>
       <KeyButton v-if="found && hasNotes" act="intoNotes" :unavailable="found.document ? null : fixed" @press="emit('notes', found)">{{ found.document ? 'Open its notes' : 'Make notes' }}</KeyButton>
     </div>
+    <div v-if="isOpen && !fixed" class="muted small"><KeptLine v-if="draft.keeper && draft.text" :state="draft.keeper.state" esc /><template v-else>Esc keeps what you typed, and closes this.</template></div>
     <div class="row">
       <KeyButton v-if="found && !fixed" act="remove" look="danger" :unavailable="making" @press="isSeries && found.on ? (removing = true) : take(isSeries ? 'every' : null)">Remove</KeyButton>
-      <span class="grow muted small entry-kept"><template v-if="isOpen && !fixed"><KeptLine v-if="draft.keeper && draft.text" :state="draft.keeper.state" esc /><template v-else>Esc keeps what you typed, and closes this.</template></template></span>
+      <span class="grow" />
       <KeyButton v-if="draft.text && isOpen && !fixed" act="discard" @press="discard">Discard</KeyButton>
       <KeyButton v-if="picking" alike @press="leave">Close</KeyButton>
       <KeyButton v-else act="cancel" @press="leave">Close</KeyButton>
