@@ -16,6 +16,9 @@ export interface RunRow extends RunLine {
   opened_by: string | null
   notebook: string | null
   started_at: string
+  /** The first error of one that failed, or was done in part: its code, and its first sentence. */
+  error_code: string | null
+  error: string | null
 }
 export interface RunPage {
   runs: RunRow[]

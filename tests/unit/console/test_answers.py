@@ -937,7 +937,8 @@ def lakes_of() -> dict[str, Any]:
         note = "The web shop's <b>orders</b>. One row an order."
         s.dispatch("dataset.annotate", table="sales.orders", note=note).raise_for_error()
         s.dispatch("dataset.write", rows(4), table="sales.orders").raise_for_error()
-        assert not s.dispatch("dataset.write", rows(1), table="sales.customers", check=False).ok
+        refused = s.dispatch("dataset.write", rows(1), table="sales.customers")
+        assert [error.code for error in refused.errors] == ["CONTRACT_FAILED"]
         write_deltalake(str(folder / "odd"), rows(9), mode="append")
         orders = s.read("dataset.show", table="sales.orders").report["artifact_id"]
         design = s.dispatch("storage.create", scope="reports", kind="folder").artifacts[0]
@@ -961,6 +962,18 @@ def lakes_of() -> dict[str, Any]:
         def contract(name: str, once: str, **body: Any) -> Any:
             begun = post(f"/table/{name}/contract", replaces="", once=once, **body)
             return answered(begun, "started")
+
+        def broken() -> Any:
+            """The runs of a write and of a check that rows broke a rule of, and the check again."""
+            runs = "/api/levels/harbor/runs"
+            found = f"{runs}/{checked['run_id']}"
+            again = browser.post(f"{found}/rerun", {"params": {}, "once": "a1"}).json()
+            return {
+                "refused": browser.get(f"{runs}/{refused.run_id}").json(),
+                "check": browser.get(found).json(),
+                "form": browser.get(f"{found}/rerun").json(),
+                "again": answered(again, "started"),
+            }
 
         def all_saved(once: str, **more: str) -> Any:
             """How a call that writes every row of a table to a file ended."""
@@ -1002,6 +1015,7 @@ def lakes_of() -> dict[str, Any]:
             "all_saved": all_saved("s2", allow_classification="confidential"),
             "set": contract("sales.loose", "4", rules=json.dumps(unique)),
             "refused": contract("sales.odd", "5", rules='[{"type": "uniqe", "columns": ["id"]}]'),
+            "broken": broken(),
         }
 
 

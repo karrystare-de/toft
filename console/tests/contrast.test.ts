@@ -6,6 +6,7 @@ import { type App, createApp, h } from 'vue'
 import css from '../src/style.css?raw'
 import { COLOURS, iconOf, TONES } from '../src/tones'
 import { level } from './page'
+import KeyButton from '../src/components/KeyButton.vue'
 import WarningList from '../src/components/WarningList.vue'
 
 let app: App | undefined
@@ -40,6 +41,16 @@ it.each(['page', 'notice', 'notice failed', 'form-box', 'palette', 'confirm'])('
   expect(box.querySelectorAll('.warnings *').length).toBeGreaterThan(3)
   const poor = [...box.querySelectorAll('*')].filter((el) => contrast(el) < 4.5)
   expect(poor.map((el) => `${el.className || el.tagName} ${contrast(el).toFixed(1)}`)).toEqual([])
+})
+
+it.each(['page', 'card', 'notice', 'notice failed'])('a button that looks like a link can be read in a box of the class %s', (where) => {
+  // happy-dom gives a variable no value, so it is written where it is used
+  style.textContent = css.replace(/var\((--accent)\)/g, (_, name: string) => new RegExp(`${name}: (#\\w+);`).exec(css)?.[1] ?? '')
+  document.head.append(style)
+  const box = document.body.appendChild(document.createElement('div'))
+  app = createApp(() => h('div', { class: where }, h(KeyButton, { alike: true, look: 'link' }, () => 'The rows that break it are below')))
+  app.mount(box)
+  expect(contrast(box.querySelector('button') as Element)).toBeGreaterThan(4.5)
 })
 
 describe('the colours of the levels', () => {

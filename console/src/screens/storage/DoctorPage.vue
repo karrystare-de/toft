@@ -5,6 +5,7 @@ import { computed, nextTick, ref, shallowReactive, shallowRef, useTemplateRef, w
 import ChoiceRow from '../../components/ChoiceRow.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useFilters } from '../../filters'
 import { focusIfLost } from '../../focus'
@@ -112,7 +113,7 @@ const left = computed(() => picked.value.reduce((sum, { more }) => sum + more, 0
       <div v-if="findings.length > shown" class="row"><KeyButton act="showMore" @press="shown += 100">More findings</KeyButton><span class="muted small">{{ shown }} of {{ findings.length }} shown</span></div>
       <p v-if="left && findings.length <= shown" class="muted">{{ left }} more: <TypedCommand :command="`--tenant ${level} doctor`" /> lists them all.</p>
       <template v-for="each in picked" :key="each.operation">
-        <p v-for="(note, at) in notesOf(each)" :key="at" class="note"><span class="mono">{{ moduleOf(each) }}</span> {{ visible(note.message) }}<template v-if="note.hint"> {{ visible(note.hint) }}</template></p>
+        <p v-for="(note, at) in notesOf(each)" :key="at" class="note"><span class="mono">{{ moduleOf(each) }}</span> <SaidWords :text="note.message" /><template v-if="note.hint"> <SaidWords :text="note.hint" /></template></p>
       </template>
       <EmptyState v-if="!findings.length && !going" :title="`Doctor found nothing in ${name}`"><span>Run it again after a change.</span></EmptyState>
     </template>

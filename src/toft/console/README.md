@@ -112,7 +112,8 @@ address for good, stop the console and delete `console.json`.
   its own words, which may name a flag: the flag is beside its field. An answer shows up to 200
   rows of each table, and none over 512 KiB. It shows under the form, with the way to its run; beside
   it are the operation's presets and its last runs, asked for as the page opens or is shown again and
-  after a run of it.
+  after a run of it. When rows broke a rule, **The rows that break it are below** goes to them: they
+  are in this page only.
 - **What a form holds** is a `toft` command with `Alt`+`G`, and a preset with `Alt`+`P`; neither runs
   anything. What you typed and did not run is there when you come to the form again, until you reload
   the page, and **Empty the form** or **Start over** clears it. **Options** are open when something is filled in under them; closed,
@@ -234,25 +235,41 @@ address for good, stop the console and delete `console.json`.
   would rebuild first, then waits a minute at most for the runs in it (`RUNTIME_BUSY`: nothing was
   changed). No change of a runtime can be cancelled: ended halfway, it would be broken. **Remove…** asks twice; the default runtime can only be reset.
 - **Runs and jobs** (screen 28) lists a level's runs, live and past, 50 at a time. Filter by
-  status, where a run ran, module, environment, what started it and when; or type part of an
-  operation, of what it was about, or of a run id. Text with `=` is a param that run history
+  status, where a run ran, module, environment, what started it and when; or type words, in any
+  order: of an operation, of what it was about, of its error, or the start of a run id. A run that
+  failed says the code and the first sentence of its error in its row, and is found by both:
+  `ora-01555 orders`. Text with `=` is a param that run history
   keeps, as `toft runs list --where` takes it: `table=sales.orders`. Back, forward and a reload
   keep the filters; back and forward keep the older runs you loaded and your place in them too.
 - **A run's page** has its params (sanitized before they were kept), its result or why it failed
   and how to fix it, its child runs, the artifacts it touched, and its log. A running job's log
-  follows it; **Earlier** goes back through a long one. **Cancel job** is `toft runs cancel`,
+  follows it; **Earlier** goes back through a long one. **Find** (`Ctrl`+`F` in the log; elsewhere on
+  the page that is the browser's own) looks through the whole log, also what does not show here: type
+  words of a line, in any order. `Enter` goes to the next one and `Shift`+`Enter` back, round the
+  ends, and it says which line it is and how many there are. The code of a colour shows as `^[[31m`,
+  and its `^[` is not found: type the words beside it. A log that is followed is paused at the
+  line; a long search says how far it is, and `Esc` stops it. **Cancel job** is `toft runs cancel`,
   whichever session started the job. A call that this console started and that waits for a program,
   such as a project's tests, has its log and **Cancel run** there too. The notice says how the run
   ended, which may be before the cancel came. A run that goes on says how long it usually takes,
   once its operation ran three times on the same thing and those took about as long. **Undo**
   is there for as long as what it changed can be taken back, also when a terminal or a
-  notebook made it.
+  notebook made it. **Where rows broke a rule**, run history has how many and never which. The page
+  says so, and how to see them: **Check again to see them** checks the table once more and shows them
+  there; a pipeline's run leads to a dry run on its pipeline's page; a write is made again where it was
+  made, as only that has its rows.
 - **Re-run** (`Alt`+`R`) is `toft runs rerun`: the same call, as a new run, which the notice opens.
   It starts at once when run history kept all of it, and otherwise shows the operation's form with
   what was kept filled in and what was dropped to give again: a secret, bind values. What deletes or
   replaces something asks first, each time. When the answer to it is lost, pressing it again asks for
   the same call, and starts no second one. **Re-run last failed** does it for the newest run of the
   level that failed. An operation the console never runs says so, with the command to type.
+- **Change and run again**, beside it, always opens that form, with what the run was given filled in,
+  and starts nothing before you run it: change a date and run it. What run history did not keep is
+  empty there, and says why. The last runs on an operation's page, on Tools, have it too. No form
+  shows the rows of a cursor, so neither button can be pressed for the run of a text on the Scratch
+  page. It says to put the text in the box there again, where production is asked about. That of a
+  saved query, or of a lake's table, names the page to run it on.
 - **Copy as command** (`Alt`+`G`) puts the `toft` command that makes the run's call on the clipboard,
   for bash and PowerShell alike. What history dropped stands there as `<password>`: type it in its
   place. Copied from a console that `run.sh` or `run.bat` started, it works in that folder only.
@@ -602,7 +619,7 @@ address for good, stop the console and delete `console.json`.
   of its own. A contract that is refused says why in its form, and nothing changes.
 - **Jobs of a table.** **Summarize columns** (`Alt`+`S`) finds the nulls, the distinct values (about),
   the smallest and the largest of each column, and **Check now** (`Alt`+`K`) tests the rows by the
-  contract and shows some that break it. Each reads the whole table in a job, whose log shows while it
+  contract and shows some that break it, with a link to them above the rules. Each reads the whole table in a job, whose log shows while it
   runs; it goes on when you leave the page, and `Alt`+`C` cancels it. A tenant has no job of
   personal's table: open it in Personal for that. **What they find is in the console's memory
   only**: it is there when you come back to the table, and gone when you reload the page, when 50
@@ -629,9 +646,10 @@ address for good, stop the console and delete `console.json`.
   that you picked. When another is saved while the form is open, it still runs the one it says, and
   offers the new one (`Alt`+`N`). The page follows the run, and **Open the run** (`Alt`+`O`) shows it on
   Runs and jobs, where you can cancel it.
-  A dry run shows the first rows of each step and the rows that broke a rule. **Those rows are in this
+  A dry run shows the first rows of each step and the rows that broke a rule; **The rows that break it
+  are below**, beside why it failed, goes to the step that has them. **Those rows are in this
   page only**: they are gone when you reload or close it, and run history has none. Nor has it a value
-  that you gave a variable. **Dry run to see them**, beside a run that a rule stopped, reads
+  that you gave a variable. **Dry run to see them**, beside a run whose rows broke a rule, reads
   as many rows as that run did: a dry run reads the first 1,000 unless `rows` says more.
 - **Notebooks** (screen 25) is the level's JupyterLab, in the page. Opening it starts one when none
   runs (`notebook.start`, a run), and shows the one that runs otherwise. Its files are the level's
@@ -1133,6 +1151,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/runs/counts` | `runs.counts` |
 | `GET …/runs/RUN_ID` | `runs.show`, `artifacts.named`; whether it can be undone (`undo`), by what `…/changes` asks |
 | `GET …/runs/RUN_ID/log` | `runs.log`, its end; `after=` or `before=` a byte |
+| `POST …/runs/RUN_ID/log/find` | `runs.log_find` of the words in `text`; `after` or `before` a byte. A POST, so that they are in no address; it records no run |
 | `POST …/runs/RUN_ID/cancel` | `runs.cancel` |
 | `GET …/sessions` | `sessions.list` |
 | `POST …/sessions/TOKEN/finish` | `sessions.finish` |
@@ -1160,7 +1179,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/commands/OPERATION/names` | what the command line completes a field with |
 | `POST …/commands/OPERATION/command` | `runs.kept`: the call a form holds as a command, or its `problems`. No run |
 | `POST …/commands/OPERATION/start` | the operation, once its params are valid and, where it asks, confirmed. `draft`: which draft it saves (`of`, `base`, `writer`, `number`, `texts`, `was`), which is dropped once the call ended well; the routes that save one text (a task's `update`, an artifact's `describe`, a table's `note`) take it too |
-| `GET …/started/ID` | how a started call goes, how much it has copied (`progress`), whether it waits for a program (`can_cancel`), what a job says it did so far (`report`), and its answer |
+| `GET …/started/ID` | how a started call goes, how much it has copied (`progress`), whether it waits for a program (`can_cancel`), what a job says it did so far (`report`), and its answer; `broken`: the rules that rows broke, with some of those rows |
 | `POST …/started/ID/left` | nobody will ask for that answer: the browser's page goes while the call runs |
 | `GET …/tasks` | `work.list`: what is to do, and what was closed in the last 7 days (`closed=all`: ever), up to 2,000; `work.counts` of the level, and of personal |
 | `GET …/tasks/counts` | `work.counts`, for Global |

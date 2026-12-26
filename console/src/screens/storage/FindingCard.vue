@@ -4,6 +4,7 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import { notActive, pageIn, withQuery } from '../../levels'
 import { visible } from '../../text'
 import { BROKEN } from '../artifacts/ready'
@@ -37,8 +38,8 @@ function where(fix: Fix): string {
       <span class="muted mono">{{ doctor }}</span>
       <span v-if="state" class="pill is-running">{{ state }}</span>
     </div>
-    <p class="described">{{ visible(finding.message) }}</p>
-    <div v-if="finding.hint" class="fix described"><b>How to fix:</b> {{ visible(finding.hint) }}</div>
+    <p class="described"><SaidWords :text="finding.message" /></p>
+    <div v-if="finding.hint" class="fix described"><b>How to fix:</b> <SaidWords :text="finding.hint" /></div>
     <template v-for="fix in fixes" :key="fix.command">
       <CommandLine :command="fix.command">
         <KeyButton v-if="!fix.only_answers" alike small :unavailable="cannot(fix)" @press="emit('run', fix)">Run…<span class="hidden"> {{ visible(fix.command) }}</span></KeyButton>

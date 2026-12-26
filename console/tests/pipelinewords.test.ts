@@ -94,6 +94,8 @@ it('the card says how a run went, what it wrote, and what is lost', () => {
   const broke = run({ status: 'failed', steps: [went('orders'), went('sane', { error: { code: 'CHECK_FAILED' }, findings: [rule('error')] })], writes: wrote })
   expect(head(broke)).toBe('failed|Step sane failed.|Started 4 Mar 2025, took 1 min 20 s.|Already written, and kept:|true')
   expect(head(broke, { rows: true })).toMatch(/false$/) // the page has them
+  const warned = (violations: number | null) => run({ steps: [went('orders'), went('sane', { findings: [{ ...rule('warn'), violations }] })] })
+  expect([head(warned(2)), head(warned(null)), head(warned(2), { rows: true })].map((one) => one.split('|').at(-1))).toEqual(['true', 'false', 'false']) // one that could not run has none
   expect(head(run({ status: 'failed', dry_run: true, steps: null }), { failed: 'sane', errors: [{ code: 'CHECK_FAILED', message: '' }] })).toBe('failed|Step sane failed.|Dry run of 4 Mar 2025, took 1 min 20 s. Nothing was written.||true')
 })
 it('the card says where a run stopped, and that nothing was written, only when that is known', () => {

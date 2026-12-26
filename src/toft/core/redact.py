@@ -40,6 +40,7 @@ keeps `reach` characters before it to see the next piece in context."""
 from __future__ import annotations
 
 import functools
+import itertools
 import json
 import re
 from bisect import bisect_left, bisect_right
@@ -563,19 +564,25 @@ class Scrubber:
     def scrub_after(self, text: str, drop: int) -> str:
         """`text` without its first `drop` characters (and the rest of a replacement they
         fall in), with every secret replaced: the end of a text whose front was cut off."""
-        at = drop
-        regions = self._regions(text)
-        for start, end, _ in regions:
-            if start >= at:
-                break
-            at = max(at, end)
-        out, pos = [], at
-        for start, end, replacement in regions:
-            if start >= at:
-                out += [text[pos:start], replacement]
-                pos = end
-        out.append(text[pos:])
-        return "".join(out)
+        return self.scrub_parts(text, (drop, len(text)))[0]
+
+    def scrub_parts(self, text: str, cuts: Sequence[int]) -> list[str]:
+        """`text` from each of `cuts`, which are in order, to the next one, with every secret
+        replaced: a replacement is whole in the part that it begins in, and no part has the rest
+        of one that began before it."""
+        regions, i, pos = self._regions(text), 0, 0  # pos: up to where the text is told
+        while i < len(regions) and regions[i][0] < cuts[0]:
+            pos, i = max(pos, regions[i][1]), i + 1
+        parts = []
+        for start, stop in itertools.pairwise(cuts):
+            out, pos = [], max(pos, start)
+            while i < len(regions) and regions[i][0] < stop:
+                begins, ends, replacement = regions[i]
+                out += [text[pos:begins], replacement]
+                pos, i = ends, i + 1
+            parts.append("".join((*out, text[pos:stop])))
+            pos = max(pos, stop)
+        return parts
 
     def holds(self, text: str) -> bool:
         """Whether one of the values is in `text`, whatever else in it looks like a secret."""

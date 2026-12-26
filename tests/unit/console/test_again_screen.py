@@ -9,14 +9,17 @@ import shlex
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
+from types import SimpleNamespace
 from typing import Any
+from urllib.parse import quote
 
 import pytest
 
 from toft import modules
 from toft.console import run_script
+from toft.console.screens.again import not_here
 from toft.core.tenant import toft_home
-from toft.session import Session, TenantCommands
+from toft.session import Session, TenantCommands, operations
 from toft.testing import make_tenants, run_cli
 
 from ..runs.shop import SEEN, SHOP
@@ -104,6 +107,24 @@ def test_the_form_asks_for_what_was_dropped_and_says_why(browser, s):
     assert set(json.loads(text)["values"]) == {"name", "note"}
 
 
+def test_a_text_that_was_taken_out_whole_is_asked_for_and_never_sent(browser, s):
+    """As history keeps the path of a file whose name holds a value of the call."""
+    run = ordered(s, token="blue-pens", note="blue-pens")
+    assert got(browser, f"runs/{run}")["params"]["note"] == "<redacted>"
+    for text in ("<redacted>", "redacted pens"):  # the mark can be found, and is found as it shows
+        assert [each["run_id"] for each in got(browser, f"runs?find={quote(text)}")["runs"]] == [
+            run
+        ]
+    assert got(browser, "runs?find=blue")["runs"] == []
+    form = got(browser, f"runs/{run}/rerun")
+    assert {each["field"] for each in form["again"]} == {"token", "note"}
+    assert form["values"] == {"name": "pens"}
+    SEEN.clear()
+    begun = begin(browser, f"runs/{run}/rerun", token="blue-pens")
+    assert begun["started"] is None and SEEN == []
+    assert [each["field"] for each in begun["problems"]] == ["note"]
+
+
 def test_a_block_that_held_a_secret_is_typed_hidden(browser, s):
     run = ordered(s, login={"user": "me", "password": MARK})
     form = got(browser, f"runs/{run}/rerun")
@@ -166,6 +187,28 @@ def test_nothing_starts_until_each_dropped_param_is_given_again(browser, s):
     assert MARK.encode() not in kept_under(toft_home())
 
 
+@pytest.mark.parametrize(
+    "given",
+    [
+        {"name": "<redacted>"},
+        {"note": "to <redacted>, soon"},
+        {"token": "<redacted>"},
+        {"tags": ["blue", "<redacted>"]},
+        {"binds": ["id=<redacted>"]},
+        {"login": '{"user": "me", "password": "<redacted>"}'},
+    ],
+)
+def test_no_run_is_made_again_with_the_mark_of_what_was_taken_out_as_its_value(browser, s, given):
+    """Whatever kind of field it is typed in, and also where history kept a value."""
+    run = ordered(s, **DROPPED, note="blue")
+    whole = {"token": MARK, "binds": [f"id={MARK}"], "tags": [MARK]}
+    SEEN.clear()
+    begun = begin(browser, f"runs/{run}/rerun", **{**whole, **given})
+    assert begun["started"] is None and SEEN == []
+    (problem,) = begun["problems"]
+    assert problem["field"] in given and "mark" in problem["message"]
+
+
 def test_a_field_that_was_changed_is_the_new_runs_and_a_cleared_one_has_its_default(browser, s):
     run = ordered(s, count=3, note="blue", sizes=[1])
     begun = begin(browser, f"runs/{run}/rerun", count="5", note=None)
@@ -217,6 +260,26 @@ def test_the_console_makes_no_call_again_that_it_would_not_make(browser, s, oper
         error = refused(reply)
         assert error["code"] in ("OPERATION_NOT_OFFERED", "RERUN_REFUSED")
     assert len(runs(browser)) == 1
+
+
+@pytest.mark.parametrize(
+    ("operation", "params", "page"),
+    [
+        ("db.fetch_many", {"profile": "erp", "sql": "SELECT 1"}, "the Scratch page"),
+        ("dataset.fetch_many", {"sql": "SELECT 1"}, "the Scratch page"),
+        ("dataset.fetch_many", {"table": "sales.orders"}, "its table's page, on Lakes"),
+        ("dataset.fetch_many", {"table": "sales.orders", "sql": None}, "its table's page"),
+        ("query.fetch_many", {"name": "orders", "profile": "erp"}, "its query's page"),
+        ("mail.fetch_many", {}, None),
+        ("db.fetch_many", None, "the Scratch page"),  # history kept none of them
+    ],
+)
+def test_a_run_whose_rows_only_another_page_shows_says_which(operation, params, page):
+    """No form makes a cursor again: there is nothing on this page to change its text in."""
+    run = {"operation": operation, "run_id": "R", "params": params}
+    said = not_here(SimpleNamespace(operations=operations), run)
+    assert said is not None and "terminal" not in said
+    assert (page in said) if page else said.endswith("which no form shows.")
 
 
 def test_a_runs_page_knows_that_the_console_never_makes_its_call_again(

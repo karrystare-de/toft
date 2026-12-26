@@ -6,10 +6,11 @@ import { computed, ref, useTemplateRef, watch } from 'vue'
 import type { Issue } from '../../api'
 import ConfirmBox from '../../components/ConfirmBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import StagePill from '../../components/StagePill.vue'
 import type { Change } from '../../changes'
 import { followLost } from '../../focus'
-import { inWords, visible } from '../../text'
+import { inWords } from '../../text'
 import { isAhead } from '../designs/shapes'
 import type { Artifact } from './shapes'
 
@@ -54,7 +55,7 @@ followLost(other, () => list.value) // the button goes once it is moved
     <StagePill v-if="artifact.stage" :stage="artifact.stage" />
     <KeyButton v-if="other" act="setPicked" small look="main" :unavailable="making" @press="move">Move to {{ inWords(picked) }}</KeyButton>
     <ConfirmBox v-if="asking" title="Something of it is still open." keep="Cancel" does="Move anyway" @keep="asking = null" @act="go(asking, unfinished)">
-      <ul><li v-for="one in unfinished" :key="one.code">{{ visible(one.message) }}</li></ul>
+      <ul><li v-for="one in unfinished" :key="one.code"><SaidWords :text="one.message" /></li></ul>
     </ConfirmBox>
   </div>
 </template>

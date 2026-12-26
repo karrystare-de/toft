@@ -2,7 +2,8 @@
 // One run: what it was given, what came of it, what it touched, and its log.
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { failureOf, get, inLevel } from '../../api'
+import { failureOf, get, inLevel, type Issue } from '../../api'
+import { besidesReport, hadRows } from '../../brokenrows'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import StatusPill from '../../components/StatusPill.vue'
@@ -18,11 +19,14 @@ import { useTitle } from '../../title'
 import { undoRun } from '../../undoing'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
-import { copyCommand, nameFor, saidSaved, shortId, useRerun } from './again'
+import { useAnswer } from '../search/answer'
+import CallResult from '../search/CallResult.vue'
+import { cannotRerun, copyCommand, nameFor, saidSaved, shortId, useRerun } from './again'
 import { cancelRun } from './cancel'
 import CancelBox from './CancelBox.vue'
 import { ranIn } from './filters'
 import RerunRun from './RerunRun.vue'
+import RowsAgain from './RowsAgain.vue'
 import RunLog from './RunLog.vue'
 import SavePreset from './SavePreset.vue'
 import StartedFrom from './StartedFrom.vue'
@@ -45,6 +49,11 @@ useClaims(() => [runKey(props.runId)]) // the page says how it ended
 const running = computed(() => run.value?.status === 'running')
 const report = computed(() => run.value?.result?.report ?? {})
 const errors = computed(() => run.value?.result?.errors ?? [])
+const warnings = computed(() => run.value?.result?.warnings ?? [])
+const lostRows = computed(() => [...errors.value, ...warnings.value].some(hadRows))
+/** The page says how to see the rows, but of a write: the report of the code that made it has them. */
+const said = (issue: Issue): Issue => (run.value?.operation === 'dataset.write' ? issue : besidesReport(issue))
+const { call: checking, now: checked, lost: notChecked, begin: checks } = useAnswer(() => props.level)
 const summary = computed(() => {
   const of = run.value
   if (!of) return []
@@ -71,15 +80,14 @@ async function cancel(): Promise<void> {
 
 let gone = false // the reader went on: a notice's button takes them back first
 onBeforeUnmount(() => { gone = true })
-const { of, busy, start: rerun, done: rerunDone } = useRerun()
+const { of, changes, busy, start: rerun, done: rerunDone } = useRerun()
 const archived = computed(() => notActive(props.level))
 /** Why nothing makes the call again, from a preset or a command either: history has a tenant command
  * only to say that it was made. */
 const never = computed(() => (run.value?.module === 'tenant' ? run.value.no_rerun ?? null : null))
-const cannotRerun = computed(() => {
-  if (running.value) return 'It is still running: wait for it to end, or cancel it'
-  if (run.value?.no_rerun) return run.value.no_rerun
-  return run.value?.parent_run_id ? 'It was a part of another run: re-run that one' : busy.value
+const cannot = computed(() => {
+  const { status = '', no_rerun, parent_run_id: parent = null } = run.value ?? {}
+  return (running.value ? null : no_rerun) ?? cannotRerun({ status, parent }) ?? busy.value
 })
 
 const undoing = ref(false)
@@ -127,11 +135,12 @@ async function copy(): Promise<void> {
         </div>
         <KeyButton v-if="running && run.can_cancel" act="stop" look="danger" @press="asking = true">{{ cancelling }}</KeyButton>
         <KeyButton v-if="run.undo" alike :unavailable="archived ?? (undoing ? 'It is being taken back' : null)" @press="undo(run)">Undo</KeyButton>
-        <KeyButton act="run" look="main" :unavailable="cannotRerun" @press="rerun(runId)">Re-run</KeyButton>
+        <KeyButton act="run" look="main" :unavailable="cannot" @press="rerun(runId)">Re-run</KeyButton>
+        <KeyButton alike :unavailable="cannot" @press="rerun(runId, true)">Change and run again</KeyButton>
         <KeyButton act="savePreset" :unavailable="never ?? archived" @press="saving = true">Save as preset</KeyButton>
         <KeyButton act="copyCall" :unavailable="never ?? (copying ? 'It is being copied' : null)" @press="copy">Copy as command</KeyButton>
       </div>
-      <RerunRun v-if="of" :level="level" :run-id="of" @done="rerunDone" />
+      <RerunRun v-if="of" :level="level" :run-id="of" :changed="changes" @done="rerunDone" />
       <SavePreset
         v-if="saving" :level="level" title="Save as preset" :called="nameFor(run.operation, run.about)" :operation="run.operation" :params="run.params ?? {}" :asks="run.asks_for" :from="{ run_id: run.run_id }"
         @saved="saved" @cancel="saving = false"
@@ -173,14 +182,16 @@ async function copy(): Promise<void> {
             <p class="small">So far:</p>
             <ValueTable :values="run.progress" />
           </template>
-          <ErrorBox v-for="(issue, at) in errors" :key="at" :issue="issue" />
+          <ErrorBox v-for="(issue, at) in errors" :key="at" :issue="said(issue)" />
           <ValueTable v-if="Object.keys(report).length" :values="report" />
           <span v-else-if="!running && !errors.length" class="muted">
             {{ run.result ? 'It reported nothing.' : 'It ended without a result.' }}
           </span>
-          <WarningList :warnings="run.result?.warnings ?? []" />
+          <WarningList :warnings="warnings.map(said)" />
+          <RowsAgain v-if="lostRows" :level="level" :run="run" @started="checks" />
         </section>
       </div>
+      <CallResult v-if="checking" :level="level" :operation="run.operation" :started="checked" :lost="notChecked" title="Checked again" />
       <div class="cards">
         <section class="card double" aria-label="Child runs">
           <h2>Child runs</h2>

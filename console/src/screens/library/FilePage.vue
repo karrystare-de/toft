@@ -8,6 +8,7 @@ import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import { copyText } from '../../copy'
 import { followLost } from '../../focus'
@@ -150,7 +151,7 @@ const newer = computed(() => artifact.value?.superseded_by ?? null)
       <span v-else class="mono">{{ visible(id) }}</span>
     </div>
     <EmptyState v-if="gone" title="This file is not in the library any more">
-      <span>It was deleted for good, or it is of another level. {{ visible(gone.hint ?? '') }}</span>
+      <span>It was deleted for good, or it is of another level. <SaidWords :text="gone.hint ?? ''" /></span>
       <RouterLink class="button" :to="pageIn(level, 'library')">See the library of {{ name }}</RouterLink>
     </EmptyState>
     <ErrorBox v-else-if="failure" :issue="failure" />
