@@ -441,7 +441,11 @@ def every_one(
     days = tuple(as_it_was(day, row, kind, to) for day in days)
     after = Moved(replace(row.time, length=to.length), rule_of_row(row), days)
     if to != base:
-        after = moved(row, days, found.key, to)
+        typed = None if p.day is None else parse_day(p.day, "day", today)
+        by = next(name for name in ("day", "clock", "at", "all_day") if name == "all_day"
+                  or getattr(p, name) is not None)  # fmt: skip
+        with about(by):
+            after = moved(row, days, found.key, to, typed, renewed=p.repeat is not None)
     first, rule = after.first, after.rule
     if p.repeat is not None:
         with about("repeat"):

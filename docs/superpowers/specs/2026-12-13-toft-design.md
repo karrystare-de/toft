@@ -9754,11 +9754,16 @@ starts that time again *(owner, ticket 56)*.
   - **One changed day is a row of its own,** by its date in the series: the time, title, kind and text
     that differ, each empty while it is as the series has it, or that the day is gone. It always shows,
     also when the rule falls on that date no more or has ended before it: an entry that somebody put
-    somewhere is never lost by a change elsewhere. A new day for every one moves all of them, and the
-    rule and its end, as many days as the one it was given to. A day with a time of its own stays where
-    it is. It keeps its kind too, and one with a kind of its own keeps its time, where the series
-    becomes a deadline, which has no length, or is one no more, and where whole days get a time. The
-    answer names each day that stays so (`stays`).
+    somewhere is never lost by a change elsewhere. A day with a time of its own stays where it is. It
+    keeps its kind too, and one with a kind of its own keeps its time, where the series becomes a
+    deadline, which has no length, or is one no more, and where whole days get a time. The answer names
+    each day that stays so (`stays`).
+  - **A new day for every one takes all of them as far,** and the rule and its end with them: Thursdays
+    put on a Friday are Fridays. In a month the typed day is the one of each month from then on: the
+    31st put on the 28th is each 28th. Where nobody typed a day and another clock makes the move, or the
+    first day is none of the rule's, each goes exactly as many days: two at night on the 1st here is the
+    evening of each month's last day in New York, and not of its 31st. When no rule of toft's has those
+    days the change is refused, as some would be lost; with a new rule beside it, it is made.
   - **Which one is always said** *(owner, ticket 56)*: `--on DAY` or `--every`. A call that says neither
     of a series is refused (`ENTRY_REPEATS`). `on` is a day as it is shown here, or that day's exact
     name, its date and time in the series (`2026-12-24T14:30`), for a day that two of it are on; of
@@ -9817,7 +9822,8 @@ starts that time again *(owner, ticket 56)*.
     reason, and the dry run says the same of each as the import does. What had to be read one way or
     another is in the event's notes.
   - **An event is known by its `UID`,** and stays as it is here *(owner, ticket 56)*, also when it was
-    changed or removed here. The answer says what the file has otherwise, and which events it calls off.
+    changed or removed here. The answer says what the file has otherwise (a time, a day, a title, a
+    text, another address to join it at), and which events it calls off.
   - **A rule is taken only when one of toft's has the same days,** whatever it was written as. Every
     second week, or the second Tuesday, is left out with that reason, never kept as nearly right. A
     changed or cancelled day of a series is that day's own. A last day given as a time by UTC is read by

@@ -3,7 +3,12 @@
 When one day of a series goes to another day, all go with it, as far: a meeting on Thursdays whose
 24 December is put on Friday is on Fridays from its first one to its last. So its rule changes with
 it, and its last day, and the dates by which its changed days are known. A day that was given a time
-of its own keeps that time."""
+of its own keeps that time.
+
+A month's days are not a week's. A new day that is typed is the day of the month from then on: the
+31st put on the 28th is each 28th. Any other move takes all of them as many days on, as one that
+only another clock makes does: two at night on the 1st here is the evening of a last day in New
+York. Where no rule has those days the move is refused, as some would be lost."""
 
 from __future__ import annotations
 
@@ -11,10 +16,14 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
-from toft.core.repeats import Repeat
+from toft.core.repeats import LAST, Repeat
 from toft_schedule.catalog import DayRow, EntryRow
-from toft_schedule.occurring import rule_of
+from toft_schedule.occurring import AHEAD, rule_of
+from toft_schedule.params import invalid
 from toft_schedule.times import Time
+
+A_DAY = timedelta(days=1)
+EVERY_MONTH = 28  # the last day of the month that each one has
 
 type Moves = Callable[[date], date]
 
@@ -29,8 +38,12 @@ class Moved:
     goes: Moves | None = None  # the date each day has now, by the one it had; None: the same
 
 
-def moved(row: EntryRow, days: Iterable[DayRow], key: date, to: Time) -> Moved:
-    """The series `row` and its changed `days` when its day `key` is at `to`."""
+def moved(
+    row: EntryRow, days: Iterable[DayRow], key: date, to: Time, typed: date | None, renewed: bool
+) -> Moved:
+    """The series `row` and its changed `days` when its day `key` is at `to`. `typed`: the day that
+    was asked for, by the clock it was typed by. `renewed`: it gets another rule, so nothing is
+    refused for the one it has."""
     rule = None if row.repeat is None else rule_of(row.repeat)
     time = row.time
     if to.day == key:
@@ -38,7 +51,15 @@ def moved(row: EntryRow, days: Iterable[DayRow], key: date, to: Time) -> Moved:
     if rule is None:
         goes: Moves = _by_days(to.day - key)
         return Moved(_first(to, key, goes(time.day)), None, _keyed(days, goes), goes)
-    new, goes = _rule(rule, key, to.day)
+    found = _rule(rule, key, to.day, typed)
+    if found is None and not renewed:
+        raise invalid(
+            "not all of them can go as far as that one: no repeat rule of toft's has the days they "
+            "would be on",
+            "Change that day alone, with --on DAY and without --every. Or say a new rule with it: "
+            "--repeat monthly.",
+        )
+    new, goes = found or (rule, _by_days(to.day - key))
     until = None if rule.until is None or row.last is None else goes(date.fromisoformat(row.last))
     new = replace(new, until=until)
     return Moved(_first(to, key, goes(time.day)), new, _keyed(days, goes), goes)
@@ -53,16 +74,20 @@ def _by_days(by: timedelta) -> Moves:
     return lambda day: day + by
 
 
-def _rule(rule: Repeat, key: date, to: date) -> tuple[Repeat, Moves]:
-    """`rule` when its day `key` is on `to`, and where each other day of it goes."""
+def _rule(rule: Repeat, key: date, to: date, typed: date | None) -> tuple[Repeat, Moves] | None:
+    """`rule` when its day `key` is on `to`, and where each other day of it goes; None when no rule
+    says that."""
     by = _by_days(to - key)
     if rule.frequency == "DAILY":
         return rule, by
     if rule.frequency == "WEEKLY":
         weekdays = sorted({(day + (to - key).days) % 7 for day in rule.weekdays})
         return replace(rule, weekdays=tuple(weekdays)), by
-    if not _fits(rule, key):  # its first day, which the rule never fell on: that one alone goes
-        return rule, lambda day: to if day == key else day
+    if typed is None or not _fits(rule, key):  # or its first day, which the rule never fell on
+        far = _as_far(rule, key, to)
+        return None if far is None else (far, by)
+    if typed != to and max(typed.day, to.day) > EVERY_MONTH:
+        return None  # by the entry's own clock it is on another day of the month
     months = (to.year - key.year) * 12 + to.month - key.month
     new = replace(rule, month_day=-1 if rule.month_day == -1 and _is_last(to) else to.day)
     if rule.frequency == "YEARLY":
@@ -77,6 +102,19 @@ def _rule(rule: Repeat, key: date, to: date) -> tuple[Repeat, Moves]:
         return found[0] if found and _fits(rule, day) else by(day)
 
     return new, goes
+
+
+def _as_far(rule: Repeat, key: date, to: date) -> Repeat | None:
+    """The rule by which each day from `key` on is as many days later, or earlier, as `to` is;
+    None when there is none."""
+    endless = replace(rule, until=None, count=None)
+    days = endless.between(key - A_DAY, key, key + timedelta(days=AHEAD))
+    wanted = [day + (to - key) for day in days]
+    for on in (wanted[0].day, LAST) if wanted else ():
+        new = replace(endless, month_day=on, month=rule.month and wanted[0].month)
+        if new.between(to - A_DAY, to, to + timedelta(days=AHEAD)) == wanted:
+            return replace(new, until=rule.until, count=rule.count)
+    return None
 
 
 def _fits(rule: Repeat, day: date) -> bool:

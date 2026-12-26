@@ -7,6 +7,7 @@ import pytest
 from .conftest import listed, new, ok, refused, remove, rows, seen, show, undo, update
 
 NEXT = "2026-12-28..2027-01-10"
+NEW_YORK, KOLKATA = "America/New_York", "Asia/Kolkata"
 
 
 def days(s, when: str = "month") -> list[str]:
@@ -309,6 +310,112 @@ def test_a_series_goes_by_its_own_clock_when_its_time_is_changed_here(s):
     changed = update(s, id_, on="2027-03-15", every=True, clock="here")
     assert (changed["at"], changed["clock"]) == ("16:00", None)
     assert days(s, "2027-03-14..2027-04-04") == ["03-15 16:00", "03-22 16:00", "03-29 16:00"]
+
+
+YEAR = ("2027-01-01..2027-12-31", "2028-01-01..2028-12-31")
+
+
+def every_day(s) -> list[str]:
+    return [one["day"] for when in YEAR for one in listed(s, when)]
+
+
+@pytest.mark.parametrize(
+    ("rule", "first", "at", "there", "then"),
+    [
+        ("FREQ=MONTHLY;BYMONTHDAY=10", "2027-01-10", "02:00", NEW_YORK, "every month on the 9th"),
+        # its first day is none of its rule's, and all go to the evening before
+        ("FREQ=MONTHLY;BYMONTHDAY=10", "2027-01-05", "02:00", NEW_YORK, "every month on the 9th"),
+        # the night to the 1st is the evening of a month's last day, however long the month is
+        ("FREQ=MONTHLY;BYMONTHDAY=1", "2027-01-01", "02:00", NEW_YORK,
+         "every month on the last day"),
+        ("FREQ=MONTHLY;BYMONTHDAY=-1", "2027-01-31", "22:00", KOLKATA, "every month on the 1st"),
+        ("FREQ=YEARLY;BYMONTH=1;BYMONTHDAY=1", "2027-01-01", "02:00", NEW_YORK,
+         "every year on 31 Dec"),
+        ("FREQ=WEEKLY;BYDAY=MO,FR", "2027-01-05", "02:00", NEW_YORK, "every Thu, Sun"),
+    ],
+)  # fmt: skip
+def test_a_new_clock_puts_no_day_of_a_series_on_another(s, rule, first, at, there, then):
+    id_ = new(s, "Call", first, at=at, repeat=rule)
+    before = every_day(s)
+    changed = update(s, id_, every=True, clock=there)
+    assert (every_day(s), changed["repeats"]) == (before, then)
+    undo(s, changed)
+    assert every_day(s) == before
+
+
+@pytest.mark.parametrize(
+    ("rule", "first", "at", "there"),
+    [
+        ("FREQ=MONTHLY;BYMONTHDAY=-1", "2027-01-31", "02:00", NEW_YORK),
+        ("FREQ=MONTHLY;BYMONTHDAY=31", "2027-01-31", "02:00", NEW_YORK),
+        ("FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=28", "2027-02-28", "22:00", KOLKATA),
+    ],
+)
+def test_a_new_clock_by_which_no_rule_has_its_days_is_refused(s, rule, first, at, there):
+    """The 30th is not the day before each month's last one: February and others were lost."""
+    id_ = new(s, "Call", first, at=at, repeat=rule)
+    before = every_day(s)
+    error = refused(s.dispatch("schedule.update", entry=id_, every=True, clock=there),
+                    "INVALID_PARAMS")  # fmt: skip
+    assert (error.param, every_day(s)) == ("clock", before)
+    assert "--repeat" in error.hint
+
+
+def test_a_time_that_is_the_day_before_by_the_entry_s_own_clock(s):
+    id_ = new(s, "There", "2027-01-31", at="09:00", clock=NEW_YORK,
+              repeat="FREQ=MONTHLY;BYMONTHDAY=-1")  # fmt: skip
+    before = every_day(s)
+    error = refused(s.dispatch("schedule.update", entry=id_, every=True, at="03:00"),
+                    "INVALID_PARAMS")  # fmt: skip
+    assert (error.param, every_day(s)) == ("at", before)
+
+
+@pytest.mark.parametrize(
+    ("rule", "first", "to", "then"),
+    [
+        ("FREQ=MONTHLY;BYMONTHDAY=10", "2027-01-05", "2027-01-12", "01-12 01-17 02-17 03-17"),
+        ("FREQ=MONTHLY;BYMONTHDAY=10;COUNT=3", "2027-01-05", "2027-01-12", "01-12 01-17 02-17"),
+        ("FREQ=MONTHLY;BYMONTHDAY=10;UNTIL=20270210", "2027-01-05", "2027-01-12",
+         "01-12 01-17 02-17"),
+        ("FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=10", "2027-03-05", "2027-03-12", "03-12 03-17 03-17"),
+        ("FREQ=MONTHLY;BYMONTHDAY=20", "2027-01-05", "2027-01-02", "01-02 01-17 02-17 03-17"),
+    ],
+)  # fmt: skip
+def test_a_first_day_outside_the_rule_takes_the_others_along(s, rule, first, to, then):
+    """It went alone, and past the others: those between were lost, or came anew."""
+    id_ = new(s, "It", first, repeat=rule)
+    update(s, id_, on=first, every=True, day=to)
+    found = [day[5:] for day in every_day(s)]
+    assert found[: len(then.split())] == then.split()
+    if "MONTHLY" not in rule or ";COUNT" in rule or ";UNTIL" in rule:
+        assert len(found) == len(then.split())
+
+
+def test_the_others_can_t_all_go_as_far(s):
+    id_ = new(s, "It", "2027-01-05", repeat="FREQ=MONTHLY;BYMONTHDAY=25")
+    before = every_day(s)
+    asks = {"entry": id_, "on": "2027-01-05", "day": "2027-01-12"}
+    error = refused(s.dispatch("schedule.update", every=True, **asks), "INVALID_PARAMS")
+    assert (error.param, every_day(s)) == ("day", before)
+    assert "without --every" in error.hint
+    changed = update(s, id_, on="2027-01-05", day="2027-01-12")
+    assert every_day(s)[:3] == ["2027-01-12", "2027-01-25", "2027-02-25"]
+    undo(s, changed)
+    update(s, id_, on="2027-01-05", every=True, day="2027-01-12", repeat="monthly")
+    assert every_day(s)[:3] == ["2027-01-12", "2027-02-12", "2027-03-12"]
+
+
+def test_a_day_that_is_another_one_by_the_entry_s_own_clock(s):
+    # eight in the evening of the 9th in New York is two at night of the 10th here
+    id_ = new(s, "Late call", "2027-01-09", at="20:00", repeat="monthly", clock=NEW_YORK)
+    assert every_day(s)[:2] == ["2027-01-10", "2027-02-10"]
+    update(s, id_, on="2027-01-10", every=True, day="2027-01-12")
+    assert every_day(s)[:3] == ["2027-01-12", "2027-02-12", "2027-03-12"]
+    # the 1st here is a last day there, which is no 31st
+    before = every_day(s)
+    error = refused(s.dispatch("schedule.update", entry=id_, on="2027-01-12", every=True,
+                               day="2027-02-01"), "INVALID_PARAMS")  # fmt: skip
+    assert (error.param, every_day(s)) == ("day", before)
 
 
 def test_a_new_clock_reads_the_time_that_comes_with_it(s):
