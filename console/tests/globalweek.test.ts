@@ -163,6 +163,17 @@ describe('the global week', () => {
     expect(page.all('.every-day')).toHaveLength(7)
   })
 
+  it('leads the focus to the list and back to its day', async () => {
+    const page = await show()
+    const pressed = async (button: HTMLElement) => { button.focus(); await page.click(button); await later(100) }
+    await pressed(page.the('.every-head button', 'Fri 25'))
+    expect([document.activeElement?.tagName, said(document.activeElement)]).toEqual(['BUTTON', expect.stringMatching(/^Show the week/)])
+    await page.press('Alt+F')
+    await later(100)
+    await pressed(page.the('main button', 'Show the week'))
+    expect(document.activeElement?.closest('.every-head')?.getAttribute('data-day')).toBe('2026-12-26')
+  })
+
   it('says what is free of a day that is not over, and that its reader works on', async () => {
     const taken = await show('/global?day=2026-12-25')
     expect(taken.text).toContain('No half hour is free between 09:00 and 17:00.') // acme has the whole day

@@ -32,7 +32,7 @@ const headOf = (one: Entry) => (isMine(one) ? whatOf(one) : nameOf(one.level))
     <div class="every-wide">
       <div class="every-days every-heads">
         <span />
-        <div v-for="day in days" :key="day" class="every-head" :class="{ 'is-today': day === today, 'is-off': weekday(day) > 4 }">
+        <div v-for="day in days" :key="day" class="every-head" :data-day="day" :class="{ 'is-today': day === today, 'is-off': weekday(day) > 4 }">
           <KeyButton alike small look="head" :label="`${WEEKDAYS[weekday(day)]} ${Number(day.slice(8))}, as a list`" @press="emit('day', day)"><b>{{ WEEKDAYS[weekday(day)] }}</b> {{ Number(day.slice(8)) }}</KeyButton>
         </div>
       </div>

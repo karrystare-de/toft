@@ -14,6 +14,8 @@ By = Literal["week", "day", "month"]
 WEEKS, DAYS, MONTHS = 9, 15, 2  # how many there are of each, the one that goes on with them
 # how it was as a day ended: a week ends as its last day did. Of all others the days are added
 _AS_IT_ENDED = {Daily.OPEN, Daily.OVERDUE, Daily.LAKE_SIZE}
+# what may be on a day before the level was made, as the entries of an imported calendar
+_BEFORE_IT_TOO = {Daily.MEETING_SECONDS, Daily.BLOCK_SECONDS}
 
 
 def _weeks(today: date) -> list[date]:
@@ -58,12 +60,15 @@ def trends(
     for one in by:
         begins = _FIRST_DAYS[one](span.until)
         for begin, end in zip(begins, [*begins[1:], span.until + timedelta(days=1)], strict=True):
-            days = range(
-                max((begin - span.since).days, life.first),
-                min((end - span.since).days - 1, life.last) + 1,
-            )
+            first = (begin - span.since).days
+            last = min((end - span.since).days - 1, life.last)
+            days = range(max(first, life.first), last + 1)
             if days:
-                told = {name: _put_together(name, numbers, days) for name, numbers in daily.items()}
+                all_days = range(first, last + 1)
+                told = {
+                    name: _put_together(name, numbers, all_days if name in _BEFORE_IT_TOO else days)
+                    for name, numbers in daily.items()
+                }
                 lines.append({"level": level, "by": one, "begins": begin.isoformat(), **told})
     return lines
 

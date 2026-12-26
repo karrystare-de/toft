@@ -72,6 +72,15 @@ def test_only_the_days_the_level_was_there_count():
     assert by_begins("month", {"runs": days}, span, -1, -1) == {}  # archived before all of them
 
 
+def test_the_hours_of_the_month_a_level_was_made_in_are_told_from_its_first_day():
+    """Its schedule may know of days before the level, as an imported one does."""
+    span = Span(date(2026, 11, 1), SATURDAY)
+    daily = {name: [1] * len(span) for name in ("runs", "meeting_seconds", "block_seconds")}
+    lines = by_begins("month", daily, span, 28, 31)
+    assert lines["2026-11-01"] == {"runs": 2, "meeting_seconds": 30, "block_seconds": 30}
+    assert lines["2026-12-01"] == {"runs": 2, "meeting_seconds": 2, "block_seconds": 2}
+
+
 def test_a_month_begins_on_its_first_day_in_january_too():
     lines = by_begins("month", {"runs": [1] * 32}, Span(date(2026, 12, 1), date(2027, 1, 1)))
     assert lines == {"2026-12-01": {"runs": 31}, "2027-01-01": {"runs": 1}}

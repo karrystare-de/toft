@@ -2,11 +2,12 @@
 // One week over all levels, or a day of it as a list. The tenants' part is times and lengths; Personal's
 // is asked of Personal, as its own schedule has it. The server says every day and time. What could not
 // be read is said: an hour that looks free may not be.
-import { computed, shallowRef } from 'vue'
+import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
 import { get, inLevel } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import { monday, plus, shortDay, weekOf } from '../../days'
+import { focusFrom, focusIfLost } from '../../focus'
 import { usePoll } from '../../poll'
 import { minutesOf, several, shownIn, spanOf } from '../schedule/schedule'
 import type { Entry } from '../schedule/shapes'
@@ -44,6 +45,16 @@ const title = computed(() => {
 /** This week is at the page's own address. */
 const showWeek = (of: string) => emit('go', { day: '', week: monday(of) === monday(today.value) ? '' : monday(of) })
 const showDay = (of: string) => emit('go', { day: of, week: '' })
+const section = useTemplateRef('section')
+// a day's name leads to its list, where the way back is; and that leads to the day's name
+watch(() => props.day, async (now, before) => {
+  const had = document.activeElement
+  await nextTick()
+  if (!had || had.isConnected) return
+  const to = section.value?.querySelector<HTMLElement>(now ? '.every-back' : `[data-day="${before}"] button`)
+  focusFrom(to) // the new address gave it to the page
+  focusIfLost(to)
+})
 const step = (by: number) => (day.value ? showDay(plus(day.value, by)) : showWeek(plus(from.value, by * 7)))
 
 // -- what is on
@@ -83,10 +94,10 @@ const now = computed(() => minutesOf(theirs.value?.now.slice(11, 16) ?? '00:00')
 </script>
 
 <template>
-  <section class="group" aria-labelledby="every-schedule">
+  <section ref="section" class="group" aria-labelledby="every-schedule">
     <div class="row">
       <h2 id="every-schedule" class="grow">Global schedule <span class="muted small" role="status">{{ title }}</span></h2>
-      <KeyButton v-if="day" act="view" @press="showWeek(day)">Show the week</KeyButton>
+      <KeyButton v-if="day" act="view" class="every-back" @press="showWeek(day)">Show the week</KeyButton>
       <div class="row tight">
         <KeyButton act="previous" :label="day ? 'The day before' : 'The week before'" look="icon" @press="step(-1)"><ShapeIcon shape="back" /></KeyButton>
         <KeyButton act="today" :current="isNow" @press="day ? showDay(today) : showWeek(today)">{{ day ? 'Today' : 'This week' }}</KeyButton>
