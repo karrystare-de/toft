@@ -382,7 +382,11 @@ const said = computed(() => {
         :id="optionId(note)" class="palette-pick palette-last" :class="{ 'is-old': note.why }" role="option"
         :aria-selected="note === active" :aria-disabled="note.why ? 'true' : undefined" @click="openAt($event, note)"
       >
-        <span class="palette-label"><MarkedText :pieces="note.label" /><span v-if="note.why" class="palette-under">{{ note.why }}</span><span v-else-if="note.under" class="palette-under"><MarkedText :pieces="note.under" /></span></span>
+        <span class="grow">
+          <span class="palette-label"><MarkedText :pieces="note.label" /></span>
+          <span v-if="note.why" class="palette-under">{{ note.why }}</span>
+          <span v-else-if="note.under" class="palette-under"><MarkedText :pieces="note.under" /></span>
+        </span>
         <span class="palette-hint">{{ note.hint }}</span>
       </div>
     </div>

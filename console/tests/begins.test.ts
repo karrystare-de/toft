@@ -492,7 +492,8 @@ describe('the last line', () => {
     await look(page, 'a'.repeat(499))
     expect(lines(page).at(-1)).not.toContain('Its first 500 letters')
     await look(page, 'a'.repeat(500))
-    expect(lines(page).at(-1)).toContain('Its first 500 letters: this field takes no more')
+    const says = page.the('.palette-last .palette-under', 'Its first 500 letters: this field takes no more')
+    expect(says.closest('.palette-label')).toBeNull() // which is cut after two lines, as the text is long then
     expect((field() as HTMLInputElement).maxLength).toBe(500)
   })
   it('is Personal’s in Global, which the line and the box say', async () => {
