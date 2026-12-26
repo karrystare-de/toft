@@ -1,7 +1,7 @@
 // Pages in tabs, and two of them side by side ("Console QoL").
 import { afterEach, describe, expect, it } from 'vitest'
 import { artifactOf, REAL } from './answers'
-import { type Answers, close, later, open, refused, settled } from './page'
+import { type Answers, close, later, open, refused, settled, START } from './page'
 
 afterEach(close)
 const LEVEL = '/api/levels/acme'
@@ -84,6 +84,90 @@ describe('tabs', () => {
     await page.press('Alt+J')
     expect([localStorage.length, sessionStorage.length]).toEqual([0, 0])
     expect(JSON.stringify(history.state)).not.toContain('sales')
+  })
+})
+
+describe('a level', () => {
+  const RUNS = { [`${LEVEL}/runs`]: { runs: [], more: false } }
+  it('is gone back to at the page it was left at, with its filters, what was typed and its place, and has no new tab', async () => {
+    const page = await open('/l/acme/artifacts', { ...ANSWERS, ...RUNS })
+    await page.click(page.the('nav a', 'Runs and jobs'))
+    await page.click(page.the('label', 'Show child runs').querySelector('input') as HTMLElement)
+    await page.type('Filter runs', 'orders')
+    window.scrollTo(0, 700)
+    await page.press('Alt+3')
+    expect([at(), location.search, window.scrollY]).toEqual(['/l/borealis/runs', '', 0]) // not opened yet: the same screen, as it is there
+    await page.click(page.the('nav a', 'Vault'))
+    await page.press('Alt+2')
+    expect([at(), location.search, window.scrollY]).toEqual(['/l/acme/runs', '?children=1', 700])
+    expect((page.the('input[type=search]', 'Filter runs') as HTMLInputElement).value).toBe('orders')
+    expect(tabs(page)).toEqual([])
+    await page.press('Alt+3')
+    expect(at()).toBe('/l/borealis/vault')
+    await page.press('Alt+0')
+    expect(at()).toBe('/global/vault')
+    await page.press('Alt+1')
+    await page.press('Alt+0')
+    expect(at()).toBe('/global/vault')
+  })
+  it('leads to the screen’s list by its own key', async () => {
+    const page = await open(`/l/acme/artifacts/${SALES}`, ANSWERS)
+    await page.press('Alt+2')
+    expect(at()).toBe('/l/acme/artifacts')
+    await page.press('Alt+2')
+    expect(at()).toBe('/l/acme/artifacts')
+  })
+  it('is gone back to in the tab that was the last one there', async () => {
+    const page = await open('/l/acme/artifacts', { ...ANSWERS, ...RUNS })
+    await page.press('Alt+A')
+    await page.click(page.the('nav a', 'Runs and jobs'))
+    await page.press('Alt+A')
+    await page.click(page.the('nav a', 'Vault'))
+    await page.press('Alt+PageUp')
+    await page.press('Alt+3')
+    await page.click(page.the('nav a', 'Promote'))
+    await page.press('Alt+2')
+    expect([tabs(page), on(page)]).toEqual([['Artifacts', 'Runs and jobs', 'Vault'], ['Runs and jobs']])
+    await page.press('Alt+3')
+    await page.press('Alt+2')
+    await page.press('Alt+End') // that one is closed
+    await page.press('Alt+3')
+    await page.press('Alt+2')
+    expect([tabs(page), on(page)]).toEqual([['Artifacts', 'Vault'], ['Vault']])
+  })
+  it('that a link leads into shows there in the tab it has, and Back goes to the level one came from', async () => {
+    const page = await open('/l/acme/artifacts', ANSWERS)
+    await page.press('Alt+1')
+    await page.press('Alt+0')
+    await page.press('Alt+2')
+    for (let times = 0; times < 2; times += 1) {
+      await page.press('Alt+0')
+      await page.click(page.the('main a', 'Personal'))
+      expect([at(), tabs(page)]).toEqual(['/l/personal/artifacts', []])
+      await page.click(page.the('nav a', 'Vault'))
+    }
+    history.go(-2)
+    await settled()
+    expect(at()).toBe('/global/artifacts')
+    await page.press('Alt+1')
+    expect(at()).toBe('/l/personal/vault')
+    await page.press('Alt+2')
+    expect(at()).toBe('/l/acme/artifacts')
+  })
+  it('has a tab of its own, though the console opened at no level at all', async () => {
+    const page = await open('/', { ...ANSWERS, ...RUNS })
+    expect(at()).toBe('/l/acme/runs')
+    await page.press('Alt+0')
+    expect(at()).toBe('/global/runs')
+  })
+  it('that is archived meanwhile is gone back to all the same, and says that it is', async () => {
+    const page = await open('/l/borealis/tasks', {})
+    await page.press('Alt+2')
+    page.answers['/api/start'] = { ...START, levels: START.levels.map((one) => (one.name === 'borealis' ? { ...one, status: 'archived' } : one)) }
+    await later(31_000)
+    await page.press('Alt+3')
+    expect(at()).toBe('/l/borealis/tasks')
+    expect(page.text).toContain('borealis is archived')
   })
 })
 

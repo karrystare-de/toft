@@ -6,6 +6,7 @@ from __future__ import annotations
 from toft.console.screens import (
     again,
     artifacts,
+    asleft,
     calls,
     commands,
     cursors,
@@ -42,6 +43,7 @@ ROUTES: tuple[Route, ...] = (
     *runtimes.ROUTES,
     *again.ROUTES,
     *artifacts.ROUTES,
+    *asleft.ROUTES,
     *documents.ROUTES,
     *drafts.ROUTES,
     *designs.ROUTES,

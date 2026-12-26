@@ -58,6 +58,9 @@ address for good, stop the console and delete `console.json`.
   - *Its number is its key*: `Alt`+`1` is personal, `Alt`+`2` the first tenant, `Alt`+`0` Global. A
     tenant keeps its number for good, so a tenant that comes or is archived moves no key. From 10 on
     there is none, and Ctrl+K finds the level by part of its name.
+  - *It leads to where you were in that level*: the page you had open there, as far down as it was, for
+    as long as this tab of the browser is open. A level that you have not opened yet starts at the
+    screen you are on. The key of the level you are in goes to the screen's list.
   - *Archived tenants* stand under **More**, with the day they were archived. Their keys and Ctrl+K
     open them too, and the one you are in stands in the row.
 - **Ctrl+K**, on every page, opens any artifact, screen or other level by part of its name, any
@@ -201,6 +204,17 @@ address for good, stop the console and delete `console.json`.
   itself, and `Alt`+`V` goes to the other side. Each side has its own back, and the keys work on
   the side you are in. The tabs of a level show in that level only. They are in the page's memory:
   a reload leaves the page you are on.
+- **A screen opens as you left it**, the next day too, in each level by itself: the filters you picked,
+  its order, its columns, board or list. When a filter hides something, a line over the page says so
+  ("Opened as you left it: Status failed"), and **Show all of them** takes the filters off, as
+  **Clear filters** (`Alt`+`X`) does. An order and a view stay.
+  - *A link, a bookmark, back and a reload* show what they say, and nothing that was kept. Nor is what
+    they brought kept, until you pick something on the page.
+  - *What you type to find something* is never kept, and open tabs do not come back.
+  - *A filter on something that is gone*, such as a tag that nothing has any more, is left out, and the
+    line says which.
+- **The menu** opens with the groups you left open in that level. The button before **Back**, or
+  `Ctrl`+`\`, folds it away, for every level, until you open it again; the key works inside a text too.
 - **Projects** (screen 24) lists the level's own projects: kind, stage, purpose, how the last lint
   and test ended, where git stands and the Python. Filter by kind or stage, or type part of a name.
   What git says comes a moment after the rest. **New project** (`Alt`+`N`) is a form of a project's
@@ -1170,6 +1184,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST /api/tenants/changes/RUN_ID/undo` | the same for a tenant that was archived, brought back or given another colour |
 | `GET /api/calls`, `POST /api/calls/seen` | none: the calls that the pages started, in every level, that run or that ended and no page has shown (`ids`: those that one has shown now). Of an error it says the code alone: the page may be of another level |
 | `GET …/graph` | `artifacts.graph` with its counts: at most 500 artifacts and the newest 4,000 links between them (`more_links` says that they have more); with `id`, its neighbours to a `depth` |
+| `GET …/screens/SCREEN`, `POST` the same | `artifacts.screen`: what the screen was `kept` with, but for what is `gone` since, which it says (`artifacts.find`, `artifacts.named`, `docs.kinds` or `docs.design_list` tell), and the `names` of ids. `artifacts.keep_screen` for what `changed`. The menu's groups are the screen `menu`, and what every level shares is Personal's `everywhere`. No run |
 | `GET …/views`, `POST …/views/WHAT` | `artifacts.saved`; `artifacts.views` to `save`, `delete`, `pin`, `unpin` |
 | `GET …/runs/RUN_ID/rerun`, `POST` the same | `runs.kept` for the form; `runs.rerun`, once it is valid and, where it asks, confirmed |
 | `GET …/runs/RUN_ID` (its `asks_for`), `…/command` | `runs.kept`: the call as a command |

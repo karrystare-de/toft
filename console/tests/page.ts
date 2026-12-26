@@ -3,6 +3,7 @@
 import nodes from 'node:console' // the one that happy-dom writes to
 import { createApp, nextTick, type App as VueApp } from 'vue'
 import { vi } from 'vitest'
+import { forgetLeft } from '../src/asleft'
 import { forgetSent, forgetToft, type Issue } from '../src/api'
 import App from '../src/App.vue'
 import { forgetDrafts } from '../src/drafts'
@@ -228,6 +229,8 @@ export class ShownPage {
   readonly answers: Answers
   /** What was typed on the page's forms and is not saved, as the server keeps it. */
   readonly drafts: DraftServer
+  /** How its screens were left, as the server keeps it, by the address it is asked for at. */
+  readonly left = new Map<string, Record<string, string>>()
   /** The files that were sent, in order. */
   readonly sent: SentFile[] = []
 
@@ -255,10 +258,21 @@ export class ShownPage {
     }, init.signal)
   }
 
+  /** How a screen was left, or that it is kept: `artifacts.screen` and `artifacts.keep_screen`. */
+  #left({ method, path, body }: Asked): object | undefined {
+    if (!/^\/api\/levels\/[^/]+\/screens\//.test(path)) return undefined
+    const was = this.left.get(path) ?? {}
+    if (method === 'GET' && path.endsWith('menu')) return { kept: was, everywhere: this.left.get('/api/levels/personal/screens/everywhere') ?? {} }
+    if (method === 'GET') return { kept: was, names: {}, gone: [] }
+    const kept = Object.fromEntries(Object.entries({ ...was, ...(body as { changed: Record<string, string> }).changed }).filter(([, value]) => value))
+    this.left.set(path, kept)
+    return { kept }
+  }
+
   async #say(asked: Asked, signal?: AbortSignal | null): Promise<Response> {
     this.asked.push(asked)
     const name = asked.method === 'GET' ? asked.path : `${asked.method} ${asked.path}`
-    let answer: unknown = this.answers[name]
+    let answer: unknown = this.answers[name] ?? this.#left(asked)
     if (answer === undefined && name.endsWith('/runs')) answer = NO_RUNS
     if (answer === undefined && name.endsWith('/runs/counts')) answer = NO_COUNTS
     if (answer === undefined && name.endsWith('/sessions')) answer = { sessions: [] }
@@ -274,9 +288,10 @@ export class ShownPage {
     return said instanceof Response ? said.clone() : new Response(JSON.stringify(said))
   }
 
-  /** What was asked of `path` (its end), in order. */
+  /** What was asked of `path` (its end), in order. How a screen was left is asked for at its name after
+   * `/screens/`, and is in no other's. */
   of(path: string, method = 'GET'): Asked[] {
-    return this.asked.filter((a) => a.method === method && a.path.endsWith(path))
+    return this.asked.filter((a) => a.method === method && a.path.endsWith(path) && a.path.includes('/screens/') === path.includes('/screens/'))
   }
 
   get text(): string {
@@ -407,14 +422,15 @@ export function addressesSeen(): () => string {
 }
 
 /** Open the page at `address`; `typed` is what was typed on it to look for something, as a reload
- * finds it; `drafts`: what was typed on its forms before that. */
-export async function open(address: string, answers: Answers = {}, typed: Record<string, string> = {}, drafts?: DraftServer): Promise<ShownPage> {
+ * finds it; `drafts`: what was typed on its forms before that; `at`: the step in the browser's history
+ * that is reloaded. */
+export async function open(address: string, answers: Answers = {}, typed: Record<string, string> = {}, drafts?: DraftServer, at?: object): Promise<ShownPage> {
   forgetConsole(true) // this console proves nothing: `recognise.test.ts` is of one that does
   vi.useFakeTimers({ now: new Date('2026-12-22T15:00:00Z') })
   pace.first = 0
   const page = new ShownPage(answers, drafts)
   const step = { back: null, current: address, forward: null, position: window.history.length - 1, replaced: true, scroll: null }
-  window.history.replaceState(Object.keys(typed).length ? { ...step, typed } : null, '', address)
+  window.history.replaceState(at ?? (Object.keys(typed).length ? { ...step, typed } : null), '', address)
   const place = document.createElement('div')
   place.id = 'app'
   document.body.replaceChildren(place)
@@ -430,6 +446,7 @@ export async function open(address: string, answers: Answers = {}, typed: Record
 /** After each test, which fails when the page threw something. */
 export function close(): void {
   forgetDrafts() // nothing is sent as the page goes
+  forgetLeft()
   app?.unmount()
   const error = broken.value
   broken.value = null

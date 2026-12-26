@@ -723,7 +723,7 @@ describe('the board', () => {
     const { found: said } = REAL.archived_tasks
     const [own, gift] = ['Hand over the ledger', 'Buy a gift'].map((title) => said.tasks.find((one) => one.title.endsWith(title))?.id ?? '')
     if (!own || !gift) throw new Error('it has both')
-    const levels = [...START.levels, { ...START.levels[1], name: 'gamma', status: 'archived' }]
+    const levels = [...START.levels, { ...START.levels[1], name: 'gamma', number: 4, status: 'archived' }]
     const page = await open('/l/gamma/tasks', { '/api/start': { ...START, levels }, '/api/levels/gamma/tasks': said })
     expect(page.text).toContain('gamma is archived: nothing in it can be changed until you run toft tenant unarchive gamma')
     expect(page.text).not.toContain('Drag a card')

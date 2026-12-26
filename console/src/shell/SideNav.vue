@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import KeyHint from '../components/KeyHint.vue'
 import { screenIn } from '../goto'
 import { start } from '../levels'
-import { GLOBAL, GROUPS, RUNS, screenAt, STORAGE } from '../screens'
+import { leave, leftOpen } from '../menu'
+import { GLOBAL, type Group, GROUPS, RUNS, screenAt, STORAGE } from '../screens'
 import { askFound, foundIn } from './findings'
 import { going, saidOf } from './going'
 import { running } from './running'
@@ -18,7 +19,20 @@ const open = computed(() => {
     : route.path.split('/').slice(3).join('/')
   return screenAt(path)
 })
-const groups = [...GROUPS, { name: 'Global', open: true, screens: [GLOBAL] }]
+const groups: Group[] = [...GROUPS, { name: 'Global', open: true, screens: [GLOBAL] }]
+/** The group of the screen the reader is on shows it, unless they closed it since they came there. */
+const closedHere = ref(false)
+watch(open, () => { closedHere.value = false })
+const isHere = (group: Group) => !!open.value && group.screens.includes(open.value)
+const isOpen = (group: Group) => (isHere(group) ? !closedHere.value : leftOpen(props.level, group.name) ?? group.open)
+/** The browser would turn it by itself, and Vue once more. One that finding in the page opened is open. */
+function turn(group: Group, { currentTarget }: Event): void {
+  const box = (currentTarget as HTMLElement).parentElement as HTMLDetailsElement
+  const opens = !box.open
+  if (isHere(group)) closedHere.value = !opens
+  leave(props.level, group.name, opens, group.open)
+  box.open = opens
+}
 watch(() => start.value?.levels.find(({ name }) => name === props.level)?.name, (level) => {
   if (level && !foundIn.has(level)) void askFound(level)
 }, { immediate: true })
@@ -33,8 +47,8 @@ const found = computed(() => (props.level ? foundIn.get(props.level) : 0))
       </svg>
       <b>toft</b><span class="muted">console</span>
     </div>
-    <details v-for="group in groups" :key="group.name" :open="group.open || group.screens.includes(open!)">
-      <summary>{{ group.name }}<span class="count">{{ group.screens.length }}</span></summary>
+    <details v-for="group in groups" :key="group.name" :open="isOpen(group)">
+      <summary @click.prevent="turn(group, $event)">{{ group.name }}<span class="count">{{ group.screens.length }}</span></summary>
       <RouterLink
         v-for="screen in group.screens" :key="screen.path" class="nav" :class="{ later: !screen.pages }"
         :to="screenIn(level, screen)" :title="screen.go && saidOf(screen.go)" :aria-current="screen === open ? 'page' : undefined"

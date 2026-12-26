@@ -1653,7 +1653,10 @@ after it.
     `artifacts.rename`: the library's files), a row whose artifact has that very name says that
     another took it *(ticket 53)*;
   - **`views`:** saved views (a name, a filter, columns and a sort), pins and recent items,
-    per level *(call)*.
+    per level *(call)*;
+  - **`screens`:** what each screen of the console was left with in the level: names and values, never a
+    word that was typed *(ticket 135)*. `artifacts.screen` and `artifacts.keep_screen` (both hidden) read
+    and merge it, and neither is a run.
 - **Search.** An FTS5 index over names, descriptions and tags. `artifacts.search` returns
   ranked matches with highlighted snippets and filters (type, kind, tag, level, stage, date), by
   the one rule for finding words (see "What the screen review settled").
@@ -8325,7 +8328,9 @@ criteria come from this text and its mockup.
   went: see "One set of keys" *(owner, ticket 118)*.
 - Tabs, two pages side by side, back and forward; keyboard hints on every button; empty
   states that say what to do next. The tabs are the page's own, by level, and in its memory
-  only: a reload leaves the page the owner is on *(call, ticket 47)*.
+  only: a reload leaves the page the owner is on *(call, ticket 47)*. A tab is of one level: a step
+  into another level is taken in the tab that was last open there, or in a new one, and the key of a
+  level goes to that tab as it was left *(ticket 135)*.
 - Every run form is built from the operation's typed params (`params.describe`,
   `Dispatcher.operations`), with the same defaults, prompts and validation as the CLI. A run
   again and a preset use that form too, filled in *(ticket 68)*. A
@@ -8346,7 +8351,7 @@ place where every button registers its key. The keys it replaces are gone the sa
 | Find or do anything | Ctrl+K |
 | Quick capture | Ctrl+Shift+Space |
 | Go to a screen | G, then a letter, outside a field |
-| Change the level | Alt+1 to 9, a level's own number |
+| Change the level | Alt+1 to 9, a level's own number: to the page last open in it *(owner)*, or to the screen's list when one is in it |
 | All keys of this page | F1, or ? outside a field |
 | To the filter of a list | Alt+Q |
 | Walk a list | Down from the filter, then Up and Down |
@@ -8679,6 +8684,29 @@ criteria of the tickets that were still open.
   Global, the notice does not say why a call failed: that may name what its level alone shows.
 - **A screen opens as it was left,** the next day too: picked filters, sort, list or board, open menu
   groups, by level. Words typed to find something are not kept, and open tabs are not brought back.
+  *(ticket 135)*
+  - **What hides something is said.** A screen that opens with a kept filter says over its page, at any
+    width, that it is as it was left, by which filters, and has a button that shows all. The line stands
+    until its reader has changed or taken off each of them. "Clear filters" is one rule for every screen: the filters go, an order and
+    a view stay.
+  - **An address wins, whole.** One with a filter in it opens with that alone, and so does a step back
+    or forward, a reload, a tab, and a link that looks for something typed. What a link brought is not
+    kept: only what is picked on the page is. A saved view that is pressed on the list is picked.
+  - *(call)* **It is asked for as the screen is opened,** and the page waits for it, 0.3 s at most and
+    1.5 s the first time. So its list is asked for once, with the filters. Showing what the page
+    remembered and putting it right afterwards was tried: with 100,000 runs it shows the address 35 ms
+    sooner and the rows no sooner, it asks twice after another tab picked, and it can't know what is gone.
+    An answer that is late changes nothing on the page that is open.
+  - **A filter on what is gone is left out,** and the line says which: a tag that nothing has any more,
+    an initiative that was archived. It is kept no longer.
+  - *(call)* It is in the level's own artifacts catalog, so a backup has it and a purge takes it. No
+    promote and no copy into another level reads it. An archived level keeps nothing new. A browser's
+    storage was refused, as it outlives the level and goes in no backup; so was a list in the tenants'
+    settings, which each change there would write again.
+  - What every level shares is Personal's: whether the menu is folded *(owner, ticket 112)*, and the
+    open groups of Global's menu. The menu shows the group of the screen one is on, whatever was left.
+  - What a screen keeps stands in one table, `console/src/keeps.ts`. A test opens every screen, and fails
+    for a filter that is not in it.
 - **The dark look follows the computer,** with a switch (light, dark, as the computer). JupyterLab
   inside the console follows it. A page of a document that is printed stays light.
 - **Levels are told apart:** each tenant has a number and a colour (see "Tenants"). The number stands on a

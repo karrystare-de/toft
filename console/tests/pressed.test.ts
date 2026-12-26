@@ -58,9 +58,9 @@ const SAYS: [asked: RegExp, answer: Answers[string]][] = [
   [/^POST .*\/vault\/.*\/copy$/, REAL.vault.copied],
   [/^POST .*\/(?!undo$|seen$|draft$|binds$)[^/]+$/, () => undoneBy()],
 ]
-/** What was sent and taken, but for what only looks or keeps what is typed. */
+/** What was sent and taken, but for what only looks, or keeps what is typed or how a screen was left. */
 const taken: string[] = []
-const LOOKS = /\/(visit|seen|draft|aside|binds|look|plan|facts|remember|left|command|days|scan|next|end)$/
+const LOOKS = /\/(visit|seen|draft|aside|binds|look|plan|facts|remember|left|command|days|scan|next|end)$|\/screens\//
 
 afterEach(() => { live.clear(); leave() })
 

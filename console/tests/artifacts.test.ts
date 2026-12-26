@@ -225,8 +225,8 @@ describe('saved views', () => {
       expect([location.search, window.history.state.typed]).toEqual(['?type=scope', { text: 'zebra', name: 'cross*' }])
       expect(page.of('/artifacts').at(-1)?.query).toMatchObject({ text: 'zebra', name: 'cross*', type: 'scope' })
       expect(chip(page, 'found').getAttribute('aria-current')).toBe('true')
-      await page.click(page.link('Artifacts')) // in the navigation: the list as it starts
-      expect([location.search, window.history.state.typed]).toEqual(['', undefined])
+      await page.click(page.link('Artifacts')) // in the navigation: with what was picked, and none of the words
+      expect([location.search, window.history.state.typed]).toEqual(['?type=scope', undefined])
     }
     expect(seen()).not.toMatch(/zebra|cross/)
     vi.restoreAllMocks()

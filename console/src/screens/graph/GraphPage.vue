@@ -40,7 +40,7 @@ const fixed = computed(() => notActive(props.level))
 const MOST = 500 // artifacts in one picture
 
 const NARROW = ['level', 'kinds', 'tags', 'links', 'linked'] as const
-const { filters, pick, one, typing } = useFilters([...NARROW, 'near', 'depth', 'picked'] as const, ['name'] as const)
+const { filters, pick, clear, one, typing } = useFilters([...NARROW, 'near', 'depth', 'picked'] as const, ['name'] as const)
 const narrowed = computed(() => NARROW.some((filter) => filters.value[filter]))
 const chosenLevel = one('level')
 /** A filter of several values, which the address has with commas between them. */
@@ -140,10 +140,6 @@ async function toMatches(): Promise<void> {
   await pick({ name: text.value.trim() }, filters.value.name ? 'replace' : 'push')
   await nextTick()
   if (matches.value?.size) graph.value?.toFirst()
-}
-function clear(): void {
-  text.value = '' // and what is typed and not asked for yet
-  void pick({ ...Object.fromEntries(NARROW.map((filter) => [filter, ''])), name: '' })
 }
 
 /** The one that is picked. The arrows may pass many in a second: the address has the last one. */

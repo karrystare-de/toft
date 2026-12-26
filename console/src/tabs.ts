@@ -1,6 +1,7 @@
 // The pages that are open: each in a tab, and one of them beside the page. They are kept in the
-// page's memory only, never in the browser's storage: a tab's name may be an artifact's. A tab
-// shows in its own level alone, and the page beside closes when its level is left.
+// page's memory only, never in the browser's storage: a tab's name may be an artifact's. A tab is of
+// one level and shows in it alone, so that a level is gone back to where it was left; the page beside
+// closes when its level is left.
 import { computed, ref, shallowRef } from 'vue'
 import type { RouteLocationNormalized, Router } from 'vue-router'
 import { type Place, placeOf } from './looking'
@@ -8,8 +9,8 @@ import { present, type Visit } from './visits'
 
 export interface Tab {
   readonly id: string
-  /** The level its page is in; null in Global. */
-  readonly level: string | null
+  /** The level its page is in; null in Global, and undefined where no level is named, as at `/`. */
+  readonly level: string | null | undefined
   readonly place: Place
   readonly name: string
 }
@@ -19,6 +20,7 @@ interface Left { visit: Visit; top: number }
 const tabs = shallowRef<Tab[]>([])
 const open = ref('') // the id of the tab the page is in
 const left = new Map<string, Left>()
+const last = new Map<Tab['level'], string>() // the tab each level was last seen in, by its id
 let returning: Left | undefined // to a tab, and not by the browser's history
 
 export const current = computed(() => tabs.value.find((tab) => tab.id === open.value) ?? null)
@@ -29,6 +31,13 @@ export const beside = shallowRef<{ level: string | null; place: Place } | null>(
 
 export const levelOf = (to: RouteLocationNormalized): string | null =>
   typeof to.params.level === 'string' ? to.params.level : null
+const lastOf = (level: Tab['level']) => tabs.value.find((tab) => tab.id === last.get(level))
+/** The tab for a page of `level` that names none: the one the reader is in, unless it is of another
+ * level. */
+function tabFor(level: Tab['level']): string {
+  const now = current.value
+  return (now && (now.level === level || now.level === undefined) ? now : lastOf(level))?.id ?? crypto.randomUUID()
+}
 
 /** Know which tab the page is in: each step of the browser's history is in one, so back and
  * forward go to it, also to one that was closed. To be called before `followVisits`. */
@@ -39,9 +48,11 @@ export function followTabs(router: Router): void {
   router.afterEach((to, _from, failure) => {
     if (failure) return
     const { state } = window.history
-    const id: string = state?.tab ?? (open.value || crypto.randomUUID())
+    const level = levelOf(to) ?? (to.path.startsWith('/global') ? null : undefined)
+    const id: string = state?.tab ?? tabFor(level)
     if (state?.tab !== id) window.history.replaceState({ ...state, tab: id }, '')
-    const now = { id, level: levelOf(to), place: placeOf(to, router), name: String(to.meta.title ?? '') }
+    last.set(level, id)
+    const now = { id, level, place: placeOf(to, router), name: String(to.meta.title ?? '') }
     if (beside.value?.level !== now.level) beside.value = null
     const had = tabs.value.some((tab) => tab.id === id)
     tabs.value = had ? tabs.value.map((tab) => (tab.id === id ? now : tab)) : [...tabs.value, now]
@@ -69,6 +80,7 @@ export function nameTab(name: string): void {
 export function forgetTabs(): void {
   tabs.value = []
   left.clear()
+  last.clear()
   open.value = ''
   beside.value = null
 }
@@ -86,6 +98,13 @@ export function goToTab(router: Router, tab: Tab | undefined): void {
   if (!tab || tab.id === open.value) return
   returning = left.get(tab.id)
   void goIn(router, tab.id, tab.place)
+}
+
+/** Go to where the reader was in `level`; to `first` when they were nowhere in it. */
+export function goToLevel(router: Router, level: string | null, first: string): void {
+  const tab = lastOf(level)
+  if (tab) goToTab(router, tab)
+  else void router.push(first)
 }
 
 /** The tab `step` after this one, around the end. */

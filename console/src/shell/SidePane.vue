@@ -15,6 +15,7 @@ import { beside, levelOf } from '../tabs'
 import { visible } from '../text'
 import { TITLE } from '../title'
 import { VISIT, type Visit } from '../visits'
+import AsLeft from './AsLeft.vue'
 import PageKeys from './PageKeys.vue'
 
 const props = defineProps<{ to: { place: Place } }>()
@@ -97,6 +98,7 @@ defineExpose({ focus: (how?: FocusOptions) => box.value?.focus(how), toLast: () 
         <KeyButton alike look="icon" small label="Close this side" @press="beside = null"><ShapeIcon shape="close" /></KeyButton>
       </div>
     </PageKeys>
+    <AsLeft v-if="ready" />
     <PageKeys ref="page" :here="here" :pane="() => box"><RouterView v-if="ready" :key="route.path" /></PageKeys>
   </section>
 </template>

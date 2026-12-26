@@ -24,7 +24,7 @@ CI builds the page again and fails when it is not what is committed.
 | `src/screens.ts` | Every screen, in the navigation's order: its number, name, address and pages, the letters that open it after G (`go`, the one place for them), the other words that find it (`also`), and what it shows in Global (`across`). |
 | `src/screens/<name>/` | A screen's pages, and what only they use. |
 | `src/shell/` | What is around every page: the navigation, the header, Ctrl+K, the tabs, the page beside, Global. |
-| `src/tabs.ts` | The pages that are open, by level: in the page's memory only. The page beside has a router of its own (`shell/SidePane.vue`), so a page asks `useRoute` and `useRouter`, never `window.location`. |
+| `src/tabs.ts` | The pages that are open, by level: in the page's memory only. A tab is of one level, so `goToLevel` leads back to where the reader was. The page beside has a router of its own (`shell/SidePane.vue`), so a page asks `useRoute` and `useRouter`, never `window.location`. |
 | `src/levels.ts` | The levels there are. `pageIn(level, 'runs', id)`: every page's address (ESLint refuses one built by hand). |
 | `src/tones.ts` | The colour of a level. `toneOf`: the class (`tone-blue`) that gives an element and what is in it `--tone`, whose two values, light and dark, are in `style.css`. `iconOf`: the browser tab's icon. A new colour needs its line in both and in `TenantColour` (`toft/core/tenant.py`), at the same place: `tests/contrast.test.ts` and `tests/unit/console/test_tenants_screen.py` hold the three together, and the first refuses one that is hard to read, or too near another for eyes that see no red or no green. The tenant list needs no migration for it, and the one that gave the colours stays as it is: a toft that doesn't know the colour goes on with the list, and draws that tenant in grey (`tone-none`) under the colour's name. |
 | `src/othertabs.ts` | Tells the other tabs of the browser that the levels changed, as a tab that nobody sees asks for nothing and still shows its icon. |
@@ -73,6 +73,9 @@ CI builds the page again and fails when it is not what is committed.
 | `src/across.ts` | `useAcross`: what each level says in Global. |
 | `src/size.ts` | `humanSize`: bytes as the command line writes them. |
 | `src/filters.ts` | `useFilters(picked, typed)`: a list screen's filters. Those picked from a list are in the address; those typed are in none (`looking.ts`), and `typing` waits for a pause. |
+| `src/keeps.ts` | What each screen keeps of how it is left, in one table: the filters that hide something, with the words for them, and an order or a view, which hides nothing. `tests/keeps.test.ts` opens every page of `src/screens.ts` and fails for a filter that is not in the table. |
+| `src/asleft.ts` | Screens open as they were left. `useFilters` tells it what is picked, and the router asks it before a page opens; a page does nothing for it. `shell/AsLeft.vue` is the line that says what is hidden. A link that must show a list as it is by default takes `asItIs(pageIn(…))` of `looking.ts`. |
+| `src/menu.ts` | The menu as it is left: the open groups by level, and `folded`, for every level. |
 | `src/looking.ts` | What is typed on a page to look for something: never in an address, but in the state of the page's step in the browser's history. `lookingFor(pageIn(level, 'search'), text)` and `filteredBy` lead to a page with it; `placeOf` is where a page is, with it, for a tab and the page beside. `tests/everykey.test.ts` types in every field of every screen, and looks for it in the addresses. |
 | `src/list.ts` | `useList`: the rows of a list screen, the newest asked again and again, older ones a page at a time. Never a gap, nor a row of other filters. For a list that is newest first. `useSortedList`: one its reader sorts, which asks again for all it shows (`own`: the page shows its failure itself; `now` asks at once). |
 | `src/goto.ts` | The screens, and the levels, by words of their name: `screensLike` says which come first. A screen is found by its label, its tabs and what its pages show one of, in either number, so only a word that is none of these is an `also` of its. `screenIn(level, screen)`: a screen's address. |
@@ -152,6 +155,21 @@ Its server part comes first: "Add a screen" in the server's README. Then:
    })
    ```
 
+   Such a list opens as it was left, once `src/keeps.ts` says what becomes of each filter: a line for
+   the page's address, with each in one of four lists.
+
+   ```ts
+   recipes: {
+     hides: { type: ['Type', { soup: 'Soups' }] }, // kept, and named as the page opens: its words for a value
+     looks: ['sort'],                              // kept; "Clear filters" leaves it
+     // links: only a link sets it, so it is not kept; places: where in the page one is, as a tab
+   },
+   ```
+
+   When a filter names a thing of the level, as a tag or an initiative, it gets a line in `STILL` of the
+   server's `screens/asleft.py` too: one that is gone would hide everything. Words that are typed are
+   in no list.
+
    The server answers `{rows, more}`, 50 rows or so at a time. `tests/parts.test.ts` has such a
    screen whole. A filter by text goes by one rule in both: `holds(row.name, wordsOf(text))` in a
    page that has all its rows, `holds_words(row.name, folded_words(text))` in the server.
@@ -226,7 +244,7 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   arrows. `tests/acts.test.ts` reads the sources and refuses any other listener, an `accesskey`, and an
   act whose name it can't read: one in a list of the page's own gets its line in `BY_NAME`
   (`tests/buttons.ts`).
-- **The shell's keys are no page's.** The shell has `Alt+1` to `Alt+9` and `Alt+0` (the levels, by their numbers, archived ones too), `Alt+←`,
+- **The shell's keys are no page's.** The shell has `Alt+1` to `Alt+9` and `Alt+0` (the levels, by their numbers, archived ones too), `Ctrl+\` (the menu), `Alt+←`,
   `Alt+→`, `Alt+A` (a new tab), `Alt+J` (a page beside), `Ctrl+K`, `Ctrl+Shift+Space`, `Alt+T` (try
   again), `Ctrl+Z` (undo), `Alt+D` and `Alt+H` (a notice), `F1` (the sheet of keys). `?` opens that sheet
   too, and `Alt+Z` undoes too, which the sheet says and no button: it switches a Vietnamese keyboard. While there are
