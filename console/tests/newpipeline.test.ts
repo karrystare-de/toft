@@ -242,6 +242,41 @@ describe('what was typed', () => {
   })
 })
 
+describe('its notebook in JupyterLab', () => {
+  /** JupyterLab of acme, as its page says it is. */
+  async function made(unsaved: string[] = []) {
+    const { running } = REAL.notebooks
+    const page = await show({ [`${AT}/notebooks`]: running, [`${AT}/notebooks/beside`]: { session: null, jobs: [], others: [] } })
+    await fill(page)
+    await page.press('Ctrl+Enter')
+    await later(500)
+    await vi.dynamicImportSettled()
+    const frame = page.all<HTMLIFrameElement>('iframe.lab')[0] as HTMLIFrameElement
+    const inner = { src: 'http://127.0.0.1:8701/lab', contentWindow: { postMessage: vi.fn() }, blur: vi.fn(), focus: vi.fn() }
+    Object.defineProperty(frame, 'contentDocument', { configurable: true, value: { querySelector: () => inner } })
+    window.dispatchEvent(Object.assign(new Event('message'), { data: { toft: 'lab', unsaved, notebook: null }, origin: 'http://127.0.0.1:8701', source: inner.contentWindow }))
+    await later(100)
+    return { page, told: () => inner.contentWindow.postMessage.mock.calls.map(([said]) => said as object) }
+  }
+  it('is opened there, and closed again with Undo', async () => {
+    const { page, told } = await made()
+    expect(told()).toEqual([{ toft: 'console', open: 'orders_month.ipynb' }])
+    await page.press('Ctrl+Z')
+    await later(300)
+    expect(told().at(-1)).toEqual({ toft: 'console', close: 'orders_month.ipynb' })
+    expect(page.of('/undo', 'POST')).toHaveLength(1)
+  })
+  it('stays with something written in it that is not saved: Undo says so and does nothing', async () => {
+    const { page, told } = await made(['orders_month.ipynb'])
+    await page.press('Ctrl+Z')
+    await later(300)
+    expect(noticed(page)).toContain('has changes in JupyterLab that are not saved, so it stays')
+    expect(page.of('/undo', 'POST')).toEqual([])
+    expect(told().some((said) => 'close' in said)).toBe(false)
+    expect(location.pathname).toBe('/l/acme/notebooks')
+  })
+})
+
 describe('the page', () => {
   it('of a level without one leads to the form, where the first notebook is made', async () => {
     const page = await open('/l/acme/pipelines', answers())

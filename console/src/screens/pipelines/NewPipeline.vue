@@ -4,7 +4,7 @@
 // (`drafts.ts`), so Esc loses nothing; what is wrong with it is told as it is typed, at its field.
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { type Failure, failureOf, inLevel, type Issue, post } from '../../api'
+import { Failure, failureOf, inLevel, type Issue, post } from '../../api'
 import { useOneAtATime } from '../../changes'
 import DraftLine from '../../components/DraftLine.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
@@ -20,6 +20,7 @@ import { humanSize } from '../../size'
 import { visible } from '../../text'
 import type { Told } from '../../undos'
 import { many } from '../lakes/words'
+import { closed, labs, show } from '../notebooks/frames'
 import AnswerField from './AnswerField.vue'
 import { ANSWERS, FROM, type Given, type Made, openNext, type Param, type Problem, type Source, useLook } from './newone'
 
@@ -117,8 +118,11 @@ const make = () => alone(async () => {
     const made = await post<Made & Told & { warnings?: Issue[] }>(inLevel(level, 'pipelines', 'new'), { ...asked, draft: saves.draft })
     void saves.over(true)
     const undo = savedUndo(keeper, sent, made, () => undefined)
+    show(level, made.notebook)
     changed(`Made notebooks/${made.notebook}. No pipeline is saved, and nothing ran.`, { ...undo, back: async (step) => {
+      if (labs.get(level)?.unsaved.includes(made.notebook)) throw new Failure(WRITTEN)
       const more = await undo.back(step)
+      closed(level, made.notebook)
       if (router.currentRoute.value.path === pageIn(level, 'notebooks')) {
         openNext(level)
         await router.push(pageIn(level, 'pipelines'))
@@ -130,11 +134,17 @@ const make = () => alone(async () => {
     await notMade(failureOf(error), saves)
   }
 })
+const WRITTEN: Issue = {
+  code: 'CHANGED_SINCE', message: 'it has changes in JupyterLab that are not saved, so it stays',
+  hint: 'Save it there to keep them. Or close it there without them, and press Undo again.',
+}
 /** It was refused; or its answer alone was lost, and the draft says that it was made. */
 async function notMade(why: Failure, saves: NonNullable<ReturnType<Draft['saves']>>): Promise<void> {
   if (await saves.over(isNotRun(why) ? null : false)) {
     const name = String(saves.draft.texts.name).trim()
-    if (!left) emit('made', { name, notebook: `${name}.ipynb`, table: table.value })
+    const notebook = `${name}.ipynb`
+    show(props.level, notebook)
+    if (!left) emit('made', { name, notebook, table: table.value })
     return
   }
   if (left) return tellFailure({ ...why, message: `No notebook was made: ${why.message}` })
@@ -209,11 +219,13 @@ async function copy(): Promise<void> {
       <code class="grow">{{ said.command ? visible(said.command) : 'No command has these words: make it here.' }}</code>
       <KeyButton act="copyCall" small :unavailable="said.command ? null : 'No command has these words'" @press="copy">Copy as command</KeyButton>
     </div>
-    <div class="row end">
-      <span class="muted small grow"><KeptLine v-if="draft.keeper && draft.text" :state="draft.keeper.state" esc /><template v-else>Esc keeps what you typed, and closes this.</template></span>
-      <KeyButton v-if="draft.text" act="discard" @press="discard">Discard</KeyButton>
+    <div class="row ends">
       <KeyButton act="cancel" @press="emit('cancel')">Cancel</KeyButton>
       <KeyButton act="doIt" look="main" :unavailable="making" @press="make">Make the notebook</KeyButton>
+    </div>
+    <div class="row">
+      <span class="muted small grow"><KeptLine v-if="draft.keeper && draft.text" :state="draft.keeper.state" esc /><template v-else>Esc keeps what you typed, and closes this.</template></span>
+      <KeyButton v-if="draft.text" act="discard" small @press="discard">Discard</KeyButton>
     </div>
   </FormBox>
 </template>

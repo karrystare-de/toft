@@ -275,7 +275,7 @@ def test_an_archived_tenant_gets_none(jobs, orders):
 def test_a_wrong_answer_is_refused_at_its_param(jobs, orders, wrong, param, code):
     given = {"name": "orders_month", "table": "sales.orders_month", **QUERY, **wrong}
     error = refused(jobs.dispatch("pipeline.new", **given), code)
-    assert error.param == param and error.hint
+    assert error.param == param and error.hint and "child run" not in error.hint
     assert not folder().exists()
 
 

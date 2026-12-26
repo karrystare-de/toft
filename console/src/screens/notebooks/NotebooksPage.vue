@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Screen 25: a level's JupyterLab in the page. Opening it starts one when none runs, but for one
-// that was stopped. JupyterLab is drawn over the place that is kept for it here (`frames.ts`), so that leaving this screen leaves
+// that was stopped, unless a page has made a notebook to open in it. JupyterLab is drawn over the place that is kept for it here (`frames.ts`), so that leaving this screen leaves
 // its notebooks as they are.
 import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
@@ -19,7 +19,7 @@ import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
 import { make } from '../search/started'
-import { enter, follow, labs, places, saveAll } from './frames'
+import { enter, follow, labs, places, saveAll, wanted } from './frames'
 import NotebookJobs from './NotebookJobs.vue'
 import type { Server, State } from './shapes'
 import { opening } from './starting'
@@ -36,6 +36,8 @@ const names = (some: readonly string[]) => some.map(visible).join(', ')
 const server = shallowRef<Server | null>()
 const missing = shallowRef<Failure | null>(null) // JupyterLab is not installed
 const refused = shallowRef<Failure | null>(null) // why the last thing that was asked for was not done
+/** The notebook that was made for its reader, until JupyterLab has it. */
+const wants = computed(() => wanted.get(props.level))
 const starting = computed(() => opening.has(props.level))
 const { now: ask, failure } = usePoll<State & { missing: Failure | null }>({
   ask: async (signal) => {
@@ -52,7 +54,7 @@ const { now: ask, failure } = usePoll<State & { missing: Failure | null }>({
     server.value = answer.server
     missing.value = answer.missing
     follow(props.level, answer.server, answer.console)
-    if (first && !answer.server && !answer.stopped && !answer.missing && !archived.value) void begin()
+    if (first && !answer.server && (!answer.stopped || wants.value) && !answer.missing && !archived.value) void begin()
   },
   every: () => 5000,
 })
@@ -171,14 +173,18 @@ usePartKeys({
       <b>JupyterLab for {{ name }} does not answer now</b>
       <span>It still runs (process {{ server.pid }}): a busy computer can do that, or one that was asleep. The page below goes on once it answers. Stop ends it, with every kernel it runs.</span>
     </div>
-    <ErrorBox v-if="missing" :issue="missing"><span>Then open this page again. VS Code opens the same notebooks without it.</span></ErrorBox>
+    <div v-if="lab?.notOpened" class="card lab-ended" role="status">
+      <b>JupyterLab did not open {{ visible(lab.notOpened) }}</b>
+      <span>It is in the notebooks scope, unless it was moved since: open it from JupyterLab’s list of files, at the left.</span>
+    </div>
+    <ErrorBox v-if="missing" :issue="missing"><span><template v-if="wants"><span class="mono">notebooks/{{ visible(wants) }}</span> is made, and opens here then. </template><template v-else>Then open this page again. </template>VS Code opens the same notebooks without it.</span></ErrorBox>
     <template v-else-if="server === null">
       <div v-if="lab" class="card lab-ended" role="status">
         <b>JupyterLab has ended for {{ name }}, and this is not saved: {{ names(lab.unsaved) }}</b>
         <span>Start it again and the page below goes on with it: save it there. What its kernels held in memory is gone.</span>
         <div class="row"><KeyButton act="startLab" look="main" :unavailable="archived ?? (starting ? 'It is starting' : null)" @press="begin">Start JupyterLab</KeyButton></div>
       </div>
-      <div v-else-if="starting" class="empty" role="status"><b>Starting JupyterLab for {{ name }}…</b><span>It takes some seconds, and opens here.</span></div>
+      <div v-else-if="starting" class="empty" role="status"><b>Starting JupyterLab for {{ name }}…</b><span>It takes some seconds, and opens here{{ wants ? `, with ${visible(wants)}` : '' }}.</span></div>
       <EmptyState v-else :title="`JupyterLab is not running for ${name}`">
         <span>
           Start it and it opens here, rooted at {{ name }}’s notebooks scope, with its kernels on main’s Python and
@@ -198,7 +204,7 @@ usePartKeys({
           <span>It is one page, so it shows once.</span>
           <span class="row"><KeyButton alike @press="take">Show it here</KeyButton></span>
         </EmptyState>
-        <span v-else class="muted">Opening JupyterLab…</span>
+        <span v-else class="muted">Opening JupyterLab{{ wants ? ` with ${visible(wants)}` : '' }}…</span>
       </div>
       <NotebookJobs ref="jobs" :level="level" :notebook="lab.notebook" />
     </div>

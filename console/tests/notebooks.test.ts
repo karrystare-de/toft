@@ -2,6 +2,7 @@
 // the jobs of the notebook in front. JupyterLab's own page is made up here: what the script in it
 // says is in lab.test.ts, and the real one was looked at in a browser (the PR says how).
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { show } from '../src/screens/notebooks/frames'
 import { REAL } from './answers'
 import { type Answers, close, later, open, refused, settled, type ShownPage, START } from './page'
 
@@ -69,6 +70,63 @@ const confirm = async (page: ShownPage, keys = 'Enter') => {
   await later(500) // the question takes no key before
   await page.press(keys, page.the('[role=alertdialog]', ''))
 }
+
+// -- a notebook that a page has made ----------------------------------------------------------------
+
+describe('a notebook that was made for its reader', () => {
+  const opens = (page: ShownPage) => lab(page).told().filter((said) => 'open' in said).map((said) => (said as { open?: string }).open)
+  const make = (level = 'acme') => { show(level, 'orders.ipynb') }
+
+  it('is opened as soon as JupyterLab’s page is there, and again when that loads anew before it said so', async () => {
+    const page = await go()
+    make()
+    expect(opens(page)).toEqual([])
+    await lab(page).says({ unsaved: [], notebook: null })
+    await lab(page).says({ unsaved: [], notebook: null })
+    expect(opens(page)).toEqual(['orders.ipynb', 'orders.ipynb'])
+    await lab(page).says({ opened: 'orders.ipynb' })
+    await lab(page).says({ unsaved: [], notebook: 'orders.ipynb' })
+    expect(opens(page)).toHaveLength(2)
+    make()
+    expect(opens(page)).toHaveLength(3) // it is there by now
+  })
+  it('starts one that is not running, also one that was stopped, and says what opens in it', async () => {
+    let done: (value: object) => void = () => undefined
+    const { run, answers } = levels({ more: { [`${at()}/started/S`]: () => new Promise<object>((ok) => { done = ok }) } })
+    const page = await open('/l/acme/storage', { ...answers, [`${at()}/notebooks`]: () => (run.has('acme') ? RUNNING : STOPPED) })
+    make()
+    await page.click(page.the('nav a', 'Notebooks'))
+    await vi.dynamicImportSettled()
+    await settled()
+    expect(starts(page, 'notebook.start')).toEqual([{}])
+    expect(page.text).toContain('It takes some seconds, and opens here, with orders.ipynb.')
+    done(ended('notebook.start'))
+    await later(100)
+    await lab(page).says({ unsaved: [], notebook: null })
+    expect(opens(page)).toEqual(['orders.ipynb'])
+  })
+  it('that JupyterLab did not open is said, with where it is', async () => {
+    const page = await go()
+    make()
+    await lab(page).says({ unsaved: [], notebook: null })
+    await lab(page).says({ notOpened: 'another.ipynb' }) // what runs in there may say anything
+    expect(page.text).not.toContain('did not open')
+    await lab(page).says({ notOpened: 'orders.ipynb' })
+    expect(page.the('.lab-ended', '').textContent).toContain('JupyterLab did not open orders.ipynb')
+    make()
+    await settled()
+    expect(page.all('.lab-ended')).toEqual([])
+  })
+  it('is there without JupyterLab, and the page says so', async () => {
+    const page = await open('/l/acme/storage', { ...levels().answers, [`${at()}/notebooks`]: refused(503, 'NOT_INSTALLED', NOT_INSTALLED.error.message, NOT_INSTALLED.error.hint ?? '') })
+    make()
+    await page.click(page.the('nav a', 'Notebooks'))
+    await vi.dynamicImportSettled()
+    await settled()
+    expect(page.the('.error', 'NOT_INSTALLED').textContent).toContain('notebooks/orders.ipynb is made, and opens here then.')
+    expect(starts(page, 'notebook.start')).toEqual([])
+  })
+})
 
 // -- it starts, and is reused ------------------------------------------------------------------------
 

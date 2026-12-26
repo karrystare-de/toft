@@ -29,6 +29,7 @@ from toft.core.sql_text import refuse_other_platform
 from toft.dispatch import Handler, HandlerContext, Outcome, Request
 from toft.dispatch.fetch import LAKE_TABLE
 from toft.dispatch.files import format_of, is_pattern
+from toft.dispatch.handler import without_child_run
 from toft_pipeline._common import bad_args
 from toft_pipeline.laid_out import PRODUCTION, FileSource, QuerySource, Source, cells
 from toft_pipeline.saved import SavedPipelines, exists
@@ -171,6 +172,8 @@ class _Look:
 
     def _problem(self, param: str, error: HandlerError, use: Sequence[str] = ()) -> None:
         error.param = param
+        # what was only read here has left no run that the hint could send anyone to
+        error.hint = without_child_run(error.hint or "") or None
         self.problems.append(Problem(error, tuple(use)))
 
     # -- the name ------------------------------------------------------------------------------
