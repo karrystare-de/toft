@@ -1823,6 +1823,8 @@ after it.
   The console's **Change and run again** *(ticket 127)* always opens that form, filled in, and starts
   nothing by itself *(call)*: it stands beside Re-run and at each of an operation's last runs, with no
   key of its own. It can't be pressed where Re-run can't.
+  A run that opened a cursor has no such form *(call)*, as no form shows its rows: its page names the
+  one that does, which is the Scratch page for a text with no name. Production is asked about there.
 - **Presets *(owner)*.** `runs.preset_save(name, operation, params)` keeps a named set of
   params for any operation, sanitized the same way (a preset never holds a secret or a bound
   value). `runs.preset_run(name, **overrides)` runs it; the console's form runs it only as it showed it

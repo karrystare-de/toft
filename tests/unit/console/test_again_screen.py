@@ -263,17 +263,21 @@ def test_the_console_makes_no_call_again_that_it_would_not_make(browser, s, oper
 
 
 @pytest.mark.parametrize(
-    ("operation", "page"),
+    ("operation", "params", "page"),
     [
-        ("db.fetch_many", "the Scratch page"),
-        ("dataset.fetch_many", "the Scratch page"),
-        ("query.fetch_many", "its query's page"),
-        ("mail.fetch_many", None),
+        ("db.fetch_many", {"profile": "erp", "sql": "SELECT 1"}, "the Scratch page"),
+        ("dataset.fetch_many", {"sql": "SELECT 1"}, "the Scratch page"),
+        ("dataset.fetch_many", {"table": "sales.orders"}, "its table's page, on Lakes"),
+        ("dataset.fetch_many", {"table": "sales.orders", "sql": None}, "its table's page"),
+        ("query.fetch_many", {"name": "orders", "profile": "erp"}, "its query's page"),
+        ("mail.fetch_many", {}, None),
+        ("db.fetch_many", None, "the Scratch page"),  # history kept none of them
     ],
 )
-def test_a_run_whose_rows_only_another_page_shows_says_which(operation, page):
+def test_a_run_whose_rows_only_another_page_shows_says_which(operation, params, page):
     """No form makes a cursor again: there is nothing on this page to change its text in."""
-    said = not_here(SimpleNamespace(operations=operations), {"operation": operation, "run_id": "R"})
+    run = {"operation": operation, "run_id": "R", "params": params}
+    said = not_here(SimpleNamespace(operations=operations), run)
     assert said is not None and "terminal" not in said
     assert (page in said) if page else said.endswith("which no form shows.")
 

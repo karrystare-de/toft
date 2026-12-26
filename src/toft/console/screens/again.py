@@ -95,6 +95,8 @@ def not_here(asked: Asked, run: Report) -> str | None:
     # rows that only code gives, or a cursor, no terminal has either
     typed = info.returns is Returns.VALUE and info.value_required is None
     there = ELSEWHERE.get(info.name, "")
+    if info.name == "dataset.fetch_many" and (run.get("params") or {}).get("table"):
+        there = " Read its rows on its table's page, on Lakes."
     if typed:
         there = f" In a terminal: toft runs rerun {run['run_id']}"
     return f"The console does not run {info.name}: {why}.{there}"
