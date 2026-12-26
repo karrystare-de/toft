@@ -116,7 +116,7 @@ export function useOwnKeys(modal = false, here: () => boolean = () => true): voi
   provide(VIEW, view)
   const me = getCurrentInstance()
   if (me) own.set(me, view)
-  onUnmounted(() => { cameTo(document.activeElement) }) // no event says so when nothing has the focus then
+  onUnmounted(() => { cameTo(focusedNow()) }) // no event says so when nothing has the focus then
   if (!modal) return
   modals.push(view)
   onBeforeUnmount(() => { modals.splice(modals.indexOf(view), 1) })

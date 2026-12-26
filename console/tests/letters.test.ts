@@ -46,6 +46,12 @@ function put<E extends HTMLElement>(tag: string, more: Record<string, string> = 
   for (const [name, value] of Object.entries(more)) one.setAttribute(name, value)
   return one as E
 }
+/** A box over the page, with a `tag` in it. */
+function boxOf(tag: string) {
+  const box = createApp({ setup: () => { useOwnKeys(tag === 'input'); return () => h(tag) } })
+  box.mount(put('div'))
+  return box
+}
 /** All that the reader does on purpose, which no text is typed with. */
 const ON_PURPOSE: [string, () => unknown][] = [
   ['Esc', () => key('Escape')], ['Tab', () => key('Tab')], ['an arrow', () => key('ArrowDown')], ['a click', () => click()],
@@ -301,8 +307,7 @@ describe('the field is gone', () => {
     }
   })
   it('nor as a form closes and nothing has the focus then, which no event says', () => {
-    const form = createApp({ setup: () => { useOwnKeys(true); return () => h('input') } })
-    form.mount(put('div'))
+    const form = boxOf('input')
     document.querySelector('input')?.focus()
     type('red')
     key('Enter', { ctrlKey: true })
@@ -315,6 +320,20 @@ describe('the field is gone', () => {
     wait(1001)
     type('gq')
     expect(heard).toEqual(['g', 'Q'])
+  })
+  it('nor as a box closes beside an editor, which is a tree of its own, and then that is gone', async () => {
+    const box = boxOf('p')
+    const editor = put('div')
+    const text = editor.attachShadow({ mode: 'open' }).appendChild(document.createElement('div'))
+    text.contentEditable = 'true'
+    text.tabIndex = 0
+    text.focus()
+    text.dispatchEvent(new FocusEvent('focusin', { bubbles: true, composed: true })) // as a browser says it
+    box.unmount()
+    await Promise.resolve()
+    editor.remove()
+    type('gq')
+    expect(heard).toEqual([])
   })
   it('Enter is one more line in a text of several, and Ctrl+S or a copy leaves no field', () => {
     for (const act of [() => key('\n'), () => key('s', { ctrlKey: true }), () => key('ArrowLeft')]) {
