@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { pageIn } from '../src/levels'
 import { notice } from '../src/notices'
+import { takeNote } from '../src/screens/inbox/capturing'
 import { beside } from '../src/tabs'
 import { unsavedNow } from '../src/unsaved'
 import { REAL } from './answers'
@@ -685,6 +686,63 @@ describe('a save that takes long', () => {
     expect(notice.value).toMatchObject({ failed: true, text: expect.stringMatching(/^Not captured to acme’s Inbox yet/) as string })
     await later(1500)
     expect([words(page).length, new Set(onces(page)).size, notice.value?.text]).toEqual([2, 1, 'Captured to acme’s Inbox, as a note: One'])
+  })
+})
+
+describe('opened with a text that a page has already', () => {
+  const given = async (text: string) => { takeNote('acme', text); await settled() }
+  it('has it as a note, kept as if it was typed there, and captures it when its reader says so', async () => {
+    const page = await show()
+    await given('https://example.com')
+    expect([field(page).value, kind(page), page.text.includes('it was not captured'), document.activeElement === field(page)]).toEqual(['https://example.com', 'Note', false, true])
+    await later(2500)
+    expect([page.drafts.row('inbox.capture').texts, saved(page)]).toEqual([{ text: 'https://example.com', kind: 'note' }, []])
+    await page.press('Ctrl+Enter')
+    expect(saved(page)).toEqual([{ of: 'acme', text: 'https://example.com', kind: 'note' }])
+    await page.press(KEY)
+    expect(field(page).value).toBe('')
+  })
+  it('has what was left in the box below it, as it was', async () => {
+    const page = await show()
+    page.drafts.put('inbox.capture', { text: 'Left', kind: 'idea', about: ['run:R', 'run', 'orders'] }, {})
+    await page.press(KEY)
+    await page.press('Escape')
+    await given('Given')
+    expect([field(page).value, kind(page), going(page)]).toEqual(['Given', 'Note', [expect.stringMatching(/^Was left here, and is not captured: “Left”/)]])
+    expect(box(page)[0]?.textContent).not.toContain('About: ')
+    expect(sentDrafts(page)).toEqual(['Left']) // at once, as the box's own is the other from now on
+    await later(2500)
+    expect(page.drafts.row('inbox.capture').texts?.text).toBe('Given')
+    await page.press('Ctrl+Enter')
+    expect([words(page), box(page).length]).toEqual([['Given'], 0])
+    await page.press(KEY)
+    await later(3000) // the console says what it has: it is of this page
+    await page.click(page.button('Put it in the box'))
+    expect([field(page).value, kind(page), going(page)]).toEqual(['Left', 'Idea', []])
+    expect(box(page)[0]?.textContent).toContain('About: the run orders')
+  })
+  it('has what was typed of it when it is opened again after a refusal, and not what it began with', async () => {
+    const slow = slowly()
+    const page = await show(slow.answers)
+    await given('Given')
+    await type(page, 'Given, and more')
+    await page.press('Ctrl+Enter')
+    await page.press('Escape')
+    await slow.say(0, refused(409, 'NO', 'no', 'no'))
+    await page.click(page.button('Open it again'))
+    expect([field(page).value, going(page)]).toEqual(['Given, and more', []])
+  })
+  it('has a file that was left below it too, and one that says the same goes on as it was', async () => {
+    const page = await begin()
+    hand('drop', field(page), carrying([new File(['a,b'], 'rows.csv')]))
+    await settled()
+    await page.press('Escape')
+    await given('Given')
+    expect([kind(page), going(page), unsavedNow.size > 0]).toEqual(['Note', [expect.stringMatching(/^Was left here, and is not captured: “rows.csv”/)], true])
+    await page.press('Alt+E')
+    await page.press('Escape')
+    await given('Given')
+    expect([field(page).value, kind(page), going(page).length]).toEqual(['Given', 'Idea', 1])
   })
 })
 
