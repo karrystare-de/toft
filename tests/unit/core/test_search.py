@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from toft.core.errors import HandlerError
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.search import (
     AROUND_CHARS,
     HIGHLIGHT,
@@ -252,6 +252,43 @@ def test_a_disk_that_fills_up_in_a_step_leaves_the_index_there_was(many, monkeyp
         assert _plums(before) == 2500 and before.index_problem() is None
     with Later(many) as after:
         assert _plums(after) == 2500 and after.index_problem() is None
+
+
+class Twice(Later):
+    """And has a second table then."""
+
+    INDEX = replace(
+        Later.INDEX,
+        marks="notes_marks",
+        statements=(
+            *Later.INDEX.statements,
+            "CREATE VIRTUAL TABLE notes_marks USING fts5(body, detail = none, columnsize = 0)",
+        ),
+    )
+
+
+def test_a_disk_that_is_full_at_a_drop_leaves_no_table_behind(many, monkeypatch):
+    """SQLite takes the whole transaction back then, so whatever is written next stays."""
+
+    def tables() -> list[str]:
+        with Notes(many) as catalog:
+            return [r["sql"] for r in catalog.query("SELECT sql FROM sqlite_master")]
+
+    drop_index = Twice.execute
+
+    def execute(catalog: Twice, sql: str, *args: object) -> object:
+        if sql.startswith("DROP TABLE") and "notes_marks" in sql:
+            catalog._con.execute("ROLLBACK")
+            raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_UNAVAILABLE", "the disk is full")
+        return drop_index(catalog, sql, *args)
+
+    before = tables()
+    with monkeypatch.context() as patched:
+        patched.setattr(Twice, "execute", execute)
+        with pytest.raises(HandlerError) as raised:
+            Twice(many).open()
+        assert raised.value.code == "CATALOG_UNAVAILABLE"
+    assert tables() == before
 
 
 @pytest.mark.parametrize(

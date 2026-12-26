@@ -5920,7 +5920,8 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
     earlier revision's put back that way does not become the latest (`LATEST_KEPT`), so mending
     a file never changes which SQL runs.
   - A text the query has kept before is that revision again, and the latest one.
-  - The search index holds text that is in no row, so it is made again from the files, and
+  - The search index holds text that is in no row: its words without their marks, and beside them,
+    not indexed, the SQL that a search shows. So it is made again from the files, and
     each revision's sha256 tells whether it holds the right text (`IndexedCatalog`'s
     `index_in_step` and `rebuild_index(fill)`). A broken one stops no save: the transaction is
     made again without it, and the save warns (`SEARCH_INDEX_STALE`). *(Call: making it again
@@ -8334,7 +8335,9 @@ criteria of the tickets that were still open.
     already. It says how far it is on a terminal, and a second toft says what it waits for. A step that
     is killed, or runs out of disk, leaves the catalog as it was. The texts of saved queries are in no
     row: when the old index of them can't be read whole, there is none afterwards rather than half of
-    one, and a search says how to make it from the files.
+    one, and a search says how to make it from the files. A toft that had the catalog open before the
+    step goes on, but can't write to the new index of documents or queries: their columns have other
+    names. What it saves is kept, and the doctor says that the index lacks it.
   - **What a line of a file is looked for by** (`storage search --text`) is one text and not words, as
     a line of code is; the marks don't count there either. Names that toft compares as keys, a
     pattern for mail or a database, and a tag are no search, and stay as they were. So does the

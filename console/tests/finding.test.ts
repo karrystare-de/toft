@@ -2,6 +2,7 @@
 // marks, in another order and in any case.
 import { afterEach, expect, it, vi } from 'vitest'
 import type { GraphAnswer } from '../src/graph/shapes'
+import { screensLike } from '../src/goto'
 import { matching as operationsLike } from '../src/screens/search/operations'
 import { matching as toolsLike, type Tool } from '../src/screens/tools/tools'
 import { REAL, TASKS, VAULT } from './answers'
@@ -14,6 +15,9 @@ afterEach(() => {
 const AT = '/api/levels/acme'
 const SAID = 'Đối soát đơn hàng'
 const first = <One>(all: readonly One[], change: Partial<One>): One[] => all.map((one, at) => (at ? one : { ...one, ...change }))
+const lakes = (change: Partial<(typeof REAL.lakes.facts.tables)[number]>): Answers => ({
+  [`${AT}/lakes`]: REAL.lakes.list, [`POST ${AT}/lakes/facts`]: { ...REAL.lakes.facts, tables: first(REAL.lakes.facts.tables, change) }, [`${AT}/lakes/last`]: REAL.lakes.last,
+})
 const rows = (page: ShownPage) => page.all('main tbody tr').filter((row) => row.checkVisibility?.() !== false).length
 
 const LISTS: [string, string, Answers, string, (page: ShownPage) => number][] = [
@@ -22,11 +26,11 @@ const LISTS: [string, string, Answers, string, (page: ShownPage) => number][] = 
   ['scopes', '/l/acme/storage', { [`${AT}/storage/scopes`]: { ...REAL.storage.scopes, scopes: first(REAL.storage.scopes.scopes, { purpose: SAID }) } }, 'Filter scopes', rows],
   ['projects', '/l/acme/projects', { [`${AT}/projects`]: { projects: first(REAL.projects.list.projects, { purpose: SAID }), more: 0 } }, 'Filter projects', rows],
   ['pipelines', '/l/acme/pipelines', { [`${AT}/pipelines`]: { pipelines: first(REAL.pipelines.list.pipelines, { description: SAID }), more: 0 } }, 'Filter pipelines', rows],
-  ['tables', '/l/acme/lakes', {
-    [`${AT}/lakes`]: REAL.lakes.list, [`POST ${AT}/lakes/facts`]: { ...REAL.lakes.facts, tables: first(REAL.lakes.facts.tables, { note: SAID }) }, [`${AT}/lakes/last`]: REAL.lakes.last,
-  }, 'Find a table or a column', (page) => page.all('.lake-tables tbody tr').length],
+  ['tables', '/l/acme/lakes', lakes({ note: SAID }), 'Find a table or a column', (page) => page.all('.lake-tables tbody tr').length],
+  ['tables by a column', '/l/acme/lakes', lakes({ columns: ['id', SAID] }), 'Find a table or a column', (page) => page.all('.lake-tables tbody tr').length],
   ['profiles', '/l/acme/vault', { [`${AT}/vault`]: { profiles: first(VAULT.profiles, { settings: { host: SAID } }) }, [`${AT}/vault/forms`]: VAULT.forms }, 'Find a profile', rows],
   ['the library', '/l/acme/library', { [`${AT}/library`]: { ...REAL.library.list, files: first(REAL.library.list.files, { title: SAID }) } }, 'Find a file', rows],
+  ['the library by a tag', '/l/acme/library', { [`${AT}/library`]: { ...REAL.library.list, files: first(REAL.library.list.files, { tags: [SAID] }) } }, 'Find a file', rows],
   ['levels', '/global/runs', { '/api/start': { ...START, levels: [...START.levels, level('kho', 4, 'brown', { display_name: SAID })] } }, '', (page) =>
     page.all('.palette [role=option]').filter((one) => one.textContent?.includes('Go to kho')).length],
 ]
@@ -55,6 +59,10 @@ it('operations and what they do', () => {
   const [tool] = REAL.tools.list.operations as Tool[]
   if (!tool) throw new Error('none')
   expect(toolsLike([tool, { ...tool, name: 'kho.xem', help: `Xem ${SAID}.` }], ['hang', 'doi']).map(({ name }) => name)).toEqual(['kho.xem'])
+  expect(toolsLike([tool, { ...tool, name: 'kho.đợt' }], ['dot']).map(({ name }) => name)).toEqual(['kho.đợt'])
+})
+it('screens', () => {
+  expect(screensLike(['home', 'know'], 'acme').map(({ label }) => label.map(({ text }) => text).join(''))).toEqual(['Go to Knowledge home'])
 })
 it('columns of a wide table, and names of the graph', async () => {
   const table = { ...REAL.lakes.table['sales.orders'], level: 'acme' }

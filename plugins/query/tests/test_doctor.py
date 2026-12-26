@@ -143,9 +143,10 @@ def test_a_catalog_from_before_finds_a_word_without_its_marks(two, monkeypatch):
         assert con.execute(matching, ("don",)).fetchone() == (0,)
         assert names(two.dispatch("query.search", text="don")) == ["written"]
         assert found(two.dispatch("query.doctor")) == []
+        assert con.execute(matching, ("đơn",)).fetchone() == (0,)  # the SQL beside is not indexed
         # a toft that opened it before the step puts no text into the new index
-        with pytest.raises(sqlite3.OperationalError, match="1 columns but 2 values|has 2 columns"):
-            con.execute("INSERT INTO query_search VALUES ('SELECT đ')")
+        with pytest.raises(sqlite3.OperationalError, match="no column named sql"):
+            con.execute("INSERT INTO query_search (rowid, sql) VALUES (9, 'SELECT đ')")
 
 
 @pytest.mark.parametrize("how", BREAKS)
@@ -176,7 +177,9 @@ def test_an_index_that_holds_other_text_is_a_finding(two):
     damage("DELETE FROM query_search WHERE rowid = 1")
     assert found(two.dispatch("query.doctor")) == [STALE]
     assert repair(two) == [(STALE, "fixed")]
-    damage("UPDATE query_search SET sql = 'SELECT other'")
+    damage("UPDATE query_search SET words = 'SELECT other'")
+    assert found(two.dispatch("query.doctor")) == [STALE]
+    damage("UPDATE query_search SET text = 'SELECT other', words = 'SELECT other'")
     (w,) = two.dispatch("query.doctor").warnings
     assert "other text" in w.message and w.hint == REPAIR
 

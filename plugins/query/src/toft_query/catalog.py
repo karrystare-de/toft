@@ -46,10 +46,10 @@ from toft.core.search import (
 from toft.dispatch.named import RevNumbers, next_rev
 
 SEARCH = "query_search"
-# `words` is the one that is indexed: a toft that opened the catalog before migration 4 can't put
-# a text there, and saves without the index
+# `words` is indexed; `text` is the SQL itself, for a search to show. Neither is called `sql`, so a
+# toft that opened the catalog before migration 4 can't write here, and saves without the index
 SEARCH_TABLE = f"""CREATE VIRTUAL TABLE {SEARCH} USING fts5(
-        words, sql UNINDEXED, tokenize = 'unicode61 remove_diacritics 2'
+        words, text UNINDEXED, tokenize = 'unicode61 remove_diacritics 2'
     )"""
 INDEX = SearchIndex(
     name=SEARCH,
@@ -119,7 +119,8 @@ MIGRATIONS = (
     "",
 )
 WITHOUT_MARKS = 4  # that migration
-_ITS_TEXT = f"SELECT sql FROM {SEARCH} WHERE rowid = ?"  # of a query, by its `num`
+# of a query, by its `num`, in the index that was there before
+_ITS_TEXT = f"SELECT sql FROM {SEARCH} WHERE rowid = ?"
 _REVISION = "query_id, rev, sha256, bytes, saved_at, added, removed, changed"
 _DRAFT = "of, edit, writer, number, typed_at, sql, after, rev, name, engine, description"
 _NUMBERS = (RevNumbers("queries", "id", "latest"), RevNumbers("revisions", "query_id", "rev"))
@@ -390,7 +391,7 @@ class QueryCatalog(IndexedCatalog):
 
     def _index(self, num: int, sql: str) -> None:
         self.execute(
-            f"INSERT INTO {SEARCH} (rowid, words, sql) VALUES (?1, {index_text('?2')}, ?2)",
+            f"INSERT INTO {SEARCH} (rowid, words, text) VALUES (?1, {index_text('?2')}, ?2)",
             (num, sql),
         )
 
@@ -449,12 +450,12 @@ class QueryCatalog(IndexedCatalog):
             return False
         for num, row in latest.items():  # one at a time: each may be 1 MB
             held = self.one(
-                f"SELECT sql, words IS {index_text('sql')} AS same FROM {SEARCH} WHERE rowid = ?",
+                f"SELECT text, words IS {index_text('text')} AS same FROM {SEARCH} WHERE rowid = ?",
                 (num,),
             )
             if held is None or not held["same"]:
                 return False
-            if held["sql"] and digest(held["sql"].encode()) != row.sha256:
+            if held["text"] and digest(held["text"].encode()) != row.sha256:
                 return False
         return True
 
@@ -491,10 +492,10 @@ class QueryCatalog(IndexedCatalog):
     def indexed(self, query_id: str) -> str | None:
         """The query's SQL as the search index has it; None when it has none."""
         found = self.one(
-            f"SELECT sql FROM {SEARCH} WHERE rowid = (SELECT num FROM queries WHERE id = ?)",
+            f"SELECT text FROM {SEARCH} WHERE rowid = (SELECT num FROM queries WHERE id = ?)",
             (query_id,),
         )
-        return None if found is None else found["sql"]
+        return None if found is None else found["text"]
 
 
 def _draft_in(row: dict[str, Any]) -> DraftRow:

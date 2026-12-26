@@ -108,6 +108,7 @@ def test_a_name_is_found_however_its_letters_are_written(s):
     """macOS gives a letter and its accent apart, and Vietnamese has two on one letter."""
     name = "Chuyển hoá đơn"
     start(s, name)
+    start(s, "Another")
     apart = unicodedata.normalize("NFD", name)
     assert apart != name
     for part in (apart, unicodedata.normalize("NFD", "HOÁ"), "hoá"):
