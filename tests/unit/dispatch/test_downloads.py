@@ -3,9 +3,12 @@ is known only in the job: what the plan can refuse, and what a dry run says."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
-from typing import IO, ClassVar
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import IO, Any, ClassVar
 
 import pytest
 
@@ -14,19 +17,32 @@ from toft.contracts import Status
 from toft.core.classification import Classification
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.ids import new_id
+from toft.core.params import Params
 from toft.core.tenant import toft_home
-from toft.dispatch import Handler, ModuleSpec, Outcome, Planner, Request, downloads, files
+from toft.dispatch import (
+    Handler,
+    HandlerContext,
+    ModuleSpec,
+    Outcome,
+    Planner,
+    Request,
+    downloads,
+    files,
+)
+from toft.dispatch.dispatcher import Dispatcher, NullRunStore
 from toft.dispatch.downloads import (
     Delivery,
     Downloading,
     DownloadInto,
     fixed_name,
+    is_part_name,
     shown,
     would_download,
     would_write,
 )
 from toft.session import Session
-from toft.testing import inline_session, ok, plan_of
+from toft.testing import finish_left_jobs, inline_session, killed_mid_job, ok, plan_of
 
 LEVEL = Classification.INTERNAL
 
@@ -135,13 +151,123 @@ class GetAll(Handler):
         return done.outcome({"profile": "crm"}, LEVEL)
 
 
+@dataclass(frozen=True, kw_only=True)
+class GetNamedParams(DownloadInto):
+    named: tuple[str, ...] = field(default=(), metadata={"help": "The files, known to the plan."})
+    found: tuple[str, ...] = field(default=(), metadata={"help": "Those only the job learns of."})
+    binds: Mapping[str, Any] = field(default_factory=dict, metadata={"help": "Its values."})
+    staged_as: str | None = field(default=None, metadata={"help": "Where the job stages them."})
+    apart: bool = field(default=False, metadata={"help": "A `Delivery` for each file."})
+
+
+class GetNamed(Handler):
+    """A source that is asked for files by name and given values, as a database is. What it holds
+    in each is the file's own name, so a test sees whose rows a file got. It brings the last one
+    first."""
+
+    name = "box.download_named"
+    module = "box"
+    params_cls = GetNamedParams
+    safety_tier = "S1"
+    runs_in = "runtime"
+
+    @classmethod
+    def plan(cls, params: GetNamedParams, planner: Planner) -> None:
+        planner.download_targets(params, classification=LEVEL, sources=params.named)
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: GetNamedParams = request.params
+        delivery = Delivery(self.context, request, classification=LEVEL)
+        for name in reversed((*p.named, *p.found)):
+            if p.apart:
+                delivery = Delivery(self.context, request, classification=LEVEL)
+            staged = delivery.staging()
+            if p.staged_as is not None:
+                staged = files.staging_file(request, p.staged_as)
+            with staged.open("wb") as sink:
+                sink.write(name.encode())
+            delivery.put(staged, name)
+        return Outcome()
+
+
+@dataclass(frozen=True, kw_only=True)
+class GetTwiceParams(Params):
+    first: tuple[str, ...] = field(metadata={"help": "The files of the first download."})
+    second: tuple[str, ...] = field(metadata={"help": "The files of the second."})
+    to_dir: str = field(default="", metadata={"help": "The folder both write into."})
+
+
+class GetTwice(Handler):
+    """One job that runs two downloads, each given the values 1 and 2."""
+
+    name = "box.download_twice"
+    module = "box"
+    params_cls = GetTwiceParams
+    safety_tier = "S1"
+    runs_in = "runtime"
+
+    @staticmethod
+    def calls(p: GetTwiceParams) -> list[dict[str, Any]]:
+        rest = {"to_scope": "pub", "to_dir": p.to_dir, "binds": {"x": 1, "y": 2}}
+        return [{"named": named, **rest} for named in (p.first, p.second)]
+
+    @classmethod
+    def plan(cls, params: GetTwiceParams, planner: Planner) -> None:
+        for call in cls.calls(params):
+            planner.child("box.download_named", **call)
+
+    def on_handle(self, request: Request) -> Outcome:
+        for call in self.calls(request.params):
+            self.context.dispatch("box.download_named", **call)
+        return Outcome()
+
+
+class GetGiven(Handler):
+    """A job that gives a download a value which stands in none of its own params."""
+
+    name = "box.download_given"
+    module = "box"
+    params_cls = Params
+    safety_tier = "S1"
+    runs_in = "runtime"
+    value: ClassVar[str] = "Zx9pw"
+    calls: ClassVar[str] = "box.download_named"
+    given: ClassVar[dict[str, Any]] = {
+        "to_scope": "pub",
+        "to_dir": f"in-{value}",
+        "to_name": f"o-{value}.csv",
+        "named": ("q.csv",),
+        "binds": {"x": value},
+        "if_exists": "overwrite",
+    }
+
+    @classmethod
+    def plan(cls, params: Params, planner: Planner) -> None:
+        planner.child(cls.calls, **cls.given)
+
+    def on_handle(self, request: Request) -> Outcome:
+        self.context.dispatch(self.calls, **self.given)
+        return Outcome()
+
+
+class GetDeep(GetGiven):
+    """And one that runs that one: the value is its child's child's."""
+
+    name = "box.download_deep"
+    calls = GetGiven.name
+    given: ClassVar[dict[str, Any]] = {}
+
+
+BOX = (Get, GetAll, GetNamed, GetTwice, GetGiven, GetDeep)
+
+
 @pytest.fixture
 def s(monkeypatch) -> Iterator[Session]:
     monkeypatch.setattr(modules, "MODULES", modules.MANAGING, raising=False)
     monkeypatch.setattr(Get, "got", 0)
     monkeypatch.setattr(GetAll, "got", [])
     monkeypatch.setattr(GetAll, "rooms", [])
-    with inline_session(modules=(ModuleSpec("box", ModuleConfig, (Get, GetAll)),)) as session:
+    with inline_session(modules=(ModuleSpec("box", ModuleConfig, BOX),)) as session:
         session.dispatch("storage.create", scope="pub", classification="internal").raise_for_error()
         yield session
 
@@ -392,3 +518,163 @@ def test_what_can_t_be_listed_fails_beside_the_files_that_come(s):
     assert res.status is Status.FAILED and codes(res) == ["DENIED", "BAD"]
     res = get_all(s, lost=("DENIED",))
     assert res.status is Status.FAILED and codes(res) == ["DENIED"]
+
+
+# -- a value of the call in a file's name ----------------------------------------------------------
+
+
+def get_named(s, *named: str, **params):
+    return s.dispatch("box.download_named", to_scope="pub", named=named, **params)
+
+
+def in_scope() -> dict[str, str]:
+    """Every file in the scope, by its path there, and what is in it."""
+    top = toft_home() / "tenants" / "t" / "files" / "pub"
+    return {p.relative_to(top).as_posix(): p.read_text() for p in top.rglob("*") if p.is_file()}
+
+
+def test_two_names_alike_but_for_a_value_each_keep_their_own_rows(s):
+    """`a-1.csv` and `a-2.csv` are one text once `1` and `2` are taken out of them, and so are the
+    names they are staged under."""
+    names = ("a-1.csv", "a-2.csv", "a-3.csv")
+    res = ok(get_named(s, *names, to_dir="in-1", binds={"x": 1, "y": 2, "z": 3}))
+    assert in_scope() == {f"in-1/{name}": name for name in names}
+    assert [f["to_name"] for f in res.report["files"]] == ["a-3.csv", "a-2.csv", "a-1.csv"]
+
+
+def test_a_name_only_the_job_knows_may_stand_beside_a_value(s):
+    """In its folder's name, which the plan knew, and in where the job staged it."""
+    values = {"day": "2026-12-26", "n": 1, "word": "part", "tenant": "tenants"}
+    ok(get_named(s, found=("b.csv",), to_dir="in/2026-12-26", binds=values))
+    assert in_scope() == {"in/2026-12-26/b.csv": "b.csv"}
+
+
+@pytest.mark.parametrize(
+    ("found", "to_dir", "value", "shown"),
+    [
+        ("b-pw123.csv", "", "pw123", "b-<redacted>.csv"),
+        ("b-1.csv", "in-1", 1, "in-1/b-<redacted>.csv"),
+        # it begins in the folder's name and ends in the file's
+        ("pw123.csv", "in", "in/pw123", "<redacted>.csv"),
+    ],
+)
+def test_a_value_in_a_name_only_the_job_knows_keeps_the_file_out(s, found, to_dir, value, shown):
+    res = get_named(s, "a.csv", found=(found,), to_dir=to_dir, binds={"x": value})
+    (error,) = res.errors
+    assert error.code == "VALUE_IN_FILE_NAME" and f"`{shown}`" in error.message
+    assert "--to-name" in error.hint and "plan()" not in error.hint
+    assert [w.code for w in res.warnings] == ["EFFECTS_SKIPPED"] and in_scope() == {}
+    assert found not in repr((res.errors, res.warnings, dict(res.report)))
+
+
+def test_a_value_in_the_name_a_job_staged_a_file_under_keeps_it_out(s):
+    """That name is the job's own word too. It goes into no history, and the person is told that
+    the plugin has to mend it: another `to_name` changes nothing."""
+    (error,) = get_named(s, "a.csv", staged_as="b-pw123.part", binds={"x": "pw123"}).errors
+    assert error.code == "VALUE_IN_FILE_NAME" and "`a.csv`" in error.message
+    assert "--to-name" not in error.hint and "Delivery.staging()" in error.hint
+    assert in_scope() == {}
+
+
+def test_a_name_of_the_job_s_own_like_toft_s_is_not_toft_s(s):
+    """The call's run id is in the name `Delivery` gives, which no source knows."""
+    (error,) = get_named(s, "a.csv", staged_as="download-7.part", binds={"x": 7}).errors
+    assert error.code == "VALUE_IN_FILE_NAME" and in_scope() == {}
+
+
+def test_a_call_main_did_not_plan_stages_nothing():
+    """As every helper of a planned call says it (`files.staging_file`)."""
+    request = Request(new_id(), "box.download_named", GetNamedParams(to_scope="pub"))
+    none = Dispatcher(None, {}, NullRunStore())
+    context = HandlerContext(None, ModuleConfig(), "box", none)
+    delivery = Delivery(context, request, classification=LEVEL)
+    with pytest.raises(HandlerError) as caught:
+        delivery.staging()
+    assert caught.value.code == "NOT_PLANNED"
+
+
+@pytest.mark.parametrize("folder", ["", "in"])
+def test_two_downloads_of_one_job_each_keep_their_own_files(s, folder):
+    """Both number their files from 1, and all of them wait in the job's one temp folder until it
+    ends: the second's rows were written to the first's name. Here with names that are one text
+    without a value of the call's, too."""
+    first, second = ("a-1.csv", "b.csv"), ("a-2.csv", "c.csv")
+    ok(s.dispatch("box.download_twice", first=first, second=second, to_dir=folder))
+    top = f"{folder}/" if folder else ""
+    assert in_scope() == {f"{top}{name}": name for name in (*first, *second)}
+
+
+def test_two_deliveries_of_one_handler_each_keep_their_own_files(s):
+    """Each numbers its files from 1 as well."""
+    ok(get_named(s, "a.csv", "b.csv", apart=True))
+    assert in_scope() == {"a.csv": "a.csv", "b.csv": "b.csv"}
+
+
+def runs_of(s, run_id: str) -> Iterator[dict]:
+    """The run `run_id` and each one under it, as history has them."""
+    run = dict(ok(s.dispatch("runs.show", run_id=run_id)).report)
+    yield run
+    for child in run["children"]:
+        yield from runs_of(s, child["run_id"])
+
+
+def writes_of(s, run_id: str) -> list[dict]:
+    return [run for run in runs_of(s, run_id) if run["operation"] == "storage.write_file"]
+
+
+@pytest.mark.parametrize("if_exists", ["fail", "overwrite"])
+@pytest.mark.parametrize(
+    ("to_dir", "to_name"), [("in", "orders_{date}.csv"), ("in/{date}", "orders.csv")]
+)
+def test_history_does_not_say_which_value_stands_in_a_file_s_name(s, to_dir, to_name, if_exists):
+    """`orders_<redacted>.csv` beside a `to_name` of `orders_{date}.csv` would: the value is the
+    day. So would `in/<redacted>`, and the words of a refusal. The person is told the name."""
+    today = datetime.now()
+    days = {"a": f"{today:%Y-%m-%d}", "b": f"{today + timedelta(days=1):%Y-%m-%d}", "n": 1}
+    where = {"to_dir": to_dir, "to_name": to_name, "if_exists": if_exists, "binds": days}
+    first = ok(get_named(s, "x", **where))
+    (written,) = in_scope()
+    assert written.endswith(first.report["files"][0]["to_name"]) and "redacted" not in written
+    (write,) = writes_of(s, first.run_id)
+    assert (write["params"]["path"], write["params"]["staged"]) == ("<redacted>", "<redacted>")
+    again = get_named(s, "x", **where)
+    assert [(e.code, written in e.message) for e in again.errors] == (
+        [("FILE_EXISTS", True)] if if_exists == "fail" else []
+    )
+    for run in (*runs_of(s, first.run_id), *runs_of(s, again.run_id)):
+        kept = json.dumps(run).replace(to_name, "").replace(to_dir, "")
+        assert "orders" not in kept and "in/" not in kept, run["operation"]
+
+
+def test_history_shows_a_file_s_name_no_value_stands_in(s):
+    res = ok(get_named(s, "orders.csv", binds={"x": "elsewhere"}))
+    (write,) = writes_of(s, res.run_id)
+    assert write["params"]["path"] == "orders.csv"
+    assert is_part_name(Path(write["params"]["staged"]).name, res.run_id)
+
+
+def records_of(text: str) -> list[str]:
+    """What toft keeps that holds `text`: history, the sessions, a job's result, a log."""
+    top = toft_home() / "tenants" / "t"
+    kept = [p for p in top.rglob("*") if p.is_file() and "files" not in p.relative_to(top).parts]
+    assert any(p.name.startswith("runs.sqlite") for p in kept)
+    return [p.name for p in kept if p.suffix != ".lock" and text.encode() in p.read_bytes()]
+
+
+@pytest.mark.parametrize("operation", [GetGiven.name, GetDeep.name])
+def test_a_value_only_a_child_is_given_is_the_call_s_secret(s, operation):
+    """The plan asks where the file goes before the child runs, and a job's record is written
+    before it too."""
+    ok(s.dispatch(operation))
+    assert in_scope() == {"in-Zx9pw/o-Zx9pw.csv": "q.csv"}
+    assert records_of("Zx9pw") == []
+
+
+@pytest.mark.parametrize("operation", [GetGiven.name, GetDeep.name])
+def test_a_job_whose_child_is_given_a_value_ends_with_main(s, operation):
+    """As one that was given it itself: its record would hold the file's name."""
+    killed_mid_job(s, operation)
+    assert records_of("Zx9pw") == []
+    (left,) = finish_left_jobs(s)
+    assert left["status"] == "failed" and "files" not in left and in_scope() == {}
+    assert records_of("Zx9pw") == []

@@ -228,6 +228,17 @@ def test_a_job_s_answer_blanks_a_given_value_and_its_rows_are_whole(jobs, local)
     assert {row["region"] for row in rows} == {"EU"}
 
 
+def test_history_says_what_a_job_refused_though_the_document_binds_a_word_of_it(jobs, local):
+    """The owner wrote the value in the document, so it is no secret of the call that plans the
+    step's: the refusal of the next step is kept as it was told."""
+    step = source("source", profile=local, query=BY_REGION, binds={"region": "north"})
+    res = went(jobs, step, write("sales.a"), step, write("north.orders"))
+    (told,) = res.errors
+    assert "north" in told.message and res.status is Status.FAILED
+    (kept,) = ok(jobs.dispatch("runs.show", run_id=res.run_id))["result"]["errors"]
+    assert kept["message"] == told.message
+
+
 def test_a_bind_with_no_value_is_given_by_each_run(jobs, local):
     step = source("source", profile=local, query=BY_REGION, binds={"region": None})
     vars = {"least": None}

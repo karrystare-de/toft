@@ -3,8 +3,10 @@ and moved into place, in main and in a job alike."""
 
 from __future__ import annotations
 
+import json
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -667,3 +669,81 @@ def test_a_result_no_json_holds_is_told_as_text(kits, start):
 def test_a_process_that_returns_nothing_is_the_kits_fault(kits, start):
     make_kit(kits, "none", "@dataclass\nclass Params: pass\n\ndef process(config, params): pass")
     assert "process" in error(start().dispatch("toolkit.none"), "KIT_BROKEN").message
+
+
+# -- a value of the call in a file's name ----------------------------------------------------------
+
+LOOK = """
+@dataclass(frozen=True, kw_only=True)
+class Params:
+    file: Path = field(metadata={"file": "input", "positional": True})
+    values: tuple[str, ...] = field(default=(), metadata={"help": "What to look for."})
+    out: Path = field(metadata={"file": "output"})
+
+
+def process(config, params):
+    params.out.write_text(params.file.read_text(encoding="utf-8"), encoding="utf-8")
+    return {"files": 1}
+"""
+
+
+HALVED = LOOK.replace('"output"', '"output_dir"').replace(
+    'params.out.write_text(params.file.read_text(encoding="utf-8"), encoding="utf-8")', "BODY"
+)
+
+
+def looked(kits, start, needs, value, **target):
+    make_kit(kits, "look", LOOK, dependencies=needs, interface="writes = true")
+    s = start()
+    put(s, "a.txt", "abc")
+    asked = {"scope": "raw", "name": "a.txt", "values": (value,), "to_scope": "work"}
+    return s, lambda: s.dispatch("toolkit.look", **asked, **target)
+
+
+@PLACES
+@pytest.mark.parametrize(
+    ("value", "to_name"), [("7", "orders-7.txt"), ("out", "a.txt"), ("kit", "{stem}.txt")]
+)
+def test_a_value_may_stand_in_a_name_the_plan_knew_and_in_where_the_kit_wrote(
+    kits, start, needs, value, to_name
+):
+    """`out` is the folder toft gives the kit to write in, and `kit-...` the one it is in."""
+    s, look = looked(kits, start, needs, value, to_dir="d", to_name=to_name)
+    ok(look())
+    assert tree(folder(s, "work")) == {f"d/{to_name.format(stem='a')}": "abc"}
+
+
+@PLACES
+@pytest.mark.parametrize(
+    ("to_dir", "to_name", "beside"),
+    [("made", "looked_{date}.txt", "looked_"), ("made/{date}", "looked.txt", "made/")],
+)
+def test_history_does_not_say_which_value_stands_in_a_kit_s_file_s_name(
+    kits, start, needs, to_dir, to_name, beside
+):
+    """The words `beside` it would, as the template is in history too."""
+    today = f"{datetime.now():%Y-%m-%d}"
+    s, look = looked(kits, start, needs, today, to_dir=to_dir, to_name=to_name)
+    ok(look())
+    there = f"{to_dir}/{to_name}".replace("{date}", today)
+    assert there in error(look(), "FILE_EXISTS").message
+    runs = ok(s.dispatch("runs.list", all=True, limit=50)).report["runs"]
+    for run in runs:
+        kept = json.dumps(ok(s.dispatch("runs.show", run_id=run["run_id"])).report, default=dict)
+        assert beside not in kept.replace(to_name, "").replace(to_dir, ""), run["operation"]
+
+
+def test_a_value_in_a_name_only_the_kit_knew_keeps_the_file_out(kits, start):
+    """Nobody blames a source, as the kit named the file."""
+    body = HALVED.replace("BODY", "(params.out / f'half-{params.values[0]}.txt').write_text('x')")
+    make_kit(kits, "halves", body, dependencies=FAR, interface="writes = true")
+    s = start()
+    put(s, "a.txt", "abc")
+    asked = {"scope": "raw", "name": "a.txt", "values": ("77",), "to_scope": "work"}
+    (said,) = s.dispatch("toolkit.halves", **asked).errors
+    assert (
+        said.code == "VALUE_IN_FILE_NAME"
+        and "`half-<redacted>.txt`" in said.message
+        and "source" not in said.message
+    )
+    assert "only the job knew" in said.message and tree(folder(s, "work")) == {}

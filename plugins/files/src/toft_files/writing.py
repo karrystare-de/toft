@@ -85,6 +85,8 @@ class Write(Handler):
         name = _file_name(p, run_id=request.run_id, now=now)
         folder = fill_dir_template(p.to_dir, run_id=request.run_id, now=now)
         check_folder(folder, "to_dir")
+        path = path_in_folder(folder, name)
+        self.context.mark_names(path)
         cut: list[Issue] = []  # what the format could not keep whole
         fmt = _format(p, cut.append)
         stream = _arrow_stream(self.name, request.value)
@@ -92,7 +94,7 @@ class Write(Handler):
         fmt.refuse_rows(getattr(request.value, "num_rows", 0))  # a table's; a stream can't say
         target = {
             "scope": p.to_scope,
-            "path": path_in_folder(folder, name),
+            "path": path,
             "if_exists": p.if_exists,
             "allow_classification": p.allow_classification,
         }
@@ -105,8 +107,8 @@ class Write(Handler):
         with own_temp(self.context, request) as temp:
             staged = temp.folder / name
             rows = _write(fmt, stream, staged)
-            path = str(staged.os_path_to_read())
-            done = self.context.dispatch("storage.write_file", staged=path, **target).report
+            whole = str(staged.os_path_to_read())
+            done = self.context.dispatch("storage.write_file", staged=whole, **target).report
         return Outcome(report=_report(p, done, rows), warnings=(*cut, *temp.left))
 
 

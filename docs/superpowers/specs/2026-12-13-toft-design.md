@@ -1132,7 +1132,8 @@ to one tenant, an environment, and the jobs it started.
     the builder, with a test that kills main mid-job.
   - **A job whose deferred write holds a secret closes with its kernel *(owner, 2026-12-21)*.**
     A secret is never kept for a later session, so such a job (a deferred write whose params
-    hold a secret field, or a value the call met as one) runs as a cursor's worker does: on
+    hold a secret field, or a value the call met as one, in the name of a file it writes too)
+    runs as a cursor's worker does: on
     Windows in a job object only main holds, on POSIX ending itself once stdin hangs up
     (`--ends-with-main`). Its grant record keeps none of its deferred writes and its worker
     keeps no result file. If main dies, a later session records the run failed,
@@ -1748,7 +1749,8 @@ after it.
 - **Params are sanitized** before storing: secret fields and every bind value are dropped,
   and an `unrecorded` field (a batch's names) is kept as how many it holds. A bind that is a
   constant of a saved document is no secret: a handler says so (`mark_open`), and only the
-  param itself stays dropped *(call, ticket 103 review)*.
+  param itself stays dropped *(call, ticket 103 review)*. A value a call gives only to a child it
+  plans is a secret of the call as well, in main, in a job's record and in the runtime.
 - **History keys.** A handler names report keys that run history keeps (`history_keys`). A
   runtime call also keeps `runtime`, `installed` and `ticket_id`, never the ticket.
 - **A log per run *(owner)*.** What a call writes to stderr (progress, warnings, a worker's
@@ -1923,8 +1925,8 @@ plugin's light part, and goes through the normal gates.
   - `planner.child(operation, **params)`: the call may run this runtime operation inside the
     runtime. It plans that operation too, recursively. Example: `db.fetch_all(to=...)` plans
     `dataset.write`;
-  - `planner.defer(operation, allocate=(), path_under=None, **params)`: the call may ask main
-    to run this main-side write after it finishes. `allocate` names params of the deferred
+  - `planner.defer(operation, allocate=(), path_under=None, known_files=(), **params)`: the call
+    may ask main to run this main-side write after it finishes. `allocate` names params of the deferred
     operation that main fills now, each with a new id, for ids the runtime needs back. An
     artifact id is not one: only storage gives one (see "Artifacts"), so
     `artifacts.register` is deferred without `allocate`, and the id artifacts gave comes back
@@ -2066,9 +2068,11 @@ plugin's light part, and goes through the normal gates.
     are never scrubbed, whatever letters they hold: a result's own fields, what an operation
     says are names in its result (`result_names`), and the names of an operation's own params.
     What stands in an effect's params is scrubbed, and main takes those it planned from its own
-    ticket, by the grant the effect names *(call, ticket 103 review)*;
+    ticket, by the grant the effect names *(call, ticket 103 review)*. Main's own words in a
+    file's `path` and `staged` stay too (see "Child calls inside a runtime");
   - `children`: the runtime operations allowed, with their params;
-  - `deferred`: the main-side writes allowed, with their params and allocated ids;
+  - `deferred`: the main-side writes allowed, with their params, their allocated ids and, for a
+    folder, the files in it that the plan named;
   - `temp`: the path of the call's temp scope, which storage created for this ticket;
   - `value_in`: the path of an input value file, if the call has a value. It must name a
     file inside `temp` (`VALUE_NOT_IN_TEMP`);
@@ -2375,6 +2379,16 @@ How matching works:
   each name as storage spells it: composed (NFC), then casefolded on Windows and macOS
   (`same_name_key`), so `out\a.csv`, `out/./a.csv` and `out/a.csv` are one file, and so are
   `é` written as one character and as `e` and a combining mark *(ticket 18 review)*.
+- **A value of the call in a file's name** *(ticket 122's review)*. The files of a folder grant
+  that the plan can name are in the grant (`DeferredGrant.files`), a kit's outputs too, and the
+  runtime sends such a path as it is; of any other file it scrubs the name and keeps the folder,
+  and of where a file is staged it keeps the call's temp folder and the name `Delivery` gave it,
+  which no other `Delivery` of the job uses. So a day's rows, bound by that day, are written to
+  `orders_{date}.csv`, and main never has to tell `a-1.csv` from `a-2.csv` by what a scrubber left
+  of them. A name only the job knew that held a value is `VALUE_IN_FILE_NAME` (INVALID_INPUT; the
+  hint: give a `to_name`): main neither guesses the file nor receives the value. No run of the
+  call keeps a path that holds one, or a part of it, as the rest would say which value it was:
+  what asks about the name and what refuses it no more than what writes it (`mark_names`).
 - **Each deferred grant allows one write.** A second write that matches only a used grant is
   `NOT_GRANTED`, and the hint says the grant was already used: plan one `defer` per write. A
   folder grant allows one write per file path; a second write of a file the call already

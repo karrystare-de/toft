@@ -12,10 +12,11 @@ import pytest
 from toft.contracts import Call, DeferredGrant, Effect, Status, json_value
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
+from toft.core.redact import Scrubber
 from toft.dispatch import Handler, HandlerContext, ModuleSpec, Outcome, Request
 from toft.dispatch._ticketrun import TicketRun
 from toft.dispatch.grants import Grants
-from toft.dispatch.scrubbing import is_scrubbed, lost_keys, scrubbed_result
+from toft.dispatch.scrubbing import is_scrubbed, lost_keys, scrubbed_after, scrubbed_result
 
 GONE = "<redacted>"
 
@@ -131,6 +132,25 @@ def test_the_file_of_a_folder_grant_is_the_job_s_own_word(make_ticket):
     sent = {**FILE, "scope": GONE, "path": f"{GONE}/a.csv", "if_exists": "overwrite"}
     call = grants.as_planned(Effect(Call("probe", "storage.write_file", sent), grant=0))
     assert dict(call.params) == {**sent, "scope": "in"}
+
+
+@pytest.mark.parametrize(
+    ("text", "own", "values", "kept"),
+    [
+        ("in-1/a-1.csv", "in-1/a-1.csv", ["1"], "in-1/a-1.csv"),
+        ("in-1/a-1.csv", "in-1/", ["1"], f"in-1/a-{GONE}.csv"),
+        ("in-1/a-1.csv", "", ["1"], f"in-{GONE}/a-{GONE}.csv"),
+        ("sales/sales.csv", "sales/", ["sales"], f"sales/{GONE}.csv"),
+        # a value that begins in main's words and ends in the job's: nothing of it stays
+        ("sales/code.csv", "sales/", ["sales/code"], f"{GONE}.csv"),
+        ("sales/code.csv", "sales/", ["sales/code", "code"], f"{GONE}.csv"),
+        ("sales/code.csv", "sales/", ["sales", "s/co"], f"{GONE}de.csv"),  # not the first of them
+        # one that ends where main's words do is all main's
+        ("sales/code.csv", "sales/", ["sales/"], "sales/code.csv"),
+    ],
+)
+def test_what_stands_behind_main_s_own_words_is_scrubbed(text, own, values, kept):
+    assert scrubbed_after(text, own, Scrubber(values)) == kept
 
 
 @pytest.mark.parametrize(
@@ -338,3 +358,10 @@ def test_a_value_that_is_no_secret_hides_nothing_unless_the_call_was_given_it(ma
     assert run.outcome.report["said"] == f"{GONE if given else 'sales'} in 2026, and {GONE}"
     # how a call was given it is a bind's own rule, and history keeps none
     assert {record["params"]["binds"] for record in run.child_runs} == {GONE}
+
+
+def test_what_a_planned_child_was_to_be_given_is_a_secret_though_it_never_ran(make_ticket):
+    """A plan's refusal of it, say, may hold the value, and the call tells that one on."""
+    child = Call("probe", "probe.read", {"name": "a", "binds": {"w": "hidden"}})
+    run = work(make_ticket, lambda context: {"said": "not hidden"}, children=(child,))
+    assert run.outcome.report["said"] == f"not {GONE}"

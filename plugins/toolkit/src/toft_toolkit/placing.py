@@ -24,7 +24,7 @@ from toft.core.names import WINDOWS_NAME_RULE
 from toft.core.paths import has_streams
 from toft.core.redact import redact
 from toft.core.scoped_paths import ScopedPath, hard_link_refused, unservable
-from toft.dispatch.downloads import refuse_existing, refuse_shared_names
+from toft.dispatch.downloads import Delivery, refuse_existing, refuse_shared_names
 from toft.dispatch.files import (
     check_folder,
     download_row,
@@ -238,19 +238,18 @@ class Refused(HandlerError):
 def plan_target(target: Target, known: Sequence[str], planner: Planner, level_from: str) -> None:
     """Refuse now what storage would refuse once the kit has run: the scope, its level, and a
     file already there, as far as names are known; and grant the job its writes."""
+    planner.mark_names(target.folder)
     where = planner.ask("storage.path", scope=target.params.to_scope, relative=target.folder)
     _refuse_lake(where)
-    planner.download_targets(target.params, classification=target.level, level_from=level_from)
-    if target.params.if_exists == "fail":
-        folder = planner.path(target.params.to_scope, target.folder)
-        refuse_existing(
-            target.params.to_scope, [target.path(n) for n in known if (folder / n).lexists()]
-        )
+    planner.download_targets(
+        target.params, classification=target.level, names=known, level_from=level_from
+    )
 
 
 def try_target(target: Target, known: Sequence[str], context: HandlerContext) -> None:
     """`plan_target` for a kit that runs in main: storage tests its own write of the files."""
     p = target.params
+    context.mark_names(target.folder, *map(target.path, known))
     _refuse_lake(context.dispatch("storage.path", scope=p.to_scope, relative=target.folder).report)
     _write_files(target, known, context, dry_run=True)
 
@@ -295,34 +294,43 @@ class Moved:
 
 def move(
     target: Target, outputs: Outputs, work: Work, written: Sequence[str], context: HandlerContext,
-    where: Where, *, job: bool,
+    where: Where, request: Request,
 ) -> Moved:  # fmt: skip
     """Move every file the kit `written` into place, all of them tested first: no two of one
     name, and none there already unless `if_exists` says what to do with it."""
+    job = request.planned is not None
     names = {n: n if outputs.named else target.name_of(n) for n in written}
+    if outputs.named or not job:  # a name only a job's kit knew is told as far as it can be
+        context.mark_names(*map(target.path, names.values()))
     refuse_shared_names(list(names.values()), list(names), [split_dir_name(n)[1] for n in names])
     if not names:
         return Moved()
     if job:
-        return _defer(target, work, names, context, where)
+        return _defer(target, work, names, context, where, request)
     return _move(target, work, names, context)
 
 
 def _defer(
-    target: Target, work: Work, names: Mapping[str, str], context: HandlerContext, where: Where
-) -> Moved:
-    """Ask main for one `storage.write_file` each; it adds their rows to the call's report."""
+    target: Target, work: Work, names: Mapping[str, str], context: HandlerContext, where: Where,
+    request: Request,
+) -> Moved:  # fmt: skip
+    """Ask main for one `storage.write_file` each; it adds their rows to the call's report. Each
+    file waits for it under a name that owes nothing to the kit's (`Delivery.staging`): a value of
+    the call may stand in that one."""
     p = target.params
     if p.if_exists == "fail":  # a name only the kit knew
         _, folder = where(p.to_scope, target.folder)
         refuse_existing(p.to_scope, [target.path(n) for n in names.values()
                                      if (folder / n).lexists()])  # fmt: skip
+    delivery = Delivery(context, request, classification=target.level)
     for own, name in names.items():
+        staged = delivery.staging()
+        staged.replace_from((work.out / own).os_path_to_read())
         context.dispatch(
             "storage.write_file",
             scope=p.to_scope,
             path=target.path(name),
-            staged=str((work.out / own).os_path_to_read()),
+            staged=str(staged.os_path_to_read()),
             if_exists=p.if_exists,
             classification=target.level,
             allow_classification=p.allow_classification,

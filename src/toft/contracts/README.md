@@ -207,7 +207,7 @@ start:
 | `configs` | The session's configs of the plugin modules its operations use, by module. |
 | `answers` | `Answer`s: what main already got for a read while planning (a `Call` and its report, secrets included), and whether the report is a secret (`secret`: a profile's, which the runtime redacts from every result it sends back; read as false when missing). `path`: for a read whose value is a `ScopedPath` (`storage.path`), that path as data, an `AnsweredPath` (`scope`, `folder`, `root`: the folder's real path when storage placed it, `relative`, `writable`, `read_only`); the runtime makes the same path from it, never from the report. Read as null when missing. |
 | `children` | `Call`s: the runtime operations the job may run inside the runtime. |
-| `deferred` | `DeferredGrant`s: the main-side writes the job may ask for, each a `Call`, a `path_under` folder for a `storage.write_file`, and the `ids` main allocated for it. |
+| `deferred` | `DeferredGrant`s: the main-side writes the job may ask for, each a `Call`, a `path_under` folder for a `storage.write_file`, the `ids` main allocated for it, and `files`: the paths in the scope of the files under that folder which main named while planning (none when missing). |
 | `outside` | `PlannedOutside`s: each outside path main bound and checked for the call and its planned children (`given`, as the call gave it; `folder`, made absolute; `root`, its real path; `device` and `inode`, what it named, null when nothing was there; `home_device`, TOFT_HOME's volume). The runtime binds the path from it, and refuses another file than main checked. Read as none when missing. |
 | `refused` | `RefusedCall`s: the `children` whose own plan was refused, for a call that was planned all the same (a pipeline's dry run, which tells of every step), each a `Call` and its `error` (an issue). The job that makes the call is answered with that error. Read as none when missing. |
 | `temp` | The path of the job's temp scope. |
@@ -231,7 +231,9 @@ An `Effect` is a main-side write the job asks main to apply: its `call` (`module
 `operation`, `params`), the `value_file` that holds the write's value, if any, and `grant`, the
 place of the ticket's `deferred` grant it is under; its bytes hold the five side by side. What
 stands in its params is scrubbed, their names are not: main takes one it planned from that grant,
-and applies only the effects the ticket granted.
+and applies only the effects the ticket granted. Of a file's `path` and `staged` the words main
+wrote itself stay: the whole path of a file in the grant's `files`, else its folder; and the
+call's temp folder.
 
 **A cursor's messages** carry no schema version: they pass only between main and the worker
 that already read the ticket, so both run the same toft. `BatchRequest` asks for the next
