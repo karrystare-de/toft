@@ -335,6 +335,9 @@ address for good, stop the console and delete `console.json`.
   swapped with it in one step, and **Undo** swaps them back, unless either colour
   changed hands again since. The
   tabs that are open follow at once; a change made in a terminal reaches them within half a minute.
+  The list says when each was **last active**: when something was last done in it, whoever did it. A
+  tenant's page says it too, and what the tenant **holds**, which comes a moment later, as counting the
+  files reads every folder of it. Both are the numbers of `toft tenant overview` ([tenants](../tenants/README.md)).
   A tenant's page has its **promote word list**, in the tenant's own level only: any other level has
   how many words there are. When another page or a terminal changed the list while you typed, nothing
   is saved until you say whether to bring that into yours. Global shows the same and changes nothing.
@@ -1169,7 +1172,10 @@ again is in `test_trash_screen.py`). A refusal that no further try gets past goe
 other, such as `CATALOG_BUSY`, the next press tries the same change again.
 
 A route with `of="tenants"` is of no level: it is asked at `/api/<path>`, and the tenant commands
-answer it (`screens/tenants.py`). What it `do`es is in the history of the tenant that it names.
+answer it (`screens/tenants.py`). What it `do`es is in the history of the tenant that it names. One
+that is `apart=True` too reads every level, or the `{level}` of its path (`screens/everywhere.py`): it
+gets tenant commands of its own (`Levels.across`), as each request of any page asks the others which
+levels there are.
 
 A route whose requests carry a long text says how long, `body=` in bytes; any other is refused past
 1 MiB before it is read. A `GET` whose answer the page sends back, as an editor does, is

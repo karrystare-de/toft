@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// The tenants of one group: what each is called, its key and its colour, its dates, how many promote
-// words it has, and what can be done with it here.
+// The tenants of one group: what each is called, its key and its colour, its dates and when it was
+// last active, how many promote words it has, and what can be done with it here.
 import { RouterLink } from 'vue-router'
 import { LEVELS } from '../../acts'
 import KeyButton from '../../components/KeyButton.vue'
@@ -11,14 +11,20 @@ import { pageIn } from '../../levels'
 import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
 import { toneOf } from '../../tones'
+import { heldBy } from '../global/numbers'
+import type { Numbers } from '../global/shapes'
+import { lastActive } from '../global/words'
 import ColourPick from './ColourPick.vue'
 import type { Tenant } from './shapes'
 import { calledOf, isActive, wordsOf } from './tenants'
 
-/** `all`: of every group, as one of another has a colour too. */
-const props = defineProps<{ level?: string; of: string; tenants: Tenant[]; all: Tenant[]; making: string | null }>()
+/** `all`: of every group, as one of another has a colour too. `archived`: the group of those. */
+const props = defineProps<{
+  level?: string; of: string; tenants: Tenant[]; all: Tenant[]; numbers: Numbers | null; making: string | null; archived?: boolean
+}>()
 const emit = defineEmits<{ archive: [Tenant]; back: [Tenant]; paint: [tenant: Tenant, colour: string] }>()
 const page = ({ name }: Tenant) => pageIn(props.level ?? null, 'tenants', name)
+const moment = ({ name }: Tenant) => heldBy(props.numbers, name)?.last_active
 </script>
 
 <template>
@@ -27,7 +33,7 @@ const page = ({ name }: Tenant) => pageIn(props.level ?? null, 'tenants', name)
       <thead>
         <tr>
           <th scope="col">{{ of }}</th><th scope="col">Key</th><th scope="col">Colour</th><th scope="col">Created</th>
-          <th scope="col">Promote word list</th><th scope="col"><span class="hidden">What to do</span></th>
+          <th scope="col">{{ archived ? 'Archived' : 'Last active' }}</th><th scope="col">Promote word list</th><th scope="col"><span class="hidden">What to do</span></th>
         </tr>
       </thead>
       <tbody>
@@ -38,7 +44,6 @@ const page = ({ name }: Tenant) => pageIn(props.level ?? null, 'tenants', name)
               <span :class="toneOf(one)">
                 <RouterLink class="strong level-name" :to="page(one)">{{ visible(calledOf(one)) }}</RouterLink>
                 <span class="mono muted under">{{ visible(one.name) }}</span>
-                <span v-if="one.archived_at" class="muted under" :title="wholeMoment(one.archived_at)">archived {{ dayOfMoment(one.archived_at) }}</span>
               </span>
             </span>
           </td>
@@ -49,6 +54,11 @@ const page = ({ name }: Tenant) => pageIn(props.level ?? null, 'tenants', name)
             <span v-else class="row tight"><LevelSquare :of="one" plain />{{ visible(one.colour ?? '') }}</span>
           </td>
           <td :title="wholeMoment(one.created_at)">{{ startedAt(one.created_at) }}</td>
+          <td v-if="archived">
+            <span :title="wholeMoment(one.archived_at)">{{ dayOfMoment(one.archived_at) }}</span>
+            <span class="muted under" :title="moment(one) ? wholeMoment(moment(one)) : undefined">last active: {{ lastActive(numbers, one.name) }}</span>
+          </td>
+          <td v-else :title="moment(one) ? wholeMoment(moment(one)) : undefined">{{ lastActive(numbers, one.name) }}</td>
           <td><span :class="{ lacking: !one.personal && !one.word_count }">{{ wordsOf(one) }}</span></td>
           <td>
             <div class="row tight end">

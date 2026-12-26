@@ -69,6 +69,7 @@ SAME = {
     "updated": "2026-12-22 14:00:00",
     "opened_at": "2026-12-22T10:00:00+00:00",
     "last_call_at": "2026-12-22T14:00:00+00:00",
+    "last_active": "2026-12-22T14:00:00.000+00:00",
     "expires_at": "2026-12-23T02:00:00+00:00",
     "duration": "12ms",
     "sha256": "0" * 64,
@@ -345,6 +346,46 @@ def tenants_of(browser: Browser) -> dict[str, Any]:
         "archived_tasks": {"found": get(tasks), "page": get(f"{tasks}/{task}")},
         "tenant_command": get("/api/tenants/command?name=gamma"),
     }
+
+
+def every_level(folder: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """What is said of the levels side by side, in a home of their own: one with something of most
+    things, one whose documents can't be read, and an archived one. They were made today, so each
+    has one line of each trend."""
+
+    def steady(value: Any, key: str = "", by: str = "") -> Any:  # what differs by day and computer
+        if isinstance(value, dict):
+            return {k: steady(v, k, value.get("by", "")) for k, v in value.items()}
+        if isinstance(value, list):
+            return [steady(one) for one in value]
+        begins = {"week": "2026-12-21", "day": "2026-12-22", "month": "2026-12-01"}
+        same = {"bytes": 3 * 2**20, "size": "3.0 MiB", "lake_bytes": 2**20, "lake_size": 2**20,
+                "lake_growth": 2**19, "begins": begins.get(by)}  # fmt: skip
+        return same[key] if key in same and value not in (0, "0 B") else value
+
+    with monkeypatch.context() as patched:
+        patched.setenv("TOFT_HOME", str(folder / "toft"))
+        make_tenants("acme", "borealis", "corvid")
+        with Session("acme", opened_by="script") as s:
+
+            def do(operation: str, *value: Any, **params: Any) -> Any:
+                return s.dispatch(operation, *value, **params).raise_for_error()
+
+            for scope, kind in (("orders", "lake"), ("raw", "folder"), ("work/feed", "project")):
+                do("storage.create", scope=scope, kind=kind)
+            do("dataset.write", pa.table({"id": [1, 2]}), table="orders.returns")
+            do("docs.save", doc=do("docs.new", title="Returns", text="a").artifacts[0], text="b")
+            do("work.create", title="Ask for the export", due="2026-01-02")
+            asked = do("work.create", title="Read the contract").artifacts[0]
+            do("work.set_status", tasks=[asked], status="done")
+            add_profile(s, "erp", "sqlite", settings={"path": str(folder / "erp.db")})
+            assert not s.dispatch("storage.show", scope="nowhere").ok
+        with TenantCommands() as commands:
+            commands.dispatch("tenant.archive", name="corvid").raise_for_error()
+        with over_own_sessions() as browser:
+            TenantContext.at(toft_home(), "borealis").catalog_path("docs").write_bytes(b"no" * 999)
+            asked = {"every": "/api/global", "acme": "/api/global/acme"}
+            return {name: steady(browser.get(path).json()) for name, path in asked.items()}
 
 
 def used_here(browser: Browser) -> dict[str, Any]:
@@ -1820,6 +1861,7 @@ def answers(tmp_path, start_job, gone_session, monkeypatch, notebook_machine) ->
                 "daily": daily_of(browser, monkeypatch),
                 "due": get("levels/acme/daily/due"),
                 **tenants_of(browser),
+                "global": every_level(tmp_path / "every", monkeypatch),
                 "promote": promotes(browser),
                 "designs": designs_of(browser),
                 "library": library_of(browser, tmp_path / "files"),

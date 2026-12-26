@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// One tenant, or personal: its dates, its promote word list, and what Global shows of it. The
-// words show in its own level; in another one, and in Global, only how many there are.
+// One tenant, or personal: its dates, what it holds, its promote word list, and what Global shows
+// of it. The words show in its own level; in another one, and in Global, only how many there are.
 import { computed, ref, useTemplateRef } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { LEVELS } from '../../acts'
@@ -14,6 +14,8 @@ import { pageIn } from '../../levels'
 import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
 import { useTitle } from '../../title'
+import { heldBy, useNumbers } from '../global/numbers'
+import { holds, lastActive } from '../global/words'
 import ArchiveBox from './ArchiveBox.vue'
 import ColourPick from './ColourPick.vue'
 import OwnWords from './OwnWords.vue'
@@ -23,6 +25,8 @@ const props = defineProps<{ level?: string; name: string }>()
 const route = useRoute()
 const { tenants, now, read, failure } = useTenants()
 const tenant = computed(() => tenants.value?.find((one) => one.name === props.name) ?? null)
+const { numbers } = useNumbers(() => [props.name])
+const moment = computed(() => heldBy(numbers.value, props.name)?.last_active)
 useTitle(() => tenant.value && calledOf(tenant.value))
 const active = computed(() => !!tenant.value && isActive(tenant.value))
 const own = computed(() => props.level === props.name)
@@ -124,6 +128,8 @@ const words = useTemplateRef('words')
               <template v-if="!tenant.personal">
                 <dt>Archived</dt><dd :title="tenant.archived_at ? wholeMoment(tenant.archived_at) : undefined">{{ tenant.archived_at ? startedAt(tenant.archived_at) : 'no' }}</dd>
               </template>
+              <dt>Last active</dt><dd :title="moment ? wholeMoment(moment) : undefined">{{ lastActive(numbers, name) }}</dd>
+              <dt>Holds</dt><dd>{{ holds(numbers, name) }}</dd>
               <dt>Kept in</dt><dd><code>tenants/{{ shown }}</code></dd>
             </dl>
           </section>

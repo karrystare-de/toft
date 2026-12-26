@@ -47,9 +47,8 @@ def test_every_level_s_numbers_are_those_of_the_command(filled):
     page = said(filled.get(ALL))
     with TenantCommands() as commands:
         report = commands.read("tenant.overview", by=("week", "day", "month")).report
-    assert {key: page[key] for key in ("until", "levels", "trends", "unread")} == {
-        key: report[key] for key in ("until", "levels", "trends", "unread")
-    }
+    told = {key: report[key] for key in ("levels", "trends", "unread")}
+    assert page == {**told, "at": page["at"], "warnings": []}
     assert [level["name"] for level in page["levels"]] == ["personal", "acme", "beta"]
     acme = page["levels"][1]
     assert acme["documents"] == 3 and acme.keys() >= NUMBERS and not acme.keys() & SIZES

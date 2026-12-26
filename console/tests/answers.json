@@ -9493,6 +9493,333 @@
     "folder": false,
     "warnings": []
   },
+  "global": {
+    "every": {
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "levels": [
+        {
+          "name": "personal",
+          "status": "active",
+          "last_active": null,
+          "documents": 0,
+          "tasks": 0,
+          "open_tasks": 0,
+          "projects": 0,
+          "lake_tables": 0,
+          "runtimes": 0,
+          "scopes": 0,
+          "profiles": 0,
+          "queries": 0,
+          "pipelines": 0,
+          "lookups": 0,
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "archived_at": null
+        },
+        {
+          "name": "acme",
+          "status": "active",
+          "last_active": "2026-12-22T14:00:00.000+00:00",
+          "documents": 1,
+          "tasks": 2,
+          "open_tasks": 1,
+          "projects": 1,
+          "lake_tables": 1,
+          "runtimes": 0,
+          "scopes": 3,
+          "profiles": 1,
+          "queries": 0,
+          "pipelines": 0,
+          "lookups": 0,
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "archived_at": null
+        },
+        {
+          "name": "borealis",
+          "status": "active",
+          "last_active": null,
+          "documents": null,
+          "tasks": 0,
+          "open_tasks": 0,
+          "projects": 0,
+          "lake_tables": 0,
+          "runtimes": 0,
+          "scopes": 0,
+          "profiles": 0,
+          "queries": 0,
+          "pipelines": 0,
+          "lookups": 0,
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "archived_at": null
+        },
+        {
+          "name": "corvid",
+          "status": "archived",
+          "last_active": null,
+          "documents": 0,
+          "tasks": 0,
+          "open_tasks": 0,
+          "projects": 0,
+          "lake_tables": 0,
+          "runtimes": 0,
+          "scopes": 0,
+          "profiles": 0,
+          "queries": 0,
+          "pipelines": 0,
+          "lookups": 0,
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "archived_at": "2026-12-22T14:00:00.000+00:00"
+        }
+      ],
+      "trends": [
+        {
+          "level": "personal",
+          "by": "week",
+          "begins": "2026-12-21",
+          "runs": 0,
+          "failed": 0,
+          "job_seconds": 0,
+          "done": 0,
+          "open": 0,
+          "overdue": 0,
+          "created": 0,
+          "changed": 0
+        },
+        {
+          "level": "personal",
+          "by": "day",
+          "begins": "2026-12-22",
+          "runs": 0,
+          "failed": 0,
+          "job_seconds": 0,
+          "done": 0,
+          "open": 0,
+          "overdue": 0,
+          "created": 0,
+          "changed": 0
+        },
+        {
+          "level": "personal",
+          "by": "month",
+          "begins": "2026-12-01",
+          "runs": 0,
+          "failed": 0,
+          "job_seconds": 0,
+          "done": 0,
+          "open": 0,
+          "overdue": 0,
+          "created": 0,
+          "changed": 0
+        },
+        {
+          "level": "acme",
+          "by": "week",
+          "begins": "2026-12-21",
+          "runs": 11,
+          "failed": 1,
+          "job_seconds": 0,
+          "done": 1,
+          "open": 1,
+          "overdue": 1,
+          "created": 1,
+          "changed": 1
+        },
+        {
+          "level": "acme",
+          "by": "day",
+          "begins": "2026-12-22",
+          "runs": 11,
+          "failed": 1,
+          "job_seconds": 0,
+          "done": 1,
+          "open": 1,
+          "overdue": 1,
+          "created": 1,
+          "changed": 1
+        },
+        {
+          "level": "acme",
+          "by": "month",
+          "begins": "2026-12-01",
+          "runs": 11,
+          "failed": 1,
+          "job_seconds": 0,
+          "done": 1,
+          "open": 1,
+          "overdue": 1,
+          "created": 1,
+          "changed": 1
+        },
+        {
+          "level": "borealis",
+          "by": "week",
+          "begins": "2026-12-21",
+          "runs": 0,
+          "failed": 0,
+          "job_seconds": 0,
+          "done": 0,
+          "open": 0,
+          "overdue": 0,
+          "created": null,
+          "changed": null
+        },
+        {
+          "level": "borealis",
+          "by": "day",
+          "begins": "2026-12-22",
+          "runs": 0,
+          "failed": 0,
+          "job_seconds": 0,
+          "done": 0,
+          "open": 0,
+          "overdue": 0,
+          "created": null,
+          "changed": null
+        },
+        {
+          "level": "borealis",
+          "by": "month",
+          "begins": "2026-12-01",
+          "runs": 0,
+          "failed": 0,
+          "job_seconds": 0,
+          "done": 0,
+          "open": 0,
+          "overdue": 0,
+          "created": null,
+          "changed": null
+        },
+        {
+          "level": "corvid",
+          "by": "week",
+          "begins": "2026-12-21",
+          "runs": 1,
+          "failed": 0,
+          "job_seconds": 0,
+          "done": 0,
+          "open": 0,
+          "overdue": 0,
+          "created": 0,
+          "changed": 0
+        },
+        {
+          "level": "corvid",
+          "by": "day",
+          "begins": "2026-12-22",
+          "runs": 1,
+          "failed": 0,
+          "job_seconds": 0,
+          "done": 0,
+          "open": 0,
+          "overdue": 0,
+          "created": 0,
+          "changed": 0
+        },
+        {
+          "level": "corvid",
+          "by": "month",
+          "begins": "2026-12-01",
+          "runs": 1,
+          "failed": 0,
+          "job_seconds": 0,
+          "done": 0,
+          "open": 0,
+          "overdue": 0,
+          "created": 0,
+          "changed": 0
+        }
+      ],
+      "unread": [
+        {
+          "level": "borealis",
+          "module": "docs",
+          "code": "CATALOG_CORRUPT"
+        }
+      ],
+      "warnings": [
+        {
+          "code": "LEVEL_NOT_COUNTED",
+          "message": "not all of borealis could be read: docs (CATALOG_CORRUPT)",
+          "hint": "See what is wrong there: toft --tenant borealis doctor. It also brings up to date what an older toft wrote."
+        }
+      ]
+    },
+    "acme": {
+      "at": "2026-12-22T14:00:00.000+00:00",
+      "levels": [
+        {
+          "name": "acme",
+          "status": "active",
+          "last_active": "2026-12-22T14:00:00.000+00:00",
+          "documents": 1,
+          "tasks": 2,
+          "open_tasks": 1,
+          "projects": 1,
+          "lake_tables": 1,
+          "runtimes": 0,
+          "scopes": 3,
+          "profiles": 1,
+          "queries": 0,
+          "pipelines": 0,
+          "lookups": 0,
+          "bytes": 3145728,
+          "lake_bytes": 1048576,
+          "unread_folders": 0,
+          "size": "3.0 MiB",
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "archived_at": null
+        }
+      ],
+      "trends": [
+        {
+          "level": "acme",
+          "by": "week",
+          "begins": "2026-12-21",
+          "runs": 11,
+          "failed": 1,
+          "job_seconds": 0,
+          "done": 1,
+          "open": 1,
+          "overdue": 1,
+          "created": 1,
+          "changed": 1,
+          "lake_size": 1048576,
+          "lake_growth": 524288
+        },
+        {
+          "level": "acme",
+          "by": "day",
+          "begins": "2026-12-22",
+          "runs": 11,
+          "failed": 1,
+          "job_seconds": 0,
+          "done": 1,
+          "open": 1,
+          "overdue": 1,
+          "created": 1,
+          "changed": 1,
+          "lake_size": 1048576,
+          "lake_growth": 524288
+        },
+        {
+          "level": "acme",
+          "by": "month",
+          "begins": "2026-12-01",
+          "runs": 11,
+          "failed": 1,
+          "job_seconds": 0,
+          "done": 1,
+          "open": 1,
+          "overdue": 1,
+          "created": 1,
+          "changed": 1,
+          "lake_size": 1048576,
+          "lake_growth": 524288
+        }
+      ],
+      "unread": [],
+      "warnings": []
+    }
+  },
   "promote": {
     "list": {
       "things": [

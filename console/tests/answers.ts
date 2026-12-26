@@ -24,6 +24,7 @@ import type { Folder as Files, GitLine, Listed as Projects, Place, Project } fro
 import type { Listed as Runtimes, Runtime, Sizes } from '../src/screens/runtimes/shapes'
 import type { Backups, Emptying, Folder, Help, Look, OneScope, Scopes, TrashFound, Used } from '../src/screens/storage/shapes'
 import type { Added as AddedTask, Counts as TaskCounts, DueSet, Found as Tasks, LineRead, PrioritySet, StatusSet, Task, Updated, Whole } from '../src/screens/tasks/tasks'
+import type { Numbers } from '../src/screens/global/shapes'
 import type { Changed as TenantChanged, Coloured, Coming, Settings, Tenant, WordsChanged } from '../src/screens/tenants/shapes'
 import type { Tool } from '../src/screens/tools/tools'
 import type { Copied as UsedHere, Look as UseLook, Original } from '../src/screens/use/shapes'
@@ -87,6 +88,7 @@ interface Real {
   tenant_coloured: Coloured & Warned
   archived_tasks: { found: Told<Tasks> & Warned; page: Told<Whole> & Warned }
   tenant_command: { command: string } & Warned
+  global: Record<keyof typeof answers.global, Numbers & Warned>
   library: {
     added: Added & Warned
     there: Added & Warned
