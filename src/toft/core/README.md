@@ -24,7 +24,7 @@ tenant a call runs in:
 | `level_backup.py` | A level's backups as folders (its catalogs, files, secrets and settings): `Level` finds, makes, stages, prunes and deletes them; `Backup` and its `Manifest`. toft-backup's operations are built on it, since a plugin builds no path. |
 | `level_copy.py` | A level copied out and back while others work in it: all catalogs as they were at one moment (`one_moment`), through SQLite's backup API; files gone over again until nothing in them moved (`Copying`), with the SHA-256 of each, a Delta table at one version; what is skipped (`Skips`) and what could not be copied (`LeftOut`); `carry_over`, which hands a restored catalog what it keeps of today's; `caught_running`, how a run ends that a backup caught running. |
 | `level_swap.py` | A level's `catalogs/` and `files/` replaced whole or not at all: `Restore`, its journal, and `settle`, which every access to a level passes and which finishes or undoes what a killed restore left. |
-| `search/` | Finding words, by one rule (`words.py`): `folded` (a text with no case and no marks, `đ` as `d`; the console's own is in `console/src/marks.ts`, and both read one table of cases), `folded_words` with `holds_words` (a filter of a list: each word that was typed, in any order), `index_text` (the SQL that gives a search index a text so), and `Typed` (the marks that were typed, which only say what comes first). For a search: `search_words` (the words a person typed), `fts_query` (those words as an FTS5 query with no syntax), and what a hit shows (`snippets.py`): `HIGHLIGHT` (the mark around a snippet's matched word), `snippet_of` (a few words around the matches, of a text of any length), `highlighted` (a name, whole, with its matches marked), `check_limit` (a search's or a list's `limit`). And in `index.py` `IndexedCatalog`, a catalog with a search index (`SearchIndex`) that tells a doctor what is wrong with it (`index_problem`), makes it again (`rebuild_index`; `replace_index` in the migration that `SearchIndex` names as `since`; from the rows, or filled by the caller when the text is in no row), says how far that is (`telling`), and turns a damaged or missing one, or one with a part gone, into `SEARCH_INDEX_STALE` with the repair command. |
+| `search/` | Finding words, by one rule (`words.py`): `folded` (a text with no case and no marks, `đ` as `d`; the console's own is in `console/src/marks.ts`, and both read one table of cases), `folded_words` with `holds_words` (a filter of a list: each word that was typed, in any order), `index_text` (the SQL that gives a search index a text so), and `Typed` (the marks that were typed, which only say what comes first). For a search: `search_words` (the words a person typed), `fts_query` (those words as an FTS5 query with no syntax), and what a hit shows (`snippets.py`): `HIGHLIGHT` (the mark around a snippet's matched word), `snippet_of` (a few words around the matches, of a text of any length), `highlighted` (a name, whole, with its matches marked), `check_limit` (a search's or a list's `limit`). And in `index.py` `IndexedCatalog`, a catalog with a search index (`SearchIndex`) that tells a doctor what is wrong with it (`index_problem`), makes it again (`rebuild_index`; `replace_index` in the migration that `SearchIndex` names as `since`; from the rows, or filled by the caller when the text is in no row), says how far that is (`telling`), and turns a damaged or missing one, or one with a part gone, into `SEARCH_INDEX_STALE` with the repair command. FTS5 says nothing of many a page that was overwritten and finds nothing instead, so a catalog's search gives what it found through `sure`: with nothing found, `pages.py` reads the few pages the words are looked up in (about 25 ms with 100,000 artifacts, where FTS5's own check of the whole index takes 2 s). |
 | `mentions.py` | `[[name]]` in a Markdown text, a link to the artifact of that name: `mentions_in` (each link, and whether a rename may change it), `readings` (what one can mean, the longest name first), `reworded` (the same text with other names in its links), and `escaped`, a name as a link writes it. |
 | `markdown.py` | `code_in`: which parts of a Markdown text are code, where no link is one. It reads the blocks of a text as the console's editor does; where the two may differ it says that a part is doubtful. `outline_of`: the same reading, with where each point of a list starts and ends, in which column its text is and which point it is under, and each heading with its level and title; what stands in a quote is left out. |
 | `diff.py` | `text_diff`: what changed between two texts, line by line, as a unified diff (`TextDiff`), in seconds at most whatever they hold. |
@@ -958,7 +958,7 @@ keeps such a rule.
 | Types and dates | `cast(x, 'decimal(12,2)')` (varchar, integer, bigint, double, boolean, date, timestamp or decimal(p,s), in any case, with `p` from 1 to 38 and `s` from 0 to `p`), `parse_date(x, '%Y%m%d')` (a date), `parse_timestamp(x, '%Y-%m-%d %H:%M')`, `strftime(x, '%Y-%m')` (a date as text), `date_trunc('month', x)`, `date_add(x, n, 'day')` (a timestamp), `date_diff('day', start, end)`, `extract('year', x)`. A format is a text literal; a unit is one of `year`, `quarter`, `month`, `week`, `day`, `hour`, `minute`, `second`, and `extract` also takes `dayofweek` (Sunday is 0), `dayofyear` and `epoch` |
 | Conditions | `case(when, then, ...)` and `case(when, then, ..., otherwise)` (`case(amount > 100, 'big', amount > 0, 'small', 'none')`), `coalesce(a, ...)` (one or more), `nullif(a, b)`, `between(x, low, high)` (both ends kept), `is_null(x)`, and `in` |
 | Hashing | `md5(x)`, `sha256(x)` (hex text) |
-| JSON | `json_get(x, '$.a.b')` (the value as text, see "JSON in a text" below), `json_valid(x)` (whether a text is JSON), `to_json(x)`, `parse_json(x)` (the whole text read as JSON, see there too) |
+| JSON | `json_get(x, '$.a.b')` (the value as text, see "JSON in a text" below), `json_valid(x)` (whether a text is JSON), `parse_json(x)` (the whole text read as JSON, see there too), `to_json(x)` (any value written as JSON, see there too) |
 | Lists | `list_contains(l, value)`, `list_distinct(l)` (in no set order), `len(l)` (and `slice`) |
 
 A call becomes its DuckDB function (`split` is `string_split`, `json_get` is
@@ -1008,13 +1008,24 @@ between its parts, and `1.50` as `1.5`.
 - **A text that is no JSON** ends the step or the rule with `JSON_INVALID`, as for `json_get`, and is
   guarded in the same way: `case(json_valid(body), parse_json(body))`.
 - **A key that an object has twice** stays there twice: nothing is taken, so nothing is lost.
-- **Of a value that is no text,** such as a struct, it reads the JSON that `to_json` makes. Put no
-  `to_json` round a `parse_json`: DuckDB reads the JSON again there, and rounds.
+- **Of a value that is no text,** such as a struct, it reads the JSON that `to_json` makes.
 - **To take one value** `json_get(body, '$.a')` is enough, with no `parse_json` in it.
 - **What it costs:** some 0.2 s more for a million rows of 200 characters, and about 1 s more for each
   million numbers of 16 signs or more in them, or 2 s where such a number would lose digits. So 16,000
   lists of 1,500 floats take 22 s, where DuckDB takes 3 s. The memory is what DuckDB needs; only rows
   with a number that would lose digits take two to four times as much.
+
+`to_json(x)` is any value written as JSON: a text in quotes, a struct as an object, a list as a list.
+
+- **A value that is JSON already** goes in as it is, with no quotes round it and with every digit:
+  what `parse_json` gives, a column of the type JSON, and a list, a struct or a map that holds one.
+  DuckDB reads such a value again, so its `to_json` gives `19.99` for `19.990000000000000000001`.
+  Here too only a number that would lose digits is written in another way than DuckDB's.
+- **A NaN or an infinite number** in a DOUBLE comes out as DuckDB writes it, `NaN` or `Infinity`. That
+  is no JSON, so another program may refuse it, and `json_valid` of the struct or the list it is in
+  does not find it. Leave it out before: an error or a null here would change what pipelines write.
+- **What it costs** is nothing for a value with no JSON in it. For one that is JSON it is what
+  `parse_json` costs, and for JSON in a list up to five times that.
 
 ### Numbers of two types
 

@@ -30,6 +30,7 @@ from toft_docs.trash import HANDLERS as TRASH
 from toft_docs.undoing import Undo, Undoable
 from toft_docs.unfinished import Unfinished
 from toft_docs.unsaved import LIBRARY as SCOPE
+from toft_docs.whereabouts import WhereIs
 
 MODULE = ModuleSpec(
     "docs",
@@ -54,6 +55,7 @@ MODULE = ModuleSpec(
         Undo,
         Undoable,
         Unfinished,
+        WhereIs,
         Doctor,
     ),
     owns_scope=True,
@@ -65,6 +67,7 @@ MODULE = ModuleSpec(
             unfinished=Unfinished.name,
         )
     },
+    whereabouts={DOCUMENT: WhereIs.name, LIBRARY_FILE: WhereIs.name},
     catalog=DocsCatalog,
     names={
         # the titles: the tenant's, then personal:TITLE
