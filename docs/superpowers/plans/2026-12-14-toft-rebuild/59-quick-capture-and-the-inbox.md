@@ -10,7 +10,7 @@ lists the level's unsorted artifacts and sorts or deletes one or many at once, w
 them, 114 Walk every list by keyboard, 118 Undo for an hour, and a job that ended says so, 136
 Tasks: words at a line's end, and many at once
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Capture, the inbox and the day", "Artifacts (module `artifacts`)" (the inbox),
 "Console QoL", "The CLI", "Personal, tenant and global"
