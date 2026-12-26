@@ -209,11 +209,13 @@ describe('a file that comes into a text', () => {
     cursor(page, 4)
     for (const letter of '/file') view(page).dispatch(view(page).state.replaceSelection(letter), { userEvent: 'input.type' })
     expect(asked).not.toHaveBeenCalled()
+    await page.press('ArrowDown', view(page).contentDOM) // behind words nothing is marked by itself
     await page.press('Enter', view(page).contentDOM)
     expect([asked.mock.calls.length, textIn(page)]).toEqual([1, 'One two.'])
     await pick() // the browser's question was left without one
     expect([textIn(page), page.sent]).toEqual(['One two.', []])
     for (const letter of '/file') view(page).dispatch(view(page).state.replaceSelection(letter), { userEvent: 'input.type' })
+    await page.press('ArrowDown', view(page).contentDOM)
     await page.press('Enter', view(page).contentDOM)
     await pick(file('board.png'))
     expect([textIn(page), picker.value]).toEqual(['One ![[board.png]]two.', ''])

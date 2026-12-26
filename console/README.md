@@ -312,7 +312,7 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   the server got: give a new helper its line there.
 - **Where to hook in to the editor.** Offering something as it is typed (`[[`): a field and a tooltip as `menu.ts`
   has them, which opens only for what is typed, and writes nothing until something is chosen; `held.ts`'s
-  `spend` keeps a held Enter from writing a line after that. What a line shows in place of its text (a card, a preset): a part of
+  `chosen` keeps a held Enter, and a second quick one, from writing a line after that. What a line shows in place of its text (a card, a preset): a part of
   `preview.ts`, inside the line and never a block of its own (see the next point), and only where `isBare` says no.
   Going to a place in an open text: `Editor.goTo`, which takes a heading; a hit needs one that takes a
   place. As a text opens, `comeIn` in `EditorBox.vue` says which comes first: a heading that was asked for,

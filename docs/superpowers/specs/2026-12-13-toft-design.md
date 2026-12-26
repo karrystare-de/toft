@@ -9336,9 +9336,13 @@ version diffs show only real changes. Every one of these is in v1 *(owner)*:
 - **Enter** goes on with a list, a checklist or a quote, and on an empty line ends it, one level at a time.
   Later numbers stay as they are: to number them anew would change lines nobody touched. Shift+Enter is a
   line end alone. **Ctrl+.** ticks a line (Ctrl+Enter opens a link already). Ctrl+B and Ctrl+I give each picked line its own signs.
-- **The `/` menu** opens only for a `/` that is typed at a line's start or after a space, and never in code.
-  With the `/` alone, Enter is a line end: a line that ends in `/` must be possible to type. A held Enter,
-  or a second one right after a choice, writes nothing.
+- **The `/` menu** opens only for a `/` that is typed at a line's start or after a space, and never in code, nor in a
+  code word that has no end yet. With the `/` alone, Enter is a line end: a line that ends in `/` must be possible to
+  type. With letters behind it Enter takes the first that fits, but only at the start of a line: behind blanks, the
+  signs of a quote or a list, a box, or the `|` of a cell. **Behind other words nothing is marked by itself**, as `Run chkdsk /f`,
+  `120 km /h` and `Score 1 /2` are sentences: Enter is a line end there, until ↓ or ↑ marks one. The menu says
+  so at its foot ("↓ to choose"). A click takes one at once; a pointer that only rests on one marks nothing. A held Enter,
+  or a second one within half a second of a choice, writes nothing.
 - **Tab** goes from cell to cell in a table, and leaves the text everywhere else, as in every field. In a table
   Esc, then Tab leaves it. Behind the last cell comes the next one its row has not, then a new row.
 - **Rows and columns** are put in as the table is written: with a `|` at its edges or without, behind a quote's

@@ -366,7 +366,8 @@ address for good, stop the console and delete `console.json`.
   - `Ctrl`+`B` and `Ctrl`+`I` put `**` and `*` around the words you picked, in each line of them, or
     around the word the cursor is in; pressed again, they take them off.
   - `/` at the start of a line, or after a space, opens a menu. Type on to narrow it, and `Enter` takes what
-    is marked. With the `/` alone, `Enter` is a line end, until you mark one with `↓`. `Esc` leaves what you typed. It
+    is marked. With the `/` alone nothing is, and behind other words neither, as `Run chkdsk /f` is a sentence: `Enter`
+    is a line end then, until you mark one with `↓`. A click takes one at once. `Esc` leaves what you typed. It
     stays shut in code, in a path, a date or an address. What each writes (`⏎` is a line end, `¦` the
     cursor, and what stands between `«` and `»` is picked):
 

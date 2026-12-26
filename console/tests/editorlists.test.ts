@@ -58,7 +58,7 @@ describe('Enter', () => {
     expect(now(sql)).toBe('- a\n¦')
     editor()?.close()
     const query = opened('- select «a»', { language: 'sql' })
-    for (const key of ['Ctrl+B', 'Ctrl+I', 'Ctrl+.']) pressIn(query, key)
+    expect(['Ctrl+B', 'Ctrl+I', 'Ctrl+.'].map((key) => pressIn(query, key))).toEqual([false, false, false]) // Markdown's alone
     expect(now(query)).toBe('- select «a»')
     editor()?.close()
     const fixed = opened('- [ ] a¦', { readOnly: true })

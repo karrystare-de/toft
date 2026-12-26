@@ -1,12 +1,13 @@
 // The `/` menu: a `/` that is typed at the start of a line, or after a space, offers what can be put
 // there, and the letters behind it narrow that. The `/` and its letters are text like any other, until
-// something is chosen: nothing opens in a path, a date or code, and Enter chooses only what is marked.
+// something is chosen: nothing opens in a path, a date or code, and Enter chooses only what is marked. Behind
+// other words nothing is marked until an arrow key does it: `Run chkdsk /f` is a sentence.
 import { isolateHistory } from '@codemirror/commands'
 import { type EditorState, Facet, Prec, StateEffect, StateField, type TransactionSpec } from '@codemirror/state'
 import { type Command, EditorView, keymap, showTooltip, type Tooltip } from '@codemirror/view'
-import { columnAfter, columnBefore, type Edit, rowAbove, rowBelow, rowsAndColumns, takeColumn, takeRow } from './cells'
+import { cellAt, columnAfter, columnBefore, type Edit, rowAbove, rowBelow, rowsAndColumns, takeColumn, takeRow } from './cells'
 import { asksFiles } from './files'
-import { spend } from './held'
+import { chosen } from './held'
 import { isCode, leadOf, lengthOf } from './lists'
 
 interface Item {
@@ -108,23 +109,34 @@ interface Menu {
   /** What is typed behind it. */
   typed: string
   items: readonly Item[]
-  /** The one that Enter chooses; -1 for none: with a `/` alone Enter is a line end. */
+  /** The one that Enter chooses; -1 for none: Enter is a line end then. */
   at: number
 }
 const LONGEST = 24
 const turns = StateEffect.define<number>()
 const closes = StateEffect.define<null>()
 
+/** Whether nothing stands before `at` in its line, or its cell, but the signs of a quote, a list and a box. */
+function isFirst(state: EditorState, at: number): boolean {
+  const { from, text } = state.doc.lineAt(at)
+  return !text.slice(cellAt(state, at)?.from ?? lengthOf(leadOf(text)), at - from).trim()
+}
+/** Whether a word of code begins in `before` that has no end yet: what is typed there is a letter of it. */
+function isOpenCode(before: string): boolean {
+  let open = ''
+  for (const [sign] of before.replace(/\\[\\`]/g, '').matchAll(/`+/g)) open = !open ? sign : sign === open ? '' : open
+  return !!open
+}
 /** The menu of a `/` at `from`, with the cursor behind what is typed after it; null when that is no word. */
 function menuAt(state: EditorState, from: number, was?: Menu): Menu | null {
   const { main, ranges } = state.selection
   if (state.readOnly || ranges.length > 1 || !main.empty || main.head <= from || main.head > state.doc.lineAt(from).to) return null
   const typed = state.sliceDoc(from + 1, main.head).toLowerCase()
-  if (state.sliceDoc(from, from + 1) !== '/' || typed.length > LONGEST || !/^(?:[\p{L}\d]+ ?)*$/u.test(typed)) return null
+  if (state.sliceDoc(from, from + 1) !== '/' || typed.length > LONGEST || !/^[\p{L}\d ]*$/u.test(typed) || /^ | {2}/.test(typed)) return null
   const items = itemsAt(state).filter((item) => fits(item, typed))
   if (!items.length && typed.includes(' ')) return null // a sentence that goes on
   const same = was && was.typed === typed ? was.at : -1
-  return { from, typed, items, at: same >= 0 ? Math.min(same, items.length - 1) : typed && items.length ? 0 : -1 }
+  return { from, typed, items, at: same >= 0 ? Math.min(same, items.length - 1) : typed && items.length && isFirst(state, from) ? 0 : -1 }
 }
 const menu = StateField.define<Menu | null>({
   create: () => null,
@@ -137,10 +149,11 @@ const menu = StateField.define<Menu | null>({
     if (!docChanged && !selection) return was
     if (docChanged && tr.isUserEvent('input.type')) {
       const { head } = state.selection.main
-      const typed = state.sliceDoc(Math.max(head - 2, state.doc.lineAt(head).from), head)
+      const line = state.doc.lineAt(head)
+      const typed = state.sliceDoc(Math.max(head - 2, line.from), head)
       let slash = false // typed now, and not one that the cursor came to
       changes.iterChangedRanges((_from, _to, start, end) => { slash ||= start < head && end >= head })
-      if (slash && /^(?:\s?)\/$/.test(typed) && (typed.length === 2 || state.doc.lineAt(head).from === head - 1) && !isCode(state, head)) return menuAt(state, head - 1)
+      if (slash && /^\s?\/$/.test(typed) && (typed.length === 2 || line.from === head - 1) && !isCode(state, head) && !isOpenCode(line.text.slice(0, head - line.from))) return menuAt(state, head - 1)
     }
     return was && menuAt(state, changes.mapPos(was.from), was)
   },
@@ -157,7 +170,7 @@ function choose(view: EditorView, item: Item | undefined): boolean {
   if (!now || !item) return false
   const { head } = view.state.selection.main
   const { effects, ...spec } = item.put(view.state, now.from, head)
-  spend(view)
+  chosen(view)
   view.focus()
   view.dispatch({ ...spec, effects: [closes.of(null), ...(effects ? [effects].flat() : [])], annotations: isolateHistory.of('full'), scrollIntoView: true, userEvent: 'input.menu' })
   return true
@@ -183,11 +196,15 @@ const left = EditorView.domEventObservers({ blur(_event, view) { if (view.state.
 // One place in the text has one tooltip, whatever is typed behind it: `list` is drawn anew, it stays.
 const tooltip = ({ from }: Menu): Tooltip => ({ pos: from, create, above: false, arrow: false })
 function create(view: EditorView): ReturnType<Tooltip['create']> {
-  const list = document.createElement('div')
-  list.className = 'cm-menu'
+  const box = document.createElement('div')
+  box.className = 'cm-menu'
+  const list = box.appendChild(document.createElement('div'))
   list.id = 'cm-menu'
   list.setAttribute('role', 'listbox')
   list.setAttribute('aria-label', 'What to put here')
+  const foot = box.appendChild(document.createElement('div'))
+  foot.className = 'cm-menu-foot'
+  foot.textContent = '↓ to choose'
   let drawn: Menu | null = null
   const draw = (now: Menu | null) => {
     if (!now || now === drawn) return
@@ -205,11 +222,12 @@ function create(view: EditorView): ReturnType<Tooltip['create']> {
       }))
     }
     drawn = now
+    foot.hidden = now.at >= 0
     ;[...list.children].forEach((row, at) => { row.setAttribute('aria-selected', String(at === now.at)) })
     list.children[now.at]?.scrollIntoView?.({ block: 'nearest' })
   }
   draw(view.state.field(menu))
-  return { dom: list, update: ({ state }) => { draw(state.field(menu)) } }
+  return { dom: box, update: ({ state }) => { draw(state.field(menu)) } }
 }
 
 /** `files`: whether the page takes files, so that one can be asked for. */

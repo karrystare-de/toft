@@ -8,11 +8,19 @@ import { editorNow, now, opened, pressIn, typeIn, useEditors } from './hands'
 
 useEditors()
 const rows = (view: EditorView) => [...view.dom.querySelectorAll('.cm-menu [role=option]')].map((row) => row.firstChild?.textContent)
+const foot = (view: EditorView) => view.dom.querySelector('.cm-menu-foot:not([hidden])')?.textContent ?? null
+/** Type it, where `↓` is that key. */
+async function typed(view: EditorView, text: string): Promise<void> {
+  for (const part of text.split(/(↓)/)) {
+    if (part === '↓') pressIn(view, 'ArrowDown')
+    else await typeIn(view, part)
+  }
+}
 const marked = (view: EditorView) => view.dom.querySelector('.cm-menu [aria-selected=true]')?.firstChild?.textContent ?? null
-/** What is offered once `typed` is typed at the cursor of `text`. */
-async function offered(text: string, typed: string, more = {}): Promise<(string | null | undefined)[]> {
+/** What is offered once `letters` are typed at the cursor of `text`. */
+async function offered(text: string, letters: string, more = {}): Promise<(string | null | undefined)[]> {
   const view = opened(text, more)
-  await typeIn(view, typed)
+  await typeIn(view, letters)
   const found = rows(view)
   editorNow()?.close()
   return found
@@ -35,9 +43,13 @@ describe('it opens', () => {
   })
   it.each([
     ['in a path', 'see ¦', '/etc/hosts'], ['nor after it', 'see ¦', '/etc/hosts and'], ['between words', '¦', 'and/or'], ['in a fraction', '¦', '1/2'], ['in a date', 'on ¦', '26/12/2026'], ['in an address', '¦', 'http://a.b/'],
-    ['for two', '¦', '//'], ['for a / alone', 'a ¦', '/ b'], ['in a block of code', '```\n¦\n```', '/'], ['in a word of code', '`a ¦`', '/'], ['in words that go on', '¦', '/table for two'],
+    ['for two', '¦', '//'], ['for a / alone', 'a ¦', '/ b'], ['in a block of code', '```\n¦\n```', '/'], ['in a word of code', '`a ¦`', '/'], ['in words that go on', '¦', '/table for two'], ['with two blanks', '¦', '/table  '],
+    ['in a word of code that has no end yet', 'run `cmd ¦', '/c'], ['with more signs, nor behind one that has', '`` a ` b ¦', '/c'],
   ])('not %s', async (_what, text, typed) => {
     expect(await offered(text, typed)).toEqual([])
+  })
+  it('but behind a word of code that has its end, and a sign that is a letter', async () => {
+    for (const text of ['`a` ¦', '``a`b`` ¦', '\\` ¦']) expect((await offered(text, '/ta')).length, text).toBeGreaterThan(0)
   })
   it('for one that is typed, and not for one that is there, pasted, or in a read-only text', async () => {
     const view = opened('a /¦ b')
@@ -74,14 +86,38 @@ describe('Enter', () => {
     ['with a / alone is a line end', '¦', '/', '/\n¦'], ['with nothing that fits, too', '¦', '/etc', '/etc\n¦'], ['in a path in a list goes on with the list', '- ¦', '/etc', '- /etc\n- ¦'],
     ['puts in a heading', '¦', '/h2', '## ¦'], ['a table', '¦', '/table', '| ¦ |  |\n| --- | --- |\n|  |  |'], ['a checklist', '¦', '/check', '- [ ] ¦'], ['the box of a line of a list', '- ¦', '/check', '- [ ] ¦'],
     ['code', '¦', '/code', '```\n¦\n```'], ['code of a language', '¦', '/py', '```python\n¦\n```'], ['a diagram', '¦', '/diagram', '```mermaid\nflowchart LR\n  «A[One] --> B[Two]»\n```'],
-    ['a callout', '¦', '/call', '> [!NOTE]\n> ¦'], ['another', '¦', '/caution', '> [!CAUTION]\n> ¦'], ['a link', 'see ¦ too', '/link', 'see [[¦ too'],
-    ['a block under words, and leaves them as they are', 'one ¦\ntwo', '/h1', 'one \n\n# ¦\n\ntwo'], ['also before words', '¦ one', '/code', ' one\n\n```\n¦\n```'], ['a table apart from the words above and below', 'one\n¦\ntwo', '/table', 'one\n\n| ¦ |  |\n| --- | --- |\n|  |  |\n\ntwo'],
-    ['in a quote what stays in it', '> ¦', '/code', '> ```\n> ¦\n> ```'], ['under the words of a quote', '> one ¦', '/check', '> one \n> \n> - [ ] ¦'],
-  ])('%s', async (_what, before, typed, after) => {
+    ['a callout', '¦', '/call', '> [!NOTE]\n> ¦'], ['another', '¦', '/caution', '> [!CAUTION]\n> ¦'], ['a link', 'see ¦ too', '/link↓', 'see [[¦ too'],
+    ['a block under words, and leaves them as they are', 'one ¦\ntwo', '/h1↓', 'one \n\n# ¦\n\ntwo'], ['also before words', '¦ one', '/code', ' one\n\n```\n¦\n```'], ['a table apart from the words above and below', 'one\n¦\ntwo', '/table', 'one\n\n| ¦ |  |\n| --- | --- |\n|  |  |\n\ntwo'],
+    ['in a quote what stays in it', '> ¦', '/code', '> ```\n> ¦\n> ```'], ['under the words of a quote', '> one ¦', '/check↓', '> one \n> \n> - [ ] ¦'],
+    ['behind words is a line end, whatever they say', 'Run chkdsk ¦', '/f', 'Run chkdsk /f\n¦'], ['in a line of a list goes on with it', '- 120 km ¦', '/h', '- 120 km /h\n- ¦'], ['behind a heading’s sign', '# ¦', '/table', '# /table\n¦'],
+    ['behind words chooses what ↓ marked', 'Run ¦', '/l↓', 'Run [[¦'], ['and not once more was typed', 'Score 1 ¦', '/↓2', 'Score 1 /2\n¦'], ['in a quote and a list chooses at their start', '> - ¦', '/check', '> - [ ] ¦'],
+    ['and behind a box', '- [ ] ¦', '/link', '- [ ] [[¦'], ['and behind blanks', '  ¦', '/h1', '  # ¦'],
+  ])('%s', async (_what, before, letters, after) => {
     const view = opened(before)
-    await typeIn(view, `${typed}\n`)
+    await typed(view, `${letters}\n`)
     expect(now(view)).toBe(after)
     expect(rows(view)).toEqual([])
+  })
+  it.each(TOLD)('pressed again at once writes nothing after %s', async (letters, writes) => {
+    for (const clicked of [false, true]) {
+      const view = opened('¦')
+      await typeIn(view, letters)
+      if (clicked) view.dom.querySelector<HTMLElement>('.cm-menu [role=option]')?.click()
+      else pressIn(view, 'Enter')
+      for (const key of ['Enter', 'Shift+Enter', 'Enter']) expect(pressIn(view, key)).toBe(true)
+      expect(now(view)).toBe(writes)
+      vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 501)
+      pressIn(view, 'Enter')
+      expect(now(view)).not.toBe(writes)
+      vi.restoreAllMocks()
+      vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+      editorNow()?.close()
+    }
+  })
+  it('works at once after a letter', async () => {
+    const view = opened('¦')
+    await typeIn(view, '/check\na\n')
+    expect(now(view)).toBe('- [ ] a\n- [ ] ¦')
   })
   it('is one step to take back, which leaves the letters that were typed', async () => {
     const view = opened('a\n\n¦')
@@ -96,11 +132,34 @@ describe('Enter', () => {
     const seen = [marked(view)]
     for (const key of ['ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowUp']) { pressIn(view, key); seen.push(marked(view)) }
     expect(seen).toEqual([null, 'Heading 1', 'Heading 2', 'Heading 1', 'Link'])
+    expect(foot(view)).toBeNull()
     const said = () => ['aria-haspopup', 'aria-controls', 'aria-activedescendant'].map((name) => view.contentDOM.getAttribute(name))
     expect(said()).toEqual(['listbox', 'cm-menu', 'cm-menu-8'])
     pressIn(view, 'Enter')
     expect([now(view), ...said()]).toEqual(['[[¦', null, null, null])
   })
+})
+
+it('says at its foot that ↓ chooses, as long as nothing is marked', async () => {
+  const view = opened('¦')
+  await typeIn(view, '/')
+  expect([marked(view), foot(view)]).toEqual([null, '↓ to choose'])
+  await typeIn(view, 'ta')
+  expect([marked(view), foot(view)]).toEqual(['Table', null])
+  editorNow()?.close()
+  const behind = opened('Run ¦')
+  await typeIn(behind, '/ta')
+  expect([marked(behind), foot(behind), behind.dom.querySelector('.cm-menu [role=listbox] .cm-menu-foot')]).toEqual([null, '↓ to choose', null])
+  pressIn(behind, 'ArrowDown')
+  expect([marked(behind), foot(behind)]).toEqual(['Table', null])
+})
+it('takes no time over many letters', async () => {
+  const view = opened('¦')
+  await typeIn(view, '/')
+  const began = performance.now()
+  view.dispatch({ changes: { from: 1, insert: `${'a'.repeat(23)}.` }, selection: { anchor: 25 }, userEvent: 'input.type' })
+  expect(performance.now() - began).toBeLessThan(60)
+  expect(rows(view)).toEqual([])
 })
 
 it('Esc leaves the / as it was typed, and the next letter opens nothing', async () => {
@@ -142,20 +201,28 @@ describe('in a table', () => {
     expect(await offered(TABLE, '/')).toEqual(['Row below', 'Row above', 'Column after', 'Column before', 'Take out the row', 'Take out the column', 'Link'])
     expect(await offered('| a ¦|\n|---|', '/')).toEqual(['Row below', 'Row above', 'Column after', 'Column before', 'Link'])
   })
+  it('Enter takes what fits in a cell that has no words yet', async () => {
+    for (const [before, letters, after] of [['| a | b |\n|---|---|\n|  ¦|  |', '/column a', '| a | ¦ | b |\n|---| --- |---|\n|  |  |  |'], ['| a | b |\n|---|---|\n| 1 | ¦ |', '/row b', '| a | b |\n|---|---|\n| 1 |  |\n| ¦ |  |'], ['| a | b |\n|---|---|\n| 1 ¦|  |', '/row b', '| a | b |\n|---|---|\n| 1 /row b\n¦|  |']] as const) {
+      const view = opened(before)
+      await typeIn(view, `${letters}\n`)
+      expect(now(view)).toBe(after)
+      editorNow()?.close()
+    }
+  })
   it.each([
     ['/row b', '| a | b |\n|---|---|\n| 1 | 2 |\n| ¦ |  |'], ['/column a', '| a | ¦ | b |\n|---| --- |---|\n| 1 |  | 2 |'], ['/delete', '| a | b |\n|---|---|¦'], ['/link', '| a | b |\n|---|---|\n| 1 [[¦| 2 |'],
-  ])('%s and Enter: one step to take back', async (typed, after) => {
+  ])('%s, ↓ and Enter: one step to take back', async (letters, after) => {
     const view = opened(TABLE)
-    await typeIn(view, `${typed}\n`)
+    await typed(view, `${letters}↓\n`)
     expect(now(view)).toBe(after)
     pressIn(view, 'Ctrl+Z')
-    expect(now(view)).toBe(TABLE.replace('¦', `${typed}¦`))
+    expect(now(view)).toBe(TABLE.replace('¦', `${letters}¦`))
   })
 })
 it('File asks for files for that place, and what comes goes there though the text went on', async () => {
   const asks = vi.fn()
   const view = opened('a ¦', { takes: () => undefined, asks })
-  await typeIn(view, '/file\n')
+  await typed(view, '/file↓\n')
   expect([now(view), asks.mock.calls.length]).toEqual(['a ¦', 1])
   view.dispatch({ changes: { from: 0, insert: 'more, ' } })
   asks.mock.calls[0]?.[0].put('![[b.png]]')

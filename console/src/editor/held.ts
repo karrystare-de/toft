@@ -1,8 +1,9 @@
 // A key that is held down writes only where it was pressed. One that opened a document from a list, or
 // that chose something in the `/` menu, goes on in the text otherwise: line after line that nobody typed.
-// So does the second of two quick presses of Enter, when the text took the focus in between.
+// So does the second of two quick presses of Enter, when the text took the focus in between, or the first
+// one chose something.
 import { Prec } from '@codemirror/state'
-import { EditorView } from '@codemirror/view'
+import { EditorView, ViewPlugin } from '@codemirror/view'
 import { MOMENT } from '../moment'
 
 const pressed = new WeakMap<EditorView, Set<string>>()
@@ -15,6 +16,11 @@ const keysIn = (view: EditorView): Set<string> => {
 export const spend = (view: EditorView): void => { keysIn(view).clear() }
 
 const until = new WeakMap<EditorView, number>()
+/** Something was chosen: for a moment, or until something is typed, Enter is meant for that. */
+export function chosen(view: EditorView): void {
+  spend(view)
+  until.set(view, performance.now() + MOMENT)
+}
 /** The text takes the focus by itself: for a moment, or until something is typed, Enter is meant for
  * what was there before. */
 export function arrive(view: EditorView): void {
@@ -27,12 +33,24 @@ const isEarly = (view: EditorView, { altKey, ctrlKey, key, metaKey }: KeyboardEv
   return early
 }
 
+/** Heard before CodeMirror hears it, and by itself: that tells nobody of a key while a word is composed. */
+const hears = ViewPlugin.define((view) => {
+  const { contentDOM } = view
+  const down = (event: KeyboardEvent) => { if (!event.repeat && !isEarly(view, event)) keysIn(view).add(event.code) }
+  const up = ({ code }: KeyboardEvent) => { keysIn(view).delete(code) }
+  contentDOM.addEventListener('keydown', down, true)
+  contentDOM.addEventListener('keyup', up, true)
+  return {
+    destroy() {
+      contentDOM.removeEventListener('keydown', down, true)
+      contentDOM.removeEventListener('keyup', up, true)
+    },
+  }
+})
+
 export const held = [
-  EditorView.domEventObservers({
-    keydown(event, view) { if (!event.repeat && !isEarly(view, event)) keysIn(view).add(event.code) },
-    keyup({ code }, view) { keysIn(view).delete(code) },
-    blur(_event, view) { spend(view) },
-  }),
+  hears,
+  EditorView.domEventObservers({ blur(_event, view) { spend(view) } }),
   // an input method's own keys (229) are its, and a key that has no place on the keyboard is not held
   Prec.highest(EditorView.domEventHandlers({
     keydown: (event, view) =>
