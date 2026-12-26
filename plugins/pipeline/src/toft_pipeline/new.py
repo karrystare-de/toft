@@ -191,13 +191,13 @@ class _Look:
         named = LevelName(name)
         if saved.named.active(named) is not None:
             raise _Instead(exists(named), self._free(name, saved))
-        if self._notebooks(f"{name}{SUFFIX}"):
+        if there := self._notebooks(f"{name}{SUFFIX}"):
             free = self._free(name, saved)
             error = HandlerError(
                 ErrorCategory.CONFLICT,
                 "FILE_EXISTS",
-                f"{NOTEBOOKS}/{name}{SUFFIX} is there already",
-                f"Open that one: {_opens(self.context, f'{name}{SUFFIX}')}. Or take another name"
+                f"{NOTEBOOKS}/{there[0]} is there already",
+                f"Open that one: {_opens(self.context, there[0])}. Or take another name"
                 f"{f', such as `{free[0]}`' if free else ''}.",
             )
             raise _Instead(error, free)
@@ -208,12 +208,13 @@ class _Look:
         found = self.context.read("storage.browse", check=False, scope=NOTEBOOKS, name=name)
         if not found.ok and found.errors[0].code != "SCOPE_NOT_FOUND":  # the first makes it
             raise found.errors[0].to_error()
-        return [one["name"].casefold() for one in found.report.get("entries", ())]
+        return [one["name"] for one in found.report.get("entries", ())]
 
     def _free(self, name: str, saved: SavedPipelines) -> list[str]:
         """A name like `name` that neither a pipeline nor a notebook has."""
         pipelines = {one.name.name for one in saved.named.every(personal=False)[0]}
-        notebooks = {*self._notebooks(f"{name[: LONGEST - 4]}*{SUFFIX}")}
+        there = self._notebooks(f"{name[: LONGEST - 4]}*{SUFFIX}")
+        notebooks = {one.casefold() for one in there}
 
         def taken(one: str) -> bool:
             return one in pipelines or f"{one}{SUFFIX}" in notebooks

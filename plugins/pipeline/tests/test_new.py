@@ -318,7 +318,9 @@ def test_a_name_that_a_pipeline_has_or_a_notebook_is_taken(jobs, orders):
     assert error.param == "name"
     (folder() / "Orders_Month_2.ipynb").write_text("mine", encoding="utf-8")
     said = refused(new(jobs, name="orders_month_2", **QUERY), "FILE_EXISTS")
-    assert said.param == "name" and "notebook open orders_month_2.ipynb" in said.hint
+    # the one that is there, by its own name: a file system may tell the two apart
+    assert said.param == "name" and "notebook open Orders_Month_2.ipynb" in said.hint
+    assert "notebooks/Orders_Month_2.ipynb is there" in said.message
     assert notebooks() == ["Orders_Month_2.ipynb", "orders_month.ipynb"]
     (problem,) = look(jobs, name="orders_month")["problems"]
     assert (problem["code"], problem["use"]) == ("PIPELINE_EXISTS", ["orders_month_3"])
