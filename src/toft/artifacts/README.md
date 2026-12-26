@@ -405,8 +405,8 @@ which one that is.
 - **Two that type at once** never replace each other's text (`DRAFT_STALE`): a page sends the `edit` it
   knows as `base`, its `writer` and a `number`, as for a document's draft.
 - **It is no run,** and no search, log or report but its own has a word of it. A line that looks like a
-  password is not kept (`SECRET_IN_TEXT`, a warning), and the answer says which; what the text was
-  before (`was`) goes by the same rule. Half a password that was kept as you typed it goes from SQLite's
+  password is not kept, nor is any line of a private key (`SECRET_IN_TEXT`, a warning), and the answer
+  says which; what the text was before (`was`) goes by the same rule. Half a password that was kept as you typed it goes from SQLite's
   log as soon as the whole is left out. While another program is in the middle of reading the catalog
   it can't: then it goes with the next question of the page, in ten seconds at most, or when the last
   one that has the catalog open closes it.

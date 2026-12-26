@@ -15,9 +15,9 @@ import { noteOf } from './notes'
 const props = defineProps<{ level: string; name: string; /** The id of the table that has the name now. */ id?: string }>()
 const found = ref<string | null>(null)
 const isRead = computed(() => props.level !== 'personal' && props.name.startsWith('personal:'))
-usePoll<{ typed: NowTyped }>({
-  ask: (signal) => get(inLevel(props.level, 'drafts', `dataset.annotate:${props.name}`, 'typed'), {}, signal),
-  got: ({ typed: { texts, of } }) => { found.value = texts && of },
+usePoll<{ typed: NowTyped } | null>({
+  ask: async (signal) => isRead.value ? null : get(inLevel(props.level, 'drafts', `dataset.annotate:${props.name}`, 'typed'), {}, signal),
+  got: (answer) => { found.value = answer?.typed.texts ? answer.typed.of : null },
   every: () => (isRead.value ? null : 10_000),
   key: () => `${props.level} ${props.name}`,
   own: 'failure',

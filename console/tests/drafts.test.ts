@@ -46,6 +46,13 @@ it('of what is not there yet has no thing in its place', async () => {
   await later(2000)
   expect(server.asked.map(({ at }) => at)).toEqual(['work.create'])
 })
+it('is each level’s own, also of what is not there yet', async () => {
+  const [acme, borealis] = ['acme', 'borealis'].map((level) => draftOf({ level, save: 'work.create' })) as [Keeper, Keeper]
+  acme.typed({ texts: { title: 'of acme' }, was: {} })
+  expect([borealis.state.text, draftOf({ level: 'acme', save: 'work.create' })]).toEqual([null, acme])
+  await later(2000)
+  expect([server.asked.length, borealis.state.text]).toEqual([1, null])
+})
 it('has the rest when a line holds a password, and says so', async () => {
   const keeper = begin()
   keeper.typed(typing('one\npassword=x'))

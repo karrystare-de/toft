@@ -394,6 +394,25 @@ describe('the page of one', () => {
     await page.press('Ctrl+Enter')
     expect((did(page)[0]?.[1] as { params: object }).params).toEqual({ initiative: billing.id, end: '31 Mar', was: 'Another goal, from the command line.' })
   })
+  it('saves a goal over the one that it was typed over, and over another only when told to', async () => {
+    let now = billing
+    const page = await show(billing, {
+      [AT + '/' + billing.id]: () => now, [`${LEVEL}/commands/work.initiative_update`]: REAL.initiatives.form.update as Form,
+      [`POST ${LEVEL}/commands/work.initiative_update/start`]: { problems: [], asks: [], started: null },
+    })
+    const saved = () => (did(page).at(-1)?.[1] as { params: object }).params
+    await page.press('Alt+E')
+    await page.fill('goal', 'Mine')
+    now = { ...billing, goal: 'Theirs' }
+    await later(11_000)
+    expect(page.the('[role=alert]', 'The goal was changed since you began').textContent).toContain('It says now: Theirs')
+    await page.press('Ctrl+Enter')
+    expect(saved()).toEqual({ initiative: billing.id, goal: 'Mine', was: billing.goal }) // which the server refuses
+    await page.click(page.button('Go on with mine'))
+    await page.press('Ctrl+Enter')
+    expect(saved()).toEqual({ initiative: billing.id, goal: 'Mine', was: 'Theirs' })
+    expect(page.text).not.toContain('was changed since you began')
+  })
   it('of Personal’s is read-only in a tenant, and leads to it there', async () => {
     const one = initiativeOf('personal')
     const page = await show(one)

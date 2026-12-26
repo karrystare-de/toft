@@ -181,6 +181,13 @@ it('keeps knowing its console while something waits, so that what was typed last
   expect(here.came).toMatchObject([{ path: DRAFT, cookie: true, body: '{"sql":"typed last"}' }])
   atClose(one, false)
 })
+it('asks no more once nothing waits, however often something did', async () => {
+  const before = vi.getTimerCount()
+  for (let i = 0; i < 3; i += 1) atClose(typed(), false)
+  expect(vi.getTimerCount()).toBe(before)
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(here.came).toEqual([])
+})
 it('does not ask on and on while nobody answers', async () => {
   const one = typed()
   here.at = nobody
@@ -191,11 +198,12 @@ it('does not ask on and on while nobody answers', async () => {
 })
 it('asks to stay, and sends nothing, when it can’t know who is there', () => {
   const one = typed()
+  const closed = vi.spyOn(one, 'closed')
   waits(3000)
   expect(closes('beforeunload')).toBe(true)
   closes('pagehide')
   sayLast('/api/calls/seen', { ids: [] })
-  expect(here.came).toEqual([])
+  expect([here.came, closed.mock.calls]).toEqual([[], []]) // nor does it take its text for sent
   atClose(one, false)
 })
 

@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from toft.artifacts import drafts
 from toft.artifacts.catalog import ArtifactCatalog
 from toft.cli.main import main
 from toft.core.ids import new_id
@@ -86,6 +87,15 @@ def test_a_draft_that_is_dropped_is_gone_and_a_late_text_does_not_bring_it_back(
     late = s.dispatch("artifacts.draft", save=SAVE, of=a, texts={"text": "n"}, writer="p", number=2)
     assert ok(late)["kept"] is False
     assert [w.code for w in late.warnings] == ["TEXT_NOT_KEPT"]
+    assert typed(s, a)["texts"] is None
+
+
+def test_nor_after_one_who_names_no_writer_dropped_it(s, a):
+    """The console does, as the call that saves it ended well."""
+    draft(s, a, texts={"text": "now"}, writer="p", number=2)
+    assert draft(s, a, base=1)["draft"] is False
+    late = {"save": SAVE, "of": a, "texts": {"text": "no"}, "writer": "p", "number": 1}
+    assert ok(s.dispatch("artifacts.draft", **late))["kept"] is False
     assert typed(s, a)["texts"] is None
 
 
@@ -167,6 +177,26 @@ def test_a_half_typed_password_leaves_the_log_once_nobody_reads(s, a, home, read
         assert b"password=hunt" in catalog_bytes(home)
     typed(s, a)
     assert b"password=hunt" not in catalog_bytes(home)
+
+
+KEY = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC"
+
+
+@pytest.mark.parametrize("end", ["-----END PRIVATE KEY-----\nafter", ""])
+def test_a_private_key_goes_with_all_its_lines(s, a, home, end):
+    text = f"before\n-----BEGIN PRIVATE KEY-----\n{KEY}\n{end}"
+    said = draft(s, a, texts={"text": text}, writer="p", number=1)
+    assert said["left_out"]["lines"] == {"text": [2, 3, 4]}
+    assert typed(s, a)["texts"] == {"text": "before\nafter" if end else "before"}
+    assert KEY.encode() not in catalog_bytes(home)
+
+
+def test_what_only_the_whole_text_shows_goes_whole(s, a, monkeypatch):
+    """No rule finds one there today. One that does later must not leave the draft what the save
+    refuses."""
+    monkeypatch.setattr(drafts, "looks_secret", lambda text: "one\ntwo" in text)
+    said = draft(s, a, texts={"text": "one\ntwo"}, writer="p", number=1)
+    assert (said["draft"], said["left_out"]["texts"]) == (False, ["text"])
 
 
 def test_a_text_that_is_all_password_leaves_the_others(s, home):

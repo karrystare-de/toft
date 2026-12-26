@@ -214,6 +214,29 @@ def test_a_note_that_cannot_be_read_is_made_anew_and_said(home, held):
         assert again.port == address.port and again.why is None
 
 
+def test_the_note_is_whole_and_on_the_disk_or_not_there(home, monkeypatch):
+    """A power cut as it is written would else leave a home with half an address: another one from
+    then on, and each bookmark dead."""
+    did: list[str] = []
+    flush, move = os.fsync, os.replace
+    with monkeypatch.context() as patched:
+        patched.setattr(os, "fsync", lambda fd: (did.append("flushed"), flush(fd)))
+        patched.setattr(os, "replace", lambda *names: (did.append("moved"), move(*names)))
+        with taken(home) as address:
+            assert address.kept and did == ["flushed", "moved"]
+
+
+def test_a_note_that_could_not_be_moved_into_its_place_is_none(home, monkeypatch):
+    def fails(*names: object) -> None:
+        raise PermissionError(5, "a virus scanner holds it")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(os, "replace", fails)
+        with taken(home) as address:
+            assert address.why == "unkept"
+    assert not [path.name for path in home.iterdir() if path.suffix in (".json", ".tmp")]
+
+
 def test_a_home_that_takes_no_file_has_a_console_all_the_same(tmp_path):
     (tmp_path / "file").write_text("no folder", encoding="utf-8")
     with taken(tmp_path / "file") as address:
