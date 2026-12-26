@@ -37,9 +37,9 @@ class Week(TenantCommand):
     """Show when you are busy in a week, over all levels: from when until when, and never what for.
 
     The meetings and the time blocks of personal and of each tenant that is not archived, whole days
-    first, by this computer's clock. A deadline takes no time. What personal's are, toft --tenant
-    personal schedule list tells. A level whose entries can't all be read is told in `unread`: an
-    hour that looks free may not be."""
+    first, by this computer's clock. What takes no time is not here: a deadline, or a birthday.
+    What personal's are, toft --tenant personal schedule list tells. A level whose entries can't all
+    be read is told in `unread`: an hour that looks free may not be."""
 
     name = "tenant.week"
     params_cls = WeekParams

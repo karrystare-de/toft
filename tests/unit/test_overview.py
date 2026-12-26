@@ -231,6 +231,27 @@ def test_a_catalog_that_can_t_be_read_costs_its_own_numbers_alone(
     assert path.read_bytes() == before  # not even an older one is brought up to date
 
 
+def test_a_schedule_that_can_t_be_read_is_not_known_and_one_that_was_never_made_is_empty(levels):
+    catalogs = {
+        name: TenantContext.at(toft_home(), name).catalog_path("schedule")
+        for name in ("acme", "globex")
+    }
+    damage(catalogs["acme"])
+    assert not catalogs["globex"].exists()
+    found = levels.read("tenant.overview", sizes=True).raise_for_error().report
+    told = by_name(found)
+    unread = [{"level": "acme", "module": "schedule", "code": "CATALOG_CORRUPT"}]
+    assert found["unread"] == unread
+    assert (told["acme"]["entries"], told["globex"]["entries"]) == (None, 0)
+    ((acme,), (globex,)) = (trend(found, name) for name in ("acme", "globex"))
+    for hours in ("meeting_seconds", "block_seconds"):
+        assert (acme[hours], globex[hours]) == (None, 0)
+    assert told["acme"]["documents"] == 3 and acme["done"] == 1 and told["acme"]["bytes"] > 0
+    week = levels.read("tenant.week").raise_for_error().report
+    assert week["unread"] == unread and week["busy"] == []
+    assert not catalogs["globex"].exists()  # a look makes none
+
+
 @pytest.mark.parametrize(
     ("module", "sql"),
     [

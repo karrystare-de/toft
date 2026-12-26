@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from toft.core.tenant import toft_home
 from toft.session import Session
 from toft.testing import busy_of, tally_of
 from toft_schedule import zones
@@ -43,6 +44,7 @@ def test_a_level_with_no_schedule_has_none(s):
         **none, "daily": {"meeting_seconds": [0] * 4, "block_seconds": [0] * 4},
     }  # fmt: skip
     assert busy_of(s, "schedule", *DAYS) == {"times": [], "days": [], "left_out": 0}
+    assert not (toft_home() / "tenants/t/catalogs/schedule.sqlite").exists()  # counting makes none
 
 
 def test_the_hours_of_each_day_are_told_by_kind(s):
@@ -53,6 +55,23 @@ def test_the_hours_of_each_day_are_told_by_kind(s):
     new(s, "Fair", day="22 Dec", all_day=True, length="2 days")  # whole days have no hours
     assert hours(s) == ([2.5 * H, 0, 0, 0], [0, 0, 2 * H, 0])
     assert tally_of(s, "schedule", *DAYS)["held"] == {"entries": 5}
+
+
+def test_one_that_takes_no_time_has_no_hours_and_keeps_nobody_busy(s):
+    """A birthday, say: the free hours pass over it, and so do these."""
+    new(s, "Birthday", day="21 Dec", all_day=True, repeat="FREQ=YEARLY", free=True)
+    new(s, "Radio", day="21 Dec", at="09:00", length="2 h", kind="time_block", free=True)
+    series = new(s, day="21 Dec", at="14:00", length="1 h", repeat="FREQ=DAILY", free=True)
+    update(s, series, on="2026-12-22", free=False)  # that day alone takes its hour
+    other = new(s, day="21 Dec", at="16:00", length="1 h", repeat="FREQ=DAILY;COUNT=3")
+    update(s, other, on="2026-12-23", free=True)
+    assert hours(s) == ([H, 2 * H, 0, 0], [0] * 4)
+    found = busy_of(s, "schedule", *DAYS)
+    assert [begins for begins, _ in found["times"]] == [
+        utc("2026-12-21", "16:00"), utc("2026-12-22", "14:00"), utc("2026-12-22", "16:00"),
+    ]  # fmt: skip
+    assert found["days"] == [] and found["left_out"] == 0
+    assert tally_of(s, "schedule", *DAYS)["held"] == {"entries": 4}  # the level holds them
 
 
 def test_hours_go_up_to_now(s, here):

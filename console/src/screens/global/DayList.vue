@@ -7,11 +7,11 @@ import EmptyState from '../../components/EmptyState.vue'
 import { monday, weekday, WEEKDAYS } from '../../days'
 import { pageIn, withQuery } from '../../levels'
 import { openIn } from '../artifacts/address'
-import { keyOf } from '../schedule/schedule'
+import { keyOf, noTime } from '../schedule/schedule'
 import type { Entry } from '../schedule/shapes'
 import LevelName from './LevelName.vue'
 import type { MyFree } from './shapes'
-import { freeOn, isMine, onDay, type Overlap, whatOf, whenOf, withIt } from './week'
+import { freeOn, isMine, onDay, type Overlap, takesTime, whatOf, whenOf, withIt } from './week'
 
 const props = defineProps<{
   day: string; entries: Entry[]; overlaps: Overlap[]; today: string
@@ -39,8 +39,8 @@ const toOf = (one: Entry) => (isMine(one)
           <td>{{ whenOf(one, day, today) }}</td>
           <td>{{ one.length ?? '–' }}</td>
           <td><LevelName :of="one.level" plain /></td>
-          <td><RouterLink class="plain" :to="toOf(one)">{{ whatOf(one) }}<span v-if="!isMine(one)" class="hidden">: to its schedule</span></RouterLink></td>
-          <td>{{ withIt(one, overlaps) || (one.minutes ? 'nothing' : '–') }}</td>
+          <td><RouterLink class="plain" :to="toOf(one)">{{ whatOf(one) }}<span v-if="!isMine(one)" class="hidden">: to its schedule</span></RouterLink><span v-if="noTime(one)" class="muted">, {{ noTime(one) }}</span></td>
+          <td>{{ withIt(one, overlaps) || (takesTime(one) ? 'nothing' : '–') }}</td>
         </tr>
       </tbody>
     </table>

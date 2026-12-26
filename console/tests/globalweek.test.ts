@@ -22,7 +22,7 @@ function time({ day, at = null, minutes = null, last_day: last = day }: Given): 
 }
 const busy = (name: string, given: Given): Busy => ({ level: name, ...time(given) })
 const mine = (title: string, given: Given, more: Partial<Entry> = {}): Entry => ({
-  ...time(given), id: title.replace(/ /g, ''), title, kind: 'meeting', length: given.minutes ? `${given.minutes} min` : null, repeats: null, series: false, changed: false,
+  ...time(given), id: title.replace(/ /g, ''), title, kind: 'meeting', length: given.minutes ? `${given.minutes} min` : null, repeats: null, series: false, changed: false, free: false,
   on: `${given.day}T${given.at ?? ''}`, clock: null, clock_at: null, notes: [], join: null, document: null, edit: 'E', level: 'personal', read_only: false, ...more,
 })
 const WED = '2026-12-23'
@@ -191,6 +191,25 @@ describe('the global week', () => {
       mine: [mine('Due', { day: WED, at: '10:30', minutes: 0 }, { kind: 'deadline' })],
     })
     expect(said(page.the('.every-overlaps', ''))).toBe('No overlaps this week.')
+  })
+
+  it('shows Personal’s that take no time as such: they overlap with nothing, and an hour of theirs is free', async () => {
+    const page = await show('/global', {
+      theirs: [busy('acme', { day: WED, at: '10:00', minutes: 60 })],
+      mine: [mine('Radio', { day: WED, at: '10:00', minutes: 120 }, { free: true }), mine('Birthday', { day: WED }, { free: true }), mine('Due', { day: WED, at: '10:30', minutes: 0 }, { kind: 'deadline', free: true })],
+    })
+    expect(said(page.the('.every-overlaps', ''))).toBe('No overlaps this week.')
+    expect(onDays(page)['Wed 23 Dec']).toEqual(['Personal: Radio, 10:00–12:00, 120 min, takes no time', 'acme: busy, 10:00–11:00, 1 h', 'Personal: Due, 10:30'])
+    expect(page.all('.every-whole .every-busy').map((one) => [one.title, one.classList.contains('is-free')])).toEqual([['Personal: Birthday, all day, takes no time', true]])
+    expect(page.all('.every-day .is-free')).toHaveLength(1)
+    await page.click(page.the('.every-head button', 'Wed 23'))
+    await later(100)
+    expect(rows(page)).toEqual([
+      ['all day', '–', 'Personal', 'Birthday, takes no time', '–'],
+      ['10:00–12:00', '120 min', 'Personal', 'Radio, takes no time', '–'],
+      ['10:00–11:00', '1 h', 'acme', 'busy: to its schedule', 'nothing'],
+      ['10:30', '–', 'Personal', 'Due', '–'],
+    ])
   })
 
   it('reads a day as a list: what, how long, and with what it overlaps', async () => {

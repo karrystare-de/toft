@@ -60,3 +60,5 @@ plugin)", "What it is", "Screens", "Console QoL"
   - What was open and late in a week gone by is worked out from what the tasks say now: toft keeps
     no history of them. The screens say late, never overdue (the glossary, since ticket 60), and count as
     late what Today does: no task that waits for somebody.
+  - An entry that takes no time (`free`, since ticket 65) is in no hour, as a deadline is in none: a
+    tenant's is not told at all, and personal's shows in the week and overlaps with nothing.

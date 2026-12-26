@@ -8,7 +8,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import { plus, shortDay, weekday, WEEKDAYS } from '../../days'
 import { levelNamed } from '../../levels'
 import { toneOf } from '../../tones'
-import { barsOf, hoursShown, keyOf, type Part, partsOf, timeOf, weekOf } from '../schedule/schedule'
+import { barsOf, hoursShown, keyOf, noTime, type Part, partsOf, timeOf, weekOf } from '../schedule/schedule'
 import type { Entry } from '../schedule/shapes'
 import { isMine, nameOf, tipOf, whatOf } from './week'
 
@@ -27,7 +27,7 @@ const styleOf = (part: Part) => ({
   top: `${top(part.from)}px`, height: `${((part.to - part.from) / 60) * HOUR - 1}px`,
   left: `calc(${(part.column * 100) / part.columns}% + 2px)`, width: `calc(${100 / part.columns}% - 4px)`,
 })
-const looksOf = (one: Entry) => [toneOf(levelNamed(one.level)), { 'is-mine': isMine(one) }]
+const looksOf = (one: Entry) => [toneOf(levelNamed(one.level)), { 'is-mine': isMine(one), 'is-free': noTime(one) }]
 const headOf = (one: Entry) => (isMine(one) ? whatOf(one) : nameOf(one.level))
 </script>
 

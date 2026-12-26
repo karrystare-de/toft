@@ -1034,7 +1034,9 @@ How it is built *(call, ticket 96)*:
   files and scopes, stay. What a module prints or logs is not held back, so none does while it counts.
 - **A tenant's entry is a time and a length.** The schedule tells its meetings and time blocks in moments,
   to the minute, and its whole days in days; not which of the two an entry is, nor that two are of one
-  series. A deadline takes no time and an archived tenant has no week, so neither is in it.
+  series. What takes no time is not in it, nor in the hours of the trends: a deadline, and an entry that
+  is said to take none (`free`), as a birthday. An archived tenant has no week. A series counts on each
+  day that it falls on, and as one of the entries that a level holds.
   `tenant.week` tells personal's in the same way: in full they come from personal's own schedule, which
   the console asks beside it and shows in the same grid.
 - **A look changes nothing.** The level's catalogs are opened to be read alone, so none is made or

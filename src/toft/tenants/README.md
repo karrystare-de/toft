@@ -230,7 +230,7 @@ text of an error. The report has:
 
 - **`levels`:** for each level its status, when it was created, archived and last active, and how much it
   holds now: documents, tasks (and how many are open), projects, lake tables, runtimes, scopes, profiles,
-  saved queries, pipelines, lookups and entries of the schedule. What is in the trash or put away is not
+  saved queries, pipelines, lookups and entries of the schedule (a series is one). What is in the trash or put away is not
   counted, nor is a subtask.
 - **`trends`:** a line for each of the last nine weeks (`--by day`: fifteen days; `--by month`: last month
   and this one) that the level was there in. What was done is added up: `runs`, `failed`, `job_seconds`
@@ -238,7 +238,8 @@ text of an error. The report has:
   time is not in it, by the day they began: they were killed or still run, and nobody knows how long they
   worked), tasks `done`, documents `created` and `changed` (documents, not
   saves: one that was changed on five days of a week is one of that week, and is one of the next again when
-  it is changed then), and the hours up to now in meetings and in time blocks (`meeting_seconds`, `block_seconds`). How
+  it is changed then), and the hours up to now in meetings and in time blocks (`meeting_seconds`, `block_seconds`): a series on
+  each day that it falls on, and none of an entry that takes no time. How
   it stood is as the week ended: tasks `open` and `late`. `failed` is every run that failed, also one that ran well later: Today's page shows what is still to look
   at, so it can say fewer. `late` is what Today says is late: a subtask with a day of its own too, and no
   task that waits for somebody (you chase that one).
@@ -275,8 +276,8 @@ toft tenant week "next week"            # or a day of it: 28 Dec, 2026-12-28
 
 `busy` has the meetings and time blocks of personal and of every tenant that is not archived, by this
 computer's clock: the day, from when until when, how long, and which level. Of an entry nothing else is
-told: no title, not whether it is a meeting or a time block, and not that it repeats. A deadline takes no
-time, so it is not in it. The first week that is told begins on 5 January 1970. What personal's are, `toft --tenant personal schedule list` tells, and the
+told: no title, not whether it is a meeting or a time block, and not that it repeats. What takes no time is
+not in it: a deadline, and an entry with `free`, as a birthday. The first week that is told begins on 5 January 1970. What personal's are, `toft --tenant personal schedule list` tells, and the
 console's screen 34 shows them with their titles.
 
 A level whose entries could not all be read is in `unread`, with a warning: an hour that looks free may

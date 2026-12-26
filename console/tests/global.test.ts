@@ -1,5 +1,6 @@
 // Screen 34: every level side by side, in numbers alone.
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { withSizes } from '../src/screens/global/numbers'
 import type { Held, Numbers, Stretch } from '../src/screens/global/shapes'
 import { MEASURES } from '../src/screens/global/trends'
 import { holds } from '../src/screens/global/words'
@@ -126,6 +127,20 @@ describe('Global', () => {
     await close()
     const few = await opened('/global', { ...answers, '/api/global': { ...of.quick, warnings: busy.slice(0, 3) } })
     expect([few.all('.not-answered li').length, few.all('.not-answered details').length]).toEqual([3, 0])
+  })
+  it('names a level that only who counts its files could not read whole', async () => {
+    const of = world()
+    of.quick.unread = []
+    of.sized['acme'] = sizes(3 * GIB, 0, 2)
+    const why = [{ level: 'acme', module: 'storage', code: 'FOLDER_UNREADABLE' }]
+    const sized = { ...of.one('acme'), unread: why, warnings: [{ code: 'LEVEL_NOT_COUNTED', message: 'not all of acme could be read (FOLDER_UNREADABLE)', hint: 'toft --tenant acme doctor' }] }
+    const page = await opened('/global', { ...answersOf(of), '/api/global/levels/acme': sized })
+    await later(100)
+    expect(page.all('.not-answered li').map(said)).toEqual([expect.stringContaining('not all of acme could be read')])
+    expect(cells(page, '.every-facts')[4]).toEqual(['Storage used', '1.0 GiB', 'at least 3.0 GiB', 'nothing yet', 'nothing yet'])
+    const all = withSizes(of.quick, [{ ...of.one('personal'), unread: [] }, sized])
+    expect(all.unread).toEqual(why)
+    expect([holds(all, 'acme'), holds(all, 'personal')]).toEqual([expect.stringMatching(/, and what can’t be read now$/), expect.not.stringContaining('can’t be read')])
   })
 
   it('says what each level holds, in a column of its own', async () => {

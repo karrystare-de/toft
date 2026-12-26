@@ -22,7 +22,8 @@ class TallySchedule(TallyHandler):
 
     When it is asked to, it says instead when the level's owner is busy, and never with what. Hours
     are told up to now. Two that are on at once both count, and one of whole days has no hours. A
-    deadline takes no time, so nobody is busy with one."""
+    series counts on each day that it falls on, as it is on that day. A deadline takes no time, nor
+    does one that says so of itself (`free`), as a birthday: nobody is busy with these."""
 
     name = "schedule.tally"
     module = "schedule"
@@ -58,7 +59,8 @@ class TallySchedule(TallyHandler):
 
     def _taking(self, read: Read) -> Iterator[Occurrence]:
         """Those of the level's own that take time."""
-        return (one for one, _, _ in read.found(personal=False) if one.kind in HOURS)
+        found = (one for one, _, _ in read.found(personal=False))
+        return (one for one in found if one.kind in HOURS and not one.free)
 
     def _entries(self) -> int:
         catalog = ScheduleCatalog.existing(self.context.tenant)

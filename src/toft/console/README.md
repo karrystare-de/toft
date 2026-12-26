@@ -431,7 +431,8 @@ address for good, stop the console and delete `console.json`.
   - what each holds: when it was made and last active, its documents, tasks, projects, lake tables and
     runtimes. A level's name leads to it;
   - the **week** over all levels but the archived ones: personal's entries with their titles, a tenant's as
-    its name and a length, each in its level's colour. Over it stands what overlaps. `Alt`+`P` and
+    its name and a length, each in its level's colour. Over it stands what overlaps: one of personal's
+    that takes no time, as a birthday, says so and overlaps with nothing. `Alt`+`P` and
     `Alt`+`F` go a week back and on, `Alt`+`O` to this one. A day's name opens that day as a list, with what
     each entry overlaps and which half hours are free, and `Alt`+`B` goes back to the week. A tenant's entry
     leads to that tenant's schedule: which one it is, only the tenant knows. When a level's entries can't
