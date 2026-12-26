@@ -259,6 +259,22 @@ as `personal:LINK_ID`, and is read-only there like personal's artifacts (`unlink
 one: each sets the other, `set_status ID active` drops the link, and unlinking it makes the artifact
 it superseded active again.
 
+**What is in the trash is not made active here.** A scope, a lake table, a document or a library file
+in the trash has an artifact still, which is archived. Making that active would bring nothing back, so
+`set_status`, `set_stage`, `link`, `unlink` and `undo` refuse it, and the hint has the command that
+does:
+
+```text
+$ toft --tenant acme artifacts set-status 01MAN active
+ARTIFACT_TRASHED: that scope is in the trash
+  Bring it back first: toft storage restore 01MAP
+```
+
+Its module says where the thing is (`ModuleSpec.whereabouts`), and `artifacts.whereabouts ID` reads it
+for a page: `there`, in the `trash` (and until when), `gone`, or `away`, when the module has no trash
+to ask and archived it as its file went. One you archived yourself is `there`, and is made active as
+ever. One of personal's is asked about in personal.
+
 **`[[Name]]` in a text** is a `mentions` link that the text's module writes, a document's today
 (`plugins/docs/README.md` says what may stand between the brackets). Two hidden operations are for
 such a module. `artifacts.mentioned` says what each target names, for the artifact whose text it is
@@ -495,6 +511,8 @@ archived tenant (`TENANT_ARCHIVED`) and on personal read from a tenant
 | `NO_ARTIFACTS` | `@last` with no artifact of that type touched yet. |
 | `SECRET_IN_TEXT` | A name, description, tag or view that looks like it holds a secret. |
 | `SELF_LINK`, `SUPERSEDES_CYCLE` | A link to itself; a supersedes chain that would loop. |
+| `ARTIFACT_TRASHED` | `set_status`, `set_stage`, `link`, `unlink` or `undo` would make an artifact active, or superseded, whose thing is in the trash; the hint has the command that restores it. |
+| `ARTIFACT_GONE` | The same for one whose thing is gone for good, or whose module archived it as it is not there. |
 | `LINK_NOT_FOUND`, `LINK_ID_AMBIGUOUS` | `unlink` of no link, or of a first part several share. |
 | `CHANGE_NOT_FOUND`, `CHANGED_SINCE` | `undo` of a run whose change is not kept (it changed nothing, was undone, older than an hour or than the last 100), or of one a later change went over. |
 | `DESCRIPTION_CHANGED` | `describe` with `was`, and it says something else by now. |

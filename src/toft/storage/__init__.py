@@ -21,6 +21,7 @@ from toft.storage import (
     since_made,
     source,
     updating,
+    whereabouts,
     writing,
     writing_many,
 )
@@ -44,6 +45,7 @@ HANDLERS = (
     + source.HANDLERS
     + since_made.HANDLERS
     + begun.HANDLERS
+    + whereabouts.HANDLERS
 )
 
 # what the shell completes and a terminal lists for a scope field, a project's and its tasks,
@@ -75,5 +77,6 @@ MODULE = ModuleSpec(
     catalog=StorageCatalog,
     artifact_types=tuple(ARTIFACT_TYPES.values()),  # each scope a person makes is an artifact
     stages={ARTIFACT_TYPES["project"]: Staged()},
+    whereabouts=dict.fromkeys(ARTIFACT_TYPES.values(), whereabouts.WhereIs.name),
     names=NAMES,
 )
