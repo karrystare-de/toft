@@ -403,11 +403,19 @@ pool.submit(contextvars.copy_context().run, work)
 `context.mark_secret(value)` adds a secret the handler resolved, one no param held, to its
 call's redaction set: the call's log, its runs' errors and the text in their params are
 redacted of it, as of a secret param. The vault marks each secret it resolves, so a caller
-that prints or raises it leaves no trace of it.
+that prints or raises it leaves no trace of it. What a call plans to give a child
+(`planner.child(..., binds={"day": day})`) is a secret of the call from then on, as the child's own
+secret param is, and a child's child's too: nobody needs to mark it.
 
 `context.mark_open(*values)` says the opposite of values it gives its children as binds: the owner
 wrote them down where toft keeps them (a constant of a saved pipeline), so nothing is redacted for
-them. A value the call was given itself, or that was marked secret, stays one.
+them. A value the call was given itself, or that was marked secret, stays one. `planner.mark_open`
+says it in a plan, before the children are planned with them or after.
+
+`context.mark_names(*names)`, and `planner.mark_names` in a plan, name files and folders. One that
+holds a secret of the call is kept in no history or log at all, for what is left of it would say
+which value it was (see "A file's name"). Call it before the name is asked about or written.
+`download_targets` and the writes of a job do so themselves.
 
 `context.dispatch_for(module, operation, value=None, check=True, **params)` dispatches a
 child as another module: `request.caller` is `module`. It is for the module that provides
@@ -496,14 +504,15 @@ hook may use:
 | `planner.ask(operation, **params)` | Runs a main-side read now and keeps its report for the job, which gets it without asking main again. Only S0 operations: a write is planned with `defer`. Returns the report as the job sees it, in JSON values (a path as text, a set as a sorted list). |
 | `planner.path(scope, relative="", *, write=False)` | `ask("storage.path", ...)`, giving the `ScopedPath` main's answer holds. The answer carries that path as data (`AnsweredPath`: where storage placed the scope and the folder's real path then), so in the job the same `storage.path` call gets, as its value, the same `ScopedPath` (`values.answered_path`). A runtime reaches a granted folder as main does, never by building a path, and a link that replaced the folder since the plan is PATH_OUTSIDE_SCOPE at the use, as in main. |
 | `planner.child(operation, **params)` | The job may run this runtime operation itself, in the same runtime (or a main one marked `child_in_runtime`). It is planned too: its features, profiles, questions and writes join the plan. What refuses its plan refuses the call's; a hook that catches that and goes on has granted the child all the same, and the job that calls it hears the refusal (`Ticket.refused`). Returns the level of its rows when it is a fetch that knows it before it runs (`planned_classification`), else `None`. |
-| `planner.defer(operation, allocate=(), path_under=None, **params)` | The job may ask main to run this main-side write once it finishes. Each `defer` grants one write. A session that dies as it runs one leaves it to the next, which runs it again with the same params and ids: defer only an operation that stands that (`storage.write_file` and `storage.write_files` know a file they moved). `allocate` names params main fills now with a new id each; `defer` returns them, and the job leaves them out. `path_under` grants a folder instead of one path, for `storage.write_file` only: a relative folder such as `orders/2026` (`""` is the scope itself) whose names Windows takes as they are. |
+| `planner.defer(operation, allocate=(), path_under=None, known_files=(), **params)` | The job may ask main to run this main-side write once it finishes. Each `defer` grants one write. A session that dies as it runs one leaves it to the next, which runs it again with the same params and ids: defer only an operation that stands that (`storage.write_file` and `storage.write_files` know a file they moved). `allocate` names params main fills now with a new id each; `defer` returns them, and the job leaves them out. `path_under` grants a folder instead of one path, for `storage.write_file` only: a relative folder such as `orders/2026` (`""` is the scope itself) whose names Windows takes as they are. `known_files` are the paths in the scope of the files under it that the plan knows already: a value of the call may stand in such a name, and in no other (see "A name is no secret"). |
 | `planner.at_end(**params)` | For a call `planned_in_main`: the operation it `ends_with` is run with these params, now (`running`) and once as the call ends. Nothing in a dry run, or in a child's plan. |
 | `planner.as_job()` | For an operation that `may_be_job`: this call needs a runtime. `True`: name nothing more and return, for the hook runs again to plan the job. `False`: go on. See "A call main plans for itself". |
 | `planner.reading()` | The planner for a child that a dry run runs all the same, as it only reads: `planner.reading().child(...)` plans its profile with its secret and its driver in a dry run too. |
 | `planner.use_runtime(name, made_for=None, takes_over=None, exact=False)` | The call must run in this runtime. Without `made_for` it is one somebody made, which must hold every feature. With it (`pipeline:<id>`) it is that pipeline's alone: found by `made_for` whatever it is called, or made as `name`; when there is none, the one made for `takes_over` (`draft:<name>`: it was dry run before it was saved) becomes it. `exact`: features the call does not need go from it, when no other call uses it. |
 | `planner.resolve_source(params)` | Checks a `FileSource` and asks storage for its file now (`storage.path`), so a scope's rules refuse it before any runtime starts. See "Files: sources and targets". |
 | `planner.stage(path)` | Copies an outside file into the call's temp scope now. |
-| `planner.download_targets(params, classification=..., sources=(), level_from=None)` | Grants one `storage.write_file` per file under a `FileTarget`'s folder. |
+| `planner.download_targets(params, classification=..., sources=(), names=(), level_from=None)` | Grants one `storage.write_file` per file under a `FileTarget`'s folder. `sources` are what the source calls the files, `names` what they are called in the folder, when the plan names them itself (a kit's outputs). |
+| `planner.mark_open(*values)`, `planner.mark_names(*names)` | As the context's: values that are no secret, and names no history keeps a part of. |
 | `planner.fetch_targets(params, classification=None, level_from=None)` | Plans `fetch_all(to=)`'s `dataset.write` child, with the rows' planned level and what set it. |
 
 Those verbs are all a hook can do. It can read `planner.module` (the module it plans as),
@@ -662,7 +671,8 @@ the executor's module that gives back its own context to plan with.
 
 `Plan` holds the features, the answers (`Answer`: the call, its report and, for a read whose
 value is a `ScopedPath`, that path as data), the children
-(`Call`), the deferred writes (`DeferredGrant`, with `path_under` and the allocated `ids`),
+(`Call`), the deferred writes (`DeferredGrant`, with `path_under`, its `files` and the allocated
+`ids`),
 the outside paths it bound (`PlannedOutside`: `planner.child` binds a child's as the
 Dispatcher binds a call's, so another tenant's file is refused while planning), the children
 whose own plan was refused (`RefusedCall`), the runtime, the tenant and its environment, the run
@@ -814,7 +824,8 @@ Dispatcher in worker mode (`Dispatcher(..., grants=Grants.from_ticket(ticket))`)
   `UNKNOWN_OPERATION`). The hint names the operation and the plugin whose `plan()` must
   declare it. A deferred write whose grant was used already is `NOT_GRANTED`, and its hint
   says to plan one `defer` per write. A deferred write cannot carry an in-process value
-  (`VALUE_NOT_DEFERRABLE`): stage the data in the call's temp folder and pass its path.
+  (`VALUE_NOT_DEFERRABLE`): stage the data in the call's temp folder and pass its path. A file
+  whose name held a secret of the call is `VALUE_IN_FILE_NAME` (see "A file's name").
 - **The tenant** is its name, its environment and the call's temp folder
   (`TenantContext.for_runtime`): opening a catalog or reaching `files/` is `NOT_GRANTED`.
   `dispatch_for` and `planner_for` are `NOT_EXECUTOR`: a runtime has no executor.
@@ -842,15 +853,39 @@ message and hint, the child runs' results, and what stands in their params and t
 code stays a code (`SAID_REDACTED`). Main scrubs what it records again with the call's own secrets.
 
 **A name is no secret** (`scrubbing.py`). A scrubber goes by the letters alone, and a value may be
-any word: a run given `sales` lost its table `sales.a`, and main refused the write. So three
-things stay as they are: a result's own fields, what stands at the operation's `result_names`, and
+any word: a run given `sales` lost its table `sales.a`, and main refused the write. So four
+things stay as they are: a result's own fields, what stands at the operation's `result_names`,
 the names of an operation's own params, of an effect and of a child run (`scrubbed_params`; main
-goes by its own list of them, not by the runtime's). What stands in a write main planned is
+goes by its own list of them, not by the runtime's), and main's own words in the write of a file
+(below). What else stands in a write main planned is
 scrubbed like the rest, and the write says which grant it is under (`Effect.grant`): main knows a
 param it planned again though it is scrubbed (`is_scrubbed`), a mapping's keys too, and takes it
-from its own ticket. Any other param counts as it was sent. So a file the job named itself (a
-folder grant's) no longer matches once it is scrubbed, and main refuses it rather than receive the
-secret. A planned param the runtime scrubbed is kept in no run history of main's either.
+from its own ticket. Any other param counts as it was sent. A planned param the runtime scrubbed is
+kept in no run history of main's either.
+
+**A file's name** under a folder grant is main's word or the job's, and only the job's is scrubbed
+(`Grants.own_words`):
+
+- A file the plan named (`download_targets` with `sources` or `names`, or a `to_name` that needs
+  nothing of the source's name) goes to main under its whole path, letter for letter the one in the grant. So
+  the rows of today, bound by today's date, are written to `orders_{date}.csv`, and `a-1.csv` and
+  `a-2.csv` of a call given `1` and `2` are never one text, which main would have to tell apart.
+- Of any other file only the granted folder stays, and the name behind it is scrubbed. One that
+  held a value is `VALUE_IN_FILE_NAME`: main can't say which file it is, and doesn't receive the
+  value. The file is made by then and isn't kept; the hint says to name it with a `to_name`.
+- Of where a file is staged the call's temp folder stays, and the name `Delivery.staging()` gives
+  it (`part_name`: the ticket's run, which no source knows, an id of the `Delivery`'s own, and a
+  number).
+  A plugin that stages one under another name (`staging_file`) has that scrubbed too, with the
+  same refusal if a value was in it.
+
+A value that begins in main's words and ends in the job's is taken out whole. In main, a path a
+value stands in is kept in no history or log, not in part either: `orders_<redacted>.csv` beside a
+`to_name` of `orders_{date}.csv` would say which value it was. That holds for each run of the call
+(the plan's `storage.path`, the write) and for what a refusal says (`FILE_EXISTS`), and for the
+folder too (`mark_names`). What the call returns has the names, in its `files` and its errors. One
+name stays in part: a name only the job knew, in what the job itself says of it, which reaches
+main scrubbed as all it sends.
 
 Back in main, `apply_result(context, ticket, result)` takes the envelope against the ticket
 main planned, and trusts nothing else:
@@ -1247,7 +1282,9 @@ since a plan reads the profile's secret before the operation's `plan()` runs.
   storage's (`check_folder`, by `relative_parts`: `/` or `\` between names, each name
   composed): one that leaves a scope (`..`, a drive, a leading `/`) is `INVALID_PARAMS`, one
   with a name Windows would refuse or change `INVALID_NAME`. A dry run grants nothing. It
-  returns the folder. Given `level_from` (`profile erp`), a level the scope does not take is
+  returns the folder. `sources` are the source's names of the files, when the plan knows them, and
+  `names` the files' own under `to_dir`, when the plan makes them: give it every one it can, for a
+  value of the call may stand in no other file's name (the grant's `files`). Given `level_from` (`profile erp`), a level the scope does not take is
   `CLASSIFICATION_BLOCKED` now, before anything is read, and the hint names it. In a shortcut
   (`to_scope` is `planner.call_scope`) nothing is asked or granted: the file stays where it is.
 - `planner.fetch_targets(params)` turns `fetch_all`'s `to=` into a `dataset.write` child
@@ -1255,7 +1292,8 @@ since a plan reads the profile's secret before the operation's `plan()` runs.
 
 In the runtime a download makes one `Delivery(context, request, classification=level)`:
 (its params are a `DownloadInto`, `FileTarget` and `allow_classification`).
-`delivery.staging()` is where the next file is written, in the temp scope, and
+`delivery.staging()` is where the next file is written, in the temp scope, under a name no other
+`Delivery` of the job uses (all of a job's files wait there until it ends), and
 `delivery.put(staged, source_name)` moves it into place with
 `storage.write_file(scope=to_scope, path=planned_path(...), staged=..., if_exists=...,
 classification=..., allow_classification=..., source_name=<the remote name>)`: only `path`,

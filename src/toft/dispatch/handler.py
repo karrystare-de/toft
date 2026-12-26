@@ -239,6 +239,14 @@ class HandlerContext:
         planner fetched). A caller that prints or raises it then leaves no trace of it."""
         self.dispatcher.mark_secret(self, value)
 
+    def mark_names(self, *names: str) -> None:
+        """Say that `names` are where this call's files go (each a path or a name), one that toft
+        filled in (`orders_{date}.csv`) above all, before the first call that is given one and the
+        first refusal that says one. A name in which a secret of the call stands is then redacted
+        whole: `orders_<redacted>.csv` beside its template says which value the call was given.
+        The person is told the name as it is."""
+        self.dispatcher.mark_names(self, names)
+
     def waits_for(
         self, stop: Callable[[], None], keeps: str | None = None
     ) -> AbstractContextManager[None]:

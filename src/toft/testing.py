@@ -992,7 +992,8 @@ _GONE = "the start of a process long gone"  # its pid is another process's now
 
 class _LeftJobs(InlineExecutor):
     """Runs each call as a job whose kernel dies meanwhile: its grant record is written, and
-    its worker keeps its result in the call's temp scope, where both stay."""
+    its worker keeps its result in the call's temp scope, where both stay. The worker of a job
+    that ends with main keeps none."""
 
     def execute(self, call: RuntimeCall) -> Outcome:
         temp = make_temp(self.context, call)
@@ -1017,7 +1018,8 @@ class _LeftJobs(InlineExecutor):
             process_started=_GONE, runtime=None,
         )  # fmt: skip
         result, _ = self.send(ticket, call.request.value)
-        write_result(temp.scoped(writable=True), result_payload(result))
+        if not granted.ends_with_main:
+            write_result(temp.scoped(writable=True), result_payload(result))
         return Outcome()  # for a kernel that is no longer there
 
 

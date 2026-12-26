@@ -87,6 +87,7 @@ from contextlib import AbstractContextManager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import PurePosixPath
 from typing import Any, Concatenate, Literal, Protocol, get_args
 
 from toft.contracts import ExecutionResult, Issue, Status
@@ -153,7 +154,7 @@ from toft.dispatch.handler import (
 )
 from toft.dispatch.handoff import HandedBy, HandOff, handed_on, refuse_hand_off, refuse_target
 from toft.dispatch.module import SHORTCUT_WORDS, ModuleSpec
-from toft.dispatch.planner import Ending, Planner, call_of
+from toft.dispatch.planner import Ending, Planner, call_of, secrets_of
 from toft.dispatch.runlog import Capture, RunLog, capturing, followed
 from toft.dispatch.scrubbing import Scrub, scrubbed_json, scrubbed_params, scrubbed_result
 from toft.dispatch.values import answered_path
@@ -747,6 +748,7 @@ class Dispatcher:
         outer = self._frame.get()
         runs = outer.runs if outer else ()
         bounds = outer.bounds if outer is not None else None
+        planned: set[str] = set()  # what the calls that a ticket's may make keep secret
         try:
             if bounds is not None and not bounds.plans_operation(caller or "", operation):
                 raise not_granted(caller or bounds.module, operation)
@@ -754,6 +756,8 @@ class Dispatcher:
             if ticket is not None:
                 rules.take_ticket_call(cls)
                 caller = ticket.caller  # as main called it, so its params parse the same
+                for call in ticket.children:
+                    planned |= secrets_of(call, self.handler_for(call.operation).params_cls)
             elif caller is not None:
                 rules.allow(cls, caller, operation, None)  # by name: a clearer refusal
             if cls.child_only and caller is None:
@@ -784,6 +788,7 @@ class Dispatcher:
         capture = outer.capture if outer else None
         if ticket_call:  # what the runtime learns is secret, no result it sends back holds
             capture = self._ticket_capture = Capture(self._store.max_log_bytes)
+            capture.add_planned(planned)
         # a read never recorded records none of the reads it makes: nobody made those
         quiet = quiet or (outer is not None and outer.quiet) or not cls.recorded
         quiet = quiet and cls.reads_only
@@ -977,13 +982,38 @@ class Dispatcher:
         """Redact `value` from the log and history of the call `context` acts in: what
         `HandlerContext.mark_secret` calls, for a secret a handler resolved. A context this
         Dispatcher did not give is NOT_A_HANDLER_CONTEXT."""
+        for capture in self._captures_of(context):
+            capture.add_secrets((value,))
+
+    def mark_planned(self, context: HandlerContext, params: Params) -> None:
+        """What `params` keep secret, those of a call that is planned in the one `context` acts in,
+        is a secret of that one too (`Planner.child`). Its plan, a job's record and its result say
+        where the files of such a call go, long before it runs."""
+        values = secret_values(params)
+        for capture in self._captures_of(context):
+            capture.add_planned(values)
+
+    def secrets_of(self, context: HandlerContext) -> frozenset[str]:
+        """Every secret the call `context` acts in has met so far, for who writes down what of it
+        run history does not (a job's record)."""
+        return frozenset().union(*(c.secrets for c in self._captures_of(context)))
+
+    def mark_names(self, context: HandlerContext, names: Collection[str]) -> None:
+        """What `HandlerContext.mark_names` calls, for each way a name is said (`_said_as`). Give
+        them all at once: the call's scrubber is made again for what is new."""
+        for capture in self._captures_of(context):
+            scrub = capture.scrubber.scrub
+            texts = {text for name in names if scrub(name) != name for text in _said_as(name)}
+            capture.add_secrets([text for text in texts if scrub(text) != text])
+
+    def _captures_of(self, context: HandlerContext) -> list[Capture]:
+        """The capture of the call `context` acts in. On a thread of its own, nothing says for sure
+        which that is, and a secret must stay in none: every one of its module's."""
         if not self._gave(context):
             raise _not_a_handler_context(context.module)
         frame = self._frame.get()
-        # nothing says for sure which call a thread is of, and the secret must stay in none
-        for call in self._calls_of(context.module) if frame is None else (frame,):
-            if call.capture is not None and value:
-                call.capture.add_secrets((value,))
+        calls = self._calls_of(context.module) if frame is None else (frame,)
+        return [call.capture for call in calls if call.capture is not None]
 
     def waits_for(
         self, context: HandlerContext, stop: Callable[[], None], keeps: str | None = None
@@ -1755,8 +1785,9 @@ class Dispatcher:
         return failed
 
     def ticket_secrets(self) -> frozenset[str]:
-        """Inside a runtime, every secret the ticket's own call has met: its secret params,
-        the secret answers it read, what its handlers marked. `TicketRun` scrubs them from
+        """Inside a runtime, every secret the ticket's own call has met: its secret params and
+        those of the calls it was planned to make, the secret answers it read, what its handlers
+        marked. `TicketRun` scrubs them from
         everything it sends back to main. None before the call."""
         capture = self._ticket_capture
         return frozenset() if capture is None else capture.secrets
@@ -2399,6 +2430,15 @@ def _clamped(moment: datetime, earliest: datetime | None, latest: datetime) -> d
 
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+def _said_as(name: str) -> tuple[str, ...]:
+    """What is said of a file at `name`: the path, each folder on the way, its last name, and the
+    two parts of that which storage puts a number between for a free name (`a-2.tar.gz`)."""
+    last = re.split(r"[/\\]", name)[-1]
+    cut = last.find(".", 1)
+    parts = () if cut == -1 else (last[:cut], last[cut:])
+    return (name, *map(str, PurePosixPath(name).parents), last, *parts)
 
 
 def _short(value: Any) -> bool:

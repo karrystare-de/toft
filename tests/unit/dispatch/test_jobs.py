@@ -103,6 +103,20 @@ def test_a_job_whose_deferred_write_holds_a_secret_keeps_none_and_ends_with_main
     assert [g["call"] for g in json.loads(free.text)["deferred"]] == [KEEP.to_dict()]
 
 
+def test_a_secret_in_the_name_of_a_job_s_file_ends_the_job_with_main():
+    """The name the plan gave the file is in the record as it is, so a job with a value there is
+    kept no more than one with it in the write's params. The folder alone says nothing."""
+    marker = "jg-5ecret-marker-79"
+    named = DeferredGrant(KEEP, "out", files=("out/a.csv", f"out/{marker}.csv"))
+    granted = job_grants(a_ticket(named), CallParams(token=marker), handler_for)
+    assert granted.ends_with_main and json.loads(granted.text)["deferred"] == []
+    assert marker not in granted.text
+    clean = DeferredGrant(KEEP, "out", files=("out/a.csv",))
+    free = job_grants(a_ticket(clean), CallParams(token=marker), handler_for)
+    assert not free.ends_with_main
+    assert [g["files"] for g in json.loads(free.text)["deferred"]] == [["out/a.csv"]]
+
+
 def test_a_grant_record_keeps_what_the_job_s_end_is_told_with_and_no_secret(tmp_path):
     """So whoever ends a job whose main is gone tells what its main would have. With a secret in
     it the record keeps none of it: its operation is told of the run and its status alone."""

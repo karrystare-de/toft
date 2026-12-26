@@ -123,7 +123,10 @@ Plugin `toft-httpapi` (import `toft_httpapi`), module `httpapi`.
   `_`. A file already there is `FILE_EXISTS`: with a `--to-name` of your own before anything is
   sent, else once the API has answered with a name. `--if-exists skip` keeps the one there, and
   `overwrite` replaces it. A name no file can have is `INVALID_NAME`. The file itself is read
-  only when none of these stops it. `--dry-run` sends nothing and fetches no secret.
+  only when none of these stops it. A name the API gives that holds one of the call's `--binds`
+  (`invoices/{{n}}` that answers `invoice-4711.pdf`) is `VALUE_IN_FILE_NAME` once the file is read,
+  and the file isn't kept: call it with a `--to-name` of your own, which may hold the value.
+  `--dry-run` sends nothing and fetches no secret.
 - **Where a request goes.** To the scheme, host and port of `base_url`, whatever `path`, a bind
   or the API says. A redirect or a next page on another address, or from https to http, is
   `OFF_SITE_URL` and is not followed, so the secret never goes there; correct `base_url`, or make

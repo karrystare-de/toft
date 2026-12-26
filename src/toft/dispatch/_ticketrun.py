@@ -57,7 +57,7 @@ from toft.dispatch.handler import Handler, HandlerContext, Outcome, Request, Ret
 from toft.dispatch.module import ModuleSpec
 from toft.dispatch.planner import call_of
 from toft.dispatch.runlog import RunLog
-from toft.dispatch.scrubbing import Scrub, scrubbed_params, scrubbed_result
+from toft.dispatch.scrubbing import Scrub, scrubbed_after, scrubbed_params, scrubbed_result
 from toft.dispatch.values import answered_path
 from toft.dispatch.wire import fields_from_json, to_json
 
@@ -154,20 +154,26 @@ def _texts(value: Any) -> list[str]:
 
 def _scrubbed(
     envelope: RuntimeResult,
-    scrub: Scrub,
+    scrubber: Scrubber,
     names: Sequence[str],
+    grants: Grants,
 ) -> RuntimeResult:
-    """`envelope` with every text the job made scrubbed (`scrub`), keys included: its outcome but
+    """`envelope` with every text the job made scrubbed, keys included: its outcome but
     for the names in its report (`names`), its child runs' results, and what stands in their params
     and its effects' (a param's own name is toft's, `scrubbed_params`).
     What main planned of an effect it takes from its own grant (`Effect.grant`), so a name with a
-    secret's letters is not lost. What the job named itself, scrubbed of anything, no longer
-    matches that, so main refuses it rather than receive the secret."""
-    data = envelope.to_dict()
+    secret's letters is not lost, and of a file's path and place its own words stay
+    (`Grants.own_words`). What the job named itself, scrubbed of anything, main refuses rather than
+    receive the secret."""
+    data, scrub = envelope.to_dict(), scrubber.scrub
     data["outcome"] = scrubbed_result(data["outcome"], scrub, names)
     data["child_runs"] = [_scrubbed_run(run, scrub) for run in data["child_runs"]]
-    for effect in data["effects"]:
-        effect["params"] = scrubbed_params(effect["params"], scrub)
+    for sent, effect in zip(envelope.effects, data["effects"], strict=True):
+        own = {
+            name: scrubbed_after(effect["params"][name], words, scrubber)
+            for name, words in grants.own_words(sent).items()
+        }
+        effect["params"] = {**scrubbed_params(effect["params"], scrub), **own}
     return RuntimeResult.from_dict(data)
 
 
@@ -419,7 +425,7 @@ class TicketRun:
         )
         own = (h for spec in self._modules for h in spec.handlers if h.name == operation)
         names = next((h.result_names for h in own), ())
-        return _scrubbed(envelope, Scrubber(self._secrets).scrub, names)
+        return _scrubbed(envelope, Scrubber(self._secrets), names, self._grants)
 
     # -- the runtime's Dispatcher ------------------------------------------------------
 

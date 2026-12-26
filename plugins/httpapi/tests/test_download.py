@@ -135,6 +135,21 @@ def test_a_bind_in_the_last_part_names_no_folder(s, server, crm, out):
     assert (row["to_dir"], row["to_name"]) == ("", "evil.csv")
 
 
+@pytest.mark.parametrize("header", [{}, {"content_disposition": 'filename="invoice-4711.pdf"'}])
+def test_a_bind_in_the_name_the_server_gives_asks_for_one_of_your_own(s, server, crm, out, header):
+    """Which file it is only the job knows, and the name goes to main without the value."""
+    server.on("/base/invoices/4711", answer(b"x", **header))
+    call = {"path": "/invoices/{{n}}", "binds": {"n": 4711}}
+    (error,) = download(s, crm, **call).errors
+    assert error.code == "VALUE_IN_FILE_NAME"
+    assert "4711" not in error.message and "--to-name" in error.hint
+    assert list(exports().rglob("*.pdf")) == []
+    # the name you give it is yours, whatever stands in it
+    (row,) = ok(download(s, crm, **call, to_name="invoice-4711.pdf")).report["files"]
+    assert row["to_name"] == "invoice-4711.pdf"
+    assert (exports() / "invoice-4711.pdf").read_bytes() == b"x"
+
+
 def test_to_name_can_build_on_the_server_s_name(s, server, crm, out):
     server.on("/base/r", answer(b"x", content_disposition='attachment; filename="day.tar.gz"'))
     (row,) = ok(download(s, crm, "/r", to_name="{stem}_{date}{ext}")).report["files"]
