@@ -401,10 +401,12 @@ describe('of what is not there', () => {
     const page = await show({ [AT]: REAL.storage.trashed })
     expect(REAL.storage.trashed.whereabouts).toMatchObject({ state: 'trash' })
     expect(note(page)[0]).toMatch(/^In the trash\. It is kept until .*\d.*\. ?Restore it from the trash$/)
-    expect(page.link('Restore it from the trash').getAttribute('href')).toBe('/l/acme/storage/trash?text=old')
+    await page.click(page.link('Restore it from the trash'))
+    expect(location.pathname + location.search).toBe('/l/acme/storage/trash')
+    expect(window.history.state.typed).toEqual({ text: 'old' }) // it is looked for there
   })
   it.each([
-    ['scope', 'raw/in', {}, '/l/acme/storage/trash?text=raw%2Fin'], ['lake_table', 'sales.orders', {}, '/l/acme/storage/trash?text=sales.orders'],
+    ['scope', 'raw/in', {}, '/l/acme/storage/trash'], ['lake_table', 'sales.orders', {}, '/l/acme/storage/trash'],
     ['document', 'Plan', { module: 'docs' }, `/l/acme/documents/${ID}`], ['library_file', 'a.pdf', { module: 'docs' }, `/l/acme/library/${ID}`],
     ['document', 'Reload', { module: 'docs', kind: 'design' }, `/l/acme/design/${ID}`],
   ])('leads for a %s, %s, to its own place', async (type, name, more, address) => {

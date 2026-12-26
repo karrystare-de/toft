@@ -3,7 +3,8 @@
 // where it is restored, as making the artifact active would bring nothing back.
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
-import { pageIn, withQuery } from '../../levels'
+import { pageIn } from '../../levels'
+import { lookingFor } from '../../looking'
 import { visible } from '../../text'
 import { wholeMoment } from '../../time'
 import { openIn } from './address'
@@ -14,7 +15,7 @@ const props = defineProps<{ level: string; artifact: Artifact; at: Whereabouts }
 const own = computed(() => props.artifact.module === 'docs')
 const place = computed(() => (own.value
   ? openIn(props.level, props.artifact)
-  : withQuery(pageIn(props.level, 'storage', 'trash'), { text: props.artifact.name })))
+  : lookingFor(pageIn(props.level, 'storage', 'trash'), props.artifact.name)))
 const isPast = computed(() => !!props.at.until && Date.parse(props.at.until) < Date.now())
 </script>
 
