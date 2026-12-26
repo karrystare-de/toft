@@ -181,8 +181,9 @@ class Tally:
 
     held: Mapping[Held, int | None] = field(default_factory=dict)
     daily: Mapping[Daily, Sequence[int | None]] = field(default_factory=dict)
-    first: str | None = None  # when the first thing it keeps was made or done: a catalog's time
-    last_active: str | None = None  # when something was last done there: one, too
+    # when the first thing it keeps was made or done, and when the last was done: a catalog's times
+    first: str | None = None
+    last_active: str | None = None
     unread: str | None = None  # what kept some of it from being read, as FOLDER_UNREADABLE
 
     def report(self) -> dict[str, Any]:
