@@ -36,9 +36,10 @@ from toft.console.screens.commands import (
     why_not,
     words_of,
 )
-from toft.console.screens.days import settled, shown
+from toft.console.screens.days import NONE, settled, shown
 from toft.console.screens.fields import choices_of, invalid, kind_of, problem_said
 from toft.console.screens.production import weighed
+from toft.core.days import TODAY
 from toft.core.errors import HandlerError
 from toft.core.kept import Why, marks, with_words
 from toft.core.params import (
@@ -46,6 +47,7 @@ from toft.core.params import (
     Problem,
     Wrong,
     date_words_in,
+    day_fields,
     describe,
     parse,
     parse_part,
@@ -63,6 +65,7 @@ BADGES = {  # what stands beside a param to give again; its form says why in ful
     Why.CHANGED: "a secret was taken out",
     Why.FOLDER: "folder not recorded",
     Why.NEW: "new",
+    Why.DAY: "the day of its date words · not recorded",
 }
 
 # -- the form of a call that was kept --------------------------------------------------------------
@@ -274,11 +277,14 @@ def _words_taken_out(kept: Report, changed: Mapping[str, Any]) -> list[Report]:
 
 
 def _days(asked: Asked, kept: Report) -> Report:
-    """What the date words of the call are, as the form has it now."""
+    """What the date words of the call are, as the form has it now: nothing while the day that they
+    count from has to be given still, as what they are now is a guess."""
     info = _offered(asked, kept)
     _, words, cleared = _filled(asked, info)
     if _wrongly_typed(info, words):  # it is being typed
         words, cleared = {}, []
+    if any(each["why"] == Why.DAY and each["field"] not in words for each in kept["asks_for"]):
+        return dict(NONE)
     whole = _with_kept(info, kept, words, cleared)[1]
     # of what has to be given again the call has the words, whatever is given beside them
     left = {name: words for name, held in _held(kept).items() if (words := date_words_in(held))}
@@ -294,7 +300,8 @@ def preset_days(asked: Asked) -> Report:
 
 
 def _unfilled(each: Mapping[str, Any]) -> Report:
-    return {"field": each["field"], "message": f"Give it again: {each['why']}", "hint": None}
+    hint = "The day the run was made on, such as 2026-12-24." if each["why"] == Why.DAY else None
+    return {"field": each["field"], "message": f"Give it again: {each['why']}", "hint": hint}
 
 
 def _still_marked(name: str) -> Report:
@@ -390,6 +397,9 @@ def _command(info: OperationInfo, kept: Report, at: str, environment: str | None
     lacks = [each["field"] for each in kept["asks_for"]]
     words = {each["field"]: date_words_in(each["kept"]) for each in kept["asks_for"]}
     params = {**kept["params"], **{name: found for name, found in words.items() if found}}
+    for day in day_fields(info.params_cls).values():
+        if params.get(day) == TODAY:  # as it is when nothing says so
+            del params[day]
     start, hard = started_by()
     line = spell.command(info, params, lacks, tenant=at, environment=environment, hard=hard)
     return {"command": f"{start} {line}", "lacks": lacks, "folder": start != "toft"}

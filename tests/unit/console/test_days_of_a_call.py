@@ -4,12 +4,16 @@ Run, and that day is the one the run has, or nothing starts. The clock is set fo
 from __future__ import annotations
 
 import datetime as dt
+import sqlite3
 from collections.abc import Callable, Iterator
+from contextlib import closing
 from typing import Any
 
 import pyarrow as pa
 import pytest
 
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.tenant import toft_home
 from toft.dispatch import planner as planner_module
 from toft.testing import inline_session, ok
 
@@ -47,7 +51,7 @@ def document(name: str = "daily", **vars: Any) -> dict[str, Any]:
     ]  # fmt: skip
     if "note" in vars:
         steps[1]["args"]["expr"] += " and :note != 'x'"
-    return {"schema_version": 1, "name": name, "vars": vars, "steps": steps}
+    return {"schema_version": 2, "name": name, "vars": vars, "steps": steps}
 
 
 @pytest.fixture
@@ -71,8 +75,11 @@ def says(page: Browser, at: str = RUN, **params: Any) -> dict[str, Any]:
     return {name: said[name] for name in ("today", "now", "dates")}
 
 
-def press(page: Browser, at: str = RUN, seen: Any = None, **params: Any) -> dict[str, Any]:
-    more = {} if seen is None else {"days": seen}
+AS_THE_PAGE = object()  # it asks for the days, shows them and sends them
+
+
+def press(page: Browser, at: str = RUN, seen: Any = AS_THE_PAGE, **params: Any) -> dict[str, Any]:
+    more = {"days": says(page, at, **params) if seen is AS_THE_PAGE else seen}
     begun = page.post(at, {"params": params, "once": "k" + str(id(params)), **more}).json()
     assert "error" not in begun, begun
     return begun
@@ -86,6 +93,16 @@ def kept(page: Browser, begun: dict[str, Any]) -> tuple[list[str], dict[str, Any
         table = s.dispatch("dataset.fetch_all", table="sales.kept").value
         params = ok(s.dispatch("runs.show", run_id=done["run_id"])).report["params"]
         return table.column("day").to_pylist(), params
+
+
+def lose_the_day(run_id: str) -> None:
+    """As an older toft kept a run, which knew no day of it."""
+    (history,) = toft_home().glob("tenants/*/catalogs/runs.sqlite")
+    with closing(sqlite3.connect(history)) as catalog, catalog:
+        catalog.execute(
+            "UPDATE runs SET params_json = json_set(params_json, '$.today', NULL) WHERE id = ?",
+            (run_id,),
+        )
 
 
 def runs_of(operation: str = "pipeline.run") -> int:
@@ -116,18 +133,57 @@ def test_over_midnight_the_run_has_the_day_that_was_said_or_does_not_start(page,
     assert kept(page, press(page, seen=begun["days"], name="daily"))[0] == [day(3)]
 
 
-def test_a_run_that_starts_after_midnight_has_the_day_it_was_pressed_on(page, clock, monkeypatch):
-    """It may wait for its turn: the call is given its day, and asks no clock."""
+def test_so_does_another_day_that_its_words_are_the_same_on(page, clock):
+    """`@month` is 1 March on both. The run is of the day that was shown, or of none."""
+    month = {"name": "daily", "vars": ["day=@month"]}
+    seen = says(page, **month)
+    clock(4)
+    begun = press(page, seen=seen, **month)
+    assert begun["started"] is None and begun["days"]["dates"] == seen["dates"]
+    assert (seen["today"], begun["days"]["today"]) == (day(3), day(4))
+    assert kept(page, press(page, seen=begun["days"], **month))[1]["today"] == day(4)
+
+
+@pytest.mark.parametrize("seen", [None, {"today": None, "now": None, "dates": []}, "x", {}])
+def test_a_press_before_the_page_showed_any_day_starts_nothing_and_shows_them(page, seen):
+    """The page could not ask for them, or sent what was typed a moment ago."""
+    begun = press(page, seen=seen, name="daily")
+    assert begun["started"] is None and begun["days"] == says(page, name="daily")
+    assert runs_of() == 0
+    assert kept(page, press(page, seen=begun["days"], name="daily"))[0] == [day(2)]
+
+
+@pytest.mark.parametrize("seen", [None, AS_THE_PAGE])
+def test_a_call_whose_days_can_not_be_read_starts_nothing_and_says_why(page, monkeypatch, seen):
+    """The run may read them all the same, a moment later: nobody has seen them."""
+    before = says(page, name="daily") if seen is AS_THE_PAGE else None
+
+    def busy(*_: Any) -> Any:
+        raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "the catalog is busy")
+
+    monkeypatch.setattr("toft_pipeline.handlers.Dates.on_handle", busy)
+    sent = {"params": {"name": "daily"}, "once": "a", "days": before}
+    said = page.post(RUN, sent).json()
+    assert said["error"]["code"] == "CATALOG_BUSY" and runs_of() == 0
+
+
+def later(monkeypatch: pytest.MonkeyPatch, clock: Callable[[int], None], of_march: int) -> None:
+    """Each call that is started waits for its turn until that day."""
     from toft.console.starts import Starts
 
     start = Starts.start
 
     def late(self: Starts, *args: Any, **more: Any) -> Any:
-        clock(4)
+        clock(of_march)
         return start(self, *args, **more)
 
     monkeypatch.setattr(Starts, "start", late)
-    assert kept(page, press(page, seen=says(page, name="daily"), name="daily"))[0] == [day(2)]
+
+
+def test_a_run_that_starts_after_midnight_has_the_day_it_was_pressed_on(page, clock, monkeypatch):
+    """It may wait for its turn: the call is given its day, and asks no clock."""
+    later(monkeypatch, clock, 4)
+    assert kept(page, press(page, name="daily"))[0] == [day(2)]
 
 
 def test_a_pipeline_that_was_saved_again_meanwhile_starts_nothing_either(page):
@@ -205,6 +261,12 @@ def test_a_variable_that_is_a_day_is_said_to_be_one(page):
     assert {one["name"]: one["is_date"] for one in shown} == {"day": True, "note": False}
     (word,) = page.get(f"{ACME}pipelines/pipeline/daily").json()["variables"]
     assert (word["value"], word["is_date"], word["is_text"]) == ("@yesterday", True, True)
+    texts = document("texts", day="@@today", days=["@today"])
+    with inline_session("acme") as s:
+        ok(s.dispatch("pipeline.save", document=texts))
+    text, days = page.get(f"{ACME}pipelines/pipeline/texts").json()["variables"]
+    assert (text["value"], text["is_date"], text["is_text"]) == ("@today", False, True)
+    assert (days["value"], days["is_date"], days["is_text"]) == ('["@today"]', True, False)
 
 
 def test_a_word_is_said_and_no_value_beside_it(page):
@@ -240,13 +302,34 @@ def test_a_re_run_says_and_has_the_day_that_the_run_had(page, clock):
     clock(6)
     seen = says(page, at)
     assert seen == {"today": day(3), "now": day(6), "dates": [{**YESTERDAY, "day": day(2)}]}
-    for shown in (seen, None):  # in its form, or at once
-        days, params = kept(page, press(page, at, seen=shown))
-        assert days == [day(2)] and params["today"] == day(3)
+    begun = press(page, at, seen=None)
+    assert begun["started"] is None and begun["days"] == seen
+    days, params = kept(page, press(page, at, seen=seen))
+    assert days == [day(2)] and params["today"] == day(3)
     assert page.get(at).json()["values"]["today"] == day(3)
     today = {"today": None}  # its field was emptied: it is of this day then
     assert says(page, at, **today)["dates"] == [{**YESTERDAY, "day": day(5)}]
     assert kept(page, press(page, at, **today))[0] == [day(5)]
+
+
+def test_a_run_whose_day_nobody_kept_is_made_again_once_its_day_is_given(page, clock):
+    """What the words are on this day is a guess, so the page shows none until it has the day."""
+    run = first(page, vars=["day=@yesterday"])
+    lose_the_day(run)
+    clock(6)
+    at = f"{ACME}runs/{run}/rerun"
+    form = page.get(at).json()
+    (again,) = form["again"]
+    assert again["field"] == "today" and "day" in again["badge"] and again["left"] is None
+    assert "today" not in form["values"]
+    assert says(page, at)["dates"] == [] == says(page, at, vars=["day=@month"])["dates"]
+    (problem,) = press(page, at)["problems"]
+    assert problem["field"] == "today" and "2026-12-24" in problem["hint"]
+    assert runs_of() == 1
+    seen = says(page, at, today=day(3))
+    assert seen == {"today": day(3), "now": day(6), "dates": [{**YESTERDAY, "day": day(2)}]}
+    days, params = kept(page, press(page, at, seen=seen, today=day(3)))
+    assert days == [day(2)] and params["today"] == day(3)
 
 
 def test_a_re_run_that_is_asked_for_the_other_values_has_its_word_still(page, clock):
@@ -289,6 +372,36 @@ def test_a_preset_says_and_has_the_day_it_runs_on(page, clock):
         assert days == [day(of_march)] and params["today"] == day(of_march + 1)
 
 
+@pytest.fixture
+def morning(page) -> str:
+    """The preset `morning`: the row of the day before, whichever day it runs on."""
+    run = first(page, "noted", vars=["day=@yesterday"])
+    page.post(f"{ACME}presets", {"run_id": run, "name": "morning"}).json()
+    return f"{ACME}presets/morning/run"
+
+
+def test_a_preset_that_starts_after_midnight_has_the_day_it_was_pressed_on(
+    page, clock, morning, monkeypatch
+):
+    seen_at = page.get(morning).json()["saved_at"]
+    said = page.post(f"{morning}/days", {"params": {}, "saved_at": seen_at}).json()
+    later(monkeypatch, clock, 4)
+    sent = {"params": {}, "once": "late", "saved_at": seen_at, "days": said}
+    days, params = kept(page, page.post(morning, sent).json())
+    assert days == [day(2)] and params["today"] == day(3)
+
+
+def test_the_days_of_a_preset_that_was_saved_again_are_of_no_form_that_shows_the_old_one(
+    page, morning
+):
+    seen_at = page.get(morning).json()["saved_at"]
+    run = first(page, "noted", vars=["day=@month"])
+    saved = page.post(f"{ACME}presets", {"run_id": run, "name": "morning", "replace": True})
+    assert "error" not in saved.json()
+    said = page.post(f"{morning}/days", {"params": {}, "saved_at": seen_at}).json()
+    assert said["error"]["code"] == "PRESET_CHANGED"
+
+
 def test_a_command_that_is_copied_has_the_words_and_the_day_of_its_run(page, clock):
     run = first(page, "noted", vars=["day=@yesterday", f"note={MARKER}"])
     clock(6)
@@ -296,6 +409,9 @@ def test_a_command_that_is_copied_has_the_words_and_the_day_of_its_run(page, clo
     assert said["lacks"] == ["vars"]
     words = f"pipeline run --var 'day=@yesterday' --today {day(3)} noted --var <vars>"
     assert said["command"].endswith(words)
+    lose_the_day(run)
+    said = page.get(f"{ACME}runs/{run}/command").json()
+    assert said["lacks"] == ["vars", "today"] and "--today <today>" in said["command"]
     form = {"params": {"name": "noted", "vars": ["day=@yesterday"]}}
     said = page.post(f"{ACME}commands/pipeline.run/command", form).json()
     assert said["command"].endswith("pipeline run --var 'day=@yesterday' noted")

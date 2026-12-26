@@ -95,7 +95,7 @@ STEP = {
     "query": str,
     "makes": str,
 }
-VARIABLE = {"name": str, "kind": str, "required": bool}
+VARIABLE = {"name": str, "kind": str, "required": bool, "is_date": bool}
 REVISION = {"rev": int, "saved_at": str, "sha256": str, "description": str, "problem": dict}
 PAST_RUN = {
     "run_id": str,

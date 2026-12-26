@@ -89,8 +89,6 @@ def _refuse_binds(binds: Mapping[str, Any]) -> None:
 
 # -- file ------------------------------------------------------------------------------------
 
-_OF_A_WRITE = ("{time}", "{run_id}")  # what a file that is written may be named after
-
 
 @dataclass(frozen=True, kw_only=True)
 class _FilePlace(Params):
@@ -122,11 +120,6 @@ class FileArgs(ReadOptions, _FilePlace):
                 "backslash",
                 "Write it from the scope's own folder down, with / between: 2026/rates.csv. A "
                 "file outside toft is put in a scope first (toft files --help).",
-            )
-        if any(other in self.path for other in _OF_A_WRITE):
-            raise bad_args(
-                "`path` takes {date} alone, the day of the run",
-                "{time} and {run_id} are of a file that a run writes, and this one is there.",
             )
         folder, name = split_dir_name(self.path)
         if not name:

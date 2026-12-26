@@ -154,14 +154,16 @@ def with_words(
     return out
 
 
-def of_no_day(cls: type[Params], record: Mapping[str, Any]) -> dict[str, Any]:
+def of_no_day(
+    cls: type[Params], record: Mapping[str, Any], *, given: bool = False
+) -> dict[str, Any]:
     """`record`, a call's params as they are kept, for a call that is of the day it is made on: it
-    has no day of its own. One with a date word in it says so, `@today`: a toft that does not know
-    those words doesn't know that field either, and refuses the call, where it would take the word
-    for a text."""
+    has no day of its own, but one that it was `given`, where that is to stay. One with a date word
+    in it says so, `@today`: a toft that does not know those words doesn't know that field either,
+    and refuses the call, where it would take the word for a text."""
     out = dict(record)
     for name, day in day_fields(cls).items():
-        if day in out:
+        if day in out and not (given and out[day]):
             out[day] = TODAY if date_words_in(out.get(name)) else None
     return out
 

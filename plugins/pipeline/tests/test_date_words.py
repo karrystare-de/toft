@@ -17,7 +17,8 @@ from toft_pipeline.document import PipelineDocument
 
 from .conftest import ok
 from .conftest import refused as refused_with
-from .running import Look, chain, orders
+from .running import Look, ids, orders
+from .running import chain as chain_of
 
 LAKE = ("lake", {"table": "sales.orders"})  # ids 0 to 5, of 1 March 2026 and the days after it
 OF_DAY = ("filter", {"expr": "day == :day"})
@@ -39,6 +40,10 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
 
     at(2026, 3, 3, 9)
     return at
+
+
+def chain(*steps: Any, version: int = 2, **more: Any) -> dict[str, Any]:
+    return chain_of(*steps, version=version, **more)
 
 
 def saved(s: Any, *steps: Any, vars: dict[str, Any] | None = None) -> None:
@@ -376,20 +381,230 @@ def test_a_document_with_a_date_as_a_word_is_one_that_an_older_toft_refuses(docu
     assert PipelineDocument.from_dict(made.to_dict()) == made
 
 
-def test_a_document_that_an_older_toft_saved_with_such_a_text_is_no_damaged_one(lakes, clock):
-    """It wrote version 1, with `@today` for a text. It loads, as this toft writes it, and is a
-    date from now on. Saved again it is a new revision."""
-    with pytest.MonkeyPatch.context() as older:
-        older.setattr("toft_pipeline.document.has_dates", lambda document: False)
-        saved(lakes, LAKE, OF_DAY, ("look", {}), vars={"day": "@today"})
-    loaded = ok(lakes.dispatch("pipeline.load", name="p"))
-    assert loaded["rev"] == 1 and loaded["document"]["schema_version"] == 2
-    ran = ok(lakes.dispatch("pipeline.run", name="p"))
-    assert seen() == [2] and ran["dates"][0]["day"] == "2026-03-03"
-    saved(lakes, LAKE, OF_DAY, ("look", {}), vars={"day": "@today"})
-    assert ok(lakes.dispatch("pipeline.load", name="p"))["rev"] == 2
-
-
 def test_any_other_document_stays_the_one_it_was():
     made = PipelineDocument.from_dict(chain(LAKE, vars={"day": "2026-03-01", "who": "@bob"}))
     assert made.to_dict()["schema_version"] == 1
+
+
+# -- one that an older toft saved ------------------------------------------------------------------
+
+SAYS = ("map", {"columns": {"id": "id", "said": ":said"}})
+OLD_TEXTS = [
+    "@today",
+    "@yesterday",
+    "@months",
+    "@toddy",
+    "@today-show",
+    " @Today ",
+    "@@bob",
+    "@bob",
+]
+
+
+def kept_by_an_older_toft(s: Any, *steps: Any, vars: dict[str, Any] | None = None) -> None:
+    """Save a document of version 1 as a toft did that knows no date word."""
+    with pytest.MonkeyPatch.context() as older:
+        for rule in ("refuse_slip", "refuse_name_of_written"):
+            older.setattr(f"toft_pipeline.validation.{rule}", lambda *_: None)
+        older.setattr("toft_pipeline.document.of_version_1", lambda document: (document, []))
+        older.setattr("toft_pipeline.document.has_dates", lambda document: False)
+        ok(s.dispatch("pipeline.save", document=chain(*steps, vars=vars, version=1)))
+
+
+@pytest.mark.parametrize("text", OLD_TEXTS)
+def test_an_older_document_s_texts_stay_texts(lakes, clock, text):
+    kept_by_an_older_toft(lakes, LAKE, SAYS, ("look", {}), vars={"said": text})
+    report = ok(lakes.dispatch("pipeline.run", name="p"))
+    assert {row["said"] for row in Look.seen[-1].rows} == {text} and "dates" not in report
+    given = ok(lakes.dispatch("pipeline.run", name="p", vars={"said": "@yesterday"}))
+    assert {row["said"] for row in Look.seen[-1].rows} == {"@yesterday"} and "dates" not in given
+    (said,) = ok(lakes.dispatch("pipeline.show", name="p"))["variables"]
+    assert said["value"] == text and not said["is_date"]
+
+
+def test_nothing_of_an_older_document_is_a_date_unsaid(lakes, clock):
+    """It is a text wherever it stands: a list, a constant, the table it writes."""
+    last = {"op": "var", "args": {"name": "last", "value": "@today"}, "inputs": []}
+    lake = {"op": "lake", "args": LAKE[1], "inputs": []}
+    said = {"last": ":last", "found": "'@month' in :texts"}
+    says = ("map", {"columns": said})
+    kept_by_an_older_toft(lakes, last, lake, says, ("look", {}), vars={"texts": ["@month", "x"]})
+    report = ok(lakes.dispatch("pipeline.run", name="p"))
+    assert Look.seen[-1].rows[0] == {"last": "@today", "found": True} and "dates" not in report
+
+
+def test_so_are_the_binds_and_the_path_of_an_older_document(jobs, local, raw, clock):
+    query = "select cast(:day as varchar) as d"
+    args = {"profile": local, "query": query, "binds": {"day": "@yesterday"}}
+    kept_by_an_older_toft(jobs, ("source", args), ("look", {}))
+    ok(jobs.dispatch("pipeline.run", name="p"))
+    assert Look.seen[-1].rows == [{"d": "@yesterday"}]
+    raw("in/orders_{date}_{time}.csv", "a\n1\n")
+    raw("in/orders_2026-03-03_{time}.csv", "a\n2\n")
+    path = {"scope": "raw", "path": "in/orders_{date}_{time}.csv"}
+    kept_by_an_older_toft(jobs, ("file", path), ("look", {}), vars={"date": "x"})
+    report = ok(jobs.dispatch("pipeline.run", name="p"))
+    assert Look.seen[-1].rows == [{"a": 1}] and "dates" not in report
+
+
+def test_an_older_document_goes_on_as_it_was(lakes, clock):
+    """Loaded, it says in this toft's words what it said, so saved again it is the same pipeline,
+    and only what is changed in it changes."""
+    kept_by_an_older_toft(lakes, LAKE, SAYS, ("look", {}), vars={"said": "@today"})
+    loaded = ok(lakes.dispatch("pipeline.load", name="p"))
+    assert loaded["document"]["vars"] == {"said": "@@today"} and loaded["rev"] == 1
+    p = lakes.pipeline.load("p")
+    p.description = "says it"
+    p.save()
+    assert ok(lakes.dispatch("pipeline.load", name="p"))["rev"] == 2
+    ok(lakes.dispatch("pipeline.run", name="p"))
+    assert {row["said"] for row in Look.seen[-1].rows} == {"@today"}
+    p.vars = {"said": "@today"}
+    p.save()
+    changed = str(ok(lakes.dispatch("pipeline.diff", name="p", a=1, b=3))["changes"])
+    assert '"@@today"' in changed and '"@today"' in changed
+    ok(lakes.dispatch("pipeline.run", name="p"))
+    assert {row["said"] for row in Look.seen[-1].rows} == {"2026-03-03"}
+
+
+def test_a_text_of_version_1_that_would_be_a_date_is_named_before_anything_is_written(lakes):
+    """Who writes version 1 by hand may mean either, so toft asks."""
+    lake = {"op": "lake", "args": LAKE[1], "inputs": []}
+    steps = (
+        {"op": "var", "args": {"name": "last", "value": "@todya"}, "inputs": []},
+        ("source", {"profile": "x", "query": "select :d", "binds": {"d": "@month", "e": "x"}}),
+        ("file", {"scope": "raw", "path": "in/orders_{date}.csv"}),
+        lake,
+    )
+    document = chain(*steps, vars={"day": "@yesterday", "who": "@bob"}, version=1)
+    document["steps"][1]["inputs"] = document["steps"][2]["inputs"] = []
+    for call in (
+        {"operation": "pipeline.save"},
+        {"operation": "pipeline.save", "dry_run": True},
+        {"operation": "pipeline.run", "dry_run": True},
+    ):
+        operation = call.pop("operation")
+        error = refused(lakes.dispatch(operation, document=document, **call))
+        assert error.code == "INVALID_PIPELINE"
+        assert error.message.endswith(
+            "the variable `day`, the variable `last`, the bind `d` of `s2`, the `path` of `s3`"
+        )
+        assert '"schema_version": 2' in error.hint and "@@today" in error.hint
+    assert ok(lakes.dispatch("pipeline.list"))["pipelines"] == []
+
+
+# -- a text that looks like a word -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("text", ["@toddy", "@today", " @today", "@@bob", "@today+1"])
+def test_one_more_at_sign_makes_it_the_text(lakes, clock, text):
+    """In a document, and where a run gives what nobody knows the kind of: what each hint says."""
+    written = text.replace("@", "@@", 1)
+    saved(lakes, LAKE, SAYS, ("look", {}), vars={"said": written})
+    assert ok(lakes.dispatch("pipeline.load", name="p"))["document"]["schema_version"] == 2
+    ok(lakes.dispatch("pipeline.run", name="p"))
+    assert {row["said"] for row in Look.seen[-1].rows} == {text}
+    saved(lakes, LAKE, SAYS, ("look", {}), vars={"said": None})
+    report = ok(lakes.dispatch("pipeline.run", name="p", vars={"said": written}))
+    assert {row["said"] for row in Look.seen[-1].rows} == {text} and "dates" not in report
+
+
+def test_each_hint_says_how_to_have_the_text(lakes, clock):
+    slip = chain(LAKE, SAYS, vars={"said": "@toddy"})
+    assert "@@name" in refused(lakes.dispatch("pipeline.save", document=slip)).hint
+    saved(lakes, LAKE, SAYS, ("look", {}), vars={"said": None})
+    error = refused(lakes.dispatch("pipeline.run", name="p", vars={"said": "@toddy"}))
+    assert error.code == "INVALID_VARIABLE" and "@@name" in error.hint
+    saved(lakes, LAKE, OF_DAY, ("look", {}), vars={"day": "2026-03-06"})
+    error = refused(lakes.dispatch("pipeline.run", name="p", vars={"day": "@toddy"}))
+    assert "@@" not in error.hint  # it is a date: no text is one
+
+
+def test_letters_in_braces_stay_letters_in_the_path_of_a_file(jobs, raw, clock):
+    raw("in/{date}_2026-03-03.csv", "a\n1\n")
+    path = "in/{{date}}_{date}.csv"
+    saved(jobs, ("file", {"scope": "raw", "path": path}), ("look", {}), vars={"date": "x"})
+    ok(jobs.dispatch("pipeline.run", name="p"))
+    assert Look.seen[-1].rows == [{"a": 1}]
+
+
+# -- what a slice makes ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("scalar", [False, True])
+@pytest.mark.parametrize("text", ["@bob", "@last", "x", "@months-2"])
+def test_a_variable_that_a_slice_makes_takes_any_other_text(lakes, clock, scalar, text):
+    cut = {"name": "who", "columns": ["note"], "scalar": scalar}
+    is_it = f":who == '{text}'" if scalar else f"'{text}' in :who"
+    says = {"op": "map", "inputs": ["s1"], "args": {"columns": {"is_it": is_it}}}
+    saved(lakes, LAKE, {"op": "slice", "inputs": ["s1"], "args": cut}, says, ("look", {}))
+    given = text if scalar else [text]
+    ok(lakes.dispatch("pipeline.run", name="p", vars={"who": given}))
+    assert Look.seen[-1].rows[0] == {"is_it": True}
+
+
+def test_a_slip_for_a_slice_s_variable_is_told_how_to_be_the_text(lakes, clock):
+    cut = {"op": "slice", "inputs": ["s1"], "args": {"name": "day", "columns": ["day"]}}
+    of_day = {"op": "filter", "inputs": ["s1"], "args": {"expr": "cast(day, 'varchar') in :day"}}
+    saved(lakes, LAKE, cut, of_day, ("look", {}))
+    error = refused(lakes.dispatch("pipeline.run", name="p", vars={"day": ["@yesterdy"]}))
+    assert error.code == "INVALID_VARIABLE" and "@yesterday" in error.hint
+    assert "@@name" in error.hint
+
+
+# -- a date is a day and nothing else --------------------------------------------------------------
+
+NO_DAYS = [
+    "yesterday", "", " ", "2026-02-30", "2026-3-1", "24 Dec", "2026-03-01 06:00", " 2026-03-01",
+    20260301, True, 2.5, dt.datetime(2026, 3, 1),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("given", NO_DAYS)
+@pytest.mark.parametrize("own", ["2026-03-06", "@today"])
+def test_a_date_takes_a_day_or_a_word_and_nothing_else(lakes, clock, own, given):
+    """`day=yesterday` ran, matched no row and emptied the table it writes, and said success."""
+    keep = ("write", {"table": "sales.kept", "mode": "overwrite"})
+    saved(lakes, LAKE, OF_DAY, keep, vars={"day": own})
+    ok(lakes.dispatch("pipeline.run", name="p", vars={"day": "@yesterday"}))
+    error = refused(lakes.dispatch("pipeline.run", name="p", vars={"day": given}))
+    assert (error.code, error.param) == ("INVALID_VARIABLE", "vars")
+    assert "`day` is a date" in error.message and "@yesterday" in error.hint
+    if given == "yesterday":
+        assert error.hint.startswith("Give a day as 2026-12-24, or a date word: @yesterday,")
+    (told,) = said(lakes, vars={"day": given})["wrong"]
+    assert told["message"] == error.message
+    assert ids(lakes, "sales.kept") == [1]  # as the good run left it
+
+
+@pytest.mark.parametrize(
+    ("given", "found"),
+    [("2026-03-05", [4]), (dt.date(2026, 3, 5), [4]), ("9999-12-31", []), ("@today", [2])],
+)
+def test_a_date_takes_each_day_there_is(lakes, clock, given, found):
+    saved(lakes, LAKE, OF_DAY, ("look", {}), vars={"day": "2026-03-06"})
+    ok(lakes.dispatch("pipeline.run", name="p", vars={"day": given}))
+    assert seen() == found
+
+
+def test_a_list_of_dates_and_a_date_that_a_source_is_asked_take_no_other_text(jobs, local, clock):
+    query = "select cast(:day as varchar) as d"
+    args = {"profile": local, "query": query, "binds": {"day": "2026-03-01"}}
+    keep = ("filter", {"expr": "d in :days"})
+    saved(jobs, ("source", args), keep, ("look", {}), vars={"days": ["2026-03-01", "@today"]})
+    for given in ({"day": "yesterday"}, {"days": ["2026-03-01", "yesterday"]}, {"days": [None, 1]}):
+        error = refused(jobs.dispatch("pipeline.run", name="p", vars=given))
+        assert error.code == "INVALID_VARIABLE" and "is a date" in error.message
+    error = refused(jobs.dispatch("pipeline.run", name="p", vars={"days": "yesterday"}))
+    assert "takes a list" in error.message
+    ok(jobs.dispatch("pipeline.run", name="p", vars={"days": ["2026-03-01"]}))
+    assert Look.seen[-1].rows == [{"d": "2026-03-01"}]
+
+
+def test_what_a_pipeline_shows_says_which_variables_are_dates(lakes):
+    own = {"a": "2026-03-01", "b": "@today", "c": ["@month", None], "d": "@@today", "e": "x"}
+    own |= {"f": None, "g": 5, "h": ["2026-03-01", "x"], "i": "2026-03-01 06:00"}
+    saved(lakes, LAKE, vars=own)
+    shown = {one["name"]: one for one in ok(lakes.dispatch("pipeline.show", name="p"))["variables"]}
+    assert [name for name, one in shown.items() if one["is_date"]] == ["a", "b", "c"]
+    assert shown["d"]["value"] == "@today"  # what a run of it has

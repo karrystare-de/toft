@@ -330,7 +330,7 @@ def call_to_keep(
     """The call of the operation with `given`, refused for what the operation would refuse, but
     for a param that has to be given each time: one with a mark in it, or a required one that
     history never keeps. It is of the day it is made on, but for one that is made `once`: that has
-    the day it was given."""
+    the day it was given, if it was."""
     marked = marks(info.params_cls, given)
     raw = {name: value for name, value in given.items() if name not in marked}
     lacking = given_again(info.params_cls)
@@ -340,7 +340,7 @@ def call_to_keep(
     hidden = secret_values(part)
     record = {**lacking, **sanitize(part, Scrubber(hidden).scrub), **marked}
     record.pop(CONFIRM, None)
-    of_day, record = record, record if once else of_no_day(info.params_cls, record)
+    of_day, record = record, of_no_day(info.params_cls, record, given=once)
     text = json.dumps(record, default=str)
     if len(text.encode("utf-8")) > MAX_JSON_BYTES:
         raise not_kept(what, info.name)

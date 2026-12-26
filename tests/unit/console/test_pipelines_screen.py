@@ -75,7 +75,8 @@ def test_an_arg_and_a_variable_are_text_that_loses_no_digit(start):
              {"id": "s2", "op": "newer", "inputs": ["s1"], "args": None, **none}]  # fmt: skip
     given = {"since": "2026-03-01", "n": 98765432109876543210, "on": True, "none": None}
     shown = {**SHOWN, "steps": steps, "variables": [
-        {"name": name, "kind": "scalar", "value": value, "required": value is None}
+        {"name": name, "kind": "scalar", "value": value, "required": value is None,
+         "is_date": name == "since"}
         for name, value in given.items()
     ]}  # fmt: skip
     said = start({"pipeline.show": shown}).browser.get(DAILY).json()

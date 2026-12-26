@@ -225,9 +225,10 @@ def wrong_word(word: str, takes: str, hint: str) -> HandlerError:
 
 def almost_date_word(text: str) -> bool:
     """Whether `text` is meant for a date word and is none: one letter off, or one with what it does
-    not take (`@today+1`). `@bob` is a text."""
+    not take (`@today+1`). `@bob` is a text, and so is one with two of them (`@@today`): that is how
+    a text that looks like a word is written."""
     word = _DASHES.sub("-", text[: _WORD_MAX + 1].strip().lower())
-    if not word.startswith("@") or len(text.strip()) > _WORD_MAX or date_word(text) is not None:
+    if not re.match("@(?!@)", word) or len(text.strip()) > _WORD_MAX or date_word(text) is not None:
         return False
     return any(re.match(rf"{stem}\s*[+-]", word) or _one_off(word, stem) for stem in _STEMS)
 

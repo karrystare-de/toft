@@ -79,14 +79,13 @@ class Params:
     or a list under each, bound into what the call runs, so what each holds is redacted wherever
     a run writes it, and a date, a time or a decimal crosses to a runtime as one), day_words (beside
     bound: a value may be a date word, `@yesterday`, which is no secret, so it is kept; it names the
-    field that has the day such words count from, which each call is given one for, `on_day`), complete (what
-    the shell completes: "profile", "scope", "operation"), internal (child dispatch only),
-    positional, ask (the CLI asks for the
-    optional field in a terminal when it is not given, hidden when it is secret; Enter leaves
-    it out), confirm (a terminal asks for the value twice and compares, as for a passphrase
-    whose typo can't be undone), names_only (a mapping whose names run history keeps, never
-    its values, and only what looks like a name: a profile's settings, which a person types
-    and may put a secret in by mistake), bound_keys (keys, at any depth of the field's
+    field that has the day such words count from, which a call that is given none gets, `on_day`),
+    complete (what the shell completes: "profile", "scope", "operation"), internal (child dispatch
+    only), positional, ask (the CLI asks for the optional field in a terminal when it is not given,
+    hidden when it is secret; Enter leaves it out), confirm (a terminal asks for the value twice and
+    compares, as for a passphrase whose typo can't be undone), names_only (a mapping whose names run
+    history keeps, never its values, and only what looks like a name: a profile's settings, which a
+    person types and may put a secret in by mistake), bound_keys (keys, at any depth of the field's
     mappings, whose values are bound into a query: run history keeps how many items each
     holds, `<3 values>`, and every other key as given: a quality rule's values and bounds),
     params_of (the field holds the params of the operation another field names), outside (an

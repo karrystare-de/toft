@@ -41,7 +41,7 @@ from toft.dispatch import Planner
 from toft.dispatch.fetch import LAKE_TABLE
 from toft_pipeline import report
 from toft_pipeline.configs import PipelineConfig
-from toft_pipeline.dates import Dated, file_days, given_days, on_day, own_days, run_day
+from toft_pipeline.dates import Dated, file_days, given_days, on_day, own_days, own_text, run_day
 from toft_pipeline.document import PipelineDocument, Step
 from toft_pipeline.names import Names, expressions
 from toft_pipeline.ops import (
@@ -200,7 +200,7 @@ class Ready:
         date word."""
         held = source_binds(self.asked.document.steps)
         days = [dated.day for dated in self.asked.dates]
-        return [*(value for values in held.values() for value in values), *days]
+        return [*(each for values in held.values() for each in own_text(values)), *days]
 
     @property
     def is_job(self) -> bool:
@@ -386,19 +386,22 @@ def _with_days(
     binds, each as what its value in the document is, with the day of each date word; and what those
     are. A bind's own value keeps its word: the step it is of has its day (`_resolved`)."""
     constants, held = dict(document.names.constants), source_binds(document.steps)
-    kinds, out = document.names.kinds, dict(given)
+    kinds, out, own = document.names.kinds, dict(given), document.names.constants
     dates: dict[str, list[Dated]] = {}
-    for name, value in document.names.constants.items():
+    for name, value in own.items():
         constants[name], dates[name] = own_days(name, value, today)
     for name, values in held.items():
         dates[name] = own_days(name, values, today)[1]
     for name in given:
         with about_param("vars"):
             if name in kinds:
-                own = document.names.constants.get(name)
-                value = _said(name, given[name], own)
-                owns = own if isinstance(own, list | tuple) else (own,)
-                out[name], dates[name] = given_days(name, value, owns, today)
+                out[name] = value = _said(name, given[name], own.get(name))
+                dates[name] = []
+                if (kinds[name] is VariableKind.LIST) is isinstance(value, list | tuple):
+                    its = own.get(name)  # none for a slice's
+                    owns = its if isinstance(its, list | tuple) else (its,)
+                    cut = name not in own
+                    out[name], dates[name] = given_days(name, value, owns, today, cut=cut)
             elif name in held:
                 value = _said(name, given[name], None, held[name])
                 out[name], dates[name] = given_days(name, value, held[name], today, "bind")

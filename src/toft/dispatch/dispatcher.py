@@ -511,7 +511,8 @@ class Dispatcher:
                 names.add(h.name)
             refuse_unrunnable_doctor(spec)  # once its handlers passed: it reads them
             _check_ends(spec)
-            _check_days(spec)
+            if not self._rules.in_runtime:  # there a main operation is a stand-in
+                _check_days(spec)
             refuse_connector_without_schema(spec)
             refuse_connector_without_default(spec)
             refuse_owned_platform(spec, self._specs.values())

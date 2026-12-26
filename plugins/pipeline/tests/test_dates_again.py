@@ -16,7 +16,8 @@ from toft.core.tenant import toft_home
 from toft.dispatch import planner as planner_module
 
 from .conftest import ok, refused
-from .running import Look, chain
+from .running import Look
+from .running import chain as chain_of
 from .test_run_values import MARKER, everywhere
 
 LAKE = ("lake", {"table": "sales.orders"})  # ids 0 to 5, of 1 March 2026 and the days after it
@@ -36,7 +37,7 @@ def on(monkeypatch: pytest.MonkeyPatch) -> Callable[[int], None]:
 
 
 def saved(s: Any, *steps: Any, **vars: Any) -> None:
-    ok(s.dispatch("pipeline.save", document=chain(*steps, vars=vars)))
+    ok(s.dispatch("pipeline.save", document=chain_of(*steps, vars=vars, version=2)))
 
 
 def ran(s: Any, **params: Any) -> str:

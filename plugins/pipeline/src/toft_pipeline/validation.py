@@ -39,7 +39,7 @@ from toft_pipeline._common import (
     too_big,
     views,
 )
-from toft_pipeline.dates import refuse_slip
+from toft_pipeline.dates import path_letters, refuse_name_of_written, refuse_slip
 from toft_pipeline.names import Names, expressions, own_sql
 from toft_pipeline.ops import BANNED_ARGS, OPS, OVERRIDES, Columns, Op, OpKind, names_given
 from toft_pipeline.sql_names import loose_lists, variables
@@ -271,6 +271,8 @@ class _StepValidator:
         self._refuse_hidden_input()
         self._refuse_banned()
         args = self._read_args()
+        if self.op.dated is not None:
+            refuse_name_of_written(self.step.args.get(self.op.dated), self.who)
         self._refuse_credentials()
         self._refuse_two_of_one_name()
         self._refuse_variable_of_source()
@@ -392,6 +394,8 @@ class _StepValidator:
             if arg == self.op.sql:
                 named = certain_binds(value) if isinstance(value, str) else ()
             else:
+                if arg == self.op.dated and isinstance(value, str):
+                    value = path_letters(value)  # {{date}} is no variable
                 texts = (text for pair in inside([value]) for text in pair if isinstance(text, str))
                 named = (found[1] or found[2] for t in texts for found in _AS_VARIABLE.finditer(t))
             for name in (variables[n.lower()] for n in named if n.lower() in variables):

@@ -3,9 +3,10 @@ above the button that runs it, and the call's one day.
 
 **What the page said is what runs.** The page asks for the days again and again, as it may stay open
 over midnight, and sends back what it last showed with the start (`days`). When that is no longer so
-(another day began, or the pipeline was saved again), nothing starts: the page gets the days as they
-are now (`begun`), and its reader presses again. Else the call is given that day itself, as its
-`today`, so that it has it however long it waits for its turn.
+(another day began, or the pipeline was saved again), or it showed none, nothing starts: the page
+gets the days as they are now (`begun`), and its reader presses again. Else the call is given that
+day itself, as its `today`, so that it has it however long it waits for its turn. Nor does anything
+start whose days can't be read: that is said in its place.
 
 The operation of the call says the days (`Handler.days_by`), by what the run itself goes by, and
 what of the values that were given can't be read (`wrong`): that is said at its own field."""
@@ -59,22 +60,20 @@ def settled(
     asked: Asked, info: OperationInfo, params: Mapping[str, Any], **how: Any
 ) -> tuple[Mapping[str, Any], Report | None]:
     """What a start adds to `params` for the call to have the day that the page showed, and what is
-    to be said instead of a start: the `days` when they are others by now, or the `problems`."""
+    to be said instead of a start: the `days` when the page showed others or none, or the
+    `problems`."""
     if not has_days(info):
         return {}, None
-    seen = asked.given.get(DAYS)
     try:
         now = days_of(asked, info, params, **how)
     except HandlerError as exc:
         if exc.param in {f.name for f in dataclasses.fields(info.params_cls)}:
             return {}, {"problems": [_problem(exc.param, exc.message, exc.hint)]}
-        if seen is None or _said(seen) is None:
-            return {}, None  # the run is refused for it, in its own words
         raise
     if wrong := now.get("wrong"):
         said = [_problem(w["param"], w["message"], w["hint"], w["name"]) for w in wrong]
         return {}, {"problems": said}
-    if seen is not None and _said(seen) != _said(now):
+    if _said(asked.given.get(DAYS)) != _said(now):
         return {}, {"days": _told(now)}
     return ({TODAY: now["today"]} if now["dates"] else {}), None
 

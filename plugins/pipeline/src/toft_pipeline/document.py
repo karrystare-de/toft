@@ -49,7 +49,7 @@ from toft_pipeline._common import (
     refused,
     too_big,
 )
-from toft_pipeline.dates import has_dates
+from toft_pipeline.dates import has_dates, of_version_1
 from toft_pipeline.names import Names, made_by, read_args, variables_read, words_of
 from toft_pipeline.ops import NAME_RULE, OPS, Made
 from toft_pipeline.validation import kinds_made, names_of, validate, variable_kinds
@@ -59,7 +59,7 @@ _WITHOUT_DATES = 1  # any other document is of this one, so it stays the one an 
 MAX_DIGITS = 38  # a whole number's: DuckDB's widest decimal, so no column holds more
 _SHOWN_STEPS = 5  # of a cycle, in a message
 _SHAPE = (
-    f"A pipeline document is an object with schema_version ({_WITHOUT_DATES}), name "
+    f"A pipeline document is an object with schema_version ({PIPELINE_SCHEMA_VERSION}), name "
     "and steps, and may have description, vars and runtime. Each step has an op, and may have "
     "an id, inputs (a list of step ids) and args (an object)."
 )
@@ -247,7 +247,9 @@ class PipelineDocument(_AsJson):
     def from_dict(cls, data: Any, *, strict: bool = False) -> Self:
         """Read a document, ignoring a field it does not know; `strict`, for one given to be
         saved, refuses it (INVALID_PIPELINE, naming the close one): it would be written back
-        without what it was meant to say. Another schema version is
+        without what it was meant to say. One of version 1 has no date words: its texts stay
+        texts, as version 2 writes them (`of_version_1`), and `strict` refuses one that has such a
+        text, naming each, as whoever writes it now may mean a date. Another schema version is
         UNSUPPORTED_SCHEMA_VERSION; a document of another shape is INVALID_PIPELINE. Its steps
         are not validated yet: `validate` does that."""
         if not isinstance(data, Mapping):
@@ -265,7 +267,19 @@ class PipelineDocument(_AsJson):
         given = {f.name: data[f.name] for f in dataclasses.fields(cls) if f.name in data}
         if isinstance(given["steps"], list | tuple):
             given["steps"] = [_step(n, item) for n, item in enumerate(given["steps"], 1)]
-        return cls(**given)
+        document = cls(**given)
+        if version != _WITHOUT_DATES:
+            return document
+        document, changed = of_version_1(document)
+        if strict and changed:
+            raise refused(
+                f"the {WHERE} is of version {_WITHOUT_DATES}, which has no date words, and has "
+                f"what looks like one: {', '.join(changed)}",
+                f'Write "schema_version": {PIPELINE_SCHEMA_VERSION}: a date word is then its day '
+                "in each run, and {date} in a path the day of the run. For the very text, write "
+                "one more @ before it, as in @@today, and two braces, as in {{date}}.",
+            )
+        return document
 
     @classmethod
     def from_json(cls, text: str) -> Self:
