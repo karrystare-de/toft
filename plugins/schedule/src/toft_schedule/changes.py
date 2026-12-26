@@ -51,7 +51,7 @@ from toft_schedule.params import (
     UpdateParams,
     invalid,
 )
-from toft_schedule.series import Moved, Moves, moved
+from toft_schedule.series import EVERY_MONTH, Moved, Moves, moved
 from toft_schedule.telling import day_said, stays, when_of, when_said, words_of
 from toft_schedule.times import Time
 from toft_schedule.undo import changing, undo_id
@@ -278,7 +278,7 @@ class Create(ScheduleChange):
         found = occurrence(row, time.day, here)
         report = {"id": id_, "title": title, "kind": p.kind, **said(found, here, today)}
         report |= {"repeats": words_of(row.repeat), **undo_id(journal, request)}
-        report["notes"] += first_day_notes(row)
+        report["notes"] += rule_notes(row)
         return Outcome(report=report, artifacts=(id_,))
 
 
@@ -288,11 +288,24 @@ def falls_alone(rule: Repeat, day: date) -> bool:
     return bool(free.between(day - timedelta(days=1), day, day))
 
 
-def first_day_notes(row: EntryRow) -> list[str]:
-    """That a series is on its first day too, which its rule doesn't fall on."""
-    if row.repeat is None or falls_alone(rule_of(row.repeat), row.time.day):
+def rule_notes(row: EntryRow) -> list[str]:
+    """What nobody expects of a rule: that the series is on its first day too, which the rule
+    doesn't fall on, and on no day of a month that is too short for it."""
+    if row.repeat is None:
         return []
-    return [f"its first day, {day_text(row.time.day)}, is none of its rule's: it is there too"]
+    rule, notes = rule_of(row.repeat), []
+    if not falls_alone(rule, row.time.day):
+        notes.append(
+            f"its first day, {day_text(row.time.day)}, is none of its rule's: it is there too"
+        )
+    if rule.month is None and (day := rule.month_day or 0) > EVERY_MONTH:
+        nth = "31st" if day == 31 else f"{day}th"
+        notes.append(f"a month with no {nth} has no day of it: for each month's last day write "
+                     "FREQ=MONTHLY;BYMONTHDAY=-1")  # fmt: skip
+    if (rule.month, rule.month_day) == (2, 29):
+        notes.append("a year with no 29 Feb has no day of it: for each year's last day of February "
+                     "write FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-1")  # fmt: skip
+    return notes
 
 
 def said(one: Occurrence, here: ZoneInfo, today: date) -> Report:
@@ -389,8 +402,8 @@ class Update(ScheduleChange):
             "stays": [] if at.one else stays(now, days, here, today),
             **undo_id(journal, request),
         }
-        if p.repeat is not None:
-            report["notes"] += first_day_notes(now)
+        if not at.one and (p.repeat is not None or p.day is not None):
+            report["notes"] += rule_notes(now)
         return Outcome(report=report, warnings=warnings, artifacts=(entry.id,))
 
 

@@ -52,6 +52,38 @@ def test_a_rule_is_said_with_the_days_it_falls_on_next(s):
     assert "none of its rule's" in other["notes"][0]
 
 
+@pytest.mark.parametrize(
+    ("day", "rule", "note"),
+    [
+        ("2027-01-31", "monthly", "a month with no 31st has no day of it"),
+        ("2027-01-29", "monthly", "a month with no 29th has no day of it"),
+        ("2028-02-29", "yearly", "a year with no 29 Feb has no day of it"),
+        ("2027-01-28", "monthly", None),
+        ("2027-01-31", "FREQ=MONTHLY;BYMONTHDAY=-1", None),
+        ("2027-03-31", "yearly", None),
+        ("2027-01-31", "weekly", None),
+    ],
+)
+def test_a_day_that_not_every_month_has_is_told(s, day, rule, note):
+    """Nobody finds out in February that a meeting on each 31st is on in seven months."""
+    said = read(s, day=day, at="10:00", repeat=rule)
+    made = ok(s.dispatch("schedule.create", title="It", day=day, at="10:00", repeat=rule))
+    assert said["notes"] == made["notes"]
+    assert [one.split(":")[0] for one in made["notes"]] == ([] if note is None else [note])
+
+
+def test_a_series_that_is_put_on_such_a_day_says_so(s):
+    id_ = new(s, "It", "2027-01-28", repeat="monthly")
+    asks = {"entry": id_, "on": "2027-01-28", "every": True, "day": "2027-01-31"}
+    said = read(s, **asks)["notes"]
+    assert "a month with no 31st" in said[0]
+    assert ok(s.dispatch("schedule.update", **asks))["notes"] == said
+    # another title changes no day, and one day alone is no rule's
+    assert ok(s.dispatch("schedule.update", entry=id_, every=True, title="That"))["notes"] == []
+    one = s.dispatch("schedule.update", entry=id_, on="2027-01-31", day="2027-01-30")
+    assert ok(one)["notes"] == []
+
+
 def test_a_clock_change_is_said_with_when_it_ends(s):
     said = read(s, day="27 Mar 2027", at="22:00", length="8 h")
     assert said["until"] == "07:00"

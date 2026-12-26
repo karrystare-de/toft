@@ -97,7 +97,8 @@ Plugin `toft-schedule` (import `toft_schedule`), module `schedule`.
 - **A repeat rule** is `daily`, `weekly`, `monthly` or `yearly`, or the part of iCalendar's rules that
   tasks have too: `FREQ=WEEKLY;BYDAY=MO,TH`, `FREQ=MONTHLY;BYMONTHDAY=-1` (the last day of the month),
   `FREQ=YEARLY;BYMONTH=12;BYMONTHDAY=24`, each with `;UNTIL=20270331` or `;COUNT=6` if it ends. A
-  month without the 31st is left out. Everything else is refused, and never read almost right.
+  month without the 31st is left out, and the answer says so. Everything else is refused, and never
+  read almost right.
 - **A calendar file** (`.ics`: an invitation, or a calendar another program exported) is read once,
   when you say so. toft keeps no tie to where it came from, and changes nothing there:
 

@@ -9764,7 +9764,7 @@ starts that time again *(owner, ticket 56)*.
     that day or the first one is none of the rule's, each goes exactly as many days: two at night on the
     1st here is the evening of each month's last day in New York, and not of its 31st. When no rule of
     toft's has those days the change is refused, as some would be lost; with a new rule beside it, it is
-    made.
+    made. A rule on a day that not every month has (each 31st) says so, in the answer and in the form.
   - **Which one is always said** *(owner, ticket 56)*: `--on DAY` or `--every`. A call that says neither
     of a series is refused (`ENTRY_REPEATS`). `on` is a day as it is shown here, or that day's exact
     name, its date and time in the series (`2026-12-24T14:30`), for a day that two of it are on; of
