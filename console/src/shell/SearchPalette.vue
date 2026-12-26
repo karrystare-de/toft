@@ -195,9 +195,10 @@ const screens = computed(() => screensLike(onlyOperations(typed.value) ? '' : lo
 const there = computed<Group[]>(() => {
   const all: Group[] = [{ name: 'Go to', picks: screens.value.first }]
   const { level } = props
-  // before the operations when it is called so and none of them is: who types an operation's name gets that
+  // before the operations when Enter opens a screen anyway, or it is called so and none of them is: who types
+  // an operation's name gets that
   const doIt = { name: 'Do it', picks: begins.value }
-  const isBefore = begins.value.some(({ isCalled }) => isCalled) && !some.value.some(({ name }) => holds(name, [words.value.join(' ')]))
+  const isBefore = screens.value.first.length > 0 || begins.value.some(({ isCalled }) => isCalled) && !some.value.some(({ name }) => holds(name, [words.value.join(' ')]))
   if (level !== null && !looked.value && !onlyOperations(typed.value)) {
     const { views, pins, recent } = saved.value
     all.push({
@@ -330,7 +331,7 @@ const said = computed(() => {
     <div :id="`${id}-list`" role="listbox" aria-label="What there is to open" :aria-busy="waiting">
       <div class="palette-list">
         <p v-if="isNothing && !failure" class="palette-none">
-          Nothing matches “{{ visible(looked) }}”. Try part of a name, a tag, a word of a document or of a query’s SQL, or an operation such as artifacts.link.
+          Nothing {{ warnings.length ? 'that could be looked into ' : '' }}matches “{{ visible(looked) }}”. Try part of a name, a tag, a word of a document or of a query’s SQL, or an operation such as artifacts.link.
         </p>
         <div v-for="(group, place) in groups" :key="group.name" role="group" :aria-labelledby="`${id}-group-${place}`">
           <div :id="`${id}-group-${place}`" class="palette-group">{{ group.name }}<span v-if="group.old && group.picks.length">: looking…</span><span v-if="group.besides" class="palette-as-of">{{ group.besides }}</span></div>

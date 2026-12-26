@@ -255,6 +255,24 @@ describe('one that fails', () => {
     await look(page, '')
     expect(page.all('.palette-besides')).toEqual([])
   })
+  it('makes no “nothing matches” of what could not be looked into, there and on the page', async () => {
+    const none = { artifacts: [], more: false }
+    const stale = refused(500, 'SEARCH_INDEX_STALE', 'the search index of queries is damaged', 'Run: toft query doctor --repair')
+    const answers: Answers = { [`${LEVEL}/search`]: none, [`${LEVEL}/search/tasks`]: none, [`${LEVEL}/search/columns`]: { ...none, left: 0 }, [`${LEVEL}/search/sql`]: stale }
+    const page = await box(answers)
+    await look(page, 'zzz')
+    expect(page.the('.palette-none', '').textContent).toContain('Nothing that could be looked into matches “zzz”')
+    expect(page.the('.palette-besides', '').textContent).toContain('Run: toft query doctor --repair')
+    close()
+    const other = await open('/l/acme/search', answers, { text: 'zzz' })
+    await later(1500)
+    expect(other.the('main', '').textContent).toContain('Nothing that could be looked into at acme contains “zzz”')
+    expect(other.the('main', '').textContent).toContain('Run: toft query doctor --repair')
+    close()
+    const whole = await box({ ...answers, [`${LEVEL}/search/sql`]: none })
+    await look(whole, 'zzz')
+    expect(whole.the('.palette-none', '').textContent).toContain('Nothing matches “zzz”')
+  })
   it('is said by the page, and not by the page under it', async () => {
     const page = await box({ [`${LEVEL}/search/sql`]: refused(500, 'X', 'x', 'y') })
     await look(page, 'orders')

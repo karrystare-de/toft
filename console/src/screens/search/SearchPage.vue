@@ -64,7 +64,7 @@ const wanted = computed(() => (looked.value && !only.value ? JSON.stringify([loo
 /** What matches without the filters, for the text it is `of`: what the filters count. */
 const all = shallowRef<Shown>(NONE)
 useKept('all', all)
-const { failure } = usePoll<Shown>({
+const { failure, warnings } = usePoll<Shown>({
   ask: async (signal) => {
     const of = wanted.value
     return of ? { ...await ask(narrow.value, signal), of } : NONE
@@ -87,6 +87,8 @@ usePoll<Shown>({ // only for a page that opens with a filter: else it was asked 
   key: () => [wanted.value],
 })
 const waiting = computed(() => found.value.of !== wanted.value)
+/** Whether some place could not be looked into, so that nothing found is not nothing there. */
+const isLess = computed(() => warnings.value.length + deeper.failures.value.length > 0)
 useAsked({ behind: () => waiting.value, failure: () => failure.value })
 
 // what says it elsewhere: once the names are there, and never above them
@@ -214,7 +216,7 @@ const said = computed(() => {
             </article>
             <p v-if="section.from === 'names' && !section.rows.length && sections.length > 1" class="muted">Nothing is called so, and no document says it.</p>
           </template>
-          <EmptyState v-if="isNothing" :title="filtered && everything.length ? 'Nothing matches with these filters' : `Nothing at ${name} contains “${visible(looked)}”`">
+          <EmptyState v-if="isNothing" :title="filtered && everything.length ? 'Nothing matches with these filters' : `Nothing ${isLess ? 'that could be looked into ' : ''}at ${name} contains “${visible(looked)}”`">
             <span>{{ filtered && everything.length ? 'Clear them to see what matches without.' : 'Try part of a name, a tag, a word of a document or of a query’s SQL, or another level.' }}</span>
             <span v-if="close.length">Called nearly so: <template v-for="(near, at) in close" :key="near.id">{{ at ? ', ' : '' }}<RouterLink :to="placeOfHit(props.level, near)">{{ visible(near.name) }}</RouterLink></template></span>
           </EmptyState>

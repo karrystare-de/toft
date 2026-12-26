@@ -81,11 +81,13 @@ describe('what is begun', () => {
   })
   it('stands above an operation that only says so, and under one that is called so', async () => {
     const operation = (name: string, help: string) => ({ name, help, tier: 'S1', in: 'main' })
-    const page = await box('/l/acme/runs', { [`${LEVEL}/commands`]: { operations: [operation('docs.new', 'Write a new document.'), operation('docs.add', 'Make a document of a file.'), operation('backup.create', 'Back up the level.')] } })
+    const page = await box('/l/acme/runs', { [`${LEVEL}/search`]: { artifacts: [], more: false }, [`${LEVEL}/commands`]: { operations: [operation('docs.new', 'Write a new document.'), operation('docs.add', 'Make a document of a file.'), operation('backup.create', 'Back up the level.')] } })
     for (const [typed, first] of [['new document', 'New document'], ['back up', 'Back up now'], ['add', 'docs.add'], ['docs.new', 'docs.new']] as const) {
       await look(page, typed)
       expect(marked(page), typed).toMatch(new RegExp(`^${first}`))
     }
+    await look(page, 'new') // a screen is first anyway, and all that are new are seen under it
+    expect(said(page.all('.palette-group')).slice(0, 3)).toEqual(['Go to', 'Do it', 'Operations'])
   })
   it('in an archived level says why not, and Enter passes it by', async () => {
     const page = await box('/l/old/runs', { '/api/start': { ...START, levels: [...START.levels, level('old', 4, 'red', { status: 'archived' })] } })

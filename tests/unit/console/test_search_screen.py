@@ -4,6 +4,8 @@ in a document names."""
 
 from __future__ import annotations
 
+import sqlite3
+from contextlib import closing
 from typing import Any
 from urllib.parse import quote
 
@@ -12,6 +14,7 @@ import pytest
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory
+from toft.core.tenant import toft_home
 from toft.session import Session
 
 from .conftest import failed, result
@@ -446,3 +449,50 @@ def test_over_real_sessions_each_is_found_with_its_line_and_no_run_is_made(real)
     assert [one[0] for one in lines("closest", "text=wekly")] == ["weekly"]
     assert real.get(f"{ACME}search/matches?text=custom&part=true").json()["artifacts"] == 4
     assert runs("acme") == before
+
+
+INDEXES = {
+    "artifacts": ("artifacts_words", "search", "artifacts", "toft artifacts doctor --repair"),
+    "docs": ("documents_words", "search", "docs", "toft docs doctor --repair"),
+    "query": ("query_words", "search/sql", "query", "toft query doctor --repair"),
+}
+
+
+@pytest.mark.parametrize("text", ["customer", "custom", "cu"])
+@pytest.mark.parametrize("which", INDEXES)
+def test_an_overwritten_index_is_said_and_empties_no_other_place(real, which, text):
+    """A search that finds nothing in it says so, by the start of a word too, and not "nothing
+    found"; the names, the documents, the SQL and the tasks each show without the other."""
+    with Session("acme") as s:
+        for operation, params in (
+            ("query.save", {"name": "weekly", "sql": "SELECT a FROM customer", "engine": "sqlite"}),
+            ("work.create", {"title": "Call", "description": "the customer"}),
+            ("docs.new", {"title": "Notes", "text": "of a customer"}),
+            ("storage.create", {"scope": "customer"}),
+        ):
+            s.dispatch(operation, **params).raise_for_error()
+    index, at, module, fix = INDEXES[which]
+    file = toft_home() / "tenants" / "acme" / "catalogs" / f"{module}.sqlite"
+    with closing(sqlite3.connect(file)) as con, con:
+        zero = f"UPDATE {index}_data SET block = zeroblob(length(block)) WHERE id > 10"
+        assert con.execute(zero).rowcount
+
+    def ask(path: str) -> Any:
+        return real.get(f"{ACME}{path}?text={text}&part=true&limit=8")
+
+    names = {
+        path: {one["name"] for one in ask(path).json().get("artifacts", ())}
+        for path in ("search", "search/sql", "search/tasks")
+    }
+    whole = {
+        "search": {"customer", "Notes"},
+        "search/sql": {"weekly"},
+        "search/tasks": {"Call"},
+    }
+    whole[at] -= {"artifacts": {"customer"}, "docs": {"Notes"}, "query": {"weekly"}}[which]
+    assert {path: names[path] & {*whole[path], "weekly"} for path in whole} == whole
+    reply = ask(at)
+    said = reply.error if which == "query" else reply.json()["warnings"][0]
+    assert said["code"] == "SEARCH_INDEX_STALE" and fix in said["hint"]
+    counted = ask("search/matches").json()
+    assert "SEARCH_INDEX_STALE" in {one["code"] for one in counted["warnings"]}

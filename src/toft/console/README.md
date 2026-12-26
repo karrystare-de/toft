@@ -69,6 +69,25 @@ address for good, stop the console and delete `console.json`.
   way (a runtime and a scope: from here). The arrows move, `Enter` opens, `Ctrl`+`Enter` opens in a
   tab, `Alt`+`Enter` beside the page, `Esc` closes.
   Start with `>` for operations only. In Global it says how many match in each level, never which.
+  - *It looks deeper than names*, a moment after you stop typing (from two letters on): into the SQL of
+    saved queries, into tasks (title and description, those left to do first) and into the columns of lake tables,
+    with a table's name before a column too (`orders.customer_id`). Each match shows where it was found: the
+    line of the SQL with its number, the words of the task, the column with its type. These stand under all the
+    rest, up to four of each, and one that comes late goes under what is there, so no line moves
+    under your hand. A place that can't be looked into is named with how to mend it, and the others show. An
+    edit of a query that you did not save is not looked into.
+  - *When nothing matches*, what is called nearly so is offered: a slip or two of the fingers in a word of four
+    letters or more. Only the arrows pick one, never `Enter` by itself.
+  - *It begins things in plain words*: New task, New document, New design, New query, New initiative, New
+    project, New scope, New runtime, Add a profile, Add files, Today's log, Back up now and New tenant. `new`
+    shows all that are new, and other words find them too (`todo`, `upload`, `journal`). Each opens the page and
+    the form that its button opens, and nothing is made or run before you say so there. In an archived level
+    the line says why it can't be.
+  - *On this page* has the buttons of the page you are on, or of the side that has the focus: the same that
+    F1 lists, by their words (`versions`, `copy link`). `Enter` presses one. What ends or replaces something,
+    and Run, only gets the focus on its button, so that you see it before you press it.
+  - *The last line is a new note* with what you typed as its title. The arrow up gets there at once, and
+    `Enter` opens the form of a new document with it. In Global the note is Personal's.
   - *A screen comes first* when what you type begins its name, its number, one of its tabs or another
     word for it: `que` and `Enter` opens Queries, on its Scratch page, and so do `query`, `21` and `sql`;
     `saved` is the list of saved queries, `password` is Vault, `log` is Runs and jobs, `trash` the trash.
@@ -85,7 +104,9 @@ address for good, stop the console and delete `console.json`.
   A filter keeps the order of its list. A sign between the words, such as the dash of a title you pasted,
   asks for nothing.
 - **Search and commands** (screen 4) is the same on a page of its own, with filters. It shows the
-  best 200 matches, and its filters count those. What you type to look for something is in
+  best 200 matches, then as many each of the SQL, the tasks and the columns with the line that matched, and
+  its filters count what it shows. A query, a task and a table have no kind and no stage, so none of them
+  stands there while one of those is picked; the page says so. What you type to look for something is in
   no address, here and on every other screen, as it may be words of a text that is yours alone. It
   is kept with the page's step in the browser's history, so back, forward and a reload find it
   again, and a bookmark opens the page without it. The filters you pick are in the address.
@@ -1157,7 +1178,9 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/runs/RUN_ID/cancel` | `runs.cancel` |
 | `GET …/sessions` | `sessions.list` |
 | `POST …/sessions/TOKEN/finish` | `sessions.finish` |
-| `GET …/search`, `…/search/matches` | `artifacts.search` and `docs.search`: the matches of both, each once; how many, up to 100 |
+| `GET …/search`, `…/search/matches` | `artifacts.search` and `docs.search`: the matches of both, each once; how many, up to 100, with those of SQL and tasks |
+| `GET …/search/sql`, `…/search/tasks`, `…/search/columns` | `query.search`, `work.search` and `dataset.columns`: each match with its line. The console remembers a table's columns until its file changes, in its memory only. Each is asked on its own, so a slow one holds nobody up. They record no run |
+| `GET …/search/closest` | `artifacts.names`: up to two that are called nearly so |
 | `GET …/artifacts`, `…/artifacts/counts` | `artifacts.find`, `artifacts.counts` |
 | `GET …/artifacts/words` | `artifacts.types`, and the stages and link types there are |
 | `GET …/artifacts/ID`, `…/artifacts/ID/runs` | `artifacts.get` and `artifacts.related`; `runs.list`, the last 10 |
