@@ -516,6 +516,31 @@ describe('a tick', () => {
     expect(day.log.log.plan.filter(({ ticked }) => ticked).length).toBeGreaterThanOrEqual(2)
     expect(page.text).not.toContain('being ticked…')
   })
+  it('of a second line about the same task waits its turn too, and the task is marked once', async () => {
+    const { held, go } = slowly(`POST ${AT}/today/tick`)
+    const line = nth(day.log.log.plan)
+    day.log.log.plan = [{ ...line, line: 3, key: 'one' }, { ...line, line: 4, key: 'two', says: [...line.says, { text: ' and tell Bo', to: null }] }]
+    const page = await show(held)
+    const boxes = () => page.all('[data-rows=plan] input[type=checkbox]') as HTMLInputElement[]
+    await page.click(nth(boxes()))
+    await page.click(nth(boxes(), 1))
+    expect(rows(page, LOG).filter((row) => row.includes('being ticked…'))).toHaveLength(2)
+    await go()
+    await go()
+    expect(posted(page, '/today/tick').map((body) => (body as { line: number }).line)).toEqual([3, 4])
+  })
+  it('that marks a task done takes its own row with it: a press there is no second one', async () => {
+    const { held, go } = slowly(`POST ${AT}/today/tick`)
+    const line = nth(day.log.log.plan)
+    day.log.log.plan = [{ ...line, says: [...line.says, { text: ' and tell Bo', to: null }] }]
+    const page = await show(held)
+    await page.click(nth(page.all('[data-rows=plan] input[type=checkbox]')))
+    const its = nth(page.all('[data-rows=due] .day-row').filter((one) => one.textContent?.includes('being marked done…')))
+    await page.click(its.querySelector('input') as HTMLElement)
+    await go()
+    await settled()
+    expect([posted(page, '/today/tick').length, posted(page, '/tasks/status')]).toEqual([1, []])
+  })
   it('of a second line that says the same waits its turn too', async () => {
     const { held, go } = slowly(`POST ${AT}/today/tick`)
     const line = { ...nth(day.log.log.plan), key: 'call', says: [{ text: 'Call the bank', to: null }], tasks: [], links: 0, closes: null, ticked: false, more: false }

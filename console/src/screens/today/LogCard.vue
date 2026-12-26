@@ -24,7 +24,7 @@ const props = defineProps<{
   level: string; part: Part<'log'>; today: string; making: string | null
   add: (text: string) => Promise<boolean>
   tick: (line: PlanLine) => Promise<boolean>
-  /** The lines that are being ticked (`standing`). */
+  /** Whether a line is being ticked, by its `standing`. */
   ticking: OnTheWay
 }>()
 const emit = defineEmits<{ open: [] }>()
@@ -71,7 +71,7 @@ defineExpose({ note: (text: string) => adding.value?.start(text) })
               {{ ' ' }}<TaskPill v-if="leads(line, task.id)" :status="task.status" :title="titleOf(task)" />
               <RouterLink v-else class="plain" :to="openIn(level, { id: task.id, type: 'task' })" :aria-label="`${titleOf(task)}: ${lower(task.status)}`"><TaskPill :status="task.status" :title="titleOf(task)" /></RouterLink><span v-if="task.due && !isClosed(task)" class="muted small"> due {{ near(task.due, today) }}</span>
             </template>
-            <span v-if="ticking.has(standing(line))" class="muted small"> being ticked…</span>
+            <span v-if="ticking(standing(line))" class="muted small"> being ticked…</span>
             <div v-if="unknown(line) ?? alone(line)" class="muted small">{{ unknown(line) ?? alone(line) }}</div>
           </div>
         </div>

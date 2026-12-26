@@ -74,14 +74,14 @@ const line = computed(() => {
 // -- a tick, and a day later ------------------------------------------------------------------------
 
 const { change, inTurn: done, making } = useChanges(() => level, () => ask('tasks', 'log'))
-const { going: ticking, once } = useTicks()
+const { isGoing: ticking, once } = useTicks()
 const fixed = (task: Task) => fixedAt(level, task)
 type Refused = (failure: Failure) => void
 /** Tick a line as it stood on `day`, and with it the one task that it is about: one act, with one Undo. */
 const tick = (one: PlanLine, day = parts.log.day, refused?: Refused) => {
   const { line, key, closes } = one
   const task = one.tasks?.find(({ id }) => id === closes)
-  return once([standing(one), ...(closes ? [closes] : [])], () => done<Ticked>(['today', 'tick'], { line, day, key, closes: closes ?? '' }, ({ next_due: next, subtasks_open: open, already }) => {
+  return once(standing(one), closes, () => done<Ticked>(['today', 'tick'], { line, day, key, closes: closes ?? '' }, ({ next_due: next, subtasks_open: open, already }) => {
     if (already) return ''
     if (!task) return `Ticked “${visible(wordsOf(one).trim())}” in the plan (day.tick).`
     const more = [next && `The next one is due ${near(next, today.value)}.`, open && `${many(open, 'subtask is', 'subtasks are')} still open.`].filter(Boolean).join(' ')
@@ -91,8 +91,9 @@ const tick = (one: PlanLine, day = parts.log.day, refused?: Refused) => {
 /** Mark it done; a line of the plan of `log` that is all about it is ticked too. */
 function finish(task: Task, log: Log | null | undefined, day = parts.log.day, refused?: Refused): Promise<boolean> {
   const its = stopped.value || log?.read_only ? undefined : lineOf(log?.plan ?? [], task.id)
+  if (ticking(task.id)) return Promise.resolve(false)
   if (its) return tick(its, day, refused)
-  return once([task.id], () => done<StatusSet>(['tasks', 'status'], { status: 'done', tasks: [task.id] }, (answer) => saidOfStatus(answer, today.value), refused))
+  return once(task.id, task.id, () => done<StatusSet>(['tasks', 'status'], { status: 'done', tasks: [task.id] }, (answer) => saidOfStatus(answer, today.value), refused))
 }
 /** The same from a run's notice. This page may be left by then: the plan is the one of now, and the page
  * that shows asks again. */
