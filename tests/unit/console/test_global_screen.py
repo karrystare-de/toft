@@ -91,6 +91,15 @@ def test_no_tenant_s_entries_are_told_in_full(filled):
         assert reply.error["hint"] and WORD not in reply.text
 
 
+def test_the_page_knows_the_tenant_that_the_console_is_held_to(real, monkeypatch):
+    """What Personal has on is refused then, so the page doesn't ask for it."""
+    assert real.get("/api/start").json()["held_to"] is None
+    monkeypatch.setenv("TOFT_TENANT", "acme")
+    assert real.get("/api/start").json()["held_to"] == "acme"
+    assert real.get(f"{MINE}?when={DAY}").error["code"] == "TENANT_LOCKED"
+    assert said(real.get(WEEK))["unread"] == []
+
+
 def test_the_week_opens_no_session_in_a_level(filled):
     for address in (f"{WEEK}?day={DAY}", f"{MINE}?when={DAY}", f"{MINE}/free?when={DAY}"):
         said(filled.get(address))

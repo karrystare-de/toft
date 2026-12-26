@@ -280,6 +280,25 @@ describe('the global week', () => {
     expect(none.all('.every-busy')).toEqual([])
   })
 
+  it('asks for nothing of Personal’s that a console held to a tenant is refused, and says why it isn’t here', async () => {
+    const start = { ...START, levels: [level('personal', 1, null), level('acme', 2, 'blue')], held_to: 'acme' }
+    for (const address of ['/global', '/global?day=2026-12-23']) {
+      const page = await show(address, { theirs: THEIRS.slice(0, 3), more: { '/api/start': start } })
+      expect(page.text).toContain('Personal’s entries are not here, so an hour that looks free may not be: TOFT_TENANT holds this console to acme.')
+      expect(page.text).not.toContain('Not every entry of')
+      expect(page.text).not.toMatch(/[Ff]ree between/)
+      expect(page.asked.filter(({ path }) => path.startsWith('/api/levels/personal/week'))).toEqual([])
+      expect(page.all('.every-busy, .every-list tbody tr').length).toBeGreaterThan(1)
+      close()
+    }
+    const gone = await show('/global', { unread: [{ level: 'acme', module: 'schedule', code: 'CATALOG_BUSY' }], more: { '/api/start': start } })
+    expect(gone.text).toContain('Not every entry of acme is here, so an hour that looks free may not be.')
+    expect(gone.text).toContain('Personal’s entries are not here')
+    close()
+    const own = await show('/global', { more: { '/api/start': { ...start, held_to: 'personal' } } })
+    expect(own.all('.every-busy.is-mine').length).toBeGreaterThan(1)
+  })
+
   it('has nothing that changes an entry, and asks no tenant what it is busy with', async () => {
     const page = await show('/global?day=2026-12-23')
     expect(page.asked.filter(({ method, path }) => method !== 'GET' || /levels\/(acme|dunmore)\/(schedule|week)/.test(path))).toEqual([])

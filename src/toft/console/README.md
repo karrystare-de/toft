@@ -1312,7 +1312,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 
 | Request | Operation |
 | --- | --- |
-| `GET /api/start` | `tenant.list`: the levels with their numbers and colours, and the one to open at; which toft it is (`version`, and `built` of its page), what a page knows this console again by, and why it is not at its usual address |
+| `GET /api/start` | `tenant.list`: the levels with their numbers and colours, the one to open at, and the tenant that `TOFT_TENANT` holds the console to (`held_to`); which toft it is (`version`, and `built` of its page), what a page knows this console again by, and why it is not at its usual address |
 | `GET /api/tenants` | `tenant.list`: every tenant and personal, with how many promote words each has; and the number and colour that the `next` one gets, by the rule that `tenant.create` has |
 | `POST /api/tenants`, `GET /api/tenants/command` | `tenant.create`; none: the same as a command |
 | `POST /api/tenants/NAME/archive`, `…/unarchive` | `tenant.archive`, `tenant.unarchive` |

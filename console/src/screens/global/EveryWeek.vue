@@ -8,9 +8,11 @@ import KeyButton from '../../components/KeyButton.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import { monday, plus, shortDay, weekOf } from '../../days'
 import { focusFrom, focusIfLost } from '../../focus'
+import { start } from '../../levels'
 import { usePoll } from '../../poll'
 import { minutesOf, several, shownIn, spanOf } from '../schedule/schedule'
 import type { Entry } from '../schedule/shapes'
+import { visible } from '../../text'
 import { midnight } from '../../time'
 import { useKept } from '../../visits'
 import DayList from './DayList.vue'
@@ -33,6 +35,8 @@ function dayIn(text: string): string | null {
 }
 const tenants = shallowRef<Week | null>(null)
 const mine = shallowRef<{ from: string; entries: Entry[] } | null>(null)
+/** The tenant that the console is held to, which is refused what Personal has on: it isn't asked for. */
+const heldTo = computed(() => { const to = start.value?.held_to; return to && to !== 'personal' ? to : null })
 const today = computed(() => tenants.value?.now.slice(0, 10) ?? midnight())
 const day = computed(() => dayIn(props.day))
 const from = computed(() => monday(day.value ?? dayIn(props.week) ?? today.value))
@@ -68,16 +72,16 @@ const { failure: noTenants } = usePoll<Week>({
   key: () => from.value,
 })
 const { failure: noMine } = usePoll<{ from: string; entries: Entry[] }>({
-  ask: async (signal) => ({ from: from.value, ...await get<{ entries: Entry[] }>(inLevel('personal', 'week'), { when: `${from.value}..${to.value}` }, signal) }),
+  ask: async (signal) => ({ from: from.value, ...(heldTo.value ? { entries: [] } : await get<{ entries: Entry[] }>(inLevel('personal', 'week'), { when: `${from.value}..${to.value}` }, signal)) }),
   got: (answer) => { mine.value = answer },
-  every: () => EVERY,
+  every: () => (heldTo.value ? null : EVERY),
   key: () => from.value,
 })
 const free = shallowRef<{ day: string; told: MyFree } | null>(null)
 usePoll<{ day: string; told: MyFree } | null>({
-  ask: async (signal) => (day.value ? { day: day.value, told: await get<MyFree>(inLevel('personal', 'week', 'free'), { when: day.value }, signal) } : null),
+  ask: async (signal) => (day.value && !heldTo.value ? { day: day.value, told: await get<MyFree>(inLevel('personal', 'week', 'free'), { when: day.value }, signal) } : null),
   got: (answer) => { free.value = answer },
-  every: () => (day.value ? EVERY : null),
+  every: () => (day.value && !heldTo.value ? EVERY : null),
   key: () => day.value,
 })
 const theirs = computed(() => (tenants.value?.from === from.value ? tenants.value : null))
@@ -105,11 +109,12 @@ const now = computed(() => minutesOf(theirs.value?.now.slice(11, 16) ?? '00:00')
       </div>
     </div>
     <template v-if="isTold">
+      <div v-if="heldTo" class="card muted small" role="status">Personal’s entries are not here, so an hour that looks free may not be: TOFT_TENANT holds this console to {{ visible(heldTo) }}.</div>
       <div v-if="missing.length" class="problem" role="status">Not every entry of {{ several(missing) }} is here, so an hour that looks free may not be.</div>
       <DayList v-if="day" :day="day" :entries="entries" :overlaps="overlaps" :today="today" :free="free?.day === day && theirs && !missing.length ? free.told : null" />
       <template v-else>
         <div class="row small every-overlaps">
-          <span v-if="!overlaps.length" class="muted">No overlaps {{ missing.length ? 'among what is here' : isNow ? 'this week' : 'in this week' }}.</span>
+          <span v-if="!overlaps.length" class="muted">No overlaps {{ missing.length || heldTo ? 'among what is here' : isNow ? 'this week' : 'in this week' }}.</span>
           <template v-else>
             <b>{{ overlaps.length }} {{ overlaps.length === 1 ? 'overlap' : 'overlaps' }}:</b>
             <KeyButton v-for="(two, at) in overlaps.slice(0, LISTED)" :key="at" alike small look="link" @press="showDay(two.day)">{{ shortDay(two.day, today) }} {{ two.at }} to {{ two.until }}, {{ pairOf(two) }}</KeyButton>

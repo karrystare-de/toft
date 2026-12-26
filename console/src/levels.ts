@@ -18,6 +18,9 @@ export interface Level {
 export interface Start {
   levels: Level[]
   selected: string | null
+  /** The tenant that `TOFT_TENANT` holds the console to: no other is listed, and nothing of Personal's is
+   * read but its numbers. */
+  held_to?: string | null
   /** What a toft command starts with, as the owner types it (`TypedCommand`). */
   toft: string
   version: string
