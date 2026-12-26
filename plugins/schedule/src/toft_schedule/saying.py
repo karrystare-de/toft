@@ -23,13 +23,12 @@ from toft_schedule.changes import (
     checked_rule,
     every_one,
     first_day_notes,
-    is_series,
     one_day,
     refuse_whole,
     row_of,
     which,
 )
-from toft_schedule.occurring import Occurrence, next_ones, occurrence
+from toft_schedule.occurring import Occurrence, is_series, next_ones, occurrence
 from toft_schedule.params import ReadParams, UpdateParams
 from toft_schedule.reading import Read
 from toft_schedule.telling import Line, stays, when_of, when_said, words_of
@@ -69,7 +68,7 @@ class Reading(ScheduleRead):
                     row, days = replace(entry.whole, **change.columns), change.days
                     left = stays(row, change.days, here, today)
                 own = next((d for d in days if d.day == str(change.shown) and not d.gone), None)
-                its_own = own if at.one or not is_series(entry) else None
+                its_own = own if at.one or not is_series(entry.whole, entry.days) else None
                 one = occurrence(row, change.shown, here, its_own)
         except HandlerError as exc:
             if exc.param is None:

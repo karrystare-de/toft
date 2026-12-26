@@ -22,7 +22,7 @@ from toft.contracts import Issue
 from toft.core.days import monday, parse_day
 from toft.core.errors import ErrorCategory, HandlerError
 from toft_schedule.entries import REPAIR, Entries
-from toft_schedule.occurring import Occurrence, occurrences
+from toft_schedule.occurring import Occurrence, is_series, occurrences
 from toft_schedule.params import invalid
 from toft_schedule.telling import Line, line_of
 from toft_schedule.times import NO_ZONE, Span, refuse_far
@@ -82,6 +82,7 @@ class Read:
     damaged: int = 0  # their rule can't be read
     elsewhere: int = 0  # this computer hasn't got the time zone they go by
     notes: dict[tuple[str, str], str] = field(default_factory=dict)  # by the entry and the day
+    series: set[str] = field(default_factory=set)  # the entries that are on several days
 
     def lines(self, personal: bool) -> Iterator[Line]:
         """One level's, each day of an entry one line."""
@@ -91,6 +92,7 @@ class Read:
             document = self.notes.get((one.row.id, str(one.key)))
             yield line_of(one, title, self.here) | {
                 "id": ref,
+                "series": one.row.id in self.series,
                 "level": self.its.level(personal),
                 "read_only": self.its.read_only(personal),
                 "document": document if document in notes else None,
@@ -122,6 +124,8 @@ class Read:
                 self.damaged += exc.code == "INVALID_PARAMS"
                 self.elsewhere += exc.code == "ZONE_UNKNOWN"
                 continue
+            if is_series(row, days[row.id]):
+                self.series.add(row.id)
             for one in found:
                 yield one, str(about[row.id]["name"]), str(about[row.id]["id"])
 

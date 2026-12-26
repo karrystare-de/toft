@@ -12,6 +12,8 @@ import type { Told } from '../../undos'
 import type { Changed, Entry } from './shapes'
 
 export const quoted = (one: { id: string; title: string }): string => `“${titleOf(one)}”`
+/** What is said where its reader picks one day of it, or every one. */
+export const saidOfSeries = (one: { id: string; title: string; repeats: string | null }): string => (one.repeats ? `${quoted(one)} repeats ${one.repeats}.` : `${quoted(one)} repeats no more: it is on this day and on others.`)
 /** Which ones of a series a change is of: the day that is named, or every one. */
 export interface Which { on?: string; every?: boolean }
 export type Scope = 'one' | 'every'

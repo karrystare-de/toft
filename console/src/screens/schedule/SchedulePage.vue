@@ -24,7 +24,7 @@ import { midnight } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import { isPersonals, type Task } from '../tasks/tasks'
-import { joinAt, openNotes, quoted, saidOfChange, type Scope } from './changes'
+import { joinAt, openNotes, saidOfChange, saidOfSeries, type Scope } from './changes'
 import EntryBox from './EntryBox.vue'
 import { type Fields, typedDay } from './fields'
 import ImportBox from './ImportBox.vue'
@@ -145,15 +145,14 @@ const asking = shallowRef<{ title: string; only: string; repeats: string; answer
 /** Move or stretch one. Of a series, its reader says first which ones: that day alone, or every one. */
 async function move(one: Entry, to: Place): Promise<boolean> {
   const { level } = props
-  let which: { on?: string; every?: true } = {}
-  if (one.repeats) {
+  let scope: Scope | null = null
+  if (one.series) {
     const words = to.day === one.day && to.at === one.at ? `Make it ${lengthOf(to.minutes ?? 0)} long` : `Move it to ${shortDay(to.day, today.value)}${to.at ? ` ${to.at}` : ''}`
-    const scope = await new Promise<Scope | null>((answer) => {
-      asking.value = { title: `${words}?`, only: `Only ${shortDay(one.day, today.value)}`, repeats: `${quoted(one)} repeats ${one.repeats}.`, answer }
+    scope = await new Promise<Scope | null>((answer) => {
+      asking.value = { title: `${words}?`, only: `Only ${shortDay(one.day, today.value)}`, repeats: saidOfSeries(one), answer }
     })
     asking.value = null
     if (!scope || level !== props.level) return false
-    which = { on: one.on, ...(scope === 'every' ? { every: true as const } : {}) }
   }
   // its turn may come after another move of it: what is new is new to what it is by then
   return inTurn<Changed>(['schedule', one.id, 'update'], async () => {
@@ -162,7 +161,7 @@ async function move(one: Entry, to: Place): Promise<boolean> {
       ...(to.day === it.day ? {} : { day: to.day }), ...(to.at === null || to.at === it.at ? {} : { at: to.at }),
       ...(to.minutes === null || to.minutes === it.minutes ? {} : { length: lengthOf(to.minutes) }),
     }
-    return { ...(Object.keys(said).length ? said : { day: to.day }), ...which, seen: it.edit }
+    return { ...(Object.keys(said).length ? said : { day: to.day }), ...(scope && { on: it.on }), ...(scope === 'every' && { every: true }), seen: it.edit }
   }, saidOfChange)
 }
 const finding = shallowRef<Task | null>(null)
@@ -173,7 +172,7 @@ const importing = ref(false)
 const editing = shallowRef<{ id?: string; on?: string | null; begins?: Partial<Fields>; timed?: boolean } | null>(null)
 const draft = useDraft(() => ({ level: props.level, save: 'schedule.create', name: 'a new entry' }))
 const addButton = useTemplateRef('addButton')
-const openEntry = (one: Entry) => { editing.value = { id: one.id, on: one.repeats ? one.on : null } }
+const openEntry = (one: Entry) => { editing.value = { id: one.id, on: one.series ? one.on : null } }
 /** `timed`: its reader picked that time, and did not only ask for a new one. */
 function add(day: string, at?: string, timed = false): void {
   editing.value = { begins: { day: typedDay(day), ...(at ? { at } : {}) }, timed }
@@ -212,8 +211,8 @@ usePoll<Whole | null>({
   },
   own: 'failure',
 })
-const notes = (one: { id: string; document: string | null; on: string | null; repeats: string | null }) =>
-  openNotes(props.level, { id: one.id, document: one.document, on: one.repeats ? one.on : null }, router, look)
+const notes = (one: { id: string; document: string | null; on: string | null; series: boolean }) =>
+  openNotes(props.level, { id: one.id, document: one.document, on: one.series ? one.on : null }, router, look)
 </script>
 
 <template>

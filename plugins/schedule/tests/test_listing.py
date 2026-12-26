@@ -95,6 +95,25 @@ def test_what_it_shows_of_one_that_repeats(s):
     assert shown["join"] == "https://meet.example/abc"
 
 
+def test_each_line_says_whether_its_entry_is_on_other_days_too(s):
+    new(s, "Once")
+    weekly = new(s, "Weekly", "2026-12-17", repeat="FREQ=WEEKLY;BYDAY=TH")
+    update(s, weekly, on="24 Dec", at="10:00")
+    assert [(one["title"], one["series"]) for one in listed(s)] == [
+        ("Weekly", True), ("Once", False),
+    ]  # fmt: skip
+    # it repeats no more, and the day that was changed by itself is still there beside it
+    update(s, weekly, on="17 Dec", every=True, repeat="none")
+    lines = [one for one in listed(s, "month") if one["title"] == "Weekly"]
+    assert [(one["day"], one["repeats"], one["series"]) for one in lines] == [
+        ("2026-12-17", None, True), ("2026-12-24", None, True),
+    ]  # fmt: skip
+    assert show(s, weekly, on="24 Dec")["series"] is True
+    remove(s, weekly, on="24 Dec")
+    assert [one["series"] for one in listed(s, "month")] == [False, False]
+    assert show(s, weekly)["series"] is False
+
+
 def test_reading_records_no_run(s):
     id_ = new(s)
     before = runs()

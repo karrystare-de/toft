@@ -21,7 +21,7 @@ from toft_schedule.addresses import addresses
 from toft_schedule.base import ScheduleRead
 from toft_schedule.changes import found_on
 from toft_schedule.entries import Entries, Entry
-from toft_schedule.occurring import Occurrence, next_ones, occurrence, rule_of
+from toft_schedule.occurring import Occurrence, is_series, next_ones, occurrence, rule_of
 from toft_schedule.params import ENTRY, ListParams, NamesParams, ShowParams, invalid
 from toft_schedule.reading import RANGE, Read, days_of, order
 from toft_schedule.telling import Line, changed_days, when_of, when_said, words_of
@@ -159,6 +159,7 @@ class Show(ScheduleRead):
             **when_of(first.time, first.span, here),
             "repeat": row.repeat,
             "repeats": words_of(row.repeat),
+            "series": is_series(row, entry.days),
             "last": row.last if row.repeat and rule_of(row.repeat).count else None,
             "coming": [when_said(one.span, today) for one in coming],
             "next": ahead if row.repeat else None,

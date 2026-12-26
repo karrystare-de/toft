@@ -29,6 +29,9 @@ interface Known extends When {
   title: string
   kind: Kind
   repeats: string | null
+  /** It is on several days, each of which can be changed alone: it repeats, or a day that was changed
+   * by itself when it did is still there. */
+  series: boolean
   /** Whether this day of the series was changed by itself. */
   changed: boolean
   /** The first web address of its text. */

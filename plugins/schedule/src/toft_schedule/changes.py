@@ -34,7 +34,15 @@ from toft_schedule.base import ScheduleChange
 from toft_schedule.catalog import DayRow, EntryRow, NotesRow, ScheduleCatalog, timed
 from toft_schedule.entries import Entries, Entry, changed_meanwhile
 from toft_schedule.halfway import LinkRow, Making
-from toft_schedule.occurring import Occurrence, falls_on, last_of, occurrence, occurrences, rule_of
+from toft_schedule.occurring import (
+    Occurrence,
+    falls_on,
+    is_series,
+    last_of,
+    occurrence,
+    occurrences,
+    rule_of,
+)
 from toft_schedule.params import (
     NONE,
     CreateParams,
@@ -101,11 +109,6 @@ def things(its: Entries, given: Sequence[str] | None) -> list[str]:
 # -- which day of one that repeats -------------------------------------------------------------
 
 
-def is_series(entry: Entry) -> bool:
-    """Whether it is on several days: it repeats, or a day of it was changed when it still did."""
-    return entry.whole.repeat is not None or any(not day.gone for day in entry.days)
-
-
 @dataclass(frozen=True)
 class Which:
     """The day of a series a change is about, as it was found; `one`: that day alone."""
@@ -117,14 +120,15 @@ class Which:
 def which(entry: Entry, on: str | None, every: bool, here: ZoneInfo, today: date) -> Which:
     """What `on` and `every` say of `entry`; ENTRY_REPEATS when they say nothing of a series."""
     row = entry.whole
-    series = is_series(entry)
+    series = is_series(row, entry.days)
     if series and on is None and not every:
         near = _next(entry, here, today)
         day = "" if near is None else f" --on {near.span.first}"
+        what = "repeats" if row.repeat else "is on several days"
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "ENTRY_REPEATS",
-            "that entry repeats: say whether you mean one day of it or every one",
+            f"that entry {what}: say whether you mean one day of it or every one",
             f"One day alone:{day or ' --on DAY'}. All of them, those before today too: --every.",
         )
     if on is not None:
@@ -362,7 +366,8 @@ class Update(ScheduleChange):
             raise
         warnings = its.tell([entry.id], request.run_id) if changed else ()
         own = next((day for day in days if day.day == str(change.shown) and not day.gone), None)
-        found = occurrence(now, change.shown, here, own if at.one or not is_series(entry) else None)
+        alone = at.one or not is_series(row, entry.days)
+        found = occurrence(now, change.shown, here, own if alone else None)
         report = {
             "id": entry.id,
             "title": (own.title if at.one and own else None) or title or entry.title,

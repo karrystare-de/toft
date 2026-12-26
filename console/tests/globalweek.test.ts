@@ -22,7 +22,7 @@ function time({ day, at = null, minutes = null, last_day: last = day }: Given): 
 }
 const busy = (name: string, given: Given): Busy => ({ level: name, ...time(given) })
 const mine = (title: string, given: Given, more: Partial<Entry> = {}): Entry => ({
-  ...time(given), id: title.replace(/ /g, ''), title, kind: 'meeting', length: given.minutes ? `${given.minutes} min` : null, repeats: null, changed: false,
+  ...time(given), id: title.replace(/ /g, ''), title, kind: 'meeting', length: given.minutes ? `${given.minutes} min` : null, repeats: null, series: false, changed: false,
   on: `${given.day}T${given.at ?? ''}`, clock: null, clock_at: null, notes: [], join: null, document: null, edit: 'E', level: 'personal', read_only: false, ...more,
 })
 const WED = '2026-12-23'

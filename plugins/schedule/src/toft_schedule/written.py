@@ -18,9 +18,9 @@ from toft.dispatch import Outcome, Request
 from toft_schedule import clock
 from toft_schedule.base import ScheduleChange
 from toft_schedule.catalog import NotesRow
-from toft_schedule.changes import ABOUT, found_on, is_series
+from toft_schedule.changes import ABOUT, found_on
 from toft_schedule.entries import Entry
-from toft_schedule.occurring import Occurrence, occurrence
+from toft_schedule.occurring import Occurrence, is_series, occurrence
 from toft_schedule.params import NotesParams
 from toft_schedule.telling import when_said
 
@@ -74,7 +74,7 @@ class Notes(ScheduleChange):
         here, today, row = clock.zone(), clock.today(), entry.whole
         if on is not None:
             return found_on(entry, on, here, today)
-        if is_series(entry):
+        if is_series(row, entry.days):
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
                 "ENTRY_REPEATS",

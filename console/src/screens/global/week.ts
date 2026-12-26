@@ -19,7 +19,7 @@ export const whatOf = (one: Entry): string => (isMine(one) ? titleOf(one) : 'bus
 /** A tenant's, laid out as the schedule's own pages lay out an entry: what is not known of it is empty. */
 export const entryOf = (one: Busy, at: number): Entry => ({
   ...one, id: `${one.level} ${at}`, on: one.start, title: '', kind: 'meeting', length: one.minutes === null ? null : lengthOf(one.minutes),
-  repeats: null, changed: false, clock: null, clock_at: null, notes: [], join: null, document: null, edit: '', read_only: true,
+  repeats: null, series: false, changed: false, clock: null, clock_at: null, notes: [], join: null, document: null, edit: '', read_only: true,
 })
 
 /** `Tue 22 Dec 23:00–01:00 on Wed 23 Dec` to who looks at that Wednesday; `10:00–11:00` on its own day. */
