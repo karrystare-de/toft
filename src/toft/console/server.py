@@ -34,10 +34,11 @@ from typing import Any, Literal
 from tornado.web import Application, RequestHandler, stream_request_body
 
 from toft import __version__
+from toft.console.address import ASKS, PROVES, Address
 from toft.console.backs import Backs
 from toft.console.cursors import Cursors, OpenIn
 from toft.console.doctors import Doctors
-from toft.console.guard import Guard, Refusal
+from toft.console.guard import NO_TOKEN, PASSED_ON, Guard, Refusal
 from toft.console.labs import LAB, Labs
 from toft.console.leaving import Leaving
 from toft.console.levels import (
@@ -66,6 +67,10 @@ from toft.core.personal import PERSONAL
 API = "/api/"
 LEVELS = "/api/levels/"
 FRAMED = "/pdf/"  # LEVEL/ID: the one address a page may show inside itself, for a PDF alone
+LEFT = "/left"  # what a refused link's page asks for, so that the browser drops what is left there
+FORGET = (
+    '"cache", "storage"'  # what it keeps of this address: files, and a service worker with them
+)
 APP_PATHS = ("/l/", "/global")  # the page's own addresses, beside `/`: it reads the rest itself
 # what the page is told of a level
 LEVEL_KEYS = ("name", "display_name", "number", "colour", "status", "archived_at", "current")
@@ -191,9 +196,11 @@ class Console:
         routes: Sequence[Route] = ROUTES,
         tidy: Tidy | None = None,
         unkept: Callable[[str, str, Issue], None] = _nothing,
+        at: Address | None = None,  # where it answers, else on a port the system picks
     ) -> None:
         self.pages, self.selected, self.limits, self.routes = pages, selected, limits, routes
-        self._socket = listen()
+        self.at = at or Address(listen())
+        self._socket = self.at.socket
         self.address: tuple[str, int] = self._socket.getsockname()
         self.guard = Guard(self.address[1])
         self.toft = toft  # what a command line starts with, as the owner types it
@@ -470,12 +477,23 @@ class _Handler(RequestHandler):
         request, guard = self.request, self.console.guard
         assert request.method is not None and request.uri is not None
         refusal = guard.refusal(request.method, request.uri, request.headers)
+        if refusal in (None, NO_TOKEN):  # the console's own page asks, let in or not
+            if proof := self.console.at.proof(request.headers.get(ASKS, "")):
+                self.set_header(PROVES, proof)
+            if request.path == LEFT:
+                self.set_header("Clear-Site-Data", FORGET)
         if refusal is not None:
             await self._refuse(refusal)
         elif guard.is_link(request.method, request.uri):
-            if guard.use(request.uri):
-                self.set_header("Set-Cookie", guard.set_cookie)
+            used = guard.use(request.uri)
+            if used:
                 self.console.link_used()
+            if guard.passed_on(request.headers):
+                await self._refuse(PASSED_ON)
+                return
+            if used:
+                self.set_header("Set-Cookie", guard.set_cookie)
+            self.set_header("Clear-Site-Data", FORGET)  # another program's, that was here before
             self.set_header("Location", "/")
             self.set_status(303)
             await self._send(b"", "text/plain")
@@ -711,6 +729,9 @@ class _Handler(RequestHandler):
             "selected": self.console.selected,
             "toft": self.console.toft,
             "version": __version__,
+            "built": self.console.pages.built,
+            "page": self.console.at.new_page(),
+            "address": self.console.at.told(),
         }
 
     async def _insisted(
@@ -844,6 +865,10 @@ class _Handler(RequestHandler):
             )
         else:
             page = f"<!doctype html><title>toft</title><p>{refusal.message}. {refusal.hint}</p>"
+            if refusal is PASSED_ON:
+                # not with this answer: a service worker that waits for it would wait for its own
+                # end. A picture may never come, and the page shows all the same
+                page += f'<img src="{LEFT}" alt="">'
             await self._send(page.encode(), "text/html")
 
     async def _fail(self, exc: HandlerError) -> None:

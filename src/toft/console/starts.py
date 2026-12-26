@@ -24,7 +24,7 @@ from concurrent.futures import Future
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Protocol
 
 from toft.console.backs import ENDED_WELL, Backs, reads_in
 from toft.console.levels import CANCELLED as CALL_CANCELLED
@@ -41,6 +41,15 @@ CANCELLED_S = 5.0  # for the records of the calls whose program was ended as the
 ENDED_KEPT = 50  # calls that ended whose answer is kept for the page to ask
 RUNNING, CANCELLED = "running", "cancelled"  # as run history says it of the call's run
 STOPPED = ("JOB_CANCELLED", CALL_CANCELLED)  # of a job, and of a call that waited for a program
+
+
+class Saves(Protocol):
+    """What a call saves of what was typed: the draft that goes with it once it ended well."""
+
+    def begun(self, session: LevelSession, run_id: str) -> None: ...
+
+    def saved(self, session: LevelSession) -> None: ...
+
 
 type OpenIn = Callable[[str, str], LevelSession]  # a level, and an environment of it
 
@@ -121,13 +130,15 @@ class Starts:
         alike: str | None = None,
         dry: bool = False,
         undoing: tuple[str, ...] | None = None,
+        saves: Saves | None = None,
     ) -> Started:
         """Start a call, or find the one this `once` started, or one of the level's that still
         runs and is `alike` (what another page asked for in the same words); in `environment`, or
         in the console's own. `own`: the level's worker, for a call that must have the level to
         itself, and is made in the block `held` gives. `personal`: at personal, as `level`
         reaches it; the run is the level's. `dry`: it changes nothing. `undoing`: the runs that it
-        takes back."""
+        takes back. `saves`: the draft it saves, which is told of its run before the call does
+        anything, and dropped before the call counts as ended."""
         with self._lock:
             if self._closed:
                 raise stopping()
@@ -171,14 +182,22 @@ class Starts:
                 started.token = session.token
             where = session.personal if personal else session
 
+            def told(start: RunStart) -> None:
+                is_first = not run
+                began(start)
+                if is_first and saves is not None:
+                    saves.begun(session, start.run_id)
+
             def make() -> ExecutionResult:
-                with runs_told(began):
+                with runs_told(told):
                     return where.dispatch(operation, from_cli=True, **params)
 
             with held(), watched(copied):
                 made = self._backs.call(level, operation, params, reads_in(where), make, undoing)
                 for run_id in undoing or () if made.status in ENDED_WELL else ():
                     self._backs.taken_back(run_id, reads_in(where))
+                if saves is not None and made.status in ENDED_WELL:
+                    saves.saved(session)
             change = self._backs.change_of(level, started.ran or operation, params, made)
             if change is not None and run and not dry:
                 started.runs_made = ({**change, "run_id": run[0]},)

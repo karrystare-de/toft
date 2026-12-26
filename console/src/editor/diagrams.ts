@@ -4,7 +4,9 @@
 // picture there was; the text is never touched.
 import { type EditorState, type Extension, StateEffect, StateField } from '@codemirror/state'
 import { Decoration, type DecorationSet, EditorView, type PluginValue, ViewPlugin, type ViewUpdate, WidgetType } from '@codemirror/view'
+import { watch } from 'vue'
 import { draw, type Drawn, drawnBefore, type Picture } from '../diagrams/draw'
+import { isThere } from '../recognise'
 import { visible } from '../text'
 import { type Fence, isHeading, partsOf } from './sections'
 
@@ -105,6 +107,8 @@ class Drawer implements PluginValue {
   /** Of those that could not be drawn just now: how often each was tried, and from when on it is again. */
   private later = new Map<string, { times: number; from: number }>()
   private typed = false // since the text was last looked through
+  /** What could not be drawn while the console was away is, as soon as it is back. */
+  private readonly unwatch = watch(isThere, (is) => { if (is) for (const text of [...this.later.keys()]) this.ask(text) })
 
   constructor(view: EditorView) {
     this.view = view
@@ -119,6 +123,7 @@ class Drawer implements PluginValue {
 
   destroy(): void {
     clearTimeout(this.timer)
+    this.unwatch()
     for (const [, one] of this.asked) one.abort()
   }
 

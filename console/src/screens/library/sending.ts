@@ -1,7 +1,8 @@
 // A file on its way into the library, in a request of its own: a line that says what it is, then
 // its bytes, which the browser reads as they go (src/toft/console/transfers.py). Only an
 // XMLHttpRequest tells how far it is.
-import { Failure, get, heard, inLevel } from '../../api'
+import { Failure, get, heard, inLevel, unknownTo } from '../../api'
+import { PROOF, question, sure } from '../../recognise'
 import type { Told } from '../../undos'
 import type { Added } from './shapes'
 
@@ -19,23 +20,30 @@ export class Stopped extends Error {}
 export function sendFile(level: string, file: Blob, said: Said, told: (gone: number) => void = () => undefined): Sending {
   const request = new XMLHttpRequest()
   const head = new Blob([JSON.stringify(said), '\n'])
+  let isStopped = false
   const answer = new Promise<Added & Told>((done, failed) => {
-    request.upload.onprogress = ({ loaded }) => told(Math.min(file.size, Math.max(0, loaded - head.size)))
-    request.onload = () => {
-      try {
-        const said = readOf(request.responseText)
-        done(heard<Added & Told>(said !== null && request.status === 200, said))
-      } catch (error) {
-        failed(error as Error)
+    const go = () => {
+      if (isStopped) return failed(new Stopped())
+      const { headers, check } = question()
+      request.onload = () => {
+        void Promise.resolve(check?.(request.getResponseHeader(PROOF))).then(() => {
+          const said = readOf(request.responseText)
+          done(heard<Added & Told>(said !== null && request.status === 200, said))
+        }).catch((error: unknown) => failed(unknownTo(error)))
       }
+      request.open('POST', inLevel(level, 'library', 'send'))
+      request.setRequestHeader('Content-Type', SENT)
+      for (const [name, value] of Object.entries(headers)) request.setRequestHeader(name, value)
+      request.send(new Blob([head, file]))
     }
+    request.upload.onprogress = ({ loaded }) => told(Math.min(file.size, Math.max(0, loaded - head.size)))
     request.onerror = () => { void whyNot().then(failed) }
     request.onabort = () => failed(new Stopped())
+    const first = sure(true)
+    if (first) first.then(go, (error: unknown) => failed(unknownTo(error)))
+    else go()
   })
-  request.open('POST', inLevel(level, 'library', 'send'))
-  request.setRequestHeader('Content-Type', SENT)
-  request.send(new Blob([head, file]))
-  return { answer, stop: () => request.abort() }
+  return { answer, stop: () => { isStopped = true; request.abort() } }
 }
 
 function readOf(text: string): unknown {

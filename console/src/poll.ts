@@ -28,7 +28,18 @@ interface Poll<T> {
 
 /** Every poll on the page that got no answer the last time, by itself. The shell shows them all,
  * once (`shell/NotAnswered.vue`): a component needn't, and none fails unseen. */
-export const failing = shallowReactive(new Map<object, { failure: Failure; now: () => Promise<void> }>())
+export const failing = shallowReactive(new Map<object, Failing>())
+export interface Failing {
+  failure: Failure; now: () => Promise<void>
+  /** What was typed and is on this page only, while no page shows it. */
+  typed?: Unkept
+}
+export interface Unkept {
+  level: string; name: string
+  text: () => string
+  /** Let it go; what has it again. */
+  letGo: () => () => Promise<void>
+}
 
 /** What the answers on the page said besides, by poll: shown the same way (`shell/LeftOut.vue`). */
 export const warned = shallowReactive(new Map<object, Issue[]>())

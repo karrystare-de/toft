@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft_work.catalog import InitiativeStatus
 
@@ -29,6 +30,29 @@ INITIATIVE_FIELD: dict[str, Any] = {
 LEVEL_FIELD: dict[str, Any] = {
     "help": "Only this level's (default: from a tenant, personal's too)."
 }
+
+
+def text_read(what: str, code: str) -> Any:
+    """The field of the text that a change is made from, as its writer read it."""
+    return field(
+        default=None,
+        metadata={
+            "help": f'The {what} you replace, as you read it ("" for none): when there is another '
+            f"by now, nothing changes ({code}).",
+            "unrecorded": True,
+        },
+    )
+
+
+def refuse_changed(what: str, code: str, was: str | None, now: str) -> None:
+    """Refuse to replace a text that is not the one its writer read (`text_read`)."""
+    if was is not None and was != now:
+        raise HandlerError(
+            ErrorCategory.CONFLICT,
+            code,
+            f"it has another {what} by now than the one you read: nothing was changed",
+            "Read it again, then change what is there now.",
+        )
 
 
 def named_initiative(help: str) -> Any:
@@ -65,6 +89,7 @@ class UpdateParams(InitiativeParams):
     )
     start: str | None = field(default=None, metadata={"help": f"{START_HELP} none takes it away."})
     end: str | None = field(default=None, metadata={"help": f"{END_HELP} none takes it away."})
+    was: str | None = text_read("goal", "GOAL_CHANGED")
 
 
 @dataclass(frozen=True, kw_only=True)

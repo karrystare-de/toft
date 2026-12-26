@@ -680,7 +680,10 @@ it('makes another change of the document after a move that is on its way, and le
 it('compares the baseline with the version that was made just now', async () => {
   const page = await design()
   await type(page, ' More.')
-  await vi.waitFor(async () => { await later(250); expect(posted(page, 'save').length).toBe(1) }, { timeout: 5000, interval: 1 })
+  await later(1000 * DOCS.words.settings.version_after_s - 500) // in one step: 240 small ones take as long as a test may
+  expect(posted(page, 'save')).toEqual([])
+  for (let i = 0; i < 4 && !posted(page, 'save').length; i += 1) await later(250)
+  expect(posted(page, 'save').length).toBe(1)
   expect(bar(page)).toContain('2 versions since') // at once, and not when the page asks again
   await page.press('Alt+W')
   expect(page.of('/diff').at(-1)?.query).toMatchObject({ a: '2', b: '4' })

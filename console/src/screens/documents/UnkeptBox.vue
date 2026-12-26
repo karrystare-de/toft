@@ -3,6 +3,7 @@
 // the editor all the while, and is sent again by itself.
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { isAwayNow, isOlder } from '../../api'
 import ConfirmBox from '../../components/ConfirmBox.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
@@ -21,12 +22,11 @@ const router = useRouter()
 const failure = computed(() => props.keeper.state.failure)
 const trying = ref(false)
 const dropping = ref(false)
-const stopped = computed(() => failure.value?.code === 'CONSOLE_STOPPED')
+const stopped = computed(() => isAwayNow(failure.value))
 const becomes = computed(() => {
+  if (isOlder.value) return 'is to be copied before you reload the page.'
   if (props.keeper.state.stuck) return 'is sent again once you change it.'
-  return stopped.value
-    ? 'is sent again if this console answers. One that was started again has another address: copy the text first.'
-    : 'is sent again by itself until it is.'
+  return stopped.value ? 'is sent once the console answers again.' : 'is sent again by itself until it is.'
 })
 /** Where another document would do: of a level that takes none, there is no use in one. */
 const isDocument = computed(() => failure.value?.code.startsWith('DOCUMENT_') ?? false)

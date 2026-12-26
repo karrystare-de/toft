@@ -37,7 +37,7 @@ async function show(task: Whole = waiting, more: Answers = {}): Promise<Page> {
     ...more,
   })
 }
-const did = (page: Page) => page.asked.filter((a) => a.method === 'POST').map((a) => [a.path.replace(`${LEVEL}/`, '').replace(/01K0*/, ''), a.body])
+const did = (page: Page) => page.asked.filter((a) => a.method === 'POST' && !a.path.includes('/drafts/')).map((a) => [a.path.replace(`${LEVEL}/`, '').replace(/01K0*/, ''), a.body])
 const notice = (page: Page) => page.all('.notice').map((e) => e.textContent).join()
 const field = (page: Page, label: string) => page.the(`input[aria-label="${label}"]`, '') as HTMLInputElement
 const part = (page: Page, name: string) => page.the(`.part[aria-label="${name}"]`, '')
@@ -235,7 +235,8 @@ describe('a change of it', () => {
     await page.press('Alt+E')
     await page.fill('Description', 'Ask twice.')
     await page.press('Ctrl+Enter')
-    expect(did(page).at(-1)?.[1]).toEqual({ description: 'Ask twice.' })
+    const draft = expect.objectContaining({ texts: { description: 'Ask twice.' }, was: { description: '' } }) as unknown
+    expect(did(page).at(-1)?.[1]).toEqual({ description: 'Ask twice.', was: '', draft })
     expect(notice(page)).toContain('Saved the description (work.update).')
     expect(page.all('textarea')).toEqual([])
     expect(focused()).toContain('Edit')

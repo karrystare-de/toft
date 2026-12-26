@@ -93,6 +93,8 @@ export interface Rule {
 export interface Table extends Written {
   table: string
   table_id: string
+  /** The table's own, which stays with another alias, in the trash and back; one made anew has another. */
+  delta_id: string
   scope: string
   level: string
   classification: string

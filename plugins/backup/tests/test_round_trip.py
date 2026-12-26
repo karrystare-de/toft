@@ -257,8 +257,9 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
     name, and its artifacts no former names: those came with ticket 52. Nor has it daily logs,
     which came with ticket 55, nor what is kept of a design beside its text (ticket 62), nor a
     library, which came with ticket 53, nor projects started from a design (ticket 63), nor
-    drafts of queries (ticket 120). Nor do its links say which revision they mean (ticket 98), and
-    one that the owner made is there afterwards all the same."""
+    drafts of queries (ticket 120) or of what is typed for an artifact (ticket 119). Nor do its
+    links say which revision they mean (ticket 98), and one that the owner made is there afterwards
+    all the same."""
     orders = new(filled, "Orders")
     a = new(filled, "A", "alpha, see [[Orders]]")
     query = {"name": "orders", "engine": "sqlite"}
@@ -298,10 +299,11 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
             "DROP TABLE former_names",
             "DELETE FROM links WHERE type = 'mentions'",
             "ALTER TABLE links DROP COLUMN revision",
+            "DROP TABLE drafts",
         ],
     }
     # how many the steps take back, where it is not one
-    migrations = {"runs": 3, "docs": 5, "artifacts": 2, "query": 2}
+    migrations = {"runs": 3, "docs": 5, "artifacts": 3, "query": 2}
     manifest = json.loads((place() / name / "backup.json").read_bytes())
     versions = {}
     for catalog in manifest["catalogs"]:

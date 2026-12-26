@@ -10,6 +10,7 @@ import { get, inLevel, post } from '../../api'
 import ConfirmBox from '../../components/ConfirmBox.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
+import KeptBox from '../../components/KeptBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import SqlEditor from '../../components/SqlEditor.vue'
@@ -25,7 +26,6 @@ import BindFields from './BindFields.vue'
 import type { Sent as Bind } from './binds'
 import { type Given, givenOf, holdValues, LAKES, remember, SIZES } from './given'
 import { SCRATCH, scratchOf } from './keeper'
-import KeptBox from './KeptBox.vue'
 import LastTexts from './LastTexts.vue'
 import OnWhat from './OnWhat.vue'
 import { place, put } from './puts'
@@ -314,7 +314,9 @@ onBeforeUnmount(() => {
     <QueriesHead :level="level" :library="library" :taken="!!keeper.state.other" />
     <ErrorBox v-if="unasked && !page" :issue="unasked">What a statement can run on is not known yet. It is asked for again.</ErrorBox>
     <ErrorBox v-if="unread" :issue="unread">What was typed here before can’t be read yet. It is asked for again.</ErrorBox>
-    <KeptBox :keeper="keeper" what="The Scratch page" name="the Scratch page" :engine="engine" :fixed="fixed" @gone="sqlBox?.focus()" />
+    <KeptBox :keeper="keeper" what="The Scratch page" name="the Scratch page" :fixed="fixed" @gone="sqlBox?.focus()">
+      <template #default="{ text: other }"><SqlEditor :model-value="other.sql" label="The text that was typed elsewhere" :engine="engine" read-only /></template>
+    </KeptBox>
     <section v-if="given && page" class="card" aria-label="SQL">
       <div class="row">
         <label class="labelled">Run on

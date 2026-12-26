@@ -15,7 +15,7 @@ from toft.contracts import Issue
 from toft.core.ages import stamp
 from toft.core.days import day_text, parse_day
 from toft.core.descriptions import refuse_secret
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import ErrorCategory, HandlerError, about
 from toft.core.ids import is_id
 from toft.core.personal import PREFIX, own_part, personal_part
 from toft.dispatch import Outcome, Request
@@ -32,6 +32,7 @@ from toft_work.initiative_params import (
     StatusParams,
     UnlinkParams,
     UpdateParams,
+    refuse_changed,
 )
 from toft_work.initiatives import EXAMPLE, Initiative, Initiatives, gone
 from toft_work.params import CLEARED, invalid
@@ -95,11 +96,15 @@ class Create(WorkChange):
 
     def on_handle(self, request: Request[CreateParams]) -> Outcome:
         p, its = request.params, self.initiatives
-        name = its.new_name(p.name, self.name)
-        goal = checked_goal(its, p.goal)
-        start = day_of(p.start, "start", str(clock.today()))
-        end = day_of(p.end, "end", None)
-        refuse_backwards(start, end)
+        with about("name"):
+            name = its.new_name(p.name, self.name)
+        with about("goal"):
+            goal = checked_goal(its, p.goal)
+        with about("start"):
+            start = day_of(p.start, "start", str(clock.today()))
+        with about("end"):
+            end = day_of(p.end, "end", None)
+            refuse_backwards(start, end)
         making = Making(its, request.run_id)
         try:
             making.begin([name])
@@ -137,8 +142,10 @@ class Update(WorkChange):
                 "nothing to change is given",
                 'Pass what is new, e.g. --end 2027-03-31 or --goal "..."',
             )
-        name = its.new_name(p.name, self.name) if p.name is not None else None
-        goal = checked_goal(its, p.goal) if p.goal is not None else None
+        with about("name"):
+            name = its.new_name(p.name, self.name) if p.name is not None else None
+        with about("goal"):
+            goal = checked_goal(its, p.goal) if p.goal is not None else None
         found = its.to_change(p.initiative, self.name)
         if name == found.title:
             name = None
@@ -151,8 +158,13 @@ class Update(WorkChange):
                 row = catalog.initiative(found.id)
                 if row is None:  # undone just now
                     raise gone()
-                start, end = (day_of(p.start, "start", row.start), day_of(p.end, "end", row.end))
-                refuse_backwards(start, end)
+                if goal is not None:
+                    refuse_changed("goal", "GOAL_CHANGED", p.was, row.goal)
+                with about("start"):
+                    start = day_of(p.start, "start", row.start)
+                with about("end"):
+                    end = day_of(p.end, "end", row.end)
+                    refuse_backwards(start, end)
                 more = catalog.change(row, goal=goal or row.goal, start=start, end=end)
                 if name is not None and at is not None:
                     journal.titles[found.id], journal.at[found.id] = [found.title, name], at

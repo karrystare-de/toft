@@ -8,12 +8,14 @@ import { type Failure, get, inLevel, post } from '../../api'
 import { useAsked } from '../../behind'
 import { useChanges } from '../../changes'
 import ChoiceRow from '../../components/ChoiceRow.vue'
+import DraftLine from '../../components/DraftLine.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { plus, wholeDay } from '../../days'
+import { useDraft } from '../../drafts'
 import { useFilters } from '../../filters'
 import { useFilterKey, useKey } from '../../keys'
 import { labelOf, notActive } from '../../levels'
@@ -147,6 +149,8 @@ async function dry(what: What, value: string, seen: Seen): Promise<AnySet | null
 }
 const moveAll = (late: Task[], day: string) => give('due', day, Object.fromEntries(late.map((task) => [task.id, task.edit])))
 const adding = ref(false)
+const addButton = useTemplateRef('addButton')
+const draft = useDraft(() => ({ level: props.level, save: 'work.create', name: 'a new task' }))
 const added = (report: Record<string, unknown>) => saidOfNew(report as unknown as Updated, today.value)
 </script>
 
@@ -157,9 +161,10 @@ const added = (report: Record<string, unknown>) => saidOfNew(report as unknown a
         <h1>Tasks</h1>
         <div class="muted">{{ found ? line : `Asking for the tasks of ${name}…` }}</div>
       </div>
-      <KeyButton act="add" look="main" :unavailable="stopped" @press="adding = true">New task…</KeyButton>
+      <KeyButton ref="addButton" act="add" look="main" :unavailable="stopped" @press="adding = true">New task…</KeyButton>
     </div>
     <div v-if="stopped" class="personal-note">{{ stopped }}</div>
+    <DraftLine v-if="!adding" :draft="draft" opens="New task" :fixed="stopped" @gone="addButton?.focus()" />
     <template v-if="found">
       <EmptyState v-if="!tasks.length && !older" :title="`No tasks in ${name} yet`">
         <span>A task needs only a title. Add one here, or with <TypedCommand :command="`--tenant ${level} work create &quot;Reply to the DBA&quot; --due fri`" />.</span>
@@ -204,6 +209,6 @@ const added = (report: Record<string, unknown>) => saidOfNew(report as unknown a
         </p>
       </template>
     </template>
-    <CallBox v-if="adding" :level="level" operation="work.create" :filled="{}" :shown="['due', 'priority', 'initiative']" :said="added" :then="now" @done="adding = false" />
+    <CallBox v-if="adding" :level="level" operation="work.create" title="New task" :filled="{}" :shown="['due', 'priority', 'initiative']" does="Make it" stays :draft="draft" :said="added" :then="now" @done="adding = false" />
   </section>
 </template>

@@ -230,6 +230,7 @@ ROUTES = (
         insists=("text", "pieces"),
     ),
     _changing("save", ("name", "from_version", *WRITING), BODY),
+    _changing("name_version", ("of_version", "name")),
     _changing("rename", ("to",)),
     _changing("set_kind", ("kind",)),
     _changing("set_fields", ("fields",)),

@@ -3,14 +3,16 @@
 import nodes from 'node:console' // the one that happy-dom writes to
 import { createApp, nextTick, type App as VueApp } from 'vue'
 import { vi } from 'vitest'
-import { forgetSent, type Issue } from '../src/api'
+import { forgetSent, forgetToft, type Issue } from '../src/api'
 import App from '../src/App.vue'
+import { forgetDrafts } from '../src/drafts'
 import { broken, opened } from '../src/opened'
 import { hide } from '../src/notices'
 import { forgetPresses } from '../src/undoing'
 import { forgetChanges, type Run } from '../src/undos'
 import { type Call, forgetCalls, pace } from '../src/following'
 import { type Level, start } from '../src/levels'
+import { forgetConsole } from '../src/recognise'
 import { newRouter } from '../src/router'
 import '../src/screens/designs/pages' // loaded late by the page, and here before any test
 import '../src/screens/initiatives/pages'
@@ -26,6 +28,7 @@ import { forgetPromotes } from '../src/screens/promote/store'
 import { awaited } from '../src/screens/search/started'
 import { forgetHeld } from '../src/screens/vault/clipboard'
 import { foundIn } from '../src/shell/findings'
+import { DraftServer } from './typing'
 
 export interface Asked {
   method: string
@@ -46,7 +49,7 @@ export const level = (name: string, number: number, colour: string | null, more:
   name, display_name: null, number, colour, status: 'active', archived_at: null, current: false, ...more,
 })
 export const START = {
-  levels: [level('personal', 1, null), level('acme', 2, 'blue'), level('borealis', 3, 'brown')], selected: 'acme', toft: 'toft', version: '1.2.3',
+  levels: [level('personal', 1, null), level('acme', 2, 'blue'), level('borealis', 3, 'brown')], selected: 'acme', toft: 'toft', version: '1.2.3', built: 'this',
 }
 const NO_RUNS = { runs: [], more: false, warnings: [] }
 const NO_COUNTS = { counts: [{ filter: 'total', value: null, runs: 0 }], warnings: [] }
@@ -87,7 +90,7 @@ const NOTHING: Record<string, object> = {
   '/designs/counts': { found: 0, open: 0, counts: [] },
   '/designs/templates': { templates: [] },
   '/lakes': { lakes: [], more: 0 },
-  '/lakes/last': { writes: {}, checks: {} },
+  '/lakes/last': { writes: {}, named: {}, checks: {} },
   '/lakes/count': { lakes: 0, tables: 0 },
   '/library': { files: [], uses: {}, more: false },
   '/pipelines': { pipelines: [], more: 0 },
@@ -221,11 +224,14 @@ export class SentFile {
 export class ShownPage {
   readonly asked: Asked[] = []
   readonly answers: Answers
+  /** What was typed on the page's forms and is not saved, as the server keeps it. */
+  readonly drafts: DraftServer
   /** The files that were sent, in order. */
   readonly sent: SentFile[] = []
 
-  constructor(answers: Answers) {
+  constructor(answers: Answers, drafts = new DraftServer()) {
     this.answers = { '/api/start': START, ...answers }
+    this.drafts = drafts
     vi.stubGlobal('fetch', (path: string, init?: RequestInit) => this.#answer(path, init))
     const { sent } = this
     const answer = (asked: Asked) => this.#say(asked)
@@ -257,9 +263,11 @@ export class ShownPage {
     if (answer === undefined && name.includes('/made-from/')) answer = { original: null }
     if (answer === undefined && name.includes('/initiatives/of/')) answer = { initiatives: [] }
     if (answer === undefined) answer = NOTHING[name.replace(/^\/api\/levels\/[^/]+/, '')]
+    if (answer === undefined) answer = this.drafts.answer(asked.path, asked.body as object ?? {})
     if (answer === undefined) answer = takenBack(asked)
     if (answer === undefined) answer = refused(404, 'NOT_FOUND', `no answer for ${name}`, 'Add it.')
     const said = await (typeof answer === 'function' ? answer(asked) : answer)
+    this.drafts.after(asked, said)
     signal?.throwIfAborted()
     return said instanceof Response ? said.clone() : new Response(JSON.stringify(said))
   }
@@ -397,11 +405,12 @@ export function addressesSeen(): () => string {
 }
 
 /** Open the page at `address`; `typed` is what was typed on it to look for something, as a reload
- * finds it. */
-export async function open(address: string, answers: Answers = {}, typed: Record<string, string> = {}): Promise<ShownPage> {
+ * finds it; `drafts`: what was typed on its forms before that. */
+export async function open(address: string, answers: Answers = {}, typed: Record<string, string> = {}, drafts?: DraftServer): Promise<ShownPage> {
+  forgetConsole(true) // this console proves nothing: `recognise.test.ts` is of one that does
   vi.useFakeTimers({ now: new Date('2026-12-22T15:00:00Z') })
   pace.first = 0
-  const page = new ShownPage(answers)
+  const page = new ShownPage(answers, drafts)
   const step = { back: null, current: address, forward: null, position: window.history.length - 1, replaced: true, scroll: null }
   window.history.replaceState(Object.keys(typed).length ? { ...step, typed } : null, '', address)
   const place = document.createElement('div')
@@ -418,6 +427,7 @@ export async function open(address: string, answers: Answers = {}, typed: Record
 
 /** After each test, which fails when the page threw something. */
 export function close(): void {
+  forgetDrafts() // nothing is sent as the page goes
   app?.unmount()
   const error = broken.value
   broken.value = null
@@ -432,6 +442,7 @@ export function close(): void {
   forgetChanges()
   forgetPresses()
   forgetSent()
+  forgetToft()
   backs.clear()
   forgetCalls()
   document.body.replaceChildren()

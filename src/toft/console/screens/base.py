@@ -21,7 +21,7 @@ from toft.console.doctors import Doctors, Look, Tell
 from toft.console.leaving import Leaving
 from toft.console.levels import LevelSession, OpenSession, Worker
 from toft.console.sizes import Sizes
-from toft.console.starts import Started, Starts
+from toft.console.starts import Saves, Started, Starts
 from toft.console.transfers import Coming
 from toft.console.yeses import Yeses
 from toft.contracts import ExecutionResult, Issue
@@ -273,6 +273,7 @@ class Action(Asked):
         alone: bool = False,
         alike: str | None = None,
         dry: bool | None = None,
+        saves: Saves | None = None,
     ) -> Started:
         """Start a recorded run, in `environment` when it needs one, and wait for nothing:
         `started` says how it went. The same `once` again starts nothing more. `personal`: at
@@ -280,9 +281,10 @@ class Action(Asked):
         itself (`OperationInfo.needs_level_alone`), so nothing of the console's stays in its way,
         and it is made in the level's own session. `alike`: a call that still runs and was
         started with the same words is this one (`Starts.start`). `dry`: it only says what it would
-        do, which its `dry_run` says too."""
+        do, which its `dry_run` says too. `saves`: the draft that it saves."""
         starts = self._place.starts
         dry = bool(params.get("dry_run")) if dry is None else dry
+        saves = None if dry else saves
         if not alone:
             return starts.start(
                 self.level,
@@ -294,11 +296,19 @@ class Action(Asked):
                 alike=alike,
                 dry=dry,
                 undoing=self.undoing,
+                saves=saves,
             )
         own = self._place.worker()
         self._place.sizes.give_way(self.level)
         return starts.start(
-            self.level, operation, params, once, own=own, held=self._place.held, dry=dry
+            self.level,
+            operation,
+            params,
+            once,
+            own=own,
+            held=self._place.held,
+            dry=dry,
+            saves=saves,
         )
 
     def open(

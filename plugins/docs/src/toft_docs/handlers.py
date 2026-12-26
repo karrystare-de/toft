@@ -41,6 +41,7 @@ from toft_docs.params import (
     FieldsParams,
     KindParams,
     ListParams,
+    NameVersionParams,
     NewParams,
     RenameParams,
     SaveParams,
@@ -272,14 +273,17 @@ def text_of(catalog: DocsCatalog, found: Document, version: int) -> str:
     """Version `version`'s text; VERSION_NOT_FOUND, with the numbers there are."""
     text = catalog.text(found.id, version)
     if text is None:
-        latest = found.whole.latest
-        raise HandlerError(
-            ErrorCategory.NOT_FOUND,
-            "VERSION_NOT_FOUND",
-            "that document has no such version",
-            f"It has versions 1 to {latest}: toft docs versions {found.ref}",
-        )
+        raise no_version(found)
     return text
+
+
+def no_version(found: Document) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.NOT_FOUND,
+        "VERSION_NOT_FOUND",
+        "that document has no such version",
+        f"It has versions 1 to {found.whole.latest}: toft docs versions {found.ref}",
+    )
 
 
 class Versions(DocsRead):
@@ -478,6 +482,32 @@ class Save(DocsChange):
         if done.kept is False:
             warnings += (not_kept(done.row),)
         return Outcome(report=saved(found, done), warnings=warnings, artifacts=(found.id,))
+
+
+class NameVersion(DocsChange):
+    """Give one of a document's versions a name, or another one than it has.
+
+    The texts stay as they are: what was typed since that version is a draft still."""
+
+    name = "docs.name_version"
+    params_cls = NameVersionParams
+    history_keys = ("id", "version")
+
+    def change(self, request: Request[NameVersionParams]) -> Outcome:
+        p, documents = request.params, self.documents
+        documents.unsaid(p.name)
+        name = checked_name(p.name)
+        found = documents.to_change(p.doc, self.name)
+        found.whole  # noqa: B018 - one made halfway has no versions, and says why
+        with documents.to_write() as catalog, catalog.transaction():
+            was = catalog.version(found.id, p.of_version)
+            if was is None:
+                raise no_version(found)
+            catalog.name_version(found.id, p.of_version, name)
+        report = {"id": found.id, "title": found.title, "version": p.of_version, "name": name}
+        if was.name is not None:
+            report["was_named"] = was.name
+        return Outcome(report=report, artifacts=(found.id,))
 
 
 # -- what it is -------------------------------------------------------------------------------
@@ -680,6 +710,7 @@ HANDLERS = (
     Settings,
     Draft,
     Save,
+    NameVersion,
     Rename,
     SetKind,
     SetFields,

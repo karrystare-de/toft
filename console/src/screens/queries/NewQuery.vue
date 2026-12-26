@@ -7,6 +7,8 @@ import { failureOf, get, inLevel, type Issue, post } from '../../api'
 import { useOneAtATime } from '../../changes'
 import ErrorBox from '../../components/ErrorBox.vue'
 import FormBox from '../../components/FormBox.vue'
+import KeptBox from '../../components/KeptBox.vue'
+import KeptLine from '../../components/KeptLine.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import SqlEditor from '../../components/SqlEditor.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
@@ -14,8 +16,6 @@ import { pageIn } from '../../levels'
 import { changed } from '../../notices'
 import { usePoll } from '../../poll'
 import { inPage, takenBack, type Told } from '../../undos'
-import KeptBox from './KeptBox.vue'
-import KeptLine from './KeptLine.vue'
 import { NEW, newOf, type NewText, refuseTyped } from './keeper'
 import { ENGINES, type Typed } from './shapes'
 
@@ -89,7 +89,9 @@ const toText = () => nextTick(() => { if (!document.activeElement?.closest('dial
   <FormBox title="New query" @cancel="emit('cancel')">
     <p class="muted">The first save keeps it as rev 1. It must be one SELECT, or WITH … SELECT.</p>
     <ErrorBox v-if="unread" :issue="unread">What you typed before for a new query can’t be read yet. It is asked for again.</ErrorBox>
-    <KeptBox :keeper="keeper" what="A new query" name="a new query" @gone="toText" />
+    <KeptBox :keeper="keeper" what="A new query" name="a new query" @gone="toText">
+      <template #default="{ text: other }"><SqlEditor :model-value="other.sql" label="The text that was typed elsewhere" :engine="other.engine" read-only /></template>
+    </KeptBox>
     <label class="stack">Name<input v-model="text.name" class="line mono" type="text" maxlength="100" autocomplete="one-time-code" form="nowhere" spellcheck="false" placeholder="for example returns_by_reason"></label>
     <label class="stack">Engine<select v-model="text.engine" aria-label="Engine"><option v-for="engine in ENGINES" :key="engine">{{ engine }}</option></select></label>
     <label class="stack">What it answers, in a few words<input v-model="text.description" class="line" type="text" maxlength="2000" autocomplete="one-time-code" form="nowhere"></label>
@@ -101,7 +103,7 @@ const toText = () => nextTick(() => { if (!document.activeElement?.closest('dial
     <ErrorBox v-if="failure" :issue="failure" />
     <p class="small"><TypedCommand :command="`--tenant ${level} query save ${/^[a-z0-9._-]+$/.test(text.name.trim()) ? text.name.trim() : 'NAME'} --file FILE --engine ${text.engine}`" /></p>
     <div class="row end">
-      <span class="muted small grow"><template v-if="keeper.state.text">Not saved. <KeptLine :state="keeper.state" /></template></span>
+      <span class="muted small grow"><template v-if="keeper.state.text">Not saved. <KeptLine :state="keeper.state">A saved revision has this text.</KeptLine></template></span>
       <KeyButton act="discard" :unavailable="making ?? (keeper.state.text ? null : 'Nothing is typed')" @press="discard">Discard it</KeyButton>
       <KeyButton act="cancel" @press="emit('cancel')">Close, and keep what I typed</KeyButton>
       <KeyButton act="keepVersion" look="main" :unavailable="why" @press="save">Save</KeyButton>
