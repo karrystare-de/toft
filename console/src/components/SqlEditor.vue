@@ -3,12 +3,13 @@
 // the text to the letter, with each line's end. Its keys stand under it (`editor/box.ts` has them).
 // Where a page runs it (`runs`), the lines a run would send have a bar: the words that are picked,
 // else the statement at the cursor.
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { type Failure, failureOf } from '../api'
 import type { At, Chosen, Part } from '../editor/box'
 import type { Editor } from '../editor/editor'
 import { openWhenLoaded, UNTAKEN } from '../editor/load'
 import { useKey, usePartKeys } from '../keys'
+import { isTextAwaited, toText } from '../letters'
 import { visible } from '../text'
 import ErrorBox from './ErrorBox.vue'
 import KeyHint from './KeyHint.vue'
@@ -42,6 +43,8 @@ onMounted(async () => {
     })
     open.value = !!editor
     if (props.runs) choose(chosen.value)
+    await nextTick() // what is not shown yet takes no focus
+    if (props.runs && isTextAwaited('rowsAndBack')) editor?.focus()
   } catch (error) {
     failure.value = failureOf(error)
   }
@@ -69,7 +72,8 @@ const ROWS = 'goes to the rows and back'
 const isIn = () => box.value === document.activeElement
 useKey(() => (props.runs ? 'rowsAndBack' : undefined), () => {
   if (isIn()) emit('toRows')
-  else editor?.focus()
+  else if (editor) editor.focus()
+  else if (!failure.value) toText('rowsAndBack')
 }, { does: () => (isIn() ? 'To the rows' : 'Into the SQL') })
 const runsWhat = computed(() => {
   const now = chosen.value

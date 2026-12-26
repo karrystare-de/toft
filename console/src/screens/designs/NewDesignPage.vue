@@ -10,6 +10,7 @@ import KeyHint from '../../components/KeyHint.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import StagePill from '../../components/StagePill.vue'
 import { useKey } from '../../keys'
+import { toText } from '../../letters'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { changed, tellFailure } from '../../notices'
 import type { Told } from '../../undos'
@@ -90,6 +91,7 @@ async function make(): Promise<void> {
   making.value = true
   refused.value = taken.value = null
   const { level } = props
+  const notMade = toText()
   const into = initiatives.value.find(({ id }) => id === initiative.value)
   const asked = { title: title.value.trim(), template: template.value.name, ...(start.value ? { derived_from: start.value.id } : {}) }
   try {
@@ -105,6 +107,7 @@ async function make(): Promise<void> {
     const where = into && !notIn ? `, in “${into.name}” (docs.new, work.initiative_link).` : ' (docs.new).'
     changed(`Made “${made.title}”, ${aOf(asked.template)} design${where}`, undo, { act, warnings: [...warningsIn(made), ...besides] })
   } catch (error) {
+    notMade()
     const failure = failureOf(error)
     if (left) {
       tellFailure({ code: failure.code, message: `“${asked.title}” was not made: ${failure.message}`, hint: failure.hint })

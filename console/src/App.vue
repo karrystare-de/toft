@@ -7,6 +7,7 @@ import TypedCommand from './components/TypedCommand.vue'
 import { guardDrops } from './drops'
 import { followFocus, followLost } from './focus'
 import { goingOn, useFollowing } from './following'
+import { meant } from './letters'
 import { firstLevel, labelOf, levelNamed, loadStart, pageIn, start } from './levels'
 import { type Place, placeOf } from './looking'
 import { useOtherTabs } from './othertabs'
@@ -118,6 +119,7 @@ async function showKeys(): Promise<void> {
 /** Open what was picked: where the reader is, in a new tab, or beside. The focus goes with it. */
 async function openPicked(place: Place, where: 'here' | 'tab' | 'beside'): Promise<void> {
   searching.value = false
+  meant() // Enter in the list picked it
   if (where === 'beside' || (where === 'here' && fromSide)) return openBeside(place)
   if (where === 'tab') await openTab(router, place)
   else await router.push(place)

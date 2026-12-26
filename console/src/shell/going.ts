@@ -14,11 +14,8 @@ export function waitForLetter(go: (screen: Screen) => void): () => void {
     const all = going.value ? `${going.value} ${letter}` : letter
     const screen = SCREENS.find((one) => one.go === all)
     if (screen) go(screen)
-    else if (startingWith(all).length) {
-      going.value = all
-      return true
-    }
-    return false
+    else if (startingWith(all).length) going.value = all
+    return screen ? 'done' : going.value === all ? 'more' : 'none'
   }, () => { going.value = null })
   going.value = ''
   return off

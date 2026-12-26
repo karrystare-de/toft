@@ -8285,6 +8285,14 @@ a field, an editor, a grid or a box is never the way to another screen, and a ju
 - G is heard where no letter could be meant for anything else. In a field, a choice from a list, an
   editor, the rows of a result, an open menu, a form, a question and Ctrl+K it is a letter, and so is what
   comes after it. A choice of several (a radio button, a tick) takes no letters, so there it is heard.
+- Nor is a letter heard that is typed to nobody, G or any other of a page. Three things tell. **The
+  cursor is on its way:** to a document or a design that was just made, to the text that Alt+E asked for
+  before it was there. **Its field is gone,** and its reader did nothing to leave it: the task was archived
+  elsewhere. **It follows another letter within a second,** and that one did nothing: "gold" is dropped as
+  a whole, not from its second letter on. What is typed within a second after Enter closed a field counts
+  too, as the next tag does. All of it is over once the cursor is in a text, or with something done on
+  purpose: Esc, Tab, an arrow, a click, a key with Ctrl or Alt. So G Q and then G L is as quick as one likes,
+  and who presses a letter of no use waits a second, or presses Esc, before G.
 - The wait after G has no end of its own: who reads the list may take their time. It ends with Esc, a
   click, another page and another window, and with any key that is no letter, which then does what it
   does. A letter of no screen ends it and does nothing. A second G is the Knowledge graph. G held down is

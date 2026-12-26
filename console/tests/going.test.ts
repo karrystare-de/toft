@@ -21,6 +21,11 @@ async function key(name: string, { on = document.activeElement ?? document.body,
   return event.defaultPrevented
 }
 const keys = async (...all: string[]) => { for (const one of all) await key(one) }
+/** Leave what has the focus, as a click beside it does. */
+function away(): void {
+  document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+  ;(document.activeElement as HTMLElement).blur()
+}
 /** Where the focus can be typed in: its own tree too, as an editor's text is. */
 const fields = (page: ShownPage): HTMLElement[] => [document.body, ...page.all('*')].flatMap((one) => (one.shadowRoot ? [...one.shadowRoot.querySelectorAll<HTMLElement>('*')] : [one]))
   .filter((one) => one.matches('textarea, select, input:not([type=radio], [type=checkbox])') || one.getAttribute('contenteditable') === 'true' || one.getAttribute('role') === 'grid')
@@ -87,13 +92,13 @@ describe('G and a letter', () => {
       ['a field that takes the focus', () => page.all('main input[type=search]')[0]?.focus()],
     ]
     for (const [name, end] of ends) {
-      ;(document.activeElement as HTMLElement).blur()
+      away()
       expect(await key('g'), name).toBe(true)
       expect(going.value, name).toBe('')
       await end()
       await settled()
       expect(going.value, name).toBeNull()
-      ;(document.activeElement as HTMLElement).blur()
+      away()
       await key('q') // a letter by itself
       expect(at(), name).toBe(RUNS)
     }
@@ -143,6 +148,7 @@ describe('G and a letter', () => {
   it('goes by what is typed, wherever the key is, and by its place where another alphabet is typed', async () => {
     await open(RUNS)
     expect(await key('i', { code: 'KeyG' })).toBe(false) // Dvorak has an i there
+    away()
     await key('g', { code: 'KeyU' })
     await key('q', { code: 'KeyX' })
     expect(at()).toBe('/l/acme/queries')
@@ -169,6 +175,7 @@ describe('G and a letter', () => {
     expect(before).toBeTruthy()
     await keys('g', 'd', 'f') // no screen
     expect([at(), follows()]).toEqual(['/l/acme/runs/A', before])
+    away()
     await keys('g', 'f')
     expect(at()).toBe('/l/acme/search')
   })
@@ -195,7 +202,7 @@ describe('a letter that is typed stays where it is typed', () => {
       expect([location.href, going.value], name).toEqual([was, null])
     }
     // and nowhere while Esc closes something: a question, a box, an open menu, a form in the page
-    ;(document.activeElement as HTMLElement).blur()
+    away()
     const esc = keysNow().flatMap(({ lines }) => lines).some((line) => line.keys.split(' | ').includes('Escape'))
     await key('g')
     expect(going.value === null, state.name).toBe(esc)
@@ -228,14 +235,14 @@ describe('a jump loses nothing that was typed', () => {
     const page = await open(address, { ...SAMPLES['designs/new']?.answers, ...sample?.answers })
     const field = () => page.all<HTMLInputElement>('main input').find((one) => (one.getAttribute('aria-label') ?? one.labels?.[0]?.textContent ?? '').startsWith(label))
     await page.fill(label, 'ask the DBA tomorrow')
-    field()?.blur()
+    away()
     await keys('g', 'q')
     expect([at(), field()]).toEqual(['/l/acme/queries', undefined])
     window.history.back()
     await later(300)
     expect(field()?.value).toBe('ask the DBA tomorrow')
     await page.fill(label, '')
-    field()?.blur()
+    away()
     await keys('g', 'q')
     window.history.back()
     await later(300)
@@ -244,7 +251,7 @@ describe('a jump loses nothing that was typed', () => {
   it('nor is it on the page of another thing', async () => {
     const page = await open('/l/acme/designs/new', SAMPLES['designs/new']?.answers)
     await page.fill('Title', 'Orders')
-    ;(document.activeElement as HTMLElement).blur()
+    away()
     await page.press('Alt+3')
     expect([at(), page.all<HTMLInputElement>('main input[type=text]').map(({ value }) => value).join('')]).toEqual(['/l/borealis/designs/new', ''])
     await page.press('Alt+2')
