@@ -292,8 +292,14 @@ A task that was due before today and is still to do, or a line of an earlier log
 today's plan.
 _Avoid_: overdue (say late), rolled over, backlog
 
+**Late**:
+Said of a task whose day has passed and that is its owner's to do. One that waits for somebody is never
+late: it is to *chase*.
+_Avoid_: overdue, behind, missed
+
 **Chase**:
-To ask somebody again for what a task waits for, on the day that the task was given for it.
+To ask somebody again for what a task waits for, on the day that the task was given for it or after
+that day.
 _Avoid_: follow-up, reminder, nudge
 
 **Seen**:

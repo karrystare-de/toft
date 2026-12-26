@@ -30,12 +30,12 @@ const emit = defineEmits<{ done: [task: Task]; later: [task: Task]; all: [tasks:
 const FIRST = 8 // rows, until the reader asks for the others
 
 const left = computed(() => props.tasks.filter((task) => !isClosed(task)).sort(inOrder))
-const next = computed(() => left.value.filter((task) => ['late', 'today'].includes(kindOf(task, props.today))))
+const next = computed(() => left.value.filter((task) => ['late', 'chase', 'today'].includes(kindOf(task, props.today))))
 const waits = computed(() => left.value.filter((task) => task.status === 'waiting'))
 const all = shallowRef({ next: false, waits: false })
 useKept('all', all)
-/** What is late and can be changed here: a task that waits on others is not late. */
-const late = computed(() => next.value.filter((task) => task.status !== 'waiting' && kindOf(task, props.today) === 'late'))
+const late = computed(() => next.value.filter((task) => kindOf(task, props.today) === 'late'))
+/** What is late and can be changed here. */
 const movable = computed(() => late.value.filter((task) => !props.fixed(task)))
 const allLate = computed(() => {
   if (movable.value.length > MOST) return `The first ${MOST} late to`

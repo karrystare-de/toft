@@ -4,7 +4,6 @@ chased, and how what each is about ran last."""
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping
-from datetime import timedelta
 from typing import Any
 
 from toft.core.personal import personal_part
@@ -15,19 +14,17 @@ RUNS = ("pipeline", "preset")  # what a task can be about that runs
 
 
 def tasks(asked: Asked) -> Report:
-    level = {"level": asked.own_level} if asked.own else {}
-    found = asked.read("work.list", due=f"..{asked.day}", limit=TASKS, **level)
+    until, level = f"..{asked.day}", {"level": asked.own_level} if asked.own else {}
+
+    def read(due: str, limit: int, **which: Any) -> Report:
+        return asked.read("work.list", due=due, limit=limit, today=str(asked.day), **which, **level)
+
+    found = read(until, TASKS)
     due, total = found["tasks"], found["total"]
-    late = sum(is_late(asked, one) for one in due)
-    to_chase = sum(chase(one) is not None for one in due)
+    late, to_chase = (sum(one[which] for one in due) for which in ("late", "to_chase"))
     if total > len(due):
-        before = f"..{asked.day - timedelta(days=1)}"
-
-        def count(until: str, **which: Any) -> int:
-            return int(asked.read("work.list", due=until, limit=1, **which, **level)["total"])
-
-        late = count(before) - count(before, status="waiting")
-        to_chase = count(f"..{asked.day}", status="waiting")
+        late = read("late", 1)["total"]
+        to_chase = read(until, 1, status="waiting")["total"]
     about = ran_last(asked, [one["id"] for one in due])
     lines = [line(asked, one, about) for one in due]
     report: Report = {"due": lines, "total": total, "late": late, "to_chase": to_chase}
@@ -41,29 +38,22 @@ def tasks(asked: Asked) -> Report:
 
 
 def line(asked: Asked, one: Mapping[str, Any], about: Mapping[str, list[Report]] | None) -> Report:
-    late, note = is_late(asked, one), chase(one)
-    runs = None if about is None else about.get(one["id"], [])
+    note, runs = chase(one), None if about is None else about.get(one["id"], [])
     if asked.wide:
-        return {**one, "late": late, "note": note, "runs": runs}
+        return {**one, "note": note, "runs": runs}
     return {
         "title": one["title"],
         "due": one["due"],
-        "late": late,
+        "late": one["late"],
         "note": note,
         "last_run": None if not runs else ", ".join(map(_in_words, runs)),
         "id": one["id"],
     }
 
 
-def is_late(asked: Asked, task: Mapping[str, Any]) -> bool:
-    """Whether its day has passed and it is the owner's to do: who waits for somebody has them to
-    chase, on the day and after it."""
-    return bool(task["due"] < str(asked.day)) and task["status"] != "waiting"
-
-
 def chase(task: Mapping[str, Any]) -> str | None:
-    """What is to be done about a task that waits for somebody, on the day it was given."""
-    if task["status"] != "waiting":
+    """What is to be done about a task that waits for somebody, from the day it was given on."""
+    if not task["to_chase"]:
         return None
     who = task["waiting_for"]
     return f"Chase: {who}" if who else "Chase it"

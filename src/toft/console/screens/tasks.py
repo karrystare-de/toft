@@ -43,7 +43,7 @@ def _waiting(asked: Asked) -> set[str]:
 
 
 def counts(asked: Asked) -> Report:
-    """What Global says of a level: how many of its own are open and late, never which."""
+    """What Global says of a level: how many of its own are open, late and to chase, never which."""
     return asked.read("work.counts")
 
 

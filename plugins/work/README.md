@@ -16,7 +16,7 @@ Plugin `toft-work` (import `toft_work`), module `work`.
 |---|---|---|---|
 | `work.add` | main | S1 | Add a task in one line, with a day, a priority and tags at its end if you like. |
 | `work.add_refused` | main | S0 | Why `work.add` would refuse a line and what else is said of the task (modules only). |
-| `work.counts` | main | S0 | Count the level's tasks by status, and those late or due today. |
+| `work.counts` | main | S0 | Count the level's tasks by status, and those that are late, due today or to chase. |
 | `work.create` | main | S1 | Add a task: what is to be done, and if you like by when and how it repeats. |
 | `work.create_for` | main | S1 | Make the first tasks of a new thing, all of them or none, once (modules only). |
 | `work.doctor` | main | S0 | List what is out of step in the level's tasks and initiatives, or fix it (--repair). |
@@ -70,7 +70,8 @@ Plugin `toft-work` (import `toft_work`), module `work`.
   toft work create "Read the alerts" --due mon --repeat weekly --priority high --tags dba
   toft work create "Agree the columns" --parent "Build customer billing"
   toft work list                                               # what is left to do, the soonest first
-  toft work list --due overdue                                 # today, week, none, 24 Dec, 2026-12-01..2026-12-24
+  toft work list --due late                                    # today, week, none, 24 Dec, 2026-12-01..2026-12-24
+  toft work list --due overdue                                 # the late ones, and those that wait though their day has passed
   toft work list --status done --closed 7d                     # or days: 2026-12-14..2026-12-20
   toft work search "firewall rule"                             # in titles and descriptions, those left to do first
   toft work set-status waiting "Reply to the DBA team" --waiting-for "the DBA team, since Monday"
@@ -132,8 +133,11 @@ Plugin `toft-work` (import `toft_work`), module `work`.
     change. A key that is the id of none of the `tasks` is refused.
 - **Days** are typed as `24 Dec`, `2026-12-24`, `fri`, `tomorrow` or `next week` (its Monday).
   A weekday beside a date must be that date's: `tue 24 dec` is refused when it is a Thursday.
-  Today is the day at your computer, in its time zone. A task is late from the day after it was
-  due.
+  Today is the day at your computer, in its time zone.
+- **Late, or to chase.** A task is `late` from the day after it was due, while it is yours to do. One that
+  waits for somebody is never late: it is `to_chase`, from its day on. A subtask with a day of its own can
+  be either. Lists, searches, initiatives and `work counts` all say so by this one rule, and so do Today
+  and the console.
 - **Repeat rules** are `daily`, `weekly`, `monthly`, `yearly`, or a part of the iCalendar `RRULE`:
   `FREQ=WEEKLY;BYDAY=MO,TH`, `FREQ=MONTHLY;BYMONTHDAY=-1` (the last day), each with
   `UNTIL=20270331` or `COUNT=10` if it ends. Quote a rule, as `;` ends a command in most shells.

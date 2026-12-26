@@ -241,8 +241,7 @@ text of an error. The report has:
   it is changed then), and the hours up to now in meetings and in time blocks (`meeting_seconds`, `block_seconds`): a series on
   each day that it falls on, and none of an entry that takes no time. How
   it stood is as the week ended: tasks `open` and `late`. `failed` is every run that failed, also one that ran well later: Today's page shows what is still to look
-  at, so it can say fewer. `late` is what Today says is late: a subtask with a day of its own too, and no
-  task that waits for somebody (you chase that one).
+  at, so it can say fewer. `late` is what [`work`](../../../plugins/work/README.md) says is late, as on every page.
 - With **`--sizes`**: what the level's files take (`bytes`, `size`), how much of that the lakes' folders
   are (`lake_bytes`), and by week `lake_size` and `lake_growth`: the bytes of the tables' versions of then,
   without the files of older ones. This reads every folder, so it takes longer the more there is.
