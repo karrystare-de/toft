@@ -7,7 +7,25 @@ from typing import Any
 
 import pytest
 
-from .conftest import everything, listed, new, ok, refused, remove, rows, seen, show, undo, update
+from toft.core.scoped_paths import OutsidePath
+from toft.testing import act_before, inline_session
+from toft_schedule.configs import ScheduleConfig
+from toft_schedule.entries import Entries
+
+from .conftest import (
+    MODULES,
+    everything,
+    listed,
+    new,
+    ok,
+    refused,
+    remove,
+    rows,
+    seen,
+    show,
+    undo,
+    update,
+)
 from .files import CUSTOM, OSLO, calendar, event, saved
 
 DAY = "DTSTART;TZID=Europe/Oslo:20261224T143000\nDTEND;TZID=Europe/Oslo:20261224T151500"
@@ -120,6 +138,11 @@ def test_when_an_event_is(bring, lines, when, kind):
         ("DTSTART:20261224T100000", "X-WR-TIMEZONE:America/New_York", "Thu 24 Dec 16:00",
          "that of its calendar, America/New_York"),
         ("DTSTART:20261224T100000", "X-WR-TIMEZONE:Nowhere", "Thu 24 Dec 10:00", "this computer's"),
+        # a day is until the same time, and 24 hours are not, where the clocks change
+        ("DTSTART;TZID=Europe/Oslo:20270327T120000\nDURATION:P1D", "",
+         "Sat 27 Mar 2027 12:00 to Sun 28 Mar 2027 12:00", "ends at 12:00"),
+        ("DTSTART;TZID=Europe/Oslo:20270327T120000\nDURATION:PT24H", "",
+         "Sat 27 Mar 2027 12:00 to Sun 28 Mar 2027 13:00", "ends at 13:00"),
         ("DTSTART;TZID=Europe/Oslo:20270328T023000\nDURATION:PT1H", "",
          "Sun 28 Mar 2027 03:30-04:30", "go forward"),
         ("DTSTART;TZID=Europe/Oslo:20271031T023000\nDURATION:PT15M", "",
@@ -153,6 +176,7 @@ def test_a_clock_that_the_file_turns_on_other_days_than_the_zone_is_told(s, tmp_
         ("DTSTART:tomorrow", "can't be read"),
         ("DTSTART:20261224T100000Z\nDTEND:20261224T090000Z", "ends before it begins"),
         ("DTSTART:20261224T100000Z\nDURATION:-PT1H", "ends before it begins"),
+        ("DTSTART:20261224T100000Z\nDTSTART:20261225T100000Z", "starts"),
         ("DTSTART:20261224T100000Z\nDURATION:1 hour", "length that can't be read"),
         ("DTSTART:20261224T100000Z\nDTEND;VALUE=DATE:20261225", "without one"),
         ("DTSTART;TZID=Moon Base:20261224T100000", "“Moon Base”"),
@@ -597,6 +621,37 @@ def test_a_file_that_is_none_or_too_large(s, tmp_path):
     folder = tmp_path / "folder"
     folder.mkdir()
     refused(s.dispatch("schedule.import", file=str(folder)), "FILE_NOT_FOUND")
+    whole = calendar(event(DAY)).replace("\n", "\r\n").encode()
+    file = saved(tmp_path, whole)
+    for most, code in ((len(whole), None), (len(whole) - 1, "FILE_TOO_LARGE")):
+        with inline_session(modules=MODULES, schedule=ScheduleConfig(max_file_bytes=most)) as small:
+            result = small.dispatch("schedule.import", file=file)
+            assert [error.code for error in result.errors] == ([code] if code else [])
+
+
+def test_a_file_that_can_t_be_read_is_not_named_in_the_answer_or_the_run(s, tmp_path, monkeypatch):
+    """Where it is may be nobody else's business, and the system's own words say it."""
+    file = saved(tmp_path, calendar(event(DAY)), "Distinctive.ics")
+
+    def refuse(*_: Any, **__: Any) -> None:
+        raise PermissionError(13, "Permission denied", file)
+
+    monkeypatch.setattr(OutsidePath, "open", refuse)
+    error = refused(s.dispatch("schedule.import", file=file), "FILE_NOT_READ")
+    assert "PermissionError" in error.message
+    assert "Distinctive" not in f"{error}{rows('SELECT * FROM runs', module='runs')}"
+
+
+def test_one_file_in_two_windows_at_once_comes_once(s, bring, tmp_path, monkeypatch):
+    file = saved(tmp_path, calendar(event(DAY), event(DAY, uid="two")))
+
+    def meanwhile() -> None:
+        with inline_session(modules=MODULES) as other:
+            assert ok(other.dispatch("schedule.import", file=file))["new"] == 2
+
+    act_before(monkeypatch, Entries, "marks", meanwhile)
+    refused(s.dispatch("schedule.import", file=file), "ENTRY_BUSY")
+    assert len(listed(s)) == 2 == len(ok(s.dispatch("artifacts.find"))["artifacts"])
 
 
 def test_a_calendar_without_events_adds_nothing(s, bring):

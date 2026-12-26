@@ -210,8 +210,14 @@ def test_ctrl_c_at_any_step_leaves_the_change_made_or_not(s, monkeypatch, tmp_pa
     assert all(lines in (before[0], after[0]) for lines in whole)
 
 
-@pytest.mark.parametrize("whole", [True, False], ids=["at its end", "still at it"])
-def test_a_call_that_repair_took_for_a_killed_one_changes_nothing(s, monkeypatch, clock, whole):
+@pytest.mark.parametrize(
+    ("whole", "step"),
+    [(True, "marks"), (False, "marks"), (True, "register")],
+    ids=["at its end", "still at it", "before it made any"],
+)
+def test_a_call_that_repair_took_for_a_killed_one_changes_nothing(
+    s, monkeypatch, clock, whole, step
+):
     """It took minutes, and repair ran in another window meanwhile, or runs still: what the call
     makes would have no title any more."""
     new(s, "Review")
@@ -230,7 +236,7 @@ def test_a_call_that_repair_took_for_a_killed_one_changes_nothing(s, monkeypatch
                 repaired(other, clock)
         clock.on("2026-12-21")
 
-    act_before(monkeypatch, Entries, "marks", meanwhile)
+    act_before(monkeypatch, Entries, step, meanwhile)
     refused(s.dispatch("schedule.create", title="Talk", day="fri", at="9"), "ENTRY_BUSY")
     assert state(s) == before == repaired(s, clock)
 
