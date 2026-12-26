@@ -33,7 +33,7 @@ it.each(PAGES.filter((path) => !path.includes(':')))('%s says of each of its fil
 it('has no page that there is not, names each filter once, and keeps nothing of one thing’s page nor in Global', () => {
   expect(Object.keys(KEEPS).filter((path) => !PAGES.includes(path))).toEqual([])
   for (const [path, keeps] of Object.entries(KEEPS)) expect(new Set(namesOf(keeps)).size, path).toBe(namesOf(keeps).length)
-  expect(['/l/acme/runs/01', '/l/acme/lakes/lake%2Forders', '/global/runs', '/l/acme/sessions', '/l/acme/toString', '/'].map(keepsAt)).toEqual([null, null, null, null, null, null])
+  expect(['/l/acme/runs/01', '/l/acme/lakes/lake%2Forders', '/global/runs', '/l/acme/sessions', '/l/acme/toString', '/', '/l/%E0%A4%A/runs'].map(keepsAt)).toEqual(Array(7).fill(null))
   expect(keepsAt('/l/acme/storage/trash')).toMatchObject({ level: 'acme', screen: 'storage/trash' })
 })
 

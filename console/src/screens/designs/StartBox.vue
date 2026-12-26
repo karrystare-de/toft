@@ -12,6 +12,7 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import FormBox from '../../components/FormBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import { labelOf, pageIn } from '../../levels'
+import { asItIs } from '../../looking'
 import { usePoll } from '../../poll'
 import { inWords, visible } from '../../text'
 import { endOf } from '../artifacts/address'
@@ -141,7 +142,7 @@ const saidOf = ({ project, tasks, stage, stage_was }: ProjectMade) => [
       <p v-if="initiatives.length" class="muted small">The project and its tasks go in {{ initiatives.join(' and ') }} too, as this design is.</p>
     </template>
     <ErrorBox v-if="refused" :issue="refused">
-      <RouterLink v-if="refused.code === 'START_UNFINISHED'" :to="pageIn(level, 'storage', 'doctor')">Open Doctor</RouterLink>
+      <RouterLink v-if="refused.code === 'START_UNFINISHED'" :to="asItIs(pageIn(level, 'storage', 'doctor'))">Open Doctor</RouterLink>
       <p v-if="there">It implements this design already: it was made from another tab, or by a call whose answer was lost. <RouterLink :to="endOf(level, there)">Open {{ visible(there.name) }}</RouterLink></p>
     </ErrorBox>
     <div class="row ends">

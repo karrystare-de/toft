@@ -31,6 +31,13 @@ describe('a screen that was left with filters', () => {
     await later(1000)
     expect(told(page)).toEqual([{ started: '', status: '', runtime: '', module: '', in_environment: '', opened_by: '' }])
   })
+  it('says it until each of those filters was changed by its reader, or taken off', async () => {
+    const page = await open('/l/acme/runs', kept({ status: 'failed', module: 'db' }))
+    await pick(page, 'etl')
+    expect(line(page)).toEqual(['Opened as you left it: Status failedShow all of themEnter'])
+    await pick(page, 'succeeded')
+    expect(line(page)).toEqual([])
+  })
   it('says nothing when only its order or its view was kept', async () => {
     const page = await open('/l/acme/runs', kept({ children: '1' }))
     expect(asked(page)).toEqual([{ all: 'true' }])
@@ -187,6 +194,23 @@ describe('the first moment', () => {
     await later(400)
     expect(location.pathname).toBe('/l/acme/promote')
   })
+  it('of a page that is left while its reader still types is not called off by what they typed', async () => {
+    let answer: (said: object) => void = () => undefined
+    const page = await open('/l/acme/runs', { ...ANSWERS, '/api/levels/acme/screens/tasks': () => new Promise((done) => { answer = done }) })
+    const field = page.the('input[type=search]', 'Filter runs') as HTMLInputElement
+    field.value = 'ord'
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    page.link('Tasks').click()
+    await later(1000) // the field's own pause is over meanwhile
+    expect(asked(page)).toEqual([{}])
+    answer({ kept: { show: 'list' }, names: {}, gone: [] })
+    await settled()
+    expect([location.pathname, location.search]).toEqual(['/l/acme/tasks', '?show=list'])
+    history.back()
+    await settled()
+    await page.type('Filter runs', 'orders') // and it is heard again
+    expect(asked(page).at(-1)).toEqual({ find: 'orders' })
+  })
   it('opens as by default when the console can’t say', async () => {
     const page = await open('/l/acme/runs', { ...ANSWERS, [KEPT]: refused(500, 'INTERNAL', 'no', 'Look.') })
     expect(asked(page)).toEqual([{}])
@@ -203,7 +227,18 @@ describe('what is gone since', () => {
     await later(1000)
     expect(told(page)).toEqual([{ module: '' }])
     await pick(page, 'succeeded')
-    expect(line(page)[0]).not.toContain('left out')
+    expect(line(page)).toEqual([])
+  })
+  it('is said on its own page, though another one is gone to before it shows', async () => {
+    const page = await open('/l/acme/vault', { ...GONE, '/api/levels/acme/screens/tasks': { kept: { priority: 'high' }, names: {}, gone: [{ filter: 'initiative', value: 'i1', name: 'Billing', why: 'archived' }] } })
+    page.link('Tasks').click()
+    page.link('Runs and jobs').click()
+    await settled()
+    expect(line(page)[0]).not.toContain('Billing')
+    await page.click(page.the('nav a', 'Tasks'))
+    expect(line(page)[0]).toContain('Initiative Billing is left out: it is archived.')
+    await page.click(page.the('nav a', 'Vault'))
+    expect(line(page)).toEqual([])
   })
   it('says so also when nothing else was kept', async () => {
     const page = await open('/l/acme/runs', kept({}, { gone: [{ filter: 'module', value: 'etl', name: 'etl', why: 'gone' }] }))
@@ -248,6 +283,9 @@ describe('every other screen', () => {
     close()
     const again = await open('/l/acme/tasks?initiative=i1&show=list', answers, {}, undefined, step)
     expect(line(again)).toEqual(['Opened as you left it: Initiative Migrate billingShow all of themEnter'])
+    close()
+    const other = await open('/l/acme/tasks?initiative=i1&show=list', {}, {}, undefined, step) // it is kept no more, and still hides
+    expect(line(other)).toEqual(['Opened as you left it: Initiative pickedShow all of themEnter'])
   })
   it('shows all of a library that files were added to, whatever it was left with', async () => {
     const page = await open('/l/acme/library', { '/api/levels/acme/screens/library': { kept: { type: 'pdf' }, names: {}, gone: [] } })

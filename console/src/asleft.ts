@@ -128,11 +128,10 @@ export function pickedOn(router: Router, changed: Values, all: Values): Pick<Ste
   const { path } = router.currentRoute.value
   const at = keepsAt(path)
   if (!at) return {}
-  const { came, left } = cameTo(router)
-  const others = came.filter((name) => !(name in changed))
-  const now = picked(at.keeps, changed, all, others)
+  const [came, left] = Object.values(cameTo(router)).map((some) => some.filter((name) => !(name in changed)))
+  const now = picked(at.keeps, changed, all, came ?? [])
   if (Object.keys(now).length) keep(at.level, at.screen, now)
-  return { came: others, ...(left && { left }) }
+  return { came, left }
 }
 /** What "Clear filters" takes back on the page at `path`, of `names`: an order and a view stay. */
 export function clearedOn(path: string, names: readonly string[]): string[] {
@@ -149,6 +148,12 @@ export function goneOn(router: Router): ShallowRef<Gone[]> {
   gone.set(router, its)
   return its
 }
+
+const leaving = new WeakMap<Router, RouteLocationNormalized>() // where a router is on its way to
+/** Whether another page is on its way, which may take a moment: what a timer of this one still picks
+ * would call it off. */
+export const isLeaving = (router: Router): boolean =>
+  (leaving.get(router)?.path ?? router.currentRoute.value.path) !== router.currentRoute.value.path
 
 const BACK: Step = {} // of the browser's own steps: they are as they were
 /** Have `router` open a screen as it was left. To be called before anything else wraps its `push`. */
@@ -168,19 +173,23 @@ export function followLeft(router: Router): void {
     return !by?.came && !Object.values(by?.typed ?? {}).some(Boolean)
   }
   let left: Gone[] = []
+  router.beforeEach((to) => { leaving.set(router, to) })
   router.beforeEach(async (to, from) => {
+    if (!to.redirectedFrom) left = []
     const [mine, at] = [going, keepsAt(to.path)]
     if (!at || !opensAsLeft(to, from)) return true
-    left = []
     const said = await leftOf(at.level, at.screen)
     if (mine !== going) return true // the reader went on meanwhile
     left = said.gone ?? []
     const { hides, looks = [] } = at.keeps
     const query = without(Object.fromEntries([...Object.keys(hides), ...looks].map((name) => [name, said.kept[name] ?? ''])))
     if (left.length) keep(at.level, at.screen, Object.fromEntries(left.map(({ filter }) => [filter, query[filter] ?? ''])))
-    return Object.keys(query).length ? { path: to.path, query, state: { came: [], left: true } } : true
+    return Object.keys(query).length ? { path: to.path, query, state: { came: [], left: Object.keys(query) } } : true
   })
-  router.afterEach((_to, _from, failure) => {
+  const over = (to: RouteLocationNormalized) => { if (leaving.get(router) === to) leaving.delete(router) }
+  router.onError((_error, to) => over(to))
+  router.afterEach((to, _from, failure) => {
+    over(to)
     if (failure) return
     goneOn(router).value = left
     left = []

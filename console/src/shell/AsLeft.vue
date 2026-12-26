@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // What a screen that was opened as it was left hides (`asleft.ts`), over the page itself: a list with a
-// filter of last week looks like all there is. It stands for as long as one of its filters does, and
-// says once what it was left with and is gone by now.
-import { computed, watch } from 'vue'
+// filter of last week looks like all there is. It stands until its reader has changed each of those
+// filters, or taken it off, and says once what it was left with and is gone by now.
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { clearedOn, type Gone, goneOn, leftOf, names, pickedOn } from '../asleft'
 import KeyButton from '../components/KeyButton.vue'
@@ -12,22 +12,26 @@ import { cameTo } from '../looking'
 const route = useRoute()
 const router = useRouter()
 const at = computed(() => keepsAt(route.path))
-const calledSo = (id: string): string => names.get(id) ?? (id === 'none' ? 'none' : '…')
+const asked = ref(false)
+const calledSo = (id: string): string => names.get(id) ?? (id === 'none' ? 'none' : asked.value ? 'picked' : '…')
 const on = computed(() => {
-  if (!at.value || !route.fullPath || !cameTo(router).left) return [] // another step with each address
+  if (!at.value || !route.fullPath) return []
   const { level, keeps } = at.value
-  return Object.keys(keeps.hides).flatMap((filter) => {
+  const { left } = cameTo(router) // another with each step
+  return Object.keys(keeps.hides).filter((filter) => left.includes(filter)).flatMap((filter) => {
     const value = route.query[filter]
     const said = typeof value === 'string' && value ? saidOf(keeps, filter, value, level, calledSo) : null
     return said?.value ? [{ filter, ...said }] : [] // else it takes nothing away
   })
 })
-watch(() => on.value.some(({ value }) => value === '…'), (unnamed) => {
-  if (unnamed && at.value) void leftOf(at.value.level, at.value.screen) // the page was reloaded
+watch(() => on.value.some(({ value }) => value === '…'), async (unnamed) => {
+  if (!unnamed || !at.value) return
+  await leftOf(at.value.level, at.value.screen) // the page was reloaded
+  asked.value = true
 }, { immediate: true })
 
-const left = goneOn(router)
-const gone = computed(() => left.value.flatMap(({ filter, value, name, why }: Gone) => {
+const went = goneOn(router)
+const gone = computed(() => went.value.flatMap(({ filter, value, name, why }: Gone) => {
   if (!at.value) return []
   const said = saidOf(at.value.keeps, filter, value, at.value.level, () => name ?? '')
   const thing = `${said.name} ${said.value}`.trim()

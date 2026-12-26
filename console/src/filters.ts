@@ -3,7 +3,7 @@
 // (`looking.ts`). The screen opens again with those picked (`asleft.ts`).
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { clearedOn, pickedOn } from './asleft'
+import { clearedOn, isLeaving, pickedOn } from './asleft'
 import { useAsked } from './behind'
 import { typedOn } from './looking'
 
@@ -31,7 +31,7 @@ export function useFilters<Picked extends string, Typed extends string = never>(
 
   function pick(changed: Partial<Filters>, how: 'push' | 'replace' = 'push') {
     const all = { ...filters.value, ...changed }
-    if (names.every((name) => all[name] === filters.value[name])) return undefined
+    if (names.every((name) => all[name] === filters.value[name]) || isLeaving(router)) return undefined
     const set = (some: readonly Name[]) => Object.fromEntries(some.filter((name) => all[name]).map((name) => [name, all[name]]))
     return router[how]({ query: set(picked), state: { typed: set(typed), ...pickedOn(router, changed as Record<string, string>, all) }, force: true })
   }

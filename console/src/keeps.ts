@@ -97,9 +97,9 @@ export const KEEPS: Record<string, Keeps> = {
 
 /** The page at `path`, when it keeps how it is left. */
 export function keepsAt(path: string): { level: string; screen: string; keeps: Keeps } | null {
-  const [, named = '', screen = ''] = /^\/l\/([^/]+)\/(.+)$/.exec(path) ?? []
+  const [, level = '', screen = ''] = /^\/l\/([^/%]+)\/(.+)$/.exec(path) ?? [] // no level's name needs a %
   const keeps = Object.hasOwn(KEEPS, screen) ? KEEPS[screen] : undefined
-  return keeps ? { level: decodeURIComponent(named), screen, keeps } : null
+  return keeps ? { level, screen, keeps } : null
 }
 
 /** A filter as the line at the top of its page says it: `Status` and `failed`. `nameOf` an id. */

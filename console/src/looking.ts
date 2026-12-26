@@ -13,13 +13,14 @@ export interface Step {
   typed?: Typed
   /** The filters in the address that its reader did not pick here: a link brought them. */
   came?: string[]
-  /** Its screen was opened as it was left, so it may hide what its reader doesn't think of. */
-  left?: true
+  /** The filters it was opened with as it was left (`asleft.ts`), but for those that its reader changed
+   * since: they may hide what nobody thinks of. */
+  left?: string[]
   /** The tab it is in (`tabs.ts`). */
   tab?: string
 }
 /** A page with what the step to it is to say, as `RouterLink` and the router take it. */
-interface Looking { path: string; query: LocationQuery; state: { typed: Typed; came?: string[]; left?: true }; force: true }
+interface Looking { path: string; query: LocationQuery; state: { typed: Typed; came?: string[]; left?: string[] }; force: true }
 /** Where a page is, with what was typed on it when something was. */
 export type Place = string | Looking
 
@@ -45,16 +46,15 @@ export function typedOn(router: Router): Typed {
   return typed && typeof typed === 'object' ? typed : {}
 }
 /** How the filters came that are on the page now: of an address that says nothing of it, a link did. */
-export function cameTo(router: Router): { came: string[]; left?: true } {
-  const { came, left } = stepOf(router)
+export function cameTo(router: Router): { came: string[]; left: string[] } {
+  const { came, left = [] } = stepOf(router)
   return { came: came ?? Object.keys(router.currentRoute.value.query), left }
 }
 
 /** Where the page is, at `route`: another tab, or this one once it is gone back to, shows the same. */
 export function placeOf({ path, query, fullPath }: RouteLocationNormalizedLoaded, router: Router): Place {
   const typed = typedOn(router)
-  const { came, left } = cameTo(router)
-  if (keepsAt(path)) return { path, query, state: { typed, came, ...(left && { left }) }, force: true }
+  if (keepsAt(path)) return { path, query, state: { typed, ...cameTo(router) }, force: true }
   return isLooking(typed) ? { path, query, state: { typed }, force: true } : fullPath
 }
 
