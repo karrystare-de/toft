@@ -596,6 +596,38 @@ describe('what runs', () => {
     await later(2000)
     expect(page.all('.day-tail')[0]?.textContent).toBe('42% done')
   })
+  it('shows a progress bar as it stands, and not all that it was', async () => {
+    const parts = ['reading\r\n 0%|  |\r 10%|#|', '\r 20%|##|\r', ' 30%|###|', '\r100%|####|\r\n\n\nwritten\n']
+    const page = await show({
+      [`${AT}/runs/${RUN.run_id}/log`]: ({ query }: Asked) => {
+        const at = Number(query.after || 0)
+        return { note: null, live: true, log: parts[at] ?? '', start: at, end: Math.min(at + 1, parts.length), size: 9 }
+      },
+    })
+    const tail = () => page.all('.day-tail')[0]?.textContent
+    expect(tail()).toBe('reading\n 10%|#|')
+    await later(2000)
+    expect(tail()).toBe('reading\n 20%|##|')
+    await later(2000)
+    expect(tail()).toBe('reading\n 30%|###|')
+    await later(2000)
+    expect(tail()).toBe('reading\n100%|####|\nwritten')
+  })
+  it('keeps the end of a line that goes on for good, and the last four lines', async () => {
+    const page = await show({
+      [`${AT}/runs/${RUN.run_id}/log`]: ({ query }: Asked) => {
+        const at = Number(query.after || 0)
+        return { note: null, live: true, log: at < 3 ? '.'.repeat(1500) : `${at}\n`, start: at, end: at + 1, size: 9 }
+      },
+    })
+    const tail = () => page.all('.day-tail')[0]?.textContent ?? ''
+    await later(2000)
+    await later(2000)
+    expect(tail()).toBe('.'.repeat(2000))
+    for (let more = 0; more < 6; more++) await later(2000)
+    expect(tail().split('\n').at(-1)).toMatch(/^\d$/)
+    expect(tail().split('\n')).toHaveLength(4)
+  })
   it('whose log can’t be read any more says so beside the lines that it has', async () => {
     let broken = false
     const log = { log: 'reading page 1\n', live: true, note: null, start: 0, end: 15, size: 15 }
