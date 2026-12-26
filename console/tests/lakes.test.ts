@@ -521,7 +521,7 @@ describe('the note', () => {
     const renamed = { ...LOOSE, table: 'shop.loose', note: null, artifact_id: null }
     const again = await open(addressOf('shop.loose'), pageOf(renamed), {}, page.drafts)
     await later(100)
-    expect(drawn(again)).toContain('“Write one” has it.')
+    expect(drawn(again)).toContain('“Write a note” has it.')
   })
   it('that was typed for a table which is gone is copied, also on a page that never saw the table', async () => {
     const copied: string[] = []
@@ -1149,7 +1149,7 @@ describe('personal’s, from a tenant', () => {
     const page = await show(BUDGET)
     expect(page.text).toContain('Personal · read-only in acme.')
     expect(page.link('Open in Personal').getAttribute('href')).toBe('/l/personal/lakes/mine.budget')
-    expect(textOf(page.button('Write one'))).toContain('Personal’s is read-only in acme')
+    expect(textOf(page.button('Write a note'))).toContain('Personal’s is read-only in acme')
     await page.press('Alt+E')
     expect(page.all('textarea')).toHaveLength(0)
     expect(page.draftsAsked).toEqual([]) // nor is there a draft of it here

@@ -35,7 +35,7 @@ function spots(level: string | null): Spot[] {
     .map(({ path, title }): Spot => ({ screen: spot.screen, label: title, to: pageIn(level, ...path.split('/')), words: calledBy(spot.screen, path), tab: true }))])
 }
 /** Each word as one of its kind: a query is found in Queries, and libraries in Library. */
-const single = (text: string): string => text.replace(/\b\w+/g, (word) => word.replace(/ies$/, 'y').replace(/(ch|sh|ss|x)es$/, '$1').replace(/([^s])s$/, '$1'))
+export const single = (text: string): string => text.replace(/\b\w+/g, (word) => word.replace(/ies$/, 'y').replace(/(ch|sh|ss|x)es$/, '$1').replace(/([^s])s$/, '$1'))
 /** Whether `name` starts with `typed`, or with the same words in another number. */
 const starts = (name: string, typed: string): boolean => name.startsWith(typed) || `${single(name)} `.startsWith(`${single(typed)} `)
 const LEAD = /^go( to)?( |$)/ // of the names, which the list shows as "Go to Queries"

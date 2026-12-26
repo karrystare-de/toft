@@ -53,7 +53,7 @@ const noted = (run: Failed) => `${run.operation}${run.about ? ` ${run.about}` : 
       <p v-if="run.ran_well" class="small">Ran well since, at <RouterLink :to="pageIn(level, 'runs', run.ran_well.run_id)">{{ startedAt(run.ran_well.at) }}</RouterLink>.</p>
       <p v-if="run.error" class="day-why small"><SaidWords :text="run.error" /></p>
       <div class="row tight">
-        <KeyButton in-row="run" small :unavailable="busy" @press="emit('again', run.run_id)">Re-run<span class="hidden"> {{ called(run) }}</span></KeyButton>
+        <KeyButton in-row="run" small :unavailable="busy" @press="emit('again', run.run_id)">Re-run<span class="hidden">: {{ called(run) }}</span></KeyButton>
         <KeyButton alike small :unavailable="noLog" @press="emit('note', noted(run))">Note in log<span class="hidden">: {{ called(run) }}</span></KeyButton>
       </div>
     </div>

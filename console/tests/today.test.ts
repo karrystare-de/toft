@@ -1,6 +1,7 @@
 // Today (screen 1), with the server's own answers: what the day holds, a part at a time. What must never
 // be: that it looks clear when it isn't, or that a tick, or "Seen", is of something else than was meant.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { pageActs } from '../src/keys'
 import { WORDS } from '../src/screens/today/parts'
 import type { Failed, Going, PlanLine } from '../src/screens/today/shapes'
 import { type DayTold, DAYS, madeOf, REAL } from './answers'
@@ -975,4 +976,22 @@ it('is what the console opens on, and an address that was typed stays', async ()
   await settled()
   expect(location.pathname).toBe('/l/acme/today')
   expect(page.all('h1')[0]?.textContent).toBe('Today')
+})
+
+describe('in Ctrl+K, which lists what a page can do by its own words alone', () => {
+  const listed = () => pageActs().map(({ does }) => does)
+  it('each says what it is of', async () => {
+    const page = await show()
+    nth(page.all('[data-rows=due] .day-row').filter((one) => one.textContent?.includes('See the scopes'))).querySelector('a')?.focus()
+    expect(listed()).toEqual(['Run…: preset scopes', 'Tomorrow: move See the scopes to tomorrow'])
+    nth(page.all('[data-rows=running] a')).focus()
+    expect(listed()).toEqual(['Cancel…: echo.register'])
+    nth(page.all('[data-rows=failures] a')).focus()
+    expect(listed()).toEqual(['Re-run: storage.show nowhere'])
+  })
+  it('also of a day that has no log', async () => {
+    day = copy(EMPTY)
+    await show()
+    expect(listed()).toEqual(['Start today’s log'])
+  })
 })

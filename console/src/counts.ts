@@ -20,6 +20,8 @@ interface Shown {
   last?: string
   /** How many All leaves: the sum when it is left out, null when it is not known. */
   total?: number | null
+  /** Whether each leaves so many at least: they were counted in the first of a longer list. */
+  atLeast?: boolean
 }
 
 /** The values of a filter to pick from, with how many each leaves; the picked one is always
@@ -27,7 +29,7 @@ interface Shown {
  * and `last` after all. `counted` is null before there is any count: none shows then. */
 export function choicesFrom(
   picked: string, counted: readonly { value: string; count: number }[] | null,
-  { label = (value) => value, order = [], last, total }: Shown = {},
+  { label = (value) => value, order = [], last, total, atLeast }: Shown = {},
 ): Choice[] {
   if (!counted) {
     return choicesFrom(picked, [], { label }).map((choice) => ({ ...choice, count: undefined }))
@@ -37,9 +39,9 @@ export function choicesFrom(
   const place = (value: string) =>
     value === last ? order.length + 1 : order.includes(value) ? order.indexOf(value) : order.length
   return [
-    { value: '', label: 'All', count: all },
+    { value: '', label: 'All', count: all, atLeast },
     ...[...values].sort((a, b) => place(a) - place(b) || a.localeCompare(b)).map((value) => ({
-      value, label: label(value), count: counted.find((one) => one.value === value)?.count ?? 0,
+      value, label: label(value), count: counted.find((one) => one.value === value)?.count ?? 0, atLeast,
     })),
   ]
 }

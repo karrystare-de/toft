@@ -1844,6 +1844,14 @@ def notebooks_of(browser: Browser, start_job, machine, monkeypatch) -> dict[str,
     return json.loads(text.replace("notebooks\\\\", "notebooks/").replace("q3\\\\", "q3/"))
 
 
+def elsewhere(browser: Browser) -> dict[str, Any]:
+    """What a search finds beside `search`, and the closest names, by where it looks."""
+    asked = {"sql": "select&part=true", "tasks": "a&part=true", "columns": "id&part=true"}
+    some = {of: f"{text}&limit=3" for of, text in asked.items()} | {"closest": "salse"}
+    at = "/api/levels/acme/search"
+    return {of: browser.get(f"{at}/{of}?text={text}").json() for of, text in some.items()}
+
+
 def numbered(told: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """With ids of its own for each, so that the other ids stay as they were."""
     ids = {"id", "run_id"}
@@ -1932,6 +1940,10 @@ def answers(tmp_path, start_job, gone_session, monkeypatch, notebook_machine) ->
                 "new_task": new_task_of(browser),
                 "trash": trash_of(browser),
                 "scratch": scratch_of(tmp_path / "scratch"),
+                "elsewhere": {
+                    of: said | {"artifacts": numbered(said["artifacts"])}
+                    for of, said in elsewhere(browser).items()
+                },
                 # the last two, so the other ids stay as they were
                 "changes": numbered(get("levels/acme/changes")["changes"]),
                 "calls": numbered(get("calls")["calls"]),

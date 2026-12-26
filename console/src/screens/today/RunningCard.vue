@@ -51,7 +51,7 @@ useKey(() => 'stop', stop.press, stop)
         <span class="dot on" />
         <RouterLink class="grow plain strong" :to="pageIn(level, 'runs', run.run_id)">{{ called(run) }}</RouterLink>
         <span class="muted small" :title="wholeMoment(run.started_at)">began {{ ago(run.started_at) }}</span>
-        <KeyButton v-if="run.can_cancel" in-row="stop" small :unavailable="cancelling === run.run_id ? 'It is being cancelled' : null" @press="asked = run.run_id">Cancel…<span class="hidden"> {{ called(run) }}</span></KeyButton>
+        <KeyButton v-if="run.can_cancel" in-row="stop" small :unavailable="cancelling === run.run_id ? 'It is being cancelled' : null" @press="asked = run.run_id">Cancel…<span class="hidden">: {{ called(run) }}</span></KeyButton>
       </div>
       <p v-if="said(run)" class="muted small">{{ said(run) }}</p>
       <CancelBox v-if="asked === run.run_id" :of="called(run)" :job="run.runs_in !== 'main'" @keep="asked = null" @act="cancel(run.run_id)" />
