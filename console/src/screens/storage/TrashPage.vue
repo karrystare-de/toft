@@ -16,6 +16,7 @@ import { useFilterKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { useSortedList } from '../../list'
 import { attempt, changed, partly, tellFailure } from '../../notices'
+import { goOn } from '../../rows'
 import { humanSize } from '../../size'
 import { visible } from '../../text'
 import { ago, wholeMoment } from '../../time'
@@ -76,13 +77,11 @@ async function again(): Promise<void> {
 const { alone, making } = useOneAtATime()
 const table = useTemplateRef('table')
 const heading = useTemplateRef('heading')
-/** The focus goes on to the entry `at` this place, unless the reader took it elsewhere. */
+/** The focus goes on to the Restore of the entry `at` this place, or of one before it. */
 async function focusOn(at: number): Promise<void> {
   await nextTick()
-  if (document.activeElement && document.activeElement !== document.body) return
   const left = [...table.value?.querySelectorAll<HTMLElement>('tr.trash-entry') ?? []].slice(0, at + 1).reverse()
-  const button = left.map((row) => row.querySelector('button')).find(Boolean)
-  ;(button ?? heading.value)?.focus()
+  goOn(left.map((row) => row.querySelector('button')).find(Boolean) ?? heading.value)
 }
 
 /** An entry that was not put back, and what helps. */
@@ -206,7 +205,7 @@ async function emptyIt(much: 'past' | 'all'): Promise<void> {
           </thead>
           <tbody>
             <template v-for="entry in rows" :key="entry.trash_id">
-              <tr class="trash-entry">
+              <tr class="trash-entry" :data-row="entry.trash_id">
                 <td class="mono"><span class="muted">{{ visible(partsOf(entry.name)[0]) }}</span>{{ visible(partsOf(entry.name)[1]) }}</td>
                 <td>{{ entry.kind }}</td>
                 <td>{{ sizeOf(entry) }}</td>
@@ -233,7 +232,7 @@ async function emptyIt(much: 'past' | 'all'): Promise<void> {
       </EmptyState>
       <div v-if="more" class="row">
         <KeyButton v-if="!full" act="showMore" :unavailable="loadingMore ? 'They are on their way' : null" @press="loadMore">More entries</KeyButton>
-        <span class="muted small">{{ rows.length.toLocaleString('en-US') }} of {{ ofThese.toLocaleString('en-US') }} shown{{ full ? ': filter by a name to find the others' : '' }}</span>
+        <span class="muted small" data-rest>{{ rows.length.toLocaleString('en-US') }} of {{ ofThese.toLocaleString('en-US') }} shown{{ full ? ': filter by a name to find the others' : '' }}</span>
       </div>
     </template>
     <EmptyState v-else-if="found" title="Nothing is in the trash">

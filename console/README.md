@@ -73,7 +73,7 @@ CI builds the page again and fails when it is not what is committed.
 | `src/screens/artifacts/visit.ts` | `useVisit(level, id)`: the page of a thing says that it was opened, for Ctrl+K's list of what was used last. A page that can't know its artifact's id has `isBlind` in `PAGES`. |
 | `src/unsent.ts` | `useUnsent(name)`: a line that is typed and not sent yet, there again for who comes back to the page. In the page's memory only. Say what became of a line that was sent: `refused(line)` puts it back, also for who left meanwhile, and `taken(line)` forgets one that stayed in its field. `notAdded(line)` in `changes.ts` is the notice that says which it was. |
 | `src/behind.ts` | `useAsked`: what a page has asked for and not got yet, so that no key goes to a row that its filter leaves out. `useFilters`, `useList` and `useSortedList` say it for their page. |
-| `src/rows.ts` | The rows of every list, on the keyboard. A page marks each with `data-row`, and that is all: see "What every screen keeps to". `toRow` goes to one, `inRow` is for the key of a button that each row has, `rowKept` gives the focus back to one, or to its neighbour. |
+| `src/rows.ts` | The rows of every list, on the keyboard. A page marks each with `data-row`, and that is all: see "What every screen keeps to". `toRow` goes to one, `inRow` is for the key of a button that each row has, `rowKept` gives the focus back to one, or to its neighbour. `goOn` is for a page that knows better than its neighbour what has the focus after a change, as the trash of Storage does: nothing there takes a second press for half a second. |
 | `src/picker.ts`, `src/marks.ts` | One of a list that the arrows pick from a text field; the words that were looked for, marked as text. |
 | `src/visits.ts` | `useKept`: what the browser's back and forward give a page at once, so the reader's place in it holds. A value that no filter in the address changes is given with `always`, or going back after a change of filters loses it. A list's rows are kept by `useList`. |
 | `src/title.ts` | `useTitle`: the page's name, once it is known, for the browser's title and its tab. |
@@ -259,8 +259,7 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   - A table whose head stays in sight says how high that is with `--list-head`, in `style.css`, so
     that a row stops under it.
   - `tests/lists.test.ts` walks every list, and has a line for each. It also opens every page, and fails
-    where a thing that the page lists has no row, be it a card or in a table. The pages left out are
-    named there with the reason: the trash of Storage is one.
+    where a thing that the page lists has no row, be it a card or in a table.
 - **What opens gives the focus back** to what opened it when it closes, as `ConfirmBox` does;
   `focused()` in a test says which button has it. The focus is never nowhere: a page that a link opened
   has it, Back puts it on that link again (`followFocus`), and a button that goes with what it removed
