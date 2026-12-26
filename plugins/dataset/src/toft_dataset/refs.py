@@ -284,6 +284,24 @@ def _plainly_a_table(folder: ReadOnlyPath) -> bool | None:
     return True if stat.S_ISDIR(log.st_mode) else None
 
 
+def log_of(lake: VisibleLake, root: ReadOnlyPath, name: str) -> ReadOnlyPath | None:
+    """The Delta log of the lake's table `name`, a folder to look into; None when there is none.
+    `root` is the lake's own folder, as `lake.root` gives it to read: asking that of each path
+    takes 1 ms, so of hundreds of tables only a link and an odd one go the long way (`is_table`,
+    which refuses a link)."""
+    folder = root / name
+    log = folder / DELTA_LOG
+    try:
+        plain = _is_own_folder(folder.lstat()) and _is_own_folder(log.lstat())
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    return log if plain or is_table(lake.root / name) else None
+
+
+def _is_own_folder(found: os.stat_result) -> bool:
+    return stat.S_ISDIR(found.st_mode) and not getattr(found, "st_reparse_tag", 0)
+
+
 def is_table(path: ScopedPath) -> bool:
     """Whether `path` is a lake table: a folder that holds a Delta log. A link is none:
     PATH_OUTSIDE_SCOPE for one out of the lake's scope, TABLE_IS_LINK for one inside it. An

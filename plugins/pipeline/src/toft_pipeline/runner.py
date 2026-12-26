@@ -89,13 +89,13 @@ def run_pipeline(
 
     The outcome says how it went: its report has the pipeline's `name`, `dry_run`, `steps`
     (`report.StepLine`: each one's id, op, rows, columns with their types, `first_rows`,
-    seconds, findings and error), `failed` (the id of the first step that failed), `variables`
-    (each one's name and kind, the binds of its sources too), `writes` (`report.Write`: each
-    one's step, table, version and rows), `variable_values` (in a dry run what each variable holds:
-    its name and kind, with its value or the first `SHOWN_VALUES` of a list and how many it has),
-    `samples` (in a dry run the first rows of each step, by its id) and `verdicts` (all that a
-    check or a write's contract said, each with its `step` and `first_rows`). Only the last three
-    hold what is in rows."""
+    seconds, findings, error and the version it read), `failed` (the id of the first step that
+    failed), `variables` (each one's name and kind, the binds of its sources too), `writes`
+    (`report.Write`: each one's step, table, version and rows), `variable_values` (in a dry run
+    what each variable holds: its name and kind, with its value or the first `SHOWN_VALUES` of a
+    list and how many it has), `samples` (in a dry run the first rows of each step, by its id) and
+    `verdicts` (all that a check or a write's contract said, each with its `step` and
+    `first_rows`). Only the last three hold what is in rows."""
     config: PipelineConfig = context.config
     from toft_pipeline.types.duckdb import engine
 
@@ -123,13 +123,15 @@ class _Output:
 class _Ran:
     """How a step went. `output` is what the steps after it take, None when it has none;
     `count` the rows its line gives; `verdicts` all that its rules said; `wrote` its write,
-    when that was committed, and `error` why it failed, which can be both."""
+    when that was committed, and `error` why it failed, which can be both; `read` the version of
+    the lake table it read."""
 
     output: _Output | None = None
     count: int | None = None
     verdicts: Sequence[Mapping[str, Any]] = ()
     wrote: report.Write | None = None
     error: Issue | None = None
+    read: Mapping[str, Any] | None = None
 
 
 class _Run:
@@ -272,6 +274,7 @@ class _Run:
                 first_rows=first_rows,
                 findings=report.findings(ran.verdicts),
                 error=error,
+                read=ran.read,
             )
         )
         self.verdicts += [
@@ -319,7 +322,8 @@ class _Run:
             self.cut.append(ready.name)
         rows = StepFile(file, strictest(res.classification), ready.name)
         columns = self.db.show(ready.id, file)
-        return _Ran(_Output(rows, columns, count, self.cap if cut else None), count)
+        output = _Output(rows, columns, count, self.cap if cut else None)
+        return _Ran(output, count, read=report.read_from(res.report))
 
     def _select(self, ready: Runnable, inputs: Sequence[_Output]) -> _Ran:
         """An SQL step: its SELECT over its inputs' files, into its own. Its rows are as strict
@@ -412,13 +416,18 @@ class _Run:
     def _slice(self, ready: Runnable, inputs: Sequence[_Output]) -> _Ran:
         """A slice: a part of its input's rows, or of a lake table's, in a file that the steps after
         it read by a name: as a table, or as a variable's values."""
-        own = self._own(ready, inputs)
-        if ready.reads_lake:
-            fetched = self._fetched(ready, lake_file_name(ready.id))
-            if fetched.output is None:
-                return fetched
-            own = [(ready.id, fetched.output)]
-            inputs = [fetched.output, *inputs]
+        if not ready.reads_lake:
+            return self._cut(ready, inputs, self._own(ready, inputs))
+        fetched = self._fetched(ready, lake_file_name(ready.id))
+        if fetched.output is None:
+            return fetched
+        cut = self._cut(ready, [fetched.output, *inputs], [(ready.id, fetched.output)])
+        return dataclasses.replace(cut, read=fetched.read)
+
+    def _cut(
+        self, ready: Runnable, inputs: Sequence[_Output], own: Sequence[tuple[str, _Output]]
+    ) -> _Ran:
+        """The part that a slice takes of `own`, under its name."""
         count, _ = self._made(ready, ready.args, own)
         columns = self.db.show(ready.output, file_name(ready.id))
         name = ready.variable

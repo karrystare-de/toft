@@ -68,6 +68,8 @@ def test_the_plugin_registers_its_operations_with_whole_sentences_of_help():
         "dataset.doctor",
         "dataset.inspect_tables",
         "dataset.facts",
+        "dataset.contracts",
+        "dataset.newest",
         "dataset.download",
     }
     # main reads and writes lake tables, a cursor and a file of one included, and keeps their
@@ -267,7 +269,9 @@ def test_fetch_all_table_version(s):
     ok(write(s, "sales.orders", orders(2)))
     ok(write(s, "sales.orders", orders(3)))
     old = ok(read(s, "sales.orders@0"))
-    assert old.value.num_rows == 2 and dict(old.report) == {"table": "sales.orders", "version": 0}
+    id_ = ok(s.dispatch("dataset.show", table="sales.orders@0")).report["version_id"]
+    assert old.value.num_rows == 2
+    assert dict(old.report) == {"table": "sales.orders", "version": 0, "version_id": id_}
     assert ok(s.dispatch("dataset.fetch_one", table="sales.orders@1")).value.num_rows == 1
     cur = ok(s.dispatch("dataset.fetch_many", table="sales.orders@1", size=2))
     assert cur.value.num_rows == 2 and cur.report["done"] is False

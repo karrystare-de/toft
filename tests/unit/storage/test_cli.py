@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import sys
+from datetime import UTC, datetime
 
 import pytest
 
 from toft.cli import main
 from toft.core.tenant import toft_home
 from toft.session import operations
+from toft.storage import trash
 
 
 @pytest.fixture
@@ -59,7 +61,7 @@ def test_a_refusal_comes_back_as_json_with_its_code_and_hint(run):
     assert error["code"] == "KIND_RESERVED" and "toft runtimes create NAME" in error["hint"]
 
 
-def test_trash_with_no_scope_lists_what_is_there_and_leaves_no_run(run, stored_runs):
+def test_trash_with_no_scope_lists_what_is_there_and_leaves_no_run(run, stored_runs, monkeypatch):
     (code, out, _), tenant = run("storage", "trash"), stored_runs.in_tenant("acme")
     assert (code, out.split()) == (0, ["trash:", "none", "trash_days:", "7"])
     for name in ("work", "old"):
@@ -67,7 +69,9 @@ def test_trash_with_no_scope_lists_what_is_there_and_leaves_no_run(run, stored_r
     run("storage", "mkdir", "work", "raw")
     folder = json.loads(run("--json", "storage", "trash", "work", "raw")[1])["report"]["trash_id"]
     scope = json.loads(run("--json", "storage", "trash", "old")[1])["report"]["trash_id"]
-    before = len(tenant())
+    before, at = len(tenant()), datetime.now(UTC)
+    held = type("Held", (datetime,), {"now": classmethod(lambda cls, tz=None: at)})
+    monkeypatch.setattr(trash, "datetime", held)  # a second more is another `age`
     code, out, _ = run("storage", "trash", "--json")
     result = json.loads(out)
     assert (code, result["operation"]) == (0, "storage.trash_list")

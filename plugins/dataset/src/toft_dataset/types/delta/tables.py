@@ -28,9 +28,9 @@ from toft.core.arrow import parquet_reader
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.packages import needs
-from toft.core.scoped_paths import ScopedPath
+from toft.core.scoped_paths import ReadOnlyPath, ScopedPath
 from toft.core.sql import ident
-from toft_dataset.refs import DELTA_LOG, Located, is_there, table_not_found
+from toft_dataset.refs import DELTA_LOG, Located, TableRef, is_there, table_not_found
 from toft_dataset.types import IN_MAIN_OR_A_RUNTIME
 from toft_dataset.types.delta import commits, damage
 from toft_dataset.types.delta.columns import Fit, fits, key_columns
@@ -468,6 +468,25 @@ def stamp(found: Located) -> str:
         raise damage.why_unopened(found, exc) from None
 
 
+def told(ref: TableRef, log: ReadOnlyPath) -> dict[str, Any]:
+    """Which version the table is at, or the one it is named at (`@N`): the `version`, its
+    `version_id` (`commits.info`) and when it was committed (`at`, None when its commit gives no
+    time). Its `log` is looked at, and the table is not opened (`commits.told`). One that can't be
+    looked into, or says nothing, is an OSError or a ValueError (`damage.why_unopened`)."""
+    entry = commits.told(log, ref.version)
+    if entry is None and ref.version is None:
+        raise FileNotFoundError
+    if entry is None:
+        raise HandlerError(
+            ErrorCategory.NOT_FOUND,
+            "TABLE_VERSION_NOT_FOUND",
+            f"the log of {ref.name} has no entry of version {ref.version}",
+            f"See its versions with: toft dataset history {ref.name}",
+        )
+    at = _moment(entry.timestamp)
+    return {"version": entry.version, "version_id": entry.id, "at": at}
+
+
 def describe(found: Located) -> dict[str, Any]:
     """Version, rows, files, bytes and columns, from the Delta log (no data file is read), and
     what the version's commit says of itself (`_commit`). `rows` is None when a file's rows are
@@ -561,7 +580,7 @@ def _told_by(commit: Mapping[str, Any]) -> dict[str, Any]:
 
 def _moment(ms: Any) -> str | None:
     """A commit's time, in ms since 1970; None when it has none, or one no calendar has."""
-    if not isinstance(ms, int | float):
+    if not isinstance(ms, int | float) or isinstance(ms, bool):
         return None
     try:
         return datetime.fromtimestamp(ms / 1000, UTC).isoformat()

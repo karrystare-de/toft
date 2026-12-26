@@ -18,6 +18,7 @@ Plugin `toft-dataset` (import `toft_dataset`), module `dataset`.
 | `dataset.check` | runtime | S0 | Check a lake table against quality rules: one verdict per rule, with sample rows. |
 | `dataset.contract` | main | S1 | Set a lake table's contract: quality rules every write to the table must keep. |
 | `dataset.contract_rules` | main | S0 | Read a lake table's contract rules, for a write or a check (none when it has none). |
+| `dataset.contracts` | main | S0 | Tell which lake tables have a contract that looks at tables, and at which. |
 | `dataset.doctor` | main | S0 | Test the lakes: their folders, notes and contracts, and lake_table artifacts. |
 | `dataset.download` | main | S1 | Write every row of a lake table, or of one SELECT over the lakes, to a file in a scope. |
 | `dataset.drop` | main | S1 | Drop a lake table: move its folder, every version, to the trash and archive its artifact. |
@@ -27,6 +28,7 @@ Plugin `toft-dataset` (import `toft_dataset`), module `dataset`.
 | `dataset.fetch_one` | main | S0 | Fetch the first row as a one-row table, then close the source. |
 | `dataset.history` | main | S0 | List a lake table's versions, newest first: when, the operation, rows written, the run. |
 | `dataset.inspect_tables` | runtime | S0 | Open each table of a lake with deltalake, for dataset.doctor --deep. |
+| `dataset.newest` | main | S0 | Tell which version each of many lake tables is at, and since when. |
 | `dataset.read_rules` | main | S0 | Read a TOML rules file in a scope and validate its rules, for `dataset.check` to plan. |
 | `dataset.reconcile` | runtime | S0 | Reconcile two lake tables, or two versions of one, and report what differs. |
 | `dataset.register` | main | S1 | Register a lake table that is there with no artifact, for the operation that wrote it. |
