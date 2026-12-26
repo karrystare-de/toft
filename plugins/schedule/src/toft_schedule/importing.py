@@ -28,6 +28,7 @@ from toft_schedule.configs import ScheduleConfig
 from toft_schedule.events import ChangedDay, Found, LeftOut, Read, read
 from toft_schedule.halfway import Making, busy
 from toft_schedule.ics import calendars
+from toft_schedule.occurring import is_over
 from toft_schedule.params import ImportParams, ImportSentParams, invalid
 from toft_schedule.telling import day_said, when_of, when_said, words_of
 from toft_schedule.undo import changing, undo_id
@@ -46,6 +47,11 @@ def key_of(uid: str) -> str:
     """What names an event of a file in a call (`leave_out`): its `UID` is long, and another
     program's."""
     return hashlib.sha256(uid.encode()).hexdigest()[:10]
+
+
+def row_of(one: Found, id_: str, edit: str) -> EntryRow:
+    return EntryRow(id=id_, kind=one.kind, repeat=one.repeat, last=one.last, edit=edit,
+                    description=one.description, uid=one.uid, **timed(one.time))  # fmt: skip
 
 
 def days_of(entry: str, days: Iterable[ChangedDay]) -> list[DayRow]:
@@ -159,9 +165,7 @@ class Importing(ScheduleChange):
                 if catalog.of_events(ids):
                     raise busy()  # the same file is imported in another window
                 for one in found:
-                    row = EntryRow(id=ids[one.uid], kind=one.kind, repeat=one.repeat, last=one.last,
-                                   description=one.description, uid=one.uid, edit=request.run_id,
-                                   **timed(one.time))  # fmt: skip
+                    row = row_of(one, ids[one.uid], request.run_id)
                     catalog.add(row, days_of(row.id, one.days))
                 journal.made = marks
         except BaseException:
@@ -206,12 +210,7 @@ class Import(Importing):
 
 def still_on(one: Found, since: date, here: ZoneInfo) -> bool:
     """Whether any of it is on the day `since` or later."""
-    times = [one.time, *(day.time for day in one.days if day.time is not None)]
-    if one.repeat is not None and one.last is None:
-        return True
-    if one.last is not None:
-        times.append(one.time.on(date.fromisoformat(one.last)))
-    return any(time.span(here).last >= since for time in times)
+    return not is_over(row_of(one, "", ""), days_of("", one.days), since, here)
 
 
 class Known:

@@ -77,7 +77,6 @@ MIGRATIONS = (
             CASE WHEN zone IS NULL THEN start IS date(start) AND length > 0 AND fold = 0
             ELSE start IS strftime('%Y-%m-%dT%H:%M', start) AND length >= 0 END)
     ) STRICT, WITHOUT ROWID;
-    CREATE INDEX days_start ON days (start) WHERE start IS NOT NULL;
     CREATE TABLE notes (
         document TEXT NOT NULL PRIMARY KEY,
         entry TEXT NOT NULL REFERENCES entries (id) ON UPDATE CASCADE ON DELETE CASCADE,
@@ -286,12 +285,16 @@ class ScheduleCatalog(Catalog):
     def between(self, start: date, end: date) -> list[EntryRow]:
         """The entries that may be on a day from `start` to `end`, by any clock: a changed day of
         theirs too. `toft_schedule.occurring` says which are."""
-        lasts = f"(CASE WHEN zone IS NULL THEN length ELSE length / {DAY} + 3 END) || ' days'"
+        entry, day = (
+            f"(CASE WHEN {t}.zone IS NULL THEN {t}.length ELSE {t}.length / {DAY} + 3 END)||' days'"
+            for t in ("e", "d")
+        )
         return self.query(
             f"""SELECT * FROM entries e WHERE
-                (start < ?2 AND (last IS NULL OR date(last, {lasts}) >= ?1))
-                OR EXISTS (SELECT 1 FROM days WHERE entry = e.id AND start IS NOT NULL
-                    AND start < ?2 AND date(substr(start, 1, 10), {lasts}) >= ?1)
+                (start < ?2 AND (last IS NULL OR date(last, {entry}) >= ?1))
+                OR EXISTS (SELECT 1 FROM days d WHERE d.entry = e.id AND d.gone = 0 AND
+                    CASE WHEN d.start IS NULL THEN d.day < ?2 AND date(d.day, {entry}) >= ?1
+                    ELSE d.start < ?2 AND date(substr(d.start, 1, 10), {day}) >= ?1 END)
             ORDER BY start, id""",
             (str(start), str(end + timedelta(days=3))),
             row=EntryRow,

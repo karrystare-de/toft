@@ -442,6 +442,39 @@ def test_an_event_that_is_here_stays_as_it_is_and_the_answer_says_what_the_file_
     assert everything() == before
 
 
+EXCHANGE = """DTSTART;TZID={0}:20261224T000000
+DTEND;TZID={0}:20261225T000000
+X-MICROSOFT-CDO-ALLDAYEVENT:TRUE"""
+WHOLE_DAY = "DTSTART;VALUE=DATE:20261224"
+
+
+@pytest.mark.parametrize(
+    ("lines", "until", "last", "noted"),
+    [
+        # Exchange ends a series of whole days at the midnight of its last one, by UTC
+        (EXCHANGE.format("W. Europe Standard Time"), "20270113T230000Z", "14 Jan", False),
+        (EXCHANGE.format("Customized Time Zone"), "20270114T050000Z", "14 Jan", False),
+        (EXCHANGE.format("Customized Time Zone"), "20270114T045900Z", "13 Jan", False),
+        (EXCHANGE.format("Nowhere Time"), "20270113T230000Z", "13 Jan", True),
+        # a date's own day, and what may be the midnight here
+        (WHOLE_DAY, "20270114", "14 Jan", False),
+        (WHOLE_DAY, "20270114T000000Z", "14 Jan", False),
+        (WHOLE_DAY, "20270114T235959Z", "14 Jan", False),
+        (WHOLE_DAY, "20270113T230000Z", "14 Jan", True),
+        (WHOLE_DAY, "20270113T225959Z", "13 Jan", False),
+    ],
+)
+def test_a_series_of_whole_days_that_ends_at_a_time_keeps_its_last_day(
+    bring, lines, until, last, noted
+):
+    line = one(bring, f"{lines}\nRRULE:FREQ=DAILY;UNTIL={until}")
+    assert line["repeats"] == f"every day until {last} 2027"
+    says = [note for note in line["notes"] if "by UTC, and its days have none" in note]
+    assert len(says) == noted and all(
+        f"{last} 2027 is taken as its last one" in one for one in says
+    )
+
+
 def test_an_event_that_is_called_off_and_still_here_is_told(s, bring, tmp_path):
     bring(event(DAY))
     file = saved(tmp_path, calendar(event(DAY), head="METHOD:CANCEL"))

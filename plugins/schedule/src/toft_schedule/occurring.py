@@ -13,6 +13,7 @@ from datetime import UTC, date, timedelta
 from functools import lru_cache
 from zoneinfo import ZoneInfo
 
+from toft.core.errors import HandlerError
 from toft.core.repeats import Repeat, parse_repeat
 from toft_schedule.catalog import DayRow, EntryRow
 from toft_schedule.times import FIRST, LAST, Span, Time
@@ -97,15 +98,29 @@ def occurrences(
 def next_ones(
     row: EntryRow, days: Collection[DayRow], start: date, here: ZoneInfo, many: int
 ) -> list[Occurrence]:
-    """The first `many` that are on the day `start` or later. A few weeks say it of nearly every
-    rule; 29 February comes in eight years."""
+    """The first `many` that are on the day `start` or later, however far ahead. A few weeks say it
+    of nearly every rule; 29 February comes in eight years."""
     found: list[Occurrence] = []
-    for ahead in (60, 400, AHEAD):
-        end = min(start, LAST) + timedelta(days=min(ahead, (LAST - min(start, LAST)).days))
+    begins = min(max(start, row.time.day), LAST)
+    for ahead in (60, 400, AHEAD, None):  # None: all there are, of one that has only a few left
+        end = LAST if ahead is None else begins + timedelta(min(ahead, (LAST - begins).days))
         found = occurrences(row, days, start, end, here)
         if len(found) >= many:
             break
     return found[:many]
+
+
+def is_over(row: EntryRow, days: Collection[DayRow], today: date, here: ZoneInfo) -> bool:
+    """Whether none of it is today or later, a changed day neither. Not of one whose rule or zone
+    nobody can read: nobody knows."""
+    if not days and row.last is not None:
+        last = date.fromisoformat(row.last) + timedelta(days=row.time.reach)
+        if last < today:
+            return True
+    try:
+        return not next_ones(row, days, today, here, 1)
+    except HandlerError:
+        return False
 
 
 def occurrence(row: EntryRow, key: date, here: ZoneInfo, day: DayRow | None = None) -> Occurrence:
