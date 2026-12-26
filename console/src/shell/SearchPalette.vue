@@ -50,7 +50,8 @@ interface Group { name: string; picks: Pick[]; old?: boolean; besides?: string }
 
 const here = pageActs() // before this is over the page
 useOwnKeys(true)
-useSecond()
+let isTaken = false // by an Enter or a click, which may come twice
+useSecond(() => isTaken)
 const box = useTemplateRef('box')
 const field = useTemplateRef('field')
 const before = document.activeElement // it has the focus again when nothing is picked
@@ -275,6 +276,7 @@ watch([waiting, active, seeking], () => {
 })
 function open(where: Where, pick = active.value): void {
   if (pick) {
+    isTaken = true
     if (pick.act) return where === 'here' ? emit('act', pick.act) : undefined
     if (!pick.to) return emit('keys')
     picked = !pick.press // the page has the focus again when the button is one of its own

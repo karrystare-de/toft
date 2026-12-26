@@ -35,10 +35,11 @@ export function useRead(act: () => Act | undefined, can: () => boolean): () => b
 let closedAt = -Infinity
 let waits = false // for that key to be let go
 
-/** This box closes by Enter or Ctrl+Enter, over anything: a form that is half filled in, a question, a query. */
-export function useSecond(): void {
+/** This box closes by Enter or Ctrl+Enter, over anything: a form that is half filled in, a question, a query.
+ * `isBy`: whether it closed by that, and not by Esc, after which an Enter is a new one. */
+export function useSecond(isBy: () => boolean = () => true): void {
   waits = false
-  onBeforeUnmount(() => { [closedAt, waits] = [performance.now(), true] })
+  onBeforeUnmount(() => { if (isBy()) [closedAt, waits] = [performance.now(), true] })
 }
 const isSoon = () => performance.now() - closedAt < MOMENT
 /** Whether `event` is that second press: an Enter that comes too soon after, or is held since before. In
